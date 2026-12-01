@@ -1119,6 +1119,10 @@ namespace Enf.OcsFFT.Core
             LogicFamilyDelayResult log = DspDeepFrontierAndAnalogEngine.SimulateLogicGateFanoutAndDelay(5.0);
             PvtCornerIcResult pvt = DspDeepFrontierAndAnalogEngine.AnalyzePvtCornersAndMonteCarloIc(40.0);
             KoopmanCbfResult cbf = DspDeepFrontierAndAnalogEngine.RunKoopmanDmdAndCbfControl(1.0);
+            double cbfPeak = double.NegativeInfinity;
+            foreach (double value in cbf.UnfilteredState) cbfPeak = Math.Max(cbfPeak, value);
+            SelfTestHost.Check(cbf.Summary.Contains("Unfiltered Peak=" + cbfPeak.ToString("F2", CultureInfo.InvariantCulture)),
+                "X-52: unfiltered CBF peak summarizes the entire trajectory");
             GumUncertaintyResult gum = DspDeepFrontierAndAnalogEngine.ComputeGumUncertaintyBudget(null, 0.000805, 0.0015, 0.0004);
             CisprEmcResult emc = DspDeepFrontierAndAnalogEngine.AnalyzeCispr32EmcPreCompliance(100.0, 2.0);
             DatasetAndCubeExportResult ds = DspDeepFrontierAndAnalogEngine.ParseDatasetAndGenerateCubeIdeProject(null, 360.0);
@@ -1242,6 +1246,11 @@ namespace Enf.OcsFFT.Core
             // S2 DSP: Breadboard/DMM, Arbitrary Pole-Zero, 2D DCT, PR-QMF/EEG, GSP/Systolic VCD, Analog Lorenz/KHN
             InteractiveBreadboardDmmResult bb = DspPhaseS2Engine.SimulateInteractiveBreadboardAndDmm(5.0, 220.0, 330.0);
             PoleZeroFilterEvalResult pz = DspPhaseS2Engine.EvaluateArbitraryPoleZeroFilter(null, null, 10000.0);
+            int pzPeak = 0;
+            for (int i = 1; i < pz.MagDb.Length; i++) if (pz.MagDb[i] > pz.MagDb[pzPeak]) pzPeak = i;
+            SelfTestHost.Check(pz.Summary.Contains("Peak=" + pz.MagDb[pzPeak].ToString("F1", CultureInfo.InvariantCulture)
+                + " dB @ " + pz.FreqNorm[pzPeak].ToString("F0", CultureInfo.InvariantCulture) + " Hz"),
+                "X-48: pole-zero readout reports the peak and frequency, not DC");
             Image2dDspResult img2d = DspPhaseS2Engine.Run2dImageFftAndDct(16);
             MultirateWienerEegResult qmf = DspPhaseS2Engine.RunMultirateQmfAndWienerEeg(0.2);
             GspAndSystolicRtlResult gsp = DspPhaseS2Engine.RunGspAndBitTrueSystolicFir(8);

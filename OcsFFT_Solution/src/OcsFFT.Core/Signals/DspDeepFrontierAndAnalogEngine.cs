@@ -456,6 +456,8 @@ namespace Enf.OcsFFT.Core.Signals
             }
 
             double r2 = Math.Max(0.0, 1.0 - num / den);
+            double rawPeak = xRaw[0];
+            for (int i = 1; i < xRaw.Length; i++) rawPeak = Math.Max(rawPeak, xRaw[i]);
             return new KoopmanCbfResult
             {
                 TimeSec = tVec,
@@ -466,7 +468,7 @@ namespace Enf.OcsFFT.Core.Signals
                 KoopmanFitR2 = r2,
                 Summary = string.Format(CultureInfo.InvariantCulture,
                     "IEEE TAC Koopman DMD + CBF-QP Safety Filter (Barrier x<={0:F2}): Min Safe Margin={1:F4} | Unfiltered Peak={2:F2} | Koopman R²={3:F5}",
-                    xSafeLimit, minMargin, xRaw[40], r2)
+                    xSafeLimit, minMargin, rawPeak, r2)
             };
         }
 

@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 892,
       "text_files": 882,
-      "lines": 483773,
+      "lines": 483788,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -2002,7 +2002,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 610,
-        "cs_lines": 272129,
+        "cs_lines": 272144,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -4883,7 +4883,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/DspLabTests.cs",
-            "lines": 2079,
+            "lines": 2088,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "DspLabTests"
@@ -6340,7 +6340,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/DspDeepFrontierAndAnalogEngine.cs",
-            "lines": 624,
+            "lines": 626,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "CisprEmcResult",
@@ -6498,7 +6498,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/DspPhaseS2Engine.cs",
-            "lines": 485,
+            "lines": 489,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "DspAnalogEquivalentsS2Result",
@@ -12000,7 +12000,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 610,
-        "cs_lines": 272129,
+        "cs_lines": 272144,
         "lang_version": [
           "latest"
         ],
@@ -12220,7 +12220,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 74019,
+        "lines": 74028,
         "public_types": 276
       },
       {
@@ -12228,7 +12228,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Signals",
         "files": 227,
-        "lines": 98239,
+        "lines": 98245,
         "public_types": 756
       },
       {
@@ -13328,5 +13328,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "77169551c7ec81ab91164108d3e468104be41ae0a115e5c34afaba5b4a84b885"
+  "content_hash": "47d0d343de8454a896579f6d54167935c94d9c5174af6ecedbfadc55d540e090"
 }

@@ -209,7 +209,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (610 files, 272,129 lines)
+### OcsFFT.Core (610 files, 272,144 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -490,7 +490,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/DeepRingLossTests.cs | 234 | DeepRingLossTests |
 | OcsFFT.Core/SelfTest/DerivedDomainAndTriggerIntegrityTests.cs | 79 | DerivedDomainAndTriggerIntegrityTests |
 | OcsFFT.Core/SelfTest/DigitalWireTests.cs | 456 | DigitalWireTests |
-| OcsFFT.Core/SelfTest/DspLabTests.cs | 2,079 | DspLabTests |
+| OcsFFT.Core/SelfTest/DspLabTests.cs | 2,088 | DspLabTests |
 | OcsFFT.Core/SelfTest/EnvelopePyramidTests.cs | 138 | EnvelopePyramidTests |
 | OcsFFT.Core/SelfTest/EresFilterTests.cs | 197 | EresFilterTests |
 | OcsFFT.Core/SelfTest/FileReplayIntegrityTests.cs | 278 | FileReplayIntegrityTests |
@@ -634,7 +634,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/DmmAnalysis.cs | 170 | DmmAnalysis, DmmReading |
 | OcsFFT.Core/Signals/DrainStageProfiler.cs | 90 | DrainStageProfiler |
 | OcsFFT.Core/Signals/DspAnalogEquivalentsEngine.cs | 677 | AnalogIcDesignResult, AnalogOscillatorPllResult, DcDcAndAnalogPidResult, DspAnalogEquivalentsEngine, HybridSpiceResult, InstrumentationBridgeResult, ... |
-| OcsFFT.Core/Signals/DspDeepFrontierAndAnalogEngine.cs | 624 | CisprEmcResult, DatasetAndCubeExportResult, DspDeepFrontierAndAnalogEngine, GumUncertaintyResult, KoopmanCbfResult, LinearRegulatorThermalResult, ... |
+| OcsFFT.Core/Signals/DspDeepFrontierAndAnalogEngine.cs | 626 | CisprEmcResult, DatasetAndCubeExportResult, DspDeepFrontierAndAnalogEngine, GumUncertaintyResult, KoopmanCbfResult, LinearRegulatorThermalResult, ... |
 | OcsFFT.Core/Signals/DspFrontierEngine.cs | 647 | AdmmBasisPursuitResult, DspFrontierEngine, GraphSignalResult, NonlinearCircuitKind, NonlinearSpiceResult, NyquistRootLocusResult, ... |
 | OcsFFT.Core/Signals/DspGapClosureEngine.cs | 866 | DspGapClosureEngine, FastIcaResult, SpiceMnaResult, UkfParticleFilterResult |
 | OcsFFT.Core/Signals/DspLabAdvancedEngine.cs | 927 | DspLabAdvancedEngine, FilterHardwareMetrics, FilterSpecEstimate, GoertzelToneResult, SandboxPipelineConfig, SandboxPipelineResult, ... |
@@ -646,7 +646,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/DspPhaseAF1MasterLabEngine.cs | 398 | CartPoleSignalMlAnd4fAf1Result, DspPhaseAF1MasterLabEngine, MultiLineVerilogAndCmosVtcAf1Result, MultiNodeMnaMonteCarloAf1Result, QuantizedFilterAndSweptSpecAf1Result, SignalsFlipSlideAndAnalogOpAmpAf1Result |
 | OcsFFT.Core/Signals/DspPhaseAG1ParametricEngine.cs | 422 | ArbitraryTransferAg1Result, CsvSignalMlAg1Result, DspPhaseAG1ParametricEngine, GeneralMultiNodeMnaAg1Result, Image2dFftAnd4fAg1Result |
 | OcsFFT.Core/Signals/DspPhaseAH1ZeroGapEngine.cs | 457 | DspPhaseAH1ZeroGapEngine, Ieee1241And1459PowerAh1Result, PanTompkinsWaveletAh1Result, PartialFractionRocAh1Result, TestbenchCdcMtbfAh1Result, TrueNxNMnaAh1Result |
-| OcsFFT.Core/Signals/DspPhaseS2Engine.cs | 485 | DspAnalogEquivalentsS2Result, DspPhaseS2Engine, GspAndSystolicRtlResult, Image2dDspResult, InteractiveBreadboardDmmResult, MultirateWienerEegResult, ... |
+| OcsFFT.Core/Signals/DspPhaseS2Engine.cs | 489 | DspAnalogEquivalentsS2Result, DspPhaseS2Engine, GspAndSystolicRtlResult, Image2dDspResult, InteractiveBreadboardDmmResult, MultirateWienerEegResult, ... |
 | OcsFFT.Core/Signals/DspPhaseT2StandardEngine.cs | 393 | ControlRootLocusAnalogDigitalResult, DigitalHazardAndVcdResult, DspPhaseT2StandardEngine, MnaBranchElement, MnaSolverResult, PowerElectronicsIeee519Result |
 | OcsFFT.Core/Signals/DspPhaseU2Engine.cs | 312 | AdcCalibrationIeee1241Result, DcDcConverterResult, DcDcConverterTopology, DspPhaseU2Engine, Image2dMoireFilterResult, NyquistAndBacklashResult |
 | OcsFFT.Core/Signals/DspPhaseV2Engine.cs | 494 | BearingAndPowerQualityResult, ConvolutionAndFourierResult, DspPhaseV2Engine, LmsSystemIdAndScBiquadResult, MultiStageTempSweepResult, PelgromMismatchResult, ... |

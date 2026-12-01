@@ -216,6 +216,10 @@ namespace Enf.OcsFFT.Core.Signals
                 hImp[n] = acc / nf;
             }
 
+            int peakIndex = 0;
+            for (int i = 1; i < nf; i++)
+                if (magDb[i] > magDb[peakIndex]) peakIndex = i;
+
             return new PoleZeroFilterEvalResult
             {
                 FreqNorm = fn,
@@ -227,8 +231,8 @@ namespace Enf.OcsFFT.Core.Signals
                 BiboStable = stable,
                 MaxPoleRadius = maxR,
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "Z-Plane Drag Filter (Poles={0}, Zeros={1}): max|p|={2:F3} ({3}) | Peak={4:F1} dB",
-                    poles.Length, zeros.Length, maxR, stable ? "BIBO STABLE" : "UNSTABLE |p|>=1", magDb[0])
+                    "Z-Plane Drag Filter (Poles={0}, Zeros={1}): max|p|={2:F3} ({3}) | Peak={4:F1} dB @ {5:F0} Hz",
+                    poles.Length, zeros.Length, maxR, stable ? "BIBO STABLE" : "UNSTABLE |p|>=1", magDb[peakIndex], fn[peakIndex])
             };
         }
 
