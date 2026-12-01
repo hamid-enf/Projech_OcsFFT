@@ -303,6 +303,10 @@ namespace Enf.OcsFFT.Core
             source.Start();
             Exception error = null;
             int done = 0;
+            var firstPublished = new ManualResetEventSlim(false);
+            var observedCheckpoint = new AutoResetEvent(false);
+            int checkpoint = 0;
+            long checkpointPublished = 0;
             var writer = new Thread(delegate()
             {
                 try
@@ -311,6 +315,18 @@ namespace Enf.OcsFFT.Core
                     {
                         if (n > 0 && n % 50 == 0) source.InjectWireGap(17);
                         source.PushBurst(1024);
+                        if (n == 0 || n == 200 || n == 600 || n == 1999)
+                        {
+                            // Ensure the reader sees retained data at several
+                            // phases, including after gap injection and ring
+                            // wraps. Otherwise a fast writer can invalidate all
+                            // snapshots before the reader gets its first lock.
+                            Volatile.Write(ref checkpointPublished, session.Store.PublishedG);
+                            Volatile.Write(ref checkpoint, checkpoint + 1);
+                            if (n == 0) firstPublished.Set();
+                            if (!observedCheckpoint.WaitOne(10000))
+                                throw new InvalidOperationException("reader did not observe checkpoint");
+                        }
                     }
                 }
                 catch (Exception ex) { error = ex; }
@@ -318,24 +334,45 @@ namespace Enf.OcsFFT.Core
             });
             writer.IsBackground = true; writer.Start();
             bool ok = true; long checks = 0;
+            int observed = 0;
             var values = new double[2];
-            while (Volatile.Read(ref done) == 0)
+            bool ready = firstPublished.Wait(10000);
+            try
             {
-                var snap = session.Store.CaptureSnapshot();
-                if (!snap.IsSeeded || snap.PublishedG <= snap.FirstValidG) continue;
-                long g = snap.PublishedG - 1;
-                if (session.Store.TryReadSynchronizedRaw(snap, g, values))
+                while (ready && Volatile.Read(ref done) == 0)
                 {
-                    checks++;
-                    if (values[0] != SyntheticCounterDevice.ExpectedCounterInt16(g, 0)
-                        || values[1] != SyntheticCounterDevice.ExpectedCounterInt16(g, 1)) ok = false;
+                    var snap = session.Store.CaptureSnapshot();
+                    if (!snap.IsSeeded || snap.PublishedG <= snap.FirstValidG) continue;
+                    long g = snap.PublishedG - 1;
+                    if (session.Store.TryReadSynchronizedRaw(snap, g, values))
+                    {
+                        checks++;
+                        if (values[0] != SyntheticCounterDevice.ExpectedCounterInt16(g, 0)
+                            || values[1] != SyntheticCounterDevice.ExpectedCounterInt16(g, 1)) ok = false;
+                        int phase = Volatile.Read(ref checkpoint);
+                        if (phase > observed && snap.PublishedG >= Volatile.Read(ref checkpointPublished))
+                        {
+                            observed = phase;
+                            observedCheckpoint.Set();
+                        }
+                    }
                 }
             }
+            finally { observedCheckpoint.Set(); }
             bool joined = writer.Join(10000);
-            ok = ok && joined && error == null && checks > 0 && session.FaultCount == 0
-                && session.RejectedFrames == 0 && session.Store.Gaps.TotalMissingSamples == 39 * 17;
-            session.Dispose(); source.Dispose();
-            SelfTestHost.Check(ok, "concurrent synchronized reads never mix channels across wraps and injected gaps");
+            long missing = session.Store.Gaps.TotalMissingSamples;
+            long faults = session.FaultCount, rejected = session.RejectedFrames;
+            ok = ok && ready && joined && error == null && checks >= 4 && observed == 4 && faults == 0
+                && rejected == 0 && missing == 39 * 17;
+            // Do not dispose resources still owned by a timed-out writer.
+            if (joined)
+            {
+                session.Dispose(); source.Dispose();
+                firstPublished.Dispose(); observedCheckpoint.Dispose();
+            }
+            SelfTestHost.Check(ok, "concurrent synchronized reads never mix channels across wraps and injected gaps",
+                "ready=" + ready + " joined=" + joined + " checks=" + checks + " checkpoints=" + observed + " missing=" + missing
+                + " faults=" + faults + " rejected=" + rejected + " error=" + (error == null ? "none" : error.Message));
         }
 
         private static void CheckSynchronizedFolds()

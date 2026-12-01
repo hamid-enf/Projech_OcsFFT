@@ -154,7 +154,7 @@ jobs:
             # Every [FAIL] with the text that follows it, wherever it sits.
             $fails = [regex]::Matches($raw, '\[FAIL\](?:(?!\[PASS\]|\[FAIL\]).){0,400}',
                       [System.Text.RegularExpressions.RegexOptions]::Singleline)
-            $report += "## FAILURES (the block to paste back)"; $report += ""
+            $report += "## Core self-test failures"; $report += ""
             $report += '```'
             if ($fails.Count -gt 0) {
               foreach ($f in $fails) { $report += ($f.Value -replace '\s+', ' ').Trim() }
@@ -169,6 +169,16 @@ jobs:
           } else {
             $report += "_No self-test log — the build did not get that far._"
           }
+
+          $report += ""; $report += "## Focused App planar failures"; $report += ""; $report += '```'
+          if (Test-Path app-planar-log.txt) {
+            $appFails = Select-String -Path app-planar-log.txt -Pattern '\[FAIL\]|error [A-Z]+\d+' |
+                        ForEach-Object { $_.Line.Trim() } | Select-Object -Unique
+            if ($appFails) { $report += $appFails }
+            elseif ($env:APP_PLANAR_OUTCOME -eq 'success') { $report += "none - passed" }
+            else { $report += "App planar tests failed without a recognized marker; read report/app-planar-log.txt" }
+          } else { $report += "No App planar log; the step did not run." }
+          $report += '```'; $report += ""
 
           Set-Content -Path summary.md -Value ($report -join "`n")
 
