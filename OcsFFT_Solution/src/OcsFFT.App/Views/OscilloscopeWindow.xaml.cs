@@ -1633,6 +1633,7 @@ namespace Enf.OcsFFT.App.Views
         private double _frozenRecordRateHz; // AUTO HighRes is half the raw rate; stopped redraw/export keep this record's grid
         private readonly long[] _autoWireEnd = new long[ChannelCatalog.AnalogInputCount]; // last observed AUTO raw-wire end
         private readonly bool[] _autoDeepSeamPending = new bool[ChannelCatalog.AnalogInputCount];
+        private readonly DrainGridIdentity[] _autoGridIdentity = new DrainGridIdentity[ChannelCatalog.AnalogInputCount];
         private long _deepWindowFileStart = -1;   // retained-file grid start of a full-rate file window, never a reconstructed timestamp
         // Provenance of a full-rate file window. Identity catches replacement,
         // not edits inside an array; callers must still keep input stable.
@@ -3776,6 +3777,16 @@ namespace Enf.OcsFFT.App.Views
                     _avgers = freshAvg;
                     _envelopes = freshEnv;
                 }
+            }
+            // AUTO runs on the UI thread after trigger handoff. A mode can
+            // change and return to the old value between two sweeps; comparing
+            // only the next block's geometry would miss that intervening edit
+            // and let a partial decimator group cross it.
+            if (_running && _triggerMode && (acquireModeMoved ||
+                (avgCountMoved && (_acquireMode == AcquireMode.Average || _acquireMode == AcquireMode.Envelope))))
+            {
+                for (int ch = 0; ch < _autoGridIdentity.Length; ch++)
+                    if (_autoGridIdentity[ch].HasValue) MarkAutoDiscontinuity(ch);
             }
             if (_running && (acquireModeMoved || avgCountMoved))
             {
@@ -5939,6 +5950,19 @@ namespace Enf.OcsFFT.App.Views
             return buffer;
         }
 
+        // A free-run seam retires all streaming acquisition-mode history,
+        // not just decimation carry. The channel front-end's own filter
+        // history remains untouched, matching the rolling processor contract.
+        private void MarkAutoDiscontinuity(int ch)
+        {
+            _decimators[ch].ClearCarry();
+            _streamPairs[ch].Reset();
+            _avgers[ch].Reset();
+            _envelopes[ch].Reset();
+            _measurements[ch].MarkDiscontinuity();
+            _autoDeepSeamPending[ch] = true;
+        }
+
         // Detect gaps between AUTO segments, including those consumed by an
         // intervening trigger task. Keep the deep seam pending if decimation
         // produces no output yet; the next output still belongs to the new epoch.
@@ -5946,12 +5970,8 @@ namespace Enf.OcsFFT.App.Views
         {
             if (wireStart < 0 || rawCount <= 0) return;
             if (AutoWireCarryBreak(_autoWireEnd[ch], wireStart))
-            {
-                _decimators[ch].ClearCarry();
-                _measurements[ch].MarkDiscontinuity();
-                _autoDeepSeamPending[ch] = true;
-            }
-            _autoWireEnd[ch] = wireStart + rawCount;
+                MarkAutoDiscontinuity(ch);
+            _autoWireEnd[ch] = checked(wireStart + rawCount);
         }
 
         /// <summary>Accumulate the actual acquired AUTO window, not the
@@ -6059,14 +6079,16 @@ namespace Enf.OcsFFT.App.Views
                     // previous end is known. A skipped initial span or an
                     // empty post-gap block still needs a pending seam.
                     if (discontinuity && (chunk.Length == 0 || _autoWireEnd[ch] < 0 || _autoWireEnd[ch] == wireStart))
-                    {
-                        _decimators[ch].ClearCarry();
-                        _measurements[ch].MarkDiscontinuity();
-                        _autoDeepSeamPending[ch] = true;
-                    }
+                        MarkAutoDiscontinuity(ch);
                 }
                 else chunk = PullAutoRawSegment(_sources[ch], rawRequest, out wireStart);
-                if (chunk != null) ObserveAutoWireChunk(ch, wireStart, chunk.Length);
+                if (chunk != null && chunk.Length > 0)
+                {
+                    long ratio = (long)Math.Max(1, _decimFactor) * (_acquireMode == AcquireMode.HighRes ? 2 : 1);
+                    if (AdvanceDrainGrid(ref _autoGridIdentity[ch], AcquiredRateHz(_activeSampleRate),
+                        ratio, _acquireMode, _avgCount)) MarkAutoDiscontinuity(ch);
+                    ObserveAutoWireChunk(ch, wireStart, chunk.Length);
+                }
                 if (_decimFactor > 1) chunk = _decimators[ch].Process(chunk, _decimFactor);
                 if (chunk == null || chunk.Length == 0)
                 {
@@ -6082,9 +6104,12 @@ namespace Enf.OcsFFT.App.Views
                 ChannelFrontEndState observedFrontEnd = null;
                 if (observeTapFrontEnd)
                     _chanCfg[ch].TryCompleteFrontEndObservation(frontEndRevision, out observedFrontEnd);
-                if (_acquireMode == AcquireMode.PeakDetect) chunk = ScopeAcquisition.PeakDetect(chunk);
-                else if (_acquireMode == AcquireMode.HighRes) chunk = ScopeAcquisition.HighRes(chunk);
-                else if (_acquireMode == AcquireMode.Average) chunk = _avgers[ch].Process(chunk);
+                // AUTO consumes a continuous source between handoffs, not
+                // independent fixed acquisitions. Keep an odd conditioned
+                // sample for the next contiguous sweep, but never across a
+                // gap or a geometry edit (MarkAutoDiscontinuity).
+                chunk = _streamPairs[ch].Process(chunk, _acquireMode);
+                if (_acquireMode == AcquireMode.Average) chunk = _avgers[ch].Process(chunk);
                 else if (_acquireMode == AcquireMode.Envelope) chunk = _envelopes[ch].Process(chunk);
                 if (ch == _trigChannel && chunk != null && chunk.Length > 0) _lastAutoSweepChunk = chunk;
                 // R282as (the exactly-2x fix, the AUTO twin): the sweep's
@@ -22635,6 +22660,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 _autoWireEnd[i] = -1;
                 _autoDeepSeamPending[i] = false;
+                _autoGridIdentity[i] = default(DrainGridIdentity);
             }
             for (int i = 0; i < _frozenDrawnStart.Length; i++) _frozenDrawnStart[i] = 0;   // R665
             _deepWindowFullRate = false;   // R173

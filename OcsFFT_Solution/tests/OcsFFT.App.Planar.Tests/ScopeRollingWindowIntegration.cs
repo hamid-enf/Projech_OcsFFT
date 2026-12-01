@@ -105,6 +105,22 @@ internal static class ScopeRollingWindowIntegration
         }
         RunBorrowedRollingLog(1);
         RunBorrowedRollingLog(3);
+        foreach (AcquireMode mode in new[] { AcquireMode.Sample, AcquireMode.PeakDetect,
+            AcquireMode.HighRes, AcquireMode.Average, AcquireMode.Envelope })
+            RunAutoGapSweep(mode);
+        RunAutoGeometryChange("ratio");
+        RunAutoGeometryChange("transient-mode");
+        RunAutoGeometryChange("unrelated-depth");
+        RunAutoShortGap(AcquireMode.Sample);
+        RunAutoShortGap(AcquireMode.Average);
+        foreach (AcquireMode mode in new[] { AcquireMode.PeakDetect, AcquireMode.HighRes })
+        {
+            RunAutoOddPairs(mode, false);
+            RunAutoOddPairs(mode, true);
+        }
+        RunAutoNonPlanarFallback();
+        foreach (string scenario in new[] { "missing", "mixed", "foreign", "skew" })
+            RunAutoInvalidMapping(scenario);
         RunBorrowedAllocationComparison();
         foreach (string scenario in new[] { "gap", "rate-edit", "continuous" })
             RunRollingOrdinalExhaustion(scenario);
@@ -1367,6 +1383,411 @@ internal static class ScopeRollingWindowIntegration
         }
         SelfTestHost.Check(ok, "rolling logger copies borrowed D=" + decimation
             + " planes and ignores CH3 outside its selection range", detail);
+    }
+
+    // Execute AUTO itself, not just its synchronized reader. Continuous
+    // sweeps retain mode history, while a real source gap must retire it.
+    private static void RunAutoGapSweep(AcquireMode mode)
+    {
+        OscilloscopeWindow window = null; PlanarLiveSession session = null;
+        ScopeTapHub.Tap subscriber = null; ScopeTapProducer producer = null;
+        var device = new Device(); bool ok = false; string detail = "";
+        try
+        {
+            window = new OscilloscopeWindow(null); PrepareParityWindow(window, mode);
+            Set(window, "_triggerMode", true); Set(window, "_autoMode", true);
+            var autoEnds = Get<long[]>(window, "_autoWireEnd");
+            for (int i = 0; i < autoEnds.Length; i++) autoEnds[i] = -1;
+            var configs = Get<ScopeChannel[]>(window, "_chanCfg");
+            foreach (int ch in new[] { 0, 2 }) configs[ch].Configure(1, ChannelCoupling.DC, false, false, 1, 0);
+            session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 2 }, 65536, null,
+                new[] { "CH1", "CH3" });
+            var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+            var b = new PlanarChannelStreamSource(session, device, 1, "CH3", 1000);
+            var sources = Get<ISampleSource[]>(window, "_sources"); sources[0] = a; sources[2] = b;
+            Set(window, "_runDevice", device); Set(window, "_runPlanarShadow", session);
+            Set(window, "_runPlanarLive", true); Set(window, "_runPlanarSourcesFrozen", new[] { a, b });
+            subscriber = ScopeTapHub.Subscribe();
+            double rate = mode == AcquireMode.HighRes ? 1000.0 / 6 : 1000.0 / 3;
+            ScopeTapHub.RunStarted(sources.Length, rate, "triggered", 16, AcquisitionProvenance.Default, out producer);
+            Set(window, "_tapProducer", producer);
+            MethodInfo sweep = typeof(OscilloscopeWindow).GetMethod("AutoSweep", PrivateInstance);
+            int[] starts = { 0, 12, 27 }; short[] levels = { 1, 11, 100 };
+            int size = mode == AcquireMode.HighRes ? 2 : 4;
+            bool values = true, snapshots = true; double[] firstSnapshot = null;
+            for (int k = 0; k < starts.Length; k++)
+            {
+                var x = new short[12]; var y = new short[12];
+                for (int i = 0; i < x.Length; i++) { x[i] = levels[k]; y[i] = (short)(100 + levels[k]); }
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = starts[k], SampleCount = x.Length,
+                    SampleRateHz = 1000, Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH3" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { x, y } });
+                sweep.Invoke(window, null);
+                var current = Get<double[][]>(window, "_deepWindow");
+                values &= current[0] != null && current[2] != null && current[0].Length == size && current[2].Length == size;
+                if (current[0] != null && current[2] != null && current[0].Length == size && current[2].Length == size)
+                {
+                    for (int i = 0; i < size; i++)
+                    {
+                        double expected = levels[k];
+                        if (k == 1 && mode == AcquireMode.Average)
+                            expected = 11.0 - 10.0 * Math.Pow(15.0 / 17.0, i + 1);
+                        else if (k == 1 && mode == AcquireMode.Envelope && i % 2 == 0) expected = 1;
+                        values &= Math.Abs(current[0][i] - expected) < 1e-9
+                            && Math.Abs(current[2][i] - (100 + expected)) < 1e-9;
+                    }
+                }
+                if (k == 0) firstSnapshot = current[0];
+                else snapshots &= firstSnapshot != null && !object.ReferenceEquals(firstSnapshot, current[0]);
+            }
+            if (firstSnapshot != null) foreach (double v in firstSnapshot) snapshots &= v == 1;
+            object[] args = { 0, null, null };
+            bool snap = (bool)typeof(OscilloscopeWindow).GetMethod("TrySnapshotDeep", PrivateInstance).Invoke(window, args);
+            var seams = (int[])args[2];
+            var d0 = (double[])args[1];
+            bool deep = snap && d0.Length == 3 * size && seams.Length == 1 && seams[0] == 2 * size;
+            var tap0 = new double[size]; var tap2 = new double[size];
+            long end0, end2, ver0, ver2; object id0, id2;
+            var header = ScopeTapHub.Current;
+            bool taps = ScopeTapHub.Channels[0].SnapshotLatestForMeasurement(tap0, header, out end0, out id0, out ver0) == size
+                && ScopeTapHub.Channels[2].SnapshotLatestForMeasurement(tap2, header, out end2, out id2, out ver2) == size
+                && id0 != null && id2 != null && !object.ReferenceEquals(id0, id2);
+            for (int i = 0; i < size; i++) taps &= tap0[i] == 100 && tap2[i] == 200;
+            ok = values && snapshots && deep && taps && a.EmitWireIndex == 39 && b.EmitWireIndex == 39
+                && Get<long>(window, "_pathAutoPlanar") == 3 && Get<long>(window, "_pathAutoFallback") == 0
+                && Get<long>(window, "_pathLegacyChunkCalls") == 0;
+            detail = "values=" + values + " snapshot=" + snapshots + " deep=" + deep + " taps=" + taps
+                + " cursor=" + a.EmitWireIndex + "/" + b.EmitWireIndex;
+        }
+        catch (Exception ex) { detail = ex.ToString(); }
+        finally
+        {
+            if (producer != null) ScopeTapHub.TryRunStopped(producer);
+            if (subscriber != null) subscriber.Dispose();
+            if (window != null)
+            {
+                Set(window, "_running", false); Set(window, "_runPlanarLive", false);
+                Set(window, "_runDevice", null); Set(window, "_runPlanarShadow", null);
+                Set(window, "_runPlanarSourcesFrozen", null); Set(window, "_tapProducer", null);
+                var attached = Get<ISampleSource[]>(window, "_sources"); Array.Clear(attached, 0, attached.Length);
+                window.Close();
+            }
+            if (session != null) session.Dispose();
+            device.Dispose();
+        }
+        SelfTestHost.Check(ok, "AUTO planar " + mode + " keeps continuous history and resets it across a real gap", detail);
+    }
+
+    // Two raw samples form a partial D=3 group. A D edit or a real UI
+    // mode edit-and-return before the next sweep must discard that carry.
+    private static void RunAutoGeometryChange(string scenario)
+    {
+        OscilloscopeWindow window = null; PlanarLiveSession session = null;
+        var device = new Device(); bool ok = false; string detail = "";
+        try
+        {
+            window = new OscilloscopeWindow(null); PrepareParityWindow(window, AcquireMode.Sample);
+            Set(window, "_triggerMode", true); Set(window, "_autoMode", true);
+            var ends = Get<long[]>(window, "_autoWireEnd");
+            for (int i = 0; i < ends.Length; i++) ends[i] = -1;
+            var configs = Get<ScopeChannel[]>(window, "_chanCfg");
+            foreach (int ch in new[] { 0, 2 }) configs[ch].Configure(1, ChannelCoupling.DC, false, false, 1, 0);
+            session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 2 }, 65536, null,
+                new[] { "CH1", "CH3" });
+            var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+            var b = new PlanarChannelStreamSource(session, device, 1, "CH3", 1000);
+            var sources = Get<ISampleSource[]>(window, "_sources"); sources[0] = a; sources[2] = b;
+            Set(window, "_runDevice", device); Set(window, "_runPlanarShadow", session);
+            Set(window, "_runPlanarLive", true); Set(window, "_runPlanarSourcesFrozen", new[] { a, b });
+            var sweep = typeof(OscilloscopeWindow).GetMethod("AutoSweep", PrivateInstance);
+            Action<int, short[]> emit = delegate(int start, short[] x)
+            {
+                var y = new short[x.Length]; for (int i = 0; i < x.Length; i++) y[i] = (short)(100 + x[i]);
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = start, SampleCount = x.Length, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH3" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { x, y } });
+                sweep.Invoke(window, null);
+            };
+            emit(0, new short[] { 1, 2 });
+            bool empty = Get<double[][]>(window, "_deepWindow")[0] == null;
+            if (scenario == "transient-mode")
+            {
+                var combo = Get<System.Windows.Controls.ComboBox>(window, "DetectCombo");
+                combo.SelectedIndex = 3; // Average
+                combo.SelectedIndex = 0; // Sample again, before another sweep
+            }
+            else if (scenario == "unrelated-depth")
+                Get<System.Windows.Controls.TextBox>(window, "AvgCountBox").Text = "32";
+            else { Set(window, "_decimFactor", 2); Set(window, "_activeSampleRate", 500.0); }
+            bool sameRatio = scenario != "ratio";
+            short[] next = sameRatio ? new short[] { 10, 20, 30 } : new short[] { 10, 20 };
+            short[] last = sameRatio ? new short[] { 30, 40, 50 } : new short[] { 30, 40 };
+            double firstExpected = scenario == "unrelated-depth" ? 13.0 / 3 : sameRatio ? 20 : 15;
+            double lastExpected = scenario == "unrelated-depth" ? 80.0 / 3 : sameRatio ? 40 : 35;
+            emit(2, next);
+            var secondWindow = Get<double[][]>(window, "_deepWindow")[0];
+            bool second = secondWindow != null && secondWindow.Length == 1 && Math.Abs(secondWindow[0] - firstExpected) < 1e-9;
+            emit(2 + next.Length, last);
+            var deep = Get<ScopeAcquisition.DeepRing[]>(window, "_deepBuffer");
+            var d0 = deep[0].ToArray(); var d2 = deep[2].ToArray();
+            bool contents = d0.Length == 2 && d2.Length == 2 && Math.Abs(d0[0] - firstExpected) < 1e-9
+                && Math.Abs(d0[1] - lastExpected) < 1e-9 && Math.Abs(d2[0] - (100 + firstExpected)) < 1e-9
+                && Math.Abs(d2[1] - (100 + lastExpected)) < 1e-9;
+            long end = 2 + next.Length + last.Length;
+            ok = empty && second && contents && Math.Abs(secondWindow[0] - firstExpected) < 1e-9
+                && a.EmitWireIndex == end && b.EmitWireIndex == end
+                && Get<long>(window, "_pathAutoPlanar") == 3 && Get<long>(window, "_pathAutoFallback") == 0;
+            detail = "empty=" + empty + " second=" + second + " contents=" + contents
+                + " cursor=" + a.EmitWireIndex + "/" + b.EmitWireIndex;
+        }
+        catch (Exception ex) { detail = ex.ToString(); }
+        finally
+        {
+            if (window != null)
+            {
+                Set(window, "_running", false); Set(window, "_runPlanarLive", false);
+                Set(window, "_runDevice", null); Set(window, "_runPlanarShadow", null);
+                Set(window, "_runPlanarSourcesFrozen", null);
+                var attached = Get<ISampleSource[]>(window, "_sources"); Array.Clear(attached, 0, attached.Length);
+                window.Close();
+            }
+            if (session != null) session.Dispose();
+            device.Dispose();
+        }
+        SelfTestHost.Check(ok, "AUTO planar " + scenario
+            + " edit handles partial decimator carry across sweeps", detail);
+    }
+
+    // A gap can be observed on a sweep too short to emit a D=3 group.
+    // The seam and reset must survive until a later sweep emits data.
+    private static void RunAutoShortGap(AcquireMode mode)
+    {
+        OscilloscopeWindow window = null; PlanarLiveSession session = null;
+        var device = new Device(); bool ok = false; string detail = "";
+        try
+        {
+            window = new OscilloscopeWindow(null); PrepareParityWindow(window, mode);
+            Set(window, "_triggerMode", true); Set(window, "_autoMode", true);
+            var ends = Get<long[]>(window, "_autoWireEnd");
+            for (int i = 0; i < ends.Length; i++) ends[i] = -1;
+            var configs = Get<ScopeChannel[]>(window, "_chanCfg");
+            foreach (int ch in new[] { 0, 2 }) configs[ch].Configure(1, ChannelCoupling.DC, false, false, 1, 0);
+            session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 2 }, 65536, null,
+                new[] { "CH1", "CH3" });
+            var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+            var b = new PlanarChannelStreamSource(session, device, 1, "CH3", 1000);
+            var sources = Get<ISampleSource[]>(window, "_sources"); sources[0] = a; sources[2] = b;
+            Set(window, "_runDevice", device); Set(window, "_runPlanarShadow", session);
+            Set(window, "_runPlanarLive", true); Set(window, "_runPlanarSourcesFrozen", new[] { a, b });
+            var sweep = typeof(OscilloscopeWindow).GetMethod("AutoSweep", PrivateInstance);
+            Action<int, short[]> emit = delegate(int start, short[] x)
+            {
+                var y = new short[x.Length]; for (int i = 0; i < x.Length; i++) y[i] = (short)(100 + x[i]);
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = start, SampleCount = x.Length, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH3" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { x, y } });
+                sweep.Invoke(window, null);
+            };
+            emit(0, new short[] { 1, 2, 3 });
+            var saved = Get<double[][]>(window, "_deepWindow")[0];
+            emit(6, new short[] { 100, 100 });
+            bool pending = Get<bool[]>(window, "_autoDeepSeamPending")[0]
+                && Get<bool[]>(window, "_autoDeepSeamPending")[2]
+                && Get<double[][]>(window, "_deepWindow")[0] == null;
+            emit(8, new short[] { 100 });
+            object[] snap = { 0, null, null };
+            bool captured = (bool)typeof(OscilloscopeWindow).GetMethod("TrySnapshotDeep", PrivateInstance).Invoke(window, snap);
+            var data = (double[])snap[1]; var seams = (int[])snap[2];
+            var deep = Get<ScopeAcquisition.DeepRing[]>(window, "_deepBuffer");
+            var second = deep[2].ToArray();
+            bool values = captured && data.Length == 2 && data[0] == 2 && data[1] == 100
+                && second.Length == 2 && second[0] == 102 && second[1] == 200
+                && seams.Length == 1 && seams[0] == 1;
+            bool retained = saved != null && saved.Length == 1 && saved[0] == 2;
+            ok = pending && values && retained && !Get<bool[]>(window, "_autoDeepSeamPending")[0]
+                && a.EmitWireIndex == 9 && b.EmitWireIndex == 9
+                && Get<long>(window, "_pathAutoPlanar") == 3 && Get<long>(window, "_pathAutoFallback") == 0;
+            detail = "pending=" + pending + " values=" + values + " retained=" + retained
+                + " cursor=" + a.EmitWireIndex + "/" + b.EmitWireIndex;
+        }
+        catch (Exception ex) { detail = ex.ToString(); }
+        finally
+        {
+            if (window != null)
+            {
+                Set(window, "_running", false); Set(window, "_runPlanarLive", false);
+                Set(window, "_runDevice", null); Set(window, "_runPlanarShadow", null);
+                Set(window, "_runPlanarSourcesFrozen", null);
+                var attached = Get<ISampleSource[]>(window, "_sources"); Array.Clear(attached, 0, attached.Length);
+                window.Close();
+            }
+            if (session != null) session.Dispose();
+            device.Dispose();
+        }
+        SelfTestHost.Check(ok, "AUTO planar " + mode + " preserves a gap through an empty post-gap sweep", detail);
+    }
+
+    private static void RunAutoOddPairs(AcquireMode mode, bool gap)
+    {
+        OscilloscopeWindow window = null; PlanarLiveSession session = null;
+        var device = new Device(); bool ok = false; string detail = "";
+        try
+        {
+            window = new OscilloscopeWindow(null); PrepareParityWindow(window, mode);
+            Set(window, "_triggerMode", true); Set(window, "_autoMode", true);
+            Set(window, "_activeSampleRate", 1000.0); Set(window, "_decimFactor", 1);
+            var ends = Get<long[]>(window, "_autoWireEnd");
+            for (int i = 0; i < ends.Length; i++) ends[i] = -1;
+            var configs = Get<ScopeChannel[]>(window, "_chanCfg");
+            foreach (int ch in new[] { 0, 2 }) configs[ch].Configure(1, ChannelCoupling.DC, false, false, 1, 0);
+            session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 2 }, 65536, null,
+                new[] { "CH1", "CH3" });
+            var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+            var b = new PlanarChannelStreamSource(session, device, 1, "CH3", 1000);
+            var sources = Get<ISampleSource[]>(window, "_sources"); sources[0] = a; sources[2] = b;
+            Set(window, "_runDevice", device); Set(window, "_runPlanarShadow", session);
+            Set(window, "_runPlanarLive", true); Set(window, "_runPlanarSourcesFrozen", new[] { a, b });
+            var sweep = typeof(OscilloscopeWindow).GetMethod("AutoSweep", PrivateInstance);
+            Action<int, short[]> emit = delegate(int start, short[] x)
+            {
+                var y = new short[x.Length]; for (int i = 0; i < x.Length; i++) y[i] = (short)(100 + x[i]);
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = start, SampleCount = x.Length, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH3" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { x, y } });
+                sweep.Invoke(window, null);
+            };
+            emit(0, new short[] { 1, 3, 5 });
+            int start = gap ? 6 : 3;
+            emit(start, new short[] { 9 });
+            bool pending = !gap || (Get<bool[]>(window, "_autoDeepSeamPending")[0]
+                && Get<double[][]>(window, "_deepWindow")[0] == null);
+            if (gap) emit(start + 1, new short[] { 11 });
+            object[] snap = { 0, null, null };
+            bool captured = (bool)typeof(OscilloscopeWindow).GetMethod("TrySnapshotDeep", PrivateInstance).Invoke(window, snap);
+            var data = (double[])snap[1]; var seams = (int[])snap[2];
+            double[] expected = mode == AcquireMode.HighRes
+                ? new[] { 2.0, gap ? 10.0 : 7.0 }
+                : new[] { 1.0, 3.0, gap ? 9.0 : 5.0, gap ? 11.0 : 9.0 };
+            var other = Get<ScopeAcquisition.DeepRing[]>(window, "_deepBuffer")[2].ToArray();
+            bool values = captured && data.Length == expected.Length && other.Length == expected.Length;
+            for (int i = 0; values && i < expected.Length; i++)
+                values &= data[i] == expected[i] && other[i] == 100 + expected[i];
+            bool seam = seams.Length == (gap ? 1 : 0) && (!gap || seams[0] == expected.Length / 2);
+            long end = start + (gap ? 2 : 1);
+            ok = pending && values && seam && a.EmitWireIndex == end && b.EmitWireIndex == end
+                && Get<long>(window, "_pathAutoPlanar") == (gap ? 3 : 2)
+                && Get<long>(window, "_pathAutoFallback") == 0;
+            detail = "pending=" + pending + " values=" + values + " seam=" + seam
+                + " cursor=" + a.EmitWireIndex + "/" + b.EmitWireIndex;
+        }
+        catch (Exception ex) { detail = ex.ToString(); }
+        finally
+        {
+            if (window != null)
+            {
+                Set(window, "_running", false); Set(window, "_runPlanarLive", false);
+                Set(window, "_runDevice", null); Set(window, "_runPlanarShadow", null);
+                Set(window, "_runPlanarSourcesFrozen", null);
+                var attached = Get<ISampleSource[]>(window, "_sources"); Array.Clear(attached, 0, attached.Length);
+                window.Close();
+            }
+            if (session != null) session.Dispose();
+            device.Dispose();
+        }
+        SelfTestHost.Check(ok, "AUTO planar " + mode + " odd pairs " + (gap ? "reset at gap" : "carry continuously"), detail);
+    }
+
+    private static void RunAutoNonPlanarFallback()
+    {
+        OscilloscopeWindow window = null; bool ok = false; string detail = "";
+        try
+        {
+            window = new OscilloscopeWindow(null); PrepareParityWindow(window, AcquireMode.Sample);
+            Set(window, "_triggerMode", true); Set(window, "_autoMode", true);
+            var ends = Get<long[]>(window, "_autoWireEnd");
+            for (int i = 0; i < ends.Length; i++) ends[i] = -1;
+            Get<ScopeChannel[]>(window, "_chanCfg")[0].Configure(1, ChannelCoupling.DC, false, false, 1, 0);
+            var source = new PlainSource(); Get<ISampleSource[]>(window, "_sources")[0] = source;
+            var sweep = typeof(OscilloscopeWindow).GetMethod("AutoSweep", PrivateInstance);
+            sweep.Invoke(window, null);
+            var saved = Get<double[][]>(window, "_deepWindow")[0];
+            sweep.Invoke(window, null);
+            var current = Get<double[][]>(window, "_deepWindow")[0];
+            var deep = Get<ScopeAcquisition.DeepRing[]>(window, "_deepBuffer")[0].ToArray();
+            bool values = saved != null && saved.Length == 21 && saved[0] == 1 && saved[20] == 61
+                && current != null && current.Length == 21 && Math.Abs(current[0] - 64.0 / 3) < 1e-10
+                && current[1] == 3 && current[20] == 60 && deep.Length == 42;
+            ok = values && source.SamplesEmitted == 128 && Get<long>(window, "_pathAutoFallback") == 2
+                && Get<long>(window, "_pathAutoPlanar") == 0;
+            detail = "values=" + values + " emitted=" + source.SamplesEmitted;
+        }
+        catch (Exception ex) { detail = ex.ToString(); }
+        finally
+        {
+            if (window != null)
+            {
+                Set(window, "_running", false);
+                var attached = Get<ISampleSource[]>(window, "_sources"); Array.Clear(attached, 0, attached.Length);
+                window.Close();
+            }
+        }
+        SelfTestHost.Check(ok, "AUTO nonplanar fallback retains decimator carry and owned sweep windows", detail);
+    }
+
+    // A planar mismatch is a failure, not permission to independently
+    // consume whichever channels still happen to be present.
+    private static void RunAutoInvalidMapping(string scenario)
+    {
+        OscilloscopeWindow window = null; PlanarLiveSession session = null, foreign = null;
+        var device = new Device(); bool ok = false; string detail = "";
+        try
+        {
+            window = new OscilloscopeWindow(null); PrepareParityWindow(window, AcquireMode.Sample);
+            Set(window, "_triggerMode", true); Set(window, "_autoMode", true);
+            session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 2 }, 65536, null,
+                new[] { "CH1", "CH3" });
+            foreign = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 2 }, 65536, null,
+                new[] { "CH1", "CH3" });
+            device.Emit(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 6, SampleRateHz = 1000,
+                Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH3" },
+                LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                Int16Planes = new[] { new short[] { 1, 2, 3, 4, 5, 6 }, new short[] { 11, 12, 13, 14, 15, 16 } } });
+            var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+            var b = new PlanarChannelStreamSource(scenario == "foreign" ? foreign : session, device, 1, "CH3", 1000);
+            var plain = new PlainSource(); var sources = Get<ISampleSource[]>(window, "_sources");
+            sources[0] = a; sources[2] = scenario == "missing" ? null : (ISampleSource)b;
+            if (scenario == "mixed") sources[1] = plain;
+            if (scenario == "skew") b.SyncCursorTo(1);
+            Set(window, "_runDevice", device); Set(window, "_runPlanarShadow", session); Set(window, "_runPlanarLive", true);
+            long beforeA = a.EmitWireIndex, beforeB = b.EmitWireIndex;
+            bool refused = false;
+            try { typeof(OscilloscopeWindow).GetMethod("AutoSweep", PrivateInstance).Invoke(window, null); }
+            catch (TargetInvocationException ex) { refused = ex.InnerException is InvalidOperationException; }
+            var deep = Get<ScopeAcquisition.DeepRing[]>(window, "_deepBuffer");
+            ok = refused && a.EmitWireIndex == beforeA && b.EmitWireIndex == beforeB && plain.SamplesEmitted == 0
+                && deep[0].Count == 0 && deep[2].Count == 0
+                && Get<long>(window, "_pathAutoPlanar") == 0 && Get<long>(window, "_pathAutoFallback") == 0;
+            detail = "refused=" + refused + " cursors=" + a.EmitWireIndex + "/" + b.EmitWireIndex;
+        }
+        catch (Exception ex) { detail = ex.ToString(); }
+        finally
+        {
+            if (window != null)
+            {
+                Set(window, "_running", false); Set(window, "_runPlanarLive", false);
+                Set(window, "_runDevice", null); Set(window, "_runPlanarShadow", null);
+                var attached = Get<ISampleSource[]>(window, "_sources"); Array.Clear(attached, 0, attached.Length);
+                window.Close();
+            }
+            if (session != null) session.Dispose();
+            if (foreign != null) foreign.Dispose();
+            device.Dispose();
+        }
+        SelfTestHost.Check(ok, "AUTO planar " + scenario + " mapping fails without independent fallback or publication", detail);
     }
 
     // Allocation-only comparison of the two REAL synchronized-reader APIs.

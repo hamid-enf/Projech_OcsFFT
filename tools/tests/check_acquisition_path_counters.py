@@ -182,7 +182,14 @@ print('PASS planar advanced trigger and fit probe wired; nonplanar fallback rema
 auto = scope.split('private void AutoSweep()', 1)[1].split('private void ObserveAutoWireChunk', 1)[0] if 'private void ObserveAutoWireChunk' in scope.split('private void AutoSweep()', 1)[1] else scope.split('private void AutoSweep()', 1)[1].split('private void StopForZeroChannelIdle()', 1)[0]
 assert 'TryReadPlanarAutoBlock(_sources, _runPlanarShadow, rawRequest,' in auto
 assert 'planarBlock.SkippedSamples > 0' in auto and 'planarBlock.Overflowed' in auto
-assert '_autoDeepSeamPending[ch] = true;' in auto
+assert 'MarkAutoDiscontinuity(ch);' in auto and 'AdvanceDrainGrid(ref _autoGridIdentity[ch]' in auto
+seam = scope.split('private void MarkAutoDiscontinuity(int ch)', 1)[1].split('private void ObserveAutoWireChunk', 1)[0]
+for required in ('_decimators[ch].ClearCarry();', '_streamPairs[ch].Reset();', '_avgers[ch].Reset();',
+                 '_envelopes[ch].Reset();', '_measurements[ch].MarkDiscontinuity();', '_autoDeepSeamPending[ch] = true;'):
+    assert required in seam
+assert 'chunk = _streamPairs[ch].Process(chunk, _acquireMode);' in auto
+assert 'if (_autoGridIdentity[ch].HasValue) MarkAutoDiscontinuity(ch);' in scope
+assert '_autoGridIdentity[i] = default(DrainGridIdentity);' in scope
 assert 'else chunk = PullAutoRawSegment(_sources[ch], rawRequest, out wireStart);' in auto
 auto_reader = scope.split('internal static Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock TryReadPlanarAutoBlock(', 1)[1].split('internal static bool TryReadPlanarFitProbe(', 1)[0]
 assert 'if (byPlane == null) return null;' in auto_reader and '.ReadContiguous(count)' in auto_reader
