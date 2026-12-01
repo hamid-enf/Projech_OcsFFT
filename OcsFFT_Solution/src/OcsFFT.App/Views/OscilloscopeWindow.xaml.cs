@@ -8052,6 +8052,19 @@ namespace Enf.OcsFFT.App.Views
             return new EdgeStreamTrigger(level, edge, _trigCoupling, band, _trigStable, sampleRateHz);
         }
 
+        internal static void GetTriggerRawWindowSamples(int pre, int post, int decimation,
+            out int rawPre, out int rawPost)
+        {
+            if (pre < 0 || post < 1 || decimation < 1)
+                throw new ArgumentOutOfRangeException("pre", "Trigger pre/post samples and decimation are invalid.");
+            long expandedPre = (long)pre * decimation;
+            long expandedPost = (long)post * decimation;
+            if (expandedPre + expandedPost > int.MaxValue)
+                throw new ArgumentOutOfRangeException("pre", "Expanded trigger window is too large for indexed capture.");
+            rawPre = (int)expandedPre;
+            rawPost = (int)expandedPost;
+        }
+
         private bool CollectTriggeredWindows(int generation, ScopeTapProducer producer)
         {
             bool faulted = false;
@@ -8224,18 +8237,20 @@ namespace Enf.OcsFFT.App.Views
                         && triggerType < _userEditedTrigFamily.Length
                         && !_userEditedTrigFamily[triggerType];
                     long armStartTicks = probeNormalFit ? MonoClock.Ticks : 0L;
+                    int rawPre, rawPost;
+                    GetTriggerRawWindowSamples(_preSamples, _postSamples, capDecim, out rawPre, out rawPost);
                     RequireHealthyPlanarTriggerSources(_sources);
                     if (triggerType == 0 && advanced == null)
                     {
                         if (!TryCaptureMultiPlanarEdgeFast(
                             generation, armRev, triggerChannel, rawLevel, edge,
-                            _preSamples * capDecim, _postSamples * capDecim,
+                            rawPre, rawPost,
                             out result))
                         {
                             Interlocked.Increment(ref _pathTriggerEdgeFallback);
                             result = TriggeredAcquisition.CaptureMulti(
                                 _sources, triggerChannel, rawLevel, edge,
-                                _preSamples * capDecim, _postSamples * capDecim, 4096,
+                                rawPre, rawPost, 4096,
                                 delegate
                                 {
                                     if (_stopTriggered || generation != _triggerGeneration || armRev != Volatile.Read(ref _triggerArmRevision))
@@ -8256,7 +8271,7 @@ namespace Enf.OcsFFT.App.Views
                         Interlocked.Increment(ref _pathTriggerAdvanced);
                         result = TriggeredAcquisition.CaptureMultiAdvanced(
                             _sources, triggerChannel, advanced,
-                            _preSamples * capDecim, _postSamples * capDecim, 4096,
+                            rawPre, rawPost, 4096,
                             delegate
                             {
                                 if (_stopTriggered || generation != _triggerGeneration || armRev != System.Threading.Volatile.Read(ref _triggerArmRevision))
@@ -8275,7 +8290,7 @@ namespace Enf.OcsFFT.App.Views
                         && triggerChannel >= 0 && triggerChannel < _sources.Length && _sources[triggerChannel] != null)
                     {
                         triedNormalAutoFit = true;
-                        int probeCount = Math.Max(256, Math.Min(8192, (_preSamples + _postSamples) * capDecim));
+                        int probeCount = Math.Max(256, Math.Min(8192, rawPre + rawPost));
                         long probeWireStart;
                         double[] probeRaw = PullAutoRawSegment(_sources[triggerChannel],
                             probeCount, out probeWireStart);

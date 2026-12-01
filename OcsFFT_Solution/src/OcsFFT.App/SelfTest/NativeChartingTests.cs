@@ -105,6 +105,7 @@ namespace Enf.OcsFFT.App
             DirectDrainSourceIdentityContract();
             PlanarWarningIndependence();
             PlanarTriggerIngressHealth();
+            TriggerExpandedWindowBounds();
             PlanarRecorderVerdictEvidence();
             DirectPlanarStandaloneAndZeroAllocXy();
             PlanarFftTapDirectSnapshots();
@@ -147,6 +148,26 @@ namespace Enf.OcsFFT.App
             e.Estimated = false; e.ApproximateFile = false; e.TailRequired = true; e.TailObserved = false;
             ok &= Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarRecordVerdict(e).StartsWith("INCOMPLETE");
             CoreSelfTest.Check(ok, "planar record verdict considers rejected ingress, store gaps, unavailable evidence and STOP/EOS");
+        }
+
+        private static void TriggerExpandedWindowBounds()
+        {
+            int a, b;
+            Enf.OcsFFT.App.Views.OscilloscopeWindow.GetTriggerRawWindowSamples(100, 200, 4, out a, out b);
+            bool ok = a == 400 && b == 800;
+            Enf.OcsFFT.App.Views.OscilloscopeWindow.GetTriggerRawWindowSamples(0, int.MaxValue, 1, out a, out b);
+            ok &= a == 0 && b == int.MaxValue;
+            bool totalRejected = false, multiplyRejected = false, negativeRejected = false, postRejected = false;
+            try { Enf.OcsFFT.App.Views.OscilloscopeWindow.GetTriggerRawWindowSamples(int.MaxValue, 1, 1, out a, out b); }
+            catch (ArgumentOutOfRangeException) { totalRejected = true; }
+            try { Enf.OcsFFT.App.Views.OscilloscopeWindow.GetTriggerRawWindowSamples(1, int.MaxValue, int.MaxValue, out a, out b); }
+            catch (ArgumentOutOfRangeException) { multiplyRejected = true; }
+            try { Enf.OcsFFT.App.Views.OscilloscopeWindow.GetTriggerRawWindowSamples(-1, 1, 1, out a, out b); }
+            catch (ArgumentOutOfRangeException) { negativeRejected = true; }
+            try { Enf.OcsFFT.App.Views.OscilloscopeWindow.GetTriggerRawWindowSamples(0, 0, 1, out a, out b); }
+            catch (ArgumentOutOfRangeException) { postRejected = true; }
+            CoreSelfTest.Check(ok && totalRejected && multiplyRejected && negativeRejected && postRejected,
+                "trigger raw window expands without integer overflow before any capture path");
         }
 
         private static void PlanarTriggerIngressHealth()
