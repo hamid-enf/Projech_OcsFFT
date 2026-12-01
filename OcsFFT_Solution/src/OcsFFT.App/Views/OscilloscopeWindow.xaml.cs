@@ -8565,20 +8565,42 @@ namespace Enf.OcsFFT.App.Views
             }
             RequireHealthyPlanarTriggerIngress(session);
             RequirePlanarTriggerRate(captured.SampleRateHz, expectedRawRate);
-            var windows = new double[sources.Length][];
-            bool verified = !captured.Estimated && !_expertIndependentAdcTimers
-                && _runXferFamily == Enf.OcsFFT.Core.Signals.WireFamily.Raw;
+            result = ProjectPlanarAdvancedResult(session, byPlane, sources.Length, captured,
+                !_expertIndependentAdcTimers && _runXferFamily == Enf.OcsFFT.Core.Signals.WireFamily.Raw);
+            return true;
+        }
+
+        internal static TriggeredCaptureResult ProjectPlanarAdvancedResult(
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession session,
+            Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource[] byPlane, int scopeCount,
+            Enf.OcsFFT.Core.Acquisition.PlanarAdvancedTriggerCapture captured, bool allowVerified)
+        {
+            if (session == null || byPlane == null || byPlane.Length != session.PlaneCount
+                || captured == null || captured.WindowsByPlane == null
+                || captured.WindowsByPlane.Length != byPlane.Length || scopeCount < 1)
+                throw new ArgumentException("Incomplete planar advanced capture projection.");
+            var windows = new double[scopeCount][];
+            bool verified = allowVerified && !captured.Estimated;
+            int windowLength = -1;
             for (int p = 0; p < byPlane.Length; p++)
             {
-                windows[session.GetScopeChannelForPlane(p)] = captured.WindowsByPlane[p];
+                int ch = session.GetScopeChannelForPlane(p);
+                double[] planeWindow = captured.WindowsByPlane[p];
+                if (ch < 0 || ch >= scopeCount || windows[ch] != null || byPlane[p] == null
+                    || !object.ReferenceEquals(byPlane[p].Session, session) || byPlane[p].PlaneIndex != p
+                    || planeWindow == null || captured.TriggerIndexInWindow < 0
+                    || captured.TriggerIndexInWindow >= planeWindow.Length
+                    || (windowLength >= 0 && planeWindow.Length != windowLength))
+                    throw new InvalidOperationException("Planar advanced capture projection is misaligned or incomplete.");
+                windowLength = planeWindow.Length;
+                windows[ch] = planeWindow;
                 verified = verified && byPlane[p].WireIndexVerified;
             }
-            result = new TriggeredCaptureResult
+            return new TriggeredCaptureResult
             {
                 Windows = windows, Triggered = true, TriggerIndexInWindow = captured.TriggerIndexInWindow,
                 Examined = captured.Examined, TriggerAbsoluteIndex = captured.TriggerG, VerifiedWirePair = verified
             };
-            return true;
         }
 
         private bool TryCaptureMultiPlanarEdgeFast(

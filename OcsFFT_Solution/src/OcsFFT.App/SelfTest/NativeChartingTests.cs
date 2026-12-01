@@ -103,6 +103,7 @@ namespace Enf.OcsFFT.App
             MeasuredAuditInputs();
             PlanarFastMetricsFeedContract();
             DirectDrainSourceIdentityContract();
+            PlanarAdvancedProjectionAndDecimation();
             PlanarWarningIndependence();
             PlanarTriggerIngressHealth();
             PlanarRollingIngressFaultPolicy();
@@ -320,6 +321,45 @@ namespace Enf.OcsFFT.App
                     "planar advanced capture maps session planes, detects cursor skew and refuses foreign sources");
             }
             finally { other.Dispose(); first.Dispose(); device.Dispose(); }
+        }
+
+        private static void PlanarAdvancedProjectionAndDecimation()
+        {
+            var device = new TestPlanarFeedDevice();
+            var session = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(device,
+                Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, new[] { 0, 2 }, 65536, null,
+                new[] { "CH1", "CH3" });
+            try
+            {
+                var a = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+                var b = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(session, device, 1, "CH3", 1000);
+                var sources = new Enf.OcsFFT.Core.Signals.ISampleSource[] { a, null, b };
+                var planes = Enf.OcsFFT.App.Views.OscilloscopeWindow.MapAdvancedPlanarSources(sources, session);
+                device.Emit(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = 8, SampleRateHz = 1000,
+                    Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH3" },
+                    LinearMaps = new[] { Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16),
+                        Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { -4, -3, -2, -1, 0, 1, 2, 3 },
+                        new short[] { 10, 11, 12, 13, 14, 15, 16, 17 } }
+                });
+                var capture = Enf.OcsFFT.Core.Acquisition.PlanarAdvancedTriggerRunner.Capture(session, planes,
+                    new Enf.OcsFFT.Core.Signals.WindowTrigger(-0.5, 0.5, Enf.OcsFFT.Core.Signals.WindowEvent.Enter),
+                    0, -1, 2, 4, 1000, 3, delegate { return false; });
+                var raw = Enf.OcsFFT.App.Views.OscilloscopeWindow.ProjectPlanarAdvancedResult(session, planes, 3, capture, true);
+                var unverified = Enf.OcsFFT.App.Views.OscilloscopeWindow.ProjectPlanarAdvancedResult(session, planes, 3, capture, false);
+                var decimated = Enf.OcsFFT.Core.Signals.TriggeredDecimation.DecimateResult(raw, 2);
+                bool ok = raw.Triggered && raw.VerifiedWirePair && !unverified.VerifiedWirePair
+                    && raw.TriggerAbsoluteIndex == 4 && raw.TriggerIndexInWindow == 2 && raw.Examined == 5
+                    && raw.Windows[1] == null && decimated.Windows[1] == null
+                    && decimated.TriggerAbsoluteIndex == 4 && decimated.TriggerIndexInWindow == 1
+                    && decimated.Windows[0].Length == 3 && decimated.Windows[2].Length == 3
+                    && decimated.Windows[0][0] == -1.5 && decimated.Windows[0][1] == 0.5 && decimated.Windows[0][2] == 2.5
+                    && decimated.Windows[2][0] == 12.5 && decimated.Windows[2][1] == 14.5 && decimated.Windows[2][2] == 16.5;
+                CoreSelfTest.Check(ok, "planar advanced projection preserves sparse scope mapping, verification and raw-grid decimation origin");
+            }
+            finally { session.Dispose(); device.Dispose(); }
         }
 
         private static void RunningMeasurementExtremaOnly()

@@ -75,3 +75,5 @@ primitive جدید `TryCopyPlanarCaptureWindow` تا ۶۵٬۵۳۶ نمونه/pla
 در trigger پیشرفتهٔ AUTO نیز، پس از handoff موجود که خروج worker قبلی را پیش از sweep منتظر می‌ماند، اگر cursorهای planar هم‌تراز باشند scan از runner مستقیم استفاده می‌کند. sweep آزاد همچنان per-channel و قدیمی است؛ اگر cursorها پس از آن ناهم‌تراز باشند، alignment/capture قدیمی حفظ می‌شود، نه پرش بی‌صدای cursor. probe و segmented هم هنوز منتقل نشده‌اند. این wiring فقط ایستا بررسی شده و رفتار runtime handoff، تغییر mode، gap و هزینهٔ کپی هنوز نیاز به آزمون دارد.
 
 در مسیر پیشرفتهٔ متصل، overrun اسکن و eviction پنجرهٔ در انتظار دیگر gap قابل re-arm تلقی نمی‌شوند: run با خطای صریح متوقف می‌شود، چون رخداد trigger ممکن است از دست رفته باشد. اندیس تخمینی تحت سیاست strict نیز خطای توقف است، نه retry بی‌پایان؛ gap واقعی همچنان کاندید را رد و re-arm می‌کند. تست‌های C# این تفکیک اضافه شده‌اند ولی اجرا نشده‌اند.
+
+projection خروجی trigger پیشرفته به آرایهٔ channel اسکوپ با کنترل mapping و اندازه‌های برابر جدا شده و regression برای کانال‌های پراکندهٔ CH1/CH3، پرچم verification و decimation بعد از capture اضافه شده است. این تست C# هنوز اجرا نشده و به‌تنهایی معادل آزمون UI زنده نیست.
