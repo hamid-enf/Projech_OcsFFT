@@ -54,6 +54,7 @@ namespace Enf.OcsFFT.Core
             CheckSynchronizedTriggerReadEpochs();
             CheckPlanarCaptureWindowPrimitive();
             CheckPlanarAdvancedTriggerScanner();
+            CheckPlanarAdvancedTriggerParity();
             CheckMixedWidthPlanar();
             CheckNormalizedByteRecording();
             CheckPlanarConditioning();
@@ -1532,6 +1533,62 @@ namespace Enf.OcsFFT.Core
                     "bounded planar advanced trigger preserves estimated index provenance");
             }
             finally { estimateSession.Dispose(); estimateDevice.Dispose(); }
+        }
+
+        private static void CheckPlanarAdvancedTriggerParity()
+        {
+            short[] signal = { -4, -3, -2, -1, -2, -1, 0, 1, 2, 3, 4, 3, 2, 1, 0, -1, -2, -3 };
+            short[] companion = { 10, 10, 10, 10, 10, 10, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21 };
+            bool all = true;
+            foreach (int chunk in new[] { 2, 3, 5, 8 })
+            foreach (bool paired in new[] { false, true })
+            {
+                var device = new FrameTestDevice();
+                var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null,
+                    new[] { "CH1", "CH2" });
+                try
+                {
+                    var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+                    var b = new PlanarChannelStreamSource(session, device, 1, "CH2", 1000);
+                    device.Emit(new PlanarFrameGroup
+                    {
+                        FirstSampleIndex = 0, SampleCount = signal.Length, SampleRateHz = 1000,
+                        Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                        LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                        Int16Planes = new[] { signal, companion }
+                    });
+                    IStreamTrigger directTrigger = paired ? (IStreamTrigger)new PlanarPairedTestTrigger()
+                        : new WindowTrigger(-0.5, 0.5, WindowEvent.Enter);
+                    IStreamTrigger oldTrigger = paired ? (IStreamTrigger)new PlanarPairedTestTrigger()
+                        : new WindowTrigger(-0.5, 0.5, WindowEvent.Enter);
+                    var scanner = new PlanarAdvancedTriggerScanner(session, directTrigger, 0, paired ? 1 : -1,
+                        3, 4, 1000, -1, chunk);
+                    PlanarAdvancedTriggerStep status = PlanarAdvancedTriggerStep.Searching;
+                    for (int i = 0; i < signal.Length && status == PlanarAdvancedTriggerStep.Searching; i++)
+                        status = scanner.Step();
+                    long deadline = DateTime.UtcNow.Ticks + TimeSpan.FromSeconds(2).Ticks;
+                    var legacy = TriggeredAcquisition.CaptureMultiAdvanced(new ISampleSource[] { a, b }, 0,
+                        oldTrigger, 3, 4, chunk, delegate { return DateTime.UtcNow.Ticks > deadline; },
+                        paired ? 1 : -1, true);
+                    long expected = paired ? 7 : 6;
+                    bool ok = status == PlanarAdvancedTriggerStep.Captured && scanner.Capture != null
+                        && scanner.Capture.TriggerG == expected && scanner.Capture.TriggerIndexInWindow == 3
+                        && scanner.Capture.Examined == expected + 1 && scanner.CursorG == expected + 4
+                        && legacy.Triggered && legacy.TriggerAbsoluteIndex == expected
+                        && legacy.TriggerIndexInWindow == 3 && legacy.Examined == expected + 1;
+                    if (ok)
+                    {
+                        for (int i = 0; i < 7; i++)
+                            ok &= scanner.Capture.WindowsByPlane[0][i] == signal[(int)expected - 3 + i]
+                                && scanner.Capture.WindowsByPlane[1][i] == companion[(int)expected - 3 + i]
+                                && scanner.Capture.WindowsByPlane[0][i] == legacy.Windows[0][i]
+                                && scanner.Capture.WindowsByPlane[1][i] == legacy.Windows[1][i];
+                    }
+                    all &= ok;
+                }
+                finally { session.Dispose(); device.Dispose(); }
+            }
+            SelfTestHost.Check(all, "bounded planar advanced and paired scans match legacy and hand-indexed windows across chunk sizes");
         }
 
         private static void CheckPlanarCaptureWindowPrimitive()
