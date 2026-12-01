@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / OscilloscopeWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Phase 4 analog instrument, stage 2: a real scope front-end.
@@ -459,7 +459,6 @@ namespace Enf.OcsFFT.App.Views
         private double[] _planarXyOutXScratch;
         private double[] _planarXyOutYScratch;
         private long _planarIngestedSamplesCounted;
-        private long _planarLastPublishedForPullGen = -1L;
         private string _planarLastDeclineReason;
         private long _planarBuildLastMsBits;
         private long _planarBuildMaxMsBits;
@@ -6646,7 +6645,6 @@ namespace Enf.OcsFFT.App.Views
             ResetDirectPlanarScopeLogger(-1L);
             _planarPersistCursorsG = null;
             _planarIngestedSamplesCounted = 0L;
-            _planarLastPublishedForPullGen = -1L;
             if (_runPlanarFftTap != null)
                 ScopeTapHub.AttachPlanarFftTap(_runPlanarFftTap, ScopeTapHub.Current.RunId, IsPlanarFftEligibleNow());
             else
