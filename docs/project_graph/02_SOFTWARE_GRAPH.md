@@ -12,7 +12,7 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 
 | Assembly | Output | Targets | Lang | C# files | C# lines | XAML | Public types |
 |---|---|---|---|---:|---:|---:|---:|
-| OcsFFT.App | WinExe | net10.0-windows | latest | 122 | 150,098 | 53 | 140 |
+| OcsFFT.App | WinExe | net10.0-windows | latest | 122 | 150,089 | 53 | 140 |
 | OcsFFT.Charting | Library | net10.0-windows | latest | 18 | 6,316 | 2 | 22 |
 | OcsFFT.Charting.Native | Library | net10.0-windows | latest | 43 | 12,095 | 0 | 106 |
 | OcsFFT.Core | Library | net10.0 | latest | 610 | 272,055 | 0 | 1975 |
@@ -85,7 +85,7 @@ One row per source folder, so a change can be located before it is made.
 | Robotics | 2 | 863 | 3 |
 | SelfTest | 1 | 4,084 | 1 |
 | Services | 11 | 4,696 | 26 |
-| Views | 74 | 120,729 | 84 |
+| Views | 74 | 120,720 | 84 |
 
 ### OcsFFT.Charting
 

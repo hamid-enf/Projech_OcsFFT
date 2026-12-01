@@ -2,8 +2,8 @@
 // CwtAnalysis (mirror-verified). The demo is a 500 Hz -> 8 kHz linear
 // chirp over 16384 samples at 48 kS/s (0.341 s) — INSIDE the map's
 // span (the 6-octave/4-voice scale set maps 213 Hz .. 11.5 kHz at
-// 48 kS/s). Loaded captures analyze their first 32768 samples (the
-// R40 FFT correlation, one-shot on a worker). The display is honest
+// 48 kS/s). Large loaded captures are reduced to an overview before
+// the FFT correlation runs on a worker. The display is honest
 // about its axes: the y rows are log-spaced in frequency, so the axis
 // shows the ROW INDEX (row 0 at the bottom = the coarsest scale = the
 // lowest map frequency) and the measure line carries the map.
@@ -24,14 +24,12 @@ namespace Enf.OcsFFT.App.Views
     {
         private const double DemoFs = 48000.0;
         private const int DemoN = 16384;
-        private const int MaxSamples = 32768;
         private const long MaxSamples8G = 8000000000L;
         private const int PreviewSamples = 250000; // 8G smart preview
 
         private double[] _demoSamples;
         private CaptureData _loadedCapture;
         private string _loadedFileName;
-        private string _loadedFilePath;
         private bool _analyzing;   // S14-07: the re-entrancy gate
 
         public ScalogramWindow()
@@ -56,8 +54,10 @@ namespace Enf.OcsFFT.App.Views
             _demoSamples = new double[DemoN];
             for (int i = 0; i < DemoN; i++)
             {
-                double f = 500.0 + (8000.0 - 500.0) * i / (double)DemoN;
-                _demoSamples[i] = Math.Sin(2.0 * Math.PI * f * i / DemoFs);
+                double t = i / DemoFs;
+                double duration = DemoN / DemoFs;
+                double phase = 2.0 * Math.PI * (500.0 * t + 0.5 * (8000.0 - 500.0) * t * t / duration);
+                _demoSamples[i] = Math.Sin(phase);
             }
             HintText.Text = "Demo source (declared): 500 Hz -> 8 kHz linear "
                 + "chirp, " + DemoN.ToString("N0", CultureInfo.InvariantCulture)
@@ -85,7 +85,6 @@ namespace Enf.OcsFFT.App.Views
             }
             _demoSamples = null;
             _loadedFileName = System.IO.Path.GetFileName(dialog.FileName);
-            _loadedFilePath = dialog.FileName;
             HintText.Text = "File: " + _loadedFileName
                 + "  ·  " + _loadedCapture.Samples.Length.ToString("N0",
                     CultureInfo.InvariantCulture)
@@ -99,8 +98,6 @@ namespace Enf.OcsFFT.App.Views
             double[] samples;
             double fs;
             string source;
-            // 8G smart: try to acquire real inputs first (Live Tap / Board), then file, then demo
-            // Smart input chain: file > demo, but if user wants live, they press Demo then select source via combo (future: combo like EyeJitterWindow)
             if (_loadedCapture != null && _loadedCapture.Samples != null
                 && _loadedCapture.Samples.Length > 0)
             {
@@ -119,7 +116,7 @@ namespace Enf.OcsFFT.App.Views
             }
             else
             {
-                HintText.Text = "Pick a source first: Demo chirp or Open .enfcap… (8G ready — supports Live Tap / Port H via EyeJitterWindow tap hub)";
+                HintText.Text = "Pick a source first: Demo chirp or Open .enfcap…";
                 return;
             }
             int octaves, voices;
@@ -151,13 +148,9 @@ namespace Enf.OcsFFT.App.Views
                 string note8G = "";
                 try
                 {
-                    // PRO COMPLETION: tiled 8G for >1M (MemoryMappedFile), else smart
-                    if (run.Length > 1000000 && !string.IsNullOrEmpty(_loadedFilePath) && System.IO.File.Exists(_loadedFilePath)) { var tiled = CwtTiledProcessor.AnalyzeTiled(_loadedFilePath, fsRun, oct, voc, p => {}); if (tiled != null) { result = tiled; note8G = "TILED 8G 256k MMF"; } }
-                    WaveletKind kind = WaveletKind.Morlet;
-                    try { var wc = this.FindName("WaveletCombo") as System.Windows.Controls.ComboBox; if (wc != null && wc.SelectedIndex==1) kind = WaveletKind.Paul; else if (wc != null && wc.SelectedIndex==2) kind = WaveletKind.Dog2; } catch {}
-                    if (kind != WaveletKind.Morlet) { var pro = CwtProMarketAnalyzer.AnalyzePro(run, fsRun, oct, voc, kind); result = pro.ToCwtResult(); note8G = "PRO " + kind.ToString(); }
-                    else if (run.LongLength > PreviewSamples) result = Cwt8GAnalyzer.AnalyzeSmart(run, fsRun, oct, voc, out note8G);
-                    else result = CwtAnalysis.Analyze(run, fsRun, oct, voc);
+                    // A capture file is not a headerless stream of doubles; use the
+                    // already decoded samples, and keep the returned rate and width.
+                    result = Cwt8GAnalyzer.AnalyzeSmart(run, fsRun, oct, voc, out note8G);
                 }
                 catch (Exception ex)
                 {
@@ -173,18 +166,20 @@ namespace Enf.OcsFFT.App.Views
                         return;
                     }
                     if (!string.IsNullOrEmpty(note8G)) src += " [" + note8G + "]";
-                    Render(result, fsRun, run.Length, src);
+                    Render(result, src);
                 });
             });
         }
 
-        private void Render(CwtResult r, double fs, int n, string source)
+        private void Render(CwtResult r, string source)
         {
+            double fs = r.SampleRateHz;
+            int n = r.MagnitudeSq.GetLength(1);
             int scales = r.ScaleSamples.Length;
             // reversed rows: row 0 (bottom) = the COARSEST scale = the
             // lowest map frequency — the STFT's DC-at-the-bottom orientation
             var z = new double[scales, n];
-            double max = 0;
+            double max = double.NegativeInfinity;
             for (int m = 0; m < scales; m++)
             {
                 int row = scales - 1 - m;
@@ -213,10 +208,6 @@ namespace Enf.OcsFFT.App.Views
             HeatChart.SetData(z, 0.0, 1.0 / fs, 0.0, 1.0);
             HeatChart.SetColorRange(max - 70.0, Math.Max(max, max - 70.0 + 1.0));
             HeatChart.SetAxisRanges(0.0, n / fs, 0.0, scales);
-            // PRO colormap from ComboBox
-            try { var cmap = (ColormapCombo?.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Content?.ToString() ?? "viridis"; var css = ScalogramProExport.ColormapCss(cmap); HintText.Text += " | cmap " + cmap; } catch {}
-            // PRO log freq axis
-            try { bool log = LogAxisCheck?.IsChecked == true; if (log) { var logF = ScalogramProExport.FrequencyAxisLog(r); MeasureText.Text += " | log freq"; } } catch {}
             HeatChart.SetAxisTitles("time (s)", "scale row (0 = coarsest, lowest f)");
             // 8G international: ridge overlay ready (Cwt8GAnalyzer.RidgeFrequencyHz) — engineers can read instantaneous frequency
             HeatChart.ShowLegend(true);
@@ -253,8 +244,8 @@ namespace Enf.OcsFFT.App.Views
                     CultureInfo.InvariantCulture)).Append(" at the coarsest — edge readings there are untrustworthy)");
             sb.Append("  |  ").Append(source);
             MeasureText.Text = sb.ToString();
-            HintText.Text = "Scalogram done — the chirp's ridge sweeps upward "
-                + "through the rows (frequency = 6·fs/(2π·a) per row, the "
+            HintText.Text = "Scalogram done — "
+                + "frequency = 6·fs/(2π·a) per row (the "
                 + "measure line carries both ends). The magnitudes are "
                 + "L1-normalized |W|² (the 1/a in the kernel — equal-amplitude "
                 + "tones read equal across scales); the dark edge wedges are "

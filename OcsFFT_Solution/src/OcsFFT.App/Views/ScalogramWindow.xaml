@@ -14,11 +14,8 @@
          (reversed — row 0 at the bottom is the COARSEST scale = the
          LOWEST map frequency), the rows are log-spaced in frequency —
          the per-row map frequencies ride the measure line, never a
-         faked linear axis. The magnitudes are UN-normalized |W|^2 in
-         relative dB (the view half — the ridge positions, which the
-         per-row normalization would not move, are what the view is
-         for). Loaded captures analyze their first 32768 samples (the
-         one-shot direct correlation is O(N*K)). -->
+         faked linear axis. Magnitudes are L1-normalized |W|^2 in
+         relative dB. Large captures use a reduced overview. -->
     <DockPanel>
         <Grid DockPanel.Dock="Top" Margin="10,10,10,4">
             <StackPanel Orientation="Horizontal">
@@ -28,11 +25,6 @@
                 <TextBox x:Name="OctavesBox" Width="36" Text="6" />
                 <TextBlock Text="voices:" Margin="10,0,6,0" VerticalAlignment="Center" />
                 <TextBox x:Name="VoicesBox" Width="36" Text="4" />
-                <TextBlock Text="wavelet:" Margin="10,0,6,0" VerticalAlignment="Center" />
-                <ComboBox x:Name="WaveletCombo" Width="90" SelectedIndex="0"><ComboBoxItem Content="Morlet"/><ComboBoxItem Content="Paul"/><ComboBoxItem Content="DOG2"/></ComboBox>
-                <TextBlock Text="cmap:" Margin="10,0,6,0" VerticalAlignment="Center" />
-                <ComboBox x:Name="ColormapCombo" Width="90" SelectedIndex="0"><ComboBoxItem Content="viridis"/><ComboBoxItem Content="inferno"/><ComboBoxItem Content="magma"/><ComboBoxItem Content="jet"/></ComboBox>
-                <CheckBox x:Name="LogAxisCheck" Content="log freq" IsChecked="True" Margin="8,0,0,0" VerticalAlignment="Center" />
                 <Button x:Name="AnalyzeButton" Content="Analyze" MinWidth="88" Margin="14,0,0,0"
                         Click="OnAnalyze" IsDefault="True" />
                 <CheckBox x:Name="ScaloTwinCheck" Content="Offline Twin" IsChecked="True" Margin="12,0,0,0" VerticalAlignment="Center" />
