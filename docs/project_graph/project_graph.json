@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 900,
       "text_files": 890,
-      "lines": 490762,
+      "lines": 490779,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1723,
       "text_files": 1722,
-      "lines": 353440,
+      "lines": 353442,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -8670,7 +8670,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 2,
-        "cs_lines": 1863,
+        "cs_lines": 1880,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [],
@@ -8680,7 +8680,7 @@
         "files": [
           {
             "path": "OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/Program.cs",
-            "lines": 60,
+            "lines": 61,
             "namespace": "",
             "public_types": [
               "Program"
@@ -8688,7 +8688,7 @@
           },
           {
             "path": "OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/ScopeRollingWindowIntegration.cs",
-            "lines": 1803,
+            "lines": 1819,
             "namespace": "",
             "public_types": [
               "ScopeRollingWindowIntegration"
@@ -12145,7 +12145,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App.Planar.Tests",
         "cs_files": 2,
-        "cs_lines": 1863,
+        "cs_lines": 1880,
         "lang_version": [],
         "output_type": "Exe",
         "path": "OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/OcsFFT.App.Planar.Tests.csproj",
@@ -13453,5 +13453,5 @@
     "nodes": 144,
     "edges": 158
   },
-  "content_hash": "77cb993e39c566477def84e672216aa88213032762b0dc648eed1485a1cc8b07"
+  "content_hash": "6ba8ed2dd6bb281c0ef390aee5210e09155ad77a6237b68fcef7676964b34799"
 }

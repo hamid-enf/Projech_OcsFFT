@@ -141,6 +141,8 @@ pump = scope.split('internal static int PumpPlanarRollingBlocks(', 1)[1].split('
 assert 'int request = Math.Min(slice, Math.Min(budget - consumed, available));' in pump
 assert 'reader.Read(request)' in pump and 'if (request < slice) break;' in pump
 assert 'planes[0].BufferedCount >= slice' not in pump
+focused_runner = Path('OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/Program.cs').read_text(encoding='utf-8-sig')
+assert '"PlanarRollingShortTail"' in focused_runner
 print('PASS rolling geometry uses input grid, bounded budget and short-tail service (static wiring only)')
 
 

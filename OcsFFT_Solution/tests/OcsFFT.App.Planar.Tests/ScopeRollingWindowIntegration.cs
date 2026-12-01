@@ -95,7 +95,8 @@ internal static class ScopeRollingWindowIntegration
         RunTickMathVariables("t + 0*lp(CH1, 1)", true, true);
         RunMirrorGeometryHistory();
         RunDerivedClockOwnership();
-        foreach (AcquireMode mode in new[] { AcquireMode.Sample, AcquireMode.HighRes })
+        foreach (AcquireMode mode in new[] { AcquireMode.Sample, AcquireMode.PeakDetect,
+            AcquireMode.HighRes, AcquireMode.Average, AcquireMode.Envelope })
         {
             RunTickShortTail(mode, false);
             RunTickShortTail(mode, true);
@@ -1177,9 +1178,24 @@ internal static class ScopeRollingWindowIntegration
                 cursor += count;
                 eachTick &= a.EmitWireIndex == cursor && b.EmitWireIndex == cursor;
             }
-            double[] expected = mode == AcquireMode.HighRes
-                ? new[] { 2.5, gap ? 11.5 : 8.5 }
-                : new[] { 1.0, 4.0, gap ? 10.0 : 7.0, gap ? 13.0 : 10.0 };
+            // Independent scalar oracle over the four raw-group means.
+            double[] groups = { 1.0, 4.0, gap ? 10.0 : 7.0, gap ? 13.0 : 10.0 };
+            double[] expected;
+            if (mode == AcquireMode.HighRes)
+                expected = new[] { 2.5, gap ? 11.5 : 8.5 };
+            else if (mode == AcquireMode.Average)
+            {
+                expected = new double[4]; double ema = 0;
+                for (int i = 0; i < groups.Length; i++)
+                {
+                    if (i == 0 || (gap && i == 2)) ema = groups[i];
+                    else ema += 2.0 / 17.0 * (groups[i] - ema);
+                    expected[i] = ema;
+                }
+            }
+            else if (mode == AcquireMode.Envelope)
+                expected = new[] { 1.0, 4.0, gap ? 10.0 : 1.0, gap ? 13.0 : 10.0 };
+            else expected = groups;  // PeakDetect pairs are already increasing.
             var deep = Get<ScopeAcquisition.DeepRing[]>(window, "_deepBuffer");
             double[] d0 = deep[0].ToArray(), d2 = deep[2].ToArray();
             bool samples = d0.Length == expected.Length && d2.Length == expected.Length;
