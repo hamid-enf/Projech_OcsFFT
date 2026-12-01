@@ -32,7 +32,11 @@ ENF_EXPORT int enf_acq_fold_i8_blocks64(
     uint64_t *outSumSq,
     int32_t dstOffset)
 {
-    if (!src || !outMin || !outMax || !outSum || !outSumSq || blockCount < 0)
+    /* The caller must supply arrays large enough for the requested ranges.
+       Reject signed offset and destination-index overflow before pointer math. */
+    if (!src || !outMin || !outMax || !outSum || !outSumSq || blockCount < 0
+        || srcOffset < 0 || dstOffset < 0
+        || (blockCount > 0 && dstOffset > INT32_MAX - (blockCount - 1)))
         return -1;
 
     const int8_t *p = src + srcOffset;
@@ -70,7 +74,11 @@ ENF_EXPORT int enf_acq_fold_i16_blocks64(
     uint64_t *outSumSq,
     int32_t dstOffset)
 {
-    if (!src || !outMin || !outMax || !outSum || !outSumSq || blockCount < 0)
+    /* The caller must supply arrays large enough for the requested ranges.
+       Reject signed offset and destination-index overflow before pointer math. */
+    if (!src || !outMin || !outMax || !outSum || !outSumSq || blockCount < 0
+        || srcOffset < 0 || dstOffset < 0
+        || (blockCount > 0 && dstOffset > INT32_MAX - (blockCount - 1)))
         return -1;
 
     const int16_t *p = src + srcOffset;

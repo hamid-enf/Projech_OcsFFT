@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 892,
       "text_files": 882,
-      "lines": 483736,
+      "lines": 483747,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -108,14 +108,14 @@
     {
       "id": "vendor",
       "label": "Bundled native libraries (CMSIS-DSP, CMSIS-Core, AcqKernel)",
-      "files": 753,
-      "text_files": 749,
-      "lines": 361717,
+      "files": 754,
+      "text_files": 750,
+      "lines": 361785,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "c",
-          "files": 647
+          "files": 648
         },
         {
           "ext": "h",
@@ -2002,7 +2002,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 610,
-        "cs_lines": 272092,
+        "cs_lines": 272103,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2045,7 +2045,7 @@
         "files": [
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/AcqKernelNative.cs",
-            "lines": 125,
+            "lines": 136,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "AcqKernelNative"
@@ -11267,7 +11267,7 @@
     "vendored": [
       {
         "name": "AcqKernel",
-        "files": 2
+        "files": 3
       },
       {
         "name": "CMSIS-Core",
@@ -12000,7 +12000,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 610,
-        "cs_lines": 272092,
+        "cs_lines": 272103,
         "lang_version": [
           "latest"
         ],
@@ -12068,7 +12068,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Acquisition",
         "files": 14,
-        "lines": 9329,
+        "lines": 9340,
         "public_types": 30
       },
       {
@@ -13324,9 +13324,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4070,
+    "tracked_files": 4071,
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "a6b82bb128278ab4e4d5989c900871eb817189dc2878ea650c1a406c71f443da"
+  "content_hash": "402f838c554d3644f356a4b75b78053359f594a8536e5f63987f9d7341c5157b"
 }

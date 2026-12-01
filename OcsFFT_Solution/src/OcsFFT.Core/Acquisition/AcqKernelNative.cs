@@ -88,6 +88,21 @@ namespace Enf.OcsFFT.Core.Acquisition
             get { return _probeStatus; }
         }
 
+        // Native code receives pointers, not managed array lengths. Validate
+        // all ranges before crossing the interop boundary, using long to avoid
+        // overflow in offset + 64 * blockCount.
+        private static bool ValidBuffers(int sourceLength, int srcOffset, int blockCount,
+            short[] outMin, short[] outMax, long[] outSum, ulong[] outSumSq, int dstOffset)
+        {
+            if (srcOffset < 0 || dstOffset < 0 || blockCount <= 0 || outMin == null
+                || outMax == null || outSum == null || outSumSq == null) return false;
+            long sourceEnd = (long)srcOffset + 64L * blockCount;
+            long destinationEnd = (long)dstOffset + blockCount;
+            return sourceEnd <= sourceLength && destinationEnd <= outMin.Length
+                && destinationEnd <= outMax.Length && destinationEnd <= outSum.Length
+                && destinationEnd <= outSumSq.Length;
+        }
+
         public static bool TryFoldInt8Blocks64(
             sbyte[] src,
             int srcOffset,
@@ -98,10 +113,8 @@ namespace Enf.OcsFFT.Core.Acquisition
             ulong[] outSumSq,
             int dstOffset)
         {
-            if (!_available || blockCount <= 0)
-            {
-                return false;
-            }
+            if (!_available || src == null || !ValidBuffers(src.Length, srcOffset, blockCount,
+                outMin, outMax, outSum, outSumSq, dstOffset)) return false;
             return enf_acq_fold_i8_blocks64(src, srcOffset, blockCount, outMin, outMax, outSum, outSumSq, dstOffset) == 0;
         }
 
@@ -115,10 +128,8 @@ namespace Enf.OcsFFT.Core.Acquisition
             ulong[] outSumSq,
             int dstOffset)
         {
-            if (!_available || blockCount <= 0)
-            {
-                return false;
-            }
+            if (!_available || src == null || !ValidBuffers(src.Length, srcOffset, blockCount,
+                outMin, outMax, outSum, outSumSq, dstOffset)) return false;
             return enf_acq_fold_i16_blocks64(src, srcOffset, blockCount, outMin, outMax, outSum, outSumSq, dstOffset) == 0;
         }
     }

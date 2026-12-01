@@ -209,11 +209,11 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (610 files, 272,092 lines)
+### OcsFFT.Core (610 files, 272,103 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
-| OcsFFT.Core/Acquisition/AcqKernelNative.cs | 125 | AcqKernelNative |
+| OcsFFT.Core/Acquisition/AcqKernelNative.cs | 136 | AcqKernelNative |
 | OcsFFT.Core/Acquisition/FastWindowMetrics.cs | 110 | FastWindowMetrics |
 | OcsFFT.Core/Acquisition/GapLedger.cs | 283 | GapInterval, GapLedger, GapLedgerSnapshot |
 | OcsFFT.Core/Acquisition/PlanarAcquisitionContracts.cs | 295 | ChannelLinearMap, IPlanarAcquisitionDevice, PlanarFrameEventArgs, PlanarFrameGroup, PlanarStoreSnapshot, SampleCodeFormat |
@@ -933,7 +933,7 @@ Its documentation set:
 
 | SDK | Tracked files |
 |---|---:|
-| AcqKernel | 2 |
+| AcqKernel | 3 |
 | CMSIS-Core | 46 |
 | CMSIS-DSP | 705 |
 
