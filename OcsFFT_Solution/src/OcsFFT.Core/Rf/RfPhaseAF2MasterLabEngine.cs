@@ -136,13 +136,15 @@ namespace Enf.OcsFFT.Core.Rf
             if (val <= 0) return E12[0];
             double exp = Math.Floor(Math.Log10(val));
             double norm = val / Math.Pow(10.0, exp);
-            if (norm >= 9.5) { norm = 1.0; exp += 1; }
-            double best = E12[0], bestErr = 999.0;
+            double best = E12[0], bestErr = double.PositiveInfinity;
             for (int i = 0; i < E12.Length; i++)
             {
-                double d = Math.Abs(norm - E12[i]);
+                double d = Math.Abs(Math.Log(norm / E12[i]));
                 if (d < bestErr) { bestErr = d; best = E12[i]; }
             }
+            // The next decade's 1.0 is a candidate too; E-series values are
+            // compared by relative (logarithmic) distance, not absolute error.
+            if (Math.Abs(Math.Log(norm / 10.0)) < bestErr) best = 10.0;
             return best * Math.Pow(10.0, exp);
         }
 

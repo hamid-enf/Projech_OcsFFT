@@ -54,6 +54,17 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(detector.DetectorOutMv[26] - 156.63203463) < 1e-5,
                 "RF-79: fixed detector points bracket the square-law to linear transition");
 
+            var e12Low = RfPhaseAF2MasterLabEngine.RunSmdE24AndTouchstoneSoltAf2(9.0, 0.95, null);
+            var e12High = RfPhaseAF2MasterLabEngine.RunSmdE24AndTouchstoneSoltAf2(9.2, 1.10, null);
+            var e12Next = RfPhaseAF2MasterLabEngine.RunSmdE24AndTouchstoneSoltAf2(92.0, 9.9, null);
+            SelfTestHost.Check(Math.Abs(e12Low.SnappedInductorNh - 8.2) < 1e-10
+                && Math.Abs(e12Low.SnappedCapPf - 1.0) < 1e-10
+                && Math.Abs(e12High.SnappedInductorNh - 10.0) < 1e-10
+                && Math.Abs(e12High.SnappedCapPf - 1.2) < 1e-10
+                && Math.Abs(e12Next.SnappedInductorNh - 100.0) < 1e-10
+                && Math.Abs(e12Next.SnappedCapPf - 10.0) < 1e-10,
+                "RF-20: E12 selection uses relative distance across decade boundaries");
+
             var load = new Complex(25.0, -30.0);
             var smith = RfAdvancedLabEngine.ComputeInteractiveSmithTrajectory(load, 50.0, 2.4e9,
                 new[] { new SmithStepSpec { Kind = SmithElementKind.SeriesC, Value = 1e-12 } });

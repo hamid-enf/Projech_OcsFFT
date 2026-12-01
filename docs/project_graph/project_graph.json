@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 893,
       "text_files": 883,
-      "lines": 484288,
+      "lines": 484301,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -2002,7 +2002,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 611,
-        "cs_lines": 272529,
+        "cs_lines": 272542,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -4239,7 +4239,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/RfPhaseAF2MasterLabEngine.cs",
-            "lines": 242,
+            "lines": 244,
             "namespace": "Enf.OcsFFT.Core.Rf",
             "public_types": [
               "FdtdMatrixAndCommsCompareAf2Result",
@@ -5343,7 +5343,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/RfAuditRegressionTests.cs",
-            "lines": 101,
+            "lines": 112,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "RfAuditRegressionTests"
@@ -12012,7 +12012,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 611,
-        "cs_lines": 272529,
+        "cs_lines": 272542,
         "lang_version": [
           "latest"
         ],
@@ -12216,7 +12216,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Rf",
         "files": 26,
-        "lines": 13247,
+        "lines": 13249,
         "public_types": 161
       },
       {
@@ -12232,7 +12232,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 74169,
+        "lines": 74180,
         "public_types": 276
       },
       {
@@ -13340,5 +13340,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "2a91948294ceff303c299198c8f7451cf6e11a01d804db604878ab3b9f3a7ca9"
+  "content_hash": "827660f15c7c4eb8211d06a11624faba912e701e57c0490d77fa3671fe6173d5"
 }
