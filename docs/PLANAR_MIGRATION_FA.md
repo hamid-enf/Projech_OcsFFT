@@ -1,5 +1,10 @@
 # مهاجرت سراسری به معماری Planar/SIMD (۱ S/s تا چند GS/s)
 
+> **تصحیح وضعیت جاری:** متن و درصدهای مراحل زیر تاریخی‌اند، نه گواه اتمام مهاجرت.
+> پردازش مستقیم فقط در شرایط خاص فعال است؛ `ProcessAcquiredChunk`، trigger و اجزای سازگاری هنوز فعال‌اند.
+> معیار «هیچ فراخوانی `ProcessAcquiredChunk` در همهٔ حالت‌ها» هنوز برقرار نیست. برای شواهد و مرزها
+> [حسابرسی معماری جاری](PLANAR_ARCHITECTURE_AUDIT_FA.md) را ببینید. هیچ نرخ GS/s با سخت‌افزار تأیید نشده است.
+
 نویسنده: عامل — ۲۰۲۶-۱۱-۲۷ · مرجع: `Report2.txt` (R21/R23)، `docs/PLANAR_ACQUISITION_READINESS.md`، `docs/FRAME_V2_CONTRACT.md`، `docs/ACQUISITION_HANDOFF_FA.md`
 
 این سند نقشۀ سراسری است. هیچ‌کدام از فازهایش build/run نشده؛ مرجع نهایی bench ویندوز است (CI از کار افتاده است و ادعای سبزی مطرح نیست). هر فاز پشت یک kill-switch و پشت گیت bench است.

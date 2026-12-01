@@ -3,8 +3,10 @@
 > **به‌روزرسانی وضعیت جاری مخزن:** پس از پاک‌سازی کامل چندمرحله‌ای روی شاخهٔ جاری،
 > مسیر آزمایشی `ENF2` (پنجرهٔ آزمایشی، سرور مصنوعی `Enf2SyntheticPeer` و کدهای `enf_frame_v2` در فیرمور)،
 > پمپ قدیمی `DeviceStreamSource` / `StreamPump` و کتابخانهٔ `SciChart` به‌طور کامل از مخزن حذف شده‌اند.
-> مسیر زنده و واحد دریافت در محصول اکنون **`PlanarLiveSession` + `PlanarAcquisitionStore` + `PlanarChannelStreamSource`**
-> بر بستر `EnfDevice` (`ENF-CTL` / `ENF-STREAM`) است و کل نمودارها با موتور بومی WPF / `WriteableBitmap` رندر می‌شوند.
+> مسیر ورودی برد اسکوپ اصلی از **`PlanarLiveSession` + `PlanarAcquisitionStore` + `PlanarChannelStreamSource`**
+> بر بستر `EnfDevice` استفاده می‌کند؛ این به معنی حذف تمام پردازش قدیمی یا غالب بودن مسیر مستقیم در همهٔ حالت‌ها نیست.
+> drain مستقیم فقط تحت شرایط محدود RAW فعال است؛ پردازش سازگاری، trigger و مصرف‌کننده‌های قدیمی هنوز وجود دارند.
+> بررسی و اصلاح ادعاهای قبلی: [PLANAR_ARCHITECTURE_AUDIT_FA.md](PLANAR_ARCHITECTURE_AUDIT_FA.md).
 > متن زیر برای ثبت شواهد تاریخی لاگ برد در commit `60b2697` و ارزیابی `42d4869` نگه‌داری شده است؛ تأیید نهایی نرخ واقعی ۳ MS/s روی ویندوز `.NET 10` و سخت‌افزار همچنان نیازمند تست روی برد است.
 
 این سند وضعیت کد در `42d4869` و لاگ بردی است که مالک در commit `60b2697`

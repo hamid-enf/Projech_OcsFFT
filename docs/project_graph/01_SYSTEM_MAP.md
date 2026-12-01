@@ -52,11 +52,11 @@ PlanarAcquisitionStore; see [the acquisition handoff](../ACQUISITION_HANDOFF_FA.
 | Bundled native libraries (CMSIS-DSP, CMSIS-Core, AcqKernel) | 754 | 361,785 | c x648, h x99, (none) x2, md x2 |
 | Verification tooling (Python + probes) | 1,721 | 353,200 | py x1054, cs x417, md x110, csproj x64 |
 | Python capture SDK | 5 | 1,544 | py x4, md x1 |
-| Engineering documentation | 454 | 119,128 | md x380, log x46, png x11, svg x5 |
+| Engineering documentation | 455 | 119,160 | md x381, log x46, png x11, svg x5 |
 | Continuous integration | 1 | 283 | yml x1 |
 | Repository root | 51 | 60,734 | txt x32, zip x7, (none) x3, md x3 |
 
-**Total tracked files: 4,072.**
+**Total tracked files: 4,073.**
 
 > Line counts exclude the 10 files this generator writes into
 > `docs/project_graph/`. A map that measures its own output never
