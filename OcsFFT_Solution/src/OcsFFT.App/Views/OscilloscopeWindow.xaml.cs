@@ -5934,6 +5934,33 @@ namespace Enf.OcsFFT.App.Views
             return new Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader(session, byPlane, expectedRawRate).Read(count);
         }
 
+        // A normal-mode fit probe consumes a contiguous block from every
+        // planar cursor, even though fitting only inspects the trigger plane.
+        // Never sew across a gap or conceal a retention overrun.
+        internal static bool TryReadPlanarFitProbe(ISampleSource[] sources,
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession session, int triggerChannel,
+            int count, double expectedRawRate, out double[] samples)
+        {
+            samples = null;
+            var byPlane = MapAdvancedPlanarSources(sources, session);
+            if (byPlane == null) return false;
+            if (triggerChannel < 0 || triggerChannel >= sources.Length || sources[triggerChannel] == null)
+                throw new InvalidOperationException("Planar fit probe trigger channel is unavailable.");
+            var block = new Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader(session, byPlane, expectedRawRate).Read(count);
+            if (block.Overflowed)
+                throw new InvalidOperationException("Planar fit probe stopped: retained samples were overrun.");
+            if (block.Estimated && !TriggeredAcquisition.AllowApproximateTrigger)
+                throw new InvalidOperationException("Planar fit probe stopped: strict index policy rejects estimated indices.");
+            var source = (Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource)sources[triggerChannel];
+            samples = block.Planes[source.PlaneIndex];
+            return true;
+        }
+
+        internal static bool ShouldProbeNormalFit(bool enabled, bool deadlineReached, TriggeredCaptureResult result)
+        {
+            return enabled && deadlineReached && (result == null || !result.Triggered);
+        }
+
         /// <summary>One free-run window through the SAME honest pipeline
         /// (front end -> acquisition mode -> measurements -> transform ->
         /// display) — AUTO is not a blank screen.</summary>
@@ -8330,12 +8357,12 @@ namespace Enf.OcsFFT.App.Views
                     {
                         Interlocked.Increment(ref _pathTriggerAdvanced);
                         // The AUTO handoff waits for the trigger worker to exit
-                        // before sweeping. If independent sweep pulls left the
-                        // cursors unequal, retain the old alignment path rather
-                        // than silently jumping a planar source over a gap.
-                        bool planarHandled = !probeNormalFit
-                            && TryCaptureMultiPlanarAdvanced(generation, armRev, triggerChannel, pairedChannel,
-                                advanced, rawPre, rawPost, _activeSampleRate * capDecim, _autoMode, out result);
+                        // before sweeping. An unaligned AUTO source set still
+                        // uses the existing alignment fallback.
+                        bool planarHandled = TryCaptureMultiPlanarAdvanced(generation, armRev, triggerChannel, pairedChannel,
+                            advanced, rawPre, rawPost, _activeSampleRate * capDecim, _autoMode,
+                            probeNormalFit ? (Func<bool>)(delegate { return MonoClock.DueSince(armStartTicks, 900); }) : null,
+                            out result);
                         if (!planarHandled)
                         {
                             result = TriggeredAcquisition.CaptureMultiAdvanced(
@@ -8354,16 +8381,20 @@ namespace Enf.OcsFFT.App.Views
                     }
                     if (!_stopTriggered && generation == _triggerGeneration && armRev == Volatile.Read(ref _triggerArmRevision))
                         RequireHealthyPlanarTriggerSources(_sources);
-                    if (result == null && probeNormalFit
+                    if (ShouldProbeNormalFit(probeNormalFit, MonoClock.DueSince(armStartTicks, 900), result)
                         && !_stopTriggered && generation == _triggerGeneration
                         && armRev == System.Threading.Volatile.Read(ref _triggerArmRevision)
                         && triggerChannel >= 0 && triggerChannel < _sources.Length && _sources[triggerChannel] != null)
                     {
                         triedNormalAutoFit = true;
                         int probeCount = Math.Max(256, Math.Min(8192, rawPre + rawPost));
-                        long probeWireStart;
-                        double[] probeRaw = PullAutoRawSegment(_sources[triggerChannel],
-                            probeCount, out probeWireStart);
+                        double[] probeRaw;
+                        if (!TryReadPlanarFitProbe(_sources, _runPlanarShadow, triggerChannel,
+                            probeCount, _activeSampleRate * capDecim, out probeRaw))
+                        {
+                            long probeWireStart;
+                            probeRaw = PullAutoRawSegment(_sources[triggerChannel], probeCount, out probeWireStart);
+                        }
                         RequireHealthyPlanarTriggerSources(_sources);
                         if (probeRaw != null && probeRaw.Length >= 8)
                         {
@@ -8583,7 +8614,7 @@ namespace Enf.OcsFFT.App.Views
 
         private bool TryCaptureMultiPlanarAdvanced(int generation, int armRev,
             int triggerChannel, int dataChannel, IStreamTrigger trigger, int pre, int post,
-            double expectedRawRate, bool autoAllowsAlignmentFallback, out TriggeredCaptureResult result)
+            double expectedRawRate, bool autoAllowsAlignmentFallback, Func<bool> timeout, out TriggeredCaptureResult result)
         {
             result = null;
             var session = _runPlanarShadow;
@@ -8608,7 +8639,8 @@ namespace Enf.OcsFFT.App.Views
             var captured = Enf.OcsFFT.Core.Acquisition.PlanarAdvancedTriggerRunner.Capture(
                 session, byPlane, trigger, triggerSource.PlaneIndex, dataPlane,
                 pre, post, expectedRawRate, 4096,
-                delegate { return _stopTriggered || generation != _triggerGeneration || armRev != Volatile.Read(ref _triggerArmRevision); });
+                delegate { return _stopTriggered || generation != _triggerGeneration
+                    || armRev != Volatile.Read(ref _triggerArmRevision) || (timeout != null && timeout()); });
             if (captured == null)
             {
                 // A stop/re-arm owns the next action; never display a partial

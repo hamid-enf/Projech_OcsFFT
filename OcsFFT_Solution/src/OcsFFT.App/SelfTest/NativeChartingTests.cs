@@ -105,6 +105,7 @@ namespace Enf.OcsFFT.App
             DirectDrainSourceIdentityContract();
             PlanarAdvancedProjectionAndDecimation();
             PlanarAutoSynchronizedBlock();
+            PlanarNormalFitProbe();
             PlanarSegmentedSynchronizedBlocks();
             PlanarWarningIndependence();
             PlanarTriggerIngressHealth();
@@ -409,6 +410,50 @@ namespace Enf.OcsFFT.App
                 a.SyncCursorTo(10);
                 ok &= Enf.OcsFFT.App.Views.OscilloscopeWindow.TryReadPlanarAutoBlock(sources, session, 65537, 1000) == null;
                 CoreSelfTest.Check(ok, "AUTO planar block uses aligned shared samples and reports gaps without silently aligning skewed cursors");
+            }
+            finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void PlanarNormalFitProbe()
+        {
+            var device = new TestPlanarFeedDevice();
+            var session = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(device,
+                Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, new[] { 0, 2 }, 65536, null,
+                new[] { "CH1", "CH3" });
+            try
+            {
+                var a = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+                var b = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(session, device, 1, "CH3", 1000);
+                var sources = new Enf.OcsFFT.Core.Signals.ISampleSource[] { a, null, b };
+                device.Emit(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = 8, SampleRateHz = 1000,
+                    Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH3" },
+                    LinearMaps = new[] { Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16),
+                        Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { -4, -3, -2, -1, 0, 1, 2, 3 },
+                        new short[] { 10, 11, 12, 13, 14, 15, 16, 17 } }
+                });
+                int checks = 0;
+                var capture = Enf.OcsFFT.Core.Acquisition.PlanarAdvancedTriggerRunner.Capture(session, new[] { a, b },
+                    new Enf.OcsFFT.Core.Signals.WindowTrigger(99, 100, Enf.OcsFFT.Core.Signals.WindowEvent.Enter),
+                    0, -1, 2, 3, 1000, 2, delegate { return ++checks >= 2; });
+                double[] probe;
+                bool ok = capture == null && a.EmitWireIndex == 2 && b.EmitWireIndex == 2
+                    && Enf.OcsFFT.App.Views.OscilloscopeWindow.ShouldProbeNormalFit(true, true,
+                        new Enf.OcsFFT.Core.Signals.TriggeredCaptureResult { Triggered = false })
+                    && !Enf.OcsFFT.App.Views.OscilloscopeWindow.ShouldProbeNormalFit(true, false, null)
+                    && !Enf.OcsFFT.App.Views.OscilloscopeWindow.ShouldProbeNormalFit(true, true,
+                        new Enf.OcsFFT.Core.Signals.TriggeredCaptureResult { Triggered = true });
+                bool used = Enf.OcsFFT.App.Views.OscilloscopeWindow.TryReadPlanarFitProbe(sources, session, 2, 4, 1000, out probe);
+                ok &= used && probe != null && probe.Length == 4 && probe[0] == 12 && probe[3] == 15
+                    && a.EmitWireIndex == 6 && b.EmitWireIndex == 6;
+                b.SyncCursorTo(7);
+                bool refused = false;
+                try { Enf.OcsFFT.App.Views.OscilloscopeWindow.TryReadPlanarFitProbe(sources, session, 2, 2, 1000, out probe); }
+                catch (InvalidOperationException) { refused = true; }
+                ok &= refused && a.EmitWireIndex == 6 && b.EmitWireIndex == 7;
+                CoreSelfTest.Check(ok, "planar timed trigger probe reads all planes together and refuses skewed cursors");
             }
             finally { session.Dispose(); device.Dispose(); }
         }

@@ -85,7 +85,10 @@ assert 'PlanarAdvancedTriggerRunner.Capture(' in advanced
 assert advanced.index('RequireHealthyPlanarTriggerIngress(session);') < advanced.index('PlanarAdvancedTriggerRunner.Capture(')
 assert advanced.count('RequireHealthyPlanarTriggerIngress(session);') == 2
 assert 'RequirePlanarTriggerRate(captured.SampleRateHz, expectedRawRate);' in advanced
-assert '!probeNormalFit\n                            && TryCaptureMultiPlanarAdvanced(' in scope
+assert 'bool planarHandled = TryCaptureMultiPlanarAdvanced(' in scope
+assert 'TryReadPlanarFitProbe(_sources, _runPlanarShadow, triggerChannel,' in scope
+assert 'ShouldProbeNormalFit(probeNormalFit, MonoClock.DueSince(armStartTicks, 900), result)' in scope
+assert '(timeout != null && timeout())' in advanced
 assert 'autoAllowsAlignmentFallback && !PlanarAdvancedCursorsAligned(byPlane)' in advanced
 assert 'result = TriggeredAcquisition.CaptureMultiAdvanced(' in scope
 print('PASS planar advanced trigger wired, with AUTO unaligned and probe/nonplanar fallbacks (static wiring only)')
