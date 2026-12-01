@@ -22632,7 +22632,7 @@ steps:
             SelfTestHost.Check(report.Summary() == "sine-check: PASS — 4 step(s), 0 fail, 0 error",
                 "sequence: the summary line is exact",
                 report.Summary());
-            SelfTestHost.Check(report.Steps[0].Detail == "10000 samples @ 100000 Hz"
+            SelfTestHost.Check(report.Steps[0].Detail == "simulation: 10000 samples @ 100000 Hz"
                 && report.Steps[1].Detail.StartsWith("vpp1 = 6.6", StringComparison.Ordinal)
                 && report.Steps[3].Detail == "101 in-mask samples pass",
                 "sequence: the step details are exact (vpp 6.6 mirrored; 101 in-mask samples mirrored)",

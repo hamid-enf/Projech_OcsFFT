@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 892,
       "text_files": 882,
-      "lines": 484062,
+      "lines": 484067,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -2002,7 +2002,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 610,
-        "cs_lines": 272335,
+        "cs_lines": 272340,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -5588,7 +5588,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SequencerProMarketTests.cs",
-            "lines": 84,
+            "lines": 89,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "SequencerProMarketTests"
@@ -12003,7 +12003,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 610,
-        "cs_lines": 272335,
+        "cs_lines": 272340,
         "lang_version": [
           "latest"
         ],
@@ -12223,7 +12223,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 74083,
+        "lines": 74088,
         "public_types": 276
       },
       {
@@ -13331,5 +13331,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "2b0abc4ee77e1c3d2f0c0f2ab43b62a8703127d499d41a22cd732cfac78f25bd"
+  "content_hash": "1cb216d80df7a3e82645bcec52c13fcdc50f13781b8e3e97d44a5f78bfa3e7f8"
 }

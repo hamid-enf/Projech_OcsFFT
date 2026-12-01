@@ -42,6 +42,11 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(SelfTestHost.Throws<ArgumentException>(delegate
                 { TestSequence.Load("steps:\n  - acquire: {source: scope_tap, channels: [ch1], ch1.amp: 2}"); }),
                 "live sequence refuses simulated tone knobs");
+            var partial = TestSequence.Load("name: partial\nrate: 10000\nsamples: 100\nsteps:\n  - acquire: {channels: [ch1, ch2], ch2.freq: 9000}\n  - measure: {channel: ch1, metric: mean, as: m}");
+            var partialReport = partial.Run();
+            SelfTestHost.Check(partialReport.Steps[0].Status == SequenceStatus.Error
+                && partialReport.Steps[1].Status == SequenceStatus.Error,
+                "failed multi-channel acquisition never exposes partially generated channels");
             var rep = TestSequenceProExtensions.RunLoop(seq, 3);
             SelfTestHost.Check(rep != null, "loop run");
             var repDelay = TestSequenceProExtensions.RunWithDelay(seq, 1);
