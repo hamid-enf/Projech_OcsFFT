@@ -47,6 +47,7 @@ sealed class BlockingDevice : IPlanarAcquisitionDevice, IDeviceChannelClockDomai
 static class Log
 {
     public static void Info(string text) { }
+    public static void Warn(string text) { }
     public static void Error(string text, Exception ex) { }
 }
 sealed class Harness
