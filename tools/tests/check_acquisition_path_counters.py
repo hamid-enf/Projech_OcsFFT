@@ -37,3 +37,6 @@ for needle in ('" planarNow=none"', 'censusPlanar.IngestedFrames', 'censusPlanar
                'censusPlanar.SampleIndexEstimated', 'censusPlanar.RecorderRejectedChunks'):
     assert needle in scope, needle
 print('PASS census includes current session health fields (static wiring only)')
+assert scope.count('RequireHealthyPlanarTriggerSources(_sources);') == 5
+assert 'if (planar != null) RequireHealthyPlanarTriggerIngress(planar.Session);' in scope
+print('PASS edge fallback and advanced capture check source health (static wiring only)')

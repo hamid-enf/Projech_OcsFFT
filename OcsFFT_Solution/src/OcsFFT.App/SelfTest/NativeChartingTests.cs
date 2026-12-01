@@ -163,14 +163,20 @@ namespace Enf.OcsFFT.App
                 new string[] { "CH2" });
             try
             {
+                var source = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+                var sources = new Enf.OcsFFT.Core.Signals.ISampleSource[] { null, source };
                 Enf.OcsFFT.App.Views.OscilloscopeWindow.RequireHealthyPlanarTriggerIngress(session);
+                Enf.OcsFFT.App.Views.OscilloscopeWindow.RequireHealthyPlanarTriggerSources(sources);
+                Enf.OcsFFT.App.Views.OscilloscopeWindow.RequireHealthyPlanarTriggerSources(null);
                 device.Start(); device.PushBurst(16);
                 bool rejected = session.RejectedFrames > 0;
-                bool refused = false;
+                bool refused = false, sourcesRefused = false;
                 try { Enf.OcsFFT.App.Views.OscilloscopeWindow.RequireHealthyPlanarTriggerIngress(session); }
                 catch (InvalidOperationException) { refused = true; }
-                CoreSelfTest.Check(rejected && refused,
-                    "planar fast trigger refuses a session with rejected ingress instead of reading its incomplete store");
+                try { Enf.OcsFFT.App.Views.OscilloscopeWindow.RequireHealthyPlanarTriggerSources(sources); }
+                catch (InvalidOperationException) { sourcesRefused = true; }
+                CoreSelfTest.Check(rejected && refused && sourcesRefused,
+                    "planar trigger refuses a session with rejected ingress instead of reading its incomplete store");
             }
             finally { device.Stop(); session.Dispose(); device.Dispose(); }
         }

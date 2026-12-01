@@ -8224,6 +8224,7 @@ namespace Enf.OcsFFT.App.Views
                         && triggerType < _userEditedTrigFamily.Length
                         && !_userEditedTrigFamily[triggerType];
                     long armStartTicks = probeNormalFit ? MonoClock.Ticks : 0L;
+                    RequireHealthyPlanarTriggerSources(_sources);
                     if (triggerType == 0 && advanced == null)
                     {
                         if (!TryCaptureMultiPlanarEdgeFast(
@@ -8235,7 +8236,13 @@ namespace Enf.OcsFFT.App.Views
                             result = TriggeredAcquisition.CaptureMulti(
                                 _sources, triggerChannel, rawLevel, edge,
                                 _preSamples * capDecim, _postSamples * capDecim, 4096,
-                                delegate { return _stopTriggered || generation != _triggerGeneration || armRev != System.Threading.Volatile.Read(ref _triggerArmRevision); },
+                                delegate
+                                {
+                                    if (_stopTriggered || generation != _triggerGeneration || armRev != Volatile.Read(ref _triggerArmRevision))
+                                        return true;
+                                    RequireHealthyPlanarTriggerSources(_sources);
+                                    return false;
+                                },
                                 true);
                         }
                         else
@@ -8254,11 +8261,14 @@ namespace Enf.OcsFFT.App.Views
                             {
                                 if (_stopTriggered || generation != _triggerGeneration || armRev != System.Threading.Volatile.Read(ref _triggerArmRevision))
                                     return true;
+                                RequireHealthyPlanarTriggerSources(_sources);
                                 return probeNormalFit && MonoClock.DueSince(armStartTicks, 900);
                             },
                             pairedChannel,
                             true);
                     }
+                    if (!_stopTriggered && generation == _triggerGeneration && armRev == Volatile.Read(ref _triggerArmRevision))
+                        RequireHealthyPlanarTriggerSources(_sources);
                     if (result == null && probeNormalFit
                         && !_stopTriggered && generation == _triggerGeneration
                         && armRev == System.Threading.Volatile.Read(ref _triggerArmRevision)
@@ -8269,6 +8279,7 @@ namespace Enf.OcsFFT.App.Views
                         long probeWireStart;
                         double[] probeRaw = PullAutoRawSegment(_sources[triggerChannel],
                             probeCount, out probeWireStart);
+                        RequireHealthyPlanarTriggerSources(_sources);
                         if (probeRaw != null && probeRaw.Length >= 8)
                         {
                             double[] probeDisp = Transform(triggerChannel, probeRaw);
@@ -8400,6 +8411,16 @@ namespace Enf.OcsFFT.App.Views
                     + rejected.ToString(CultureInfo.InvariantCulture) + ", faults="
                     + faults.ToString(CultureInfo.InvariantCulture) + ", storeFaulted="
                     + storeFaulted.ToString() + "). Restart acquisition; capture continuity cannot be established.");
+        }
+
+        internal static void RequireHealthyPlanarTriggerSources(ISampleSource[] sources)
+        {
+            if (sources == null) return;
+            for (int ch = 0; ch < sources.Length; ch++)
+            {
+                var planar = sources[ch] as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
+                if (planar != null) RequireHealthyPlanarTriggerIngress(planar.Session);
+            }
         }
 
         private bool TryCaptureMultiPlanarEdgeFast(
