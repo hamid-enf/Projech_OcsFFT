@@ -46,7 +46,7 @@ PlanarAcquisitionStore; see [the acquisition handoff](../ACQUISITION_HANDOFF_FA.
 
 | Area | Tracked files | Lines | Largest extensions |
 |---|---:|---:|---|
-| Desktop solution (C# / WPF) | 892 | 484,067 | cs x816, xaml x55, csproj x7, enfcap x4 |
+| Desktop solution (C# / WPF) | 893 | 484,173 | cs x817, xaml x55, csproj x7, enfcap x4 |
 | Embedded firmware (C99) | 52 | 39,721 | c x19, h x15, ld x7, md x4 |
 | FFTA DSP library (C99, first-party) | 141 | 27,449 | c x69, h x52, md x10, py x4 |
 | Bundled native libraries (CMSIS-DSP, CMSIS-Core, AcqKernel) | 754 | 361,785 | c x648, h x99, (none) x2, md x2 |
@@ -56,7 +56,7 @@ PlanarAcquisitionStore; see [the acquisition handoff](../ACQUISITION_HANDOFF_FA.
 | Continuous integration | 1 | 283 | yml x1 |
 | Repository root | 51 | 60,734 | txt x32, zip x7, (none) x3, md x3 |
 
-**Total tracked files: 4,071.**
+**Total tracked files: 4,072.**
 
 > Line counts exclude the 10 files this generator writes into
 > `docs/project_graph/`. A map that measures its own output never

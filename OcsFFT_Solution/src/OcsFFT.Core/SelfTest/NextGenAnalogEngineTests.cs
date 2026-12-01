@@ -15,6 +15,7 @@ namespace Enf.OcsFFT.Core
         public static void Run()
         {
             SelfTestHost.Section("Oscilloscope / planar acquisition primitives");
+            CheckRetentionPlanner();
             CheckIntegerKernels();
             CheckPublicationAndGaps();
             CheckFrozenRenderBoundary();
@@ -77,6 +78,28 @@ namespace Enf.OcsFFT.Core
             CheckSyntheticSession();
             CheckSyntheticHighRateAndLimits();
             CheckSyntheticRetirement();
+        }
+
+        private static void CheckRetentionPlanner()
+        {
+            var small = PlanarRetentionPlanner.Choose(2, SampleCodeFormat.Int16, 65536, PlanarRetentionPlanner.DefaultPayloadBudgetBytes);
+            var store = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, null);
+            long slots = 0;
+            for (int level = 0; level < SimdEnvelopePyramid.LevelCount; level++)
+                slots += store.GetPyramid(0).LevelCapacity(level);
+            long pages = store.RetentionCapacitySamples / PlanarAcquisitionStore.PageSamples;
+            long expected = 2 * (store.RetentionCapacitySamples * 2 + slots * 33 + SimdEnvelopePyramid.L0Size * 2)
+                + pages * (8 + 2 * 8) + SimdEnvelopePyramid.L0Size;
+            SelfTestHost.Check(small.CapacitySamples == store.RetentionCapacitySamples && small.EstimatedPayloadBytes == expected,
+                "planar retention estimate matches actual integer pyramid capacities");
+            var wide = PlanarRetentionPlanner.Choose(4, SampleCodeFormat.Float64, 1L << 24, PlanarRetentionPlanner.DefaultPayloadBudgetBytes);
+            var narrow = PlanarRetentionPlanner.Choose(4, SampleCodeFormat.Int8, 1L << 24, PlanarRetentionPlanner.DefaultPayloadBudgetBytes);
+            SelfTestHost.Check(wide.LimitedByBudget && wide.EstimatedPayloadBytes <= PlanarRetentionPlanner.DefaultPayloadBudgetBytes
+                && narrow.CapacitySamples >= wide.CapacitySamples,
+                "planar retention respects payload budget and sample width");
+            SelfTestHost.CheckThrows<ArgumentException>(delegate
+                { PlanarRetentionPlanner.Choose(1, SampleCodeFormat.Float64, 65536, 1); },
+                "planar retention refuses a budget below the minimum ring");
         }
 
         private static void CheckIntegerKernels()

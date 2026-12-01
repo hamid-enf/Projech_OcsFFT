@@ -6,14 +6,14 @@
     {
       "id": "solution",
       "label": "Desktop solution (C# / WPF)",
-      "files": 892,
-      "text_files": 882,
-      "lines": 484067,
+      "files": 893,
+      "text_files": 883,
+      "lines": 484173,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "cs",
-          "files": 816
+          "files": 817
         },
         {
           "ext": "xaml",
@@ -2001,8 +2001,8 @@
         ],
         "framework_references": [],
         "binary_references": [],
-        "cs_files": 610,
-        "cs_lines": 272340,
+        "cs_files": 611,
+        "cs_lines": 272446,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2037,7 +2037,7 @@
           "Enf.OcsFFT.Core.Units"
         ],
         "public_type_counts": {
-          "class": 1753,
+          "class": 1755,
           "enum": 162,
           "interface": 22,
           "struct": 41
@@ -2132,6 +2132,15 @@
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarLiveSession"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarRetentionPlanner.cs",
+            "lines": 83,
+            "namespace": "Enf.OcsFFT.Core.Acquisition",
+            "public_types": [
+              "PlanarRetentionPlan",
+              "PlanarRetentionPlanner"
             ]
           },
           {
@@ -5190,7 +5199,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs",
-            "lines": 3158,
+            "lines": 3181,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "NextGenAnalogEngineTests"
@@ -12002,8 +12011,8 @@
         "id": "asm.OcsFFT.Core",
         "kind": "assembly",
         "label": "OcsFFT.Core",
-        "cs_files": 610,
-        "cs_lines": 272340,
+        "cs_files": 611,
+        "cs_lines": 272446,
         "lang_version": [
           "latest"
         ],
@@ -12070,9 +12079,9 @@
         "id": "sub.OcsFFT.Core.Acquisition",
         "kind": "subsystem",
         "label": "OcsFFT.Core / Acquisition",
-        "files": 14,
-        "lines": 9340,
-        "public_types": 30
+        "files": 15,
+        "lines": 9423,
+        "public_types": 32
       },
       {
         "id": "sub.OcsFFT.Core.Analytics",
@@ -12223,7 +12232,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 74088,
+        "lines": 74111,
         "public_types": 276
       },
       {
@@ -13327,9 +13336,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4071,
+    "tracked_files": 4072,
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "1cb216d80df7a3e82645bcec52c13fcdc50f13781b8e3e97d44a5f78bfa3e7f8"
+  "content_hash": "4b59b45df200829193d31c87a6988b67323c74ceafa63c568f54c4590f39c7da"
 }
