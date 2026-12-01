@@ -2054,6 +2054,35 @@ namespace Enf.OcsFFT.Core
                     "synchronized planar reader rejects invalid data before advancing source cursors");
             }
             finally { floatSession.Dispose(); floatDevice.Dispose(); }
+
+            var overrunDevice = new FrameTestDevice();
+            var overrunSession = new PlanarLiveSession(overrunDevice, SampleCodeFormat.Int16, new[] { 0 }, 65536, null,
+                new[] { "CH1" });
+            try
+            {
+                var source = new PlanarChannelStreamSource(overrunSession, overrunDevice, 0, "CH1", 1000);
+                var reader = new PlanarSynchronizedReader(overrunSession, new[] { source }, 1000);
+                var frame = new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = 4, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[4] }
+                };
+                overrunDevice.Emit(frame);
+                frame.FirstSampleIndex = 4;
+                frame.SampleCount = checked((int)overrunSession.Store.RetentionCapacitySamples);
+                frame.Int16Planes = new[] { new short[frame.SampleCount] };
+                overrunDevice.Emit(frame);
+                var block = reader.Read(8);
+                bool ok = block.Overflowed && block.StartG == overrunSession.Store.FirstValidG
+                    && block.SkippedSamples == block.StartG && block.SkippedSamples > 0
+                    && block.Count == 8 && source.EmitWireIndex == block.StartG + 8
+                    && source.SamplesEmitted == 8 && source.GapSamples == block.SkippedSamples
+                    && source.OverflowDroppedSamples == block.SkippedSamples;
+                SelfTestHost.Check(ok, "synchronized planar reader reports and accounts for pre-read retention overrun");
+            }
+            finally { overrunSession.Dispose(); overrunDevice.Dispose(); }
         }
 
         private static void CheckSynchronizedTriggerReadEpochs()

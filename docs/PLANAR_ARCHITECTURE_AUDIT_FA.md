@@ -93,3 +93,5 @@ handoff حالت AUTO اکنون سلامت session planar را پیش و پس �
 در segmented برای مجموعهٔ کامل planar اکنون بلوک‌های هم‌زمان از `PlanarSynchronizedReader` به collector می‌رسند، نه pull مستقل از هر کانال. gap/overrun قبل از feed بلوک بعدی sequence را صریحاً متوقف می‌کند و سیاست strict برای اندیس تخمینی نیز اعمال می‌شود؛ segment جزئیِ پیش از توقف طبق قرارداد collector نگه داشته می‌شود. خروجی segmented همچنان اندیس مطلق تأییدشده ندارد و nonplanar از reader قبلی استفاده می‌کند. `segPlanarBlocks` شمار تلاش‌های بلوک است، نه segment موفق؛ این wiring و رفتار stop/cancel هنوز در runtime C# و روی برد آزمایش نشده‌اند.
 
 regressionهای segmented جدید، feed تک‌ورودی و جفتی را در چند اندازهٔ بلوک و توقف با segment جزئی پیش از gap بررسی می‌کنند؛ سیاست strict در اندیس تخمینی نیز در همان لایه آزموده می‌شود. این تست‌ها هنوز اجرا نشده‌اند و آزمون واقعی UI/board نیستند.
+
+برای synchronized reader تست جداگانهٔ overflow پیش از اولین read و تطابق شمارندهٔ dropped/gap و cursor اضافه شده؛ همچنان اجرای C# و ارزیابی throughput لازم است.
