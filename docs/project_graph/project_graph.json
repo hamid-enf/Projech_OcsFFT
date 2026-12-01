@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 893,
       "text_files": 883,
-      "lines": 484244,
+      "lines": 484257,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -2002,7 +2002,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 611,
-        "cs_lines": 272504,
+        "cs_lines": 272517,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -4191,7 +4191,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/RfPhaseAA2FrontierEngine.cs",
-            "lines": 441,
+            "lines": 445,
             "namespace": "Enf.OcsFFT.Core.Rf",
             "public_types": [
               "GnssSpecAnAndRayTraceResult",
@@ -5343,7 +5343,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/RfAuditRegressionTests.cs",
-            "lines": 80,
+            "lines": 89,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "RfAuditRegressionTests"
@@ -12012,7 +12012,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 611,
-        "cs_lines": 272504,
+        "cs_lines": 272517,
         "lang_version": [
           "latest"
         ],
@@ -12216,7 +12216,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Rf",
         "files": 26,
-        "lines": 13243,
+        "lines": 13247,
         "public_types": 161
       },
       {
@@ -12232,7 +12232,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 74148,
+        "lines": 74157,
         "public_types": 276
       },
       {
@@ -13340,5 +13340,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "820d488c2f7d47ca12b79327a4e7a4e7d7fc9d905a5e53017c08b1d384aa666e"
+  "content_hash": "8f58c97baa2873c5f2b55dae4937b29c6a118a2064e8cc060f8bb79b78d2ea52"
 }

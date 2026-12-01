@@ -209,7 +209,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (611 files, 272,504 lines)
+### OcsFFT.Core (611 files, 272,517 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -427,7 +427,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Rf/RfGapClosureEngine.cs | 442 | CodedOfdmSyncResult, FdtdAndSatelliteResult, MicrostripAndKurodaResult, RfGapClosureEngine, SoltAndMixedModeResult |
 | OcsFFT.Core/Rf/RfLabEngine.cs | 2,241 | ArrayTaperKind, DoaMusicResult, DpdLinearizationResult, ImpedanceMatchResult, LinkBudgetResult, PhaseNoiseLeesonResult, ... |
 | OcsFFT.Core/Rf/RfMetrics.cs | 566 | GroupDelayResult, RfMetrics, TdrResult |
-| OcsFFT.Core/Rf/RfPhaseAA2FrontierEngine.cs | 441 | GnssSpecAnAndRayTraceResult, KlopfensteinAndSlottedGradeResult, MasonViaLnaAndClassFAa2ResultBridge, MasonViaLnaAndClassFResult, RadarCrtStap2dAndCispr17Result, RfPhaseAA2FrontierEngine, ... |
+| OcsFFT.Core/Rf/RfPhaseAA2FrontierEngine.cs | 445 | GnssSpecAnAndRayTraceResult, KlopfensteinAndSlottedGradeResult, MasonViaLnaAndClassFAa2ResultBridge, MasonViaLnaAndClassFResult, RadarCrtStap2dAndCispr17Result, RfPhaseAA2FrontierEngine, ... |
 | OcsFFT.Core/Rf/RfPhaseAC2Engine.cs | 145 | MassiveMimoNomaAndAnalogPllAc2Result, Ofdm3gppChannelAndPaprAc2Result, RfPhaseAC2Engine |
 | OcsFFT.Core/Rf/RfPhaseAD2DeepEngine.cs | 258 | DiffPcbBalunAndSmdAd2Result, MomAntennas77GHzRadarAndEmcAd2Result, RfPhaseAD2DeepEngine, Vna4PortMixedModeAndLoadPullAd2Result, Wireless5gNrOpticalAndSpurAd2Result |
 | OcsFFT.Core/Rf/RfPhaseAE2OpenLabEngine.cs | 290 | BitByBit5gAndSsfmAe2Result, Fdtd2dSandboxAe2Result, MultiTargetCfarRadarAe2Result, RfPhaseAE2OpenLabEngine, VnaCalAnd2xThruAe2Result |
@@ -547,7 +547,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/ReferenceLifecycleIntegrityTests.cs | 161 | ReferenceLifecycleIntegrityTests |
 | OcsFFT.Core/SelfTest/ReferenceReadIntegrityTests.cs | 88 | ReferenceReadIntegrityTests |
 | OcsFFT.Core/SelfTest/RfArefHighFreqTests.cs | 81 | RfArefHighFreqTests |
-| OcsFFT.Core/SelfTest/RfAuditRegressionTests.cs | 80 | RfAuditRegressionTests |
+| OcsFFT.Core/SelfTest/RfAuditRegressionTests.cs | 89 | RfAuditRegressionTests |
 | OcsFFT.Core/SelfTest/ScopeSessionAuditTests.cs | 644 | ScopeSessionAuditTests |
 | OcsFFT.Core/SelfTest/ScopeSessionLogTests.cs | 162 | ScopeSessionLogTests |
 | OcsFFT.Core/SelfTest/SeamGridAndCycleGuardTests.cs | 97 | SeamGridAndCycleGuardTests |

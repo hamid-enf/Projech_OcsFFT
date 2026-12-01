@@ -33,6 +33,15 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(badPort.Summary.Contains("NOT UNCONDITIONALLY STABLE"),
                 "RF-82: unilateral two-port with an active reflection is not unconditionally stable");
 
+            var emi = RfPhaseAA2FrontierEngine.RunRadar2dSarStapCrtAndCispr17Aa2(10.5, 13.0, 4.7, 4.7);
+            int peak = 0;
+            for (int i = 1; i < emi.EmiFilterInsertionLossDb.Length; i++)
+                if (emi.EmiFilterInsertionLossDb[i] > emi.EmiFilterInsertionLossDb[peak]) peak = i;
+            SelfTestHost.Check(peak != emi.EmiFilterInsertionLossDb.Length / 2
+                && emi.Summary.Contains("peak IL=" + emi.EmiFilterInsertionLossDb[peak].ToString("F1", CultureInfo.InvariantCulture)
+                    + " dB at " + emi.CisprFreqMhz[peak].ToString("F2", CultureInfo.InvariantCulture) + " MHz"),
+                "RF-19: sampled EMI insertion-loss peak and frequency match the plotted trace");
+
             var load = new Complex(25.0, -30.0);
             var smith = RfAdvancedLabEngine.ComputeInteractiveSmithTrajectory(load, 50.0, 2.4e9,
                 new[] { new SmithStepSpec { Kind = SmithElementKind.SeriesC, Value = 1e-12 } });

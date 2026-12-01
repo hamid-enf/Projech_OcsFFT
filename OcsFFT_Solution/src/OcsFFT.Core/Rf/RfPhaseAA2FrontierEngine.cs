@@ -403,10 +403,14 @@ namespace Enf.OcsFFT.Core.Rf
             double[] ppiR = { 42.0, 96.0, 148.0, 210.0 };
             double[] ppiAz = { 28.0, 135.0, 245.0, 312.0 };
 
+            // Peak of the sampled modeled trace, not its midpoint.
+            int peakIndex = 0;
+            for (int i = 1; i < emiIl.Length; i++)
+                if (emiIl[i] > emiIl[peakIndex]) peakIndex = i;
             string summary = string.Format(CultureInfo.InvariantCulture,
                 "IEEE 686 / CISPR 17 Radar & EMI: Stagger PRF ({0:F1}/{1:F1} kHz) CRT Unfolded R={2:F1} km | " +
-                "Spatial-Smoothing MUSIC resolves (-12°,+8°) coherent targets | CISPR 17 CM={3:F1}mH/Y2={4:F1}nF Peak IL={5:F1} dB.",
-                prf1Khz, prf2Khz, unfoldedKm, cmChokeMh, y2CapNf, emiIl[n / 2]);
+                "Spatial-Smoothing MUSIC resolves (-12°,+8°) coherent targets | CISPR 17 CM={3:F1}mH/Y2={4:F1}nF modeled sampled peak IL={5:F1} dB at {6:F2} MHz.",
+                prf1Khz, prf2Khz, unfoldedKm, cmChokeMh, y2CapNf, emiIl[peakIndex], cisprFreq[peakIndex]);
 
             return new RadarCrtStap2dAndCispr17Result
             {
