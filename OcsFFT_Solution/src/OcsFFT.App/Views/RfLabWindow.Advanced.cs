@@ -1307,7 +1307,7 @@ namespace Enf.OcsFFT.App.Views
             else if (mode == 42) // S2 M.Sc. 2-Port SOLT + mu/mu' + Kuroda + 3GPP TDL
             {
                 TwoPortSoltMuChannelResult res = RfPhaseS2Engine.RunTwoPortSoltMuAnd3gppTdl(Math.Max(0.5, fVal));
-                RfAdvTopTitle.Text = "EDWARDS-SINSKY STABILITY: ■ μ (Source)  ■ μ' (Load)";
+                RfAdvTopTitle.Text = "EDWARDS-SINSKY STABILITY: ■ μ (Load)  ■ μ' (Source)";
                 RfAdvTopChart.SetAxisStyle("Freq (GHz)", "μ / μ'", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvTopChart.SetParametricData(0, res.FreqGhz, res.MuSource);
                 RfAdvTopChart.SetParametricData(1, res.FreqGhz, res.MuPrimeLoad);

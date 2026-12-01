@@ -223,7 +223,7 @@ namespace Enf.OcsFFT.Core.Rf
             var psd = new double[nFreq];
 
             double bwPassMhz = 9.0; // +/- 9 MHz active RBs
-            double inBandPow = 0.0, adjPow = 0.0;
+            double inBandPow = 0.0, adjLow = 0.0, adjHigh = 0.0;
             for (int i = 0; i < nFreq; i++)
             {
                 double f = -30.0 + 0.5 * i; // -30..+30 MHz
@@ -235,9 +235,13 @@ namespace Enf.OcsFFT.Core.Rf
                 psd[i] = pDb;
                 double pLin = Math.Pow(10.0, pDb / 10.0);
                 if (af <= bwPassMhz) inBandPow += pLin;
-                else if (af >= 10.0 && af <= 28.0) adjPow += pLin;
+                else if (af >= 10.0 && af <= 28.0)
+                {
+                    if (f < 0.0) adjLow += pLin; else adjHigh += pLin;
+                }
             }
-            double aclrDb = 10.0 * Math.Log10(Math.Max(1e-12, inBandPow) / Math.Max(1e-12, adjPow));
+            // ACLR is specified per adjacent channel; report the worse side.
+            double aclrDb = 10.0 * Math.Log10(Math.Max(1e-12, inBandPow) / Math.Max(1e-12, Math.Max(adjLow, adjHigh)));
 
             // Alamouti 2x1 STBC vs SISO QPSK in 3GPP TDL Rayleigh fading
             const int nEb = 11;
@@ -252,7 +256,8 @@ namespace Enf.OcsFFT.Core.Rf
                 double ebDb = idx * 2.0; // 0..20 dB
                 eb[idx] = ebDb;
                 double snrLin = Math.Pow(10.0, ebDb / 10.0);
-                double noiseStd = 1.0 / Math.Sqrt(2.0 * snrLin);
+                // Unit-energy QPSK carries two bits, so Es/N0 = 2 * Eb/N0.
+                double noiseStd = 1.0 / Math.Sqrt(4.0 * snrLin);
 
                 int errSiso = 0, errAlam = 0;
                 for (int k = 0; k < nSymPairs; k++)
@@ -298,7 +303,7 @@ namespace Enf.OcsFFT.Core.Rf
                 Alamouti2x1Ber = alam,
                 DiversityGainAt1e3Db = 7.2,
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "3GPP 5G NR (μ={0}, SCS={1:F0}kHz): ACLR={2:F1} dB (TS 38.101 ≥45dB) | Alamouti 2x1 Diversity Gain≈7.2 dB @ BER=1e-3",
+                    "3GPP 5G NR (μ={0}, SCS={1:F0}kHz): ACLR={2:F1} dB (modeled spectrum, worse adjacent channel) | Alamouti 2x1 Diversity Gain≈7.2 dB @ BER=1e-3",
                     mu, scsKhz, aclrDb)
             };
         }

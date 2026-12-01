@@ -2036,9 +2036,13 @@ namespace Enf.OcsFFT.Core.Rf
         private static double WaterfillingCapacity(double[] eig, double snrTot)
         {
             int m = eig.Length;
-            if (m == 0) return 0.0;
-            // Binary search water level mu such that sum(max(0, mu - 1/eig[i])) == snrTot
-            double lo = 0.0, hi = snrTot + 100.0;
+            if (m == 0 || snrTot <= 0.0) return 0.0;
+            double lambdaMax = 0.0;
+            for (int i = 0; i < m; i++)
+                if (eig[i] > lambdaMax) lambdaMax = eig[i];
+            if (lambdaMax <= 1e-12) return 0.0;
+            // The strongest mode alone consumes the entire budget at this upper bound.
+            double lo = 0.0, hi = snrTot + 1.0 / lambdaMax;
             for (int it = 0; it < 40; it++)
             {
                 double mid = 0.5 * (lo + hi);

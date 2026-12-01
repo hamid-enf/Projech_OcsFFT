@@ -199,6 +199,11 @@ namespace Enf.OcsFFT.Core.Rf
                 pn[i] = Math.Max(-155.0, 10.0 * Math.Log10(leeson));
             }
 
+            // Evaluate the requested offset exactly, rather than selecting a nearby log-grid bin.
+            const double offset100kHz = 100e3;
+            double leeson100kHz = 1e-16 * (1.0 + Math.Pow(f0 / (2.0 * vcoQ * offset100kHz), 2.0)) * (1.0 + fc / offset100kHz);
+            double phaseNoise100kHz = Math.Max(-155.0, 10.0 * Math.Log10(leeson100kHz));
+
             return new SuperhetVsZeroIfResult
             {
                 FreqGhz = freqs,
@@ -209,7 +214,7 @@ namespace Enf.OcsFFT.Core.Rf
                 ImageFrequencyGhz = fImage,
                 Summary = string.Format(CultureInfo.InvariantCulture,
                     "Superhet (f_RF={0:F2}GHz, f_LO={1:F2}GHz, f_IF={2:F2}GHz -> f_img={3:F2}GHz) vs Zero-IF | VCO Q={4:F0}: L(100kHz)={5:F1} dBc/Hz",
-                    fRfGhz, fLo, fIfGhz, fImage, vcoQ, pn[29])
+                    fRfGhz, fLo, fIfGhz, fImage, vcoQ, phaseNoise100kHz)
             };
         }
 
@@ -316,7 +321,7 @@ namespace Enf.OcsFFT.Core.Rf
                 MinNoiseFigureDb = fMin,
                 Summary = string.Format(CultureInfo.InvariantCulture,
                     "Gonzalez LNA Synthesis (IEEE 287): Rollett K={0:F3} ({1}) | MAG={2:F2} dB | NF_min={3:F2} dB | Target G={4:F1}dB, NF={5:F2}dB",
-                    kRollett, kRollett > 1.0 ? "Unconditional" : "Conditionally Stable", magDb, fMin, targetGainDb, targetNfDb)
+                    kRollett, kRollett > 1.0 && delta.Magnitude < 1.0 ? "Unconditional" : "Potentially unstable", magDb, fMin, targetGainDb, targetNfDb)
             };
         }
 

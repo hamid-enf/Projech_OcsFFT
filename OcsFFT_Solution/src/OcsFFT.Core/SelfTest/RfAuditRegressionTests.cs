@@ -1,0 +1,59 @@
+using System;
+using System.Globalization;
+using System.Numerics;
+using System.Reflection;
+using Enf.OcsFFT.Core.Rf;
+
+namespace Enf.OcsFFT.Core
+{
+    internal static class RfAuditRegressionTests
+    {
+        public static void Run()
+        {
+            SelfTestHost.Section("RF audit numerical regressions");
+
+            var load = new Complex(25.0, -30.0);
+            var smith = RfAdvancedLabEngine.ComputeInteractiveSmithTrajectory(load, 50.0, 2.4e9,
+                new[] { new SmithStepSpec { Kind = SmithElementKind.SeriesC, Value = 1e-12 } });
+            Complex zQuarter = load + new Complex(0.0, -0.25 / (2.0 * Math.PI * 2.4e9 * 1e-12));
+            Complex gammaQuarter = (zQuarter - 50.0) / (zQuarter + 50.0);
+            SelfTestHost.Check(Complex.Abs(new Complex(smith.GammaRe[3], smith.GammaIm[3]) - gammaQuarter) < 1e-10,
+                "RF L-06: series-capacitor trajectory passes through quarter reactance");
+
+            var waterfill = typeof(RfLabEngine).GetMethod("WaterfillingCapacity", BindingFlags.NonPublic | BindingFlags.Static);
+            double capacity = (double)waterfill.Invoke(null, new object[] { new[] { 1e-4, 1e-4, 1e-4, 1e-4 }, 1000.0 });
+            double expectedCapacity = 4.0 * Math.Log(1.0 + 250.0e-4, 2.0);
+            SelfTestHost.Check(Math.Abs(capacity - expectedCapacity) < 1e-8,
+                "RF L-01: waterfilling brackets weak eigenmodes");
+            double noModes = (double)waterfill.Invoke(null, new object[] { new[] { 0.0, -1.0 }, 1000.0 });
+            SelfTestHost.Check(noModes == 0.0, "RF L-01: no usable modes have zero capacity");
+
+            var nr = RfFrontierEngine.Simulate5gNrAndAlamoutiMimo(1);
+            double inBand = 0.0, lower = 0.0, upper = 0.0;
+            for (int i = 0; i < nr.FreqOffsetMhz.Length; i++)
+            {
+                double f = nr.FreqOffsetMhz[i];
+                double power = Math.Pow(10.0, nr.NrPsdDb[i] / 10.0);
+                if (Math.Abs(f) <= 9.0) inBand += power;
+                else if (Math.Abs(f) >= 10.0 && Math.Abs(f) <= 28.0)
+                {
+                    if (f < 0.0) lower += power; else upper += power;
+                }
+            }
+            double expectedAclr = 10.0 * Math.Log10(inBand / Math.Max(lower, upper));
+            SelfTestHost.Check(Math.Abs(nr.AclrDb - expectedAclr) < 1e-9,
+                "RF-76: ACLR uses the worse individual adjacent channel");
+            double ebN0 = Math.Pow(10.0, nr.EbN0Db[3] / 10.0);
+            double theoreticalBer = 0.5 * (1.0 - Math.Sqrt(ebN0 / (1.0 + ebN0)));
+            SelfTestHost.Check(Math.Abs(nr.SisoRayleighBer[3] - theoreticalBer) < 0.025,
+                "RF-77: QPSK Rayleigh BER agrees with Eb/N0 theory at 6 dB");
+
+            var superhet = RfDeepFrontierAndAnalogEngine.SimulateSuperhetAndZeroIfRx();
+            double fLo = (2.45 - 0.35) * 1e9;
+            double leeson = 1e-16 * (1.0 + Math.Pow(fLo / (2.0 * 28.0 * 100e3), 2.0)) * (1.0 + 45e3 / 100e3);
+            double exact = Math.Max(-155.0, 10.0 * Math.Log10(leeson));
+            SelfTestHost.Check(superhet.Summary.Contains("L(100kHz)=" + exact.ToString("F1", CultureInfo.InvariantCulture)),
+                "RF-71: 100 kHz readout evaluates the actual offset");
+        }
+    }
+}

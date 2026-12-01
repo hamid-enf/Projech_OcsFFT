@@ -218,7 +218,7 @@ namespace Enf.OcsFFT.Core.Rf
                                 zStep = zCur + new Complex(0.0, w * st.Value * frac);
                                 break;
                             case SmithElementKind.SeriesC:
-                                double xc = -1.0 / Math.Max(1e-18, w * st.Value * frac);
+                                double xc = -frac / Math.Max(1e-18, w * st.Value);
                                 zStep = zCur + new Complex(0.0, xc);
                                 break;
                             case SmithElementKind.ShuntL:

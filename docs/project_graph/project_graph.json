@@ -6,14 +6,14 @@
     {
       "id": "solution",
       "label": "Desktop solution (C# / WPF)",
-      "files": 891,
-      "text_files": 881,
-      "lines": 483550,
+      "files": 892,
+      "text_files": 882,
+      "lines": 483624,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "cs",
-          "files": 815
+          "files": 816
         },
         {
           "ext": "xaml",
@@ -2001,8 +2001,8 @@
         ],
         "framework_references": [],
         "binary_references": [],
-        "cs_files": 609,
-        "cs_lines": 271981,
+        "cs_files": 610,
+        "cs_lines": 272055,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2037,7 +2037,7 @@
           "Enf.OcsFFT.Core.Units"
         ],
         "public_type_counts": {
-          "class": 1750,
+          "class": 1751,
           "enum": 162,
           "interface": 21,
           "struct": 41
@@ -4108,7 +4108,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/RfDeepFrontierAndAnalogEngine.cs",
-            "lines": 469,
+            "lines": 474,
             "namespace": "Enf.OcsFFT.Core.Rf",
             "public_types": [
               "CoupledMicrostripFilterResult",
@@ -4123,7 +4123,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/RfFrontierEngine.cs",
-            "lines": 395,
+            "lines": 400,
             "namespace": "Enf.OcsFFT.Core.Rf",
             "public_types": [
               "AnalogModPllResult",
@@ -4147,7 +4147,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/RfLabEngine.cs",
-            "lines": 2237,
+            "lines": 2241,
             "namespace": "Enf.OcsFFT.Core.Rf",
             "public_types": [
               "ArrayTaperKind",
@@ -5330,6 +5330,14 @@
             ]
           },
           {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/RfAuditRegressionTests.cs",
+            "lines": 59,
+            "namespace": "Enf.OcsFFT.Core",
+            "public_types": [
+              "RfAuditRegressionTests"
+            ]
+          },
+          {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/ScopeSessionAuditTests.cs",
             "lines": 644,
             "namespace": "Enf.OcsFFT.Core",
@@ -5558,7 +5566,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestHost.cs",
-            "lines": 807,
+            "lines": 808,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "SelfTestHost",
@@ -11991,8 +11999,8 @@
         "id": "asm.OcsFFT.Core",
         "kind": "assembly",
         "label": "OcsFFT.Core",
-        "cs_files": 609,
-        "cs_lines": 271981,
+        "cs_files": 610,
+        "cs_lines": 272055,
         "lang_version": [
           "latest"
         ],
@@ -12196,7 +12204,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Rf",
         "files": 26,
-        "lines": 13208,
+        "lines": 13222,
         "public_types": 161
       },
       {
@@ -12211,9 +12219,9 @@
         "id": "sub.OcsFFT.Core.SelfTest",
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
-        "files": 101,
-        "lines": 73932,
-        "public_types": 275
+        "files": 102,
+        "lines": 73992,
+        "public_types": 276
       },
       {
         "id": "sub.OcsFFT.Core.Signals",
@@ -13316,9 +13324,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4069,
+    "tracked_files": 4070,
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "e3e1e6ba5fe324bf9670f1f44ae67b8564c772d5126c0a39912fb3c425c4b5fa"
+  "content_hash": "a2e743cae869c43f05e9e3502e6b513ecbf306c7e00142706fc54022086d860a"
 }
