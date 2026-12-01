@@ -85,6 +85,7 @@ internal static class ScopeRollingWindowIntegration
         RunTickMathDisplay(AcquireMode.HighRes, 1, false);
         RunTickMathDisplay(AcquireMode.Sample, 3, true);
         RunTickLateMathAfterModeChange();
+        RunMirrorGeometryHistory();
         RunRollingFaultRetirement();
         RunRollingTickMappingPolicy();
     }
@@ -794,6 +795,43 @@ internal static class ScopeRollingWindowIntegration
         }
         SelfTestHost.Check(historical, "rolling tick retains historical group centre across mode change", detail);
         SelfTestHost.Check(lateMath, "rolling tick late math shares pre-existing rate history", detail);
+    }
+
+    private static void RunMirrorGeometryHistory()
+    {
+        bool ok = false; string detail = "";
+        try
+        {
+            var chart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
+            chart.BeginFixedFifoStream(4096);
+            var first = new double[10]; var second = new double[10];
+            for (int i = 0; i < 10; i++) { first[i] = i; second[i] = i + 10; }
+            chart.FeedStreamMirrorWithGroupCentre(0, first, 1000, 0.001, 0, 0.001);
+            chart.FeedStreamMirrorWithGroupCentre(0, second, 500, 0.0025, 10, 0.0025);
+            double oldTime = double.NaN, newTime = double.NaN, oldValue = double.NaN, newValue = double.NaN;
+            double ignored, lo = double.NaN, hi = double.NaN;
+            bool times = chart.TryGetStreamSampleTimeSeconds(0, 0, out oldTime)
+                && chart.TryGetStreamSampleTimeSeconds(0, 10, out newTime)
+                && Math.Abs(oldTime - 0.001) < 1e-12 && Math.Abs(newTime - 0.0125) < 1e-12;
+            bool cursor = chart.TryGetDrawnValueAt(0, 0.005, out oldValue) && Math.Abs(oldValue - 4) < 1e-9
+                && chart.TryGetDrawnValueAt(0, 0.0155, out newValue) && Math.Abs(newValue - 11.5) < 1e-9
+                && !chart.TryGetDrawnValueAt(0, 0.011, out ignored);
+            chart.RenderStreamWindow(0, 0.1, 0, 4096, 1);
+            bool rendered = chart.TryGetRenderedEnvelopeExtrema(0, out lo, out hi)
+                && lo == 0 && hi == 19;
+            chart.SetLineSkew(0, 0.0002);
+            bool knob = chart.TryGetStreamSampleTimeSeconds(0, 0, out oldTime)
+                && chart.TryGetStreamSampleTimeSeconds(0, 10, out newTime)
+                && Math.Abs(oldTime - 0.0012) < 1e-12 && Math.Abs(newTime - 0.0127) < 1e-12
+                && chart.TryGetDrawnValueAt(0, 0.0052, out oldValue) && Math.Abs(oldValue - 4) < 1e-9
+                && !chart.TryGetDrawnValueAt(0, 0.0112, out ignored);
+            ok = times && cursor && rendered && knob;
+            detail = "times=" + times + " cursor=" + cursor + " rendered=" + rendered + " knob=" + knob
+                + " shifted=" + oldTime + "/" + newTime + " values=" + oldValue + "/" + newValue
+                + " extrema=" + lo + "/" + hi;
+        }
+        catch (Exception ex) { detail = ex.ToString(); }
+        SelfTestHost.Check(ok, "mirror retains geometry epochs through render, cursor and user deskew", detail);
     }
 
     private static void RunRollingFaultRetirement()

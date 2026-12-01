@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 900,
       "text_files": 890,
-      "lines": 490008,
+      "lines": 490110,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1723,
       "text_files": 1722,
-      "lines": 353421,
+      "lines": 353422,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 455,
       "text_files": 438,
-      "lines": 119326,
+      "lines": 119328,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 122,
-        "cs_lines": 152146,
+        "cs_lines": 152210,
         "xaml_files": 53,
         "xaml_lines": 21525,
         "namespaces": [
@@ -472,7 +472,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Controls/NativeScopeChart.cs",
-            "lines": 5744,
+            "lines": 5808,
             "namespace": "Enf.OcsFFT.App.Controls",
             "public_types": [
               "NativeScopeChart",
@@ -8670,7 +8670,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 2,
-        "cs_lines": 1438,
+        "cs_lines": 1476,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [],
@@ -8688,7 +8688,7 @@
           },
           {
             "path": "OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/ScopeRollingWindowIntegration.cs",
-            "lines": 1378,
+            "lines": 1416,
             "namespace": "",
             "public_types": [
               "ScopeRollingWindowIntegration"
@@ -12055,7 +12055,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 122,
-        "cs_lines": 152146,
+        "cs_lines": 152210,
         "lang_version": [
           "latest"
         ],
@@ -12145,7 +12145,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App.Planar.Tests",
         "cs_files": 2,
-        "cs_lines": 1438,
+        "cs_lines": 1476,
         "lang_version": [],
         "output_type": "Exe",
         "path": "OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/OcsFFT.App.Planar.Tests.csproj",
@@ -12389,7 +12389,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Controls",
         "files": 22,
-        "lines": 16190,
+        "lines": 16254,
         "public_types": 35
       },
       {
@@ -13453,5 +13453,5 @@
     "nodes": 144,
     "edges": 158
   },
-  "content_hash": "dce3c9a123a8fd5827352be1fadfa4ca6c7b3a591f0c6893300b7423367d5041"
+  "content_hash": "30cdd10426b7dcaf0877e4dd3cfb1fb27fb20f2496cdb331aa9577792b00200d"
 }

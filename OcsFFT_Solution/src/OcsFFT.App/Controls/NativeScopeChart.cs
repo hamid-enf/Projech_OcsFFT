@@ -57,6 +57,9 @@ namespace Enf.OcsFFT.App.Controls
             public long Start;
             public double X0;
             public double Dx;
+            // Acquisition geometry is fixed for this epoch; unlike the
+            // operator's deskew it must not move older samples on an edit.
+            public double GroupCentre;
         }
 
         private enum LineKind
@@ -378,6 +381,7 @@ namespace Enf.OcsFFT.App.Controls
         private readonly object _clockDomainGate = new object();
         private readonly long[] _streamPosition = new long[LineCount];
         private readonly double[] _lineSkewSeconds = new double[LineCount];
+        private readonly double[] _lineGroupCentreSeconds = new double[LineCount];
         // The UI knob is only deskew. The mirror feed's EFFECTIVE offset
         // also includes the acquisition group's centre (HighRes/average).
         // Treating them as the same scalar shifts every epoch backwards at
@@ -416,6 +420,7 @@ namespace Enf.OcsFFT.App.Controls
         private readonly long[] _passGridFirst = new long[LineCount];
         private readonly int[] _passEpochCount = new int[LineCount];
         private readonly double[] _passLineSkewSeconds = new double[LineCount];
+        private readonly double[] _passBaseSkewSeconds = new double[LineCount];
         private bool _passActive;
         // M5 standalone direct planar state (valid without any mirror samples).
         private int _directPlanarActiveMask;
@@ -1423,11 +1428,30 @@ namespace Enf.OcsFFT.App.Controls
         public void FeedStreamMirror(int line, double[] samples, double sampleRateHz,
             double tSkewSeconds, long wireStartIndex)
         {
+            FeedStreamMirrorWithGroupCentre(line, samples, sampleRateHz, tSkewSeconds, wireStartIndex, 0.0);
+        }
+
+        public void FeedStreamMirrorWithGroupCentre(int line, double[] samples, double sampleRateHz,
+            double tSkewSeconds, double groupCentreSeconds)
+        {
+            CheckLine(line);
+            FeedStreamMirrorWithGroupCentre(line, samples, sampleRateHz, tSkewSeconds,
+                _streamPosition[line], groupCentreSeconds);
+        }
+
+        // Effective offset consists of a movable operator deskew plus the
+        // acquisition group's immutable per-epoch centre. Existing callers
+        // without geometry use zero centre and keep their original contract.
+        public void FeedStreamMirrorWithGroupCentre(int line, double[] samples, double sampleRateHz,
+            double tSkewSeconds, long wireStartIndex, double groupCentreSeconds)
+        {
             CheckLine(line);
             if (samples == null || samples.Length == 0) return;
             if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0.0)
                 throw new ArgumentOutOfRangeException("sampleRateHz");
             if (double.IsNaN(tSkewSeconds) || double.IsInfinity(tSkewSeconds)) tSkewSeconds = 0.0;
+            if (double.IsNaN(groupCentreSeconds) || double.IsInfinity(groupCentreSeconds))
+                throw new ArgumentOutOfRangeException("groupCentreSeconds");
 
             double dx = 1.0 / sampleRateHz;
             double chunkX0 = wireStartIndex * dx + tSkewSeconds;
@@ -1492,7 +1516,7 @@ namespace Enf.OcsFFT.App.Controls
                     _mirrorStart[line] = wireStartIndex;
                     _gridTotal[line] = wireStartIndex;
                     epochs.Clear();
-                    epochs.Add(new MirrorEpoch { Start = wireStartIndex, X0 = chunkX0, Dx = dx });
+                    epochs.Add(new MirrorEpoch { Start = wireStartIndex, X0 = chunkX0, Dx = dx, GroupCentre = groupCentreSeconds });
                 }
                 else
                 {
@@ -1528,7 +1552,8 @@ namespace Enf.OcsFFT.App.Controls
                     // an inert change. The real defect was upstream, in
                     // EmitWireIndex (planar stream ledger).
                     chunkX0 = expectedX0 + gap * dx + skewChange;
-                    if (gap > 0 || Math.Abs(dx - last.Dx) > dx * 1e-6 || skewChange != 0.0)
+                    if (gap > 0 || Math.Abs(dx - last.Dx) > dx * 1e-6 || skewChange != 0.0
+                        || groupCentreSeconds != last.GroupCentre)
                     {
                         if (gap > 0)
                         {
@@ -1545,7 +1570,7 @@ namespace Enf.OcsFFT.App.Controls
                                 epochs.Clear();
                             }
                         }
-                        epochs.Add(new MirrorEpoch { Start = wireStartIndex, X0 = chunkX0, Dx = dx });
+                        epochs.Add(new MirrorEpoch { Start = wireStartIndex, X0 = chunkX0, Dx = dx, GroupCentre = groupCentreSeconds });
                         if (epochs.Count > 256) epochs.RemoveAt(0);
                     }
                 }
@@ -1594,6 +1619,7 @@ namespace Enf.OcsFFT.App.Controls
                 _gridUniform[line] = true;
                 _gridLinear[line] = false;
                 _lineSkewSeconds[line] = tSkewSeconds;
+                _lineGroupCentreSeconds[line] = groupCentreSeconds;
                 _streamPosition[line] = wireStartIndex + n;
             }
         }
@@ -1698,6 +1724,12 @@ namespace Enf.OcsFFT.App.Controls
         {
             int axisSegmentHint = -1;
             long g = g0;
+            if (g0 == ep.Start && HasGroupCentreTransitionLocked(line, ep.Start))
+            {
+                double seamX = MirrorXLocked(line, g0, axisSnapshot, lineSkewSeconds);
+                int seamBucket = Math.Max(0, Math.Min(bucketCount - 1, (int)((seamX - left) * invSpan)));
+                bgap[seamBucket] = true;
+            }
             while (g <= g1)
             {
                 int slot = (int)((_mirrorHead[line] + (g - _mirrorStart[line])) % ring.Length);
@@ -1780,6 +1812,7 @@ namespace Enf.OcsFFT.App.Controls
                     _passGridFirst[i] = first;
                     _passEpochCount[i] = _mirrorEpochs[i].Count;
                     _passLineSkewSeconds[i] = _lineSkewSeconds[i];
+                    _passBaseSkewSeconds[i] = _lineSkewSeconds[i] - _lineGroupCentreSeconds[i];
                 }
                 _passActive = true;
             }
@@ -1816,7 +1849,7 @@ namespace Enf.OcsFFT.App.Controls
                         long passTotal = _passGridTotal[j];
                         if (!_gridUniform[j] || passTotal < 2 || passTotal - 1 < _mirrorStart[j]
                             || _mirrorEpochs[j] == null || _mirrorEpochs[j].Count == 0) continue;
-                        double x = MirrorXLocked(j, passTotal - 1, _passAxisSnapshots[j], _passLineSkewSeconds[j]);
+                        double x = MirrorXLocked(j, passTotal - 1, _passAxisSnapshots[j], _passBaseSkewSeconds[j]);
                         if (double.IsNaN(x) || double.IsInfinity(x)) continue;
                         if (x > right) right = x;
                         validMask |= jBit;
@@ -2338,7 +2371,8 @@ namespace Enf.OcsFFT.App.Controls
 
             Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot axisSnapshot = _passActive
                 ? _passAxisSnapshots[line] : _lineTimeAxes[line].GetSnapshot();
-            double lineSkewSeconds = _passActive ? _passLineSkewSeconds[line] : _lineSkewSeconds[line];
+            double lineSkewSeconds = _passActive ? _passBaseSkewSeconds[line]
+                : _lineSkewSeconds[line] - _lineGroupCentreSeconds[line];
             int maxBuckets = Math.Max(64, Math.Min(budget > 0 ? budget / 2 : 1600, 2048));
             var lr = _renderLines[line];
             if (lr.BucketX == null || lr.BucketX.Length < maxBuckets)
@@ -2429,7 +2463,8 @@ namespace Enf.OcsFFT.App.Controls
                             lr.BucketX[outCount] = x;
                             lr.BucketMin[outCount] = y;
                             lr.BucketMax[outCount] = y;
-                            lr.BucketHas[outCount] = !double.IsNaN(y) && !double.IsInfinity(y);
+                            lr.BucketHas[outCount] = !double.IsNaN(y) && !double.IsInfinity(y)
+                                && !(g == ep.Start && HasGroupCentreTransitionLocked(line, ep.Start));
                             // Reused bucket arrays may previously have described
                             // a partial gap; this bucket holds one finite point
                             // (or no point), so it has no internal gap.
@@ -2584,7 +2619,7 @@ namespace Enf.OcsFFT.App.Controls
                 double ignored;
                 if (!TryGetSampleLocked(line, wireIndex, out ignored)) return false;
                 Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot axisSnapshot = _lineTimeAxes[line].GetSnapshot();
-                double lineSkewSeconds = _lineSkewSeconds[line];
+                double lineSkewSeconds = _lineSkewSeconds[line] - _lineGroupCentreSeconds[line];
                 seconds = MirrorXLocked(line, wireIndex, axisSnapshot, lineSkewSeconds);
                 return !double.IsNaN(seconds) && !double.IsInfinity(seconds);
             }
@@ -2639,7 +2674,7 @@ namespace Enf.OcsFFT.App.Controls
                 if (_mirrorEpochs[line].Count > 0)
                     oldest = Math.Max(oldest, _mirrorEpochs[line][0].Start);
                 Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot axisSnapshot = _lineTimeAxes[line].GetSnapshot();
-                double lineSkewSeconds = _lineSkewSeconds[line];
+                double lineSkewSeconds = _lineSkewSeconds[line] - _lineGroupCentreSeconds[line];
                 return MirrorXLocked(line, oldest, axisSnapshot, lineSkewSeconds);
             }
         }
@@ -2712,7 +2747,7 @@ namespace Enf.OcsFFT.App.Controls
                 first = Math.Max(first, _mirrorEpochs[line][0].Start);
                 if (first >= total - 1) return false;
                 Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot axisSnapshot = _lineTimeAxes[line].GetSnapshot();
-                double lineSkewSeconds = _lineSkewSeconds[line];
+                double lineSkewSeconds = _lineSkewSeconds[line] - _lineGroupCentreSeconds[line];
                 latestX = MirrorXLocked(line, total - 1, axisSnapshot, lineSkewSeconds);
                 visibleSpanSeconds = latestX - MirrorXLocked(line, first, axisSnapshot, lineSkewSeconds);
                 return !double.IsNaN(visibleSpanSeconds)
@@ -2737,7 +2772,8 @@ namespace Enf.OcsFFT.App.Controls
                 visibleLo = Math.Max(visibleLo, Math.Max(_mirrorStart[line], _mirrorEpochs[line][0].Start));
                 var axis = _lineTimeAxes[line].GetSnapshot();
                 double pos;
-                if (axis.Count != 1 || !TryGetMirrorFractionalIndexLocked(line, time, axis, 0, out pos)
+                if (axis.Count != 1 || !TryGetMirrorFractionalIndexLocked(line, time, axis,
+                        _lineSkewSeconds[line] - _lineGroupCentreSeconds[line], out pos)
                     || !IsFiniteIndex(pos) || pos < visibleLo || pos > total - 1 || pos >= 9007199254740992.0) return false;
                 long i0 = (long)Math.Floor(pos), i1 = Math.Min(i0 + 1, total - 1);
                 double y0, y1;
@@ -2768,7 +2804,7 @@ namespace Enf.OcsFFT.App.Controls
                 long visibleLo = _gridFifoCap[line] > 0 ? total - Math.Min(total, _gridFifoCap[line]) : 0;
                 if (visibleLo < _mirrorStart[line]) visibleLo = _mirrorStart[line];
                 Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot axisSnapshot = _lineTimeAxes[line].GetSnapshot();
-                double lineSkewSeconds = _lineSkewSeconds[line];
+                double lineSkewSeconds = _lineSkewSeconds[line] - _lineGroupCentreSeconds[line];
                 double pos;
                 if (!TryGetMirrorFractionalIndexLocked(line, t, axisSnapshot, lineSkewSeconds, out pos) || !IsFiniteIndex(pos)
                     || pos < visibleLo || pos > total - 1) return false;
@@ -4131,7 +4167,7 @@ namespace Enf.OcsFFT.App.Controls
             lock (_mirrorGates[line])
             {
                 axisSnapshot = _lineTimeAxes[line].GetSnapshot();
-                lineSkewSeconds = _lineSkewSeconds[line];
+                lineSkewSeconds = _lineSkewSeconds[line] - _lineGroupCentreSeconds[line];
                 if (!_gridUniform[line] || _gridTotal[line] < 2) return false;
                 long total = _gridTotal[line];
                 double[] ring = _mirrorY[line];
@@ -4190,7 +4226,8 @@ namespace Enf.OcsFFT.App.Controls
                         {
                             int slot = (int)((_mirrorHead[line] + (g - _mirrorStart[line])) % ringLen);
                             ptX[count] = MirrorXLocked(line, g, axisSnapshot, lineSkewSeconds, ref axisSegmentHint);
-                            ptY[count] = ring[slot];
+                            ptY[count] = g == ep.Start && HasGroupCentreTransitionLocked(line, ep.Start)
+                                ? double.NaN : ring[slot];
                             count++;
                         }
                     }
@@ -4659,7 +4696,7 @@ namespace Enf.OcsFFT.App.Controls
                 double invSpan = cols / xSpan;
                 for (int b = 0; b < cols; b++) summary.Index[b] = dMin + (b + 0.5) / invSpan;
                 Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot axisSnapshot = _lineTimeAxes[line].GetSnapshot();
-                double lineSkewSeconds = _lineSkewSeconds[line];
+                double lineSkewSeconds = _lineSkewSeconds[line] - _lineGroupCentreSeconds[line];
                 List<MirrorEpoch> epochs = _mirrorEpochs[line];
                 for (int e = 0; e < epochs.Count; e++)
                 {
@@ -5421,8 +5458,8 @@ namespace Enf.OcsFFT.App.Controls
                 || double.IsInfinity(leftSeconds) || double.IsInfinity(rightSeconds) || rightSeconds < leftSeconds) return false;
             if (axisSnapshot != null && axisSnapshot.IsSeeded)
             {
-                double axisLeft = leftSeconds - lineSkewSeconds;
-                double axisRight = rightSeconds - lineSkewSeconds;
+                double axisLeft = leftSeconds - lineSkewSeconds - ep.GroupCentre;
+                double axisRight = rightSeconds - lineSkewSeconds - ep.GroupCentre;
                 if (!axisSnapshot.TryGetIndexAtOrBeforeSeconds(axisLeft, out first)
                     || !axisSnapshot.TryGetIndexAtOrAfterSeconds(axisRight, out last)) return false;
             }
@@ -5448,10 +5485,28 @@ namespace Enf.OcsFFT.App.Controls
             double lineSkewSeconds, out double position)
         {
             position = 0.0;
-            if (axisSnapshot != null && axisSnapshot.IsSeeded)
-                return axisSnapshot.TryGetFractionalIndex(seconds - lineSkewSeconds, out position);
             List<MirrorEpoch> epochs = _mirrorEpochs[line];
             long total = _gridTotal[line];
+            if (axisSnapshot != null && axisSnapshot.IsSeeded)
+            {
+                bool found = false;
+                for (int ei = 0; ei < epochs.Count; ei++)
+                {
+                    MirrorEpoch ep = epochs[ei];
+                    long end = Math.Min(total, ei + 1 < epochs.Count ? epochs[ei + 1].Start : total);
+                    long first = Math.Max(ep.Start, _mirrorStart[line]);
+                    if (end <= first) continue;
+                    double candidate;
+                    if (!axisSnapshot.TryGetFractionalIndex(seconds - lineSkewSeconds - ep.GroupCentre, out candidate)
+                        || !IsFiniteIndex(candidate) || candidate < first - 1e-9 || candidate > (end - 1) + 1e-9) continue;
+                    // Overlapping time ranges are ambiguous; never invent a
+                    // value or interpolate between distinct geometry epochs.
+                    if (found) return false;
+                    position = Math.Max(first, Math.Min(end - 1, candidate));
+                    found = true;
+                }
+                return found;
+            }
             for (int ei = epochs.Count - 1; ei >= 0; ei--)
             {
                 MirrorEpoch ep = epochs[ei];
@@ -5474,36 +5529,21 @@ namespace Enf.OcsFFT.App.Controls
         private double MirrorXLocked(int line, long index,
             Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot axisSnapshot)
         {
-            return MirrorXLocked(line, index, axisSnapshot, _lineSkewSeconds[line]);
+            return MirrorXLocked(line, index, axisSnapshot, _lineSkewSeconds[line] - _lineGroupCentreSeconds[line]);
         }
 
         private double MirrorXLocked(int line, long index,
             Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot axisSnapshot, double lineSkewSeconds)
         {
-            // X is a pure function of sample index and the line's physical
-            // clock-domain snapshot. Synchronized channels share that snapshot;
-            // independently paced channels never do.
-            //
-            // THE OFFSET APPLIED HERE IS `_lineSkewSeconds`, NOT
-            // `_lineUserSkewSeconds`. That distinction is not cosmetic:
-            // `_lineUserSkewSeconds` is only the UI KNOB, while
-            // `_lineSkewSeconds` is knob + the acquisition-GROUP CENTRE
-            // (HighRes/average) that the feed carries in `tSkewSeconds` and
-            // writes at the end of FeedStreamMirror. Applying only the knob
-            // silently dropped the group-centre correction -- the trace sat
-            // 0.2 ms (at 1 kHz) left of where the feed said it was, which is
-            // exactly what the R595/C38 "repeated UI deskew snapshots
-            // preserve the acquisition-group centre" case caught.
-            //
-            // The offset is still applied AFTER the axis, so an operator knob
-            // can move a trace deliberately without ever entering the shared
-            // mapping.
+            // The shared axis owns rate history; the base deskew moves the
+            // entire line and the acquisition centre belongs to its epoch.
             double axisSeconds;
             if (axisSnapshot != null && axisSnapshot.IsSeeded)
             {
                 axisSeconds = axisSnapshot.SecondsAt(index);
                 if (!double.IsNaN(axisSeconds) && !double.IsInfinity(axisSeconds))
-                    return Enf.OcsFFT.Core.Signals.SharedTimeAxis.ApplyUserOffset(axisSeconds, lineSkewSeconds);
+                    return Enf.OcsFFT.Core.Signals.SharedTimeAxis.ApplyUserOffset(
+                        axisSeconds, lineSkewSeconds + MirrorGroupCentreLocked(line, index));
             }
             // Not yet seeded (a static/borrowed capture, or the first chunk
             // before Seed): fall back to the line's own uniform grid so a
@@ -5521,6 +5561,30 @@ namespace Enf.OcsFFT.App.Controls
             return index * _gridDx[line] + lineSkewSeconds;
         }
 
+        private bool HasGroupCentreTransitionLocked(int line, long atIndex)
+        {
+            List<MirrorEpoch> eps = _mirrorEpochs[line];
+            for (int i = eps.Count - 1; i > 0; i--)
+            {
+                if (eps[i].Start == atIndex) return eps[i].GroupCentre != eps[i - 1].GroupCentre;
+                if (eps[i].Start < atIndex) break;
+            }
+            return false;
+        }
+
+        private double MirrorGroupCentreLocked(int line, long index)
+        {
+            List<MirrorEpoch> eps = _mirrorEpochs[line];
+            int lo = 0, hi = eps.Count - 1;
+            if (hi < 0 || index < eps[0].Start) return 0.0;
+            while (lo < hi)
+            {
+                int mid = lo + ((hi - lo + 1) >> 1);
+                if (eps[mid].Start <= index) lo = mid; else hi = mid - 1;
+            }
+            return eps[lo].GroupCentre;
+        }
+
         // Streaming envelope folds walk indices in ascending order. Carrying
         // the immutable axis segment cursor avoids a binary search for every
         // tile edge (and every sample in a boundary tile) without changing
@@ -5534,7 +5598,7 @@ namespace Enf.OcsFFT.App.Controls
                 double axisSeconds = axisSnapshot.SecondsAt(index, ref axisSegmentHint);
                 if (!double.IsNaN(axisSeconds) && !double.IsInfinity(axisSeconds))
                     return Enf.OcsFFT.Core.Signals.SharedTimeAxis.ApplyUserOffset(
-                        axisSeconds, lineSkewSeconds);
+                        axisSeconds, lineSkewSeconds + MirrorGroupCentreLocked(line, index));
             }
             return MirrorXLocked(line, index, axisSnapshot, lineSkewSeconds);
         }
@@ -5632,7 +5696,7 @@ namespace Enf.OcsFFT.App.Controls
                             loIdx = Math.Max(loIdx, _mirrorEpochs[i][0].Start);
                             if (loIdx >= _gridTotal[i] - 1) continue;
                             Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot axisSnapshot = _lineTimeAxes[i].GetSnapshot();
-                            double lineSkewSeconds = _lineSkewSeconds[i];
+                            double lineSkewSeconds = _lineSkewSeconds[i] - _lineGroupCentreSeconds[i];
                             double x0 = MirrorXLocked(i, loIdx, axisSnapshot, lineSkewSeconds);
                             double x1 = MirrorXLocked(i, _gridTotal[i] - 1, axisSnapshot, lineSkewSeconds);
                             if (x0 < minX) minX = x0;

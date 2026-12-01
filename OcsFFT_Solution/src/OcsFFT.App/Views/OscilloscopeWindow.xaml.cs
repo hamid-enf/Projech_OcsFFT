@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Views / OscilloscopeWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Phase 4 analog instrument, stage 2: a real scope front-end.
@@ -15013,8 +15013,8 @@ namespace Enf.OcsFFT.App.Views
                         // deskew; distinct operand deskews cannot supply one
                         // unambiguous offset without resampling. Use the common
                         // group centre only. Math X-position is a render offset.
-                        ScopeChart.FeedStreamMirror(5, mathView, mathRate,
-                            mathCentre, mathAnchor);
+                        ScopeChart.FeedStreamMirrorWithGroupCentre(5, mathView, mathRate,
+                            mathCentre, mathAnchor, mathCentre);
                     }
                     _mathFailStreak = 0;
                 }
@@ -16670,11 +16670,11 @@ namespace Enf.OcsFFT.App.Views
                     + groupCentreR634;   // R634 (C05): the deskew PLUS the group centre — the sample's true instant (the parentheses matter: ?: binds looser than +, so an unbracketed sum would have corrected the null-snapshot branch ONLY)
                 if (haveWireStart)
                 {
-                    ScopeChart.FeedStreamMirror(ch, view, rate, xOffset, wireStart);
+                    ScopeChart.FeedStreamMirrorWithGroupCentre(ch, view, rate, xOffset, wireStart, groupCentreR634);
                 }
                 else
                 {
-                    ScopeChart.FeedStreamMirror(ch, view, rate, xOffset);
+                    ScopeChart.FeedStreamMirrorWithGroupCentre(ch, view, rate, xOffset, groupCentreR634);
                 }
             }
             else if (showCh && displayMode == 1)
@@ -16699,11 +16699,11 @@ namespace Enf.OcsFFT.App.Views
                         + groupCentreR634;   // R634 (C05): the XY pair rides the same corrected instant
                     if (haveWireStart)
                     {
-                        ScopeChart.FeedStreamMirror(ch, view, rate, xOffsetXy, wireStart);
+                        ScopeChart.FeedStreamMirrorWithGroupCentre(ch, view, rate, xOffsetXy, wireStart, groupCentreR634);
                     }
                     else
                     {
-                        ScopeChart.FeedStreamMirror(ch, view, rate, xOffsetXy);
+                        ScopeChart.FeedStreamMirrorWithGroupCentre(ch, view, rate, xOffsetXy, groupCentreR634);
                     }
                 }
             }

@@ -111,7 +111,8 @@ assert 'GroupCenterOffsetSeconds(span, activeRate * d)' in centre
 assert 'RollingGroupCentreSeconds(\n                            geo.ActiveSampleRate, geo.DecimFactor, geo.AcquireMode)' in rolling
 assert 'RollingGroupCentreSeconds(\n                geo.ActiveSampleRate, geo.DecimFactor, geo.AcquireMode)' in scope
 assert 'RollingGroupCentreSeconds(tickRateR66, mathDecimation, mathMode)' in tick
-assert 'mathCentre, mathAnchor);' in tick
+assert 'mathCentre, mathAnchor, mathCentre);' in tick
+assert 'FeedStreamMirrorWithGroupCentre(ch, view, rate, xOffset, wireStart, groupCentreR634)' in scope
 print('PASS shared rolling group-centre uses the raw clock for channels and math (static wiring only)')
 assert '&& PlanarFastMetricsEligibleForWire(_runXferFamily);' in scope
 policy = scope.split('internal static bool PlanarFastMetricsEligibleForWire(', 1)[1].split('private bool IsFastMetricsReadoutActive()', 1)[0]

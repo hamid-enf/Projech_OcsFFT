@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (122 files, 152,146 lines)
+### OcsFFT.App (122 files, 152,210 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -32,7 +32,7 @@ here it is not tracked by git.
 | OcsFFT.App/Controls/NativeMesh3DPlot.cs | 191 | NativeMesh3DPlot |
 | OcsFFT.App/Controls/NativePoleZeroCanvas.cs | 218 | NativePoleZeroCanvas, PoleZeroMarker |
 | OcsFFT.App/Controls/NativeRobotArenaCanvas.cs | 319 | NativeRobotArenaCanvas |
-| OcsFFT.App/Controls/NativeScopeChart.cs | 5,744 | NativeScopeChart, OverviewSummary |
+| OcsFFT.App/Controls/NativeScopeChart.cs | 5,808 | NativeScopeChart, OverviewSummary |
 | OcsFFT.App/Controls/NativeScopeHeatmap.cs | 401 | NativeScopeHeatmap |
 | OcsFFT.App/Controls/NativeSmithChartControl.cs | 350 | NativeSmithChartControl |
 | OcsFFT.App/Controls/NativeSpectrogramChart.cs | 1,169 | NativeSpectrogramChart |
@@ -138,12 +138,12 @@ here it is not tracked by git.
 | OcsFFT.App/Views/TestSequenceWindow.xaml.cs | 561 | TestSequenceWindow |
 | OcsFFT.App/Views/WelchPsdWindow.xaml.cs | 272 | WelchPsdWindow |
 
-### OcsFFT.App.Planar.Tests (2 files, 1,438 lines)
+### OcsFFT.App.Planar.Tests (2 files, 1,476 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
 | OcsFFT.App.Planar.Tests/Program.cs | 60 | Program |
-| OcsFFT.App.Planar.Tests/ScopeRollingWindowIntegration.cs | 1,378 | ScopeRollingWindowIntegration |
+| OcsFFT.App.Planar.Tests/ScopeRollingWindowIntegration.cs | 1,416 | ScopeRollingWindowIntegration |
 
 ### OcsFFT.Charting (18 files, 6,316 lines)
 
