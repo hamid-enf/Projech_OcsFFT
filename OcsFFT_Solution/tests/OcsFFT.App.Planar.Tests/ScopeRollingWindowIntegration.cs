@@ -63,6 +63,7 @@ internal static class ScopeRollingWindowIntegration
             AcquireMode.HighRes, AcquireMode.Average, AcquireMode.Envelope })
             RunStatefulDrainParity(mode);
         RunControlChangeParity();
+        RunRollingDisplayTransitions();
         RunRollingFaultRetirement();
     }
 
@@ -91,7 +92,7 @@ internal static class ScopeRollingWindowIntegration
 
     // A fresh immutable-for-the-tick input object, like production's
     // published snapshot. The caller changes it only between drains.
-    private static void SetParityInputs(OscilloscopeWindow window, AcquireMode mode, int depth)
+    private static void SetParityInputs(OscilloscopeWindow window, AcquireMode mode, int depth, bool drawXy = false)
     {
         int n = Get<ISampleSource[]>(window, "_sources").Length;
         Type inputType = typeof(OscilloscopeWindow).GetNestedType("DrainInputs", BindingFlags.NonPublic);
@@ -101,8 +102,16 @@ internal static class ScopeRollingWindowIntegration
         inputType.GetField("AcquireMode").SetValue(input, mode);
         inputType.GetField("AvgCount").SetValue(input, depth);
         inputType.GetField("FastMetrics").SetValue(input, false);
-        inputType.GetField("Visible").SetValue(input, new bool[n]);
+        var visible = new bool[n]; var vdiv = new double[n];
+        for (int i = 0; i < n; i++) vdiv[i] = 1;
+        if (drawXy) { visible[0] = true; visible[2] = true; }
+        inputType.GetField("Visible").SetValue(input, visible);
+        inputType.GetField("Vdiv").SetValue(input, vdiv);
+        inputType.GetField("Position").SetValue(input, new double[n]);
         inputType.GetField("XOffsetSeconds").SetValue(input, new double[n]);
+        inputType.GetField("DisplayMode").SetValue(input, drawXy ? 1 : 0);
+        inputType.GetField("XyX").SetValue(input, 0);
+        inputType.GetField("XyY").SetValue(input, 2);
         Set(window, "_drainIn", input);
     }
 
@@ -239,7 +248,9 @@ internal static class ScopeRollingWindowIntegration
     {
         public double[][][] Deep, Tap;
         public int[][][] Seams;
-        public long[][] GapSeq;
+        public long[][] GapSeq, ChartHeld;
+        public long[] ChartDrops;
+        public bool[] XyMatchesTail;
         public bool Delivered = true;
         public long LegacyCalls, Cursor0, Cursor2;
     }
@@ -247,7 +258,7 @@ internal static class ScopeRollingWindowIntegration
     // Exercise real consumers across successive drains while the frozen
     // geometry changes. This is controlled injection, not the WPF control
     // handler, normal run/stop lifecycle, or a hardware throughput test.
-    private static EditReplay ReplayControlChanges(bool planar)
+    private static EditReplay ReplayControlChanges(bool planar, bool drawXy = false)
     {
         var modes = new[] { AcquireMode.Sample, AcquireMode.Sample, AcquireMode.Sample,
             AcquireMode.HighRes, AcquireMode.HighRes, AcquireMode.Average, AcquireMode.Envelope,
@@ -258,7 +269,8 @@ internal static class ScopeRollingWindowIntegration
         var lengths = new[] { 64, 64, 64, 64, 64, 64, 64, 64, 64, 64 };
         var result = new EditReplay { Deep = new double[modes.Length][][],
             Tap = new double[modes.Length][][], Seams = new int[modes.Length][][],
-            GapSeq = new long[modes.Length][] };
+            GapSeq = new long[modes.Length][], ChartHeld = new long[modes.Length][],
+            ChartDrops = new long[modes.Length], XyMatchesTail = new bool[modes.Length] };
         OscilloscopeWindow window = null;
         PlanarLiveSession session = null;
         ScopeTapHub.Tap subscriber = null;
@@ -271,6 +283,13 @@ internal static class ScopeRollingWindowIntegration
             var sources = Get<ISampleSource[]>(window, "_sources");
             Type gridType = typeof(OscilloscopeWindow).GetNestedType("DrainGridIdentity", BindingFlags.NonPublic);
             Set(window, "_drainGridIdentity", Array.CreateInstance(gridType, sources.Length));
+            var chart = Get<Enf.OcsFFT.App.Controls.NativeScopeChart>(window, "ScopeChart");
+            if (drawXy)
+            {
+                Set(window, "_hideChartRender", false);
+                chart.BeginFixedFifoStream(4096);
+                chart.SetLineClockDomain(0, device); chart.SetLineClockDomain(2, device);
+            }
             PlanarChannelStreamSource a = null, b = null;
             if (planar)
             {
@@ -296,7 +315,7 @@ internal static class ScopeRollingWindowIntegration
             int cursor = 0;
             for (int k = 0; k < modes.Length; k++)
             {
-                SetParityInputs(window, modes[k], depths[k]);
+                SetParityInputs(window, modes[k], depths[k], drawXy);
                 var x = new short[lengths[k]]; var y = new short[lengths[k]];
                 for (int i = 0; i < lengths[k]; i++)
                 { x[i] = ParityValue(0, cursor + i); y[i] = ParityValue(2, cursor + i); }
@@ -322,6 +341,7 @@ internal static class ScopeRollingWindowIntegration
                 cursor += x.Length;
                 result.Deep[k] = new double[2][]; result.Tap[k] = new double[2][];
                 result.Seams[k] = new int[2][]; result.GapSeq[k] = new long[2];
+                result.ChartHeld[k] = new long[2];
                 for (int p = 0; p < 2; p++)
                 {
                     int ch = p == 0 ? 0 : 2;
@@ -332,6 +352,16 @@ internal static class ScopeRollingWindowIntegration
                     int count = ScopeTapHub.Channels[ch].SnapshotLatest(tap);
                     result.Tap[k][p] = new double[count]; Array.Copy(tap, result.Tap[k][p], count);
                     result.GapSeq[k][p] = ScopeTapHub.Channels[ch].GapSeq - initialGaps[p];
+                    if (drawXy) result.ChartHeld[k][p] = chart.StreamMirrorHeld(ch);
+                }
+                if (drawXy)
+                {
+                    result.ChartDrops[k] = chart.StreamBackwardChunkDrops();
+                    double[] xs, ys;
+                    bool paired = chart.TrySnapshotXyPair(0, 2, 512, 512, out xs, out ys);
+                    result.XyMatchesTail[k] = paired && xs.Length > 1 && ys.Length == xs.Length
+                        && Math.Abs(xs[xs.Length - 1] - result.Deep[k][0][result.Deep[k][0].Length - 1]) < 1e-9
+                        && Math.Abs(ys[ys.Length - 1] - result.Deep[k][1][result.Deep[k][1].Length - 1]) < 1e-9;
                 }
             }
             result.LegacyCalls = Get<long>(window, "_pathLegacyChunkCalls");
@@ -383,6 +413,28 @@ internal static class ScopeRollingWindowIntegration
         }
         catch (Exception ex) { detail = ex.ToString(); }
         SelfTestHost.Check(ok, "planar and legacy rolling agree across frozen mode/depth edits and partial groups", detail);
+    }
+
+    private static void RunRollingDisplayTransitions()
+    {
+        bool ok = false; string detail = "";
+        try
+        {
+            EditReplay replay = ReplayControlChanges(true, true);
+            ok = replay.Delivered && replay.LegacyCalls == 0;
+            for (int k = 0; k < replay.Deep.Length; k++)
+            {
+                bool stage = replay.ChartDrops[k] == 0 && replay.XyMatchesTail[k]
+                    && replay.ChartHeld[k][0] == replay.Deep[k][0].Length
+                    && replay.ChartHeld[k][1] == replay.Deep[k][1].Length;
+                if (!stage) detail += " stage=" + k + " drops=" + replay.ChartDrops[k]
+                    + " held=" + replay.ChartHeld[k][0] + "/" + replay.Deep[k][0].Length
+                    + " xy=" + replay.XyMatchesTail[k];
+                ok &= stage;
+            }
+        }
+        catch (Exception ex) { detail = ex.ToString(); }
+        SelfTestHost.Check(ok, "rolling XY mirrors retain contiguous samples across rate-changing mode edits", detail);
     }
 
     private static void RunRollingFaultRetirement()

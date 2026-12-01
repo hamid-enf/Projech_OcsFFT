@@ -163,3 +163,7 @@ CI `a227bc6` (#1267): Windows build و lifecycle موفق؛ Core ۸۰۶۰/۰، r
 CI `e806d0b` (#1269) آزمون replay تغییر mode/depth را گذراند: Windows build، Core ۸۰۶۰/۰، runner ۸۰۸۲/۰، App منتخب ۸۶۹/۰ و lifecycle موفق؛ Linux در آخرین مشاهده در جریان بود. این تست UI واقعی یا تولید provenance ابتدای tick را اجرا نمی‌کند.
 
 بازبینی fault نشان داد خطای موقت mapping می‌توانست stop را به dispatcher صف کند ولی پیش از اجرای آن، پس از بازیابی mapping، همان worker دوباره drain کند. اکنون failure در context همان worker latch می‌شود و هر tick و block بعدی آن context را رد می‌کند؛ context worker جدید latch جداگانه دارد. آزمون hidden-window با تعویض/بازگردانی config، کنترل عدم پیشروی و context جدید افزوده شد؛ نتیجهٔ آن وابسته به CI بعدی است. این آزمون زمان‌بندی واقعی dispatcher و atomicity هم‌زمان fault/stop را ثابت نمی‌کند.
+
+CI `8e38e7d` (#1270) ویندوز build و lifecycle، Core ۸۰۶۰/۰، runner ۸۰۸۲/۰ و App منتخب ۸۷۰/۰، شامل بازنشستگی worker در fault را گذراند؛ Linux در آخرین مشاهده running بود.
+
+بازبینی chart نشان می‌دهد rebase با `rawStart/rawPerOutput` پس از تغییر rate ممکن است index خروجی را به عقب ببرد، در حالی که mirror overlap را رد می‌کند. آزمون جدید با روشن کردن mirror واقعی XY، تغییر mode، بررسی آخرین جفت و شمارش backward-drop نوشته شد؛ این فرض تا نتیجهٔ CI هنوز قطعی نیست.
