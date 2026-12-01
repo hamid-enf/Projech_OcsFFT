@@ -57,6 +57,7 @@ namespace Enf.OcsFFT.Core
             CheckPlanarSynchronizedReader();
             CheckPlanarBorrowedReader();
             CheckPlanarRollingProcessor();
+            CheckPlanarRollingDecimatorScratch();
             CheckPlanarRollingReadParity();
             CheckLargeSynchronizedRead();
             CheckPlanarCaptureWindowPrimitive();
@@ -2058,6 +2059,84 @@ namespace Enf.OcsFFT.Core
                 else output.AddRange(input);
             }
             return output.ToArray();
+        }
+
+        private static void CheckPlanarRollingDecimatorScratch()
+        {
+            const int n = 4096, warm = 4, measured = 36;
+            var channels = new[] { new ScopeChannel(), new ScopeChannel() };
+            foreach (var channel in channels) channel.Configure(1, ChannelCoupling.DC, false, false, 1, 0);
+            var processor = new PlanarRollingProcessor(channels);
+            var blocks = new PlanarSynchronizedBlock[warm + measured + 2];
+            long raw = 0;
+            for (int k = 0; k < blocks.Length; k++)
+            {
+                int length = k == warm + measured ? 3 : n;
+                var a = new double[length]; var b = new double[length];
+                for (int i = 0; i < length; i++) { a[i] = raw + i; b[i] = 100000 + raw + i; }
+                blocks[k] = new PlanarSynchronizedBlock(new[] { a, b }, raw, 0, 0, false, false, false, 3000);
+                raw += length;
+            }
+            bool correct = true, reused = true, isolated = true;
+            long outputIndex = 0;
+            double[][] small = null, large = null;
+            Action<PlanarProcessedBlock> verify = delegate(PlanarProcessedBlock result)
+            {
+                int length = result.AcquiredPlanes[0].Length;
+                isolated &= !object.ReferenceEquals(result.AcquiredPlanes[0], result.AcquiredPlanes[1])
+                    && result.AcquiredPlanes[1].Length == length;
+                for (int i = 0; i < length; i++, outputIndex++)
+                {
+                    double expected = 3 * outputIndex + 1;
+                    correct &= result.AcquiredPlanes[0][i] == expected
+                        && result.AcquiredPlanes[1][i] == 100000 + expected;
+                }
+                if (length == 1365 || length == 1366)
+                {
+                    double[][] saved = length == 1365 ? small : large;
+                    if (saved == null)
+                    {
+                        saved = new[] { result.AcquiredPlanes[0], result.AcquiredPlanes[1] };
+                        if (length == 1365) small = saved; else large = saved;
+                    }
+                    else reused &= object.ReferenceEquals(saved[0], result.AcquiredPlanes[0])
+                        && object.ReferenceEquals(saved[1], result.AcquiredPlanes[1]);
+                }
+            };
+            for (int k = 0; k < warm; k++) verify(processor.Process(blocks[k], AcquireMode.Sample, 3, 4, 1000, false));
+            bool bothWarm = small != null && large != null;
+            long begin = GC.GetAllocatedBytesForCurrentThread();
+            for (int k = warm; k < warm + measured; k++)
+                verify(processor.Process(blocks[k], AcquireMode.Sample, 3, 4, 1000, false));
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - begin;
+            // A short tail does not evict either steady-state size; exact
+            // lengths and carry still follow the same scalar sequence.
+            verify(processor.Process(blocks[warm + measured], AcquireMode.Sample, 3, 4, 1000, false));
+            verify(processor.Process(blocks[warm + measured + 1], AcquireMode.Sample, 3, 4, 1000, false));
+            long avoidedPayload = (long)measured * 2 * (n / 3) * sizeof(double);
+            Console.WriteLine("  decimator scratch allocation (current thread): bytes=" + allocated
+                + " avoided-payload=" + avoidedPayload + " outputs=" + outputIndex);
+            SelfTestHost.Check(correct && reused && isolated && bothWarm && allocated < avoidedPayload / 10,
+                "planar decimator reuses both carry-dependent sizes across slices and short tails",
+                "correct=" + correct + " reuse=" + reused + " isolated=" + isolated + " warm=" + bothWarm
+                + " allocation=" + allocated + " payload=" + avoidedPayload);
+
+            var changed = new PlanarRollingProcessor(new[] { new ScopeChannel() });
+            var firstRaw = new[] { 0.0, 1, 2, 3, 4, 5 };
+            var first = changed.Process(new PlanarSynchronizedBlock(new[] { firstRaw }, 0, 0, 0,
+                false, false, false, 3000), AcquireMode.Sample, 3, 4, 1000, false);
+            double[] borrowed = first.AcquiredPlanes[0], owned = (double[])borrowed.Clone();
+            var afterGap = changed.Process(new PlanarSynchronizedBlock(new[] { new[] { 9.0, 10, 11, 12, 13, 14 } },
+                9, 3, 1, false, false, false, 3000), AcquireMode.Sample, 3, 4, 1000, false);
+            bool gapOk = afterGap.SeamBefore && object.ReferenceEquals(borrowed, afterGap.AcquiredPlanes[0])
+                && SamplesMatch(owned, new[] { 1.0, 4 }) && SamplesMatch(borrowed, new[] { 10.0, 13 })
+                && SamplesMatch(firstRaw, new[] { 0.0, 1, 2, 3, 4, 5 });
+            var geometry = changed.Process(new PlanarSynchronizedBlock(new[] { new[] { 15.0, 16, 17, 18 } },
+                15, 0, 0, false, false, false, 3000), AcquireMode.Sample, 2, 4, 1500, false);
+            bool geometryOk = geometry.SeamBefore && object.ReferenceEquals(borrowed, geometry.AcquiredPlanes[0])
+                && SamplesMatch(geometry.AcquiredPlanes[0], new[] { 15.5, 17.5 });
+            SelfTestHost.Check(gapOk && geometryOk,
+                "borrowed decimator buffers overwrite across gap and geometry while owned copies stay stable");
         }
 
         private static void CheckPlanarRollingProcessor()

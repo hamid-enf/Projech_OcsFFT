@@ -138,12 +138,12 @@ here it is not tracked by git.
 | OcsFFT.App/Views/TestSequenceWindow.xaml.cs | 561 | TestSequenceWindow |
 | OcsFFT.App/Views/WelchPsdWindow.xaml.cs | 272 | WelchPsdWindow |
 
-### OcsFFT.App.Planar.Tests (2 files, 2,163 lines)
+### OcsFFT.App.Planar.Tests (2 files, 2,173 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
 | OcsFFT.App.Planar.Tests/Program.cs | 62 | Program |
-| OcsFFT.App.Planar.Tests/ScopeRollingWindowIntegration.cs | 2,101 | ScopeRollingWindowIntegration |
+| OcsFFT.App.Planar.Tests/ScopeRollingWindowIntegration.cs | 2,111 | ScopeRollingWindowIntegration |
 
 ### OcsFFT.Charting (18 files, 6,316 lines)
 
@@ -216,7 +216,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (615 files, 275,129 lines)
+### OcsFFT.Core (615 files, 275,228 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -233,7 +233,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Acquisition/PlanarFftTap.cs | 531 | PlanarFftSnapshotInfo, PlanarFftTap |
 | OcsFFT.Core/Acquisition/PlanarLiveSession.cs | 532 | PlanarLiveSession |
 | OcsFFT.Core/Acquisition/PlanarRetentionPlanner.cs | 83 | PlanarRetentionPlan, PlanarRetentionPlanner |
-| OcsFFT.Core/Acquisition/PlanarRollingProcessor.cs | 205 | PlanarProcessedBlock, PlanarRollingProcessor |
+| OcsFFT.Core/Acquisition/PlanarRollingProcessor.cs | 225 | PlanarProcessedBlock, PlanarRollingProcessor |
 | OcsFFT.Core/Acquisition/PlanarStftTap.cs | 432 | PlanarStftHeadInfo, PlanarStftReadResult, PlanarStftTap |
 | OcsFFT.Core/Acquisition/PlanarSynchronizedReader.cs | 240 | PlanarSynchronizedBlock, PlanarSynchronizedReader |
 | OcsFFT.Core/Acquisition/PlanarWindowMeasurements.cs | 714 | PlanarMeasurementSnapshot, PlanarWindowMeasurements |
@@ -540,7 +540,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/MsoSidebandIntegrityTests.cs | 69 | MsoSidebandIntegrityTests |
 | OcsFFT.Core/SelfTest/MsoTapIntegrityTests.cs | 95 | MsoTapIntegrityTests |
 | OcsFFT.Core/SelfTest/MsoTimebaseIntegrityTests.cs | 384 | MsoTimebaseIntegrityTests |
-| OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | 4,617 | NextGenAnalogEngineTests |
+| OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | 4,696 | NextGenAnalogEngineTests |
 | OcsFFT.Core/SelfTest/NoiseFilterBatteryTests.cs | 152 | NoiseFilterBatteryTests |
 | OcsFFT.Core/SelfTest/NumericGuardContractTests.cs | 83 | NumericGuardContractTests |
 | OcsFFT.Core/SelfTest/PartsVaultTests.cs | 125 | PartsVaultTests |

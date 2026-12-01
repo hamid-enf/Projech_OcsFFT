@@ -103,7 +103,8 @@ internal static class ScopeRollingWindowIntegration
             RunTickShortTail(mode, false);
             RunTickShortTail(mode, true);
         }
-        RunBorrowedRollingLog();
+        RunBorrowedRollingLog(1);
+        RunBorrowedRollingLog(3);
         RunBorrowedAllocationComparison();
         foreach (string scenario in new[] { "gap", "rate-edit", "continuous" })
             RunRollingOrdinalExhaustion(scenario);
@@ -1270,10 +1271,10 @@ internal static class ScopeRollingWindowIntegration
             + " reaches deep, tap and math without legacy processing", detail);
     }
 
-    // The scope logger owns only CH1/CH2 selections, while a synchronized
-    // session can include CH3. Check its bounds and verify the asynchronous
-    // writer really copied reusable D=1/Sample buffers before the next block.
-    private static void RunBorrowedRollingLog()
+    // The logger owns only CH1/CH2 selections, while a synchronized
+    // session can include CH3. Verify asynchronous copying for both borrowed
+    // reader planes (D=1) and borrowed decimator output (D=3/Sample).
+    private static void RunBorrowedRollingLog(int decimation)
     {
         OscilloscopeWindow window = null; PlanarLiveSession session = null;
         ScopeSessionWriter writer = null; ScopeTapProducer producer = null;
@@ -1284,10 +1285,13 @@ internal static class ScopeRollingWindowIntegration
             window = new OscilloscopeWindow(null); PrepareParityWindow(window, AcquireMode.Sample);
             var configs = Get<ScopeChannel[]>(window, "_chanCfg");
             foreach (int ch in new[] { 0, 2 }) configs[ch].Configure(1, ChannelCoupling.DC, false, false, 1, 0);
-            Set(window, "_activeSampleRate", 1000.0); Set(window, "_decimFactor", 1);
+            double outputRate = 1000.0 / decimation;
+            int blockSize = decimation == 1 ? 64 : 63;
+            int outputSize = blockSize / decimation;
+            Set(window, "_activeSampleRate", outputRate); Set(window, "_decimFactor", decimation);
             object inputs = Get<object>(window, "_drainIn"); Type inputType = inputs.GetType();
-            inputType.GetField("ActiveSampleRate").SetValue(inputs, 1000.0);
-            inputType.GetField("DecimFactor").SetValue(inputs, 1);
+            inputType.GetField("ActiveSampleRate").SetValue(inputs, outputRate);
+            inputType.GetField("DecimFactor").SetValue(inputs, decimation);
             session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 2 }, 65536, null,
                 new[] { "CH1", "CH3" });
             var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
@@ -1298,43 +1302,48 @@ internal static class ScopeRollingWindowIntegration
             Set(window, "_runPlanarSourcesFrozen", new[] { a, b });
             writer = new ScopeSessionWriter(path); Set(window, "_scopeLog", writer);
             Get<bool[]>(window, "_logWave")[0] = true; Get<bool[]>(window, "_logInput")[0] = true;
-            ScopeTapHub.RunStarted(sources.Length, 1000, "rolling", 16, AcquisitionProvenance.Default, out producer);
+            ScopeTapHub.RunStarted(sources.Length, outputRate, "rolling", 16, AcquisitionProvenance.Default, out producer);
             Type contextType = typeof(OscilloscopeWindow).GetNestedType("DrainTapContext", BindingFlags.NonPublic);
             object context = Activator.CreateInstance(contextType, new object[] { producer });
             MethodInfo drain = typeof(OscilloscopeWindow).GetMethod("DrainPlanarRollingBlocks", PrivateInstance);
-            int[] starts = { 0, 64, 131 }; bool drained = true;
+            int[] starts = { 0, blockSize, 2 * blockSize + 3 }; bool drained = true;
             foreach (int start in starts)
             {
-                var x = new short[64]; var y = new short[64];
-                for (int i = 0; i < 64; i++) { x[i] = (short)(start + i); y[i] = (short)(1000 + start + i); }
-                device.Emit(new PlanarFrameGroup { FirstSampleIndex = start, SampleCount = 64, SampleRateHz = 1000,
+                var x = new short[blockSize]; var y = new short[blockSize];
+                for (int i = 0; i < blockSize; i++) { x[i] = (short)(start + i); y[i] = (short)(1000 + start + i); }
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = start, SampleCount = blockSize, SampleRateHz = 1000,
                     Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH3" },
                     LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
                     Int16Planes = new[] { x, y } });
-                drained &= (bool)drain.Invoke(window, new object[] { 1, context, session, 1000.0, 1,
-                    System.Diagnostics.Stopwatch.GetTimestamp(), 16.0, 64L });
+                drained &= (bool)drain.Invoke(window, new object[] { 1, context, session, outputRate, decimation,
+                    System.Diagnostics.Stopwatch.GetTimestamp(), 16.0, (long)blockSize });
             }
             Set(window, "_scopeLog", null); writer.Complete();
             int inputRecords = 0, waveRecords = 0, gapRecords = 0; bool records = writer.Error == null && writer.RefusedValues == 0;
             foreach (ScopeLogRecord record in ScopeSessionFormat.Read(path))
             {
-                if (record.Kind == ScopeLogKind.Gap) { gapRecords++; records &= record.Channel == 0 && record.Missing == 3; continue; }
+                if (record.Kind == ScopeLogKind.Gap) { gapRecords++; records &= record.Channel == 0 && record.Missing == 3 / decimation; continue; }
                 int k = record.Kind == ScopeLogKind.ScopeInput ? inputRecords++ : record.Kind == ScopeLogKind.Waveform ? waveRecords++ : -1;
-                records &= k >= 0 && k < starts.Length && record.Channel == 0 && record.Values.Length == 64;
-                if (k >= 0 && k < starts.Length && record.Values.Length == 64)
+                records &= k >= 0 && k < starts.Length && record.Channel == 0 && record.Values.Length == outputSize;
+                if (k >= 0 && k < starts.Length && record.Values.Length == outputSize)
                 {
-                    if (record.Kind == ScopeLogKind.Waveform) records &= record.FirstIndex == starts[k];
-                    for (int i = 0; i < 64; i++) records &= record.Values[i] == starts[k] + i;
+                    if (record.Kind == ScopeLogKind.Waveform) records &= record.FirstIndex == starts[k] / decimation;
+                    for (int i = 0; i < outputSize; i++)
+                        records &= record.Values[i] == starts[k] + decimation * i + (decimation - 1) / 2.0;
                 }
             }
             var deep = Get<ScopeAcquisition.DeepRing[]>(window, "_deepBuffer");
             var d0 = deep[0].ToArray(); var d2 = deep[2].ToArray();
-            bool copied = d0.Length == 192 && d2.Length == 192;
+            bool copied = d0.Length == 3 * outputSize && d2.Length == 3 * outputSize;
             for (int k = 0; copied && k < starts.Length; k++)
-                for (int i = 0; i < 64; i++)
-                    copied &= d0[k * 64 + i] == starts[k] + i && d2[k * 64 + i] == 1000 + starts[k] + i;
+                for (int i = 0; i < outputSize; i++)
+                {
+                    double expected = starts[k] + decimation * i + (decimation - 1) / 2.0;
+                    copied &= d0[k * outputSize + i] == expected && d2[k * outputSize + i] == 1000 + expected;
+                }
+            long end = starts[starts.Length - 1] + blockSize;
             ok = drained && records && copied && inputRecords == 3 && waveRecords == 3 && gapRecords == 1
-                && a.EmitWireIndex == 195 && b.EmitWireIndex == 195
+                && a.EmitWireIndex == end && b.EmitWireIndex == end
                 && Get<long>(window, "_pathRollingPlanarBlocks") == 3 && Get<long>(window, "_pathLegacyChunkCalls") == 0;
             detail = "drained=" + drained + " records=" + records + " copied=" + copied
                 + " input/wave/gap=" + inputRecords + "/" + waveRecords + "/" + gapRecords;
@@ -1356,7 +1365,8 @@ internal static class ScopeRollingWindowIntegration
             device.Dispose();
             try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { }
         }
-        SelfTestHost.Check(ok, "rolling logger copies borrowed planes and ignores CH3 outside its selection range", detail);
+        SelfTestHost.Check(ok, "rolling logger copies borrowed D=" + decimation
+            + " planes and ignores CH3 outside its selection range", detail);
     }
 
     // Allocation-only comparison of the two REAL synchronized-reader APIs.

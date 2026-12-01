@@ -5,8 +5,9 @@ namespace Enf.OcsFFT.Core.Acquisition
 {
     /// <summary>A synchronized block after low-rate averaging, channel front
     /// ends and rolling acquisition modes. Arrays are borrowed: Sample may
-    /// alias the input, and streaming modes may reuse output arrays on the
-    /// next call. Consumers that retain data must copy it before then.</summary>
+    /// alias the input, and decimation and streaming modes may reuse output
+    /// arrays on a later call. Consumers that retain data must copy it before
+    /// returning control to the processor.</summary>
     public sealed class PlanarProcessedBlock
     {
         public readonly double[][] ConditionedPlanes;
@@ -44,12 +45,31 @@ namespace Enf.OcsFFT.Core.Acquisition
         {
             private double _sum;
             private int _count;
+            private double[] _scratch0, _scratch1;
             public void Reset() { _sum = 0; _count = 0; }
+
+            // A full slice with an odd factor can alternate between two
+            // exact output lengths as carry changes. Keep at most two arrays
+            // per plane; an occasional small tail must not evict both normal
+            // sizes. Reset changes carry, not these borrowed scratch buffers.
+            private double[] Output(int length)
+            {
+                if (length == 0) return Array.Empty<double>();
+                if (_scratch0 != null && _scratch0.Length == length) return _scratch0;
+                if (_scratch1 != null && _scratch1.Length == length) return _scratch1;
+                var result = new double[length];
+                if (_scratch0 == null) _scratch0 = result;
+                else if (_scratch1 == null) _scratch1 = result;
+                else if (_scratch0.Length <= _scratch1.Length && length > _scratch0.Length) _scratch0 = result;
+                else if (_scratch1.Length < _scratch0.Length && length > _scratch1.Length) _scratch1 = result;
+                return result;
+            }
+
             public double[] Process(double[] samples, int factor)
             {
                 if (factor == 1 || samples.Length == 0) return samples;
                 int length = (int)(((long)_count + samples.Length) / factor);
-                var output = new double[length];
+                var output = Output(length);
                 int j = 0;
                 for (int i = 0; i < samples.Length; i++)
                 {
