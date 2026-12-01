@@ -89,8 +89,10 @@ internal static class ScopeRollingWindowIntegration
         RunTickMathDisplay(AcquireMode.Sample, 3, true);
         RunTickLateMathAfterModeChange(false);
         RunTickLateMathAfterModeChange(true);
-        RunTickMathVariables("n + 0*lp(CH1, 1)", false);
-        RunTickMathVariables("t + 0*lp(CH1, 1)", true);
+        RunTickMathVariables("n + 0*lp(CH1, 1)", false, false);
+        RunTickMathVariables("t + 0*lp(CH1, 1)", true, false);
+        RunTickMathVariables("n + 0*lp(CH1, 1)", false, true);
+        RunTickMathVariables("t + 0*lp(CH1, 1)", true, true);
         RunMirrorGeometryHistory();
         RunDerivedClockOwnership();
         RunRollingFaultRetirement();
@@ -959,7 +961,7 @@ internal static class ScopeRollingWindowIntegration
     // Full non-RAW planar tick: n is the acquired-grid ordinal, t is the
     // math line's acquisition time including group centre, not UI position.
     // A filter forces a warm prefix; the third block changes mode at a gap.
-    private static void RunTickMathVariables(string formula, bool timeVariable)
+    private static void RunTickMathVariables(string formula, bool timeVariable, bool hiddenOperand)
     {
         OscilloscopeWindow window = null; PlanarLiveSession session = null;
         ScopeTapProducer producer = null; var device = new Device();
@@ -994,7 +996,7 @@ internal static class ScopeRollingWindowIntegration
                 object inputs = Get<object>(window, "_drainIn"); Type inputType = inputs.GetType();
                 inputType.GetField("PointsPerTick").SetValue(inputs, 1000);
                 inputType.GetField("MathVdiv").SetValue(inputs, 1.0);
-                ((bool[])inputType.GetField("Visible").GetValue(inputs))[0] = true;
+                ((bool[])inputType.GetField("Visible").GetValue(inputs))[0] = !hiddenOperand;
                 Set(window, "_drainInputs", inputs);
                 int start = k * 64 + (k >= 2 ? 5 : 0);
                 var x = new short[64]; var y = new short[64];
@@ -1030,7 +1032,8 @@ internal static class ScopeRollingWindowIntegration
             if (session != null) session.Dispose();
             device.Dispose();
         }
-        SelfTestHost.Check(ok, "rolling math " + (timeVariable ? "t" : "n") + " tracks acquisition across warm prefix, gap and mode edit", detail);
+        SelfTestHost.Check(ok, "rolling math " + (timeVariable ? "t" : "n") + " tracks acquisition across warm prefix, gap and mode edit"
+            + (hiddenOperand ? " (hidden operand)" : ""), detail);
     }
 
     private static void RunMirrorGeometryHistory()
@@ -1083,6 +1086,14 @@ internal static class ScopeRollingWindowIntegration
             // The owner records epochs even if no channel was painted.
             chart.NoteStreamClock(0, 0, 1000);
             chart.NoteStreamClock(0, 10, 500);
+            double firstTime, afterBreak;
+            bool spanOk = chart.TryGetDerivedClockSpan(5, 0, 10, 1000, out firstTime)
+                && Math.Abs(firstTime) < 1e-12
+                && chart.TryGetDerivedClockSpan(5, 10, 2, 500, out afterBreak)
+                && Math.Abs(afterBreak - 0.010) < 1e-12
+                && !chart.TryGetDerivedClockSpan(5, 8, 4, 1000, out firstTime)
+                && !chart.TryGetDerivedClockSpan(5, 10, 1, 1000, out firstTime)
+                && !chart.TryGetDerivedClockSpan(0, 0, 1, 1000, out firstTime);
             chart.FeedStreamMirror(0, new double[10], 1000, 0, 0);
             chart.FeedStreamMirror(0, new double[10], 500, 0, 10);
             chart.FeedStreamMirror(5, new double[2], 1000, 0, 5);
@@ -1093,12 +1104,12 @@ internal static class ScopeRollingWindowIntegration
             catch (InvalidOperationException) { wrongRateRejected = true; }
             chart.FeedStreamMirror(5, new double[2], 500, 0, 10);
             double channel = double.NaN, math = double.NaN;
-            ok = crossingRejected && wrongRateRejected
+            ok = spanOk && crossingRejected && wrongRateRejected
                 && chart.TryGetStreamSampleTimeSeconds(0, 10, out channel)
                 && chart.TryGetStreamSampleTimeSeconds(5, 10, out math)
                 && Math.Abs(channel - 0.010) < 1e-12 && Math.Abs(math - channel) < 1e-12
                 && chart.StreamBackwardChunkDrops() == 0;
-            detail = "crossing=" + crossingRejected + " wrongRate=" + wrongRateRejected
+            detail = "span=" + spanOk + " crossing=" + crossingRejected + " wrongRate=" + wrongRateRejected
                 + " channel/math=" + channel + "/" + math;
         }
         catch (Exception ex) { detail = ex.ToString(); }

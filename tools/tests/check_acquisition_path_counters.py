@@ -124,6 +124,9 @@ chart = Path('OcsFFT_Solution/src/OcsFFT.App/Controls/NativeScopeChart.cs').read
 assert 'if (_lineClockFollower[line])' in chart
 assert 'Derived samples do not fit a known acquisition-clock epoch.' in chart
 assert 'if (!_lineClockFollower[line])' in chart
+assert 'TryGetDerivedClockSpan(5, firstIndex, common + warm, mathRate, out firstSeconds)' in math_eval
+assert 'MathEngine.EvaluateCommonPrefixAt(_mathFormula,' in math_eval
+assert 'long firstIndex = start - warm;' in math_eval
 print('PASS synchronized rolling math follows a guarded acquisition clock (static wiring only)')
 assert '&& PlanarFastMetricsEligibleForWire(_runXferFamily);' in scope
 policy = scope.split('internal static bool PlanarFastMetricsEligibleForWire(', 1)[1].split('private bool IsFastMetricsReadoutActive()', 1)[0]

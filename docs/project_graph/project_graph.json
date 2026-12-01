@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 900,
       "text_files": 890,
-      "lines": 490441,
+      "lines": 490561,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1723,
       "text_files": 1722,
-      "lines": 353433,
+      "lines": 353436,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 122,
-        "cs_lines": 152270,
+        "cs_lines": 152324,
         "xaml_files": 53,
         "xaml_lines": 21525,
         "namespaces": [
@@ -472,7 +472,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Controls/NativeScopeChart.cs",
-            "lines": 5852,
+            "lines": 5877,
             "namespace": "Enf.OcsFFT.App.Controls",
             "public_types": [
               "NativeScopeChart",
@@ -1157,7 +1157,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 31597,
+            "lines": 31626,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "AveragingDecimator",
@@ -2004,7 +2004,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 615,
-        "cs_lines": 274908,
+        "cs_lines": 274963,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -5438,7 +5438,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-            "lines": 48612,
+            "lines": 48632,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "AccuracyTests",
@@ -6710,7 +6710,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/ExpressionEvaluator.cs",
-            "lines": 762,
+            "lines": 779,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "CompiledExpression",
@@ -7159,7 +7159,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/MathEngine.cs",
-            "lines": 1004,
+            "lines": 1022,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "MathEngine"
@@ -8670,7 +8670,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 2,
-        "cs_lines": 1747,
+        "cs_lines": 1758,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [],
@@ -8688,7 +8688,7 @@
           },
           {
             "path": "OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/ScopeRollingWindowIntegration.cs",
-            "lines": 1687,
+            "lines": 1698,
             "namespace": "",
             "public_types": [
               "ScopeRollingWindowIntegration"
@@ -10642,10 +10642,10 @@
     "mirrors_named_by_nothing": 293,
     "wiring_measure": "textual reference from tools/static_checks.py; the authoritative wired/unwired/retired split comes from running tools/mirror_coverage.py",
     "self_test_file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-    "self_test_lines": 48613,
+    "self_test_lines": 48633,
     "self_test_classes": 169,
     "self_test_entry_points": 165,
-    "self_test_assertions": 3204,
+    "self_test_assertions": 3205,
     "firmware_batteries": [
       "firmware/enf/tests/run.sh",
       "firmware/enf/tests/run_mdma_host.sh",
@@ -12055,7 +12055,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 122,
-        "cs_lines": 152270,
+        "cs_lines": 152324,
         "lang_version": [
           "latest"
         ],
@@ -12100,7 +12100,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 615,
-        "cs_lines": 274908,
+        "cs_lines": 274963,
         "lang_version": [
           "latest"
         ],
@@ -12145,7 +12145,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App.Planar.Tests",
         "cs_files": 2,
-        "cs_lines": 1747,
+        "cs_lines": 1758,
         "lang_version": [],
         "output_type": "Exe",
         "path": "OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/OcsFFT.App.Planar.Tests.csproj",
@@ -12333,7 +12333,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 75589,
+        "lines": 75609,
         "public_types": 276
       },
       {
@@ -12341,7 +12341,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Signals",
         "files": 227,
-        "lines": 98288,
+        "lines": 98323,
         "public_types": 756
       },
       {
@@ -12389,7 +12389,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Controls",
         "files": 22,
-        "lines": 16298,
+        "lines": 16323,
         "public_types": 35
       },
       {
@@ -12421,7 +12421,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 74,
-        "lines": 121950,
+        "lines": 121979,
         "public_types": 85
       },
       {
@@ -13453,5 +13453,5 @@
     "nodes": 144,
     "edges": 158
   },
-  "content_hash": "7a75342b8ce2068c5366a262bd008ffae2a7e33082ed475c05e4ca317faf65fe"
+  "content_hash": "cd1444b08d77a2188aee795e92fe0c4a45275ab1111ba854c00f11140f2188af"
 }

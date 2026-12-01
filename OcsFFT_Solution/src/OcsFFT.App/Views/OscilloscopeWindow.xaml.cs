@@ -27667,8 +27667,37 @@ namespace Enf.OcsFFT.App.Views
                 _mathTickLen[ch] = common + warm;
             }
 
-            double[] warmed = MathEngine.EvaluateCommonPrefix(_mathFormula,
-                _mathTickNames, _mathTickBuf, _mathTickLen, mathRate);
+            double[] warmed;
+            bool usesN = MathEngine.ReferencesName(_mathFormula, "n");
+            bool usesT = MathEngine.ReferencesName(_mathFormula, "t");
+            if (_rollingMathSharesPlanarClock && (usesN || usesT))
+            {
+                // The prefix is part of the same evaluation, so n and t
+                // must start at its ordinal/time, not at zero or at the first
+                // NEW sample. Refuse an unproven or cross-rate segment rather
+                // than silently inventing a clock. Other source families keep
+                // their existing local-index behavior until their clocks have
+                // an equivalent contract.
+                if (start < warm || start > long.MaxValue - common)
+                    throw new InvalidOperationException("Math prefix has an invalid acquisition ordinal.");
+                long firstIndex = start - warm;
+                if (usesN && start + common - 1 > 9007199254740992L)
+                    throw new InvalidOperationException("Math sample ordinal exceeds exact double precision.");
+                double firstSeconds;
+                if (!ScopeChart.TryGetDerivedClockSpan(5, firstIndex, common + warm, mathRate, out firstSeconds))
+                    throw new InvalidOperationException("Math segment does not fit the acquisition clock.");
+                DrainInputs mathGeo = _drainIn;
+                firstSeconds += RollingGroupCentreSeconds(mathGeo != null ? mathGeo.ActiveSampleRate : _activeSampleRate,
+                    mathGeo != null ? mathGeo.DecimFactor : _decimFactor,
+                    mathGeo != null ? mathGeo.AcquireMode : _acquireMode);
+                warmed = MathEngine.EvaluateCommonPrefixAt(_mathFormula,
+                    _mathTickNames, _mathTickBuf, _mathTickLen, mathRate, firstIndex, firstSeconds);
+            }
+            else
+            {
+                warmed = MathEngine.EvaluateCommonPrefix(_mathFormula,
+                    _mathTickNames, _mathTickBuf, _mathTickLen, mathRate);
+            }
             // R664: the warm-up's own output is NOT the user's trace — it
             // is the price of a settled filter, and it is dropped here.
             double[] result = warmed;

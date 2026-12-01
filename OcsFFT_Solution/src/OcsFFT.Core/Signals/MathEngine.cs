@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / MathEngine.cs
 // ---------------------------------------------------------------------------
 // Epoch 1.3 (R100): the MATH ENGINE — capture-domain channel math.
@@ -65,6 +65,15 @@ namespace Enf.OcsFFT.Core.Signals
         /// existing overload retains its hold-last display behavior.</summary>
         public static double[] Evaluate(string expression, Dictionary<string, double[]> channels,
             double sampleRateHz, bool rejectNonFinite)
+        {
+            return EvaluateAt(expression, channels, sampleRateHz, rejectNonFinite, 0, 0.0);
+        }
+
+        /// <summary>Evaluate a single uniform segment at a caller-proved
+        /// sample ordinal and time origin, without changing static capture's
+        /// zero-based Evaluate contract.</summary>
+        public static double[] EvaluateAt(string expression, Dictionary<string, double[]> channels,
+            double sampleRateHz, bool rejectNonFinite, long firstSampleIndex, double firstTimeSeconds)
         {
             if (expression == null) throw new FormatException("Expression is null.");
             if (channels == null || channels.Count == 0)
@@ -136,8 +145,8 @@ namespace Enf.OcsFFT.Core.Signals
                     rows.Add(entry.Value);
                 }
             }
-            return ExpressionEvaluator.SampleChannels(expanded, names.ToArray(),
-                rows.ToArray(), sampleRateHz, length, rejectNonFinite);
+            return ExpressionEvaluator.SampleChannelsAt(expanded, names.ToArray(),
+                rows.ToArray(), sampleRateHz, length, rejectNonFinite, firstSampleIndex, firstTimeSeconds);
         }
 
         /// <summary>R255-a (the math continuity law): evaluate over the
@@ -160,6 +169,15 @@ namespace Enf.OcsFFT.Core.Signals
         /// prefix. Returns an empty array when no channel has data.</summary>
         public static double[] EvaluateCommonPrefix(string expression,
             string[] names, double[][] buffers, int[] lengths, double sampleRateHz)
+        {
+            return EvaluateCommonPrefixAt(expression, names, buffers, lengths, sampleRateHz, 0, 0.0);
+        }
+
+        /// <summary>Like EvaluateCommonPrefix, with a caller-proved uniform
+        /// segment origin for n and t. The original overload remains local.</summary>
+        public static double[] EvaluateCommonPrefixAt(string expression,
+            string[] names, double[][] buffers, int[] lengths, double sampleRateHz,
+            long firstSampleIndex, double firstTimeSeconds)
         {
             if (names == null) throw new ArgumentNullException("names");
             if (buffers == null) throw new ArgumentNullException("buffers");
@@ -210,7 +228,7 @@ namespace Enf.OcsFFT.Core.Signals
                     channels[names[i]] = prefix;
                 }
             }
-            return Evaluate(expression, channels, sampleRateHz);
+            return EvaluateAt(expression, channels, sampleRateHz, false, firstSampleIndex, firstTimeSeconds);
         }
 
         // ------------------------------------------------------------------

@@ -18315,6 +18315,26 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(mixed[0] == 1 && mixed[1] == 3 && mixed[2] == 5,
                 "formula: CH1 + n — the sample-index variable still works beside channels");
 
+            double[] localClock = MathEngine.Evaluate("n + 1000*t", channels, Fs);
+            double[] offsetClock = MathEngine.EvaluateCommonPrefixAt("n + 1000*t + lp(CH1, 100)",
+                new[] { "CH1", "CH2" }, new[] { ch1, ch2 }, new[] { 3, 3 }, Fs, 100, 0.25);
+            double[] expectedFilter = MathEngine.LowPass(ch1, 100, Fs);
+            bool offsetOk = localClock.Length == 3 && offsetClock.Length == 3;
+            for (int i = 0; offsetOk && i < 3; i++)
+                offsetOk &= Math.Abs(localClock[i] - 2 * i) < 1e-12
+                    && Math.Abs(offsetClock[i] - (350 + 2 * i + expectedFilter[i])) < 1e-12;
+            SelfTestHost.Check(offsetOk, "math segment origin supplies n and t while static evaluation stays zero-based");
+            SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate
+            {
+                MathEngine.EvaluateCommonPrefixAt("n", new[] { "CH1" }, new[] { ch1 },
+                    new[] { 3 }, Fs, long.MaxValue - 1, 0);
+            }, "math segment rejects ordinal overflow");
+            SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate
+            {
+                MathEngine.EvaluateCommonPrefixAt("t", new[] { "CH1" }, new[] { ch1 },
+                    new[] { 3 }, Fs, 0, double.NaN);
+            }, "math segment rejects a non-finite time origin");
+
             double[] extremes = MathEngine.Evaluate("max(CH1, CH2) * 2 - min(CH1, CH2)", channels, Fs);
             SelfTestHost.Check(extremes[0] == 19 && extremes[1] == 38 && extremes[2] == 57,
                 "formula: max/min over channels compose");

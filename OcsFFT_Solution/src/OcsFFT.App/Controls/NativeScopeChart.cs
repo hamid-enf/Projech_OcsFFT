@@ -1370,6 +1370,31 @@ namespace Enf.OcsFFT.App.Controls
             }
         }
 
+        /// <summary>Resolve one derived segment against the acquisition
+        /// clock, without mutating it. The offset for acquisition geometry is
+        /// not included; the caller must supply that segment's centre.</summary>
+        public bool TryGetDerivedClockSpan(int line, long firstIndex, int count,
+            double sampleRateHz, out double firstSeconds)
+        {
+            firstSeconds = 0.0;
+            CheckLine(line);
+            if (firstIndex < 0 || count < 1 || firstIndex > long.MaxValue - count
+                || !(sampleRateHz > 0) || double.IsInfinity(sampleRateHz)) return false;
+            lock (_mirrorGates[line])
+            {
+                if (!_lineClockFollower[line]) return false;
+                var snapshot = _lineTimeAxes[line].GetSnapshot();
+                Enf.OcsFFT.Core.Signals.TimeAxisBreak segment;
+                long nextBreak;
+                double dx = 1.0 / sampleRateHz;
+                if (!snapshot.TryGetSegmentSpanAt(firstIndex, out segment, out nextBreak)
+                    || firstIndex + count > nextBreak
+                    || Math.Abs(segment.SecondsPerSample - dx) > dx * 1e-9) return false;
+                firstSeconds = snapshot.SecondsAt(firstIndex);
+                return !double.IsNaN(firstSeconds) && !double.IsInfinity(firstSeconds);
+            }
+        }
+
         public void BeginFixedFifoStream(int fifoCapacity)
         {
             int cap = Math.Max(64, Math.Min(MirrorMaxCapacity, fifoCapacity));

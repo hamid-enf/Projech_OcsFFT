@@ -169,6 +169,18 @@ namespace Enf.OcsFFT.Core.Signals
         public static double[] SampleChannels(string expression, string[] channelNames,
             double[][] channelData, double sampleRateHz, int count, bool rejectNonFinite)
         {
+            return SampleChannelsAt(expression, channelNames, channelData, sampleRateHz,
+                count, rejectNonFinite, 0, 0.0);
+        }
+
+        /// <summary>Evaluate a uniform segment at its caller-supplied sample
+        /// ordinal and time origin. Existing sampling APIs remain zero-based.
+        /// The caller owns proof that the segment belongs to a single rate
+        /// epoch and that the origin represents the intended time domain.</summary>
+        public static double[] SampleChannelsAt(string expression, string[] channelNames,
+            double[][] channelData, double sampleRateHz, int count, bool rejectNonFinite,
+            long firstSampleIndex, double firstTimeSeconds)
+        {
             if (expression == null) throw new FormatException("Expression is null.");
             if (channelNames == null || channelData == null
                 || channelNames.Length != channelData.Length)
@@ -177,6 +189,10 @@ namespace Enf.OcsFFT.Core.Signals
             }
             NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             if (count < 0) throw new ArgumentOutOfRangeException("count");
+            if (double.IsNaN(firstTimeSeconds) || double.IsInfinity(firstTimeSeconds))
+                throw new ArgumentOutOfRangeException("firstTimeSeconds");
+            if (count > 0 && firstSampleIndex > long.MaxValue - (count - 1L))
+                throw new ArgumentOutOfRangeException("firstSampleIndex");
             foreach (double[] row in channelData)
             {
                 if (row == null || row.Length != count)
@@ -195,7 +211,8 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     values[c] = channelData[c][i];
                 }
-                double v = root.Evaluate(i / sampleRateHz, i, sampleRateHz, values);
+                double v = root.Evaluate(firstTimeSeconds + i / sampleRateHz,
+                    firstSampleIndex + i, sampleRateHz, values);
                 // R282at-B53: the finite law at the SOURCE — a division by
                 // zero (CH2/CH1 before CH1 has data), a log of a negative,
                 // an overflow: the sample takes the PREVIOUS good value
