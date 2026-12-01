@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (122 files, 150,304 lines)
+### OcsFFT.App (122 files, 150,381 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -32,7 +32,7 @@ here it is not tracked by git.
 | OcsFFT.App/Controls/NativeMesh3DPlot.cs | 191 | NativeMesh3DPlot |
 | OcsFFT.App/Controls/NativePoleZeroCanvas.cs | 218 | NativePoleZeroCanvas, PoleZeroMarker |
 | OcsFFT.App/Controls/NativeRobotArenaCanvas.cs | 319 | NativeRobotArenaCanvas |
-| OcsFFT.App/Controls/NativeScopeChart.cs | 5,693 | NativeScopeChart, OverviewSummary |
+| OcsFFT.App/Controls/NativeScopeChart.cs | 5,741 | NativeScopeChart, OverviewSummary |
 | OcsFFT.App/Controls/NativeScopeHeatmap.cs | 401 | NativeScopeHeatmap |
 | OcsFFT.App/Controls/NativeSmithChartControl.cs | 350 | NativeSmithChartControl |
 | OcsFFT.App/Controls/NativeSpectrogramChart.cs | 1,169 | NativeSpectrogramChart |
@@ -51,7 +51,7 @@ here it is not tracked by git.
 | OcsFFT.App/MainWindow.xaml.cs | 1,989 | MainWindow |
 | OcsFFT.App/Robotics/RoboticsMesh3DBuilder.cs | 394 | RoboticsMesh3DBuilder |
 | OcsFFT.App/Robotics/WpfRobotRenderers.cs | 469 | CanvasRobot2DRenderer, Viewport3DRobotRenderer |
-| OcsFFT.App/SelfTest/NativeChartingTests.cs | 4,084 | NativeChartingTests |
+| OcsFFT.App/SelfTest/NativeChartingTests.cs | 4,113 | NativeChartingTests |
 | OcsFFT.App/Services/BoardSession.cs | 547 | BoardSession |
 | OcsFFT.App/Services/DspLabBridge.cs | 122 | DspLabBridge, DspLabStimulusPayload, FftWaveHandoffPayload |
 | OcsFFT.App/Services/FirewallGate.cs | 252 | FirewallGate |

@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Controls / NativeScopeChart.cs
 // ---------------------------------------------------------------------
 // High-FPS native WPF Oscilloscope chart control backed by
@@ -108,6 +108,8 @@ namespace Enf.OcsFFT.App.Controls
             // A planar frame must never be replaced by a mirror fallback while
             // the viewport is between refreshes.
             public bool BucketDirectPlanar;
+            // True only when the buckets contain individual points, not extrema.
+            public bool DirectPlanarPoints;
             public OverviewSummary DirectOverview;
             public int DirectOverviewCount;
         }
@@ -982,6 +984,7 @@ namespace Enf.OcsFFT.App.Controls
                     _directOldestX[i] = double.NaN;
                     _directRetainedSpanSec[i] = 0.0;
                     _renderLines[i].BucketDirectPlanar = false;
+                    _renderLines[i].DirectPlanarPoints = false;
                     _renderLines[i].DirectOverviewCount = 0;
                 }
                 return;
@@ -992,6 +995,7 @@ namespace Enf.OcsFFT.App.Controls
             _directOldestX[line] = double.NaN;
             _directRetainedSpanSec[line] = 0.0;
             _renderLines[line].BucketDirectPlanar = false;
+            _renderLines[line].DirectPlanarPoints = false;
             _renderLines[line].DirectOverviewCount = 0;
         }
 
@@ -1965,6 +1969,7 @@ namespace Enf.OcsFFT.App.Controls
                 _lineSincFactor[line] = 1;
                 lr.BucketCount = frame.Count; lr.BucketLeftX = left; lr.BucketRightX = right;
                 lr.Kind = LineKind.RollingEnvelope; lr.BucketDirectPlanar = true;
+                lr.DirectPlanarPoints = points;
                 lr.StaticY = null; lr.StaticOverview = null;
                 _lastDrawnLatestX[line] = _passSharedRight[line]; _lastDrawnSpanSec[line] = right - left;
                 _lastDrawnCoverage[line] = (double)filled / frame.Count;
@@ -2094,6 +2099,7 @@ namespace Enf.OcsFFT.App.Controls
                 lr.BucketRightX = right;
                 lr.Kind = LineKind.RollingEnvelope;
                 lr.BucketDirectPlanar = true;
+                lr.DirectPlanarPoints = points;
                 lr.StaticY = null;
                 lr.StaticOverview = null;
                 _lastDrawnLatestX[line] = directLatestX;
@@ -2298,6 +2304,7 @@ namespace Enf.OcsFFT.App.Controls
             lr.BucketRightX = right;
             lr.Kind = LineKind.RollingEnvelope;
             lr.BucketDirectPlanar = true;
+            lr.DirectPlanarPoints = points;
             lr.StaticY = null;
             lr.StaticOverview = null;
             _lastDrawnLatestX[line] = directLatestX;
@@ -2740,10 +2747,16 @@ namespace Enf.OcsFFT.App.Controls
             }
         }
 
+        /// <summary>Read the plotted point trace in display divisions. A direct
+        /// planar envelope has only extrema, so it cannot yield a point value.
+        /// Direct samples are interpolated only between adjacent valid points;
+        /// never cross a gap or fall back to an unrelated mirror.</summary>
         public bool TryGetDrawnValueAt(int line, double t, out double value)
         {
             value = 0.0;
             CheckLine(line);
+            if (IsDirectPlanarLine(line))
+                return TryGetDirectPlanarPointValue(_renderLines[line], t, out value);
             lock (_mirrorGates[line])
             {
                 if (!_gridUniform[line]) return false;
@@ -2767,6 +2780,41 @@ namespace Enf.OcsFFT.App.Controls
                 value = y0 + frac * (y1 - y0);
                 return !double.IsNaN(value) && !double.IsInfinity(value);
             }
+        }
+
+        private static bool TryGetDirectPlanarPointValue(LineRenderState lr, double t, out double value)
+        {
+            value = 0.0;
+            int count = lr.BucketCount;
+            if (!lr.DirectPlanarPoints || count <= 0 || lr.BucketX == null || lr.BucketMin == null
+                || lr.BucketHas == null || lr.BucketGap == null
+                || double.IsNaN(t) || double.IsInfinity(t) || t < lr.BucketLeftX || t > lr.BucketRightX)
+                return false;
+
+            // Public auxiliary frames can carry arbitrary coordinates: refuse
+            // non-monotonic or non-finite axes instead of interpolating a lie.
+            int rightIndex = -1;
+            for (int i = 0; i < count; i++)
+            {
+                double x = lr.BucketX[i];
+                if (double.IsNaN(x) || double.IsInfinity(x) || (i > 0 && !(x > lr.BucketX[i - 1])))
+                    return false;
+                if (rightIndex < 0 && x >= t) rightIndex = i;
+            }
+            if (rightIndex < 0) return false;
+            int leftIndex = rightIndex;
+            if (lr.BucketX[rightIndex] != t) leftIndex--;
+            if (leftIndex < 0 || !lr.BucketHas[leftIndex] || lr.BucketGap[leftIndex]
+                || !lr.BucketHas[rightIndex] || lr.BucketGap[rightIndex]) return false;
+            double a = lr.BucketMin[leftIndex], b = lr.BucketMin[rightIndex];
+            if (!double.IsFinite(a) || !double.IsFinite(b)) return false;
+            if (leftIndex == rightIndex) value = a;
+            else
+            {
+                double f = (t - lr.BucketX[leftIndex]) / (lr.BucketX[rightIndex] - lr.BucketX[leftIndex]);
+                value = a * (1.0 - f) + b * f;
+            }
+            return double.IsFinite(value);
         }
 
         public void ReadXyGridState(int xLine, int yLine, out long totalX, out long totalY, out long startX, out long startY)

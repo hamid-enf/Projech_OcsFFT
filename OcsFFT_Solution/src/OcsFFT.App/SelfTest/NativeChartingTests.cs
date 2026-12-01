@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / SelfTestHost / NativeChartingTests.cs
 // ---------------------------------------------------------------------------
 // R595 (inventory C38): the FIRST automated battery for the in-house
@@ -4056,17 +4056,46 @@ namespace Enf.OcsFFT.App
                             4, mathMode, mathCount, mathX, mathY, mathMin, mathMax, mathHas, mathGap,
                             1.0, 0.0, 0.002, 0.012, 0.02047, 0.0, 0.02047);
 
-                        double vMath;
+                        double vMath = double.NaN;
                         bool curMath = appMath && chart.IsDirectPlanarLine(4)
                             && chart.TryGetDrawnValueAt(4, 0.005, out vMath)
                             && Math.Abs(vMath - 1.0) < 0.05;
 
+                        // A direct cursor returns plotted points in divisions,
+                        // refuses gaps, extrapolation and extrema-only buckets.
+                        var cursor = new Enf.OcsFFT.App.Controls.NativeScopeChart();
+                        cursor.BeginFixedFifoStream(16);
+                        cursor.FeedStreamMirror(4, new[] { 99.0, 99.0, 99.0 }, 1, 0, 0);
+                        double[] testX = { 0, 1, 2 };
+                        var ptMode = Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.FrameMode.Points;
+                        var envMode = Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.FrameMode.Envelope;
+                        double cv;
+                        bool pointCursor = cursor.TryApplyDirectPlanarAuxPointsOrBuckets(4, ptMode, 3, testX,
+                            new[] { 10.0, 20.0, 30.0 }, null, null, null, null, 2, 2, 0, 2, 2, 0, 2)
+                            && cursor.TryGetDrawnValueAt(4, 0.5, out cv) && Math.Abs(cv - 6.5) < 1e-12
+                            && !cursor.TryGetDrawnValueAt(4, -0.1, out cv);
+                        bool gapCursor = cursor.TryApplyDirectPlanarAuxPointsOrBuckets(4, ptMode, 3, testX,
+                            new[] { 10.0, double.NaN, 30.0 }, null, null, null, null, 2, 2, 0, 2, 2, 0, 2)
+                            && !cursor.TryGetDrawnValueAt(4, 0.5, out cv)
+                            && !cursor.TryGetDrawnValueAt(4, 1.0, out cv)
+                            && cursor.TryGetDrawnValueAt(4, 2.0, out cv) && Math.Abs(cv - 14.0) < 1e-12;
+                        bool envelopeCursor = cursor.TryApplyDirectPlanarAuxPointsOrBuckets(4, envMode, 3, testX,
+                            null, new[] { 1.0, 2.0, 3.0 }, new[] { 2.0, 3.0, 4.0 },
+                            new[] { true, true, true }, new[] { false, false, false }, 1, 0, 0, 2, 2, 0, 2)
+                            && !cursor.TryGetDrawnValueAt(4, 1.0, out cv);
+                        bool badAxis = cursor.TryApplyDirectPlanarAuxPointsOrBuckets(4, ptMode, 3, new[] { 0.0, 2.0, 1.0 },
+                            new[] { 10.0, 20.0, 30.0 }, null, null, null, null, 1, 0, 0, 2, 2, 0, 2)
+                            && !cursor.TryGetDrawnValueAt(4, 1.0, out cv);
+
                         chart.ClearDirectPlanarState(4);
-                        ok = built && evalOk && appMain && appMath && curMath && !chart.IsDirectPlanarLine(4);
+                        ok = built && evalOk && appMain && appMath && curMath && !chart.IsDirectPlanarLine(4)
+                            && pointCursor && gapCursor && envelopeCursor && badAxis;
                         if (!ok)
                         {
                             detail = "built=" + built + " eval=" + evalOk + " appMain=" + appMain
-                                + " appMath=" + appMath + " curMath=" + curMath + " err=" + mathErr;
+                                + " appMath=" + appMath + " curMath=" + curMath + " vMath=" + vMath
+                                + " point=" + pointCursor + " gap=" + gapCursor + " envelope=" + envelopeCursor
+                                + " axis=" + badAxis + " err=" + mathErr;
                         }
                     }
                 }
