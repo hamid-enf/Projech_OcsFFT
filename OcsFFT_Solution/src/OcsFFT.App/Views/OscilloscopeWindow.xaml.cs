@@ -12960,12 +12960,12 @@ namespace Enf.OcsFFT.App.Views
                 && planarShadow.RejectedFrames == 0 && planarShadow.FaultCount == 0
                 && !planarShadow.SampleIndexEstimated && storeGapSamples == 0)
             {
-                return "Planar stream accounting — no gaps, no ring overflow drops and no rejected frames over "
+                return "Planar host stream accounting — no observed store/drain gaps, ring overflow drops or rejected frames over "
                     + planarShadow.IngestedFrames.ToString("#,0", CultureInfo.InvariantCulture)
                     + " frame(s) (" + planarShadow.IngestedSamplesTotal.ToString("#,0", CultureInfo.InvariantCulture)
                     + " raw samples, " + samplesMoved.ToString("#,0", CultureInfo.InvariantCulture)
                     + " drained via " + (planarSources != null ? planarSources.Length : 0).ToString(CultureInfo.InvariantCulture)
-                    + " channel(s)). Host-side counter snapshot only.";
+                    + " channel(s)). Host counters only; upstream device and network loss are not excluded.";
             }
             return "Planar stream accounting — "
                 + gaps.ToString(CultureInfo.InvariantCulture) + " drain gap(s) / "
@@ -17837,7 +17837,7 @@ namespace Enf.OcsFFT.App.Views
             if (!_planarDirectRequested || _planarDirectActive == active) return;
             _planarDirectActive = active;
             string message = active
-                ? "Direct planar chart active (unified direct-planar acquisition, math, measurements, and analysis)."
+                ? "Direct planar chart active (display path only; other consumers have separate eligibility)."
                 : "Direct planar chart unavailable for this frame; using the mirror fallback.";
             // Equal-grid availability may change every pass. Report each
             // transition kind at most once per run rather than flooding logs

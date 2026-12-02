@@ -6286,7 +6286,31 @@ static void r682_profile_session_reset_tests(void)
           && dev.prof.site[ENF_PROF_PACK].count == 0u
           && dev.prof.site[ENF_PROF_BRACKET_OVERHEAD].count == 64u
           && dev.prof_cyc_per_us == 480u);
-
+#if !defined(ENF_PROF_DISABLE)
+    check("profile: START advertises loss cursor and TX refusal capabilities",
+          dev.prof.site[ENF_PROF_DIAGNOSTIC_CAPS].count == 1u
+          && dev.prof.site[ENF_PROF_DIAGNOSTIC_CAPS].min ==
+             (ENF_PROF_CAP_LOSS_CURSOR_SCHEMA | ENF_PROF_CAP_DATA_TX_REFUSED_SITE));
+    feed_cmd(ENF_CMD_GET_PROFILE, 20, NULL, 0u);
+    {
+        uint16_t pos;
+        int found = 0;
+        for (pos = ENF_PROF_HDR_BYTES; pos + ENF_PROF_REC_BYTES <= dev.resp_body_len;
+             pos = (uint16_t)(pos + ENF_PROF_REC_BYTES)) {
+            if (dev.resp_body[pos] == ENF_PROF_DIAGNOSTIC_CAPS &&
+                dev.resp_body[pos + 2u] == 1u &&
+                dev.resp_body[pos + 6u] == (ENF_PROF_CAP_LOSS_CURSOR_SCHEMA | ENF_PROF_CAP_DATA_TX_REFUSED_SITE))
+                found = 1;
+        }
+        check("profile: START capability marker is present on GET_PROFILE wire", found);
+    }
+    {
+        uint8_t reset = 1u;
+        feed_cmd(ENF_CMD_GET_PROFILE, 21, &reset, 1u);
+        check("profile: reset clears marker; its absence cannot prove old firmware",
+              dev.prof.site[ENF_PROF_DIAGNOSTIC_CAPS].count == 0u);
+    }
+#endif
     dev.streaming = 0u;
     dev.port = &mock_port;
 }

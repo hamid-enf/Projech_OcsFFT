@@ -265,7 +265,10 @@ extern "C" {
 #define ENF_PROF_ADC_LOSS_W_SPREAD   30u /* fastest minus slowest published cursor */
 #define ENF_PROF_ADC_LOSS_NO_COMMON  31u /* max(0, oldest_max - slowest cursor) */
 #define ENF_PROF_DATA_TX_REFUSED     32u /* stream datagram send failures */
-#define ENF_PROF_SITES               33u
+#define ENF_PROF_DIAGNOSTIC_CAPS     33u /* START-time schema bitmask, not cycles */
+#define ENF_PROF_CAP_LOSS_CURSOR_SCHEMA    0x01u
+#define ENF_PROF_CAP_DATA_TX_REFUSED_SITE  0x02u
+#define ENF_PROF_SITES               34u
 
 #define ENF_PROF_REC_BYTES    18u   /* one encoded row */
 #define ENF_PROF_HDR_BYTES     6u   /* [ver][sites][cyc_per_us u32] */

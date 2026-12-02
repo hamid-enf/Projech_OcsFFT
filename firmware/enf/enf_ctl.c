@@ -667,6 +667,13 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         if (dev->port->profiler_init != NULL) {
             dev->port->profiler_init(dev->port->ctx, dev);
         }
+#if !defined(ENF_PROF_DISABLE)
+        /* Schema marker, not proof that a custom port implements cursor
+         * observations. START seeds it; GET_PROFILE reset clears it. Its
+         * absence is inconclusive (old build, reset, disabled or truncated). */
+        ENF_ProfAdd(&dev->prof, ENF_PROF_DIAGNOSTIC_CAPS,
+                    ENF_PROF_CAP_LOSS_CURSOR_SCHEMA | ENF_PROF_CAP_DATA_TX_REFUSED_SITE);
+#endif
 
         if (dev->port->engine_start != NULL) {
             /* P1f (R250): THREE engines, one per channel — the mask may
