@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Tests / Program.cs
 // ---------------------------------------------------------------------------
 // Thin console wrapper: runs the core self-test suite (the same code the
@@ -48,6 +48,7 @@ namespace Enf.OcsFFT.Core.Tests
 
             try
             {
+                Check(PlanarRearmApiContract.Verify(), "planar re-arm public snapshot token across assembly boundary");
                 LicensingTests.Run();
                 LoopbackTests.Run();
             }

@@ -32,6 +32,9 @@ def rearm_wiring(runner, scope, xaml):
         warning = scope.split('private void OnStatusTick(', 1)[1].split('UpdatePlanarRunWarning();', 1)[0]
         return all((
             'cursor < boundary.FirstValidG' in rearm,
+            'expectedBoundary.HasSameStoreGeneration(boundary)' in rearm,
+            'advancedPlanarBoundary = advancedPlanarSession.Store.CaptureSnapshot();' in loop,
+            'advancedPlanarSession.Store.CaptureSnapshot().Generation' not in loop,
             'boundary.Gaps.IntersectsInclusive(cursor, end - 1)' in rearm,
             'IsSnapshotRangeStillRetained(boundary, cursor, end - 1)' in rearm,
             'return end - cursor;' in rearm,
@@ -56,6 +59,8 @@ def main():
     xaml = (APP / 'OscilloscopeWindow.xaml').read_text(encoding='utf-8-sig')
     assert rearm_wiring(runner, scope, xaml)
     assert not rearm_wiring(runner.replace('boundary.Gaps.IntersectsInclusive(cursor, end - 1)', 'false'), scope, xaml)
+    assert not rearm_wiring(runner.replace('expectedBoundary.HasSameStoreGeneration(boundary)', 'true'), scope, xaml)
+    assert not rearm_wiring(runner, scope.replace('advancedPlanarSession.Store.CaptureSnapshot();', 'advancedPlanarSession.Store.CaptureSnapshot().Generation;'), xaml)
     assert not rearm_wiring(runner, scope.replace('Interlocked.Add(ref _planarTriggerBlindSamples, blind);', ''), xaml)
     assert not rearm_wiring(runner, scope, xaml.replace('x:Name="TriggerBlindWarning"', ''))
     assert wiring(scanner, runner, scope, feed)

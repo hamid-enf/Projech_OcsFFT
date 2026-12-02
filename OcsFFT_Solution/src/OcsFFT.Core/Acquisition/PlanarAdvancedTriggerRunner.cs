@@ -196,16 +196,18 @@ namespace Enf.OcsFFT.Core.Acquisition
         /// Refuse a gap, eviction, invalid source or reset rather than hiding it.
         /// Caller must rebuild stateful conditioning (Reset alone may preserve
         /// AC filter state); the next scanner needs fresh state and prehistory.
+        /// The expected boundary is an opaque store-and-generation token captured
+        /// before the preceding scan, not a pinned range.
         /// </summary>
         public static long RearmAtPublishedTail(PlanarLiveSession session,
-            PlanarChannelStreamSource[] sources, double expectedRate, long expectedGeneration)
+            PlanarChannelStreamSource[] sources, double expectedRate, PlanarStoreSnapshot expectedBoundary)
         {
             if (session == null) throw new ArgumentNullException("session");
             if (sources == null || sources.Length != session.PlaneCount)
                 throw new ArgumentException("Exactly one source per planar channel is required.", "sources");
             var boundary = session.Store.CaptureSnapshot();
-            if (boundary.Generation != expectedGeneration)
-                throw new InvalidOperationException("Planar re-arm refused: store generation changed since the capture.");
+            if (!expectedBoundary.HasSameStoreGeneration(boundary))
+                throw new InvalidOperationException("Planar re-arm refused: store identity or generation changed since the capture.");
             RequireIndexPolicy(session);
             long cursor = -1, epoch = -1;
             object clock = null;

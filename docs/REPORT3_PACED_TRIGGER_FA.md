@@ -1,5 +1,7 @@
 # پیگیری گزارش ۹۰۲ خطی Report3 — trigger و زمان مرده
 
+**اصلاح build:** کاربر در build ویندوزی commit `9ca5415` خطای CS0122 گزارش کرد: App به `PlanarStoreSnapshot.Generation` داخلی دسترسی داشت. تست‌های Core و guard ساختاری راند قبل این خطای بین‌اسمبلی را نگرفتند. اکنون App خود snapshot عمومی را به‌عنوان token هویت store و generation به Core می‌دهد؛ test جداگانهٔ API بین‌اسمبلی افزوده شده است. build کامل Windows/WPF این اصلاح هنوز باید توسط کاربر یا CI اجرا شود.
+
 این تحلیل بر محتوای `Report3.txt` در commit `df690b4` است. کاربر Windows Core self-test را ۸۸۳۲ قبول و صفر خطا گزارش کرده است؛ self-test اثبات رفتار WPF یا برد نیست.
 
 ## مشاهده و علت محتمل

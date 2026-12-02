@@ -8321,7 +8321,7 @@ namespace Enf.OcsFFT.App.Views
                 TriggeredCaptureResult result = null;
                 bool advancedPlanarCapture = false;
                 Enf.OcsFFT.Core.Acquisition.PlanarLiveSession advancedPlanarSession = null;
-                long advancedPlanarGeneration = -1;
+                Enf.OcsFFT.Core.Acquisition.PlanarStoreSnapshot advancedPlanarBoundary = default(Enf.OcsFFT.Core.Acquisition.PlanarStoreSnapshot);
                 int triggerChannel = -1, triggerType = 0;
                 // R593/C04 (his low-rate demand, finally answered for
                 // TRIGGERED): below the board's 3.7 kS/s floor the capture
@@ -8507,7 +8507,7 @@ namespace Enf.OcsFFT.App.Views
                         // not permission for independent per-channel pulls.
                         advancedPlanarSession = _runPlanarShadow;
                         if (advancedPlanarSession != null)
-                            advancedPlanarGeneration = advancedPlanarSession.Store.CaptureSnapshot().Generation;
+                            advancedPlanarBoundary = advancedPlanarSession.Store.CaptureSnapshot();
                         bool planarHandled = TryCaptureMultiPlanarAdvanced(generation, armRev, triggerChannel, pairedChannel,
                             advanced, rawPre, rawPost, _activeSampleRate * capDecim,
                             probeNormalFit ? (Func<bool>)(delegate { return MonoClock.DueSince(armStartTicks, 900); }) : null,
@@ -8683,7 +8683,7 @@ namespace Enf.OcsFFT.App.Views
                     var byPlane = MapAdvancedPlanarSources(_sources, session);
                     if (byPlane == null) throw new InvalidOperationException("Planar re-arm source ownership changed.");
                     long blind = Enf.OcsFFT.Core.Acquisition.PlanarAdvancedTriggerRunner.RearmAtPublishedTail(
-                        session, byPlane, _activeSampleRate * capDecim, advancedPlanarGeneration);
+                        session, byPlane, _activeSampleRate * capDecim, advancedPlanarBoundary);
                     if (blind > 0)
                     {
                         Interlocked.Add(ref _planarTriggerBlindSamples, blind);
