@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (122 files, 152,840 lines)
+### OcsFFT.App (122 files, 152,851 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -125,7 +125,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/RfLabWindow.xaml.cs | 1,488 | RfLabWindow |
 | OcsFFT.App/Views/RoboticsLabWindow.Advanced.cs | 2,338 | RoboticsLabWindow |
 | OcsFFT.App/Views/RoboticsLabWindow.xaml.cs | 1,164 | RoboticsLabWindow |
-| OcsFFT.App/Views/ScalogramWindow.xaml.cs | 372 | ScalogramWindow |
+| OcsFFT.App/Views/ScalogramWindow.xaml.cs | 383 | ScalogramWindow |
 | OcsFFT.App/Views/ScopeSessionBrowserWindow.cs | 258 | ScopeSessionBrowserWindow |
 | OcsFFT.App/Views/ScpiConsoleWindow.xaml.cs | 115 | ScpiConsoleWindow |
 | OcsFFT.App/Views/ScriptLabWindow.xaml.cs | 383 | ScriptLabWindow |
@@ -216,7 +216,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (615 files, 279,298 lines)
+### OcsFFT.Core (615 files, 279,329 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -565,7 +565,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/SeamGridBatteryTests.cs | 106 | SeamGridBatteryTests |
 | OcsFFT.Core/SelfTest/SeamRunsTests.cs | 107 | SeamRunsTests |
 | OcsFFT.Core/SelfTest/SeamSafeRowsTests.cs | 130 | SeamSafeRowsTests |
-| OcsFFT.Core/SelfTest/SelfTestCases.cs | 48,632 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AgentV14NewLogicTests, AggregatorTests, AppendPointCapTests, ... |
+| OcsFFT.Core/SelfTest/SelfTestCases.cs | 48,663 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AgentV14NewLogicTests, AggregatorTests, AppendPointCapTests, ... |
 | OcsFFT.Core/SelfTest/SelfTestHost.cs | 808 | SelfTestHost, SelfTestResult, TestSectionMapTests |
 | OcsFFT.Core/SelfTest/SequencerIsolatedTests.cs | 61 | SequencerIsolatedSuite, SequencerIsolatedTests |
 | OcsFFT.Core/SelfTest/SequencerProMarketTests.cs | 89 | SequencerProMarketTests |
@@ -951,7 +951,7 @@ Its documentation set:
 
 ## 4. Documentation
 
-455 files under `docs/`.
+456 files under `docs/`.
 
 ### ledgers
 

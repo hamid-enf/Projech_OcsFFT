@@ -31,7 +31,7 @@ namespace Enf.OcsFFT.App.Views
     {
         private double[] _samples;
         private double _fs;
-        private string _sourceLabel = "demo PRBS";
+        private string _sourceLabel = "live scope (not captured)";
         // Keep the last accepted file separate from demo/live buffers. A
         // failed file-open invalidates this slot before any analysis can run.
         private double[] _fileSamples;
@@ -77,8 +77,8 @@ namespace Enf.OcsFFT.App.Views
             PaintKpi();
 
             HintText.Text = "build " + BuildInfo.Id
-                + " — Demo PRBS, Live Scope Tap, STM32H743 Port H (D0..D6), or .enfcap ready. "
-                + "Click Auto-CDR to lock bit rate & Vth automatically, or Capture & Build Eye (Left-drag = Pan, Right-drag = Zoom).";
+                + " — Live Scope Tap selected. Start the scope and choose a channel; Auto-CDR or Capture & Build Eye takes a snapshot, not a continuous display. "
+                + "Demo PRBS, STM32H743 Port H and .enfcap remain available. Left-drag = Pan, Right-drag = Zoom.";
             SourceCombo.SelectionChanged += delegate { UpdateSourceDeck(); };
             Closed += delegate { ReleaseLiveTap(); };
             UpdateSourceDeck();

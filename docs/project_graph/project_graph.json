@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 900,
       "text_files": 890,
-      "lines": 496903,
+      "lines": 496946,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -142,14 +142,14 @@
     {
       "id": "tools",
       "label": "Verification tooling (Python + probes)",
-      "files": 1725,
-      "text_files": 1724,
-      "lines": 354164,
+      "files": 1726,
+      "text_files": 1725,
+      "lines": 354199,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "py",
-          "files": 1058
+          "files": 1059
         },
         {
           "ext": "cs",
@@ -194,14 +194,14 @@
     {
       "id": "docs",
       "label": "Engineering documentation",
-      "files": 455,
-      "text_files": 438,
-      "lines": 119496,
+      "files": 456,
+      "text_files": 439,
+      "lines": 119545,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
           "ext": "md",
-          "files": 381
+          "files": 382
         },
         {
           "ext": "log",
@@ -244,7 +244,7 @@
       "label": "Repository root",
       "files": 51,
       "text_files": 38,
-      "lines": 60734,
+      "lines": 62267,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,9 +306,9 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 122,
-        "cs_lines": 152840,
+        "cs_lines": 152851,
         "xaml_files": 53,
-        "xaml_lines": 21525,
+        "xaml_lines": 21526,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -1247,7 +1247,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/ScalogramWindow.xaml.cs",
-            "lines": 372,
+            "lines": 383,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "ScalogramWindow"
@@ -2004,7 +2004,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 615,
-        "cs_lines": 279298,
+        "cs_lines": 279329,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -5439,7 +5439,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-            "lines": 48632,
+            "lines": 48663,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "AccuracyTests",
@@ -10643,10 +10643,10 @@
     "mirrors_named_by_nothing": 293,
     "wiring_measure": "textual reference from tools/static_checks.py; the authoritative wired/unwired/retired split comes from running tools/mirror_coverage.py",
     "self_test_file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-    "self_test_lines": 48633,
+    "self_test_lines": 48664,
     "self_test_classes": 169,
     "self_test_entry_points": 165,
-    "self_test_assertions": 3205,
+    "self_test_assertions": 3206,
     "firmware_batteries": [
       "firmware/enf/tests/run.sh",
       "firmware/enf/tests/run_mdma_host.sh",
@@ -11318,6 +11318,7 @@
       "tools/test_verification_safety.py",
       "tools/tests/check_acquisition_path_counters.py",
       "tools/tests/check_ci_failure_propagation.py",
+      "tools/tests/check_live_snapshot_defaults.py",
       "tools/tests/check_planar_edge_oracle.py",
       "tools/tests/check_static_guard_regressions.py",
       "tools/transport_integrity_smoke.py",
@@ -11383,7 +11384,7 @@
     ]
   },
   "docs": {
-    "total": 455,
+    "total": 456,
     "families": {
       "ledgers": [
         "docs/OPTIMIZATION_LEDGER.md",
@@ -12058,7 +12059,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 122,
-        "cs_lines": 152840,
+        "cs_lines": 152851,
         "lang_version": [
           "latest"
         ],
@@ -12103,7 +12104,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 615,
-        "cs_lines": 279298,
+        "cs_lines": 279329,
         "lang_version": [
           "latest"
         ],
@@ -12336,7 +12337,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 78945,
+        "lines": 78976,
         "public_types": 276
       },
       {
@@ -12424,7 +12425,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 74,
-        "lines": 122231,
+        "lines": 122242,
         "public_types": 85
       },
       {
@@ -13452,9 +13453,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4084,
+    "tracked_files": 4086,
     "nodes": 144,
     "edges": 158
   },
-  "content_hash": "b54cc476eeb692110f1cfef9aa1b8031c707b9f4c51d1468f7d235af52ee26bc"
+  "content_hash": "807f96f4fcd2d3b5c4aa507a53af76e07d68afeb8f0fab486ceefb18c93a7019"
 }

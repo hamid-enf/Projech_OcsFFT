@@ -21063,9 +21063,40 @@ namespace Enf.OcsFFT.Core
             rateDevice.Push(changedRate);
             SelfTestHost.Check(Near(rateTap.SampleRateHz, 24000) && rateTap.ObservedRateChanges == 1,
                 "accepted finite rate transitions are visible as timing uncertainty");
-            double[] rateSamples = rateTap.Generate(8);
-            SelfTestHost.Check(rateSamples.Length == 2 && Near(rateSamples[0], 1) && Near(rateSamples[1], 3),
-                "rate diagnostics do not synthesize or discard accepted samples");
+            // Generate is a contiguous *single-rate* compatibility read; it
+            // must not stitch two clock epochs into one apparently uniform
+            // block. Drain both epochs and verify conservation and order.
+            double[] firstRateSamples = rateTap.Generate(8);
+            double[] secondRateSamples = rateTap.Generate(8);
+            double[] afterRateSamples = rateTap.Generate(8);
+            SelfTestHost.Check(firstRateSamples.Length == 1 && Near(firstRateSamples[0], 1)
+                && secondRateSamples.Length == 1 && Near(secondRateSamples[0], 3)
+                && afterRateSamples.Length == 0 && rateTap.SamplesEmitted == 2 && rateTap.BufferedCount == 0,
+                "rate diagnostics do not synthesize or discard accepted samples",
+                "blocks=" + firstRateSamples.Length + "/" + secondRateSamples.Length + "/" + afterRateSamples.Length
+                    + " emitted=" + rateTap.SamplesEmitted + " buffered=" + rateTap.BufferedCount);
+
+            FakeDevice taggedRateDevice = new FakeDevice();
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession taggedRateSession;
+            var taggedRateTap = CreateTap(taggedRateDevice, "CH1", 1000, out taggedRateSession);
+            taggedRateDevice.Push(Frame(0, 1));
+            DeviceFrame taggedChange = Frame(1, 3); taggedChange.SampleRateHz = 24000;
+            taggedRateDevice.Push(taggedChange);
+            var taggedValues = new double[8]; long firstIndex, secondIndex;
+            bool firstHole, secondHole, firstBoundary, secondBoundary; double firstRate, secondRate;
+            int firstCount = taggedRateTap.GenerateIntoRateSegment(taggedValues, 8, out firstIndex,
+                out firstHole, out firstBoundary, out firstRate);
+            double firstValue = taggedValues[0];
+            int secondCount = taggedRateTap.GenerateIntoRateSegment(taggedValues, 8, out secondIndex,
+                out secondHole, out secondBoundary, out secondRate);
+            SelfTestHost.Check(firstCount == 1 && secondCount == 1 && Near(firstValue, 1) && Near(taggedValues[0], 3)
+                && firstIndex == 0 && secondIndex == 1 && !firstHole && !secondHole
+                && firstBoundary && !secondBoundary && Near(firstRate, 48000) && Near(secondRate, 24000)
+                && taggedRateTap.SamplesEmitted == 2 && taggedRateTap.BufferedCount == 0,
+                "rate-segment reads tag each accepted sample with its original clock epoch",
+                "counts=" + firstCount + "/" + secondCount + " indices=" + firstIndex + "/" + secondIndex
+                    + " rates=" + firstRate + "/" + secondRate + " seams=" + firstBoundary + "/" + secondBoundary);
+            taggedRateSession.Dispose();
             rateTap.Reset();
             SelfTestHost.Check(rateSession.Store.RateTransitionsRejected == 1 && rateTap.ObservedRateChanges == 0,
                 "reset acknowledges current epoch while preserving rejection diagnostics");

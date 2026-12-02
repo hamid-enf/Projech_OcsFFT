@@ -18,22 +18,23 @@
          relative dB. Large captures use a reduced overview. -->
     <DockPanel>
         <Grid DockPanel.Dock="Top" Margin="10,10,10,4">
-            <StackPanel Orientation="Horizontal">
+            <WrapPanel Orientation="Horizontal">
                 <Button Content="Demo chirp" MinWidth="104" Click="OnDemo" />
                 <Button Content="Open .enfcap…" MinWidth="104" Margin="8,0,0,0" Click="OnOpenCapture" />
-                <Button Content="Live scope" Margin="8,0,0,0" Click="OnLiveScope" />
+                <Button Content="Live snapshot now" Margin="8,0,0,0" Click="OnLiveScope"
+                        ToolTip="Select the scope and analyze one snapshot now; this does not run continuously." />
                 <ComboBox x:Name="LiveChannelCombo" Width="65" Margin="4,0,0,0" ToolTip="Scope channel" />
                 <TextBlock Text="octaves:" Margin="16,0,6,0" VerticalAlignment="Center" />
                 <TextBox x:Name="OctavesBox" Width="36" Text="6" />
                 <TextBlock Text="voices:" Margin="10,0,6,0" VerticalAlignment="Center" />
                 <TextBox x:Name="VoicesBox" Width="36" Text="4" />
-                <Button x:Name="AnalyzeButton" Content="Analyze" MinWidth="88" Margin="14,0,0,0"
+                <Button x:Name="AnalyzeButton" Content="Snapshot / Analyze" MinWidth="120" Margin="14,0,0,0"
                         Click="OnAnalyze" IsDefault="True" />
                 <CheckBox x:Name="ScaloTwinCheck" Content="Offline Twin" IsChecked="True" Margin="12,0,0,0" VerticalAlignment="Center" />
                 <CheckBox x:Name="ScaloFaultCheck" Content="Course Fault" IsChecked="False" Margin="8,0,0,0" VerticalAlignment="Center" />
                 <Button Content="CWT/IEEE Audit (Z3)" MinWidth="124" Margin="8,0,0,0" Click="OnRunScaloAuditZ3" />
                 <Button Content="DWT VisuShrink + Matched (AC2)" MinWidth="175" Margin="8,0,0,0" Click="OnRunScaloAc2Wavelet" />
-            </StackPanel>
+            </WrapPanel>
         </Grid>
         <Border DockPanel.Dock="Bottom" Background="{DynamicResource Brush.Surface}"
                 BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,1,0,0" Padding="10,6">

@@ -46,16 +46,18 @@ namespace Enf.OcsFFT.App.Views
             // R199 (wave 2): SI ticks (the row axis stays plain - rows)
             HeatChart.SetAxisTicks(AxisTickStyle.Si, AxisTickStyle.Plain);
 
+            // Default to a scope snapshot, not a demo or an implicit file.
+            // This selects the source only; the scope may not be running yet.
+            SelectLiveSource();
             HintText.Text = "build " + BuildInfo.Id
-                + " — the Morlet scalogram: pick a source and press Analyze. "
-                + "The demo chirp sweeps 500 Hz -> 8 kHz over 0.341 s; the y "
-                + "rows are the log-spaced scales (row 0 at the bottom = the "
-                + "coarsest = the lowest map frequency), the per-row "
-                + "frequencies ride the measure line.";
+                + " — Live Scope selected. Start the scope, choose a channel, then Snapshot / Analyze. "
+                + "This is one snapshot, not continuous live refresh. The y rows are log-spaced scales; "
+                + "per-row frequencies are shown in the measure line.";
         }
 
         private void OnDemo(object sender, RoutedEventArgs e)
         {
+            if (_analyzing) { HintText.Text = "Wait for the current analysis before changing source."; return; }
             ReleaseLiveTap();
             _liveMode = false;
             _loadedCapture = null;
@@ -78,6 +80,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnOpenCapture(object sender, RoutedEventArgs e)
         {
+            if (_analyzing) { HintText.Text = "Wait for the current analysis before changing source."; return; }
             var dialog = new Microsoft.Win32.OpenFileDialog
             {
                 Filter = "ENF capture (*.enfcap)|*.enfcap|All files|*.*"
@@ -109,12 +112,20 @@ namespace Enf.OcsFFT.App.Views
             if (_liveTap != null) { _liveTap.Dispose(); _liveTap = null; }
         }
 
-        private void OnLiveScope(object sender, RoutedEventArgs e)
+        private void SelectLiveSource()
         {
             if (_liveTap == null) _liveTap = ScopeTapHub.Subscribe();
             _liveMode = true;
-            HintText.Text = "Live scope selected. Start acquisition, choose a channel, and press Analyze to snapshot the latest samples.";
             AnalyzeButton.IsEnabled = true;
+        }
+
+        private void OnLiveScope(object sender, RoutedEventArgs e)
+        {
+            if (_analyzing) { HintText.Text = "Wait for the current analysis before changing source."; return; }
+            SelectLiveSource();
+            // The explicit button takes a snapshot immediately, or explains
+            // why the selected live channel is not ready. It is not a timer.
+            OnAnalyze(sender, e);
         }
 
         private bool TryCaptureLive(out double[] samples, out double fs, out string source)

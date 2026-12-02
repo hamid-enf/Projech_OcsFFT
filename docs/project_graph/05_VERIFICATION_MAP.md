@@ -41,8 +41,8 @@ was written, and nothing ever says so. That is why the census exists.
 
 ## 3. In-product self-test
 
-- file: `OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs` (48,633 lines)
-- test classes: **169**, entry points (`Run()`): **165**, assertions (`Check(...)`): **3,205**
+- file: `OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs` (48,664 lines)
+- test classes: **169**, entry points (`Run()`): **165**, assertions (`Check(...)`): **3,206**
 
 This is the only gate that runs on the **real build**, with the real
 framework, against golden captures.
@@ -67,7 +67,7 @@ individually, not by the battery.
 
 ## 6. Python tooling
 
-608 scripts outside `tools/mirrors/`:
+609 scripts outside `tools/mirrors/`:
 
 - `tools/bench_triage.py`
 - `tools/build_brand_assets.py`

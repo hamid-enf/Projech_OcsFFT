@@ -72,7 +72,7 @@
                 <TextBlock Text="ACQUIRE" Style="{StaticResource EySectionTitle}" />
                 <WrapPanel VerticalAlignment="Center">
                     <TextBlock Text="Source:" VerticalAlignment="Center" />
-                    <ComboBox x:Name="SourceCombo" MinWidth="188" Margin="6,0,0,4" SelectedIndex="0">
+                    <ComboBox x:Name="SourceCombo" MinWidth="188" Margin="6,0,0,4" SelectedIndex="2">
                         <ComboBoxItem Content="Demo PRBS (jitter + slew)" />
                         <ComboBoxItem Content="Open .enfcap…" />
                         <ComboBoxItem Content="Live Scope Tap (available channels)" />
