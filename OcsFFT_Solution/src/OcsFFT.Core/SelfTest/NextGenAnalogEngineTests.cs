@@ -125,6 +125,9 @@ namespace Enf.OcsFFT.Core
             CheckPlanarAdvancedTriggerRunner();
             CheckPlanarTriggerPacedRearm();
             CheckPlanarAcPacedRearm();
+            CheckPlanarGapRecoveryPaired();
+            CheckPlanarGapRecoveryRepeated();
+            CheckPlanarOutputRateEstimate();
             CheckPlanarAdvancedTriggerParity();
             CheckPlanarAdvancedPendingFailures();
             CheckPlanarAdvancedIrrecoverableFailures();
@@ -2159,8 +2162,28 @@ namespace Enf.OcsFFT.Core
                 bool refused = false; long observed;
                 try { PlanarAdvancedTriggerRunner.FeedPacedRearm(gapSession, sources, trigger, 0, -1,
                     capture, 1000, boundary, null, out observed); }
-                catch (InvalidOperationException) { refused = true; }
-                SelfTestHost.Check(refused, "AC paced re-arm refuses a real store gap instead of advancing across it");
+                catch (WireCaptureDiscontinuityException) { refused = true; }
+                SelfTestHost.Check(refused, "AC paced re-arm classifies a known gap before feeding as a recoverable discontinuity");
+                bool badRate = false, foreign = false;
+                try { PlanarAdvancedTriggerRunner.RecoverPacedRearmGap(gapSession, sources, capture, 999, boundary); }
+                catch (ArgumentException) { badRate = true; }
+                var foreignStore = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+                try { PlanarAdvancedTriggerRunner.RecoverPacedRearmGap(gapSession, sources, capture, 1000, foreignStore.CaptureSnapshot()); }
+                catch (InvalidOperationException) { foreign = true; }
+                SelfTestHost.Check(badRate && foreign && source.NextWireIndex == 300,
+                    "gap recovery refuses a rate or store identity mismatch before moving the cursor");
+                long skipped = PlanarAdvancedTriggerRunner.RecoverPacedRearmGap(gapSession, sources, capture, 1000, boundary);
+                bool recovered = skipped == 115 && source.NextWireIndex == 415;
+                // A brand-new trigger and scanner start at the recovery frontier;
+                // no pre-trigger sample may come from before that frontier.
+                gapDevice.Emit(new PlanarFrameGroup { FirstSampleIndex = 415, SampleCount = 400, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { new short[400] } });
+                var fresh = new AcCoupledStreamTrigger(new RecordingTrigger(150), 1000);
+                var next = PlanarAdvancedTriggerRunner.Capture(gapSession, sources, fresh, 0, -1, 150, 150,
+                    1000, 4096, delegate { return DateTime.UtcNow.Ticks > deadline; });
+                recovered &= next != null && next.TriggerG - next.TriggerIndexInWindow >= 415;
+                SelfTestHost.Check(recovered, "gap recovery skips an explicitly unmonitored interval and captures only fresh prehistory");
             }
             finally { gapSession.Dispose(); gapDevice.Dispose(); }
 
@@ -2197,6 +2220,128 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(ok, "paired AC paced re-arm preserves aligned clock and data filter state across blocks");
             }
             finally { pairSession.Dispose(); pairDevice.Dispose(); }
+        }
+
+        private static void CheckPlanarGapRecoveryPaired()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null,
+                new[] { "CH1", "CH2" });
+            try
+            {
+                var sources = new[] { new PlanarChannelStreamSource(session, device, 0, "CH1", 1000),
+                    new PlanarChannelStreamSource(session, device, 1, "CH2", 1000) };
+                var boundary = session.Store.CaptureSnapshot();
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 400, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[400], new short[400] } });
+                long deadline = DateTime.UtcNow.Ticks + TimeSpan.FromSeconds(2).Ticks;
+                var capture = PlanarAdvancedTriggerRunner.Capture(session, sources,
+                    new AcCoupledStreamTrigger(new RecordingTrigger(150), 1000), 0, -1, 150, 150,
+                    1000, 4096, delegate { return DateTime.UtcNow.Ticks > deadline; });
+                bool noGap = false;
+                try { PlanarAdvancedTriggerRunner.RecoverPacedRearmGap(session, sources, capture, 1000, boundary); }
+                catch (InvalidOperationException) { noGap = true; }
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = 405, SampleCount = 10, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[10], new short[10] } });
+                bool dcGap = false;
+                try { PlanarAdvancedTriggerRunner.RearmAtPublishedTail(session, sources, 1000, boundary); }
+                catch (WireCaptureDiscontinuityException) { dcGap = true; }
+                var reversed = new[] { sources[1], sources[0] };
+                bool wrongOrder = false;
+                try { PlanarAdvancedTriggerRunner.RecoverPacedRearmGap(session, reversed, capture, 1000, boundary); }
+                catch (InvalidOperationException) { wrongOrder = true; }
+                long skipped = PlanarAdvancedTriggerRunner.RecoverPacedRearmGap(session, sources, capture, 1000, boundary);
+                bool repeated = false;
+                try { PlanarAdvancedTriggerRunner.RecoverPacedRearmGap(session, sources, capture, 1000, boundary); }
+                catch (InvalidOperationException) { repeated = true; }
+                SelfTestHost.Check(noGap && dcGap && wrongOrder && repeated && skipped == 115
+                    && sources[0].NextWireIndex == 415 && sources[1].NextWireIndex == 415,
+                    "paired gap recovery refuses absent gap, wrong plane order and reused capture; advances both sources together");
+                session.Store.Reset(true);
+                bool reset = false;
+                try { PlanarAdvancedTriggerRunner.RecoverPacedRearmGap(session, sources, capture, 1000, boundary); }
+                catch (InvalidOperationException) { reset = true; }
+                SelfTestHost.Check(reset, "gap recovery refuses a reset store generation");
+            }
+            finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckPlanarGapRecoveryRepeated()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1, 2 }, 262144, null,
+                new[] { "CH1", "CH2", "CH3" });
+            try
+            {
+                var sources = new[] { new PlanarChannelStreamSource(session, device, 0, "CH1", 3000000),
+                    new PlanarChannelStreamSource(session, device, 1, "CH2", 3000000),
+                    new PlanarChannelStreamSource(session, device, 2, "CH3", 3000000) };
+                long start = 0;
+                bool ok = true;
+                for (int round = 0; round < 100; round++)
+                {
+                    var boundary = session.Store.CaptureSnapshot();
+                    var values = new[] { new short[400], new short[400], new short[400] };
+                    for (int p = 0; p < 3; p++)
+                        for (int i = 0; i < 400; i++) values[p][i] = (short)(round + p * 100);
+                    device.Emit(new PlanarFrameGroup { FirstSampleIndex = start, SampleCount = 400, SampleRateHz = 3000000,
+                        Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2", "CH3" },
+                        LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                        Int16Planes = values });
+                    var trigger = new AcCoupledStreamTrigger(new RecordingTrigger(150), 3000000);
+                    long deadline = DateTime.UtcNow.Ticks + TimeSpan.FromSeconds(2).Ticks;
+                    var capture = PlanarAdvancedTriggerRunner.Capture(session, sources, trigger, 0, -1,
+                        150, 150, 3000000, 4096, delegate { return DateTime.UtcNow.Ticks > deadline; });
+                    if (capture == null || capture.TriggerG - capture.TriggerIndexInWindow < start) { ok = false; break; }
+                    for (int p = 0; p < 3; p++)
+                        for (int i = 0; i < capture.WindowsByPlane[p].Length; i++)
+                            if (capture.WindowsByPlane[p][i] != round + p * 100) ok = false;
+                    device.Emit(new PlanarFrameGroup { FirstSampleIndex = start + 405, SampleCount = 10,
+                        SampleRateHz = 3000000, Format = SampleCodeFormat.Int16,
+                        ChannelIds = new[] { "CH1", "CH2", "CH3" },
+                        LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                        Int16Planes = new[] { new short[10], new short[10], new short[10] } });
+                    bool gap = false; long observed;
+                    try { PlanarAdvancedTriggerRunner.FeedPacedRearm(session, sources, trigger, 0, -1, capture,
+                        3000000, boundary, null, out observed); }
+                    catch (WireCaptureDiscontinuityException) { gap = true; }
+                    long skipped = PlanarAdvancedTriggerRunner.RecoverPacedRearmGap(session, sources, capture, 3000000, boundary);
+                    ok &= gap && skipped == 115;
+                    start += 415;
+                    for (int p = 0; p < 3; p++) ok &= sources[p].NextWireIndex == start;
+                    if (!ok) break;
+                }
+                SelfTestHost.Check(ok, "three-plane simulated 3M paced re-arm recovers 100 gaps with fresh non-crossing captures");
+            }
+            finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckPlanarOutputRateEstimate()
+        {
+            var counter = new PlanarOutputRateEstimate();
+            bool ok = counter.Add(3, 3, 2) == 0 && counter.Add(3, 3, 2) == 3
+                && counter.Add(300, 3, 2) == 150;
+            // Discard an incomplete group on a shape change; never reinterpret
+            // the previous mode's remainder as a sample in the new mode.
+            ok &= counter.Add(3, 3, 2) == 0 && counter.Add(3, 3, 1) == 3;
+            ok &= counter.Add(2, 1, 3) == 0 && counter.Add(1, 1, 3) == 1;
+            counter.Reset();
+            ok &= counter.Add(2, 1, 3) == 0 && counter.Add(1, 1, 3) == 1;
+            foreach (AcquireMode mode in new[] { AcquireMode.Sample, AcquireMode.HighRes,
+                AcquireMode.PeakDetect, AcquireMode.Envelope, AcquireMode.Average })
+            {
+                counter.Reset();
+                long ratio = PlanarConditioningTracker.RawSamplesPerOutputSample(mode, 4);
+                long expected = mode == AcquireMode.HighRes ? 375 : 750;
+                ok &= counter.Add(3000, 3, ratio) == expected;
+            }
+            bool refused = false;
+            try { counter.Add(-1, 1, 1); } catch (ArgumentOutOfRangeException) { refused = true; }
+            SelfTestHost.Check(ok && refused, "planar processed-rate estimate carries fractional groups and resets across shape changes");
         }
 
         private static void CheckPlanarAdvancedTriggerParity()

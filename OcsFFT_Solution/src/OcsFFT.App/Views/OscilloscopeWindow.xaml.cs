@@ -468,6 +468,8 @@ namespace Enf.OcsFFT.App.Views
         private double[] _planarXyOutXScratch;
         private double[] _planarXyOutYScratch;
         private long _planarIngestedSamplesCounted;
+        private readonly Enf.OcsFFT.Core.Acquisition.PlanarOutputRateEstimate _planarOutputRateEstimate =
+            new Enf.OcsFFT.Core.Acquisition.PlanarOutputRateEstimate();
         // Window-lifetime counters, never reset on Stop/Start: old workers can
         // still finish after a new run starts. Compare snapshots as deltas;
         // these are observations, not a per-run continuity guarantee.
@@ -481,6 +483,10 @@ namespace Enf.OcsFFT.App.Views
         // post-capture interval, not acquisition-loss or missed-event counts.
         private long _planarTriggerBlindSamples;
         private long _planarTriggerBlindIntervals;
+        // Gap recovery skips grid positions, which can include wire holes.
+        // They are neither a count of received samples nor missed events.
+        private long _planarTriggerGapRecoveryPositions;
+        private long _planarTriggerGapRecoveries;
         private long _planarTriggerMonitoredRearmSamples;
         private long _planarTriggerMonitoredRearmMatches;
         private int _planarRearmConfigGeneration;
@@ -6882,6 +6888,7 @@ namespace Enf.OcsFFT.App.Views
             ResetDirectPlanarScopeLogger(-1L);
             _planarPersistCursorsG = null;
             _planarIngestedSamplesCounted = 0L;
+            _planarOutputRateEstimate.Reset();
             if (_runPlanarFftTap != null)
                 ScopeTapHub.AttachPlanarFftTap(_runPlanarFftTap, ScopeTapHub.Current.RunId, IsPlanarFftEligibleNow());
             else
@@ -7731,6 +7738,8 @@ namespace Enf.OcsFFT.App.Views
             _lastTriggerStatus = "armed";
             Interlocked.Exchange(ref _planarTriggerBlindSamples, 0);
             Interlocked.Exchange(ref _planarTriggerBlindIntervals, 0);
+            Interlocked.Exchange(ref _planarTriggerGapRecoveryPositions, 0);
+            Interlocked.Exchange(ref _planarTriggerGapRecoveries, 0);
             Interlocked.Exchange(ref _planarTriggerMonitoredRearmSamples, 0);
             Interlocked.Exchange(ref _planarTriggerMonitoredRearmMatches, 0);
             _streamTimerRunning = false;
@@ -8321,6 +8330,7 @@ namespace Enf.OcsFFT.App.Views
             IStreamTrigger cachedAdvanced = null;
             int cachedPairedChannel = -1;
             bool triedNormalAutoFit = false;
+            long lastGapRecoveryLogTicks = 0;
             // R24/V2 S5-03: the generation rides the loop head — a task
             // that missed the stop flag's 250 ms window still exits at its
             // NEXT iteration once a newer arm owns the run (the old
@@ -8597,6 +8607,18 @@ namespace Enf.OcsFFT.App.Views
                     // catches the slower channel up without Stop/Run.
                     Log.Warn("Triggered candidate rejected: " + ex.Message);
                     if (_stopTriggered || generation != _triggerGeneration) break;
+                    // Reset() on an AC wrapper intentionally preserves its
+                    // filter history. A new object, not Reset(), is required
+                    // after a discontinuity; this also retires paired state.
+                    lock (_reusableTrigGate)
+                    {
+                        if (generation == _triggerGeneration && _reusableArmRev == armRev)
+                        {
+                            _reusableArmRev = -1;
+                            _reusableAdvanced = null;
+                        }
+                        builtArmRev = -1;
+                    }
                     System.Threading.Thread.Sleep(40);
                     continue;
                 }
@@ -8652,9 +8674,49 @@ namespace Enf.OcsFFT.App.Views
                         Interlocked.Add(ref _planarTriggerMonitoredRearmSamples, fed);
                         Interlocked.Add(ref _planarTriggerMonitoredRearmMatches, matches);
                     }
+                    catch (WireCaptureDiscontinuityException)
+                    {
+                        // Only a gap detected before the paced feed is
+                        // recoverable here. Never publish this candidate or
+                        // reuse the stateful trigger across the gap.
+                        if (_stopTriggered || generation != _triggerGeneration) break;
+                        if (armRev != Volatile.Read(ref _triggerArmRevision)) continue;
+                        var session = _runPlanarShadow;
+                        if (session == null || !object.ReferenceEquals(session, advancedPlanarSession))
+                            throw new InvalidOperationException("Planar gap recovery session changed.");
+                        var byPlane = MapAdvancedPlanarSources(_sources, session);
+                        if (byPlane == null || advancedNativeCapture == null)
+                            throw new InvalidOperationException("Planar gap recovery inputs are unavailable.");
+                        long skipped = Enf.OcsFFT.Core.Acquisition.PlanarAdvancedTriggerRunner.RecoverPacedRearmGap(
+                            session, byPlane, advancedNativeCapture, _activeSampleRate * capDecim, advancedPlanarBoundary);
+                        Interlocked.Add(ref _planarTriggerGapRecoveryPositions, skipped);
+                        Interlocked.Increment(ref _planarTriggerGapRecoveries);
+                        lock (_reusableTrigGate)
+                        {
+                            if (generation == _triggerGeneration && _reusableArmRev == armRev)
+                            {
+                                _reusableArmRev = -1;
+                                _reusableAdvanced = null;
+                            }
+                            builtArmRev = -1;
+                        }
+                        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                        if (lastGapRecoveryLogTicks == 0 || now - lastGapRecoveryLogTicks >= 5L * System.Diagnostics.Stopwatch.Frequency)
+                        {
+                            lastGapRecoveryLogTicks = now;
+                            Log.Warn("Planar trigger re-arm gap: candidate discarded; restarting with fresh trigger and prehistory. "
+                                + "Skipped grid positions include holes; see recovery counters. Events may be missed.");
+                        }
+                        continue;
+                    }
                     catch (OperationCanceledException)
                     {
-                        lock (_reusableTrigGate) { _reusableArmRev = -1; _reusableAdvanced = null; }
+                        lock (_reusableTrigGate)
+                        {
+                            if (generation == _triggerGeneration && _reusableArmRev == armRev)
+                            { _reusableArmRev = -1; _reusableAdvanced = null; }
+                            builtArmRev = -1;
+                        }
                         if (_stopTriggered || generation != _triggerGeneration) break;
                         continue;
                     }
@@ -8729,12 +8791,10 @@ namespace Enf.OcsFFT.App.Views
                     // The paced interval is intentionally not searched. It
                     // must be accounted separately from wire/acquisition loss;
                     // otherwise a 300-sample window at 3 MS/s falls behind by
-                    // roughly 120k samples on every 40 ms pause. This never
-                    // converts an actual eviction or wire hole into a skip.
-                    // AC conditioning represents a continuous capacitor;
-                    // neither keeping stale state nor re-warming from a short
-                    // suffix faithfully reconstructs it across skipped input.
-                    // Keep its original continuous scan/fail-on-overrun policy.
+                    // roughly 120k samples on every 40 ms pause.
+                    // A wire hole takes the separate, explicitly counted gap
+                    // recovery path; eviction and identity faults still stop.
+                    // AC was handled above while the raw capture was intact.
                     if (builtCoupling == ChannelCoupling.AC
                         || (cachedPairedChannel >= 0 && builtDataCoupling == ChannelCoupling.AC)
                         || (triggerType == 0 && _trigCoupling == TriggerCoupling.AC))
@@ -8744,8 +8804,38 @@ namespace Enf.OcsFFT.App.Views
                         throw new InvalidOperationException("Planar re-arm session ownership changed.");
                     var byPlane = MapAdvancedPlanarSources(_sources, session);
                     if (byPlane == null) throw new InvalidOperationException("Planar re-arm source ownership changed.");
-                    long blind = Enf.OcsFFT.Core.Acquisition.PlanarAdvancedTriggerRunner.RearmAtPublishedTail(
-                        session, byPlane, _activeSampleRate * capDecim, advancedPlanarBoundary);
+                    long blind;
+                    try
+                    {
+                        blind = Enf.OcsFFT.Core.Acquisition.PlanarAdvancedTriggerRunner.RearmAtPublishedTail(
+                            session, byPlane, _activeSampleRate * capDecim, advancedPlanarBoundary);
+                    }
+                    catch (WireCaptureDiscontinuityException)
+                    {
+                        // The preceding DC capture was already published.
+                        // Recovery skips the gappy interval, never that
+                        // capture's verified data, and builds a fresh trigger.
+                        if (_stopTriggered || generation != _triggerGeneration) break;
+                        if (armRev != Volatile.Read(ref _triggerArmRevision)) continue;
+                        long skipped = Enf.OcsFFT.Core.Acquisition.PlanarAdvancedTriggerRunner.RecoverPacedRearmGap(
+                            session, byPlane, advancedNativeCapture, _activeSampleRate * capDecim, advancedPlanarBoundary);
+                        Interlocked.Add(ref _planarTriggerGapRecoveryPositions, skipped);
+                        Interlocked.Increment(ref _planarTriggerGapRecoveries);
+                        lock (_reusableTrigGate)
+                        {
+                            if (generation == _triggerGeneration && _reusableArmRev == armRev)
+                            { _reusableArmRev = -1; _reusableAdvanced = null; }
+                            builtArmRev = -1;
+                        }
+                        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                        if (lastGapRecoveryLogTicks == 0 || now - lastGapRecoveryLogTicks >= 5L * System.Diagnostics.Stopwatch.Frequency)
+                        {
+                            lastGapRecoveryLogTicks = now;
+                            Log.Warn("Planar trigger re-arm gap: restarting with fresh trigger and prehistory. "
+                                + "Skipped grid positions include holes; see recovery counters. Events may be missed.");
+                        }
+                        continue;
+                    }
                     if (blind > 0)
                     {
                         Interlocked.Add(ref _planarTriggerBlindSamples, blind);
@@ -13571,6 +13661,11 @@ namespace Enf.OcsFFT.App.Views
                 Log.Warn("Planar trigger re-arm dead time at Stop: at least " + blindAtStop.ToString(CultureInfo.InvariantCulture)
                     + " raw grid samples not scanned in " + Interlocked.Read(ref _planarTriggerBlindIntervals).ToString(CultureInfo.InvariantCulture)
                     + " completed interval(s); trigger events may have been missed. Not an acquisition-loss count.");
+            long gapRecoveryAtStop = Interlocked.Read(ref _planarTriggerGapRecoveries);
+            if (_triggerMode && gapRecoveryAtStop > 0)
+                Log.Warn("Planar trigger gap recovery at Stop (observed so far): " + gapRecoveryAtStop.ToString(CultureInfo.InvariantCulture)
+                    + " recovery interval(s); "  + Interlocked.Read(ref _planarTriggerGapRecoveryPositions).ToString(CultureInfo.InvariantCulture)
+                    + " grid positions skipped, including holes. Events may have been missed; not an acquisition-loss count.");
             long monitoredAtStop = Interlocked.Read(ref _planarTriggerMonitoredRearmSamples);
             if (_triggerMode && monitoredAtStop > 0)
                 Log.Warn("Planar trigger AC re-arm at Stop: at least " + monitoredAtStop.ToString(CultureInfo.InvariantCulture)
@@ -15222,8 +15317,12 @@ namespace Enf.OcsFFT.App.Views
                             if (sc >= 0 && sc < _chanPulledTotal.Length)
                                 _chanPulledTotal[sc] += outPerPlane;
                         }
-                        _fps.AddPoints((int)Math.Min(int.MaxValue, deltaIngest / Math.Max(1L, pDecim)));
                     }
+                    // The direct path has no per-chunk processed output. Its
+                    // ingest-derived grid throughput is an approximation,
+                    // not a count of points rendered or physically acquired.
+                    long estimatedPoints = _planarOutputRateEstimate.Add(deltaIngest, pCount, rawPerOut);
+                    if (estimatedPoints > 0) _fps.AddPoints(estimatedPoints);
                 }
             }
 
@@ -17068,7 +17167,9 @@ namespace Enf.OcsFFT.App.Views
             // channel per tick (the slice law), every slice adds, the Vpp
             // is read after the channel's last slice.
             if (!fastMetricsDrain) _tickMeas[ch].AddExtremaOnly(chunk);
-            _fps.AddPoints(generated);
+            // The status compares processed-grid throughput across paths;
+            // generated is the pre-decimation source length, not this grid.
+            _fps.AddPoints(chunk.Length);
             if (profileChunk) drainProfile.Mark(6);
             return chunk;
         }
@@ -19157,13 +19258,17 @@ namespace Enf.OcsFFT.App.Views
                 long blind = Interlocked.Read(ref _planarTriggerBlindSamples);
                 long monitored = Interlocked.Read(ref _planarTriggerMonitoredRearmSamples);
                 long matches = Interlocked.Read(ref _planarTriggerMonitoredRearmMatches);
-                bool visible = _running && _triggerMode && (blind > 0 || monitored > 0);
+                long gapRecoveries = Interlocked.Read(ref _planarTriggerGapRecoveries);
+                long gapPositions = Interlocked.Read(ref _planarTriggerGapRecoveryPositions);
+                bool visible = _running && _triggerMode && (blind > 0 || monitored > 0 || gapRecoveries > 0);
                 TriggerBlindWarning.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
                 if (visible)
                     TriggerBlindWarning.Text = "Trigger re-arm: " + blind.ToString("N0", CultureInfo.InvariantCulture)
                         + " samples unscanned; " + monitored.ToString("N0", CultureInfo.InvariantCulture)
                         + " fed without capture (" + matches.ToString("N0", CultureInfo.InvariantCulture)
-                        + " decisions). Events may be missed; neither count is acquisition loss.";
+                        + " decisions); " + gapRecoveries.ToString("N0", CultureInfo.InvariantCulture)
+                        + " gap recoveries, " + gapPositions.ToString("N0", CultureInfo.InvariantCulture)
+                        + " grid positions skipped including holes. Events may be missed; counts are not acquisition loss.";
             }
             UpdatePlanarRunWarning();
             var m6Session = _runPlanarShadow;
@@ -22268,11 +22373,12 @@ namespace Enf.OcsFFT.App.Views
             }
             else
             {
-                double achievedPerChannel = _enabledCount > 0 ? _fps.PointsPerSecond / _enabledCount : 0;
+                double processedPerChannel = _enabledCount > 0 ? _fps.PointsPerSecond / _enabledCount : 0;
                 StatusText.Text =
                     "profile " + tier +
-                    "  |  fs " + FormatRate(_activeSampleRate) + "S/s" +
-                    "  |  achieved " + FormatRate(achievedPerChannel) + "S/s per channel" +
+                    "  |  grid fs " + FormatRate(_activeSampleRate) + "S/s" +
+                    (_running ? "  |  processed throughput ≈ " + FormatRate(processedPerChannel)
+                        + " pts/s per channel (last frame window)" : "") +
                     // R68: an idle scope does not render - show that instead of
                     // a misleading frame count (the R66/R67 overview repainted
                     // ~5x/s while stopped and read as "5 FPS"; now it is gated).

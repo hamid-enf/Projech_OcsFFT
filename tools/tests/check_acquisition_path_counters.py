@@ -13,7 +13,7 @@ checks = {
     'advanced counted at call':
         'Interlocked.Increment(ref _pathTriggerAdvanced);\n                        // The AUTO',
     'planar advanced counted at runner':
-        'Interlocked.Increment(ref _pathTriggerAdvancedPlanar);\n            var captured = Enf.OcsFFT.Core.Acquisition.PlanarAdvancedTriggerRunner.Capture(',
+        'Interlocked.Increment(ref _pathTriggerAdvancedPlanar);\n            var diagnostics = new Enf.OcsFFT.Core.Acquisition.PlanarAdvancedTriggerDiagnostics();',
     'AUTO planar sweep counted': 'if (planarBlock != null) Interlocked.Increment(ref _pathAutoPlanar);',
     'AUTO fallback sweep counted': 'else Interlocked.Increment(ref _pathAutoFallback);',
     'segmented planar block counted': 'Interlocked.Increment(ref _pathSegmentPlanarBlocks);',
@@ -170,7 +170,9 @@ print('PASS trigger retention planned from current echoed grid, not previous run
 advanced = scope.split('private bool TryCaptureMultiPlanarAdvanced(', 1)[1].split('private bool TryCaptureMultiPlanarEdgeFast(', 1)[0]
 assert 'MapAdvancedPlanarSources(sources, session)' in advanced
 assert 'PlanarAdvancedTriggerRunner.Capture(' in advanced
-assert advanced.index('RequireHealthyPlanarTriggerIngress(session);') < advanced.index('PlanarAdvancedTriggerRunner.Capture(')
+assert (advanced.index('RequireHealthyPlanarTriggerIngress(session);')
+        < advanced.index('Interlocked.Increment(ref _pathTriggerAdvancedPlanar);')
+        < advanced.index('PlanarAdvancedTriggerRunner.Capture('))
 assert advanced.count('RequireHealthyPlanarTriggerIngress(session);') == 2
 assert 'RequirePlanarTriggerRate(captured.SampleRateHz, expectedRawRate);' in advanced
 assert 'bool planarHandled = TryCaptureMultiPlanarAdvanced(' in scope

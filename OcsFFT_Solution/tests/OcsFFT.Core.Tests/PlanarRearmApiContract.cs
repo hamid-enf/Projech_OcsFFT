@@ -23,6 +23,12 @@ namespace Enf.OcsFFT.Core.Tests
                 rate, boundary, null, out observedMatches);
         }
 
+        internal static long RecoverGap(PlanarLiveSession session, PlanarChannelStreamSource[] sources,
+            PlanarAdvancedTriggerCapture capture, PlanarStoreSnapshot boundary, double rate)
+        {
+            return PlanarAdvancedTriggerRunner.RecoverPacedRearmGap(session, sources, capture, rate, boundary);
+        }
+
         internal static bool Verify()
         {
             var a = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
@@ -35,7 +41,9 @@ namespace Enf.OcsFFT.Core.Tests
             bool nullRefused = false;
             try { PlanarAdvancedTriggerRunner.RearmAtPublishedTail(null, null, 1, original); }
             catch (ArgumentNullException) { nullRefused = true; }
-            return same && foreign && reset && nullRefused;
+            var rate = new PlanarOutputRateEstimate();
+            bool rateAccessible = rate.Add(6, 3, 2) == 3;
+            return same && foreign && reset && nullRefused && rateAccessible;
         }
     }
 }

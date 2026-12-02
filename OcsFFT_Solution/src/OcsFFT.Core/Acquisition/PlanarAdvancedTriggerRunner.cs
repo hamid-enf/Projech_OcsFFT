@@ -208,6 +208,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             if ((paired == null && dataPlane != -1) || (paired != null && (dataPlane < 0 || dataPlane >= session.PlaneCount || dataPlane == triggerPlane)))
                 throw new ArgumentException("Invalid paired trigger plane.");
             if (capture.WindowsByPlane[triggerPlane] == null || !(expectedRate > 0) || double.IsInfinity(expectedRate)
+                || !(capture.SampleRateHz > 0) || double.IsInfinity(capture.SampleRateHz)
                 || Math.Abs(capture.SampleRateHz - expectedRate) > expectedRate * 1e-9)
                 throw new ArgumentException("Invalid trigger window or sample rate.");
             int count = capture.WindowsByPlane[triggerPlane].Length;
@@ -222,7 +223,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             if (!boundary.IsSeeded || cursor < boundary.FirstValidG || cursor > boundary.PublishedG)
                 throw new InvalidOperationException("Planar re-arm fell behind retained data; trigger events may have been missed.");
             if (cursor < boundary.PublishedG && boundary.Gaps.IntersectsInclusive(cursor, boundary.PublishedG - 1))
-                throw new InvalidOperationException("Planar re-arm encountered a wire gap; no capture was published.");
+                throw new WireCaptureDiscontinuityException("Planar re-arm encountered a wire gap; this candidate was not published.");
             long epoch = -1; object clock = null;
             for (int p = 0; p < sources.Length; p++)
             {
@@ -300,6 +301,71 @@ namespace Enf.OcsFFT.Core.Acquisition
         }
 
         /// <summary>
+        /// Recover only the preflight wire-gap refusal of FeedPacedRearm. The
+        /// candidate and trigger state must be discarded: the caller must make
+        /// a new trigger and wait for fresh prehistory after this frontier.
+        /// Returns skipped raw grid positions, including holes, not lost samples
+        /// or trigger events. The caller exclusively owns all source cursors.
+        /// Reset, eviction, changed calibration/rate, misaligned sources or an
+        /// absent known gap remain fatal rather than being silently skipped.
+        /// </summary>
+        public static long RecoverPacedRearmGap(PlanarLiveSession session, PlanarChannelStreamSource[] sources,
+            PlanarAdvancedTriggerCapture capture, double expectedRate, PlanarStoreSnapshot expectedBoundary)
+        {
+            if (session == null || capture == null) throw new ArgumentNullException("session");
+            if (sources == null || sources.Length != session.PlaneCount || capture.WindowsByPlane == null
+                || capture.WindowsByPlane.Length != session.PlaneCount || sources.Length == 0
+                || capture.WindowsByPlane[0] == null || capture.TriggerIndexInWindow < 0
+                || capture.TriggerIndexInWindow >= capture.WindowsByPlane[0].Length
+                || capture.TriggerG < 0 || !(expectedRate > 0) || double.IsInfinity(expectedRate)
+                || !(capture.SampleRateHz > 0) || double.IsInfinity(capture.SampleRateHz)
+                || Math.Abs(capture.SampleRateHz - expectedRate) > expectedRate * 1e-9)
+                throw new ArgumentException("Invalid planar gap recovery inputs.");
+            int count = capture.WindowsByPlane[0].Length;
+            long cursor = checked(capture.TriggerG + count - capture.TriggerIndexInWindow);
+            var boundary = session.Store.CaptureSnapshot();
+            if (!expectedBoundary.HasSameStoreGeneration(boundary) || !object.ReferenceEquals(capture.Owner, session.Store)
+                || capture.Generation != boundary.Generation)
+                throw new InvalidOperationException("Planar gap recovery refused: capture or store generation changed.");
+            RequireIndexPolicy(session);
+            if (session.Store.CalibrationTransitions != capture.CalibrationTransitions
+                || session.Store.RateTransitionsAccepted != capture.RateTransitions)
+                throw new InvalidOperationException("Planar gap recovery refused: calibration or rate changed.");
+            if (!boundary.IsSeeded || cursor < boundary.FirstValidG || cursor >= boundary.PublishedG
+                || !boundary.Gaps.IntersectsInclusive(cursor, boundary.PublishedG - 1))
+                throw new InvalidOperationException("Planar gap recovery refused: no retained gap at the captured frontier.");
+            long epoch = -1; object clock = null;
+            for (int p = 0; p < sources.Length; p++)
+            {
+                var source = sources[p];
+                if (source == null || !object.ReferenceEquals(source.Session, session) || source.PlaneIndex != p
+                    || source.CursorGOrUninitialized != cursor || capture.WindowsByPlane[p] == null
+                    || capture.WindowsByPlane[p].Length != count)
+                    throw new InvalidOperationException("Planar gap recovery refused: source or capture alignment changed.");
+                if (p == 0) { epoch = source.WireEpoch; clock = source.WireClockIdentity; }
+                else if (source.WireEpoch != epoch || !object.ReferenceEquals(source.WireClockIdentity, clock))
+                    throw new InvalidOperationException("Planar gap recovery refused: clocks or epochs differ.");
+                if (sources.Length > 1 && clock == null)
+                    throw new InvalidOperationException("Planar gap recovery requires a shared clock.");
+                RequireSourceHealthy(source, expectedRate, epoch, clock);
+            }
+            RequireGeneration(session, boundary.Generation);
+            if (session.Store.CalibrationTransitions != capture.CalibrationTransitions
+                || session.Store.RateTransitionsAccepted != capture.RateTransitions
+                || !session.Store.IsSnapshotRangeStillRetained(boundary, cursor, boundary.PublishedG - 1))
+                throw new InvalidOperationException("Planar gap recovery refused: range, calibration or rate changed.");
+            for (int p = 0; p < sources.Length; p++)
+            {
+                if (sources[p].CursorGOrUninitialized != cursor)
+                    throw new InvalidOperationException("Planar gap recovery refused: source cursor changed.");
+                RequireSourceHealthy(sources[p], expectedRate, epoch, clock);
+            }
+            RequireGeneration(session, boundary.Generation);
+            for (int p = 0; p < sources.Length; p++) sources[p].SyncCursorTo(boundary.PublishedG);
+            return boundary.PublishedG - cursor;
+        }
+
+        /// <summary>
         /// End an explicitly unmonitored post-capture re-arm interval at the
         /// current published tail. Returns the number of raw grid positions
         /// not examined for triggers, NOT a count of lost samples or events.
@@ -339,7 +405,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                 throw new InvalidOperationException("Planar re-arm refused: cursor was uninitialized or fell behind retained data; trigger events may have been missed.");
             long end = boundary.PublishedG;
             if (cursor < end && boundary.Gaps.IntersectsInclusive(cursor, end - 1))
-                throw new InvalidOperationException("Planar re-arm refused: a wire gap occurred during the unmonitored interval.");
+                throw new WireCaptureDiscontinuityException("Planar re-arm refused: a wire gap occurred during the unmonitored interval.");
             RequireGeneration(session, boundary.Generation);
             RequireIndexPolicy(session);
             if (cursor < end && !session.Store.IsSnapshotRangeStillRetained(boundary, cursor, end - 1))
