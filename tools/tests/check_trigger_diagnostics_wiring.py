@@ -25,11 +25,39 @@ def wiring(scanner, runner, scope, feed):
         return False
 
 
+def rearm_wiring(runner, scope, xaml):
+    try:
+        rearm = runner.split('public static long RearmAtPublishedTail(', 1)[1].split('private static double Milliseconds', 1)[0]
+        loop = scope.split('private bool CollectTriggeredWindows(', 1)[1].split('internal static bool PlanarIngressIncomplete', 1)[0]
+        warning = scope.split('private void OnStatusTick(', 1)[1].split('UpdatePlanarRunWarning();', 1)[0]
+        return all((
+            'cursor < boundary.FirstValidG' in rearm,
+            'boundary.Gaps.IntersectsInclusive(cursor, end - 1)' in rearm,
+            'IsSnapshotRangeStillRetained(boundary, cursor, end - 1)' in rearm,
+            'return end - cursor;' in rearm,
+            'advancedPlanarCapture = planarHandled && result != null && result.Triggered;' in loop,
+            'if (_singleShot)' in loop and 'Thread.Sleep(40)' in loop,
+            'RearmAtPublishedTail(' in loop and 'Interlocked.Add(ref _planarTriggerBlindSamples, blind);' in loop,
+            'builtCoupling == ChannelCoupling.AC' in loop and 'builtDataCoupling == ChannelCoupling.AC' in loop
+                and '_trigCoupling == TriggerCoupling.AC' in loop,
+            '_reusableAdvanced = null;' in loop and 'builtArmRev = -1;' in loop,
+            'TriggerBlindWarning.Text' in warning and 'Events may be missed' in warning,
+            'x:Name="TriggerBlindWarning"' in xaml,
+        ))
+    except IndexError:
+        return False
+
+
 def main():
     scanner = (CORE / 'PlanarAdvancedTriggerScanner.cs').read_text(encoding='utf-8-sig')
     runner = (CORE / 'PlanarAdvancedTriggerRunner.cs').read_text(encoding='utf-8-sig')
     scope = (APP / 'OscilloscopeWindow.xaml.cs').read_text(encoding='utf-8-sig')
     feed = (APP / 'PlanarFastMetricsFeed.cs').read_text(encoding='utf-8-sig')
+    xaml = (APP / 'OscilloscopeWindow.xaml').read_text(encoding='utf-8-sig')
+    assert rearm_wiring(runner, scope, xaml)
+    assert not rearm_wiring(runner.replace('boundary.Gaps.IntersectsInclusive(cursor, end - 1)', 'false'), scope, xaml)
+    assert not rearm_wiring(runner, scope.replace('Interlocked.Add(ref _planarTriggerBlindSamples, blind);', ''), xaml)
+    assert not rearm_wiring(runner, scope, xaml.replace('x:Name="TriggerBlindWarning"', ''))
     assert wiring(scanner, runner, scope, feed)
     assert not wiring(scanner.replace('DiagnosticLastSkipped = missing;', ''), runner, scope, feed)
     assert not wiring(scanner, runner, scope.replace('if ((!fast && (m.Count == 0 || IsFastMetricsReadoutActive()))', 'if (!fast && m.Count == 0)'), feed)

@@ -188,6 +188,60 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
         }
 
+        /// <summary>
+        /// End an explicitly unmonitored post-capture re-arm interval at the
+        /// current published tail. Returns the number of raw grid positions
+        /// not examined for triggers, NOT a count of lost samples or events.
+        /// Caller must report this dead time and exclusively own all sources.
+        /// Refuse a gap, eviction, invalid source or reset rather than hiding it.
+        /// Caller must rebuild stateful conditioning (Reset alone may preserve
+        /// AC filter state); the next scanner needs fresh state and prehistory.
+        /// </summary>
+        public static long RearmAtPublishedTail(PlanarLiveSession session,
+            PlanarChannelStreamSource[] sources, double expectedRate, long expectedGeneration)
+        {
+            if (session == null) throw new ArgumentNullException("session");
+            if (sources == null || sources.Length != session.PlaneCount)
+                throw new ArgumentException("Exactly one source per planar channel is required.", "sources");
+            var boundary = session.Store.CaptureSnapshot();
+            if (boundary.Generation != expectedGeneration)
+                throw new InvalidOperationException("Planar re-arm refused: store generation changed since the capture.");
+            RequireIndexPolicy(session);
+            long cursor = -1, epoch = -1;
+            object clock = null;
+            for (int p = 0; p < sources.Length; p++)
+            {
+                var source = sources[p];
+                if (source == null || !object.ReferenceEquals(source.Session, session) || source.PlaneIndex != p)
+                    throw new ArgumentException("The sources must belong to the session in plane order.", "sources");
+                if (p == 0) { cursor = source.CursorGOrUninitialized; epoch = source.WireEpoch; clock = source.WireClockIdentity; }
+                else if (source.CursorGOrUninitialized != cursor || source.WireEpoch != epoch
+                    || !object.ReferenceEquals(source.WireClockIdentity, clock))
+                    throw new InvalidOperationException("Planar re-arm refused: source cursors, epochs or clocks do not match.");
+                if (sources.Length > 1 && clock == null)
+                    throw new InvalidOperationException("Planar re-arm requires a shared clock identity.");
+                RequireSourceHealthy(source, expectedRate, epoch, clock);
+            }
+            if (!boundary.IsSeeded || cursor < 0 || cursor < boundary.FirstValidG || cursor > boundary.PublishedG)
+                throw new InvalidOperationException("Planar re-arm refused: cursor was uninitialized or fell behind retained data; trigger events may have been missed.");
+            long end = boundary.PublishedG;
+            if (cursor < end && boundary.Gaps.IntersectsInclusive(cursor, end - 1))
+                throw new InvalidOperationException("Planar re-arm refused: a wire gap occurred during the unmonitored interval.");
+            RequireGeneration(session, boundary.Generation);
+            RequireIndexPolicy(session);
+            if (cursor < end && !session.Store.IsSnapshotRangeStillRetained(boundary, cursor, end - 1))
+                throw new InvalidOperationException("Planar re-arm refused: unmonitored interval was evicted or reset.");
+            for (int p = 0; p < sources.Length; p++)
+            {
+                if (sources[p].CursorGOrUninitialized != cursor)
+                    throw new InvalidOperationException("Planar re-arm refused: source cursor changed.");
+                RequireSourceHealthy(sources[p], expectedRate, epoch, clock);
+            }
+            RequireGeneration(session, boundary.Generation);
+            for (int p = 0; p < sources.Length; p++) sources[p].SyncCursorTo(end);
+            return end - cursor;
+        }
+
         private static double Milliseconds(long ticks)
         {
             return 1000.0 * ticks / Stopwatch.Frequency;

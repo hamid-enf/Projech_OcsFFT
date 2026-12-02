@@ -123,6 +123,7 @@ namespace Enf.OcsFFT.Core
             CheckPlanarAdvancedTriggerScanner();
             CheckLargePlanarAdvancedTrigger();
             CheckPlanarAdvancedTriggerRunner();
+            CheckPlanarTriggerPacedRearm();
             CheckPlanarAdvancedTriggerParity();
             CheckPlanarAdvancedPendingFailures();
             CheckPlanarAdvancedIrrecoverableFailures();
@@ -1896,6 +1897,139 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(ok, "planar advanced runner advances aligned cursors, cancels cleanly and refuses mismatch");
             }
             finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckPlanarTriggerPacedRearm()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null,
+                new[] { "CH1", "CH2" });
+            try
+            {
+                var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+                var b = new PlanarChannelStreamSource(session, device, 1, "CH2", 1000);
+                var sources = new[] { a, b };
+                a.SyncCursorTo(0); b.SyncCursorTo(0);
+                device.Emit(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = 8, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[8], new short[8] }
+                });
+                long blind = PlanarAdvancedTriggerRunner.RearmAtPublishedTail(session, sources, 1000, session.Store.CaptureSnapshot().Generation);
+                bool ok = blind == 8 && a.CursorGOrUninitialized == 8 && b.CursorGOrUninitialized == 8
+                    && PlanarAdvancedTriggerRunner.RearmAtPublishedTail(session, sources, 1000, session.Store.CaptureSnapshot().Generation) == 0;
+                device.Emit(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 8, SampleCount = 5, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { -2, -1, 0, 1, 2 }, new short[] { 1, 2, 3, 4, 5 } }
+                });
+                long deadline = DateTime.UtcNow.Ticks + TimeSpan.FromSeconds(2).Ticks;
+                var cap = PlanarAdvancedTriggerRunner.Capture(session, sources,
+                    new WindowTrigger(-0.5, 0.5, WindowEvent.Enter), 0, -1, 2, 3, 1000, 4,
+                    delegate { return DateTime.UtcNow.Ticks > deadline; });
+                ok &= cap != null && cap.TriggerG == 10 && a.CursorGOrUninitialized == 13 && b.CursorGOrUninitialized == 13;
+                device.Emit(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 15, SampleCount = 2, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[2], new short[2] }
+                });
+                bool gapRefused = false;
+                try { PlanarAdvancedTriggerRunner.RearmAtPublishedTail(session, sources, 1000, session.Store.CaptureSnapshot().Generation); }
+                catch (InvalidOperationException) { gapRefused = true; }
+                ok &= gapRefused && a.CursorGOrUninitialized == 13 && b.CursorGOrUninitialized == 13;
+                b.SyncCursorTo(14);
+                bool mismatchRefused = false;
+                try { PlanarAdvancedTriggerRunner.RearmAtPublishedTail(session, sources, 1000, session.Store.CaptureSnapshot().Generation); }
+                catch (InvalidOperationException) { mismatchRefused = true; }
+                ok &= mismatchRefused && a.CursorGOrUninitialized == 13 && b.CursorGOrUninitialized == 14;
+                SelfTestHost.Check(ok, "paced planar re-arm accounts blind samples, re-captures, and refuses gap or cursor mismatch");
+            }
+            finally { session.Dispose(); device.Dispose(); }
+
+            var slowDevice = new FrameTestDevice();
+            var slowSession = new PlanarLiveSession(slowDevice, SampleCodeFormat.Int16, new[] { 0 }, 65536, null,
+                new[] { "CH1" });
+            try
+            {
+                var source = new PlanarChannelStreamSource(slowSession, slowDevice, 0, "CH1", 1000);
+                source.SyncCursorTo(0);
+                slowDevice.Emit(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = 131073, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { new short[131073] }
+                });
+                bool refused = false;
+                try { PlanarAdvancedTriggerRunner.RearmAtPublishedTail(slowSession, new[] { source }, 1000, slowSession.Store.CaptureSnapshot().Generation); }
+                catch (InvalidOperationException) { refused = true; }
+                SelfTestHost.Check(refused && source.CursorGOrUninitialized == 0,
+                    "paced planar re-arm refuses an evicted unread interval without silently advancing");
+                long oldGeneration = slowSession.Store.CaptureSnapshot().Generation;
+                slowSession.Store.Reset(true);
+                slowDevice.Emit(new PlanarFrameGroup {
+                    FirstSampleIndex = 0, SampleCount = 8, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { new short[8] } });
+                bool resetRefused = false;
+                try { PlanarAdvancedTriggerRunner.RearmAtPublishedTail(slowSession, new[] { source }, 1000, oldGeneration); }
+                catch (InvalidOperationException) { resetRefused = true; }
+                SelfTestHost.Check(resetRefused && source.CursorGOrUninitialized == 0,
+                    "paced planar re-arm refuses a reset even when indices overlap the old generation");
+            }
+            finally { slowSession.Dispose(); slowDevice.Dispose(); }
+
+            // Model 40 ms of 3 MS/s production between small captures. The
+            // test is deterministic and not a wall-clock throughput test.
+            var fastDevice = new FrameTestDevice();
+            var fastSession = new PlanarLiveSession(fastDevice, SampleCodeFormat.Int16, new[] { 0, 1, 2 }, 1048576, null,
+                new[] { "CH1", "CH2", "CH3" });
+            try
+            {
+                var sources = new[] {
+                    new PlanarChannelStreamSource(fastSession, fastDevice, 0, "CH1", 3000000),
+                    new PlanarChannelStreamSource(fastSession, fastDevice, 1, "CH2", 3000000),
+                    new PlanarChannelStreamSource(fastSession, fastDevice, 2, "CH3", 3000000) };
+                long index = 0, totalBlind = 0;
+                bool repeated = true;
+                for (int iteration = 0; iteration < 12; iteration++)
+                {
+                    short[] wave = new short[400];
+                    for (int i = 0; i < wave.Length; i++) wave[i] = (short)(i < 200 ? -1 : 0);
+                    fastDevice.Emit(new PlanarFrameGroup {
+                        FirstSampleIndex = index, SampleCount = wave.Length, SampleRateHz = 3000000,
+                        Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2", "CH3" },
+                        LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                        Int16Planes = new[] { wave, wave, wave } });
+                    index += wave.Length;
+                    long deadline = DateTime.UtcNow.Ticks + TimeSpan.FromSeconds(2).Ticks;
+                    var capture = PlanarAdvancedTriggerRunner.Capture(fastSession, sources,
+                        new WindowTrigger(-0.5, 0.5, WindowEvent.Enter), 0, -1, 150, 150, 3000000, 4096,
+                        delegate { return DateTime.UtcNow.Ticks > deadline; });
+                    if (capture == null) { repeated = false; break; }
+                    short[] idle = new short[120000];
+                    fastDevice.Emit(new PlanarFrameGroup {
+                        FirstSampleIndex = index, SampleCount = idle.Length, SampleRateHz = 3000000,
+                        Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2", "CH3" },
+                        LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                        Int16Planes = new[] { idle, idle, idle } });
+                    index += idle.Length;
+                    long expectedBlind = index - sources[0].CursorGOrUninitialized;
+                    long blind = PlanarAdvancedTriggerRunner.RearmAtPublishedTail(fastSession, sources, 3000000, fastSession.Store.CaptureSnapshot().Generation);
+                    totalBlind += blind;
+                    repeated &= blind == expectedBlind && blind >= 120000
+                        && sources[0].CursorGOrUninitialized == index && sources[1].CursorGOrUninitialized == index
+                        && sources[2].CursorGOrUninitialized == index;
+                }
+                SelfTestHost.Check(repeated && totalBlind >= 12L * 120000,
+                    "paced planar trigger repeats small 3M captures with explicitly counted dead time");
+            }
+            finally { fastSession.Dispose(); fastDevice.Dispose(); }
         }
 
         private static void CheckPlanarAdvancedTriggerParity()
