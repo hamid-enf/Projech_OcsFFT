@@ -389,17 +389,17 @@ fft = (root / 'OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarFftTap.cs').rea
 def fft_mso_wiring(tap):
     try:
         single = tap.split('public bool TrySnapshotAtEnd(', 1)[1].split('public bool TrySnapshotSynchronizedTail(', 1)[0]
-        mso = tap.split('public bool TrySnapshotSynchronizedTail(', 1)[1].split('private long ObserveEpoch(', 1)[0]
-        stamp = tap.split('private long ObserveEpoch(', 1)[1]
+        mso = tap.split('public bool TrySnapshotSynchronizedTail(', 1)[1].split('private bool TryObserveEpoch(', 1)[0]
+        stamp = tap.split('private bool TryObserveEpoch(', 1)[1]
         return ('private volatile ProcessingConfig _processing' in tap
             and 'checked(current.Revision + 1L)' in tap
             and 'CaptureConditioningBoundary(plane, out ignoredMap, out calibration, out rateTransitions)' in single
-            and 'IsConditioningBoundaryCurrent(boundary, calibration, rateTransitions)' in single
+            and 'IsConditioningRangeCurrent(boundary, calibration, rateTransitions, startG, endG - 1L)' in single
             and 'completeFinite = valid == take' in single
             and 'completeFinite = rawValid == rawTake && valid == outLen' in single
             and 'if (!completeFinite || copiedOut <= 0)' in single
             and '!object.ReferenceEquals(config, _processing)' in single
-            and 'ObserveEpoch(plane, boundary.Generation, frontRev, calibration, rateTransitions, config.Revision)' in single
+            and 'TryObserveEpoch(plane, sc, boundary, frontRev, calibration, rateTransitions, config,' in single
             and 'stamp.Calibration != calibration' in stamp and 'stamp.RateTransitions != rateTransitions' in stamp
             and 'checked(_nextEpochToken + 1L)' in stamp and '^ (frontRev' not in tap
             and 'commonCapacity = Math.Min(commonCapacity, buffersByScopeChannel[idx].Length)' in mso
@@ -414,7 +414,7 @@ assert fft_mso_wiring(fft)
 for old, new in [
     ('private volatile ProcessingConfig _processing', 'private ProcessingConfig _processing'),
     ('checked(current.Revision + 1L)', 'current.Revision'),
-    ('IsConditioningBoundaryCurrent(boundary, calibration, rateTransitions)', 'true'),
+    ('IsConditioningRangeCurrent(boundary, calibration, rateTransitions, startG, endG - 1L)', 'true'),
     ('completeFinite = valid == take', 'completeFinite = valid > 0'),
     ('completeFinite = rawValid == rawTake && valid == outLen', 'completeFinite = valid > 0'),
     ('if (!completeFinite || copiedOut <= 0)', 'if (copiedOut <= 0)'),
@@ -565,3 +565,71 @@ for old, new in [
 ]:
     assert stream_static_mutation(checks.check_gpt_f11_custom_window_validation, old, new), old
 print('PASS refreshed STFT grid and finite-amplitude static guards catch mutations')
+
+# Frozen conditioner + stamp serialization: structural controls only; the
+# Core interleaving suite is the behavioral oracle.
+fft = (root / 'OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarFftTap.cs').read_text(encoding='utf-8-sig')
+stft = (root / 'OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarStftTap.cs').read_text(encoding='utf-8-sig')
+tracker = (root / 'OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarConditioningTracker.cs').read_text(encoding='utf-8-sig')
+store_text = store_path.read_text(encoding='utf-8-sig')
+
+def frozen_fft_stft_wiring(fft_text, stft_text, tracker_text, store):
+    try:
+        single = fft_text.split('public bool TrySnapshotAtEnd(', 1)[1].split('public bool TrySnapshotSynchronizedTail(', 1)[0]
+        mso = fft_text.split('public bool TrySnapshotSynchronizedTail(', 1)[1].split('private bool TryObserveEpoch(', 1)[0]
+        stamp = fft_text.split('private bool TryObserveEpoch(', 1)[1]
+        frozen = tracker_text.split('internal ChannelLinearMap UpdateAndGetDisplayMapAtBoundary(', 1)[1].split('private ChannelLinearMap UpdateAndGetDisplayMapLocked(', 1)[0]
+        rangecheck = store.split('internal bool IsConditioningRangeCurrent(', 1)[1].split('public bool TryGetRetainedTimeBounds(', 1)[0]
+        return ('_scopeChannels = (ScopeChannel[])scopeChannels.Clone();' in fft_text
+            and '_scopeChannels = (ScopeChannel[])scopeChannels.Clone();' in stft_text
+            and 'lock (stamp)' in stamp
+            and stamp.index('lock (stamp)') < stamp.index('IsConditioningIdentityCurrent(boundary, calibration, rateTransitions)') < stamp.index('stamp.Generation = boundary.Generation;')
+            and 'IsConditioningRangeCurrent(boundary, calibration, rateTransitions, rangeStart, rangeEnd)' in stamp
+            and stamp.count('!object.ReferenceEquals(config, _processing)') >= 2
+            and stamp.count('!sc.IsFrontEndObservationCurrent(frontRevision)') >= 2
+            and 'startG >= snapshot.FirstValidG && startG >= _firstValidG' in rangecheck
+            and 'endG < snapshot.PublishedG && endG < _publishedG' in rangecheck
+            and 'calibration == _calibrationTransitions && rateTransitions == _rateTransitionsAccepted' in rangecheck
+            and 'boundary.HasSameStoreGeneration(current)' in frozen
+            and 'calibration != currentCalibration || rateTransitions != currentRateTransitions' in frozen
+            and 'boundary.SampleIndexEstimated, boundary.FirstValidG, endG, sampleRateHz' in frozen
+            and 'if (_lastProcessedG > endG) ResetState();' in frozen
+            and 'store, plane, sc, boundary, calibration, rateTransitions, endG, segRateHz' in single
+            and 'store, p, sc, boundary, calibration, rateTransitions, endG, segRateHz' in mso
+            and mso.count('IsConditioningRangeCurrent(boundary, calibration, rateTransitions, startG, endG - 1L)') >= 2
+            and 'store, plane, sc, boundary, calibration, rateTransitions, endLimit, segRateHz' in stft_text)
+    except (IndexError, ValueError):
+        return False
+
+assert frozen_fft_stft_wiring(fft, stft, tracker, store_text)
+for old, new in [
+    ('_scopeChannels = (ScopeChannel[])scopeChannels.Clone();', '_scopeChannels = scopeChannels;'),
+    ('lock (stamp)', 'if (true)'),
+    ('store.IsConditioningIdentityCurrent(boundary, calibration, rateTransitions)', 'true'),
+    ('!sc.IsFrontEndObservationCurrent(frontRevision)', 'false'),
+    ('!object.ReferenceEquals(config, _processing)', 'false'),
+    ('store, plane, sc, boundary, calibration, rateTransitions, endG, segRateHz', 'store, plane, sc, boundary, calibration, rateTransitions, boundary.PublishedG, segRateHz'),
+    ('store, p, sc, boundary, calibration, rateTransitions, endG, segRateHz', 'store, p, sc, boundary, calibration, rateTransitions, boundary.PublishedG, segRateHz'),
+]:
+    assert old in fft and not frozen_fft_stft_wiring(fft.replace(old, new), stft, tracker, store_text), old
+for old, new in [
+    ('if (_lastProcessedG > endG) ResetState();', '// no rewind'),
+    ('boundary.HasSameStoreGeneration(current)', 'true'),
+    ('calibration != currentCalibration || rateTransitions != currentRateTransitions', 'false'),
+    ('boundary.SampleIndexEstimated, boundary.FirstValidG, endG, sampleRateHz', 'boundary.SampleIndexEstimated, boundary.FirstValidG, boundary.PublishedG, sampleRateHz'),
+]:
+    assert old in tracker and not frozen_fft_stft_wiring(fft, stft, tracker.replace(old, new, 1), store_text), old
+old = 'store, plane, sc, boundary, calibration, rateTransitions, endLimit, segRateHz'
+assert old in stft and not frozen_fft_stft_wiring(fft, stft.replace(old, 'store, plane, sc, boundary, calibration, rateTransitions, boundary.PublishedG, segRateHz', 1), tracker, store_text)
+old = '_scopeChannels = (ScopeChannel[])scopeChannels.Clone();'
+assert old in stft and not frozen_fft_stft_wiring(fft, stft.replace(old, '_scopeChannels = scopeChannels;', 1), tracker, store_text)
+for old, new in [
+    ('startG >= snapshot.FirstValidG && startG >= _firstValidG', 'true'),
+    ('endG < snapshot.PublishedG && endG < _publishedG', 'true'),
+    ('calibration == _calibrationTransitions && rateTransitions == _rateTransitionsAccepted', 'true'),
+]:
+    # Only mutate the range helper, not another validation earlier in the file.
+    begin = store_text.index('internal bool IsConditioningRangeCurrent(')
+    mutated = store_text[:begin] + store_text[begin:].replace(old, new, 1)
+    assert old in store_text[begin:] and not frozen_fft_stft_wiring(fft, stft, tracker, mutated), old
+print('PASS frozen conditioning and serialized FFT stamp structural mutation controls')

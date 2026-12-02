@@ -78,12 +78,54 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
         }
 
+        // Use a caller's frozen end for stateful multi-plane reads. A tracker
+        // that has already advanced past that end cannot rewind its baseline:
+        // reset and reconstruct the bounded lookback instead. This remains an
+        // approximate direct-window conditioner, not the live filter history.
+        internal ChannelLinearMap UpdateAndGetDisplayMapAtBoundary(
+            PlanarAcquisitionStore store, int planeChannel, ScopeChannel scopeChannel,
+            PlanarStoreSnapshot boundary, long calibration, long rateTransitions,
+            long endG, double sampleRateHz)
+        {
+            if (store == null) throw new ArgumentNullException("store");
+            lock (_stateGate)
+            {
+                try
+                {
+                    ChannelLinearMap hwMap; long currentCalibration, currentRateTransitions;
+                    PlanarStoreSnapshot current = store.CaptureConditioningBoundary(planeChannel, out hwMap,
+                        out currentCalibration, out currentRateTransitions);
+                    if (!boundary.HasSameStoreGeneration(current) || !boundary.IsSeeded
+                        || endG <= boundary.FirstValidG || endG > boundary.PublishedG
+                        || !(sampleRateHz > 0.0) || double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz)
+                        || calibration != currentCalibration || rateTransitions != currentRateTransitions
+                        || !store.IsConditioningBoundaryCurrent(boundary, calibration, rateTransitions))
+                        return ChannelLinearMap.Invalid(hwMap.Unit);
+                    var projected = new PlanarStoreSnapshot(boundary.Owner, boundary.Generation, true,
+                        boundary.SampleIndexEstimated, boundary.FirstValidG, endG, sampleRateHz,
+                        boundary.TimeAxis, boundary.Gaps);
+                    if (_lastProcessedG > endG) ResetState();
+                    return UpdateAndGetDisplayMapLocked(store, planeChannel, scopeChannel,
+                        projected, hwMap, calibration, rateTransitions);
+                }
+                catch { ResetState(); throw; }
+            }
+        }
+
         private ChannelLinearMap UpdateAndGetDisplayMapLocked(
             PlanarAcquisitionStore store, int planeChannel, ScopeChannel scopeChannel)
         {
             ChannelLinearMap hwMap; long calibration, rateTransitions;
             PlanarStoreSnapshot boundary = store.CaptureConditioningBoundary(planeChannel, out hwMap,
                 out calibration, out rateTransitions);
+            return UpdateAndGetDisplayMapLocked(store, planeChannel, scopeChannel,
+                boundary, hwMap, calibration, rateTransitions);
+        }
+
+        private ChannelLinearMap UpdateAndGetDisplayMapLocked(
+            PlanarAcquisitionStore store, int planeChannel, ScopeChannel scopeChannel,
+            PlanarStoreSnapshot boundary, ChannelLinearMap hwMap, long calibration, long rateTransitions)
+        {
             if (!object.ReferenceEquals(_identityStore, store) || _identityGeneration != boundary.Generation
                 || _identityPlane != planeChannel || _identityCalibration != calibration)
             {

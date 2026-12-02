@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 900,
       "text_files": 890,
-      "lines": 495900,
+      "lines": 496484,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1725,
       "text_files": 1724,
-      "lines": 354096,
+      "lines": 354164,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 455,
       "text_files": 438,
-      "lines": 119468,
+      "lines": 119478,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -2004,7 +2004,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 615,
-        "cs_lines": 278295,
+        "cs_lines": 278879,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2086,7 +2086,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs",
-            "lines": 2953,
+            "lines": 2969,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarAcquisitionStore",
@@ -2123,7 +2123,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarConditioningTracker.cs",
-            "lines": 725,
+            "lines": 767,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarConditioningTracker"
@@ -2140,7 +2140,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarFftTap.cs",
-            "lines": 657,
+            "lines": 697,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarFftSnapshotInfo",
@@ -2175,7 +2175,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarStftTap.cs",
-            "lines": 684,
+            "lines": 689,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarStftChannelEpoch",
@@ -5239,7 +5239,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs",
-            "lines": 6980,
+            "lines": 7461,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "NextGenAnalogEngineTests"
@@ -12103,7 +12103,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 615,
-        "cs_lines": 278295,
+        "cs_lines": 278879,
         "lang_version": [
           "latest"
         ],
@@ -12184,7 +12184,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Acquisition",
         "files": 19,
-        "lines": 11096,
+        "lines": 11199,
         "public_types": 42
       },
       {
@@ -12336,7 +12336,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 78114,
+        "lines": 78595,
         "public_types": 276
       },
       {
@@ -13456,5 +13456,5 @@
     "nodes": 144,
     "edges": 158
   },
-  "content_hash": "483b08b99b8933839f4ebc00fe63906f55e41181a1c6ecc5c94bed9e1f069204"
+  "content_hash": "19d7bce50f5ca23e83232a4129ed676c44a608531781fb201e6dc4838f3b8632"
 }

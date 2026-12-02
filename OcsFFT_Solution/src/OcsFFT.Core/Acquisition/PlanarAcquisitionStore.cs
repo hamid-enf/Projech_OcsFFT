@@ -373,6 +373,22 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
         }
 
+        // Validate only the copied range, together with its conditioning
+        // identity, under one store gate. Does not reserve or pin the pages.
+        internal bool IsConditioningRangeCurrent(PlanarStoreSnapshot snapshot, long calibration, long rateTransitions,
+            long startG, long endG)
+        {
+            lock (_writeGate)
+            {
+                return startG >= 0 && endG >= startG
+                    && object.ReferenceEquals(snapshot.Owner, this) && snapshot.Generation == _generation
+                    && snapshot.IsSeeded && _seeded && _writeFault == null
+                    && calibration == _calibrationTransitions && rateTransitions == _rateTransitionsAccepted
+                    && startG >= snapshot.FirstValidG && startG >= _firstValidG
+                    && endG < snapshot.PublishedG && endG < _publishedG;
+            }
+        }
+
         /// <summary>Atomically read the currently retained global index bounds
         /// and their physical timestamps without allocating or copying samples.
         /// Used by standalone M5 direct-planar axis pinning and overview.</summary>

@@ -34,11 +34,22 @@ namespace Enf.OcsFFT.Core
             CheckSynchronizedChannelAlignedSkip();
             CheckPlanarFftTapContiguousConditionedAndGapSafe();
             CheckPlanarFftProcessingAndMsoInterleavings();
+            CheckPlanarMsoRateTransitionDuringRead();
+            CheckPlanarMsoContinuousAppendDuringRead();
+            CheckPlanarMsoFrozenProcessingMatrix();
+            CheckPlanarFrozenHighRateBaselineOracle();
+            CheckPlanarMsoConcurrentAcAppend();
+            CheckPlanarFftHistoricalAcBoundary();
+            CheckFrozenConditioningBoundaryValidation();
             CheckPlanarMsoUnequalBuffersAndNonfinite();
             CheckPlanarMsoCapacityAndModeMatrix();
             CheckPlanarFftConfigEpochs();
             CheckPlanarFftEpochCollision();
             CheckPlanarFftEpochOwnershipAndTransitions();
+            CheckPlanarFftDelayedEpochObservation();
+            CheckPlanarFftEpochEvictionContract();
+            CheckPlanarFftEpochThreadInterleaving();
+            CheckPlanarTapChannelArrayOwnership();
             CheckPlanarFftConcurrentProcessing();
             CheckPlanarStftTapContiguousGapsRateBreaksAndWrapLag();
             CheckStftPartialRateBoundaryProgress();
@@ -52,6 +63,9 @@ namespace Enf.OcsFFT.Core
             CheckStftChannelEpochGapInterleavings();
             CheckStftEpochRetainedRangeOnEviction();
             CheckStftEpochContinuousFeedParity();
+            CheckStftFrozenAcConditioning();
+            CheckStftFrozenAcProcessingMatrix();
+            CheckStftAcGapBoundary();
             CheckStftFrontendAba();
             CheckStftCalibrationReadInterleaving();
             CheckStftEpochNonfiniteHole();
@@ -5706,6 +5720,236 @@ namespace Enf.OcsFFT.Core
             finally { session.Dispose(); device.Dispose(); }
         }
 
+        private static void CheckPlanarMsoRateTransitionDuringRead()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null, new[] { "CH1", "CH2" });
+            try
+            {
+                Action<long, int, double, short> emit = delegate(long first, int n, double frameRate, short value)
+                {
+                    var a = new short[n]; var b = new short[n];
+                    for (int i = 0; i < n; i++) a[i] = b[i] = value;
+                    device.Emit(new PlanarFrameGroup { FirstSampleIndex = first, SampleCount = n, SampleRateHz = frameRate,
+                        Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                        LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) }, Int16Planes = new[] { a, b } });
+                };
+                emit(0, 64, 1200, 100);
+                var channels = new[] { new ScopeChannel(), new ScopeChannel() };
+                foreach (var channel in channels) channel.Configure(1, ChannelCoupling.AC, false, false);
+                var tap = new PlanarFftTap(session, channels, 2); bool injected = false;
+                tap.TestAfterMsoPlane = delegate(int plane) { if (plane == 0) { tap.TestAfterMsoPlane = null;
+                    injected = true; emit(64, 64, 2400, 1000); } };
+                var arrays = new[] { new double[16], new double[16] };
+                int count, mask; long end; double rate; string reason;
+                bool read = tap.TrySnapshotSynchronizedTail(16, arrays, out count, out mask, out end, out rate, out reason);
+                bool coherent = read && count == 16 && end == 128 && rate == 2400;
+                if (read) for (int i = 0; i < count; i++) coherent &= Math.Abs(arrays[0][i] - arrays[1][i]) < 1e-7;
+                SelfTestHost.Check(injected && coherent, "MSO cannot mix conditioning after a rate transition between planes",
+                    "injected=" + injected + " read=" + read + " end=" + end + " fs=" + rate
+                    + " values=" + arrays[0][0] + "/" + arrays[1][0] + " reason=" + reason);
+            }
+            finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckPlanarMsoContinuousAppendDuringRead()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null, new[] { "CH1", "CH2" });
+            try
+            {
+                Action<long, short> emit = delegate(long first, short value) {
+                    var a = new short[64]; var b = new short[64]; for (int i = 0; i < 64; i++) a[i] = b[i] = value;
+                    device.Emit(new PlanarFrameGroup { FirstSampleIndex = first, SampleCount = 64, SampleRateHz = 1200,
+                        Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                        LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) }, Int16Planes = new[] { a, b } }); };
+                emit(0, 100); var channels = new[] { new ScopeChannel(), new ScopeChannel() };
+                foreach (var channel in channels) channel.Configure(1, ChannelCoupling.AC, false, false);
+                var tap = new PlanarFftTap(session, channels, 2); bool injected = false;
+                tap.TestAfterMsoPlane = delegate(int p) { if (p == 0) { tap.TestAfterMsoPlane = null; injected = true; emit(64, 1000); } };
+                var buffers = new[] { new double[16], new double[16] }; int count, mask; long end; double rate; string reason;
+                bool read = tap.TrySnapshotSynchronizedTail(16, buffers, out count, out mask, out end, out rate, out reason);
+                bool coherent = read && count == 16 && end == 64 && rate == 1200;
+                if (read) for (int i = 0; i < count; i++) coherent &= Math.Abs(buffers[0][i] - buffers[1][i]) < 1e-7;
+                SelfTestHost.Check(injected && coherent, "MSO preserves a frozen AC boundary during continuous same-rate append",
+                    "read=" + read + " end=" + end + " values=" + buffers[0][0] + "/" + buffers[1][0] + " reason=" + reason);
+            }
+            finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckPlanarFftHistoricalAcBoundary()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+            try
+            {
+                Action<long, short> emit = delegate(long start, short value) {
+                    var data = new short[64]; for (int i = 0; i < data.Length; i++) data[i] = value;
+                    device.Emit(new PlanarFrameGroup { FirstSampleIndex = start, SampleCount = 64, SampleRateHz = 1200,
+                        Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                        LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { data } }); };
+                emit(0, 100); emit(64, 1000); var channel = new ScopeChannel();
+                channel.Configure(1, ChannelCoupling.AC, false, false);
+                var tap = new PlanarFftTap(session, new[] { channel }, 1); var buf = new double[16];
+                PlanarFftSnapshotInfo current, old;
+                bool fresh = tap.TrySnapshotLatest(0, buf, out current);
+                bool historical = tap.TrySnapshotAtEnd(0, buf, 64, out old);
+                bool coherent = historical && old.Copied == 16 && old.EndPublishedG == 64;
+                for (int i = 0; i < old.Copied; i++) coherent &= Math.Abs(buf[i]) < 1e-7;
+                SelfTestHost.Check(fresh && coherent, "FFT historical tail does not use a later AC baseline",
+                    "latest=" + fresh + " historical=" + historical + " first=" + buf[0] + " copied=" + old.Copied);
+            }
+            finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckPlanarMsoFrozenProcessingMatrix()
+        {
+            foreach (AcquireMode mode in new[] { AcquireMode.Sample, AcquireMode.PeakDetect, AcquireMode.HighRes, AcquireMode.Average, AcquireMode.Envelope })
+            foreach (int d in new[] { 1, 2, 3 })
+            foreach (double rawRate in new[] { 1200.0, 100000.0 })
+            {
+                var device = new FrameTestDevice();
+                var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null, new[] { "CH1", "CH2" });
+                try
+                {
+                    Action<long, short> emit = delegate(long first, short value) { var a = new short[128]; var b = new short[128];
+                        for (int i = 0; i < a.Length; i++) a[i] = b[i] = (short)(value + i % 7);
+                        device.Emit(new PlanarFrameGroup { FirstSampleIndex = first, SampleCount = a.Length, SampleRateHz = rawRate,
+                            Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                            LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) }, Int16Planes = new[] { a, b } }); };
+                    emit(0, 100); var channels = new[] { new ScopeChannel(), new ScopeChannel() };
+                    foreach (var channel in channels) channel.Configure(1, ChannelCoupling.AC, false, false);
+                    var tap = new PlanarFftTap(session, channels, 2); tap.SetAcquisitionProcessing(mode, d, 4);
+                    bool injected = false; tap.TestAfterMsoPlane = delegate(int p) { if (p == 0) {
+                        tap.TestAfterMsoPlane = null; injected = true; emit(128, 1000); } };
+                    var arrays = new[] { new double[16], new double[16] }; int count, mask; long end; double rate; string reason;
+                    bool read = tap.TrySnapshotSynchronizedTail(16, arrays, out count, out mask, out end, out rate, out reason);
+                    bool ok = injected && read && count > 0 && mask == 3 && end == 128
+                        && Math.Abs(rate - PlanarConditioningTracker.EffectiveProcessedRateHz(rawRate, mode, d)) < rawRate * 1e-12;
+                    for (int i = 0; i < count; i++) ok &= Math.Abs(arrays[0][i] - arrays[1][i]) < 1e-7;
+                    SelfTestHost.Check(ok, "MSO frozen AC boundary under append in " + mode + " D=" + d + " fs=" + rawRate,
+                        "read=" + read + " count=" + count + " end=" + end + " first=" + arrays[0][0] + "/" + arrays[1][0] + " reason=" + reason);
+                }
+                finally { session.Dispose(); device.Dispose(); }
+            }
+        }
+
+        private static void CheckPlanarFrozenHighRateBaselineOracle()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null, new[] { "CH1", "CH2" });
+            try
+            {
+                Action<long, int> emit = delegate(long first, int bias) { var a = new short[128]; var b = new short[128];
+                    for (int i = 0; i < 128; i++) a[i] = b[i] = (short)(bias + i % 7);
+                    device.Emit(new PlanarFrameGroup { FirstSampleIndex = first, SampleCount = 128, SampleRateHz = 100000,
+                        Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                        LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) }, Int16Planes = new[] { a, b } }); };
+                emit(0, 100); var channels = new[] { new ScopeChannel(), new ScopeChannel() };
+                foreach (var channel in channels) channel.Configure(1, ChannelCoupling.AC, false, false);
+                var tap = new PlanarFftTap(session, channels, 2); bool injected = false;
+                tap.TestAfterMsoPlane = delegate(int p) { if (p == 0) { tap.TestAfterMsoPlane = null; injected = true; emit(128, 1000); } };
+                var buffers = new[] { new double[16], new double[16] }; int count, mask; long end; double rate; string reason;
+                bool read = tap.TrySnapshotSynchronizedTail(16, buffers, out count, out mask, out end, out rate, out reason);
+                double firstMean = 0, secondMean = 0;
+                for (int i = 0; i < 64; i++) { firstMean += 100 + i % 7; secondMean += 100 + (i + 64) % 7; }
+                firstMean /= 64; secondMean /= 64;
+                double decay = Math.Exp(-2.0 * Math.PI * ScopeChannel.AcCornerHz * 64 / 100000.0);
+                double expectedBaseline = decay * firstMean + (1 - decay) * secondMean;
+                bool ok = injected && read && count == 16 && mask == 3 && end == 128;
+                for (int i = 0; i < count; i++)
+                {
+                    double expected = 100 + (112 + i) % 7 - expectedBaseline;
+                    ok &= Math.Abs(buffers[0][i] - expected) < 1e-8 && Math.Abs(buffers[1][i] - expected) < 1e-8;
+                }
+                SelfTestHost.Check(ok, "MSO high-rate frozen AC baseline matches independent two-block oracle",
+                    "read=" + read + " end=" + end + " baseline=" + expectedBaseline + " first=" + buffers[0][0]);
+            }
+            finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckPlanarMsoConcurrentAcAppend()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null, new[] { "CH1", "CH2" });
+            Thread writer = null; var ready = new ManualResetEvent(false);
+            try
+            {
+                Action<long, int> emit = delegate(long first, int seq) {
+                    var a = new short[64]; var b = new short[64];
+                    for (int i = 0; i < 64; i++) a[i] = b[i] = (short)((seq * 17 + i * 3) % 2000 - 1000);
+                    device.Emit(new PlanarFrameGroup { FirstSampleIndex = first, SampleCount = 64, SampleRateHz = 1200,
+                        Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                        LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) }, Int16Planes = new[] { a, b } }); };
+                emit(0, 0); var channels = new[] { new ScopeChannel(), new ScopeChannel() };
+                foreach (var channel in channels) channel.Configure(1, ChannelCoupling.AC, false, false);
+                var tap = new PlanarFftTap(session, channels, 2);
+                Exception error = null; bool joined = false; int bad = 0, reads = 0, refused = 0;
+                writer = new Thread(delegate() { try { ready.WaitOne(); for (int i = 1; i <= 600; i++) {
+                    emit(i * 64L, i); if (i % 4 == 0) Thread.Yield(); } } catch (Exception ex) { error = ex; } });
+                writer.IsBackground = true; writer.Start(); ready.Set();
+                for (int i = 0; i < 1000; i++)
+                {
+                    var arrays = new[] { new double[16], new double[16] }; int count, mask; long end; double rate; string reason;
+                    bool ok = tap.TrySnapshotSynchronizedTail(16, arrays, out count, out mask, out end, out rate, out reason);
+                    if (!ok) { refused++; continue; } reads++;
+                    if (count != 16 || mask != 3 || rate != 1200) bad++;
+                    else for (int j = 0; j < count; j++) if (Math.Abs(arrays[0][j] - arrays[1][j]) > 1e-7) { bad++; break; }
+                }
+                joined = writer.Join(10000);
+                var final = new[] { new double[16], new double[16] }; int finalCount, finalMask; long finalEnd; double finalRate; string finalReason;
+                bool finalOk = joined && tap.TrySnapshotSynchronizedTail(16, final, out finalCount, out finalMask, out finalEnd, out finalRate, out finalReason);
+                SelfTestHost.Check(joined && error == null && reads > 0 && bad == 0 && finalOk,
+                    "MSO AC channels remain synchronized during concurrent continuous ingress",
+                    "reads=" + reads + " refused=" + refused + " bad=" + bad + " joined=" + joined + " error=" + error);
+            }
+            finally
+            {
+                ready.Set();
+                if (writer == null || writer.Join(1000)) { ready.Dispose(); session.Dispose(); device.Dispose(); }
+            }
+        }
+
+        private static void CheckFrozenConditioningBoundaryValidation()
+        {
+            foreach (string change in new[] { "append", "rate", "calibration", "reset", "frontend" })
+            {
+                var store = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+                Action<long, short, double> emit = delegate(long start, short value, double rate) { var a = new short[64];
+                    for (int i = 0; i < a.Length; i++) a[i] = value;
+                    store.AppendFrameGroup(new PlanarFrameGroup { FirstSampleIndex = start, SampleCount = 64, SampleRateHz = rate,
+                        Format = SampleCodeFormat.Int16, LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { a } }); };
+                emit(0, 100, 1200); var channel = new ScopeChannel(); channel.Configure(1, ChannelCoupling.AC, false, false);
+                var tracker = new PlanarConditioningTracker(); ChannelLinearMap hw; long calibration, rates;
+                PlanarStoreSnapshot boundary = store.CaptureConditioningBoundary(0, out hw, out calibration, out rates);
+                bool injected = false;
+                tracker.TestBeforeConditioningValidation = delegate { tracker.TestBeforeConditioningValidation = null; injected = true;
+                    if (change == "append") emit(64, 1000, 1200);
+                    else if (change == "rate") emit(64, 1000, 2400);
+                    else if (change == "calibration") { var map = ChannelLinearMap.Identity(16); map.Slope = 2; store.SetHardwareMap(0, map); }
+                    else if (change == "reset") store.Reset(true);
+                    else channel.Configure(10, ChannelCoupling.AC, false, false);
+                };
+                var mapResult = tracker.UpdateAndGetDisplayMapAtBoundary(store, 0, channel, boundary, calibration, rates, 64, 1200);
+                bool ok = injected && (change == "append" ? mapResult.IsValid && Math.Abs(mapResult.MapValue(100)) < 1e-7
+                    : !mapResult.IsValid && tracker.DcBaselinePreInvert == 0);
+                SelfTestHost.Check(ok, "Frozen AC conditioner validates " + change + " during computation", "injected=" + injected + " valid=" + mapResult.IsValid);
+            }
+            {
+                var store = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+                store.AppendFrameGroup(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 8, SampleRateHz = 1200,
+                    Format = SampleCodeFormat.Int16, LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { new short[8] } });
+                var tracker = new PlanarConditioningTracker(); var channel = new ScopeChannel(); ChannelLinearMap hw; long cal, rates;
+                var boundary = store.CaptureConditioningBoundary(0, out hw, out cal, out rates);
+                bool rejected = !tracker.UpdateAndGetDisplayMapAtBoundary(store, 0, channel, boundary, cal, rates, 0, 1200).IsValid
+                    && !tracker.UpdateAndGetDisplayMapAtBoundary(store, 0, channel, boundary, cal, rates, 9, 1200).IsValid
+                    && !tracker.UpdateAndGetDisplayMapAtBoundary(store, 0, channel, boundary, cal, rates, 8, double.NaN).IsValid
+                    && !tracker.UpdateAndGetDisplayMapAtBoundary(store, 0, channel, boundary, cal + 1, rates, 8, 1200).IsValid
+                    && tracker.UpdateAndGetDisplayMapAtBoundary(store, 0, channel, boundary, cal, rates, 8, 1200).IsValid;
+                SelfTestHost.Check(rejected, "Frozen conditioning rejects invalid end, rate and epoch without poisoning valid retry");
+            }
+        }
+
         private static void CheckPlanarMsoUnequalBuffersAndNonfinite()
         {
             var device = new FrameTestDevice();
@@ -5880,6 +6124,149 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(isolated && !rateOld && rateCursor && !calOld && calCursor
                     && rateToken != calToken && first.IsEpochCurrent(0, calToken),
                     "FFT opaque epoch tokens isolate tap/plane and retire on rate or calibration transitions");
+            }
+            finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckPlanarFftDelayedEpochObservation()
+        {
+            foreach (string path in new[] { "cursor", "current", "snapshot" })
+            foreach (string change in new[] { "frontend", "processing", "calibration", "rate", "reset" })
+            {
+                var device = new FrameTestDevice();
+                var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+                try
+                {
+                    Action<long, double> emit = delegate(long start, double rate) { device.Emit(new PlanarFrameGroup {
+                        FirstSampleIndex = start, SampleCount = 16, SampleRateHz = rate, Format = SampleCodeFormat.Int16,
+                        ChannelIds = new[] { "CH1" }, LinearMaps = new[] { ChannelLinearMap.Identity(16) },
+                        Int16Planes = new[] { new short[16] } }); };
+                    emit(0, 1200); var channel = new ScopeChannel();
+                    var tap = new PlanarFftTap(session, new[] { channel }, 1); long end, initial;
+                    bool initialOk = tap.TryGetCursor(0, out end, out initial);
+                    bool injected = false, freshOk = false; long freshToken = 0;
+                    tap.TestBeforeEpochObservation = delegate {
+                        tap.TestBeforeEpochObservation = null; injected = true;
+                        if (change == "frontend") channel.Configure(10, ChannelCoupling.DC, false, false);
+                        else if (change == "processing") tap.SetAcquisitionProcessing(AcquireMode.PeakDetect, 1, 1);
+                        else if (change == "calibration") { var map = ChannelLinearMap.Identity(16); map.Slope = 2; session.Store.SetHardwareMap(0, map); emit(16, 1200); }
+                        else if (change == "rate") emit(16, 2400);
+                        else { session.Store.Reset(true); emit(0, 1200); }
+                        long newEnd; freshOk = tap.TryGetCursor(0, out newEnd, out freshToken);
+                    };
+                    bool staleOk; long staleEnd = -1, staleToken = -1; PlanarFftSnapshotInfo info = default(PlanarFftSnapshotInfo);
+                    if (path == "cursor") staleOk = tap.TryGetCursor(0, out staleEnd, out staleToken);
+                    else if (path == "current") staleOk = tap.IsEpochCurrent(0, initial);
+                    else staleOk = tap.TrySnapshotLatest(0, new double[8], out info);
+                    bool freshStillCurrent = freshOk && tap.IsEpochCurrent(0, freshToken);
+                    long observed; bool cursorOk = tap.TryGetCursor(0, out end, out observed);
+                    bool cleanRefusal = path != "cursor" || (staleEnd == 0 && staleToken == 0);
+                    bool snapshotRefusal = path != "snapshot" || (info.Copied == 0 && info.RetryOrEvicted);
+                    SelfTestHost.Check(initialOk && injected && freshOk && freshToken != initial && !staleOk
+                        && cleanRefusal && snapshotRefusal && freshStillCurrent && cursorOk && observed == freshToken,
+                        "FFT delayed " + path + " cannot retire newer " + change + " epoch",
+                        "initial=" + initialOk + " injected=" + injected + " fresh=" + freshOk + " stale=" + staleOk
+                        + " freshStill=" + freshStillCurrent + " fresh=" + freshToken + " observed=" + observed);
+                }
+                finally { session.Dispose(); device.Dispose(); }
+            }
+        }
+
+        private static void CheckPlanarFftEpochEvictionContract()
+        {
+            foreach (string path in new[] { "cursor", "current", "snapshot", "snapshot-evicted", "before-validation" })
+            {
+                var device = new FrameTestDevice();
+                var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+                try
+                {
+                    Action<long, int> emit = delegate(long first, int count) { device.Emit(new PlanarFrameGroup {
+                        FirstSampleIndex = first, SampleCount = count, SampleRateHz = 1200, Format = SampleCodeFormat.Int16,
+                        ChannelIds = new[] { "CH1" }, LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { new short[count] } }); };
+                    emit(0, 65536); emit(65536, 65536);
+                    var tap = new PlanarFftTap(session, new[] { new ScopeChannel() }, 1);
+                    PlanarFftSnapshotInfo warm; bool warmed = tap.TrySnapshotLatest(0, new double[8], out warm);
+                    long end, token; bool seeded = tap.TryGetCursor(0, out end, out token) && warmed; int injected = 0;
+                    Action hook = delegate { injected++; emit(131072 + (injected - 1) * 8, 8); };
+                    if (path == "before-validation") tap.TestBeforeFftValidation = hook;
+                    else tap.TestBeforeEpochObservation = delegate { tap.TestBeforeEpochObservation = null; hook(); };
+                    bool ok; PlanarFftSnapshotInfo info = default(PlanarFftSnapshotInfo); long resultToken = 0;
+                    if (path == "cursor") ok = tap.TryGetCursor(0, out end, out resultToken);
+                    else if (path == "current") ok = tap.IsEpochCurrent(0, token);
+                    else ok = tap.TrySnapshotAtEnd(0, new double[8], path == "snapshot-evicted" ? 8 : 65544, out info);
+                    tap.TestBeforeFftValidation = null;
+                    bool expected = path == "snapshot-evicted" ? !ok && info.RetryOrEvicted : ok;
+                    bool tokenStable = tap.IsEpochCurrent(0, token) && (path != "cursor" || resultToken == token)
+                        && ((path != "snapshot" && path != "before-validation") || info.EpochToken == token);
+                    SelfTestHost.Check(seeded && injected == 1 && expected && tokenStable && session.Store.CaptureSnapshot().FirstValidG > 0,
+                        "FFT " + path + " distinguishes unrelated eviction from evicted copied range",
+                        "ok=" + ok + " retry=" + info.RetryOrEvicted + " injections=" + injected + " token=" + tokenStable);
+                }
+                finally { session.Dispose(); device.Dispose(); }
+            }
+        }
+
+        private static void CheckPlanarFftEpochThreadInterleaving()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+            var entered = new ManualResetEvent(false); var release = new ManualResetEvent(false);
+            Thread worker = null;
+            try
+            {
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 32, SampleRateHz = 1200,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { new short[32] } });
+                var channel = new ScopeChannel(); var tap = new PlanarFftTap(session, new[] { channel }, 1);
+                long end, original; bool seed = tap.TryGetCursor(0, out end, out original);
+                bool timedOut = false, oldAccepted = false; long oldToken = 0; Exception error = null;
+                tap.TestBeforeEpochObservation = delegate { tap.TestBeforeEpochObservation = null;
+                    entered.Set(); if (!release.WaitOne(5000)) timedOut = true; };
+                worker = new Thread(delegate() { try { long oldEnd; oldAccepted = tap.TryGetCursor(0, out oldEnd, out oldToken); }
+                    catch (Exception ex) { error = ex; } });
+                worker.IsBackground = true; worker.Start(); bool ready = entered.WaitOne(5000);
+                channel.Configure(10, ChannelCoupling.DC, false, false);
+                long fresh; bool freshOk = tap.TryGetCursor(0, out end, out fresh);
+                release.Set(); bool joined = worker.Join(5000);
+                bool current = joined && tap.IsEpochCurrent(0, fresh);
+                SelfTestHost.Check(seed && ready && freshOk && fresh != original && joined && !timedOut
+                    && error == null && !oldAccepted && oldToken == 0 && current,
+                    "FFT delayed observer on another thread cannot replace current epoch",
+                    "ready=" + ready + " joined=" + joined + " old=" + oldAccepted + " current=" + current + " error=" + error);
+            }
+            finally
+            {
+                release.Set();
+                if (worker == null || worker.Join(5000)) { entered.Dispose(); release.Dispose(); session.Dispose(); device.Dispose(); }
+            }
+        }
+
+        private static void CheckPlanarTapChannelArrayOwnership()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+            try
+            {
+                var samples = new short[16]; for (int i = 0; i < samples.Length; i++) samples[i] = 1;
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 16, SampleRateHz = 1200,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { samples } });
+                var original = new ScopeChannel(); original.SetSampleRate(1200); original.Configure(10, ChannelCoupling.DC, false, false);
+                var replacement = new ScopeChannel(); replacement.SetSampleRate(1200); replacement.Configure(100, ChannelCoupling.DC, false, false);
+                var sourceArray = new[] { original }; var fft = new PlanarFftTap(session, sourceArray, 1);
+                var stft = new PlanarStftTap(session, sourceArray, 1); PlanarStftHeadInfo head; stft.TryGetHead(out head);
+                var data = new double[8]; PlanarFftSnapshotInfo fftFirst, fftSecond; PlanarStftReadResult stftFirst, stftSecond;
+                bool a = fft.TrySnapshotLatest(0, data, out fftFirst) && Math.Abs(data[0] - 10) < 1e-9;
+                bool b = stft.TryReadNewAtEnd(0, 0, 16, 1200, head.Generation, data, true, head.ProcessingRevision, null, out stftFirst)
+                    && Math.Abs(data[0] - 10) < 1e-9;
+                sourceArray[0] = replacement;
+                bool c = fft.TrySnapshotLatest(0, data, out fftSecond) && Math.Abs(data[0] - 10) < 1e-9
+                    && fftSecond.EpochToken == fftFirst.EpochToken && fft.IsEpochCurrent(0, fftFirst.EpochToken);
+                bool d = stft.TryReadNewAtEnd(0, stftFirst.NextG, 16, 1200, head.Generation, data,
+                    true, head.ProcessingRevision, stftFirst.ChannelEpoch, out stftSecond) && Math.Abs(data[0] - 10) < 1e-9
+                    && stftFirst.ChannelEpoch.Equals(stftSecond.ChannelEpoch);
+                SelfTestHost.Check(a && b && c && d, "FFT/STFT own channel-slot array and ignore caller slot replacement",
+                    "initial=" + a + "/" + b + " after=" + c + "/" + d + " last=" + data[0]);
             }
             finally { session.Dispose(); device.Dispose(); }
         }
@@ -6210,6 +6597,100 @@ namespace Enf.OcsFFT.Core
                 }
                 finally { session.Dispose(); device.Dispose(); }
             }
+        }
+
+        private static void CheckStftFrozenAcConditioning()
+        {
+            foreach (bool historicalRate in new[] { false, true })
+            foreach (double rawRate in new[] { 1200.0, 100000.0 })
+            {
+                var device = new FrameTestDevice();
+                var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+                try
+                {
+                    Action<long, short, double> emit = delegate(long first, short value, double rate) {
+                        var data = new short[64]; for (int i = 0; i < data.Length; i++) data[i] = value;
+                        device.Emit(new PlanarFrameGroup { FirstSampleIndex = first, SampleCount = 64, SampleRateHz = rate,
+                            Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                            LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { data } }); };
+                    emit(0, 100, rawRate); if (historicalRate) emit(64, 1000, 2 * rawRate);
+                    var channel = new ScopeChannel(); channel.Configure(1, ChannelCoupling.AC, false, false);
+                    var tap = new PlanarStftTap(session, new[] { channel }, 1);
+                    PlanarStftHeadInfo head; tap.TryGetHead(out head); var buf = new double[16];
+                    PlanarStftReadResult first, second;
+                    bool a = tap.TryReadNewAtEnd(0, 0, 64, rawRate, head.Generation, buf, true, head.ProcessingRevision, null, out first);
+                    bool values = a && first.Copied == 16;
+                    for (int i = 0; i < first.Copied; i++) values &= Math.Abs(buf[i]) < 1e-7;
+                    if (!historicalRate) emit(64, 1000, rawRate);
+                    bool b = tap.TryReadNewAtEnd(0, first.NextG, 64, rawRate, head.Generation, buf,
+                        true, head.ProcessingRevision, first.ChannelEpoch, out second);
+                    values &= b && second.Copied == 16 && first.ChannelEpoch.Equals(second.ChannelEpoch);
+                    for (int i = 0; i < second.Copied; i++) values &= Math.Abs(buf[i]) < 1e-7;
+                    SelfTestHost.Check(values, "STFT frozen AC conditioning ignores future " + (historicalRate ? "rate segment" : "same-rate samples") + " at " + rawRate,
+                        "first=" + a + " second=" + b + " sample=" + buf[0]);
+                }
+                finally { session.Dispose(); device.Dispose(); }
+            }
+        }
+
+        private static void CheckStftFrozenAcProcessingMatrix()
+        {
+            foreach (AcquireMode mode in new[] { AcquireMode.Sample, AcquireMode.PeakDetect, AcquireMode.HighRes, AcquireMode.Average, AcquireMode.Envelope })
+            foreach (int d in new[] { 1, 2, 3 })
+            foreach (bool rateChange in new[] { false, true })
+            {
+                var device = new FrameTestDevice();
+                var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+                try
+                {
+                    Action<long, short, double> emit = delegate(long start, short value, double hz) {
+                        var data = new short[256]; for (int i = 0; i < data.Length; i++) data[i] = value;
+                        device.Emit(new PlanarFrameGroup { FirstSampleIndex = start, SampleCount = 256, SampleRateHz = hz,
+                            Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                            LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { data } }); };
+                    emit(0, 100, 1200); if (rateChange) emit(256, 1000, 2400);
+                    var channel = new ScopeChannel(); channel.Configure(1, ChannelCoupling.AC, false, false);
+                    var tap = new PlanarStftTap(session, new[] { channel }, 1); tap.SetAcquisitionProcessing(mode, d, 4);
+                    PlanarStftHeadInfo head; tap.TryGetHead(out head); double fs = PlanarConditioningTracker.EffectiveProcessedRateHz(1200, mode, d);
+                    var buf = new double[8]; PlanarStftReadResult first, second;
+                    bool a = tap.TryReadNewAtEnd(0, 0, 256, fs, head.Generation, buf, true, head.ProcessingRevision, null, out first);
+                    bool ok = a && first.Copied > 0; for (int i = 0; i < first.Copied; i++) ok &= Math.Abs(buf[i]) < 1e-7;
+                    if (!rateChange) emit(256, 1000, 1200);
+                    bool b = tap.TryReadNewAtEnd(0, first.NextG, 256, fs, head.Generation, buf, true, head.ProcessingRevision, first.ChannelEpoch, out second);
+                    ok &= b && second.Copied > 0 && first.ChannelEpoch.Equals(second.ChannelEpoch);
+                    for (int i = 0; i < second.Copied; i++) ok &= Math.Abs(buf[i]) < 1e-7;
+                    SelfTestHost.Check(ok, "STFT frozen AC " + mode + " D=" + d + " futureRate=" + rateChange,
+                        "first=" + a + " second=" + b + " firstValue=" + buf[0]);
+                }
+                finally { session.Dispose(); device.Dispose(); }
+            }
+        }
+
+        private static void CheckStftAcGapBoundary()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+            try
+            {
+                Action<long, short> emit = delegate(long first, short value) { var a = new short[64];
+                    for (int i = 0; i < a.Length; i++) a[i] = value;
+                    device.Emit(new PlanarFrameGroup { FirstSampleIndex = first, SampleCount = 64, SampleRateHz = 1200,
+                        Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                        LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { a } }); };
+                emit(0, 100); emit(72, 1000);
+                var channel = new ScopeChannel(); channel.Configure(1, ChannelCoupling.AC, false, false);
+                var tap = new PlanarStftTap(session, new[] { channel }, 1);
+                PlanarStftHeadInfo head; tap.TryGetHead(out head); var buf = new double[64]; PlanarStftReadResult first, second;
+                bool a = tap.TryReadNewAtEnd(0, 0, 136, 1200, head.Generation, buf, true, head.ProcessingRevision, null, out first);
+                bool ok = a && first.Copied == 64 && first.GapMissing == 8 && first.NextG == 72;
+                for (int i = 0; i < first.Copied; i++) ok &= Math.Abs(buf[i]) < 1e-7;
+                bool b = tap.TryReadNewAtEnd(0, first.NextG, 136, 1200, head.Generation, buf, true, head.ProcessingRevision, first.ChannelEpoch, out second);
+                ok &= b && second.Copied == 64 && second.NextG == 136;
+                for (int i = 0; i < second.Copied; i++) ok &= Math.Abs(buf[i]) < 1e-7;
+                SelfTestHost.Check(ok, "STFT AC conditioner freezes each side of a wire gap without joining future baseline",
+                    "first=" + a + " gap=" + first.GapMissing + " second=" + b + " value=" + buf[0]);
+            }
+            finally { session.Dispose(); device.Dispose(); }
         }
 
         private static void CheckStftFrontendAba()

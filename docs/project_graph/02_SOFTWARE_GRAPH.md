@@ -16,7 +16,7 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 | OcsFFT.App.Planar.Tests | Exe | net10.0-windows | (default) | 2 | 3,249 | 0 | 2 |
 | OcsFFT.Charting | Library | net10.0-windows | latest | 18 | 6,316 | 2 | 22 |
 | OcsFFT.Charting.Native | Library | net10.0-windows | latest | 43 | 12,095 | 0 | 106 |
-| OcsFFT.Core | Library | net10.0 | latest | 615 | 278,295 | 0 | 1990 |
+| OcsFFT.Core | Library | net10.0 | latest | 615 | 278,879 | 0 | 1990 |
 | OcsFFT.Core.Tests | Exe | net10.0 | latest | 1 | 267 | 0 | 3 |
 | OcsFFT.Licensing | Library | net10.0 | latest | 4 | 825 | 0 | 12 |
 | OcsFFT.Transport | Library | net10.0 | latest | 18 | 20,049 | 0 | 52 |
@@ -119,7 +119,7 @@ One row per source folder, so a change can be located before it is made.
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
 | (root) | 27 | 6,377 | 86 |
-| Acquisition | 19 | 11,096 | 42 |
+| Acquisition | 19 | 11,199 | 42 |
 | Analytics | 6 | 1,337 | 13 |
 | Assistant | 4 | 1,149 | 23 |
 | Audio | 14 | 7,452 | 55 |
@@ -141,7 +141,7 @@ One row per source folder, so a change can be located before it is made.
 | Power | 11 | 2,812 | 36 |
 | Rf | 26 | 13,271 | 161 |
 | Robotics | 22 | 9,550 | 136 |
-| SelfTest | 102 | 78,114 | 276 |
+| SelfTest | 102 | 78,595 | 276 |
 | Signals | 227 | 98,330 | 756 |
 | Storage | 3 | 1,456 | 6 |
 | Streams | 6 | 1,819 | 15 |
@@ -178,7 +178,7 @@ defects hid longest.
 | 31,768 | OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | OcsFFT.App |
 | 12,825 | OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | OcsFFT.App |
 | 7,588 | OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | OcsFFT.App |
-| 6,980 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | OcsFFT.Core |
+| 7,461 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | OcsFFT.Core |
 | 6,403 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs | OcsFFT.Transport |
 | 5,877 | OcsFFT_Solution/src/OcsFFT.App/Controls/NativeScopeChart.cs | OcsFFT.App |
 | 5,276 | OcsFFT_Solution/src/OcsFFT.App/Views/SignalLabWindow.xaml.cs | OcsFFT.App |
@@ -193,7 +193,7 @@ defects hid longest.
 | 3,185 | OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/ScopeRollingWindowIntegration.cs | OcsFFT.App.Planar.Tests |
 | 3,179 | OcsFFT_Solution/src/OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs | OcsFFT.App |
 | 3,017 | OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs | OcsFFT.Transport |
-| 2,961 | OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.xaml.cs | OcsFFT.App |
+| 2,969 | OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs | OcsFFT.Core |
 
 ## 5. Namespaces
 

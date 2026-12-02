@@ -43,6 +43,8 @@ namespace Enf.OcsFFT.Core.Acquisition
         private readonly double[][] _procOutScratch;
         // Deterministic tests inject mutations just before validation.
         internal Action TestBeforeFftValidation;
+        // Invoked after initial validation but before publishing an epoch stamp.
+        internal Action TestBeforeEpochObservation;
         internal Action<int> TestAfterMsoPlane;
         private sealed class ProcessingConfig
         {
@@ -72,7 +74,10 @@ namespace Enf.OcsFFT.Core.Acquisition
             if (channelCount <= 0 || channelCount > scopeChannels.Length)
                 throw new ArgumentOutOfRangeException("channelCount");
             _session = session;
-            _scopeChannels = scopeChannels;
+            // Own the slots, while retaining the live channel objects. A
+            // caller must not silently swap an equal-revision frontend into
+            // an existing tap/epoch by mutating its source array.
+            _scopeChannels = (ScopeChannel[])scopeChannels.Clone();
             _channelCount = channelCount;
             _trackers = new PlanarConditioningTracker[session.PlaneCount];
             _planeGates = new object[session.PlaneCount];
@@ -125,10 +130,14 @@ namespace Enf.OcsFFT.Core.Acquisition
             ProcessingConfig config = _processing;
             long frontRev = sc != null ? sc.BeginFrontEndObservation() : 0L;
             if ((frontRev & 1L) != 0L || (sc != null && !sc.IsFrontEndObservationCurrent(frontRev))
-                || !object.ReferenceEquals(config, _processing)
-                || !_session.Store.IsConditioningBoundaryCurrent(snap, calibration, rateTransitions)) return false;
+                || !object.ReferenceEquals(config, _processing)) return false;
+            Action hook = TestBeforeEpochObservation;
+            if (hook != null) hook();
+            long observedToken;
+            if (!TryObserveEpoch(plane, sc, snap, frontRev, calibration, rateTransitions, config,
+                snap.PublishedG - 1L, snap.PublishedG - 1L, out observedToken)) return false;
             publishedG = snap.PublishedG;
-            epochToken = ObserveEpoch(plane, snap.Generation, frontRev, calibration, rateTransitions, config.Revision);
+            epochToken = observedToken;
             return true;
         }
 
@@ -145,11 +154,13 @@ namespace Enf.OcsFFT.Core.Acquisition
             ScopeChannel sc = _scopeChannels[scopeChannelIndex];
             ProcessingConfig config = _processing;
             long frontRev = sc != null ? sc.BeginFrontEndObservation() : 0L;
-            return (frontRev & 1L) == 0L
-                && (sc == null || sc.IsFrontEndObservationCurrent(frontRev))
-                && object.ReferenceEquals(config, _processing)
-                && _session.Store.IsConditioningBoundaryCurrent(snap, calibration, rateTransitions)
-                && ObserveEpoch(plane, snap.Generation, frontRev, calibration, rateTransitions, config.Revision) == epochToken;
+            if ((frontRev & 1L) != 0L || (sc != null && !sc.IsFrontEndObservationCurrent(frontRev))
+                || !object.ReferenceEquals(config, _processing)) return false;
+            Action hook = TestBeforeEpochObservation;
+            if (hook != null) hook();
+            long observedToken;
+            return TryObserveEpoch(plane, sc, snap, frontRev, calibration, rateTransitions, config,
+                -1L, -1L, out observedToken) && observedToken == epochToken;
         }
 
         public bool TrySnapshotLatest(int scopeChannelIndex, double[] dest, out PlanarFftSnapshotInfo info)
@@ -266,7 +277,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                         continue;
                     }
 
-                    ChannelLinearMap displayMap = _trackers[plane].UpdateAndGetDisplayMap(store, plane, sc);
+                    ChannelLinearMap displayMap = _trackers[plane].UpdateAndGetDisplayMapAtBoundary(
+                        store, plane, sc, boundary, calibration, rateTransitions, endG, segRateHz);
                     if (!displayMap.IsValid)
                     {
                         info = default(PlanarFftSnapshotInfo);
@@ -327,8 +339,7 @@ namespace Enf.OcsFFT.Core.Acquisition
 
                     Action fftHook = TestBeforeFftValidation;
                     if (fftHook != null) fftHook();
-                    if (!store.IsSnapshotRangeStillRetained(boundary, startG, endG - 1L)
-                        || !store.IsConditioningBoundaryCurrent(boundary, calibration, rateTransitions))
+                    if (!store.IsConditioningRangeCurrent(boundary, calibration, rateTransitions, startG, endG - 1L))
                     {
                         info = new PlanarFftSnapshotInfo { RetryOrEvicted = true };
                         continue;
@@ -360,11 +371,20 @@ namespace Enf.OcsFFT.Core.Acquisition
                         return false;
                     }
 
+                    Action epochHook = TestBeforeEpochObservation;
+                    if (epochHook != null) epochHook();
+                    long epochToken;
+                    if (!TryObserveEpoch(plane, sc, boundary, frontRev, calibration, rateTransitions, config,
+                        startG, endG - 1L, out epochToken))
+                    {
+                        info = new PlanarFftSnapshotInfo { RetryOrEvicted = true };
+                        return false;
+                    }
                     info = new PlanarFftSnapshotInfo
                     {
                         Copied = copiedOut,
                         EndPublishedG = endG,
-                        EpochToken = ObserveEpoch(plane, boundary.Generation, frontRev, calibration, rateTransitions, config.Revision),
+                        EpochToken = epochToken,
                         SampleRateHz = effRateHz,
                         LastHoleMissingSamples = lastHoleMissing,
                         LastHoleSeq = lastHoleSeq,
@@ -439,7 +459,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                     refusal = "Planar MSO processing changed during snapshot; wait and retry.";
                     return false;
                 }
-                PlanarStoreSnapshot boundary = store.CaptureSnapshot();
+                ChannelLinearMap ignoredMap; long calibration, rateTransitions;
+                PlanarStoreSnapshot boundary = store.CaptureConditioningBoundary(0, out ignoredMap, out calibration, out rateTransitions);
                 if (!boundary.IsSeeded || boundary.PublishedG <= boundary.FirstValidG)
                     return false;
 
@@ -541,11 +562,12 @@ namespace Enf.OcsFFT.Core.Acquisition
                             retry = true;
                             break;
                         }
-                        ChannelLinearMap displayMap = _trackers[p].UpdateAndGetDisplayMap(store, p, sc);
+                        ChannelLinearMap displayMap = _trackers[p].UpdateAndGetDisplayMapAtBoundary(
+                            store, p, sc, boundary, calibration, rateTransitions, endG, segRateHz);
                         if (!displayMap.IsValid)
                         {
-                            refusal = "Channel front-end calibration map is invalid.";
-                            return false;
+                            retry = true;
+                            break;
                         }
                         bool bwLimit = sc != null && sc.BwLimit;
                         bool ignoredWarmup;
@@ -602,7 +624,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                 }
                 if (retry) continue;
                 if (minCopiedOut == int.MaxValue || minCopiedOut <= 0) continue;
-                if (!store.IsSnapshotRangeStillRetained(boundary, startG, endG - 1L))
+                if (!store.IsConditioningRangeCurrent(boundary, calibration, rateTransitions, startG, endG - 1L))
                     continue;
                 // A previously completed plane may change while later planes
                 // are being copied; revalidate every revision as one boundary.
@@ -618,6 +640,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                     refusal = "Planar MSO processing changed during snapshot; wait and retry.";
                     return false;
                 }
+                if (!store.IsConditioningRangeCurrent(boundary, calibration, rateTransitions, startG, endG - 1L))
+                    continue;
 
                 copiedPerChannel = minCopiedOut;
                 channelMask = filledMask;
@@ -630,27 +654,43 @@ namespace Enf.OcsFFT.Core.Acquisition
             return false;
         }
 
-        private long ObserveEpoch(int plane, long generation, long frontRevision, long calibration,
-            long rateTransitions, long processingRevision)
+        // Serialize the *last validation* and stamp update together. An old
+        // observer paused before this gate cannot overwrite an already newer
+        // stamp. Validation remains instantaneous, not a reservation against
+        // a future settings change or UI publication.
+        private bool TryObserveEpoch(int plane, ScopeChannel sc, PlanarStoreSnapshot boundary,
+            long frontRevision, long calibration, long rateTransitions, ProcessingConfig config,
+            long rangeStart, long rangeEnd, out long token)
         {
+            token = 0L;
             EpochStamp stamp = _epochStamps[plane];
             lock (stamp)
             {
-                if (!stamp.HasValue || stamp.Generation != generation || stamp.FrontRevision != frontRevision
+                PlanarAcquisitionStore store = _session.Store;
+                if (_session.FaultCount > 0 || !object.ReferenceEquals(config, _processing)
+                    || (sc != null && !sc.IsFrontEndObservationCurrent(frontRevision))
+                    || (rangeStart < 0L
+                        ? !store.IsConditioningIdentityCurrent(boundary, calibration, rateTransitions)
+                        : !store.IsConditioningRangeCurrent(boundary, calibration, rateTransitions, rangeStart, rangeEnd))
+                    || !object.ReferenceEquals(config, _processing)
+                    || (sc != null && !sc.IsFrontEndObservationCurrent(frontRevision)))
+                    return false;
+                if (!stamp.HasValue || stamp.Generation != boundary.Generation || stamp.FrontRevision != frontRevision
                     || stamp.Calibration != calibration || stamp.RateTransitions != rateTransitions
-                    || stamp.ProcessingRevision != processingRevision)
+                    || stamp.ProcessingRevision != config.Revision)
                 {
-                    long token;
-                    lock (EpochTokenGate) { token = checked(_nextEpochToken + 1L); _nextEpochToken = token; }
-                    stamp.Generation = generation;
+                    long next;
+                    lock (EpochTokenGate) { next = checked(_nextEpochToken + 1L); _nextEpochToken = next; }
+                    stamp.Generation = boundary.Generation;
                     stamp.FrontRevision = frontRevision;
                     stamp.Calibration = calibration;
                     stamp.RateTransitions = rateTransitions;
-                    stamp.ProcessingRevision = processingRevision;
-                    stamp.Token = token;
+                    stamp.ProcessingRevision = config.Revision;
+                    stamp.Token = next;
                     stamp.HasValue = true;
                 }
-                return stamp.Token;
+                token = stamp.Token;
+                return true;
             }
         }
     }

@@ -114,7 +114,9 @@ namespace Enf.OcsFFT.Core.Acquisition
             if (channelCount <= 0 || channelCount > scopeChannels.Length)
                 throw new ArgumentOutOfRangeException("channelCount");
             _session = session;
-            _scopeChannels = scopeChannels;
+            // Keep the channel-slot mapping stable for the lifetime of this
+            // tap; each referenced channel's settings remain live.
+            _scopeChannels = (ScopeChannel[])scopeChannels.Clone();
             _channelCount = channelCount;
             _trackers = new PlanarConditioningTracker[session.PlaneCount];
             _planeGates = new object[session.PlaneCount];
@@ -582,7 +584,10 @@ namespace Enf.OcsFFT.Core.Acquisition
                         continue;
                     }
 
-                    ChannelLinearMap displayMap = _trackers[plane].UpdateAndGetDisplayMap(store, plane, sc);
+                    // Condition against this frozen segment end, not a
+                    // newer head appended during a multi-chunk drain.
+                    ChannelLinearMap displayMap = _trackers[plane].UpdateAndGetDisplayMapAtBoundary(
+                        store, plane, sc, boundary, calibration, rateTransitions, endLimit, segRateHz);
                     if (!displayMap.IsValid)
                     {
                         result = default(PlanarStftReadResult);
