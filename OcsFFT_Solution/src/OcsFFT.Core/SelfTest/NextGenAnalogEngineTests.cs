@@ -136,6 +136,11 @@ namespace Enf.OcsFFT.Core
             CheckConditioningStreamingTransitionContract();
             CheckConditioningOverflowRecovery();
             CheckConditioningNullAndMapOverflow();
+            CheckConditioningNonFiniteSuffix();
+            CheckConditioningRandomGapOracle();
+            CheckConditioningGapTapIntegration();
+            CheckConditioningLargeGapSuffixAndAppend();
+            CheckConditioningGapValidationInterleavings();
             CheckConditioningValidationInterleavings();
             CheckConditioningConcurrentReaders();
             CheckSessionAndFftConditioningEpochs();
@@ -4132,6 +4137,214 @@ namespace Enf.OcsFFT.Core
                 var recovered = tracker.UpdateAndGetDisplayMap(store, 0, ch);
                 SelfTestHost.Check(!invalid.IsValid && recovered.IsValid,
                     "direct frontend composition overflow rejected and recovered coupling=" + coupling);
+            }
+        }
+
+        private static void CheckConditioningNonFiniteSuffix()
+        {
+            foreach (double frameRate in new[] { 1200.0, 100000.0 })
+            foreach (bool frozen in new[] { false, true })
+            foreach (int hole in new[] { 0, 17, 63, 64, 95, 126, 127 })
+            {
+                var store = new PlanarAcquisitionStore(1, SampleCodeFormat.Float64, 65536, null);
+                var data = new double[128];
+                for (int i = 0; i < data.Length; i++) data[i] = i < 64 ? 100 + i % 3 : 200 + i % 7;
+                data[hole] = double.NaN;
+                var frame = new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = data.Length, SampleRateHz = frameRate,
+                    Format = SampleCodeFormat.Float64, LinearMaps = new[] { ChannelLinearMap.Identity(64) }, Float64Planes = new[] { data } };
+                store.AppendFrameGroup(frame);
+                var ch = new ScopeChannel(); ch.Configure(1, ChannelCoupling.AC, false, false);
+                var tracker = new PlanarConditioningTracker();
+                Func<ChannelLinearMap> read = delegate {
+                    if (!frozen) return tracker.UpdateAndGetDisplayMap(store, 0, ch);
+                    ChannelLinearMap hw; long cal, transitions;
+                    var boundary = store.CaptureConditioningBoundary(0, out hw, out cal, out transitions);
+                    return tracker.UpdateAndGetDisplayMapAtBoundary(store, 0, ch, boundary, cal, transitions, boundary.PublishedG, frameRate);
+                };
+                var map = read();
+                bool initialized = false; double oracle = 0;
+                int start = (int)Math.Max(0, 128 - Math.Max(64, Math.Ceiling(5 * frameRate / (2 * Math.PI * ScopeChannel.AcCornerHz))));
+                if (frameRate < 64000)
+                {
+                    double alpha = 1 - Math.Exp(-2 * Math.PI * ScopeChannel.AcCornerHz / frameRate);
+                    for (int i = start; i < data.Length; i++)
+                    {
+                        if (double.IsNaN(data[i])) { initialized = false; continue; }
+                        if (!initialized) { oracle = data[i]; initialized = true; }
+                        else oracle += alpha * (data[i] - oracle);
+                    }
+                }
+                else
+                {
+                    // Independent 64-sample aggregate oracle: after the last
+                    // gap in each block, seed from the finite suffix mean.
+                    for (int block = start; block < data.Length; block += 64)
+                    {
+                        int end = Math.Min(block + 64, data.Length), suffix = block;
+                        for (int i = block; i < end; i++) if (double.IsNaN(data[i])) { suffix = i + 1; initialized = false; }
+                        if (suffix == end) continue;
+                        double sum = 0; for (int i = suffix; i < end; i++) sum += data[i];
+                        double mean = sum / (end - suffix);
+                        if (!initialized) { oracle = mean; initialized = true; }
+                        else { double decay = Math.Exp(-2 * Math.PI * ScopeChannel.AcCornerHz * (end - suffix) / frameRate); oracle = decay * oracle + (1 - decay) * mean; }
+                    }
+                }
+                bool ok = initialized ? map.IsValid && Math.Abs(tracker.DcBaselinePreInvert - oracle) < 1e-8
+                    && Math.Abs(map.MapValue(250) - (250 - oracle)) < 1e-8 : !map.IsValid;
+                // A finite later chunk must reseed rather than inherit a pre-gap baseline.
+                var next = new double[64]; for (int i = 0; i < next.Length; i++) next[i] = 300;
+                frame.FirstSampleIndex = 128; frame.SampleCount = next.Length; frame.Float64Planes = new[] { next };
+                store.AppendFrameGroup(frame); var recovered = read();
+                if (hole == 127) ok &= recovered.IsValid && Math.Abs(recovered.MapValue(300)) < 1e-8;
+                SelfTestHost.Check(ok, "direct AC finite suffix after hole=" + hole + " frozen=" + frozen + " fs=" + frameRate,
+                    "initialValid=" + map.IsValid + " oracle=" + oracle + " recovered=" + recovered.IsValid);
+            }
+        }
+
+        private static void CheckConditioningRandomGapOracle()
+        {
+            var random = new Random(910673);
+            foreach (double frameRate in new[] { 1200.0, 100000.0, 1000000.0, 1000000000.0 })
+            {
+                bool ok = true; int badTrial = -1;
+                for (int trial = 0; trial < 24; trial++)
+                {
+                    int length = 257 + random.Next(256); var data = new double[length];
+                    for (int i = 0; i < length; i++)
+                    {
+                        int draw = random.Next(19);
+                        data[i] = draw == 0 ? double.NaN : draw == 1 ? double.PositiveInfinity : random.Next(-1000, 1001) / 10.0;
+                    }
+                    if (trial % 8 == 0) data[length - 1] = double.NegativeInfinity;
+                    var store = new PlanarAcquisitionStore(1, SampleCodeFormat.Float64, 65536, null);
+                    store.AppendFrameGroup(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = length, SampleRateHz = frameRate,
+                        Format = SampleCodeFormat.Float64, LinearMaps = new[] { ChannelLinearMap.Identity(64) }, Float64Planes = new[] { data } });
+                    var ch = new ScopeChannel(); ch.Configure(10, ChannelCoupling.AC, false, false, 2, 3);
+                    var tracker = new PlanarConditioningTracker(); var result = tracker.UpdateAndGetDisplayMap(store, 0, ch);
+                    int start = (int)Math.Max(0, length - Math.Max(64, Math.Ceiling(5 * frameRate / (2 * Math.PI * ScopeChannel.AcCornerHz))));
+                    bool initialized = false; double expected = 0;
+                    if (frameRate < 64000)
+                    {
+                        double alpha = 1 - Math.Exp(-2 * Math.PI * ScopeChannel.AcCornerHz / frameRate);
+                        for (int i = start; i < length; i++)
+                        {
+                            if (double.IsNaN(data[i]) || double.IsInfinity(data[i])) { initialized = false; continue; }
+                            double x = 20 * data[i] + 3;
+                            if (!initialized) { expected = x; initialized = true; } else expected += alpha * (x - expected);
+                        }
+                    }
+                    else
+                    {
+                        double target = Math.Max(64.0, Math.Max(frameRate * 0.00025, (length - start) / 512.0));
+                        int step = 64; while (step < target) step *= 2;
+                        for (int block = start; block < length; block += step)
+                        {
+                            int end = Math.Min(block + step, length), suffix = block;
+                            for (int i = block; i < end; i++)
+                                if (double.IsNaN(data[i]) || double.IsInfinity(data[i])) { suffix = i + 1; initialized = false; }
+                            if (suffix == end) continue;
+                            double sum = 0; for (int i = suffix; i < end; i++) sum += data[i];
+                            double mean = 20 * (sum / (end - suffix)) + 3;
+                            if (!initialized) { initialized = true; expected = mean; }
+                            else { double decay = Math.Exp(-2 * Math.PI * ScopeChannel.AcCornerHz * (end - suffix) / frameRate); expected = decay * expected + (1 - decay) * mean; }
+                        }
+                    }
+                    bool matched = initialized ? result.IsValid && Math.Abs(tracker.DcBaselinePreInvert - expected) < 1e-7 : !result.IsValid;
+                    var repeated = tracker.UpdateAndGetDisplayMap(store, 0, ch);
+                    matched &= repeated.IsValid == initialized && (!initialized || Math.Abs(tracker.DcBaselinePreInvert - expected) < 1e-7);
+                    if (!matched) { ok = false; badTrial = trial; break; }
+                }
+                SelfTestHost.Check(ok, "direct AC random multi-gap suffix oracle fs=" + frameRate, "first failing trial=" + badTrial);
+            }
+        }
+
+        private static void CheckConditioningGapTapIntegration()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Float64, new[] { 0, 1 }, 65536, null, new[] { "CH1", "CH2" });
+            try
+            {
+                var a = new double[128]; var b = new double[128];
+                for (int i = 0; i < a.Length; i++) a[i] = b[i] = i < 64 ? 100 : 200;
+                a[80] = b[80] = double.NaN;
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = a.Length, SampleRateHz = 100000,
+                    Format = SampleCodeFormat.Float64, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(64), ChannelLinearMap.Identity(64) }, Float64Planes = new[] { a, b } });
+                var channels = new[] { new ScopeChannel(), new ScopeChannel() };
+                foreach (var channel in channels) channel.Configure(1, ChannelCoupling.AC, false, false);
+                var fft = new PlanarFftTap(session, channels, 2); var values = new double[16]; PlanarFftSnapshotInfo info;
+                bool one = fft.TrySnapshotLatest(0, values, out info) && info.Copied == 16;
+                for (int i = 0; i < info.Copied; i++) one &= Math.Abs(values[i]) < 1e-8;
+                var pair = new[] { new double[16], new double[16] }; int count, mask; long end; double rate; string reason;
+                bool multi = fft.TrySnapshotSynchronizedTail(16, pair, out count, out mask, out end, out rate, out reason)
+                    && count == 16 && mask == 3 && end == 128;
+                if (multi) for (int p = 0; p < 2; p++) for (int i = 0; i < count; i++) multi &= Math.Abs(pair[p][i]) < 1e-8;
+                var stft = new PlanarStftTap(session, channels, 2); PlanarStftHeadInfo head; stft.TryGetHead(out head);
+                PlanarStftReadResult read; bool stream = stft.TryReadNewAtEnd(0, 96, 128, 100000, head.Generation, values,
+                    true, head.ProcessingRevision, null, out read) && read.Copied == 16 && read.NextG == 112;
+                if (stream) for (int i = 0; i < read.Copied; i++) stream &= Math.Abs(values[i]) < 1e-8;
+                SelfTestHost.Check(one && multi && stream,
+                    "FFT, MSO and STFT use the finite AC suffix after an in-block NaN",
+                    "fft=" + one + " mso=" + multi + " stft=" + stream + " reason=" + reason);
+            }
+            finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckConditioningLargeGapSuffixAndAppend()
+        {
+            const int length = 131072; const double frameRate = 1000000000.0;
+            var data = new double[length]; for (int i = 0; i < length; i++) data[i] = i > 130000 ? 300 : 100;
+            data[1] = double.NaN; data[65536] = double.PositiveInfinity; data[130000] = double.NaN;
+            var store = new PlanarAcquisitionStore(1, SampleCodeFormat.Float64, 262144, null);
+            var group = new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = length, SampleRateHz = frameRate,
+                Format = SampleCodeFormat.Float64, LinearMaps = new[] { ChannelLinearMap.Identity(64) }, Float64Planes = new[] { data } };
+            store.AppendFrameGroup(group); var channel = new ScopeChannel(); channel.Configure(1, ChannelCoupling.AC, false, false);
+            var tracker = new PlanarConditioningTracker(); var first = tracker.UpdateAndGetDisplayMap(store, 0, channel);
+            bool ok = first.IsValid && Math.Abs(first.MapValue(300)) < 1e-8;
+            var next = new double[64]; for (int i = 0; i < next.Length; i++) next[i] = 400;
+            next[31] = double.NaN; group.FirstSampleIndex = length; group.SampleCount = next.Length; group.Float64Planes = new[] { next };
+            store.AppendFrameGroup(group); var appended = tracker.UpdateAndGetDisplayMap(store, 0, channel);
+            ok &= appended.IsValid && Math.Abs(appended.MapValue(400)) < 1e-8;
+            SelfTestHost.Check(ok, "direct AC finds last nonfinite in a large block and reseeds on appended gap");
+        }
+
+        private static void CheckConditioningGapValidationInterleavings()
+        {
+            foreach (string kind in new[] { "append", "reset", "eviction", "frontend" })
+            {
+                var store = new PlanarAcquisitionStore(1, SampleCodeFormat.Float64, 65536, null);
+                var data = new double[128]; for (int i = 0; i < data.Length; i++) data[i] = i < 64 ? 100 : 200;
+                data[80] = double.NaN;
+                var group = new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 128, SampleRateHz = 100000,
+                    Format = SampleCodeFormat.Float64, LinearMaps = new[] { ChannelLinearMap.Identity(64) }, Float64Planes = new[] { data } };
+                store.AppendFrameGroup(group); var ch = new ScopeChannel(); ch.Configure(1, ChannelCoupling.AC, false, false);
+                var tracker = new PlanarConditioningTracker(); bool injected = false;
+                tracker.TestBeforeConditioningValidation = delegate {
+                    tracker.TestBeforeConditioningValidation = null; injected = true;
+                    if (kind == "frontend") ch.Configure(10, ChannelCoupling.AC, false, false);
+                    else if (kind == "reset") store.Reset(true);
+                    else
+                    {
+                        int n = kind == "append" ? 64 : checked((int)store.RetentionCapacitySamples + 64);
+                        var next = new double[n]; for (int i = 0; i < n; i++) next[i] = 500;
+                        store.AppendFrameGroup(new PlanarFrameGroup { FirstSampleIndex = 128, SampleCount = n, SampleRateHz = 100000,
+                            Format = SampleCodeFormat.Float64, LinearMaps = new[] { ChannelLinearMap.Identity(64) }, Float64Planes = new[] { next } });
+                    }
+                };
+                var observed = tracker.UpdateAndGetDisplayMap(store, 0, ch);
+                bool ok = injected && (kind == "append" ? observed.IsValid && Math.Abs(observed.MapValue(200)) < 1e-8 : !observed.IsValid);
+                if (kind == "reset") store.AppendFrameGroup(group);
+                var retry = tracker.UpdateAndGetDisplayMap(store, 0, ch);
+                ok &= retry.IsValid;
+                if (kind == "frontend") ok &= Math.Abs(retry.MapValue(200)) < 1e-8;
+                if (kind == "eviction") ok &= Math.Abs(retry.MapValue(500)) < 1e-8;
+                if (kind == "append")
+                {
+                    double expected = 500 - 300 * Math.Exp(-2 * Math.PI * ScopeChannel.AcCornerHz * 64 / 100000);
+                    ok &= Math.Abs(tracker.DcBaselinePreInvert - expected) < 1e-8;
+                }
+                SelfTestHost.Check(ok, "AC in-block gap validation survives " + kind + " interleaving",
+                    "observed=" + observed.IsValid + " retry=" + retry.IsValid);
             }
         }
 

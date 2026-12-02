@@ -379,7 +379,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
             if (fromG >= published)
             {
-                return true;
+                return _baselineInitialized;
             }
 
             if (fs < BlockAcThresholdRateHz)
@@ -420,7 +420,9 @@ namespace Enf.OcsFFT.Core.Acquisition
                         }
                     }
                     _lastProcessedG = published;
-                    return true;
+                    // No finite sample after the last break means there is
+                    // no current baseline to apply to a display map.
+                    return _baselineInitialized;
                 }
                 finally
                 {
@@ -441,11 +443,29 @@ namespace Enf.OcsFFT.Core.Acquisition
                 PyramidAggregate agg = store.QueryExactRange(planeChannel, g, next - 1L, gaps);
                 if (agg.HasGap)
                 {
-                    // A block containing an unknown value cannot seed a
-                    // continuous filter state. Resume at the next block.
+                    // Locate the LAST unknown sample, including Float64 NaNs
+                    // which are not recorded in the wire-gap ledger. Search
+                    // suffix aggregates instead of expanding a possibly huge
+                    // high-rate block; the retained suffix is seeded afresh.
                     _baselineInitialized = false;
+                    _dcBaselinePreInvert = 0.0;
+                    long lo = g, hi = next;
+                    while (lo + 1L < hi)
+                    {
+                        long mid = lo + (hi - lo) / 2L;
+                        PyramidAggregate suffix = store.QueryExactRange(planeChannel, mid, next - 1L, gaps);
+                        if (suffix.HasGap) lo = mid;
+                        else hi = mid;
+                    }
+                    long afterGap = lo + 1L;
+                    agg = afterGap < next
+                        ? store.QueryExactRange(planeChannel, afterGap, next - 1L, gaps)
+                        : PyramidAggregate.Empty(false);
+                    // If the store changed while searching, fail closed; final
+                    // boundary validation still checks the complete read.
+                    if (agg.HasGap) return false;
                 }
-                else if (agg.HasValid && agg.ValidCount > 0)
+                if (agg.HasValid && agg.ValidCount > 0)
                 {
                     double blockMeanRaw = agg.SumRaw / agg.ValidCount;
                     double blockMeanVolts = preAcMap.MapValue(blockMeanRaw);
@@ -468,7 +488,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                 g = next;
             }
             _lastProcessedG = published;
-            return true;
+            return _baselineInitialized;
         }
 
         public static double EffectiveProcessedRateHz(double rawRateHz, AcquireMode mode, int decimFactor)
