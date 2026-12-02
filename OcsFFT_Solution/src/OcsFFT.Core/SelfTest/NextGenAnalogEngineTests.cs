@@ -54,6 +54,8 @@ namespace Enf.OcsFFT.Core
             CheckDirectPlanarEdgeRateBoundary();
             CheckDirectPlanarEdgeHighIndex();
             CheckSynchronizedTriggerReadEpochs();
+            CheckSinglePlaneRateEpochReads();
+            CheckSinglePlaneRateParityAndSource();
             CheckPlanarSynchronizedReader();
             CheckPlanarOwnedExactShortReads();
             CheckOwnedReadInterleavings();
@@ -3241,6 +3243,153 @@ namespace Enf.OcsFFT.Core
                 }
                 finally { liveA.Dispose(); liveB.Dispose(); devA.Dispose(); devB.Dispose(); }
             }
+        }
+
+        private static void CheckSinglePlaneRateEpochReads()
+        {
+            var store = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            var map = ChannelLinearMap.Identity(16);
+            Action<long, short[], double> append = delegate(long start, short[] data, double hz)
+            {
+                if (!store.AppendFrameGroup(new PlanarFrameGroup { FirstSampleIndex = start, SampleCount = data.Length,
+                    SampleRateHz = hz, Format = SampleCodeFormat.Int16, LinearMaps = new[] { map }, Int16Planes = new[] { data } }))
+                    throw new InvalidOperationException("rate fixture append failed");
+            };
+            append(0, new short[] { 1, 2, 3, 4, 5 }, 1000);
+            append(5, new short[] { 6, 7, 8, 9 }, 2000);
+            append(11, new short[] { 10, 11, 12 }, 4000);
+            var values = new double[20]; long cursor = -1, startG, skipped, published, remaining;
+            int gaps; bool overflow, hole, estimated; double rate;
+            int first = store.TryCopyNextContiguousCalibratedSegment(0, ref cursor, values, values.Length,
+                out startG, out skipped, out gaps, out overflow, out hole, out rate, out estimated, out published, out remaining);
+            bool ok = first == 5 && startG == 0 && cursor == 5 && rate == 1000 && !hole && remaining == 9
+                && skipped == 0 && gaps == 0 && values[0] == 1 && values[4] == 5;
+            int second = store.TryCopyNextContiguousCalibratedSegment(0, ref cursor, values, values.Length,
+                out startG, out skipped, out gaps, out overflow, out hole, out rate, out estimated, out published, out remaining);
+            ok &= second == 4 && startG == 5 && cursor == 9 && rate == 2000 && hole && remaining == 5
+                && skipped == 0 && gaps == 0 && values[0] == 6 && values[3] == 9;
+            int third = store.TryCopyNextContiguousCalibratedSegment(0, ref cursor, values, values.Length,
+                out startG, out skipped, out gaps, out overflow, out hole, out rate, out estimated, out published, out remaining);
+            ok &= third == 3 && startG == 11 && cursor == 14 && rate == 4000 && !hole && remaining == 0
+                && skipped == 2 && gaps == 1 && values[0] == 10 && values[2] == 12;
+            SelfTestHost.Check(ok, "single-plane copies stop at rate epochs and report the copied epoch rate",
+                "counts=" + first + "/" + second + "/" + third + " final cursor=" + cursor + " rate=" + rate);
+
+            var coincident = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            Action<long, double, short[]> add = delegate(long start, double hz, short[] data)
+            {
+                if (!coincident.AppendFrameGroup(new PlanarFrameGroup { FirstSampleIndex = start, SampleCount = data.Length,
+                    SampleRateHz = hz, Format = SampleCodeFormat.Int16, LinearMaps = new[] { map }, Int16Planes = new[] { data } }))
+                    throw new InvalidOperationException("coincident boundary fixture append failed");
+            };
+            add(0, 1000, new short[] { 1, 2, 3 });
+            add(5, 2000, new short[] { 4, 5 });
+            cursor = 0; bool rateEnd;
+            int exact = coincident.TryCopyNextContiguousCalibratedSegment(0, ref cursor, values, 3,
+                out startG, out skipped, out gaps, out overflow, out hole, out rateEnd, out rate, out estimated, out published, out remaining);
+            bool edgeOk = exact == 3 && cursor == 3 && hole && rate == 1000;
+            int after = coincident.TryCopyNextContiguousCalibratedSegment(0, ref cursor, values, 2,
+                out startG, out skipped, out gaps, out overflow, out hole, out rateEnd, out rate, out estimated, out published, out remaining);
+            edgeOk &= after == 2 && startG == 5 && skipped == 2 && gaps == 1 && rate == 2000 && cursor == 7;
+            int dry = coincident.TryCopyNextContiguousCalibratedSegment(0, ref cursor, values, 2,
+                out startG, out skipped, out gaps, out overflow, out hole, out rateEnd, out rate, out estimated, out published, out remaining);
+            edgeOk &= dry == 0 && cursor == 7 && !hole && !rateEnd && remaining == 0;
+            SelfTestHost.Check(edgeOk, "single-plane exact gap and dry boundaries retain gap semantics across rate change");
+        }
+
+        private static void CheckSinglePlaneRateParityAndSource()
+        {
+            foreach (SampleCodeFormat format in new[] { SampleCodeFormat.Int8, SampleCodeFormat.Int16, SampleCodeFormat.Float64 })
+            {
+                var store = new PlanarAcquisitionStore(1, format, 65536, null);
+                var map = ChannelLinearMap.Identity(16); map.Slope = 0.5; map.Intercept = 2;
+                long next = 0;
+                for (int frameIndex = 0; frameIndex < 18; frameIndex++)
+                {
+                    if (frameIndex > 0 && frameIndex % 4 == 0) next += 3;
+                    int length = 1 + (frameIndex * 7) % 13;
+                    var group = new PlanarFrameGroup { FirstSampleIndex = next, SampleCount = length,
+                        SampleRateHz = 1000 * (1 + frameIndex / 3), Format = format, LinearMaps = new[] { map },
+                        SampleIndexEstimated = frameIndex == 15 };
+                    if (format == SampleCodeFormat.Int8)
+                    {
+                        var a = new sbyte[length]; for (int i = 0; i < length; i++) a[i] = (sbyte)((next + i) % 100);
+                        group.Int8Planes = new[] { a };
+                    }
+                    else if (format == SampleCodeFormat.Int16)
+                    {
+                        var a = new short[length]; for (int i = 0; i < length; i++) a[i] = (short)((next + i) % 1000);
+                        group.Int16Planes = new[] { a };
+                    }
+                    else
+                    {
+                        var a = new double[length]; for (int i = 0; i < length; i++) a[i] = (next + i) * 0.125;
+                        group.Float64Planes = new[] { a };
+                    }
+                    if (!store.AppendFrameGroup(group)) throw new InvalidOperationException("rate parity append failed");
+                    next += length;
+                }
+                var snapshot = store.CaptureSnapshot(); long cursor = -1, syncCursor = -1;
+                var aBuf = new double[19]; var bBuf = new[] { new double[19] };
+                bool ok = true; int boundaries = 0, holes = 0;
+                for (int i = 0; i < 200; i++)
+                {
+                    int max = 1 + i * 11 % 19;
+                    long aStart, aSkip, aPub, remaining, bStart, bSkip, bPub;
+                    int aGaps, bGaps; bool aOverflow, aHole, aRateEnd, aEstimated, bOverflow, bHole, bEstimated;
+                    double aRate, bRate;
+                    int aCount = store.TryCopyNextContiguousCalibratedSegment(0, ref cursor, aBuf, max,
+                        out aStart, out aSkip, out aGaps, out aOverflow, out aHole, out aRateEnd,
+                        out aRate, out aEstimated, out aPub, out remaining);
+                    int bCount = store.TryCopySynchronizedContiguousSegment(ref syncCursor, bBuf, max,
+                        out bStart, out bSkip, out bGaps, out bOverflow, out bHole, out bRate, out bEstimated, out bPub);
+                    ok &= aCount == bCount && cursor == syncCursor && aSkip == bSkip && aGaps == bGaps
+                        && aOverflow == bOverflow && aHole == bHole && aEstimated == bEstimated && aPub == bPub
+                        && remaining == Math.Max(0, aPub - cursor);
+                    if (aCount > 0)
+                    {
+                        TimeAxisBreak segment; long rateEnd;
+                        ok &= snapshot.TimeAxis.TryGetSegmentSpanAt(aStart, out segment, out rateEnd)
+                            && aStart == bStart && Math.Abs(aRate - bRate) < 1e-8
+                            && aRateEnd == (rateEnd != long.MaxValue && cursor == rateEnd);
+                        for (int j = 0; j < aCount; j++) ok &= aBuf[j] == bBuf[0][j];
+                        if (aRateEnd) boundaries++;
+                        if (aHole) holes++;
+                    }
+                    else break;
+                }
+                SelfTestHost.Check(ok && cursor == next && boundaries > 0 && holes > 0,
+                    "single-plane rate/gap/estimated parity with synchronized path for " + format,
+                    "cursor=" + cursor + " expected=" + next + " boundaries=" + boundaries + " holes=" + holes);
+            }
+
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+            try
+            {
+                var source = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+                var group = new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 3, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { new short[] { 1, 2, 3 } } };
+                device.Emit(group);
+                group.FirstSampleIndex = 3; group.SampleRateHz = 2000; group.Int16Planes = new[] { new short[] { 4, 5, 6 } };
+                device.Emit(group);
+                group.FirstSampleIndex = 8; group.Int16Planes = new[] { new short[] { 7, 8, 9 } };
+                device.Emit(group);
+                long start; bool gapEnd, rateEnd; double rate; var buffer = new double[10];
+                int n1 = source.GenerateIntoRateSegment(buffer, 10, out start, out gapEnd, out rateEnd, out rate);
+                bool ok = n1 == 3 && start == 0 && !gapEnd && rateEnd && rate == 1000
+                    && source.SampleRateHz == 2000 && source.IndexIntegrityAnomaly && !source.WireIndexApproximatelyVerified;
+                int n2 = source.GenerateIntoRateSegment(buffer, 10, out start, out gapEnd, out rateEnd, out rate);
+                ok &= n2 == 3 && start == 3 && gapEnd && !rateEnd && rate == 2000;
+                int n3 = source.GenerateIntoRateSegment(buffer, 10, out start, out gapEnd, out rateEnd, out rate);
+                ok &= n3 == 3 && start == 8 && !gapEnd && !rateEnd && rate == 2000
+                    && source.EmitWireIndex == 11 && source.SamplesEmitted == 9 && source.GapSamples == 2 && source.GapCount == 1;
+                source.Reset();
+                ok &= source.WireIndexApproximatelyVerified && source.EmitWireIndex == 11;
+                SelfTestHost.Check(ok, "planar source exposes historical block rate and separate gap/rate flags");
+            }
+            finally { session.Dispose(); device.Dispose(); }
         }
 
         private static void CheckSynchronizedTriggerReadEpochs()

@@ -212,3 +212,42 @@ for source_name, source, old, new in [
     variants[source_name] = source.replace(old, new, 1)
     assert not conditioning_wiring(variants['store'], variants['tracker'], variants['channel'], variants['log']), old
 print('PASS conditioning epoch, observation, serialization and logger retry mutation controls')
+
+# Structural tripwires only. Runtime epoch/gap parity is checked in Core;
+# direct logger record semantics require the Windows hidden-window runner.
+window = (root / 'OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs').read_text(encoding='utf-8-sig')
+def rate_epoch_wiring(store, log, ui):
+    try:
+        copy = store.split('public int TryCopyNextContiguousCalibratedSegment(', 2)[2].split(
+            'public int TryCopySynchronizedContiguousSegment(', 1)[0]
+        direct = log.split('internal void ServiceDirectPlanarScopeLogger(', 1)[1].split(
+            'private bool HasLogMetrics(', 1)[0]
+        persist = ui.split('private void RenderPersistenceRolling()', 1)[1]
+        return ('TryGetSegmentSpanAt(cursorG, out rateSegment, out nextRateBreak)' in copy
+            and 'if (nextRateBreak < segEnd) segEnd = nextRateBreak;' in copy
+            and 'sampleRateHz = 1.0 / rateSegment.SecondsPerSample;' in copy
+            and 'rateCapped = nextRateBreak != long.MaxValue && nextRateBreak == cursorG;' in copy
+            and '!holeCapped && !rateCapped && got > usable' in direct
+            and 'planar_rate_epoch_discarded_raw_tail' in direct
+            and '!holeCapped && !rateCapped && got > usable' in persist
+            and 'if (oldWindowsRemain) continue;' in persist
+            and '_planarPersistLastRateHz[ch] > 0.0 && _planarPersistLastRateHz[ch] != rawRate' in persist
+            and '_planarPersistCursorsG[ch] = wireStart;' in persist
+            and 'if (rateCapped) { _planarPersistRateSeamPending[ch] = true; break; }' in persist)
+    except IndexError:
+        return False
+assert rate_epoch_wiring(store_text, logger, window)
+for name, text, old, new in [
+    ('store', store_text, 'if (nextRateBreak < segEnd) segEnd = nextRateBreak;', '// no rate cap'),
+    ('store', store_text, 'sampleRateHz = 1.0 / rateSegment.SecondsPerSample;', '// latest rate'),
+    ('store', store_text, 'rateCapped = nextRateBreak != long.MaxValue && nextRateBreak == cursorG;', 'rateCapped = false;'),
+    ('log', logger, '!holeCapped && !rateCapped && got > usable', '!holeCapped && got > usable'),
+    ('log', logger, 'planar_rate_epoch_discarded_raw_tail', 'silent_tail'),
+    ('ui', window, 'if (oldWindowsRemain) continue;', '// mix epochs'),
+    ('ui', window, '_planarPersistLastRateHz[ch] > 0.0 && _planarPersistLastRateHz[ch] != rawRate', 'false'),
+]:
+    assert old in text
+    variants = {'store': store_text, 'log': logger, 'ui': window}
+    variants[name] = text.replace(old, new, 1)
+    assert not rate_epoch_wiring(variants['store'], variants['log'], variants['ui']), old
+print('PASS single-plane rate seam and consumer wiring mutation controls')

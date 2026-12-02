@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Acquisition / PlanarChannelStreamSource.cs
 // ---------------------------------------------------------------------
 // Phase 3: Unified lockstep planar stream adapter.
@@ -241,10 +241,27 @@ namespace Enf.OcsFFT.Core.Acquisition
             return GenerateIntoSegments(buffer, maxCount, out wireStart, out holeCapped);
         }
 
+        /// <summary>Compatibility read. A returned block is bounded to one
+        /// rate epoch; SampleRateHz is the latest live rate, not necessarily
+        /// the historical block's rate. Use GenerateIntoRateSegment when the
+        /// per-block rate or a rate seam must be distinguished from a gap.</summary>
         public int GenerateIntoSegments(double[] buffer, int maxCount, out long wireStart, out bool holeCapped)
+        {
+            bool ignoredRateBoundary; double ignoredRate;
+            return GenerateIntoRateSegment(buffer, maxCount, out wireStart, out holeCapped,
+                out ignoredRateBoundary, out ignoredRate);
+        }
+
+        /// <summary>Returns one bounded rate epoch with its actual rate and
+        /// separate gap/rate end flags. Neither flag certifies wire timing.
+        /// As before, this source owns a single mutable cursor.</summary>
+        public int GenerateIntoRateSegment(double[] buffer, int maxCount, out long wireStart,
+            out bool holeCapped, out bool rateCapped, out double sampleRateHz)
         {
             wireStart = 0L;
             holeCapped = false;
+            rateCapped = false;
+            sampleRateHz = 0.0;
             if (buffer == null || maxCount <= 0) return 0;
             if (maxCount > buffer.Length) maxCount = buffer.Length;
 
@@ -253,7 +270,6 @@ namespace Enf.OcsFFT.Core.Acquisition
                 long gapSamplesSkipped;
                 int gapEventsSkipped;
                 bool overflowed;
-                double sr;
                 bool est;
                 long pubG;
                 long remaining;
@@ -268,7 +284,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                     out gapEventsSkipped,
                     out overflowed,
                     out holeCapped,
-                    out sr,
+                    out rateCapped,
+                    out sampleRateHz,
                     out est,
                     out pubG,
                     out remaining);

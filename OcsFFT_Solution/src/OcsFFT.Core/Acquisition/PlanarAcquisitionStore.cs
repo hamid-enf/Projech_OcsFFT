@@ -2088,9 +2088,10 @@ namespace Enf.OcsFFT.Core.Acquisition
         /// Phase 3: Copy the next contiguous post-gap calibrated segment on a
         /// single channel into caller-supplied dst (zero heap allocation), advancing
         /// cursorG across any GapLedger holes or eviction gaps honestly.
-        /// holeCapped is true only when the returned samples end at a gap,
-        /// not merely because a later gap exists. Pass cursorG &lt; 0 on
-        /// first call to anchor at FirstValidG.
+        /// The result is bounded to one sample-rate epoch and reports that
+        /// epoch's rate. holeCapped is true only at a real gap. Use the
+        /// overload with rateCapped when an unaligned tail must be discarded
+        /// at a rate boundary. Pass cursorG &lt; 0 to anchor at FirstValidG.
         /// </summary>
         public int TryCopyNextContiguousCalibratedSegment(
             int channel,
@@ -2107,11 +2108,27 @@ namespace Enf.OcsFFT.Core.Acquisition
             out long publishedGOut,
             out long bufferedRemaining)
         {
+            bool rateCapped;
+            return TryCopyNextContiguousCalibratedSegment(channel, ref cursorG, dst, maxCount,
+                out wireStart, out gapSamplesSkipped, out gapEventsSkipped, out overflowed,
+                out holeCapped, out rateCapped, out sampleRateHz, out estimated, out publishedGOut, out bufferedRemaining);
+        }
+
+        /// <summary>Like the compatibility overload, also reports whether the
+        /// returned segment ends at a known sample-rate change. Rate and gap
+        /// boundaries can coincide. This flag does not imply missing samples.</summary>
+        public int TryCopyNextContiguousCalibratedSegment(
+            int channel, ref long cursorG, double[] dst, int maxCount,
+            out long wireStart, out long gapSamplesSkipped, out int gapEventsSkipped,
+            out bool overflowed, out bool holeCapped, out bool rateCapped, out double sampleRateHz,
+            out bool estimated, out long publishedGOut, out long bufferedRemaining)
+        {
             wireStart = 0L;
             gapSamplesSkipped = 0L;
             gapEventsSkipped = 0;
             overflowed = false;
             holeCapped = false;
+            rateCapped = false;
             sampleRateHz = 0.0;
             estimated = false;
             publishedGOut = 0L;
@@ -2177,6 +2194,16 @@ namespace Enf.OcsFFT.Core.Acquisition
                     segEnd = gaps[gi].StartG;
                 }
 
+                TimeAxisBreak rateSegment;
+                long nextRateBreak;
+                if (!_timeAxis.GetSnapshot().TryGetSegmentSpanAt(cursorG, out rateSegment, out nextRateBreak))
+                {
+                    sampleRateHz = 0.0;
+                    bufferedRemaining = Math.Max(0L, _publishedG - cursorG);
+                    return 0;
+                }
+                if (nextRateBreak < segEnd) segEnd = nextRateBreak;
+                sampleRateHz = 1.0 / rateSegment.SecondsPerSample;
                 long avail = segEnd - cursorG;
                 if (avail <= 0L)
                 {
@@ -2188,8 +2215,9 @@ namespace Enf.OcsFFT.Core.Acquisition
                 wireStart = cursorG;
                 CopyCalibratedWindowLocked(channel, cursorG, take, _hardwareMaps[channel], dst, 0);
                 cursorG += take;
-                if (!holeCapped && gi < gaps.Count && gaps[gi].StartG == cursorG)
+                if (gi < gaps.Count && gaps[gi].StartG == cursorG)
                     holeCapped = true;
+                rateCapped = nextRateBreak != long.MaxValue && nextRateBreak == cursorG;
                 bufferedRemaining = Math.Max(0L, _publishedG - cursorG);
                 return take;
             }

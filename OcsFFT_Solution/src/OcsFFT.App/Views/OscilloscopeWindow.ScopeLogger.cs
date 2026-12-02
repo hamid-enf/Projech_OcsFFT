@@ -194,12 +194,12 @@ namespace Enf.OcsFFT.App.Views
                 {
                     long wireStart, gapRawSkipped, publishedGOut, bufferedRemaining;
                     int gapEventsSkipped;
-                    bool overflowed, holeCapped, estimated;
+                    bool overflowed, holeCapped, rateCapped, estimated;
                     double rawRateHz;
                     int got = session.Store.TryCopyNextContiguousCalibratedSegment(
                         plane, ref _planarLogCursorG[ch], _planarLogRawScratch, maxAlignedChunk,
                         out wireStart, out gapRawSkipped, out gapEventsSkipped, out overflowed,
-                        out holeCapped, out rawRateHz, out estimated, out publishedGOut, out bufferedRemaining);
+                        out holeCapped, out rateCapped, out rawRateHz, out estimated, out publishedGOut, out bufferedRemaining);
                     if (!(rawRateHz > 0.0)) break;
 
                     double effRate = PlanarConditioningTracker.EffectiveProcessedRateHz(rawRateHz, acqMode, d);
@@ -208,13 +208,15 @@ namespace Enf.OcsFFT.App.Views
                         : 0L;
 
                     int usable = got > 0 ? (got / (int)stepAlign) * (int)stepAlign : 0;
-                    if (!holeCapped && got > usable)
+                    if (!holeCapped && !rateCapped && got > usable)
                         _planarLogCursorG[ch] = wireStart + usable;
+                    int rateTail = rateCapped ? got - usable : 0;
 
                     if (usable <= 0)
                     {
                         if (recGap > 0 && _logWave[ch] && effRate > 0.0)
                             log.NoteGap(ch, recGap, wireStart / outGridDivisor, effRate, ChannelUnit(ch), DateTime.UtcNow.Ticks);
+                        NoteDirectPlanarRateTail(log, ch, rateTail, rawRateHz);
                         if (got == 0 || bufferedRemaining < stepAlign) break;
                         continue;
                     }
@@ -226,6 +228,7 @@ namespace Enf.OcsFFT.App.Views
                     {
                         if (recGap > 0 && _logWave[ch] && effRate > 0.0)
                             log.NoteGap(ch, recGap, wireStart / outGridDivisor, effRate, ChannelUnit(ch), DateTime.UtcNow.Ticks);
+                        NoteDirectPlanarRateTail(log, ch, rateTail, rawRateHz);
                         break;
                     }
 
@@ -275,10 +278,22 @@ namespace Enf.OcsFFT.App.Views
                         }
                     }
 
+                    NoteDirectPlanarRateTail(log, ch, rateTail, rawRateHz);
                     if (bufferedRemaining < stepAlign) break;
                 }
             }
         }
+
+        // Incomplete decimator groups cannot be joined across different
+        // clocks. Record their raw length explicitly, not as a fabricated
+        // physical gap or as an exact missing-output-sample count.
+        private static void NoteDirectPlanarRateTail(ScopeSessionWriter log, int ch, int rawSamples, double rawRateHz)
+        {
+            if (rawSamples <= 0) return;
+            log.TryAdd(ScopeLogKind.Measurement, ch, new[] { (double)rawSamples }, -1, rawRateHz,
+                "raw samples", "planar_rate_epoch_discarded_raw_tail", DateTime.UtcNow.Ticks);
+        }
+
         private bool HasLogMetrics(int ch)
         {
             for (int i = 0; i < LogMetricNames.Length; i++) if (_logMetrics[ch, i]) return true;

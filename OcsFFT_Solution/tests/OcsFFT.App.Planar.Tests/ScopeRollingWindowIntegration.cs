@@ -122,6 +122,7 @@ internal static class ScopeRollingWindowIntegration
         RunBorrowedRollingLog(1);
         RunBorrowedRollingLog(3);
         RunDirectLoggerConditioningRetry();
+        RunDirectLoggerRateEpochs();
         RunSegmentedBorrowed(false, false);
         RunSegmentedBorrowed(false, true);
         RunSegmentedBorrowed(true, false);
@@ -1499,6 +1500,63 @@ internal static class ScopeRollingWindowIntegration
             try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { }
         }
         SelfTestHost.Check(ok, "direct planar logger retries unstable conditioning without consuming samples", detail);
+    }
+
+    private static void RunDirectLoggerRateEpochs()
+    {
+        OscilloscopeWindow window = null; PlanarLiveSession session = null; ScopeSessionWriter writer = null;
+        var device = new Device(); bool ok = false; string detail = "";
+        string path = Path.Combine(Path.GetTempPath(), "enf-planar-rate-" + Guid.NewGuid().ToString("N") + ".enflog");
+        try
+        {
+            window = new OscilloscopeWindow(null); PrepareParityWindow(window, AcquireMode.Sample);
+            var configs = Get<ScopeChannel[]>(window, "_chanCfg");
+            configs[0].Configure(1, ChannelCoupling.DC, false, false);
+            session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+            writer = new ScopeSessionWriter(path); Set(window, "_scopeLog", writer);
+            Get<bool[]>(window, "_logWave")[0] = true;
+            Action<long, double, short[]> emit = delegate(long start, double hz, short[] data)
+            {
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = start, SampleCount = data.Length, SampleRateHz = hz,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { data } });
+            };
+            emit(0, 1000, new short[] { 1, 2, 3, 4, 5 });
+            emit(5, 2000, new short[] { 6, 7, 8, 9, 10, 11 });
+            var service = typeof(OscilloscopeWindow).GetMethod("ServiceDirectPlanarScopeLogger", PrivateInstance);
+            service.Invoke(window, new object[] { session, configs, AcquireMode.Sample, 2, 1 });
+            long cursor = Get<long[]>(window, "_planarLogCursorG")[0];
+            Set(window, "_scopeLog", null); writer.Complete();
+            int waves = 0, tails = 0; bool records = writer.Error == null && writer.RefusedValues == 0;
+            foreach (ScopeLogRecord r in ScopeSessionFormat.Read(path))
+            {
+                if (r.Kind == ScopeLogKind.Measurement && r.Name == "planar_rate_epoch_discarded_raw_tail")
+                {
+                    tails++; records &= r.Channel == 0 && r.RateHz == 1000 && r.Values.Length == 1 && r.Values[0] == 1;
+                }
+                else if (r.Kind == ScopeLogKind.Waveform)
+                {
+                    waves++; records &= r.Channel == 0 && r.RateHz == (waves == 1 ? 500 : 1000)
+                        && r.FirstIndex == (waves == 1 ? 0 : 2)
+                        && r.Values.Length == (waves == 1 ? 2 : 3);
+                    double[] expected = waves == 1 ? new[] { 1.5, 3.5 } : new[] { 6.5, 8.5, 10.5 };
+                    for (int i = 0; i < r.Values.Length && i < expected.Length; i++) records &= r.Values[i] == expected[i];
+                }
+                else records = false;
+            }
+            ok = records && waves == 2 && tails == 1 && cursor == 11;
+            detail = "records=" + records + " waves=" + waves + " tails=" + tails + " cursor=" + cursor;
+        }
+        catch (Exception ex) { detail = ex.ToString(); }
+        finally
+        {
+            if (window != null) { Set(window, "_scopeLog", null); Set(window, "_running", false); window.Close(); }
+            if (writer != null) writer.Dispose();
+            if (session != null) session.Dispose();
+            device.Dispose();
+            try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { }
+        }
+        SelfTestHost.Check(ok, "direct logger separates rate epochs and records discarded partial raw group", detail);
     }
 
     // The logger owns only CH1/CH2 selections, while a synchronized

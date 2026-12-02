@@ -456,6 +456,10 @@ namespace Enf.OcsFFT.App.Views
         private double _cachedMathXPosSeconds;
         private double _planarDirectLastLiveEdgeSec = double.NaN;
         private long[] _planarPersistCursorsG;
+        // A rate seam may leave complete old windows queued for painting;
+        // never append the next epoch until those windows have drained.
+        private bool[] _planarPersistRateSeamPending;
+        private double[] _planarPersistLastRateHz;
         private double[] _planarPersistRawScratch;
         private double[] _planarPersistOutScratch;
         private double[] _planarXyRawXScratch;
@@ -23325,6 +23329,8 @@ namespace Enf.OcsFFT.App.Views
                 if (_planarPersistCursorsG == null || _planarPersistCursorsG.Length != _sources.Length)
                 {
                     _planarPersistCursorsG = new long[_sources.Length];
+                    _planarPersistRateSeamPending = new bool[_sources.Length];
+                    _planarPersistLastRateHz = new double[_sources.Length];
                     for (int i = 0; i < _planarPersistCursorsG.Length; i++) _planarPersistCursorsG[i] = -1L;
                 }
                 if (_planarPersistRawScratch == null || _planarPersistRawScratch.Length < chunkCap + 16)
@@ -23345,6 +23351,19 @@ namespace Enf.OcsFFT.App.Views
                         if (_planarPersistCursorsG[ch] < initSnap.FirstValidG)
                             _planarPersistCursorsG[ch] = initSnap.FirstValidG;
                     }
+                    if (_planarPersistRateSeamPending[ch])
+                    {
+                        bool oldWindowsRemain;
+                        lock (_persistRingGate)
+                        {
+                            EnsurePersistRings();
+                            oldWindowsRemain = _persistRings[ch].Count >= _displayWindowSamples;
+                            if (!oldWindowsRemain) _persistRings[ch].Clear();
+                        }
+                        if (oldWindowsRemain) continue;
+                        _planarPersistRateSeamPending[ch] = false;
+                        _planarPersistLastRateHz[ch] = 0.0;
+                    }
                     var condMap = pSession.UpdateConditioningMap(plane, _chanCfg[ch]);
                     if (!condMap.IsValid) continue;
                     double vd = VdivOf(ch), pos = PositionOf(ch);
@@ -23354,15 +23373,26 @@ namespace Enf.OcsFFT.App.Views
                     {
                         long wireStart, gapRaw, pubG, bufRem;
                         int gapEvents;
-                        bool overflowed, holeCapped, estimated;
+                        bool overflowed, holeCapped, rateCapped, estimated;
                         double rawRate;
                         int got = pSession.Store.TryCopyNextContiguousCalibratedSegment(
                             plane, ref _planarPersistCursorsG[ch], _planarPersistRawScratch, chunkCap,
                             out wireStart, out gapRaw, out gapEvents, out overflowed,
-                            out holeCapped, out rawRate, out estimated, out pubG, out bufRem);
+                            out holeCapped, out rateCapped, out rawRate, out estimated, out pubG, out bufRem);
                         if (got <= 0 || !(rawRate > 0.0)) break;
+                        // A new epoch can arrive after an earlier dry read;
+                        // that earlier segment could not have advertised its
+                        // future boundary. Defer this block until old windows
+                        // drain, then retry it from its actual start.
+                        if (_planarPersistLastRateHz[ch] > 0.0 && _planarPersistLastRateHz[ch] != rawRate)
+                        {
+                            _planarPersistCursorsG[ch] = wireStart;
+                            _planarPersistRateSeamPending[ch] = true;
+                            break;
+                        }
+                        _planarPersistLastRateHz[ch] = rawRate;
                         int usable = (got / (int)stepAlign) * (int)stepAlign;
-                        if (!holeCapped && got > usable)
+                        if (!holeCapped && !rateCapped && got > usable)
                             _planarPersistCursorsG[ch] = wireStart + usable;
                         if (gapRaw > 0 || overflowed)
                         {
@@ -23374,13 +23404,18 @@ namespace Enf.OcsFFT.App.Views
                         }
                         if (usable <= 0)
                         {
+                            if (rateCapped) { _planarPersistRateSeamPending[ch] = true; break; }
                             if (bufRem < stepAlign) break;
                             continue;
                         }
                         int feLen = Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.ReadConditionedWindow(
                             pSession.Store, plane, wireStart, usable, condMap,
                             _chanCfg[ch].BwLimit, rawRate, _planarPersistRawScratch, 0);
-                        if (feLen <= 0) break;
+                        if (feLen <= 0)
+                        {
+                            if (rateCapped) _planarPersistRateSeamPending[ch] = true;
+                            break;
+                        }
                         double[] procSrc;
                         int procLen;
                         if (pDecim > 1 || pAcq != AcquireMode.Sample)
@@ -23406,6 +23441,7 @@ namespace Enf.OcsFFT.App.Views
                             AppendPersistCarry(ch, viewChunk);
                             fedOut += procLen;
                         }
+                        if (rateCapped) { _planarPersistRateSeamPending[ch] = true; break; }
                         if (bufRem < stepAlign) break;
                     }
                 }
