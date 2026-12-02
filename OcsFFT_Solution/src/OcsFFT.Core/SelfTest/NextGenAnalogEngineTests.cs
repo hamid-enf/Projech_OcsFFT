@@ -2483,18 +2483,18 @@ namespace Enf.OcsFFT.Core
                     invoked = true; unlocked = !System.Threading.Monitor.IsEntered(gate);
                     if (scenario == "append") append(4, 4, 2);
                     else if (scenario == "gap") append(7, 4, 2);
-                    else if (scenario == "eviction") append(4, 65536, 3);
+                    else if (scenario == "eviction") append(4, 131072, 3);
                     else if (scenario == "reset-short") { store.Reset(true); append(10, 2, 4); }
                     else append(0, 4, 5);
                 };
-                long cursor = -1, wire, skipped, published; int gaps;
+                long cursor = scenario == "eviction" ? 0 : -1, wire, skipped, published; int gaps;
                 bool overflow, hole, estimated; double rate; double[][] data;
                 int count = store.CopySynchronizedContiguousSegmentOwned(ref cursor, 8, out data,
                     out wire, out skipped, out gaps, out overflow, out hole, out rate, out estimated, out published, inject);
                 bool expected = scenario == "dry" ? count == 0 && cursor == -1 && data[0].Length == 0
                     : scenario == "append" ? count == 4 && cursor == 4 && wire == 0 && !hole && data[0][0] == 1
                     : scenario == "gap" ? count == 4 && cursor == 4 && wire == 0 && hole && data[1][3] == 101
-                    : scenario == "eviction" ? count == 4 && cursor == 8 && wire == 4 && overflow && skipped == 4 && data[0][0] == 3
+                    : scenario == "eviction" ? count == 4 && cursor == 65540 && wire == 65536 && overflow && skipped == 65536 && data[0][0] == 3
                     : count == 2 && cursor == 12 && wire == 10 && data[0][0] == 4 && data[1][1] == 104;
                 bool shape = data.Length == 2 && data[0].Length == count && data[1].Length == count;
                 if (scenario == "dry")
@@ -2504,7 +2504,9 @@ namespace Enf.OcsFFT.Core
                     shape &= later == 4 && wire == 0 && data[0][0] == 5 && cursor == 4;
                 }
                 SelfTestHost.Check(invoked && unlocked && expected && shape,
-                    "owned planar rechecks " + scenario + " after unlocked allocation plan");
+                    "owned planar rechecks " + scenario + " after unlocked allocation plan",
+                    "count=" + count + " cursor=" + cursor + " wire=" + wire + " skipped=" + skipped
+                        + " overflow=" + overflow + " hole=" + hole + " published=" + published);
             }
 
             foreach (string scenario in new[] { "rate", "calibration", "reset", "fault" })
