@@ -1586,6 +1586,55 @@ namespace Enf.OcsFFT.Transport
         {
             SelfTestHost.Section("Transport/ENF device (R248)");
             CheckUdpDispatchIsolation();
+            if (string.Equals(Environment.GetEnvironmentVariable(ScopeDataTrace.EnvironmentVariable), "1", StringComparison.Ordinal))
+            {
+                var traceBoard = new FakeEnfBoard();
+                using (var traceDevice = new EnfDevice(traceBoard, traceBoard.Source, null))
+                using (var traceSession = new PlanarLiveSession(traceDevice, SampleCodeFormat.Int16, new[] { 0 }, 65536, null))
+                {
+                    if (traceSession.Trace != null)
+                        ((IScopeDataTraceSource)traceDevice).SampleScopeDataTrace(traceSession.Trace);
+                    string report = traceSession.Trace == null ? "" : traceSession.Trace.Snapshot("periodic");
+                    SelfTestHost.Check(report.Contains("DeviceParser=") && !report.Contains("DeviceParser=0,")
+                        && report.Contains("DeviceFrameLifetime=") && !report.Contains("DeviceFrameLifetime=0,")
+                        && report.Contains("UdpLifetime=0,"),
+                        "scope trace samples fake ENF parser and lifetime counters without inventing UDP-source counters");
+                    object gate = typeof(EnfDevice).GetField("_gate", System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.Instance).GetValue(traceDevice);
+                    using (var held = new ManualResetEventSlim(false))
+                    using (var release = new ManualResetEventSlim(false))
+                    {
+                        var locker = new Thread(delegate()
+                        {
+                            lock (gate) { held.Set(); release.Wait(5000); }
+                        });
+                        locker.IsBackground = true;
+                        locker.Start();
+                        bool acquired = held.Wait(3000);
+                        bool returnedWhileHeld = false;
+                        try
+                        {
+                            var sampleDone = new ManualResetEventSlim(false);
+                            var sampler = new Thread(delegate()
+                            {
+                                try { ((IScopeDataTraceSource)traceDevice).SampleScopeDataTrace(traceSession.Trace); }
+                                finally { sampleDone.Set(); }
+                            });
+                            sampler.IsBackground = true;
+                            sampler.Start();
+                            returnedWhileHeld = acquired && sampleDone.Wait(2000);
+                            release.Set();
+                            bool joined = sampler.Join(6000);
+                            returnedWhileHeld &= joined;
+                            if (joined) sampleDone.Dispose();
+                        }
+                        finally { release.Set(); locker.Join(6000); }
+                        SelfTestHost.Check(returnedWhileHeld && traceSession.Trace != null
+                            && !traceSession.Trace.Snapshot("periodic").Contains("DeviceGateBusy=0,"),
+                            "scope trace skips a busy ENF parser gate without blocking the sampler");
+                    }
+                }
+            }
             var pacingBoard = new FakeEnfBoard();
             using (var clockOwner = new EnfDevice(pacingBoard, pacingBoard.Source, null))
             {

@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Transport / EnfDevice.cs
 // ---------------------------------------------------------------------------
 // R248 (P1 UI, phase 2): the STM32H7 ENF board as an IAcquisitionDevice.
@@ -921,7 +921,7 @@ namespace Enf.OcsFFT.Transport
         public long NarrowSamples, Escape16Samples;
     }
 
-    public sealed partial class EnfDevice : IAcquisitionDevice, IDeviceChannelClockDomains, IPlanarAcquisitionDevice
+    public sealed partial class EnfDevice : IAcquisitionDevice, IDeviceChannelClockDomains, IPlanarAcquisitionDevice, IScopeDataTraceSource
     {
         private readonly ITransport _command;
         private readonly IEnfDatagramSource _stream;
@@ -1244,6 +1244,48 @@ namespace Enf.OcsFFT.Transport
                     };
                 }
             }
+        }
+
+        // Called only by the optional background scope diagnostic sampler.
+        // Never wait for the parser gate or invoke control commands here.
+        // The UDP/handler counters are device-instance lifetime counters and
+        // can straddle START/STOP; parser values can reset between samples.
+        void IScopeDataTraceSource.SampleScopeDataTrace(ScopeDataTrace trace)
+        {
+            if (trace == null) return;
+            var udp = _stream as UdpDatagramSource;
+            if (udp != null)
+            {
+                trace.Record(ScopeDataTraceSite.UdpLifetime, udp.ReceivedDatagrams,
+                    udp.QueuedDatagrams, udp.DispatchedDatagrams);
+                trace.Record(ScopeDataTraceSite.UdpLossLifetime, udp.QueueDroppedDatagrams,
+                    udp.ForeignDatagrams, udp.ReceiveErrors);
+            }
+            trace.Record(ScopeDataTraceSite.DeviceFrameLifetime,
+                Interlocked.Read(ref _planarFramesEmitted), Interlocked.Read(ref _legacyDoubleChannelConversions),
+                Interlocked.Read(ref _planarHandlerFaults));
+            if (!Monitor.TryEnter(_gate))
+            {
+                trace.Record(ScopeDataTraceSite.DeviceGateBusy, 0, 0, 0);
+                return;
+            }
+            int datagrams, gaps, garbage, outOfOrder, duplicates, flags;
+            long emitted, gapSamples;
+            try
+            {
+                datagrams = _datagramsReceived;
+                emitted = _sessionEmitted;
+                gaps = _parser.DseqGaps;
+                garbage = _parser.Garbage;
+                outOfOrder = _parser.OutOfOrderDatagrams;
+                duplicates = _parser.DuplicateDatagrams;
+                gapSamples = _wireGapSamples;
+                flags = (_wireAxisEstimated ? 1 : 0) | (_parser.DseqGapsSaturated ? 2 : 0);
+            }
+            finally { Monitor.Exit(_gate); }
+            trace.Record(ScopeDataTraceSite.DeviceParser, datagrams, emitted, gaps);
+            trace.Record(ScopeDataTraceSite.DeviceParserEvents, garbage, outOfOrder, duplicates);
+            trace.Record(ScopeDataTraceSite.DeviceParserGaps, gaps, gapSamples, flags);
         }
 
         public DeviceCapabilities Capabilities

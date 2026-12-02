@@ -47,6 +47,7 @@ using Enf.OcsFFT.Core.Devices;
 using Enf.OcsFFT.Core.Channels;
 using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Core.Signals;
+using ScopeTraceSite = Enf.OcsFFT.Core.Acquisition.ScopeDataTraceSite;
 using Enf.OcsFFT.Core.Streams;
 using Enf.OcsFFT.Core.Units;
 using Enf.OcsFFT.Charting.Views;
@@ -6673,6 +6674,14 @@ namespace Enf.OcsFFT.App.Views
                 _rollingMathSharesPlanarClock ? (object)_runDevice : null, _rollingMathSharesPlanarClock);
         }
 
+        private string ScopeTraceRunLabel()
+        {
+            var session = _runPlanarShadow;
+            return session != null && session.Trace != null
+                ? " trace_id=" + session.Trace.Id.ToString(CultureInfo.InvariantCulture)
+                : " trace_id=off_or_no_planar_session";
+        }
+
         private void StartRolling()
         {
             if (RefuseNewRunWhileHeld()) return; // also covers deferred starts
@@ -6728,7 +6737,7 @@ namespace Enf.OcsFFT.App.Views
                 if (_sources[r282anC] != null) r282anCh++;
             }
             Log.Info("Run start (rolling): "
-                + r282anCh.ToString(CultureInfo.InvariantCulture) + " ch"
+                + r282anCh.ToString(CultureInfo.InvariantCulture) + " ch" + ScopeTraceRunLabel()
                 + " · dial " + FormatRate(SelectedSampleRate())
                 + " · grid " + FormatRate(_activeSampleRate)
                 + _runAcqCensusToken
@@ -7597,7 +7606,7 @@ namespace Enf.OcsFFT.App.Views
                 if (_sources[r282anTC] != null) r282anTCh++;
             }
             Log.Info("Run start (triggered): "
-                + r282anTCh.ToString(CultureInfo.InvariantCulture) + " ch"
+                + r282anTCh.ToString(CultureInfo.InvariantCulture) + " ch" + ScopeTraceRunLabel()
                 + " · dial " + FormatRate(SelectedSampleRate())
                 + " · grid " + FormatRate(_activeSampleRate)
                 + _runAcqCensusToken
@@ -9154,6 +9163,8 @@ namespace Enf.OcsFFT.App.Views
             long searchG = trigPlanar.CursorGOrUninitialized;
             long examined = 0L;
             long waitFrames = 0L;
+            int traceScans = 0;
+            if (session.Trace != null) session.Trace.Record(ScopeTraceSite.EdgeStart, searchG, preTrigger, postTrigger);
 
             while (!(_stopTriggered || generation != _triggerGeneration || armRev != Volatile.Read(ref _triggerArmRevision)))
             {
@@ -9176,6 +9187,13 @@ namespace Enf.OcsFFT.App.Views
                     out bool estimated,
                     out bool overflowed,
                     true);
+                if (session.Trace != null)
+                {
+                    if ((traceScans++ & 63) == 0)
+                        session.Trace.Record(ScopeTraceSite.EdgeScanSampled64, searchG, scan, session.Store.PublishedG);
+                    if (estimated || overflowed)
+                        session.Trace.Record(ScopeTraceSite.EdgeAnomaly, searchG, estimated ? 1 : 0, overflowed ? 1 : 0);
+                }
 
                 // A result found after an eviction cannot justify a claim that
                 // the trigger search was continuous or that no event was missed.
@@ -9193,6 +9211,7 @@ namespace Enf.OcsFFT.App.Views
 
                 if (scan == 1)
                 {
+                    if (session.Trace != null) session.Trace.Record(ScopeTraceSite.EdgeCandidate, triggerG, preTrigger, postTrigger);
                     // Display and decimation use the run's fixed grid; do not
                     // publish a valid old/new segment with a different clock.
                     RequirePlanarTriggerRate(capturedRate, expectedRawRate);
@@ -9230,6 +9249,7 @@ namespace Enf.OcsFFT.App.Views
                 session.WaitForNewFrame(ref waitFrames, 20);
             }
 
+            if (session.Trace != null) session.Trace.Record(ScopeTraceSite.EdgeCancel, searchG, examined, generation);
             result = new TriggeredCaptureResult
             {
                 Windows = new double[sources.Length][],
@@ -12612,6 +12632,8 @@ namespace Enf.OcsFFT.App.Views
         private sealed class DrainTapContext
         {
             public readonly ScopeTapProducer Producer;
+            public Enf.OcsFFT.Core.Acquisition.ScopeDataTrace Trace;
+            public bool OwnsTrace;
             public AcquireMode ProvAcq = (AcquireMode)(-1);
             public int ProvDecim = -1;
             public double ProvRate = -1.0;
@@ -13193,7 +13215,8 @@ namespace Enf.OcsFFT.App.Views
                                     + " missing/ch=" + planarShadow.Store.Gaps.TotalMissingSamples.ToString(CultureInfo.InvariantCulture)
                                     + " index-estimated=" + planarShadow.SampleIndexEstimated.ToString()
                                     + " M6=" + m6Audit.FormatSummary()
-                                    + " STOP=" + deviceStopConfirmed.ToString() + " EOS=" + tailMarkerObserved.ToString());
+                                    + " STOP=" + deviceStopConfirmed.ToString() + " EOS=" + tailMarkerObserved.ToString()
+                                    + " trace_id=" + (planarShadow.Trace != null ? planarShadow.Trace.Id.ToString(CultureInfo.InvariantCulture) : "off"));
                                 if (m6Audit.Seeded && !m6Audit.IsComplete)
                                     Log.Warn("M6 pyramid completeness FAILED on teardown: " + m6Audit.FormatSummary());
                             }
@@ -14412,6 +14435,8 @@ namespace Enf.OcsFFT.App.Views
                         long subEpoch = observeFrontEnd ? ScopeTapHub.MsoSubscriptionEpoch : -1L;
                         var values = tapContext.RollingProcessor.Process(block, geo.AcquireMode,
                             Math.Max(1, geo.DecimFactor), geo.AvgCount, geo.ActiveSampleRate, observeFrontEnd);
+                        if (session.Trace != null) session.Trace.Record(ScopeTraceSite.RollingProcessed,
+                            block.StartG, block.Count, values.AcquiredPlanes.Length > 0 ? values.AcquiredPlanes[0].Length : 0);
                         double groupCentre = RollingGroupCentreSeconds(
                             geo.ActiveSampleRate, geo.DecimFactor, geo.AcquireMode);
                         long ratio = (long)Math.Max(1, geo.DecimFactor)
@@ -15720,6 +15745,7 @@ namespace Enf.OcsFFT.App.Views
                     try
                     {
                         RunDrainTick(myGen, tapContext);
+                        if (tapContext.Trace != null) tapContext.Trace.Record(ScopeTraceSite.DrainTick, myGen, _drainTickFaultStreak, 0);
                         if (_drainTickFaultStreak != 0) _drainTickFaultStreak = 0;
                     }
                     catch (Exception drainEx)
@@ -15735,6 +15761,7 @@ namespace Enf.OcsFFT.App.Views
                         // ORDERLY through the UI's own Stop — the app lives,
                         // the log carries the named tick.
                         _drainTickFaultStreak++;
+                        if (tapContext.Trace != null) tapContext.Trace.Record(ScopeTraceSite.DrainFault, myGen, _drainTickFaultStreak, 0);
                         Core.ScopeDiag.FaultDump("drain tick fault #" + _drainTickFaultStreak.ToString(
                             CultureInfo.InvariantCulture) + " — " + drainEx.GetType().Name);   // R282at-B22: the ring's tail rides every named fault
                         Core.Log.Error("Drain tick fault #" + _drainTickFaultStreak.ToString(
@@ -15779,6 +15806,7 @@ namespace Enf.OcsFFT.App.Views
                     }
                     catch (Exception ex) { Log.Error("FastMetrics drain report failed.", ex); }
                 }
+                if (tapContext.OwnsTrace) tapContext.Trace.Dispose();
                 if (exitAnnounce != null) exitAnnounce.TrySetResult(true);
                 // the retiree is gone — a queued successor (or nothing) owns
                 // the drain state from here
@@ -15872,7 +15900,17 @@ namespace Enf.OcsFFT.App.Views
             t.Priority = System.Threading.ThreadPriority.AboveNormal;
             _drainWorker = t;
             _drainExitAnnounce = exitAnnounce;
-            t.Start();
+            var traceSession = _runPlanarShadow;
+            tapContext.Trace = traceSession != null ? traceSession.Trace :
+                Enf.OcsFFT.Core.Acquisition.ScopeDataTrace.TryCreateFromEnvironment(
+                    _runDevice as Enf.OcsFFT.Core.Acquisition.IScopeDataTraceSource);
+            tapContext.OwnsTrace = traceSession == null && tapContext.Trace != null;
+            if (tapContext.Trace != null)
+                Log.Info("SCOPE_TRACE drain_start id=" + tapContext.Trace.Id.ToString(CultureInfo.InvariantCulture)
+                    + " generation=" + gen.ToString(CultureInfo.InvariantCulture)
+                    + " owner=" + (tapContext.OwnsTrace ? "legacy_worker" : "planar_session"));
+            try { t.Start(); }
+            catch { if (tapContext.OwnsTrace) tapContext.Trace.Dispose(); throw; }
         }
 
         /// <summary>R282at A5: the structural snapshot's publish — the
@@ -16694,6 +16732,7 @@ namespace Enf.OcsFFT.App.Views
         {
             Interlocked.Increment(ref _pathLegacyChunkCalls);
             int generated = chunk.Length;   // the source's real output (FPS honesty)
+            if (tapContext.Trace != null) tapContext.Trace.Record(ScopeTraceSite.LegacyChunk, ch, generated, wireStartHint);
             var drainProfile = tapContext.Profile;
             bool profileChunk = drainProfile != null && drainProfile.Begin(ch, generated);
             // E-3 build-fix (his compiler, CS0841 x7): the geometry reads
@@ -16733,6 +16772,13 @@ namespace Enf.OcsFFT.App.Views
             if (_drainGridIdentity != null && ch < _drainGridIdentity.Length)
                 rawSeamBefore |= AdvanceDrainGrid(ref _drainGridIdentity[ch], expectedRate,
                     expectedRatio, geo.AcquireMode, geo.AvgCount);
+            if (tapContext.Trace != null)
+            {
+                tapContext.Trace.Record(ScopeTraceSite.LegacyConfig, (long)geo.AcquireMode, geo.DecimFactor, geo.AvgCount);
+                if (rawSeamBefore || holeCapped)
+                    tapContext.Trace.Record(ScopeTraceSite.LegacySeam, ch, haveWireStart ? wireStart : -1L,
+                        (rawSeamBefore ? 1 : 0) | (holeCapped ? 2 : 0));
+            }
             if (rawSeamBefore)
             {
                 // Stateful acquire modes cannot carry a time-domain EMA,
@@ -17006,6 +17052,13 @@ namespace Enf.OcsFFT.App.Views
             // CONTIGUOUS — no false hole, no false epoch. Nothing below
             // consumes an empty chunk (the tap, the recorder, the mirror
             // all ride data).
+            if (tapContext.Trace != null)
+            {
+                long traceStart = haveWireStart ? wireStart : -1L;
+                tapContext.Trace.Record(ScopeTraceSite.LegacyOutput, ch, chunk.Length, traceStart);
+                if (ch >= 0 && ch < 16)
+                    tapContext.Trace.Record((ScopeTraceSite)((int)ScopeTraceSite.LegacyPlane0 + ch), generated, chunk.Length, traceStart);
+            }
             if (chunk.Length == 0 && frontEndHadSamples && observedFrontEnd == null && ScopeTapHub.HasSubscribers)
                 ScopeTapHub.TryMarkFrontEndUnverified(tapContext.Producer, ch, tapSubscriptionEpoch);
             if (chunk.Length == 0)
@@ -17187,8 +17240,30 @@ namespace Enf.OcsFFT.App.Views
         /// per 5 s is logged and the latest reason is kept for the window suffix
         /// (all allocation-free interned literals). Rendering is unaffected.
         /// </summary>
-        private bool NotePlanarDirectBlock(string reason, string detail = null)
+        private static int ScopeTraceDisplayReason(string reason)
         {
+            if (reason == PlanarDirectWarmingReason) return 1;
+            switch (reason)
+            {
+                case "run not eligible (mode/source/session)": return 2;
+                case "plane/channel mapping changed": return 3;
+                case "V/div or position moved": return 4;
+                case "front-end changed": return 5;
+                case "channel source missing": return 6;
+                case "channel not from this device": return 7;
+                case "X position or skew non-finite": return 8;
+                case "enabled line has no planar plane": return 9;
+                case "no visible planar channel": return 10;
+                case "chart rejected frame": return 11;
+                default: return 0;
+            }
+        }
+
+        private bool NotePlanarDirectBlock(Enf.OcsFFT.Core.Acquisition.PlanarLiveSession traceSession, string reason, string detail = null)
+        {
+            if (traceSession != null && traceSession.Trace != null)
+                traceSession.Trace.Record(ScopeTraceSite.DisplayRejected, ScopeTraceDisplayReason(reason),
+                    traceSession.Store.FirstValidG, traceSession.Store.PublishedG);
             _planarDirectBlockReason = reason;
             bool warming = string.Equals(reason, PlanarDirectWarmingReason, StringComparison.Ordinal);
             if (warming)
@@ -17476,7 +17551,14 @@ namespace Enf.OcsFFT.App.Views
                             break;
                         }
                     }
-                    if (!built) continue;
+                    if (!built)
+                    {
+                        if (session.Trace != null) session.Trace.Record(ScopeTraceSite.DisplayBuildUnavailable,
+                            session.Store.FirstValidG, session.Store.PublishedG, myGen);
+                        continue;
+                    }
+                    if (session.Trace != null) session.Trace.Record(ScopeTraceSite.DisplayBuilt,
+                        builder.FirstIndex, builder.EndIndexExclusive, builder.Count);
                     var snapshot = builder.Snapshot;
                     if (snapshot.TimeAxis == null || !snapshot.TimeAxis.IsSeeded) continue;
                     if (Math.Abs(snapshot.SampleRateHz - rawExpectedRate) > Math.Max(1e-6, rawExpectedRate * 1e-6)) continue;
@@ -17660,26 +17742,26 @@ namespace Enf.OcsFFT.App.Views
                 || !(_activeSampleRate > 0)
                 || session.RejectedFrames != 0 || session.FaultCount != 0 || session.Store.IsFaulted
                 || ScopeChart.StreamBackwardChunkDrops() != 0)
-                return NotePlanarDirectBlock("run not eligible (mode/source/session)");
+                return NotePlanarDirectBlock(session, "run not eligible (mode/source/session)");
             bool paramsMoved = false;
             int visibleMask = 0;
             for (int p = 0; p < lines.Length; p++)
             {
                 int ch = lines[p];
-                if (session.GetScopeChannelForPlane(p) != ch) return NotePlanarDirectBlock("plane/channel mapping changed");
+                if (session.GetScopeChannelForPlane(p) != ch) return NotePlanarDirectBlock(session, "plane/channel mapping changed");
                 if (_vdiv == null || _position == null || ch < 0 || ch >= _vdiv.Length || ch >= _position.Length)
-                    return NotePlanarDirectBlock("V/div or position moved");
+                    return NotePlanarDirectBlock(session, "V/div or position moved");
                 if (vdiv[p] != VdivOf(ch) || position[p] != PositionOf(ch)) paramsMoved = true;
                 if (_chanCfg == null || ch < 0 || ch >= _chanCfg.Length || _chanCfg[ch] == null)
-                    return NotePlanarDirectBlock("front-end changed");
+                    return NotePlanarDirectBlock(session, "front-end changed");
                 if (!_chanCfg[ch].IsUnchangedDisplaySettings(settings[p])) paramsMoved = true;
-                if (_sources == null || ch >= _sources.Length || _sources[ch] == null) return NotePlanarDirectBlock("channel source missing");
+                if (_sources == null || ch >= _sources.Length || _sources[ch] == null) return NotePlanarDirectBlock(session, "channel source missing");
                 var planarSrc = _sources[ch] as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
-                if (planarSrc == null || !planarSrc.IsFromDevice(_runDevice)) return NotePlanarDirectBlock("channel not from this device");
+                if (planarSrc == null || !planarSrc.IsFromDevice(_runDevice)) return NotePlanarDirectBlock(session, "channel not from this device");
                 if (_chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch]) continue;
                 double lineSkew = MaskScreenOffset(ch);
                 if (double.IsNaN(lineSkew) || double.IsInfinity(lineSkew))
-                    return NotePlanarDirectBlock("X position or skew non-finite");
+                    return NotePlanarDirectBlock(session, "X position or skew non-finite");
                 if (skews[p] != lineSkew) paramsMoved = true;
                 visibleMask |= 1 << ch;
             }
@@ -17687,9 +17769,9 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_sources[ch] == null || (_chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch])) continue;
                 if (ch >= Enf.OcsFFT.App.Controls.NativeScopeChart.LineCount || (visibleMask & (1 << ch)) == 0)
-                    return NotePlanarDirectBlock("enabled line has no planar plane");
+                    return NotePlanarDirectBlock(session, "enabled line has no planar plane");
             }
-            if (visibleMask == 0) return NotePlanarDirectBlock("no visible planar channel");
+            if (visibleMask == 0) return NotePlanarDirectBlock(session, "no visible planar channel");
             if (paramsMoved)
                 RefreshPlanarDirectDisplayParamsInPlace();
 
@@ -17724,7 +17806,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 int slotIdx = Volatile.Read(ref _preparedPlanarReadySlot);
                 if (slotIdx < 0 || _preparedPlanarSlots == null || slotIdx >= _preparedPlanarSlots.Length)
-                    return NotePlanarDirectBlock(PlanarDirectWarmingReason);
+                    return NotePlanarDirectBlock(session, PlanarDirectWarmingReason);
 
                 Volatile.Write(ref _preparedPlanarUiReadingSlot, slotIdx);
                 try
@@ -17746,7 +17828,7 @@ namespace Enf.OcsFFT.App.Views
                         || (!string.IsNullOrWhiteSpace(_mathFormula) && Math.Abs(slot.MathXPosSeconds - mathXPosNow) > 1e-12)
                         || Math.Abs(slot.SpanWidth - spanWidth) > Math.Max(1e-12, spanWidth * 1e-4)
                         || slot.Builder == null || slot.Builder.Count <= 0)
-                        return NotePlanarDirectBlock(PlanarDirectWarmingReason);
+                        return NotePlanarDirectBlock(session, PlanarDirectWarmingReason);
 
                     if (slot.ReleasedPageAnchor)
                     {
@@ -17770,7 +17852,7 @@ namespace Enf.OcsFFT.App.Views
                     if (!ScopeChart.TryApplyDirectPlanarStandaloneFrame(
                         slot.Builder, useLines, useVdiv, usePos, visibleMask,
                         slot.Left, slot.Right, slot.LiveEdgeSec, slot.OldestSec, slot.RetainedSpanSec))
-                        return NotePlanarDirectBlock("chart rejected frame");
+                        return NotePlanarDirectBlock(session, "chart rejected frame");
                     if (slot.HasOverview && ovVisible)
                         ScopeChart.TryApplyDirectPlanarStandaloneOverview(slot.Builder, useLines, useVdiv, usePos, visibleMask);
 
@@ -17805,6 +17887,8 @@ namespace Enf.OcsFFT.App.Views
                     _planarDirectLastLiveEdgeSec = slot.LiveEdgeSec;
                     _planarLastAppliedOwner = session;
                     _planarLastAppliedPublishedG = slot.PublishedG;
+                    if (session.Trace != null) session.Trace.Record(ScopeTraceSite.DisplayApplied,
+                        slot.FirstValidG, slot.PublishedG, slot.Builder.Count);
                     _lastConsumedPlanarSlot = slotIdx;
                     for (int p = 0; p < useLines.Length; p++)
                         if ((visibleMask & (1 << useLines[p])) != 0) _seriesRewriteCount++;

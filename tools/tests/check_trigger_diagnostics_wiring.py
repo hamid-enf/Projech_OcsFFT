@@ -12,7 +12,7 @@ def wiring(scanner, runner, scope, feed):
         read = scanner.split('long readCursor = _cursor;', 1)[1].split('RequireUnchangedIngress();', 1)[0]
         loop = runner.split('if (diagnostics == null) step = scanner.Step();', 1)[1].split('for (int p = 0; p < sources.Length; p++)', 1)[0]
         capture = scope.split('private bool TryCaptureMultiPlanarAdvanced(', 1)[1].split('internal static string FormatPlanarTriggerDiagnostics', 1)[0]
-        ui = scope.split('if ((!fast && (m.Count == 0 || IsFastMetricsReadoutActive()))', 1)[1].split('// R75: the quick-measure chip', 1)[0]
+        ui = scope.split('if ((!fast && (m.Count == 0 || IsFastMetricsReadoutOwned()))', 1)[1].split('// R75: the quick-measure chip', 1)[0]
         return all((
             'out published)' in read and 'DiagnosticLastSkipped = missing;' in read,
             'readCursor >= 0 && published >= readCursor' in read,
@@ -84,7 +84,7 @@ def main():
     assert not rearm_wiring(runner, scope, xaml.replace('x:Name="TriggerBlindWarning"', ''))
     assert wiring(scanner, runner, scope, feed)
     assert not wiring(scanner.replace('DiagnosticLastSkipped = missing;', ''), runner, scope, feed)
-    assert not wiring(scanner, runner, scope.replace('if ((!fast && (m.Count == 0 || IsFastMetricsReadoutActive()))', 'if (!fast && m.Count == 0)'), feed)
+    assert not wiring(scanner, runner, scope.replace('if ((!fast && (m.Count == 0 || IsFastMetricsReadoutOwned()))', 'if (!fast && m.Count == 0)'), feed)
     assert not wiring(scanner, runner, scope, feed.replace('reason != _lastUnavailable[ch]', 'false'))
     print('PASS trigger diagnostics and fast-metric UI structural guards; mutation controls bite')
 

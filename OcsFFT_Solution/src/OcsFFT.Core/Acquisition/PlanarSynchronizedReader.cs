@@ -294,10 +294,25 @@ namespace Enf.OcsFFT.Core.Acquisition
                         _sources[p].ApplySynchronizedRead(_cursor, next, count, skipped, gaps, overflowed);
                     _cursor = next;
                 }
+                if (_session.Trace != null)
+                {
+                    _session.Trace.Record(ScopeDataTraceSite.SyncRead, count > 0 ? start : -1L, count, skipped);
+                    if (overflowed || gapAfter || estimated || gaps > 0 || skipped > 0)
+                    {
+                        long flags = (overflowed ? 1L : 0L) | (gapAfter ? 2L : 0L)
+                            | ((estimated || _session.SampleIndexEstimated) ? 4L : 0L);
+                        _session.Trace.Record(ScopeDataTraceSite.SyncAnomaly, skipped, gaps, flags);
+                    }
+                }
                 return new PlanarSynchronizedBlock(planes, count > 0 ? start : -1L,
                     skipped, gaps, overflowed, gapAfter, estimated || _session.SampleIndexEstimated, count > 0 ? rate : 0);
             }
-            catch { _failed = true; throw; }
+            catch
+            {
+                if (_session.Trace != null) _session.Trace.Record(ScopeDataTraceSite.SyncException, _cursor, maxCount, borrowed ? 1 : 0);
+                _failed = true;
+                throw;
+            }
         }
     }
 }

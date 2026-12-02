@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Threading;
 using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Core.Storage;
@@ -17,6 +17,7 @@ namespace Enf.OcsFFT.Core.Acquisition
     {
         private readonly IPlanarAcquisitionDevice _device;
         private readonly PlanarAcquisitionStore _store;
+        private readonly ScopeDataTrace _trace;
         private readonly bool _normalizeIntegerWidth;
         private readonly int[] _scopeChannelsByPlane;
         private readonly int[] _planeByScopeChannel;
@@ -110,10 +111,14 @@ namespace Enf.OcsFFT.Core.Acquisition
                 _conditioning[p] = new PlanarConditioningTracker();
             }
 
-            _device.PlanarDataAvailable += OnPlanarFrameAvailable;
+            _trace = ScopeDataTrace.TryCreateFromEnvironment(_device as IScopeDataTraceSource);
+            try { _device.PlanarDataAvailable += OnPlanarFrameAvailable; }
+            catch { if (_trace != null) _trace.Dispose(); throw; }
         }
 
         public PlanarAcquisitionStore Store { get { return _store; } }
+        /// <summary>Optional per-session diagnostic collector; null unless enabled before session creation.</summary>
+        public ScopeDataTrace Trace { get { return _trace; } }
         public int PlaneCount { get { return _scopeChannelsByPlane.Length; } }
         public long IngestedSamplesTotal { get { return Volatile.Read(ref _ingestedSamplesTotal); } }
         public long IngestedFrames { get { return Volatile.Read(ref _ingestedFrames); } }
@@ -254,6 +259,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             _store.GetPublishedSpan(out firstValid, out published, out sr);
             if (published <= firstValid || !(sr > 0.0))
             {
+                if (_trace != null) _trace.Record(ScopeDataTraceSite.MeasureEmpty, planeIndex, firstValid, published);
                 return new PlanarMeasurementSnapshot();
             }
 
@@ -267,8 +273,19 @@ namespace Enf.OcsFFT.Core.Acquisition
             if (startG < firstValid) startG = firstValid;
 
             bool bwLimit = scopeChannel != null && scopeChannel.BwLimit;
+            if (_trace != null) _trace.Record(ScopeDataTraceSite.MeasureWindow, planeIndex, startG, endG);
             PlanarMeasurementSnapshot snap = PlanarWindowMeasurements.MeasureWindow(
                 _store, planeIndex, startG, endG, map, bwLimit, acquireMode, decimFactor, avgCount);
+            if (_trace != null)
+            {
+                long flags = (snap.HasData ? 1L : 0L) | (snap.HasDiscontinuity ? 2L : 0L)
+                    | (snap.ConditionedWindowUnavailable ? 4L : 0L);
+                long status = (long)snap.UnavailableReason * 8L + flags;
+                _trace.Record(ScopeDataTraceSite.MeasureResult, planeIndex, snap.ValidSamples, status);
+                _trace.Record(ScopeDataTraceSite.MeasureConfig, (long)acquireMode, decimFactor,
+                    (long)avgCount * 2L + (bwLimit ? 1L : 0L));
+                _trace.Record((ScopeDataTraceSite)((int)ScopeDataTraceSite.MeasurePlane0 + planeIndex), startG, endG, status);
+            }
             _latestMeasurements[planeIndex] = snap;
             return snap;
         }
@@ -328,15 +345,19 @@ namespace Enf.OcsFFT.Core.Acquisition
                 try
                 {
                     PlanarFrameGroup grp = e.Group;
+                    if (_trace != null) _trace.Record(ScopeDataTraceSite.FrameIn, grp.FirstSampleIndex, grp.SampleCount,
+                        grp.SampleIndexEstimated ? 1 : 0);
                     if (grp.SampleIndexEstimated) Volatile.Write(ref _sessionIndexEstimated, true);
                     if (_sessionIndexEstimated) _store.MarkSampleIndexEstimated();
                     if (!ValidChannelIds(grp.ChannelIds, PlaneCount))
                     {
+                        if (_trace != null) _trace.Record(ScopeDataTraceSite.RejectIds, grp.FirstSampleIndex, grp.SampleCount, PlaneCount);
                         Interlocked.Increment(ref _rejectedFrames);
                         return;
                     }
                     if (!HaveSharedClock(grp.ChannelIds))
                     {
+                        if (_trace != null) _trace.Record(ScopeDataTraceSite.RejectClock, grp.FirstSampleIndex, grp.SampleCount, PlaneCount);
                         Interlocked.Increment(ref _clockDomainRejectedFrames);
                         Interlocked.Increment(ref _rejectedFrames);
                         return;
@@ -347,6 +368,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                         {
                             if (!string.Equals(_channelIdsByPlane[p], grp.ChannelIds[p], StringComparison.OrdinalIgnoreCase))
                             {
+                                if (_trace != null) _trace.Record(ScopeDataTraceSite.RejectOrder, grp.FirstSampleIndex, grp.SampleCount, p);
                                 Interlocked.Increment(ref _rejectedFrames);
                                 return;
                             }
@@ -357,20 +379,32 @@ namespace Enf.OcsFFT.Core.Acquisition
                         // The first write exception is already captured. A
                         // poisoned store cannot recover without a new clock;
                         // reject later frames instead of repeatedly throwing.
+                        if (_trace != null) _trace.Record(ScopeDataTraceSite.RejectStoreFault, grp.FirstSampleIndex, grp.SampleCount, 0);
                         Interlocked.Increment(ref _rejectedFrames);
                         return;
                     }
+                    long previousPublished = _trace != null && _store.IsSeeded ? _store.PublishedG : -1L;
                     bool appended = _normalizeIntegerWidth && grp.Format == SampleCodeFormat.Int8
                         ? _store.AppendNormalizedByteFrame(grp) : _store.AppendFrameGroup(grp);
                     if (!appended)
                     {
+                        if (_trace != null) _trace.Record(ScopeDataTraceSite.RejectAppend, grp.FirstSampleIndex, grp.SampleCount, (long)grp.Format);
                         Interlocked.Increment(ref _rejectedFrames);
                         return;
+                    }
+                    if (_trace != null)
+                    {
+                        _trace.Record(ScopeDataTraceSite.FrameAccepted, grp.FirstSampleIndex, grp.SampleCount, _store.PublishedG);
+                        if (previousPublished >= 0 && grp.FirstSampleIndex > previousPublished)
+                            _trace.Record(ScopeDataTraceSite.GapObserved, previousPublished, grp.FirstSampleIndex,
+                                grp.SampleIndexEstimated ? 1 : 0);
                     }
                     if (_channelIdsByPlane == null) _channelIdsByPlane = (string[])grp.ChannelIds.Clone();
                     long totalSamples = (long)grp.SampleCount * _store.ChannelCount;
                     Interlocked.Add(ref _ingestedSamplesTotal, totalSamples);
-                    Interlocked.Increment(ref _ingestedFrames);
+                    long ingested = Interlocked.Increment(ref _ingestedFrames);
+                    if (_trace != null && (ingested & 63L) == 1L)
+                        _trace.Record(ScopeDataTraceSite.StoreFrontierSampled64, _store.FirstValidG, _store.PublishedG, ingested);
                     if (_losslessRecorders != null && grp.SampleCount > 0)
                     {
                         ForwardToLosslessRecorders(_losslessRecorders, grp);
@@ -384,6 +418,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                             for (int p = 0; p < PlaneCount; p++)
                             {
                                 if (_recorderChannelByPlane != null && _recorderChannelByPlane[p] < 0) continue;
+                                if (_trace != null) _trace.Record(ScopeDataTraceSite.RecorderRejected, grp.FirstSampleIndex, grp.SampleCount, p);
                                 Interlocked.Increment(ref _recorderUnindexedChunks);
                                 Interlocked.Increment(ref _recorderRejectedChunks);
                             }
@@ -394,6 +429,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                 }
                 catch (Exception ex)
                 {
+                    if (_trace != null) _trace.Record(ScopeDataTraceSite.IngestException, e.Group.FirstSampleIndex, e.Group.SampleCount, 0);
                     Volatile.Write(ref _lastFault, ex);
                     Interlocked.Increment(ref _faultCount);
                     lock (_frameWaitGate) { Monitor.PulseAll(_frameWaitGate); }
@@ -490,7 +526,11 @@ namespace Enf.OcsFFT.Core.Acquisition
                 }
                 else
                     throw new InvalidOperationException("Recorder source plane is unavailable.");
-                if (!accepted) Interlocked.Increment(ref _recorderRejectedChunks);
+                if (!accepted)
+                {
+                    if (_trace != null) _trace.Record(ScopeDataTraceSite.RecorderRejected, grp.FirstSampleIndex, grp.SampleCount, p);
+                    Interlocked.Increment(ref _recorderRejectedChunks);
+                }
             }
         }
 
@@ -526,6 +566,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                 _losslessRecorders = null;
                 _losslessScratch = null;
             }
+            if (_trace != null) _trace.Dispose();
         }
 
     }

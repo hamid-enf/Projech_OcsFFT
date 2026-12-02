@@ -97,6 +97,8 @@ namespace Enf.OcsFFT.Core.Acquisition
             // Preserve the -1 sentinel even if the store seeded since the
             // source was created: the store must detect a missed prefix.
             long start = initial.IsSeeded ? commonCursor.Value : -1L;
+            if (session.Trace != null) session.Trace.Record(ScopeDataTraceSite.AdvancedStart, start, pre, post);
+            int traceStepCounter = 0;
             if (diagnostics != null)
             {
                 diagnostics.InitialCursorG = start;
@@ -117,6 +119,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                     if (cancel != null && cancel())
                     {
                         if (diagnostics != null) diagnostics.Outcome = "cancelled";
+                        if (session.Trace != null) session.Trace.Record(ScopeDataTraceSite.AdvancedCancel, scanner.CursorG, scanner.Examined, 0);
                         return null;
                     }
                     RequireGeneration(session, initial.Generation);
@@ -145,6 +148,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                             diagnostics.HasKnownLag = scanner.DiagnosticHasKnownLag;
                         }
                     }
+                    if (session.Trace != null && (traceStepCounter++ & 63) == 0)
+                        session.Trace.Record(ScopeDataTraceSite.AdvancedStepSampled64, scanner.CursorG, scanner.Examined, (long)step);
                     for (int p = 0; p < sources.Length; p++)
                         RequireSourceHealthy(sources[p], expectedRate, commonEpoch.Value, commonClock);
                     RequireGeneration(session, initial.Generation);
@@ -154,11 +159,13 @@ namespace Enf.OcsFFT.Core.Acquisition
                     if (cancel != null && cancel())
                     {
                         if (diagnostics != null) diagnostics.Outcome = "cancelled";
+                        if (session.Trace != null) session.Trace.Record(ScopeDataTraceSite.AdvancedCancel, scanner.CursorG, scanner.Examined, 0);
                         return null;
                     }
                     if (step == PlanarAdvancedTriggerStep.Captured)
                     {
                         if (diagnostics != null) diagnostics.Outcome = "captured";
+                        if (session.Trace != null) session.Trace.Record(ScopeDataTraceSite.AdvancedCapture, scanner.CursorG, scanner.Examined, 0);
                         return scanner.Capture;
                     }
                     if (step == PlanarAdvancedTriggerStep.WaitingForPost || scanner.Examined == before)
@@ -167,6 +174,8 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
             catch
             {
+                if (session.Trace != null) session.Trace.Record(ScopeDataTraceSite.AdvancedException,
+                    scanner != null ? scanner.CursorG : -1L, scanner != null ? scanner.Examined : 0L, 0);
                 if (diagnostics != null) diagnostics.Outcome = "fault";
                 throw;
             }

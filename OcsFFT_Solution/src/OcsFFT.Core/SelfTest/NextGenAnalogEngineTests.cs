@@ -169,6 +169,7 @@ namespace Enf.OcsFFT.Core
             CheckLargeGapRange();
             CheckGapCapacity();
             CheckGapSnapshotPublication();
+            CheckScopeDataTrace();
             CheckMeasurementHonesty();
             CheckPlanarMeasurementBoundaries();
             CheckProcessedMeasurementAvailability();
@@ -6252,6 +6253,75 @@ namespace Enf.OcsFFT.Core
             bool ok = aggregate.HasGap && aggregate.ValidCount == 64 && aggregate.SumRaw == -64000
                 && hole.HasGap && !hole.HasValid && hole.ValidCount == 0;
             SelfTestHost.Check(ok, "aggregate skips a large gap without scanning absent pyramid buckets");
+        }
+
+        private sealed class FaultingTraceSource : IScopeDataTraceSource
+        {
+            public void SampleScopeDataTrace(ScopeDataTrace trace) { throw new InvalidOperationException("test sampler fault"); }
+        }
+
+        private static void CheckScopeDataTrace()
+        {
+            var trace = ScopeDataTrace.CreateForTest();
+            var other = ScopeDataTrace.CreateForTest();
+            var workers = new Thread[4];
+            for (int t = 0; t < workers.Length; t++)
+            {
+                workers[t] = new Thread(delegate()
+                {
+                    for (int i = 0; i < 5000; i++) trace.Record(ScopeDataTraceSite.FrameIn, i, 1, 0);
+                });
+                workers[t].Start();
+            }
+            foreach (var worker in workers) worker.Join();
+            trace.Record(ScopeDataTraceSite.GapObserved, 12, 16, 0);
+            string before = trace.Snapshot("periodic");
+            bool ok = trace.Id != other.Id && before.Contains("FrameIn=20000,")
+                && before.Contains("GapObserved=1,") && before.Contains(",12,16,0")
+                && other.Snapshot("periodic").Contains("FrameIn=0,-1,0,0,0")
+                && before.Contains("snapshot=non_atomic");
+            trace.Dispose();
+            trace.Record(ScopeDataTraceSite.FrameIn, 1, 1, 1);
+            ok &= trace.Snapshot("end").Contains("FrameIn=20000,");
+            trace.Dispose(); other.Dispose();
+            SelfTestHost.Check(ok, "scope trace counters are bounded, concurrent, isolated per session and stop accepting records on dispose");
+
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null,
+                new[] { "CH1", "CH2" });
+            try
+            {
+                bool enabled = string.Equals(Environment.GetEnvironmentVariable(ScopeDataTrace.EnvironmentVariable), "1", StringComparison.Ordinal);
+                bool wiring = enabled == (session.Trace != null);
+                var frame = Frame(0, 4, 1000); frame.ChannelIds = new[] { "CH1", "CH2" }; device.Emit(frame);
+                frame = Frame(8, 4, 1000); frame.ChannelIds = new[] { "CH1", "CH2" }; device.Emit(frame);
+                var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+                var b = new PlanarChannelStreamSource(session, device, 1, "CH2", 1000);
+                var reader = new PlanarSynchronizedReader(session, new[] { a, b }, 1000);
+                reader.Read(8);
+                session.MeasurePlane(0, 0.01, new ScopeChannel());
+                frame.ChannelIds = new[] { "bad", "CH2" }; device.Emit(frame);
+                if (enabled && session.Trace != null)
+                {
+                    string report = session.Trace.Snapshot("periodic");
+                    wiring &= report.Contains("FrameIn=3,") && report.Contains("FrameAccepted=2,")
+                        && report.Contains("GapObserved=1,") && report.Contains("RejectOrder=1,")
+                        && report.Contains("SyncRead=1,") && report.Contains("MeasurePlane0=1,");
+                }
+                SelfTestHost.Check(wiring, "scope trace opt-in wires ingress, gap, rejection, synchronized read and per-plane measurement");
+            }
+            finally { session.Dispose(); device.Dispose(); }
+
+            if (string.Equals(Environment.GetEnvironmentVariable(ScopeDataTrace.EnvironmentVariable), "1", StringComparison.Ordinal))
+            {
+                var faulting = ScopeDataTrace.TryCreateFromEnvironment(new FaultingTraceSource());
+                bool isolated = faulting != null && SpinWait.SpinUntil(delegate
+                {
+                    return !faulting.Snapshot("periodic").Contains("DeviceSampleException=0,");
+                }, 3000);
+                if (faulting != null) faulting.Dispose();
+                SelfTestHost.Check(isolated, "scope trace timer isolates and records optional sampler exceptions");
+            }
         }
 
         private static void CheckGapSnapshotPublication()
