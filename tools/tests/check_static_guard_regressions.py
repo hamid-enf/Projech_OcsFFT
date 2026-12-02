@@ -291,3 +291,45 @@ for name, text, old, new in [
     variants[name] = text.replace(old, new, 1)
     assert not direct_group_wiring(variants['tracker'], variants['log'], variants['ui'], variants['export']), old
 print('PASS direct processing groups, unknown grids, finite counts and preview seam mutation controls')
+
+# STFT unit/seam/generation wiring: a tripwire, not a UI or race oracle.
+stft = (root / 'OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarStftTap.cs').read_text(encoding='utf-8-sig')
+spectrogram = (root / 'OcsFFT_Solution/src/OcsFFT.App/Views/SpectrogramWindow.xaml.cs').read_text(encoding='utf-8-sig')
+hub = (root / 'OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs').read_text(encoding='utf-8-sig')
+
+def stft_wiring(tap, view, hub_text):
+    try:
+        drain = view.split('private void DrainPlanarChannelToStft(', 1)[1].split('private void FeedStreamerFastForward(', 1)[0]
+        read = tap.split('bool requireGeneration, out PlanarStftReadResult result)', 1)[1].split('public static long RawSpanForOutputSamples', 1)[0]
+        return ('(requireGeneration || expectedGeneration != 0L)' in read
+            and 'DiscardedRawSamples = (gapEnd || rateEnd) ? avail : 0L' in read and 'RateBoundaryReached = crossedRateInTail' in read
+            and 'commitEnd = hitGapAtEnd ? postGapNextG : hitRateAtEnd ? endLimit : readEnd' in read
+            and read.count('IsSnapshotRangeStillRetained(') >= 3
+            and 'expectedSampleRateHz, expectedGeneration, dest, true, out result' in hub_text
+            and 'cursor = r.ReadStartG;' in drain and 'cursor = r.NextG;' in drain
+            and 'cursor + r.Copied' not in drain
+            and 'PlanarStftTap.RawSpanForOutputSamples(tailWindow, rawPerOutput)' in drain
+            and 'remaining > tailWindowRaw' in drain and 'if (r.RateBoundaryReached)' in drain
+            and 'PlanarStftTap.RawSpanForOutputSamples(prefillSamples, pHead.RawSamplesPerOutput)' in view)
+    except IndexError:
+        return False
+
+assert stft_wiring(stft, spectrogram, hub)
+for old, new in [
+    ('(requireGeneration || expectedGeneration != 0L)', '(expectedGeneration != 0L)'),
+    ('DiscardedRawSamples = (gapEnd || rateEnd) ? avail : 0L', 'DiscardedRawSamples = 0'),
+    ('RateBoundaryReached = crossedRateInTail', 'RateBoundaryReached = false'),
+    ('commitEnd = hitGapAtEnd ? postGapNextG : hitRateAtEnd ? endLimit : readEnd', 'commitEnd = readEnd'),
+]:
+    assert old in stft and not stft_wiring(stft.replace(old, new, 1), spectrogram, hub), old
+for old, new in [
+    ('cursor = r.ReadStartG;', 'cursor += r.SkippedFromOldest;'),
+    ('cursor = r.NextG;', 'cursor += r.Copied;'),
+    ('remaining > tailWindowRaw', 'remaining > tailWindow'),
+    ('if (r.RateBoundaryReached)', 'if (false)'),
+    ('PlanarStftTap.RawSpanForOutputSamples(prefillSamples, pHead.RawSamplesPerOutput)', 'prefillSamples'),
+]:
+    assert old in spectrogram and not stft_wiring(stft, spectrogram.replace(old, new, 1), hub), old
+old = 'expectedSampleRateHz, expectedGeneration, dest, true, out result'
+assert old in hub and not stft_wiring(stft, spectrogram, hub.replace(old, 'expectedSampleRateHz, expectedGeneration, dest, false, out result', 1))
+print('PASS STFT raw/output, seam, strict generation and UI sizing structural mutation controls')

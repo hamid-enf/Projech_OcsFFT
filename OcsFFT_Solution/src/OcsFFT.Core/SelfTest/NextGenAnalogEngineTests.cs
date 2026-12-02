@@ -34,6 +34,9 @@ namespace Enf.OcsFFT.Core
             CheckSynchronizedChannelAlignedSkip();
             CheckPlanarFftTapContiguousConditionedAndGapSafe();
             CheckPlanarStftTapContiguousGapsRateBreaksAndWrapLag();
+            CheckStftPartialRateBoundaryProgress();
+            CheckStftRetentionAndSeamAccounting();
+            CheckStftBoundaryValidationInterleavings();
             CheckPlanarTapFrontEndInputRate();
             CheckStftBudgetedFeedFramesZeroAllocParity();
             CheckM6PyramidCompletenessAndContinuousTailCopy();
@@ -5453,6 +5456,171 @@ namespace Enf.OcsFFT.Core
 
                 SelfTestHost.Check(ok1 && ok2 && ok3 && ok4,
                     "Option B PlanarStftTap streams contiguous conditioned slices, gap boundaries, rate-break clamps, and wrap-lag accounting directly from planar storage");
+            }
+        }
+
+        private static void CheckStftPartialRateBoundaryProgress()
+        {
+            foreach (AcquireMode mode in new[] { AcquireMode.Sample, AcquireMode.PeakDetect,
+                AcquireMode.HighRes, AcquireMode.Envelope })
+            {
+                var device = new FrameTestDevice();
+                var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+                try
+                {
+                    var channel = new ScopeChannel(); channel.Configure(1, ChannelCoupling.DC, false, false);
+                    var tap = new PlanarStftTap(session, new[] { channel }, 1); tap.SetAcquisitionProcessing(mode, 3, 2);
+                    int group = (int)PlanarConditioningTracker.RawSamplesPerProcessingGroup(mode, 3);
+                    Action<long, int, double> append = delegate(long first, int n, double rate)
+                    {
+                        var data = new short[n]; for (int i = 0; i < n; i++) data[i] = (short)(first + i + 1);
+                        device.Emit(new PlanarFrameGroup { FirstSampleIndex = first, SampleCount = n, SampleRateHz = rate,
+                            Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                            LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { data } });
+                    };
+                    append(0, group + 1, 1200);
+                    PlanarStftHeadInfo head; tap.TryGetHead(out head);
+                    var buffer = new double[20]; PlanarStftReadResult dry, frozen, first, second, newRate, onlyTail;
+                    double oldRate = PlanarConditioningTracker.EffectiveProcessedRateHz(1200, mode, 3);
+                    bool beforeAppend = tap.TryReadNew(0, group, oldRate, head.Generation, buffer, out dry);
+                    append(group + 1, 2 * group, 2400);
+                    bool frozenRead = tap.TryReadNewAtEnd(0, group, group + 1, oldRate, head.Generation, buffer, out frozen);
+                    bool a = tap.TryReadNew(0, 0, oldRate, head.Generation, buffer, out first);
+                    bool b = tap.TryReadNew(0, first.NextG, oldRate, head.Generation, buffer, out second);
+                    bool c = tap.TryReadNew(0, group + 1,
+                        PlanarConditioningTracker.EffectiveProcessedRateHz(2400, mode, 3), head.Generation, buffer, out newRate);
+                    bool tailRead = tap.TryReadNew(0, group, oldRate, head.Generation, buffer, out onlyTail);
+                    long rawSpacing = PlanarConditioningTracker.RawSamplesPerOutputSample(mode, 3);
+                    bool ok = head.RawSamplesPerOutput == rawSpacing
+                        && PlanarStftTap.RawSpanForOutputSamples(10, rawSpacing) == 10 * rawSpacing
+                        && beforeAppend && dry.NextG == group && dry.Copied == 0 && !dry.RateBoundaryReached
+                        && frozenRead && frozen.NextG == group + 1 && frozen.RateBoundaryReached && frozen.DiscardedRawSamples == 1
+                        && a && first.Copied > 0 && first.NextG == group + 1 && first.RateBoundaryReached
+                        && first.DiscardedRawSamples == 1 && first.GapMissing == 0
+                        && b && second.RateMismatch && second.NextG == group + 1
+                        && c && !newRate.RateMismatch && newRate.Copied > 0 && newRate.NextG == 3 * group + 1
+                        && tailRead && onlyTail.Copied == 0 && onlyTail.RateBoundaryReached
+                        && onlyTail.DiscardedRawSamples == 1 && onlyTail.NextG == group + 1;
+                    SelfTestHost.Check(ok, "STFT " + mode + " advances a partial old-rate group to the seam",
+                        "dry=" + dry.NextG + " frozen=" + frozen.NextG + " first=" + first.Copied + "/" + first.NextG
+                        + " second=" + second.Copied + "/" + second.NextG + " mismatch=" + second.RateMismatch);
+                }
+                finally { session.Dispose(); device.Dispose(); }
+            }
+        }
+
+        private static void CheckStftRetentionAndSeamAccounting()
+        {
+            bool overflow = PlanarStftTap.RawSpanForOutputSamples(long.MaxValue, 2) == long.MaxValue
+                && PlanarStftTap.RawSpanForOutputSamples(5, 3) == 15;
+            bool badSpan = false;
+            try { PlanarStftTap.RawSpanForOutputSamples(1, 0); } catch (ArgumentOutOfRangeException) { badSpan = true; }
+            SelfTestHost.Check(overflow && badSpan, "STFT output-to-raw sizing saturates and rejects invalid ratios");
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+            try
+            {
+                var channel = new ScopeChannel(); channel.Configure(1, ChannelCoupling.DC, false, false);
+                var tap = new PlanarStftTap(session, new[] { channel }, 1);
+                tap.SetAcquisitionProcessing(AcquireMode.Sample, 3, 1);
+                var map = new[] { ChannelLinearMap.Identity(16) };
+                Action<long, int> emit = delegate(long first, int n)
+                {
+                    var data = new short[n]; for (int i = 0; i < n; i++) data[i] = (short)((first + i) % 100);
+                    device.Emit(new PlanarFrameGroup { FirstSampleIndex = first, SampleCount = n, SampleRateHz = 1200,
+                        Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" }, LinearMaps = map, Int16Planes = new[] { data } });
+                };
+                emit(0, 65536); emit(65536, 65536); emit(131072, 103);
+                PlanarStftHeadInfo head; tap.TryGetHead(out head);
+                var buffer = new double[16]; PlanarStftReadResult partial, bounded, withData, alreadyPast;
+                long oldest = head.FirstValidG;
+                bool a = tap.TryReadNewAtEnd(0, 0, oldest + 1, 400, head.Generation, buffer, out partial);
+                bool b = tap.TryReadNewAtEnd(0, 0, oldest / 2, 400, head.Generation, buffer, out bounded);
+                bool c = tap.TryReadNewAtEnd(0, 0, oldest + 6, 400, head.Generation, buffer, out withData);
+                bool d = tap.TryReadNewAtEnd(0, oldest + 10, oldest + 5, 400, head.Generation, buffer, out alreadyPast);
+                long outputSkip = oldest / 3 + (oldest % 3 == 0 ? 0 : 1);
+                long boundedRaw = oldest / 2;
+                long boundedOut = boundedRaw / 3 + (boundedRaw % 3 == 0 ? 0 : 1);
+                bool ok = oldest > 0 && a && partial.Copied == 0 && partial.ReadStartG == oldest
+                    && partial.NextG == oldest && partial.SkippedRawSamples == oldest && partial.SkippedFromOldest == outputSkip
+                    && b && bounded.Copied == 0 && bounded.NextG == boundedRaw && bounded.ReadStartG == boundedRaw
+                    && bounded.SkippedRawSamples == boundedRaw && bounded.SkippedFromOldest == boundedOut
+                    && c && withData.Copied == 2 && withData.ReadStartG == oldest && withData.NextG == oldest + 6
+                    && withData.SkippedRawSamples == oldest && withData.SkippedFromOldest == outputSkip
+                    && d && alreadyPast.NextG == oldest + 10 && alreadyPast.SkippedRawSamples == 0
+                    && tap.TotalLagSamples == oldest * 2 + boundedRaw;
+                SelfTestHost.Check(ok, "STFT retained head distinguishes raw cursor from rounded output loss and respects frozen end",
+                    "oldest=" + oldest + " partial=" + partial.NextG + "/" + partial.SkippedFromOldest
+                    + " bounded=" + bounded.NextG + " copied=" + withData.Copied + " lag=" + tap.TotalLagSamples);
+            }
+            finally { session.Dispose(); device.Dispose(); }
+
+            foreach (AcquireMode mode in new[] { AcquireMode.Sample, AcquireMode.PeakDetect, AcquireMode.HighRes, AcquireMode.Envelope })
+            {
+                device = new FrameTestDevice();
+                session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+                try
+                {
+                    var channel = new ScopeChannel(); channel.Configure(1, ChannelCoupling.DC, false, false);
+                    var tap = new PlanarStftTap(session, new[] { channel }, 1); tap.SetAcquisitionProcessing(mode, 3, 2);
+                    int group = (int)PlanarConditioningTracker.RawSamplesPerProcessingGroup(mode, 3);
+                    Action<long, int, double> emit = delegate(long first, int n, double hz)
+                    {
+                        var data = new short[n];
+                        device.Emit(new PlanarFrameGroup { FirstSampleIndex = first, SampleCount = n, SampleRateHz = hz,
+                            Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                            LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { data } });
+                    };
+                    emit(0, group + 1, 1200); emit(group + 3, 2 * group, 2400);
+                    var buffer = new double[20]; PlanarStftReadResult r, tail, next;
+                    double oldRate = PlanarConditioningTracker.EffectiveProcessedRateHz(1200, mode, 3);
+                    bool a = tap.TryReadNew(0, 0, oldRate, 0, buffer, out r);
+                    bool b = tap.TryReadNew(0, group, oldRate, 0, buffer, out tail);
+                    bool c = tap.TryReadNew(0, r.NextG, oldRate, 0, buffer, out next);
+                    bool ok = a && r.Copied > 0 && r.GapMissing == 1 && r.DiscardedRawSamples == 1
+                        && r.RateBoundaryReached && r.NextG == group + 3
+                        && b && tail.Copied == 0 && tail.GapMissing == 1 && tail.DiscardedRawSamples == 1
+                        && tail.NextG == group + 3 && tail.RateBoundaryReached
+                        && c && next.RateMismatch && next.NextG == group + 3;
+                    SelfTestHost.Check(ok, "STFT " + mode + " reports distinct raw tail, physical gap and rate seam",
+                        "copy=" + r.Copied + " gap=" + r.GapMissing + " tail=" + r.DiscardedRawSamples + " next=" + r.NextG);
+                }
+                finally { session.Dispose(); device.Dispose(); }
+            }
+        }
+
+        private static void CheckStftBoundaryValidationInterleavings()
+        {
+            foreach (string scenario in new[] { "copied", "rate-tail", "gap-tail", "inside-gap" })
+            {
+                var device = new FrameTestDevice();
+                var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+                try
+                {
+                    var channel = new ScopeChannel(); channel.Configure(1, ChannelCoupling.DC, false, false);
+                    var tap = new PlanarStftTap(session, new[] { channel }, 1);
+                    tap.SetAcquisitionProcessing(AcquireMode.Sample, 3, 1);
+                    Action<long, int, double> emit = delegate(long start, int n, double rate)
+                    {
+                        device.Emit(new PlanarFrameGroup { FirstSampleIndex = start, SampleCount = n, SampleRateHz = rate,
+                            Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                            LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { new short[n] } });
+                    };
+                    emit(0, 4, 1200);
+                    if (scenario == "rate-tail" || scenario == "copied") emit(4, 6, 2400);
+                    else emit(7, 6, 1200);
+                    PlanarStftHeadInfo head; tap.TryGetHead(out head);
+                    bool injected = false;
+                    tap.TestBeforeReadValidation = delegate { tap.TestBeforeReadValidation = null; injected = true; session.Store.Reset(true); };
+                    long cursor = scenario == "copied" ? 0 : scenario == "inside-gap" ? 4 : 3;
+                    PlanarStftReadResult result;
+                    bool read = tap.TryReadNewAtEnd(0, cursor, -1L, 400, head.Generation, new double[16], true, out result);
+                    bool ok = injected && !read && result.RateMismatch && result.Generation != head.Generation
+                        && tap.TotalLagSamples == 0;
+                    SelfTestHost.Check(ok, "STFT rejects reset during " + scenario + " before publishing cursor",
+                        "injected=" + injected + " read=" + read + " mismatch=" + result.RateMismatch);
+                }
+                finally { session.Dispose(); device.Dispose(); }
             }
         }
 

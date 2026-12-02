@@ -1314,7 +1314,7 @@ namespace Enf.OcsFFT.App.Services
             PlanarStftTap tap = AcquireActivePlanarStftTap(owner);
             if (tap == null) return false;
             if (!tap.TryReadNewAtEnd(channel, fromG, maxEndExclusiveG,
-                expectedSampleRateHz, expectedGeneration, dest, out result))
+                expectedSampleRateHz, expectedGeneration, dest, true, out result))
                 return false;
             return object.ReferenceEquals(Current, owner);
         }

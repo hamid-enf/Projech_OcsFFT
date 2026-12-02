@@ -870,7 +870,8 @@ namespace Enf.OcsFFT.App.Views
             {
                 _liveUsesPlanar = true;
                 _livePlanarGeneration = pHead.Generation;
-                long startG = pHead.PublishedG > prefillSamples ? (pHead.PublishedG - prefillSamples) : pHead.FirstValidG;
+                long prefillRaw = PlanarStftTap.RawSpanForOutputSamples(prefillSamples, pHead.RawSamplesPerOutput);
+                long startG = pHead.PublishedG > prefillRaw ? (pHead.PublishedG - prefillRaw) : pHead.FirstValidG;
                 if (startG < pHead.FirstValidG) startG = pHead.FirstValidG;
                 _liveReadPosition = startG;
                 _liveGapFed = startG;
@@ -1108,7 +1109,7 @@ namespace Enf.OcsFFT.App.Views
                     if (_liveRows.Count == 0 && streamer.FftSize > 0)
                     {
                         long avail = Math.Max(0L, pHead.PublishedG - pHead.FirstValidG);
-                        long have = Math.Min(avail, streamer.FftSize);
+                        long have = Math.Min(avail / pHead.RawSamplesPerOutput, streamer.FftSize);
                         if (have > 0 && have < streamer.FftSize)
                         {
                             HintText.Text = "Warming up first STFT window: "
@@ -1150,6 +1151,7 @@ namespace Enf.OcsFFT.App.Views
             int session = _liveSession;
             double liveFsSnap = _liveFs;
             long expectedPlanarGen = _livePlanarGeneration;
+            long planarRawPerOutput = havePlanarHead ? pHead.RawSamplesPerOutput : 1L;
             long planarTargetG = havePlanarHead ? pHead.PublishedG : -1L;
             Enf.OcsFFT.App.Services.ScopeTapRunHeader expectedHeader = header;
             _liveBusy = true;
@@ -1168,7 +1170,7 @@ namespace Enf.OcsFFT.App.Views
                         if (needCh1)
                         {
                             DrainPlanarChannelToStft(expectedHeader, primaryCh, 0, liveFsSnap, expectedPlanarGen,
-                                planarTargetG, streamer, buffer, session, ref cursor, ref budgetLeft,
+                                planarTargetG, planarRawPerOutput, streamer, buffer, session, ref cursor, ref budgetLeft,
                                 ref droppedTotal, true, ref planarRateChanged, ch1Batches);
                             gapFed = cursor;
                         }
@@ -1176,7 +1178,7 @@ namespace Enf.OcsFFT.App.Views
                         {
                             int budgetLeft2 = _liveCapacity;
                             DrainPlanarChannelToStft(expectedHeader, 1, 1, liveFsSnap, expectedPlanarGen,
-                                planarTargetG, streamer2, buffer2, session, ref cursor2, ref budgetLeft2,
+                                planarTargetG, planarRawPerOutput, streamer2, buffer2, session, ref cursor2, ref budgetLeft2,
                                 ref droppedTotal, false, ref planarRateChanged, ch2Batches);
                             gapFed2 = cursor2;
                         }
@@ -1184,7 +1186,7 @@ namespace Enf.OcsFFT.App.Views
                         {
                             int budgetLeft3 = _liveCapacity;
                             DrainPlanarChannelToStft(expectedHeader, 2, 2, liveFsSnap, expectedPlanarGen,
-                                planarTargetG, streamer3, buffer3, session, ref cursor3, ref budgetLeft3,
+                                planarTargetG, planarRawPerOutput, streamer3, buffer3, session, ref cursor3, ref budgetLeft3,
                                 ref droppedTotal, false, ref planarRateChanged, ch3Batches);
                             gapFed3 = cursor3;
                         }
@@ -1321,6 +1323,7 @@ namespace Enf.OcsFFT.App.Views
             double expectedFs,
             long expectedGen,
             long maxEndExclusiveG,
+            long rawPerOutput,
             StftStreamer streamer,
             double[] buffer,
             int session,
@@ -1332,6 +1335,7 @@ namespace Enf.OcsFFT.App.Views
             System.Collections.Generic.List<LiveRowBatch> outBatches)
         {
             long tailWindow = (long)streamer.FftSize + (long)_liveCapacity * streamer.Hop;
+            long tailWindowRaw = PlanarStftTap.RawSpanForOutputSamples(tailWindow, rawPerOutput);
             while (true)
             {
                 if (session != _liveSession) return;
@@ -1348,21 +1352,24 @@ namespace Enf.OcsFFT.App.Views
                     rateChanged = true;
                     break;
                 }
+                long previousCursor = cursor;
                 if (r.SkippedFromOldest > 0)
                 {
-                    cursor += r.SkippedFromOldest;
+                    // cursor is raw G; SkippedFromOldest is an output-grid
+                    // count. The tap reports the actual post-eviction raw
+                    // position separately, including for empty reads.
+                    cursor = r.ReadStartG;
                     if (countDrops) droppedTotal += r.SkippedFromOldest;
                     long remAfterSkip = maxEndExclusiveG >= 0L ? (maxEndExclusiveG - cursor) : 0L;
-                    if (remAfterSkip > tailWindow)
+                    if (remAfterSkip > tailWindowRaw)
                         streamer.SkipGap(r.SkippedFromOldest);
                     else
                         CollectLiveHole(chartIdx, streamer, r.SkippedFromOldest, _liveCapacity, outBatches);
                 }
                 if (r.Copied > 0)
                 {
-                    long nextCursor = r.NextG > cursor ? r.NextG : (cursor + r.Copied);
-                    long remaining = maxEndExclusiveG >= 0L ? (maxEndExclusiveG - nextCursor) : 0L;
-                    if (remaining > tailWindow)
+                    long remaining = maxEndExclusiveG >= 0L ? (maxEndExclusiveG - r.NextG) : 0L;
+                    if (remaining > tailWindowRaw)
                     {
                         FeedStreamerFastForward(streamer, buffer, r.Copied, chartIdx);
                     }
@@ -1377,22 +1384,25 @@ namespace Enf.OcsFFT.App.Views
                             outBatches.Add(new LiveRowBatch(rows, feedStart, false, frameMax));
                         }
                     }
-                    cursor += r.Copied;
                 }
                 if (r.GapMissing > 0)
                 {
                     long remAfterGap = maxEndExclusiveG >= 0L ? (maxEndExclusiveG - r.NextG) : 0L;
-                    if (remAfterGap > tailWindow)
+                    if (remAfterGap > tailWindowRaw)
                         streamer.SkipGap(r.GapMissing);
                     else
                         CollectLiveHole(chartIdx, streamer, r.GapMissing, _liveCapacity, outBatches);
-                    cursor = r.NextG;
                 }
-                else if (r.Copied > 0)
+                cursor = r.NextG;
+                if (r.RateBoundaryReached)
                 {
-                    cursor = r.NextG;
+                    // All preceding data/gaps were fed at the old rate.
+                    // Never carry that STFT state into the new epoch.
+                    rateChanged = true;
+                    break;
                 }
-                if (r.Copied <= 0 && r.GapMissing <= 0 && r.SkippedFromOldest <= 0) break;
+                if (r.Copied <= 0 && r.GapMissing <= 0 && r.SkippedFromOldest <= 0
+                    && cursor <= previousCursor) break;
                 if (maxEndExclusiveG >= 0L && cursor >= maxEndExclusiveG) break;
                 PlanarStftHeadInfo headNow;
                 if (!Enf.OcsFFT.App.Services.ScopeTapHub.TryGetPlanarStftHead(expectedHeader, out headNow)

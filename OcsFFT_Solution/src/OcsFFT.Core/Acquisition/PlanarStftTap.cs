@@ -18,14 +18,26 @@ namespace Enf.OcsFFT.Core.Acquisition
         public long PublishedG;
         public double SampleRateHz;
         public long Generation;
+        /// <summary>Raw wire indices per acquired output sample.</summary>
+        public long RawSamplesPerOutput;
     }
 
     public struct PlanarStftReadResult
     {
         public int Copied;
         public long NextG;
+        // Counts of acquired output-grid positions, rounded up where a raw
+        // loss is not a whole output group. Not a raw cursor increment.
         public long SkippedFromOldest;
         public long GapMissing;
+        // Raw wire-grid metadata. ReadStartG is after eviction and before
+        // copied data / an intervening gap; NextG is the next raw cursor.
+        public long ReadStartG;
+        public long SkippedRawSamples;
+        public long DiscardedRawSamples;
+        // A known sample-rate boundary was reached. Feed Copied and any gap
+        // first, then retire/rebuild the rate-dependent STFT state.
+        public bool RateBoundaryReached;
         public double SampleRateHz;
         public long Generation;
         public bool RateMismatch;
@@ -47,6 +59,8 @@ namespace Enf.OcsFFT.Core.Acquisition
         private readonly long[] _lagSamplesTotal;
         private readonly double[][] _procRawScratch;
         private readonly double[][] _procOutScratch;
+        // Deterministic interleaving tests only; never set by production.
+        internal Action TestBeforeReadValidation;
         private volatile AcquireMode _acquireMode = AcquireMode.Sample;
         private volatile int _decimFactor = 1;
         private volatile int _avgCount = 1;
@@ -81,6 +95,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             _avgCount = a;
         }
 
+        // Raw samples evicted before reads, across planes (not output-grid samples).
         public long TotalLagSamples
         {
             get
@@ -113,7 +128,9 @@ namespace Enf.OcsFFT.Core.Acquisition
             if (!(rateHz > 0.0) || double.IsNaN(rateHz) || double.IsInfinity(rateHz))
                 return false;
 
-            double effRateHz = PlanarConditioningTracker.EffectiveProcessedRateHz(rateHz, _acquireMode, _decimFactor);
+            AcquireMode mode = _acquireMode;
+            int decim = _decimFactor;
+            double effRateHz = PlanarConditioningTracker.EffectiveProcessedRateHz(rateHz, mode, decim);
             if (!(effRateHz > 0.0) || double.IsNaN(effRateHz) || double.IsInfinity(effRateHz))
                 return false;
 
@@ -123,7 +140,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                 FirstValidG = snap.FirstValidG,
                 PublishedG = snap.PublishedG,
                 SampleRateHz = effRateHz,
-                Generation = snap.Generation
+                Generation = snap.Generation,
+                RawSamplesPerOutput = PlanarConditioningTracker.RawSamplesPerOutputSample(mode, decim)
             };
             return true;
         }
@@ -140,14 +158,38 @@ namespace Enf.OcsFFT.Core.Acquisition
                 expectedSampleRateHz, expectedGeneration, dest, out result);
         }
 
+        /// <summary>Bounded conversion from output-grid length to raw wire span.
+        /// This is geometry only; it does not prove continuity or clock identity.</summary>
+        public static long RawSpanForOutputSamples(long outputSamples, long rawPerOutput)
+        {
+            if (outputSamples < 0) throw new ArgumentOutOfRangeException("outputSamples");
+            if (rawPerOutput <= 0) throw new ArgumentOutOfRangeException("rawPerOutput");
+            return outputSamples > long.MaxValue / rawPerOutput ? long.MaxValue : outputSamples * rawPerOutput;
+        }
+
+        private static long CeilingOutputCount(long rawCount, long rawPerOutput)
+        {
+            return rawCount / rawPerOutput + (rawCount % rawPerOutput == 0 ? 0L : 1L);
+        }
+
+        // Compatibility overload: generation zero historically means no
+        // generation constraint. Call the explicit overload when zero is a
+        // real captured generation (the initial store generation).
         public bool TryReadNewAtEnd(
-            int scopeChannelIndex,
-            long fromG,
-            long maxEndExclusiveG,
-            double expectedSampleRateHz,
-            long expectedGeneration,
-            double[] dest,
+            int scopeChannelIndex, long fromG, long maxEndExclusiveG,
+            double expectedSampleRateHz, long expectedGeneration, double[] dest,
             out PlanarStftReadResult result)
+        {
+            return TryReadNewAtEnd(scopeChannelIndex, fromG, maxEndExclusiveG,
+                expectedSampleRateHz, expectedGeneration, dest, false, out result);
+        }
+
+        /// <summary>With requireGeneration=true, even generation zero is
+        /// enforced. The result's NextG and ReadStartG are raw wire indices.</summary>
+        public bool TryReadNewAtEnd(
+            int scopeChannelIndex, long fromG, long maxEndExclusiveG,
+            double expectedSampleRateHz, long expectedGeneration, double[] dest,
+            bool requireGeneration, out PlanarStftReadResult result)
         {
             result = default(PlanarStftReadResult);
             if (dest == null || dest.Length == 0 || _session.FaultCount > 0 || _session.Store.IsFaulted
@@ -165,12 +207,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                 for (int attempt = 0; attempt < MaxAttempts; attempt++)
                 {
                     PlanarStoreSnapshot boundary = store.CaptureSnapshot();
-                    if (!boundary.IsSeeded || boundary.PublishedG < boundary.FirstValidG)
-                    {
-                        result = default(PlanarStftReadResult);
-                        return false;
-                    }
-                    if (expectedGeneration != 0L && boundary.Generation != expectedGeneration)
+                    if ((requireGeneration || expectedGeneration != 0L) && boundary.Generation != expectedGeneration)
                     {
                         result = new PlanarStftReadResult
                         {
@@ -180,16 +217,22 @@ namespace Enf.OcsFFT.Core.Acquisition
                         };
                         return false;
                     }
+                    if (!boundary.IsSeeded || boundary.PublishedG < boundary.FirstValidG)
+                    {
+                        result = default(PlanarStftReadResult);
+                        return false;
+                    }
 
                     long effectiveEndG = (maxEndExclusiveG >= 0L && maxEndExclusiveG < boundary.PublishedG)
                         ? maxEndExclusiveG
                         : boundary.PublishedG;
                     long cursor = fromG < 0L ? 0L : fromG;
                     long skippedFromOldest = 0L;
-                    if (cursor < boundary.FirstValidG)
+                    if (cursor < boundary.FirstValidG && cursor < effectiveEndG)
                     {
-                        skippedFromOldest = boundary.FirstValidG - cursor;
-                        cursor = boundary.FirstValidG;
+                        long advance = Math.Min(boundary.FirstValidG, effectiveEndG);
+                        skippedFromOldest = advance - cursor;
+                        cursor = advance;
                     }
 
                     AcquireMode mode = _acquireMode;
@@ -216,8 +259,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                         return false;
                     }
                     long rawPerOut = PlanarConditioningTracker.RawSamplesPerOutputSample(mode, decim);
-                    bool needPair = mode == AcquireMode.PeakDetect || mode == AcquireMode.Envelope || mode == AcquireMode.HighRes;
-                    long alignStep = needPair ? 2L * Math.Max(1, decim) : Math.Max(1, decim);
+                    long alignStep = PlanarConditioningTracker.RawSamplesPerProcessingGroup(mode, decim);
+                    long skipOut = CeilingOutputCount(skippedFromOldest, rawPerOut);
 
                     if (cursor >= effectiveEndG)
                     {
@@ -226,8 +269,10 @@ namespace Enf.OcsFFT.Core.Acquisition
                         result = new PlanarStftReadResult
                         {
                             Copied = 0,
-                            NextG = effectiveEndG,
-                            SkippedFromOldest = skippedFromOldest,
+                            NextG = cursor,
+                            ReadStartG = cursor,
+                            SkippedRawSamples = skippedFromOldest,
+                            SkippedFromOldest = skipOut,
                             GapMissing = 0L,
                             SampleRateHz = effRateHz,
                             Generation = boundary.Generation
@@ -244,7 +289,9 @@ namespace Enf.OcsFFT.Core.Acquisition
                         {
                             Copied = 0,
                             NextG = cursor,
-                            SkippedFromOldest = skippedFromOldest,
+                            ReadStartG = cursor,
+                            SkippedRawSamples = skippedFromOldest,
+                            SkippedFromOldest = skipOut,
                             GapMissing = 0L,
                             SampleRateHz = effRateHz,
                             Generation = boundary.Generation,
@@ -261,15 +308,28 @@ namespace Enf.OcsFFT.Core.Acquisition
                         if (holeEnd > effectiveEndG) holeEnd = effectiveEndG;
                         if (nextRateBreakG < holeEnd) holeEnd = nextRateBreakG;
                         long rawMissing = holeEnd > cursor ? (holeEnd - cursor) : 0L;
-                        long gapOut = rawPerOut > 1L ? (rawMissing + rawPerOut - 1L) / rawPerOut : rawMissing;
+                        long gapOut = CeilingOutputCount(rawMissing, rawPerOut);
+                        if (holeEnd > cursor)
+                        {
+                            Action hook = TestBeforeReadValidation;
+                            if (hook != null) hook();
+                            if (!store.IsSnapshotRangeStillRetained(boundary, cursor, holeEnd - 1L))
+                            {
+                                result = new PlanarStftReadResult { RetryOrEvicted = true };
+                                continue;
+                            }
+                        }
                         if (skippedFromOldest > 0L)
                             Interlocked.Add(ref _lagSamplesTotal[plane], skippedFromOldest);
                         result = new PlanarStftReadResult
                         {
                             Copied = 0,
                             NextG = holeEnd,
-                            SkippedFromOldest = skippedFromOldest,
+                            ReadStartG = cursor,
+                            SkippedRawSamples = skippedFromOldest,
+                            SkippedFromOldest = skipOut,
                             GapMissing = gapOut,
+                            RateBoundaryReached = nextRateBreakG != long.MaxValue && holeEnd == nextRateBreakG,
                             SampleRateHz = effRateHz,
                             Generation = boundary.Generation
                         };
@@ -289,42 +349,44 @@ namespace Enf.OcsFFT.Core.Acquisition
                         if (holeEnd > endLimit)
                         {
                             long rawMissing = holeEnd - endLimit;
-                            postGapMissing = rawPerOut > 1L ? (rawMissing + rawPerOut - 1L) / rawPerOut : rawMissing;
+                            postGapMissing = CeilingOutputCount(rawMissing, rawPerOut);
                             postGapNextG = holeEnd;
                         }
                     }
 
                     long avail = endLimit - cursor;
                     bool fastPath = mode == AcquireMode.Sample && decim <= 1;
-                    if (avail <= 0L || (!fastPath && avail < alignStep && postGapMissing == 0L))
+                    bool rateAtLimit = nextRateBreakG != long.MaxValue && endLimit == nextRateBreakG;
+                    if (avail <= 0L || (!fastPath && avail < alignStep))
                     {
+                        // At an actual seam a partial group can never become
+                        // complete within this epoch. Retire it explicitly;
+                        // at a merely dry/frozen head retain it for retry.
+                        bool gapEnd = avail > 0 && postGapMissing > 0L;
+                        bool rateEnd = avail > 0 && rateAtLimit;
+                        long next = gapEnd ? postGapNextG : rateEnd ? endLimit : cursor;
+                        bool crossedRateInTail = (rateEnd || (gapEnd && postGapNextG == nextRateBreakG))
+                            && nextRateBreakG != long.MaxValue;
+                        if (next > cursor)
+                        {
+                            Action hook = TestBeforeReadValidation;
+                            if (hook != null) hook();
+                            if (!store.IsSnapshotRangeStillRetained(boundary, cursor, next - 1L))
+                            {
+                                result = new PlanarStftReadResult { RetryOrEvicted = true };
+                                continue;
+                            }
+                        }
                         if (skippedFromOldest > 0L)
                             Interlocked.Add(ref _lagSamplesTotal[plane], skippedFromOldest);
                         result = new PlanarStftReadResult
                         {
-                            Copied = 0,
-                            NextG = cursor,
-                            SkippedFromOldest = skippedFromOldest,
-                            GapMissing = 0L,
-                            SampleRateHz = effRateHz,
-                            Generation = boundary.Generation
-                        };
-                        return true;
-                    }
-
-                    if (!fastPath && avail < alignStep && postGapMissing > 0L)
-                    {
-                        // Trailing partial group directly before a wire gap is discarded cleanly.
-                        if (skippedFromOldest > 0L)
-                            Interlocked.Add(ref _lagSamplesTotal[plane], skippedFromOldest);
-                        result = new PlanarStftReadResult
-                        {
-                            Copied = 0,
-                            NextG = postGapNextG,
-                            SkippedFromOldest = skippedFromOldest,
-                            GapMissing = postGapMissing,
-                            SampleRateHz = effRateHz,
-                            Generation = boundary.Generation
+                            Copied = 0, NextG = next, ReadStartG = cursor,
+                            SkippedRawSamples = skippedFromOldest, SkippedFromOldest = skipOut,
+                            DiscardedRawSamples = (gapEnd || rateEnd) ? avail : 0L,
+                            RateBoundaryReached = crossedRateInTail,
+                            GapMissing = gapEnd ? postGapMissing : 0L,
+                            SampleRateHz = effRateHz, Generation = boundary.Generation
                         };
                         return true;
                     }
@@ -341,8 +403,16 @@ namespace Enf.OcsFFT.Core.Acquisition
                         rawCap = (rawCap / alignStep) * alignStep;
                         want = (int)rawCap;
                     }
+                    // A Peak/Envelope pair needs two output slots. Do not
+                    // issue a zero-length read or consume cursor/lag when the
+                    // caller's destination cannot hold one full group.
+                    if (want <= 0) return false;
                     long readEnd = cursor + want;
-                    bool hitGapAtEnd = (readEnd == endLimit || (!fastPath && endLimit - readEnd < alignStep)) && postGapMissing > 0L;
+                    bool reachedLimit = readEnd == endLimit || (!fastPath && endLimit - readEnd < alignStep);
+                    bool hitGapAtEnd = reachedLimit && postGapMissing > 0L;
+                    bool hitRateAtEnd = reachedLimit && rateAtLimit;
+                    bool crossedRate = hitRateAtEnd || (hitGapAtEnd && postGapNextG == nextRateBreakG
+                        && nextRateBreakG != long.MaxValue);
 
                     // The live ScopeChannel uses the post-decimation, pre-mode
                     // rate. Direct window conditioning below is a separate
@@ -390,7 +460,10 @@ namespace Enf.OcsFFT.Core.Acquisition
                             Array.Copy(outBuf, 0, dest, 0, copiedOut);
                     }
 
-                    if (!store.IsSnapshotRangeStillRetained(boundary, cursor, readEnd - 1L))
+                    Action beforeValidation = TestBeforeReadValidation;
+                    if (beforeValidation != null) beforeValidation();
+                    long commitEnd = hitGapAtEnd ? postGapNextG : hitRateAtEnd ? endLimit : readEnd;
+                    if (!store.IsSnapshotRangeStillRetained(boundary, cursor, commitEnd - 1L))
                     {
                         result = new PlanarStftReadResult { RetryOrEvicted = true };
                         continue;
@@ -412,12 +485,15 @@ namespace Enf.OcsFFT.Core.Acquisition
                     if (skippedFromOldest > 0L)
                         Interlocked.Add(ref _lagSamplesTotal[plane], skippedFromOldest);
 
-                    long skipOut = rawPerOut > 1L ? (skippedFromOldest + rawPerOut - 1L) / rawPerOut : skippedFromOldest;
                     result = new PlanarStftReadResult
                     {
                         Copied = copiedOut,
-                        NextG = hitGapAtEnd ? postGapNextG : readEnd,
+                        NextG = hitGapAtEnd ? postGapNextG : hitRateAtEnd ? endLimit : readEnd,
+                        ReadStartG = cursor,
+                        SkippedRawSamples = skippedFromOldest,
                         SkippedFromOldest = skipOut,
+                        DiscardedRawSamples = (hitGapAtEnd || hitRateAtEnd) ? endLimit - readEnd : 0L,
+                        RateBoundaryReached = crossedRate,
                         GapMissing = hitGapAtEnd ? postGapMissing : 0L,
                         SampleRateHz = effRateHz,
                         Generation = boundary.Generation,
