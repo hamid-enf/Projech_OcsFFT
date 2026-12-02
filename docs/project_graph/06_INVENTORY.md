@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (122 files, 152,851 lines)
+### OcsFFT.App (122 files, 153,031 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -51,7 +51,7 @@ here it is not tracked by git.
 | OcsFFT.App/MainWindow.xaml.cs | 1,989 | MainWindow |
 | OcsFFT.App/Robotics/RoboticsMesh3DBuilder.cs | 394 | RoboticsMesh3DBuilder |
 | OcsFFT.App/Robotics/WpfRobotRenderers.cs | 469 | CanvasRobot2DRenderer, Viewport3DRobotRenderer |
-| OcsFFT.App/SelfTest/NativeChartingTests.cs | 5,117 | NativeChartingTests |
+| OcsFFT.App/SelfTest/NativeChartingTests.cs | 5,184 | NativeChartingTests |
 | OcsFFT.App/Services/BoardSession.cs | 547 | BoardSession |
 | OcsFFT.App/Services/DspLabBridge.cs | 122 | DspLabBridge, DspLabStimulusPayload, FftWaveHandoffPayload |
 | OcsFFT.App/Services/FirewallGate.cs | 252 | FirewallGate |
@@ -114,10 +114,10 @@ here it is not tracked by git.
 | OcsFFT.App/Views/OscilloscopeWindow.QuickPhase.cs | 505 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.RawArchive.cs | 339 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.ScopeLogger.cs | 812 | OscilloscopeWindow |
-| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 31,768 | AveragingDecimator, OscilloscopeWindow, PlanarRecordEvidence |
+| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 31,852 | AveragingDecimator, OscilloscopeWindow, PlanarRecordEvidence |
 | OcsFFT.App/Views/PartsVaultWindow.xaml.cs | 733 | PartsVaultWindow |
 | OcsFFT.App/Views/PatternOutWindow.xaml.cs | 431 | PatternOutWindow |
-| OcsFFT.App/Views/PlanarFastMetricsFeed.cs | 203 | PlanarFastMetricsFeed |
+| OcsFFT.App/Views/PlanarFastMetricsFeed.cs | 232 | PlanarFastMetricsFeed |
 | OcsFFT.App/Views/PolyPhaseAnalyzerWindow.xaml.cs | 320 | PolyPhaseAnalyzerWindow |
 | OcsFFT.App/Views/PowerAnalyzerWindow.xaml.cs | 907 | PowerAnalyzerWindow |
 | OcsFFT.App/Views/PowerProfilerWindow.xaml.cs | 638 | PowerProfilerWindow |
@@ -138,11 +138,11 @@ here it is not tracked by git.
 | OcsFFT.App/Views/TestSequenceWindow.xaml.cs | 561 | TestSequenceWindow |
 | OcsFFT.App/Views/WelchPsdWindow.xaml.cs | 272 | WelchPsdWindow |
 
-### OcsFFT.App.Planar.Tests (2 files, 3,249 lines)
+### OcsFFT.App.Planar.Tests (2 files, 3,250 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
-| OcsFFT.App.Planar.Tests/Program.cs | 64 | Program |
+| OcsFFT.App.Planar.Tests/Program.cs | 65 | Program |
 | OcsFFT.App.Planar.Tests/ScopeRollingWindowIntegration.cs | 3,185 | ScopeRollingWindowIntegration |
 
 ### OcsFFT.Charting (18 files, 6,316 lines)
@@ -216,7 +216,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (615 files, 279,329 lines)
+### OcsFFT.Core (615 files, 279,582 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -225,8 +225,8 @@ here it is not tracked by git.
 | OcsFFT.Core/Acquisition/GapLedger.cs | 283 | GapInterval, GapLedger, GapLedgerSnapshot |
 | OcsFFT.Core/Acquisition/PlanarAcquisitionContracts.cs | 302 | ChannelLinearMap, IPlanarAcquisitionDevice, PlanarFrameEventArgs, PlanarFrameGroup, PlanarStoreSnapshot, SampleCodeFormat |
 | OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs | 2,969 | PlanarAcquisitionStore, PlanarCaptureWindowStatus, PyramidCompletenessReport, PyramidLevelHealth |
-| OcsFFT.Core/Acquisition/PlanarAdvancedTriggerRunner.cs | 122 | PlanarAdvancedTriggerRunner |
-| OcsFFT.Core/Acquisition/PlanarAdvancedTriggerScanner.cs | 210 | PlanarAdvancedTriggerCapture, PlanarAdvancedTriggerScanner, PlanarAdvancedTriggerStep |
+| OcsFFT.Core/Acquisition/PlanarAdvancedTriggerRunner.cs | 221 | PlanarAdvancedTriggerDiagnostics, PlanarAdvancedTriggerRunner |
+| OcsFFT.Core/Acquisition/PlanarAdvancedTriggerScanner.cs | 229 | PlanarAdvancedTriggerCapture, PlanarAdvancedTriggerScanner, PlanarAdvancedTriggerStep |
 | OcsFFT.Core/Acquisition/PlanarChannelStreamSource.cs | 340 | PlanarChannelStreamSource |
 | OcsFFT.Core/Acquisition/PlanarConditioningTracker.cs | 836 | PlanarConditioningTracker |
 | OcsFFT.Core/Acquisition/PlanarDisplayFrameBuilder.cs | 1,090 | FrameMode, PlanarDisplayFrameBuilder |
@@ -236,7 +236,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Acquisition/PlanarRollingProcessor.cs | 225 | PlanarProcessedBlock, PlanarRollingProcessor |
 | OcsFFT.Core/Acquisition/PlanarStftTap.cs | 689 | PlanarStftChannelEpoch, PlanarStftHeadInfo, PlanarStftReadResult, PlanarStftTap |
 | OcsFFT.Core/Acquisition/PlanarSynchronizedReader.cs | 303 | PlanarSynchronizedBlock, PlanarSynchronizedReader |
-| OcsFFT.Core/Acquisition/PlanarWindowMeasurements.cs | 714 | PlanarMeasurementSnapshot, PlanarWindowMeasurements |
+| OcsFFT.Core/Acquisition/PlanarWindowMeasurements.cs | 737 | PlanarMeasurementSnapshot, PlanarMeasurementUnavailableReason, PlanarWindowMeasurements |
 | OcsFFT.Core/Acquisition/SimdEnvelopePyramid.cs | 968 | PyramidAggregate, SimdEnvelopePyramid |
 | OcsFFT.Core/Acquisition/SyntheticCounterDevice.cs | 659 | SyntheticCounterDevice, SyntheticWaveformKind |
 | OcsFFT.Core/Analytics/AnalyticsModels.cs | 178 | AnalyticsHelpers, Diagnosis, IFaultModel, ModelCard, ModelMismatchException |
@@ -540,7 +540,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/MsoSidebandIntegrityTests.cs | 69 | MsoSidebandIntegrityTests |
 | OcsFFT.Core/SelfTest/MsoTapIntegrityTests.cs | 95 | MsoTapIntegrityTests |
 | OcsFFT.Core/SelfTest/MsoTimebaseIntegrityTests.cs | 384 | MsoTimebaseIntegrityTests |
-| OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | 7,811 | NextGenAnalogEngineTests |
+| OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | 7,923 | NextGenAnalogEngineTests |
 | OcsFFT.Core/SelfTest/NoiseFilterBatteryTests.cs | 152 | NoiseFilterBatteryTests |
 | OcsFFT.Core/SelfTest/NumericGuardContractTests.cs | 83 | NumericGuardContractTests |
 | OcsFFT.Core/SelfTest/PartsVaultTests.cs | 125 | PartsVaultTests |
@@ -951,7 +951,7 @@ Its documentation set:
 
 ## 4. Documentation
 
-456 files under `docs/`.
+457 files under `docs/`.
 
 ### ledgers
 

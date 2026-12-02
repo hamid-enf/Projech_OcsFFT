@@ -1,8 +1,43 @@
 using System;
+using System.Diagnostics;
 using Enf.OcsFFT.Core.Signals;
 
 namespace Enf.OcsFFT.Core.Acquisition
 {
+    /// <summary>Optional per-attempt observations. Read only after Capture
+    /// returns or throws; a caller must not share an instance across calls.
+    /// Lag is in software store indices, not proof of physical continuity.</summary>
+    public sealed class PlanarAdvancedTriggerDiagnostics
+    {
+        public long InitialCursorG { get; internal set; }
+        public long InitialPublishedG { get; internal set; }
+        public long InitialFirstValidG { get; internal set; }
+        public long RetentionSamples { get; internal set; }
+        public double FirstStepDelayMs { get; internal set; }
+        public double TotalMs { get; internal set; }
+        public double MaxStepMs { get; internal set; }
+        public long Steps { get; internal set; }
+        public long ReadCalls { get; internal set; }
+        public long Examined { get; internal set; }
+        public long LastReadCursorG { get; internal set; }
+        public long LastPublishedG { get; internal set; }
+        public long LastSkippedSamples { get; internal set; }
+        public long MaxKnownLagSamples { get; internal set; }
+        public bool HasKnownLag { get; internal set; }
+        public string Outcome { get; internal set; }
+
+        internal void Reset()
+        {
+            InitialCursorG = LastReadCursorG = -1;
+            InitialPublishedG = InitialFirstValidG = RetentionSamples = 0;
+            FirstStepDelayMs = -1;
+            TotalMs = MaxStepMs = 0;
+            Steps = ReadCalls = Examined = LastPublishedG = LastSkippedSamples = MaxKnownLagSamples = 0;
+            HasKnownLag = false;
+            Outcome = "initializing";
+        }
+    }
+
     /// <summary>
     /// Drives a planar advanced scanner without using per-channel Generate.
     /// Caller must have exclusive ownership of the supplied source cursors
@@ -19,6 +54,18 @@ namespace Enf.OcsFFT.Core.Acquisition
             IStreamTrigger trigger, int triggerPlane, int dataPlane,
             int pre, int post, double expectedRate, int blockSize, Func<bool> cancel)
         {
+            return Capture(session, sourcesByPlane, trigger, triggerPlane, dataPlane,
+                pre, post, expectedRate, blockSize, cancel, null);
+        }
+
+        public static PlanarAdvancedTriggerCapture Capture(
+            PlanarLiveSession session, PlanarChannelStreamSource[] sourcesByPlane,
+            IStreamTrigger trigger, int triggerPlane, int dataPlane,
+            int pre, int post, double expectedRate, int blockSize, Func<bool> cancel,
+            PlanarAdvancedTriggerDiagnostics diagnostics)
+        {
+            long started = diagnostics != null ? Stopwatch.GetTimestamp() : 0L;
+            if (diagnostics != null) diagnostics.Reset();
             if (session == null) throw new ArgumentNullException("session");
             if (sourcesByPlane == null || sourcesByPlane.Length != session.PlaneCount)
                 throw new ArgumentException("Exactly one source per planar channel is required.", "sourcesByPlane");
@@ -50,40 +97,87 @@ namespace Enf.OcsFFT.Core.Acquisition
             // Preserve the -1 sentinel even if the store seeded since the
             // source was created: the store must detect a missed prefix.
             long start = initial.IsSeeded ? commonCursor.Value : -1L;
-            var scanner = new PlanarAdvancedTriggerScanner(session, trigger, triggerPlane, dataPlane,
-                pre, post, expectedRate, start, blockSize);
+            if (diagnostics != null)
+            {
+                diagnostics.InitialCursorG = start;
+                diagnostics.InitialPublishedG = initial.PublishedG;
+                diagnostics.InitialFirstValidG = initial.FirstValidG;
+                diagnostics.RetentionSamples = session.Store.RetentionCapacitySamples;
+                diagnostics.Outcome = "scanning";
+            }
+            PlanarAdvancedTriggerScanner scanner = null;
             long waitFrames = 0;
             try
             {
+                scanner = new PlanarAdvancedTriggerScanner(session, trigger, triggerPlane, dataPlane,
+                    pre, post, expectedRate, start, blockSize);
                 RequireGeneration(session, initial.Generation);
                 while (true)
                 {
-                    if (cancel != null && cancel()) return null;
+                    if (cancel != null && cancel())
+                    {
+                        if (diagnostics != null) diagnostics.Outcome = "cancelled";
+                        return null;
+                    }
                     RequireGeneration(session, initial.Generation);
                     RequireIndexPolicy(session);
                     for (int p = 0; p < sources.Length; p++)
                         RequireSourceHealthy(sources[p], expectedRate, commonEpoch.Value, commonClock);
                     long before = scanner.Examined;
-                    PlanarAdvancedTriggerStep step = scanner.Step();
+                    PlanarAdvancedTriggerStep step;
+                    if (diagnostics == null) step = scanner.Step();
+                    else
+                    {
+                        long t0 = Stopwatch.GetTimestamp();
+                        if (diagnostics.Steps == 0) diagnostics.FirstStepDelayMs = Milliseconds(t0 - started);
+                        try { step = scanner.Step(); }
+                        finally
+                        {
+                            double ms = Milliseconds(Stopwatch.GetTimestamp() - t0);
+                            diagnostics.Steps++;
+                            if (ms > diagnostics.MaxStepMs) diagnostics.MaxStepMs = ms;
+                            diagnostics.ReadCalls = scanner.DiagnosticReadCalls;
+                            diagnostics.Examined = scanner.Examined;
+                            diagnostics.LastReadCursorG = scanner.DiagnosticLastReadCursor;
+                            diagnostics.LastPublishedG = scanner.DiagnosticLastPublished;
+                            diagnostics.LastSkippedSamples = scanner.DiagnosticLastSkipped;
+                            diagnostics.MaxKnownLagSamples = scanner.DiagnosticMaxKnownLag;
+                            diagnostics.HasKnownLag = scanner.DiagnosticHasKnownLag;
+                        }
+                    }
                     for (int p = 0; p < sources.Length; p++)
                         RequireSourceHealthy(sources[p], expectedRate, commonEpoch.Value, commonClock);
                     RequireGeneration(session, initial.Generation);
                     RequireIndexPolicy(session);
                     if (scanner.CursorG >= 0)
                         for (int p = 0; p < sources.Length; p++) sources[p].SyncCursorTo(scanner.CursorG);
-                    if (cancel != null && cancel()) return null;
-                    if (step == PlanarAdvancedTriggerStep.Captured) return scanner.Capture;
+                    if (cancel != null && cancel())
+                    {
+                        if (diagnostics != null) diagnostics.Outcome = "cancelled";
+                        return null;
+                    }
+                    if (step == PlanarAdvancedTriggerStep.Captured)
+                    {
+                        if (diagnostics != null) diagnostics.Outcome = "captured";
+                        return scanner.Capture;
+                    }
                     if (step == PlanarAdvancedTriggerStep.WaitingForPost || scanner.Examined == before)
                         session.WaitForNewFrame(ref waitFrames, 20);
                 }
             }
+            catch
+            {
+                if (diagnostics != null) diagnostics.Outcome = "fault";
+                throw;
+            }
             finally
             {
+                if (diagnostics != null) diagnostics.TotalMs = Milliseconds(Stopwatch.GetTimestamp() - started);
                 // Never use an old generation's index to advance a reset store.
                 // The caller must also ensure that no successor owns these
                 // cursors concurrently; the individual source locks do not
                 // make this multi-source update atomic.
-                if (scanner.CursorG >= 0 && session.Store.CaptureSnapshot().Generation == initial.Generation)
+                if (scanner != null && scanner.CursorG >= 0 && session.Store.CaptureSnapshot().Generation == initial.Generation)
                 {
                     bool sameEpoch = true;
                     for (int p = 0; p < sources.Length; p++)
@@ -92,6 +186,11 @@ namespace Enf.OcsFFT.Core.Acquisition
                         for (int p = 0; p < sources.Length; p++) sources[p].SyncCursorTo(scanner.CursorG);
                 }
             }
+        }
+
+        private static double Milliseconds(long ticks)
+        {
+            return 1000.0 * ticks / Stopwatch.Frequency;
         }
 
         private static void RequireGeneration(PlanarLiveSession session, long generation)

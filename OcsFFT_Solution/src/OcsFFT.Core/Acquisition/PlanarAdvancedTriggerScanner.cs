@@ -60,6 +60,14 @@ namespace Enf.OcsFFT.Core.Acquisition
         private bool _estimated, _failed;
 
         public long CursorG { get { return _cursor; } }
+        // Observations are taken from the same locked read as the samples;
+        // they do not require another store lock or imply physical continuity.
+        internal long DiagnosticReadCalls { get; private set; }
+        internal long DiagnosticLastReadCursor { get; private set; }
+        internal long DiagnosticLastPublished { get; private set; }
+        internal long DiagnosticLastSkipped { get; private set; }
+        internal long DiagnosticMaxKnownLag { get; private set; }
+        internal bool DiagnosticHasKnownLag { get; private set; }
         /// <summary>Number of trigger samples fed, including a pending or completed firing sample.</summary>
         public long Examined { get { return _triggerG >= 0 ? _triggerExamined : _examined; } }
         public PlanarAdvancedTriggerCapture Capture { get; private set; }
@@ -145,8 +153,19 @@ namespace Enf.OcsFFT.Core.Acquisition
                 int gaps;
                 bool overflow, holeCapped, estimated;
                 double rate;
+                long readCursor = _cursor;
                 int got = _session.Store.TryCopySynchronizedContiguousSegment(ref _cursor, _scratch, _blockSize,
                     out wireStart, out missing, out gaps, out overflow, out holeCapped, out rate, out estimated, out published);
+                DiagnosticReadCalls++;
+                DiagnosticLastReadCursor = readCursor;
+                DiagnosticLastPublished = published;
+                DiagnosticLastSkipped = missing;
+                if (readCursor >= 0 && published >= readCursor)
+                {
+                    long lag = published - readCursor;
+                    if (!DiagnosticHasKnownLag || lag > DiagnosticMaxKnownLag) DiagnosticMaxKnownLag = lag;
+                    DiagnosticHasKnownLag = true;
+                }
                 RequireUnchangedIngress();
                 if (overflow || missing > 0 || gaps > 0)
                 {

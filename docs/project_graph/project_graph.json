@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 900,
       "text_files": 890,
-      "lines": 496946,
+      "lines": 497380,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -142,26 +142,26 @@
     {
       "id": "tools",
       "label": "Verification tooling (Python + probes)",
-      "files": 1726,
-      "text_files": 1725,
-      "lines": 354199,
+      "files": 1730,
+      "text_files": 1729,
+      "lines": 354360,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "py",
-          "files": 1059
+          "files": 1060
         },
         {
           "ext": "cs",
-          "files": 417
+          "files": 418
         },
         {
           "ext": "md",
-          "files": 110
+          "files": 111
         },
         {
           "ext": "csproj",
-          "files": 64
+          "files": 65
         },
         {
           "ext": "template",
@@ -194,14 +194,14 @@
     {
       "id": "docs",
       "label": "Engineering documentation",
-      "files": 456,
-      "text_files": 439,
-      "lines": 119545,
+      "files": 457,
+      "text_files": 440,
+      "lines": 119573,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
           "ext": "md",
-          "files": 382
+          "files": 383
         },
         {
           "ext": "log",
@@ -230,7 +230,7 @@
       "label": "Continuous integration",
       "files": 1,
       "text_files": 1,
-      "lines": 322,
+      "lines": 326,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 122,
-        "cs_lines": 152851,
+        "cs_lines": 153031,
         "xaml_files": 53,
         "xaml_lines": 21526,
         "namespaces": [
@@ -629,7 +629,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
-            "lines": 5117,
+            "lines": 5184,
             "namespace": "Enf.OcsFFT.App",
             "public_types": [
               "NativeChartingTests"
@@ -1157,7 +1157,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 31768,
+            "lines": 31852,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "AveragingDecimator",
@@ -1183,7 +1183,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/PlanarFastMetricsFeed.cs",
-            "lines": 203,
+            "lines": 232,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "PlanarFastMetricsFeed"
@@ -2004,7 +2004,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 615,
-        "cs_lines": 279329,
+        "cs_lines": 279582,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2039,8 +2039,8 @@
           "Enf.OcsFFT.Core.Units"
         ],
         "public_type_counts": {
-          "class": 1762,
-          "enum": 164,
+          "class": 1763,
+          "enum": 165,
           "interface": 22,
           "struct": 42
         },
@@ -2097,15 +2097,16 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarAdvancedTriggerRunner.cs",
-            "lines": 122,
+            "lines": 221,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
+              "PlanarAdvancedTriggerDiagnostics",
               "PlanarAdvancedTriggerRunner"
             ]
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarAdvancedTriggerScanner.cs",
-            "lines": 210,
+            "lines": 229,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarAdvancedTriggerCapture",
@@ -2195,10 +2196,11 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarWindowMeasurements.cs",
-            "lines": 714,
+            "lines": 737,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarMeasurementSnapshot",
+              "PlanarMeasurementUnavailableReason",
               "PlanarWindowMeasurements"
             ]
           },
@@ -5239,7 +5241,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs",
-            "lines": 7811,
+            "lines": 7923,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "NextGenAnalogEngineTests"
@@ -8671,7 +8673,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 2,
-        "cs_lines": 3249,
+        "cs_lines": 3250,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [],
@@ -8681,7 +8683,7 @@
         "files": [
           {
             "path": "OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/Program.cs",
-            "lines": 64,
+            "lines": 65,
             "namespace": "",
             "public_types": [
               "Program"
@@ -10701,6 +10703,7 @@
       "PlanarHardwareCopyBenchmark",
       "PlanarLiveBridgeProbe",
       "PlanarRenderContentionProbe",
+      "PlanarTriggerProbe",
       "PolyPhaseCaptureProbe",
       "PowerCaptureProbe",
       "PowerLoadAsyncProbe",
@@ -11321,6 +11324,7 @@
       "tools/tests/check_live_snapshot_defaults.py",
       "tools/tests/check_planar_edge_oracle.py",
       "tools/tests/check_static_guard_regressions.py",
+      "tools/tests/check_trigger_diagnostics_wiring.py",
       "tools/transport_integrity_smoke.py",
       "tools/triage_log.py",
       "tools/unreachable_code.py",
@@ -11384,7 +11388,7 @@
     ]
   },
   "docs": {
-    "total": 456,
+    "total": 457,
     "families": {
       "ledgers": [
         "docs/OPTIMIZATION_LEDGER.md",
@@ -12059,7 +12063,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 122,
-        "cs_lines": 152851,
+        "cs_lines": 153031,
         "lang_version": [
           "latest"
         ],
@@ -12104,7 +12108,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 615,
-        "cs_lines": 279329,
+        "cs_lines": 279582,
         "lang_version": [
           "latest"
         ],
@@ -12149,7 +12153,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App.Planar.Tests",
         "cs_files": 2,
-        "cs_lines": 3249,
+        "cs_lines": 3250,
         "lang_version": [],
         "output_type": "Exe",
         "path": "OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/OcsFFT.App.Planar.Tests.csproj",
@@ -12185,8 +12189,8 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Acquisition",
         "files": 19,
-        "lines": 11268,
-        "public_types": 42
+        "lines": 11409,
+        "public_types": 44
       },
       {
         "id": "sub.OcsFFT.Core.Analytics",
@@ -12337,7 +12341,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 78976,
+        "lines": 79088,
         "public_types": 276
       },
       {
@@ -12425,7 +12429,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 74,
-        "lines": 122242,
+        "lines": 122355,
         "public_types": 85
       },
       {
@@ -13453,9 +13457,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4086,
+    "tracked_files": 4091,
     "nodes": 144,
     "edges": 158
   },
-  "content_hash": "807f96f4fcd2d3b5c4aa507a53af76e07d68afeb8f0fab486ceefb18c93a7019"
+  "content_hash": "3dabf9522993e55070230362b89e5c5469bf395cd5956b7c42e2dd9c86030339"
 }

@@ -26,6 +26,7 @@ internal static class Program
         "PlanarSegmentedBorrowedFailurePolicy",
         "PlanarSegmentedBorrowedAllocation",
         "PlanarFastMetricsFeedContract",
+        "PlanarFastMetricsProcessedAvailability",
         "PlanarWarningIndependence",
         "PlanarRollingIngressFaultPolicy",
         "TriggerExpandedWindowBounds",

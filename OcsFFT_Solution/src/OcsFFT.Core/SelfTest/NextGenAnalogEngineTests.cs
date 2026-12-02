@@ -127,6 +127,7 @@ namespace Enf.OcsFFT.Core
             CheckPlanarAdvancedPendingFailures();
             CheckPlanarAdvancedIrrecoverableFailures();
             CheckTriggerEvictionBeforeFirstScan();
+            CheckTriggerDiagnosticsMidScanEviction();
             CheckMixedWidthPlanar();
             CheckNormalizedByteRecording();
             CheckPlanarConditioning();
@@ -162,6 +163,7 @@ namespace Enf.OcsFFT.Core
             CheckGapSnapshotPublication();
             CheckMeasurementHonesty();
             CheckPlanarMeasurementBoundaries();
+            CheckProcessedMeasurementAvailability();
             CheckPlanarMeasurementTimingFreshness();
             CheckFastMetricsParityAndEdges();
             CheckDeepRecordRoundTrip();
@@ -1120,7 +1122,9 @@ namespace Enf.OcsFFT.Core
                 ChannelLinearMap.Identity(64), true, rate, new double[256], 0, out insufficient);
             var unavailable = PlanarWindowMeasurements.MeasureWindow(store, 0, 10, 265, ChannelLinearMap.Identity(64), true);
             SelfTestHost.Check(warmed && Math.Abs(result[0] - oracle) < 1e-4 && !insufficient
-                && unavailable.ConditionedWindowUnavailable && double.IsNaN(unavailable.Rms),
+                && unavailable.ConditionedWindowUnavailable
+                && unavailable.UnavailableReason == PlanarMeasurementUnavailableReason.FilterWarmup
+                && unavailable.RawWindowSamples == 256 && double.IsNaN(unavailable.Rms),
                 "bandwidth filter warmup scales with sample rate and insufficient history is reported");
         }
 
@@ -1312,6 +1316,56 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(outerSnap.FrequencyHz - 10.0) < 0.001
                 && Math.Abs(innerSnap.FrequencyHz - 10.0) < 0.001,
                 "planar measurement boundary rejects foreign, out-of-range, evicted, reset and faulted views, including reset and re-entrant read during validation");
+        }
+
+        private static void CheckProcessedMeasurementAvailability()
+        {
+            var map = ChannelLinearMap.Identity(16);
+            var store = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 262144, null);
+            store.AppendFrameGroup(PulseFrame(0, 150000, 3000000));
+            bool reasons = true, oracle = true;
+            foreach (AcquireMode mode in new[] { AcquireMode.HighRes, AcquireMode.Average })
+            {
+                var large = PlanarWindowMeasurements.MeasureWindow(store, 0, 0, 149999, map, false, mode, 1, 8);
+                var shortWindow = PlanarWindowMeasurements.MeasureWindow(store, 0, 0, 499, map, false, mode, 1, 8);
+                reasons &= large.HasData && large.ConditionedWindowUnavailable
+                    && large.UnavailableReason == PlanarMeasurementUnavailableReason.ProcessedWindowTooLarge
+                    && large.RawWindowSamples == 150000 && double.IsNaN(large.Rms)
+                    && shortWindow.HasData && !shortWindow.ConditionedWindowUnavailable
+                    && shortWindow.UnavailableReason == PlanarMeasurementUnavailableReason.None
+                    && shortWindow.RawWindowSamples == 500;
+                // Independent moments over the same explicitly processed window.
+                short[] codes = PulseFrame(0, 500, 3000000).Int16Planes[0];
+                var raw = new double[500];
+                for (int i = 0; i < raw.Length; i++) raw[i] = codes[i];
+                var result = new double[500]; int n;
+                int valid = PlanarConditioningTracker.ProcessDecimatedAndAcquireMode(raw, raw.Length, mode, 1, 8, result, out n);
+                double min = double.PositiveInfinity, max = double.NegativeInfinity, sum = 0, sumSq = 0;
+                for (int i = 0; i < n; i++)
+                {
+                    min = Math.Min(min, result[i]); max = Math.Max(max, result[i]);
+                    sum += result[i]; sumSq += result[i] * result[i];
+                }
+                oracle &= valid == n && n > 0 && shortWindow.ValidSamples == n
+                    && Math.Abs(shortWindow.Min - min) < 1e-9 && Math.Abs(shortWindow.Max - max) < 1e-9
+                    && Math.Abs(shortWindow.Mean - sum / n) < 1e-9
+                    && Math.Abs(shortWindow.Rms - Math.Sqrt(sumSq / n)) < 1e-9
+                    && Math.Abs(shortWindow.SampleRateHz - (mode == AcquireMode.HighRes ? 1500000 : 3000000)) < 1e-9;
+            }
+            var tooShort = PlanarWindowMeasurements.MeasureWindow(store, 0, 0, 0, map, false, AcquireMode.HighRes, 1, 1);
+            reasons &= !tooShort.HasData && tooShort.UnavailableReason == PlanarMeasurementUnavailableReason.NoValidProcessedSamples
+                && tooShort.RawWindowSamples == 1;
+            var mixed = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            mixed.AppendFrameGroup(PulseFrame(0, 100, 1000));
+            mixed.AppendFrameGroup(PulseFrame(100, 100, 2000));
+            var seam = PlanarWindowMeasurements.MeasureWindow(mixed, 0, 0, 199, map, false, AcquireMode.Average, 1, 8);
+            reasons &= seam.ConditionedWindowUnavailable && seam.UnavailableReason == PlanarMeasurementUnavailableReason.RateTransition;
+            var bw = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 131072, null);
+            bw.AppendFrameGroup(PulseFrame(0, 70000, 100000000));
+            var bwLarge = PlanarWindowMeasurements.MeasureWindow(bw, 0, 0, 69999, map, true);
+            reasons &= bwLarge.ConditionedWindowUnavailable && bwLarge.UnavailableReason == PlanarMeasurementUnavailableReason.BandwidthWindowTooLarge;
+            SelfTestHost.Check(reasons, "processed measurement availability distinguishes oversize, rate seam, bandwidth and no output");
+            SelfTestHost.Check(oracle, "short HighRes and Average measurement moments use their processed window and rate");
         }
 
         private static void CheckPlanarMeasurementTimingFreshness()
@@ -1722,9 +1776,16 @@ namespace Enf.OcsFFT.Core
                     delegate { checks++; return checks >= 2; });
                 ok &= partial == null && a.EmitWireIndex == 2 && b.EmitWireIndex == 2;
                 long deadline = DateTime.UtcNow.Ticks + TimeSpan.FromSeconds(2).Ticks;
+                var diag = new PlanarAdvancedTriggerDiagnostics();
                 var capture = PlanarAdvancedTriggerRunner.Capture(session, sources,
                     new WindowTrigger(-0.5, 0.5, WindowEvent.Enter), 0, -1, 2, 3, 1000, 2,
-                    delegate { return DateTime.UtcNow.Ticks > deadline; });
+                    delegate { return DateTime.UtcNow.Ticks > deadline; }, diag);
+                bool diagOk = diag.Outcome == "captured" && diag.InitialCursorG == 2 && diag.InitialPublishedG == 8
+                    && diag.Steps == 2 && diag.ReadCalls == 2 && diag.Examined == 3
+                    && diag.HasKnownLag && diag.MaxKnownLagSamples == 6 && diag.LastReadCursorG == 4
+                    && diag.LastPublishedG == 8 && diag.LastSkippedSamples == 0
+                    && diag.FirstStepDelayMs >= 0 && diag.TotalMs >= diag.FirstStepDelayMs && diag.MaxStepMs >= 0;
+                SelfTestHost.Check(diagOk, "planar trigger diagnostics describe a captured scan without changing cursor behavior");
                 ok &= capture != null && capture.TriggerG == 4 && capture.Examined == 3
                     && capture.TriggerIndexInWindow == 2 && a.EmitWireIndex == 7 && b.EmitWireIndex == 7
                     && SamplesMatch(capture.WindowsByPlane[0], new double[] { -2, -1, 0, 1, 2 })
@@ -1929,13 +1990,64 @@ namespace Enf.OcsFFT.Core
                     out trigger, out rate, out estimated, out overflow, true);
                 bool fatal = false;
                 long deadline = DateTime.UtcNow.Ticks + TimeSpan.FromSeconds(2).Ticks;
+                var diagnostics = new PlanarAdvancedTriggerDiagnostics();
                 try { PlanarAdvancedTriggerRunner.Capture(session, new[] { source },
                     new EdgeStreamTrigger(0, TriggerEdge.Rising), 0, -1, 2, 2, 1000, 4096,
-                    delegate { return DateTime.UtcNow.Ticks > deadline; }); }
+                    delegate { return DateTime.UtcNow.Ticks > deadline; }, diagnostics); }
                 catch (WireCaptureDiscontinuityException) { }
                 catch (InvalidOperationException) { fatal = true; }
                 SelfTestHost.Check(ok && overflow && fatal,
                     "planar edge and advanced triggers report eviction before the first scan");
+                SelfTestHost.Check(diagnostics.Outcome == "fault" && diagnostics.Steps == 1
+                    && diagnostics.ReadCalls == 1 && diagnostics.Examined == 0
+                    && diagnostics.InitialCursorG == -1 && diagnostics.LastReadCursorG == -1
+                    && diagnostics.LastSkippedSamples > 0 && diagnostics.LastPublishedG > diagnostics.LastSkippedSamples
+                    && !diagnostics.HasKnownLag && diagnostics.FirstStepDelayMs >= 0,
+                    "trigger diagnostics preserve unknown initial lag and report eviction before the first scan");
+            }
+            finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckTriggerDiagnosticsMidScanEviction()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null,
+                new[] { "CH1" });
+            try
+            {
+                var source = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+                var frame = new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = 8, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { -1, -1, -1, -1, -1, -1, -1, -1 } }
+                };
+                device.Emit(frame);
+                int calls = 0;
+                var diag = new PlanarAdvancedTriggerDiagnostics();
+                bool fatal = false;
+                try
+                {
+                    PlanarAdvancedTriggerRunner.Capture(session, new[] { source },
+                        new EdgeStreamTrigger(0, TriggerEdge.Rising), 0, -1, 2, 2, 1000, 2,
+                        delegate
+                        {
+                            if (++calls == 3)
+                            {
+                                frame.FirstSampleIndex = 8;
+                                frame.SampleCount = checked((int)session.Store.RetentionCapacitySamples);
+                                frame.Int16Planes = new[] { new short[frame.SampleCount] };
+                                device.Emit(frame);
+                            }
+                            return calls > 5;
+                        }, diag);
+                }
+                catch (InvalidOperationException) { fatal = true; }
+                SelfTestHost.Check(fatal && diag.Outcome == "fault" && diag.Steps == 2 && diag.ReadCalls == 2
+                    && diag.Examined == 2 && diag.LastReadCursorG == 2 && diag.LastSkippedSamples > 0
+                    && diag.HasKnownLag && diag.MaxKnownLagSamples == diag.LastPublishedG - 2,
+                    "trigger diagnostics distinguish eviction after scan progress from unknown startup lag");
             }
             finally { session.Dispose(); device.Dispose(); }
         }

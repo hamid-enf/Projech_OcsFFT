@@ -362,6 +362,7 @@ namespace Enf.OcsFFT.App.Views
         private bool _planarEstimatedWarningShown;
         private bool _planarIncompleteWarningShown;
         private volatile bool _runFastMetrics;
+        private int _planarTriggerDiagnosticGeneration = int.MinValue;
         private PlanarFastMetricsFeed _fastMetricsFeed;   // M4: O(1) background pyramid feed
         private Enf.OcsFFT.Core.Acquisition.PlanarFftTap _runPlanarFftTap;
         private Enf.OcsFFT.Core.Acquisition.PlanarStftTap _runPlanarStftTap;
@@ -7460,6 +7461,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void StartTriggered(bool single)
         {
+            long triggerStartTicks = System.Diagnostics.Stopwatch.GetTimestamp();
             if (RefuseNewRunWhileHeld()) return; // queued Single/Run may arrive after LA claims the board
             if (CountEnabledChannels() == 0)
             {
@@ -7491,6 +7493,7 @@ namespace Enf.OcsFFT.App.Views
                 if (_startBusyRefusal && DeferStartIfTeardownBusy(single, false)) return;   // R100: the busy refusal re-queues — the promise keeps itself
                 return;
             }
+            long triggerSourcesReadyTicks = System.Diagnostics.Stopwatch.GetTimestamp();
             SyncChannelVisibility();   // R255-a: the lines mirror the checkboxes that built this run
             if (_mathFormula != null) MathTickEnsure();   // R255-a: the static math path (DrawMath) needs no tick buffers, but a later switch to rolling must not stall
 
@@ -7737,7 +7740,27 @@ namespace Enf.OcsFFT.App.Views
             RefreshAdcPendingBadge();   // R638 (C10): the ADC queue rides the same law
             int generation = ++_triggerGeneration;
             ScopeTapProducer triggerProducer = _tapProducer;
-            _triggerTask = Task.Run(delegate { TriggerLoop(generation, triggerProducer); });
+            long triggerQueuedTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+            _triggerTask = Task.Run(delegate
+            {
+                long workerTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+                try { TriggerLoop(generation, triggerProducer); }
+                finally
+                {
+                    // Log only after the loop retires: synchronous logging must
+                    // not delay the first scan of a short retained history.
+                    try
+                    {
+                        double freq = System.Diagnostics.Stopwatch.Frequency;
+                        Log.Info("Trigger startup gen=" + generation.ToString(CultureInfo.InvariantCulture)
+                            + " sourcesMs=" + (1000.0 * (triggerSourcesReadyTicks - triggerStartTicks) / freq).ToString("F1", CultureInfo.InvariantCulture)
+                            + " setupMs=" + (1000.0 * (triggerQueuedTicks - triggerSourcesReadyTicks) / freq).ToString("F1", CultureInfo.InvariantCulture)
+                            + " queueMs=" + (1000.0 * (workerTicks - triggerQueuedTicks) / freq).ToString("F1", CultureInfo.InvariantCulture)
+                            + " (wall time, includes scheduling; not device-to-first-sample latency)");
+                    }
+                    catch { /* Diagnostics cannot change acquisition outcome. */ }
+                }
+            });
             _lastWindowTicks = MonoClock.Ticks;   // R236: AUTO's watchdog starts armed
             long nowMs = Environment.TickCount64;
             if (_autoMode)
@@ -8741,11 +8764,33 @@ namespace Enf.OcsFFT.App.Views
                 throw new InvalidOperationException("A single-input trigger cannot use a data channel.");
             RequireHealthyPlanarTriggerIngress(session);
             Interlocked.Increment(ref _pathTriggerAdvancedPlanar);
-            var captured = Enf.OcsFFT.Core.Acquisition.PlanarAdvancedTriggerRunner.Capture(
-                session, byPlane, trigger, triggerSource.PlaneIndex, dataPlane,
-                pre, post, expectedRawRate, 4096,
-                delegate { return _stopTriggered || generation != _triggerGeneration
-                    || armRev != Volatile.Read(ref _triggerArmRevision) || (timeout != null && timeout()); });
+            var diagnostics = new Enf.OcsFFT.Core.Acquisition.PlanarAdvancedTriggerDiagnostics();
+            Enf.OcsFFT.Core.Acquisition.PlanarAdvancedTriggerCapture captured;
+            bool scanFaulted = true;
+            try
+            {
+                captured = Enf.OcsFFT.Core.Acquisition.PlanarAdvancedTriggerRunner.Capture(
+                    session, byPlane, trigger, triggerSource.PlaneIndex, dataPlane,
+                    pre, post, expectedRawRate, 4096,
+                    delegate { return _stopTriggered || generation != _triggerGeneration
+                        || armRev != Volatile.Read(ref _triggerArmRevision) || (timeout != null && timeout()); }, diagnostics);
+                scanFaulted = false;
+            }
+            finally
+            {
+                // One summary per worker generation plus faults. Publish off
+                // the scanner's critical path; never alter its outcome.
+                bool first = Interlocked.Exchange(ref _planarTriggerDiagnosticGeneration, generation) != generation;
+                if (first || scanFaulted)
+                {
+                    try
+                    {
+                        string summary = FormatPlanarTriggerDiagnostics(generation, expectedRawRate, diagnostics);
+                        ThreadPool.QueueUserWorkItem(delegate { try { Log.Info(summary); } catch { } });
+                    }
+                    catch { }
+                }
+            }
             if (captured == null)
             {
                 // A stop/re-arm owns the next action; never display a partial
@@ -8761,6 +8806,29 @@ namespace Enf.OcsFFT.App.Views
             result = ProjectPlanarAdvancedResult(session, byPlane, sources.Length, captured,
                 !_expertIndependentAdcTimers && _runXferFamily == Enf.OcsFFT.Core.Signals.WireFamily.Raw);
             return true;
+        }
+
+        internal static string FormatPlanarTriggerDiagnostics(int generation, double expectedRate,
+            Enf.OcsFFT.Core.Acquisition.PlanarAdvancedTriggerDiagnostics d)
+        {
+            var c = CultureInfo.InvariantCulture;
+            return "Planar advanced trigger diag gen=" + generation.ToString(c)
+                + " outcome=" + (d.Outcome ?? "unknown")
+                + " rateHz=" + expectedRate.ToString("R", c)
+                + " startCursor=" + d.InitialCursorG.ToString(c)
+                + " startFirst=" + d.InitialFirstValidG.ToString(c)
+                + " startPublished=" + d.InitialPublishedG.ToString(c)
+                + " retention/ch=" + d.RetentionSamples.ToString(c)
+                + " firstStepMs=" + d.FirstStepDelayMs.ToString("F1", c)
+                + " totalMs=" + d.TotalMs.ToString("F1", c)
+                + " maxStepMs=" + d.MaxStepMs.ToString("F1", c)
+                + " steps=" + d.Steps.ToString(c) + " reads=" + d.ReadCalls.ToString(c)
+                + " examined=" + d.Examined.ToString(c)
+                + " lastCursor=" + d.LastReadCursorG.ToString(c)
+                + " lastPublished=" + d.LastPublishedG.ToString(c)
+                + " skipped/ch=" + d.LastSkippedSamples.ToString(c)
+                + " maxKnownLag/ch=" + (d.HasKnownLag ? d.MaxKnownLagSamples.ToString(c) : "unknown")
+                + " (store observations; not a physical continuity guarantee)";
         }
 
         internal static TriggeredCaptureResult ProjectPlanarAdvancedResult(
@@ -21204,10 +21272,15 @@ namespace Enf.OcsFFT.App.Views
                         Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot fastSnap =
                             default(Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot);
                         bool fast = TryGetFastMetricSnapshot(ch, out fastSnap);
-                        if (!fast && m.Count == 0) { meas.Append("-"); continue; }
+                        if (!fast && (m.Count == 0 || IsFastMetricsReadoutActive())) { meas.Append("-"); continue; }
                         if (fast)
                         {
-                            if (fastSnap.ConditionedWindowUnavailable) { meas.Append("-"); continue; }
+                            if (fastSnap.ConditionedWindowUnavailable)
+                            {
+                                meas.Append("unavailable(").Append(fastSnap.UnavailableReason.ToString())
+                                    .Append(",raw=").Append(fastSnap.RawWindowSamples.ToString(CultureInfo.InvariantCulture)).Append(')');
+                                continue;
+                            }
                             double fhz = fastSnap.FrequencyHz;
                             double dpc = fastSnap.DutyCyclePercent;
                             meas.Append(fastSnap.Vpp.ToString("F2", CultureInfo.InvariantCulture)).Append("V/")
@@ -22078,15 +22151,26 @@ namespace Enf.OcsFFT.App.Views
                     default(Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot);
                 bool fast = TryGetFastMetricSnapshot(ch, out fastSnap);
                 double vpp = fast ? fastSnap.Vpp : (m.Count == 0 ? 0.0 : m.Vpp);
-                if (!fast && m.Count == 0)
+                if ((!fast && (m.Count == 0 || IsFastMetricsReadoutActive()))
+                    || (fast && fastSnap.ConditionedWindowUnavailable))
                 {
+                    // Never fall back to a stale legacy meter while the
+                    // active planar feed owns this row. A refused processed
+                    // window is not a measurement of its raw samples.
+                    string reason = fast && fastSnap.ConditionedWindowUnavailable
+                        ? "Measurement unavailable: " + fastSnap.UnavailableReason.ToString()
+                            + "; raw window " + fastSnap.RawWindowSamples.ToString("N0", CultureInfo.InvariantCulture)
+                            + " samples. See FastMetrics diagnostics in the log."
+                        : "Waiting for a valid measurement snapshot.";
                     for (int metric = 0; metric < MetricCount; metric++)
                     {
                         _cells[metric, ch].Text = "\u2014";
+                        _cells[metric, ch].ToolTip = reason;
                     }
                     if (_quickChips != null) _quickChips[ch].Visibility = Visibility.Collapsed;
                     continue;
                 }
+                for (int metric = 0; metric < 6; metric++) _cells[metric, ch].ToolTip = null;
                 // R75: the quick-measure chip (Vpp + frequency at a glance).
                 // R256: a HIDDEN channel still streams and still measures —
                 // its row said nothing before, and ENF read the numbers as

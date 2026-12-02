@@ -216,6 +216,10 @@ jobs:
         run: python tools/tests/check_ci_failure_propagation.py
       - name: Check finite and checkout guard controls
         run: python tools/tests/check_static_guard_regressions.py
+      - name: Check trigger diagnostics wiring and mutations
+        run: python tools/tests/check_trigger_diagnostics_wiring.py
+      - name: Check live snapshot source defaults
+        run: python tools/tests/check_live_snapshot_defaults.py
       - name: Check shadow source wiring
         run: python tools/PlanarAcquisitionProbe/check_app_shadow.py
       - name: Test extracted STOP retirement stage

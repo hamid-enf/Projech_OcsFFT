@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / PlanarFastMetricsFeed.cs
 // Phase 2 & 3: Off-UI background pyramid metrology feed over
 // PlanarLiveSession.MeasurePlane (10 Hz single-flight worker).
@@ -34,6 +34,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly ScopeChannel[] _channels;
         private readonly Func<double> _windowSeconds;
         private readonly PlanarMeasurementSnapshot[] _workerScratch;
+        private readonly PlanarMeasurementUnavailableReason[] _lastUnavailable;
         private volatile PlanarMeasurementSnapshot[] _publishedCache;
         private long _lastKickTicks = -1L;
         private int _workerBusy;
@@ -60,6 +61,7 @@ namespace Enf.OcsFFT.App.Views
             _session = session;
             _channels = channels;
             _workerScratch = new PlanarMeasurementSnapshot[channelCount];
+            _lastUnavailable = new PlanarMeasurementUnavailableReason[channelCount];
             _publishedCache = new PlanarMeasurementSnapshot[channelCount];
             _windowSeconds = windowSecondsProvider ?? (() => MinWindowSeconds);
         }
@@ -157,6 +159,11 @@ namespace Enf.OcsFFT.App.Views
                 windowSeconds = MinWindowSeconds;
 
             long t0 = Stopwatch.GetTimestamp();
+            // Freeze the observed values for the complete worker pass and
+            // its diagnostics; concurrent setters are not a transactional epoch.
+            AcquireMode observedMode = _acquireMode;
+            int observedDecim = _decimFactor;
+            int observedAverage = _avgCount;
             int n = _workerScratch.Length;
             for (int ch = 0; ch < n; ch++)
             {
@@ -168,7 +175,29 @@ namespace Enf.OcsFFT.App.Views
                 try
                 {
                     _workerScratch[ch] = _session.MeasurePlane(
-                        plane, windowSeconds, scope, _acquireMode, _decimFactor, _avgCount);
+                        plane, windowSeconds, scope, observedMode, observedDecim, observedAverage);
+                    var measured = _workerScratch[ch];
+                    var reason = measured.UnavailableReason;
+                    if (reason != _lastUnavailable[ch])
+                    {
+                        _lastUnavailable[ch] = reason;
+                        if (reason != PlanarMeasurementUnavailableReason.None)
+                        {
+                            try
+                            {
+                                Log.Warn("FastMetrics unavailable CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                                    + " reason=" + reason.ToString()
+                                    + " rawWindow=" + measured.RawWindowSamples.ToString(CultureInfo.InvariantCulture)
+                                    + " requestedSeconds=" + windowSeconds.ToString("R", CultureInfo.InvariantCulture)
+                                    + " mode=" + observedMode.ToString()
+                                    + " decim=" + observedDecim.ToString(CultureInfo.InvariantCulture)
+                                    + " average=" + observedAverage.ToString(CultureInfo.InvariantCulture)
+                                    + " bw=" + scope.BwLimit.ToString()
+                                    + " (observed configuration; not a continuity guarantee)");
+                            }
+                            catch { /* Telemetry must not invalidate a measured snapshot. */ }
+                        }
+                    }
                 }
                 catch (Exception ex)
                 {

@@ -4,6 +4,19 @@ using Enf.OcsFFT.Core.Signals;
 
 namespace Enf.OcsFFT.Core.Acquisition
 {
+    /// <summary>Why a known retained window cannot be measured using the
+    /// current bounded processed-window algorithm. None does not prove that
+    /// acquisition was complete or that every metric is observable.</summary>
+    public enum PlanarMeasurementUnavailableReason
+    {
+        None,
+        ProcessedWindowTooLarge,
+        BandwidthWindowTooLarge,
+        RateTransition,
+        FilterWarmup,
+        NoValidProcessedSamples
+    }
+
     /// <summary>
     /// Immutable oscilloscope metrology snapshot computed at UI readout cadence (~30 Hz)
     /// directly from SimdEnvelopePyramid + candidate crossing blocks.
@@ -13,9 +26,12 @@ namespace Enf.OcsFFT.Core.Acquisition
     {
         public bool HasData;
         public bool HasDiscontinuity;
-        /// <summary>True when bandwidth-limited moments cannot yet be computed
-        /// over the complete window. Numeric measurements are NaN in that case.</summary>
+        /// <summary>True when the complete conditioned or processed window
+        /// cannot be measured. Numeric measurements are NaN in that case.</summary>
         public bool ConditionedWindowUnavailable;
+        public PlanarMeasurementUnavailableReason UnavailableReason;
+        /// <summary>Raw positions in the retained measurement window, including gaps.</summary>
+        public long RawWindowSamples;
         public long ValidSamples;
         public double SampleRateHz;
         public double Min;
@@ -175,9 +191,9 @@ namespace Enf.OcsFFT.Core.Acquisition
             snap.HasData = true;
             snap.HasDiscontinuity = agg.HasGap;
             snap.ValidSamples = agg.ValidCount;
-            if (displayMap.IsGnd) return snap;
-
             long totalLen = windowEndG - windowStartG + 1L;
+            snap.RawWindowSamples = totalLen;
+            if (displayMap.IsGnd) return snap;
             bool applyBw = bwLimitEnabled && fs >= 2.0 * Enf.OcsFFT.Core.Signals.ScopeChannel.BwLimitHz;
             bool needSliceProcessing = acquireMode != AcquireMode.Sample || d > 1;
             bool oversizedNonSample = needSliceProcessing && totalLen > FastContiguousSliceCap
@@ -188,6 +204,11 @@ namespace Enf.OcsFFT.Core.Acquisition
                 || oversizedNonSample)
             {
                 snap.ConditionedWindowUnavailable = true;
+                snap.UnavailableReason = ((bwLimitEnabled || needSliceProcessing) && endingSegment.StartIndex > windowStartG)
+                    ? PlanarMeasurementUnavailableReason.RateTransition
+                    : applyBw && totalLen > FastContiguousSliceCap
+                        ? PlanarMeasurementUnavailableReason.BandwidthWindowTooLarge
+                        : PlanarMeasurementUnavailableReason.ProcessedWindowTooLarge;
                 snap.Min = snap.Max = snap.Vpp = snap.Mean = snap.Rms = snap.AcRms = double.NaN;
                 return snap;
             }
@@ -241,6 +262,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                     if (applyBw && !warmupSufficient)
                     {
                         snap.ConditionedWindowUnavailable = true;
+                        snap.UnavailableReason = PlanarMeasurementUnavailableReason.FilterWarmup;
                         snap.Min = snap.Max = snap.Vpp = snap.Mean = snap.Rms = snap.AcRms = double.NaN;
                         return snap;
                     }
@@ -254,6 +276,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                         if (outValid <= 0 || outLen <= 0)
                         {
                             snap.HasData = false;
+                            snap.UnavailableReason = PlanarMeasurementUnavailableReason.NoValidProcessedSamples;
                             snap.ValidSamples = 0;
                             snap.Min = snap.Max = snap.Vpp = snap.Mean = snap.Rms = snap.AcRms = double.NaN;
                             return snap;

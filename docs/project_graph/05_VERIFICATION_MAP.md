@@ -62,12 +62,12 @@ batteries themselves build with `-std=c99 -Wall -Wextra -Werror`.
 
 ## 5. Standalone probe projects
 
-62 C# probe projects live under `tools/`. They are built and run
+63 C# probe projects live under `tools/`. They are built and run
 individually, not by the battery.
 
 ## 6. Python tooling
 
-609 scripts outside `tools/mirrors/`:
+610 scripts outside `tools/mirrors/`:
 
 - `tools/bench_triage.py`
 - `tools/build_brand_assets.py`

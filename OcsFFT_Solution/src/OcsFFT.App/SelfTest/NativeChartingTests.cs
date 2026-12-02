@@ -102,6 +102,7 @@ namespace Enf.OcsFFT.App
             NativeHeatmapFacade();
             MeasuredAuditInputs();
             PlanarFastMetricsFeedContract();
+            PlanarFastMetricsProcessedAvailability();
             DirectDrainSourceIdentityContract();
             PlanarAdvancedProjectionAndDecimation();
             PlanarAutoSynchronizedBlock();
@@ -4096,6 +4097,72 @@ namespace Enf.OcsFFT.App
                     && snap.FrequencyHz > 770.0 && snap.FrequencyHz < 790.0
                     && snap.RiseEdgeCount >= 30 && snap.FallEdgeCount >= 30,
                     "M4 FastMetrics feed computes live pyramid metrology + edge counts and preserves cached snapshot for stop/export");
+            }
+        }
+
+        private static void PlanarFastMetricsProcessedAvailability()
+        {
+            var dev = new TestPlanarFeedDevice();
+            using (var session = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(
+                dev, Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, new[] { 0 }, 262144, null, new[] { "CH1" }))
+            {
+                var channels = new[] { new Enf.OcsFFT.Core.Signals.ScopeChannel() };
+                const int count = 150000;
+                var samples = new short[count];
+                for (int i = 0; i < count; i++) samples[i] = (short)(i % 100 < 50 ? -1000 : 1000);
+                dev.Emit(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = count, SampleRateHz = 3000000,
+                    Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16,
+                    ChannelIds = new[] { "CH1" }, Int16Planes = new[] { samples }
+                });
+                bool ok = true;
+                foreach (var mode in new[] { Enf.OcsFFT.Core.Signals.AcquireMode.HighRes,
+                    Enf.OcsFFT.Core.Signals.AcquireMode.Average })
+                {
+                    var feed = new Enf.OcsFFT.App.Views.PlanarFastMetricsFeed(session, channels, 1, () => 0.05);
+                    feed.SetProcessing(mode, 1, 8);
+                    Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot snap;
+                    feed.TryGet(0, out snap);
+                    bool finished = System.Threading.SpinWait.SpinUntil(() => feed.CompletedCycles > 0, 5000);
+                    bool got = feed.TryGetCached(0, out snap);
+                    ok &= finished && got && snap.ConditionedWindowUnavailable
+                        && snap.UnavailableReason == Enf.OcsFFT.Core.Acquisition.PlanarMeasurementUnavailableReason.ProcessedWindowTooLarge
+                        && snap.RawWindowSamples == count && double.IsNaN(snap.Rms);
+                    feed.MarkStopped();
+                }
+                CoreSelfTest.Check(ok, "FastMetrics feed exposes processed-window refusal for HighRes and Average");
+            }
+            var slowDev = new TestPlanarFeedDevice();
+            using (var slowSession = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(
+                slowDev, Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" }))
+            {
+                var samples = new short[500];
+                for (int i = 0; i < samples.Length; i++) samples[i] = (short)(i % 100 < 50 ? -1000 : 1000);
+                slowDev.Emit(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = samples.Length, SampleRateHz = 10000,
+                    Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16,
+                    ChannelIds = new[] { "CH1" }, Int16Planes = new[] { samples }
+                });
+                bool ok = true;
+                foreach (var mode in new[] { Enf.OcsFFT.Core.Signals.AcquireMode.HighRes,
+                    Enf.OcsFFT.Core.Signals.AcquireMode.Average })
+                {
+                    var feed = new Enf.OcsFFT.App.Views.PlanarFastMetricsFeed(slowSession,
+                        new[] { new Enf.OcsFFT.Core.Signals.ScopeChannel() }, 1, () => 0.05);
+                    feed.SetProcessing(mode, 1, 8);
+                    Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot snap;
+                    feed.TryGet(0, out snap);
+                    bool finished = System.Threading.SpinWait.SpinUntil(() => feed.CompletedCycles > 0, 5000);
+                    bool got = feed.TryGetCached(0, out snap);
+                    ok &= finished && got && !snap.ConditionedWindowUnavailable
+                        && snap.UnavailableReason == Enf.OcsFFT.Core.Acquisition.PlanarMeasurementUnavailableReason.None
+                        && snap.RawWindowSamples == 500 && snap.ValidSamples == (mode == Enf.OcsFFT.Core.Signals.AcquireMode.HighRes ? 250 : 500)
+                        && !double.IsNaN(snap.Rms) && snap.Rms > 0;
+                    feed.MarkStopped();
+                }
+                CoreSelfTest.Check(ok, "FastMetrics feed measures a short 10k HighRes and Average window");
             }
         }
 
