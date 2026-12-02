@@ -549,11 +549,26 @@ int main(void)
               port->engine_sample(0, 3u, 8) == 32512);
 
         /* the lap law: all three lap together (equal rates, equal rings) */
+        memset(&ENF_DeviceInstance.prof, 0, sizeof(ENF_DeviceInstance.prof));
         stub_dma1_stream1.NDTR = 16384u - 90u;
         stub_dma1_stream4.NDTR = 16384u - 90u;
         stub_dma1_stream5.NDTR = 16384u - 90u;
         check("engine: the lap law (lost = oldest - read, once)",
               port->engine_status(NULL, 50u, &lost) == 16474u && lost == 40u);
+#if !defined(ENF_PROF_DISABLE)
+        check("profile: synchronized retention loss has no channel spread or missing common span",
+              ENF_DeviceInstance.prof.site[ENF_PROF_ADC_LOSS_W_SPREAD].count == 1u
+              && ENF_DeviceInstance.prof.site[ENF_PROF_ADC_LOSS_W_SPREAD].max == 0u
+              && ENF_DeviceInstance.prof.site[ENF_PROF_ADC_LOSS_NO_COMMON].max == 0u);
+        /* Synthetic asymmetric cursor advancement: the fastest channel's
+         * oldest retained index is ahead of the common published frontier. */
+        ENF_STM32_OnAdcDmaTc(0);
+        ENF_STM32_OnAdcDmaTc(0);
+        check("profile: skew can leave no common retained samples without diagnosing its cause",
+              port->engine_status(NULL, 16474u, &lost) == 16474u && lost == 16384u
+              && ENF_DeviceInstance.prof.site[ENF_PROF_ADC_LOSS_W_SPREAD].max == 32768u
+              && ENF_DeviceInstance.prof.site[ENF_PROF_ADC_LOSS_NO_COMMON].max == 16384u);
+#endif
 
         /* frozen after stop: the finals stay readable, no re-reported loss */
         port->engine_stop(NULL);

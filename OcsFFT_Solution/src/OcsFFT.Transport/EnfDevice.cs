@@ -3225,7 +3225,7 @@ namespace Enf.OcsFFT.Transport
                         "MDMA_PENDING_CH1", "MDMA_PENDING_CH2", "MDMA_PENDING_CH3",
                         "MDMA_MODE", "MDMA_CFG_CH1", "MDMA_CFG_CH2", "MDMA_CFG_CH3",
                         "MDMA_START_FAIL", "MDMA_ERROR", "MDMA_GUARD_TC", "MDMA_GUARD_MARGIN",
-                        "MDMA_GUARD_REARM"
+                        "MDMA_GUARD_REARM", "ADC_LOSS_CURSOR_SPREAD", "ADC_LOSS_NO_COMMON", "DATA_TX_REFUSED"
                     };
                     Enf.OcsFFT.Core.Log.Info("ENF DWT PROFILE BEGIN; cycles_per_us="
                         + cyclesPerUs.ToString(System.Globalization.CultureInfo.InvariantCulture)
@@ -3240,9 +3240,21 @@ namespace Enf.OcsFFT.Transport
                         uint meanCycles = ReadU32(profile, p + 14);
                         string name = site < profileNames.Length ? profileNames[site]
                             : "UNKNOWN_" + site.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                        // Appended sites 21..24 hold one START-time code or
-                        // bitmask; 25..29 count events. They are not cycles.
-                        if (site >= 21 && site <= 29)
+                        // Appended sites 21..24 are START-time codes; 25..29
+                        // and 32 are event counts. 30..31 are observed grid
+                        // distances at loss polls, not cycles or loss counts.
+                        if (site == 30 || site == 31)
+                        {
+                            Enf.OcsFFT.Core.Log.Info("ENF PROFILE " + name
+                                + "; observations=" + count.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                                + "; min_grid=" + minCycles.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                                + "; mean_grid=" + meanCycles.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                                + "; max_grid=" + maxCycles.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                                + (maxCycles == uint.MaxValue ? "+(saturated)" : "")
+                                + "; flags=" + flags.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                            continue;
+                        }
+                        if ((site >= 21 && site <= 29) || site == 32)
                         {
                             Enf.OcsFFT.Core.Log.Info("ENF DWT " + name
                                 + "; count=" + count.ToString(System.Globalization.CultureInfo.InvariantCulture)

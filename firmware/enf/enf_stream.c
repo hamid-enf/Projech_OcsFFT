@@ -548,6 +548,9 @@ static void stream_packed_raw(ENF_Device *dev, uint64_t n_from, uint64_t n_count
             if (failed) wire_bits = 16u;    /* lossless retry from scratch */
         } while (failed);
         if (enf_tx(dev, dev->dg, h) != 0) {
+#if !defined(ENF_PROF_DISABLE)
+            ENF_ProfAdd(&dev->prof, ENF_PROF_DATA_TX_REFUSED, 0u);
+#endif
             if (dev->port != NULL && (dev->port->engine_status != NULL || dev->port->engine_status64 != NULL)
                 && (!flush || dev->port->engine_freeze64 != NULL))
                 break;                      /* keep live/frozen hardware cursor for retry */
@@ -675,6 +678,9 @@ void ENF_StreamDataBatch(ENF_Device *dev, uint64_t n_from, uint64_t n_count,
             return;
         }
         if (enf_tx(dev, dev->dg, h) != 0) {
+#if !defined(ENF_PROF_DISABLE)
+            ENF_ProfAdd(&dev->prof, ENF_PROF_DATA_TX_REFUSED, 0u);
+#endif
             if (dev->port != NULL && (dev->port->engine_status != NULL || dev->port->engine_status64 != NULL)
                 && (!flush || dev->port->engine_freeze64 != NULL)) {
                 /* R186: transient UDP TX backpressure (e.g. LwIP pbuf pool

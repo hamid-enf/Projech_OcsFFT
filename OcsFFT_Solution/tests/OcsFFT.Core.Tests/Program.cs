@@ -44,12 +44,15 @@ namespace Enf.OcsFFT.Core.Tests
 
             DisableConsoleQuickEdit();
 
-            SelfTestResult core = SelfTestHost.RunAll(Console.Write);
+            SelfTestResult core = SelfTestHost.RunAll(Console.WriteLine);
 
             try
             {
+                Console.WriteLine("  [RUN] runner/planar re-arm API contract");
                 Check(PlanarRearmApiContract.Verify(), "planar re-arm public snapshot token across assembly boundary");
+                Console.WriteLine("  [RUN] runner/licensing integration");
                 LicensingTests.Run();
+                Console.WriteLine("  [RUN] runner/loopback integration");
                 LoopbackTests.Run();
             }
             catch (Exception ex)

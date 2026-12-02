@@ -172,6 +172,7 @@ namespace Enf.OcsFFT.Core
             CheckMeasurementHonesty();
             CheckPlanarMeasurementBoundaries();
             CheckProcessedMeasurementAvailability();
+            CheckRawDiagnosticGapLedger();
             CheckPlanarMeasurementTimingFreshness();
             CheckFastMetricsParityAndEdges();
             CheckDeepRecordRoundTrip();
@@ -1330,6 +1331,25 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(outerSnap.FrequencyHz - 10.0) < 0.001
                 && Math.Abs(innerSnap.FrequencyHz - 10.0) < 0.001,
                 "planar measurement boundary rejects foreign, out-of-range, evicted, reset and faulted views, including reset and re-entrant read during validation");
+        }
+
+        private static void CheckRawDiagnosticGapLedger()
+        {
+            var clean = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            clean.AppendFrameGroup(PulseFrame(0, 1024, 1000));
+            string good = PlanarRawMetricsDiagnostic.Format(clean);
+            var missing = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            missing.AppendFrameGroup(PulseFrame(0, 1024, 1000));
+            missing.AppendFrameGroup(PulseFrame(1030, 20, 1000));
+            // The old aligned-only fold dropped the final partial bucket,
+            // so this real gap is outside what it calls gap=no.
+            var raw = missing.GetPyramid(0).QueryAlignedL0Span(0, 1050 >> 6);
+            string bad = PlanarRawMetricsDiagnostic.Format(missing);
+            bool ok = good.Contains("gap=no") && good.Contains(" n=1024")
+                && good.Contains(" mean=") && !good.Contains("unavailable")
+                && !raw.HasGap && bad.Contains("unavailable(discontinuous)")
+                && bad.Contains("gap=yes") && !bad.Contains(" mean=") && !bad.Contains(" freq=");
+            SelfTestHost.Check(ok, "raw drain diagnostic consults GapLedger rather than falsely reporting gap=no");
         }
 
         private static void CheckProcessedMeasurementAvailability()

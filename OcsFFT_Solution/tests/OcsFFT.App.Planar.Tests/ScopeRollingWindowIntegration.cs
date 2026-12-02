@@ -162,6 +162,50 @@ internal static class ScopeRollingWindowIntegration
             RunRollingOrdinalExhaustion(scenario);
         RunRollingFaultRetirement();
         RunRollingTickMappingPolicy();
+        RunStalledMeasurementPolicy();
+    }
+
+    private static void RunStalledMeasurementPolicy()
+    {
+        OscilloscopeWindow window = null; PlanarLiveSession session = null;
+        var device = new Device(); bool ok = false; string detail = "";
+        try
+        {
+            window = new OscilloscopeWindow(null);
+            PrepareParityWindow(window, AcquireMode.Sample);
+            session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+            Get<RunningMeasurements[]>(window, "_measurements")[0].Add(new double[] { -1, 1, -1, 1 });
+            Set(window, "_runPlanarShadow", session); Set(window, "_runPlanarLive", true);
+            Set(window, "_runDevice", device); Set(window, "_running", true);
+            Set(window, "_planarProgressOwner", session); Set(window, "_planarIngressStalled", true);
+            var scpi = window.CreateScpiInstrument();
+            bool refused = true;
+            foreach (bool triggered in new[] { false, true })
+            {
+                Set(window, "_triggerMode", triggered);
+                var m = scpi.Measure(1);
+                refused &= m.Count == 0 && double.IsNaN(m.Mean) && double.IsNaN(m.FrequencyHz);
+            }
+            Set(window, "_running", false); Set(window, "_stoppedAfterPlanarIngressStall", true);
+            var stopped = scpi.Measure(1);
+            bool stoppedRefused = stopped.Count == 0 && double.IsNaN(stopped.Vpp);
+            typeof(OscilloscopeWindow).GetMethod("ResetFastMetricSnapshots", PrivateInstance).Invoke(window, null);
+            var restored = scpi.Measure(1);
+            ok = refused && stoppedRefused && restored.Count == 4 && !double.IsNaN(restored.Vpp);
+            detail = "live=" + refused + " stopped=" + stoppedRefused + " resetCount=" + restored.Count;
+        }
+        catch (Exception ex) { detail = ex.ToString(); }
+        finally
+        {
+            if (window != null)
+            {
+                Set(window, "_running", false); Set(window, "_runPlanarLive", false);
+                Set(window, "_runDevice", null); Set(window, "_runPlanarShadow", null);
+                Set(window, "_planarProgressOwner", null); window.Close();
+            }
+            if (session != null) session.Dispose(); device.Dispose();
+        }
+        SelfTestHost.Check(ok, "SCPI refuses stale planar metrology live and after Stop until reset", detail);
     }
 
     // Drive the production segmented loop with three full 4096-sample

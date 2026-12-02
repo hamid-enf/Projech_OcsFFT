@@ -13,8 +13,11 @@ def check(s, x):
             'private void OnStatusTick(', 1)[0]
         tick = s.split('private void OnStatusTick(', 1)[1].split(
             'private void OnFooterStatusToggled(', 1)[0]
-        gate = s.split('if (_running && _planarIngressStalled && object.ReferenceEquals(_planarProgressOwner, _runPlanarShadow))', 1)[1].split(
+        gate = s.split('if (IsPlanarIngressReadoutStalled())\n                {', 1)[1].split(
             'RunningMeasurements m = _measurements[ch];', 1)[0]
+        policy = s.split('private bool IsPlanarIngressReadoutStalled()', 1)[1].split('private void UpdatePlanarIngressProgress()', 1)[0]
+        stop = s.split('private string StopRunDevice()', 1)[1].split('_runDevice = null;', 1)[0]
+        reset = s.split('private void ResetFastMetricSnapshots()', 1)[1].split('}', 1)[0]
         return all((
             'session.IngestedFrames' in observe and 'session.Store.SampleRateHz' in observe,
             '_running && _runPlanarLive && _runDevice != null' in observe,
@@ -23,6 +26,9 @@ def check(s, x):
             'Planar ingress resumed' in observe and 'continuity is not implied' in observe,
             tick.index('UpdatePlanarIngressProgress();') < tick.index('if (FooterStatusCheck'),
             '_cells[metric, ch].Text = "\\u2014";' in gate and 'continue;' in gate,
+            '_stoppedAfterPlanarIngressStall' in policy,
+            '_stoppedAfterPlanarIngressStall = _planarIngressStalled;' in stop,
+            '_stoppedAfterPlanarIngressStall = false;' in reset,
             'x:Name="PlanarIngressStallWarning"' in x,
         ))
     except (ValueError, IndexError):

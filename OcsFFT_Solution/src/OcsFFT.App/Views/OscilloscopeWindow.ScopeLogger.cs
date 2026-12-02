@@ -410,6 +410,7 @@ namespace Enf.OcsFFT.App.Views
             var log = _scopeLog;
             if (log == null) return;
             if (log.Error != null) { StopScopeLogger(); return; }
+            if (IsPlanarIngressReadoutStalled()) return;
             for (int ch = 0; ch < 2; ch++)
             {
                 if ((ch == 0 ? Ch1Enable.IsChecked != true : Ch2Enable.IsChecked != true)) continue;

@@ -1837,6 +1837,10 @@ static void xfer_live_progress_regressions(void)
         mock_send_fail_next = 1; ENF_Poll(&dev);
         check("xfer: aggregate temporary TX pressure holds the entire first window without dseq/drop",
               dev.pack_pos == 0u && dev.sent == 0u && dev.dropped == 0u && dev.ses_dseq == 0u);
+#if !defined(ENF_PROF_DISABLE)
+        check("profile: data TX refusal is recorded as an attempt, not as a dropped packet",
+              dev.prof.site[ENF_PROF_DATA_TX_REFUSED].count == 1u);
+#endif
         ENF_Poll(&dev);
         check("xfer: aggregate held data advances on the next successful poll",
               dev.pack_pos == ENF_POLL_BATCH_MAX && dev.sent == ENF_POLL_BATCH_MAX && dev.dropped == 0u);

@@ -362,6 +362,7 @@ namespace Enf.OcsFFT.App.Views
             new Enf.OcsFFT.Core.Acquisition.PlanarIngressProgressMonitor();
         private Enf.OcsFFT.Core.Acquisition.PlanarLiveSession _planarProgressOwner;
         private bool _planarIngressStalled;
+        private bool _stoppedAfterPlanarIngressStall;
         private readonly Enf.OcsFFT.Core.Acquisition.PlanarConsumerProgressMonitor _planarChartProgress =
             new Enf.OcsFFT.Core.Acquisition.PlanarConsumerProgressMonitor();
         private Enf.OcsFFT.Core.Acquisition.PlanarLiveSession _planarChartProgressOwner;
@@ -11228,6 +11229,7 @@ namespace Enf.OcsFFT.App.Views
             double fs = MeasurementRateHz();   // R282as: the exported frequency rides the acquired stream's own clock
             for (int ch = 0; ch < _measurements.Length; ch++)
             {
+                if (IsPlanarIngressReadoutStalled()) continue;
                 string channel = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture);
                 string unit = DisplayDataUnit(ch);
                 Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot fastSnap;
@@ -12890,6 +12892,8 @@ namespace Enf.OcsFFT.App.Views
             _runRecordStartIncomplete = false;
 
             IAcquisitionDevice device = _runDevice;
+            if (_runPlanarShadow != null && object.ReferenceEquals(_planarProgressOwner, _runPlanarShadow))
+                _stoppedAfterPlanarIngressStall = _planarIngressStalled;
             _runDevice = null;
             CaptureStoppedFastMetrics();
             Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planarShadow = _runPlanarShadow;
@@ -13449,6 +13453,13 @@ namespace Enf.OcsFFT.App.Views
                 // an active FastMetrics run; legacy meter is fallback.
                 if (channel >= 1 && channel <= _owner._measurements.Length)
                 {
+                    if (_owner.IsPlanarIngressReadoutStalled())
+                        return new ScpiMeasurement
+                        {
+                            Count = 0, Mean = double.NaN, Min = double.NaN,
+                            Max = double.NaN, Vpp = double.NaN, Rms = double.NaN,
+                            FrequencyHz = double.NaN
+                        };
                     Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot fs2;
                     if (_owner.TryGetFastMetricSnapshot(channel - 1, out fs2))
                     {
@@ -15834,6 +15845,7 @@ namespace Enf.OcsFFT.App.Views
         {
             _hasStoppedFastMetrics = false;
             _stoppedFastMetricsOwned = false;
+            _stoppedAfterPlanarIngressStall = false;
             Array.Clear(_stoppedFastMetrics, 0, _stoppedFastMetrics.Length);
         }
 
@@ -15841,42 +15853,7 @@ namespace Enf.OcsFFT.App.Views
         /// timing from the planar pyramid at worker exit.</summary>
         private static string FastMetricsDrainReport(Enf.OcsFFT.Core.Acquisition.PlanarAcquisitionStore store)
         {
-            if (store == null) return "FastMetrics: store is null.";
-            long firstValidG, publishedG;
-            double rateHz;
-            store.GetPublishedSpan(out firstValidG, out publishedG, out rateHz);
-            var sb = new StringBuilder("FastMetrics (pyramid, retained raw codes): ");
-            long b0 = firstValidG >> 6;
-            long b1 = publishedG >> 6;
-            if (b0 < 0) b0 = 0;
-            int rawBits = store.Format == Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int8 ? 8 : 16;
-            var rawMap = Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(rawBits);
-            for (int ch = 0; ch < store.ChannelCount; ch++)
-            {
-                Enf.OcsFFT.Core.Acquisition.SimdEnvelopePyramid pyramid = store.GetPyramid(ch);
-                Enf.OcsFFT.Core.Acquisition.PyramidAggregate agg = pyramid.QueryAlignedL0Span(b0, b1);
-                var fm = new Enf.OcsFFT.Core.Acquisition.FastWindowMetrics();
-                fm.Add(agg);
-                Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot timing = publishedG > firstValidG
-                    ? Enf.OcsFFT.Core.Acquisition.PlanarWindowMeasurements.MeasureWindow(
-                        store, ch, firstValidG, publishedG - 1L, rawMap, false)
-                    : default(Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot);
-                sb.Append("CH").Append((ch + 1).ToString(CultureInfo.InvariantCulture))
-                    .Append(" n=").Append(agg.ValidCount.ToString(CultureInfo.InvariantCulture))
-                    .Append(" min=").Append(fm.MinRaw.ToString("R", CultureInfo.InvariantCulture))
-                    .Append(" max=").Append(fm.MaxRaw.ToString("R", CultureInfo.InvariantCulture))
-                    .Append(" vpp=").Append(fm.VppRaw.ToString("R", CultureInfo.InvariantCulture))
-                    .Append(" mean=").Append(fm.MeanRaw.ToString("R", CultureInfo.InvariantCulture))
-                    .Append(" rms=").Append(fm.RmsRaw.ToString("R", CultureInfo.InvariantCulture));
-                if (timing.FrequencyHz > 0.0)
-                    sb.Append(" freq=").Append(timing.FrequencyHz.ToString("0.###", CultureInfo.InvariantCulture)).Append("Hz");
-                if (timing.DutyCyclePercent > 0.0)
-                    sb.Append(" duty=").Append(timing.DutyCyclePercent.ToString("0.###", CultureInfo.InvariantCulture)).Append('%');
-                sb.Append(" gap=").Append(agg.HasGap ? "yes" : "no").Append("; ");
-            }
-            sb.Append("rate=").Append(rateHz.ToString("0.#", CultureInfo.InvariantCulture))
-                .Append("Hz estimated=").Append(store.SampleIndexEstimated ? "yes" : "no");
-            return sb.ToString();
+            return Enf.OcsFFT.Core.Acquisition.PlanarRawMetricsDiagnostic.Format(store);
         }
 
         /// <summary>Freeze inputs and publish before spawning the drain;
@@ -16633,8 +16610,9 @@ namespace Enf.OcsFFT.App.Views
                 ? 1000.0 * (drawnMax - drawnMin) : 0.0;
             sb.Append(" | tapSpread=").Append(tapSpreadMs.ToString("F3", CultureInfo.InvariantCulture)).Append("ms")
               .Append(" drawSpread=").Append(drawnSpreadMs.ToString("F3", CultureInfo.InvariantCulture)).Append("ms")
-              .Append(" verdict=").Append(
-                  tapCount < 2 || drawnCount < 2 ? "insufficient-visible-data"
+                  .Append(" verdict=").Append(
+                  IsPlanarIngressReadoutStalled() ? "stale-ingress"
+                  : tapCount < 2 || drawnCount < 2 ? "insufficient-visible-data"
                   : tapSpreadMs > 0.5 ? "WIRE/DRAIN"         // the skew exists before the mirror
                   : drawnSpreadMs > 1.0 ? "MIRROR/RENDER"    // the wire agrees; the glass does not
                   : "aligned");
@@ -19282,6 +19260,13 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        private bool IsPlanarIngressReadoutStalled()
+        {
+            return (_running && _planarIngressStalled && _runPlanarShadow != null
+                && object.ReferenceEquals(_planarProgressOwner, _runPlanarShadow))
+                || (!_running && _stoppedAfterPlanarIngressStall);
+        }
+
         private void UpdatePlanarIngressProgress()
         {
             var session = _running && _runPlanarLive && _runDevice != null ? _runPlanarShadow : null;
@@ -19294,14 +19279,21 @@ namespace Enf.OcsFFT.App.Views
             _planarIngressStalled = stalled;
             if (PlanarIngressStallWarning != null)
             {
-                PlanarIngressStallWarning.Visibility = stalled ? Visibility.Visible : Visibility.Collapsed;
+                bool stoppedStale = !_running && _stoppedAfterPlanarIngressStall;
+                PlanarIngressStallWarning.Visibility = stalled || stoppedStale ? Visibility.Visible : Visibility.Collapsed;
                 if (stalled)
                     PlanarIngressStallWarning.Text = "No new acquisition frames for "
                         + age.ToString("F1", CultureInfo.InvariantCulture)
                         + " s — displayed trace and measurements may be stale. Check the device and transport; cause unknown.";
+                else if (stoppedStale)
+                    PlanarIngressStallWarning.Text = "Run stopped after acquisition stalled — retained trace may be stale; measurements unavailable until a new run or Clear.";
             }
             if (stalled && !wasStalled)
             {
+                _quickPhaseEpoch++;
+                _quickPhaseHasValue = false;
+                if (QuickPhaseText != null)
+                    QuickPhaseText.Text = "Δφ — (acquisition stalled; last trace is stale)";
                 // UpdateStatus may be disabled by the footer checkbox. Clear
                 // already-visible measurements on the transition regardless.
                 if (_uiReady)
@@ -21631,6 +21623,7 @@ namespace Enf.OcsFFT.App.Views
                     {
                         if (_sources[ch] == null) continue;
                         if (meas.Length > "meas=".Length) meas.Append(',');
+                        if (IsPlanarIngressReadoutStalled()) { meas.Append("stale-ingress"); continue; }
                         RunningMeasurements m = _measurements[ch];
                         Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot fastSnap =
                             default(Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot);
@@ -22510,7 +22503,7 @@ namespace Enf.OcsFFT.App.Views
 
             for (int ch = 0; ch < ChannelCatalog.AnalogInputCount; ch++)
             {
-                if (_running && _planarIngressStalled && object.ReferenceEquals(_planarProgressOwner, _runPlanarShadow))
+                if (IsPlanarIngressReadoutStalled())
                 {
                     for (int metric = 0; metric < MetricCount; metric++)
                     {
@@ -30237,6 +30230,11 @@ namespace Enf.OcsFFT.App.Views
                             ch = Math.Max(0, Math.Min(_measurements.Length - 1, Convert.ToInt32(chObj, CultureInfo.InvariantCulture) - 1));
                         if (ConfigHint != null)
                         {
+                            if (IsPlanarIngressReadoutStalled())
+                            {
+                                ConfigHint.Text = "CH" + (ch + 1) + ": measurement unavailable (acquisition stalled).";
+                                return;
+                            }
                             RunningMeasurements rm = _measurements[ch];
                             string u = ChannelUnit(ch);
                             Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot fz =

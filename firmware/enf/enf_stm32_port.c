@@ -2361,6 +2361,9 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
                                      uint64_t *lost)
 {
     uint64_t w_min = 0u, oldest_max = 0u, poll_max_laps = 0u;
+#if !defined(ENF_PROF_DISABLE)
+    uint64_t w_max = 0u;
+#endif
     uint8_t any_running = 0, have_chan = 0;
     int i;
     uint32_t prof_start = DWT->CYCCNT;
@@ -2501,6 +2504,9 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
             any_running = 1;
         }
         w = e->w;                           /* frozen post-STOP: same math */
+#if !defined(ENF_PROF_DISABLE)
+        if (!have_chan || w > w_max) w_max = w;
+#endif
         if (!have_chan || w < w_min) {
             w_min = w;                      /* the slowest active engine paces */
             have_chan = 1u;
@@ -2530,6 +2536,16 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
      * (post-STOP) never re-report a loss the live pass already counted */
     if (any_running && lost != NULL && oldest_max > read_pos) {
         *lost = oldest_max - read_pos;
+#if !defined(ENF_PROF_DISABLE)
+        {
+            uint64_t spread = w_max - w_min;
+            uint64_t no_common = oldest_max > w_min ? oldest_max - w_min : 0u;
+            ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_ADC_LOSS_W_SPREAD,
+                spread > UINT32_MAX ? UINT32_MAX : (uint32_t)spread);
+            ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_ADC_LOSS_NO_COMMON,
+                no_common > UINT32_MAX ? UINT32_MAX : (uint32_t)no_common);
+        }
+#endif
     }
     ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_ADC_STATUS_POLL,
                 DWT->CYCCNT - prof_start);

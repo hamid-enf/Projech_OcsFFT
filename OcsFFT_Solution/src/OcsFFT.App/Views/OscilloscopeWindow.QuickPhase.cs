@@ -228,6 +228,14 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             QuickPhaseChip.Visibility = Visibility.Visible;
+            if (IsPlanarIngressReadoutStalled())
+            {
+                _quickPhaseEpoch++;
+                _quickPhaseHasValue = false;
+                QuickPhaseText.Text = "\u0394\u03c6 " + pairLabel + " \u2014 (acquisition stalled; last trace is stale)";
+                QuickPhaseText.ToolTip = null;
+                return;
+            }
             if (_acquireMode == AcquireMode.PeakDetect || _acquireMode == AcquireMode.Envelope)
             {
                 _quickPhaseEpoch++;

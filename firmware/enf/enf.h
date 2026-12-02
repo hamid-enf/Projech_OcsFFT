@@ -260,7 +260,12 @@ extern "C" {
 #define ENF_PROF_MDMA_GUARD_TC       27u
 #define ENF_PROF_MDMA_GUARD_MARGIN   28u
 #define ENF_PROF_MDMA_GUARD_REARM    29u /* successful rebind at a later START */
-#define ENF_PROF_SITES               30u
+/* Observations only on loss/refusal, not durations. Values are saturated
+ * grid samples; counts are poll/refusal observations, not lost packets. */
+#define ENF_PROF_ADC_LOSS_W_SPREAD   30u /* fastest minus slowest published cursor */
+#define ENF_PROF_ADC_LOSS_NO_COMMON  31u /* max(0, oldest_max - slowest cursor) */
+#define ENF_PROF_DATA_TX_REFUSED     32u /* stream datagram send failures */
+#define ENF_PROF_SITES               33u
 
 #define ENF_PROF_REC_BYTES    18u   /* one encoded row */
 #define ENF_PROF_HDR_BYTES     6u   /* [ver][sites][cyc_per_us u32] */
