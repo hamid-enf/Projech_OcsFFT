@@ -381,6 +381,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot[] _stoppedFastMetrics =
             new Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot[ChannelCatalog.AnalogInputCount];
         private bool _hasStoppedFastMetrics;
+        private bool _stoppedFastMetricsOwned;
         private bool _planarDirectRequested, _planarDirectActive, _planarDirectXyActive;
         private bool _planarDirectReportedActive, _planarDirectReportedFallback, _planarDirectDirtyAfterRearm;
         private int _planarDirectLastVisibleMask;
@@ -11230,9 +11231,11 @@ namespace Enf.OcsFFT.App.Views
                 string channel = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture);
                 string unit = DisplayDataUnit(ch);
                 Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot fastSnap;
-                if (TryGetFastMetricSnapshot(ch, out fastSnap) && !fastSnap.ConditionedWindowUnavailable
-                    && !double.IsNaN(fastSnap.Vpp))
+                if (TryGetFastMetricSnapshot(ch, out fastSnap))
                 {
+                    // A refused planar result owns this row; never replace it
+                    // with an unrelated, potentially stale legacy meter.
+                    if (fastSnap.ConditionedWindowUnavailable || double.IsNaN(fastSnap.Vpp)) continue;
                     document.Results.Add(new SessionResult { Name = "Vpp", Channel = channel, Value = fastSnap.Vpp, Unit = unit });
                     document.Results.Add(new SessionResult { Name = "mean", Channel = channel, Value = fastSnap.Mean, Unit = unit });
                     document.Results.Add(new SessionResult { Name = "rms", Channel = channel, Value = fastSnap.Rms, Unit = unit });
@@ -11243,6 +11246,7 @@ namespace Enf.OcsFFT.App.Views
                     }
                     continue;
                 }
+                if (IsFastMetricsReadoutOwned()) continue;
                 RunningMeasurements m = _measurements[ch];
                 if (m == null || m.Count <= 0) continue;
                 document.Results.Add(new SessionResult { Name = "Vpp", Channel = channel, Value = m.Vpp, Unit = unit });
@@ -13466,7 +13470,7 @@ namespace Enf.OcsFFT.App.Views
                             FrequencyHz = fs2.FrequencyHz   // NaN when unobserved (the not-measurable sentinel)
                         };
                     }
-                    if (_owner.IsFastMetricsReadoutActive())
+                    if (_owner.IsFastMetricsReadoutOwned())
                     {
                         return new ScpiMeasurement
                         {
@@ -15322,7 +15326,10 @@ namespace Enf.OcsFFT.App.Views
                     int pCount = Math.Max(1, planarSession.PlaneCount);
                     long rawPerOut = Math.Max(1L,
                         Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.RawSamplesPerOutputSample(pAcq, pDecim));
-                    long outPerPlane = deltaIngest / (pCount * rawPerOut);
+                    // One carry-aware estimate drives both the throughput
+                    // meter and each plane's cumulative output-grid count.
+                    long estimatedPoints = _planarOutputRateEstimate.Add(deltaIngest, pCount, rawPerOut);
+                    long outPerPlane = estimatedPoints / pCount;
                     if (outPerPlane > 0)
                     {
                         for (int p = 0; p < planarSession.PlaneCount; p++)
@@ -15335,7 +15342,6 @@ namespace Enf.OcsFFT.App.Views
                     // The direct path has no per-chunk processed output. Its
                     // ingest-derived grid throughput is an approximation,
                     // not a count of points rendered or physically acquired.
-                    long estimatedPoints = _planarOutputRateEstimate.Add(deltaIngest, pCount, rawPerOut);
                     if (estimatedPoints > 0) _fps.AddPoints(estimatedPoints);
                 }
             }
@@ -15778,6 +15784,11 @@ namespace Enf.OcsFFT.App.Views
             return _fastMetricsFeed != null && !_triggerMode;
         }
 
+        private bool IsFastMetricsReadoutOwned()
+        {
+            return IsFastMetricsReadoutActive() || (!_running && !_triggerMode && _stoppedFastMetricsOwned);
+        }
+
         private bool TryGetFastMetricSnapshot(int ch, out Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot snap)
         {
             snap = default(Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot);
@@ -15786,6 +15797,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_fastMetricsFeed.TryGet(ch, out snap))
                 {
+                    snap = snap.ForCompleteWindow();
                     _stoppedFastMetrics[ch] = snap;
                     _hasStoppedFastMetrics = true;
                     return true;
@@ -15804,11 +15816,14 @@ namespace Enf.OcsFFT.App.Views
         private void CaptureStoppedFastMetrics()
         {
             if (!IsFastMetricsReadoutActive()) return;
+            // Ownership survives even if the worker never produced a row.
+            _stoppedFastMetricsOwned = true;
             for (int ch = 0; ch < _stoppedFastMetrics.Length; ch++)
             {
                 Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot snap;
                 if (_fastMetricsFeed.TryGet(ch, out snap) || _fastMetricsFeed.TryGetCached(ch, out snap))
                 {
+                    snap = snap.ForCompleteWindow();
                     _stoppedFastMetrics[ch] = snap;
                     _hasStoppedFastMetrics = true;
                 }
@@ -15818,6 +15833,7 @@ namespace Enf.OcsFFT.App.Views
         private void ResetFastMetricSnapshots()
         {
             _hasStoppedFastMetrics = false;
+            _stoppedFastMetricsOwned = false;
             Array.Clear(_stoppedFastMetrics, 0, _stoppedFastMetrics.Length);
         }
 
@@ -21619,7 +21635,7 @@ namespace Enf.OcsFFT.App.Views
                         Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot fastSnap =
                             default(Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot);
                         bool fast = TryGetFastMetricSnapshot(ch, out fastSnap);
-                        if (!fast && (m.Count == 0 || IsFastMetricsReadoutActive())) { meas.Append("-"); continue; }
+                        if (!fast && (m.Count == 0 || IsFastMetricsReadoutOwned())) { meas.Append("-"); continue; }
                         if (fast)
                         {
                             if (fastSnap.ConditionedWindowUnavailable)
@@ -21633,8 +21649,8 @@ namespace Enf.OcsFFT.App.Views
                             meas.Append(fastSnap.Vpp.ToString("F2", CultureInfo.InvariantCulture)).Append("V/")
                                 .Append(fastSnap.Mean.ToString("F3", CultureInfo.InvariantCulture)).Append("/")
                                 .Append(fastSnap.Rms.ToString("F3", CultureInfo.InvariantCulture)).Append("/")
-                                .Append((double.IsNaN(fhz) || fhz <= 0.0 ? 0.0 : fhz).ToString("F0", CultureInfo.InvariantCulture)).Append("Hz/")
-                                .Append((double.IsNaN(dpc) ? 0.0 : dpc).ToString("F3", CultureInfo.InvariantCulture)).Append("%");
+                                .Append(double.IsNaN(fhz) || fhz <= 0.0 ? "unavailable" : fhz.ToString("F0", CultureInfo.InvariantCulture)).Append("Hz/")
+                                .Append(double.IsNaN(dpc) ? "unavailable" : dpc.ToString("F3", CultureInfo.InvariantCulture)).Append("%");
                             continue;
                         }
                         meas.Append(m.Vpp.ToString("F2", CultureInfo.InvariantCulture)).Append("V/")
@@ -22512,7 +22528,7 @@ namespace Enf.OcsFFT.App.Views
                     default(Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot);
                 bool fast = TryGetFastMetricSnapshot(ch, out fastSnap);
                 double vpp = fast ? fastSnap.Vpp : (m.Count == 0 ? 0.0 : m.Vpp);
-                if ((!fast && (m.Count == 0 || IsFastMetricsReadoutActive()))
+                if ((!fast && (m.Count == 0 || IsFastMetricsReadoutOwned()))
                     || (fast && fastSnap.ConditionedWindowUnavailable))
                 {
                     // Never fall back to a stale legacy meter while the
@@ -30225,11 +30241,18 @@ namespace Enf.OcsFFT.App.Views
                             string u = ChannelUnit(ch);
                             Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot fz =
                                 default(Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot);
-                            if (TryGetFastMetricSnapshot(ch, out fz) && !fz.ConditionedWindowUnavailable)
+                            if (TryGetFastMetricSnapshot(ch, out fz))
                             {
-                                ConfigHint.Text = "CH" + (ch + 1) + ": Mean=" + Enf.OcsFFT.Core.Units.ChannelUnits.Format(fz.Mean, u)
-                                    + ", Vpp=" + Enf.OcsFFT.Core.Units.ChannelUnits.Format(fz.Vpp, u)
-                                    + ", Rms=" + Enf.OcsFFT.Core.Units.ChannelUnits.Format(fz.Rms, u);
+                                ConfigHint.Text = fz.ConditionedWindowUnavailable
+                                    ? "CH" + (ch + 1) + ": measurement unavailable (" + fz.UnavailableReason.ToString() + ")."
+                                    : "CH" + (ch + 1) + ": Mean=" + Enf.OcsFFT.Core.Units.ChannelUnits.Format(fz.Mean, u)
+                                        + ", Vpp=" + Enf.OcsFFT.Core.Units.ChannelUnits.Format(fz.Vpp, u)
+                                        + ", Rms=" + Enf.OcsFFT.Core.Units.ChannelUnits.Format(fz.Rms, u);
+                                return;
+                            }
+                            if (IsFastMetricsReadoutOwned())
+                            {
+                                ConfigHint.Text = "CH" + (ch + 1) + ": waiting for a valid measurement snapshot.";
                                 return;
                             }
                             ConfigHint.Text = rm != null && rm.Count > 0

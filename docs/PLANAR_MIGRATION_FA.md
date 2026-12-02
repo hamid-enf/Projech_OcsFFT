@@ -4,6 +4,8 @@
 > پردازش مستقیم فقط در شرایط خاص فعال است؛ `ProcessAcquiredChunk`، trigger و اجزای سازگاری هنوز فعال‌اند.
 > معیار «هیچ فراخوانی `ProcessAcquiredChunk` در همهٔ حالت‌ها» هنوز برقرار نیست. برای شواهد و مرزها
 > [حسابرسی معماری جاری](PLANAR_ARCHITECTURE_AUDIT_FA.md) را ببینید. هیچ نرخ GS/s با سخت‌افزار تأیید نشده است.
+>
+> **قرارداد فعلی FastMetrics، جایگزین ادعاهای تاریخی این سند:** هنگام ایجاد session planar برای rolling غیر-trigger با خانوادهٔ wire از نوع RAW، feed ساخته می‌شود؛ محدودیت Sample/Decim=1 و کلید `OCSFFT_FAST_METRICS=0` در کد فعلی این گیت وجود ندارند. `SetProcessing` حالت acquisition و decimation را به feed می‌دهد. پنجره‌های پردازش‌شده فراتر از cap با علت مشخص unavailable هستند، نه fallback خام؛ HighRes/Average تا ۱۹۶۶۰۸ و سایر حالت‌های نیازمند پردازش تا ۶۵۵۳۶ نمونهٔ خام. پنجرهٔ دارای gap برای مصرف‌کنندهٔ App unavailable است؛ timing حالت Envelope نیز نامشخص است. این قرارداد، برابری همهٔ مسیرهای legacy، سلامت شبکه یا تأیید سخت‌افزار را اثبات نمی‌کند.
 
 نویسنده: عامل — ۲۰۲۶-۱۱-۲۷ · مرجع: `Report2.txt` (R21/R23)، `docs/PLANAR_ACQUISITION_READINESS.md`، `docs/FRAME_V2_CONTRACT.md`، `docs/ACQUISITION_HANDOFF_FA.md`
 
@@ -51,7 +53,7 @@
 | M1 | اندازه‌گیری پایه | فقط اجرا: `PlanarAcquisitionProbe`، `MeasurementBenchmark`، `EnvelopePyramidProbe`، `OCSFFT_DRAIN_PROFILE=1` (یک ران ۳ MS/s) | — | اعداد ثبت شوند؛ بدون تغییر رفتار |
 | M2 | ingest (`OscilloscopeWindow` drain) | حذف per-sample از مسیر drain؛ measurement فوری از drain خارج می‌شود | `OCSFFT_DRAIN_SLIM=1` | G1: ۲ch×۲MS/s×۵دقیقه: pull ≥ ورودی، display_ring_overflow=۰ یا skip هم‌شمار، `lock ≤ ۱ slice` |
 | M3 | همگام‌سازی کانال‌ها | سیاست skip هم‌شمار بین کانال‌ها به‌جای drop تک‌کاناله + ledger مربوطه | همراه M2 | همان G1 + نمایش «skip هم‌شمار» در لاگ |
-| M4 | measurements/math/FFT | FastMetrics روی هرم (`PlanarWindowMeasurements` + `PlanarFastMetricsFeed` در ۱۰ Hz + `FastWindowMetrics` در خروج drain)؛ پیش‌فرض روشن برای rolling غیرdecimated با حالت Sample؛ ثبت کامل در UI، SCPI، دستیار، `ScopeLogger`، خروجی جلسه (`BuildSessionDocument`)، و `QuickPhase` | `OCSFFT_FAST_METRICS=0` = بازگشت به مسیر legacy | **تکمیل ۱۰۰٪ (کد و تست واحد)**؛ در صف راستی‌آزمایی بنچ زندهٔ ویندوز |
+| M4 | measurements/math/FFT | FastMetrics روی هرم و feed پس‌زمینه؛ گیت فعلی rolling غیر-trigger با planar و wire خانوادهٔ RAW، با ارسال تنظیمات mode/decimation به feed | گیت و محدودیت‌های اندازه و گسست: تصحیح ابتدای سند؛ opt-out قدیمی در کد فعلی وجود ندارد | مسیرها و محدودیت‌ها نیازمند آزمون Windows/WPF و برد؛ درصد اتمام معتبر نیست |
 | M5 | reader/رندر | Direct render پیش‌فرض برای rolling از pyramid O(pixel)؛ حالت triggered/Legacy همچنان fallback | `OCSFFT_PLANAR_DIRECT=0` = بازگشت | ۱ ساعت بدون افزایش heap؛ gen2=۰ در steady-state؛ تأخیر نمایش ≤۲۰۰ms |
 | M6 | recorder/ledger/UI | Deep record خام int8/16 + GapLedger سراسری L1–L7 (یک عدد equality برای کل مسیر)؛ close-verdict در UI نشان دهد (نه فقط لاگ) | — | ۲ch×۲MS/s×۱۰ دقیقه: ledger تخمینی «کامل یا صریح» |
 | M7 | transport/firmware | رفع NIC میزبان (P0 R23) → تنظیم NIC، A/B سه آزمایش؛ سپس تصمیم TCP/UDP فقط با frameV2/ledger؛ سپس red-line MDMA؛ سپس GbE→2.5/10/PCIe | — | صفر ReceivedDiscarded delta یا صریح؛ ≥۳ MS/s بدون overrun |
@@ -411,7 +413,7 @@ M6 سه جزء دارد: (الف) deep record خام int8/16؛ (ب) GapLedger س
 - **اصلاح:** خط ۲۱۵ به فراخوانی ۶-آرگومانی `Estimate(first, second, sampleCount, fs, a.FrequencyHz, b.FrequencyHz)` اصلاح شد و تست برابر/نابرابر بافر بزرگ‌تر در `ScopeQuickPhaseTests` (`SelfTestCases.cs`) افزوده شد.
 
 ### پ) تکمیل شکاف‌های باقی‌ماندهٔ `M4` (۸۵٪ → ۱۰۰٪ کد/تست)
-1. **پیش‌فرض روشن + کلید توقف ایمن (`OscilloscopeWindow.xaml.cs`):** جایگزینی پرچم ایستا با `_fastMetricsOptedOut` (`OCSFFT_FAST_METRICS=0`) و گیت پویای هر-اجرا روی `DrainInputs.FastMetrics` (`_runPlanarLive && startingPlanar != null && !_triggerMode && DecimFactor == 1 && AcquireMode == AcquireMode.Sample`). اگر کاربر حالت `PeakDetect`/`HighRes`/`Average`/`Envelope` یا نرخ decimated زیر `3.7 kS/s` یا `Trigger` انتخاب کند، مسیر به‌طور خودکار و بدون رگرسیون به `_measurements[ch]` برمی‌گردد.
+1. **گیت تاریخی (دیگر معتبر نیست):** توصیف قدیمیِ opt-out، Sample و Decim=1 با کد فعلی هم‌خوان نیست؛ قرارداد جاری و محدودیت‌های آن در ابتدای سند آمده است. Trigger و خانواده‌های wire غیر RAW همچنان از این feed استفاده نمی‌کنند.
 2. **پوشش کامل همهٔ مصرف‌کنندگان و حفظ خوانش پس از `Stop` (`_stoppedFastMetrics`):** افزودن `PlanarFastMetricsFeed.TryGetCached` و کش `_stoppedFastMetrics` برای نگهداری آخرین اسنپ‌شات‌های معتبر پس از توقف (تا شروع ران بعدی یا `Clear`)، و اتصال کامل `OscilloscopeWindow.ScopeLogger.cs` (`OnScopeLogTick`)، `BuildSessionDocument` (خروجی جلسه)، `Scpi.Measure`، `IntentKind.Measure`، و `TickQuickPhase`.
 3. **برابری کامل گزارش خروج و شمارندهٔ لبه (`PlanarWindowMeasurements.cs`, `OscilloscopeWindow.xaml.cs`):** افزودن `RiseEdgeCount`/`FallEdgeCount` به `PlanarMeasurementSnapshot` و نمایش `(n rx/fx) ref` در `TransitionSuffix`؛ افزودن `freq=` و `duty=` به `FastMetricsDrainReport` بدون تخصیص LOH؛ و افزودن تست‌های واحد M4 در `NextGenAnalogEngineTests` (`CheckFastMetricsParityAndEdges`) و `NativeChartingTests` (`PlanarFastMetricsFeedContract`).
 

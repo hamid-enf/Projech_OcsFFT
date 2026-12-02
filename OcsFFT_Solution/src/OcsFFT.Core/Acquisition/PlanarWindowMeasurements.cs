@@ -14,7 +14,8 @@ namespace Enf.OcsFFT.Core.Acquisition
         BandwidthWindowTooLarge,
         RateTransition,
         FilterWarmup,
-        NoValidProcessedSamples
+        NoValidProcessedSamples,
+        DiscontinuousWindow
     }
 
     /// <summary>
@@ -47,6 +48,23 @@ namespace Enf.OcsFFT.Core.Acquisition
         public double FallTimeSeconds; // 90%-10%, NaN when unavailable
         public int RiseEdgeCount;      // count of complete 10%-90% rising transitions
         public int FallEdgeCount;      // count of complete 90%-10% falling transitions
+
+        /// <summary>Fail closed for consumers that promise a complete-window
+        /// measurement. The original snapshot remains available to callers
+        /// that explicitly support partial-window provenance.</summary>
+        public PlanarMeasurementSnapshot ForCompleteWindow()
+        {
+            var result = this;
+            if (!result.HasDiscontinuity) return result;
+            if (!result.ConditionedWindowUnavailable)
+                result.UnavailableReason = PlanarMeasurementUnavailableReason.DiscontinuousWindow;
+            result.ConditionedWindowUnavailable = true;
+            result.Min = result.Max = result.Vpp = result.Mean = result.Rms = result.AcRms = double.NaN;
+            result.FrequencyHz = result.PeriodSeconds = result.DutyCyclePercent = double.NaN;
+            result.RiseTimeSeconds = result.FallTimeSeconds = double.NaN;
+            result.RiseEdgeCount = result.FallEdgeCount = 0;
+            return result;
+        }
     }
 
     public static class PlanarWindowMeasurements
@@ -206,8 +224,9 @@ namespace Enf.OcsFFT.Core.Acquisition
             bool extendedMode = !applyBw && d == 1
                 && (acquireMode == AcquireMode.HighRes || acquireMode == AcquireMode.Average);
             int processingCap = extendedMode ? ExtendedUnfilteredModeCap : FastContiguousSliceCap;
-            bool oversizedNonSample = needSliceProcessing && totalLen > processingCap
-                && (applyBw || d > 1 || acquireMode == AcquireMode.HighRes || acquireMode == AcquireMode.Average);
+            // Every non-Sample mode needs the whole processed window. Never
+            // fall through to raw-pyramid moments when that window is too big.
+            bool oversizedNonSample = needSliceProcessing && totalLen > processingCap;
             if ((bwLimitEnabled && endingSegment.StartIndex > windowStartG)
                 || (applyBw && totalLen > FastContiguousSliceCap)
                 || (needSliceProcessing && endingSegment.StartIndex > windowStartG)
@@ -314,6 +333,11 @@ namespace Enf.OcsFFT.Core.Acquisition
                         snap.ValidSamples = outValid;
                         RecomputeMomentsFromConditionedSlice(scratch.Slice, outLen, ref snap);
                         if (snap.Vpp <= 1e-12 || outValid < 4) return snap;
+                        // Envelope is a rolling extrema representation, not
+                        // a uniformly sampled source waveform. Its artificial
+                        // min/max transitions must not be published as source
+                        // frequency, duty, or edge counts.
+                        if (acquireMode == AcquireMode.Envelope) return snap;
                         TryExtractTimingFromSlice(scratch.Slice, outLen, effFs, snap.Min, snap.Max, scratch.Rising, scratch.Falling, ref snap);
                         return snap;
                     }

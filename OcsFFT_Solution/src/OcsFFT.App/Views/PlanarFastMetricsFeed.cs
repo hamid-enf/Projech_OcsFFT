@@ -175,7 +175,7 @@ namespace Enf.OcsFFT.App.Views
                 try
                 {
                     _workerScratch[ch] = _session.MeasurePlane(
-                        plane, windowSeconds, scope, observedMode, observedDecim, observedAverage);
+                        plane, windowSeconds, scope, observedMode, observedDecim, observedAverage).ForCompleteWindow();
                     var measured = _workerScratch[ch];
                     var reason = measured.UnavailableReason;
                     if (reason != _lastUnavailable[ch])

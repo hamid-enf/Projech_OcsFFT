@@ -17,7 +17,8 @@ def check(text):
             'RawSamplesPerOutputSample(pAcq, pDecim)' in direct,
             '_planarOutputRateEstimate.Add(deltaIngest, pCount, rawPerOut)' in direct,
             'if (estimatedPoints > 0) _fps.AddPoints(estimatedPoints);' in direct,
-            direct.index('_planarOutputRateEstimate.Add(') > direct.index('if (outPerPlane > 0)'),
+            direct.index('_planarOutputRateEstimate.Add(') < direct.index('if (outPerPlane > 0)'),
+            'long outPerPlane = estimatedPoints / pCount;' in direct,
             '_fps.AddPoints(chunk.Length);' in publish,
             '_fps.AddPoints(generated);' not in publish,
             'processed throughput' in status and 'pts/s per channel' in status,
@@ -31,4 +32,5 @@ assert check(scope)
 assert not check(scope.replace('_fps.AddPoints(chunk.Length);', '_fps.AddPoints(generated);'))
 assert not check(scope.replace('RawSamplesPerOutputSample(pAcq, pDecim)', 'pDecim'))
 assert not check(scope.replace('_planarOutputRateEstimate.Reset();', ''))
+assert not check(scope.replace('long outPerPlane = estimatedPoints / pCount;', 'long outPerPlane = deltaIngest / (pCount * rawPerOut);'))
 print('PASS planar throughput telemetry structural guards; mutation controls bite')

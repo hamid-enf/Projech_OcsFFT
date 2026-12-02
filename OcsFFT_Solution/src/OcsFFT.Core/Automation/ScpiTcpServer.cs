@@ -91,6 +91,8 @@ namespace Enf.OcsFFT.Core.Automation
         private readonly Action<int, string> _onTransportError;
         private TcpListener _listener;
         private Thread _acceptThread;
+        private ManualResetEvent _stopSignal;
+        private readonly object _lifecycleGate = new object();
         private readonly object _clientsGate = new object();
         private readonly List<TcpClient> _clients = new List<TcpClient>();
         private volatile bool _running;
@@ -119,52 +121,74 @@ namespace Enf.OcsFFT.Core.Automation
         /// verdict.</summary>
         public bool Start(int port)
         {
-            if (_running) return true;
-            try
+            lock (_lifecycleGate)
             {
-                _listener = new TcpListener(IPAddress.Loopback, port);
-                _listener.Start();
+                if (_running) return true;
+                TcpListener listener = null;
+                try
+                {
+                    listener = new TcpListener(IPAddress.Loopback, port);
+                    listener.Start();
+                    // An outstanding blocking Accept can make listener.Stop()
+                    // itself hang on some runtimes. Poll a nonblocking socket
+                    // instead; cancellation wakes the wait promptly.
+                    listener.Server.Blocking = false;
+                    Port = ((IPEndPoint)listener.LocalEndpoint).Port;
+                }
+                catch (Exception ex)
+                {
+                    if (listener != null) { try { listener.Stop(); } catch (Exception) { } }
+                    Log.Error("SCPI server — port " + port.ToString() + " refused: " + ex.Message);
+                    return false;
+                }
+                var stopSignal = new ManualResetEvent(false);
+                _listener = listener;
+                _stopSignal = stopSignal;
+                _running = true;
+                _acceptThread = new Thread(delegate() { AcceptLoop(listener, stopSignal); });
+                _acceptThread.IsBackground = true;
+                _acceptThread.Name = "scpi-tcp-accept";
+                _acceptThread.Start();
+                Log.Info("SCPI server — LISTENING on 127.0.0.1:" + Port.ToString()
+                    + " (IEEE 488.2 line protocol; queries answer one line)");
+                return true;
             }
-            catch (Exception ex)
-            {
-                Log.Error("SCPI server — port " + port.ToString() + " refused: " + ex.Message);
-                _listener = null;
-                return false;
-            }
-            Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
-            _running = true;
-            _acceptThread = new Thread(AcceptLoop);
-            _acceptThread.IsBackground = true;
-            _acceptThread.Name = "scpi-tcp-accept";
-            _acceptThread.Start();
-            Log.Info("SCPI server — LISTENING on 127.0.0.1:" + Port.ToString()
-                + " (IEEE 488.2 line protocol; queries answer one line)");
-            return true;
         }
 
         /// <summary>Stop serving and disconnect every client. Idempotent;
         /// safe from any thread.</summary>
         public void Stop()
         {
-            if (!_running) return;
-            _running = false;
-            try { if (_listener != null) _listener.Stop(); }
-            catch (Exception) { }
-            lock (_clientsGate)
+            lock (_lifecycleGate)
             {
-                for (int i = 0; i < _clients.Count; i++)
+                if (!_running) return;
+                _running = false;
+                if (_stopSignal != null) _stopSignal.Set();
+                try { if (_listener != null) _listener.Stop(); }
+                catch (Exception) { }
+                lock (_clientsGate)
                 {
-                    try { _clients[i].Close(); }
-                    catch (Exception) { }
+                    for (int i = 0; i < _clients.Count; i++)
+                    {
+                        try { _clients[i].Close(); }
+                        catch (Exception) { }
+                    }
+                    _clients.Clear();
                 }
-                _clients.Clear();
-            }
-            if (_acceptThread != null && _acceptThread.IsAlive)
-            {
-                _acceptThread.Join(500);
+                bool acceptStopped = _acceptThread == null || !_acceptThread.IsAlive;
+                if (!acceptStopped && _acceptThread != Thread.CurrentThread)
+                {
+                    acceptStopped = _acceptThread.Join(500);
+                    if (!acceptStopped) Log.Warn("SCPI server — accept worker did not stop within 500 ms.");
+                }
+                // A worker that missed the deadline still owns its token;
+                // never dispose it underneath a pending WaitOne.
+                if (acceptStopped && _stopSignal != null) _stopSignal.Dispose();
                 _acceptThread = null;
+                _listener = null;
+                _stopSignal = null;
+                Log.Info("SCPI server — stopped");
             }
-            Log.Info("SCPI server — stopped");
         }
 
         public void Dispose()
@@ -172,26 +196,34 @@ namespace Enf.OcsFFT.Core.Automation
             Stop();
         }
 
-        private void AcceptLoop()
+        private void AcceptLoop(TcpListener listener, ManualResetEvent stopSignal)
         {
-            while (_running)
+            while (!stopSignal.WaitOne(0))
             {
-                TcpClient client;
+                TcpClient client = null;
                 try
                 {
-                    client = _listener.AcceptTcpClient();
+                    client = listener.AcceptTcpClient();
+                    // Accepted socket blocking inheritance differs by OS.
+                    client.Client.Blocking = true;
+                    client.NoDelay = true;
+                }
+                catch (SocketException ex) when (ex.SocketErrorCode == SocketError.WouldBlock)
+                {
+                    stopSignal.WaitOne(20);
+                    continue;
                 }
                 catch (Exception)
                 {
-                    break;   // Stop() closes the listener — the intended exit
+                    if (client != null) { try { client.Close(); } catch (Exception) { } }
+                    break;   // Stop closes the listener; other errors end this worker.
                 }
-                client.NoDelay = true;
                 bool refused = false;
                 lock (_clientsGate)
                 {
-                    // R93 (S17a-05): the CLIENT CAP — the 9th connection is
-                    // refused while the 8 stay alive.
-                    if (_clients.Count >= MaxClients)
+                    // Check the run token under the same lock as Stop's
+                    // client retirement: a late accept cannot escape Stop.
+                    if (stopSignal.WaitOne(0) || _clients.Count >= MaxClients)
                     {
                         refused = true;
                     }
@@ -202,8 +234,9 @@ namespace Enf.OcsFFT.Core.Automation
                 }
                 if (refused)
                 {
-                    Log.Info("SCPI server — client refused (cap "
-                        + MaxClients.ToString() + " reached)");
+                    if (!stopSignal.WaitOne(0))
+                        Log.Info("SCPI server — client refused (cap "
+                            + MaxClients.ToString() + " reached)");
                     try { client.Close(); }
                     catch (Exception) { }
                     continue;

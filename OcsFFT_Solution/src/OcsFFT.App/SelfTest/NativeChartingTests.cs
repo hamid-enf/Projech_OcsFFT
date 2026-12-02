@@ -4134,6 +4134,48 @@ namespace Enf.OcsFFT.App
                     feed.MarkStopped();
                 }
                 CoreSelfTest.Check(ok, "FastMetrics feed measures a 150k HighRes and Average window");
+                bool refused = true;
+                foreach (var mode in new[] { Enf.OcsFFT.Core.Signals.AcquireMode.PeakDetect,
+                    Enf.OcsFFT.Core.Signals.AcquireMode.Envelope })
+                {
+                    var feed = new Enf.OcsFFT.App.Views.PlanarFastMetricsFeed(session, channels, 1, () => 0.05);
+                    feed.SetProcessing(mode, 1, 8);
+                    Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot snap;
+                    feed.TryGet(0, out snap);
+                    bool finished = System.Threading.SpinWait.SpinUntil(() => feed.CompletedCycles > 0, 5000);
+                    refused &= finished && feed.TryGetCached(0, out snap) && snap.HasData
+                        && snap.ConditionedWindowUnavailable && double.IsNaN(snap.Rms)
+                        && snap.UnavailableReason == Enf.OcsFFT.Core.Acquisition.PlanarMeasurementUnavailableReason.ProcessedWindowTooLarge;
+                    feed.MarkStopped();
+                }
+                CoreSelfTest.Check(refused, "FastMetrics feed refuses oversized PeakDetect and Envelope instead of raw fallback");
+            }
+            var gapDev = new TestPlanarFeedDevice();
+            using (var gapSession = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(
+                gapDev, Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" }))
+            {
+                foreach (int start in new[] { 0, 1100 })
+                {
+                    var samples = new short[1000];
+                    for (int i = 0; i < samples.Length; i++) samples[i] = (short)(i % 100 < 50 ? -1000 : 1000);
+                    gapDev.Emit(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup {
+                        FirstSampleIndex = start, SampleCount = samples.Length, SampleRateHz = 100000,
+                        Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16,
+                        ChannelIds = new[] { "CH1" }, Int16Planes = new[] { samples } });
+                }
+                var feed = new Enf.OcsFFT.App.Views.PlanarFastMetricsFeed(gapSession,
+                    new[] { new Enf.OcsFFT.Core.Signals.ScopeChannel() }, 1, () => 0.05);
+                Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot snap;
+                feed.TryGet(0, out snap);
+                bool finished = System.Threading.SpinWait.SpinUntil(() => feed.CompletedCycles > 0, 5000);
+                bool refused = finished && feed.TryGetCached(0, out snap) && snap.HasData && snap.HasDiscontinuity
+                    && snap.ConditionedWindowUnavailable && double.IsNaN(snap.Mean)
+                    && snap.UnavailableReason == Enf.OcsFFT.Core.Acquisition.PlanarMeasurementUnavailableReason.DiscontinuousWindow;
+                feed.MarkStopped();
+                Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot stopped;
+                refused &= feed.TryGetCached(0, out stopped) && stopped.ConditionedWindowUnavailable
+                    && stopped.HasDiscontinuity && double.IsNaN(stopped.Vpp);
+                CoreSelfTest.Check(refused, "FastMetrics live and stopped cache refuse discontinuous complete-window metrology");
             }
             var slowDev = new TestPlanarFeedDevice();
             using (var slowSession = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(

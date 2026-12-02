@@ -428,6 +428,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else
                 {
+                    if (IsFastMetricsReadoutOwned()) continue;
                     var m = _measurements[ch];
                     if (m == null || m.Count == 0) continue;
                     double hz = MeasurementRateHz();

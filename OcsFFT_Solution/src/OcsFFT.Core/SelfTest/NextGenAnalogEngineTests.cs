@@ -1206,7 +1206,13 @@ namespace Enf.OcsFFT.Core
             ChannelLinearMap ground = map;
             ground.IsGnd = true;
             PlanarMeasurementSnapshot gnd = PlanarWindowMeasurements.MeasureWindow(broken, 0, 0, 299, ground, false);
+            var completeGap = gap.ForCompleteWindow();
             timing = timing && gap.HasDiscontinuity && double.IsNaN(gap.FrequencyHz)
+                && completeGap.ConditionedWindowUnavailable
+                && completeGap.UnavailableReason == PlanarMeasurementUnavailableReason.DiscontinuousWindow
+                && double.IsNaN(completeGap.Mean) && double.IsNaN(completeGap.Vpp)
+                && double.IsNaN(completeGap.Rms) && completeGap.RiseEdgeCount == 0
+                && !double.IsNaN(gap.Mean)
                 && gnd.HasDiscontinuity && gnd.ValidSamples == 200 && gnd.Mean == 0.0;
 
             PlanarAcquisitionStore rateChanged = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
@@ -1381,6 +1387,38 @@ namespace Enf.OcsFFT.Core
                     && Math.Abs(shortWindow.Rms - Math.Sqrt(sumSq / n)) < 1e-9
                     && Math.Abs(shortWindow.SampleRateHz - (mode == AcquireMode.HighRes ? 1500000 : 3000000)) < 1e-9;
             }
+            bool extremaBoundary = true, envelopeTiming = true;
+            foreach (AcquireMode extrema in new[] { AcquireMode.PeakDetect, AcquireMode.Envelope })
+            foreach (int length in new[] { 65535, 65536, 65537, 150000 })
+            {
+                var snap = PlanarWindowMeasurements.MeasureWindow(store, 0, 0, length - 1,
+                    map, false, extrema, 1, 8);
+                if (length > 65536)
+                {
+                    extremaBoundary &= snap.HasData && snap.ConditionedWindowUnavailable
+                        && snap.UnavailableReason == PlanarMeasurementUnavailableReason.ProcessedWindowTooLarge
+                        && snap.RawWindowSamples == length && double.IsNaN(snap.Mean) && double.IsNaN(snap.Rms);
+                }
+                else
+                {
+                    var codes = PulseFrame(0, length, 3000000).Int16Planes[0];
+                    var input = new double[length]; var output = new double[length];
+                    for (int i = 0; i < length; i++) input[i] = codes[i];
+                    int n; int valid = PlanarConditioningTracker.ProcessDecimatedAndAcquireMode(
+                        input, length, extrema, 1, 8, output, out n);
+                    double sum = 0, sumSq = 0;
+                    for (int i = 0; i < n; i++) { sum += output[i]; sumSq += output[i] * output[i]; }
+                    extremaBoundary &= snap.HasData && !snap.ConditionedWindowUnavailable
+                        && snap.ValidSamples == valid && valid == n && n > 0
+                        && Math.Abs(snap.Mean - sum / n) < 1e-9
+                        && Math.Abs(snap.Rms - Math.Sqrt(sumSq / n)) < 1e-9;
+                    if (extrema == AcquireMode.Envelope)
+                        envelopeTiming &= double.IsNaN(snap.FrequencyHz) && double.IsNaN(snap.DutyCyclePercent)
+                            && double.IsNaN(snap.RiseTimeSeconds) && snap.RiseEdgeCount == 0 && snap.FallEdgeCount == 0;
+                }
+            }
+            SelfTestHost.Check(extremaBoundary, "peak and envelope windows respect the exact 65536 processed-window boundary");
+            SelfTestHost.Check(envelopeTiming, "envelope extrema transitions are not reported as source timing");
             var tooShort = PlanarWindowMeasurements.MeasureWindow(store, 0, 0, 0, map, false, AcquireMode.HighRes, 1, 1);
             reasons &= !tooShort.HasData && tooShort.UnavailableReason == PlanarMeasurementUnavailableReason.NoValidProcessedSamples
                 && tooShort.RawWindowSamples == 1;
@@ -2334,6 +2372,16 @@ namespace Enf.OcsFFT.Core
             ok &= counter.Add(2, 1, 3) == 0 && counter.Add(1, 1, 3) == 1;
             counter.Reset();
             ok &= counter.Add(2, 1, 3) == 0 && counter.Add(1, 1, 3) == 1;
+            // This is exactly how the direct consumer increments each plane:
+            // the aggregate estimate must be used once, not independently
+            // floored for every tick.
+            counter.Reset();
+            long perPlane = 0;
+            for (int i = 0; i < 9; i++) perPlane += counter.Add(3, 3, 4) / 3;
+            ok &= perPlane == 2;
+            perPlane += counter.Add(3, 3, 2) / 3; // shape change retires carry
+            perPlane += counter.Add(3, 3, 2) / 3;
+            ok &= perPlane == 3;
             foreach (AcquireMode mode in new[] { AcquireMode.Sample, AcquireMode.HighRes,
                 AcquireMode.PeakDetect, AcquireMode.Envelope, AcquireMode.Average })
             {

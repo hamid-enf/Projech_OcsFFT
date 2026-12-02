@@ -42549,7 +42549,7 @@ steps:
             SelfTestHost.Section("Automation/SCPI over TCP (R282at-B24)");
 
             ScpiEngine engine = new ScpiEngine(new TcpFakeInstrument());
-            using (ScpiTcpServer server = new ScpiTcpServer(engine.Execute))
+            ScpiTcpServer server = new ScpiTcpServer(engine.Execute);
             {
                 SelfTestHost.Check(server.Start(0), "the server binds (port 0 = an OS-assigned port)", "Start refused");
                 SelfTestHost.Check(server.Port > 0, "the assigned port is reported", "port=" + server.Port);
@@ -42586,9 +42586,56 @@ steps:
                             "a clean queue answers 0,\"no error\" over the wire", "got: " + e0);
                     }
                 }
-                server.Stop();
-                SelfTestHost.Check(!server.IsRunning, "Stop() stops the listener");
+                bool stopped = StopWithin(server, 2000);
+                SelfTestHost.Check(stopped && !server.IsRunning, "Stop() stops the listener within the test timeout");
+                if (stopped)
+                {
+                    bool repeats = true;
+                    for (int i = 0; i < 12; i++)
+                    {
+                        if (!server.Start(0)) { repeats = false; break; }
+                        using (var active = new System.Net.Sockets.TcpClient())
+                        {
+                            active.Connect("127.0.0.1", server.Port);
+                            if (!StopWithin(server, 2000)) { repeats = false; break; }
+                        }
+                    }
+                    SelfTestHost.Check(repeats && !server.IsRunning,
+                        "SCPI repeated start/stop with connected and idle clients is bounded");
+                    if (repeats)
+                    {
+                        // Contend lifecycle calls, without relying on which
+                        // caller wins; then retire whichever run remains.
+                        Exception lifecycleFault = null;
+                        Thread[] workers = new Thread[4];
+                        for (int i = 0; i < workers.Length; i++)
+                        {
+                            workers[i] = new Thread(delegate()
+                            {
+                                try { for (int j = 0; j < 10; j++) { server.Start(0); server.Stop(); } }
+                                catch (Exception ex) { lifecycleFault = ex; }
+                            });
+                            workers[i].IsBackground = true;
+                            workers[i].Start();
+                        }
+                        bool joined = true;
+                        foreach (var worker in workers) joined &= worker.Join(3000);
+                        bool retired = joined && StopWithin(server, 2000);
+                        SelfTestHost.Check(joined && retired && lifecycleFault == null && !server.IsRunning,
+                            "SCPI concurrent lifecycle callers do not deadlock");
+                        if (retired) server.Dispose();
+                    }
+                }
             }
+        }
+
+        private static bool StopWithin(ScpiTcpServer server, int timeoutMs)
+        {
+            Exception fault = null;
+            var stop = new Thread(delegate() { try { server.Stop(); } catch (Exception ex) { fault = ex; } });
+            stop.IsBackground = true;
+            stop.Start();
+            return stop.Join(timeoutMs) && fault == null;
         }
 
         private static string ReadLine(System.Net.Sockets.NetworkStream stream)

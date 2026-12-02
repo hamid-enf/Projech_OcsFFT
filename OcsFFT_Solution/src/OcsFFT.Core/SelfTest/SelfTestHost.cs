@@ -577,6 +577,7 @@ namespace Enf.OcsFFT.Core
                 return;
             }
             RegisterSection(_area);
+            _log("  [RUN] " + _area + "/" + name);
             Stopwatch watch = Stopwatch.StartNew();
             try
             {
@@ -611,6 +612,7 @@ namespace Enf.OcsFFT.Core
                 _skippedCases++;
                 return;
             }
+            _log("  [RUN] external " + section + "/" + name);
             Stopwatch watch = Stopwatch.StartNew();
             try
             {

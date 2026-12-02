@@ -80,16 +80,16 @@ namespace Enf.OcsFFT.App.Views
 
         private double QuickPhaseFrequencyHint(int ch, double fs)
         {
-            double f = _measurements != null && ch >= 0 && ch < _measurements.Length && _measurements[ch] != null
-                ? _measurements[ch].FrequencyHz(fs)
-                : double.NaN;
-            if (!(f > 0.0) && IsFastMetricsReadoutActive())
+            // When planar owns the row, a missing/refused snapshot must not
+            // fall back to a stale legacy frequency hint.
+            if (IsFastMetricsReadoutOwned())
             {
                 PlanarMeasurementSnapshot snap;
-                if (TryGetFastMetricSnapshot(ch, out snap) && snap.FrequencyHz > 0.0)
-                    f = snap.FrequencyHz;
+                return TryGetFastMetricSnapshot(ch, out snap) && !snap.ConditionedWindowUnavailable
+                    && snap.FrequencyHz > 0.0 ? snap.FrequencyHz : double.NaN;
             }
-            return f;
+            return _measurements != null && ch >= 0 && ch < _measurements.Length && _measurements[ch] != null
+                ? _measurements[ch].FrequencyHz(fs) : double.NaN;
         }
 
         private bool TrySnapshotDirectPlanarPhasePair(int chA, int chB, int requestedSamples,
@@ -228,11 +228,11 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             QuickPhaseChip.Visibility = Visibility.Visible;
-            if (_acquireMode == AcquireMode.PeakDetect)
+            if (_acquireMode == AcquireMode.PeakDetect || _acquireMode == AcquireMode.Envelope)
             {
                 _quickPhaseEpoch++;
                 _quickPhaseHasValue = false;
-                QuickPhaseText.Text = "\u0394\u03c6 " + pairLabel + " \u2014 (PeakDetect is min/max envelope; use Sample/HighRes)";
+                QuickPhaseText.Text = "\u0394\u03c6 " + pairLabel + " \u2014 (extrema representation; use Sample/HighRes)";
                 QuickPhaseText.ToolTip = null;
                 return;
             }
@@ -248,6 +248,19 @@ namespace Enf.OcsFFT.App.Views
                 QuickPhaseText.Text = "\u0394\u03c6 " + pairLabel + " \u2014 (Expert per-ADC timers have independent clocks)";
                 QuickPhaseText.ToolTip = null;
                 return;
+            }
+            if (IsFastMetricsReadoutOwned())
+            {
+                PlanarMeasurementSnapshot phaseA, phaseB;
+                if (!TryGetFastMetricSnapshot(chA, out phaseA) || phaseA.ConditionedWindowUnavailable
+                    || !TryGetFastMetricSnapshot(chB, out phaseB) || phaseB.ConditionedWindowUnavailable)
+                {
+                    _quickPhaseEpoch++;
+                    _quickPhaseHasValue = false;
+                    QuickPhaseText.Text = "\u0394\u03c6 " + pairLabel + " \u2014 (planar measurement unavailable or discontinuous)";
+                    QuickPhaseText.ToolTip = null;
+                    return;
+                }
             }
             // HOLD freezes the glass while new captures continue arriving.
             // Preserve its last displayed reading rather than fitting the
@@ -382,6 +395,14 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else
                 {
+                    if (IsFastMetricsReadoutActive() && _acquireMode == AcquireMode.Sample
+                        && _decimFactor == 1 && _sincFactor <= 1)
+                    {
+                        _quickPhaseEpoch++;
+                        _quickPhaseHasValue = false;
+                        QuickPhaseText.Text = "\u0394\u03c6 " + pairLabel + " \u2014 (no verified planar pair)";
+                        return;
+                    }
                     if (!ScopeChart.TrySnapshotPhasePair(chA, chB, phaseSamples,
                         phaseSamples, ref _quickPhaseBuf1, ref _quickPhaseBuf2, out pairCount, out pairRate))
                     {
