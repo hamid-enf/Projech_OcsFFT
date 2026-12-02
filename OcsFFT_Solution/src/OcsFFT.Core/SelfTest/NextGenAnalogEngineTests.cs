@@ -131,6 +131,11 @@ namespace Enf.OcsFFT.Core
             CheckNormalizedByteRecording();
             CheckPlanarConditioning();
             CheckConditioningEpochIsolation();
+            CheckConditioningFrontendBoundary();
+            CheckConditioningPostAcChanges();
+            CheckConditioningStreamingTransitionContract();
+            CheckConditioningOverflowRecovery();
+            CheckConditioningNullAndMapOverflow();
             CheckConditioningValidationInterleavings();
             CheckConditioningConcurrentReaders();
             CheckSessionAndFftConditioningEpochs();
@@ -3995,6 +4000,138 @@ namespace Enf.OcsFFT.Core
                     && Math.Abs(actual.MapValue(200)) < 1e-8;
                 SelfTestHost.Check(ok, "direct AC baseline isolates " + scenario + " at rate " + rate,
                     "baseline=" + tracker.DcBaselinePreInvert + " expected=" + expected + " mapped=" + actual.MapValue(200));
+            }
+        }
+
+        private static void CheckConditioningFrontendBoundary()
+        {
+            foreach (double sampleRate in new[] { 1000.0, 100000.0 })
+            foreach (bool frozen in new[] { false, true })
+            foreach (string change in new[] { "probe", "scale", "offset", "channel", "dc-ac", "gnd-ac" })
+            foreach (bool append in new[] { false, true })
+            {
+                var store = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+                Action<long, short> emit = delegate(long first, short value) { var data = new short[64];
+                    for (int i = 0; i < data.Length; i++) data[i] = value;
+                    store.AppendFrameGroup(new PlanarFrameGroup { FirstSampleIndex = first, SampleCount = 64, SampleRateHz = sampleRate,
+                        Format = SampleCodeFormat.Int16, LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { data } }); };
+                emit(0, 100); var tracker = new PlanarConditioningTracker(); var channel = new ScopeChannel();
+                channel.Configure(1, ChannelCoupling.AC, false, false);
+                Func<PlanarConditioningTracker, ScopeChannel, ChannelLinearMap> read = delegate(PlanarConditioningTracker t, ScopeChannel ch) {
+                    if (!frozen) return t.UpdateAndGetDisplayMap(store, 0, ch);
+                    ChannelLinearMap hw; long cal, rates;
+                    var boundary = store.CaptureConditioningBoundary(0, out hw, out cal, out rates);
+                    return t.UpdateAndGetDisplayMapAtBoundary(store, 0, ch, boundary, cal, rates, boundary.PublishedG, sampleRate); };
+                bool initialValid = read(tracker, channel).IsValid;
+                if (change == "probe") channel.Configure(10, ChannelCoupling.AC, false, false);
+                else if (change == "scale") channel.Configure(1, ChannelCoupling.AC, false, false, 3, 0);
+                else if (change == "offset") channel.Configure(1, ChannelCoupling.AC, false, false, 1, 37);
+                else if (change == "channel") { channel = new ScopeChannel(); channel.Configure(10, ChannelCoupling.AC, false, false); }
+                else
+                {
+                    channel.Configure(1, change == "dc-ac" ? ChannelCoupling.DC : ChannelCoupling.GND, false, false);
+                    read(tracker, channel); channel.Configure(1, ChannelCoupling.AC, false, false);
+                }
+                if (append) emit(64, 200);
+                var map = read(tracker, channel);
+                // Independent two-constant oracle. At both chosen rates the
+                // entire 128-sample lookback is retained; the high-rate
+                // approximation uses two 64-sample block means.
+                double gain = change == "probe" || change == "channel" ? 10 : change == "scale" ? 3 : 1;
+                double offset = change == "offset" ? 37 : 0;
+                double baseline = 100 * gain + offset;
+                if (append) baseline = (200 * gain + offset) - 100 * gain * Math.Exp(-2 * Math.PI * ScopeChannel.AcCornerHz * 64 / sampleRate);
+                double a = map.MapValue(100), b = 100 * gain + offset - baseline;
+                bool ok = initialValid && map.IsValid && Math.Abs(a - b) < 1e-8
+                    && Math.Abs(tracker.DcBaselinePreInvert - baseline) < 1e-8;
+                SelfTestHost.Check(ok, "Direct AC frontend epoch " + change + " frozen=" + frozen + " append=" + append + " fs=" + sampleRate,
+                    "actual=" + a + " expected=" + b + " baseline=" + tracker.DcBaselinePreInvert + "/" + baseline);
+            }
+        }
+
+        private static void CheckConditioningPostAcChanges()
+        {
+            foreach (string change in new[] { "invert", "bandwidth", "sample-rate", "provenance" })
+            {
+                var store = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+                Action<long, short> emit = delegate(long first, short value) { var data = new short[8];
+                    for (int i = 0; i < 8; i++) data[i] = value;
+                    store.AppendFrameGroup(new PlanarFrameGroup { FirstSampleIndex = first, SampleCount = 8, SampleRateHz = 100000,
+                        Format = SampleCodeFormat.Int16, LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { data } }); };
+                emit(0, 0); var channel = new ScopeChannel(); channel.Configure(1, ChannelCoupling.AC, false, false);
+                var tracker = new PlanarConditioningTracker(); tracker.UpdateAndGetDisplayMap(store, 0, channel);
+                emit(8, 100); tracker.UpdateAndGetDisplayMap(store, 0, channel); double baseline = tracker.DcBaselinePreInvert;
+                if (change == "invert") channel.Configure(1, ChannelCoupling.AC, false, true);
+                else if (change == "bandwidth") channel.Configure(1, ChannelCoupling.AC, true, false);
+                else if (change == "sample-rate") channel.SetSampleRate(200000);
+                else channel.SetCalibrationProvenance(true, "fixture");
+                var after = tracker.UpdateAndGetDisplayMap(store, 0, channel);
+                SelfTestHost.Check(after.IsValid && tracker.DcBaselinePreInvert == baseline && baseline > 0 && baseline < 10,
+                    "Direct AC baseline survives post-AC/no-op " + change,
+                    "before=" + baseline + " after=" + tracker.DcBaselinePreInvert);
+            }
+        }
+
+        private static void CheckConditioningStreamingTransitionContract()
+        {
+            // ScopeChannel retains its real recursive capacitor on Configure;
+            // the direct-window tracker intentionally cannot reproduce that
+            // timeline and rebuilds a bounded historical approximation.
+            var ch = new ScopeChannel(); ch.SetSampleRate(1000);
+            ch.Configure(1, ChannelCoupling.AC, false, false);
+            ch.Process(new double[] { 100 });
+            var saved = ch.CaptureFilterState();
+            ch.Configure(1, ChannelCoupling.DC, false, false);
+            ch.Process(new double[] { 200 });
+            ch.Configure(1, ChannelCoupling.AC, false, false);
+            double actual = ch.Process(new double[] { 100 })[0];
+            ch.RestoreFilterState(saved);
+            double expected = ch.Process(new double[] { 100 })[0];
+            SelfTestHost.Check(Math.Abs(actual - expected) < 1e-12 && actual > 0,
+                "streaming coupling changes retain ScopeChannel capacitor state");
+        }
+
+        private static void CheckConditioningOverflowRecovery()
+        {
+            foreach (double sampleRate in new[] { 1000.0, 100000.0 })
+            {
+                var store = new PlanarAcquisitionStore(1, SampleCodeFormat.Float64, 65536, null);
+                var data = new double[64];
+                for (int i = 0; i < data.Length; i++) data[i] = sampleRate < 64000 && i == 0 ? -1e308 : 1e308;
+                var frame = new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = data.Length, SampleRateHz = sampleRate,
+                    Format = SampleCodeFormat.Float64, LinearMaps = new[] { ChannelLinearMap.Identity(64) }, Float64Planes = new[] { data } };
+                store.AppendFrameGroup(frame); var ch = new ScopeChannel(); ch.Configure(1, ChannelCoupling.AC, false, false);
+                var tracker = new PlanarConditioningTracker(); var failed = tracker.UpdateAndGetDisplayMap(store, 0, ch);
+                store.Reset(true); for (int i = 0; i < data.Length; i++) data[i] = 10;
+                store.AppendFrameGroup(frame); var recovered = tracker.UpdateAndGetDisplayMap(store, 0, ch);
+                SelfTestHost.Check(!failed.IsValid && recovered.IsValid && Math.Abs(recovered.MapValue(10)) < 1e-8,
+                    "direct AC arithmetic overflow fails closed and recovers fs=" + sampleRate,
+                    "overflow valid=" + failed.IsValid + " recovery=" + recovered.MapValue(10));
+            }
+        }
+
+        private static void CheckConditioningNullAndMapOverflow()
+        {
+            var store = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            var data = new short[64]; for (int i = 0; i < data.Length; i++) data[i] = 100;
+            store.AppendFrameGroup(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = data.Length, SampleRateHz = 100000,
+                Format = SampleCodeFormat.Int16, LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { data } });
+            var ch = new ScopeChannel(); ch.Configure(1, ChannelCoupling.AC, false, false);
+            var tracker = new PlanarConditioningTracker(); tracker.UpdateAndGetDisplayMap(store, 0, ch);
+            var raw = tracker.UpdateAndGetDisplayMap(store, 0, null);
+            ch.Configure(10, ChannelCoupling.AC, false, false);
+            var again = tracker.UpdateAndGetDisplayMap(store, 0, ch);
+            SelfTestHost.Check(raw.IsValid && raw.MapValue(100) == 100 && again.IsValid && Math.Abs(again.MapValue(100)) < 1e-8,
+                "direct conditioning clears stale channel identity across null");
+
+            foreach (var coupling in new[] { ChannelCoupling.DC, ChannelCoupling.AC })
+            {
+                ch.Configure(1000, coupling, false, false, 1e308, 0);
+                var invalid = tracker.UpdateAndGetDisplayMap(store, 0, ch);
+                ch.Configure(1, coupling, false, false);
+                var recovered = tracker.UpdateAndGetDisplayMap(store, 0, ch);
+                SelfTestHost.Check(!invalid.IsValid && recovered.IsValid,
+                    "direct frontend composition overflow rejected and recovered coupling=" + coupling);
             }
         }
 

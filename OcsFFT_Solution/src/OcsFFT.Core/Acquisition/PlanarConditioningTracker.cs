@@ -20,6 +20,9 @@ namespace Enf.OcsFFT.Core.Acquisition
         private double _dcBaselinePreInvert;
         private bool _baselineInitialized;
         private long _lastProcessedG = -1L;
+        private bool _hasFrontEndIdentity;
+        private ScopeChannel _frontEndChannel;
+        private double _frontEndProbe, _frontEndScale, _frontEndOffset;
         private ChannelCoupling _lastCoupling = ChannelCoupling.DC;
         private PlanarAcquisitionStore _identityStore;
         private long _identityGeneration;
@@ -52,6 +55,10 @@ namespace Enf.OcsFFT.Core.Acquisition
             _dcBaselinePreInvert = 0.0;
             _baselineInitialized = false;
             _lastProcessedG = -1L;
+            _hasFrontEndIdentity = false;
+            _frontEndChannel = null;
+            _frontEndProbe = _frontEndScale = _frontEndOffset = 0.0;
+            _lastCoupling = ChannelCoupling.DC;
             _identityStore = null;
             _identityGeneration = 0;
             _identityPlane = -1;
@@ -137,7 +144,17 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
             long revision = scopeChannel == null ? 0 : scopeChannel.BeginFrontEndObservation();
             ChannelLinearMap result;
-            if (scopeChannel == null) result = hwMap;
+            if (scopeChannel == null)
+            {
+                // A later non-null channel must not inherit this channel's
+                // prior baseline, even if the store and plane are unchanged.
+                _hasFrontEndIdentity = false;
+                _frontEndChannel = null;
+                _baselineInitialized = false;
+                _dcBaselinePreInvert = 0.0;
+                _lastProcessedG = -1L;
+                result = hwMap;
+            }
             else
             {
                 double probe = scopeChannel.Probe;
@@ -145,16 +162,40 @@ namespace Enf.OcsFFT.Core.Acquisition
                 double extOffset = scopeChannel.Offset;
                 ChannelCoupling coupling = scopeChannel.Coupling;
                 bool invert = scopeChannel.Invert;
-                if (coupling != _lastCoupling)
+                // The direct baseline is expressed after this affine front
+                // end, before invert/BW. Rebuild its bounded lookback when
+                // that interpretation or channel changes; never mix units.
+                if (!_hasFrontEndIdentity || !object.ReferenceEquals(_frontEndChannel, scopeChannel)
+                    || _frontEndProbe != probe || _frontEndScale != extScale
+                    || _frontEndOffset != extOffset || _lastCoupling != coupling)
                 {
-                    if (coupling == ChannelCoupling.GND) _dcBaselinePreInvert = 0.0;
-                    _lastCoupling = coupling;
+                    _baselineInitialized = false;
+                    _dcBaselinePreInvert = 0.0;
+                    _lastProcessedG = -1L;
                 }
+                _hasFrontEndIdentity = true;
+                _frontEndChannel = scopeChannel;
+                _frontEndProbe = probe;
+                _frontEndScale = extScale;
+                _frontEndOffset = extOffset;
+                _lastCoupling = coupling;
+                bool baselineValid = true;
                 if (coupling == ChannelCoupling.AC && boundary.IsSeeded)
-                    AdvanceAcBaseline(store, planeChannel, hwMap, probe, extScale, extOffset, boundary);
+                    baselineValid = AdvanceAcBaseline(store, planeChannel, hwMap, probe, extScale, extOffset, boundary);
                 else if (coupling == ChannelCoupling.DC)
                     _lastProcessedG = boundary.PublishedG;
-                result = hwMap.ComposeScopeFrontEnd(probe, extScale, extOffset, coupling, invert, _dcBaselinePreInvert);
+                if (!baselineValid)
+                {
+                    ResetState();
+                    result = ChannelLinearMap.Invalid(hwMap.Unit);
+                }
+                else
+                {
+                    result = hwMap.ComposeScopeFrontEnd(probe, extScale, extOffset, coupling, invert, _dcBaselinePreInvert);
+                    if (double.IsNaN(result.Slope) || double.IsInfinity(result.Slope)
+                        || double.IsNaN(result.Intercept) || double.IsInfinity(result.Intercept))
+                        result = ChannelLinearMap.Invalid(hwMap.Unit);
+                }
             }
             Action injection = TestBeforeConditioningValidation;
             if (injection != null) injection();
@@ -280,7 +321,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
         }
 
-        private void AdvanceAcBaseline(
+        private bool AdvanceAcBaseline(
             PlanarAcquisitionStore store,
             int planeChannel,
             ChannelLinearMap hwMap,
@@ -294,13 +335,14 @@ namespace Enf.OcsFFT.Core.Acquisition
             double fs = boundary.SampleRateHz;
             if (published <= firstValid || !(fs > 0.0))
             {
-                return;
+                return true;
             }
 
             ChannelLinearMap preAcMap = hwMap.ComposeScopeFrontEnd(probe, extScale, extOffset, ChannelCoupling.DC, false, 0.0);
-            if (!preAcMap.IsValid)
+            if (!preAcMap.IsValid || double.IsNaN(preAcMap.Slope) || double.IsInfinity(preAcMap.Slope)
+                || double.IsNaN(preAcMap.Intercept) || double.IsInfinity(preAcMap.Intercept))
             {
-                return;
+                return false;
             }
 
             // Five time constants bound the lookback; block means below are
@@ -337,7 +379,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
             if (fromG >= published)
             {
-                return;
+                return true;
             }
 
             if (fs < BlockAcThresholdRateHz)
@@ -374,10 +416,11 @@ namespace Enf.OcsFFT.Core.Acquisition
                         else
                         {
                             _dcBaselinePreInvert += alpha * (x - _dcBaselinePreInvert);
+                            if (double.IsNaN(_dcBaselinePreInvert) || double.IsInfinity(_dcBaselinePreInvert)) return false;
                         }
                     }
                     _lastProcessedG = published;
-                    return;
+                    return true;
                 }
                 finally
                 {
@@ -406,6 +449,10 @@ namespace Enf.OcsFFT.Core.Acquisition
                 {
                     double blockMeanRaw = agg.SumRaw / agg.ValidCount;
                     double blockMeanVolts = preAcMap.MapValue(blockMeanRaw);
+                    // Float64 sums and affine mapping can overflow even when
+                    // every individual input is finite. Do not silently omit
+                    // AC subtraction or poison the baseline for later reads.
+                    if (double.IsNaN(blockMeanVolts) || double.IsInfinity(blockMeanVolts)) return false;
                     if (!_baselineInitialized)
                     {
                         _dcBaselinePreInvert = blockMeanVolts;
@@ -415,11 +462,13 @@ namespace Enf.OcsFFT.Core.Acquisition
                     {
                         double decay = Math.Exp(-2.0 * Math.PI * ScopeChannel.AcCornerHz * agg.ValidCount / fs);
                         _dcBaselinePreInvert = decay * _dcBaselinePreInvert + (1.0 - decay) * blockMeanVolts;
+                        if (double.IsNaN(_dcBaselinePreInvert) || double.IsInfinity(_dcBaselinePreInvert)) return false;
                     }
                 }
                 g = next;
             }
             _lastProcessedG = published;
+            return true;
         }
 
         public static double EffectiveProcessedRateHz(double rawRateHz, AcquireMode mode, int decimFactor)
