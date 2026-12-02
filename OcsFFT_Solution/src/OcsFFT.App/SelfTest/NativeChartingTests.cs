@@ -4292,6 +4292,16 @@ namespace Enf.OcsFFT.App
                     bool pubOk = Enf.OcsFFT.App.Services.ScopeTapHub.PublishLiveFftSnapshotPlanar(
                         0, fftResult, owner, cfg.Version, pinfo.EpochToken, subEpoch);
                     var readBack = Enf.OcsFFT.App.Services.ScopeTapHub.GetLiveFftSnapshot(0);
+                    planarFft.SetAcquisitionProcessing(Enf.OcsFFT.Core.Signals.AcquireMode.PeakDetect, 1, 1);
+                    bool retiredGetter = Enf.OcsFFT.App.Services.ScopeTapHub.GetLiveFftSnapshot(0) == null;
+                    bool stalePublish = Enf.OcsFFT.App.Services.ScopeTapHub.PublishLiveFftSnapshotPlanar(
+                        0, fftResult, owner, cfg.Version, pinfo.EpochToken, subEpoch);
+                    Enf.OcsFFT.Core.Acquisition.PlanarFftSnapshotInfo nextInfo;
+                    bool freshSnap = Enf.OcsFFT.App.Services.ScopeTapHub.TrySnapshotLatestPlanarFft(owner, 0, buf, out nextInfo);
+                    bool freshPublish = freshSnap && Enf.OcsFFT.App.Services.ScopeTapHub.PublishLiveFftSnapshotPlanar(
+                        0, new Enf.OcsFFT.App.Services.ScopeTapHub.LiveFftChannelSnapshot { Channel = 0, Valid = true },
+                        owner, cfg.Version, nextInfo.EpochToken, subEpoch);
+                    bool epochGuard = retiredGetter && !stalePublish && freshPublish;
 
                     genTapHandle = Enf.OcsFFT.App.Services.ScopeTapHub.Subscribe();
                     bool stillDirect = Enf.OcsFFT.App.Services.ScopeTapHub.IsPlanarFftActiveFor(owner);
@@ -4303,13 +4313,14 @@ namespace Enf.OcsFFT.App
 
                     ok = subsOk && gotCursor && gotSnap && pinfo.Copied == N
                         && pubOk && object.ReferenceEquals(readBack, fftResult)
-                        && stillDirect && ineligibleStopped;
+                        && stillDirect && ineligibleStopped && epochGuard;
                     if (!ok)
                     {
                         detail = "subs=" + subsOk
                             + " cur=" + gotCursor + " snap=" + gotSnap + " copied=" + pinfo.Copied
                             + " pub=" + pubOk + " rb=" + (readBack != null)
-                            + " stillDirect=" + stillDirect + " ineligStopped=" + ineligibleStopped;
+                            + " stillDirect=" + stillDirect + " ineligStopped=" + ineligibleStopped
+                            + " epochGuard=" + epochGuard;
                     }
                 }
             }

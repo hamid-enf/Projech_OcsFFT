@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 900,
       "text_files": 890,
-      "lines": 494624,
+      "lines": 495034,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1725,
       "text_files": 1724,
-      "lines": 353903,
+      "lines": 353950,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 455,
       "text_files": 438,
-      "lines": 119434,
+      "lines": 119446,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 122,
-        "cs_lines": 152745,
+        "cs_lines": 152756,
         "xaml_files": 53,
         "xaml_lines": 21525,
         "namespaces": [
@@ -629,7 +629,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
-            "lines": 5093,
+            "lines": 5104,
             "namespace": "Enf.OcsFFT.App",
             "public_types": [
               "NativeChartingTests"
@@ -2004,7 +2004,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 615,
-        "cs_lines": 277114,
+        "cs_lines": 277513,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2140,7 +2140,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarFftTap.cs",
-            "lines": 531,
+            "lines": 657,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarFftSnapshotInfo",
@@ -5238,7 +5238,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs",
-            "lines": 6135,
+            "lines": 6408,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "NextGenAnalogEngineTests"
@@ -12057,7 +12057,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 122,
-        "cs_lines": 152745,
+        "cs_lines": 152756,
         "lang_version": [
           "latest"
         ],
@@ -12102,7 +12102,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 615,
-        "cs_lines": 277114,
+        "cs_lines": 277513,
         "lang_version": [
           "latest"
         ],
@@ -12183,7 +12183,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Acquisition",
         "files": 19,
-        "lines": 10846,
+        "lines": 10972,
         "public_types": 41
       },
       {
@@ -12335,7 +12335,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 77269,
+        "lines": 77542,
         "public_types": 276
       },
       {
@@ -13455,5 +13455,5 @@
     "nodes": 144,
     "edges": 158
   },
-  "content_hash": "dbdbefe65256230dd0b646f82f07e6117b4c3b63a87efe72d4b08a08f8b391cc"
+  "content_hash": "094794e0e5c05852da29854b640d09baf49cda10da2b30c312d463e980f283c2"
 }

@@ -33,6 +33,13 @@ namespace Enf.OcsFFT.Core
             CheckPlanarStandaloneOverviewAndRetainedBounds();
             CheckSynchronizedChannelAlignedSkip();
             CheckPlanarFftTapContiguousConditionedAndGapSafe();
+            CheckPlanarFftProcessingAndMsoInterleavings();
+            CheckPlanarMsoUnequalBuffersAndNonfinite();
+            CheckPlanarMsoCapacityAndModeMatrix();
+            CheckPlanarFftConfigEpochs();
+            CheckPlanarFftEpochCollision();
+            CheckPlanarFftEpochOwnershipAndTransitions();
+            CheckPlanarFftConcurrentProcessing();
             CheckPlanarStftTapContiguousGapsRateBreaksAndWrapLag();
             CheckStftPartialRateBoundaryProgress();
             CheckStftRetentionAndSeamAccounting();
@@ -5625,6 +5632,272 @@ namespace Enf.OcsFFT.Core
                 }
                 finally { session.Dispose(); device.Dispose(); }
             }
+        }
+
+        private static void CheckPlanarFftProcessingAndMsoInterleavings()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null, new[] { "CH1", "CH2" });
+            try
+            {
+                var a = new short[32]; var b = new short[32];
+                for (int i = 0; i < a.Length; i++) { a[i] = (short)i; b[i] = (short)(1000 + i); }
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 32, SampleRateHz = 1200,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) }, Int16Planes = new[] { a, b } });
+                var channels = new[] { new ScopeChannel(), new ScopeChannel() };
+                var tap = new PlanarFftTap(session, channels, 2);
+                bool injected = false;
+                tap.TestBeforeFftValidation = delegate { tap.TestBeforeFftValidation = null; injected = true;
+                    tap.SetAcquisitionProcessing(AcquireMode.PeakDetect, 1, 1); };
+                PlanarFftSnapshotInfo info;
+                bool read = tap.TrySnapshotLatest(0, new double[16], out info);
+                SelfTestHost.Check(injected && !read, "FFT rejects a same-rate processing switch during snapshot",
+                    "injected=" + injected + " read=" + read + " copied=" + info.Copied);
+
+                tap.SetAcquisitionProcessing(AcquireMode.Sample, 1, 1);
+                var arrays = new[] { new double[16], new double[16] };
+                int count, mask; long end; double rate; string reason;
+                bool changedProcessing = false;
+                tap.TestAfterMsoPlane = delegate(int p) { if (p == 0) { tap.TestAfterMsoPlane = null;
+                    changedProcessing = true; tap.SetAcquisitionProcessing(AcquireMode.PeakDetect, 1, 1); } };
+                bool mso = tap.TrySnapshotSynchronizedTail(16, arrays, out count, out mask, out end, out rate, out reason);
+                SelfTestHost.Check(changedProcessing && !mso, "MSO rejects processing switch between planes",
+                    "injected=" + changedProcessing + " read=" + mso + " count=" + count);
+
+                tap.SetAcquisitionProcessing(AcquireMode.Sample, 1, 1);
+                bool changedFrontend = false;
+                tap.TestAfterMsoPlane = delegate(int p) { if (p == 0) { tap.TestAfterMsoPlane = null;
+                    changedFrontend = true; channels[0].Configure(10, ChannelCoupling.DC, false, false); } };
+                bool mixed = tap.TrySnapshotSynchronizedTail(16, arrays, out count, out mask, out end, out rate, out reason);
+                bool coherent = !mixed || (count == 16 && Math.Abs(arrays[0][0] - 160) < 1e-9);
+                SelfTestHost.Check(changedFrontend && coherent, "MSO rejects or retries a prior plane's changed frontend",
+                    "injected=" + changedFrontend + " read=" + mixed + " first=" + arrays[0][0]);
+
+                channels[0].Configure(1, ChannelCoupling.DC, false, false);
+                bool changedCalibration = false;
+                tap.TestAfterMsoPlane = delegate(int p) { if (p == 0) { tap.TestAfterMsoPlane = null;
+                    changedCalibration = true; var map = ChannelLinearMap.Identity(16); map.Slope = 2;
+                    session.Store.SetHardwareMap(0, map); } };
+                bool calRead = tap.TrySnapshotSynchronizedTail(16, arrays, out count, out mask, out end, out rate, out reason);
+                bool calCoherent = !calRead || (count == 16 && Math.Abs(arrays[0][0] - 32) < 1e-9);
+                SelfTestHost.Check(changedCalibration && calCoherent, "MSO rejects or retries calibration changed between planes",
+                    "injected=" + changedCalibration + " read=" + calRead + " first=" + arrays[0][0]);
+            }
+            finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckPlanarMsoUnequalBuffersAndNonfinite()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Float64, new[] { 0, 1 }, 65536, null, new[] { "CH1", "CH2" });
+            try
+            {
+                var a = new double[32]; var b = new double[32];
+                for (int i = 0; i < a.Length; i++) { a[i] = i; b[i] = 1000 + i; }
+                Action emit = delegate { device.Emit(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 32, SampleRateHz = 1200,
+                    Format = SampleCodeFormat.Float64, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) }, Float64Planes = new[] { a, b } }); };
+                emit();
+                var tap = new PlanarFftTap(session, new[] { new ScopeChannel(), new ScopeChannel() }, 2);
+                tap.SetAcquisitionProcessing(AcquireMode.Sample, 2, 1);
+                var arrays = new[] { new double[8], new double[4] };
+                int count, mask; long end; double rate; string reason;
+                bool ok = tap.TrySnapshotSynchronizedTail(8, arrays, out count, out mask, out end, out rate, out reason);
+                bool aligned = ok && count == 4 && mask == 3 && end == 32;
+                for (int i = 0; i < count; i++) aligned &= Math.Abs(arrays[1][i] - arrays[0][i] - 1000) < 1e-9;
+                SelfTestHost.Check(aligned, "processed MSO unequal buffer capacities return the same suffix in every plane",
+                    "read=" + ok + " count=" + count + " first=" + arrays[0][0] + "/" + arrays[1][0]);
+                session.Store.Reset(true); a[28] = double.NaN; emit();
+                arrays = new[] { new double[8], new double[8] };
+                bool nonfinite = tap.TrySnapshotSynchronizedTail(8, arrays, out count, out mask, out end, out rate, out reason);
+                SelfTestHost.Check(!nonfinite, "processed MSO refuses a nonfinite sample rather than declaring a complete tail",
+                    "accepted=" + nonfinite + " count=" + count);
+                PlanarFftSnapshotInfo fftInfo;
+                bool fftNonfinite = tap.TrySnapshotLatest(0, new double[8], out fftInfo);
+                SelfTestHost.Check(!fftNonfinite, "FFT refuses a partially nonfinite processed tail",
+                    "accepted=" + fftNonfinite + " count=" + fftInfo.Copied);
+                foreach (AcquireMode mode in new[] { AcquireMode.Sample, AcquireMode.PeakDetect, AcquireMode.HighRes, AcquireMode.Average, AcquireMode.Envelope })
+                {
+                    bool refusedAll = true;
+                    foreach (int d in new[] { 1, 2, 3 })
+                    {
+                        session.Store.Reset(true); a[28] = double.PositiveInfinity; emit();
+                        tap.SetAcquisitionProcessing(mode, d, 3);
+                        var slots = new[] { new double[8], new double[8] };
+                        bool accepted = tap.TrySnapshotSynchronizedTail(8, slots, out count, out mask, out end, out rate, out reason);
+                        PlanarFftSnapshotInfo invalidInfo;
+                        bool fftAccepted = tap.TrySnapshotLatest(0, new double[8], out invalidInfo);
+                        refusedAll &= !accepted && count == 0 && mask == 0 && !fftAccepted && invalidInfo.Copied == 0;
+                    }
+                    SelfTestHost.Check(refusedAll, "FFT and MSO refuse nonfinite tails in " + mode + " for D=1/2/3");
+                }
+            }
+            finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckPlanarMsoCapacityAndModeMatrix()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Float64, new[] { 0, 1 }, 65536, null, new[] { "CH1", "CH2" });
+            try
+            {
+                var a = new double[128]; var b = new double[128];
+                for (int i = 0; i < a.Length; i++) { a[i] = i; b[i] = 1000 + i; }
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 128, SampleRateHz = 1200,
+                    Format = SampleCodeFormat.Float64, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) }, Float64Planes = new[] { a, b } });
+                var tap = new PlanarFftTap(session, new[] { new ScopeChannel(), new ScopeChannel() }, 2);
+                foreach (AcquireMode mode in new[] { AcquireMode.Sample, AcquireMode.PeakDetect, AcquireMode.HighRes, AcquireMode.Average, AcquireMode.Envelope })
+                foreach (int d in new[] { 1, 2, 3 })
+                {
+                    tap.SetAcquisitionProcessing(mode, d, 4);
+                    bool all = true; string detail = "";
+                    foreach (int shorter in new[] { 4, 5, 8 })
+                    {
+                        var arrays = new[] { new double[11], new double[shorter] };
+                        int count, mask; long end; double rate; string reason;
+                        bool ok = tap.TrySnapshotSynchronizedTail(11, arrays, out count, out mask, out end, out rate, out reason);
+                        int expected = (mode == AcquireMode.PeakDetect || mode == AcquireMode.Envelope) ? shorter - shorter % 2 : shorter;
+                        all &= ok && count == expected && mask == 3 && end == 128
+                            && Math.Abs(rate - PlanarConditioningTracker.EffectiveProcessedRateHz(1200, mode, d)) < 1e-9;
+                        for (int i = 0; i < count; i++) all &= Math.Abs(arrays[1][i] - arrays[0][i] - 1000) < 1e-8;
+                        if (!ok || count != expected) detail += " cap=" + shorter + " count=" + count + " reason=" + reason;
+                    }
+                    SelfTestHost.Check(all, "MSO equal suffix across " + mode + " D=" + d + " with odd and unequal buffers", detail);
+                }
+                int copied, channelMask; long endG; double fs; string refusal;
+                var same = new double[8];
+                bool alias = tap.TrySnapshotSynchronizedTail(8, new[] { same, same }, out copied, out channelMask, out endG, out fs, out refusal);
+                bool empty = tap.TrySnapshotSynchronizedTail(8, new[] { new double[8], new double[0] }, out copied, out channelMask, out endG, out fs, out refusal);
+                tap.SetAcquisitionProcessing(AcquireMode.PeakDetect, 1, 1);
+                bool tooSmall = tap.TrySnapshotSynchronizedTail(8, new[] { new double[8], new double[1] }, out copied, out channelMask, out endG, out fs, out refusal);
+                SelfTestHost.Check(!alias && !empty && !tooSmall, "MSO refuses aliased, empty and incomplete pair buffers");
+            }
+            finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckPlanarFftConfigEpochs()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+            try
+            {
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 32, SampleRateHz = 1200,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { new short[32] } });
+                var channel = new ScopeChannel();
+                var tap = new PlanarFftTap(session, new[] { channel }, 1);
+                var buf = new double[16]; PlanarFftSnapshotInfo first, after, fresh;
+                bool got = tap.TrySnapshotLatest(0, buf, out first);
+                long end, initialToken, unchangedToken;
+                bool cursor = tap.TryGetCursor(0, out end, out initialToken);
+                tap.SetAcquisitionProcessing(AcquireMode.Sample, 0, 0);
+                bool noop = tap.TryGetCursor(0, out end, out unchangedToken);
+                tap.TestBeforeFftValidation = delegate { tap.TestBeforeFftValidation = null;
+                    tap.SetAcquisitionProcessing(AcquireMode.PeakDetect, 1, 1);
+                    tap.SetAcquisitionProcessing(AcquireMode.Sample, 1, 1); };
+                bool aba = tap.TrySnapshotLatest(0, buf, out after);
+                bool stale = tap.IsEpochCurrent(0, first.EpochToken);
+                bool freshOk = tap.TrySnapshotLatest(0, buf, out fresh);
+                SelfTestHost.Check(got && cursor && noop && initialToken == unchangedToken && !aba
+                    && after.RetryOrEvicted && !stale && freshOk && fresh.EpochToken != first.EpochToken
+                    && tap.IsEpochCurrent(0, fresh.EpochToken),
+                    "FFT processing epoch detects ABA and keeps normalized no-op stable");
+            }
+            finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckPlanarFftEpochCollision()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+            try
+            {
+                Action emit = delegate { device.Emit(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 8, SampleRateHz = 1200,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { new short[8] } }); };
+                var channel = new ScopeChannel(); var tap = new PlanarFftTap(session, new[] { channel }, 1);
+                emit(); long end, oldToken, newToken;
+                bool before = tap.TryGetCursor(0, out end, out oldToken);
+                session.Store.Reset(true); session.Store.Reset(true); emit();
+                for (int i = 0; i < 397; i++) channel.Configure(i % 2 == 0 ? 10 : 1, ChannelCoupling.DC, false, false);
+                bool after = tap.TryGetCursor(0, out end, out newToken);
+                SelfTestHost.Check(before && after && oldToken != newToken && !tap.IsEpochCurrent(0, oldToken),
+                    "FFT epoch rejects colliding generation/frontend revisions", "old=" + oldToken + " new=" + newToken);
+            }
+            finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckPlanarFftEpochOwnershipAndTransitions()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null, new[] { "CH1", "CH2" });
+            try
+            {
+                Action<long, double, ChannelLinearMap> emit = delegate(long start, double rate, ChannelLinearMap map)
+                {
+                    device.Emit(new PlanarFrameGroup { FirstSampleIndex = start, SampleCount = 8, SampleRateHz = rate,
+                        Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                        LinearMaps = new[] { map, ChannelLinearMap.Identity(16) }, Int16Planes = new[] { new short[8], new short[8] } });
+                };
+                var channels = new[] { new ScopeChannel(), new ScopeChannel() };
+                var first = new PlanarFftTap(session, channels, 2); var second = new PlanarFftTap(session, channels, 2);
+                emit(0, 1200, ChannelLinearMap.Identity(16));
+                long end, t0, t1, other, rateToken, calToken;
+                bool a = first.TryGetCursor(0, out end, out t0);
+                bool b = first.TryGetCursor(1, out end, out t1);
+                bool c = second.TryGetCursor(0, out end, out other);
+                bool isolated = a && b && c && t0 != t1 && t0 != other && !second.IsEpochCurrent(0, t0)
+                    && !first.IsEpochCurrent(1, t0) && first.IsEpochCurrent(0, t0);
+                emit(8, 2400, ChannelLinearMap.Identity(16));
+                bool rateOld = first.IsEpochCurrent(0, t0);
+                bool rateCursor = first.TryGetCursor(0, out end, out rateToken);
+                var map2 = ChannelLinearMap.Identity(16); map2.Slope = 2;
+                session.Store.SetHardwareMap(0, map2);
+                bool calOld = first.IsEpochCurrent(0, rateToken);
+                emit(16, 2400, map2);
+                bool calCursor = first.TryGetCursor(0, out end, out calToken);
+                SelfTestHost.Check(isolated && !rateOld && rateCursor && !calOld && calCursor
+                    && rateToken != calToken && first.IsEpochCurrent(0, calToken),
+                    "FFT opaque epoch tokens isolate tap/plane and retire on rate or calibration transitions");
+            }
+            finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckPlanarFftConcurrentProcessing()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+            try
+            {
+                var data = new short[256]; for (int i = 0; i < data.Length; i++) data[i] = (short)i;
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = data.Length, SampleRateHz = 1200,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { data } });
+                var tap = new PlanarFftTap(session, new[] { new ScopeChannel() }, 1);
+                var start = new ManualResetEventSlim(false); Exception writerError = null;
+                var writer = new Thread(delegate() { try { start.Wait(); for (int i = 0; i < 5000; i++) {
+                    tap.SetAcquisitionProcessing(AcquireMode.HighRes, 3, 1);
+                    tap.SetAcquisitionProcessing(AcquireMode.Sample, 1, 1);
+                } } catch (Exception ex) { writerError = ex; } });
+                writer.Start(); start.Set(); int good = 0, bad = 0, refused = 0;
+                var buf = new double[16];
+                for (int i = 0; i < 3000; i++)
+                {
+                    PlanarFftSnapshotInfo info;
+                    if (!tap.TrySnapshotLatest(0, buf, out info)) { refused++; continue; }
+                    bool sample = Math.Abs(info.SampleRateHz - 1200) < 1e-9 && Math.Abs(buf[0] - 240) < 1e-9;
+                    bool high = Math.Abs(info.SampleRateHz - 200) < 1e-9 && Math.Abs(buf[0] - 162.5) < 1e-9;
+                    if (info.Copied == 16 && (sample || high)) good++; else bad++;
+                }
+                writer.Join(); start.Dispose();
+                PlanarFftSnapshotInfo finalInfo; bool finalRead = tap.TrySnapshotLatest(0, buf, out finalInfo);
+                SelfTestHost.Check(bad == 0 && writerError == null && finalRead && finalInfo.Copied == 16,
+                    "FFT concurrent snapshots use whole processing configurations or refuse",
+                    "good=" + good + " refused=" + refused + " bad=" + bad + " error=" + writerError);
+            }
+            finally { session.Dispose(); device.Dispose(); }
         }
 
         private static void CheckStftProcessingEpochInterleaving()

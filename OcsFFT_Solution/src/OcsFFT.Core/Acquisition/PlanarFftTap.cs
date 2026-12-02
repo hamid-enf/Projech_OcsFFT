@@ -6,18 +6,19 @@
 // Double[][] compatibility bridge or allocating per-packet buffers.
 // =====================================================================
 using System;
-using System.Threading;
 using Enf.OcsFFT.Core.Signals;
 
 namespace Enf.OcsFFT.Core.Acquisition
 {
     /// <summary>
-    /// Metadata returned atomically with a <see cref="PlanarFftTap.TrySnapshotLatest"/> copy.
+    /// Metadata associated with a successful <see cref="PlanarFftTap.TrySnapshotLatest"/> copy.
+    /// Validation is instantaneous, not an atomic transaction with later consumers.
     /// </summary>
     public struct PlanarFftSnapshotInfo
     {
         public int Copied;
         public long EndPublishedG;
+        /// <summary>Opaque process-local tap/plane observation token, not a sample index or device clock.</summary>
         public long EpochToken;
         public double SampleRateHz;
         public long LastHoleMissingSamples;
@@ -40,10 +41,29 @@ namespace Enf.OcsFFT.Core.Acquisition
         private readonly object[] _planeGates;
         private readonly double[][] _procRawScratch;
         private readonly double[][] _procOutScratch;
-        private volatile AcquireMode _acquireMode = AcquireMode.Sample;
-        private volatile int _decimFactor = 1;
-        private volatile int _avgCount = 1;
-        private long _procEpoch;
+        // Deterministic tests inject mutations just before validation.
+        internal Action TestBeforeFftValidation;
+        internal Action<int> TestAfterMsoPlane;
+        private sealed class ProcessingConfig
+        {
+            internal readonly AcquireMode Mode;
+            internal readonly int Decim, Average;
+            internal readonly long Revision;
+            internal ProcessingConfig(AcquireMode mode, int decim, int average, long revision)
+            { Mode = mode; Decim = decim; Average = average; Revision = revision; }
+        }
+        private readonly object _processingGate = new object();
+        private volatile ProcessingConfig _processing = new ProcessingConfig(AcquireMode.Sample, 1, 1, 0L);
+        private sealed class EpochStamp
+        {
+            internal bool HasValue;
+            internal long Generation, FrontRevision, Calibration, RateTransitions, ProcessingRevision, Token;
+        }
+        private readonly EpochStamp[] _epochStamps;
+        // Tokens are opaque, process-unique for this tap type, and never
+        // reused. Avoid compressing several counters into a collision-prone hash.
+        private static readonly object EpochTokenGate = new object();
+        private static long _nextEpochToken;
 
         public PlanarFftTap(PlanarLiveSession session, ScopeChannel[] scopeChannels, int channelCount)
         {
@@ -58,10 +78,12 @@ namespace Enf.OcsFFT.Core.Acquisition
             _planeGates = new object[session.PlaneCount];
             _procRawScratch = new double[session.PlaneCount][];
             _procOutScratch = new double[session.PlaneCount][];
+            _epochStamps = new EpochStamp[session.PlaneCount];
             for (int p = 0; p < session.PlaneCount; p++)
             {
                 _trackers[p] = new PlanarConditioningTracker();
                 _planeGates[p] = new object();
+                _epochStamps[p] = new EpochStamp();
             }
         }
 
@@ -69,11 +91,12 @@ namespace Enf.OcsFFT.Core.Acquisition
         {
             int d = decimFactor > 1 ? decimFactor : 1;
             int a = avgCount > 1 ? avgCount : 1;
-            if (_acquireMode == acquireMode && _decimFactor == d && _avgCount == a) return;
-            _acquireMode = acquireMode;
-            _decimFactor = d;
-            _avgCount = a;
-            Interlocked.Increment(ref _procEpoch);
+            lock (_processingGate)
+            {
+                ProcessingConfig current = _processing;
+                if (current.Mode == acquireMode && current.Decim == d && current.Average == a) return;
+                _processing = new ProcessingConfig(acquireMode, d, a, checked(current.Revision + 1L));
+            }
         }
 
         public ChannelFrontEndState FrontEndOf(int scopeChannelIndex)
@@ -93,14 +116,19 @@ namespace Enf.OcsFFT.Core.Acquisition
             int plane = _session.GetPlaneForScopeChannel(scopeChannelIndex);
             if (plane < 0) return false;
 
-            PlanarStoreSnapshot snap = _session.Store.CaptureSnapshot();
+            ChannelLinearMap ignoredMap; long calibration, rateTransitions;
+            PlanarStoreSnapshot snap = _session.Store.CaptureConditioningBoundary(plane, out ignoredMap, out calibration, out rateTransitions);
             if (!snap.IsSeeded || snap.PublishedG <= snap.FirstValidG || !(snap.SampleRateHz > 0.0))
                 return false;
 
             ScopeChannel sc = _scopeChannels[scopeChannelIndex];
-            long frontRev = sc != null ? (sc.BeginFrontEndObservation() & ~1L) : 0L;
+            ProcessingConfig config = _processing;
+            long frontRev = sc != null ? sc.BeginFrontEndObservation() : 0L;
+            if ((frontRev & 1L) != 0L || (sc != null && !sc.IsFrontEndObservationCurrent(frontRev))
+                || !object.ReferenceEquals(config, _processing)
+                || !_session.Store.IsConditioningBoundaryCurrent(snap, calibration, rateTransitions)) return false;
             publishedG = snap.PublishedG;
-            epochToken = ComputeEpochToken(snap.Generation, frontRev, Interlocked.Read(ref _procEpoch));
+            epochToken = ObserveEpoch(plane, snap.Generation, frontRev, calibration, rateTransitions, config.Revision);
             return true;
         }
 
@@ -109,12 +137,19 @@ namespace Enf.OcsFFT.Core.Acquisition
             if (_session.FaultCount > 0 || _session.Store.IsFaulted
                 || scopeChannelIndex < 0 || scopeChannelIndex >= _channelCount)
                 return false;
-            if (_session.GetPlaneForScopeChannel(scopeChannelIndex) < 0) return false;
-            PlanarStoreSnapshot snap = _session.Store.CaptureSnapshot();
+            int plane = _session.GetPlaneForScopeChannel(scopeChannelIndex);
+            if (plane < 0) return false;
+            ChannelLinearMap ignoredMap; long calibration, rateTransitions;
+            PlanarStoreSnapshot snap = _session.Store.CaptureConditioningBoundary(plane, out ignoredMap, out calibration, out rateTransitions);
             if (!snap.IsSeeded) return false;
             ScopeChannel sc = _scopeChannels[scopeChannelIndex];
-            long frontRev = sc != null ? (sc.BeginFrontEndObservation() & ~1L) : 0L;
-            return ComputeEpochToken(snap.Generation, frontRev, Interlocked.Read(ref _procEpoch)) == epochToken;
+            ProcessingConfig config = _processing;
+            long frontRev = sc != null ? sc.BeginFrontEndObservation() : 0L;
+            return (frontRev & 1L) == 0L
+                && (sc == null || sc.IsFrontEndObservationCurrent(frontRev))
+                && object.ReferenceEquals(config, _processing)
+                && _session.Store.IsConditioningBoundaryCurrent(snap, calibration, rateTransitions)
+                && ObserveEpoch(plane, snap.Generation, frontRev, calibration, rateTransitions, config.Revision) == epochToken;
         }
 
         public bool TrySnapshotLatest(int scopeChannelIndex, double[] dest, out PlanarFftSnapshotInfo info)
@@ -138,9 +173,16 @@ namespace Enf.OcsFFT.Core.Acquisition
 
             lock (_planeGates[plane])
             {
+                ProcessingConfig config = _processing;
                 for (int attempt = 0; attempt < MaxAttempts; attempt++)
                 {
-                    PlanarStoreSnapshot boundary = store.CaptureSnapshot();
+                    if (!object.ReferenceEquals(config, _processing))
+                    {
+                        info = new PlanarFftSnapshotInfo { RetryOrEvicted = true };
+                        return false;
+                    }
+                    ChannelLinearMap ignoredMap; long calibration, rateTransitions;
+                    PlanarStoreSnapshot boundary = store.CaptureConditioningBoundary(plane, out ignoredMap, out calibration, out rateTransitions);
                     if (!boundary.IsSeeded || boundary.PublishedG <= boundary.FirstValidG)
                     {
                         info = default(PlanarFftSnapshotInfo);
@@ -187,10 +229,9 @@ namespace Enf.OcsFFT.Core.Acquisition
                         }
                     }
 
-                    AcquireMode mode = _acquireMode;
-                    int decim = _decimFactor;
-                    int avgCount = _avgCount;
-                    long procEpochSnap = Interlocked.Read(ref _procEpoch);
+                    AcquireMode mode = config.Mode;
+                    int decim = config.Decim;
+                    int avgCount = config.Average;
                     double effRateHz = PlanarConditioningTracker.EffectiveProcessedRateHz(segRateHz, mode, decim);
                     if (!(effRateHz > 0.0))
                     {
@@ -234,6 +275,7 @@ namespace Enf.OcsFFT.Core.Acquisition
 
                     bool bwLimit = sc != null && sc.BwLimit;
                     bool warmupSufficient;
+                    bool completeFinite;
                     int valid;
                     int copiedOut;
                     long startG;
@@ -245,6 +287,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                         valid = PlanarConditioningTracker.ReadConditionedWindow(
                             store, plane, startG, take, displayMap, bwLimit, segRateHz, dest, 0, out warmupSufficient);
                         copiedOut = take;
+                        completeFinite = valid == take;
                     }
                     else
                     {
@@ -279,10 +322,13 @@ namespace Enf.OcsFFT.Core.Acquisition
                         copiedOut = outLen > dest.Length ? dest.Length : outLen;
                         if (copiedOut > 0)
                             Array.Copy(outBuf, outLen - copiedOut, dest, 0, copiedOut);
-                        if (rawValid <= 0) valid = 0;
+                        completeFinite = rawValid == rawTake && valid == outLen;
                     }
 
-                    if (!store.IsSnapshotRangeStillRetained(boundary, startG, endG - 1L))
+                    Action fftHook = TestBeforeFftValidation;
+                    if (fftHook != null) fftHook();
+                    if (!store.IsSnapshotRangeStillRetained(boundary, startG, endG - 1L)
+                        || !store.IsConditioningBoundaryCurrent(boundary, calibration, rateTransitions))
                     {
                         info = new PlanarFftSnapshotInfo { RetryOrEvicted = true };
                         continue;
@@ -295,7 +341,14 @@ namespace Enf.OcsFFT.Core.Acquisition
                         continue;
                     }
 
-                    if (valid <= 0 || copiedOut <= 0)
+                    if (!object.ReferenceEquals(config, _processing))
+                    {
+                        info = new PlanarFftSnapshotInfo { RetryOrEvicted = true };
+                        return false;
+                    }
+                    // An FFT block must be entirely finite; valid counts
+                    // positions, not a usable prefix after a NaN/Infinity.
+                    if (!completeFinite || copiedOut <= 0)
                     {
                         info = new PlanarFftSnapshotInfo
                         {
@@ -311,7 +364,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                     {
                         Copied = copiedOut,
                         EndPublishedG = endG,
-                        EpochToken = ComputeEpochToken(boundary.Generation, frontRev, procEpochSnap),
+                        EpochToken = ObserveEpoch(plane, boundary.Generation, frontRev, calibration, rateTransitions, config.Revision),
                         SampleRateHz = effRateHz,
                         LastHoleMissingSamples = lastHoleMissing,
                         LastHoleSeq = lastHoleSeq,
@@ -351,11 +404,41 @@ namespace Enf.OcsFFT.Core.Acquisition
 
             int planeCount = _session.PlaneCount;
             if (planeCount <= 0) return false;
+            // Every returned prefix must represent the same suffix. A shorter
+            // slot constrains all channels before the raw window is selected.
+            int commonCapacity = maxSamples;
+            for (int p = 0; p < planeCount; p++)
+            {
+                int idx = _session.GetScopeChannelForPlane(p);
+                if (idx < 0 || idx >= _channelCount || idx >= 32 || buffersByScopeChannel[idx] == null
+                    || buffersByScopeChannel[idx].Length == 0)
+                {
+                    refusal = "Planar MSO channel buffer is missing or empty.";
+                    return false;
+                }
+                for (int q = 0; q < p; q++)
+                {
+                    int previous = _session.GetScopeChannelForPlane(q);
+                    if (object.ReferenceEquals(buffersByScopeChannel[idx], buffersByScopeChannel[previous]))
+                    {
+                        refusal = "Planar MSO channel buffers must not alias.";
+                        return false;
+                    }
+                }
+                commonCapacity = Math.Min(commonCapacity, buffersByScopeChannel[idx].Length);
+            }
+            Span<long> frontRevisions = planeCount <= 64 ? stackalloc long[planeCount] : new long[planeCount];
             PlanarAcquisitionStore store = _session.Store;
             const int MaxAttempts = 2;
+            ProcessingConfig config = _processing;
 
             for (int attempt = 0; attempt < MaxAttempts; attempt++)
             {
+                if (!object.ReferenceEquals(config, _processing))
+                {
+                    refusal = "Planar MSO processing changed during snapshot; wait and retry.";
+                    return false;
+                }
                 PlanarStoreSnapshot boundary = store.CaptureSnapshot();
                 if (!boundary.IsSeeded || boundary.PublishedG <= boundary.FirstValidG)
                     return false;
@@ -391,9 +474,9 @@ namespace Enf.OcsFFT.Core.Acquisition
                     }
                 }
 
-                AcquireMode mode = _acquireMode;
-                int decim = _decimFactor;
-                int avgCount = _avgCount;
+                AcquireMode mode = config.Mode;
+                int decim = config.Decim;
+                int avgCount = config.Average;
                 double effRateHz = PlanarConditioningTracker.EffectiveProcessedRateHz(segRateHz, mode, decim);
                 if (!(effRateHz > 0.0))
                 {
@@ -413,15 +496,15 @@ namespace Enf.OcsFFT.Core.Acquisition
 
                 long startG;
                 int rawTake;
-                int expectedOutMax = maxSamples;
+                int expectedOutMax = commonCapacity;
                 if (mode == AcquireMode.Sample && decim <= 1)
                 {
-                    rawTake = (int)Math.Min(available, (long)maxSamples);
+                    rawTake = (int)Math.Min(available, (long)commonCapacity);
                     startG = endG - rawTake;
                 }
                 else
                 {
-                    long maxRawCap = Math.Min(available, Math.Max((long)maxSamples, (long)maxSamples * rawPerOut));
+                    long maxRawCap = Math.Min(available, Math.Max((long)commonCapacity, (long)commonCapacity * rawPerOut));
                     if (maxRawCap > 4194304L) maxRawCap = 4194304L;
                     maxRawCap = (maxRawCap / alignStep) * alignStep;
                     if (maxRawCap < alignStep)
@@ -494,7 +577,9 @@ namespace Enf.OcsFFT.Core.Acquisition
                             chCopied = outLen > cap ? cap : outLen;
                             if (chCopied > 0)
                                 Array.Copy(outBuf, outLen - chCopied, buffersByScopeChannel[scIdx], 0, chCopied);
-                            if (rawValid <= 0 || valid <= 0 || chCopied <= 0) retry = true;
+                            // MSO's success contract is a complete finite tail,
+                            // just like the raw fast path; valid is a count, not a prefix.
+                            if (rawValid != rawTake || valid != outLen || chCopied <= 0) retry = true;
                         }
                         ChannelFrontEndState ignoredFe;
                         if (retry || (sc != null && !sc.TryCompleteFrontEndObservation(frontRev, out ignoredFe)))
@@ -502,15 +587,37 @@ namespace Enf.OcsFFT.Core.Acquisition
                             retry = true;
                             break;
                         }
+                        frontRevisions[p] = frontRev;
                         if (chCopied < minCopiedOut) minCopiedOut = chCopied;
                     }
                     filledMask |= 1 << scIdx;
+                    Action<int> msoHook = TestAfterMsoPlane;
+                    if (msoHook != null) msoHook(p);
                 }
 
+                if (!object.ReferenceEquals(config, _processing))
+                {
+                    refusal = "Planar MSO processing changed during snapshot; wait and retry.";
+                    return false;
+                }
                 if (retry) continue;
                 if (minCopiedOut == int.MaxValue || minCopiedOut <= 0) continue;
                 if (!store.IsSnapshotRangeStillRetained(boundary, startG, endG - 1L))
                     continue;
+                // A previously completed plane may change while later planes
+                // are being copied; revalidate every revision as one boundary.
+                for (int p = 0; p < planeCount; p++)
+                {
+                    ScopeChannel channel = _scopeChannels[_session.GetScopeChannelForPlane(p)];
+                    if (channel != null && channel.BeginFrontEndObservation() != frontRevisions[p])
+                    { retry = true; break; }
+                }
+                if (retry) continue;
+                if (!object.ReferenceEquals(config, _processing))
+                {
+                    refusal = "Planar MSO processing changed during snapshot; wait and retry.";
+                    return false;
+                }
 
                 copiedPerChannel = minCopiedOut;
                 channelMask = filledMask;
@@ -519,13 +626,32 @@ namespace Enf.OcsFFT.Core.Acquisition
                 refusal = null;
                 return true;
             }
-            refusal = "Planar MSO snapshot contended with retention wrap; wait and retry.";
+            refusal = "Planar MSO tail is nonfinite or changed during snapshot; wait and retry.";
             return false;
         }
 
-        private static long ComputeEpochToken(long generation, long frontRev, long procEpoch)
+        private long ObserveEpoch(int plane, long generation, long frontRevision, long calibration,
+            long rateTransitions, long processingRevision)
         {
-            return unchecked((generation * 397L) ^ (frontRev & ~1L) ^ (procEpoch * 65599L));
+            EpochStamp stamp = _epochStamps[plane];
+            lock (stamp)
+            {
+                if (!stamp.HasValue || stamp.Generation != generation || stamp.FrontRevision != frontRevision
+                    || stamp.Calibration != calibration || stamp.RateTransitions != rateTransitions
+                    || stamp.ProcessingRevision != processingRevision)
+                {
+                    long token;
+                    lock (EpochTokenGate) { token = checked(_nextEpochToken + 1L); _nextEpochToken = token; }
+                    stamp.Generation = generation;
+                    stamp.FrontRevision = frontRevision;
+                    stamp.Calibration = calibration;
+                    stamp.RateTransitions = rateTransitions;
+                    stamp.ProcessingRevision = processingRevision;
+                    stamp.Token = token;
+                    stamp.HasValue = true;
+                }
+                return stamp.Token;
+            }
         }
     }
 }

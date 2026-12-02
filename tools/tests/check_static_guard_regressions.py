@@ -382,3 +382,50 @@ for old, new in [
 ]:
     assert old in spectrogram and not stft_processing_wiring(stft, spectrogram.replace(old, new, 1), hub), old
 print('PASS STFT processing configuration and callback epoch structural mutation controls')
+
+# FFT/MSO controls are structural tripwires, not numerical or concurrency tests.
+fft = (root / 'OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarFftTap.cs').read_text(encoding='utf-8-sig')
+
+def fft_mso_wiring(tap):
+    try:
+        single = tap.split('public bool TrySnapshotAtEnd(', 1)[1].split('public bool TrySnapshotSynchronizedTail(', 1)[0]
+        mso = tap.split('public bool TrySnapshotSynchronizedTail(', 1)[1].split('private long ObserveEpoch(', 1)[0]
+        stamp = tap.split('private long ObserveEpoch(', 1)[1]
+        return ('private volatile ProcessingConfig _processing' in tap
+            and 'checked(current.Revision + 1L)' in tap
+            and 'CaptureConditioningBoundary(plane, out ignoredMap, out calibration, out rateTransitions)' in single
+            and 'IsConditioningBoundaryCurrent(boundary, calibration, rateTransitions)' in single
+            and 'completeFinite = valid == take' in single
+            and 'completeFinite = rawValid == rawTake && valid == outLen' in single
+            and 'if (!completeFinite || copiedOut <= 0)' in single
+            and '!object.ReferenceEquals(config, _processing)' in single
+            and 'ObserveEpoch(plane, boundary.Generation, frontRev, calibration, rateTransitions, config.Revision)' in single
+            and 'stamp.Calibration != calibration' in stamp and 'stamp.RateTransitions != rateTransitions' in stamp
+            and 'checked(_nextEpochToken + 1L)' in stamp and '^ (frontRev' not in tap
+            and 'commonCapacity = Math.Min(commonCapacity, buffersByScopeChannel[idx].Length)' in mso
+            and 'object.ReferenceEquals(buffersByScopeChannel[idx], buffersByScopeChannel[previous])' in mso
+            and 'rawValid != rawTake || valid != outLen || chCopied <= 0' in mso
+            and 'channel.BeginFrontEndObservation() != frontRevisions[p]' in mso
+            and mso.count('!object.ReferenceEquals(config, _processing)') >= 2)
+    except IndexError:
+        return False
+
+assert fft_mso_wiring(fft)
+for old, new in [
+    ('private volatile ProcessingConfig _processing', 'private ProcessingConfig _processing'),
+    ('checked(current.Revision + 1L)', 'current.Revision'),
+    ('IsConditioningBoundaryCurrent(boundary, calibration, rateTransitions)', 'true'),
+    ('completeFinite = valid == take', 'completeFinite = valid > 0'),
+    ('completeFinite = rawValid == rawTake && valid == outLen', 'completeFinite = valid > 0'),
+    ('if (!completeFinite || copiedOut <= 0)', 'if (copiedOut <= 0)'),
+    ('stamp.Calibration != calibration', 'false'),
+    ('stamp.RateTransitions != rateTransitions', 'false'),
+    ('checked(_nextEpochToken + 1L)', '_nextEpochToken'),
+    ('commonCapacity = Math.Min(commonCapacity, buffersByScopeChannel[idx].Length)', 'commonCapacity = maxSamples'),
+    ('object.ReferenceEquals(buffersByScopeChannel[idx], buffersByScopeChannel[previous])', 'false'),
+    ('rawValid != rawTake || valid != outLen || chCopied <= 0', 'rawValid <= 0 || valid <= 0 || chCopied <= 0'),
+    ('channel.BeginFrontEndObservation() != frontRevisions[p]', 'false'),
+    ('!object.ReferenceEquals(config, _processing)', 'false'),
+]:
+    assert old in fft and not fft_mso_wiring(fft.replace(old, new)), old
+print('PASS FFT/MSO processing, opaque epochs, finite/synchronized tails and frontend structural mutation controls')
