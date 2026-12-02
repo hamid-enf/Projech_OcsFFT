@@ -70,8 +70,8 @@ namespace Enf.OcsFFT.Core.Acquisition
     public static class PlanarWindowMeasurements
     {
         private const int FastContiguousSliceCap = 65536;
-        // Support the observed 3 MS/s x 50 ms HighRes/Average window without
-        // raising the BW-filter or other processing caps. Up to two 192K
+        // Support the observed 3 MS/s x 50 ms unfiltered, undecimated
+        // processed windows without raising the BW-filter cap. Up to two 192K
         // double buffers (about 3 MiB payload) may remain per worker thread;
         // re-entrant calls can temporarily allocate more. The input is copied
         // under bounded 4096-sample lock holds.
@@ -222,7 +222,8 @@ namespace Enf.OcsFFT.Core.Acquisition
             bool applyBw = bwLimitEnabled && fs >= 2.0 * Enf.OcsFFT.Core.Signals.ScopeChannel.BwLimitHz;
             bool needSliceProcessing = acquireMode != AcquireMode.Sample || d > 1;
             bool extendedMode = !applyBw && d == 1
-                && (acquireMode == AcquireMode.HighRes || acquireMode == AcquireMode.Average);
+                && (acquireMode == AcquireMode.HighRes || acquireMode == AcquireMode.Average
+                    || acquireMode == AcquireMode.PeakDetect || acquireMode == AcquireMode.Envelope);
             int processingCap = extendedMode ? ExtendedUnfilteredModeCap : FastContiguousSliceCap;
             // Every non-Sample mode needs the whole processed window. Never
             // fall through to raw-pyramid moments when that window is too big.

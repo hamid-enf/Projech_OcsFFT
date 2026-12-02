@@ -1409,11 +1409,11 @@ namespace Enf.OcsFFT.Core
             }
             bool extremaBoundary = true, envelopeTiming = true;
             foreach (AcquireMode extrema in new[] { AcquireMode.PeakDetect, AcquireMode.Envelope })
-            foreach (int length in new[] { 65535, 65536, 65537, 150000 })
+            foreach (int length in new[] { 65535, 65536, 65537, 150000, 196608, 196609 })
             {
                 var snap = PlanarWindowMeasurements.MeasureWindow(store, 0, 0, length - 1,
                     map, false, extrema, 1, 8);
-                if (length > 65536)
+                if (length > 196608)
                 {
                     extremaBoundary &= snap.HasData && snap.ConditionedWindowUnavailable
                         && snap.UnavailableReason == PlanarMeasurementUnavailableReason.ProcessedWindowTooLarge
@@ -1426,10 +1426,15 @@ namespace Enf.OcsFFT.Core
                     for (int i = 0; i < length; i++) input[i] = codes[i];
                     int n; int valid = PlanarConditioningTracker.ProcessDecimatedAndAcquireMode(
                         input, length, extrema, 1, 8, output, out n);
-                    double sum = 0, sumSq = 0;
-                    for (int i = 0; i < n; i++) { sum += output[i]; sumSq += output[i] * output[i]; }
+                    double sum = 0, sumSq = 0, min = double.PositiveInfinity, max = double.NegativeInfinity;
+                    for (int i = 0; i < n; i++)
+                    {
+                        sum += output[i]; sumSq += output[i] * output[i];
+                        min = Math.Min(min, output[i]); max = Math.Max(max, output[i]);
+                    }
                     extremaBoundary &= snap.HasData && !snap.ConditionedWindowUnavailable
                         && snap.ValidSamples == valid && valid == n && n > 0
+                        && Math.Abs(snap.Min - min) < 1e-9 && Math.Abs(snap.Max - max) < 1e-9
                         && Math.Abs(snap.Mean - sum / n) < 1e-9
                         && Math.Abs(snap.Rms - Math.Sqrt(sumSq / n)) < 1e-9;
                     if (extrema == AcquireMode.Envelope)
@@ -1437,7 +1442,7 @@ namespace Enf.OcsFFT.Core
                             && double.IsNaN(snap.RiseTimeSeconds) && snap.RiseEdgeCount == 0 && snap.FallEdgeCount == 0;
                 }
             }
-            SelfTestHost.Check(extremaBoundary, "peak and envelope windows respect the exact 65536 processed-window boundary");
+            SelfTestHost.Check(extremaBoundary, "unfiltered undecimated peak and envelope windows match processed moments through 196608 and reject 196609");
             SelfTestHost.Check(envelopeTiming, "envelope extrema transitions are not reported as source timing");
             var tooShort = PlanarWindowMeasurements.MeasureWindow(store, 0, 0, 0, map, false, AcquireMode.HighRes, 1, 1);
             reasons &= !tooShort.HasData && tooShort.UnavailableReason == PlanarMeasurementUnavailableReason.NoValidProcessedSamples
@@ -1451,6 +1456,12 @@ namespace Enf.OcsFFT.Core
             bw.AppendFrameGroup(PulseFrame(0, 70000, 100000000));
             var bwLarge = PlanarWindowMeasurements.MeasureWindow(bw, 0, 0, 69999, map, true);
             reasons &= bwLarge.ConditionedWindowUnavailable && bwLarge.UnavailableReason == PlanarMeasurementUnavailableReason.BandwidthWindowTooLarge;
+            foreach (AcquireMode mode in new[] { AcquireMode.PeakDetect, AcquireMode.Envelope })
+            {
+                var filtered = PlanarWindowMeasurements.MeasureWindow(bw, 0, 0, 69999, map, true, mode, 1, 8);
+                reasons &= filtered.ConditionedWindowUnavailable
+                    && filtered.UnavailableReason == PlanarMeasurementUnavailableReason.BandwidthWindowTooLarge;
+            }
             SelfTestHost.Check(reasons, "processed measurement availability distinguishes oversize, rate seam, bandwidth and no output");
             SelfTestHost.Check(oracle, "short HighRes and Average measurement moments use their processed window and rate");
             SelfTestHost.Check(extended, "150k unfiltered HighRes and Average moments and timing match whole-window processing");
@@ -1511,11 +1522,25 @@ namespace Enf.OcsFFT.Core
                     && Math.Abs(actual.Rms - Math.Sqrt(sq / valid)) < 1e-9 && Math.Abs(actual.FrequencyHz - 30000) < 0.1;
             }
             SelfTestHost.Check(ledgerParity, "large chunked measurement preserves a ledger gap across the copy boundary");
+            bool extremaGapsRejected = true;
+            foreach (AcquireMode mode in new[] { AcquireMode.PeakDetect, AcquireMode.Envelope })
+            {
+                var rawGap = PlanarWindowMeasurements.MeasureWindow(missing, 0, 0, 149999, map, false, mode, 1, 8);
+                var complete = rawGap.ForCompleteWindow();
+                extremaGapsRejected &= rawGap.HasDiscontinuity && !rawGap.ConditionedWindowUnavailable
+                    && complete.ConditionedWindowUnavailable
+                    && complete.UnavailableReason == PlanarMeasurementUnavailableReason.DiscontinuousWindow
+                    && double.IsNaN(complete.Mean) && double.IsNaN(complete.FrequencyHz);
+                var decimated = PlanarWindowMeasurements.MeasureWindow(store, 0, 0, 149999, map, false, mode, 2, 8);
+                extremaGapsRejected &= decimated.ConditionedWindowUnavailable
+                    && decimated.UnavailableReason == PlanarMeasurementUnavailableReason.ProcessedWindowTooLarge;
+            }
+            SelfTestHost.Check(extremaGapsRejected, "large extrema windows retain discontinuity suppression and decimation cap");
             var longSeam = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 262144, null);
             longSeam.AppendFrameGroup(PulseFrame(0, 75000, 3000000));
             longSeam.AppendFrameGroup(PulseFrame(75000, 75000, 2000000));
             bool seamRejected = true;
-            foreach (AcquireMode mode in new[] { AcquireMode.HighRes, AcquireMode.Average })
+            foreach (AcquireMode mode in new[] { AcquireMode.HighRes, AcquireMode.Average, AcquireMode.PeakDetect, AcquireMode.Envelope })
             {
                 var s = PlanarWindowMeasurements.MeasureWindow(longSeam, 0, 0, 149999, map, false, mode, 1, 8);
                 seamRejected &= s.ConditionedWindowUnavailable && s.UnavailableReason == PlanarMeasurementUnavailableReason.RateTransition;
