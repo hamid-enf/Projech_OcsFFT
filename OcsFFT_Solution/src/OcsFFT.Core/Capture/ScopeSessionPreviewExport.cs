@@ -130,8 +130,18 @@ namespace Enf.OcsFFT.Core.Capture
                     bucket.Last = r;
                     continue;
                 }
-                // Non-waveform records are kept within their own native frames;
-                // FFT bin offsets must not be mixed across successive spectra.
+                // An unindexed waveform has unknown continuity. It must
+                // interrupt the pending indexed bucket, even if the next
+                // indexed frame happens to resume at the old next index.
+                // Preserve its native order and do not bridge across it.
+                if (r.Kind == ScopeLogKind.Waveform)
+                {
+                    FlushBucket(wave[r.Channel], publish);
+                    wave[r.Channel].Last = null;
+                }
+                // Unindexed waveforms and non-waveform records are kept
+                // within their native frames; FFT bin offsets must not be
+                // mixed across successive spectra.
                 for (int start = 0; start < r.Values.Length; start += stride)
                 {
                     cancellation.ThrowIfCancellationRequested();

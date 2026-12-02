@@ -251,3 +251,43 @@ for name, text, old, new in [
     variants[name] = text.replace(old, new, 1)
     assert not rate_epoch_wiring(variants['store'], variants['log'], variants['ui']), old
 print('PASS single-plane rate seam and consumer wiring mutation controls')
+
+# Tripwires, not a numerical oracle: executable Core and hidden-window tests
+# cover the data, cursors and files separately.
+def direct_group_wiring(tracker, log, ui, export):
+    try:
+        group = tracker.split('public static long RawSamplesPerProcessingGroup(', 1)[1].split('[ThreadStatic]', 1)[0]
+        direct = log.split('internal void ServiceDirectPlanarScopeLogger(', 1)[1].split('private bool HasLogMetrics(', 1)[0]
+        persist = ui.split('private void RenderPersistenceRolling()', 1)[1]
+        xy = ui.split('private bool TryFillProcessedDirectPlanarXy(', 1)[1].split('private void RenderPersistenceRolling()', 1)[0]
+        preview = export.split('private static long PreviewPoints(', 1)[1].split('public static void CsvPreviewFile(', 1)[0]
+        return ('AcquireMode.PeakDetect || mode == AcquireMode.Envelope' in group
+            and 'rawStart % span == 0 ? rawStart / span : -1L' in group
+            and 'RawSamplesPerProcessingGroup(acqMode, d)' in direct
+            and 'ExactOutputGridIndexOrUnknown(wireStart, acqMode, d)' in direct
+            and 'int feLen = usable;' in direct
+            and 'planar_gap_discarded_raw_tail' in direct
+            and 'RawSamplesPerProcessingGroup(pAcq, pDecim)' in persist
+            and 'int feLen = usable;' in persist
+            and 'double.IsInfinity(dv) ? double.NaN : dv' in persist
+            and 'int rawLen = capRaw;' in xy
+            and 'if (r.Kind == ScopeLogKind.Waveform)\n                {\n                    FlushBucket(wave[r.Channel], publish);\n                    wave[r.Channel].Last = null;' in preview)
+    except IndexError:
+        return False
+export = (root / 'OcsFFT_Solution/src/OcsFFT.Core/Capture/ScopeSessionPreviewExport.cs').read_text(encoding='utf-8-sig')
+assert direct_group_wiring(conditioning, logger, window, export)
+for name, text, old, new in [
+    ('tracker', conditioning, 'AcquireMode.PeakDetect || mode == AcquireMode.Envelope', 'AcquireMode.Sample || mode == AcquireMode.Sample'),
+    ('tracker', conditioning, 'rawStart % span == 0 ? rawStart / span : -1L', 'rawStart / span'),
+    ('log', logger, 'RawSamplesPerProcessingGroup(acqMode, d)', 'RawSamplesPerOutputSample(acqMode, d)'),
+    ('log', logger, 'int feLen = usable;', 'int feLen = 0;'),
+    ('ui', window, 'int rawLen = capRaw;', 'int rawLen = 0;'),
+    ('ui', window, 'double.IsInfinity(dv) ? double.NaN : dv', 'double.IsInfinity(dv) ? 0.0 : dv'),
+    ('export', export, 'if (r.Kind == ScopeLogKind.Waveform)\n                {\n                    FlushBucket(wave[r.Channel], publish);\n                    wave[r.Channel].Last = null;',
+        'if (r.Kind == ScopeLogKind.Waveform)\n                {\n                    // retain stale last frame'),
+]:
+    assert old in text
+    variants = {'tracker': conditioning, 'log': logger, 'ui': window, 'export': export}
+    variants[name] = text.replace(old, new, 1)
+    assert not direct_group_wiring(variants['tracker'], variants['log'], variants['ui'], variants['export']), old
+print('PASS direct processing groups, unknown grids, finite counts and preview seam mutation controls')

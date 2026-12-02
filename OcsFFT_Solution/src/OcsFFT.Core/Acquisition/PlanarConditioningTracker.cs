@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Enf.OcsFFT.Core.Signals;
 
 namespace Enf.OcsFFT.Core.Acquisition
@@ -129,6 +129,9 @@ namespace Enf.OcsFFT.Core.Acquisition
         /// Materialize calibrated &amp; conditioned samples over [startG, startG + count), applying
         /// 20 MHz 1-pole BW-Limit. Warm-up grows with the sample rate;
         /// the overload reporting warmupSufficient identifies incomplete history.
+        /// For valid arguments, all count destination positions are written,
+        /// with NaN for unavailable/nonfinite samples. The return is the
+        /// number of finite positions, never a contiguous prefix length.
         /// </summary>
         public static int ReadConditionedWindow(
             PlanarAcquisitionStore store,
@@ -390,7 +393,32 @@ namespace Enf.OcsFFT.Core.Acquisition
 
         public static long RawSamplesPerOutputSample(AcquireMode mode, int decimFactor)
         {
-            return (long)DecimationGeometry.GroupSpan(decimFactor, mode == AcquireMode.HighRes);
+            // Widen before multiplying; the processing group and output
+            // spacing are distinct in PeakDetect and Envelope.
+            long d = decimFactor > 1 ? (long)decimFactor : 1L;
+            return mode == AcquireMode.HighRes ? 2L * d : d;
+        }
+
+        /// <summary>Minimum raw group that the stateless window processor
+        /// consumes completely. PeakDetect and Envelope emit TWO values per
+        /// pair, unlike HighRes which emits one, so this is not the output
+        /// sample spacing. A trailing partial group must be retained or
+        /// explicitly discarded at a discontinuity.</summary>
+        public static long RawSamplesPerProcessingGroup(AcquireMode mode, int decimFactor)
+        {
+            long d = decimFactor > 1 ? (long)decimFactor : 1L;
+            return mode == AcquireMode.HighRes || mode == AcquireMode.PeakDetect || mode == AcquireMode.Envelope
+                ? 2L * d : d;
+        }
+
+        /// <summary>An exact absolute output-grid index exists only when the
+        /// raw start is aligned to its output spacing. Unknown is -1; rounding
+        /// would claim a different raw time and can falsely align channels.
+        /// This does not assert physical wire-clock verification.</summary>
+        public static long ExactOutputGridIndexOrUnknown(long rawStart, AcquireMode mode, int decimFactor)
+        {
+            long span = RawSamplesPerOutputSample(mode, decimFactor);
+            return rawStart >= 0 && rawStart % span == 0 ? rawStart / span : -1L;
         }
 
         [ThreadStatic]

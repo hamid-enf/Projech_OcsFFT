@@ -166,9 +166,11 @@ namespace Enf.OcsFFT.App.Views
             var log = _scopeLog;
             if (log == null || session == null || chanCfg == null || !AnyScopeLogWaveOrInputActive()) return;
             int d = decimFactor > 1 ? decimFactor : 1;
-            long rawPerOut = PlanarConditioningTracker.RawSamplesPerOutputSample(acqMode, d);
-            long stepAlign = Math.Max(1L, rawPerOut);
-            long outGridDivisor = acqMode == AcquireMode.HighRes ? (long)d * 2L : (long)d;
+            long stepAlign = PlanarConditioningTracker.RawSamplesPerProcessingGroup(acqMode, d);
+            // Refuse an unbounded geometry before any narrowing cast or
+            // scratch allocation; the drain's fault path handles the error.
+            if (stepAlign > PlanarAcquisitionStore.MaxSynchronizedDisplayPoints)
+                throw new InvalidOperationException("Direct planar logging processing group exceeds its bounded input capacity.");
             const int targetChunk = 65536;
             int maxAlignedChunk = targetChunk - (targetChunk % (int)stepAlign);
             if (maxAlignedChunk < (int)stepAlign) maxAlignedChunk = (int)stepAlign;
@@ -203,6 +205,8 @@ namespace Enf.OcsFFT.App.Views
                     if (!(rawRateHz > 0.0)) break;
 
                     double effRate = PlanarConditioningTracker.EffectiveProcessedRateHz(rawRateHz, acqMode, d);
+                    long outputIndex = got > 0
+                        ? PlanarConditioningTracker.ExactOutputGridIndexOrUnknown(wireStart, acqMode, d) : -1L;
                     long recGap = (gapRawSkipped > 0 || overflowed) && effRate > 0.0
                         ? Math.Max(1L, (long)Math.Round(gapRawSkipped * effRate / rawRateHz))
                         : 0L;
@@ -210,27 +214,27 @@ namespace Enf.OcsFFT.App.Views
                     int usable = got > 0 ? (got / (int)stepAlign) * (int)stepAlign : 0;
                     if (!holeCapped && !rateCapped && got > usable)
                         _planarLogCursorG[ch] = wireStart + usable;
-                    int rateTail = rateCapped ? got - usable : 0;
+                    int discardedTail = (rateCapped || holeCapped) ? got - usable : 0;
+                    string tailName = rateCapped && holeCapped ? "planar_rate_gap_discarded_raw_tail"
+                        : rateCapped ? "planar_rate_epoch_discarded_raw_tail" : "planar_gap_discarded_raw_tail";
 
                     if (usable <= 0)
                     {
                         if (recGap > 0 && _logWave[ch] && effRate > 0.0)
-                            log.NoteGap(ch, recGap, wireStart / outGridDivisor, effRate, ChannelUnit(ch), DateTime.UtcNow.Ticks);
-                        NoteDirectPlanarRateTail(log, ch, rateTail, rawRateHz);
+                            log.NoteGap(ch, recGap, outputIndex, effRate, ChannelUnit(ch), DateTime.UtcNow.Ticks);
+                        NoteDirectPlanarDiscardedTail(log, ch, discardedTail, rawRateHz, tailName);
                         if (got == 0 || bufferedRemaining < stepAlign) break;
                         continue;
                     }
 
-                    int feLen = PlanarConditioningTracker.ReadConditionedWindow(
+                    // The return is the number of finite values, NOT the
+                    // copied length. All usable positions were filled, with
+                    // NaNs for nonfinite or unavailable samples. Retain those
+                    // positions rather than dropping the valid suffix.
+                    PlanarConditioningTracker.ReadConditionedWindow(
                         session.Store, plane, wireStart, usable, condMap,
                         chanCfg[ch].BwLimit, rawRateHz, _planarLogRawScratch, 0);
-                    if (feLen <= 0)
-                    {
-                        if (recGap > 0 && _logWave[ch] && effRate > 0.0)
-                            log.NoteGap(ch, recGap, wireStart / outGridDivisor, effRate, ChannelUnit(ch), DateTime.UtcNow.Ticks);
-                        NoteDirectPlanarRateTail(log, ch, rateTail, rawRateHz);
-                        break;
-                    }
+                    int feLen = usable;
 
                     if (_logInput[ch])
                     {
@@ -270,28 +274,28 @@ namespace Enf.OcsFFT.App.Views
                             Array.Copy(_planarLogOutScratch, 0, _planarLogExactWave, 0, outLen);
                             string prov = "planar_" + acqMode.ToString() + "_D" + d.ToString(CultureInfo.InvariantCulture)
                                 + "_N" + avgCount.ToString(CultureInfo.InvariantCulture);
-                            LogAcquiredStream(ch, _planarLogExactWave, wireStart / outGridDivisor, effRate, recGap, prov);
+                            LogAcquiredStream(ch, _planarLogExactWave, outputIndex, effRate, recGap, prov);
                         }
                         else if (recGap > 0 && effRate > 0.0)
                         {
-                            log.NoteGap(ch, recGap, wireStart / outGridDivisor, effRate, ChannelUnit(ch), DateTime.UtcNow.Ticks);
+                            log.NoteGap(ch, recGap, outputIndex, effRate, ChannelUnit(ch), DateTime.UtcNow.Ticks);
                         }
                     }
 
-                    NoteDirectPlanarRateTail(log, ch, rateTail, rawRateHz);
+                    NoteDirectPlanarDiscardedTail(log, ch, discardedTail, rawRateHz, tailName);
                     if (bufferedRemaining < stepAlign) break;
                 }
             }
         }
 
-        // Incomplete decimator groups cannot be joined across different
-        // clocks. Record their raw length explicitly, not as a fabricated
+        // Incomplete processing groups cannot be joined across a gap or
+        // different clocks. Record their raw length explicitly, not as a fabricated
         // physical gap or as an exact missing-output-sample count.
-        private static void NoteDirectPlanarRateTail(ScopeSessionWriter log, int ch, int rawSamples, double rawRateHz)
+        private static void NoteDirectPlanarDiscardedTail(ScopeSessionWriter log, int ch, int rawSamples, double rawRateHz, string name)
         {
             if (rawSamples <= 0) return;
             log.TryAdd(ScopeLogKind.Measurement, ch, new[] { (double)rawSamples }, -1, rawRateHz,
-                "raw samples", "planar_rate_epoch_discarded_raw_tail", DateTime.UtcNow.Ticks);
+                "raw samples", name, DateTime.UtcNow.Ticks);
         }
 
         private bool HasLogMetrics(int ch)

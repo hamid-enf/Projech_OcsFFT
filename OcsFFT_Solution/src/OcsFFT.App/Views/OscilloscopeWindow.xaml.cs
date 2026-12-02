@@ -22892,7 +22892,9 @@ namespace Enf.OcsFFT.App.Views
                 if (desiredRaw <= Enf.OcsFFT.Core.Acquisition.PlanarAcquisitionStore.MaxSynchronizedDisplayPoints)
                 {
                     int capRaw = (int)desiredRaw;
-                    capRaw -= capRaw % (int)rawFactor;
+                    long processingGroup = Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.RawSamplesPerProcessingGroup(acq, d);
+                    if (processingGroup > capRaw) return false;
+                    capRaw -= capRaw % (int)processingGroup;
                     if (capRaw < (int)(2L * rawFactor)) return false;
                     if (!allowEstimated && Math.Abs(snap.SampleRateHz - expectedRawRate) > Math.Max(1.0, expectedRawRate * 1e-4))
                         return false;
@@ -22901,13 +22903,14 @@ namespace Enf.OcsFFT.App.Views
                         _planarXyRawXScratch = new double[capRaw];
                     if (_planarXyRawYScratch == null || _planarXyRawYScratch.Length < capRaw)
                         _planarXyRawYScratch = new double[capRaw];
-                    int gx = Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.ReadConditionedWindow(
+                    Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.ReadConditionedWindow(
                         session.Store, xp, startG, capRaw, xMap, xBw, snap.SampleRateHz, _planarXyRawXScratch, 0);
-                    int gy = Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.ReadConditionedWindow(
+                    Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.ReadConditionedWindow(
                         session.Store, yp, startG, capRaw, yMap, yBw, snap.SampleRateHz, _planarXyRawYScratch, 0);
                     if (!session.Store.IsSnapshotStillRetained(snap)) continue;
-                    int rawLen = Math.Min(gx, gy);
-                    if (rawLen < (int)(2L * rawFactor)) return false;
+                    // Copy returns a finite-value count, not a prefix length.
+                    // Process aligned positions together, including NaNs.
+                    int rawLen = capRaw;
 
                     double[] procX = _planarXyRawXScratch;
                     double[] procY = _planarXyRawYScratch;
@@ -23320,8 +23323,9 @@ namespace Enf.OcsFFT.App.Views
                 var pAcq = _acquireMode;
                 int pDecim = _decimFactor > 1 ? _decimFactor : 1;
                 int pAvg = _avgCount > 1 ? _avgCount : 1;
-                long stepAlign = Math.Max(1L,
-                    Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.RawSamplesPerOutputSample(pAcq, pDecim));
+                long stepAlign = Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.RawSamplesPerProcessingGroup(pAcq, pDecim);
+                if (stepAlign > Enf.OcsFFT.Core.Acquisition.PlanarAcquisitionStore.MaxSynchronizedDisplayPoints)
+                    throw new InvalidOperationException("Direct persistence processing group exceeds its bounded input capacity.");
                 int chunkCap = Math.Max(65536, (int)Math.Min(262144L, (long)_displayWindowSamples * stepAlign));
                 chunkCap = Math.Min(chunkCap, Enf.OcsFFT.Core.Acquisition.PlanarAcquisitionStore.MaxSynchronizedDisplayPoints);
                 chunkCap -= chunkCap % (int)stepAlign;
@@ -23408,14 +23412,12 @@ namespace Enf.OcsFFT.App.Views
                             if (bufRem < stepAlign) break;
                             continue;
                         }
-                        int feLen = Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.ReadConditionedWindow(
+                        // The return counts finite samples, not a prefix
+                        // length. Preserve every position including NaNs.
+                        Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.ReadConditionedWindow(
                             pSession.Store, plane, wireStart, usable, condMap,
                             _chanCfg[ch].BwLimit, rawRate, _planarPersistRawScratch, 0);
-                        if (feLen <= 0)
-                        {
-                            if (rateCapped) _planarPersistRateSeamPending[ch] = true;
-                            break;
-                        }
+                        int feLen = usable;
                         double[] procSrc;
                         int procLen;
                         if (pDecim > 1 || pAcq != AcquireMode.Sample)
@@ -23436,7 +23438,7 @@ namespace Enf.OcsFFT.App.Views
                             for (int i = 0; i < procLen; i++)
                             {
                                 double dv = (procSrc[i] - pos) / vd;
-                                viewChunk[i] = double.IsNaN(dv) || double.IsInfinity(dv) ? 0.0 : dv;
+                                viewChunk[i] = double.IsNaN(dv) || double.IsInfinity(dv) ? double.NaN : dv;
                             }
                             AppendPersistCarry(ch, viewChunk);
                             fedOut += procLen;

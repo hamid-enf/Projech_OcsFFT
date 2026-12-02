@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.App.Services;
@@ -123,6 +124,12 @@ internal static class ScopeRollingWindowIntegration
         RunBorrowedRollingLog(3);
         RunDirectLoggerConditioningRetry();
         RunDirectLoggerRateEpochs();
+        RunDirectLoggerPairTail(AcquireMode.PeakDetect);
+        RunDirectLoggerPairTail(AcquireMode.Envelope);
+        RunDirectLoggerPairGap(1);
+        RunDirectLoggerPairGap(3);
+        RunDirectLoggerNonfinitePositions();
+        RunDirectXyNonfinitePositions();
         RunSegmentedBorrowed(false, false);
         RunSegmentedBorrowed(false, true);
         RunSegmentedBorrowed(true, false);
@@ -1537,7 +1544,7 @@ internal static class ScopeRollingWindowIntegration
                 else if (r.Kind == ScopeLogKind.Waveform)
                 {
                     waves++; records &= r.Channel == 0 && r.RateHz == (waves == 1 ? 500 : 1000)
-                        && r.FirstIndex == (waves == 1 ? 0 : 2)
+                        && r.FirstIndex == (waves == 1 ? 0 : -1)
                         && r.Values.Length == (waves == 1 ? 2 : 3);
                     double[] expected = waves == 1 ? new[] { 1.5, 3.5 } : new[] { 6.5, 8.5, 10.5 };
                     for (int i = 0; i < r.Values.Length && i < expected.Length; i++) records &= r.Values[i] == expected[i];
@@ -1557,6 +1564,187 @@ internal static class ScopeRollingWindowIntegration
             try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { }
         }
         SelfTestHost.Check(ok, "direct logger separates rate epochs and records discarded partial raw group", detail);
+    }
+
+    private static void RunDirectLoggerPairTail(AcquireMode mode)
+    {
+        OscilloscopeWindow window = null; PlanarLiveSession session = null; ScopeSessionWriter writer = null;
+        var device = new Device(); bool ok = false; string detail = "";
+        string path = Path.Combine(Path.GetTempPath(), "enf-planar-pair-" + Guid.NewGuid().ToString("N") + ".enflog");
+        try
+        {
+            window = new OscilloscopeWindow(null); PrepareParityWindow(window, mode);
+            var configs = Get<ScopeChannel[]>(window, "_chanCfg");
+            configs[0].Configure(1, ChannelCoupling.DC, false, false);
+            session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+            writer = new ScopeSessionWriter(path); Set(window, "_scopeLog", writer);
+            Get<bool[]>(window, "_logWave")[0] = true;
+            Action<long, short[]> emit = delegate(long start, short[] data)
+            {
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = start, SampleCount = data.Length, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { data } });
+            };
+            var service = typeof(OscilloscopeWindow).GetMethod("ServiceDirectPlanarScopeLogger", PrivateInstance);
+            object[] args = { session, configs, mode, 1, 4 };
+            emit(0, new short[] { 1, 2, 3 });
+            service.Invoke(window, args);
+            long firstCursor = Get<long[]>(window, "_planarLogCursorG")[0];
+            emit(3, new short[] { 4 });
+            service.Invoke(window, args);
+            long finalCursor = Get<long[]>(window, "_planarLogCursorG")[0];
+            Set(window, "_scopeLog", null); writer.Complete();
+            int waves = 0; bool records = writer.Error == null && writer.RefusedValues == 0;
+            foreach (ScopeLogRecord r in ScopeSessionFormat.Read(path))
+            {
+                if (r.Kind != ScopeLogKind.Waveform) { records = false; continue; }
+                waves++;
+                records &= r.RateHz == 1000 && r.FirstIndex == (waves - 1) * 2 && r.Values.Length == 2;
+                if (r.Values.Length == 2)
+                    records &= r.Values[0] == (waves == 1 ? 1 : 3) && r.Values[1] == (waves == 1 ? 2 : 4);
+            }
+            ok = records && waves == 2 && firstCursor == 2 && finalCursor == 4;
+            detail = "records=" + records + " waves=" + waves + " cursor=" + firstCursor + "/" + finalCursor;
+        }
+        catch (Exception ex) { detail = ex.ToString(); }
+        finally
+        {
+            if (window != null) { Set(window, "_scopeLog", null); Set(window, "_running", false); window.Close(); }
+            if (writer != null) writer.Dispose();
+            if (session != null) session.Dispose();
+            device.Dispose();
+            try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { }
+        }
+        SelfTestHost.Check(ok, "direct logger " + mode + " retains odd pair tail until the next frame", detail);
+    }
+
+    private static void RunDirectLoggerPairGap(int d)
+    {
+        OscilloscopeWindow window = null; PlanarLiveSession session = null; ScopeSessionWriter writer = null;
+        var device = new Device(); bool ok = false; string detail = "";
+        string path = Path.Combine(Path.GetTempPath(), "enf-planar-gap-pair-" + Guid.NewGuid().ToString("N") + ".enflog");
+        try
+        {
+            window = new OscilloscopeWindow(null); PrepareParityWindow(window, AcquireMode.PeakDetect);
+            var configs = Get<ScopeChannel[]>(window, "_chanCfg"); configs[0].Configure(1, ChannelCoupling.DC, false, false);
+            session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+            writer = new ScopeSessionWriter(path); Set(window, "_scopeLog", writer); Get<bool[]>(window, "_logWave")[0] = true;
+            Action<long, short[]> emit = delegate(long start, short[] data)
+            {
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = start, SampleCount = data.Length, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { data } });
+            };
+            emit(0, Enumerable.Range(1, 3 * d).Select(x => (short)x).ToArray());
+            emit(3 * d + 1, Enumerable.Range(3 * d + 2, 2 * d).Select(x => (short)x).ToArray());
+            var service = typeof(OscilloscopeWindow).GetMethod("ServiceDirectPlanarScopeLogger", PrivateInstance);
+            service.Invoke(window, new object[] { session, configs, AcquireMode.PeakDetect, d, 4 });
+            long cursor = Get<long[]>(window, "_planarLogCursorG")[0];
+            Set(window, "_scopeLog", null); writer.Complete();
+            var records = ScopeSessionFormat.Read(path).ToArray();
+            ok = writer.Error == null && writer.RefusedValues == 0 && cursor == 5 * d + 1
+                && records.Length == 4 && records[0].Kind == ScopeLogKind.Waveform && records[0].Values.Length == 2
+                && records[1].Kind == ScopeLogKind.Measurement && records[1].Name == "planar_gap_discarded_raw_tail"
+                && records[1].Values.Length == 1 && records[1].Values[0] == d
+                && records[2].Kind == ScopeLogKind.Gap && records[2].Missing == 1
+                && records[3].Kind == ScopeLogKind.Waveform && records[3].Values.Length == 2
+                && records[3].FirstIndex == (d == 1 ? 4 : -1);
+            detail = "records=" + records.Length + " cursor=" + cursor;
+        }
+        catch (Exception ex) { detail = ex.ToString(); }
+        finally
+        {
+            if (window != null) { Set(window, "_scopeLog", null); Set(window, "_running", false); window.Close(); }
+            if (writer != null) writer.Dispose();
+            if (session != null) session.Dispose();
+            device.Dispose();
+            try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { }
+        }
+        SelfTestHost.Check(ok, "direct logger records discarded pair tail at gap D=" + d, detail);
+    }
+
+    private static void RunDirectLoggerNonfinitePositions()
+    {
+        OscilloscopeWindow window = null; PlanarLiveSession session = null; ScopeSessionWriter writer = null;
+        var device = new Device(); bool ok = false; string detail = "";
+        string path = Path.Combine(Path.GetTempPath(), "enf-planar-nan-" + Guid.NewGuid().ToString("N") + ".enflog");
+        try
+        {
+            window = new OscilloscopeWindow(null); PrepareParityWindow(window, AcquireMode.Sample);
+            var configs = Get<ScopeChannel[]>(window, "_chanCfg");
+            configs[0].Configure(1, ChannelCoupling.DC, false, false);
+            session = new PlanarLiveSession(device, SampleCodeFormat.Float64, new[] { 0 }, 65536, null, new[] { "CH1" });
+            writer = new ScopeSessionWriter(path); Set(window, "_scopeLog", writer);
+            Get<bool[]>(window, "_logWave")[0] = true;
+            var samples = new[] { 1.0, double.NaN, 3.0, 4.0, double.PositiveInfinity, 6.0 };
+            device.Emit(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = samples.Length, SampleRateHz = 1000,
+                Format = SampleCodeFormat.Float64, ChannelIds = new[] { "CH1" },
+                LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Float64Planes = new[] { samples } });
+            var service = typeof(OscilloscopeWindow).GetMethod("ServiceDirectPlanarScopeLogger", PrivateInstance);
+            service.Invoke(window, new object[] { session, configs, AcquireMode.Sample, 1, 1 });
+            long cursor = Get<long[]>(window, "_planarLogCursorG")[0];
+            Set(window, "_scopeLog", null); writer.Complete();
+            int waves = 0; bool records = writer.Error == null && writer.RefusedValues == 0;
+            foreach (ScopeLogRecord r in ScopeSessionFormat.Read(path))
+            {
+                if (r.Kind != ScopeLogKind.Waveform) { records = false; continue; }
+                waves++; records &= r.FirstIndex == 0 && r.Values.Length == 6;
+                if (r.Values.Length == 6)
+                    records &= r.Values[0] == 1 && double.IsNaN(r.Values[1]) && r.Values[2] == 3
+                        && r.Values[3] == 4 && double.IsNaN(r.Values[4]) && r.Values[5] == 6;
+            }
+            ok = records && waves == 1 && cursor == 6;
+            detail = "records=" + records + " waves=" + waves + " cursor=" + cursor;
+        }
+        catch (Exception ex) { detail = ex.ToString(); }
+        finally
+        {
+            if (window != null) { Set(window, "_scopeLog", null); Set(window, "_running", false); window.Close(); }
+            if (writer != null) writer.Dispose();
+            if (session != null) session.Dispose();
+            device.Dispose();
+            try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { }
+        }
+        SelfTestHost.Check(ok, "direct logger preserves nonfinite positions and valid suffix", detail);
+    }
+
+    private static void RunDirectXyNonfinitePositions()
+    {
+        OscilloscopeWindow window = null; PlanarLiveSession session = null;
+        var device = new Device(); bool ok = false; string detail = "";
+        try
+        {
+            window = new OscilloscopeWindow(null); PrepareParityWindow(window, AcquireMode.Sample);
+            Set(window, "_decimFactor", 2);
+            var configs = Get<ScopeChannel[]>(window, "_chanCfg");
+            configs[0].Configure(1, ChannelCoupling.DC, false, false);
+            configs[2].Configure(1, ChannelCoupling.DC, false, false);
+            session = new PlanarLiveSession(device, SampleCodeFormat.Float64, new[] { 0, 2 }, 65536, null,
+                new[] { "CH1", "CH3" });
+            var x = new[] { 1.0, 3.0, double.NaN, 4.0, 5.0, 7.0, 9.0, 11.0 };
+            var y = new[] { 10.0, 14.0, 20.0, 24.0, 30.0, 34.0, 40.0, 44.0 };
+            var map = ChannelLinearMap.Identity(16);
+            device.Emit(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 8, SampleRateHz = 1000,
+                Format = SampleCodeFormat.Float64, ChannelIds = new[] { "CH1", "CH3" },
+                LinearMaps = new[] { map, map }, Float64Planes = new[] { x, y } });
+            var method = typeof(OscilloscopeWindow).GetMethod("TryFillProcessedDirectPlanarXy", PrivateInstance);
+            object[] args = { session, 0, 0, map, 1.0, 0.0, 2, 1, map, 1.0, 0.0,
+                4L, 4, false, 1000.0, null, null, 0 };
+            bool success = (bool)method.Invoke(window, args);
+            var xs = (double[])args[15]; var ys = (double[])args[16]; int n = (int)args[17];
+            ok = success && n == 4 && xs[0] == 2 && ys[0] == 12
+                && double.IsNaN(xs[1]) && double.IsNaN(ys[1])
+                && xs[2] == 6 && ys[2] == 32 && xs[3] == 10 && ys[3] == 42;
+            detail = "success=" + success + " count=" + n;
+        }
+        catch (Exception ex) { detail = ex.ToString(); }
+        finally
+        {
+            if (window != null) { Set(window, "_running", false); window.Close(); }
+            if (session != null) session.Dispose();
+            device.Dispose();
+        }
+        SelfTestHost.Check(ok, "direct processed XY retains paired NaN seam and valid suffix", detail);
     }
 
     // The logger owns only CH1/CH2 selections, while a synchronized

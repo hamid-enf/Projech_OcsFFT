@@ -19,7 +19,7 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Section("Scope logger audit: real files / recovery / dual channels / FFT");
             string dir = Path.Combine(Path.GetTempPath(), "enf-log-audit-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
-            try { ProcessedSignalRoundTrip(dir); CompleteRoundTrip(dir); CrashMatrix(dir); LegacyRead(dir); OneFileExport(dir); PreviewExport(dir); OfflineConverter(dir); IndexedView(dir); }
+            try { ProcessedSignalRoundTrip(dir); CompleteRoundTrip(dir); CrashMatrix(dir); LegacyRead(dir); OneFileExport(dir); PreviewExport(dir); PreviewUnknownGridSeam(dir); OfflineConverter(dir); IndexedView(dir); }
             finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
         }
         private static void IndexedView(string dir)
@@ -445,6 +445,36 @@ namespace Enf.OcsFFT.Core
                     "audit: cancelling a preview cannot publish a partial file");
             }
         }
+        private static void PreviewUnknownGridSeam(string dir)
+        {
+            string source = Path.Combine(dir, "preview-unknown-seam.enflog");
+            using (var writer = new ScopeSessionWriter(source))
+            {
+                writer.TryAdd(ScopeLogKind.Waveform, 0, new[] { 5.0, 2.0 }, 0, 1000, "V", "acquired", 1);
+                writer.TryAdd(ScopeLogKind.Waveform, 0, new[] { 20.0, 21.0 }, -1, 1000, "V", "acquired", 2);
+                writer.TryAdd(ScopeLogKind.Waveform, 0, new[] { 7.0, 9.0 }, 2, 1000, "V", "acquired", 3);
+            }
+            const long estimate = 8L * 60000 * 4; // stride 5: every two-value frame must be its own bucket
+            string csv = Path.Combine(dir, "preview-unknown-seam.csv");
+            string xlsx = Path.Combine(dir, "preview-unknown-seam.xlsx");
+            ScopeSessionExport.CsvPreviewFile(source, csv, estimate);
+            ScopeSessionExport.ExcelPreviewFile(source, xlsx, estimate);
+            var lines = File.ReadAllLines(csv);
+            bool order = lines.Length == 7;
+            string[] values = { "5", "2", "20", "21", "7", "9" };
+            for (int i = 0; order && i < values.Length; i++)
+            {
+                string[] fields = lines[i + 1].Split(',');
+                order &= fields.Length == 13 && fields[8] == values[i] && fields[10] == "2"
+                    && WorkbookValue(xlsx, 1, i + 1) == values[i];
+            }
+            var indexed = ScopeSessionIndexedView.Open(source);
+            SelfTestHost.Check(order && WorkbookRows(xlsx) == 7 && indexed.Epochs.Count == 3
+                && ScopeSessionPreview.Read(source, true, false).Samples[0].SequenceEqual(new[] { 5.0, 2.0 }),
+                "session preview exports never join indexed frames across an unindexed waveform",
+                "csv rows=" + lines.Length + " indexed epochs=" + indexed.Epochs.Count);
+        }
+
         private static void OneFileExport(string dir)
         {
             string source = Path.Combine(dir, "multi-sheet.enflog");

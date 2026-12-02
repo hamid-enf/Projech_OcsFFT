@@ -56,6 +56,8 @@ namespace Enf.OcsFFT.Core
             CheckSynchronizedTriggerReadEpochs();
             CheckSinglePlaneRateEpochReads();
             CheckSinglePlaneRateParityAndSource();
+            CheckDirectProcessingGroupBoundaries();
+            CheckConditionedWindowFiniteCountIsNotLength();
             CheckPlanarSynchronizedReader();
             CheckPlanarOwnedExactShortReads();
             CheckOwnedReadInterleavings();
@@ -3390,6 +3392,89 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(ok, "planar source exposes historical block rate and separate gap/rate flags");
             }
             finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckDirectProcessingGroupBoundaries()
+        {
+            foreach (AcquireMode mode in new[] { AcquireMode.Sample, AcquireMode.PeakDetect,
+                AcquireMode.HighRes, AcquireMode.Average, AcquireMode.Envelope })
+            foreach (int d in new[] { 1, 3, 4 })
+            {
+                // Three decimated values: the pair modes cannot consume the
+                // third value until another one arrives, even when their
+                // output rate remains rawRate / D (unlike HighRes).
+                int rawCount = 3 * d;
+                long step = PlanarConditioningTracker.RawSamplesPerProcessingGroup(mode, d);
+                int usable = rawCount / (int)step * (int)step;
+                var raw = new double[rawCount];
+                for (int i = 0; i < raw.Length; i++) raw[i] = i + 1;
+                var output = new double[rawCount]; int outCount;
+                PlanarConditioningTracker.ProcessDecimatedAndAcquireMode(raw, usable, mode, d, 4, output, out outCount);
+                long outputSpan = PlanarConditioningTracker.RawSamplesPerOutputSample(mode, d);
+                bool ok = outCount * outputSpan == usable && rawCount - usable < step;
+                SelfTestHost.Check(ok, "direct " + mode + " D=" + d + " consumes only whole processing groups",
+                    "usable=" + usable + " output=" + outCount + " output span=" + outputSpan + " step=" + step);
+                long aligned = 2L * outputSpan;
+                bool grid = PlanarConditioningTracker.ExactOutputGridIndexOrUnknown(aligned, mode, d) == 2
+                    && PlanarConditioningTracker.ExactOutputGridIndexOrUnknown(-1, mode, d) == -1
+                    && (outputSpan == 1 || PlanarConditioningTracker.ExactOutputGridIndexOrUnknown(aligned + 1, mode, d) == -1);
+                SelfTestHost.Check(grid, "direct " + mode + " D=" + d + " only names an exactly aligned output grid");
+            }
+            SelfTestHost.Check(PlanarConditioningTracker.RawSamplesPerOutputSample(AcquireMode.HighRes, int.MaxValue) == 2L * int.MaxValue
+                && PlanarConditioningTracker.RawSamplesPerProcessingGroup(AcquireMode.PeakDetect, int.MaxValue) == 2L * int.MaxValue,
+                "direct rate and processing geometry widen before multiplication");
+
+            foreach (AcquireMode mode in new[] { AcquireMode.PeakDetect, AcquireMode.HighRes, AcquireMode.Envelope })
+            foreach (int d in new[] { 1, 3 })
+            {
+                var store = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+                Action<long, int> append = delegate(long start, int count)
+                {
+                    var a = new short[count]; for (int i = 0; i < count; i++) a[i] = (short)(start + i + 1);
+                    if (!store.AppendFrameGroup(new PlanarFrameGroup { FirstSampleIndex = start, SampleCount = count,
+                        SampleRateHz = 1000, Format = SampleCodeFormat.Int16, LinearMaps = new[] { ChannelLinearMap.Identity(16) },
+                        Int16Planes = new[] { a } })) throw new InvalidOperationException("group fixture append failed");
+                };
+                var raw = new double[32]; var output = new double[32];
+                long cursor = -1, startG, skipped, pub, remaining; int gaps;
+                bool overflow, hole, rateEnd, estimated; double rate;
+                append(0, 3 * d);
+                int first = store.TryCopyNextContiguousCalibratedSegment(0, ref cursor, raw, raw.Length,
+                    out startG, out skipped, out gaps, out overflow, out hole, out rateEnd, out rate, out estimated, out pub, out remaining);
+                int span = (int)PlanarConditioningTracker.RawSamplesPerProcessingGroup(mode, d);
+                int usable = first / span * span, n1;
+                if (!hole && !rateEnd && first > usable) cursor = startG + usable;
+                PlanarConditioningTracker.ProcessDecimatedAndAcquireMode(raw, usable, mode, d, 4, output, out n1);
+                bool ok = first == 3 * d && cursor == 2 * d && raw[0] == 1;
+                append(3 * d, d);
+                int second = store.TryCopyNextContiguousCalibratedSegment(0, ref cursor, raw, raw.Length,
+                    out startG, out skipped, out gaps, out overflow, out hole, out rateEnd, out rate, out estimated, out pub, out remaining);
+                int n2;
+                PlanarConditioningTracker.ProcessDecimatedAndAcquireMode(raw, second, mode, d, 4, output, out n2);
+                ok &= second == 2 * d && startG == 2 * d && cursor == 4 * d && raw[0] == 2 * d + 1
+                    && n1 == (mode == AcquireMode.HighRes ? 1 : 2) && n2 == n1;
+                SelfTestHost.Check(ok, "store and direct " + mode + " D=" + d + " retain a partial pair until append");
+            }
+        }
+
+        private static void CheckConditionedWindowFiniteCountIsNotLength()
+        {
+            var store = new PlanarAcquisitionStore(1, SampleCodeFormat.Float64, 65536, null);
+            var map = ChannelLinearMap.Identity(16);
+            var values = new[] { 1.0, double.NaN, 3.0, 4.0, double.PositiveInfinity, 6.0 };
+            if (!store.AppendFrameGroup(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = values.Length,
+                SampleRateHz = 1000, Format = SampleCodeFormat.Float64, LinearMaps = new[] { map },
+                Float64Planes = new[] { values } })) throw new InvalidOperationException("nonfinite fixture append failed");
+            var raw = new double[6]; bool warmed;
+            int finite = PlanarConditioningTracker.ReadConditionedWindow(store, 0, 0, 6, map, false, 1000, raw, 0, out warmed);
+            var output = new double[6]; int count;
+            PlanarConditioningTracker.ProcessDecimatedAndAcquireMode(raw, raw.Length, AcquireMode.Sample, 1, 1, output, out count);
+            bool ok = finite == 4 && warmed && count == 6 && output[0] == 1 && double.IsNaN(output[1])
+                && output[2] == 3 && output[3] == 4 && double.IsNaN(output[4]) && output[5] == 6;
+            var mapPlot = new PersistenceMap(6, 10, 0, 10);
+            mapPlot.AddWindow(output);
+            ok &= mapPlot.TotalHits == 4 && mapPlot.DroppedSamples == 2;
+            SelfTestHost.Check(ok, "conditioned finite count is not a prefix: preserve NaNs and the valid suffix");
         }
 
         private static void CheckSynchronizedTriggerReadEpochs()
