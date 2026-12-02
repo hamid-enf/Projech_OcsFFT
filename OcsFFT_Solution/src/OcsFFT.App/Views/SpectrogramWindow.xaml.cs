@@ -1179,6 +1179,7 @@ namespace Enf.OcsFFT.App.Views
                 int budgetLeft = _liveCapacity;
                 bool planarRateChanged = false;
                 bool planarConditioningChanged = false;
+                bool feedFault = false;
                 var ch1Batches = new System.Collections.Generic.List<LiveRowBatch>();
                 var ch2Batches = new System.Collections.Generic.List<LiveRowBatch>();
                 var ch3Batches = new System.Collections.Generic.List<LiveRowBatch>();
@@ -1231,6 +1232,10 @@ namespace Enf.OcsFFT.App.Views
                 }
                 catch (Exception ex)
                 {
+                    // A feed or a sink can fail after advancing a streamer or
+                    // delivering rows. Nothing in this batch can be committed
+                    // and the streamer must not be retried from the old cursor.
+                    feedFault = true;
                     Log.Error("STFT live feed fault (session " + session.ToString(CultureInfo.InvariantCulture) + ")", ex);
                 }
                 finally
@@ -1257,7 +1262,7 @@ namespace Enf.OcsFFT.App.Views
                                 || (channelEpoch.HasValue && !Enf.OcsFFT.App.Services.ScopeTapHub.IsPlanarStftChannelEpochCurrent(expectedHeader, primaryCh, channelEpoch.Value))
                                 || (channelEpoch2.HasValue && !Enf.OcsFFT.App.Services.ScopeTapHub.IsPlanarStftChannelEpochCurrent(expectedHeader, 1, channelEpoch2.Value))
                                 || (channelEpoch3.HasValue && !Enf.OcsFFT.App.Services.ScopeTapHub.IsPlanarStftChannelEpochCurrent(expectedHeader, 2, channelEpoch3.Value)));
-                        if (session == _liveSession && _liveRunning && !planarEpochStale)
+                        if (session == _liveSession && _liveRunning && !planarEpochStale && !feedFault)
                         {
                             _liveReadPosition = finalCursor;
                             _liveGapFed = finalGapFed;
@@ -1278,10 +1283,11 @@ namespace Enf.OcsFFT.App.Views
                             ReturnLiveBatches(2, ch3Batches);
                         }
                         _liveBusy = false;
-                        if ((rateTrigger || planarEpochStale) && session == _liveSession && _liveRunning)
+                        if ((rateTrigger || planarEpochStale || feedFault) && session == _liveSession && _liveRunning)
                         {
                             var latestHdr = Enf.OcsFFT.App.Services.ScopeTapHub.Current;
                             if (latestHdr.Running) RebuildLiveSession(latestHdr);
+                            else if (feedFault) StopLive();
                         }
                     }));
                 }
@@ -1625,17 +1631,29 @@ namespace Enf.OcsFFT.App.Views
             }
             var rows = new System.Collections.Generic.List<double[]>(Math.Min(Math.Max(16, budgetLeft), 256));
             double maxDb = double.NegativeInfinity;
-            streamer.FeedFrames(samples, 0, count, budgetLeft, workRow, delegate(double[] row, long frameIdx)
+            try
             {
-                double[] dest = RentLiveRow(chartIdx, bins);
-                Buffer.BlockCopy(row, 0, dest, 0, bins * sizeof(double));
-                for (int k = 0; k < bins; k++)
+                streamer.FeedFrames(samples, 0, count, budgetLeft, workRow, delegate(double[] row, long frameIdx)
                 {
-                    double v = dest[k];
-                    if (v > maxDb) maxDb = v;
-                }
-                rows.Add(dest);
-            });
+                    double[] dest = RentLiveRow(chartIdx, bins);
+                    try
+                    {
+                        Buffer.BlockCopy(row, 0, dest, 0, bins * sizeof(double));
+                        for (int k = 0; k < bins; k++)
+                        {
+                            double v = dest[k];
+                            if (v > maxDb) maxDb = v;
+                        }
+                        rows.Add(dest);
+                    }
+                    catch { ReturnLiveRow(chartIdx, dest); throw; }
+                });
+            }
+            catch
+            {
+                ReturnLiveRows(chartIdx, rows);
+                throw;
+            }
             frameMax = maxDb;
             return rows;
         }

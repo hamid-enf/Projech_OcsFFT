@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (122 files, 152,822 lines)
+### OcsFFT.App (122 files, 152,840 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -133,7 +133,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/SignalLabWindow.NativeTime.cs | 76 | SignalLabWindow |
 | OcsFFT.App/Views/SignalLabWindow.RecipePreview.cs | 210 | SignalLabWindow |
 | OcsFFT.App/Views/SignalLabWindow.xaml.cs | 5,276 | SignalLabWindow |
-| OcsFFT.App/Views/SpectrogramWindow.xaml.cs | 3,254 | SpectrogramWindow |
+| OcsFFT.App/Views/SpectrogramWindow.xaml.cs | 3,272 | SpectrogramWindow |
 | OcsFFT.App/Views/TerminalView.xaml.cs | 596 | TerminalView |
 | OcsFFT.App/Views/TestSequenceWindow.xaml.cs | 561 | TestSequenceWindow |
 | OcsFFT.App/Views/WelchPsdWindow.xaml.cs | 272 | WelchPsdWindow |
@@ -216,7 +216,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (615 files, 277,896 lines)
+### OcsFFT.Core (615 files, 278,295 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -390,7 +390,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Fft/SpectrumQualityPreprocess.cs | 134 | QualityCleanedSpectrum, SpectrumQualityPreprocess |
 | OcsFFT.Core/Fft/SpectrumZoneMask.cs | 227 | SpectrumZoneMask, SpectrumZoneMaskResult, SpectrumZoneMaskSegment |
 | OcsFFT.Core/Fft/StftAnalyzer.cs | 646 | PooledStft, StftAnalyzer, StftResult |
-| OcsFFT.Core/Fft/StftStreamer.cs | 688 | StftStreamer |
+| OcsFFT.Core/Fft/StftStreamer.cs | 774 | StftStreamer |
 | OcsFFT.Core/Fft/WelchPsd.cs | 335 | WelchPsd, WelchPsdResult |
 | OcsFFT.Core/Fft/WelchPsdCaptureSnapshot.cs | 133 | WelchPsdCaptureSnapshot, WelchPsdCsv |
 | OcsFFT.Core/Fft/WindowFunctions.cs | 553 | WindowFunctions, WindowKind, WindowParams |
@@ -540,7 +540,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/MsoSidebandIntegrityTests.cs | 69 | MsoSidebandIntegrityTests |
 | OcsFFT.Core/SelfTest/MsoTapIntegrityTests.cs | 95 | MsoTapIntegrityTests |
 | OcsFFT.Core/SelfTest/MsoTimebaseIntegrityTests.cs | 384 | MsoTimebaseIntegrityTests |
-| OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | 6,667 | NextGenAnalogEngineTests |
+| OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | 6,980 | NextGenAnalogEngineTests |
 | OcsFFT.Core/SelfTest/NoiseFilterBatteryTests.cs | 152 | NoiseFilterBatteryTests |
 | OcsFFT.Core/SelfTest/NumericGuardContractTests.cs | 83 | NumericGuardContractTests |
 | OcsFFT.Core/SelfTest/PartsVaultTests.cs | 125 | PartsVaultTests |

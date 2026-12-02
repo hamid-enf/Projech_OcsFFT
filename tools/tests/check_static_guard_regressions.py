@@ -486,3 +486,82 @@ for old, new in [
 ]:
     assert old in fft_ui and not channel_epoch_wiring(stft, spectrogram, hub, store_text, fft_ui.replace(old, new, 1)), old
 print('PASS STFT channel epoch and FFT waiting/fallback structural mutation controls')
+
+streamer = (root / 'OcsFFT_Solution/src/OcsFFT.Core/Fft/StftStreamer.cs').read_text(encoding='utf-8-sig')
+spectrogram = (root / 'OcsFFT_Solution/src/OcsFFT.App/Views/SpectrogramWindow.xaml.cs').read_text(encoding='utf-8-sig')
+def stream_failure_wiring(core, view):
+    try:
+        validate = core.split('private static void ValidateInput(', 1)[1].split('private void ValidateAdvance(', 1)[0]
+        advance = core.split('private void ValidateAdvance(', 1)[1].split('/// <summary>GPT-F07', 1)[0]
+        budget = core.split('public List<double[]> Feed(double[] samples, int offset, int count, int maxFrames)', 1)[1].split('private void FastForwardForBudget(', 1)[0]
+        sink = core.split('private void ValidateSinkInput(', 1)[1].split('/// <summary>F-10: the ONE frame loop', 1)[0]
+        gap = core.split('private long SkipGapCore(', 1)[1].split('/// <summary>E-2: the physical cap', 1)[0]
+        window = view.split('System.Threading.Tasks.Task.Run(delegate', 1)[1].split('private void DrainRingChannelToStft(', 1)[0]
+        pooled = view.split('private System.Collections.Generic.List<double[]> FeedStreamerPooled(', 1)[1].split('/// <summary>E-2:', 1)[0]
+        return ('count > samples.Length - offset' in validate
+            and 'SamplesConsumed > long.MaxValue - count' in advance
+            and budget.index('ValidateInput(samples, offset, count)') < budget.index('FastForwardForBudget(count, maxFrames)')
+            and 'catch { _faulted = true; throw; }' in budget
+            and 'Interlocked.CompareExchange(ref _inOperation, 1, 0)' in core
+            and 'if (_faulted && !allowFaulted)' in core and '_faulted = false;' in core
+            and 'object.ReferenceEquals(samples, rowBuffer)' in sink
+            and 'SamplesConsumed > long.MaxValue - dropped' in gap
+            and 'gapEnd > long.MaxValue - adjustment' in gap
+            and gap.index('gapEnd > long.MaxValue - adjustment') < gap.index('_bufCount = 0;')
+            and core.index('if (double.IsNaN(amp) || double.IsInfinity(amp))') < core.index('else if (amp > 0)')
+            and '_invalidAmplitudeCells++;' in core
+            and 'feedFault = true;' in window and '&& !planarEpochStale && !feedFault' in window
+            and '(rateTrigger || planarEpochStale || feedFault)' in window
+            and 'else if (feedFault) StopLive();' in window
+            and 'ReturnLiveRows(chartIdx, rows);' in pooled and 'ReturnLiveRow(chartIdx, dest);' in pooled)
+    except (IndexError, ValueError):
+        return False
+assert stream_failure_wiring(streamer, spectrogram)
+for old, new in [
+    ('count > samples.Length - offset', 'offset + count > samples.Length'),
+    ('SamplesConsumed > long.MaxValue - count', 'false'),
+    ('Interlocked.CompareExchange(ref _inOperation, 1, 0)', '0'),
+    ('if (_faulted && !allowFaulted)', 'if (false)'),
+    ('object.ReferenceEquals(samples, rowBuffer)', 'false'),
+    ('gapEnd > long.MaxValue - adjustment', 'false'),
+    ('if (double.IsNaN(amp) || double.IsInfinity(amp))', 'if (false)'),
+]:
+    assert old in streamer and not stream_failure_wiring(streamer.replace(old, new, 1), spectrogram), old
+for old, new in [
+    ('feedFault = true;', 'feedFault = false;'),
+    ('&& !planarEpochStale && !feedFault', '&& !planarEpochStale'),
+    ('(rateTrigger || planarEpochStale || feedFault)', '(rateTrigger || planarEpochStale)'),
+    ('ReturnLiveRows(chartIdx, rows);', '// leaked rows'),
+]:
+    assert old in spectrogram and not stream_failure_wiring(streamer, spectrogram.replace(old, new, 1)), old
+print('PASS STFT failure retirement, overflow, buffer alias, and UI fault wiring mutation controls')
+
+def stream_static_mutation(check, old, new):
+    def read(path):
+        data = original_read(path)
+        if str(path).endswith('StftStreamer.cs'):
+            text = data.decode('utf-8-sig')
+            assert old in text
+            return text.replace(old, new, 1).encode('utf-8')
+        return data
+    checks.read_text = read
+    try:
+        return check()
+    finally:
+        checks.read_text = original_read
+
+assert not checks.check_gpt_f07_stft_grid()
+assert not checks.check_gpt_f11_custom_window_validation()
+for old, new in [
+    ('SamplesConsumed > long.MaxValue - dropped', 'false'),
+    ('gapEnd > long.MaxValue - adjustment', 'false'),
+    ('long nextStart = gapEnd + adjustment;', 'long nextStart = gapEnd;'),
+]:
+    assert stream_static_mutation(checks.check_gpt_f07_stft_grid, old, new), old
+for old, new in [
+    ('if (double.IsNaN(amp) || double.IsInfinity(amp))', 'if (double.IsNaN(amp))'),
+    ('else if (amp > 0)', 'else if (amp != 0)'),
+    ('_invalidAmplitudeCells++;', '// lost count'),
+]:
+    assert stream_static_mutation(checks.check_gpt_f11_custom_window_validation, old, new), old
+print('PASS refreshed STFT grid and finite-amplitude static guards catch mutations')

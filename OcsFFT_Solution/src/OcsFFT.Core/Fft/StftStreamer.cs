@@ -5,8 +5,10 @@
 // core. Same FFTA scheduler semantics as StftAnalyzer.Analyze (frame k
 // covers [k·hop, k·hop+N)), same per-frame numerics (window -> real FFT ->
 // single-sided CG-compensated PEAK amplitudes -> dB, −240 floor), so a
-// streamed spectrogram is BIT-IDENTICAL to the batch one — the self-test
-// asserts exact equality, chunking however the samples arrive.
+// streamed spectrogram matches the batch one for ordinary finite arithmetic
+// — the self-test asserts exact equality, chunking however samples arrive.
+// Overflowed/non-finite magnitudes follow the explicit diagnostic below;
+// parity with the batch analyzer is not asserted for that exceptional range.
 //
 // Buffering: a fixed N-sample staging buffer. Feed() fills it, computes a
 // frame whenever it holds >= N samples, then drops exactly `hop` samples
@@ -18,6 +20,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Threading;
 
 namespace Enf.OcsFFT.Core.Fft
 {
@@ -28,7 +31,12 @@ namespace Enf.OcsFFT.Core.Fft
     /// ISampleSource in this app). Rows use the app-wide amplitude
     /// convention; row i of a Feed result is GLOBAL frame
     /// (FramesEmitted − rows.Count + i), i.e. its window starts at that
-    /// frame index × hop samples.
+    /// frame index × hop samples. Feed, Gap, SkipGap and Reset are exclusive;
+    /// concurrent or callback-reentrant operations are rejected. A callback
+    /// exception may follow delivery of earlier rows and partial consumption:
+    /// discard the instance or Reset it before any further feed/gap. Input and
+    /// row buffers must be distinct; callers must not mutate input during Feed.
+    /// Invalid arguments and position overflow are rejected before state changes.
     /// </summary>
     public sealed class StftStreamer
     {
@@ -52,6 +60,35 @@ namespace Enf.OcsFFT.Core.Fft
         private volatile WindowSet _windowSet;
         private readonly double[] _buf;
         private int _bufCount;
+        // Feed/Gap/Reset are single-owner operations. A failed in-flight feed
+        // may already have delivered rows and advanced the grid: retire it
+        // until Reset rather than let callers mistake a partial feed for a retry.
+        private int _inOperation;
+        private bool _faulted;
+
+        private void EnterOperation(bool allowFaulted)
+        {
+            if (Interlocked.CompareExchange(ref _inOperation, 1, 0) != 0)
+                throw new InvalidOperationException("STFT stream is already in use (including from a frame callback).");
+            if (_faulted && !allowFaulted)
+            {
+                Volatile.Write(ref _inOperation, 0);
+                throw new InvalidOperationException("STFT stream faulted during a feed; Reset is required.");
+            }
+        }
+        private void LeaveOperation() { Volatile.Write(ref _inOperation, 0); }
+        private static void ValidateInput(double[] samples, int offset, int count)
+        {
+            if (samples == null) throw new ArgumentNullException("samples");
+            if (offset < 0 || count < 0 || offset > samples.Length || count > samples.Length - offset)
+                throw new ArgumentOutOfRangeException("count");
+        }
+        private void ValidateAdvance(int count)
+        {
+            if (SamplesConsumed > long.MaxValue - count)
+                throw new OverflowException("STFT sample position exceeds Int64 range.");
+        }
+
         /// <summary>GPT-F07 (the external audit's STFT grid item): the
         /// ABSOLUTE GRID FRONT — after a gap, the position the staging must
         /// reach before a frame is built (the first grid slot at/after the
@@ -283,9 +320,20 @@ namespace Enf.OcsFFT.Core.Fft
         /// </summary>
         public List<double[]> Feed(double[] samples, int offset, int count)
         {
-            var rows = new List<double[]>();
-            FeedCore(samples, offset, count, rows, null, null);
-            return rows;
+            ValidateInput(samples, offset, count);
+            EnterOperation(false);
+            try
+            {
+                ValidateAdvance(count);
+                try
+                {
+                    var rows = new List<double[]>();
+                    FeedCore(samples, offset, count, rows, null, null);
+                    return rows;
+                }
+                catch { _faulted = true; throw; }
+            }
+            finally { LeaveOperation(); }
         }
 
         /// <summary>R92 (S16-04, his V2 report — the live worker's frame
@@ -318,26 +366,33 @@ namespace Enf.OcsFFT.Core.Fft
         /// name.</summary>
         public List<double[]> Feed(double[] samples, int offset, int count, int maxFrames)
         {
+            ValidateInput(samples, offset, count);
             if (maxFrames < 0)
-            {
                 throw new ArgumentException("The frame budget cannot be negative (S16-04), got " + maxFrames + ".");
+            EnterOperation(false);
+            try
+            {
+                ValidateAdvance(count);
+                try
+                {
+                    FastForwardForBudget(count, maxFrames);
+                    var rows = new List<double[]>();
+                    FeedCore(samples, offset, count, rows, null, null);
+                    return rows;
+                }
+                catch { _faulted = true; throw; }
             }
-            // The producible count: staged + the incoming head that
-            // survives a pending alignment discard (a post-Gap feed
-            // stages nothing while the discard is pending — the Gap law;
-            // the invariant makes the sum exact).
+            finally { LeaveOperation(); }
+        }
+
+        private void FastForwardForBudget(int count, int maxFrames)
+        {
             long discardPending = _gridSkipUntil - SamplesConsumed;
             if (discardPending < 0) discardPending = 0;
             long effectiveIncoming = count - Math.Min(count, discardPending);
             long totalStaged = _bufCount + effectiveIncoming;
             long producible = totalStaged >= _n ? (totalStaged - _n) / _hop + 1 : 0;
-            if (producible > maxFrames)
-            {
-                FastForwardCore(producible - maxFrames);
-            }
-            var rows = new List<double[]>();
-            FeedCore(samples, offset, count, rows, null, null);
-            return rows;
+            if (producible > maxFrames) FastForwardCore(producible - maxFrames);
         }
 
         /// <summary>R92 (S16-04): the budget's skip — advance the grid
@@ -387,52 +442,60 @@ namespace Enf.OcsFFT.Core.Fft
         public int FeedFrames(double[] samples, int offset, int count,
                               double[] rowBuffer, Action<double[], long> frameSink)
         {
-            if (rowBuffer == null) throw new ArgumentNullException("rowBuffer");
-            if (frameSink == null) throw new ArgumentNullException("frameSink");
-            if (rowBuffer.Length != Bins)
+            ValidateSinkInput(samples, offset, count, rowBuffer, frameSink);
+            EnterOperation(false);
+            try
             {
-                throw new ArgumentException("The row buffer must hold exactly N/2+1 bins ("
-                    + Bins + "), got " + rowBuffer.Length + ".");
+                ValidateAdvance(count);
+                try
+                {
+                    long before = FramesEmitted;
+                    FeedCore(samples, offset, count, null, rowBuffer, frameSink);
+                    return (int)(FramesEmitted - before);
+                }
+                catch { _faulted = true; throw; }
             }
-            long before = FramesEmitted;
-            FeedCore(samples, offset, count, null, rowBuffer, frameSink);
-            return (int)(FramesEmitted - before);
+            finally { LeaveOperation(); }
         }
 
-        /// <summary>Budget-bounded zero-allocation frame-sink feed (R92 + F-10):
-        /// fast-forwards excess frames above maxFrames on the exact global grid,
-        /// then emits remaining frames through the caller's reusable rowBuffer.</summary>
+        /// <summary>Budget-bounded frame-sink feed. If the sink throws, some
+        /// rows may already have escaped and this instance must be Reset or
+        /// discarded before reuse. Callbacks must not re-enter the streamer.</summary>
         public int FeedFrames(double[] samples, int offset, int count, int maxFrames,
                               double[] rowBuffer, Action<double[], long> frameSink)
         {
-            if (samples == null) throw new ArgumentNullException("samples");
-            if (offset < 0 || count < 0 || offset + count > samples.Length)
+            ValidateSinkInput(samples, offset, count, rowBuffer, frameSink);
+            if (maxFrames < 0)
+                throw new ArgumentException("The frame budget cannot be negative (S16-04), got " + maxFrames + ".");
+            EnterOperation(false);
+            try
             {
-                throw new ArgumentOutOfRangeException("count");
+                ValidateAdvance(count);
+                try
+                {
+                    FastForwardForBudget(count, maxFrames);
+                    long before = FramesEmitted;
+                    FeedCore(samples, offset, count, null, rowBuffer, frameSink);
+                    return (int)(FramesEmitted - before);
+                }
+                catch { _faulted = true; throw; }
             }
+            finally { LeaveOperation(); }
+        }
+
+        private void ValidateSinkInput(double[] samples, int offset, int count,
+                                       double[] rowBuffer, Action<double[], long> frameSink)
+        {
+            ValidateInput(samples, offset, count);
             if (rowBuffer == null) throw new ArgumentNullException("rowBuffer");
+            // A generated row overwrites its buffer while FeedCore may still
+            // need unread samples from this same chunk.
+            if (object.ReferenceEquals(samples, rowBuffer))
+                throw new ArgumentException("STFT row buffer must not alias the input samples.", "rowBuffer");
             if (frameSink == null) throw new ArgumentNullException("frameSink");
             if (rowBuffer.Length != Bins)
-            {
                 throw new ArgumentException("The row buffer must hold exactly N/2+1 bins ("
                     + Bins + "), got " + rowBuffer.Length + ".");
-            }
-            if (maxFrames < 0)
-            {
-                throw new ArgumentException("The frame budget cannot be negative (S16-04), got " + maxFrames + ".");
-            }
-            long discardPending = _gridSkipUntil - SamplesConsumed;
-            if (discardPending < 0) discardPending = 0;
-            long effectiveIncoming = count - Math.Min(count, discardPending);
-            long totalStaged = _bufCount + effectiveIncoming;
-            long producible = totalStaged >= _n ? (totalStaged - _n) / _hop + 1 : 0;
-            if (producible > maxFrames)
-            {
-                FastForwardCore(producible - maxFrames);
-            }
-            long before = FramesEmitted;
-            FeedCore(samples, offset, count, null, rowBuffer, frameSink);
-            return (int)(FramesEmitted - before);
         }
 
         /// <summary>F-10: the ONE frame loop both laws ride (bit-identical
@@ -444,11 +507,6 @@ namespace Enf.OcsFFT.Core.Fft
                               List<double[]> rows, double[] rowBuffer,
                               Action<double[], long> frameSink)
         {
-            if (samples == null) throw new ArgumentNullException("samples");
-            if (offset < 0 || count < 0 || offset + count > samples.Length)
-            {
-                throw new ArgumentOutOfRangeException("count");
-            }
             int taken = 0;
             // GPT-F07: the ALIGNMENT DISCARD — after a gap the grid front
             // sits ahead of the arrival data; the samples below it belong
@@ -564,7 +622,15 @@ namespace Enf.OcsFFT.Core.Fft
                     double scale = (k == 0 || k == bins - 1) ? 1.0 / _n : 2.0 / _n;
                     double amp = mag * scale / windowSet.CoherentGain;
                     double db;
-                    if (amp > 0)
+                    if (double.IsNaN(amp) || double.IsInfinity(amp))
+                    {
+                        // Infinity is positive too, so check finiteness before
+                        // the positive-amplitude branch. Finite input can
+                        // still overflow during the FFT or magnitude square.
+                        db = SpectrumAnalyzer.DbFloor;
+                        _invalidAmplitudeCells++;
+                    }
+                    else if (amp > 0)
                     {
                         db = 20.0 * Math.Log10(amp);
                         if (db < SpectrumAnalyzer.DbFloor) db = SpectrumAnalyzer.DbFloor;
@@ -572,10 +638,6 @@ namespace Enf.OcsFFT.Core.Fft
                     else
                     {
                         db = SpectrumAnalyzer.DbFloor;
-                        if (double.IsNaN(amp) || double.IsInfinity(amp))
-                        {
-                            _invalidAmplitudeCells++;   // GPT-F11: a non-finite amplitude is COUNTED, never silently floored
-                        }
                     }
                     row[k] = db;
                 }
@@ -631,41 +693,57 @@ namespace Enf.OcsFFT.Core.Fft
         /// (FramesEmitted - Count + i).</summary>
         public List<double[]> Gap(long dropped)
         {
-            var rows = new List<double[]>();
-            long blankFrames = SkipGap(dropped);
-            if (blankFrames <= 0) return rows;
-            long materialized = blankFrames;
-            if (materialized > BlankRowCap) materialized = BlankRowCap;
-            int bins = Bins;
-            for (long i = blankFrames - materialized; i < blankFrames; i++)
+            EnterOperation(false);
+            try
             {
-                var row = new double[bins];
-                for (int k = 0; k < bins; k++) row[k] = double.NaN;
-                rows.Add(row);
+                var rows = new List<double[]>();
+                // SkipGapCore checks overflow before changing state.
+                long blankFrames = SkipGapCore(dropped);
+                if (blankFrames <= 0) return rows;
+                try
+                {
+                    long materialized = Math.Min(blankFrames, BlankRowCap);
+                    int bins = Bins;
+                    for (long i = 0; i < materialized; i++)
+                    {
+                        var row = new double[bins];
+                        for (int k = 0; k < bins; k++) row[k] = double.NaN;
+                        rows.Add(row);
+                    }
+                    return rows;
+                }
+                catch { _faulted = true; throw; }
             }
-            return rows;
+            finally { LeaveOperation(); }
         }
 
         /// <summary>Advance grid state across a gap without materializing
         /// blank row arrays. Returns how many blank frames the gap spanned.</summary>
         public long SkipGap(long dropped)
         {
+            EnterOperation(false);
+            try { return SkipGapCore(dropped); }
+            finally { LeaveOperation(); }
+        }
+
+        private long SkipGapCore(long dropped)
+        {
             if (dropped <= 0) return 0;
-            _bufCount = 0;   // the staged half-frame is pre-hole — gone
-            // GPT-F07: the hole is [SamplesConsumed, SamplesConsumed+dropped)
+            if (SamplesConsumed > long.MaxValue - dropped)
+                throw new OverflowException("STFT gap end exceeds Int64 range.");
             long gapEnd = SamplesConsumed + dropped;
-            long nextStart = (gapEnd + _hop - 1) / _hop * _hop;   // the first grid slot at/after the hole's end
+            long rem = gapEnd % _hop;
+            long adjustment = rem == 0 ? 0 : _hop - rem;
+            if (gapEnd > long.MaxValue - adjustment)
+                throw new OverflowException("STFT aligned gap end exceeds Int64 range.");
+            long nextStart = gapEnd + adjustment;
             long gridFront = FramesEmitted * _hop;
-            if (nextStart < gridFront)
-            {
-                // a sub-grid hole inside a pending discard zone — the grid
-                // never moves BACKWARD (the axis-never-regresses law)
-                nextStart = gridFront;
-            }
+            if (nextStart < gridFront) nextStart = gridFront;
             long blankFrames = nextStart / _hop - FramesEmitted;
-            SamplesConsumed = gapEnd;             // the hole itself is consumed
-            _gridSkipUntil = nextStart;           // Feed discards the alignment tail below the grid front
-            FramesEmitted = nextStart / _hop;     // THE GRID — the index IS the position (the FULL advance, even when rows are capped)
+            _bufCount = 0;
+            SamplesConsumed = gapEnd;
+            _gridSkipUntil = nextStart;
+            FramesEmitted = nextStart / _hop;
             return blankFrames;
         }
 
@@ -677,12 +755,20 @@ namespace Enf.OcsFFT.Core.Fft
         /// <summary>Forget the staged samples and counters (a fresh stream).</summary>
         public void Reset()
         {
-            _bufCount = 0;
-            _gridSkipUntil = 0;   // GPT-F07: the grid front resets with the stream
-            FramesEmitted = 0;
-            SamplesConsumed = 0;
-            _nonFiniteFrames = 0;   // R91 (S16-06): per-run accounting (the parser Reset law)
-            _fastForwardedFrames = 0;   // R92 (S16-04): the budget's ledger dies with the run
+            EnterOperation(true);
+            try
+            {
+                _bufCount = 0;
+                _gridSkipUntil = 0;
+                FramesEmitted = 0;
+                SamplesConsumed = 0;
+                _nonFiniteFrames = 0;
+                _fastForwardedFrames = 0;
+                _invalidAmplitudeCells = 0;
+                _lastPhase = null;
+                _faulted = false;
+            }
+            finally { LeaveOperation(); }
         }
     }
 }

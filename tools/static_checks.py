@@ -7411,8 +7411,12 @@ def check_gpt_f07_stft_grid():
 
     # the grid law's spine
     for tok in ("private long _gridSkipUntil;",
-                "// GPT-F07: the hole is [SamplesConsumed, SamplesConsumed+dropped)",
-                "long nextStart = (gapEnd + _hop - 1) / _hop * _hop;",
+                "SamplesConsumed > long.MaxValue - dropped",
+                "long gapEnd = SamplesConsumed + dropped;",
+                "long rem = gapEnd % _hop;",
+                "long adjustment = rem == 0 ? 0 : _hop - rem;",
+                "gapEnd > long.MaxValue - adjustment",
+                "long nextStart = gapEnd + adjustment;",
                 "long gridFront = FramesEmitted * _hop;",
                 "nextStart = gridFront;",
                 "_gridSkipUntil = nextStart;",
@@ -7421,7 +7425,7 @@ def check_gpt_f07_stft_grid():
                 "if (_gridSkipUntil > SamplesConsumed)",
                 "taken = (int)pending;",
                 # the reset
-                "_gridSkipUntil = 0;   // GPT-F07: the grid front resets with the stream",
+                "_gridSkipUntil = 0;",
                 # the invariant, named
                 "FramesEmitted*hop == Max(SamplesConsumed, _gridSkipUntil) - _bufCount"):
         if tok not in streamer:
@@ -7554,11 +7558,17 @@ def check_gpt_f11_custom_window_validation():
     for tok in ("result.InvalidAmplitudeCells++;   // GPT-F11: a non-finite amplitude is COUNTED, never silently floored",):
         if tok not in analyzer:
             problems.append("the batch analyzer's dB loop lost the never-silent counter (GPT-F11)")
-    for tok in ("_invalidAmplitudeCells++;   // GPT-F11: a non-finite amplitude is COUNTED, never silently floored",
+    for tok in ("_invalidAmplitudeCells++;",
                 "public long InvalidAmplitudeCells",
                 "double.IsNaN(amp) || double.IsInfinity(amp)"):
         if tok not in streamer:
             problems.append("the streamer lost the never-silent counter law (GPT-F11): missing %r" % tok)
+    # Positive Infinity satisfies amp > 0: finiteness must be handled first.
+    invalid = streamer.find("if (double.IsNaN(amp) || double.IsInfinity(amp))")
+    positive = streamer.find("else if (amp > 0)", invalid)
+    counter = streamer.find("_invalidAmplitudeCells++;", invalid)
+    if invalid < 0 or positive < 0 or counter < invalid or counter > positive:
+        problems.append("the streamer's non-finite amplitude branch must count before testing positivity (GPT-F11)")
     if "public long InvalidAmplitudeCells;" not in analyzer:
         problems.append("StftResult must carry the InvalidAmplitudeCells field (GPT-F11)")
     if "amp > 0 ? 20.0 * Math.Log10(amp) : SpectrumAnalyzer.DbFloor" in analyzer or \

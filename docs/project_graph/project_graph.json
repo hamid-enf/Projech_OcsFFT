@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 900,
       "text_files": 890,
-      "lines": 495483,
+      "lines": 495900,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1725,
       "text_files": 1724,
-      "lines": 354007,
+      "lines": 354096,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 455,
       "text_files": 438,
-      "lines": 119456,
+      "lines": 119468,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 122,
-        "cs_lines": 152822,
+        "cs_lines": 152840,
         "xaml_files": 53,
         "xaml_lines": 21525,
         "namespaces": [
@@ -1311,7 +1311,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/SpectrogramWindow.xaml.cs",
-            "lines": 3254,
+            "lines": 3272,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "SpectrogramWindow"
@@ -2004,7 +2004,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 615,
-        "cs_lines": 277896,
+        "cs_lines": 278295,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -3700,7 +3700,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Fft/StftStreamer.cs",
-            "lines": 688,
+            "lines": 774,
             "namespace": "Enf.OcsFFT.Core.Fft",
             "public_types": [
               "StftStreamer"
@@ -5239,7 +5239,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs",
-            "lines": 6667,
+            "lines": 6980,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "NextGenAnalogEngineTests"
@@ -12058,7 +12058,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 122,
-        "cs_lines": 152822,
+        "cs_lines": 152840,
         "lang_version": [
           "latest"
         ],
@@ -12103,7 +12103,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 615,
-        "cs_lines": 277896,
+        "cs_lines": 278295,
         "lang_version": [
           "latest"
         ],
@@ -12272,7 +12272,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Fft",
         "files": 35,
-        "lines": 10874,
+        "lines": 10960,
         "public_types": 92
       },
       {
@@ -12336,7 +12336,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 77801,
+        "lines": 78114,
         "public_types": 276
       },
       {
@@ -12424,7 +12424,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 74,
-        "lines": 122213,
+        "lines": 122231,
         "public_types": 85
       },
       {
@@ -13456,5 +13456,5 @@
     "nodes": 144,
     "edges": 158
   },
-  "content_hash": "d8faf98b3b88274229b42059bd84a490ace87678e26e1ee4e8ab349f257a5f74"
+  "content_hash": "483b08b99b8933839f4ebc00fe63906f55e41181a1c6ecc5c94bed9e1f069204"
 }

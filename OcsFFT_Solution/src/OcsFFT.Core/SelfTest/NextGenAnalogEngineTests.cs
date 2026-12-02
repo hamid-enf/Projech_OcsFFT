@@ -57,6 +57,17 @@ namespace Enf.OcsFFT.Core
             CheckStftEpochNonfiniteHole();
             CheckPlanarTapFrontEndInputRate();
             CheckStftBudgetedFeedFramesZeroAllocParity();
+            CheckStftFailureAtomicity();
+            CheckStftGapOverflow();
+            CheckStftSinkFailureRetirement();
+            CheckStftSinkAliasing();
+            CheckStftExclusiveOperation();
+            CheckStftNearLongLimit();
+            CheckStftHugeGapMaterialization();
+            CheckStftFiniteMagnitudeOverflow();
+            CheckStftFailureAndGapParityMatrix();
+            CheckStftIndependentGridOracle();
+            CheckStftSinkSteadyAllocation();
             CheckM6PyramidCompletenessAndContinuousTailCopy();
             CheckPlanarDisplayFrameBuilderSkewAndExactEndFftTap();
             CheckPlanarStftSharedEndAndSynchronizedMsoTap();
@@ -6281,6 +6292,308 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(ok, "STFT preserves nonfinite hole and valid suffix under one channel epoch");
             }
             finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckStftFailureAtomicity()
+        {
+            foreach (string kind in new[] { "null-list-budget", "range-list-budget", "overflow-list-budget", "null-sink-budget", "range-sink-budget", "overflow-sink", "overflow-sink-budget", "negative-offset", "negative-count", "empty-past-end", "wrong-row", "null-callback", "negative-budget" })
+            {
+                var stream = new Enf.OcsFFT.Core.Fft.StftStreamer(8, 4, Enf.OcsFFT.Core.Fft.WindowKind.Hann, 1000);
+                var reference = new Enf.OcsFFT.Core.Fft.StftStreamer(8, 4, Enf.OcsFFT.Core.Fft.WindowKind.Hann, 1000);
+                var input = new double[64]; for (int i = 0; i < input.Length; i++) input[i] = Math.Sin(i);
+                stream.Feed(input, 0, 7); reference.Feed(input, 0, 7);
+                bool threw = false;
+                try
+                {
+                    if (kind == "null-list-budget") stream.Feed(null, 0, 64, 0);
+                    else if (kind == "range-list-budget") stream.Feed(input, 20, 64, 0);
+                    else if (kind == "overflow-list-budget") stream.Feed(input, int.MaxValue, 64, 0);
+                    else if (kind == "null-sink-budget") stream.FeedFrames(null, 0, 64, 0, new double[5], delegate { });
+                    else if (kind == "range-sink-budget") stream.FeedFrames(input, 20, 64, 0, new double[5], delegate { });
+                    else if (kind == "overflow-sink") stream.FeedFrames(input, int.MaxValue, 64, new double[5], delegate { });
+                    else if (kind == "overflow-sink-budget") stream.FeedFrames(input, int.MaxValue, 64, 0, new double[5], delegate { });
+                    else if (kind == "negative-offset") stream.Feed(input, -1, 3);
+                    else if (kind == "negative-count") stream.Feed(input, 0, -1, 0);
+                    else if (kind == "empty-past-end") stream.Feed(input, input.Length + 1, 0, 0);
+                    else if (kind == "wrong-row") stream.FeedFrames(input, 0, 64, 0, new double[4], delegate { });
+                    else if (kind == "null-callback") stream.FeedFrames(input, 0, 64, 0, new double[5], null);
+                    else stream.Feed(input, 0, 64, -1);
+                }
+                catch (Exception ex) { threw = ex is ArgumentException; }
+                bool unchanged = stream.SamplesConsumed == reference.SamplesConsumed && stream.FramesEmitted == reference.FramesEmitted
+                    && stream.FastForwardedFrames == 0;
+                var rows = stream.Feed(input, 7, 9); var expected = reference.Feed(input, 7, 9);
+                bool same = rows.Count == expected.Count && stream.FramesEmitted == reference.FramesEmitted;
+                for (int r = 0; r < Math.Min(rows.Count, expected.Count); r++)
+                    for (int k = 0; k < rows[r].Length; k++) same &= rows[r][k] == expected[r][k];
+                SelfTestHost.Check(threw && unchanged && same, "STFT invalid feed preserves staged data: " + kind,
+                    "threw=" + threw + " unchanged=" + unchanged + " parity=" + same);
+            }
+        }
+
+        private static void CheckStftGapOverflow()
+        {
+            foreach (long gap in new[] { long.MaxValue, long.MaxValue - 1, long.MaxValue - 7 })
+            {
+                var stream = new Enf.OcsFFT.Core.Fft.StftStreamer(8, 4, Enf.OcsFFT.Core.Fft.WindowKind.Hann, 1000);
+                var reference = new Enf.OcsFFT.Core.Fft.StftStreamer(8, 4, Enf.OcsFFT.Core.Fft.WindowKind.Hann, 1000);
+                var input = new double[16]; for (int i = 0; i < input.Length; i++) input[i] = Math.Sin(i);
+                stream.Feed(input, 0, 7); reference.Feed(input, 0, 7);
+                bool threw = false; try { stream.SkipGap(gap); } catch (OverflowException) { threw = true; }
+                bool unchanged = stream.SamplesConsumed == 7 && stream.FramesEmitted == 0;
+                var rows = stream.Feed(input, 7, 9); var expected = reference.Feed(input, 7, 9);
+                bool same = rows.Count == expected.Count;
+                for (int r = 0; r < Math.Min(rows.Count, expected.Count); r++)
+                    for (int k = 0; k < rows[r].Length; k++) same &= rows[r][k] == expected[r][k];
+                SelfTestHost.Check(threw && unchanged && same, "STFT gap overflow is rejected before state mutation: " + gap,
+                    "threw=" + threw + " unchanged=" + unchanged + " parity=" + same);
+            }
+        }
+
+        private static void CheckStftSinkFailureRetirement()
+        {
+            foreach (bool nonfinite in new[] { false, true })
+            foreach (bool budgeted in new[] { false, true })
+            {
+                var stream = new Enf.OcsFFT.Core.Fft.StftStreamer(8, 4, Enf.OcsFFT.Core.Fft.WindowKind.Hann, 1000);
+                var input = new double[24]; for (int i = 0; i < input.Length; i++) input[i] = Math.Sin(i);
+                if (nonfinite) input[budgeted ? 14 : 10] = double.NaN;
+                int callbacks = 0; bool threw = false, rejected = false, gapRejected = false, sinkRejected = false, reset = false;
+                var injected = new InvalidOperationException("injected sink fault");
+                Action<double[], long> callback = delegate(double[] row, long index)
+                    { callbacks++; if (callbacks == 2) throw injected; };
+                try { if (budgeted) stream.FeedFrames(input, 0, input.Length, 3, new double[5], callback);
+                      else stream.FeedFrames(input, 0, input.Length, new double[5], callback); }
+                catch (InvalidOperationException ex) { threw = object.ReferenceEquals(ex, injected); }
+                try { stream.Feed(input, 0, 8); } catch (InvalidOperationException) { rejected = true; }
+                try { stream.Gap(1); } catch (InvalidOperationException) { gapRejected = true; }
+                try { stream.FeedFrames(input, 0, 8, new double[5], delegate { }); } catch (InvalidOperationException) { sinkRejected = true; }
+                try { stream.Reset(); reset = stream.Feed(input, 0, 8).Count == 1 && stream.FramesEmitted == 1; } catch { }
+                SelfTestHost.Check(threw && callbacks == 2 && rejected && gapRejected && sinkRejected && reset,
+                    "STFT sink fault retires partially consumed state until reset: " + (nonfinite ? "nonfinite" : "finite") + " budget=" + budgeted,
+                    "threw=" + threw + " callbacks=" + callbacks + " rejected=" + rejected + " gap=" + gapRejected + " sink=" + sinkRejected + " reset=" + reset);
+            }
+        }
+
+        private static void CheckStftSinkAliasing()
+        {
+            foreach (bool budgeted in new[] { false, true })
+            {
+                var stream = new Enf.OcsFFT.Core.Fft.StftStreamer(8, 4, Enf.OcsFFT.Core.Fft.WindowKind.Hann, 1000);
+                var source = new double[] { 1, 2, 3, 4, 5, 6, 7 }; stream.Feed(source, 0, 7);
+                var shared = new double[] { 8, 9, 10, 11, 12 }; var before = (double[])shared.Clone();
+                bool threw = false;
+                try { if (budgeted) stream.FeedFrames(shared, 0, 5, 10, shared, delegate { });
+                      else stream.FeedFrames(shared, 0, 5, shared, delegate { }); }
+                catch (ArgumentException) { threw = true; }
+                bool unchanged = stream.SamplesConsumed == 7 && stream.FramesEmitted == 0;
+                for (int i = 0; i < shared.Length; i++) unchanged &= shared[i] == before[i];
+                var rows = stream.Feed(shared, 0, 5);
+                SelfTestHost.Check(threw && unchanged && rows.Count == 2,
+                    "STFT rejects sample/row-buffer alias before consuming: budget=" + budgeted,
+                    "threw=" + threw + " unchanged=" + unchanged + " rows=" + rows.Count);
+            }
+        }
+
+        private static void CheckStftExclusiveOperation()
+        {
+            var stream = new Enf.OcsFFT.Core.Fft.StftStreamer(8, 4, Enf.OcsFFT.Core.Fft.WindowKind.Hann, 1000);
+            var entered = new ManualResetEvent(false); var release = new ManualResetEvent(false);
+            Exception workerFault = null; bool timedOut = false;
+            var worker = new Thread(delegate() {
+                try { stream.FeedFrames(new double[8], 0, 8, new double[5], delegate {
+                    entered.Set(); if (!release.WaitOne(5000)) timedOut = true; }); }
+                catch (Exception ex) { workerFault = ex; }
+            });
+            worker.IsBackground = true; worker.Start(); bool ready = entered.WaitOne(5000);
+            bool feed = false, gap = false, reset = false;
+            try { stream.Feed(new double[8], 0, 8); } catch (InvalidOperationException) { feed = true; }
+            try { stream.SkipGap(1); } catch (InvalidOperationException) { gap = true; }
+            try { stream.Reset(); } catch (InvalidOperationException) { reset = true; }
+            release.Set(); bool joined = worker.Join(5000);
+            bool usable = false; try { usable = stream.Feed(new double[4], 0, 4).Count == 1; } catch { }
+            if (joined) { entered.Dispose(); release.Dispose(); }
+            SelfTestHost.Check(ready && joined && !timedOut && workerFault == null && feed && gap && reset && usable,
+                "STFT rejects concurrent feed/gap/reset without poisoning active stream",
+                "ready=" + ready + " joined=" + joined + " feed=" + feed + " gap=" + gap + " reset=" + reset + " usable=" + usable);
+            var reentrant = new Enf.OcsFFT.Core.Fft.StftStreamer(8, 4, Enf.OcsFFT.Core.Fft.WindowKind.Hann, 1000);
+            int refused = 0;
+            reentrant.FeedFrames(new double[8], 0, 8, new double[5], delegate {
+                try { reentrant.Feed(new double[1], 0, 1); } catch (InvalidOperationException) { refused++; }
+                try { reentrant.SkipGap(1); } catch (InvalidOperationException) { refused++; }
+                try { reentrant.Reset(); } catch (InvalidOperationException) { refused++; }
+            });
+            SelfTestHost.Check(refused == 3 && reentrant.FramesEmitted == 1 && reentrant.SamplesConsumed == 8,
+                "STFT rejects reentrant callback operations while preserving outer feed");
+        }
+
+        private static void CheckStftNearLongLimit()
+        {
+            var stream = new Enf.OcsFFT.Core.Fft.StftStreamer(8, 4, Enf.OcsFFT.Core.Fft.WindowKind.Hann, 1000);
+            long near = long.MaxValue - 7; long blank = stream.SkipGap(near);
+            bool aligned = stream.SamplesConsumed == near && blank == (near + 1) / 4;
+            bool rejected = false;
+            try { stream.Feed(new double[8], 0, 8, 0); } catch (OverflowException) { rejected = true; }
+            bool unchanged = stream.SamplesConsumed == near && stream.FramesEmitted == blank && stream.FastForwardedFrames == 0;
+            bool tail = false;
+            try { stream.Feed(new double[7], 0, 7); tail = stream.SamplesConsumed == long.MaxValue; } catch { }
+            bool finalGap = false; try { stream.SkipGap(1); } catch (OverflowException) { finalGap = true; }
+            SelfTestHost.Check(aligned && rejected && unchanged && tail && finalGap,
+                "STFT near-Int64 position rejects overflow without damaging valid tail",
+                "aligned=" + aligned + " rejected=" + rejected + " unchanged=" + unchanged + " tail=" + tail + " gap=" + finalGap);
+        }
+
+        private static void CheckStftFiniteMagnitudeOverflow()
+        {
+            foreach (bool sink in new[] { false, true })
+            {
+                var stream = new Enf.OcsFFT.Core.Fft.StftStreamer(8, 4, Enf.OcsFFT.Core.Fft.WindowKind.Hann, 1000);
+                var input = new double[] { 0, 1e200, -1e200, 1e200, -1e200, 1e200, -1e200, 0 };
+                var rows = new List<double[]>();
+                if (sink) stream.FeedFrames(input, 0, 8, new double[5], delegate(double[] row, long idx) { rows.Add((double[])row.Clone()); });
+                else rows = stream.Feed(input, 0, 8);
+                bool finite = rows.Count == 1;
+                long floored = 0;
+                foreach (double[] row in rows) foreach (double v in row)
+                { finite &= !double.IsNaN(v) && !double.IsInfinity(v); if (v == Enf.OcsFFT.Core.Fft.SpectrumAnalyzer.DbFloor) floored++; }
+                long invalid = stream.InvalidAmplitudeCells;
+                bool diagnostic = stream.NonFiniteFrames == 0 && invalid > 0 && invalid <= floored;
+                stream.Reset();
+                SelfTestHost.Check(finite && diagnostic && stream.InvalidAmplitudeCells == 0,
+                    "STFT counts and floors overflowed amplitudes from finite samples: sink=" + sink,
+                    "finite=" + finite + " invalid=" + invalid + " floor=" + floored);
+            }
+        }
+
+        private static void CheckStftFailureAndGapParityMatrix()
+        {
+            var random = new Random(72113); bool ok = true; int operations = 0;
+            for (int trial = 0; trial < 100 && ok; trial++)
+            {
+                int hop = 1 + random.Next(8);
+                var list = new Enf.OcsFFT.Core.Fft.StftStreamer(8, hop, Enf.OcsFFT.Core.Fft.WindowKind.Hann, 1000);
+                var sink = new Enf.OcsFFT.Core.Fft.StftStreamer(8, hop, Enf.OcsFFT.Core.Fft.WindowKind.Hann, 1000);
+                for (int step = 0; step < 30 && ok; step++)
+                {
+                    int n = random.Next(0, 25), budget = random.Next(0, 6);
+                    var input = new double[n]; for (int i = 0; i < n; i++) input[i] = random.NextDouble() * 2 - 1;
+                    if (step % 3 == 0)
+                    {
+                        long beforeL = list.SamplesConsumed, beforeS = sink.SamplesConsumed;
+                        long framesL = list.FramesEmitted, framesS = sink.FramesEmitted;
+                        bool refusedL = false, refusedS = false;
+                        try { list.Feed(input, int.MaxValue, 20, 0); } catch (ArgumentOutOfRangeException) { refusedL = true; }
+                        try { sink.FeedFrames(input, int.MaxValue, 20, 0, new double[5], delegate { }); } catch (ArgumentOutOfRangeException) { refusedS = true; }
+                        ok &= refusedL && refusedS && list.SamplesConsumed == beforeL && sink.SamplesConsumed == beforeS
+                            && list.FramesEmitted == framesL && sink.FramesEmitted == framesS;
+                    }
+                    if (step % 7 == 0)
+                    {
+                        long gap = random.Next(1, 30);
+                        long a = list.SkipGap(gap); long b = sink.SkipGap(gap); ok &= a == b;
+                    }
+                    var expected = list.Feed(input, 0, n, budget);
+                    var actual = new List<double[]>(); var indexes = new List<long>();
+                    int emitted = sink.FeedFrames(input, 0, n, budget, new double[5], delegate(double[] row, long idx)
+                    { actual.Add((double[])row.Clone()); indexes.Add(idx); });
+                    ok &= emitted == expected.Count && actual.Count == expected.Count
+                        && sink.SamplesConsumed == list.SamplesConsumed && sink.FramesEmitted == list.FramesEmitted
+                        && sink.FastForwardedFrames == list.FastForwardedFrames;
+                    for (int r = 0; r < Math.Min(actual.Count, expected.Count); r++)
+                    {
+                        ok &= indexes[r] == sink.FramesEmitted - actual.Count + r;
+                        for (int k = 0; k < actual[r].Length; k++) ok &= actual[r][k] == expected[r][k];
+                    }
+                    operations++;
+                }
+            }
+            SelfTestHost.Check(ok && operations == 3000, "STFT failure, budget and gap parity matrix (3000 steps)", "operations=" + operations);
+        }
+
+        private static void CheckStftIndependentGridOracle()
+        {
+            const int n = 8; var random = new Random(48301); bool ok = true; int steps = 0;
+            for (int trial = 0; trial < 80 && ok; trial++)
+            {
+                int hop = random.Next(1, n + 1);
+                var stream = new Enf.OcsFFT.Core.Fft.StftStreamer(n, hop, Enf.OcsFFT.Core.Fft.WindowKind.Hann, 1000);
+                var timeline = new List<double?>(); long nextIndex = 0; long expectedFast = 0;
+                for (int step = 0; step < 40 && ok; step++)
+                {
+                    if (step % 6 == 0)
+                    {
+                        int gap = random.Next(1, 15);
+                        for (int i = 0; i < gap; i++) timeline.Add(null);
+                        long nextStart = ((timeline.Count + hop - 1) / hop) * hop;
+                        long next = Math.Max(nextIndex, nextStart / hop);
+                        long actualBlank = stream.SkipGap(gap);
+                        ok &= actualBlank == next - nextIndex; nextIndex = next;
+                    }
+                    int count = random.Next(0, 20), budget = random.Next(0, 5);
+                    var input = new double[count];
+                    for (int i = 0; i < count; i++) { input[i] = random.NextDouble() * 2 - 1; timeline.Add(input[i]); }
+                    long available = timeline.Count >= nextIndex * hop + n
+                        ? (timeline.Count - (nextIndex * hop + n)) / hop + 1 : 0;
+                    long skip = Math.Max(0, available - budget); nextIndex += skip; expectedFast += skip;
+                    var expectedRows = new List<double[]>(); var expectedIndexes = new List<long>();
+                    long emit = available - skip;
+                    for (long f = 0; f < emit; f++)
+                    {
+                        var window = new double[n]; int start = (int)(nextIndex * hop);
+                        for (int i = 0; i < n; i++)
+                        {
+                            if (!timeline[start + i].HasValue) ok = false;
+                            window[i] = timeline[start + i].GetValueOrDefault();
+                        }
+                        var one = new Enf.OcsFFT.Core.Fft.StftStreamer(n, hop, Enf.OcsFFT.Core.Fft.WindowKind.Hann, 1000);
+                        var rows = one.Feed(window, 0, n);
+                        ok &= rows.Count == 1; if (rows.Count == 1) expectedRows.Add(rows[0]);
+                        expectedIndexes.Add(nextIndex++);
+                    }
+                    var actualRows = new List<double[]>(); var actualIndexes = new List<long>();
+                    stream.FeedFrames(input, 0, count, budget, new double[5], delegate(double[] row, long idx)
+                    { actualRows.Add((double[])row.Clone()); actualIndexes.Add(idx); });
+                    ok &= stream.SamplesConsumed == timeline.Count && stream.FramesEmitted == nextIndex
+                        && stream.FastForwardedFrames == expectedFast && actualRows.Count == expectedRows.Count;
+                    for (int r = 0; r < Math.Min(actualRows.Count, expectedRows.Count); r++)
+                    {
+                        ok &= actualIndexes[r] == expectedIndexes[r];
+                        for (int k = 0; k < actualRows[r].Length; k++) ok &= actualRows[r][k] == expectedRows[r][k];
+                    }
+                    steps++;
+                }
+            }
+            SelfTestHost.Check(ok && steps == 3200, "STFT independent absolute-grid oracle for gap and budget (3200 steps)", "steps=" + steps);
+        }
+
+        private static void IgnoreStftRow(double[] row, long index) { }
+
+        private static void CheckStftSinkSteadyAllocation()
+        {
+            var stream = new Enf.OcsFFT.Core.Fft.StftStreamer(128, 32, Enf.OcsFFT.Core.Fft.WindowKind.Hann, 48000);
+            var input = new double[128]; var row = new double[stream.Bins];
+            Action<double[], long> sink = IgnoreStftRow;
+            for (int i = 0; i < 20; i++) stream.FeedFrames(input, 0, input.Length, 4, row, sink);
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 200; i++) stream.FeedFrames(input, 0, input.Length, 4, row, sink);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+            SelfTestHost.Check(allocated == 0 && stream.RowsAllocated == 0,
+                "STFT guarded sink feed has zero current-thread steady allocations over 200 calls", "bytes=" + allocated);
+        }
+
+        private static void CheckStftHugeGapMaterialization()
+        {
+            var stream = new Enf.OcsFFT.Core.Fft.StftStreamer(8, 4, Enf.OcsFFT.Core.Fft.WindowKind.Hann, 1000);
+            long gap = long.MaxValue - 7;
+            var rows = stream.Gap(gap);
+            bool ok = rows.Count == Enf.OcsFFT.Core.Fft.StftStreamer.BlankRowCap
+                && stream.SamplesConsumed == gap && stream.FramesEmitted == gap / 4;
+            foreach (var row in rows) foreach (var v in row) ok &= double.IsNaN(v);
+            bool overflow = false;
+            try { stream.Gap(8); } catch (OverflowException) { overflow = true; }
+            ok &= overflow && stream.SamplesConsumed == gap && stream.FramesEmitted == gap / 4;
+            stream.Reset(); ok &= stream.SamplesConsumed == 0 && stream.FramesEmitted == 0;
+            SelfTestHost.Check(ok, "STFT huge gap caps physical rows while retaining full grid and atomic overflow rejection");
         }
 
         private static void CheckStftBudgetedFeedFramesZeroAllocParity()
