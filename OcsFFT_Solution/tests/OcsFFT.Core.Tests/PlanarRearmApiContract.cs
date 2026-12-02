@@ -43,7 +43,11 @@ namespace Enf.OcsFFT.Core.Tests
             catch (ArgumentNullException) { nullRefused = true; }
             var rate = new PlanarOutputRateEstimate();
             bool rateAccessible = rate.Add(6, 3, 2) == 3;
-            return same && foreign && reset && nullRefused && rateAccessible;
+            var progress = new PlanarIngressProgressMonitor();
+            var run = new object(); double age;
+            bool progressAccessible = !progress.Observe(run, 1, 0, 3000000, out age)
+                && progress.Observe(run, 1, 3000, 3000000, out age);
+            return same && foreign && reset && nullRefused && rateAccessible && progressAccessible;
         }
     }
 }

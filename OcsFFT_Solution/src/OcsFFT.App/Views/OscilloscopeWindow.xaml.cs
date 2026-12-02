@@ -356,6 +356,12 @@ namespace Enf.OcsFFT.App.Views
         // Phase 3: Unified PlanarLiveSession — sole hardware stream backbone (no DeviceStreamSource / StreamPump).
         private Enf.OcsFFT.Core.Acquisition.PlanarLiveSession _runPlanarShadow;
         private bool _runPlanarLive;
+        // UI-thread-only progress observation, separate from device fault or
+        // packet-loss attribution. Frozen data must not look like live data.
+        private readonly Enf.OcsFFT.Core.Acquisition.PlanarIngressProgressMonitor _planarProgress =
+            new Enf.OcsFFT.Core.Acquisition.PlanarIngressProgressMonitor();
+        private Enf.OcsFFT.Core.Acquisition.PlanarLiveSession _planarProgressOwner;
+        private bool _planarIngressStalled;
         // Set only at rolling start after validating the complete synchronized
         // non-RAW source set; used to publish its clock even for hidden lines.
         private bool _rollingMathSharesPlanarClock;
@@ -19250,8 +19256,35 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        private void UpdatePlanarIngressProgress()
+        {
+            var session = _running && _runPlanarLive && _runDevice != null ? _runPlanarShadow : null;
+            bool sameRun = session != null && object.ReferenceEquals(session, _planarProgressOwner);
+            bool wasStalled = sameRun && _planarIngressStalled;
+            double age;
+            bool stalled = _planarProgress.Observe(session, session != null ? session.IngestedFrames : 0,
+                Environment.TickCount64, session != null ? session.Store.SampleRateHz : 0.0, out age);
+            _planarProgressOwner = session;
+            _planarIngressStalled = stalled;
+            if (PlanarIngressStallWarning != null)
+            {
+                PlanarIngressStallWarning.Visibility = stalled ? Visibility.Visible : Visibility.Collapsed;
+                if (stalled)
+                    PlanarIngressStallWarning.Text = "No new acquisition frames for "
+                        + age.ToString("F1", CultureInfo.InvariantCulture)
+                        + " s — displayed trace and measurements may be stale. Check the device and transport; cause unknown.";
+            }
+            if (stalled && !wasStalled)
+                Log.Warn("Planar ingress stalled: no newly ingested frames for "
+                    + age.ToString("F1", CultureInfo.InvariantCulture)
+                    + " s; displayed trace and measurements may be stale. Cause unknown.");
+            else if (!stalled && wasStalled && sameRun)
+                Log.Info("Planar ingress resumed: newly ingested frames observed; continuity is not implied.");
+        }
+
         private void OnStatusTick(object sender, EventArgs e)
         {
+            UpdatePlanarIngressProgress();
             TickQuickPhase(); // independent of the optional footer/status formatter
             if (TriggerBlindWarning != null)
             {
@@ -22172,6 +22205,9 @@ namespace Enf.OcsFFT.App.Views
                         if (chosen == null) chosen = nic;
                     }
                     _nicAdapter = chosen;
+                    if (chosen != null)
+                        Log.Info("NIC census adapter (heuristic, not necessarily the board route): "
+                            + chosen.Name + " [" + chosen.Id + "]; counters cover all interface traffic.");
                     _nicRxBytesBase = -1L;
                     _nicRxDiscardsBase = -1L;
                     _nicRxErrorsBase = -1L;
@@ -22401,6 +22437,16 @@ namespace Enf.OcsFFT.App.Views
 
             for (int ch = 0; ch < ChannelCatalog.AnalogInputCount; ch++)
             {
+                if (_running && _planarIngressStalled && object.ReferenceEquals(_planarProgressOwner, _runPlanarShadow))
+                {
+                    for (int metric = 0; metric < MetricCount; metric++)
+                    {
+                        _cells[metric, ch].Text = "\u2014";
+                        _cells[metric, ch].ToolTip = "No new acquisition frames; live measurement is stale.";
+                    }
+                    if (_quickChips != null) _quickChips[ch].Visibility = Visibility.Collapsed;
+                    continue;
+                }
                 RunningMeasurements m = _measurements[ch];
                 // M4: when FastMetrics is active (or holding its final snapshot
                 // after STOP) the pyramid owns the row; legacy fallback runs

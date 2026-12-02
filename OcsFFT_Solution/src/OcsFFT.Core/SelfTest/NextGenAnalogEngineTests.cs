@@ -128,6 +128,7 @@ namespace Enf.OcsFFT.Core
             CheckPlanarGapRecoveryPaired();
             CheckPlanarGapRecoveryRepeated();
             CheckPlanarOutputRateEstimate();
+            CheckPlanarIngressProgress();
             CheckPlanarAdvancedTriggerParity();
             CheckPlanarAdvancedPendingFailures();
             CheckPlanarAdvancedIrrecoverableFailures();
@@ -2342,6 +2343,28 @@ namespace Enf.OcsFFT.Core
             bool refused = false;
             try { counter.Add(-1, 1, 1); } catch (ArgumentOutOfRangeException) { refused = true; }
             SelfTestHost.Check(ok && refused, "planar processed-rate estimate carries fractional groups and resets across shape changes");
+        }
+
+        private static void CheckPlanarIngressProgress()
+        {
+            var watch = new PlanarIngressProgressMonitor();
+            object first = new object(), second = new object();
+            double age;
+            bool ok = !watch.Observe(first, 0, 0, 3000000, out age)
+                && !watch.Observe(first, 10, 1000, 3000000, out age)
+                && !watch.Observe(first, 10, 3999, 3000000, out age)
+                && watch.Observe(first, 10, 4000, 3000000, out age) && age == 3.0
+                && !watch.Observe(first, 11, 4100, 3000000, out age)
+                && !watch.Observe(second, 0, 9000, 3000000, out age)
+                && !watch.Observe(null, 0, 13000, 3000000, out age)
+                && !watch.Observe(second, 1, 14000, 3000000, out age);
+            // At slow rates the threshold grows with the 8192-sample
+            // conservative batch allowance, avoiding a 3 s false alarm.
+            ok &= !watch.Observe(second, 1, 18000, 1000, out age)
+                && watch.Observe(second, 1, 22192, 1000, out age)
+                && !watch.Observe(second, 0, 22200, 1000, out age)
+                && !watch.Observe(second, 0, 100, 1000, out age);
+            SelfTestHost.Check(ok, "planar ingress progress detects stalls and resets on data, session, stop, counter or clock changes");
         }
 
         private static void CheckPlanarAdvancedTriggerParity()
