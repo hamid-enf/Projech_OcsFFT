@@ -4403,6 +4403,23 @@ namespace Enf.OcsFFT.App
                         owner, 0, 0L, head.SampleRateHz, head.Generation, buf, out readRes);
                     var rows = readOk && readRes.Copied > 0 ? stft.Feed(buf, 0, readRes.Copied, 1000) : null;
 
+                    // Same effective rate, different processing shape: a
+                    // captured head must not authorize the new epoch.
+                    planarStft.SetAcquisitionProcessing(Enf.OcsFFT.Core.Signals.AcquireMode.PeakDetect, 1, 1);
+                    Enf.OcsFFT.Core.Acquisition.PlanarStftHeadInfo peakHead;
+                    bool gotPeak = Enf.OcsFFT.App.Services.ScopeTapHub.TryGetPlanarStftHead(owner, out peakHead);
+                    Enf.OcsFFT.Core.Acquisition.PlanarStftReadResult staleResult, peakResult;
+                    bool staleAccepted = Enf.OcsFFT.App.Services.ScopeTapHub.TryReadNewPlanarStftAtEnd(
+                        owner, 0, 0L, head.PublishedG, head.SampleRateHz, head.Generation,
+                        head.ProcessingRevision, buf, out staleResult);
+                    bool peakAccepted = Enf.OcsFFT.App.Services.ScopeTapHub.TryReadNewPlanarStftAtEnd(
+                        owner, 0, 0L, peakHead.PublishedG, peakHead.SampleRateHz, peakHead.Generation,
+                        peakHead.ProcessingRevision, buf, out peakResult);
+                    bool processingEpochOk = gotPeak && peakHead.SampleRateHz == head.SampleRateHz
+                        && peakHead.ProcessingRevision != head.ProcessingRevision
+                        && !staleAccepted && staleResult.ProcessingMismatch
+                        && peakAccepted && peakResult.Copied == N;
+
                     genTapHandle = Enf.OcsFFT.App.Services.ScopeTapHub.Subscribe();
                     bool stillActive = Enf.OcsFFT.App.Services.ScopeTapHub.IsPlanarStftActiveFor(owner);
                     genTapHandle.Dispose();
@@ -4414,13 +4431,14 @@ namespace Enf.OcsFFT.App
 
                     ok = subsOk && gotHead && head.IsValid && head.PublishedG == N
                         && readOk && readRes.Copied == N && rows != null && rows.Count > 0
-                        && stillActive && stftIneligCleared;
+                        && stillActive && stftIneligCleared && processingEpochOk;
                     if (!ok)
                     {
                         detail = "subsOk=" + subsOk
                             + " gotHead=" + gotHead + " readOk=" + readOk + " copied=" + readRes.Copied
                             + " rows=" + (rows != null ? rows.Count : -1)
-                            + " stillActive=" + stillActive + " stftIneligCleared=" + stftIneligCleared;
+                            + " stillActive=" + stillActive + " stftIneligCleared=" + stftIneligCleared
+                            + " processingEpochOk=" + processingEpochOk;
                     }
                 }
             }

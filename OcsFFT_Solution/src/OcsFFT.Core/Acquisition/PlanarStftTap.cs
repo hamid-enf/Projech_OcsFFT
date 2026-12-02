@@ -18,6 +18,8 @@ namespace Enf.OcsFFT.Core.Acquisition
         public long PublishedG;
         public double SampleRateHz;
         public long Generation;
+        /// <summary>Identity of the immutable processing configuration, including same-rate mode changes.</summary>
+        public long ProcessingRevision;
         /// <summary>Raw wire indices per acquired output sample.</summary>
         public long RawSamplesPerOutput;
     }
@@ -41,6 +43,8 @@ namespace Enf.OcsFFT.Core.Acquisition
         public double SampleRateHz;
         public long Generation;
         public bool RateMismatch;
+        /// <summary>The processing configuration changed; discard any destination data and rebuild.</summary>
+        public bool ProcessingMismatch;
         public bool RetryOrEvicted;
     }
 
@@ -61,9 +65,18 @@ namespace Enf.OcsFFT.Core.Acquisition
         private readonly double[][] _procOutScratch;
         // Deterministic interleaving tests only; never set by production.
         internal Action TestBeforeReadValidation;
-        private volatile AcquireMode _acquireMode = AcquireMode.Sample;
-        private volatile int _decimFactor = 1;
-        private volatile int _avgCount = 1;
+        // A single immutable reference makes mode, factor, count and revision
+        // one observation, even while multiple threads change settings.
+        private sealed class ProcessingConfig
+        {
+            internal readonly AcquireMode Mode;
+            internal readonly int Decim, Average;
+            internal readonly long Revision;
+            internal ProcessingConfig(AcquireMode mode, int decim, int average, long revision)
+            { Mode = mode; Decim = decim; Average = average; Revision = revision; }
+        }
+        private readonly object _processingGate = new object();
+        private volatile ProcessingConfig _processing = new ProcessingConfig(AcquireMode.Sample, 1, 1, 0L);
 
         public PlanarStftTap(PlanarLiveSession session, ScopeChannel[] scopeChannels, int channelCount)
         {
@@ -90,9 +103,12 @@ namespace Enf.OcsFFT.Core.Acquisition
         {
             int d = decimFactor > 1 ? decimFactor : 1;
             int a = avgCount > 1 ? avgCount : 1;
-            _acquireMode = acquireMode;
-            _decimFactor = d;
-            _avgCount = a;
+            lock (_processingGate)
+            {
+                ProcessingConfig current = _processing;
+                if (current.Mode == acquireMode && current.Decim == d && current.Average == a) return;
+                _processing = new ProcessingConfig(acquireMode, d, a, checked(current.Revision + 1L));
+            }
         }
 
         // Raw samples evicted before reads, across planes (not output-grid samples).
@@ -128,8 +144,9 @@ namespace Enf.OcsFFT.Core.Acquisition
             if (!(rateHz > 0.0) || double.IsNaN(rateHz) || double.IsInfinity(rateHz))
                 return false;
 
-            AcquireMode mode = _acquireMode;
-            int decim = _decimFactor;
+            ProcessingConfig config = _processing;
+            AcquireMode mode = config.Mode;
+            int decim = config.Decim;
             double effRateHz = PlanarConditioningTracker.EffectiveProcessedRateHz(rateHz, mode, decim);
             if (!(effRateHz > 0.0) || double.IsNaN(effRateHz) || double.IsInfinity(effRateHz))
                 return false;
@@ -141,6 +158,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                 PublishedG = snap.PublishedG,
                 SampleRateHz = effRateHz,
                 Generation = snap.Generation,
+                ProcessingRevision = config.Revision,
                 RawSamplesPerOutput = PlanarConditioningTracker.RawSamplesPerOutputSample(mode, decim)
             };
             return true;
@@ -191,6 +209,17 @@ namespace Enf.OcsFFT.Core.Acquisition
             double expectedSampleRateHz, long expectedGeneration, double[] dest,
             bool requireGeneration, out PlanarStftReadResult result)
         {
+            return TryReadNewAtEnd(scopeChannelIndex, fromG, maxEndExclusiveG, expectedSampleRateHz,
+                expectedGeneration, dest, requireGeneration, -1L, out result);
+        }
+
+        /// <summary>Pass a revision from TryGetHead to require that exact processing
+        /// configuration; -1 permits any configuration but still rejects an in-flight change.</summary>
+        public bool TryReadNewAtEnd(
+            int scopeChannelIndex, long fromG, long maxEndExclusiveG,
+            double expectedSampleRateHz, long expectedGeneration, double[] dest,
+            bool requireGeneration, long expectedProcessingRevision, out PlanarStftReadResult result)
+        {
             result = default(PlanarStftReadResult);
             if (dest == null || dest.Length == 0 || _session.FaultCount > 0 || _session.Store.IsFaulted
                 || scopeChannelIndex < 0 || scopeChannelIndex >= _channelCount)
@@ -204,8 +233,19 @@ namespace Enf.OcsFFT.Core.Acquisition
 
             lock (_planeGates[plane])
             {
+                ProcessingConfig config = _processing;
+                if (expectedProcessingRevision >= 0L && config.Revision != expectedProcessingRevision)
+                {
+                    result = new PlanarStftReadResult { ProcessingMismatch = true };
+                    return false;
+                }
                 for (int attempt = 0; attempt < MaxAttempts; attempt++)
                 {
+                    if (!object.ReferenceEquals(config, _processing))
+                    {
+                        result = new PlanarStftReadResult { ProcessingMismatch = true };
+                        return false;
+                    }
                     PlanarStoreSnapshot boundary = store.CaptureSnapshot();
                     if ((requireGeneration || expectedGeneration != 0L) && boundary.Generation != expectedGeneration)
                     {
@@ -235,9 +275,9 @@ namespace Enf.OcsFFT.Core.Acquisition
                         cursor = advance;
                     }
 
-                    AcquireMode mode = _acquireMode;
-                    int decim = _decimFactor;
-                    int avgCount = _avgCount;
+                    AcquireMode mode = config.Mode;
+                    int decim = config.Decim;
+                    int avgCount = config.Average;
                     double segRateHz = boundary.SampleRateHz;
                     long nextRateBreakG = long.MaxValue;
                     if (boundary.TimeAxis != null && boundary.TimeAxis.IsSeeded)
@@ -264,6 +304,11 @@ namespace Enf.OcsFFT.Core.Acquisition
 
                     if (cursor >= effectiveEndG)
                     {
+                        if (!object.ReferenceEquals(config, _processing))
+                        {
+                            result = new PlanarStftReadResult { ProcessingMismatch = true };
+                            return false;
+                        }
                         if (skippedFromOldest > 0L)
                             Interlocked.Add(ref _lagSamplesTotal[plane], skippedFromOldest);
                         result = new PlanarStftReadResult
@@ -283,6 +328,11 @@ namespace Enf.OcsFFT.Core.Acquisition
                     if (expectedSampleRateHz > 0.0
                         && Math.Abs(effRateHz - expectedSampleRateHz) > expectedSampleRateHz * 1e-6)
                     {
+                        if (!object.ReferenceEquals(config, _processing))
+                        {
+                            result = new PlanarStftReadResult { ProcessingMismatch = true };
+                            return false;
+                        }
                         if (skippedFromOldest > 0L)
                             Interlocked.Add(ref _lagSamplesTotal[plane], skippedFromOldest);
                         result = new PlanarStftReadResult
@@ -318,6 +368,11 @@ namespace Enf.OcsFFT.Core.Acquisition
                                 result = new PlanarStftReadResult { RetryOrEvicted = true };
                                 continue;
                             }
+                        }
+                        if (!object.ReferenceEquals(config, _processing))
+                        {
+                            result = new PlanarStftReadResult { ProcessingMismatch = true };
+                            return false;
                         }
                         if (skippedFromOldest > 0L)
                             Interlocked.Add(ref _lagSamplesTotal[plane], skippedFromOldest);
@@ -376,6 +431,11 @@ namespace Enf.OcsFFT.Core.Acquisition
                                 result = new PlanarStftReadResult { RetryOrEvicted = true };
                                 continue;
                             }
+                        }
+                        if (!object.ReferenceEquals(config, _processing))
+                        {
+                            result = new PlanarStftReadResult { ProcessingMismatch = true };
+                            return false;
                         }
                         if (skippedFromOldest > 0L)
                             Interlocked.Add(ref _lagSamplesTotal[plane], skippedFromOldest);
@@ -482,6 +542,11 @@ namespace Enf.OcsFFT.Core.Acquisition
                         return false;
                     }
 
+                    if (!object.ReferenceEquals(config, _processing))
+                    {
+                        result = new PlanarStftReadResult { ProcessingMismatch = true };
+                        return false;
+                    }
                     if (skippedFromOldest > 0L)
                         Interlocked.Add(ref _lagSamplesTotal[plane], skippedFromOldest);
 

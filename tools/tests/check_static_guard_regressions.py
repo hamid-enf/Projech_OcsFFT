@@ -305,7 +305,7 @@ def stft_wiring(tap, view, hub_text):
             and 'DiscardedRawSamples = (gapEnd || rateEnd) ? avail : 0L' in read and 'RateBoundaryReached = crossedRateInTail' in read
             and 'commitEnd = hitGapAtEnd ? postGapNextG : hitRateAtEnd ? endLimit : readEnd' in read
             and read.count('IsSnapshotRangeStillRetained(') >= 3
-            and 'expectedSampleRateHz, expectedGeneration, dest, true, out result' in hub_text
+            and 'expectedSampleRateHz, expectedGeneration, dest, true, expectedProcessingRevision, out result' in hub_text
             and 'cursor = r.ReadStartG;' in drain and 'cursor = r.NextG;' in drain
             and 'cursor + r.Copied' not in drain
             and 'PlanarStftTap.RawSpanForOutputSamples(tailWindow, rawPerOutput)' in drain
@@ -330,6 +330,55 @@ for old, new in [
     ('PlanarStftTap.RawSpanForOutputSamples(prefillSamples, pHead.RawSamplesPerOutput)', 'prefillSamples'),
 ]:
     assert old in spectrogram and not stft_wiring(stft, spectrogram.replace(old, new, 1), hub), old
-old = 'expectedSampleRateHz, expectedGeneration, dest, true, out result'
-assert old in hub and not stft_wiring(stft, spectrogram, hub.replace(old, 'expectedSampleRateHz, expectedGeneration, dest, false, out result', 1))
+old = 'expectedSampleRateHz, expectedGeneration, dest, true, expectedProcessingRevision, out result'
+assert old in hub and not stft_wiring(stft, spectrogram, hub.replace(old, 'expectedSampleRateHz, expectedGeneration, dest, false, expectedProcessingRevision, out result', 1))
 print('PASS STFT raw/output, seam, strict generation and UI sizing structural mutation controls')
+
+# Processing revision is distinct from rate and store generation. This
+# checks wiring only; deterministic Core hooks and Windows App tests are
+# the behavioral evidence.
+def stft_processing_wiring(tap, view, hub_text):
+    try:
+        read = tap.split('bool requireGeneration, long expectedProcessingRevision, out PlanarStftReadResult result)', 1)[1]
+        setter = tap.split('public void SetAcquisitionProcessing(', 1)[1].split('public long TotalLagSamples', 1)[0]
+        drain = view.split('private void DrainPlanarChannelToStft(', 1)[1].split('private void FeedStreamerFastForward(', 1)[0]
+        callback = view.split('// A setting can change after a read', 1)[1].split('private void DrainRingChannelToStft(', 1)[0]
+        return ('private volatile ProcessingConfig _processing' in tap
+            and 'checked(current.Revision + 1L)' in setter
+            and 'current.Mode == acquireMode && current.Decim == d && current.Average == a' in setter
+            and 'expectedProcessingRevision >= 0L && config.Revision != expectedProcessingRevision' in read
+            and read.count('!object.ReferenceEquals(config, _processing)') >= 6
+            and 'expectedSampleRateHz, expectedGeneration, dest, true, expectedProcessingRevision, out result' in hub_text
+            and 'pHead.ProcessingRevision != _livePlanarProcessingRevision' in view
+            and 'header.SampleRateHz != _liveHeaderRate' in view
+            and 'pHead.SampleRateHz != _liveFs' in view
+            and '_liveFs = usePlanar ? pHead.SampleRateHz : header.SampleRateHz;' in view
+            and 'expectedProcessingRevision, buffer, out r' in drain
+            and 'r.RateMismatch || r.ProcessingMismatch' in drain
+            and 'commitHead.ProcessingRevision != expectedPlanarProcessing' in callback
+            and 'session == _liveSession && _liveRunning && !planarEpochStale' in callback
+            and 'rateTrigger || planarEpochStale' in callback)
+    except IndexError:
+        return False
+
+assert stft_processing_wiring(stft, spectrogram, hub)
+for old, new in [
+    ('private volatile ProcessingConfig _processing', 'private ProcessingConfig _processing'),
+    ('checked(current.Revision + 1L)', 'current.Revision'),
+    ('expectedProcessingRevision >= 0L && config.Revision != expectedProcessingRevision', 'false'),
+    ('!object.ReferenceEquals(config, _processing)', 'false'),
+]:
+    assert old in stft and not stft_processing_wiring(stft.replace(old, new), spectrogram, hub), old
+for old, new in [
+    ('pHead.ProcessingRevision != _livePlanarProcessingRevision', 'false'),
+    ('header.SampleRateHz != _liveHeaderRate', 'header.SampleRateHz != _liveFs'),
+    ('pHead.SampleRateHz != _liveFs', 'false'),
+    ('_liveFs = usePlanar ? pHead.SampleRateHz : header.SampleRateHz;', '_liveFs = header.SampleRateHz;'),
+    ('expectedProcessingRevision, buffer, out r', '-1L, buffer, out r'),
+    ('r.RateMismatch || r.ProcessingMismatch', 'r.RateMismatch'),
+    ('commitHead.ProcessingRevision != expectedPlanarProcessing', 'false'),
+    ('session == _liveSession && _liveRunning && !planarEpochStale', 'session == _liveSession && _liveRunning'),
+    ('rateTrigger || planarEpochStale', 'rateTrigger'),
+]:
+    assert old in spectrogram and not stft_processing_wiring(stft, spectrogram.replace(old, new, 1), hub), old
+print('PASS STFT processing configuration and callback epoch structural mutation controls')

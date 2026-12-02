@@ -37,6 +37,9 @@ namespace Enf.OcsFFT.Core
             CheckStftPartialRateBoundaryProgress();
             CheckStftRetentionAndSeamAccounting();
             CheckStftBoundaryValidationInterleavings();
+            CheckStftProcessingEpochInterleaving();
+            CheckStftProcessingEpochBoundaryPaths();
+            CheckStftConcurrentProcessingHeads();
             CheckPlanarTapFrontEndInputRate();
             CheckStftBudgetedFeedFramesZeroAllocParity();
             CheckM6PyramidCompletenessAndContinuousTailCopy();
@@ -5622,6 +5625,130 @@ namespace Enf.OcsFFT.Core
                 }
                 finally { session.Dispose(); device.Dispose(); }
             }
+        }
+
+        private static void CheckStftProcessingEpochInterleaving()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+            try
+            {
+                var channel = new ScopeChannel(); channel.Configure(1, ChannelCoupling.DC, false, false);
+                var tap = new PlanarStftTap(session, new[] { channel }, 1);
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 8, SampleRateHz = 1200,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { new short[8] } });
+                PlanarStftHeadInfo head; tap.TryGetHead(out head);
+                bool injected = false;
+                tap.TestBeforeReadValidation = delegate { tap.TestBeforeReadValidation = null; injected = true;
+                    tap.SetAcquisitionProcessing(AcquireMode.PeakDetect, 1, 1); };
+                PlanarStftReadResult result;
+                bool read = tap.TryReadNewAtEnd(0, 0, -1, head.SampleRateHz, head.Generation, new double[8], true, out result);
+                PlanarStftHeadInfo peak; tap.TryGetHead(out peak);
+                PlanarStftReadResult stale;
+                bool staleRead = tap.TryReadNewAtEnd(0, 0, -1, head.SampleRateHz, head.Generation,
+                    new double[8], true, head.ProcessingRevision, out stale);
+                tap.SetAcquisitionProcessing(AcquireMode.Sample, 1, 1);
+                PlanarStftHeadInfo back; tap.TryGetHead(out back);
+                PlanarStftReadResult aba;
+                bool abaRead = tap.TryReadNewAtEnd(0, 0, -1, head.SampleRateHz, head.Generation,
+                    new double[8], true, head.ProcessingRevision, out aba);
+                tap.SetAcquisitionProcessing(AcquireMode.Sample, 0, 0); // normalizes to unchanged 1/1
+                PlanarStftHeadInfo unchanged; tap.TryGetHead(out unchanged);
+                PlanarStftReadResult fresh;
+                tap.TestBeforeReadValidation = delegate { tap.TestBeforeReadValidation = null;
+                    tap.SetAcquisitionProcessing(AcquireMode.Sample, 1, 1); };
+                bool freshRead = tap.TryReadNewAtEnd(0, 0, -1, back.SampleRateHz, back.Generation,
+                    new double[8], true, back.ProcessingRevision, out fresh);
+                tap.SetAcquisitionProcessing(AcquireMode.Sample, 1, 2);
+                PlanarStftHeadInfo average; tap.TryGetHead(out average);
+                PlanarStftReadResult avgStale;
+                bool avgStaleRead = tap.TryReadNewAtEnd(0, 0, -1, back.SampleRateHz, back.Generation,
+                    new double[8], true, back.ProcessingRevision, out avgStale);
+                SelfTestHost.Check(injected && !read && result.ProcessingMismatch
+                    && head.ProcessingRevision == 0 && peak.ProcessingRevision == 1
+                    && back.ProcessingRevision == 2 && unchanged.ProcessingRevision == 2
+                    && peak.SampleRateHz == head.SampleRateHz && !staleRead && stale.ProcessingMismatch
+                    && !abaRead && aba.ProcessingMismatch && freshRead && fresh.Copied == 8
+                    && average.ProcessingRevision == 3 && !avgStaleRead && avgStale.ProcessingMismatch,
+                    "STFT detects same-rate processing changes, stale zero revision, ABA, average and normalized no-op",
+                    "injected=" + injected + " read=" + read + " copied=" + result.Copied
+                    + " revisions=" + head.ProcessingRevision + "/" + peak.ProcessingRevision + "/" + back.ProcessingRevision);
+            }
+            finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckStftProcessingEpochBoundaryPaths()
+        {
+            foreach (string scenario in new[] { "copied", "rate-tail", "gap-tail", "inside-gap" })
+            {
+                var device = new FrameTestDevice();
+                var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+                try
+                {
+                    var channel = new ScopeChannel(); channel.Configure(1, ChannelCoupling.DC, false, false);
+                    var tap = new PlanarStftTap(session, new[] { channel }, 1);
+                    tap.SetAcquisitionProcessing(AcquireMode.Sample, 3, 1);
+                    Action<long, int, double> emit = delegate(long start, int n, double rate)
+                    {
+                        device.Emit(new PlanarFrameGroup { FirstSampleIndex = start, SampleCount = n, SampleRateHz = rate,
+                            Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                            LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { new short[n] } });
+                    };
+                    emit(0, 4, 1200);
+                    if (scenario == "rate-tail" || scenario == "copied") emit(4, 6, 2400);
+                    else emit(7, 6, 1200);
+                    PlanarStftHeadInfo head; tap.TryGetHead(out head);
+                    bool injected = false;
+                    tap.TestBeforeReadValidation = delegate { tap.TestBeforeReadValidation = null; injected = true;
+                        tap.SetAcquisitionProcessing(AcquireMode.PeakDetect, 3, 1); };
+                    long cursor = scenario == "copied" ? 0 : scenario == "inside-gap" ? 4 : 3;
+                    PlanarStftReadResult result;
+                    bool read = tap.TryReadNewAtEnd(0, cursor, -1, 400, head.Generation,
+                        new double[16], true, head.ProcessingRevision, out result);
+                    SelfTestHost.Check(injected && !read && result.ProcessingMismatch && tap.TotalLagSamples == 0,
+                        "STFT rejects processing switch during " + scenario + " before cursor publication",
+                        "injected=" + injected + " read=" + read + " mismatch=" + result.ProcessingMismatch);
+                }
+                finally { session.Dispose(); device.Dispose(); }
+            }
+        }
+
+        private static void CheckStftConcurrentProcessingHeads()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+            try
+            {
+                var tap = new PlanarStftTap(session, new[] { new ScopeChannel() }, 1);
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 8, SampleRateHz = 1200,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { new short[8] } });
+                var start = new ManualResetEventSlim(false);
+                Exception writerError = null;
+                var writer = new Thread(delegate()
+                {
+                    try { start.Wait(); for (int i = 0; i < 10000; i++) {
+                        tap.SetAcquisitionProcessing(AcquireMode.HighRes, 3, 1);
+                        tap.SetAcquisitionProcessing(AcquireMode.Sample, 1, 1);
+                    } } catch (Exception ex) { writerError = ex; }
+                });
+                writer.Start(); start.Set();
+                int bad = 0; long last = -1;
+                for (int i = 0; i < 10000; i++)
+                {
+                    PlanarStftHeadInfo h;
+                    if (!tap.TryGetHead(out h) || h.ProcessingRevision < last
+                        || !((h.SampleRateHz == 1200 && h.RawSamplesPerOutput == 1)
+                            || (h.SampleRateHz == 200 && h.RawSamplesPerOutput == 6))) bad++;
+                    last = h.ProcessingRevision;
+                }
+                writer.Join(); start.Dispose();
+                SelfTestHost.Check(bad == 0 && writerError == null,
+                    "STFT concurrent heads observe whole processing configurations and monotonic revisions",
+                    "bad=" + bad + " error=" + writerError);
+            }
+            finally { session.Dispose(); device.Dispose(); }
         }
 
         private static void CheckStftBudgetedFeedFramesZeroAllocParity()

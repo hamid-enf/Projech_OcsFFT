@@ -1310,11 +1310,19 @@ namespace Enf.OcsFFT.App.Services
             long fromG, long maxEndExclusiveG, double expectedSampleRateHz, long expectedGeneration,
             double[] dest, out PlanarStftReadResult result)
         {
+            return TryReadNewPlanarStftAtEnd(owner, channel, fromG, maxEndExclusiveG,
+                expectedSampleRateHz, expectedGeneration, -1L, dest, out result);
+        }
+
+        internal static bool TryReadNewPlanarStftAtEnd(ScopeTapRunHeader owner, int channel,
+            long fromG, long maxEndExclusiveG, double expectedSampleRateHz, long expectedGeneration,
+            long expectedProcessingRevision, double[] dest, out PlanarStftReadResult result)
+        {
             result = default(PlanarStftReadResult);
             PlanarStftTap tap = AcquireActivePlanarStftTap(owner);
             if (tap == null) return false;
             if (!tap.TryReadNewAtEnd(channel, fromG, maxEndExclusiveG,
-                expectedSampleRateHz, expectedGeneration, dest, true, out result))
+                expectedSampleRateHz, expectedGeneration, dest, true, expectedProcessingRevision, out result))
                 return false;
             return object.ReferenceEquals(Current, owner);
         }
