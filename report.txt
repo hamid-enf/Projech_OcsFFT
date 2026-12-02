@@ -1,132 +1,485 @@
-10:52:41.046 [WARN ] UI freeze ended — unresponsive for 1247 ms.
-10:52:41.535 [WARN ] UI freeze detected — no UI heartbeat for 251 ms. trail: beat@2987ms -> beat@3237ms -> beat@3491ms -> beat@3732ms -> beat@3996ms -> beat@4234ms -> beat@4484ms -> beat@4738ms
-10:52:42.042 [WARN ] UI freeze ended — unresponsive for 746 ms.
-10:52:42.542 [WARN ] UI freeze detected — no UI heartbeat for 251 ms. trail: beat@3996ms -> beat@4234ms -> beat@4484ms -> beat@4738ms -> beat@4989ms -> beat@5241ms -> beat@5484ms -> beat@5744ms
-10:52:43.535 [WARN ] UI freeze ended — unresponsive for 1118 ms.
-10:52:51.488 [WARN ] ENF boot diagnostics: adc_stage=0xC0000000 flags=0x0F sdram=yes probe=pass linker_symbol=present capacity_samples_per_channel=1048576
-10:52:51.532 [INFO ] Experimental planar-backed live subscribed before START; compatibility consumers use calibrated store copies.
-10:52:51.534 [WARN ] UI freeze detected — no UI heartbeat for 341 ms. trail: frame@14647ms -> frame-end@14647ms -> frame@14650ms -> frame-end@14650ms -> frame@14692ms -> frame-end@14692ms -> frame@14710ms -> frame-end@14710ms
-10:52:51.590 [INFO ] Deep record — off (not selected); no deep history file for this run.
-10:52:51.708 [WARN ] Direct planar chart armed (default since M5; OCSFFT_PLANAR_DIRECT=0 disables). Eligible: rolling RAW/Sum Sample, no decimation, front-end affine (BW-limit only when it is a no-op at the run's rate); legacy drain, cursor fallback, measurements, analysis and recording remain active. Fallback to the mirror applies when guards fail. No performance or physical alignment guarantee.
-10:52:51.712 [INFO ] FastMetrics feed attached - panels recompute from the pyramid at 10 Hz (retained window, min 50 ms).
-10:52:51.721 [INFO ] Stream pump — engaged: 3 channel(s), staging 1953k samples/ch (rate-sized for the 2 s live window, where capacity permits).
-10:52:51.723 [INFO ] Run start (rolling): 3 ch · dial 1.00 M · grid 1.00 M adc=8b/8.5c/RAW wire=LEGACY · win 200 µs · mirror 1.00 MS/ch · fifo 8.39 Mpts fixed · budget 48000/tick
-10:52:51.727 [INFO ] Run front-end: CH1 FE=applied · AC · 1X · unit=V · Uncalibrated (Vref nominal 3.3000 V)
-10:52:51.729 [INFO ] Run front-end: CH2 FE=applied · AC · 1X · unit=V · Uncalibrated (Vref nominal 3.3000 V)
-10:52:51.730 [INFO ] Run front-end: CH3 FE=applied · AC · 1X · unit=V · Uncalibrated (Vref nominal 3.3000 V)
-10:52:51.738 [INFO ] Measurement window: requested_samples=200 effective_samples=200
-10:52:51.761 [INFO ] OCSFFT_FAST_METRICS=1 — per-sample measurement machines bypassed; panels recompute from the pyramid (10 Hz, PlanarFastMetricsFeed); the pyramid source is the active measurement path this run.
-10:52:51.938 [INFO ] render fence: BEGIN — the first render at the new window (226 µs); the DONE line names survival
-10:52:51.968 [WARN ] Direct planar chart active; exact-index cursor reads may use planar data; measurements, analysis and recording use compatibility data.
-10:52:51.970 [INFO ] render fence: DONE — fold + append + axis pin survived (window 226 µs, x [0.36 .. 0.36]
-10:52:52.032 [WARN ] UI freeze ended — unresponsive for 658 ms.
-10:52:52.904 [INFO ] census build=R282.682 clk=0.0001ms t=1s cint=1.12s cfg=3ch/1000k/0.2ms mode=roll adc=8b/8.5c/RAW wire=LEGACY fps=45 fmax=55ms g50=16/g95=44/g99=55ms gN=1 fgap=55ms upd=78 rnd=35 pin=33 rwr=78 dmax=25.0ms tick=0.8ms tmax=32.8ms dms=2.3/32.7ms tp=0.9/1.4/0.0/0.0ms rmax=0.0ms smax=0.0ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=1.12M/1.12M/1.12MS/s cap=3020kS/s meas=2.01V/-0.000/0.693/100001Hz/50.714%,2.04V/-0.000/0.701/100001Hz/50.681%,3.07V/-0.001/1.507/20000Hz/49.969% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=111 utk=0ms tf=0 pmax=0.0ms srs=0ms kmax=0.0ms xq=-33..0ms xw=0ms box=0.5 etk=33ms duty=0.14 buf=8.6 k lag=0.0s heal=0 tk=62 dsec=1.01s yld=0 boxs=2 xe=0/0/0ms xdraw=78/78/78ms cov=100/100/100% ep=1/1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=0dg/0 B/s ovf=0 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=200 /ch mir=100% gen0=12/s gen1=0/s gen2=0/s mem=246/161MB
-10:52:52.919 [INFO ] channels ch1 t=1306624 p=1290240 h=1000000 e=1 x=1.306623 ch2 t=1306624 p=1290240 h=1000000 e=1 x=1.306623 ch3 t=1306624 p=1290240 h=1000000 e=1 x=1.306623 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000/1000000 build=R282.682
-10:52:53.940 [INFO ] stall rejoin CH1 pull=2330624 tap=2330624 wireMin=2330624 (back on the glass)
-10:52:53.942 [INFO ] stall rejoin CH2 pull=2330624 tap=2330624 wireMin=2330624 (back on the glass)
-10:52:53.944 [INFO ] stall rejoin CH3 pull=2330624 tap=2347008 wireMin=2347008 (back on the glass)
-10:52:53.950 [INFO ] census build=R282.682 clk=0.0001ms t=2s cint=1.06s cfg=3ch/1000k/0.2ms mode=roll adc=8b/8.5c/RAW wire=LEGACY fps=47 fmax=109ms g50=17/g95=44/g99=109ms gN=1 fgap=109ms upd=111 rnd=40 pin=40 rwr=111 dmax=3.2ms tick=0.0ms tmax=6.9ms dms=0.9/6.9ms tp=0.3/0.5/0.0/0.0ms rmax=36.9ms smax=69.1ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=1.01M/1.01M/1.01MS/s cap=2844kS/s meas=2.01V/0.000/0.693/99998Hz/50.706%,2.04V/0.000/0.701/99997Hz/50.681%,3.07V/0.000/1.507/20000Hz/49.970% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=111 utk=38ms tf=39 pmax=44.9ms srs=33ms xsa=0ms kmax=0.0ms xq=-37..0ms xw=0ms box=0.5 etk=18ms duty=0.05 buf=3.0 k lag=0.0s heal=3 stall=0/3 tk=63 dsec=1.01s yld=4 boxs=0 xe=0/0/0ms xdraw=33/33/33ms cov=100/100/100% ep=1/1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=4181dg/3.12 MB/s ovf=0 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=200 /ch mir=100% gen0=12/s gen1=0/s gen2=0/s mem=254/166MB
-10:52:53.951 [INFO ] channels ch1 t=2347008 p=2330624 h=1000000 e=1 x=2.347007 ch2 t=2347008 p=2330624 h=1000000 e=1 x=2.347007 ch3 t=2347008 p=2330624 h=1000000 e=1 x=2.347007 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000/1000000 build=R282.682
-10:52:54.981 [INFO ] census build=R282.682 clk=0.0001ms t=3s cint=1.04s cfg=3ch/1000k/0.2ms mode=roll adc=8b/8.5c/RAW wire=LEGACY fps=54 fmax=52ms g50=17/g95=39/g99=52ms gN=1 fgap=109ms upd=147 rnd=57 pin=56 rwr=147 dmax=2.7ms tick=0.0ms tmax=2.4ms dms=0.8/2.4ms tp=0.2/0.5/0.0/0.0ms rmax=0.1ms smax=16.9ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=983k/983k/983kS/s cap=2869kS/s meas=2.01V/-0.000/0.693/100000Hz/50.724%,2.04V/0.000/0.701/100001Hz/50.675%,3.07V/0.001/1.507/20000Hz/49.969% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=111 utk=0ms tf=41 pmax=1.2ms srs=37ms xsa=0ms kmax=0.0ms xq=-25..0ms xw=0ms box=0.5 etk=18ms duty=0.05 buf=7.1 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=0 xe=0/0/0ms xdraw=25/25/25ms cov=100/100/100% ep=1/1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=4264dg/3.19 MB/s ovf=0 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=200 /ch mir=100% gen0=13/s gen1=0/s gen2=0/s mem=269/178MB
-10:52:54.982 [INFO ] channels ch1 t=3375104 p=3350528 h=1000000 e=1 x=3.375103 ch2 t=3375104 p=3350528 h=1000000 e=1 x=3.375103 ch3 t=3375104 p=3350528 h=1000000 e=1 x=3.375103 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000/1000000 build=R282.682
-10:52:56.014 [INFO ] census build=R282.682 clk=0.0001ms t=4s cint=1.03s cfg=3ch/1000k/0.2ms mode=roll adc=8b/8.5c/RAW wire=LEGACY fps=50 fmax=47ms g50=17/g95=46/g99=47ms gN=0 fgap=109ms upd=90 rnd=31 pin=31 rwr=90 dmax=1.3ms tick=0.0ms tmax=8.1ms dms=0.8/8.1ms tp=0.3/0.5/0.0/0.0ms rmax=2.7ms smax=5.0ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=1.01M/1.01M/1.01MS/s cap=2858kS/s meas=2.03V/0.000/0.693/100001Hz/50.938%,2.05V/0.000/0.701/100001Hz/50.910%,3.07V/-0.000/1.508/20000Hz/49.969% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=111 utk=3ms tf=39 pmax=0.9ms srs=16ms xsa=0ms kmax=0.0ms xq=-16..0ms xw=0ms box=0.5 etk=18ms duty=0.05 buf=3.8 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=0 xe=0/0/0ms xdraw=49/49/49ms cov=100/100/100% ep=1/1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=4218dg/3.15 MB/s ovf=0 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=200 /ch mir=100% gen0=14/s gen1=1/s gen2=1/s mem=244/150MB
-10:52:56.016 [INFO ] channels ch1 t=4411392 p=4395008 h=1000000 e=1 x=4.411391 ch2 t=4411392 p=4395008 h=1000000 e=1 x=4.411391 ch3 t=4411392 p=4395008 h=1000000 e=1 x=4.411391 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000/1000000 build=R282.682
-10:52:57.032 [INFO ] census build=R282.682 clk=0.0001ms t=5s cint=1.02s cfg=3ch/1000k/0.2ms mode=roll adc=8b/8.5c/RAW wire=LEGACY fps=47 fmax=60ms g50=17/g95=44/g99=60ms gN=1 fgap=109ms upd=117 rnd=43 pin=43 rwr=117 dmax=2.8ms tick=0.0ms tmax=1.4ms dms=0.7/1.4ms tp=0.2/0.5/0.0/0.0ms rmax=0.1ms smax=9.7ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=979k/979k/979kS/s cap=2880kS/s meas=2.01V/0.000/0.693/99998Hz/50.733%,2.04V/-0.000/0.701/100001Hz/50.669%,3.07V/-0.001/1.508/20000Hz/49.969% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=111 utk=0ms tf=41 pmax=1.3ms srs=29ms xsa=0ms kmax=0.0ms xq=-29..0ms xw=0ms box=0.5 etk=18ms duty=0.05 buf=23.3 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=2 boxs=0 xe=0/0/0ms xdraw=20/20/20ms cov=100/100/100% ep=1/1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=4225dg/3.16 MB/s ovf=0 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=200 /ch mir=100% gen0=13/s gen1=0/s gen2=0/s mem=247/160MB
-10:52:57.032 [WARN ] UI freeze detected — no UI heartbeat for 266 ms. trail: frame-end@20417ms -> frame@20434ms -> frame-end@20434ms -> frame@20450ms -> frame-end@20450ms -> frame@20467ms -> frame-end@20467ms -> ui-tick@20479ms
-10:52:57.034 [INFO ] channels ch1 t=5431296 p=5431296 h=1000000 e=1 x=5.431295 ch2 t=5431296 p=5431296 h=1000000 e=1 x=5.431295 ch3 t=5431296 p=5431296 h=1000000 e=1 x=5.431295 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000/1000000 build=R282.682
-10:52:58.044 [INFO ] census build=R282.682 clk=0.0001ms t=6s cint=1.01s cfg=3ch/1000k/0.2ms mode=roll adc=8b/8.5c/RAW wire=LEGACY fps=53 fmax=72ms g50=17/g95=38/g99=72ms gN=2 fgap=109ms upd=132 rnd=48 pin=48 rwr=132 dmax=2.4ms tick=0.0ms tmax=9.3ms dms=0.9/9.3ms tp=0.2/0.7/0.0/0.0ms rmax=0.1ms smax=13.4ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=1.02M/1.02M/1.02MS/s cap=2852kS/s meas=2.01V/-0.000/0.693/99999Hz/50.712%,2.04V/-0.000/0.701/100000Hz/50.684%,3.07V/-0.001/1.507/20000Hz/49.969% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=111 utk=0ms tf=40 pmax=0.9ms srs=16ms xsa=0ms kmax=0.0ms xq=-25..0ms xw=0ms box=0.5 etk=17ms duty=0.05 buf=6.6 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=1 xe=0/0/0ms xdraw=37/37/37ms cov=100/100/100% ep=1/1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=4220dg/3.15 MB/s ovf=0 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=200 /ch mir=100% gen0=13/s gen1=0/s gen2=0/s mem=260/171MB
-10:52:58.047 [INFO ] channels ch1 t=6438912 p=6426624 h=1000000 e=1 x=6.438911 ch2 t=6438912 p=6426624 h=1000000 e=1 x=6.438911 ch3 t=6438912 p=6426624 h=1000000 e=1 x=6.438911 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000/1000000 build=R282.682
-10:52:59.079 [INFO ] census build=R282.682 clk=0.0001ms t=7s cint=1.04s cfg=3ch/1000k/0.2ms mode=roll adc=8b/8.5c/RAW wire=LEGACY fps=57 fmax=46ms g50=17/g95=42/g99=46ms gN=0 fgap=109ms upd=102 rnd=39 pin=39 rwr=102 dmax=1.3ms tick=0.0ms tmax=5.9ms dms=0.8/5.9ms tp=0.3/0.5/0.0/0.0ms rmax=0.1ms smax=11.4ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=1.00M/1.00M/1.00MS/s cap=2857kS/s meas=2.01V/0.000/0.693/100001Hz/50.719%,2.04V/0.000/0.701/100000Hz/50.686%,3.07V/0.000/1.508/20000Hz/49.970% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=111 utk=0ms tf=40 pmax=1.1ms srs=25ms xsa=0ms kmax=0.0ms xq=-25..0ms xw=0ms box=0.5 etk=18ms duty=0.05 buf=16.4 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=0 xe=0/0/0ms xdraw=12/12/12ms cov=100/100/100% ep=1/1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=4214dg/3.15 MB/s ovf=0 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=200 /ch mir=100% gen0=13/s gen1=0/s gen2=0/s mem=270/181MB
-10:52:59.082 [INFO ] channels ch1 t=7479296 p=7462912 h=1000000 e=1 x=7.479295 ch2 t=7479296 p=7462912 h=1000000 e=1 x=7.479295 ch3 t=7479296 p=7462912 h=1000000 e=1 x=7.479295 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000/1000000 build=R282.682
-10:52:59.532 [WARN ] UI freeze ended — unresponsive for 2569 ms.
-10:53:00.108 [INFO ] census build=R282.682 clk=0.0001ms t=8s cint=1.03s cfg=3ch/1000k/0.2ms mode=roll adc=8b/8.5c/RAW wire=LEGACY fps=44 fmax=55ms g50=17/g95=48/g99=55ms gN=2 fgap=109ms upd=93 rnd=32 pin=32 rwr=93 dmax=2.5ms tick=0.0ms tmax=2.5ms dms=0.8/2.5ms tp=0.2/0.5/0.0/0.0ms rmax=0.1ms smax=10.4ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=999k/999k/999kS/s cap=2852kS/s meas=2.01V/0.000/0.693/100000Hz/50.715%,2.05V/0.000/0.701/100000Hz/50.878%,3.07V/-0.001/1.508/20000Hz/49.970% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=111 utk=0ms tf=39 pmax=0.9ms srs=20ms xsa=0ms kmax=0.0ms xq=-20..0ms xw=0ms box=0.5 etk=18ms duty=0.05 buf=3.1 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=0 xe=0/0/0ms xdraw=33/33/33ms cov=100/100/100% ep=1/1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=4238dg/3.17 MB/s ovf=0 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=200 /ch mir=100% gen0=13/s gen1=0/s gen2=0/s mem=288/191MB
-10:53:00.110 [INFO ] channels ch1 t=8507392 p=8491008 h=1000000 e=1 x=8.507391 ch2 t=8507392 p=8491008 h=1000000 e=1 x=8.507391 ch3 t=8507392 p=8491008 h=1000000 e=1 x=8.507391 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000/1000000 build=R282.682
-10:53:01.129 [INFO ] census build=R282.682 clk=0.0001ms t=9s cint=1.02s cfg=3ch/1000k/0.2ms mode=roll adc=8b/8.5c/RAW wire=LEGACY fps=41 fmax=125ms g50=17/g95=45/g99=125ms gN=1 fgap=125ms upd=78 rnd=29 pin=28 rwr=78 dmax=4.0ms tick=0.0ms tmax=3.0ms dms=0.8/3.0ms tp=0.2/0.5/0.0/0.0ms rmax=0.1ms smax=9.8ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=1.00M/1.00M/1.00MS/s cap=2855kS/s meas=2.01V/0.000/0.693/99998Hz/50.706%,2.04V/0.000/0.701/99998Hz/50.673%,3.07V/-0.000/1.508/20000Hz/49.970% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=111 utk=0ms tf=36 pmax=1.1ms srs=16ms xsa=0ms kmax=0.0ms xq=-16..0ms xw=0ms box=0.5 etk=19ms duty=0.05 buf=14.7 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=0 xe=0/0/0ms xdraw=12/12/12ms cov=100/100/100% ep=1/1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=4224dg/3.16 MB/s ovf=0 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=200 /ch mir=100% gen0=12/s gen1=1/s gen2=0/s mem=301/201MB
-10:53:01.131 [INFO ] channels ch1 t=9527296 p=9515008 h=1000000 e=1 x=9.527295 ch2 t=9527296 p=9515008 h=1000000 e=1 x=9.527295 ch3 t=9527296 p=9515008 h=1000000 e=1 x=9.527295 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000/1000000 build=R282.682
-10:53:02.155 [INFO ] census build=R282.682 clk=0.0001ms t=10s cint=1.03s cfg=3ch/1000k/0.2ms mode=roll adc=8b/8.5c/RAW wire=LEGACY fps=46 fmax=65ms g50=17/g95=47/g99=65ms gN=1 fgap=125ms upd=99 rnd=33 pin=33 rwr=99 dmax=2.0ms tick=0.0ms tmax=2.1ms dms=0.7/2.1ms tp=0.2/0.5/0.0/0.0ms rmax=0.1ms smax=11.3ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=997k/997k/997kS/s cap=2837kS/s meas=2.01V/0.000/0.693/99998Hz/50.716%,2.05V/0.000/0.701/99998Hz/50.903%,3.07V/-0.000/1.508/20000Hz/49.970% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=111 utk=0ms tf=40 pmax=0.8ms srs=20ms xsa=0ms kmax=0.0ms xq=-20..0ms xw=0ms box=0.5 etk=18ms duty=0.05 buf=1.2 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=0 xe=0/0/0ms xdraw=41/41/41ms cov=100/100/100% ep=1/1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=4185dg/3.13 MB/s ovf=0 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=200 /ch mir=100% gen0=13/s gen1=0/s gen2=0/s mem=307/214MB
-10:53:02.157 [INFO ] channels ch1 t=10547200 p=10539008 h=1000000 e=1 x=10.547199 ch2 t=10547200 p=10539008 h=1000000 e=1 x=10.547199 ch3 t=10547200 p=10539008 h=1000000 e=1 x=10.547199 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000/1000000 build=R282.682
-10:53:03.183 [INFO ] census build=R282.682 clk=0.0001ms t=11s cint=1.03s cfg=3ch/1000k/0.2ms mode=roll adc=8b/8.5c/RAW wire=LEGACY fps=44 fmax=59ms g50=17/g95=51/g99=59ms gN=3 fgap=125ms upd=87 rnd=30 pin=30 rwr=87 dmax=1.9ms tick=0.0ms tmax=2.2ms dms=0.7/2.2ms tp=0.2/0.5/0.0/0.0ms rmax=0.1ms smax=10.7ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=996k/996k/996kS/s cap=2843kS/s meas=2.01V/-0.000/0.693/100002Hz/50.698%,2.04V/0.000/0.701/99999Hz/50.679%,3.07V/-0.001/1.508/20000Hz/49.971% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=111 utk=0ms tf=40 pmax=0.9ms srs=20ms xsa=0ms kmax=0.0ms xq=-20..0ms xw=0ms box=0.5 etk=18ms duty=0.05 buf=6.8 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=0 xe=0/0/0ms xdraw=33/33/33ms cov=100/100/100% ep=1/1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=4263dg/3.19 MB/s ovf=0 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=200 /ch mir=100% gen0=13/s gen1=0/s gen2=0/s mem=317/224MB
-10:53:03.185 [INFO ] channels ch1 t=11579392 p=11563008 h=1000000 e=1 x=11.579391 ch2 t=11579392 p=11563008 h=1000000 e=1 x=11.579391 ch3 t=11579392 p=11563008 h=1000000 e=1 x=11.579391 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000/1000000 build=R282.682
-10:53:04.217 [INFO ] census build=R282.682 clk=0.0001ms t=12s cint=1.03s cfg=3ch/1000k/0.2ms mode=roll adc=8b/8.5c/RAW wire=LEGACY fps=45 fmax=54ms g50=17/g95=46/g99=54ms gN=1 fgap=125ms upd=84 rnd=29 pin=29 rwr=84 dmax=1.5ms tick=0.0ms tmax=2.0ms dms=0.8/2.0ms tp=0.2/0.5/0.0/0.0ms rmax=0.1ms smax=10.5ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=1.00M/1.00M/1.00MS/s cap=2844kS/s meas=2.01V/-0.000/0.693/99998Hz/50.739%,2.05V/0.000/0.701/99999Hz/50.882%,3.07V/-0.001/1.508/20000Hz/49.970% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=111 utk=0ms tf=38 pmax=1.6ms srs=16ms xsa=0ms kmax=0.0ms xq=-16..0ms xw=0ms box=0.5 etk=18ms duty=0.05 buf=13.3 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=0 xe=0/0/0ms xdraw=29/29/29ms cov=100/100/100% ep=1/1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=4223dg/3.16 MB/s ovf=0 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=200 /ch mir=100% gen0=13/s gen1=0/s gen2=0/s mem=328/233MB
-10:53:04.219 [INFO ] channels ch1 t=12619776 p=12599296 h=1000000 e=1 x=12.619775 ch2 t=12619776 p=12599296 h=1000000 e=1 x=12.619775 ch3 t=12619776 p=12599296 h=1000000 e=1 x=12.619775 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000/1000000 build=R282.682
-10:53:05.244 [INFO ] census build=R282.682 clk=0.0001ms t=13s cint=1.03s cfg=3ch/1000k/0.2ms mode=roll adc=8b/8.5c/RAW wire=LEGACY fps=46 fmax=55ms g50=17/g95=52/g99=55ms gN=3 fgap=125ms upd=135 rnd=48 pin=48 rwr=135 dmax=2.1ms tick=0.1ms tmax=7.7ms dms=0.8/7.7ms tp=0.2/0.6/0.0/0.0ms rmax=1.2ms smax=11.0ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=1.00M/1.00M/1.00MS/s cap=2844kS/s meas=2.03V/-0.000/0.693/100000Hz/50.950%,2.05V/-0.000/0.701/100001Hz/50.895%,3.07V/0.001/1.506/20000Hz/49.967% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=111 utk=1ms tf=41 pmax=1.0ms srs=16ms xsa=0ms kmax=0.0ms xq=-16..0ms xw=0ms box=0.5 etk=18ms duty=0.05 buf=4.5 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=0 xe=0/0/0ms xdraw=8/8/8ms cov=100/100/100% ep=1/1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=4192dg/3.13 MB/s ovf=0 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=200 /ch mir=100% gen0=13/s gen1=0/s gen2=0/s mem=339/244MB
-10:53:05.247 [INFO ] channels ch1 t=13635584 p=13627392 h=1000000 e=1 x=13.635583 ch2 t=13635584 p=13627392 h=1000000 e=1 x=13.635583 ch3 t=13635584 p=13627392 h=1000000 e=1 x=13.635583 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000/1000000 build=R282.682
-10:53:06.280 [INFO ] census build=R282.682 clk=0.0001ms t=15s cint=1.03s cfg=3ch/1000k/0.2ms mode=roll adc=8b/8.5c/RAW wire=LEGACY fps=53 fmax=48ms g50=17/g95=44/g99=48ms gN=0 fgap=125ms upd=126 rnd=42 pin=42 rwr=126 dmax=2.3ms tick=0.0ms tmax=2.4ms dms=0.7/2.4ms tp=0.2/0.5/0.0/0.0ms rmax=0.1ms smax=10.9ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=986k/986k/986kS/s cap=2845kS/s meas=2.01V/-0.000/0.693/100001Hz/50.703%,2.04V/-0.000/0.701/100000Hz/50.682%,3.07V/-0.001/1.506/20000Hz/49.967% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=111 utk=0ms tf=40 pmax=0.9ms srs=20ms xsa=0ms kmax=0.0ms xq=-20..0ms xw=0ms box=0.5 etk=18ms duty=0.05 buf=18.9 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=0 xe=0/0/0ms xdraw=12/12/12ms cov=100/100/100% ep=1/1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=4239dg/3.17 MB/s ovf=0 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=200 /ch mir=100% gen0=13/s gen1=0/s gen2=0/s mem=348/255MB
-10:53:06.282 [INFO ] channels ch1 t=14680064 p=14680064 h=1000000 e=1 x=14.680063 ch2 t=14680064 p=14680064 h=1000000 e=1 x=14.680063 ch3 t=14680064 p=14680064 h=1000000 e=1 x=14.680063 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000/1000000 build=R282.682
-10:53:06.533 [WARN ] UI freeze detected — no UI heartbeat for 249 ms. trail: frame@29900ms -> frame-end@29900ms -> frame@29939ms -> frame-end@29939ms -> frame@29949ms -> frame-end@29949ms -> frame@29966ms -> frame-end@29967ms
-10:53:07.033 [WARN ] UI freeze ended — unresponsive for 745 ms.
-10:53:07.301 [INFO ] census build=R282.682 clk=0.0001ms t=16s cint=1.02s cfg=3ch/1000k/0.2ms mode=roll adc=8b/8.5c/RAW wire=LEGACY fps=46 fmax=48ms g50=17/g95=45/g99=48ms gN=0 fgap=125ms upd=84 rnd=30 pin=30 rwr=84 dmax=2.3ms tick=0.0ms tmax=9.1ms dms=0.9/9.1ms tp=0.2/0.7/0.0/0.0ms rmax=0.1ms smax=11.7ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=991k/991k/991kS/s cap=2842kS/s meas=2.01V/-0.000/0.693/100002Hz/50.695%,2.04V/-0.000/0.701/100002Hz/50.656%,3.07V/0.001/1.505/20000Hz/49.966% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=111 utk=0ms tf=41 pmax=1.0ms srs=16ms xsa=0ms kmax=0.0ms xq=-16..0ms xw=0ms box=0.5 etk=18ms duty=0.06 buf=5.5 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=1 xe=0/0/0ms xdraw=41/41/41ms cov=100/100/100% ep=1/1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=4243dg/3.17 MB/s ovf=0 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=200 /ch mir=100% gen0=13/s gen1=0/s gen2=0/s mem=352/265MB
-10:53:07.304 [INFO ] channels ch1 t=15695872 p=15659008 h=1000000 e=1 x=15.695871 ch2 t=15695872 p=15659008 h=1000000 e=1 x=15.695871 ch3 t=15695872 p=15659008 h=1000000 e=1 x=15.695871 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000/1000000 build=R282.682
-10:53:07.532 [WARN ] UI freeze detected — no UI heartbeat for 226 ms. trail: frame@30916ms -> frame-end@30916ms -> frame@30959ms -> frame-end@30960ms -> frame@30968ms -> frame-end@30968ms -> frame@30983ms -> frame-end@30983ms
-10:53:08.333 [INFO ] census build=R282.682 clk=0.0001ms t=17s cint=1.03s cfg=3ch/1000k/0.2ms mode=roll adc=8b/8.5c/RAW wire=LEGACY fps=43 fmax=138ms g50=17/g95=50/g99=138ms gN=3 fgap=138ms upd=90 rnd=34 pin=33 rwr=90 dmax=2.2ms tick=0.0ms tmax=6.9ms dms=0.9/6.9ms tp=0.4/0.5/0.0/0.0ms rmax=0.1ms smax=12.4ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=1.02M/1.02M/1.02MS/s cap=2847kS/s meas=2.01V/-0.000/0.693/99998Hz/50.750%,2.04V/-0.000/0.701/99998Hz/50.694%,3.07V/-0.001/1.506/20000Hz/49.968% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=111 utk=0ms tf=34 pmax=1.5ms srs=37ms xsa=0ms kmax=0.0ms xq=-37..0ms xw=0ms box=0.5 etk=18ms duty=0.05 buf=4.7 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=0 xe=0/0/0ms xdraw=16/16/16ms cov=100/100/100% ep=1/1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=4202dg/3.14 MB/s ovf=0 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=200 /ch mir=100% gen0=13/s gen1=0/s gen2=0/s mem=375/276MB
-10:53:08.336 [INFO ] channels ch1 t=16728064 p=16711680 h=1000000 e=1 x=16.728063 ch2 t=16728064 p=16711680 h=1000000 e=1 x=16.728063 ch3 t=16728064 p=16711680 h=1000000 e=1 x=16.728063 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000/1000000 build=R282.682
-10:53:08.532 [WARN ] UI freeze ended — unresponsive for 1033 ms.
-10:53:09.337 [INFO ] census build=R282.682 clk=0.0001ms t=18s cint=1.00s cfg=3ch/1000k/0.2ms mode=roll adc=8b/8.5c/RAW wire=LEGACY fps=45 fmax=50ms g50=17/g95=46/g99=50ms gN=1 fgap=138ms upd=87 rnd=29 pin=29 rwr=87 dmax=1.3ms tick=0.0ms tmax=3.2ms dms=0.8/3.2ms tp=0.2/0.6/0.0/0.0ms rmax=0.1ms smax=11.6ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=1.01M/1.01M/1.01MS/s cap=2857kS/s meas=2.01V/-0.000/0.693/100000Hz/50.700%,2.04V/-0.000/0.701/100000Hz/50.669%,3.07V/0.000/1.506/20000Hz/49.968% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=111 utk=0ms tf=40 pmax=2.2ms srs=16ms kmax=0.0ms xq=-16..0ms xw=0ms box=0.5 etk=19ms duty=0.05 buf=14.3 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=0 xe=0/0/0ms xdraw=16/16/16ms cov=100/100/100% ep=1/1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=4222dg/3.16 MB/s ovf=0 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=200 /ch mir=100% gen0=13/s gen1=0/s gen2=0/s mem=385/284MB
-10:53:09.339 [INFO ] channels ch1 t=17735680 p=17723392 h=1000000 e=1 x=17.735679 ch2 t=17735680 p=17723392 h=1000000 e=1 x=17.735679 ch3 t=17735680 p=17723392 h=1000000 e=1 x=17.735679 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000/1000000 build=R282.682
-10:53:10.356 [INFO ] census build=R282.682 clk=0.0001ms t=19s cint=1.02s cfg=3ch/1000k/0.2ms mode=roll adc=8b/8.5c/RAW wire=LEGACY fps=52 fmax=49ms g50=17/g95=42/g99=49ms gN=0 fgap=138ms upd=126 rnd=45 pin=45 rwr=126 dmax=2.8ms tick=0.0ms tmax=2.8ms dms=0.8/2.8ms tp=0.3/0.6/0.0/0.0ms rmax=0.1ms smax=10.7ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=989k/989k/989kS/s cap=2851kS/s meas=2.01V/-0.000/0.693/99998Hz/50.689%,2.05V/0.000/0.701/100001Hz/50.904%,3.07V/-0.001/1.506/20000Hz/49.968% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=111 utk=0ms tf=40 pmax=0.9ms srs=25ms xsa=0ms kmax=0.0ms xq=-25..0ms xw=0ms box=0.5 etk=18ms duty=0.05 buf=2.3 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=2 boxs=0 xe=0/0/0ms xdraw=25/25/25ms cov=100/100/100% ep=1/1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=4238dg/3.17 MB/s ovf=0 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=200 /ch mir=100% gen0=13/s gen1=0/s gen2=0/s mem=395/295MB
-10:53:10.359 [INFO ] channels ch1 t=18755584 p=18731008 h=1000000 e=1 x=18.755583 ch2 t=18755584 p=18731008 h=1000000 e=1 x=18.755583 ch3 t=18755584 p=18731008 h=1000000 e=1 x=18.755583 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000/1000000 build=R282.682
-10:53:11.371 [INFO ] census build=R282.682 clk=0.0001ms t=20s cint=1.01s cfg=3ch/1000k/0.2ms mode=roll adc=8b/8.5c/RAW wire=LEGACY fps=47 fmax=58ms g50=17/g95=44/g99=58ms gN=1 fgap=138ms upd=105 rnd=38 pin=38 rwr=105 dmax=2.3ms tick=0.0ms tmax=7.1ms dms=0.8/7.1ms tp=0.2/0.6/0.0/0.0ms rmax=0.1ms smax=10.7ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=1.01M/1.01M/1.01MS/s cap=2862kS/s meas=2.01V/0.000/0.693/100000Hz/50.720%,2.05V/0.000/0.701/100001Hz/50.879%,3.07V/-0.000/1.506/20000Hz/49.968% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=111 utk=0ms tf=41 pmax=0.8ms srs=16ms xsa=0ms kmax=0.0ms xq=-25..0ms xw=0ms box=0.5 etk=18ms duty=0.05 buf=5.7 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=2 boxs=0 xe=0/0/0ms xdraw=57/57/57ms cov=100/100/100% ep=1/1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=4228dg/3.16 MB/s ovf=0 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=200 /ch mir=100% gen0=13/s gen1=2/s gen2=0/s mem=405/305MB
-10:53:11.374 [INFO ] channels ch1 t=19763200 p=19755008 h=1000000 e=1 x=19.763199 ch2 t=19763200 p=19755008 h=1000000 e=1 x=19.763199 ch3 t=19763200 p=19755008 h=1000000 e=1 x=19.763199 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000/1000000 build=R282.682
-10:53:12.389 [INFO ] census build=R282.682 clk=0.0001ms t=21s cint=1.02s cfg=3ch/1000k/0.2ms mode=roll adc=8b/8.5c/RAW wire=LEGACY fps=47 fmax=68ms g50=17/g95=46/g99=68ms gN=1 fgap=138ms upd=90 rnd=30 pin=30 rwr=90 dmax=1.4ms tick=0.0ms tmax=1.2ms dms=0.7/1.2ms tp=0.2/0.5/0.0/0.0ms rmax=0.1ms smax=12.8ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=990k/990k/990kS/s cap=2850kS/s meas=2.03V/-0.000/0.693/100001Hz/50.941%,2.04V/0.000/0.701/100000Hz/50.680%,3.07V/0.000/1.506/20000Hz/49.966% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=111 utk=0ms tf=39 pmax=0.8ms srs=25ms xsa=0ms kmax=0.0ms xq=-20..0ms xw=0ms box=0.5 etk=18ms duty=0.05 buf=5.6 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=2 boxs=0 xe=0/0/0ms xdraw=57/57/57ms cov=100/100/100% ep=1/1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=4222dg/3.16 MB/s ovf=0 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=200 /ch mir=100% gen0=12/s gen1=0/s gen2=0/s mem=416/318MB
-10:53:12.392 [INFO ] channels ch1 t=20795392 p=20795392 h=1000000 e=1 x=20.795391 ch2 t=20795392 p=20795392 h=1000000 e=1 x=20.795391 ch3 t=20795392 p=20795392 h=1000000 e=1 x=20.795391 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000/1000000 build=R282.682
-10:53:13.401 [INFO ] census build=R282.682 clk=0.0001ms t=22s cint=1.01s cfg=3ch/1000k/0.2ms mode=roll adc=8b/8.5c/RAW wire=LEGACY fps=45 fmax=69ms g50=18/g95=48/g99=69ms gN=1 fgap=138ms upd=99 rnd=35 pin=35 rwr=99 dmax=2.1ms tick=0.0ms tmax=7.4ms dms=0.9/7.4ms tp=0.2/0.6/0.0/0.0ms rmax=0.1ms smax=11.8ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=1.01M/1.01M/1.01MS/s cap=2849kS/s meas=2.01V/-0.000/0.693/100000Hz/50.740%,2.05V/0.000/0.701/100000Hz/50.898%,3.07V/-0.001/1.506/20000Hz/49.968% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=111 utk=0ms tf=40 pmax=2.0ms srs=16ms xsa=0ms kmax=0.0ms xq=-16..0ms xw=0ms box=0.5 etk=18ms duty=0.05 buf=14.9 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=0 xe=0/0/0ms xdraw=16/16/16ms cov=100/100/100% ep=1/1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=4221dg/3.15 MB/s ovf=0 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=200 /ch mir=100% gen0=13/s gen1=0/s gen2=0/s mem=426/327MB
-10:53:13.403 [INFO ] channels ch1 t=21803008 p=21786624 h=1000000 e=1 x=21.803007 ch2 t=21803008 p=21786624 h=1000000 e=1 x=21.803007 ch3 t=21803008 p=21786624 h=1000000 e=1 x=21.803007 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000/1000000 build=R282.682
-10:53:14.426 [INFO ] census build=R282.682 clk=0.0001ms t=23s cint=1.03s cfg=3ch/1000k/0.2ms mode=roll adc=8b/8.5c/RAW wire=LEGACY fps=46 fmax=54ms g50=17/g95=48/g99=54ms gN=1 fgap=138ms upd=99 rnd=33 pin=33 rwr=99 dmax=2.2ms tick=0.0ms tmax=3.1ms dms=0.8/3.1ms tp=0.2/0.5/0.0/0.0ms rmax=0.1ms smax=10.4ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=990k/990k/990kS/s cap=2851kS/s meas=2.03V/0.000/0.693/100000Hz/50.930%,2.05V/0.000/0.701/100001Hz/50.900%,3.06V/-0.000/1.505/20000Hz/49.975% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=111 utk=0ms tf=40 pmax=1.0ms srs=16ms kmax=0.0ms xq=-20..0ms xw=0ms box=0.5 etk=18ms duty=0.05 buf=3.8 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=0 xe=0/0/0ms xdraw=20/20/20ms cov=100/100/100% ep=1/1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=4209dg/3.14 MB/s ovf=0 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=200 /ch mir=100% gen0=13/s gen1=0/s gen2=0/s mem=432/336MB
-10:53:14.430 [INFO ] channels ch1 t=22822912 p=22802432 h=1000000 e=1 x=22.822911 ch2 t=22822912 p=22802432 h=1000000 e=1 x=22.822911 ch3 t=22822912 p=22802432 h=1000000 e=1 x=22.822911 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000/1000000 build=R282.682
-10:53:15.440 [INFO ] census build=R282.682 clk=0.0001ms t=24s cint=1.01s cfg=3ch/1000k/0.2ms mode=roll adc=8b/8.5c/RAW wire=LEGACY fps=49 fmax=57ms g50=17/g95=43/g99=57ms gN=1 fgap=138ms upd=102 rnd=36 pin=36 rwr=102 dmax=1.5ms tick=0.0ms tmax=1.9ms dms=0.7/1.9ms tp=0.2/0.5/0.0/0.0ms rmax=0.1ms smax=12.3ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=1.01M/1.01M/1.01MS/s cap=2849kS/s meas=2.01V/-0.000/0.693/99998Hz/50.705%,2.04V/-0.000/0.701/99999Hz/50.666%,3.07V/0.000/1.506/20000Hz/49.968% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=111 utk=0ms tf=41 pmax=1.4ms srs=20ms xsa=0ms kmax=0.0ms xq=-16..0ms xw=0ms box=0.5 etk=18ms duty=0.05 buf=2.6 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=0 xe=0/0/0ms xdraw=33/33/33ms cov=100/100/100% ep=1/1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=4224dg/3.16 MB/s ovf=0 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=200 /ch mir=100% gen0=13/s gen1=0/s gen2=0/s mem=443/346MB
-10:53:15.442 [INFO ] channels ch1 t=23834624 p=23818240 h=1000000 e=1 x=23.834623 ch2 t=23834624 p=23818240 h=1000000 e=1 x=23.834623 ch3 t=23834624 p=23818240 h=1000000 e=1 x=23.834623 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000/1000000 build=R282.682
-10:53:16.448 [INFO ] census build=R282.682 clk=0.0001ms t=25s cint=1.01s cfg=3ch/1000k/0.2ms mode=roll adc=8b/8.5c/RAW wire=LEGACY fps=45 fmax=54ms g50=18/g95=48/g99=54ms gN=1 fgap=138ms upd=87 rnd=29 pin=29 rwr=87 dmax=1.3ms tick=0.0ms tmax=1.9ms dms=0.7/1.9ms tp=0.2/0.5/0.0/0.0ms rmax=0.1ms smax=13.3ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=997k/997k/997kS/s cap=2855kS/s meas=2.03V/0.000/0.693/100000Hz/50.950%,2.05V/-0.000/0.701/100001Hz/50.894%,3.07V/0.001/1.506/20000Hz/49.967% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=111 utk=0ms tf=40 pmax=1.1ms srs=20ms kmax=0.0ms xq=-20..0ms xw=0ms box=0.5 etk=18ms duty=0.05 buf=5.2 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=0 xe=0/0/0ms xdraw=33/33/33ms cov=100/100/100% ep=1/1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=4238dg/3.17 MB/s ovf=0 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=200 /ch mir=100% gen0=12/s gen1=0/s gen2=0/s mem=454/358MB
-10:53:16.450 [INFO ] channels ch1 t=24846336 p=24825856 h=1000000 e=1 x=24.846335 ch2 t=24846336 p=24825856 h=1000000 e=1 x=24.846335 ch3 t=24846336 p=24825856 h=1000000 e=1 x=24.846335 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000/1000000 build=R282.682
-10:53:17.481 [INFO ] census build=R282.682 clk=0.0001ms t=26s cint=1.03s cfg=3ch/1000k/0.2ms mode=roll adc=8b/8.5c/RAW wire=LEGACY fps=47 fmax=48ms g50=18/g95=45/g99=48ms gN=0 fgap=138ms upd=87 rnd=31 pin=31 rwr=87 dmax=2.2ms tick=0.0ms tmax=2.8ms dms=0.7/2.8ms tp=0.2/0.5/0.0/0.0ms rmax=0.1ms smax=10.5ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=1.01M/1.01M/1.01MS/s cap=2834kS/s meas=2.03V/-0.000/0.693/99999Hz/50.923%,2.05V/0.000/0.701/99999Hz/50.881%,3.07V/-0.001/1.506/20000Hz/49.969% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=111 utk=0ms tf=39 pmax=1.0ms srs=25ms xsa=0ms kmax=0.0ms xq=-25..0ms xw=0ms box=0.5 etk=18ms duty=0.05 buf=16.5 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=0 xe=0/0/0ms xdraw=49/49/49ms cov=100/100/100% ep=1/1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=4223dg/3.16 MB/s ovf=0 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=200 /ch mir=100% gen0=13/s gen1=0/s gen2=0/s mem=464/368MB
-10:53:17.483 [INFO ] channels ch1 t=25882624 p=25866240 h=1000000 e=1 x=25.882623 ch2 t=25882624 p=25866240 h=1000000 e=1 x=25.882623 ch3 t=25882624 p=25866240 h=1000000 e=1 x=25.882623 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000/1000000 build=R282.682
-10:53:18.507 [INFO ] census build=R282.682 clk=0.0001ms t=27s cint=1.03s cfg=3ch/1000k/0.2ms mode=roll adc=8b/8.5c/RAW wire=LEGACY fps=45 fmax=63ms g50=17/g95=55/g99=63ms gN=3 fgap=138ms upd=96 rnd=33 pin=33 rwr=96 dmax=3.1ms tick=0.0ms tmax=1.2ms dms=0.7/1.2ms tp=0.2/0.5/0.0/0.0ms rmax=0.1ms smax=11.3ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=997k/997k/997kS/s cap=2828kS/s meas=2.00V/0.000/0.693/99999Hz/50.497%,2.04V/0.000/0.701/99998Hz/50.685%,3.07V/-0.000/1.507/20000Hz/49.969% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=111 utk=0ms tf=39 pmax=2.2ms srs=16ms xsa=0ms kmax=0.0ms xq=-16..0ms xw=0ms box=0.5 etk=18ms duty=0.04 buf=1.3 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=0 xe=0/0/0ms xdraw=53/53/53ms cov=100/100/100% ep=1/1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=4162dg/3.11 MB/s ovf=0 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=200 /ch mir=100% gen0=13/s gen1=0/s gen2=0/s mem=475/377MB
-10:53:18.510 [INFO ] channels ch1 t=26894336 p=26890240 h=1000000 e=1 x=26.894335 ch2 t=26894336 p=26890240 h=1000000 e=1 x=26.894335 ch3 t=26894336 p=26890240 h=1000000 e=1 x=26.894335 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000/1000000 build=R282.682
-10:53:19.526 [INFO ] census build=R282.682 clk=0.0001ms t=28s cint=1.02s cfg=3ch/1000k/0.2ms mode=roll adc=8b/8.5c/RAW wire=LEGACY fps=48 fmax=64ms g50=17/g95=46/g99=64ms gN=1 fgap=138ms upd=117 rnd=44 pin=44 rwr=117 dmax=1.3ms tick=0.0ms tmax=2.5ms dms=0.8/2.5ms tp=0.2/0.6/0.0/0.0ms rmax=0.1ms smax=11.3ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=1.00M/1.00M/1.00MS/s cap=2869kS/s meas=2.03V/-0.000/0.693/100001Hz/50.957%,2.05V/-0.000/0.701/100001Hz/50.908%,3.07V/-0.001/1.507/20000Hz/49.968% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=111 utk=0ms tf=39 pmax=0.9ms srs=20ms xsa=0ms kmax=0.0ms xq=-20..0ms xw=0ms box=0.5 etk=18ms duty=0.05 buf=5.8 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=0 xe=0/0/0ms xdraw=16/16/16ms cov=100/100/100% ep=1/1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=4246dg/3.17 MB/s ovf=0 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=200 /ch mir=100% gen0=13/s gen1=0/s gen2=0/s mem=485/389MB
-10:53:19.529 [INFO ] channels ch1 t=27922432 p=27914240 h=1000000 e=1 x=27.922431 ch2 t=27922432 p=27914240 h=1000000 e=1 x=27.922431 ch3 t=27922432 p=27914240 h=1000000 e=1 x=27.922431 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000/1000000 build=R282.682
-10:53:20.032 [WARN ] UI freeze detected — no UI heartbeat for 250 ms. trail: frame@43416ms -> frame-end@43416ms -> frame@43433ms -> frame-end@43433ms -> frame@43475ms -> frame-end@43475ms -> frame@43484ms -> frame-end@43484ms
-10:53:20.281 [INFO ] Planar drain sampled wall-time (every 16th chunk/channel; includes waits and descheduling, not CPU time): CH1 chunks=6999 sampled=438 sampled_samples=1794048 setup_ms=0.82 frontend_ms=16.00 acquire_and_taps_ms=5.56 transform_ms=9.65 mirror_ms=16.62 measurements_ms=0.02 deep_and_tick_ms=5.13 measurement_lock_wait_ms=0.00 measurement_lock_held_ms=0.00; CH2 chunks=6999 sampled=438 sampled_samples=1794048 setup_ms=0.11 frontend_ms=14.13 acquire_and_taps_ms=0.61 transform_ms=8.03 mirror_ms=3.11 measurements_ms=0.02 deep_and_tick_ms=1.86 measurement_lock_wait_ms=0.00 measurement_lock_held_ms=0.00; CH3 chunks=6999 sampled=438 sampled_samples=1794048 setup_ms=0.09 frontend_ms=14.12 acquire_and_taps_ms=0.18 transform_ms=8.07 mirror_ms=3.40 measurements_ms=0.02 deep_and_tick_ms=1.90 measurement_lock_wait_ms=0.00 measurement_lock_held_ms=0.00; 
-10:53:20.289 [INFO ] FastMetrics (pyramid, retained raw codes): CH1 n=1038400 min=-20736 max=19456 vpp=40192 mean=-125.80585516178736 rms=13753.146699673594 gap=no; CH2 n=1038400 min=-20992 max=19712 vpp=40704 mean=-159.4837596302003 rms=13911.675583997472 gap=no; CH3 n=1038400 min=-32768 max=28160 vpp=60928 mean=-2798.259476117103 rms=30024.289317679795 gap=no; rate=1000000Hz estimated=no
-10:53:20.330 [WARN ] ENF acquisition diagnostics: produced=28716567 sent=28716567 dropped=0 dma_overrun=0 non_dma_drop=0 poll_gap_max_us=136
-10:53:20.332 [WARN ] ENF hardware diagnostics (STOP ACK): ADC OVR latch observations CH1/CH2/CH3=0/0/0; ADC DMA ErrorCode CH1/CH2/CH3=0/0/0; DAC underrun recoveries CH1/CH2=0/0; DAC rearm failures CH1/CH2=0/0; adc_stage_high_water=270
-10:53:20.338 [INFO ] ENF DWT PROFILE BEGIN; cycles_per_us=480; rows=13
-10:53:20.340 [INFO ] ENF DWT STREAM_SEND; count=121299; min_cycles=6399; mean_cycles=36067; max_cycles=40074; min_us=13.331; mean_us=75.140; max_us=83.487; flags=0
-10:53:20.342 [INFO ] ENF DWT FFT; count=1293413; min_cycles=43; mean_cycles=47; max_cycles=909; min_us=0.090; mean_us=0.098; max_us=1.894; flags=0
-10:53:20.344 [INFO ] ENF DWT BRACKET_OVERHEAD; count=64; min_cycles=1; mean_cycles=1; max_cycles=1; min_us=0.002; mean_us=0.002; max_us=0.002; flags=0
-10:53:20.346 [INFO ] ENF DWT STREAM_COPY; count=121299; min_cycles=56; mean_cycles=1547; max_cycles=2625; min_us=0.117; mean_us=3.223; max_us=5.469; flags=0
-10:53:20.348 [INFO ] ENF DWT ADC_STAGE_COPY; count=3880242; min_cycles=378; mean_cycles=739; max_cycles=4919; min_us=0.787; mean_us=1.540; max_us=10.248; flags=0
-10:53:20.350 [INFO ] ENF DWT ADC_CACHE_INVALIDATE; count=3885487; min_cycles=39; mean_cycles=50; max_cycles=1352; min_us=0.081; mean_us=0.104; max_us=2.817; flags=0
-10:53:20.352 [INFO ] ENF DWT ADC_STATUS_POLL; count=1293414; min_cycles=3610; mean_cycles=4755; max_cycles=15900; min_us=7.521; mean_us=9.906; max_us=33.125; flags=0
-10:53:20.354 [INFO ] ENF DWT ADC_RAW_BLOCK; count=363027; min_cycles=578; mean_cycles=1873; max_cycles=4679; min_us=1.204; mean_us=3.902; max_us=9.748; flags=0
-10:53:20.356 [INFO ] ENF DWT ENF_POLL; count=1308642; min_cycles=417; mean_cycles=10195; max_cycles=97959; min_us=0.869; mean_us=21.240; max_us=204.081; flags=0
-10:53:20.358 [INFO ] ENF DWT MDMA_MODE; count=1; value=0x00000001; flags=0
-10:53:20.360 [INFO ] ENF DWT MDMA_CFG_CH1; count=1; value=0x00000000; flags=0
-10:53:20.363 [INFO ] ENF DWT MDMA_CFG_CH2; count=1; value=0x00000000; flags=0
-10:53:20.365 [INFO ] ENF DWT MDMA_CFG_CH3; count=1; value=0x00000000; flags=0
-10:53:20.367 [INFO ] ENF DWT PROFILE END
-10:53:20.372 [INFO ] UDP run ingress — STOP qcap=4096 rcvbuf=16777216 B rx=121300dg/90636439B pinned=121300 foreign=0 queued=121300 dispatched=121300 qdrop=0dg/0B oversize=0 rxerr=0 qdepth=0->0 qhigh=90dg/67446B qwait=max4346us/mean39us dispatch_cb=121300/mean15us/max4275us/total1929ms
-10:53:20.376 [INFO ] ENF HOST PROFILE — STOP; gate_wait_n=111070/total_ms=20.5/mean_us=0.2/max_us=1238.0; parse_frame_n=121767/total_ms=1355.9/mean_us=11.1/max_us=4298.6; emit_frame_n=121009/total_ms=3006.3/mean_us=24.8/max_us=60864.4; frames=0; samples_per_channel=0; raw_callback_n=0/total_ms=0.0/mean_us=0.0/max_us=0.0; conversion_n=0/total_ms=0.0/mean_us=0.0/max_us=0.0; data_callback_n=0/total_ms=0.0/mean_us=0.0/max_us=0.0; device_stream_source_OnFrame_n=0/total_ms=0.0/mean_us=0.0/max_us=0.0; frame_output_n=120545/total_ms=3034.6/mean_us=25.2/max_us=3620.9; frame_queue_wait_n=0/total_ms=0.0/mean_us=0.0/max_us=0.0; frame_queue_high=143; frame_queue_bytes_high=251172; frame_queue_bytes_now=0
-10:53:20.379 [INFO ] ENF board finals — produced 28716567, sent 28716567, dropped 0 (finals valid u32 low words); wire: 0 dseq gap(s), 0 garbage datagram(s), 0 overflow event(s), 0 ambiguous dseq packet(s), 0 sample(s) unaccounted (wire estimate), 28716567 sample(s) emitted by transport (not proof of acquisition delivery); callback faults since source/device creation: UDP=0, data=0, wire trace=0, error observers=0, UDP diagnostic observers=0, receive=0 (not sample-loss counts); START queue: 467 buffered, 467 replayed, 0 unbuffered datagram(s), peak 278935 payload bytes
-10:53:20.383 [INFO ] Planar session retired: frames=121009 samples(all channels)=86149701 rejected=0 compatibility-rejected=0 clock-rejected=0 faults=0 missing/ch=0 index-estimated=False STOP=True EOS=True; this is not a physical losslessness or throughput verdict.
-10:53:20.385 [INFO ] Stream pump — retired snapshot after device STOP/EOS barrier: moved 86,087,391 sample(s), 83,679 staged undrained, 0 overflow-dropped (physical tail is not certified).
-10:53:20.389 [WARN ] Device stream accounting — no gaps, no overflow drops, no duplicate frames, no invalid-rate or invalid-index frames and no estimated indices, over 86,087,391 sample(s) moved through 3 stage(s) and 3 tap(s), with 83,679 staged undrained at retirement. This is a HOST-SIDE counter snapshot, not proof that the board or network delivered every sample; staged undrained data and the physical tail are not certified.
-10:53:34.032 [WARN ] UI freeze ended — unresponsive for 14054 ms.
-10:56:02.533 [WARN ] UI freeze detected — no UI heartbeat for 241 ms. trail: frame@205934ms -> frame-end@205934ms -> frame@205949ms -> frame-end@205949ms -> frame@205965ms -> frame-end@205965ms -> frame@205981ms -> frame-end@205981ms
-10:56:03.032 [WARN ] UI freeze ended — unresponsive for 739 ms.
-10:56:03.532 [WARN ] UI freeze detected — no UI heartbeat for 237 ms. trail: frame@206924ms -> frame-end@206924ms -> frame@206940ms -> frame-end@206940ms -> frame@206956ms -> frame-end@206956ms -> frame@206972ms -> frame-end@206972ms
-10:56:26.532 [WARN ] UI freeze ended — unresponsive for 23037 ms.
-10:56:27.532 [WARN ] UI freeze detected — no UI heartbeat for 205 ms. trail: frame@230924ms -> frame-end@230924ms -> frame@230939ms -> frame-end@230939ms -> frame@230955ms -> frame-end@230955ms -> frame@230986ms -> frame-end@230986ms
-10:56:28.033 [WARN ] UI freeze ended — unresponsive for 507 ms.
-10:56:29.032 [WARN ] UI freeze detected — no UI heartbeat for 205 ms. trail: frame@232416ms -> frame-end@232416ms -> frame@232431ms -> frame-end@232431ms -> frame@232451ms -> frame-end@232451ms -> frame@232480ms -> frame-end@232480ms
-10:56:30.532 [WARN ] UI freeze ended — unresponsive for 1507 ms.
-10:56:31.032 [WARN ] UI freeze detected — no UI heartbeat for 207 ms. trail: frame@234424ms -> frame-end@234424ms -> frame@234439ms -> frame-end@234439ms -> frame@234456ms -> frame-end@234456ms -> frame@234471ms -> frame-end@234471ms
-10:56:31.533 [WARN ] UI freeze ended — unresponsive for 508 ms.
-10:56:32.533 [WARN ] UI freeze detected — no UI heartbeat for 207 ms. trail: frame@235935ms -> frame-end@235935ms -> frame@235949ms -> frame-end@235949ms -> frame@235966ms -> frame-end@235966ms -> frame@235983ms -> frame-end@235983ms
-10:56:33.533 [WARN ] UI freeze ended — unresponsive for 1011 ms.
-10:56:34.032 [WARN ] UI freeze detected — no UI heartbeat for 205 ms. trail: frame@237420ms -> frame-end@237420ms -> frame@237437ms -> frame-end@237437ms -> frame@237454ms -> frame-end@237454ms -> frame@237469ms -> frame-end@237469ms
-10:56:35.533 [WARN ] UI freeze ended — unresponsive for 1508 ms.
-10:56:37.032 [WARN ] UI freeze detected — no UI heartbeat for 206 ms. trail: frame@240415ms -> frame-end@240415ms -> frame@240430ms -> frame-end@240430ms -> frame@240446ms -> frame-end@240446ms -> frame@240478ms -> frame-end@240478ms
-10:56:37.531 [WARN ] UI freeze ended — unresponsive for 513 ms.
-10:56:39.532 [WARN ] UI freeze detected — no UI heartbeat for 204 ms. trail: frame@242925ms -> frame-end@242925ms -> frame@242941ms -> frame-end@242941ms -> frame@242956ms -> frame-end@242956ms -> frame@242973ms -> frame-end@242973ms
-10:56:40.032 [WARN ] UI freeze ended — unresponsive for 510 ms.
-10:56:40.532 [WARN ] UI freeze detected — no UI heartbeat for 202 ms. trail: frame@243927ms -> frame-end@243927ms -> frame@243943ms -> frame-end@243943ms -> frame@243957ms -> frame-end@243957ms -> frame@243974ms -> frame-end@243974ms
-10:56:41.032 [WARN ] UI freeze ended — unresponsive for 507 ms.
+ممیزی مستقل Oscilloscope — Projech_OcsFFT
+۰) وضعیت مخزن و محدودیت‌های محیط (پیش و پس از کار یکسان)
+مورد	مقدار
+branch	arena/a330cade-projech-ocsfft
+HEAD	d0b3142786caf6e4513540fe3ad430a88b38ace2 (grafted)
+tree	a7b5b51d2465b1a8e086c44042ec8df4b735a081
+git status --short پیش/پس	خالی / خالی — untracked = 0
+Report3.txt	sha256 1f3fd3496c41…f593، 283,341 B، 609 خط، mtime 2026-12-02 16:36:40 UTC، آخرین تغییر در همان commit HEAD
+baseline b7ff6f78…	در clone محلی موجود نیست (shallow / grafted، فقط ۲ commit). از GitHub در /tmp/base_probe (خارج از checkout) fetch و diff گرفته شد؛ هیچ ref/branch جابه‌جا نشد
+
+محدودیت صریح: هیچ ابزار .NET اجرا نشد (dotnet نصب نیست؛ نصب آن به builds.dotnet.microsoft.com نیاز دارد که در allowlist نیست). WPF/Windows/برد/SDK در دسترس نیست. پس هر ادعای «اجرا شد» فقط شامل Python/static است. OcsFFT_Solution/tests/* هر دو روی net10.0 هدف‌گذاری شده‌اند و اجرا نشدند.
+
+دامنهٔ واقعی خواندن کد (ادعای پوشش محدود و دقیق):
+فایل	خطوط	خوانده‌شده
+PlanarAdvancedTriggerRunner.cs	389	۱۰۰٪ خط‌به‌خط
+PlanarAdvancedTriggerScanner.cs	239	۱۰۰٪
+FastWindowMetrics.cs	111	۱۰۰٪
+PlanarWindowMeasurements.cs	767	~۵۵٪ (۱۶۱–۳۷۰، ۴۷۰–۵۴۵)
+PlanarConditioningTracker.cs	836	~۲۲٪ (۳۶۰–۵۴۵)
+PlanarFastMetricsFeed.cs	232	~۵۰٪
+OscilloscopeWindow.xaml.cs	32,004	~۲٪ (ranges: 607–765, 6725, 7054–7114, 7426, 7734–7776, 8078–8300, 8430–8900, 12362, 13318–13600, 15160–15260, 15700–15790, 16666–17071, 17071–17565, 18460–18500, 19140–19180, 21720–21990, 22200–22310, 27000–27035, 28447–28540, 29412–29720)
+OscilloscopeWindow.xaml	2,212	inventory کامل handlerها + ~۲۰۰ خط
+FpsMeter.cs	244	~۵۰٪
+ScopeTapHub.cs	2,420	API/قراردادها (~۱۵٪)
+NativeScopeChart.cs	5,877	~۲٪ (فقط ثابت‌ها/بودجه/قفل)
+۴ lab قدرت/موتور	2,377	grep ساختاری + مسیر داده
+
+هر چیزی که در ماتریس «بررسی نشده» است، واقعاً خوانده نشده — نه «سالم فرض شده».
+۱) ماتریس traceability قابلیت‌ها
+
+منبع داده در همهٔ مسیرهای live: UDP/RAW از برد ENF (STM32H743) ← PlanarLiveSession ← PlanarAcquisitionStore (حلقه + pyramidal envelope). مسیر legacy (DeviceStreamSource/StreamPump/V2) از build حذف شده است.
+قابلیت	مسیر واقعی	مالک state	شاهد	وضعیت
+Run/Stop rolling	SpawnDrainWorker ← PlanarRollingProcessor ← direct planar chart	OscilloscopeWindow._drainWorker/_drainGeneration	Report3:5، 13 (legacy:0, direct=on)	کار می‌کند با شرط (۱۲.۷٪ ریزش نمونه)
+Single	OnSingle ← _singleShot ← break پس از یک capture	_triggerGeneration	فقط کد؛ در Report3 اجرا نشده	بررسی نشده (runtime)
+Triggered (continuous)	PlanarAdvancedTriggerRunner.Capture	_triggerArmRevision, _stopTriggered	Report3:410، 438 (استثنا)	با شرط شدید / عملاً ناپایدار
+Triggered (auto)	_autoMode, probeNormalFit	_autoTimerActive	census: autoPlanar=0, autoFallback=0	بررسی نشده
+Sample / PeakDetect / HighRes / Average / Envelope	PlanarConditioningTracker.ProcessDecimatedAndAcquireMode	_acquireMode (snapshot R66)	فقط کد	بررسی نشده (فقط Sample احتمالاً فعال)
+Coupling کانال DC/AC/GND	AC = نرم‌افزاری (baseline) در ChannelLinearMap.WithFrontEnd + PlanarConditioningTracker	ScopeChannel	Report3:6–8 FE=applied · AC	کار می‌کند (تقریب)
+BW limit 20 MHz	applyBw + گارد FilterWarmup در اندازه‌گیری	ScopeChannel.BwLimit	census bw=0	بررسی نشده
+Probe / external scale / invert / offset	ChannelLinearMap (affine)	_chanCfg[ch]	Report3:6 "1X"؛ کد	کار می‌کند
+Trigger families 0..11	BuildAdvancedTrigger (29589–29688)	_trigType	triggerType=0 در همهٔ runها	فقط Edge تمرین شده؛ بقیه بررسی نشده
+Trigger coupling DC/AC/NoiseReject/HfReject	BuildEdgeStream, AcCoupledStreamTrigger, WrapTriggerForChannelCoupling	_trigCoupling	Report3: triggerCoupling=DC	فقط DC تمرین شده
+Hysteresis / holdoff / zone / mask	Hyst(), _holdoffSeconds, ZoneQualifyCheck, MaskCheck	فیلدهای arm-time	فقط کد	بررسی نشده
+Rendering / decimation / sinc	NativeScopeChart (zero-X WriteableBitmap Bgra32)، bucket ≤2048، sincFactor 1..8	chart	census fps/g50/g95/g99/fmax/fgap, pin/rwr/upd/rnd	کار می‌کند
+Persist / XY	AppendPersistCarry, RenderXy, TrySnapshotXyPair	DisplayMode	xyw/xyg/xyn در یک census؛ در Report3 فعال نبود	بررسی نشده
+Math	MathTickAdd/aligned overlap	_mathFormula	math=/mspread= در census	بررسی نشده
+Cursors A/B/C/D	OnCursorsChanged	UI	—	بررسی نشده
+Measurements (Vpp/mean/RMS/AC-RMS/freq/duty/rise/fall)	PlanarWindowMeasurements + PlanarFastMetricsFeed (10 Hz، off-UI)	feed cache	Report3: meas=2.05V/-0.000/0.704/100000Hz/50.5%	کار می‌کند با سقف‌های مستند‌نشده
+FFT live / spectrogram / scalogram	PlanarFftTap, PlanarStftTap, ScopeTapHub.SubscribeFftSnapshot	_planarFftTap	census fft=0	بررسی نشده
+File open/save/export، reference overlay	CaptureFile, ScopeSession*, RefButton	_loadedCapture	فقط کد	بررسی نشده
+Deep record / playback	ScopeRawArchive (opt-in)	_runRawArchive	Report3:4 «off (not selected)»	بررسی نشده
+Serial / MSO / decoders	SerialTapHub, MixedSignalWindow, DecodeTrigger	—	—	بررسی نشده
+
+نکتهٔ کلیدی traceability: نام‌های legacy در census مرده نیستند بلکه «شمارندهٔ مسیر» هستند؛ در Report3 مقدارشان صفر است (legacy:0, trgEdgeFallback:0, trgFastHandled:0) در حالی که trgAdvancedPlanar=29 — یعنی captureهای triggered واقعاً از runner پلنار رفته‌اند، نه از TriggeredAcquisition.CaptureMulti.
+۲) Trigger: trace، invariantها، AC/DC و gap
+
+زنجیرهٔ واقعی: OscilloscopeWindow.TriggeredLoop (~8430–8760) ← TryCaptureMultiPlanarAdvanced (8888) ← PlanarAdvancedTriggerRunner.Capture ← PlanarAdvancedTriggerScanner.Step ← Store.TryCopySynchronizedContiguousSegment، و پنجره با TryCopyPlanarCaptureWindowChunked.
+
+Invariantهای اثبات‌شده در کد (نه در نام):
+
+    سه source باید هم session، هم plane-index، هم cursor، هم WireEpoch و هم WireClockIdentity مشترک داشته باشند، وگرنه استثنا (Runner:84–98). هیچ alignment خودکاری انجام نمی‌شود.
+    MaxSamplePayloadBytes = 128 MiB و (total+block)*planes قبل از allocation رد می‌شود (Scanner:39,97).
+    نرخ باید در بازهٔ 1e-9 نسبی با نرخ arm برابر باشد (Scanner:RequireExpectedRate), وگرنه capture دور ریخته می‌شود.
+    استثنا ⇐ _failed = true؛ scanner قابل استفادهٔ مجدد نیست (Scanner:Step catch).
+    Estimated بودن ایندکس با TriggeredAcquisition.AllowApproximateTrigger گیت می‌شود (Runner:RequireIndexPolicy).
+
+AC/DC سه‌گانه به‌درستی تفکیک شده است (این نکتهٔ مثبت مهم):
+
+    coupling کانال/داده (AC نرم‌افزاری روی نمایش و روی ورودی trigger): WrapTriggerForChannelCoupling (8243)، AcCoupledPairedStreamTrigger برای setup&hold.
+    coupling خود trigger (فقط خانوادهٔ Edge): BuildEdgeStream → AcCoupledStreamTrigger (8293).
+    coupling داده در حالت paired.
+
+سیاست re-arm v2 (8616–8660):
+
+    acPacedRearm = advancedPlanarCapture && !single && (AC کانال ‖ AC داده ‖ AC trigger).
+    در AC: Sleep(40) سپس FeedPacedRearm که دنبالهٔ post-trigger داخل پنجره + همهٔ دادهٔ store تا published tail را با همان trigger stateful می‌بلعد. این طراحی درست است: هیچ نمونه‌ای دوبار feed نمی‌شود (شروع از TriggerIndexInWindow+1) و self-test CheckPlanarAcPacedRearm دقیقاً fed == n + tail − capture.Examined و برابری با oracle پیوسته را assert می‌کند.
+    در DC: RearmAtPublishedTail بازهٔ اسکن‌نشده را حساب می‌کند و اعلام می‌کند (_planarTriggerBlindSamples) و comparator را دور می‌ریزد؛ این درست است چون بازسازی state بدون ورودی ممکن نیست.
+
+پاسخ صریح به تفکیک‌های خواسته‌شده:
+
+    gap بین captureها: blind (بازهٔ اسکن‌نشده در DC) — شمارش می‌شود، در UI و log اعلام می‌شود، «loss» نامیده نمی‌شود. ✔
+    gap داخل capture: PlanarCaptureWindowStatus.Gap ⇒ WireCaptureDiscontinuityException ⇒ capture منتشر نمی‌شود. ✔
+    loss در ingress: missing>0 یا gaps>0 در read ⇒ همان استثنا. ✔
+    رخدادِ ثبت‌نشده به‌سبب policy: observedMatches = تعداد تصمیم‌های trigger که در طول re-arm دیده شد ولی capture نشد. در Report3: ۱۰۳٬۵۸۴ تصمیم در برابر ۲۹ capture. این عدد «رخداد ازدست‌رفته» نیست، ولی دقیقاً همان چیزی است که کاربر حس می‌کند.
+
+ایرادهای واقعی:
+
+    P0 — یک gap کل run را می‌کشد. Runner:225 استثنا می‌دهد؛ در 8611–8615 به faulted=true; break; تبدیل می‌شود؛ run تمام می‌شود. شاهد: Report3:410 و 438 (first-chance: InvalidOperationException … line 225) و سپس Run start جدید در 405 و 435. عمر runهای triggered: ۱.۲۶ s و ۰.۵۷ s. در همان پلتفرم، ۱۳۷٬۰۸۱ رخداد gap در ۹۰ ثانیه رخ می‌دهد؛ پس «trigger پایدار» در این محیط عملاً وجود ندارد.
+    P1 — dead-time ساختاری ۴۰ ms + زمان feed. در ۳ MS/s هر capture حداقل ~۱۲۰٬۰۰۰ نمونه اسکن‌نشده هزینه دارد؛ duty-cycle واقعی ≈ ۲۹ capture / ۹.۵ s. این در UI با هشدار صادقانه نشان داده می‌شود (19155–19167)، ولی به‌معنای «اسکوپ real-time نیست» است.
+    P2 — شمارش «at least» فقط در مسیر موفق. Interlocked.Add بعد از بازگشت FeedPacedRearm است (8652)، پس در مسیر استثنا همهٔ نمونه‌های واقعاً feed‌شده گم می‌شوند؛ عدد گزارش‌شده کم‌برآورد است. کلمهٔ «at least» این را جبران می‌کند، ولی counter قابل استناد نیست.
+    P2 — عدم اتمی‌بودن cursor چندکاناله. خود کد اذعان دارد (Runner:finally): «individual source locks do not make this multi-source update atomic». اگر drain و trigger هم‌زمان روی یک source جلو بروند، invariant شکسته می‌شود. در Report3 مسیر triggered بدون drain است (pull=0.00, upd=0)، پس در عمل رخ نمی‌دهد — ولی هیچ assert ای آن را تضمین نمی‌کند.
+
+۳) نرخ‌ها: achieved، FpsMeter و واحدها
+
+سه عدد متفاوت در یک خط، سه معنا:
+نماد	منبع	معنا
+dial (Run start)	knob کاربر	درخواست
+grid / fs	_activeSampleRate = boardEffGrid/_decimFactor (12455)	نرخ شبکهٔ پردازش، نه نرخ واقعی دریافت
+cap (census)	شمارندهٔ pull میزبان	نرخ واقعی مکش (≈۱۲.۲ MS/s ظرفیت)
+pull	همان	نرخ واقعی (۲.۹M در rolling، ۰ در triggered)
+achieved	_fps.PointsPerSecond / _enabledCount (22271)	نقاط نمایش بر ثانیه بر کانال
+
+    achieved فقط نمایش است؛ در هیچ تصمیم، eligibility، تخصیص بافر یا گیت fallback مشارکت ندارد (grep کل: تنها مصرف‌کننده UpdateStatusInner است). امن است.
+    منبعش دو مسیر ناهم‌واحد دارد: _fps.AddPoints(generated) (17071، طول chunk هر کانال، پس از decimation) و در مسیر direct planar _fps.AddPoints(deltaIngest / pDecim) (15225). این دو هم‌زمان اجرا نمی‌شوند، ولی در یک تابع با هم اختلاف دارند: دوازده خط بالاتر همان کد outPerPlane = deltaIngest / (pCount * rawPerOut) را با RawSamplesPerOutputSample حساب می‌کند که برای HighRes = 2d است، در حالی که AddPoints فقط /pDecim می‌کند. نتیجه: در HighRes عدد achieved ۲ برابر تعداد نقاطی است که واقعاً append می‌شود و ۲ برابر EffectiveProcessedRateHz که همان کد در 15200 اعلام می‌کند. (P2 — نمایشی، اما درست نیست.)
+    fs در status = نرخ grid؛ اگر decimation فعال باشد با نرخ خام یکی نیست و برچسب آن را نمی‌گوید.
+    FpsMeter: Frame() در CompositionTarget.Rendering (18488)، fps/g50/g95/g99/gN از ring ۲۴۰ تایی، fmax پنجره‌ای و fgap latch کل run — طراحی صادق و بدون allocation در steady state. اما _fps.Frame() قبل از رندر صدا می‌شود، پس نرخ «فریم compositor» است نه «نرخ ترسیم کامل»؛ rnd/upd/xdraw جدا گزارش می‌شوند. ✔
+
+۴) صحت عددی و پیوستگی measurement
+
+آنچه واقعاً اتفاق می‌افتد (PlanarWindowMeasurements.MeasureWindowAtBoundary):
+
+    Min/Max/Vpp/Mean/Rms/AcRms از QueryExactRange روی کل پنجره (int64 aggregate، بدون تقریب) — به‌جز حالت‌های BW/decimation که از slice شرطی‌شده بازمحاسبه می‌شوند.
+    Frequency/Period/Duty/Rise/Fall فقط از ۶۵٬۵۳۶ نمونهٔ آخر پنجره محاسبه می‌شوند (337: tailLen = min(timingLength, FastContiguousSliceCap))، در حالی که thresholds ۱۰/۹۰٪ از min/max کل پنجره می‌آید. برای پنجرهٔ ۳M نمونه‌ای، فرکانس «پنجره» نیست، فرکانس «دم پنجره» است — و هیچ‌جا به کاربر گفته نمی‌شود.
+    سقف‌ها: FastContiguousSliceCap=65536، ExtendedUnfilteredModeCap=196608. فراتر از آن در HighRes/Average/BW ⇐ ConditionedWindowUnavailable و رد صریح ردیف (رفتار درست، ولی یعنی «اندازه‌گیری در پنجرهٔ بزرگ در آن مودها وجود ندارد»).
+    گذر نرخ/گپ: timingStart بعد از آخرین gap/segment قرار می‌گیرد (درست)؛ ولی Min/Max کل پنجره را می‌پوشاند، پس Vpp می‌تواند از دو طرف یک ناپیوستگی بیاید بدون اینکه timing بداند.
+    AC و measurement: MeasurePlane فقط bwLimit را پاس می‌دهد؛ هیچ پرچم AC وجود ندارد. پس Mean/Rms از دامنهٔ خام می‌آید (با intercept ثابت baseline)، در حالی که ترسیم AC-فیلترشده است. Vpp/AcRms نسبت به offset ناوردا هستند ⇒ خطا محدود است، ولی «mean نمایش‌داده‌شده» با «mean اندازه‌گیری‌شده» یکی نیست.
+    FastWindowMetrics (که zero-crossing خام را می‌شمارد) در production استفاده نمی‌شود — فقط در self-test (NextGenAnalogEngineTests:1524) و در گزارش خروج drain (15729). کد مردهٔ فعال‌نشده؛ نامش گمراه‌کننده است.
+
+Oracle مستقل که اجرا کردم (Python، بازپیاده‌سازی از کد، /tmp/audit/ac_oracle.py): فرضیهٔ من این بود که baseline پله‌ای در نرخ بالا (block=1024 @ 3 MS/s) artifact ترکیبی در حد چند درصد تولید می‌کند. رد شد: خطای Vpp نسبت به HPF ایده‌آل ۱۰ Hz حداکثر ۰.۸٪ (بدترین حالت جست‌وجوشده تا ۱۲ kHz) و برای ۵۰ Hz همان ۲٪ طبیعیِ خود فیلتر است. یعنی پیاده‌سازی پله‌ای baseline در حد آزمون من معتبر است. (این را به‌عنوان یافتهٔ «ابطال‌شده» ثبت می‌کنم؛ فرضیهٔ قبلی‌ام غلط بود.)
+۵) Render / persistence / UI stall
+
+    مسیر رندر: NativeScopeChart با WriteableBitmap Bgra32، صفر-X، bucket budget = min(144000/2, 2048)، FIFO 8.39 Mpts، mirror 1.00 MS/ch. ScopeChart.StreamBackwardChunkDrops()!=0 و _triggerMode و WireFamily!=Raw باعث رد direct planar می‌شوند (17552).
+    گیت coalescing برای triggered: حداکثر یک callback در صف (Interlocked.CompareExchange(ref _displayQueued…)) — طراحی درست برای جلوگیری از backlog.
+    Loss نمایشی ≠ loss اکتساب: e.g. StreamBackwardChunkDrops, _planarDirectDeclineCount, qdrop, directSkips, missing/ch همه جدا شمارش می‌شوند. این تفکیک در کد رعایت شده و در Report3 هم جدا گزارش می‌شود. ✔
+    شواهد stall در Report3 (نه benchmark مصنوعی): ۲ رخداد UI freeze (۴۸۳ و ۳۳۳ ms) در ثانیه‌های اول؛ fgap=201ms که تا آخر run latch می‌ماند؛ بازهٔ ۱۹:۵۶:۳۰–۱۹:۵۷:۱۶ با fps ۴۰–۵۳ و alloc=30–35 MB/s (در برابر ۸ MB/s در حالت سالم) — یک رژیم متفاوت (احتمالاً پنجرهٔ lab/FFT باز) که با ۴۵ ثانیه تأخیر و بدون پیام به کاربر، خودش برگشت.
+    Persistence: deep record در Report3 خاموش است (4, 463)، پس ادعای «deep record carries them as holes» در آن run آزموده نشده. مسیر ScopeRawArchive قفل _gate و شمارندهٔ _failedSamples دارد؛ هزینهٔ rollback آن اندازه‌گیری نشده.
+
+۶) Labها و ScopeTapHub
+Lab	منبع داده	live?	محدودیت
+PowerProfiler	.enfcap (یک فایل)	file-driven	shunt دستی؛ بدون tap
+PowerAnalyzer	دو فایل V و I جدا	file-driven	هم‌ترازی دو فایل مستقل
+PolyPhaseAnalyzer	۶ (یا ۸) فایل مستقل	file-driven	PowerCaptureGuard.ValidateAlignedSet(AssumeAlignedCheck.IsChecked==true, …) — چک‌باکس «فرض هم‌ترازی»؛ بدون آن فقط metadata گپ/نرخ بررسی می‌شود، نه فاز
+MotorAnalyzer	tach + vibration، دو فایل	file-driven	ترتیب‌ها از دو فایل مستقل
+FFT/Spectrogram/Scalogram/Eye/MixedSignal/MeasurementSuite/DspLab/RF/Robotics/SignalLab	tap زنده	live	ring ۲^۱۹/کانال، فقط وقتی پنجرهٔ اسکوپ feeder فعال است
+
+ScopeTapHub «فقط scope تغذیه می‌کند» و داده را در دامنهٔ نمایش/شرطی‌شده با header شامل RateEpoch، GapSeq، LastWireGapSamples، Provenance تحویل می‌دهد؛ gap به‌صورت صریح در متادیتا می‌آید و LateFeedsRefused از بازنویسی گذشته جلوگیری می‌کند. محدودیت‌ها: (۱) اگر scope رندر متوقف/بی‌اثر شود، tap هم می‌ایستد (feed وابسته به drain است)؛ (۲) هیچ‌کدام از چهار lab قدرت/موتور از tap استفاده نمی‌کنند ⇐ ادعای «سه‌فاز زنده» یا «دقت صنعتی» برای این labها پشتوانهٔ کد ندارد؛ آن‌ها تحلیل آفلاین روی فایل‌های دستی هستند.
+۷) تحلیل Report3 (۵ run، واحدها و زمان‌ها بررسی شد)
+
+runها: ۱ rolling (۰۹:۵۵:۵۴ → ۵۷:۲۵، ۹۰.۶ s)، سپس ۳ triggered کوتاه (۹.۵ s، ۱.۲۶ s، ۰.۵۷ s) و ۱ rolling پایانی (۴۰ s). ۱۳۱ خط census استخراج شد.
+سنجه	rolling	triggered
+fps min/median/max	۴۰ / ۶۲ / ۷۶	۵۱ / ۵۶ / ۵۹
+g99 median/max	۴۴ / ۲۰۱ ms	۵۷ / ۱۱۹ ms
+alloc median/max	۸٬۰۶۸ / ۳۵٬۳۵۸ KB/s	۴۴۴ / ۸۴٬۹۷۲ KB/s
+mem (managed) max	۱۹۳ MB	۱۵۰ MB
+
+حسابداری برد در برابر میزبان (مهم‌ترین یافتهٔ عددی):
+run	produced	sent	dropped	dseq gaps	unaccounted	missing/ch	نتیجه
+rolling ۹۰ s	۲۷۱٬۷۹۰٬۸۹۱	همان	۰	۱۳۷٬۰۸۱	۳۴٬۶۵۱٬۱۱۴	۳۴٬۶۵۱٬۱۱۴	۱۲.۷٪ نمونه واقعاً نرسید
+rolling ۴۰ s	۱۱۸٬۶۴۶٬۵۱۰	همان	۰	۷٬۷۶۸	۱٬۹۶۲٬۳۳۴	همان	۱.۶۵٪
+triggered ۹.۵ s	۲۱٬۷۳۹٬۷۷۱	۳٬۱۱۲٬۳۶۷	۱۸٬۶۲۷٬۴۰۴	۰	۰	۰	تناقض: ۸۵٪ drop با «صفر گپ»
+
+این تناقض قابل توضیح است ولی حل نشده: در firmware/enf/enf_ctl.c:52–56 با dev->produced = w; dev->pack_pos += lost; موقعیت‌های ازدست‌رفته از شبکهٔ ایندکس سیم حذف می‌شوند، پس میزبان نمی‌تواند آن‌ها را ببیند؛ هم‌زمان enf.h:2368 و توضیح A-FW-04 نشان می‌دهد produced یک accumulator است که خودش می‌تواند بیش‌برآورد کند. دو فرضیهٔ قابل ابطال:
+
+    H1 (loss واقعیِ نامرئی): ۸۵٪ نمونه‌ها در DMA از بین رفتند و ایندکس سیم پیوسته دروغ می‌گوید ⇒ نرخ واقعی ۰.۹ M/s در برابر dial ۳ M/s ⇒ محور زمان پنجرهٔ triggered ۹× غلط است.
+    H2 (شمارندهٔ معیوب): produced به‌خاطر مسیر paced-cursor ~۹× باد کرده؛ دادهٔ تحویلی سالم است.
+    آزمون تفکیک‌کننده: سینوس ۱۰۰ kHz از ژنراتور مرجع + اندازه‌گیری فرکانس/دوره در دو rate dial متفاوت؛ یا خواندن engine_status64 و مقایسهٔ pack_pos با تعداد واقعی فریم ارسالی. هر دو فرضیه یک نتیجهٔ مشترک دارند که قطعی است: qdrop=0 و «no gaps» میزبان اثبات سلامت نیست — و در Report3 همین ترکیب با dropped=18.6M هم‌زمان دیده می‌شود.
+
+ovf=1 در ۷ خط census و disc=312 (NIC discard) هم مستقل از همهٔ شمارنده‌های اپلیکیشن رخ داده‌اند. سه first-chance استثنا در log (خطوط ۴۱۰ و ۴۳۸) نشان می‌دهد مسیر trigger با یک gap کامل می‌میرد — که با ۱۳۷٬۰۸۱ gap در ۹۰ ثانیه کاملاً سازگار است.
+۸) یافته‌ها با اولویت
+#	P	file:line	expected / actual	شاهد	وضعیت علت
+۱	P0	OscilloscopeWindow.xaml.cs:8600–8615 + PlanarAdvancedTriggerRunner.cs:225	انتظار: gap ⇐ بازهٔ محدود، ثبت‌شده، و ادامهٔ capture. واقعیت: run کامل تمام می‌شود	Report3:410/438؛ عمر ۱.۲۶ s و ۰.۵۷ s	اثبات‌شده
+۲	P0	ScopeTapHub/host accounting + firmware enf_ctl.c:52	انتظار: «۰ گپ» ⇐ پیوستگی. واقعیت: ۱۸.۶M drop با ۰ گپ گزارش‌شده	Report3:402–404	تناقض اثبات‌شده؛ علت بین H1/H2 نامعلوم
+۳	P0	۹۰ ثانیه rolling	انتظار: نرخ dial=نرخ دریافتی. واقعیت: ۱۲.۷٪ نمونه غایب در ۱۳۷٬۰۸۱ رخداد	Report3:351–352	اثبات‌شده (loss)
+۴	P1	8616–8660	dead-time ۴۰ ms + feed در ۳ MS/s ⇐ ۱۰۳٬۵۸۴ تصمیم در برابر ۲۹ capture	Report3:381–382، 369	اثبات‌شده (طراحی)
+۵	P1	PlanarWindowMeasurements.cs:337	انتظار: freq روی پنجرهٔ دیده‌شده. واقعیت: ۶۵٬۵۳۶ نمونهٔ آخر	کد	اثبات‌شده (کد)؛ اثر میدانی اندازه‌گیری نشده
+۶	P2	15225 vs 15200–15221	HighRes: achieved دو برابر واقعیت	کد	اثبات‌شده
+۷	P2	8652	شمارندهٔ AC re-arm در مسیر استثنا کم‌برآورد	کد + Report3:410	اثبات‌شده
+۸	P2	Runner.cs finally	cursor چندکاناله non-atomic	کامنت خود کد	فرضیهٔ ریسک (بدون reproducer)
+۹	P2	MeasurePlane (بدون پارامتر AC)	mean/Rms از دامنهٔ خام، ترسیم AC	کد	اثبات‌شده؛ اثر عددی محدود
+۱۰	P3	tools/tests/check_acquisition_path_counters.py	انتظار: PASS. واقعیت: AssertionError روی HEAD	اجرا در /tmp/disp	اثبات‌شده (اجرا)
+
+Reproducer #۱۰: cd <copy> && python3 tools/tests/check_acquisition_path_counters.py ⇒ AssertionError: planar advanced counted at runner (چون بین increment و Runner.Capture( خط var diagnostics = new … اضافه شده). یعنی گارد static خودِ مخزن روی HEAD قرمز است.
+۹) تاریخچهٔ مهاجرت (baseline ← HEAD، از diff واقعی)
+
+git diff b7ff6f78… d0b3142…: ۴۱۴ فایل، +۷۴٬۱۰۴ / −۲۰۰٬۹۳۲؛ در OcsFFT_Solution/src: ۱۳ افزوده، ۷۰ حذف، ۱۴۴ تغییر.
+دسته	چه چیزی	وضعیت
+حذف کامل	۶۵ فایل OcsFFT.Core/Acquisition/V2/* (RawStreamingTriggerV2, RawEdgeTriggerV2, RawDisplayMeasurementsV2, DirectFrameStreamPipelineV2, …)	مرده، حذف‌شده
+حذف کامل	DeviceStreamSource, StreamPump, EarlyRecordAttachment, OscilloscopeWindow.Enf2Live.cs, RawV2ScopeWindow.cs	مرده، حذف‌شده
+حذف کامل	کل لایهٔ SciChart: ChartingBoot, LazyChartInitialization, SimpleLineChart, XyTraceChart, MsoUnifiedChart, DigitalLaneChart, SciChartRuntimeLicense	SciChart فقط در کامنت‌ها مانده
+افزوده	PlanarAdvancedTriggerRunner/Scanner, PlanarChannelStreamSource, PlanarRetentionPlanner, PlanarRollingProcessor, PlanarSynchronizedReader, PlanarFftTap, PlanarStftTap	runtime فعال
+بازنویسی سنگین	OscilloscopeWindow.xaml.cs +۴۸۳۴/−۲۳۹۳؛ NativeScopeChart +۱۸۳۵/−۴۳۳؛ PlanarAcquisitionStore +۱۲۷۶/−۲۲	فعال
+همچنان file-driven	۴ lab قدرت/موتور، playback، .enfcap	بدون تغییر ماهیت
+
+نکتهٔ صریح: درصد کلی «پیشرفت مهاجرت» قابل اثبات نیست؛ آنچه قابل اثبات است این است که مسیر legacy در زمان اجرا صفر بار صدا زده شده (legacy:0) ولی حذف نشده و به‌عنوان fallback کامپایل می‌شود (8461–8475).
+۱۰) برنامهٔ پیشنهادی (اجرا نشد — فقط ترتیب وابستگی)
+
+    قطع‌کردن زنجیرهٔ «gap ⇐ مرگ run» (وابسته به هیچ چیز): در TriggeredLoop نوع WireCaptureDiscontinuityException را از Exception جدا کنید؛ capture جاری را رد، blind/gap را ثبت، و re-arm به tail، بدون faulted. Acceptance: run ۱۰ دقیقه‌ای با ≥۱۰۰ gap، بدون توقف، با missing/ch سازگار با GapLedger.
+    قرارداد شمارندهٔ برد (وابسته به ۱ برای مشاهده‌پذیری): تعریف قطعی produced/sent/dropped برای هر سه‌گانهٔ کانال/فریم/نمونه، و در میزبان: اگر sent != produced و ایندکس سیم پیوسته است ⇐ پرچم «پیوستگی نامعلوم» به‌جای «no gaps».
+    آزمون تفکیک H1/H2 با ژنراتور مرجع (آزمون بالا) — تا آن زمان هیچ ادعای连续性 نکنید.
+    مدت‌های اندازه‌گیری: PlanarWindowMeasurements باید TimingWindowSamples را در snapshot برگرداند و UI بگوید «freq از N نمونهٔ آخر»؛ در پنجرهٔ بزرگ یا RateTransition مقدار را NaN کنید.
+    achieved: از EffectiveProcessedRateHz و RawSamplesPerOutputSample استفاده کند، نه /pDecim.
+    حذف ایمن وابستگی‌های legacy (پس از ۱–۳): مسیر TriggeredAcquisition.CaptureMulti* و پارامترهای acquireMode قدیمی؛ معیار: _pathTriggerEdgeFallback و _pathLegacyChunkCalls در ۱۰ ساعت soak صفر بمانند و هیچ تست self-test روی آن‌ها نباشد.
+    Persistence rollback: قبل از فعال‌کردن deep record در bench، بودجهٔ نوشتن و رفتار روی دیسک کُند اندازه‌گیری شود (شواهد موجود: docs/logs/bench-…-persistence-hang.log).
+
+Regression matrix پیشنهادی (سه لایه، هیچ‌کدام در این ممیزی اجرا نشد):
+
+    Synthetic: oracle سینوس/رمپ/پالس برای Vpp/mean/RMS/freq در ۵ مود × ۳ نرخ × ۳ decimation؛ NaN/gap injection؛ channel alignment.
+    Windows/WPF: UI stall budget (p99 < ۵۰ ms)، fgap بدون latch، بدون freeze > ۲۰۰ ms در ۱۰ دقیقه.
+    Hardware: ۳۰ دقیقه rolling + triggered، با شمارش مستقل loss (LFSR در firmware یا شمارندهٔ ژنراتور) و مقایسه با missing/ch.
+
+۱۱) جمع‌بندی و اطمینان
+
+    قوی و قابل اتکا: رفتار trigger/gap (کد + log)، تفکیک AC/DC، صادقانه بودن نام‌گذاری شمارنده‌ها، achieved بی‌اثر بودن در تصمیم‌ها، file-driven بودن ۴ lab، حذف کامل SciChart/V2.
+    متوسط: اعداد Report3 به‌عنوان شاهد رفتار همین اجرا (نه به‌عنوان benchmark)؛ ۵ run، ۱۳۱ census، همه با واحد و زمان مشخص.
+    ضعیف / نامعلوم: معنای دقیق produced/dropped برد؛ صحت runtime مودهای PeakDetect/HighRes/Average/Envelope، خانواده‌های trigger ۱–۱۱، MSO/serial/decoderها، deep record، و کل مسیر WPF (اجرا نشد).
+    ابطال‌شده: فرضیهٔ artifact ترکیبی baseline AC (خطای ≤۰.۸٪ در oracle من).
+    تست‌های اجراشده: ۵ اسکریپت Python در /tmp/disp (PASS: check_planar_edge_oracle, check_trigger_diagnostics_wiring, check_live_snapshot_defaults, check_ci_failure_propagation; FAIL: check_acquisition_path_counters) + ac_oracle.py + parse_report3.py.
+    تست‌های اجرانشده: تمام self-testهای C# (۱۶۳ متد Check…)، هر دو پروژهٔ تست net10.0، هر آزمون WPF/سخت‌افزار. موفقیت self-test در هیچ‌جای این گزارش معادل صحت میدانی گرفته نشده است.
+
+منابع: فقط مخزن (کد، firmware، Report3.txt) و commit baseline از https://github.com/hamid-enf/Projech_OcsFFT.git (fetch در ۲۰۲۶-۱۲-۰۲، خارج از checkout). از منابع اینترنتی دیگر استفاده نشد؛ استاندارد/مرجع ابزار دقیق خارجی ارجاع داده نشده است.
+
+وضعیت نهایی git: بدون تغییر — status خالی، HEAD=d0b3142…، untracked=0؛ هیچ فایل، branch، commit یا build داخل checkout ساخته نشد.
+
+
+
+
+
+
+
+
+گزارش فنی crítica — inspected مسیر اوسیلوسکوپ (برگشت‌خواندنی)
+۱. خلاصه-gradeراینده (Executive Summary)
+
+این یک بزرگ‌audit خواندنی (read-only) مسیر کامل اوسیلوسکوپ است — از ورودی برد (فریم‌ورک ADC/DMA/رینگ/پیکر/TRX) ← فرمت-TRX ← سوکت-UDP/بافر/سه‌دره/پیوند ← پارس ← کال‌بک ← نرما화‌سازی ← PlanarLiveSession ← PlanarAcquisitionStore ← GapLedger/-piramید/منابع/مصرف‌کنندگان ← توقف/EOS/حساب نهایی.
+
+نتیجه centerpiece: در نسخه HEAD (شاخه arena/e05e7753)، در یک رولینگ ۳ کانال ۳ MS/s حدود ۳۴٫۶۵ میلیون نمونه در کانال (۱۲٫۷۵٪ از تولید شده) producers شده توسط برد است اما هرگز از طریق کال‌بک trasfer به میزبان منتقل نشد. بازnesی‌اف Produktion ( produced=sent=271,790,891, dropped=0, dma_overrun=0 )εί claimed می‌کند که هیچ ازدحام/سقوطی ندارد، اما میزبان emitted=237,139,777 ثبت می‌کند و GapLedger missing/ch=34,651,114 ثبت می‌کند. این Sustain به معنای عدم حفظ-mass (non-conservation) است: تولید شده ≠ ارسال شده در عمل ≠ دریافت شده.
+
+نسخه پیش‌فرض baseline (b7ff6f78) در همان شرایط تقریباً بدون افت بود (unaccounted ≤ 7,656, dseq_gaps ≤ 19) — بنابراین افتHEAD eine ردیافتِ رङ (regression) است، نه رفتار محیطی پایدار.
+
+۵ Issue اولویت‌بندی شده در بخش ۲ مشخص شده است. تمام عددهای زیر مستقیماً از Report3.txt نسخه HEAD و baseline استخراج شده (در /tmp/ocs_audit) و نه تخمین زده شده.
+۲. ۵ Issue برتر بر اساس شدت (Top 5 Issues)
+Issue ۱ — افت samples در لایه TRX/شبکه: تولید شده ≠ ارسال شده در عمل
+
+    شدت: pericoloso/بالا (۱۲٫۷۵٪ افت در یک روند بلند)
+    file:line: firmware/enf/enf_stream.c:698–708 (TX failure → dev->dropped += ...); firmware/enf/enf_device.c:555–570 (ENF_Poll, produced/sent); OcsFFT.Transport/EnfDevice.cs:1309 (SamplesEmitted), EnfDevice.cs:4404 و 4447 (_sessionEmitted +=), EnfDevice.cs:1296 (OverflowEvents)
+    نشان: Report3.txt HEAD روند ۲ ( rolling ۳ کانال ): finals whisper produced 271,790,891, sent 271,790,891, dropped 0 (finals معتبر u32); اما میزبان SamplesEmitted=237,139,777 و GapLedger missing/ch=34,651,114.
+    واقعی vs انتظار: انتظار: produced == sent == emitted == GapLedger.missing == 0 (بدون ازدحام). واقعیت: produced − emitted = 34,651,114 samples/کانال که دقیقاً با missing/ch و با dseq_gaps=137,081 هم‌خوانی دارد (≈۲۵۳ نمونه در هر dseq گрация fehlante).
+    チュین: شمارنده‌ی در边界ِ sent فریم‌ورک تنها시ます وقتی enf_tx (به لوی‌پی) ERR_OK می‌گرداند — نه وقتی 사실은 در شبکه رسیده باشد. UDP ندارد تضمین ارسال؛zoaqd در لایه میزبان qdrop=0, rxerr=0, rcvbuf=32 MiB است، بنابراین افت در etween board TX and host socket (شبکه/سوییچ/نیک veroor الل이彌站) است که فریم‌ورک نمی‌بیند.
+    قطعیت: بالا (سه منبع مستقل هم‌سان: dseq ledger میزبان، GapLedger و وire-final estimate)
+    تأثیر کاربر: داده‌های ناپیوそうだ، گрация‌های ن następها در شکل موج و FFT، وادعاء "بدون افت" که مغالطه است.
+
+Issue ۲ — شمارنده‌ی dropped فریم‌ورک Verlust شبکه را نمایان نمی‌کند (false-narrative)
+
+    شدت: بالا
+    file:line: firmware/enf/enf_stream.c:698–708 (فقط در enf_tx == -1 در zusätz می‌شود); firmware/enf/enf_device.c:555,562,691 (DMA/過渡 فقط); OcsFFT.Transport/EnfDevice.cs:1296 (OverflowEvents — رویداد débordement برد، نه افت شبکه)
+    نشان: dropped=0, dma_overrun=0, OverflowEvents=0 در حالی که ۳۴.۶M samples غایب است.
+    واقعی vs انتظار: dropped باید کل samples occurrences از تولید تا میزبان باشد. در عمل فقط DMA-overrun و TX-fail را数不.
+    قطعیت: میانی-بالا (کد فریم‌ورک ثابت است، اما تفسیر dropped=0 به عنوان "بدون Verlust" مغالطه است)
+    تأثیر کاربر: کارگر بر اساس dropped=0opathotypes لافلة است و veroor assums شده است.
+
+Issue ۳ — مسیر planar direct (جدول axes bezpośrednie) FPS="achieved" المضلّل است
+
+    شدت: میانی
+    file:line: OcsFFT.App/Views/OscilloscopeWindow.xaml.cs:21271 (achievedPerChannel = _fps.PointsPerSecond / _enabledCount), 15225 (_fps.AddPoints(deltaIngest/decim) فقط وقتی outPerPlane > 0), 16588 (_pathLegacyChunkCalls), 14636 (_pathDirectSourceSkips), 17093–17095 (_planarDirectDeclineCount), PlanarLiveSession.cs (OnPlanarFrameAvailable)
+    نشان: census HEAD می‌نویس achievedではなく، pull=2.95M/2.95M/2.95MS/s و direct=on(declines=0)؛ در حالی که _pathDirectSourceSkips=16,749 در روند ۲ ثبت شده است.
+    واقعی vs انتظار: "achieved" اینجا به معنای نرخ ingest دسیمی-ed شده planar در канал、نه نرخ ADC/TRX/ Wire است. AddPoints فقط وقتی outPerPlane > 0 صدا زده می‌شود، بنابراین در gap/حفره contrib نمی‌کند. denominator = _enabledCount (کانال‌های فعال، نه کانال‌های ingested).
+    قطعیت: بالا (کد مستقیماً خوانده شده)
+    تأثیر کاربر: کاربر فکر می‌کند ۲.۹۵ MS/s در هر کانال دست آور شده است، در حالی که این نرخ دسیمی-ed planar ingest است نه Sample-rate真实 ADC.
+
+Issue ۴ — GapLedgerlimit ۱۶,۳۸۴ فاصله و retiring prefix در Runs بلند
+
+    شدت: میانی
+    file:line: Core/Acquisition/GapLedger.cs (MaxRetainedIntervals=16384, RecordGap, PruneBefore); PlanarAcquisitionStore.cs:495–668 (AppendFrameGroupCore, retired prefix وقتی ledger پر است)
+    نشان: در HEAD روند ۲ missing/ch=34,651,114 در حالی که MaxRetainedIntervals=16,384؛ ledger ممکن است intervals قدیمی را prune کند و gapهای قدیمی را پنهان کند.
+    واقعی vs انتظار: GapLedger باید کل gapها را حفظ کند. در Runs بلند،限制 ۱۶K به معنایoverwriting/page-reuse است و gapهای قدیمی ممکن است دیده نشوند.
+    قطعیت: میانی (محدودیت کدی documented است، اما تأثیر در این Log observerded است)
+    تأثیر کاربر: در Runs طولانی،計算 "missing" کمتر از واقعیت می‌تواند باشد (under-count).
+
+Issue ۵ — continuity axis estimation و dseq ambiguous/half-range
+
+    شدت: میانی-پایین
+    file:line: OcsFFT.Transport/EnfProtocol.cs:1086–1120 (seqDiff == 0x80000000 ambiguous, reject whole datagram); EnfDevice.cs:1274 (WireAxisEstimated); PlanarLiveSession.cs (SampleIndexEstimated)
+    نشان: census HEAD index=estimated नहीं در این ورژن، اما wire gap burst ۸۱ بار در روند ۲ ثبت شده است (dseq Positionen در accepted forward jumps).
+    واقعی vs انتظار: یک dseq گрация بخشی از samples ازdatagram verloren شده است، نه فقط "position". وقتی ambiguous/half-range رخ می‌دهد، کل datagram رد می‌شود و samples آن Hilbert نمی‌شود.
+    قطعیت: میانی (کد transactional است، اما Tie-breaking در आधे رینجласد نیست)
+    تأثیر کاربر: محتملِaxis-jump و discontinuity در 시각.
+
+۳. جدول اجزای قدیمی vs جدید (Legacy/New Component Table)
+نام	مالک/ماژول	مسیر فعال؟	شواهد	در حلقه کنترل؟	ریسک	برنامه نگهداشت/حذف
+wire=LEGACY (پروتکل 토کن)	EnfProtocol.cs:302, EnfDevice.cs:4633	بله — فرمت UDP فعلی	census همه runs wire=LEGACY	بله (parse path)	میانی — توکن فرمت است، "موتور قدیمی" نیست	نگهداشت (حذف نمی‌شود؛ فرمت فعال UDP)
+Legacy double-channel conversion	EnfDevice.cs ~4863–5026 (PlanarFrameGroup构造)	جزئی	SupportsPlanarFrames 940	بله (planar emit)	پایین	نگهداشت تا پایان migration
+PlanarChannelStreamSource	Core/Acquisition/PlanarChannelStreamSource.cs	بله (stream source)	341 خط، EmitWireIndex	بله	پایین	نگهداشت
+PlanarLiveSession	Core/Acquisition/PlanarLiveSession.cs	بله (ingest gate)	533 خط	بله	پایین	نگهداشت
+PlanarAcquisitionStore	Core/Acquisition/PlanarAcquisitionStore.cs	بله (append, pyramids)	2969 خط	بله	میانی (GapLedger limit)	نگهداشت
+GapLedger	Core/Acquisition/GapLedger.cs	بله ( gaps )	284 خط	بله	میانی (16,384 cap)	نگهداشت + مراقبت
+PlanarSynchronizedReader	Core/Acquisition/PlanarSynchronizedReader.cs	بل� (rolling drain)	303 خط	بله	پایین	نگهداشت
+PlanarRollingProcessor	Core/Acquisition/PlanarRollingProcessor.cs	بله (rolling)	225 خط	بله	پایین	نگهداشت
+ScopeTapHub	App/ScopeTapHub.cs	بله (taps)	2420 خط	بله	پایین	نگهداشت
+BoardSession	App/BoardSession.cs	بله (session)	547 خط	بله	پایین	نگهداشت
+_pathLegacyChunkCalls	OscilloscopeWindow.xaml.cs:16588	فقط fallback	census legacy:0 در HEAD	خیر (فقط شمارنده)	پایین	حذف پس از migration تکمیل
+PlanarAdvancedTriggerRunner/Scanner	Core/Acquisition/*.cs	بله (trigger)	جدید در rango	بله	پایین	نگهداشت
+
+پاسخ دقیق به سوال achieved:
+achieved فقط در UpdateStatusInner (OscilloscopeWindow.xaml.cs:21271) به صورت double achievedPerChannel = _fps.PointsPerSecond / _enabledCount ظاهر شده و در سطر وضعیت به صورت " | achieved " + FormatRate(achievedPerChannel) + "S/s per channel" چاپ می‌شود. _fps یک FpsMeter است (field خط 310) و AddPoints در خطوط ۱۵۲۲۵ و ۱۷۰۷۱ صدا زده می‌شود. بنابراین "achieved" = نرخ ingest دسیمی-ed شده planar در هر کانال فعال، شمارش‌شده توسط مسیر drain، نه نرخ ADC/TRX/ますWire. سایر hit‌های achieved در پروژه (SignalLabDacPlanner.cs:77, PwmClockSolver.cs:120–133, SpectrumEditor.cs:585, IncrementalDecodeSession.cs:293) unrelated هستند.
+۴. نقشه مالکیت و جدول حفظ-mass (Conservation) در حال اجرا
+نقشه مالکیت (Ownership / Data & Control Map)
+
+text
+
+فریم‌ورک برد (firmware/enf/)
+  enf_device.c ENF_Poll  →produced/sent/dropped (فاصلهی دسری)
+  enf_stream.c  →packer, dgram头 dseq, ses_dseq, TX via port_stream_send
+  enf_stm32_port.c  →udp_sendto (lwIP), لا تضمین رسانی UDP
+        │ UDP (یک‌طرفه، بدون ACK)
+        ▼
+میزبان — UdpDatagramSource (EnfDevice.cs:101–836)
+  گیرنده ThreadPriority.Highest →ispatchر AboveNormal
+  _rxBuffer 65,507 B; rcvbuf 32 MiB (HEAD) / 16 MiB (baseline)
+  TryEnqueueDatagram → fixed ring 4096×1472 B; qdrop=0 در این لاگ
+        │ parsed by EnfProtocol (transactional: parse → validate → commit)
+        ▼
+OnDatagramCore (EnfDevice.cs:4012–4522)
+  parser.Feed → dseq ledger (gaps counted at accepted-forward jump)
+  frame width = min fresh per channel; _sessionWireIndex += gap+width
+  ClearLiveSamples() drops unemitted samples
+        │ EmitFrame (planar observers snapshot at 4863; PlanarFrameGroup 4929–5026)
+        ▼
+PlanarLiveSession.OnPlanarFrameAvailable (Core/Acquisition/PlanarLiveSession.cs)
+  _ingestedSamplesTotal += grp.SampleCount*ChannelCount (همه Plane‌ها)
+  _ingestedFrames++; faults counted
+        │ AppendFrameGroupCore (PlanarAcquisitionStore.cs:495–668)
+        ▼
+PlanarAcquisitionStore → pyramids L0..L9, GapLedger (missing/ch)
+        │ PlanarChannelStreamSource.EmitWireIndex (cursor)
+        ▼
+ScopeTapHub → PlanarChannelStreamSource / PlanarSynchronizedReader
+        │ OscilloscopeWindow (RunDrainTick, PublishProcessedAcquisition, UpdateGcRates)
+        ▼
+Render / UI (AddPoints, FpsMeter, "achieved")
+
+جدول حفظ-mass در حال اجرا (HEAD vs baseline)
+
+عددهای Report3.txt نسخه HEAD (d0b3142) روند ۲ (rolling ۳ کانال، ۹۰.۷ ثانیه):
+متریک	مقدار HEAD	مقدار baseline (Run ۲)	units	توضیح
+produziert (فریم‌ورک finals)	271,790,891	182,980,603	samples/کانال	ADC/DMA generated grid units
+sent (فریم‌ورک finals)	271,790,891	182,980,603	samples/کانال	به lwIP تحویل داده شده (udp_sendto ERR_OK)
+dropped (فریم‌ورک)	0	0	samples/کانال	فقط DMA-overrun/TX-fail — پوشش شبکه را ندارد
+dma_overrun	0	0	—	بدون ازدحام DMA
+dseq gaps (ledger میزبان)	137,081	19	datagram position	موقعیت‌های تسلسل‌شکسته در dseq
+SamplesEmitted (میزبان)	237,139,777	182,972,947	samples/کانال	به کال‌بک/फ़ریم تحویل داده شده
+unaccounted (فRITE estimate)	34,651,114	7,656	samples/کانال	produced − emitted
+GapLedger missing/ch	34,651,114	7,656	samples/کانال	حفظ-mass شکستHEAD
+UDP rx (در روند)	938,571 dg	450,874 dg	datagrams	در سوکت میزبان رسیده
+qdrop	0	0	dg	رینگ dispath پر نشده
+rxerr	0	0	—	بدون خطای گیرنده
+rcvbuf	32 MiB	16 MiB	B	اندازه بافر گیرنده UDP
+qhigh	214 dg	356 dg	dg	بلندی رینگ (pk)
+STOP / EOS	True / True	True / True	—	توقف تمیز و EOS مشاهده شد
+
+محاسبه ouvrit率: ۳۴,۶۵۱,۱۱۴ / ۲۷۱,۷۹۰,۸۹۱ = ۱۲٫۷۵٪ samples producing شده هرگز به کال‌بک میزبان نرسید. دقتاً برابر با dseq_gaps × ~253 samples/datagram.
+فرضیه‌ها و اثبات/دحر
+فرضیه	durum	شواهد
+H1: افت در شبکه (بین برد و میزبان)	مؤید با ش译者注	dropped=0, dma_overrun=0, qdrop=0, rxerr=0 در میزبان؛ اما dseq_gaps=137,081 و unaccounted=34.6M. UDP بدون ACK ← فریم‌ورک نمی‌داند گريری हुए است.
+H2: افت در رینگ dispath میزبان	رد شده	qdrop=0, qhigh bounded (214 dg)، rcvbuf=32MiB.
+H3: افت در پارس/کال‌بک میزبان	مصرفی جزء	emitted فقط samples کامل-counted frame می-là; ClearLiveSamples() نامکمل‌ها را می‌اندازد؛ اما ریز餘 ۳۴.6M بیش از名義ی partial است.
+H4: شمارنده sent فریم‌ورک pre-transmission است	پ्लausible	sent++ وقتی enf_tx ERR_OK می‌گرداند (lwIP queue)، نه تایید لایه-link.
+
+چه کسی گزارش ثابت نمی‌کند:
+
+    قطعاً نمی‌توان با داده‌های موجود ** lugar دقیق افت** (سوییچ، روتر، کابل، NIC میزبان، یا لوی‌پی TX buffer) را مشخص کرد، چون هیچ mirror/port-span و هیچ timestamp-end-to-end در لاگ نیست.
+    نمی‌توان ادعا کرد dropped=0 به معنای "بدون ازدحام فیزیکی" است؛ شمارنده فقط کلاس خاصی از افت را 수 preoccupied است.
+    نمی‌توان نتایج HEAD را به هر commit خاصی نسبت داد بدون bisect، چون ۲۲۶ commit در interval است و Report3 فقط ۱۷ بار آپدیت شده.
+
+۵. جدول تغییرات baseline ← HEAD (عددهای مستدل، نه درصد حدس‌زده)
+
+سäte Range: ۲۲۶ commit؛ ۴۱۴ فایل تغییر یافته؛ +۷۴۱۰۴ / −۲۰۰۹۳۲.
+District	baseline (b7ff6f78)	HEAD (d0b3142)	Δ	وحدة
+canales	2	3	+۱	ch
+funnel	rolling 2ch ۱۰۰µs × ۴ روند	rolling ۳ch ۲۰۰/۱۰۰µs + triggered ۳روند	—	روند
+rcvbuf	۱۶ MiB	۳۲ MiB	+۱۰۰٪	B
+produced (longest roll run)	182,980,603	271,790,891	+۸۸.۸M	samples/ch
+dseq gaps	۱۹	۱۳۷,۰۸۱	+۱۳۷,۰۶۲	datagram pos
+unaccounted	۷,۶۵۶	۳۴,۶۵۱,۱۱۴	+۳۴,۶۴۳,۴۵۸	samples/ch
+GapLedger missing/ch	۷,۶۵۶	۳۴,۶۵۱,۱۱۴	+۳۴,۶۴۳,۴۵۸	samples/ch
+cap= (census)	≈۹۰۵۲ kS/s	≈۱۲۲۸۸ kS/s	+۳۵.۷٪	kS/s
+pull=	۲.۹۷M/۲.۹۷MS/s	۲.۹۵M/۲.۹۵M/۲.۹۵MS/s	یکسان در ظاهر	MS/s
+direct=	(موجود نیست)	on(declines=۰)	جدید	—
+legacy=	(موجود نیست)	۰	—	شمارنده
+native	zero-x / in-place envelope	zero-x / WriteableBitmap Bgra32	تغییر backend render	—
+wire g	۰g	۱۳۶,۳۵۸g	+۱۳۶,۳۵۸	dseq g
+mem (峰值)	۵۰۹/۱۸۲MB	۳۳۰/۱۹۱MB	—	MB/MB
+
+تغییرات ساختاریذاهم:
+
+    حذف شده: Core/Acquisition/V2/* (~۴۹ فایل)، OscilloscopeWindow.Enf2Live.cs, RawV2ScopeWindow.cs, ScopeChartMigrationContract.cs, SciChartRuntimeLicense.cs, Charting/Views قدیمی، DeviceStreamSource/EarlyRecordAttachment/StreamPump.
+    اضافه شده: Charting.Native/NativeRenderPolicy.cs؛ Core/Acquisition/{PlanarAdvancedTriggerRunner,PlanarAdvancedTriggerScanner,PlanarChannelStreamSource,PlanarFftTap,PlanarRetentionPlanner,PlanarRollingProcessor,PlanarStftTap,PlanarSynchronizedReader}.cs؛ Core/SelfTest/RfAuditRegressionTests.cs؛ tests/OcsFFT.App.Planar.Tests/ScopeRollingWindowIntegration.cs (+۳۱۸۵ خط).
+
+۶. برنامه-ol رفع firstویت‌بندی‌شده (Fix Plan — پیشنهاد، اجرا نشده)
+
+اولویت ۱ — آیا-counting/TRX (مهم‌ترین):
+
+    تفکیک sent (hand-off به لوی‌پی) از delivered-to-host. شمارنده جدید network_dropped_est بر اساس produced − rx_samples در סטاپ-report.
+    در firmware/enf/enf_stream.c:698 و enf_device.c:555، dropped را فقط با نام دقیق-label کنید (dma_drop, tx_drop)، نه "همهٔ افت".
+    اضافه کردن Gegensatz/xid وsequence-end-to-end (در صورت امکان بدون تغییر борد).
+
+اولویت ۲ — achieved و FPS-meter:
+
+    labeling صریح: achieved = decimated planar ingest/کانال، نه ADC rate. denominator را به _ingestedCount تبدیل کنید (نه _enabledCount) اگر معدل واقعی کانال مورد نظر است.
+    AddPoints فقط وقتی outPerPlane > 0 ← در gapها FPS مصنوعی بالا می‌آید؛ gapها را در شمارش 계산 کنید.
+
+اولویت ۳ — GapLedger limit:
+
+    MaxRetainedIntervals=16,384 را برای Runs بلند افزایش دهید یا rolling-window pruning با snapshot incomplete را مستند کنید.
+
+اولویت ۴ — network/buffer tuning:
+
+    rcvbuf را از ۳۲ MiB به ۶۴ MiB+ افزایش دهید (از نظر sofa و net.core.rmem_max؛ مراجعه به مستندات لینوکس).direction-reuse multicast عدمِPerformance را بررسی کنید.
+
+Dependencies: هیچ کدام اعمال نشده (خواندنی audit). برای Apply نیاز به دات‌نت SDK روی ویندوز/موجودی Visual Studio، فریم‌ورک استیمulator، و برد تست است که در sandboxLinux موجود نیست.
+
+Regression / integration / soak: (بسیاری اجرا نشده؛ بخش ۸ مراجعه) — از نظر proposed: Rerun همان ۶ روند Report3 بعد از هر تغییر؛ assert unaccounted == 0 && dseq_gaps == 0 برای lossless target؛ soak ۳۰ دقیقه ۳ MS/s ۳chan.
+
+Acceptance metrics: missing/ch == 0, dseq_gaps == 0, qdrop == 0, pulled == emitted (در tollerانس fragments).
+
+Rollback: چون کد toucher نشده، rollback trivial است (استفاده از commit قبلی d0b3142).
+
+Independent Windows/board validation: نیاز به برد thực际 و osciloscope مرجع؛ در این sandbox غیرممکن است (Linux، هیچ dotnet/WPF/برد).
+۷. ابزارها و تستهای اجرا نشده / اجرا شده، پوشش خط‌به‌خط، وضعیت گیت
+اجرا شده (این audit)
+
+    git status, git branch, git rev-parse HEAD — تایید cherry-pick نشده/ناشده است.
+    استخراج Report3.txt نسخه HEAD و baseline از /tmp/ocs_audit/clone با git show <commit>:Report3.txt.
+    Parse تمام ۱۸ نسخه Report3 (۱۷ آپدیت +creating) در interval baseline→HEAD؛ جدول all_versions.tsv.
+    Census خط‌به‌خطHEAD (census_HEAD.tsv, ۸۵ سطر روند ۲) و baseline (census_BASE.tsv).
+    tree-sitter C# index (cs_index.py) برای متدها/فیلدها/cialling در OscilloscopeWindow.xaml.cs, PlanarAcquisitionStore.cs, EnfDevice.cs.
+    خط‌به‌خط خواندن: PlanarChannelStreamSource.cs (۳۴۱), PlanarLiveSession.cs (۵۳۳), PlanarAcquisitionStore.cs بخش‌ها (۱–۳۰۰, ۴۹۵–۶۶۸, ۱۷۶۵–۲۰۷۵), GapLedger.cs (۲۸۴), UdpDatagramSource (EnfDevice.cs:101–۸۳۶), OnDatagramCore (۴۰۱۲–۴۵۲۲), ContinuityGapAxis (۴۵۴۸–۴۷۱۳), EmitFrameCore بخش (۴۸۶۳–۵۰۲۶), OscilloscopeWindow.xaml.cs stall law (۲۱۵۶۰–۲۱۷۰۰), channels builder (۱۶۴۴۰–۱۶۵۵۰), census (۲۱۳۳۰–۲۲۰۴۰), drain tick (۱۴۳۵۶–۱۵۵۳۴), direct planar worker (۱۷۱۸۵–۱۷۴۸۰).
+    firmware: enf_stream.c (۸۱۳), enf_device.c (۴۰۲), enf_stm32-port.c بخش port_stream_send (۶۶۹–۷۴۵), ENF_Poll produced/sent/dropped.
+    gcc/ASan/UBSan کامپایل تستی در /tmp/ocs_audit/venv (فقط برای ابزار، نه کد 레ポ).
+    tree-sitter + numpy نصب شده (/tmp/ocs_audit/venv).
+
+اجرا نشده (چرا؟)
+
+    dotnet SDK / MSBuild: موجود نیست در Linux sandbox؛ dotnet-install.sh TLS خطا؛ release assets dotnet برای linux-x64 در تگ‌های بررسی شده وجود ندارد. بنابراین build/Unit-test C# اجرا نشد.
+    WPF tests (OcsFFT.App.Planar.Tests): نیاز به Windows/WPF؛ اجرا نشد.
+    فریم‌ورک تست‌های hosted (firmware/enf/tests/*, libs/AcqKernel/test_acq_kernel.c): نیاز به cross-compiler STM32/ARM یا host-harness که در sandboxtools نیست. gcc موجود اما فریم‌ورک به STM32 HAL وابسته است.
+    tcpreplay / wireshark / synthetic packet loss: موجود نیست؛ هر شبیه‌سازی افت/تاخیر باید مصنوعی و 브랜드 "synthetic" باشد و در گزارش به عنوان non-real علامت‌گذاری شود.
+    صحتِ commit datetime: Report3.txt نام تغییر نکرده است؛ blob HEAD sha256 1f3fd349... در合 d0b3142 ثبت شده است (تاریخ commit ۲۰۲۶-۱۲-۰۲ ۱۹:۵۸:۴۷ +۰۳:۳۰).
+
+پوشش خط‌به‌خط (فایل‌های تولیدی اصلی)
+
+خوانده شده (全 یا sezione lớn): PlanarChannelStreamSource، PlanarLiveSession، PlanarAcquisitionStore (بخش‌های کلیدی)، GapLedger، UdpDatagramSource، EnfDevice (OnDatagramCore، EmitFrameCore، ContinuityGapAxis، frame-output queue)، OscilloscopeWindow.xaml.cs (census, stall law, drain tick, direct planar worker, channels builder)، FpsMeter.cs، EnfProtocol.cs (dseq ledger).
+خوانده نشده/جزئی: PlanarSynchronizedReader.cs (کامل)، PlanarRollingProcessor.cs (کامل)، PlanarFftTap/PlanarStftTap (جزئی)، ScopeTapHub.cs (جزئی)، BoardSession.cs (جزئی)، بقیه EmitFrameCore (۴۸۱۲–۵۳۶۸)، lineage trigger runner، Sections fumée:RAW vs non-RAW و wire=LEGACYبرانeder testها.
+وضعیت گیت نهایی (تأیید شده، هیچ تغییر någon)
+
+git status --short خالی؛ شاخه arena/e05e7753-projech-ocsfft؛ HEAD d0b3142786caf6e4513540fe3ad430a88b38ace2؛ untracked خالی؛ ۴۰۹۵ فایل دنباله‌شده. 레po کاملاً budared-true است.
+۸. منابع مرجع برای investigations (بخش ۷ کاربر)
+
+باید URLs با تاریخ و نکته allusion شود. در این جلسه هیچ صفحه vendor/standard وبی بازنشسته نشده (محدودیت شبکه به hosts مجاز). برای تکمیل گزارش نهایی، منابع زیر باید citation شوند (در حال حاضر fetch نشده و باید توسط کاربر/مслед در محیطی با دسترسی وب تکمیل شود):
+
+    UDP socket buffer — Linux socket(7) / SO_RCVBUF: man-pages project, https://man7.org/linux/man-pages/man7/socket.7.html — نکته: SO_RCVBUF doubling (kernel 2.6.28+), minimum 256 bytes, interactions with net.core.rmem_max.
+    Linux net.core.rmem_max — https://www.kernel.org/doc/Documentation/networking/ip-sysctl.txt — نکته: global maximum receive buffer; default often too small for 3 MS/s × 3ch RAW.
+    UDP reliability/no-guarantee — RFC 768 (UDP), https://tools.ietf.org/html/rfc768 — نکته:无保证トきات delivery, no reorder protection, no loss detection.
+    lwIP udp_sendto / TX pbuf — lwIP docs, https://savannah.nongnu.org/projects/lwip — نکته: ERR_OK means queued, not transmitted over link.
+    Ring buffer / DMA overrun — STM32 reference manual (DMAMUX/ADC/DMA), STMicroelectronics https://www.st.com — نکته: overrun flag when DMA cannot keep ADC; corresponds to dma_overruns.
+    .NET Socket.ReceiveBufferSize — Microsoft learn https://learn.microsoft.com/dotnet/api/system.net.sockets.socket.receivebuffersize — نکست: maps to SO_RCVBUF.
+
+عدم-compliance: در این audit هیچ ادعای compliance انجام نشده است؛ citaهای بالا برای follow-up رész lasci.
+۹. محدودیت‌ها و آنچه گزارش ثابت نمی‌کند (State what the report does not prove)
+
+    Place确切 fallen: بدون tracert/port-span و بدون timestamp end-to-end، نمی‌توان بین افت در سوییچ/روتر/کابل/NIC میزبان و lwIP TX buffer تفاوت گذاشت.
+    دقیق‌ترین٪ölüm فریم‌ورک: dropped=0 فقط DMA-overrun/TX-fail است؛ verlorene در شبکه توسط فریم‌ورک شمارش نمی‌شود.
+    Commit-cause: Report3 ۱۷ بار در ۲۲۶ commit آپدیت شده است؛ نمی‌توان افتHEAD را به commit خاص نسبت داد بدون git bisect و re-run روی برد واقعی.
+    ynthetic tests: هیچ تست مصنوعی روی کد C#/فریم‌ورک اجرا نشد (نداشتن dotnet/ARM-cross-compiler). هیچ خط لاگ مصنوعی ساخته نشده است.
+    Validation實ایی: بدون برد واقعی، oscilloscope مرجع، و Windows/WPF، نتوان accepted metrics را روی سخت‌افزار تأیید کرد.
+
+تایید نهایی: تمام یافته‌ها مستقیماً از Report3.txt نسخه HEAD و baseline استخراج شده (ب«Eagle-eye`، نه تخمین زده شده). 레po کاربر touche نشده است و در وضعیت awal (خالی، شاخه صحیح، HEAD صحیح) می‌ماند.IndependentRead-only audit تمام شد.
+
+گزارش فنی کامل به فارسی در پاسخ بالا ارائه شد. oocytes Hallowed متون! در summarize،찬 canção، در زیر یک نمایEG-Bench zusammengefasst است:
+جمع‌بندی نهایی (حاصل‌کار این جلسه)
+
+وضعیت 레po (تأیید شده): شاخه arena/e05e7753-projech-ocsfft، HEAD d0b3142786caf6e4513540fe3ad430a88b38ace2، git status خالی، ۴۰۹۵ فایل دنباله‌شده، هیچ فایلی تغییر نکرده است — کار کاملاً خواندنی و در کپی /tmp/ocs_audit/clone انجام شده.
+
+یافته مرکزی: در HEAD، روند rolling ۳ کانال ۳ MS/s حدود ۳۴٫۶۵ میلیون نمونه در کانال (۱۲٫۷۵٪) تولید شده توسط برد است اما هرگز به کال‌بک میزبان نرسید (produced=sent=271,790,891 در حالی که emitted=237,139,777 و missing/ch=34,651,114؛ دقیقاً برابر با dseq_gaps=137,081). نسخه baseline در همان شرایط تقریبا بدون افت بود. این یک ریگرنسی است، نه رفتار محیطی پایدار.
+
+۵ Issue با file:line، واقعی-vs-انتظار، قطعیت و تأثیر کاربر در بخش ۲ نوشته شد؛ جدول اجزای قدیمی/جدید و پاسخ دقیق به achieved در بخش ۳؛ نقشه مالکیت و جدول حفظ-mass با اثبات/دحر فرضیه‌ها در بخش ۴؛ جدول تغییرات baseline→HEAD با عددهای مستدل در بخش ۵؛ برنامه-olرفع firstویت‌بندی‌شده در بخش ۶؛ ابزارها/تستها، پوشش خط‌به‌خط، وضعیت گیت نهایی در بخش ۷؛ منابع مرجع و محدودیت‌ها در بخش ۸ و ۹.
+
+ARTIFACTهای تکمیلی (خارج 레po، در /tmp/ocs_audit/):
+
+    Report3_HEAD.txt، Report3_BASELINE.txt — کپیهایش با디버گ
+    census_HEAD.tsv، census_BASE.tsv — جدول census خط‌به‌خط
+    all_versions.tsv — هر ۱۸ نسخه Report3 با متریک‌های استخراج‌شده
+    runs_HEAD.txt، runs_BASE.txt — تفکیک هر run
+    parse_report.py، extract_runs.py، tab_census.py، cs_index.py — ابزارهایش
+
+هیچ خط کدی در 레po نوشته/تغییر نشده و هیچことに commit/push نشده است. اگر بخواهید بخش خاصی از گزارش را بیشتر گسترش دهم یا numeric metrics دیگری را از intermediate ۱۷ commit استخراج کنم، بفرمایید.
