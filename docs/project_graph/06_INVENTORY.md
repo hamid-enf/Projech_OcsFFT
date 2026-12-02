@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (122 files, 152,627 lines)
+### OcsFFT.App (122 files, 152,631 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -113,7 +113,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/OscilloscopeWindow.LiveFft.cs | 977 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.QuickPhase.cs | 505 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.RawArchive.cs | 339 | OscilloscopeWindow |
-| OcsFFT.App/Views/OscilloscopeWindow.ScopeLogger.cs | 789 | OscilloscopeWindow |
+| OcsFFT.App/Views/OscilloscopeWindow.ScopeLogger.cs | 793 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 31,730 | AveragingDecimator, OscilloscopeWindow, PlanarRecordEvidence |
 | OcsFFT.App/Views/PartsVaultWindow.xaml.cs | 733 | PartsVaultWindow |
 | OcsFFT.App/Views/PatternOutWindow.xaml.cs | 431 | PatternOutWindow |
@@ -138,12 +138,12 @@ here it is not tracked by git.
 | OcsFFT.App/Views/TestSequenceWindow.xaml.cs | 561 | TestSequenceWindow |
 | OcsFFT.App/Views/WelchPsdWindow.xaml.cs | 272 | WelchPsdWindow |
 
-### OcsFFT.App.Planar.Tests (2 files, 2,948 lines)
+### OcsFFT.App.Planar.Tests (2 files, 3,003 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
 | OcsFFT.App.Planar.Tests/Program.cs | 64 | Program |
-| OcsFFT.App.Planar.Tests/ScopeRollingWindowIntegration.cs | 2,884 | ScopeRollingWindowIntegration |
+| OcsFFT.App.Planar.Tests/ScopeRollingWindowIntegration.cs | 2,939 | ScopeRollingWindowIntegration |
 
 ### OcsFFT.Charting (18 files, 6,316 lines)
 
@@ -216,7 +216,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (615 files, 276,030 lines)
+### OcsFFT.Core (615 files, 276,331 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -224,11 +224,11 @@ here it is not tracked by git.
 | OcsFFT.Core/Acquisition/FastWindowMetrics.cs | 110 | FastWindowMetrics |
 | OcsFFT.Core/Acquisition/GapLedger.cs | 283 | GapInterval, GapLedger, GapLedgerSnapshot |
 | OcsFFT.Core/Acquisition/PlanarAcquisitionContracts.cs | 302 | ChannelLinearMap, IPlanarAcquisitionDevice, PlanarFrameEventArgs, PlanarFrameGroup, PlanarStoreSnapshot, SampleCodeFormat |
-| OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs | 2,883 | PlanarAcquisitionStore, PlanarCaptureWindowStatus, PyramidCompletenessReport, PyramidLevelHealth |
+| OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs | 2,912 | PlanarAcquisitionStore, PlanarCaptureWindowStatus, PyramidCompletenessReport, PyramidLevelHealth |
 | OcsFFT.Core/Acquisition/PlanarAdvancedTriggerRunner.cs | 122 | PlanarAdvancedTriggerRunner |
 | OcsFFT.Core/Acquisition/PlanarAdvancedTriggerScanner.cs | 210 | PlanarAdvancedTriggerCapture, PlanarAdvancedTriggerScanner, PlanarAdvancedTriggerStep |
 | OcsFFT.Core/Acquisition/PlanarChannelStreamSource.cs | 323 | PlanarChannelStreamSource |
-| OcsFFT.Core/Acquisition/PlanarConditioningTracker.cs | 663 | PlanarConditioningTracker |
+| OcsFFT.Core/Acquisition/PlanarConditioningTracker.cs | 697 | PlanarConditioningTracker |
 | OcsFFT.Core/Acquisition/PlanarDisplayFrameBuilder.cs | 1,090 | FrameMode, PlanarDisplayFrameBuilder |
 | OcsFFT.Core/Acquisition/PlanarFftTap.cs | 531 | PlanarFftSnapshotInfo, PlanarFftTap |
 | OcsFFT.Core/Acquisition/PlanarLiveSession.cs | 532 | PlanarLiveSession |
@@ -540,7 +540,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/MsoSidebandIntegrityTests.cs | 69 | MsoSidebandIntegrityTests |
 | OcsFFT.Core/SelfTest/MsoTapIntegrityTests.cs | 95 | MsoTapIntegrityTests |
 | OcsFFT.Core/SelfTest/MsoTimebaseIntegrityTests.cs | 384 | MsoTimebaseIntegrityTests |
-| OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | 5,375 | NextGenAnalogEngineTests |
+| OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | 5,606 | NextGenAnalogEngineTests |
 | OcsFFT.Core/SelfTest/NoiseFilterBatteryTests.cs | 152 | NoiseFilterBatteryTests |
 | OcsFFT.Core/SelfTest/NumericGuardContractTests.cs | 83 | NumericGuardContractTests |
 | OcsFFT.Core/SelfTest/PartsVaultTests.cs | 125 | PartsVaultTests |
@@ -770,7 +770,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/SampleGridRatio.cs | 208 | Cursor, SampleGridRatio |
 | OcsFFT.Core/Signals/ScopeAcquisition.cs | 806 | AcquireMode, Averager, DeepRing, Envelope, ScopeAcquisition, StreamAverager, ... |
 | OcsFFT.Core/Signals/ScopeAnalysis.cs | 361 | AcquisitionStats, Histogram1D, SincReconstruct |
-| OcsFFT.Core/Signals/ScopeChannel.cs | 712 | ChannelCoupling, ChannelFrontEndState, FilterState, ScopeChannel |
+| OcsFFT.Core/Signals/ScopeChannel.cs | 719 | ChannelCoupling, ChannelFrontEndState, FilterState, ScopeChannel |
 | OcsFFT.Core/Signals/ScopeExport.cs | 338 | ScopeExport |
 | OcsFFT.Core/Signals/ScopeFileTriggerSource.cs | 17 | ScopeFileTriggerSource |
 | OcsFFT.Core/Signals/ScopeMeasurementClock.cs | 17 | ScopeMeasurementClock |

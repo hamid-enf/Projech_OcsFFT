@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 900,
       "text_files": 890,
-      "lines": 493121,
+      "lines": 493481,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1725,
       "text_files": 1724,
-      "lines": 353677,
+      "lines": 353733,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 455,
       "text_files": 438,
-      "lines": 119392,
+      "lines": 119402,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 122,
-        "cs_lines": 152627,
+        "cs_lines": 152631,
         "xaml_files": 53,
         "xaml_lines": 21525,
         "namespaces": [
@@ -1149,7 +1149,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.ScopeLogger.cs",
-            "lines": 789,
+            "lines": 793,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "OscilloscopeWindow"
@@ -2004,7 +2004,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 615,
-        "cs_lines": 276030,
+        "cs_lines": 276331,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2086,7 +2086,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs",
-            "lines": 2883,
+            "lines": 2912,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarAcquisitionStore",
@@ -2123,7 +2123,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarConditioningTracker.cs",
-            "lines": 663,
+            "lines": 697,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarConditioningTracker"
@@ -5238,7 +5238,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs",
-            "lines": 5375,
+            "lines": 5606,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "NextGenAnalogEngineTests"
@@ -7721,7 +7721,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/ScopeChannel.cs",
-            "lines": 712,
+            "lines": 719,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "ChannelCoupling",
@@ -8670,7 +8670,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 2,
-        "cs_lines": 2948,
+        "cs_lines": 3003,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [],
@@ -8688,7 +8688,7 @@
           },
           {
             "path": "OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/ScopeRollingWindowIntegration.cs",
-            "lines": 2884,
+            "lines": 2939,
             "namespace": "",
             "public_types": [
               "ScopeRollingWindowIntegration"
@@ -12057,7 +12057,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 122,
-        "cs_lines": 152627,
+        "cs_lines": 152631,
         "lang_version": [
           "latest"
         ],
@@ -12102,7 +12102,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 615,
-        "cs_lines": 276030,
+        "cs_lines": 276331,
         "lang_version": [
           "latest"
         ],
@@ -12147,7 +12147,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App.Planar.Tests",
         "cs_files": 2,
-        "cs_lines": 2948,
+        "cs_lines": 3003,
         "lang_version": [],
         "output_type": "Exe",
         "path": "OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/OcsFFT.App.Planar.Tests.csproj",
@@ -12183,7 +12183,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Acquisition",
         "files": 19,
-        "lines": 10569,
+        "lines": 10632,
         "public_types": 41
       },
       {
@@ -12335,7 +12335,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 76479,
+        "lines": 76710,
         "public_types": 276
       },
       {
@@ -12343,7 +12343,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Signals",
         "files": 227,
-        "lines": 98323,
+        "lines": 98330,
         "public_types": 756
       },
       {
@@ -12423,7 +12423,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 74,
-        "lines": 122083,
+        "lines": 122087,
         "public_types": 85
       },
       {
@@ -13455,5 +13455,5 @@
     "nodes": 144,
     "edges": 158
   },
-  "content_hash": "011d2257a0064eb38cda51895b6073ab1e8764d4e41a6d1bcd0a76fff0657178"
+  "content_hash": "5ff0f9ac4f39381fa4c508f697ef0ab41a8650c9ea44a8dbaddb8ca17193b92f"
 }

@@ -156,3 +156,59 @@ for old, new in [
 ]:
     assert old in reader_text and not aggregate_wiring(reader_text.replace(old, new, 1)), old
 print('PASS aggregate bounded ownership, discontinuity and retirement mutation controls')
+
+# Wiring controls: numerical and interleaving behavior is tested in Core and
+# the hidden-window App runner, not proved by these string checks.
+conditioning_path = root / 'OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarConditioningTracker.cs'
+scope_path = root / 'OcsFFT_Solution/src/OcsFFT.Core/Signals/ScopeChannel.cs'
+logger_path = root / 'OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.ScopeLogger.cs'
+conditioning = conditioning_path.read_text(encoding='utf-8-sig')
+scope = scope_path.read_text(encoding='utf-8-sig')
+logger = logger_path.read_text(encoding='utf-8-sig')
+
+def conditioning_wiring(store, tracker, channel, log):
+    try:
+        capture = store.split('internal PlanarStoreSnapshot CaptureConditioningBoundary(', 1)[1].split(
+            'internal bool IsConditioningBoundaryCurrent(', 1)[0]
+        validate = store.split('internal bool IsConditioningBoundaryCurrent(', 1)[1].split(
+            'public bool TryGetRetainedTimeBounds(', 1)[0]
+        update = tracker.split('private ChannelLinearMap UpdateAndGetDisplayMapLocked(', 1)[1].split(
+            'public static int ReadConditionedWindow(', 1)[0]
+        logging = log.split('internal void ServiceDirectPlanarScopeLogger(', 1)[1].split(
+            'private bool HasLogMetrics(', 1)[0]
+        return ('lock (_writeGate)' in capture and 'map = _hardwareMaps[channel];' in capture
+            and 'return CaptureSnapshot();' in capture and 'lock (_writeGate)' in validate
+            and 'snapshot.Generation == _generation' in validate and '_writeFault == null' in validate
+            and 'calibration == _calibrationTransitions' in validate
+            and 'rateTransitions == _rateTransitionsAccepted' in validate
+            and 'snapshot.FirstValidG >= _firstValidG' in validate
+            and 'lock (_stateGate)' in tracker and 'catch { ResetState(); throw; }' in tracker
+            and '!object.ReferenceEquals(_identityStore, store)' in update
+            and '_identityGeneration != boundary.Generation' in update
+            and '_identityPlane != planeChannel || _identityCalibration != calibration' in update
+            and 'store.IsConditioningBoundaryCurrent(boundary, calibration, rateTransitions)' in update
+            and 'scopeChannel.IsFrontEndObservationCurrent(revision)' in update
+            and 'return ChannelLinearMap.Invalid(hwMap.Unit);' in update
+            and 'segment.StartIndex >= fromG' in tracker
+            and '(started & 1L) == 0 && started == Interlocked.Read(ref _frontEndRevision)' in channel
+            and logging.index('if (!condMap.IsValid) continue;')
+                < logging.index('TryCopyNextContiguousCalibratedSegment('))
+    except (IndexError, ValueError):
+        return False
+
+assert conditioning_wiring(store_text, conditioning, scope, logger)
+for source_name, source, old, new in [
+    ('store', store_text, 'calibration == _calibrationTransitions', 'true'),
+    ('store', store_text, 'rateTransitions == _rateTransitionsAccepted', 'true'),
+    ('tracker', conditioning, '_identityGeneration != boundary.Generation', 'false'),
+    ('tracker', conditioning, '_identityPlane != planeChannel || _identityCalibration != calibration', 'false'),
+    ('tracker', conditioning, 'segment.StartIndex >= fromG', 'segment.StartIndex > fromG'),
+    ('tracker', conditioning, 'scopeChannel.IsFrontEndObservationCurrent(revision)', 'true'),
+    ('channel', scope, '(started & 1L) == 0 && started == Interlocked.Read(ref _frontEndRevision)', 'true'),
+    ('log', logger, 'if (!condMap.IsValid) continue;', '// consume invalid map'),
+]:
+    assert old in source
+    variants = {'store': store_text, 'tracker': conditioning, 'channel': scope, 'log': logger}
+    variants[source_name] = source.replace(old, new, 1)
+    assert not conditioning_wiring(variants['store'], variants['tracker'], variants['channel'], variants['log']), old
+print('PASS conditioning epoch, observation, serialization and logger retry mutation controls')

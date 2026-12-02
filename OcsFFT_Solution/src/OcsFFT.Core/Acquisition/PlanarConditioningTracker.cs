@@ -16,10 +16,17 @@ namespace Enf.OcsFFT.Core.Acquisition
         public const int MaxBwLimitWarmupSamples = 1048576;
         private const double BlockAcThresholdRateHz = 64000.0;
 
+        private readonly object _stateGate = new object();
         private double _dcBaselinePreInvert;
         private bool _baselineInitialized;
         private long _lastProcessedG = -1L;
         private ChannelCoupling _lastCoupling = ChannelCoupling.DC;
+        private PlanarAcquisitionStore _identityStore;
+        private long _identityGeneration;
+        private int _identityPlane = -1;
+        private long _identityCalibration;
+        // Deterministic in-assembly test seam; never set in production.
+        internal Action TestBeforeConditioningValidation;
 
         [ThreadStatic]
         private static double[] _bwScratch;
@@ -32,19 +39,31 @@ namespace Enf.OcsFFT.Core.Acquisition
 
         public double DcBaselinePreInvert
         {
-            get { return _dcBaselinePreInvert; }
+            get { lock (_stateGate) return _dcBaselinePreInvert; }
         }
 
         public void Reset()
         {
+            lock (_stateGate) ResetState();
+        }
+
+        private void ResetState()
+        {
             _dcBaselinePreInvert = 0.0;
             _baselineInitialized = false;
             _lastProcessedG = -1L;
+            _identityStore = null;
+            _identityGeneration = 0;
+            _identityPlane = -1;
+            _identityCalibration = 0;
         }
 
         /// <summary>
-        /// Advance AC-coupling baseline up to publishedG and compose the active ChannelLinearMap
-        /// for display and pyramid-backed metrology.
+        /// Advance an approximate AC baseline up to a captured publication
+        /// boundary and compose the display map. The tracker serializes its
+        /// own readers; reset, epoch, retention, rate or front-end changes
+        /// during the calculation return an invalid map for retry. A successful
+        /// check does not pin the store or freeze settings for future reads.
         /// </summary>
         public ChannelLinearMap UpdateAndGetDisplayMap(
             PlanarAcquisitionStore store,
@@ -52,43 +71,58 @@ namespace Enf.OcsFFT.Core.Acquisition
             ScopeChannel scopeChannel)
         {
             if (store == null) throw new ArgumentNullException("store");
-            ChannelLinearMap hwMap = store.GetHardwareMap(planeChannel);
-            if (scopeChannel == null)
+            lock (_stateGate)
             {
-                return hwMap;
+                try { return UpdateAndGetDisplayMapLocked(store, planeChannel, scopeChannel); }
+                catch { ResetState(); throw; }
             }
+        }
 
-            double probe = scopeChannel.Probe;
-            double extScale = scopeChannel.Scale;
-            double extOffset = scopeChannel.Offset;
-            ChannelCoupling coupling = scopeChannel.Coupling;
-            bool invert = scopeChannel.Invert;
-
-            if (coupling != _lastCoupling)
+        private ChannelLinearMap UpdateAndGetDisplayMapLocked(
+            PlanarAcquisitionStore store, int planeChannel, ScopeChannel scopeChannel)
+        {
+            ChannelLinearMap hwMap; long calibration, rateTransitions;
+            PlanarStoreSnapshot boundary = store.CaptureConditioningBoundary(planeChannel, out hwMap,
+                out calibration, out rateTransitions);
+            if (!object.ReferenceEquals(_identityStore, store) || _identityGeneration != boundary.Generation
+                || _identityPlane != planeChannel || _identityCalibration != calibration)
             {
-                if (coupling == ChannelCoupling.GND)
+                ResetState();
+                _identityStore = store;
+                _identityGeneration = boundary.Generation;
+                _identityPlane = planeChannel;
+                _identityCalibration = calibration;
+            }
+            long revision = scopeChannel == null ? 0 : scopeChannel.BeginFrontEndObservation();
+            ChannelLinearMap result;
+            if (scopeChannel == null) result = hwMap;
+            else
+            {
+                double probe = scopeChannel.Probe;
+                double extScale = scopeChannel.Scale;
+                double extOffset = scopeChannel.Offset;
+                ChannelCoupling coupling = scopeChannel.Coupling;
+                bool invert = scopeChannel.Invert;
+                if (coupling != _lastCoupling)
                 {
-                    _dcBaselinePreInvert = 0.0;
+                    if (coupling == ChannelCoupling.GND) _dcBaselinePreInvert = 0.0;
+                    _lastCoupling = coupling;
                 }
-                _lastCoupling = coupling;
+                if (coupling == ChannelCoupling.AC && boundary.IsSeeded)
+                    AdvanceAcBaseline(store, planeChannel, hwMap, probe, extScale, extOffset, boundary);
+                else if (coupling == ChannelCoupling.DC)
+                    _lastProcessedG = boundary.PublishedG;
+                result = hwMap.ComposeScopeFrontEnd(probe, extScale, extOffset, coupling, invert, _dcBaselinePreInvert);
             }
-
-            if (coupling == ChannelCoupling.AC && store.IsSeeded)
+            Action injection = TestBeforeConditioningValidation;
+            if (injection != null) injection();
+            if (!store.IsConditioningBoundaryCurrent(boundary, calibration, rateTransitions)
+                || (scopeChannel != null && !scopeChannel.IsFrontEndObservationCurrent(revision)))
             {
-                AdvanceAcBaseline(store, planeChannel, hwMap, probe, extScale, extOffset);
+                ResetState();
+                return ChannelLinearMap.Invalid(hwMap.Unit);
             }
-            else if (coupling == ChannelCoupling.DC)
-            {
-                _lastProcessedG = store.PublishedG;
-            }
-
-            return hwMap.ComposeScopeFrontEnd(
-                probe,
-                extScale,
-                extOffset,
-                coupling,
-                invert,
-                _dcBaselinePreInvert);
+            return result;
         }
 
         /// <summary>
@@ -207,9 +241,9 @@ namespace Enf.OcsFFT.Core.Acquisition
             ChannelLinearMap hwMap,
             double probe,
             double extScale,
-            double extOffset)
+            double extOffset,
+            PlanarStoreSnapshot boundary)
         {
-            PlanarStoreSnapshot boundary = store.CaptureSnapshot();
             long firstValid = boundary.FirstValidG;
             long published = boundary.PublishedG;
             double fs = boundary.SampleRateHz;
@@ -239,7 +273,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
             if (_lastProcessedG >= 0 && _lastProcessedG < firstValid) _baselineInitialized = false;
             TimeAxisBreak segment;
-            if (boundary.TimeAxis.TryGetSegmentAt(published - 1L, out segment) && segment.StartIndex > fromG)
+            if (boundary.TimeAxis.TryGetSegmentAt(published - 1L, out segment) && segment.StartIndex >= fromG)
             {
                 fromG = segment.StartIndex;
                 _baselineInitialized = false;

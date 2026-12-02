@@ -80,6 +80,10 @@ namespace Enf.OcsFFT.Core
             CheckMixedWidthPlanar();
             CheckNormalizedByteRecording();
             CheckPlanarConditioning();
+            CheckConditioningEpochIsolation();
+            CheckConditioningValidationInterleavings();
+            CheckConditioningConcurrentReaders();
+            CheckSessionAndFftConditioningEpochs();
             CheckPlanarRecording();
             CheckPlanarRecordingRejectedTail();
             CheckApproximateRecordingRoundTrip();
@@ -3663,6 +3667,233 @@ namespace Enf.OcsFFT.Core
                 device.Stop(); session.Dispose(); device.Dispose();
             }
             SelfTestHost.Check(ok, "planar-backed stream values preserve existing DC/AC/GND, BW, invert and streaming acquisition processing");
+        }
+
+        private static void CheckConditioningEpochIsolation()
+        {
+            foreach (double rate in new[] { 1000.0, 100000.0 })
+            foreach (string scenario in new[] { "reset-same", "reset-long", "store-swap", "plane-swap", "calibration", "rate-boundary", "gap" })
+            {
+                var store = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, null);
+                var other = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, null);
+                var tracker = new PlanarConditioningTracker();
+                var channel = new ScopeChannel(); channel.Configure(1, ChannelCoupling.AC, false, false);
+                Action<PlanarAcquisitionStore, long, int, short, short, double, ChannelLinearMap[]> append =
+                    delegate(PlanarAcquisitionStore target, long start, int length, short left, short right, double hz, ChannelLinearMap[] maps)
+                {
+                    var a = new short[length]; var b = new short[length];
+                    for (int i = 0; i < length; i++) { a[i] = left; b[i] = right; }
+                    if (!target.AppendFrameGroup(new PlanarFrameGroup { FirstSampleIndex = start, SampleCount = length,
+                        SampleRateHz = hz, Format = SampleCodeFormat.Int16, LinearMaps = maps, Int16Planes = new[] { a, b } }))
+                        throw new InvalidOperationException("conditioning fixture append failed");
+                };
+                var maps0 = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) };
+                append(store, 0, 8, 100, 200, rate, maps0);
+                var initial = tracker.UpdateAndGetDisplayMap(store, 0, channel);
+                bool ok = initial.IsValid && Math.Abs(tracker.DcBaselinePreInvert - 100) < 1e-8;
+                var targetStore = store; int plane = 0; double expected = 200;
+                if (scenario == "reset-same" || scenario == "reset-long")
+                {
+                    store.Reset(true);
+                    append(store, 0, scenario == "reset-long" ? 16 : 8, 200, 300, rate, maps0);
+                }
+                else if (scenario == "store-swap")
+                {
+                    append(other, 0, 8, 200, 300, rate, maps0); targetStore = other;
+                }
+                else if (scenario == "plane-swap") plane = 1;
+                else if (scenario == "calibration")
+                {
+                    var nextMap = ChannelLinearMap.Identity(16); nextMap.Slope = 2;
+                    store.SetHardwareMap(0, nextMap);
+                    append(store, 8, 8, 200, 300, rate, null); expected = 400;
+                }
+                else if (scenario == "rate-boundary") append(store, 8, 8, 200, 300, rate * 2, maps0);
+                else append(store, 11, 8, 200, 300, rate, maps0);
+                var actual = tracker.UpdateAndGetDisplayMap(targetStore, plane, channel);
+                ok &= actual.IsValid && Math.Abs(tracker.DcBaselinePreInvert - expected) < 1e-8
+                    && Math.Abs(actual.MapValue(200)) < 1e-8;
+                SelfTestHost.Check(ok, "direct AC baseline isolates " + scenario + " at rate " + rate,
+                    "baseline=" + tracker.DcBaselinePreInvert + " expected=" + expected + " mapped=" + actual.MapValue(200));
+            }
+        }
+
+        private static void CheckConditioningValidationInterleavings()
+        {
+            foreach (double rate in new[] { 1000.0, 100000.0 })
+            {
+                var store = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+                var tracker = new PlanarConditioningTracker();
+                var channel = new ScopeChannel(); channel.Configure(1, ChannelCoupling.AC, false, false);
+                var frame = new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 8, SampleRateHz = rate,
+                    Format = SampleCodeFormat.Int16, LinearMaps = new[] { ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { 100, 100, 100, 100, 100, 100, 100, 100 } } };
+                store.AppendFrameGroup(frame);
+                tracker.UpdateAndGetDisplayMap(store, 0, channel);
+                frame.FirstSampleIndex = 8; frame.Int16Planes = new[] { new short[] { 200, 200, 200, 200, 200, 200, 200, 200 } };
+                store.AppendFrameGroup(frame);
+                var map = tracker.UpdateAndGetDisplayMap(store, 0, channel);
+                double expected = 200 - 100 * Math.Exp(-2 * Math.PI * ScopeChannel.AcCornerHz * 8 / rate);
+                double again = tracker.UpdateAndGetDisplayMap(store, 0, channel).MapValue(200);
+                SelfTestHost.Check(map.IsValid && Math.Abs(tracker.DcBaselinePreInvert - expected) < 1e-7
+                    && Math.Abs(map.MapValue(200) - again) < 1e-10,
+                    "direct AC continuous baseline advances once at rate " + rate);
+            }
+
+            foreach (string scenario in new[] { "append", "reset", "calibration", "rate", "eviction", "fault", "configuration", "unseeded-append", "throw" })
+            {
+                var store = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+                var tracker = new PlanarConditioningTracker();
+                var channel = new ScopeChannel(); channel.Configure(1, ChannelCoupling.AC, false, false);
+                var frame = new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 8, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, LinearMaps = new[] { ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { 100, 100, 100, 100, 100, 100, 100, 100 } } };
+                if (scenario != "unseeded-append") store.AppendFrameGroup(frame);
+                bool injected = false;
+                tracker.TestBeforeConditioningValidation = delegate
+                {
+                    tracker.TestBeforeConditioningValidation = null; injected = true;
+                    if (scenario == "throw") throw new InvalidOperationException("test validation exception");
+                    if (scenario == "reset") store.Reset(true);
+                    else if (scenario == "calibration")
+                    {
+                        var changed = ChannelLinearMap.Identity(16); changed.Slope = 2; store.SetHardwareMap(0, changed);
+                    }
+                    else if (scenario == "configuration") channel.Configure(10, ChannelCoupling.AC, false, false);
+                    else
+                    {
+                        frame.FirstSampleIndex = scenario == "unseeded-append" ? 0 : 8;
+                        frame.SampleRateHz = scenario == "rate" ? 2000 : 1000;
+                        frame.SampleCount = scenario == "eviction" ? 131073 : 8;
+                        var data = new short[frame.SampleCount];
+                        for (int i = 0; i < data.Length; i++) data[i] = 200;
+                        frame.Int16Planes = new[] { data };
+                        if (scenario == "fault") store.TestBeforePublication = delegate { throw new InvalidOperationException("test fault"); };
+                        try { store.AppendFrameGroup(frame); } catch (InvalidOperationException) { if (scenario != "fault") throw; }
+                        finally { store.TestBeforePublication = null; }
+                    }
+                };
+                ChannelLinearMap observed = default(ChannelLinearMap); bool threw = false;
+                try { observed = tracker.UpdateAndGetDisplayMap(store, 0, channel); }
+                catch (InvalidOperationException) { threw = true; }
+                bool ok = injected && (scenario == "append" ? observed.IsValid && !threw
+                    : scenario == "throw" ? threw : !observed.IsValid && !threw);
+                if (scenario == "append")
+                {
+                    double expected = 200 - 100 * Math.Exp(-2 * Math.PI * ScopeChannel.AcCornerHz * 8 / 1000);
+                    var next = tracker.UpdateAndGetDisplayMap(store, 0, channel);
+                    ok &= next.IsValid && Math.Abs(tracker.DcBaselinePreInvert - expected) < 1e-8;
+                }
+                else
+                {
+                    ok &= tracker.DcBaselinePreInvert == 0;
+                    if (scenario == "reset" || scenario == "fault")
+                    {
+                        store.Reset(true); frame.FirstSampleIndex = 0; frame.SampleCount = 8; frame.SampleRateHz = 1000;
+                        frame.LinearMaps = new[] { ChannelLinearMap.Identity(16) };
+                        frame.Int16Planes = new[] { new short[] { 200, 200, 200, 200, 200, 200, 200, 200 } };
+                        store.AppendFrameGroup(frame);
+                    }
+                    else if (scenario == "calibration")
+                    {
+                        frame.FirstSampleIndex = 8; frame.LinearMaps = null;
+                        frame.Int16Planes = new[] { new short[] { 200, 200, 200, 200, 200, 200, 200, 200 } };
+                        store.AppendFrameGroup(frame);
+                    }
+                    double expected = scenario == "configuration" ? 1000 : scenario == "calibration" ? 400
+                        : scenario == "throw" ? 100 : 200;
+                    var retry = tracker.UpdateAndGetDisplayMap(store, 0, channel);
+                    ok &= retry.IsValid && Math.Abs(tracker.DcBaselinePreInvert - expected) < 1e-8;
+                }
+                SelfTestHost.Check(ok, "direct conditioning validates " + scenario + " interleaving and recovers",
+                    "valid=" + observed.IsValid + " baseline=" + tracker.DcBaselinePreInvert);
+            }
+        }
+
+        private static void CheckConditioningConcurrentReaders()
+        {
+            bool all = true;
+            for (int iteration = 0; iteration < 8; iteration++)
+            {
+                var store = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+                var tracker = new PlanarConditioningTracker();
+                var channel = new ScopeChannel(); channel.Configure(1, ChannelCoupling.AC, false, false);
+                var map = ChannelLinearMap.Identity(16);
+                store.AppendFrameGroup(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 8, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, LinearMaps = new[] { map },
+                    Int16Planes = new[] { new short[] { 100, 100, 100, 100, 100, 100, 100, 100 } } });
+                var entered = new ManualResetEventSlim(false); var changed = new ManualResetEventSlim(false);
+                Exception firstError = null, secondError = null, writerError = null;
+                ChannelLinearMap first = default(ChannelLinearMap), second = default(ChannelLinearMap);
+                tracker.TestBeforeConditioningValidation = delegate
+                {
+                    tracker.TestBeforeConditioningValidation = null;
+                    entered.Set();
+                    if (!changed.Wait(5000)) throw new InvalidOperationException("conditioning writer timed out");
+                };
+                var reader1 = new Thread(delegate() { try { first = tracker.UpdateAndGetDisplayMap(store, 0, channel); } catch (Exception ex) { firstError = ex; } });
+                var reader2 = new Thread(delegate() { try { if (!entered.Wait(5000)) throw new InvalidOperationException("conditioning reader timed out");
+                    second = tracker.UpdateAndGetDisplayMap(store, 0, channel); } catch (Exception ex) { secondError = ex; } });
+                var writer = new Thread(delegate()
+                {
+                    try
+                    {
+                        if (!entered.Wait(5000)) throw new InvalidOperationException("conditioning writer timed out");
+                        var nextMap = ChannelLinearMap.Identity(16); nextMap.Slope = 2;
+                        if (!store.AppendFrameGroup(new PlanarFrameGroup { FirstSampleIndex = 8, SampleCount = 8, SampleRateHz = 1000,
+                            Format = SampleCodeFormat.Int16, LinearMaps = new[] { nextMap },
+                            Int16Planes = new[] { new short[] { 200, 200, 200, 200, 200, 200, 200, 200 } } }))
+                            throw new InvalidOperationException("conditioning writer append rejected");
+                    }
+                    catch (Exception ex) { writerError = ex; }
+                    finally { changed.Set(); }
+                });
+                reader1.IsBackground = reader2.IsBackground = writer.IsBackground = true;
+                reader1.Start(); reader2.Start(); writer.Start();
+                bool joined1 = reader1.Join(10000), joined2 = reader2.Join(10000), joinedWriter = writer.Join(10000);
+                all &= joined1 && joined2 && joinedWriter && firstError == null && secondError == null && writerError == null
+                    && !first.IsValid && second.IsValid && Math.Abs(second.MapValue(200)) < 1e-8
+                    && Math.Abs(tracker.DcBaselinePreInvert - 400) < 1e-8;
+                if (joined1 && joined2 && joinedWriter) { entered.Dispose(); changed.Dispose(); }
+            }
+            SelfTestHost.Check(all, "concurrent conditioning readers serialize state while writer advances calibration");
+        }
+
+        private static void CheckSessionAndFftConditioningEpochs()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+            try
+            {
+                var channel = new ScopeChannel(); channel.Configure(1, ChannelCoupling.AC, false, false);
+                var tap = new PlanarFftTap(session, new[] { channel }, 1);
+                var frame = new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 32, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { new short[32] } };
+                for (int i = 0; i < 32; i++) frame.Int16Planes[0][i] = 100;
+                device.Emit(frame);
+                var buf = new double[32]; PlanarFftSnapshotInfo info;
+                bool ok = session.UpdateConditioningMap(0, channel).MapValue(100) == 0
+                    && tap.TrySnapshotLatest(0, buf, out info);
+                for (int i = 0; i < buf.Length; i++) ok &= Math.Abs(buf[i]) < 1e-8;
+                session.Store.Reset(true);
+                for (int i = 0; i < 32; i++) frame.Int16Planes[0][i] = 200;
+                device.Emit(frame);
+                ok &= session.UpdateConditioningMap(0, channel).MapValue(200) == 0
+                    && tap.TrySnapshotLatest(0, buf, out info);
+                for (int i = 0; i < buf.Length; i++) ok &= Math.Abs(buf[i]) < 1e-8;
+                var changed = ChannelLinearMap.Identity(16); changed.Slope = 2;
+                frame.FirstSampleIndex = 32; frame.LinearMaps = new[] { changed };
+                for (int i = 0; i < 32; i++) frame.Int16Planes[0][i] = 300;
+                device.Emit(frame);
+                ok &= session.UpdateConditioningMap(0, channel).MapValue(300) == 0
+                    && tap.TrySnapshotLatest(0, buf, out info);
+                for (int i = 0; i < buf.Length; i++) ok &= Math.Abs(buf[i]) < 1e-8;
+                var measurement = session.MeasurePlane(0, 1, channel);
+                ok &= measurement.HasData && Math.Abs(measurement.Mean) < 1e-8;
+                SelfTestHost.Check(ok, "session measurement and FFT discard AC baseline across reset and calibration");
+            }
+            finally { session.Dispose(); device.Dispose(); }
         }
 
         private static void CheckPlanarRecording()

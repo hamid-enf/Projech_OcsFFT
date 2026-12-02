@@ -303,6 +303,13 @@ namespace Enf.OcsFFT.Core.Signals
             return Interlocked.Read(ref _frontEndRevision);
         }
 
+        // Cheap optimistic validation for consumers that already captured
+        // their own numeric settings. This is not a lock or future guarantee.
+        internal bool IsFrontEndObservationCurrent(long started)
+        {
+            return (started & 1L) == 0 && started == Interlocked.Read(ref _frontEndRevision);
+        }
+
         /// <summary>Capture a label only if no configuration writer overlapped
         /// the observation and no writer overlapped the snapshot itself.
         /// A refusal does not undo local processing; consumers must not label

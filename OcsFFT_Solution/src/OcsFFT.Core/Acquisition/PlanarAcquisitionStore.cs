@@ -331,6 +331,35 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
         }
 
+        // Capture one conditioning plane and the epoch counters with the
+        // timeline under the same gate. The snapshot does not pin pages.
+        internal PlanarStoreSnapshot CaptureConditioningBoundary(int channel, out ChannelLinearMap map,
+            out long calibration, out long rateTransitions)
+        {
+            if (channel < 0 || channel >= _channelCount) throw new ArgumentOutOfRangeException("channel");
+            lock (_writeGate)
+            {
+                map = _hardwareMaps[channel];
+                calibration = _calibrationTransitions;
+                rateTransitions = _rateTransitionsAccepted;
+                return CaptureSnapshot();
+            }
+        }
+
+        // An instantaneous validation, not a reservation. Continuously
+        // appended samples are allowed; reset, eviction, calibration, rate
+        // transition, write fault and a newly seeded boundary are not.
+        internal bool IsConditioningBoundaryCurrent(PlanarStoreSnapshot snapshot, long calibration, long rateTransitions)
+        {
+            lock (_writeGate)
+            {
+                return object.ReferenceEquals(snapshot.Owner, this) && snapshot.Generation == _generation
+                    && _writeFault == null && snapshot.IsSeeded == _seeded
+                    && calibration == _calibrationTransitions && rateTransitions == _rateTransitionsAccepted
+                    && (!snapshot.IsSeeded || (snapshot.FirstValidG >= _firstValidG && snapshot.PublishedG <= _publishedG));
+            }
+        }
+
         /// <summary>Atomically read the currently retained global index bounds
         /// and their physical timestamps without allocating or copying samples.
         /// Used by standalone M5 direct-planar axis pinning and overview.</summary>

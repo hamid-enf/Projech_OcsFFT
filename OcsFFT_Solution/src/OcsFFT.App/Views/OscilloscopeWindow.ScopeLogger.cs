@@ -186,6 +186,10 @@ namespace Enf.OcsFFT.App.Views
                 int plane = session.GetPlaneForScopeChannel(ch);
                 if (plane < 0 || ch >= chanCfg.Length || chanCfg[ch] == null) continue;
                 ChannelLinearMap condMap = session.UpdateConditioningMap(plane, chanCfg[ch]);
+                // An unstable conditioning boundary must not consume a raw
+                // cursor. Retry on a later tick while samples are retained;
+                // normal overrun reporting applies if retention expires.
+                if (!condMap.IsValid) continue;
                 for (int chunkIdx = 0; chunkIdx < 4; chunkIdx++)
                 {
                     long wireStart, gapRawSkipped, publishedGOut, bufferedRemaining;
@@ -207,7 +211,7 @@ namespace Enf.OcsFFT.App.Views
                     if (!holeCapped && got > usable)
                         _planarLogCursorG[ch] = wireStart + usable;
 
-                    if (usable <= 0 || !condMap.IsValid)
+                    if (usable <= 0)
                     {
                         if (recGap > 0 && _logWave[ch] && effRate > 0.0)
                             log.NoteGap(ch, recGap, wireStart / outGridDivisor, effRate, ChannelUnit(ch), DateTime.UtcNow.Ticks);

@@ -121,6 +121,7 @@ internal static class ScopeRollingWindowIntegration
         }
         RunBorrowedRollingLog(1);
         RunBorrowedRollingLog(3);
+        RunDirectLoggerConditioningRetry();
         RunSegmentedBorrowed(false, false);
         RunSegmentedBorrowed(false, true);
         RunSegmentedBorrowed(true, false);
@@ -1444,6 +1445,60 @@ internal static class ScopeRollingWindowIntegration
         }
         SelfTestHost.Check(ok, "short rolling tick " + mode + (gap ? " with gap" : " continuous")
             + " reaches deep, tap and math without legacy processing", detail);
+    }
+
+    private static void RunDirectLoggerConditioningRetry()
+    {
+        OscilloscopeWindow window = null; PlanarLiveSession session = null; ScopeSessionWriter writer = null;
+        var device = new Device(); bool ok = false; string detail = "";
+        string path = Path.Combine(Path.GetTempPath(), "enf-planar-retry-" + Guid.NewGuid().ToString("N") + ".enflog");
+        try
+        {
+            window = new OscilloscopeWindow(null); PrepareParityWindow(window, AcquireMode.Sample);
+            var configs = Get<ScopeChannel[]>(window, "_chanCfg");
+            configs[0].Configure(1, ChannelCoupling.DC, false, false);
+            session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+            writer = new ScopeSessionWriter(path); Set(window, "_scopeLog", writer);
+            Get<bool[]>(window, "_logWave")[0] = true;
+            device.Emit(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 4, SampleRateHz = 1000,
+                Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                LinearMaps = new[] { ChannelLinearMap.Identity(16) },
+                Int16Planes = new[] { new short[] { 1, 2, 3, 4 } } });
+            var tracker = ((PlanarConditioningTracker[])typeof(PlanarLiveSession).GetField("_conditioning", PrivateInstance)
+                .GetValue(session))[0];
+            var hook = typeof(PlanarConditioningTracker).GetField("TestBeforeConditioningValidation", PrivateInstance);
+            bool injected = false;
+            hook.SetValue(tracker, (Action)delegate { hook.SetValue(tracker, null); injected = true;
+                configs[0].Configure(10, ChannelCoupling.DC, false, false); });
+            var service = typeof(OscilloscopeWindow).GetMethod("ServiceDirectPlanarScopeLogger", PrivateInstance);
+            object[] args = { session, configs, AcquireMode.Sample, 1, 1 };
+            service.Invoke(window, args);
+            long afterRefusal = Get<long[]>(window, "_planarLogCursorG")[0];
+            service.Invoke(window, args);
+            long afterRetry = Get<long[]>(window, "_planarLogCursorG")[0];
+            Set(window, "_scopeLog", null); writer.Complete();
+            int waves = 0; bool records = writer.Error == null && writer.RefusedValues == 0;
+            foreach (ScopeLogRecord record in ScopeSessionFormat.Read(path))
+            {
+                if (record.Kind != ScopeLogKind.Waveform) { records = false; continue; }
+                waves++;
+                records &= record.Channel == 0 && record.FirstIndex == 0 && record.Values.Length == 4;
+                if (record.Values.Length == 4)
+                    for (int i = 0; i < 4; i++) records &= record.Values[i] == (i + 1) * 10;
+            }
+            ok = injected && afterRefusal == -1 && afterRetry == 4 && waves == 1 && records;
+            detail = "injected=" + injected + " cursor=" + afterRefusal + "/" + afterRetry + " waves=" + waves;
+        }
+        catch (Exception ex) { detail = ex.ToString(); }
+        finally
+        {
+            if (window != null) { Set(window, "_scopeLog", null); Set(window, "_running", false); window.Close(); }
+            if (writer != null) writer.Dispose();
+            if (session != null) session.Dispose();
+            device.Dispose();
+            try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { }
+        }
+        SelfTestHost.Check(ok, "direct planar logger retries unstable conditioning without consuming samples", detail);
     }
 
     // The logger owns only CH1/CH2 selections, while a synchronized
