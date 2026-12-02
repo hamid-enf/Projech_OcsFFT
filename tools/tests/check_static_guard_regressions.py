@@ -120,3 +120,39 @@ for old, new in [
 ]:
     assert old in reader_text and not short_borrowed_wiring(reader_text.replace(old, new, 1))
 print('PASS borrowed short-buffer wiring detects cache and copy mutations')
+
+# A textual tripwire, not a runtime or concurrency proof. The aggregate must
+# not expose borrowed arrays, skip discontinuity checks, or discard its cap.
+def aggregate_wiring(reader):
+    try:
+        body = reader.split('internal PlanarSynchronizedBlock ReadContiguous(int count, Action<int> afterCopy)', 1)[1].split(
+            'public PlanarSynchronizedBlock Read(int maxCount)', 1)[0]
+        return (('64L * 1024 * 1024' in body)
+            and '(long)count * _sources.Length > aggregatePayloadLimit / sizeof(double)' in body
+            and 'partIndex < 2 || likelyDry ? Read(request) : ReadCore(request, true)' in body
+            and 'part.Overflowed || part.SkippedSamples > 0 || part.SkippedGapEvents > 0' in body
+            and 'part.StartG != first.StartG + total' in body
+            and 'Math.Min((long)count, span)' in body
+            and 'Math.Min((long)count,\n                                Math.Max((long)needed, (long)result[0].Length * 2))' in body
+            and body.index('Array.Copy(first.Planes[p], result[p], total);')
+                < body.index('Array.Copy(part.Planes[p], 0, result[p], total, part.Count);')
+                < body.index('total += part.Count;')
+            and 'if (result == null) result = first.Planes;' in body
+            and 'Array.Resize(ref result[p], total);' in body
+            and 'new PlanarSynchronizedBlock(result, first.StartG' in body
+            and 'catch { _failed = true; throw; }' in body)
+    except (ValueError, IndexError):
+        return False
+
+assert aggregate_wiring(reader_text)
+for old, new in [
+    ('64L * 1024 * 1024', 'long.MaxValue'),
+    ('part.Overflowed || part.SkippedSamples > 0 || part.SkippedGapEvents > 0', 'false'),
+    ('Math.Min((long)count, span)', 'span'),
+    ('Array.Copy(part.Planes[p], 0, result[p], total, part.Count);', '// skip copy'),
+    ('Array.Resize(ref result[p], total);', '// skip trim'),
+    ('if (result == null) result = first.Planes;', 'if (result == null) result = last.Planes;'),
+    ('catch { _failed = true; throw; }', 'catch { throw; }'),
+]:
+    assert old in reader_text and not aggregate_wiring(reader_text.replace(old, new, 1)), old
+print('PASS aggregate bounded ownership, discontinuity and retirement mutation controls')

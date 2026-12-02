@@ -65,6 +65,8 @@ namespace Enf.OcsFFT.Core
             CheckPlanarRollingDecimatorScratch();
             CheckPlanarRollingReadParity();
             CheckLargeSynchronizedRead();
+            CheckAggregateOwnedAssembly();
+            CheckAggregateReferenceParity();
             CheckPlanarCaptureWindowPrimitive();
             CheckChunkedPlanarCaptureWindow();
             CheckChunkedPlanarCaptureInterleavings();
@@ -2928,6 +2930,313 @@ namespace Enf.OcsFFT.Core
                     "large synchronized read refuses a gap that arrives between copies and retires without rollback");
             }
             finally { raceSession.Dispose(); raceDevice.Dispose(); }
+        }
+
+        private static void CheckAggregateOwnedAssembly()
+        {
+            const int chunk = PlanarAcquisitionStore.MaxSynchronizedDisplayPoints;
+            // Some older runtimes omit large-object-heap allocations from the
+            // thread counter. Calibrate before treating it as an oracle.
+            long probeBefore = GC.GetAllocatedBytesForCurrentThread();
+            var allocationProbe = new double[chunk];
+            long probeBytes = GC.GetAllocatedBytesForCurrentThread() - probeBefore;
+            GC.KeepAlive(allocationProbe);
+            bool countsLargeArrays = probeBytes >= (long)chunk * sizeof(double);
+            foreach (string scenario in new[] { "full", "one-dry", "two-dry", "second-short-gap", "third-short", "third-gap", "later-estimated" })
+            {
+                int samples = scenario == "full" ? 10 * chunk
+                    : scenario == "later-estimated" ? 4 * chunk
+                    : scenario == "two-dry" ? 2 * chunk
+                    : scenario == "one-dry" ? chunk
+                    : scenario == "second-short-gap" ? chunk + 17 : 3 * chunk + 17;
+                int request = scenario == "full" ? samples : 6 * chunk;
+                bool gap = scenario == "second-short-gap" || scenario == "third-gap";
+                var device = new FrameTestDevice();
+                var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1 }, 1048576, null,
+                    new[] { "CH1", "CH2" });
+                try
+                {
+                    var left = new short[samples]; var right = new short[samples];
+                    for (int i = 0; i < samples; i++) { left[i] = (short)(i % 1000); right[i] = (short)(-i % 1000); }
+                    var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+                    var b = new PlanarChannelStreamSource(session, device, 1, "CH2", 1000);
+                    var reader = new PlanarSynchronizedReader(session, new[] { a, b }, 1000);
+                    device.Emit(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = samples, SampleRateHz = 1000,
+                        Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                        LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                        Int16Planes = new[] { left, right } });
+                    if (gap) device.Emit(new PlanarFrameGroup { FirstSampleIndex = samples + 5, SampleCount = 3, SampleRateHz = 1000,
+                        Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                        LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                        Int16Planes = new[] { new short[] { 7, 8, 9 }, new short[] { 17, 18, 19 } } });
+                    long before = GC.GetAllocatedBytesForCurrentThread();
+                    var block = reader.ReadContiguous(request, scenario == "later-estimated"
+                        ? (Action<int>)delegate(int part) { if (part == 1) session.Store.MarkSampleIndexEstimated(); }
+                        : null);
+                    long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                    bool ok = block.Count == samples && block.StartG == 0 && block.GapAfter == gap
+                        && !block.Overflowed && block.SkippedSamples == 0 && block.SkippedGapEvents == 0
+                        && block.Estimated == (scenario == "later-estimated") && block.SampleRateHz == 1000 && a.EmitWireIndex == samples
+                        && b.EmitWireIndex == samples && block.Planes[0].Length == samples
+                        && block.Planes[1].Length == samples && !object.ReferenceEquals(block.Planes[0], block.Planes[1]);
+                    for (int i = 0; i < Math.Min(samples, block.Count); i++) ok &= block.Planes[0][i] == left[i] && block.Planes[1][i] == right[i];
+                    if (scenario == "full")
+                    {
+                        long payload = (long)samples * 2 * sizeof(double);
+                        // This upper bound is about allocations on this thread,
+                        // not live-set, GC pauses or end-to-end throughput.
+                        if (countsLargeArrays) ok &= allocated >= payload && allocated < payload * 3 / 2;
+                        Console.WriteLine("  aggregate full-read allocation (current thread): "
+                            + (countsLargeArrays ? "bytes=" + allocated : "unavailable: large arrays omitted by runtime")
+                            + " result-payload=" + payload + " prior-chunks-plus-result=" + (2 * payload));
+                    }
+                    if (scenario == "one-dry" && countsLargeArrays)
+                        ok &= allocated >= (long)chunk * 2 * sizeof(double)
+                            && allocated < (long)chunk * 2 * sizeof(double) * 2;
+                    if (scenario == "two-dry" && countsLargeArrays)
+                        ok &= allocated >= (long)samples * 2 * sizeof(double) * 2
+                            && allocated < (long)samples * 2 * sizeof(double) * 2 + 65536;
+                    if (gap)
+                    {
+                        var tail = reader.ReadContiguous(request);
+                        ok &= tail.Count == 3 && tail.StartG == samples + 5 && tail.SkippedSamples == 5
+                            && tail.SkippedGapEvents == 1 && tail.Planes[1][2] == 19;
+                    }
+                    else
+                    {
+                        device.Emit(new PlanarFrameGroup { FirstSampleIndex = samples, SampleCount = 3, SampleRateHz = 1000,
+                            Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                            LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                            Int16Planes = new[] { new short[] { 7, 8, 9 }, new short[] { 17, 18, 19 } } });
+                        reader.ConsumeNext(3, delegate(PlanarSynchronizedBlock tail) { ok &= tail.Count == 3 && tail.Planes[1][2] == 19; });
+                    }
+                    // Returned arrays must remain owned even after scratch reuse.
+                    for (int i = 0; i < Math.Min(samples, block.Count); i++) ok &= block.Planes[0][i] == left[i] && block.Planes[1][i] == right[i];
+                    SelfTestHost.Check(ok, "owned aggregate assembly preserves " + scenario + " metadata, contents and lifetime",
+                        "count=" + block.Count + " gap=" + block.GapAfter + " bytes=" + allocated);
+                }
+                finally { session.Dispose(); device.Dispose(); }
+            }
+
+            var growingDevice = new FrameTestDevice();
+            var growingSession = new PlanarLiveSession(growingDevice, SampleCodeFormat.Int16, new[] { 0, 1 }, 1048576, null,
+                new[] { "CH1", "CH2" });
+            try
+            {
+                var a = new PlanarChannelStreamSource(growingSession, growingDevice, 0, "CH1", 1000);
+                var b = new PlanarChannelStreamSource(growingSession, growingDevice, 1, "CH2", 1000);
+                var reader = new PlanarSynchronizedReader(growingSession, new[] { a, b }, 1000);
+                var frame = new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 3 * chunk, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[3 * chunk], new short[3 * chunk] } };
+                growingDevice.Emit(frame);
+                bool injected = false;
+                var block = reader.ReadContiguous(6 * chunk, delegate(int part)
+                {
+                    if (part != 2) return;
+                    injected = true; int extra = 2 * chunk + 17;
+                    var left = new short[extra]; var right = new short[extra];
+                    for (int i = 0; i < extra; i++) { left[i] = 7; right[i] = 17; }
+                    frame.FirstSampleIndex = 3 * chunk; frame.SampleCount = extra;
+                    frame.Int16Planes = new[] { left, right }; growingDevice.Emit(frame);
+                });
+                bool ok = injected && block.Count == 5 * chunk + 17 && block.StartG == 0 && !block.GapAfter
+                    && !block.Overflowed && a.EmitWireIndex == block.Count && b.EmitWireIndex == block.Count;
+                for (int i = 0; i < block.Count; i++)
+                    ok &= block.Planes[0][i] == (i < 3 * chunk ? 0 : 7)
+                        && block.Planes[1][i] == (i < 3 * chunk ? 0 : 17);
+                SelfTestHost.Check(ok, "aggregate grows after concurrent append and trims its exact owned result");
+            }
+            finally { growingSession.Dispose(); growingDevice.Dispose(); }
+
+            var dryDevice = new FrameTestDevice();
+            var drySession = new PlanarLiveSession(dryDevice, SampleCodeFormat.Int16, new[] { 0, 1 }, 524288, null,
+                new[] { "CH1", "CH2" });
+            try
+            {
+                var a = new PlanarChannelStreamSource(drySession, dryDevice, 0, "CH1", 1000);
+                var b = new PlanarChannelStreamSource(drySession, dryDevice, 1, "CH2", 1000);
+                var reader = new PlanarSynchronizedReader(drySession, new[] { a, b }, 1000);
+                var frame = new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 2 * chunk, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[2 * chunk], new short[2 * chunk] } };
+                dryDevice.Emit(frame);
+                int plans = 0;
+                drySession.Store.TestAfterOwnedReadPlan = delegate
+                {
+                    if (++plans != 3) return;
+                    drySession.Store.TestAfterOwnedReadPlan = null;
+                    frame.FirstSampleIndex = 2 * chunk; frame.SampleCount = 3;
+                    frame.Int16Planes = new[] { new short[] { 1, 2, 3 }, new short[] { 11, 12, 13 } };
+                    dryDevice.Emit(frame);
+                };
+                var first = reader.ReadContiguous(4 * chunk);
+                var next = reader.Read(3);
+                SelfTestHost.Check(plans == 3 && first.Count == 2 * chunk && first.Planes[0].Length == 2 * chunk
+                    && next.Count == 3 && next.StartG == 2 * chunk && next.Planes[1][2] == 13
+                    && a.EmitWireIndex == 2 * chunk + 3 && b.EmitWireIndex == 2 * chunk + 3,
+                    "aggregate dry hint permits append after planning on the next read");
+            }
+            finally { drySession.Store.TestAfterOwnedReadPlan = null; drySession.Dispose(); dryDevice.Dispose(); }
+
+            foreach (string scenario in new[] { "gap", "eviction", "rate", "calibration", "reset", "fault" })
+            {
+                var dev = new FrameTestDevice();
+                var live = new PlanarLiveSession(dev, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null,
+                    new[] { "CH1", "CH2" });
+                try
+                {
+                    var a = new PlanarChannelStreamSource(live, dev, 0, "CH1", 1000);
+                    var b = new PlanarChannelStreamSource(live, dev, 1, "CH2", 1000);
+                    var reader = new PlanarSynchronizedReader(live, new[] { a, b }, 1000);
+                    var frame = new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 2 * chunk, SampleRateHz = 1000,
+                        Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                        LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                        Int16Planes = new[] { new short[2 * chunk], new short[2 * chunk] } };
+                    dev.Emit(frame);
+                    bool injected = false, refused = false, retired = false;
+                    try
+                    {
+                        reader.ReadContiguous(4 * chunk, delegate(int part)
+                        {
+                            if (part != 1) return;
+                            injected = true;
+                            if (scenario == "reset") live.Store.Reset(true);
+                            else if (scenario == "calibration")
+                            {
+                                var map = ChannelLinearMap.Identity(16); map.Slope = 2;
+                                live.Store.SetHardwareMap(0, map);
+                            }
+                            else
+                            {
+                                int length = scenario == "eviction" ? 2 * chunk + 1 : 4;
+                                frame.FirstSampleIndex = 2L * chunk + (scenario == "gap" ? 9 : 0);
+                                frame.SampleCount = length; frame.SampleRateHz = scenario == "rate" ? 2000 : 1000;
+                                frame.Int16Planes = new[] { new short[length], new short[length] };
+                                if (scenario == "fault") live.Store.TestBeforePublication = delegate { throw new InvalidOperationException("test writer fault"); };
+                                dev.Emit(frame);
+                            }
+                        });
+                    }
+                    catch (InvalidOperationException) { refused = true; }
+                    try { reader.Read(1); } catch (InvalidOperationException ex) { retired = ex.Message.Contains("retired"); }
+                    bool aligned = a.EmitWireIndex == b.EmitWireIndex && a.SamplesEmitted == b.SamplesEmitted;
+                    bool noRollback = a.EmitWireIndex >= 2 * chunk;
+                    if (scenario != "gap" && scenario != "eviction") noRollback &= a.EmitWireIndex == 2 * chunk;
+                    SelfTestHost.Check(injected && refused && retired && aligned && noRollback,
+                        "aggregate rejects " + scenario + " after two chunks without cursor rollback");
+                }
+                finally { live.Store.TestBeforePublication = null; live.Dispose(); dev.Dispose(); }
+            }
+
+            var raceDevice = new FrameTestDevice();
+            var raceSession = new PlanarLiveSession(raceDevice, SampleCodeFormat.Int16, new[] { 0 }, 524288, null,
+                new[] { "CH1" });
+            try
+            {
+                var source = new PlanarChannelStreamSource(raceSession, raceDevice, 0, "CH1", 1000);
+                var reader = new PlanarSynchronizedReader(raceSession, new[] { source }, 1000);
+                raceDevice.Emit(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 3 * chunk, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { new short[3 * chunk] } });
+                bool rejected = false, retired = false;
+                try
+                {
+                    reader.ReadContiguous(3 * chunk, delegate(int part)
+                    {
+                        if (part == 2) reader.Read(1);
+                    });
+                }
+                catch (InvalidOperationException) { rejected = true; }
+                try { reader.Read(1); } catch (InvalidOperationException ex) { retired = ex.Message.Contains("retired"); }
+                SelfTestHost.Check(rejected && retired && source.EmitWireIndex == 3 * chunk,
+                    "aggregate test seam refuses reentry before borrowed scratch can be overwritten");
+            }
+            finally { raceSession.Dispose(); raceDevice.Dispose(); }
+        }
+
+        // Independent assembly oracle: preserve the earlier list-and-flatten
+        // behavior to compare values, cursors and every metadata field.
+        private static PlanarSynchronizedBlock ReferenceAggregate(PlanarSynchronizedReader reader, int count)
+        {
+            var parts = new List<PlanarSynchronizedBlock>();
+            PlanarSynchronizedBlock first = null, last = null;
+            int total = 0; bool estimated = false;
+            while (total < count)
+            {
+                int request = Math.Min(PlanarAcquisitionStore.MaxSynchronizedDisplayPoints, count - total);
+                var part = reader.Read(request);
+                if (first == null) first = part;
+                else if (part.Overflowed || part.SkippedSamples > 0 || part.SkippedGapEvents > 0
+                    || (part.Count > 0 && part.StartG != first.StartG + total))
+                    throw new InvalidOperationException("reference aggregate discontinuity");
+                estimated |= part.Estimated; last = part;
+                if (part.Count == 0) break;
+                parts.Add(part); total += part.Count;
+                if (part.Count < request || part.GapAfter) break;
+            }
+            if (parts.Count == 0) return first;
+            if (parts.Count == 1) return new PlanarSynchronizedBlock(first.Planes, first.StartG,
+                first.SkippedSamples, first.SkippedGapEvents, first.Overflowed, last.GapAfter, estimated, first.SampleRateHz);
+            var planes = new double[first.Planes.Length][];
+            for (int p = 0; p < planes.Length; p++)
+            {
+                planes[p] = new double[total]; int offset = 0;
+                foreach (var part in parts) { Array.Copy(part.Planes[p], 0, planes[p], offset, part.Count); offset += part.Count; }
+            }
+            return new PlanarSynchronizedBlock(planes, first.StartG, first.SkippedSamples, first.SkippedGapEvents,
+                first.Overflowed, last.GapAfter, estimated, first.SampleRateHz);
+        }
+
+        private static void CheckAggregateReferenceParity()
+        {
+            int chunk = PlanarAcquisitionStore.MaxSynchronizedDisplayPoints;
+            foreach (int length in new[] { chunk, chunk + 1, 2 * chunk, 2 * chunk + 9, 5 * chunk + 33 })
+            {
+                var devA = new FrameTestDevice(); var devB = new FrameTestDevice();
+                var liveA = new PlanarLiveSession(devA, SampleCodeFormat.Int16, new[] { 0, 1 }, 1048576, null, new[] { "CH1", "CH2" });
+                var liveB = new PlanarLiveSession(devB, SampleCodeFormat.Int16, new[] { 0, 1 }, 1048576, null, new[] { "CH1", "CH2" });
+                try
+                {
+                    var a0 = new PlanarChannelStreamSource(liveA, devA, 0, "CH1", 1000);
+                    var a1 = new PlanarChannelStreamSource(liveA, devA, 1, "CH2", 1000);
+                    var b0 = new PlanarChannelStreamSource(liveB, devB, 0, "CH1", 1000);
+                    var b1 = new PlanarChannelStreamSource(liveB, devB, 1, "CH2", 1000);
+                    var reader = new PlanarSynchronizedReader(liveA, new[] { a0, a1 }, 1000);
+                    var reference = new PlanarSynchronizedReader(liveB, new[] { b0, b1 }, 1000);
+                    var left = new short[length]; var right = new short[length];
+                    for (int i = 0; i < length; i++) { left[i] = (short)(i % 2039); right[i] = (short)(-i % 2027); }
+                    var frame = new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = length, SampleRateHz = 1000,
+                        Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                        LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                        Int16Planes = new[] { left, right } };
+                    devA.Emit(frame); devB.Emit(frame);
+                    frame = new PlanarFrameGroup { FirstSampleIndex = length + 7, SampleCount = 4, SampleRateHz = 1000,
+                        Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                        LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                        Int16Planes = new[] { new short[] { 1, 2, 3, 4 }, new short[] { 11, 12, 13, 14 } } };
+                    devA.Emit(frame); devB.Emit(frame);
+                    bool ok = true;
+                    for (int call = 0; call < 3; call++)
+                    {
+                        var actual = reader.ReadContiguous(6 * chunk);
+                        var expected = ReferenceAggregate(reference, 6 * chunk);
+                        ok &= actual.Count == expected.Count && actual.StartG == expected.StartG
+                            && actual.SkippedSamples == expected.SkippedSamples && actual.SkippedGapEvents == expected.SkippedGapEvents
+                            && actual.Overflowed == expected.Overflowed && actual.GapAfter == expected.GapAfter
+                            && actual.Estimated == expected.Estimated && actual.SampleRateHz == expected.SampleRateHz
+                            && a0.EmitWireIndex == b0.EmitWireIndex && a1.EmitWireIndex == b1.EmitWireIndex
+                            && a0.SamplesEmitted == b0.SamplesEmitted && a1.SamplesEmitted == b1.SamplesEmitted
+                            && a0.GapSamples == b0.GapSamples && a1.GapSamples == b1.GapSamples;
+                        for (int p = 0; p < 2; p++)
+                            for (int i = 0; i < Math.Min(actual.Count, expected.Count); i++) ok &= actual.Planes[p][i] == expected.Planes[p][i];
+                    }
+                    SelfTestHost.Check(ok, "aggregate reference parity across gap and dry tail, length=" + length);
+                }
+                finally { liveA.Dispose(); liveB.Dispose(); devA.Dispose(); devB.Dispose(); }
+            }
         }
 
         private static void CheckSynchronizedTriggerReadEpochs()

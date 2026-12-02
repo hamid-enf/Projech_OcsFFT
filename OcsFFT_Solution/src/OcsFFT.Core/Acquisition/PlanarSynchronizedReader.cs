@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 
 namespace Enf.OcsFFT.Core.Acquisition
 {
@@ -104,8 +103,9 @@ namespace Enf.OcsFFT.Core.Acquisition
         /// Stops at a known gap or the currently available tail. If a new
         /// gap/overrun appears between copies, fail instead of joining epochs.
         /// Source cursors already advanced by earlier copies are not rolled
-        /// back on failure. Peak aggregate array payload can approach twice
-        /// the 64 MiB request limit while the result is assembled.</summary>
+        /// back on failure. Capacity uses a published-span hint, capped by
+        /// the 64 MiB request; concurrent growth or a short result can require
+        /// extra copies. Scratch is retained by the reader.</summary>
         public PlanarSynchronizedBlock ReadContiguous(int count)
         {
             return ReadContiguous(count, null);
@@ -120,17 +120,29 @@ namespace Enf.OcsFFT.Core.Acquisition
                 throw new ArgumentOutOfRangeException("count", "Synchronized aggregate exceeds the 64 MiB sample-payload limit.");
             int chunkLimit = PlanarAcquisitionStore.MaxSynchronizedDisplayPoints;
             if (count <= chunkLimit) return Read(count);
-            var parts = new List<PlanarSynchronizedBlock>();
-            int total = 0;
+            int total = 0, partIndex = 0;
             bool estimated = false;
             PlanarSynchronizedBlock first = null, last = null;
+            double[][] result = null;
             try
             {
                 while (total < count)
                 {
                     int request = Math.Min(chunkLimit, count - total);
-                    var part = Read(request);
-                    if (afterCopy != null) afterCopy(parts.Count);
+                    // The first two chunks and apparently dry polls use exact
+                    // owned reads. The published value is only a hint: an
+                    // append racing this check is still read correctly.
+                    // Other chunks use private scratch, copied before reuse.
+                    bool likelyDry = _cursor >= 0 && _session.Store.PublishedG <= _cursor;
+                    var part = partIndex < 2 || likelyDry ? Read(request) : ReadCore(request, true);
+                    if (afterCopy != null)
+                    {
+                        // The seam must not reenter and overwrite a borrowed
+                        // part before it has been copied to the result.
+                        _inBorrowedCallback = true;
+                        try { afterCopy(partIndex); }
+                        finally { _inBorrowedCallback = false; }
+                    }
                     if (first == null) first = part;
                     else if (part.Overflowed || part.SkippedSamples > 0 || part.SkippedGapEvents > 0
                         || (part.Count > 0 && part.StartG != first.StartG + total))
@@ -138,26 +150,48 @@ namespace Enf.OcsFFT.Core.Acquisition
                     estimated |= part.Estimated;
                     last = part;
                     if (part.Count == 0) break;
-                    parts.Add(part);
+                    if (total > 0)
+                    {
+                        if (result == null)
+                        {
+                            bool finalPart = part.Count < request || part.GapAfter || total + part.Count == count;
+                            int capacity = total + part.Count;
+                            if (!finalPart)
+                            {
+                                // A hint only: it can include gaps, or become
+                                // stale immediately as ingress appends/resets.
+                                // The next read still decides actual validity.
+                                long span = _session.Store.PublishedG - first.StartG;
+                                if (span > capacity) capacity = (int)Math.Min((long)count, span);
+                            }
+                            result = new double[_sources.Length][];
+                            for (int p = 0; p < result.Length; p++)
+                            {
+                                result[p] = new double[capacity];
+                                Array.Copy(first.Planes[p], result[p], total);
+                            }
+                        }
+                        int needed = total + part.Count;
+                        if (result[0].Length < needed)
+                        {
+                            // Growth is bounded by the requested count; it
+                            // affects memory only, never continuity decisions.
+                            int capacity = (int)Math.Min((long)count,
+                                Math.Max((long)needed, (long)result[0].Length * 2));
+                            for (int p = 0; p < result.Length; p++) Array.Resize(ref result[p], capacity);
+                        }
+                        for (int p = 0; p < result.Length; p++)
+                            Array.Copy(part.Planes[p], 0, result[p], total, part.Count);
+                    }
                     total += part.Count;
+                    partIndex++;
                     if (part.Count < request || part.GapAfter) break;
                 }
-                if (parts.Count == 0) return first;
-                if (parts.Count == 1)
-                    return new PlanarSynchronizedBlock(first.Planes, first.StartG, first.SkippedSamples,
-                        first.SkippedGapEvents, first.Overflowed, last.GapAfter, estimated, first.SampleRateHz);
-                var planes = new double[_sources.Length][];
-                for (int p = 0; p < planes.Length; p++)
-                {
-                    planes[p] = new double[total];
-                    int offset = 0;
-                    foreach (var part in parts)
-                    {
-                        Array.Copy(part.Planes[p], 0, planes[p], offset, part.Count);
-                        offset += part.Count;
-                    }
-                }
-                return new PlanarSynchronizedBlock(planes, first.StartG, first.SkippedSamples,
+                if (total == 0) return first;
+                if (result == null) result = first.Planes;
+                else if (result[0].Length != total)
+                    for (int p = 0; p < result.Length; p++) Array.Resize(ref result[p], total);
+                return new PlanarSynchronizedBlock(result, first.StartG, first.SkippedSamples,
                     first.SkippedGapEvents, first.Overflowed, last.GapAfter, estimated, first.SampleRateHz);
             }
             catch { _failed = true; throw; }
