@@ -1,90 +1,235 @@
-گزارش ممیزی فنی مستقل — Oscilloscope (داده، زمان، Transport و مصرف‌کننده‌ها)
+گزارش حسابرسی مستقل Oscilloscope
 
-شاخه و وضعیت مخزن (ابتدا و انتها بدون تغییر):
+مخزن: hamid-enf/Projech_OcsFFT
+شاخه: arena/338485f6-projech-ocsfft
+HEAD: 1ae50a4596f881a526449d089d1e6be1718f73e3
+وضعیت checkout: فقط‌خواندنی؛ وضعیت ابتدا و انتها تمیز و بدون diff بود. هیچ اصلاحی اعمال نشد.
+نسخهٔ کامل‌تر گزارش: /tmp/ocs_audit/Report.md
+خلاصهٔ اجرایی
 
-    Branch: arena/544dda4d-projech-ocsfft
-    git rev-parse HEAD: 1ae50a4596f881a526449d089d1e6be1718f73e3
-    git status --short -u: خالی (بدون فایل تغییریافته یا untracked در ابتدا و انتهای ممیزی)
+پنج یافتهٔ اصلی با اجرا یا ردیابی دقیق سورس تأیید شد و دو یافتهٔ مکمل نیز ثبت شد:
 
-۱. خلاصهٔ اجرایی
-مهم‌ترین یافته‌های تأییدشده (با اجرا یا trace استاتیک دقیق)
+    ScpiTcpServer.Stop() می‌تواند indefinitely block شود. محل توقف دقیقاً TcpListener.Stop() است؛ با یک listener ساده و accept معلق نیز بازتولید شد.
+    PeakDetect و Envelope در پنجره‌های بزرگ‌تر از 65,536 نمونه، بی‌صدا به آمار نمونه‌های خام برمی‌گردند. مرز دقیقاً 65,537 است و خروجی با پردازش مستقیم کل پنجره فرق می‌کند.
+    HasDiscontinuity در همهٔ مصرف‌کننده‌های App نادیده گرفته می‌شود. مقادیر متناهی حاصل از بخش‌های معتبر یک پنجرهٔ گسسته، بدون هشدار در UI، SCPI، export، logger و Lab Assistant مصرف می‌شوند.
+    فرکانس/duty در Envelope ممکن است متعلق به جریان min/max باشد، نه شکل موج ورودی. سازوکار تأیید شد، اما قرارداد محصول برای این معنا هنوز روشن نیست.
+    شمارندهٔ تجمعی direct-planar کسر گروه‌های خروجی را در هر tick دور می‌ریزد. در HighRes و پیکربندی‌های چندصفحه‌ای می‌تواند کم‌شماری کند.
+    FastMetrics برخلاف توضیحات migration، از نظر acquire mode محدود نشده و همین موضوع مسیر رسیدن یافته‌های بالا به UI را باز می‌کند.
+    suite کامل به‌دلیل توقف در SCPI TCP به RESULT نمی‌رسد؛ اجرای باقی suite بدون آن مورد، 8165 موفق / 3 خطا / 0 skipped داد که هر سه خطا مرتبط با محیط Linux هستند.
 
-    هشدار PlanarIngressStalled (OscilloscopeWindow.xaml.cs:19257-19290): روی OnStatusTick (تایمر ۵۰۰ms رشتهٔ UI) اجرا می‌شود و فقط پیشرفت session.IngestedFrames را می‌سنجد. در نتیجه:
-        اگر UI thread فریز شود (ui-gap)، هشدار تا پایان فریز صادر نمی‌شود.
-        اگر IngestedFrames جلو برود اما مصرف‌کننده (نمودار، تریگر، persistence یا recorder) متوقف شود (consumer-stall بدون ingress-stall)، هیچ هشداری تولید نمی‌شود.
-        در مسیر غیرفعال بودن _runPlanarLive (session == null) عملاً خاموش است.
-    معنای واقعی wire=LEGACY در لاگ (OscilloscopeWindow.xaml.cs:4269): این برچسب نشان‌دهندهٔ فرمت بستهٔ سیمیِ غیرفشرده (!PackedRawActive) است، نه استفاده از موتور قدیمی اسیلوسکوپ. در Report3.txt مقدار pathLife=legacy:0 همزمان با wire=LEGACY تأیید می‌کند که مسیر legacy engine اجرا نشده است.
-    حسابداری produced / sent / dropped در firmware (firmware/enf/enf_stream.c:553-568, 680-706): هر سه شمارنده در واحد grid (نه per-channel) و در حالت non-RAW در واحد wcount * k هستند. در ENF_StreamDataBatch وقتی enf_tx شکست بخورد و engine_status / engine_status64 زنده باشد، حلقه break می‌کند و pack_pos را نگه می‌دارد (backpressure بدون افزایش ses_dseq و dropped). بنابراین produced == sent و dropped == 0 روی برد فقط به معنای تحویل به لایهٔ TX/LwIP برد است و تحویل به هاست یا عدم افت در NIC/سوکت ویندوز را ثابت نمی‌کند.
-    ریزش پکت در سمت هاست در Report3.txt: در Report3.txt همزمان با drop=0 S/s در لایهٔ اسیلوسکوپ، nic=... (disc=62..403, err=0) و افزایش پیوستهٔ wire=181g -> 5321g (DseqGaps) دیده می‌شود. این نشان می‌دهد افت پکت در مسیر دریافت شبکه/سوکت ویندوز رخ داده است، نه لزوماً در dropped برد.
-    بازیابی شکاف در تریگر Planar (PlanarAdvancedTriggerRunner.cs:310-367, OscilloscopeWindow.xaml.cs:8696, 8826): RecoverPacedRearmGap تعداد موقعیت‌های grid ردشده شامل holeها (boundary.PublishedG - cursor) را برمی‌گرداند، نه تعداد رویدادهای ازدست‌رفتهٔ تریگر را.
-    تست‌های میزبان C firmware در کپی موقت /tmp/ocsfft_fw_test:
-        firmware/enf/tests/run.sh: 823/823 تست میزبان، 205/205 تست برابری FFTA، 208/208 تست برابری FFTA (CMSIS fast backend) با موفقیت پاس شدند (ساخت با gcc و ASan/UBSan؛ ادامهٔ اسکریپت در تست‌های بعدی به دلیل سقف ۶۰ ثانیهٔ timeout متوقف شد).
-        firmware/enf/tests/run_mdma_host.sh: 79/79 تست MDMA host adapter (با fake HAL، نه سخت‌افزار واقعی) پاس شد.
+نتیجهٔ focused معتبر همچنان:
 
-محدودیت‌های محیطی (اعلام شفاف)
+text
 
-    در این sandbox، .NET SDK (dotnet)، سیستم‌عامل Windows، WPF و برد سخت‌افزاری STM32H743 وجود ندارد. بنابراین کدهای C# (OcsFFT.Core, OcsFFT.Transport, OcsFFT.App) به صورت trace استاتیک خط‌به‌خط بررسی شده‌اند و امکان کامپایل/اجرای self-testهای .NET یا تست روی برد واقعی در این محیط وجود نداشته است.
+Core self-test — Passed: 1251   Failed: 0
+RESULT passed=1251 failed=0 skipped=240
 
-۲. جدول یافته‌ها
-ID	شدت و دلیل	وضعیت	مسیر انتهابه‌انتها (file:line در 1ae50a4)	انتظار در برابر مشاهده و اثر
-F-01	High — پنهان‌شدن stall مصرف‌کننده یا فریز UI از دید کاربر	trace استاتیک با شرایط دقیق	OscilloscopeWindow.xaml.cs:19257-19290 (UpdatePlanarIngressProgress <- OnStatusTick)	انتظار: تشخیص مستقل توقف ingress، توقف consumer و فریز UI.<br>مشاهده: فقط session.IngestedFrames روی DispatcherTimer ۵۰۰ms چک می‌شود. اگر UI فریز شود یا consumer (chart/trigger/persistence) عقب بماند ولی IngestedFrames بالا برود، هشدار صادر نمی‌شود.
-F-02	High — سوءتفسیر produced==sent, dropped==0 برد در برابر DseqGaps هاست	trace استاتیک + تطبیق با Report3.txt	firmware/enf/enf_stream.c:553-568, 680-706 <- EnfDevice.cs:446-453, 1265 <- OscilloscopeWindow.xaml.cs:22070	انتظار: تفکیک افت برد از افت شبکه/سوکت ویندوز.<br>مشاهده: sent در برد پس از enf_tx() == 0 بالا می‌رود، اما در Report3.txt مقدار nic disc در هر ثانیه ۶۲ تا ۴۰۳ و wire (DseqGaps) از 181g به 5321g می‌رسد.
-F-03	Medium — بازگرداندن grid-positions به‌عنوان معیار در RecoverPacedRearmGap	trace استاتیک با شرایط دقیق	PlanarAdvancedTriggerRunner.cs:310-367 <- OscilloscopeWindow.xaml.cs:8696-8699, 8826-8829	انتظار: تفکیک واضح «تعداد موقعیت‌های grid ردشده شامل hole» از «رویدادهای ازدست‌رفته».<br>مشاهده: در کامنت و لاگ (8714) تذکر داده شده، اما در UI/شمارنده (_planarTriggerGapRecoveryPositions) همچنان جمع خام grid-positions گزارش می‌شود که در نرخ‌های بالا با missed-event اشتباه گرفته می‌شود.
-F-04	Info / Clarified — ابهام برچسب wire=LEGACY	trace استاتیک (رد فرضیهٔ استفاده از legacy engine)	OscilloscopeWindow.xaml.cs:4269 (_runAcqCensusToken) و Report3.txt:16 (pathLife=legacy:0)	مشاهده: wire=LEGACY فقط به معنای !PackedRawActive است و ربطی به مسیر legacy engine ندارد.
-F-05	Medium — وابستگی RenderPersistenceRolling به بودجهٔ ثابت/محدود UI	trace استاتیک با شرایط دقیق	OscilloscopeWindow.xaml.cs:23679-23897	انتظار: تخلیهٔ پایدار بدون ریزش در نرخ بالا.<br>مشاهده: در نرخ بالا (3 MS/s) اگر UI نتواند با نرخ تولید همگام شود، staleWindows با RemoveHead حذف و persistence drain capped لاگ می‌شود. روی `gapRaw > 0
-۳. تحلیل ریشه‌ای و پیشنهاد اصلاح
-الف) PlanarIngressStalled و تشخیص stall (F-01)
+این عدد کل master suite نیست.
+یافته‌ها
+F-01 — توقف SCPI TCP می‌تواند indefinitely معلق بماند
 
-    علت ریشه‌ای: سنجش پیشرفت فقط به IngestedFrames در تایمر UI گره خورده است.
-    پیشنهاد اصلاح:
-        افزودن شمارندهٔ ConsumedFrames / LastConsumedTick در مصرف‌کنندگان اصلی (یا حداقل آخرین فریم رندرشده/تریگرشده) در کنار IngestedFrames.
-        تفکیک سه وضعیت در وضعیت‌نما: IngressStall (توقف ورودی از برد)، ConsumerStall (ورودی می‌آید ولی مصرف‌کننده/رندر عقب مانده)، و UiFreeze (تأخیر تایمر UI > آستانه).
-    ریسک و سازگاری: ریسک پایین؛ تغییر فقط در لایهٔ پایش UI است و به مسیر داده دست نمی‌زند.
-    تست پذیرش: تزریق توقف در دریافت UDP (انتظار: IngressStall) و تزریق تأخیر مصنوعی در consumer بدون قطع UDP (انتظار: ConsumerStall).
+وضعیت: تأییدشده با اجرا
+شدت: زیاد برای سرور SCPI و تکمیل self-test
 
-ب) افت پکت UDP در سمت هاست (nic disc و DseqGaps, F-02)
+کد:
 
-    علت ریشه‌ای: حتی با ReceiveBufferSize = 32 MB (EnfDevice.cs:446)، اگر ترد دریافت سوکت کار سنگین انجام دهد یا سیستم‌عامل/درایور NIC در نرخ ~9.4 MB/s (~11,800 dg/s) وقفه بخورد، پکت‌ها پیش از خوانده‌شدن در صف NIC/OS دور ریخته می‌شوند (disc > 0).
-    پیشنهاد اصلاح:
-        در Report و لاگ‌های پایانی، DseqGaps و WireGapSamples و nic disc را صریحاً به عنوان افت مسیر شبکه/میزبان در برابر board dropped جدا کنید.
-        بررسی اولویت ترد دریافت UDP و اطمینان از عدم انجام decode/alloc سنگین روی ترد Receive (استفاده از ring/queue سبک بین ترد سوکت و ترد parser).
-    تست پذیرش: ارسال burst با ~12,000 dg/s در شبیه‌ساز UDP روی ویندوز و اندازه‌گیری nic disc == 0 و DseqGaps == 0 به مدت ۶۰ ثانیه.
+    OcsFFT_Solution/src/OcsFFT.Core/Automation/ScpiTcpServer.cs:147-168
+    OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs:42589-42590
 
-۴. نقشهٔ داده، مالکیت و وضعیت Legacy در برابر Planar
+Stop() ابتدا _running=false می‌کند، سپس _listener.Stop() را صدا می‌زند؛ درحالی‌که accept thread در AcceptTcpClient() مسدود است.
 
-    Firmware (firmware/enf/enf_stream.c):
-        مالک شمارنده‌های produced, sent, dropped, ses_dseq در واحد grid.
-        EOS و STOP هر دو مقادیر ۶۴ بیتی (WideValid) را حمل می‌کنند تا از wrap ۳۲ بیتی جلوگیری شود (ScopeRawArchive در OscilloscopeWindow.RawArchive.cs:260-290 این تطابق را چک می‌کند).
-    Transport (OcsFFT.Transport/EnfDevice.cs):
-        مالک سوکت UDP (ReceiveBufferSize تا 32MB/16MB)، تشخیص شکاف dseq، درخواست Replay و انتشار رویداد RawAdcAvailable.
-    Planar Store (PlanarAcquisitionStore.cs, PlanarLiveSession.cs):
-        مالک بافرهای صفحه‌ای (planar)، GapLedger، و بررسی کامل‌بودن صفحات پیش از انتشار (HasCompletePlanes در PlanarAcquisitionStore.cs:977).
-    مصرف‌کنندگان (OscilloscopeWindow.xaml.cs, PlanarAdvancedTriggerRunner.cs, ScopeRawArchive):
-        تریگر پیشرفتهٔ Planar، رندر Rolling/Persistence، و آرشیو خام (ScopeRawArchive).
-        مسیر Legacy Engine در Report3.txt عملاً غیرفعال است (pathLife=legacy:0).
+شواهد اجرا:
 
-۵. پوشش ممیزی و موارد بررسی‌نشده
+    Probe7 با ScpiTcpServer و ScpiEngine واقعی، روی loopback مقدار *IDN? را گرفت و به C before stop رسید؛ سپس timeout 15 با rc=124 پایان یافت و D after stop چاپ نشد.
+    Probe8 با نسخهٔ instrument‌شده نشان داد آخرین نقطهٔ اجرا T before listener.Stop است. نه بازگشت از listener، نه ورود به client gate و نه join رخ می‌دهد.
+    یک برنامهٔ مستقل با TcpListener خام و یک accept معلق نیز همان رفتار را دارد.
+    Close() و Dispose() روی socket نیز Stop() را آزاد نکرد. در آزمایش محدود، Shutdown(SocketShutdown.Both) پیش از Stop() باعث بازگشت در حدود 8ms و خروج accept thread شد؛ این فقط راه‌حل آزمایشی است، نه اصلاح تأییدشده.
 
-    بررسی‌شده:
-        firmware/enf/enf_stream.c (مسیر packetize، شمارنده‌ها، backpressure، EOS/STOP)
-        اجرای firmware/enf/tests/run.sh (بخش host 823/823 و FFTA parity 205/205 + 208/208) و run_mdma_host.sh (79/79) در /tmp/ocsfft_fw_test
-        OcsFFT.Core/Acquisition/PlanarAdvancedTriggerRunner.cs (خطوط 170–375)
-        OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs (HasCompletePlanes, خطوط 960–1015)
-        OcsFFT.App/Views/OscilloscopeWindow.RawArchive.cs (کامل، خطوط 1–350)
-        OcsFFT.App/Views/OscilloscopeWindow.xaml.cs (بخش‌های CollectTriggeredWindows, UpdatePlanarIngressProgress, RenderPersistenceRolling, wire=LEGACY)
-        OcsFFT.Transport/EnfDevice.cs (بخش‌های ReceiveBufferSize, DseqGaps, WireGapSamples)
-    بررسی‌نشده / نیازمند محیط Windows و برد:
-        کامپایل و اجرای کل OcsFFT_Solution با dotnet test و Self-Test کامل (۲۷۱ مورد Core).
-        پروفایلینگ واقعی ترد دریافت UDP و درایور NIC روی Windows برای تفکیک دقیق منشأ nic disc.
-        تست سخت‌افزاری روی برد STM32H743 با نرخ 3 MS/s و ۳ کانال.
+هر دو تلاش full suite دقیقاً پس از پنج pass در SCPI TCP و پیش از assertion مربوط به Stop() متوقف شدند.
 
-۶. برنامهٔ مرحله‌ای پیشنهادی برای Windows و برد
+محدودیت: این رفتار روی runtime scratch یعنی .NET Core 3.1.1007/Linux اثبات شده است. معلق‌ماندن روی Windows یا .NET 10 سنجیده نشده و نباید تعمیم داده شود.
+F-02 — PeakDetect/Envelope بزرگ‌تر از 65,536 نمونه بی‌صدا raw می‌شوند
 
-    مرحله ۱ (Windows بدون برد — شبیه‌ساز UDP):
-        اجرای کامل SelfTest (هر ۲۷۱ مورد Core) و ثبت خروجی.
-        اجرای تست فشار UDP با نرخ 12,000 dg/s و تزریق gap/reorder/duplicate؛ بررسی DseqGaps و WireGapSamples.
-    مرحله ۲ (Windows + برد واقعی STM32H743):
-        اجرای کنترل‌شده با RawArchiveEnable = true در 3 MS/s، ۳ کانال، ۸ بیت، به مدت ۶۰ ثانیه.
-        جمع‌آوری همزمان: board-produced/sent/dropped-u64، EOS، nic disc، DseqGaps، ReplayRequests/Recovered/Failures، و گزارش ScopeRawArchive.
-        معیار پذیرش: DseqGaps == 0، nic disc == 0، board-SENT-vs-file-u64 == match.
-        Rollback: در صورت بروز افت، کاهش نرخ یا فعال‌سازی PackedRawCheck (PACKED-v1) برای کاهش پهنای باند و نرخ
+وضعیت: تأییدشده با اجرا و trace
+شدت: زیاد برای صحت FastMetrics در پنجره‌های بلند
+
+کد:
+
+    PlanarWindowMeasurements.cs:205-223
+    PlanarWindowMeasurements.cs:261-320
+    PlanarLiveSession.cs:234-270
+    PlanarFastMetricsFeed.cs:164-179
+
+needSliceProcessing برای PeakDetect/Envelope درست است و cap پردازش آن‌ها 65,536 است؛ extendedMode فقط HighRes/Average را تا 196,608 می‌برد. اما شرط امتناع از پنجرهٔ بزرگ، PeakDetect/Envelope را فقط وقتی شامل می‌شود که BW، decimation، HighRes یا Average هم فعال باشد.
+
+بنابراین در حالت decimation=1، بدون BW و طول بیش از 65,536:
+
+    بلوک امتناع اجرا نمی‌شود؛
+    بلوک پردازش هم به‌دلیل cap اجرا نمی‌شود؛
+    conditioned == null می‌ماند؛
+    آمار خام pyramid و timing خام به‌عنوان نتیجهٔ معتبر برگردانده می‌شوند.
+
+مرز اندازه‌گیری‌شده:
+
+    65,535 و 65,536: با پردازش مستقیم منطبق.
+    65,537 و بالاتر: اختلاف آغاز می‌شود.
+
+نمونهٔ 65,537تایی موج سینوسی با تناوب 10:
+مقدار	Snapshot مشاهده‌شده	پردازش مستقیم
+ValidSamples	65,537	65,536
+Mean	0.03799380502616843	0.046966552734375
+RMS	707.1407322648294	707.1423970604923
+Duty	50	53.8206627680482
+
+نمونهٔ موج مختلط 65,537تایی:
+
+    PeakDetect: mean مشاهده‌شده 0.05110090483238476، direct برابر 0.031341552734375.
+    Envelope: RMS مستقیم 950.1408156744956، اما خروجی مشاهده‌شده همان آمار خام 65537 نمونه بود.
+
+پالس 150,000تایی:
+
+    Envelope: mean/RMS مشاهده‌شده -980/1000؛ direct برابر -920/1000.
+    Average-count-8 Envelope: mean/RMS مشاهده‌شده 0.004366666666666666/864.5796284399335؛ direct برابر 0.005533333333333334/901.6007509165757.
+
+شکاف تست: تست‌های بزرگ و gap در NextGenAnalogEngineTests.cs:1333-1452 و NativeChartingTests.cs:4103-4168 فقط HighRes/Average را پوشش می‌دهند.
+
+رفتار مورد انتظار: هر mode پردازش‌شده یا باید کامل پردازش شود، یا با ConditionedWindowUnavailable=true و دلیل مناسب رد شود؛ آمار خام نباید بی‌صدا جایگزین شود.
+F-03 — HasDiscontinuity در تمام مسیرهای App حذف می‌شود
+
+وضعیت: تأییدشده با اجرا و بررسی کامل مصرف‌کننده‌ها
+شدت: زیاد برای اعتبار اندازه‌گیری روی دادهٔ گسسته
+
+Core عمداً اجازه می‌دهد این سه وضعیت هم‌زمان باشند:
+
+text
+
+HasData = true
+HasDiscontinuity = true
+ConditionedWindowUnavailable = false
+
+Probe4 روی دو بازهٔ معتبر [0..99] و [200..299] چنین نتیجه‌ای داد:
+
+text
+
+HasData=true
+HasDiscontinuity=true
+ConditionedWindowUnavailable=false
+RawWindowSamples=300
+ValidSamples=200
+Mean=1000
+RMS=1000
+Vpp=0
+Frequency=NaN
+
+اما جست‌وجوی تمام ارجاع‌های PlanarMeasurementSnapshot نشان داد HasDiscontinuity فقط در تست‌های Core خوانده می‌شود. مصرف‌کننده‌های App فقط ConditionedWindowUnavailable را بررسی می‌کنند:
+
+    جدول اندازه‌گیری و quick chips: OscilloscopeWindow.xaml.cs:22454-22520
+    census: 21562-21580
+    SCPI: 13440-13459
+    خروجی session: 11224-11236
+    Lab Assistant: 30100-30107
+    scope logger: OscilloscopeWindow.ScopeLogger.cs:417-449
+    Quick Phase frequency hint: OscilloscopeWindow.QuickPhase.cs:81-92
+
+در نتیجه، مقادیر متناهیِ محاسبه‌شده فقط روی بخش‌های معتبر می‌توانند بدون هیچ برچسب گسستگی نمایش، ثبت، export، query و در فیت فاز استفاده شوند.
+F-04 — timing در Envelope روی جریان min/max محاسبه می‌شود
+
+وضعیت: سازوکار تأییدشده؛ طبقه‌بندی معنایی باز
+شدت: متوسط تا زیاد، بسته به قرارداد مورد انتظار
+
+PlanarConditioningTracker.cs:749-818 جفت‌های min/max تولید می‌کند و PlanarWindowMeasurements.cs:314-317 همان خروجی را به extractor معمول فرکانس/duty/edge می‌دهد.
+
+نتایج اندازه‌گیری:
+
+    مربع 50%، 10kHz:
+        Sample: 10000Hz، duty 50، لبه‌ها 10/9
+        Envelope: 61946.902654867255Hz، duty 50، لبه‌ها 57/56
+        جریان مستقیم envelope دارای 113 گذار ساده است.
+    سینوس 10kHz:
+        Sample/PeakDetect: حدود 10kHz
+        Envelope: حدود 60kHz
+    پالس سه‌سطحی و پالس 10%:
+        Sample: فرکانس و duty معتبر
+        Envelope: فرکانس/duty برابر NaN و لبه‌ها صفر
+
+شاهد مخالفِ «باگ بودن صرف»: docs/MANUAL_TESTS.md:1282 قبلاً توضیح داده نرخ عبور نوار Envelope لزوماً فرکانس ورودی نیست. اما آن متن دربارهٔ Envelope acquisition-aligned و نمایش است، نه قرارداد FastMetrics rolling min/max.
+
+بنابراین مسئله دست‌کم ابهام/خطر قرارداد و برچسب‌گذاری است: اگر این اعداد قرار است فرکانس منبع باشند، پیاده‌سازی نادرست است؛ اگر قرار است متrology شکل موج مشتق‌شده باشند، باید صریحاً نام‌گذاری و از مصرف به‌عنوان source frequency جلوگیری شود.
+F-05 — شمارندهٔ direct-planar کسر گروه‌ها را از دست می‌دهد
+
+وضعیت: تأییدشده با trace و مثال حسابی
+شدت: متوسط
+
+در OscilloscopeWindow.xaml.cs:15317:
+
+csharp
+
+outPerPlane = deltaIngest / (pCount * rawPerOut);
+
+این تقسیم در هر tick مستقل انجام می‌شود و باقی‌مانده دور ریخته می‌شود. در همان بلوک، PlanarOutputRateEstimate.Add برای FPS از carry استفاده می‌کند، اما خروجی آن به _chanPulledTotal نمی‌رسد.
+
+مثال: دو plane در HighRes، rawPerOut=2 و deltaIngest=1:
+
+    افزایش _chanPulledTotal: 1/(2×2)=0
+    برآورد carry-aware در فراخوانی دوم: دو نقطهٔ خروجی
+
+مصرف‌کننده‌ها شامل Single full-window detection، شمارنده‌های lockstep/fallback، census و math live-edge seeding هستند.
+F-06 — eligibility واقعی FastMetrics با قرارداد مستند هم‌خوان نیست
+
+وضعیت: تأییدشده با source trace
+شدت: متوسط؛ زمینه‌ساز رسیدن F-02/F-04 به App
+
+_runFastMetrics در OscilloscopeWindow.xaml.cs:12402-12403 فقط به raw wire family و نبود trigger وابسته است؛ سپس همهٔ acquire modeها به feed منتقل می‌شوند:
+
+csharp
+
+_fastMetricsFeed.SetProcessing(_acquireMode, _decimFactor, _avgCount);
+
+در مقابل، docs/PLANAR_MIGRATION_FA.md:414 از gate پویا برای Sample، Decim=1 و rolling صحبت می‌کند. در کد فعلی _runFastMetrics محدودیت AcquireMode.Sample یا decimation ندارد.
+
+این یافته به‌تنهایی حکم «باگ» ندارد؛ یا پیاده‌سازی باید محدود شود یا سند و قرارداد باید به‌روز شوند.
+F-07 — suite کامل بدون hang به verdict نمی‌رسد
+
+وضعیت: تأییدشده با اجرا
+
+    focused: 1251/0/240
+    هر دو full attempt: بدون RESULT، توقف در SCPI TCP
+    اجرای scratch با حذف فقط همان مورد: 8165 passed / 3 failed / 0 skipped
+
+سه failure باقی‌مانده:
+
+    HTML report: نیاز تست به مسیر مطلق Windows از نوع D:\...
+    Python notebook: انتظار separator ویندوزی
+    Script host: نبود runtime assembly مربوط به System.CodeDom
+
+این سه مورد به‌عنوان defect محصول ثبت نمی‌شوند.
+مواردی که رد یا محدود شدند
+
+    نگاشت affine با شیب منفی در Probe5 روی سینوس+DC با min/max/mean/RMS/Vpp درست بررسی شد؛ defect inversion تأیید نشد.
+    HighRes/Average در 150,000 نمونه، از جمله non-finite seam و ledger gap، با پردازش مستقیم کل پنجره تطابق داشت.
+    Sample+BW در 100MHz: اندازهٔ 65,536 مقدار FilterWarmup و 65,537/70,000 مقدار BandwidthWindowTooLarge داد؛ با ساختار guard سازگار بود.
+    اختلاف whole-window processor با chunkهای مستقل سه‌نمونه‌ای، به‌خودیِ خود bug در Core ثابت نمی‌کند؛ processor عمداً stateless است و مسیرهای streaming سازوکار carry جدا دارند.
+
+محدودیت‌های پوشش
+
+اجرا شد:
+
+    build scratch از Core با referenceهای Microsoft.NETCore.App.Ref 3.1.0
+    self-test focused و تمام Core به‌جز SCPI TCP
+    Probeهای 1 تا 10 برای مرز 65,536، پنجره‌های 150k، gap، non-finite، inversion، timing، счетگرها و TCP teardown
+
+اجرا نشد:
+
+    WPF/Windows و build واقعی net10-windows
+    برد، firmware flash، UDP/network capture و timing فیزیکی
+    benchmark رندر، persistence و حافظه روی نرم‌افزار shipping
+
+بنابراین نتایج probeها رفتار Core scratch را نشان می‌دهند، نه گواهی سلامت WPF، .NET 10 یا سخت‌افزار.
+اولویت اقدام پیشنهادی
+
+    teardown قابل‌اتکا و timeout برای SCPI self-test؛ اعتبارسنجی socket workaround روی Windows/Linux.
+    رفع fallthrough خام PeakDetect/Envelope و افزودن تست مرزی 65,535/65,536/65,537/150,000 برای همهٔ modeها.
+    تعریف policy واحد برای HasDiscontinuity در مرز App و حمل provenance به UI، SCPI، export و logger.
+    تعیین قرارداد رسمی Envelope timing و جلوگیری از مصرف آن به‌عنوان فرکانس منبع در صورت extrema-stream بودن.
+    جایگزینی تقسیم مستقیم شمارنده با estimator دارای carry و تست Single/چندکاناله.
+    هم‌راستا کردن FastMetrics eligibility با مستندات و افزودن per-case timeout تا suite بدون RESULT قابل استناد نباشد.
