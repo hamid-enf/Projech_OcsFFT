@@ -4126,12 +4126,14 @@ namespace Enf.OcsFFT.App
                     feed.TryGet(0, out snap);
                     bool finished = System.Threading.SpinWait.SpinUntil(() => feed.CompletedCycles > 0, 5000);
                     bool got = feed.TryGetCached(0, out snap);
-                    ok &= finished && got && snap.ConditionedWindowUnavailable
-                        && snap.UnavailableReason == Enf.OcsFFT.Core.Acquisition.PlanarMeasurementUnavailableReason.ProcessedWindowTooLarge
-                        && snap.RawWindowSamples == count && double.IsNaN(snap.Rms);
+                    ok &= finished && got && !snap.ConditionedWindowUnavailable
+                        && snap.UnavailableReason == Enf.OcsFFT.Core.Acquisition.PlanarMeasurementUnavailableReason.None
+                        && snap.RawWindowSamples == count
+                        && snap.ValidSamples == (mode == Enf.OcsFFT.Core.Signals.AcquireMode.HighRes ? count / 2 : count)
+                        && !double.IsNaN(snap.Rms) && snap.Rms > 0;
                     feed.MarkStopped();
                 }
-                CoreSelfTest.Check(ok, "FastMetrics feed exposes processed-window refusal for HighRes and Average");
+                CoreSelfTest.Check(ok, "FastMetrics feed measures a 150k HighRes and Average window");
             }
             var slowDev = new TestPlanarFeedDevice();
             using (var slowSession = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(

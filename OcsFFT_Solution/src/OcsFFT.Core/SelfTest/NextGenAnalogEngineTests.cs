@@ -1322,18 +1322,39 @@ namespace Enf.OcsFFT.Core
         {
             var map = ChannelLinearMap.Identity(16);
             var store = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 262144, null);
-            store.AppendFrameGroup(PulseFrame(0, 150000, 3000000));
-            bool reasons = true, oracle = true;
+            store.AppendFrameGroup(PulseFrame(0, 200000, 3000000));
+            bool reasons = true, oracle = true, extended = true;
             foreach (AcquireMode mode in new[] { AcquireMode.HighRes, AcquireMode.Average })
             {
                 var large = PlanarWindowMeasurements.MeasureWindow(store, 0, 0, 149999, map, false, mode, 1, 8);
+                var over = PlanarWindowMeasurements.MeasureWindow(store, 0, 0, 196608, map, false, mode, 1, 8);
+                var boundary = PlanarWindowMeasurements.MeasureWindow(store, 0, 0, 196607, map, false, mode, 1, 8);
                 var shortWindow = PlanarWindowMeasurements.MeasureWindow(store, 0, 0, 499, map, false, mode, 1, 8);
-                reasons &= large.HasData && large.ConditionedWindowUnavailable
-                    && large.UnavailableReason == PlanarMeasurementUnavailableReason.ProcessedWindowTooLarge
-                    && large.RawWindowSamples == 150000 && double.IsNaN(large.Rms)
+                reasons &= over.HasData && over.ConditionedWindowUnavailable
+                    && over.UnavailableReason == PlanarMeasurementUnavailableReason.ProcessedWindowTooLarge
+                    && over.RawWindowSamples == 196609 && double.IsNaN(over.Rms)
+                    && boundary.HasData && !boundary.ConditionedWindowUnavailable && boundary.RawWindowSamples == 196608
                     && shortWindow.HasData && !shortWindow.ConditionedWindowUnavailable
                     && shortWindow.UnavailableReason == PlanarMeasurementUnavailableReason.None
                     && shortWindow.RawWindowSamples == 500;
+                short[] largeCodes = PulseFrame(0, 150000, 3000000).Int16Planes[0];
+                var largeRaw = new double[largeCodes.Length];
+                for (int i = 0; i < largeRaw.Length; i++) largeRaw[i] = largeCodes[i];
+                var largeResult = new double[largeRaw.Length]; int largeCount;
+                int largeValid = PlanarConditioningTracker.ProcessDecimatedAndAcquireMode(
+                    largeRaw, largeRaw.Length, mode, 1, 8, largeResult, out largeCount);
+                double largeMin = double.PositiveInfinity, largeMax = double.NegativeInfinity, largeSum = 0, largeSq = 0;
+                for (int i = 0; i < largeCount; i++)
+                {
+                    largeMin = Math.Min(largeMin, largeResult[i]); largeMax = Math.Max(largeMax, largeResult[i]);
+                    largeSum += largeResult[i]; largeSq += largeResult[i] * largeResult[i];
+                }
+                extended &= large.HasData && !large.ConditionedWindowUnavailable && largeValid == largeCount
+                    && large.ValidSamples == largeValid && large.RawWindowSamples == 150000
+                    && Math.Abs(large.Min - largeMin) < 1e-9 && Math.Abs(large.Max - largeMax) < 1e-9
+                    && Math.Abs(large.Mean - largeSum / largeCount) < 1e-9
+                    && Math.Abs(large.Rms - Math.Sqrt(largeSq / largeCount)) < 1e-9
+                    && Math.Abs(large.FrequencyHz - 30000) < 0.1;
                 // Independent moments over the same explicitly processed window.
                 short[] codes = PulseFrame(0, 500, 3000000).Int16Planes[0];
                 var raw = new double[500];
@@ -1366,6 +1387,82 @@ namespace Enf.OcsFFT.Core
             reasons &= bwLarge.ConditionedWindowUnavailable && bwLarge.UnavailableReason == PlanarMeasurementUnavailableReason.BandwidthWindowTooLarge;
             SelfTestHost.Check(reasons, "processed measurement availability distinguishes oversize, rate seam, bandwidth and no output");
             SelfTestHost.Check(oracle, "short HighRes and Average measurement moments use their processed window and rate");
+            SelfTestHost.Check(extended, "150k unfiltered HighRes and Average moments and timing match whole-window processing");
+
+            // Chunk edges must not reset the Average state or join across a
+            // missing sample. Compare against one uninterrupted whole-window
+            // application of the existing processor, including non-finites.
+            var floatStore = new PlanarAcquisitionStore(1, SampleCodeFormat.Float64, 262144, null);
+            var data = new double[150000];
+            for (int i = 0; i < data.Length; i++) data[i] = Math.Sin(i * 0.01) + (i % 37) * 0.001;
+            data[4095] = double.NaN; data[4096] = double.PositiveInfinity;
+            data[65535] = double.NaN; data[data.Length - 1] = double.NaN;
+            floatStore.AppendFrameGroup(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 0, SampleCount = data.Length, SampleRateHz = 3000000,
+                Format = SampleCodeFormat.Float64, Float64Planes = new[] { data }
+            });
+            bool gapParity = true;
+            foreach (AcquireMode mode in new[] { AcquireMode.HighRes, AcquireMode.Average })
+            {
+                var actual = PlanarWindowMeasurements.MeasureWindow(floatStore, 0, 0, data.Length - 1,
+                    ChannelLinearMap.Identity(64), false, mode, 1, 8);
+                var expected = new double[data.Length]; int len;
+                int valid = PlanarConditioningTracker.ProcessDecimatedAndAcquireMode(data, data.Length, mode, 1, 8, expected, out len);
+                double min = double.PositiveInfinity, max = double.NegativeInfinity, sum = 0, sq = 0;
+                for (int i = 0; i < len; i++)
+                {
+                    double v = expected[i]; if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                    min = Math.Min(min, v); max = Math.Max(max, v); sum += v; sq += v * v;
+                }
+                gapParity &= actual.HasData && actual.HasDiscontinuity && !actual.ConditionedWindowUnavailable
+                    && actual.ValidSamples == valid && Math.Abs(actual.Min - min) < 1e-12
+                    && Math.Abs(actual.Max - max) < 1e-12 && Math.Abs(actual.Mean - sum / valid) < 1e-12
+                    && Math.Abs(actual.Rms - Math.Sqrt(sq / valid)) < 1e-12 && double.IsNaN(actual.FrequencyHz);
+            }
+            SelfTestHost.Check(gapParity, "large chunked measurements preserve nonfinite seams and whole-window processing state");
+
+            var missing = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 262144, null);
+            missing.AppendFrameGroup(PulseFrame(0, 4095, 3000000));
+            missing.AppendFrameGroup(PulseFrame(4097, 150000 - 4097, 3000000));
+            var rawWithGap = new double[150000];
+            missing.CopyCalibratedWindow(0, 0, rawWithGap.Length, map, rawWithGap, 0);
+            bool ledgerParity = double.IsNaN(rawWithGap[4095]) && double.IsNaN(rawWithGap[4096]);
+            foreach (AcquireMode mode in new[] { AcquireMode.HighRes, AcquireMode.Average })
+            {
+                var actual = PlanarWindowMeasurements.MeasureWindow(missing, 0, 0, 149999, map, false, mode, 1, 8);
+                var processed = new double[rawWithGap.Length]; int len;
+                int valid = PlanarConditioningTracker.ProcessDecimatedAndAcquireMode(rawWithGap, rawWithGap.Length,
+                    mode, 1, 8, processed, out len);
+                double sum = 0, sq = 0;
+                for (int i = 0; i < len; i++)
+                {
+                    double v = processed[i]; if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                    sum += v; sq += v * v;
+                }
+                ledgerParity &= actual.HasDiscontinuity && !actual.ConditionedWindowUnavailable
+                    && actual.ValidSamples == valid && Math.Abs(actual.Mean - sum / valid) < 1e-9
+                    && Math.Abs(actual.Rms - Math.Sqrt(sq / valid)) < 1e-9 && Math.Abs(actual.FrequencyHz - 30000) < 0.1;
+            }
+            SelfTestHost.Check(ledgerParity, "large chunked measurement preserves a ledger gap across the copy boundary");
+            var longSeam = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 262144, null);
+            longSeam.AppendFrameGroup(PulseFrame(0, 75000, 3000000));
+            longSeam.AppendFrameGroup(PulseFrame(75000, 75000, 2000000));
+            bool seamRejected = true;
+            foreach (AcquireMode mode in new[] { AcquireMode.HighRes, AcquireMode.Average })
+            {
+                var s = PlanarWindowMeasurements.MeasureWindow(longSeam, 0, 0, 149999, map, false, mode, 1, 8);
+                seamRejected &= s.ConditionedWindowUnavailable && s.UnavailableReason == PlanarMeasurementUnavailableReason.RateTransition;
+            }
+            SelfTestHost.Check(seamRejected, "large processed measurement refuses a rate transition");
+
+            var frozen = store.CaptureSnapshot();
+            PlanarMeasurementSnapshot rejected;
+            bool accepted = PlanarWindowMeasurements.TryMeasureWindowCore(store, frozen, 0, 0, 149999,
+                map, false, AcquireMode.Average, 1, 8,
+                delegate { store.AppendFrameGroup(PulseFrame(200000, 262144, 3000000)); }, out rejected);
+            SelfTestHost.Check(!accepted && !rejected.HasData,
+                "large chunked measurement refuses a window evicted before final validation");
         }
 
         private static void CheckPlanarMeasurementTimingFreshness()

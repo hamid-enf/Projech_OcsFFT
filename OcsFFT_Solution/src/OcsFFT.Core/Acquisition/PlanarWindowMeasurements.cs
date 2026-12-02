@@ -52,6 +52,13 @@ namespace Enf.OcsFFT.Core.Acquisition
     public static class PlanarWindowMeasurements
     {
         private const int FastContiguousSliceCap = 65536;
+        // Support the observed 3 MS/s x 50 ms HighRes/Average window without
+        // raising the BW-filter or other processing caps. Up to two 192K
+        // double buffers (about 3 MiB payload) may remain per worker thread;
+        // re-entrant calls can temporarily allocate more. The input is copied
+        // under bounded 4096-sample lock holds.
+        private const int ExtendedUnfilteredModeCap = 196608;
+        private const int ExtendedCopyChunk = 4096;
         private const int MaxTrackedCrossings = 256;
 
         private sealed class MeasurementScratch
@@ -196,7 +203,10 @@ namespace Enf.OcsFFT.Core.Acquisition
             if (displayMap.IsGnd) return snap;
             bool applyBw = bwLimitEnabled && fs >= 2.0 * Enf.OcsFFT.Core.Signals.ScopeChannel.BwLimitHz;
             bool needSliceProcessing = acquireMode != AcquireMode.Sample || d > 1;
-            bool oversizedNonSample = needSliceProcessing && totalLen > FastContiguousSliceCap
+            bool extendedMode = !applyBw && d == 1
+                && (acquireMode == AcquireMode.HighRes || acquireMode == AcquireMode.Average);
+            int processingCap = extendedMode ? ExtendedUnfilteredModeCap : FastContiguousSliceCap;
+            bool oversizedNonSample = needSliceProcessing && totalLen > processingCap
                 && (applyBw || d > 1 || acquireMode == AcquireMode.HighRes || acquireMode == AcquireMode.Average);
             if ((bwLimitEnabled && endingSegment.StartIndex > windowStartG)
                 || (applyBw && totalLen > FastContiguousSliceCap)
@@ -250,15 +260,35 @@ namespace Enf.OcsFFT.Core.Acquisition
             {
                 double[] conditioned = null;
                 int condLen = (int)totalLen;
-                if (applyBw || (needSliceProcessing && totalLen <= FastContiguousSliceCap))
+                if (applyBw || (needSliceProcessing && totalLen <= processingCap))
                 {
-                    int allocCond = condLen > 4096 ? FastContiguousSliceCap : condLen;
+                    int allocCond = condLen > FastContiguousSliceCap ? processingCap
+                        : condLen > 4096 ? FastContiguousSliceCap : condLen;
                     if (scratch.Conditioned == null || scratch.Conditioned.Length < condLen)
                         scratch.Conditioned = new double[allocCond];
                     conditioned = scratch.Conditioned;
                     bool warmupSufficient;
-                    PlanarConditioningTracker.ReadConditionedWindow(
-                        store, planeChannel, windowStartG, condLen, displayMap, applyBw, fs, conditioned, 0, out warmupSufficient);
+                    if (extendedMode && condLen > FastContiguousSliceCap)
+                    {
+                        // Copy a frozen range in bounded lock holds. No filter
+                        // state is reset here: processing still happens ONCE
+                        // over the complete materialized window below. The
+                        // existing final retention/generation check rejects an
+                        // eviction or reset between chunks and publication.
+                        for (int offset = 0; offset < condLen;)
+                        {
+                            int count = Math.Min(ExtendedCopyChunk, condLen - offset);
+                            store.CopyCalibratedWindow(planeChannel, windowStartG + offset, count,
+                                displayMap, conditioned, offset);
+                            offset += count;
+                        }
+                        warmupSufficient = true;
+                    }
+                    else
+                    {
+                        PlanarConditioningTracker.ReadConditionedWindow(
+                            store, planeChannel, windowStartG, condLen, displayMap, applyBw, fs, conditioned, 0, out warmupSufficient);
+                    }
                     if (applyBw && !warmupSufficient)
                     {
                         snap.ConditionedWindowUnavailable = true;
