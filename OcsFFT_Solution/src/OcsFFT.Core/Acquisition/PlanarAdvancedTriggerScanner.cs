@@ -20,9 +20,14 @@ namespace Enf.OcsFFT.Core.Acquisition
         public readonly long Examined;
         public readonly double SampleRateHz;
         public readonly bool Estimated;
+        internal readonly long CalibrationTransitions;
+        internal readonly long RateTransitions;
+        internal readonly long Generation;
+        internal readonly PlanarAcquisitionStore Owner;
 
         internal PlanarAdvancedTriggerCapture(double[][] windows, long triggerG,
-            int pre, long examined, double rate, bool estimated)
+            int pre, long examined, double rate, bool estimated, long calibrationTransitions, long rateTransitions,
+            long generation, PlanarAcquisitionStore owner)
         {
             WindowsByPlane = windows;
             TriggerG = triggerG;
@@ -30,6 +35,10 @@ namespace Enf.OcsFFT.Core.Acquisition
             Examined = examined;
             SampleRateHz = rate;
             Estimated = estimated;
+            CalibrationTransitions = calibrationTransitions;
+            RateTransitions = rateTransitions;
+            Generation = generation;
+            Owner = owner;
         }
     }
 
@@ -222,7 +231,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             RequireExpectedRate(rate);
             _cursor = checked(_triggerG + _post);
             Capture = new PlanarAdvancedTriggerCapture(_windows, _triggerG, _pre,
-                _triggerExamined, rate, _estimated || estimated);
+                _triggerExamined, rate, _estimated || estimated, _calibrationTransitions, _rateTransitions, _generation, _session.Store);
             return PlanarAdvancedTriggerStep.Captured;
         }
     }

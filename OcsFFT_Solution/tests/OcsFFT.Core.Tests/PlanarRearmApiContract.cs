@@ -1,5 +1,6 @@
 using System;
 using Enf.OcsFFT.Core.Acquisition;
+using Enf.OcsFFT.Core.Signals;
 
 namespace Enf.OcsFFT.Core.Tests
 {
@@ -12,6 +13,14 @@ namespace Enf.OcsFFT.Core.Tests
         {
             PlanarStoreSnapshot boundary = session.Store.CaptureSnapshot();
             return PlanarAdvancedTriggerRunner.RearmAtPublishedTail(session, sources, rate, boundary);
+        }
+
+        internal static long FeedAc(PlanarLiveSession session, PlanarChannelStreamSource[] sources,
+            IStreamTrigger trigger, PlanarAdvancedTriggerCapture capture, PlanarStoreSnapshot boundary,
+            double rate, out long observedMatches)
+        {
+            return PlanarAdvancedTriggerRunner.FeedPacedRearm(session, sources, trigger, 0, -1, capture,
+                rate, boundary, null, out observedMatches);
         }
 
         internal static bool Verify()

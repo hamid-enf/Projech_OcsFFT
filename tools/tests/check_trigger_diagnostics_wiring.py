@@ -28,11 +28,19 @@ def wiring(scanner, runner, scope, feed):
 def rearm_wiring(runner, scope, xaml):
     try:
         rearm = runner.split('public static long RearmAtPublishedTail(', 1)[1].split('private static double Milliseconds', 1)[0]
+        ac = runner.split('public static long FeedPacedRearm(', 1)[1].split('public static long RearmAtPublishedTail(', 1)[0]
         loop = scope.split('private bool CollectTriggeredWindows(', 1)[1].split('internal static bool PlanarIngressIncomplete', 1)[0]
         warning = scope.split('private void OnStatusTick(', 1)[1].split('UpdatePlanarRunWarning();', 1)[0]
         return all((
             'cursor < boundary.FirstValidG' in rearm,
             'expectedBoundary.HasSameStoreGeneration(boundary)' in rearm,
+            'capture.Generation != boundary.Generation' in ac and 'capture.CalibrationTransitions' in ac,
+            'overflow || missing != 0 || gaps != 0' in ac and 'trigger.Feed(index++' in ac,
+            'FeedPacedRearm(' in loop and 'advancedNativeCapture' in loop
+                and loop.index('FeedPacedRearm(') < loop.index('ApplyChannelFrontEnd('),
+            'Interlocked.Add(ref _planarTriggerMonitoredRearmSamples, fed);' in loop
+                and 'Interlocked.Add(ref _planarTriggerMonitoredRearmMatches, matches);' in loop,
+            'Planar trigger re-arm policy v2' in loop and 'AC-monitored-no-capture' in loop,
             'advancedPlanarBoundary = advancedPlanarSession.Store.CaptureSnapshot();' in loop,
             'advancedPlanarSession.Store.CaptureSnapshot().Generation' not in loop,
             'boundary.Gaps.IntersectsInclusive(cursor, end - 1)' in rearm,
@@ -60,6 +68,9 @@ def main():
     assert rearm_wiring(runner, scope, xaml)
     assert not rearm_wiring(runner.replace('boundary.Gaps.IntersectsInclusive(cursor, end - 1)', 'false'), scope, xaml)
     assert not rearm_wiring(runner.replace('expectedBoundary.HasSameStoreGeneration(boundary)', 'true'), scope, xaml)
+    assert not rearm_wiring(runner.replace('capture.Generation != boundary.Generation', 'false'), scope, xaml)
+    assert not rearm_wiring(runner, scope.replace('FeedPacedRearm(', 'no_feed('), xaml)
+    assert not rearm_wiring(runner, scope.replace('Interlocked.Add(ref _planarTriggerMonitoredRearmMatches, matches);', ''), xaml)
     assert not rearm_wiring(runner, scope.replace('advancedPlanarSession.Store.CaptureSnapshot();', 'advancedPlanarSession.Store.CaptureSnapshot().Generation;'), xaml)
     assert not rearm_wiring(runner, scope.replace('Interlocked.Add(ref _planarTriggerBlindSamples, blind);', ''), xaml)
     assert not rearm_wiring(runner, scope, xaml.replace('x:Name="TriggerBlindWarning"', ''))

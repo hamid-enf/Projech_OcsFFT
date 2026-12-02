@@ -124,6 +124,7 @@ namespace Enf.OcsFFT.Core
             CheckLargePlanarAdvancedTrigger();
             CheckPlanarAdvancedTriggerRunner();
             CheckPlanarTriggerPacedRearm();
+            CheckPlanarAcPacedRearm();
             CheckPlanarAdvancedTriggerParity();
             CheckPlanarAdvancedPendingFailures();
             CheckPlanarAdvancedIrrecoverableFailures();
@@ -2038,6 +2039,164 @@ namespace Enf.OcsFFT.Core
                     "paced planar trigger repeats small 3M captures with explicitly counted dead time");
             }
             finally { fastSession.Dispose(); fastDevice.Dispose(); }
+        }
+
+        private sealed class RecordingTrigger : IStreamTrigger
+        {
+            public readonly List<double> Values = new List<double>();
+            private readonly long _fireAt;
+            public RecordingTrigger(long fireAt) { _fireAt = fireAt; }
+            public void Reset() { }
+            public long Feed(long index, double value)
+            {
+                Values.Add(value);
+                return index == _fireAt ? index : -1;
+            }
+        }
+
+        private sealed class RecordingPairedTrigger : IPairedStreamTrigger
+        {
+            public readonly List<double> Clock = new List<double>();
+            public readonly List<double> Data = new List<double>();
+            private double _pending;
+            public void Reset() { }
+            public void SetData(double data) { _pending = data; }
+            public long Feed(long index, double sample)
+            {
+                Clock.Add(sample); Data.Add(_pending);
+                return index == 150 ? index : -1;
+            }
+        }
+
+        private static void CheckPlanarAcPacedRearm()
+        {
+            const int n = 400, tail = 120000;
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1, 2 }, 1048576, null,
+                new[] { "CH1", "CH2", "CH3" });
+            try
+            {
+                var sources = new[] {
+                    new PlanarChannelStreamSource(session, device, 0, "CH1", 3000000),
+                    new PlanarChannelStreamSource(session, device, 1, "CH2", 3000000),
+                    new PlanarChannelStreamSource(session, device, 2, "CH3", 3000000) };
+                short[] head = new short[n], following = new short[tail];
+                for (int i = 0; i < n; i++) head[i] = (short)(300 + (i % 60 < 30 ? -100 : 100));
+                for (int i = 0; i < tail; i++) following[i] = (short)(300 + ((i + n) % 60 < 30 ? -100 : 100));
+                var expected = new RecordingTrigger(150);
+                var oracle = new AcCoupledStreamTrigger(expected, 3000000);
+                for (int i = 0; i < n; i++) oracle.Feed(i, head[i]);
+                for (int i = 0; i < tail; i++) oracle.Feed(i + n, following[i]);
+                var seen = new RecordingTrigger(150);
+                var trigger = new AcCoupledStreamTrigger(seen, 3000000);
+                var boundary = session.Store.CaptureSnapshot();
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = n, SampleRateHz = 3000000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2", "CH3" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { head, head, head } });
+                long deadline = DateTime.UtcNow.Ticks + TimeSpan.FromSeconds(2).Ticks;
+                var capture = PlanarAdvancedTriggerRunner.Capture(session, sources, trigger, 0, -1, 150, 150,
+                    3000000, 4096, delegate { return DateTime.UtcNow.Ticks > deadline; });
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = n, SampleCount = tail, SampleRateHz = 3000000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2", "CH3" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { following, following, following } });
+                long matches;
+                long fed = PlanarAdvancedTriggerRunner.FeedPacedRearm(session, sources, trigger, 0, -1,
+                    capture, 3000000, boundary, null, out matches);
+                bool equal = capture != null && fed == n + tail - capture.Examined && matches == 0
+                    && seen.Values.Count == expected.Values.Count && sources[0].CursorGOrUninitialized == n + tail
+                    && sources[1].CursorGOrUninitialized == n + tail && sources[2].CursorGOrUninitialized == n + tail;
+                if (equal) for (int i = 0; i < seen.Values.Count; i++)
+                    if (Math.Abs(seen.Values[i] - expected.Values[i]) > 1e-12) { equal = false; break; }
+                SelfTestHost.Check(equal, "AC paced re-arm feeds post and 120k tail continuously like uninterrupted AC oracle");
+                bool repeated = true; long grid = n + tail;
+                for (int iteration = 0; iteration < 10; iteration++)
+                {
+                    var nextBoundary = session.Store.CaptureSnapshot();
+                    device.Emit(new PlanarFrameGroup { FirstSampleIndex = grid, SampleCount = n, SampleRateHz = 3000000,
+                        Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2", "CH3" },
+                        LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                        Int16Planes = new[] { head, head, head } });
+                    grid += n;
+                    deadline = DateTime.UtcNow.Ticks + TimeSpan.FromSeconds(2).Ticks;
+                    var next = PlanarAdvancedTriggerRunner.Capture(session, sources, trigger, 0, -1, 150, 150,
+                        3000000, 4096, delegate { return DateTime.UtcNow.Ticks > deadline; });
+                    if (next == null) { repeated = false; break; }
+                    device.Emit(new PlanarFrameGroup { FirstSampleIndex = grid, SampleCount = tail, SampleRateHz = 3000000,
+                        Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2", "CH3" },
+                        LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                        Int16Planes = new[] { following, following, following } });
+                    grid += tail;
+                    long decisions;
+                    long fedAgain = PlanarAdvancedTriggerRunner.FeedPacedRearm(session, sources, trigger, 0, -1,
+                        next, 3000000, nextBoundary, null, out decisions);
+                    repeated &= fedAgain == n + tail - next.Examined && sources[0].CursorGOrUninitialized == grid
+                        && sources[1].CursorGOrUninitialized == grid && sources[2].CursorGOrUninitialized == grid;
+                }
+                SelfTestHost.Check(repeated && grid > 1048576,
+                    "AC paced re-arm repeats 3M small captures across retention wrap without cursor backlog");
+            }
+            finally { session.Dispose(); device.Dispose(); }
+
+            var gapDevice = new FrameTestDevice();
+            var gapSession = new PlanarLiveSession(gapDevice, SampleCodeFormat.Int16, new[] { 0 }, 262144, null, new[] { "CH1" });
+            try
+            {
+                var source = new PlanarChannelStreamSource(gapSession, gapDevice, 0, "CH1", 1000);
+                var sources = new[] { source };
+                var trigger = new AcCoupledStreamTrigger(new RecordingTrigger(150), 1000);
+                var boundary = gapSession.Store.CaptureSnapshot();
+                gapDevice.Emit(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = n, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { new short[n] } });
+                long deadline = DateTime.UtcNow.Ticks + TimeSpan.FromSeconds(2).Ticks;
+                var capture = PlanarAdvancedTriggerRunner.Capture(gapSession, sources, trigger, 0, -1, 150, 150,
+                    1000, 4096, delegate { return DateTime.UtcNow.Ticks > deadline; });
+                gapDevice.Emit(new PlanarFrameGroup { FirstSampleIndex = 405, SampleCount = 10, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { new short[10] } });
+                bool refused = false; long observed;
+                try { PlanarAdvancedTriggerRunner.FeedPacedRearm(gapSession, sources, trigger, 0, -1,
+                    capture, 1000, boundary, null, out observed); }
+                catch (InvalidOperationException) { refused = true; }
+                SelfTestHost.Check(refused, "AC paced re-arm refuses a real store gap instead of advancing across it");
+            }
+            finally { gapSession.Dispose(); gapDevice.Dispose(); }
+
+            var pairDevice = new FrameTestDevice();
+            var pairSession = new PlanarLiveSession(pairDevice, SampleCodeFormat.Int16, new[] { 0, 1 }, 262144, null,
+                new[] { "CH1", "CH2" });
+            try
+            {
+                var sources = new[] { new PlanarChannelStreamSource(pairSession, pairDevice, 0, "CH1", 1000),
+                    new PlanarChannelStreamSource(pairSession, pairDevice, 1, "CH2", 1000) };
+                var clock = new short[6000]; var data = new short[6000];
+                for (int i = 0; i < clock.Length; i++) { clock[i] = (short)(i % 77 - 25); data[i] = (short)(200 - i % 59); }
+                var oracleRecording = new RecordingPairedTrigger();
+                var oracle = new AcCoupledPairedStreamTrigger(oracleRecording, true, true, 1000);
+                for (int i = 0; i < clock.Length; i++) { oracle.SetData(data[i]); oracle.Feed(i, clock[i]); }
+                var recording = new RecordingPairedTrigger();
+                var trigger = new AcCoupledPairedStreamTrigger(recording, true, true, 1000);
+                var boundary = pairSession.Store.CaptureSnapshot();
+                pairDevice.Emit(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = clock.Length, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { clock, data } });
+                long deadline = DateTime.UtcNow.Ticks + TimeSpan.FromSeconds(2).Ticks;
+                var capture = PlanarAdvancedTriggerRunner.Capture(pairSession, sources, trigger, 0, 1, 150, 150,
+                    1000, 4096, delegate { return DateTime.UtcNow.Ticks > deadline; });
+                long decisions;
+                long fed = PlanarAdvancedTriggerRunner.FeedPacedRearm(pairSession, sources, trigger, 0, 1,
+                    capture, 1000, boundary, null, out decisions);
+                bool ok = fed == clock.Length - capture.Examined && decisions == 0
+                    && recording.Clock.Count == oracleRecording.Clock.Count && recording.Data.Count == oracleRecording.Data.Count;
+                if (ok) for (int i = 0; i < recording.Clock.Count; i++)
+                    if (Math.Abs(recording.Clock[i] - oracleRecording.Clock[i]) > 1e-12
+                        || Math.Abs(recording.Data[i] - oracleRecording.Data[i]) > 1e-12) { ok = false; break; }
+                SelfTestHost.Check(ok, "paired AC paced re-arm preserves aligned clock and data filter state across blocks");
+            }
+            finally { pairSession.Dispose(); pairDevice.Dispose(); }
         }
 
         private static void CheckPlanarAdvancedTriggerParity()

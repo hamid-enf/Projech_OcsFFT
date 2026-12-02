@@ -189,6 +189,117 @@ namespace Enf.OcsFFT.Core.Acquisition
         }
 
         /// <summary>
+        /// Feed the uncaptured post-trigger samples and a frozen retained tail
+        /// through the same stateful trigger. This preserves AC filter history
+        /// through the paced re-arm; decisions observed here are NOT captured.
+        /// Caller owns all sources and the trigger exclusively. A failure or
+        /// cancellation retires the trigger; it must not be reused.
+        /// </summary>
+        public static long FeedPacedRearm(PlanarLiveSession session, PlanarChannelStreamSource[] sources,
+            IStreamTrigger trigger, int triggerPlane, int dataPlane, PlanarAdvancedTriggerCapture capture,
+            double expectedRate, PlanarStoreSnapshot expectedBoundary, Func<bool> cancel, out long observedMatches)
+        {
+            observedMatches = 0;
+            if (session == null || trigger == null || capture == null) throw new ArgumentNullException("session");
+            if (sources == null || sources.Length != session.PlaneCount || capture.WindowsByPlane == null
+                || capture.WindowsByPlane.Length != session.PlaneCount || triggerPlane < 0 || triggerPlane >= session.PlaneCount)
+                throw new ArgumentException("Incomplete planar re-arm inputs.");
+            var paired = trigger as IPairedStreamTrigger;
+            if ((paired == null && dataPlane != -1) || (paired != null && (dataPlane < 0 || dataPlane >= session.PlaneCount || dataPlane == triggerPlane)))
+                throw new ArgumentException("Invalid paired trigger plane.");
+            if (capture.WindowsByPlane[triggerPlane] == null || !(expectedRate > 0) || double.IsInfinity(expectedRate)
+                || Math.Abs(capture.SampleRateHz - expectedRate) > expectedRate * 1e-9)
+                throw new ArgumentException("Invalid trigger window or sample rate.");
+            int count = capture.WindowsByPlane[triggerPlane].Length;
+            int start = capture.TriggerIndexInWindow + 1;
+            if (start < 1 || start > count || capture.Examined < 1 || capture.TriggerG < 0)
+                throw new ArgumentException("Invalid captured post-trigger range.");
+            long cursor = checked(capture.TriggerG + count - capture.TriggerIndexInWindow);
+            var boundary = session.Store.CaptureSnapshot();
+            if (!expectedBoundary.HasSameStoreGeneration(boundary) || !object.ReferenceEquals(capture.Owner, session.Store)
+                || capture.Generation != boundary.Generation)
+                throw new InvalidOperationException("Planar re-arm refused: capture, store identity or generation changed.");
+            if (!boundary.IsSeeded || cursor < boundary.FirstValidG || cursor > boundary.PublishedG)
+                throw new InvalidOperationException("Planar re-arm fell behind retained data; trigger events may have been missed.");
+            if (cursor < boundary.PublishedG && boundary.Gaps.IntersectsInclusive(cursor, boundary.PublishedG - 1))
+                throw new InvalidOperationException("Planar re-arm encountered a wire gap; no capture was published.");
+            long epoch = -1; object clock = null;
+            for (int p = 0; p < sources.Length; p++)
+            {
+                if (sources[p] == null || !object.ReferenceEquals(sources[p].Session, session) || sources[p].PlaneIndex != p
+                    || sources[p].CursorGOrUninitialized != cursor || capture.WindowsByPlane[p] == null
+                    || capture.WindowsByPlane[p].Length != count)
+                    throw new InvalidOperationException("Planar re-arm source or captured window is misaligned.");
+                if (p == 0) { epoch = sources[p].WireEpoch; clock = sources[p].WireClockIdentity; }
+                else if (sources[p].WireEpoch != epoch || !object.ReferenceEquals(sources[p].WireClockIdentity, clock))
+                    throw new InvalidOperationException("Planar re-arm clocks or epochs differ.");
+                if (sources.Length > 1 && clock == null) throw new InvalidOperationException("Planar re-arm requires a shared clock.");
+                RequireSourceHealthy(sources[p], expectedRate, epoch, clock);
+            }
+            RequireIndexPolicy(session);
+            long calibration = capture.CalibrationTransitions;
+            long rateTransitions = capture.RateTransitions;
+            if (session.Store.CalibrationTransitions != calibration || session.Store.RateTransitionsAccepted != rateTransitions)
+                throw new InvalidOperationException("Planar re-arm calibration or rate changed since capture.");
+            if (cancel != null && cancel()) throw new OperationCanceledException();
+            long fed = 0, index = capture.Examined;
+            for (int i = start; i < count; i++)
+            {
+                if ((i & 255) == 0 && cancel != null && cancel()) throw new OperationCanceledException();
+                for (int p = 0; p < sources.Length; p++)
+                    if (double.IsNaN(capture.WindowsByPlane[p][i]) || double.IsInfinity(capture.WindowsByPlane[p][i]))
+                        throw new InvalidOperationException("Planar re-arm encountered invalid post-trigger data.");
+                if (paired != null) paired.SetData(capture.WindowsByPlane[dataPlane][i]);
+                if (trigger.Feed(index++, capture.WindowsByPlane[triggerPlane][i]) >= 0) observedMatches++;
+                fed++;
+            }
+            var scratch = new double[sources.Length][];
+            for (int p = 0; p < scratch.Length; p++) scratch[p] = new double[4096];
+            while (cursor < boundary.PublishedG)
+            {
+                if (cancel != null && cancel()) throw new OperationCanceledException();
+                RequireGeneration(session, boundary.Generation);
+                RequireIndexPolicy(session);
+                if (session.Store.CalibrationTransitions != calibration || session.Store.RateTransitionsAccepted != rateTransitions)
+                    throw new InvalidOperationException("Planar re-arm calibration or rate changed.");
+                for (int p = 0; p < sources.Length; p++) RequireSourceHealthy(sources[p], expectedRate, epoch, clock);
+                long before = cursor, wire, missing, published; int gaps; bool overflow, hole, estimated; double rate;
+                int n = session.Store.TryCopySynchronizedContiguousSegment(ref cursor, scratch,
+                    (int)Math.Min(4096L, boundary.PublishedG - cursor), out wire, out missing, out gaps,
+                    out overflow, out hole, out rate, out estimated, out published);
+                if (overflow || missing != 0 || gaps != 0 || n <= 0 || wire != before)
+                    throw new InvalidOperationException("Planar re-arm encountered an ingress gap or eviction; no capture was published.");
+                if (Math.Abs(rate - expectedRate) > expectedRate * 1e-9 || !(rate > 0))
+                    throw new InvalidOperationException("Planar re-arm sample rate changed.");
+                for (int i = 0; i < n; i++)
+                {
+                    for (int p = 0; p < sources.Length; p++)
+                        if (double.IsNaN(scratch[p][i]) || double.IsInfinity(scratch[p][i]))
+                            throw new InvalidOperationException("Planar re-arm encountered invalid data.");
+                    if (paired != null) paired.SetData(scratch[dataPlane][i]);
+                    if (trigger.Feed(index++, scratch[triggerPlane][i]) >= 0) observedMatches++;
+                    fed++;
+                }
+                RequireGeneration(session, boundary.Generation);
+                if (session.Store.CalibrationTransitions != calibration || session.Store.RateTransitionsAccepted != rateTransitions)
+                    throw new InvalidOperationException("Planar re-arm calibration or rate changed.");
+                for (int p = 0; p < sources.Length; p++)
+                {
+                    if (sources[p].CursorGOrUninitialized != before)
+                        throw new InvalidOperationException("Planar re-arm source cursor changed during processing.");
+                    RequireSourceHealthy(sources[p], expectedRate, epoch, clock);
+                }
+                for (int p = 0; p < sources.Length; p++) sources[p].SyncCursorTo(cursor);
+            }
+            RequireGeneration(session, boundary.Generation);
+            RequireIndexPolicy(session);
+            if (session.Store.CalibrationTransitions != calibration || session.Store.RateTransitionsAccepted != rateTransitions)
+                throw new InvalidOperationException("Planar re-arm calibration or rate changed.");
+            for (int p = 0; p < sources.Length; p++) RequireSourceHealthy(sources[p], expectedRate, epoch, clock);
+            return fed;
+        }
+
+        /// <summary>
         /// End an explicitly unmonitored post-capture re-arm interval at the
         /// current published tail. Returns the number of raw grid positions
         /// not examined for triggers, NOT a count of lost samples or events.

@@ -481,6 +481,9 @@ namespace Enf.OcsFFT.App.Views
         // post-capture interval, not acquisition-loss or missed-event counts.
         private long _planarTriggerBlindSamples;
         private long _planarTriggerBlindIntervals;
+        private long _planarTriggerMonitoredRearmSamples;
+        private long _planarTriggerMonitoredRearmMatches;
+        private int _planarRearmConfigGeneration;
         private long _pathAutoPlanar;
         private long _pathAutoFallback;
         private long _pathSegmentPlanarBlocks;
@@ -7728,6 +7731,8 @@ namespace Enf.OcsFFT.App.Views
             _lastTriggerStatus = "armed";
             Interlocked.Exchange(ref _planarTriggerBlindSamples, 0);
             Interlocked.Exchange(ref _planarTriggerBlindIntervals, 0);
+            Interlocked.Exchange(ref _planarTriggerMonitoredRearmSamples, 0);
+            Interlocked.Exchange(ref _planarTriggerMonitoredRearmMatches, 0);
             _streamTimerRunning = false;
             _maskPolicy.Reset();   // R186: a new run restarts the mask episode bookkeeping
             UpdateMaskRunStats();  // R194: the run statistics start over with the run
@@ -7764,6 +7769,12 @@ namespace Enf.OcsFFT.App.Views
                                 Log.Warn("Planar trigger re-arm dead time: at least " + blind.ToString(CultureInfo.InvariantCulture)
                                     + " raw grid samples not scanned in " + Interlocked.Read(ref _planarTriggerBlindIntervals).ToString(CultureInfo.InvariantCulture)
                                     + " completed interval(s); trigger events may have been missed. Not an acquisition-loss count.");
+                            long monitored = Interlocked.Read(ref _planarTriggerMonitoredRearmSamples);
+                            if (monitored > 0)
+                                Log.Warn("Planar trigger AC re-arm: at least " + monitored.ToString(CultureInfo.InvariantCulture)
+                                    + " samples fed without recording a capture; observed decisions="
+                                    + Interlocked.Read(ref _planarTriggerMonitoredRearmMatches).ToString(CultureInfo.InvariantCulture)
+                                    + ". Events may be missed; not an acquisition-loss count.");
                         }
                         double freq = System.Diagnostics.Stopwatch.Frequency;
                         Log.Info("Trigger startup gen=" + generation.ToString(CultureInfo.InvariantCulture)
@@ -8320,6 +8331,7 @@ namespace Enf.OcsFFT.App.Views
                 RefreshTriggerWindow();   // R255-b: the window follows the s/div knob live (per capture)
                 TriggeredCaptureResult result = null;
                 bool advancedPlanarCapture = false;
+                Enf.OcsFFT.Core.Acquisition.PlanarAdvancedTriggerCapture advancedNativeCapture = null;
                 Enf.OcsFFT.Core.Acquisition.PlanarLiveSession advancedPlanarSession = null;
                 Enf.OcsFFT.Core.Acquisition.PlanarStoreSnapshot advancedPlanarBoundary = default(Enf.OcsFFT.Core.Acquisition.PlanarStoreSnapshot);
                 int triggerChannel = -1, triggerType = 0;
@@ -8511,7 +8523,7 @@ namespace Enf.OcsFFT.App.Views
                         bool planarHandled = TryCaptureMultiPlanarAdvanced(generation, armRev, triggerChannel, pairedChannel,
                             advanced, rawPre, rawPost, _activeSampleRate * capDecim,
                             probeNormalFit ? (Func<bool>)(delegate { return MonoClock.DueSince(armStartTicks, 900); }) : null,
-                            out result);
+                            out result, out advancedNativeCapture);
                         advancedPlanarCapture = planarHandled && result != null && result.Triggered;
                         if (!planarHandled)
                         {
@@ -8601,6 +8613,55 @@ namespace Enf.OcsFFT.App.Views
                 if (_stopTriggered || generation != _triggerGeneration) break;
                 if (armRev != System.Threading.Volatile.Read(ref _triggerArmRevision)) continue;
 
+                bool acPacedRearm = advancedPlanarCapture && !_singleShot
+                    && (builtCoupling == ChannelCoupling.AC
+                        || (cachedPairedChannel >= 0 && builtDataCoupling == ChannelCoupling.AC)
+                        || (triggerType == 0 && _trigCoupling == TriggerCoupling.AC));
+                if (advancedPlanarCapture && Interlocked.Exchange(ref _planarRearmConfigGeneration, generation) != generation)
+                {
+                    string config = "Planar trigger re-arm policy v2 gen=" + generation.ToString(CultureInfo.InvariantCulture)
+                        + " mode=" + (_singleShot ? "single" : acPacedRearm ? "AC-monitored-no-capture" : "DC-unmonitored")
+                        + " triggerType=" + triggerType.ToString(CultureInfo.InvariantCulture)
+                        + " triggerCoupling=" + _trigCoupling.ToString() + " channelCoupling=" + builtCoupling.ToString()
+                        + " dataCoupling=" + builtDataCoupling.ToString();
+                    ThreadPool.QueueUserWorkItem(delegate { try { Log.Info(config); } catch { } });
+                }
+                if (acPacedRearm)
+                {
+                    // The raw capture must not have passed through the display
+                    // frontend yet: AC trigger conditioning needs those exact
+                    // samples, including the post-trigger portion.
+                    try
+                    {
+                        System.Threading.Thread.Sleep(40);
+                        if (_stopTriggered || generation != _triggerGeneration) break;
+                        if (armRev != Volatile.Read(ref _triggerArmRevision)) continue;
+                        var session = _runPlanarShadow;
+                        if (session == null || !object.ReferenceEquals(session, advancedPlanarSession))
+                            throw new InvalidOperationException("Planar AC re-arm session changed.");
+                        var byPlane = MapAdvancedPlanarSources(_sources, session);
+                        if (byPlane == null || cachedAdvanced == null || advancedNativeCapture == null)
+                            throw new InvalidOperationException("Planar AC re-arm inputs are unavailable.");
+                        int trigPlane = session.GetPlaneForScopeChannel(triggerChannel);
+                        int dataPlane = cachedPairedChannel >= 0 ? session.GetPlaneForScopeChannel(cachedPairedChannel) : -1;
+                        long matches;
+                        long fed = Enf.OcsFFT.Core.Acquisition.PlanarAdvancedTriggerRunner.FeedPacedRearm(
+                            session, byPlane, cachedAdvanced, trigPlane, dataPlane, advancedNativeCapture,
+                            _activeSampleRate * capDecim, advancedPlanarBoundary,
+                            delegate { return _stopTriggered || generation != _triggerGeneration || armRev != Volatile.Read(ref _triggerArmRevision); }, out matches);
+                        Interlocked.Add(ref _planarTriggerMonitoredRearmSamples, fed);
+                        Interlocked.Add(ref _planarTriggerMonitoredRearmMatches, matches);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        lock (_reusableTrigGate) { _reusableArmRev = -1; _reusableAdvanced = null; }
+                        if (_stopTriggered || generation != _triggerGeneration) break;
+                        continue;
+                    }
+                }
+                if (_stopTriggered || generation != _triggerGeneration) break;
+                if (armRev != Volatile.Read(ref _triggerArmRevision)) continue;
+
                 // R593/C04: the buffer has CLOSED — only now does the raw
                 // grid become the user's rate. The windows come back with
                 // exactly the pre/post counts he asked for and the trigger
@@ -8660,6 +8721,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     break;
                 }
+                if (acPacedRearm) continue; // already paced and fed before mutating the raw window
                 System.Threading.Thread.Sleep(40); // re-arm pacing
                 if (advancedPlanarCapture && !_stopTriggered && generation == _triggerGeneration
                     && armRev == Volatile.Read(ref _triggerArmRevision))
@@ -8806,9 +8868,11 @@ namespace Enf.OcsFFT.App.Views
 
         private bool TryCaptureMultiPlanarAdvanced(int generation, int armRev,
             int triggerChannel, int dataChannel, IStreamTrigger trigger, int pre, int post,
-            double expectedRawRate, Func<bool> timeout, out TriggeredCaptureResult result)
+            double expectedRawRate, Func<bool> timeout, out TriggeredCaptureResult result,
+            out Enf.OcsFFT.Core.Acquisition.PlanarAdvancedTriggerCapture nativeCapture)
         {
             result = null;
+            nativeCapture = null;
             var session = _runPlanarShadow;
             var sources = _sources;
             var byPlane = MapAdvancedPlanarSources(sources, session);
@@ -8866,6 +8930,7 @@ namespace Enf.OcsFFT.App.Views
             }
             RequireHealthyPlanarTriggerIngress(session);
             RequirePlanarTriggerRate(captured.SampleRateHz, expectedRawRate);
+            nativeCapture = captured;
             result = ProjectPlanarAdvancedResult(session, byPlane, sources.Length, captured,
                 !_expertIndependentAdcTimers && _runXferFamily == Enf.OcsFFT.Core.Signals.WireFamily.Raw);
             return true;
@@ -13506,6 +13571,12 @@ namespace Enf.OcsFFT.App.Views
                 Log.Warn("Planar trigger re-arm dead time at Stop: at least " + blindAtStop.ToString(CultureInfo.InvariantCulture)
                     + " raw grid samples not scanned in " + Interlocked.Read(ref _planarTriggerBlindIntervals).ToString(CultureInfo.InvariantCulture)
                     + " completed interval(s); trigger events may have been missed. Not an acquisition-loss count.");
+            long monitoredAtStop = Interlocked.Read(ref _planarTriggerMonitoredRearmSamples);
+            if (_triggerMode && monitoredAtStop > 0)
+                Log.Warn("Planar trigger AC re-arm at Stop: at least " + monitoredAtStop.ToString(CultureInfo.InvariantCulture)
+                    + " samples fed without recording a capture; observed decisions="
+                    + Interlocked.Read(ref _planarTriggerMonitoredRearmMatches).ToString(CultureInfo.InvariantCulture)
+                    + ". Events may be missed; not an acquisition-loss count.");
             _triggerGeneration++; // invalidate any queued callbacks from the task
             // R255-b (the stop-path freeze law): the UI thread no longer
             // WAITS the capture task (it used to block up to 1.5 s here) —
@@ -19084,11 +19155,15 @@ namespace Enf.OcsFFT.App.Views
             if (TriggerBlindWarning != null)
             {
                 long blind = Interlocked.Read(ref _planarTriggerBlindSamples);
-                bool visible = _running && _triggerMode && blind > 0;
+                long monitored = Interlocked.Read(ref _planarTriggerMonitoredRearmSamples);
+                long matches = Interlocked.Read(ref _planarTriggerMonitoredRearmMatches);
+                bool visible = _running && _triggerMode && (blind > 0 || monitored > 0);
                 TriggerBlindWarning.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
                 if (visible)
-                    TriggerBlindWarning.Text = "Trigger re-arm dead time: at least " + blind.ToString("N0", CultureInfo.InvariantCulture)
-                        + " raw samples not scanned. Events may be missed (not a sample-loss count).";
+                    TriggerBlindWarning.Text = "Trigger re-arm: " + blind.ToString("N0", CultureInfo.InvariantCulture)
+                        + " samples unscanned; " + monitored.ToString("N0", CultureInfo.InvariantCulture)
+                        + " fed without capture (" + matches.ToString("N0", CultureInfo.InvariantCulture)
+                        + " decisions). Events may be missed; neither count is acquisition loss.";
             }
             UpdatePlanarRunWarning();
             var m6Session = _runPlanarShadow;
