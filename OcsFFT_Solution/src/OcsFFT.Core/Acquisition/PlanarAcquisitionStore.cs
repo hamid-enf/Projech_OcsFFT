@@ -360,6 +360,19 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
         }
 
+        // Identity only, for a stream's already-consumed state: eviction of
+        // unrelated old pages must not by itself change conditioning. This
+        // does not validate or pin any particular data range.
+        internal bool IsConditioningIdentityCurrent(PlanarStoreSnapshot snapshot, long calibration, long rateTransitions)
+        {
+            lock (_writeGate)
+            {
+                return object.ReferenceEquals(snapshot.Owner, this) && snapshot.Generation == _generation
+                    && _writeFault == null && snapshot.IsSeeded && _seeded
+                    && calibration == _calibrationTransitions && rateTransitions == _rateTransitionsAccepted;
+            }
+        }
+
         /// <summary>Atomically read the currently retained global index bounds
         /// and their physical timestamps without allocating or copying samples.
         /// Used by standalone M5 direct-planar axis pinning and overview.</summary>

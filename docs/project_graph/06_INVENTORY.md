@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (122 files, 152,756 lines)
+### OcsFFT.App (122 files, 152,822 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -51,13 +51,13 @@ here it is not tracked by git.
 | OcsFFT.App/MainWindow.xaml.cs | 1,989 | MainWindow |
 | OcsFFT.App/Robotics/RoboticsMesh3DBuilder.cs | 394 | RoboticsMesh3DBuilder |
 | OcsFFT.App/Robotics/WpfRobotRenderers.cs | 469 | CanvasRobot2DRenderer, Viewport3DRobotRenderer |
-| OcsFFT.App/SelfTest/NativeChartingTests.cs | 5,104 | NativeChartingTests |
+| OcsFFT.App/SelfTest/NativeChartingTests.cs | 5,117 | NativeChartingTests |
 | OcsFFT.App/Services/BoardSession.cs | 547 | BoardSession |
 | OcsFFT.App/Services/DspLabBridge.cs | 122 | DspLabBridge, DspLabStimulusPayload, FftWaveHandoffPayload |
 | OcsFFT.App/Services/FirewallGate.cs | 252 | FirewallGate |
 | OcsFFT.App/Services/FirewallHelper.cs | 102 | FirewallHelper |
 | OcsFFT.App/Services/HardwareSweepRunner.cs | 216 | HardwareSweepCapture, HardwareSweepRunner |
-| OcsFFT.App/Services/ScopeTapHub.cs | 2,405 | LiveFftChannelSnapshot, LiveFftConfig, ScopeTapChannel, ScopeTapHub, ScopeTapLockReport, ScopeTapProducer, ... |
+| OcsFFT.App/Services/ScopeTapHub.cs | 2,420 | LiveFftChannelSnapshot, LiveFftConfig, ScopeTapChannel, ScopeTapHub, ScopeTapLockReport, ScopeTapProducer, ... |
 | OcsFFT.App/Services/SequenceWire.cs | 142 | SequenceWire, SequenceWireHost |
 | OcsFFT.App/Services/SerialService.cs | 441 | ConnectionState, SerialService |
 | OcsFFT.App/Services/SerialTapHub.cs | 65 | SerialTapHub |
@@ -110,7 +110,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/NativeLogicDensityWindow.cs | 227 | NativeLogicDensitySurface, NativeLogicDensityWindow |
 | OcsFFT.App/Views/NativeSpectrumPreviewWindow.cs | 93 | NativeSpectrumPreviewWindow |
 | OcsFFT.App/Views/NativeTimePreviewWindow.cs | 132 | NativeTimePreviewWindow |
-| OcsFFT.App/Views/OscilloscopeWindow.LiveFft.cs | 977 | OscilloscopeWindow |
+| OcsFFT.App/Views/OscilloscopeWindow.LiveFft.cs | 980 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.QuickPhase.cs | 505 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.RawArchive.cs | 339 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.ScopeLogger.cs | 812 | OscilloscopeWindow |
@@ -133,7 +133,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/SignalLabWindow.NativeTime.cs | 76 | SignalLabWindow |
 | OcsFFT.App/Views/SignalLabWindow.RecipePreview.cs | 210 | SignalLabWindow |
 | OcsFFT.App/Views/SignalLabWindow.xaml.cs | 5,276 | SignalLabWindow |
-| OcsFFT.App/Views/SpectrogramWindow.xaml.cs | 3,219 | SpectrogramWindow |
+| OcsFFT.App/Views/SpectrogramWindow.xaml.cs | 3,254 | SpectrogramWindow |
 | OcsFFT.App/Views/TerminalView.xaml.cs | 596 | TerminalView |
 | OcsFFT.App/Views/TestSequenceWindow.xaml.cs | 561 | TestSequenceWindow |
 | OcsFFT.App/Views/WelchPsdWindow.xaml.cs | 272 | WelchPsdWindow |
@@ -216,7 +216,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (615 files, 277,513 lines)
+### OcsFFT.Core (615 files, 277,896 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -224,7 +224,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Acquisition/FastWindowMetrics.cs | 110 | FastWindowMetrics |
 | OcsFFT.Core/Acquisition/GapLedger.cs | 283 | GapInterval, GapLedger, GapLedgerSnapshot |
 | OcsFFT.Core/Acquisition/PlanarAcquisitionContracts.cs | 302 | ChannelLinearMap, IPlanarAcquisitionDevice, PlanarFrameEventArgs, PlanarFrameGroup, PlanarStoreSnapshot, SampleCodeFormat |
-| OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs | 2,940 | PlanarAcquisitionStore, PlanarCaptureWindowStatus, PyramidCompletenessReport, PyramidLevelHealth |
+| OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs | 2,953 | PlanarAcquisitionStore, PlanarCaptureWindowStatus, PyramidCompletenessReport, PyramidLevelHealth |
 | OcsFFT.Core/Acquisition/PlanarAdvancedTriggerRunner.cs | 122 | PlanarAdvancedTriggerRunner |
 | OcsFFT.Core/Acquisition/PlanarAdvancedTriggerScanner.cs | 210 | PlanarAdvancedTriggerCapture, PlanarAdvancedTriggerScanner, PlanarAdvancedTriggerStep |
 | OcsFFT.Core/Acquisition/PlanarChannelStreamSource.cs | 340 | PlanarChannelStreamSource |
@@ -234,7 +234,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Acquisition/PlanarLiveSession.cs | 532 | PlanarLiveSession |
 | OcsFFT.Core/Acquisition/PlanarRetentionPlanner.cs | 83 | PlanarRetentionPlan, PlanarRetentionPlanner |
 | OcsFFT.Core/Acquisition/PlanarRollingProcessor.cs | 225 | PlanarProcessedBlock, PlanarRollingProcessor |
-| OcsFFT.Core/Acquisition/PlanarStftTap.cs | 573 | PlanarStftHeadInfo, PlanarStftReadResult, PlanarStftTap |
+| OcsFFT.Core/Acquisition/PlanarStftTap.cs | 684 | PlanarStftChannelEpoch, PlanarStftHeadInfo, PlanarStftReadResult, PlanarStftTap |
 | OcsFFT.Core/Acquisition/PlanarSynchronizedReader.cs | 303 | PlanarSynchronizedBlock, PlanarSynchronizedReader |
 | OcsFFT.Core/Acquisition/PlanarWindowMeasurements.cs | 714 | PlanarMeasurementSnapshot, PlanarWindowMeasurements |
 | OcsFFT.Core/Acquisition/SimdEnvelopePyramid.cs | 968 | PyramidAggregate, SimdEnvelopePyramid |
@@ -540,7 +540,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/MsoSidebandIntegrityTests.cs | 69 | MsoSidebandIntegrityTests |
 | OcsFFT.Core/SelfTest/MsoTapIntegrityTests.cs | 95 | MsoTapIntegrityTests |
 | OcsFFT.Core/SelfTest/MsoTimebaseIntegrityTests.cs | 384 | MsoTimebaseIntegrityTests |
-| OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | 6,408 | NextGenAnalogEngineTests |
+| OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | 6,667 | NextGenAnalogEngineTests |
 | OcsFFT.Core/SelfTest/NoiseFilterBatteryTests.cs | 152 | NoiseFilterBatteryTests |
 | OcsFFT.Core/SelfTest/NumericGuardContractTests.cs | 83 | NumericGuardContractTests |
 | OcsFFT.Core/SelfTest/PartsVaultTests.cs | 125 | PartsVaultTests |

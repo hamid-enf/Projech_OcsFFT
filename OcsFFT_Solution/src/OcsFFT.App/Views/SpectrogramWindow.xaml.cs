@@ -93,6 +93,7 @@ namespace Enf.OcsFFT.App.Views
         private bool _liveUsesPlanar;     // Option B: reading directly from PlanarStftTap (M2 stays paused)
         private long _livePlanarGeneration;
         private long _livePlanarProcessingRevision;
+        private PlanarStftChannelEpoch? _livePlanarChannelEpoch, _livePlanarChannelEpoch2, _livePlanarChannelEpoch3;
         private long _loggedPlanarStftRunId = -1L;
         // GPT-F05: the session's provenance signature (a transfer/K/mode/
         // depth/bits change mid-run rebuilds the streamer — the frames of
@@ -869,6 +870,7 @@ namespace Enf.OcsFFT.App.Views
             _liveTap = Enf.OcsFFT.App.Services.ScopeTapHub.SubscribeStftStream();
 
             long prefillSamples = (long)n + Math.Min(24, Math.Max(4, _liveCapacity / 4)) * (long)hop;
+            _livePlanarChannelEpoch = _livePlanarChannelEpoch2 = _livePlanarChannelEpoch3 = null;
             if (usePlanar)
             {
                 _liveUsesPlanar = true;
@@ -1071,8 +1073,13 @@ namespace Enf.OcsFFT.App.Views
                 || (_liveUsesPlanar && havePlanarHead && (pHead.Generation != _livePlanarGeneration
                     || pHead.ProcessingRevision != _livePlanarProcessingRevision
                     || pHead.SampleRateHz != _liveFs)));
+            int epochPrimaryCh = (_liveDual || _liveTriple) ? 0 : _liveChannel;
+            bool conditioningChanged = _liveUsesPlanar && header.Running
+                && ((_livePlanarChannelEpoch.HasValue && !Enf.OcsFFT.App.Services.ScopeTapHub.IsPlanarStftChannelEpochCurrent(header, epochPrimaryCh, _livePlanarChannelEpoch.Value))
+                    || (_livePlanarChannelEpoch2.HasValue && !Enf.OcsFFT.App.Services.ScopeTapHub.IsPlanarStftChannelEpochCurrent(header, 1, _livePlanarChannelEpoch2.Value))
+                    || (_livePlanarChannelEpoch3.HasValue && !Enf.OcsFFT.App.Services.ScopeTapHub.IsPlanarStftChannelEpochCurrent(header, 2, _livePlanarChannelEpoch3.Value)));
             if (header.RunId != _liveRunId || header.SampleRateHz != _liveHeaderRate
-                || header.Provenance.Signature != _liveProvSign || sourceChanged)   // GPT-F05: a representation/source/generation change mid-run is a new session too
+                || header.Provenance.Signature != _liveProvSign || sourceChanged || conditioningChanged)   // representation/source/conditioning change is a new session
             {
                 RebuildLiveSession(header);
                 canPlanarNow = header.Running && Enf.OcsFFT.App.Services.ScopeTapHub.IsPlanarStftActiveFor(header);
@@ -1155,6 +1162,9 @@ namespace Enf.OcsFFT.App.Views
             long gapFed2 = _liveGapFed2;
             long cursor3 = _liveReadPosition3;
             long gapFed3 = _liveGapFed3;
+            PlanarStftChannelEpoch? channelEpoch = _livePlanarChannelEpoch;
+            PlanarStftChannelEpoch? channelEpoch2 = _livePlanarChannelEpoch2;
+            PlanarStftChannelEpoch? channelEpoch3 = _livePlanarChannelEpoch3;
             int session = _liveSession;
             double liveFsSnap = _liveFs;
             long expectedPlanarGen = _livePlanarGeneration;
@@ -1168,6 +1178,7 @@ namespace Enf.OcsFFT.App.Views
                 long droppedTotal = 0;
                 int budgetLeft = _liveCapacity;
                 bool planarRateChanged = false;
+                bool planarConditioningChanged = false;
                 var ch1Batches = new System.Collections.Generic.List<LiveRowBatch>();
                 var ch2Batches = new System.Collections.Generic.List<LiveRowBatch>();
                 var ch3Batches = new System.Collections.Generic.List<LiveRowBatch>();
@@ -1179,7 +1190,7 @@ namespace Enf.OcsFFT.App.Views
                         {
                             DrainPlanarChannelToStft(expectedHeader, primaryCh, 0, liveFsSnap, expectedPlanarGen,
                                 planarTargetG, expectedPlanarProcessing, planarRawPerOutput, streamer, buffer, session, ref cursor, ref budgetLeft,
-                                ref droppedTotal, true, ref planarRateChanged, ch1Batches);
+                                ref droppedTotal, true, ref planarRateChanged, ref planarConditioningChanged, ref channelEpoch, ch1Batches);
                             gapFed = cursor;
                         }
                         if (needCh2 && streamer2 != null && buffer2 != null)
@@ -1187,7 +1198,7 @@ namespace Enf.OcsFFT.App.Views
                             int budgetLeft2 = _liveCapacity;
                             DrainPlanarChannelToStft(expectedHeader, 1, 1, liveFsSnap, expectedPlanarGen,
                                 planarTargetG, expectedPlanarProcessing, planarRawPerOutput, streamer2, buffer2, session, ref cursor2, ref budgetLeft2,
-                                ref droppedTotal, false, ref planarRateChanged, ch2Batches);
+                                ref droppedTotal, false, ref planarRateChanged, ref planarConditioningChanged, ref channelEpoch2, ch2Batches);
                             gapFed2 = cursor2;
                         }
                         if (needCh3 && streamer3 != null && buffer3 != null)
@@ -1195,7 +1206,7 @@ namespace Enf.OcsFFT.App.Views
                             int budgetLeft3 = _liveCapacity;
                             DrainPlanarChannelToStft(expectedHeader, 2, 2, liveFsSnap, expectedPlanarGen,
                                 planarTargetG, expectedPlanarProcessing, planarRawPerOutput, streamer3, buffer3, session, ref cursor3, ref budgetLeft3,
-                                ref droppedTotal, false, ref planarRateChanged, ch3Batches);
+                                ref droppedTotal, false, ref planarRateChanged, ref planarConditioningChanged, ref channelEpoch3, ch3Batches);
                             gapFed3 = cursor3;
                         }
                         return;
@@ -1232,15 +1243,20 @@ namespace Enf.OcsFFT.App.Views
                     long finalGapFed3 = gapFed3;
                     long finalDropped = droppedTotal;
                     bool rateTrigger = planarRateChanged;
+                    bool conditioningTrigger = planarConditioningChanged;
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
                         // A setting can change after a read or between channel
                         // drains. Do not publish a mixed/stale processing epoch.
                         PlanarStftHeadInfo commitHead;
                         bool planarEpochStale = usePlanarTick
-                            && (!Enf.OcsFFT.App.Services.ScopeTapHub.TryGetPlanarStftHead(expectedHeader, out commitHead)
+                            && (conditioningTrigger
+                                || !Enf.OcsFFT.App.Services.ScopeTapHub.TryGetPlanarStftHead(expectedHeader, out commitHead)
                                 || !commitHead.IsValid || commitHead.Generation != expectedPlanarGen
-                                || commitHead.ProcessingRevision != expectedPlanarProcessing);
+                                || commitHead.ProcessingRevision != expectedPlanarProcessing
+                                || (channelEpoch.HasValue && !Enf.OcsFFT.App.Services.ScopeTapHub.IsPlanarStftChannelEpochCurrent(expectedHeader, primaryCh, channelEpoch.Value))
+                                || (channelEpoch2.HasValue && !Enf.OcsFFT.App.Services.ScopeTapHub.IsPlanarStftChannelEpochCurrent(expectedHeader, 1, channelEpoch2.Value))
+                                || (channelEpoch3.HasValue && !Enf.OcsFFT.App.Services.ScopeTapHub.IsPlanarStftChannelEpochCurrent(expectedHeader, 2, channelEpoch3.Value)));
                         if (session == _liveSession && _liveRunning && !planarEpochStale)
                         {
                             _liveReadPosition = finalCursor;
@@ -1249,6 +1265,9 @@ namespace Enf.OcsFFT.App.Views
                             _liveGapFed2 = finalGapFed2;
                             _liveReadPosition3 = finalCursor3;
                             _liveGapFed3 = finalGapFed3;
+                            _livePlanarChannelEpoch = channelEpoch;
+                            _livePlanarChannelEpoch2 = channelEpoch2;
+                            _livePlanarChannelEpoch3 = channelEpoch3;
                             if (finalDropped > 0) _liveDropped += finalDropped;
                             AppendLiveBatchesSynchronized(ch1Batches, ch2Batches, ch3Batches);
                         }
@@ -1348,6 +1367,8 @@ namespace Enf.OcsFFT.App.Views
             ref long droppedTotal,
             bool countDrops,
             ref bool rateChanged,
+            ref bool conditioningChanged,
+            ref PlanarStftChannelEpoch? channelEpoch,
             System.Collections.Generic.List<LiveRowBatch> outBatches)
         {
             long tailWindow = (long)streamer.FftSize + (long)_liveCapacity * streamer.Hop;
@@ -1359,10 +1380,20 @@ namespace Enf.OcsFFT.App.Views
                 PlanarStftReadResult r;
                 if (!Enf.OcsFFT.App.Services.ScopeTapHub.TryReadNewPlanarStftAtEnd(
                         expectedHeader, scopeCh, cursor, maxEndExclusiveG, expectedFs, expectedGen,
-                        expectedProcessingRevision, buffer, out r))
+                        expectedProcessingRevision, channelEpoch, buffer, out r))
                 {
                     if (r.RateMismatch || r.ProcessingMismatch) rateChanged = true;
+                    if (r.ConditioningMismatch) conditioningChanged = true;
                     break;
+                }
+                if (r.Copied > 0)
+                {
+                    if (!r.HasChannelEpoch || (channelEpoch.HasValue && !channelEpoch.Value.Equals(r.ChannelEpoch)))
+                    {
+                        conditioningChanged = true;
+                        break;
+                    }
+                    channelEpoch = r.ChannelEpoch;
                 }
                 if (r.RateMismatch)
                 {
@@ -1691,6 +1722,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 _liveBuffer3 = null;
             }
+            _livePlanarChannelEpoch = _livePlanarChannelEpoch2 = _livePlanarChannelEpoch3 = null;
             if (usePlanar)
             {
                 _liveUsesPlanar = true;
@@ -2078,6 +2110,9 @@ namespace Enf.OcsFFT.App.Views
                 _liveTap.Dispose();
                 _liveTap = null;
             }
+            // Channel epochs hold their originating tap; release them even
+            // when Stop is called again while the window remains open.
+            _livePlanarChannelEpoch = _livePlanarChannelEpoch2 = _livePlanarChannelEpoch3 = null;
             if (!_liveRunning) return;
             _liveRunning = false;
             System.Threading.Interlocked.Increment(ref _liveSession);   // E-2 (F-07): a straggler task never lands after Stop

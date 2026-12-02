@@ -171,7 +171,7 @@ def conditioning_wiring(store, tracker, channel, log):
         capture = store.split('internal PlanarStoreSnapshot CaptureConditioningBoundary(', 1)[1].split(
             'internal bool IsConditioningBoundaryCurrent(', 1)[0]
         validate = store.split('internal bool IsConditioningBoundaryCurrent(', 1)[1].split(
-            'public bool TryGetRetainedTimeBounds(', 1)[0]
+            'internal bool IsConditioningIdentityCurrent(', 1)[0]
         update = tracker.split('private ChannelLinearMap UpdateAndGetDisplayMapLocked(', 1)[1].split(
             'public static int ReadConditionedWindow(', 1)[0]
         logging = log.split('internal void ServiceDirectPlanarScopeLogger(', 1)[1].split(
@@ -305,7 +305,7 @@ def stft_wiring(tap, view, hub_text):
             and 'DiscardedRawSamples = (gapEnd || rateEnd) ? avail : 0L' in read and 'RateBoundaryReached = crossedRateInTail' in read
             and 'commitEnd = hitGapAtEnd ? postGapNextG : hitRateAtEnd ? endLimit : readEnd' in read
             and read.count('IsSnapshotRangeStillRetained(') >= 3
-            and 'expectedSampleRateHz, expectedGeneration, dest, true, expectedProcessingRevision, out result' in hub_text
+            and 'expectedSampleRateHz, expectedGeneration, dest, true, expectedProcessingRevision, expectedChannelEpoch, out result' in hub_text
             and 'cursor = r.ReadStartG;' in drain and 'cursor = r.NextG;' in drain
             and 'cursor + r.Copied' not in drain
             and 'PlanarStftTap.RawSpanForOutputSamples(tailWindow, rawPerOutput)' in drain
@@ -330,8 +330,8 @@ for old, new in [
     ('PlanarStftTap.RawSpanForOutputSamples(prefillSamples, pHead.RawSamplesPerOutput)', 'prefillSamples'),
 ]:
     assert old in spectrogram and not stft_wiring(stft, spectrogram.replace(old, new, 1), hub), old
-old = 'expectedSampleRateHz, expectedGeneration, dest, true, expectedProcessingRevision, out result'
-assert old in hub and not stft_wiring(stft, spectrogram, hub.replace(old, 'expectedSampleRateHz, expectedGeneration, dest, false, expectedProcessingRevision, out result', 1))
+old = 'expectedSampleRateHz, expectedGeneration, dest, true, expectedProcessingRevision, expectedChannelEpoch, out result'
+assert old in hub and not stft_wiring(stft, spectrogram, hub.replace(old, 'expectedSampleRateHz, expectedGeneration, dest, false, expectedProcessingRevision, expectedChannelEpoch, out result', 1))
 print('PASS STFT raw/output, seam, strict generation and UI sizing structural mutation controls')
 
 # Processing revision is distinct from rate and store generation. This
@@ -348,12 +348,12 @@ def stft_processing_wiring(tap, view, hub_text):
             and 'current.Mode == acquireMode && current.Decim == d && current.Average == a' in setter
             and 'expectedProcessingRevision >= 0L && config.Revision != expectedProcessingRevision' in read
             and read.count('!object.ReferenceEquals(config, _processing)') >= 6
-            and 'expectedSampleRateHz, expectedGeneration, dest, true, expectedProcessingRevision, out result' in hub_text
+            and 'expectedSampleRateHz, expectedGeneration, dest, true, expectedProcessingRevision, expectedChannelEpoch, out result' in hub_text
             and 'pHead.ProcessingRevision != _livePlanarProcessingRevision' in view
             and 'header.SampleRateHz != _liveHeaderRate' in view
             and 'pHead.SampleRateHz != _liveFs' in view
             and '_liveFs = usePlanar ? pHead.SampleRateHz : header.SampleRateHz;' in view
-            and 'expectedProcessingRevision, buffer, out r' in drain
+            and 'expectedProcessingRevision, channelEpoch, buffer, out r' in drain
             and 'r.RateMismatch || r.ProcessingMismatch' in drain
             and 'commitHead.ProcessingRevision != expectedPlanarProcessing' in callback
             and 'session == _liveSession && _liveRunning && !planarEpochStale' in callback
@@ -374,7 +374,7 @@ for old, new in [
     ('header.SampleRateHz != _liveHeaderRate', 'header.SampleRateHz != _liveFs'),
     ('pHead.SampleRateHz != _liveFs', 'false'),
     ('_liveFs = usePlanar ? pHead.SampleRateHz : header.SampleRateHz;', '_liveFs = header.SampleRateHz;'),
-    ('expectedProcessingRevision, buffer, out r', '-1L, buffer, out r'),
+    ('expectedProcessingRevision, channelEpoch, buffer, out r', '-1L, channelEpoch, buffer, out r'),
     ('r.RateMismatch || r.ProcessingMismatch', 'r.RateMismatch'),
     ('commitHead.ProcessingRevision != expectedPlanarProcessing', 'false'),
     ('session == _liveSession && _liveRunning && !planarEpochStale', 'session == _liveSession && _liveRunning'),
@@ -429,3 +429,60 @@ for old, new in [
 ]:
     assert old in fft and not fft_mso_wiring(fft.replace(old, new)), old
 print('PASS FFT/MSO processing, opaque epochs, finite/synchronized tails and frontend structural mutation controls')
+
+# STFT channel-conditioning boundary and FFT pending path: structural only.
+stft = (root / 'OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarStftTap.cs').read_text(encoding='utf-8-sig')
+spectrogram = (root / 'OcsFFT_Solution/src/OcsFFT.App/Views/SpectrogramWindow.xaml.cs').read_text(encoding='utf-8-sig')
+hub = (root / 'OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs').read_text(encoding='utf-8-sig')
+fft_ui = (root / 'OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.LiveFft.cs').read_text(encoding='utf-8-sig')
+store_text = store_path.read_text(encoding='utf-8-sig')
+
+def channel_epoch_wiring(tap, view, hub_text, store, fft_view):
+    try:
+        epoch = tap.split('private bool EpochMatchesBoundary(', 1)[1].split('public bool TryReadNew(', 1)[0]
+        read = tap.split('PlanarStftChannelEpoch? expectedChannelEpoch,\n            out PlanarStftReadResult result)', 1)[1]
+        identity = store.split('internal bool IsConditioningIdentityCurrent(', 1)[1].split('public bool TryGetRetainedTimeBounds(', 1)[0]
+        drain = view.split('private void DrainPlanarChannelToStft(', 1)[1].split('private void FeedStreamerFastForward(', 1)[0]
+        callback = view.split('// A setting can change after a read', 1)[1].split('private void DrainRingChannelToStft(', 1)[0]
+        return ('object.ReferenceEquals(epoch.Owner, this)' in epoch and 'epoch.Plane == plane' in epoch
+            and 'epoch.Calibration == calibration' in epoch and 'epoch.RateTransitions == rateTransitions' in epoch
+            and 'sc.IsFrontEndObservationCurrent(epoch.FrontRevision)' in epoch
+            and 'IsConditioningIdentityCurrent(boundary, calibration, rateTransitions)' in epoch
+            and 'snapshot.Generation == _generation' in identity and '_writeFault == null' in identity
+            and 'calibration == _calibrationTransitions' in identity and 'rateTransitions == _rateTransitionsAccepted' in identity
+            and 'snapshot.FirstValidG >= _firstValidG' not in identity
+            and read.count('!EpochMatchesBoundary(expectedChannelEpoch.Value,') >= 5
+            and 'HasChannelEpoch = copiedOut > 0' in read
+            and 'expectedSampleRateHz, expectedGeneration, dest, true, expectedProcessingRevision, expectedChannelEpoch, out result' in hub_text
+            and 'expectedProcessingRevision, channelEpoch, buffer, out r' in drain
+            and 'if (r.ConditioningMismatch) conditioningChanged = true;' in drain
+            and 'channelEpoch = r.ChannelEpoch;' in drain
+            and 'conditioningTrigger' in callback
+            and callback.count('IsPlanarStftChannelEpochCurrent(') >= 3
+            and '_livePlanarChannelEpoch = channelEpoch;' in callback
+            and 'if (!usePlanar && ScopeTapHub.IsPlanarFftActiveFor(h)) continue;' in fft_view
+            and 'PublishLiveFftSnapshotPlanar(ch, waiting, h, cfg.Version, cursorEpoch, subscriptionEpoch)' in fft_view)
+    except IndexError:
+        return False
+
+assert channel_epoch_wiring(stft, spectrogram, hub, store_text, fft_ui)
+for old, new in [
+    ('epoch.Calibration == calibration', 'true'),
+    ('epoch.RateTransitions == rateTransitions', 'true'),
+    ('sc.IsFrontEndObservationCurrent(epoch.FrontRevision)', 'true'),
+    ('HasChannelEpoch = copiedOut > 0', 'HasChannelEpoch = false'),
+    ('!EpochMatchesBoundary(expectedChannelEpoch.Value,', 'OtherMatch(expectedChannelEpoch.Value,'),
+]:
+    assert old in stft and not channel_epoch_wiring(stft.replace(old, new), spectrogram, hub, store_text, fft_ui), old
+for old, new in [
+    ('channelEpoch = r.ChannelEpoch;', '// discarded epoch'),
+    ('if (r.ConditioningMismatch) conditioningChanged = true;', '// discard mismatch'),
+    ('_livePlanarChannelEpoch = channelEpoch;', '_livePlanarChannelEpoch = null;'),
+]:
+    assert old in spectrogram and not channel_epoch_wiring(stft, spectrogram.replace(old, new, 1), hub, store_text, fft_ui), old
+for old, new in [
+    ('if (!usePlanar && ScopeTapHub.IsPlanarFftActiveFor(h)) continue;', '// fallback permitted'),
+    ('PublishLiveFftSnapshotPlanar(ch, waiting, h, cfg.Version, cursorEpoch, subscriptionEpoch)', 'PublishLiveFftSnapshotPlanar(ch, waiting, h, cfg.Version, 0L, subscriptionEpoch)'),
+]:
+    assert old in fft_ui and not channel_epoch_wiring(stft, spectrogram, hub, store_text, fft_ui.replace(old, new, 1)), old
+print('PASS STFT channel epoch and FFT waiting/fallback structural mutation controls')

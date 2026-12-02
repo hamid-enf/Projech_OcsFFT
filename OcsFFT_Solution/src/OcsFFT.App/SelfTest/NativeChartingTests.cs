@@ -4277,6 +4277,11 @@ namespace Enf.OcsFFT.App
 
                     long curG = 0L, curEpoch = 0L;
                     bool gotCursor = Enf.OcsFFT.App.Services.ScopeTapHub.TryGetPlanarFftCursor(owner, 0, out curG, out curEpoch);
+                    var waitResult = new Enf.OcsFFT.App.Services.ScopeTapHub.LiveFftChannelSnapshot
+                    { Channel = 0, Valid = false, StatusNote = "waiting for contiguous post-gap window" };
+                    bool waitingPublished = Enf.OcsFFT.App.Services.ScopeTapHub.PublishLiveFftSnapshotPlanar(
+                        0, waitResult, owner, cfg.Version, curEpoch, Enf.OcsFFT.App.Services.ScopeTapHub.MsoSubscriptionEpoch)
+                        && object.ReferenceEquals(Enf.OcsFFT.App.Services.ScopeTapHub.GetLiveFftSnapshot(0), waitResult);
                     var buf = new double[N];
                     Enf.OcsFFT.Core.Acquisition.PlanarFftSnapshotInfo pinfo;
                     bool gotSnap = Enf.OcsFFT.App.Services.ScopeTapHub.TrySnapshotLatestPlanarFft(owner, 0, buf, out pinfo);
@@ -4311,14 +4316,14 @@ namespace Enf.OcsFFT.App
                     Enf.OcsFFT.App.Services.ScopeTapHub.SetPlanarFftEligible(owner.RunId, false);
                     bool ineligibleStopped = !Enf.OcsFFT.App.Services.ScopeTapHub.TryGetPlanarFftCursor(owner, 0, out curG, out curEpoch);
 
-                    ok = subsOk && gotCursor && gotSnap && pinfo.Copied == N
+                    ok = subsOk && gotCursor && waitingPublished && gotSnap && pinfo.Copied == N
                         && pubOk && object.ReferenceEquals(readBack, fftResult)
                         && stillDirect && ineligibleStopped && epochGuard;
                     if (!ok)
                     {
                         detail = "subs=" + subsOk
                             + " cur=" + gotCursor + " snap=" + gotSnap + " copied=" + pinfo.Copied
-                            + " pub=" + pubOk + " rb=" + (readBack != null)
+                            + " waiting=" + waitingPublished + " pub=" + pubOk + " rb=" + (readBack != null)
                             + " stillDirect=" + stillDirect + " ineligStopped=" + ineligibleStopped
                             + " epochGuard=" + epochGuard;
                     }
@@ -4413,6 +4418,14 @@ namespace Enf.OcsFFT.App
                     bool readOk = Enf.OcsFFT.App.Services.ScopeTapHub.TryReadNewPlanarStft(
                         owner, 0, 0L, head.SampleRateHz, head.Generation, buf, out readRes);
                     var rows = readOk && readRes.Copied > 0 ? stft.Feed(buf, 0, readRes.Copied, 1000) : null;
+                    channels[0].Configure(10, Enf.OcsFFT.Core.Signals.ChannelCoupling.DC, false, false);
+                    bool retiredConditioning = readRes.HasChannelEpoch
+                        && !Enf.OcsFFT.App.Services.ScopeTapHub.IsPlanarStftChannelEpochCurrent(owner, 0, readRes.ChannelEpoch);
+                    Enf.OcsFFT.Core.Acquisition.PlanarStftReadResult staleChannelResult;
+                    bool staleChannelAccepted = Enf.OcsFFT.App.Services.ScopeTapHub.TryReadNewPlanarStftAtEnd(
+                        owner, 0, 0L, head.PublishedG, head.SampleRateHz, head.Generation,
+                        head.ProcessingRevision, readRes.ChannelEpoch, buf, out staleChannelResult);
+                    bool conditioningEpochOk = retiredConditioning && !staleChannelAccepted && staleChannelResult.ConditioningMismatch;
 
                     // Same effective rate, different processing shape: a
                     // captured head must not authorize the new epoch.
@@ -4442,14 +4455,14 @@ namespace Enf.OcsFFT.App
 
                     ok = subsOk && gotHead && head.IsValid && head.PublishedG == N
                         && readOk && readRes.Copied == N && rows != null && rows.Count > 0
-                        && stillActive && stftIneligCleared && processingEpochOk;
+                        && stillActive && stftIneligCleared && processingEpochOk && conditioningEpochOk;
                     if (!ok)
                     {
                         detail = "subsOk=" + subsOk
                             + " gotHead=" + gotHead + " readOk=" + readOk + " copied=" + readRes.Copied
                             + " rows=" + (rows != null ? rows.Count : -1)
                             + " stillActive=" + stillActive + " stftIneligCleared=" + stftIneligCleared
-                            + " processingEpochOk=" + processingEpochOk;
+                            + " processingEpochOk=" + processingEpochOk + " conditioningEpochOk=" + conditioningEpochOk;
                     }
                 }
             }

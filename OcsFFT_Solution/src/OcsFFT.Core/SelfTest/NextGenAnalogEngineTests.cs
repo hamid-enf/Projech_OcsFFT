@@ -47,6 +47,14 @@ namespace Enf.OcsFFT.Core
             CheckStftProcessingEpochInterleaving();
             CheckStftProcessingEpochBoundaryPaths();
             CheckStftConcurrentProcessingHeads();
+            CheckStftFrontendSeamDoesNotJoin();
+            CheckStftChannelEpochContract();
+            CheckStftChannelEpochGapInterleavings();
+            CheckStftEpochRetainedRangeOnEviction();
+            CheckStftEpochContinuousFeedParity();
+            CheckStftFrontendAba();
+            CheckStftCalibrationReadInterleaving();
+            CheckStftEpochNonfiniteHole();
             CheckPlanarTapFrontEndInputRate();
             CheckStftBudgetedFeedFramesZeroAllocParity();
             CheckM6PyramidCompletenessAndContinuousTailCopy();
@@ -6020,6 +6028,257 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(bad == 0 && writerError == null,
                     "STFT concurrent heads observe whole processing configurations and monotonic revisions",
                     "bad=" + bad + " error=" + writerError);
+            }
+            finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckStftFrontendSeamDoesNotJoin()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+            try
+            {
+                Action<long> emit = delegate(long start) { device.Emit(new PlanarFrameGroup {
+                    FirstSampleIndex = start, SampleCount = 8, SampleRateHz = 1200, Format = SampleCodeFormat.Int16,
+                    ChannelIds = new[] { "CH1" }, LinearMaps = new[] { ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { 1, 1, 1, 1, 1, 1, 1, 1 } } }); };
+                var channel = new ScopeChannel(); var tap = new PlanarStftTap(session, new[] { channel }, 1);
+                emit(0); PlanarStftHeadInfo head; tap.TryGetHead(out head);
+                var data = new double[8]; PlanarStftReadResult first, second;
+                bool firstOk = tap.TryReadNewAtEnd(0, 0, -1, head.SampleRateHz, head.Generation,
+                    data, true, head.ProcessingRevision, out first);
+                var streamer = new Enf.OcsFFT.Core.Fft.StftStreamer(8, 4, Enf.OcsFFT.Core.Fft.WindowKind.Hann, 1200);
+                if (firstOk) streamer.Feed(data, 0, first.Copied);
+                channel.Configure(10, ChannelCoupling.DC, false, false); emit(8);
+                bool secondOk = tap.TryReadNewAtEnd(0, first.NextG, -1, head.SampleRateHz, head.Generation,
+                    data, true, head.ProcessingRevision, first.ChannelEpoch, out second);
+                if (secondOk) streamer.Feed(data, 0, second.Copied);
+                SelfTestHost.Check(firstOk && first.HasChannelEpoch && !secondOk && second.ConditioningMismatch
+                    && !tap.IsChannelEpochCurrent(0, first.ChannelEpoch) && streamer.FramesEmitted == 1,
+                    "STFT does not join frames across changed frontend with same rate and processing",
+                    "first=" + firstOk + " second=" + secondOk + " frames=" + streamer.FramesEmitted);
+            }
+            finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckStftChannelEpochContract()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null, new[] { "CH1", "CH2" });
+            try
+            {
+                var maps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) };
+                Action<long, double> emit = delegate(long start, double rate) { device.Emit(new PlanarFrameGroup {
+                    FirstSampleIndex = start, SampleCount = 16, SampleRateHz = rate, Format = SampleCodeFormat.Int16,
+                    ChannelIds = new[] { "CH1", "CH2" }, LinearMaps = maps,
+                    Int16Planes = new[] { new short[16], new short[16] } }); };
+                var channels = new[] { new ScopeChannel(), new ScopeChannel() };
+                var tap = new PlanarStftTap(session, channels, 2);
+                var otherTap = new PlanarStftTap(session, channels, 2); emit(0, 1200);
+                PlanarStftHeadInfo head; tap.TryGetHead(out head);
+                var buf = new double[8]; PlanarStftReadResult first, same, crossChannel, crossTap;
+                bool a = tap.TryReadNewAtEnd(0, 0, -1, 1200, head.Generation, buf, true, head.ProcessingRevision, null, out first);
+                bool b = tap.TryReadNewAtEnd(0, first.NextG, -1, 1200, head.Generation, buf, true, head.ProcessingRevision, first.ChannelEpoch, out same);
+                bool c = tap.TryReadNewAtEnd(1, 0, -1, 1200, head.Generation, buf, true, head.ProcessingRevision, first.ChannelEpoch, out crossChannel);
+                bool d = otherTap.TryReadNewAtEnd(0, 0, -1, 1200, head.Generation, buf, true, head.ProcessingRevision, first.ChannelEpoch, out crossTap);
+                channels[1].Configure(10, ChannelCoupling.DC, false, false);
+                bool unrelated = tap.IsChannelEpochCurrent(0, first.ChannelEpoch);
+                var changedMap = ChannelLinearMap.Identity(16); changedMap.Slope = 2;
+                session.Store.SetHardwareMap(0, changedMap); maps[0] = changedMap;
+                bool staleCal = tap.IsChannelEpochCurrent(0, first.ChannelEpoch);
+                PlanarStftReadResult oldRead;
+                bool oldAccepted = tap.TryReadNewAtEnd(0, first.NextG, -1, 1200, head.Generation, buf, true, head.ProcessingRevision, first.ChannelEpoch, out oldRead);
+                emit(16, 1200);
+                PlanarStftReadResult fresh;
+                bool freshRead = tap.TryReadNewAtEnd(0, 16, -1, 1200, head.Generation, buf, true, head.ProcessingRevision, null, out fresh);
+                bool currentFresh = freshRead && tap.IsChannelEpochCurrent(0, fresh.ChannelEpoch);
+                emit(32, 2400);
+                bool staleRate = tap.IsChannelEpochCurrent(0, fresh.ChannelEpoch);
+                SelfTestHost.Check(a && first.HasChannelEpoch && b && same.HasChannelEpoch
+                    && first.ChannelEpoch.Equals(same.ChannelEpoch) && !c && crossChannel.ConditioningMismatch
+                    && !d && crossTap.ConditioningMismatch && unrelated && !staleCal
+                    && !oldAccepted && oldRead.ConditioningMismatch && currentFresh && !staleRate,
+                    "STFT channel epoch isolates tap/plane and detects frontend, calibration and rate transitions");
+            }
+            finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckStftChannelEpochGapInterleavings()
+        {
+            foreach (string scenario in new[] { "copied", "gap-tail", "inside-gap" })
+            {
+                var device = new FrameTestDevice();
+                var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+                try
+                {
+                    Action<long, int> emit = delegate(long start, int n) { device.Emit(new PlanarFrameGroup {
+                        FirstSampleIndex = start, SampleCount = n, SampleRateHz = 1200, Format = SampleCodeFormat.Int16,
+                        ChannelIds = new[] { "CH1" }, LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { new short[n] } }); };
+                    var channel = new ScopeChannel(); var tap = new PlanarStftTap(session, new[] { channel }, 1);
+                    tap.SetAcquisitionProcessing(AcquireMode.Sample, 3, 1); emit(0, 3);
+                    PlanarStftHeadInfo head; tap.TryGetHead(out head); var buf = new double[8];
+                    PlanarStftReadResult first, result;
+                    bool initial = tap.TryReadNewAtEnd(0, 0, -1, 400, head.Generation, buf, true, head.ProcessingRevision, null, out first);
+                    emit(3, scenario == "copied" ? 3 : 1);
+                    if (scenario != "copied") emit(7, 6);
+                    bool injected = false;
+                    tap.TestBeforeReadValidation = delegate { tap.TestBeforeReadValidation = null; injected = true;
+                        channel.Configure(10, ChannelCoupling.DC, false, false); };
+                    long cursor = scenario == "inside-gap" ? 4 : 3;
+                    bool read = tap.TryReadNewAtEnd(0, cursor, -1, 400, head.Generation, buf, true, head.ProcessingRevision, first.ChannelEpoch, out result);
+                    SelfTestHost.Check(initial && first.HasChannelEpoch && injected && !read && result.ConditioningMismatch
+                        && tap.TotalLagSamples == 0, "STFT rejects changed frontend during " + scenario + " before cursor commit",
+                        "initial=" + initial + " injected=" + injected + " read=" + read + " mismatch=" + result.ConditioningMismatch);
+                }
+                finally { session.Dispose(); device.Dispose(); }
+            }
+        }
+
+        private static void CheckStftEpochRetainedRangeOnEviction()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+            try
+            {
+                Action<long, int> emit = delegate(long start, int n) { device.Emit(new PlanarFrameGroup {
+                    FirstSampleIndex = start, SampleCount = n, SampleRateHz = 1200, Format = SampleCodeFormat.Int16,
+                    ChannelIds = new[] { "CH1" }, LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { new short[n] } }); };
+                emit(0, 65536); emit(65536, 65536);
+                var tap = new PlanarStftTap(session, new[] { new ScopeChannel() }, 1);
+                PlanarStftHeadInfo head; tap.TryGetHead(out head); PlanarStftReadResult first, second;
+                var buf = new double[8];
+                bool a = tap.TryReadNewAtEnd(0, 32768, -1, 1200, head.Generation, buf, true, head.ProcessingRevision, null, out first);
+                bool injected = false;
+                tap.TestBeforeReadValidation = delegate { tap.TestBeforeReadValidation = null; injected = true; emit(131072, 8); };
+                bool b = tap.TryReadNewAtEnd(0, first.NextG, -1, 1200, head.Generation, buf, true, head.ProcessingRevision, first.ChannelEpoch, out second);
+                SelfTestHost.Check(a && injected && b && second.Copied == 8 && second.ChannelEpoch.Equals(first.ChannelEpoch)
+                    && tap.IsChannelEpochCurrent(0, first.ChannelEpoch) && session.Store.CaptureSnapshot().FirstValidG > 0,
+                    "STFT preserves channel epoch when unrelated oldest pages are evicted during a retained read",
+                    "first=" + a + " injected=" + injected + " second=" + b + " copied=" + second.Copied
+                    + " mismatch=" + second.ConditioningMismatch + " retry=" + second.RetryOrEvicted
+                    + " valid=" + session.Store.CaptureSnapshot().FirstValidG);
+            }
+            finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckStftEpochContinuousFeedParity()
+        {
+            foreach (AcquireMode mode in new[] { AcquireMode.Sample, AcquireMode.PeakDetect, AcquireMode.HighRes, AcquireMode.Average, AcquireMode.Envelope })
+            {
+                var device = new FrameTestDevice();
+                var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+                try
+                {
+                    var raw = new short[120]; for (int i = 0; i < raw.Length; i++) raw[i] = (short)(Math.Sin(i * .13) * 1000);
+                    device.Emit(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = raw.Length, SampleRateHz = 1200,
+                        Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                        LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { raw } });
+                    var tap = new PlanarStftTap(session, new[] { new ScopeChannel() }, 1);
+                    tap.SetAcquisitionProcessing(mode, 3, 4);
+                    PlanarStftHeadInfo head; tap.TryGetHead(out head);
+                    var stream = new Enf.OcsFFT.Core.Fft.StftStreamer(8, 4, Enf.OcsFFT.Core.Fft.WindowKind.Hann, head.SampleRateHz);
+                    var reference = new Enf.OcsFFT.Core.Fft.StftStreamer(8, 4, Enf.OcsFFT.Core.Fft.WindowKind.Hann, head.SampleRateHz);
+                    var rows = new List<double[]>(); var all = new List<double>();
+                    var buf = new double[6]; PlanarStftChannelEpoch? epoch = null; long cursor = 0; bool ok = true;
+                    while (cursor < head.PublishedG)
+                    {
+                        PlanarStftReadResult r;
+                        if (!tap.TryReadNewAtEnd(0, cursor, head.PublishedG, head.SampleRateHz, head.Generation, buf,
+                            true, head.ProcessingRevision, epoch, out r) || r.Copied <= 0 || !r.HasChannelEpoch || r.NextG <= cursor)
+                        { ok = false; break; }
+                        epoch = r.ChannelEpoch;
+                        for (int i = 0; i < r.Copied; i++) all.Add(buf[i]);
+                        rows.AddRange(stream.Feed(buf, 0, r.Copied)); cursor = r.NextG;
+                    }
+                    var expectedRows = reference.Feed(all.ToArray(), 0, all.Count);
+                    ok &= epoch.HasValue && tap.IsChannelEpochCurrent(0, epoch.Value) && rows.Count == expectedRows.Count
+                        && rows.Count > 0 && stream.SamplesConsumed == all.Count;
+                    for (int r = 0; r < Math.Min(rows.Count, expectedRows.Count); r++)
+                        for (int k = 0; k < rows[r].Length; k++) ok &= rows[r][k] == expectedRows[r][k];
+                    SelfTestHost.Check(ok, "STFT stable channel epoch preserves chunked streamer parity in " + mode);
+                }
+                finally { session.Dispose(); device.Dispose(); }
+            }
+        }
+
+        private static void CheckStftFrontendAba()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+            try
+            {
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 24, SampleRateHz = 1200,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { new short[24] } });
+                var channel = new ScopeChannel(); var tap = new PlanarStftTap(session, new[] { channel }, 1);
+                PlanarStftHeadInfo head; tap.TryGetHead(out head);
+                var buf = new double[8]; PlanarStftReadResult first, after, noOp;
+                bool a = tap.TryReadNewAtEnd(0, 0, -1, 1200, head.Generation, buf, true, head.ProcessingRevision, null, out first);
+                channel.Configure(1, ChannelCoupling.DC, false, false);
+                bool b = tap.TryReadNewAtEnd(0, 8, -1, 1200, head.Generation, buf, true, head.ProcessingRevision, first.ChannelEpoch, out noOp);
+                channel.Configure(10, ChannelCoupling.DC, false, false); channel.Configure(1, ChannelCoupling.DC, false, false);
+                bool c = tap.TryReadNewAtEnd(0, 16, -1, 1200, head.Generation, buf, true, head.ProcessingRevision, first.ChannelEpoch, out after);
+                SelfTestHost.Check(a && b && first.ChannelEpoch.Equals(noOp.ChannelEpoch) && !c && after.ConditioningMismatch
+                    && !tap.IsChannelEpochCurrent(0, first.ChannelEpoch), "STFT channel epoch keeps no-op and rejects frontend ABA");
+            }
+            finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckStftCalibrationReadInterleaving()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+            try
+            {
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 24, SampleRateHz = 1200,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { new short[24] } });
+                var tap = new PlanarStftTap(session, new[] { new ScopeChannel() }, 1);
+                PlanarStftHeadInfo head; tap.TryGetHead(out head); var buf = new double[8];
+                PlanarStftReadResult first, second;
+                bool initial = tap.TryReadNewAtEnd(0, 0, -1, 1200, head.Generation, buf, true, head.ProcessingRevision, null, out first);
+                bool injected = false;
+                tap.TestBeforeReadValidation = delegate { tap.TestBeforeReadValidation = null; injected = true;
+                    var map = ChannelLinearMap.Identity(16); map.Slope = 2; session.Store.SetHardwareMap(0, map); };
+                bool read = tap.TryReadNewAtEnd(0, first.NextG, -1, 1200, head.Generation, buf,
+                    true, head.ProcessingRevision, first.ChannelEpoch, out second);
+                SelfTestHost.Check(initial && injected && !read && second.ConditioningMismatch
+                    && !tap.IsChannelEpochCurrent(0, first.ChannelEpoch),
+                    "STFT refuses calibration changed after copy before commit",
+                    "initial=" + initial + " injected=" + injected + " read=" + read + " mismatch=" + second.ConditioningMismatch);
+            }
+            finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckStftEpochNonfiniteHole()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Float64, new[] { 0 }, 65536, null, new[] { "CH1" });
+            try
+            {
+                var source = new double[24]; for (int i = 0; i < source.Length; i++) source[i] = Math.Sin(i);
+                source[10] = double.NaN;
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = source.Length, SampleRateHz = 1200,
+                    Format = SampleCodeFormat.Float64, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Float64Planes = new[] { source } });
+                var tap = new PlanarStftTap(session, new[] { new ScopeChannel() }, 1);
+                PlanarStftHeadInfo head; tap.TryGetHead(out head);
+                var stream = new Enf.OcsFFT.Core.Fft.StftStreamer(8, 8, Enf.OcsFFT.Core.Fft.WindowKind.Hann, 1200);
+                var buf = new double[8]; PlanarStftChannelEpoch? epoch = null; long cursor = 0;
+                var rows = new List<double[]>(); bool ok = true;
+                for (int i = 0; i < 3; i++)
+                {
+                    PlanarStftReadResult r;
+                    bool read = tap.TryReadNewAtEnd(0, cursor, head.PublishedG, 1200, head.Generation, buf,
+                        true, head.ProcessingRevision, epoch, out r);
+                    if (!read || r.Copied != 8 || !r.HasChannelEpoch) { ok = false; break; }
+                    epoch = r.ChannelEpoch; cursor = r.NextG; rows.AddRange(stream.Feed(buf, 0, r.Copied));
+                }
+                ok &= cursor == 24 && rows.Count == 3 && stream.NonFiniteFrames == 1 && stream.SamplesConsumed == 24;
+                if (rows.Count == 3)
+                    for (int k = 0; k < rows[1].Length; k++)
+                        ok &= !double.IsNaN(rows[0][k]) && double.IsNaN(rows[1][k]) && !double.IsNaN(rows[2][k]);
+                SelfTestHost.Check(ok, "STFT preserves nonfinite hole and valid suffix under one channel epoch");
             }
             finally { session.Dispose(); device.Dispose(); }
         }

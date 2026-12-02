@@ -24,6 +24,30 @@ namespace Enf.OcsFFT.Core.Acquisition
         public long RawSamplesPerOutput;
     }
 
+    /// <summary>Opaque software observation of one tap/channel's conditioning.
+    /// Not a hardware clock or a reservation against future changes.</summary>
+    public struct PlanarStftChannelEpoch : IEquatable<PlanarStftChannelEpoch>
+    {
+        internal PlanarStftTap Owner;
+        internal int Plane;
+        internal long Generation, FrontRevision, Calibration, RateTransitions, ProcessingRevision;
+        public bool Equals(PlanarStftChannelEpoch other)
+        {
+            return object.ReferenceEquals(Owner, other.Owner) && Plane == other.Plane
+                && Generation == other.Generation && FrontRevision == other.FrontRevision
+                && Calibration == other.Calibration && RateTransitions == other.RateTransitions
+                && ProcessingRevision == other.ProcessingRevision;
+        }
+        public override bool Equals(object obj) { return obj is PlanarStftChannelEpoch && Equals((PlanarStftChannelEpoch)obj); }
+        public override int GetHashCode()
+        {
+            // Equality checks all fields; the hash is not an identity or epoch token.
+            return (Owner != null ? Owner.GetHashCode() : 0) ^ Plane ^ Generation.GetHashCode()
+                ^ FrontRevision.GetHashCode() ^ Calibration.GetHashCode()
+                ^ RateTransitions.GetHashCode() ^ ProcessingRevision.GetHashCode();
+        }
+    }
+
     public struct PlanarStftReadResult
     {
         public int Copied;
@@ -45,6 +69,11 @@ namespace Enf.OcsFFT.Core.Acquisition
         public bool RateMismatch;
         /// <summary>The processing configuration changed; discard any destination data and rebuild.</summary>
         public bool ProcessingMismatch;
+        /// <summary>A previously consumed channel epoch is no longer current; rebuild the streamer.</summary>
+        public bool ConditioningMismatch;
+        /// <summary>Present when Copied is positive. Destination data is invalid on a failed read.</summary>
+        public bool HasChannelEpoch;
+        public PlanarStftChannelEpoch ChannelEpoch;
         public bool RetryOrEvicted;
     }
 
@@ -164,6 +193,31 @@ namespace Enf.OcsFFT.Core.Acquisition
             return true;
         }
 
+        private bool EpochMatchesBoundary(PlanarStftChannelEpoch epoch, int plane,
+            ScopeChannel sc, PlanarStoreSnapshot boundary, long calibration, long rateTransitions, ProcessingConfig config)
+        {
+            return object.ReferenceEquals(epoch.Owner, this) && epoch.Plane == plane
+                && epoch.Generation == boundary.Generation && epoch.Calibration == calibration
+                && epoch.RateTransitions == rateTransitions && epoch.ProcessingRevision == config.Revision
+                && (sc == null ? epoch.FrontRevision == 0L : sc.IsFrontEndObservationCurrent(epoch.FrontRevision))
+                && object.ReferenceEquals(config, _processing)
+                && _session.Store.IsConditioningIdentityCurrent(boundary, calibration, rateTransitions);
+        }
+
+        /// <summary>Instantaneous check only; this does not pin data or make a later UI commit atomic.</summary>
+        public bool IsChannelEpochCurrent(int scopeChannelIndex, PlanarStftChannelEpoch epoch)
+        {
+            if (_session.FaultCount > 0 || _session.Store.IsFaulted
+                || scopeChannelIndex < 0 || scopeChannelIndex >= _channelCount) return false;
+            int plane = _session.GetPlaneForScopeChannel(scopeChannelIndex);
+            if (plane < 0) return false;
+            ChannelLinearMap ignoredMap; long calibration, rateTransitions;
+            PlanarStoreSnapshot boundary = _session.Store.CaptureConditioningBoundary(plane, out ignoredMap, out calibration, out rateTransitions);
+            ProcessingConfig config = _processing;
+            return boundary.IsSeeded && EpochMatchesBoundary(epoch, plane, _scopeChannels[scopeChannelIndex],
+                boundary, calibration, rateTransitions, config);
+        }
+
         public bool TryReadNew(
             int scopeChannelIndex,
             long fromG,
@@ -220,6 +274,18 @@ namespace Enf.OcsFFT.Core.Acquisition
             double expectedSampleRateHz, long expectedGeneration, double[] dest,
             bool requireGeneration, long expectedProcessingRevision, out PlanarStftReadResult result)
         {
+            return TryReadNewAtEnd(scopeChannelIndex, fromG, maxEndExclusiveG, expectedSampleRateHz,
+                expectedGeneration, dest, requireGeneration, expectedProcessingRevision, null, out result);
+        }
+
+        /// <summary>Optionally enforce the last consumed channel epoch, including frontend,
+        /// calibration and rate transitions, before appending to a stateful streamer.</summary>
+        public bool TryReadNewAtEnd(
+            int scopeChannelIndex, long fromG, long maxEndExclusiveG,
+            double expectedSampleRateHz, long expectedGeneration, double[] dest,
+            bool requireGeneration, long expectedProcessingRevision, PlanarStftChannelEpoch? expectedChannelEpoch,
+            out PlanarStftReadResult result)
+        {
             result = default(PlanarStftReadResult);
             if (dest == null || dest.Length == 0 || _session.FaultCount > 0 || _session.Store.IsFaulted
                 || scopeChannelIndex < 0 || scopeChannelIndex >= _channelCount)
@@ -246,7 +312,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                         result = new PlanarStftReadResult { ProcessingMismatch = true };
                         return false;
                     }
-                    PlanarStoreSnapshot boundary = store.CaptureSnapshot();
+                    ChannelLinearMap ignoredMap; long calibration, rateTransitions;
+                    PlanarStoreSnapshot boundary = store.CaptureConditioningBoundary(plane, out ignoredMap, out calibration, out rateTransitions);
                     if ((requireGeneration || expectedGeneration != 0L) && boundary.Generation != expectedGeneration)
                     {
                         result = new PlanarStftReadResult
@@ -260,6 +327,12 @@ namespace Enf.OcsFFT.Core.Acquisition
                     if (!boundary.IsSeeded || boundary.PublishedG < boundary.FirstValidG)
                     {
                         result = default(PlanarStftReadResult);
+                        return false;
+                    }
+                    if (expectedChannelEpoch.HasValue && !EpochMatchesBoundary(expectedChannelEpoch.Value,
+                        plane, sc, boundary, calibration, rateTransitions, config))
+                    {
+                        result = new PlanarStftReadResult { ConditioningMismatch = true };
                         return false;
                     }
 
@@ -309,6 +382,12 @@ namespace Enf.OcsFFT.Core.Acquisition
                             result = new PlanarStftReadResult { ProcessingMismatch = true };
                             return false;
                         }
+                        if (expectedChannelEpoch.HasValue && !EpochMatchesBoundary(expectedChannelEpoch.Value,
+                            plane, sc, boundary, calibration, rateTransitions, config))
+                        {
+                            result = new PlanarStftReadResult { ConditioningMismatch = true };
+                            return false;
+                        }
                         if (skippedFromOldest > 0L)
                             Interlocked.Add(ref _lagSamplesTotal[plane], skippedFromOldest);
                         result = new PlanarStftReadResult
@@ -331,6 +410,12 @@ namespace Enf.OcsFFT.Core.Acquisition
                         if (!object.ReferenceEquals(config, _processing))
                         {
                             result = new PlanarStftReadResult { ProcessingMismatch = true };
+                            return false;
+                        }
+                        if (expectedChannelEpoch.HasValue && !EpochMatchesBoundary(expectedChannelEpoch.Value,
+                            plane, sc, boundary, calibration, rateTransitions, config))
+                        {
+                            result = new PlanarStftReadResult { ConditioningMismatch = true };
                             return false;
                         }
                         if (skippedFromOldest > 0L)
@@ -372,6 +457,12 @@ namespace Enf.OcsFFT.Core.Acquisition
                         if (!object.ReferenceEquals(config, _processing))
                         {
                             result = new PlanarStftReadResult { ProcessingMismatch = true };
+                            return false;
+                        }
+                        if (expectedChannelEpoch.HasValue && !EpochMatchesBoundary(expectedChannelEpoch.Value,
+                            plane, sc, boundary, calibration, rateTransitions, config))
+                        {
+                            result = new PlanarStftReadResult { ConditioningMismatch = true };
                             return false;
                         }
                         if (skippedFromOldest > 0L)
@@ -435,6 +526,12 @@ namespace Enf.OcsFFT.Core.Acquisition
                         if (!object.ReferenceEquals(config, _processing))
                         {
                             result = new PlanarStftReadResult { ProcessingMismatch = true };
+                            return false;
+                        }
+                        if (expectedChannelEpoch.HasValue && !EpochMatchesBoundary(expectedChannelEpoch.Value,
+                            plane, sc, boundary, calibration, rateTransitions, config))
+                        {
+                            result = new PlanarStftReadResult { ConditioningMismatch = true };
                             return false;
                         }
                         if (skippedFromOldest > 0L)
@@ -523,7 +620,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                     Action beforeValidation = TestBeforeReadValidation;
                     if (beforeValidation != null) beforeValidation();
                     long commitEnd = hitGapAtEnd ? postGapNextG : hitRateAtEnd ? endLimit : readEnd;
-                    if (!store.IsSnapshotRangeStillRetained(boundary, cursor, commitEnd - 1L))
+                    if (!store.IsSnapshotRangeStillRetained(boundary, cursor, commitEnd - 1L)
+                        || !store.IsConditioningIdentityCurrent(boundary, calibration, rateTransitions))
                     {
                         result = new PlanarStftReadResult { RetryOrEvicted = true };
                         continue;
@@ -547,12 +645,25 @@ namespace Enf.OcsFFT.Core.Acquisition
                         result = new PlanarStftReadResult { ProcessingMismatch = true };
                         return false;
                     }
+                    var channelEpoch = new PlanarStftChannelEpoch
+                    {
+                        Owner = this, Plane = plane, Generation = boundary.Generation,
+                        FrontRevision = frontRev, Calibration = calibration, RateTransitions = rateTransitions,
+                        ProcessingRevision = config.Revision
+                    };
+                    if (expectedChannelEpoch.HasValue && !expectedChannelEpoch.Value.Equals(channelEpoch))
+                    {
+                        result = new PlanarStftReadResult { ConditioningMismatch = true };
+                        return false;
+                    }
                     if (skippedFromOldest > 0L)
                         Interlocked.Add(ref _lagSamplesTotal[plane], skippedFromOldest);
 
                     result = new PlanarStftReadResult
                     {
                         Copied = copiedOut,
+                        HasChannelEpoch = copiedOut > 0,
+                        ChannelEpoch = channelEpoch,
                         NextG = hitGapAtEnd ? postGapNextG : hitRateAtEnd ? endLimit : readEnd,
                         ReadStartG = cursor,
                         SkippedRawSamples = skippedFromOldest,

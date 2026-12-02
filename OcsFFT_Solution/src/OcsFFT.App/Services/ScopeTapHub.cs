@@ -1298,6 +1298,12 @@ namespace Enf.OcsFFT.App.Services
             return object.ReferenceEquals(Current, owner);
         }
 
+        internal static bool IsPlanarStftChannelEpochCurrent(ScopeTapRunHeader owner, int channel, PlanarStftChannelEpoch epoch)
+        {
+            PlanarStftTap tap = AcquireActivePlanarStftTap(owner);
+            return tap != null && tap.IsChannelEpochCurrent(channel, epoch) && object.ReferenceEquals(Current, owner);
+        }
+
         internal static bool TryReadNewPlanarStft(ScopeTapRunHeader owner, int channel,
             long fromG, double expectedSampleRateHz, long expectedGeneration,
             double[] dest, out PlanarStftReadResult result)
@@ -1318,11 +1324,20 @@ namespace Enf.OcsFFT.App.Services
             long fromG, long maxEndExclusiveG, double expectedSampleRateHz, long expectedGeneration,
             long expectedProcessingRevision, double[] dest, out PlanarStftReadResult result)
         {
+            return TryReadNewPlanarStftAtEnd(owner, channel, fromG, maxEndExclusiveG, expectedSampleRateHz,
+                expectedGeneration, expectedProcessingRevision, null, dest, out result);
+        }
+
+        internal static bool TryReadNewPlanarStftAtEnd(ScopeTapRunHeader owner, int channel,
+            long fromG, long maxEndExclusiveG, double expectedSampleRateHz, long expectedGeneration,
+            long expectedProcessingRevision, PlanarStftChannelEpoch? expectedChannelEpoch,
+            double[] dest, out PlanarStftReadResult result)
+        {
             result = default(PlanarStftReadResult);
             PlanarStftTap tap = AcquireActivePlanarStftTap(owner);
             if (tap == null) return false;
             if (!tap.TryReadNewAtEnd(channel, fromG, maxEndExclusiveG,
-                expectedSampleRateHz, expectedGeneration, dest, true, expectedProcessingRevision, out result))
+                expectedSampleRateHz, expectedGeneration, dest, true, expectedProcessingRevision, expectedChannelEpoch, out result))
                 return false;
             return object.ReferenceEquals(Current, owner);
         }

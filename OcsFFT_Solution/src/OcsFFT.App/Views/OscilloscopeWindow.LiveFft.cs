@@ -465,6 +465,9 @@ namespace Enf.OcsFFT.App.Views
                         long chWritten, cursorEpoch;
                         long subscriptionEpoch = ScopeTapHub.MsoSubscriptionEpoch;
                         bool usePlanar = ScopeTapHub.TryGetPlanarFftCursor(h, ch, out chWritten, out cursorEpoch);
+                        // A temporarily unavailable planar cursor is not a
+                        // license to publish an older legacy-ring snapshot.
+                        if (!usePlanar && ScopeTapHub.IsPlanarFftActiveFor(h)) continue;
                         if (!usePlanar)
                             ScopeTapHub.Channels[ch].GetMeasurementCursor(out chWritten, out cursorEpoch);
 
@@ -521,7 +524,7 @@ namespace Enf.OcsFFT.App.Views
                                         TimestampTicks = System.Diagnostics.Stopwatch.GetTimestamp(),
                                         StatusNote = "waiting for contiguous post-gap window"
                                     };
-                                    ScopeTapHub.PublishLiveFftSnapshotPlanar(ch, waiting, h, cfg.Version, 0L, subscriptionEpoch);
+                                    ScopeTapHub.PublishLiveFftSnapshotPlanar(ch, waiting, h, cfg.Version, cursorEpoch, subscriptionEpoch);
                                 }
                                 continue;
                             }
