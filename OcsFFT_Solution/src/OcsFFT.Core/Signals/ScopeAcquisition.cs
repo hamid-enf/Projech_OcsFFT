@@ -584,31 +584,37 @@ namespace Enf.OcsFFT.Core.Signals
             public void AddRange(double[] chunk)
             {
                 if (chunk == null || chunk.Length == 0) return;
+                AddRange(chunk, 0, chunk.Length);
+            }
+
+            /// <summary>Copy a range from caller-owned scratch under the ring
+            /// lock. The source can be reused as soon as this method returns.</summary>
+            public void AddRange(double[] chunk, int offset, int count)
+            {
+                if (chunk == null) throw new ArgumentNullException("chunk");
+                if (offset < 0 || count < 0 || offset > chunk.Length - count)
+                    throw new ArgumentOutOfRangeException("count");
+                if (count == 0) return;
                 lock (_gate)
                 {
-                    _appended += chunk.Length;          // R589
-                    if (chunk.Length >= _capacity)
+                    _appended += count;
+                    if (count >= _capacity)
                     {
-                        // keep only the chunk's own tail — it overwrites everything.
-                        // R589: everything held is evicted, AND the chunk's own
-                        // head never lands at all; both are real loss.
-                        _dropped += (long)_count + (chunk.Length - _capacity);
-                        Array.Copy(chunk, chunk.Length - _capacity, _buffer, 0, _capacity);
+                        _dropped += (long)_count + (count - _capacity);
+                        Array.Copy(chunk, offset + count - _capacity, _buffer, 0, _capacity);
                         _head = 0;
                         _count = _capacity;
                         return;
                     }
-                    int overflow = _count + chunk.Length - _capacity;   // R589
+                    long overflow = (long)_count + count - _capacity;
                     if (overflow > 0) _dropped += overflow;
-                    int first = Math.Min(chunk.Length, _capacity - _head);
-                    Array.Copy(chunk, 0, _buffer, _head, first);
-                    if (first < chunk.Length)
-                    {
-                        Array.Copy(chunk, first, _buffer, 0, chunk.Length - first);   // the seam
-                    }
-                    _head = (_head + chunk.Length) % _capacity;
-                    if (_count > _capacity - chunk.Length) _count = _capacity;
-                    else _count += chunk.Length;
+                    int first = Math.Min(count, _capacity - _head);
+                    Array.Copy(chunk, offset, _buffer, _head, first);
+                    if (first < count)
+                        Array.Copy(chunk, offset + first, _buffer, 0, count - first);
+                    _head = (int)(((long)_head + count) % _capacity);
+                    if (_count > _capacity - count) _count = _capacity;
+                    else _count += count;
                 }
             }
 

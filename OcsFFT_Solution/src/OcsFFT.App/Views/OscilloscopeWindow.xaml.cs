@@ -362,6 +362,12 @@ namespace Enf.OcsFFT.App.Views
             new Enf.OcsFFT.Core.Acquisition.PlanarIngressProgressMonitor();
         private Enf.OcsFFT.Core.Acquisition.PlanarLiveSession _planarProgressOwner;
         private bool _planarIngressStalled;
+        private readonly Enf.OcsFFT.Core.Acquisition.PlanarConsumerProgressMonitor _planarChartProgress =
+            new Enf.OcsFFT.Core.Acquisition.PlanarConsumerProgressMonitor();
+        private Enf.OcsFFT.Core.Acquisition.PlanarLiveSession _planarChartProgressOwner;
+        private Enf.OcsFFT.Core.Acquisition.PlanarLiveSession _planarLastAppliedOwner;
+        private long _planarLastAppliedPublishedG = -1;
+        private bool _planarChartStalled;
         // Set only at rolling start after validating the complete synchronized
         // non-RAW source set; used to publish its clock even for hidden lines.
         private bool _rollingMathSharesPlanarClock;
@@ -1365,6 +1371,8 @@ namespace Enf.OcsFFT.App.Views
         private int _persistRingCap;
         private readonly object _persistRingGate = new object();   // R282at-B52: the rebuild gate — the worker appends, the UI rebuilds, never unsynchronized
         private long _persistDroppedWindows;   // R282at-B52: the honest drop meter (stale windows the bounded drain could not afford)
+        private long _persistCarryOverwrittenSamples; // producer-side display carry evictions; not acquisition loss
+        private long _persistCarryReportedSamples; // UI thread; relative to current persistence map
         private long _persistDropWarnTicks;   // R655 (F7): the persistence-drop warn throttle, on the one clock
         private double[] _lastFiniteView;      // R282at-B53: per-channel hold-last memory — the finite law's boundary state
         private long _finiteSubstituted;       // R282at-B53: the audit counter (every substitution is named in the WARN)
@@ -17801,6 +17809,8 @@ namespace Enf.OcsFFT.App.Views
                     _planarDirectLastVisibleMask = visibleMask;
                     _planarDirectLastPreferEnvelope = slot.PreferEnvelope;
                     _planarDirectLastLiveEdgeSec = slot.LiveEdgeSec;
+                    _planarLastAppliedOwner = session;
+                    _planarLastAppliedPublishedG = slot.PublishedG;
                     _lastConsumedPlanarSlot = slotIdx;
                     for (int p = 0; p < useLines.Length; p++)
                         if ((visibleMask & (1 << useLines[p])) != 0) _seriesRewriteCount++;
@@ -19275,16 +19285,63 @@ namespace Enf.OcsFFT.App.Views
                         + " s — displayed trace and measurements may be stale. Check the device and transport; cause unknown.";
             }
             if (stalled && !wasStalled)
+            {
+                // UpdateStatus may be disabled by the footer checkbox. Clear
+                // already-visible measurements on the transition regardless.
+                if (_uiReady)
+                    for (int ch = 0; ch < ChannelCatalog.AnalogInputCount; ch++)
+                    {
+                        for (int metric = 0; metric < MetricCount; metric++)
+                        {
+                            var cell = _cells[metric, ch];
+                            if (cell != null) { cell.Text = "\u2014"; cell.ToolTip = "No new acquisition frames; live measurement is stale."; }
+                        }
+                        if (_quickChips != null && _quickChips[ch] != null) _quickChips[ch].Visibility = Visibility.Collapsed;
+                    }
                 Log.Warn("Planar ingress stalled: no newly ingested frames for "
                     + age.ToString("F1", CultureInfo.InvariantCulture)
                     + " s; displayed trace and measurements may be stale. Cause unknown.");
+            }
             else if (!stalled && wasStalled && sameRun)
                 Log.Info("Planar ingress resumed: newly ingested frames observed; continuity is not implied.");
+        }
+
+        private void UpdatePlanarChartProgress()
+        {
+            var session = _runPlanarShadow;
+            // This checks only the active direct rolling Y-T live chart, not
+            // trigger, persistence, recorder, fallback, HOLD or history view.
+            bool eligible = _running && _runPlanarLive && _runDevice != null && session != null
+                && _planarDirectActive && !_triggerMode && DisplayMode == 0 && !_displayHold && !IsChartRenderMuted
+                && double.IsNaN(_pageAnchorRightSeconds) && Math.Abs(_liveViewOffsetSeconds) < 1e-9
+                && session.Store.SampleRateHz >= 100000.0;
+            if (!eligible) session = null;
+            bool same = session != null && object.ReferenceEquals(session, _planarChartProgressOwner);
+            bool wasStalled = same && _planarChartStalled;
+            long applied = session != null && object.ReferenceEquals(session, _planarLastAppliedOwner)
+                ? _planarLastAppliedPublishedG : -1;
+            double age;
+            bool stalled = _planarChartProgress.Observe(session, session != null ? session.IngestedFrames : 0,
+                applied, Environment.TickCount64, 3000, out age);
+            _planarChartProgressOwner = session;
+            _planarChartStalled = stalled;
+            if (PlanarChartStallWarning != null)
+            {
+                PlanarChartStallWarning.Visibility = stalled ? Visibility.Visible : Visibility.Collapsed;
+                if (stalled)
+                    PlanarChartStallWarning.Text = "Incoming frames continue, but the direct rolling chart has not applied a newer data frontier for "
+                        + age.ToString("F1", CultureInfo.InvariantCulture) + " s. Display may be stale; cause unknown.";
+            }
+            if (stalled && !wasStalled)
+                Log.Warn("Direct rolling chart progress stalled while ingress advanced; displayed data may be stale. Cause unknown.");
+            else if (!stalled && wasStalled && same && applied != -1)
+                Log.Info("Direct rolling chart progress warning cleared; this does not establish physical continuity.");
         }
 
         private void OnStatusTick(object sender, EventArgs e)
         {
             UpdatePlanarIngressProgress();
+            UpdatePlanarChartProgress();
             TickQuickPhase(); // independent of the optional footer/status formatter
             if (TriggerBlindWarning != null)
             {
@@ -19301,7 +19358,7 @@ namespace Enf.OcsFFT.App.Views
                         + " fed without capture (" + matches.ToString("N0", CultureInfo.InvariantCulture)
                         + " decisions); " + gapRecoveries.ToString("N0", CultureInfo.InvariantCulture)
                         + " gap recoveries, " + gapPositions.ToString("N0", CultureInfo.InvariantCulture)
-                        + " grid positions skipped including holes. Events may be missed; counts are not acquisition loss.";
+                        + " grid positions skipped including holes. Events may be missed; these counts are neither missed-event totals nor acquisition-loss totals.";
             }
             UpdatePlanarRunWarning();
             var m6Session = _runPlanarShadow;
@@ -22906,6 +22963,8 @@ namespace Enf.OcsFFT.App.Views
             // (the pair reads the stream mirrors; a mode switch re-renders
             // from whatever the mirror holds).
 
+            if (!persist && PersistenceLossWarning != null)
+                PersistenceLossWarning.Visibility = Visibility.Collapsed;
             if (xy)
             {
                 SyncChannelVisibility();
@@ -23068,10 +23127,20 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_persistRings != null)
                     for (int i = 0; i < _persistRings.Length; i++) _persistRings[i].Clear();
+                Interlocked.Exchange(ref _persistCarryOverwrittenSamples, 0);
             }
             _planarPersistCursorsG = null;
+            _persistCarryReportedSamples = 0;
+            if (PersistenceLossWarning != null) PersistenceLossWarning.Visibility = Visibility.Collapsed;
             _persistenceMap = null;
             ScopeHeatmap.ClearAll();
+        }
+
+        private void ShowPersistenceIncomplete()
+        {
+            if (PersistenceLossWarning == null) return;
+            PersistenceLossWarning.Text = "Persistence display incomplete: some data was not painted. This is not an acquisition-loss count. See the log.";
+            PersistenceLossWarning.Visibility = Visibility.Visible;
         }
 
         private void ResetDisplayBuffers()
@@ -23124,14 +23193,15 @@ namespace Enf.OcsFFT.App.Views
         /// The old rings tail-aligned by COUNT: a wire gap on one channel
         /// left it behind and every pair below the gap skewed.</summary>
 
-        /// <summary>R234: the persistence carry's ring. The drain leaves
-        /// less than one window and the next tick adds at most
-        /// _pointsPerTick samples, so a window + pointsPerTick + margin
-        /// ring never tail-drops in practice. (If a pathological tick ever
-        /// exceeded it, AddRange keeps the NEWEST data — one window would
-        /// paint slightly stale content; never a crash, never the old
-        /// RemoveRange shift.)</summary>
+        /// <summary>Persistence carry. Append copies into a bounded ring;
+        /// overwritten display samples are counted separately from acquisition
+        /// loss. The UI-owned direct path may reuse its scratch after return.</summary>
         private void AppendPersistCarry(int ch, double[] view)
+        {
+            if (view != null) AppendPersistCarry(ch, view, view.Length);
+        }
+
+        private void AppendPersistCarry(int ch, double[] view, int count)
         {
             // R282at-B52 (the two-thread rebuild race, closed): the rings'
             // REBUILD is gated now. The old call ran EnsurePersistRings from
@@ -23146,7 +23216,13 @@ namespace Enf.OcsFFT.App.Views
             {
                 EnsurePersistRings();
                 var ring = _persistRings[ch];
-                if (ring != null) ring.AddRange(view);
+                if (ring != null)
+                {
+                    long before = ring.DroppedSamples;
+                    ring.AddRange(view, 0, count);
+                    long overwritten = ring.DroppedSamples - before;
+                    if (overwritten > 0) Interlocked.Add(ref _persistCarryOverwrittenSamples, overwritten);
+                }
             }
         }
 
@@ -23165,6 +23241,8 @@ namespace Enf.OcsFFT.App.Views
                 if (_persistRings != null && _persistRings[i].Count > 0)
                 {
                     int keep = Math.Min(_persistRings[i].Count, cap);
+                    int discarded = _persistRings[i].Count - keep;
+                    if (discarded > 0) Interlocked.Add(ref _persistCarryOverwrittenSamples, discarded);
                     var tail = new double[keep];
                     _persistRings[i].CopyTail(tail);
                     rings[i].AddRange(tail);
@@ -23694,12 +23772,11 @@ namespace Enf.OcsFFT.App.Views
             // cannot prevent the healthy input from painting. Copy+remove
             // is atomic with worker appends/rebuilds. Expensive binning
             // runs outside the gate so the drain worker need not wait for it.
-            // INTELLIGENT: budget scales with rate (was fixed 131k -> drops at 3M).
-            // At 3 MS/s with 48 ms tick, ingest ~144k/ch; fixed 65k/ch always drops.
-            // Now: budget = max(64k, rate*0.04) per ch, so 3M => 120k/ch, 6M => 240k, 100k => 64k.
-            int baseBudget = Math.Max(1, 131072 / Math.Max(1, _sources.Length));
-            int rateBudget = _activeSampleRate > 0 ? (int)Math.Max(1, _activeSampleRate * 0.04 / Math.Max(1, _sources.Length)) : baseBudget;
-            int sampleBudgetPerChannel = Math.Max(baseBudget, rateBudget);
+            // MeasurementRateHz is per channel. Do not divide its rate by
+            // the channel count again. Extra work remains explicitly bounded;
+            // under sustained overload this is not a lossless display promise.
+            int sampleBudgetPerChannel = Enf.OcsFFT.Core.Acquisition.PlanarPersistenceBudget.OutputBudget(
+                rate, _sources.Length);
             bool useDirectPlanarPersist = _runPlanarLive && _runPlanarShadow != null && _runDevice != null
                 && _runPlanarShadow.IsForDevice(_runDevice)
                 && _runXferFamily == Enf.OcsFFT.Core.Signals.WireFamily.Raw
@@ -23763,14 +23840,57 @@ namespace Enf.OcsFFT.App.Views
                     long fedOut = 0;
                     for (int pass = 0; pass < 4 && fedOut < sampleBudgetPerChannel; pass++)
                     {
+                        int carryCount, carryCapacity;
+                        lock (_persistRingGate)
+                        {
+                            EnsurePersistRings();
+                            carryCount = _persistRings[ch].Count;
+                            carryCapacity = _persistRings[ch].Capacity;
+                        }
+                        int readLimit = Enf.OcsFFT.Core.Acquisition.PlanarPersistenceBudget.RawReadLimit(
+                            sampleBudgetPerChannel, _displayWindowSamples, carryCount, carryCapacity,
+                            fedOut, pAcq, pDecim, chunkCap);
+                        if (readLimit == 0) break;
                         long wireStart, gapRaw, pubG, bufRem;
                         int gapEvents;
                         bool overflowed, holeCapped, rateCapped, estimated;
                         double rawRate;
+                        long cursorBeforeRead = _planarPersistCursorsG[ch];
                         int got = pSession.Store.TryCopyNextContiguousCalibratedSegment(
-                            plane, ref _planarPersistCursorsG[ch], _planarPersistRawScratch, chunkCap,
+                            plane, ref _planarPersistCursorsG[ch], _planarPersistRawScratch, readLimit,
                             out wireStart, out gapRaw, out gapEvents, out overflowed,
                             out holeCapped, out rateCapped, out rawRate, out estimated, out pubG, out bufRem);
+                        if (gapRaw > 0 || overflowed)
+                        {
+                            bool oldWindowsRemain;
+                            lock (_persistRingGate)
+                            {
+                                EnsurePersistRings();
+                                oldWindowsRemain = Enf.OcsFFT.Core.Acquisition.PlanarPersistenceBudget.MustDrainBeforeDiscontinuity(
+                                    gapRaw, overflowed, _persistRings[ch].Count, _displayWindowSamples);
+                                if (!oldWindowsRemain) _persistRings[ch].Clear();
+                            }
+                            if (oldWindowsRemain)
+                            {
+                                // Drain completed pre-gap windows before starting
+                                // the post-gap segment; retry the boundary next tick.
+                                _planarPersistCursorsG[ch] = cursorBeforeRead;
+                                _planarPersistRateSeamPending[ch] = true;
+                                break;
+                            }
+                            if (overflowed)
+                            {
+                                ShowPersistenceIncomplete();
+                                if (MonoClock.DueSince(_persistDropWarnTicks, 1000.0))
+                                {
+                                    _persistDropWarnTicks = MonoClock.Ticks;
+                                    Log.Warn("Persistence reader fell behind retained data on CH"
+                                        + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                                        + ": " + gapRaw.ToString(CultureInfo.InvariantCulture)
+                                        + " raw grid positions skipped, including possible holes; display-only, not an acquisition-loss count.");
+                                }
+                            }
+                        }
                         if (got <= 0 || !(rawRate > 0.0)) break;
                         // A new epoch can arrive after an earlier dry read;
                         // that earlier segment could not have advertised its
@@ -23786,14 +23906,6 @@ namespace Enf.OcsFFT.App.Views
                         int usable = (got / (int)stepAlign) * (int)stepAlign;
                         if (!holeCapped && !rateCapped && got > usable)
                             _planarPersistCursorsG[ch] = wireStart + usable;
-                        if (gapRaw > 0 || overflowed)
-                        {
-                            lock (_persistRingGate)
-                            {
-                                EnsurePersistRings();
-                                if (ch < _persistRings.Length) _persistRings[ch].Clear();
-                            }
-                        }
                         if (usable <= 0)
                         {
                             if (rateCapped) { _planarPersistRateSeamPending[ch] = true; break; }
@@ -23822,13 +23934,14 @@ namespace Enf.OcsFFT.App.Views
                         }
                         if (procLen > 0)
                         {
-                            var viewChunk = new double[procLen];
+                            // procSrc is UI-owned scratch and AddRange copies
+                            // synchronously; avoid a fresh large array per block.
                             for (int i = 0; i < procLen; i++)
                             {
                                 double dv = (procSrc[i] - pos) / vd;
-                                viewChunk[i] = double.IsNaN(dv) || double.IsInfinity(dv) ? double.NaN : dv;
+                                procSrc[i] = double.IsNaN(dv) || double.IsInfinity(dv) ? double.NaN : dv;
                             }
-                            AppendPersistCarry(ch, viewChunk);
+                            AppendPersistCarry(ch, procSrc, procLen);
                             fedOut += procLen;
                         }
                         if (rateCapped) { _planarPersistRateSeamPending[ch] = true; break; }
@@ -23877,14 +23990,27 @@ namespace Enf.OcsFFT.App.Views
                         // 1926 of them were still in the ring, to be counted
                         // again on the next tick. Count what left.
                         long wanted = staleWindows * _displayWindowSamples;
-                        int dropSamples = (int)Math.Min(int.MaxValue, wanted);
+                        int dropSamples = (int)Math.Min((long)(int.MaxValue / _displayWindowSamples) * _displayWindowSamples, wanted);
                         ring.RemoveHead(dropSamples);
                         dropped += dropSamples / _displayWindowSamples;
                     }
                 }
             }
+            long carryOverwritten = Interlocked.Read(ref _persistCarryOverwrittenSamples);
+            if (carryOverwritten > 0)
+            {
+                ShowPersistenceIncomplete();
+                if (carryOverwritten > _persistCarryReportedSamples && MonoClock.DueSince(_persistDropWarnTicks, 1000.0))
+                {
+                    _persistCarryReportedSamples = carryOverwritten;
+                    _persistDropWarnTicks = MonoClock.Ticks;
+                    Log.Warn("Persistence carry overwritten: " + carryOverwritten.ToString(CultureInfo.InvariantCulture)
+                        + " display samples since map reset across channels; not an acquisition-loss count.");
+                }
+            }
             if (dropped > 0)
             {
+                ShowPersistenceIncomplete();
                 _persistDroppedWindows += dropped;
                 if (MonoClock.DueSince(_persistDropWarnTicks, 1000.0))
                 {

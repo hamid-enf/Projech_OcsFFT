@@ -47,7 +47,15 @@ namespace Enf.OcsFFT.Core.Tests
             var run = new object(); double age;
             bool progressAccessible = !progress.Observe(run, 1, 0, 3000000, out age)
                 && progress.Observe(run, 1, 3000, 3000000, out age);
-            return same && foreign && reset && nullRefused && rateAccessible && progressAccessible;
+            var consumer = new PlanarConsumerProgressMonitor();
+            bool consumerAccessible = !consumer.Observe(run, 1, 0, 0, 3000, out age)
+                && consumer.Observe(run, 2, 0, 2999, 3000, out age) == false
+                && consumer.Observe(run, 3, 0, 3000, 3000, out age);
+            bool persistenceAccessible = PlanarPersistenceBudget.OutputBudget(3000000, 3) == 65536
+                && PlanarPersistenceBudget.RawReadLimit(65536, 600, 0, 145624, 0,
+                    Enf.OcsFFT.Core.Signals.AcquireMode.Sample, 1, 65536) == 65536
+                && PlanarPersistenceBudget.MustDrainBeforeDiscontinuity(1, false, 600, 600);
+            return same && foreign && reset && nullRefused && rateAccessible && progressAccessible && consumerAccessible && persistenceAccessible;
         }
     }
 }

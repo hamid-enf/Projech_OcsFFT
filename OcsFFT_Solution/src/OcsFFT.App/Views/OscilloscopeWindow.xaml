@@ -338,6 +338,10 @@
                                            Foreground="{DynamicResource Brush.TextDim}" />
                             </StackPanel>
                         </Expander>
+                        <TextBlock x:Name="PlanarChartStallWarning" Visibility="Collapsed" Margin="8,2,0,0"
+                                   FontSize="11" FontWeight="SemiBold" Foreground="DarkOrange" TextWrapping="Wrap" />
+                        <TextBlock x:Name="PersistenceLossWarning" Visibility="Collapsed" Margin="8,2,0,0"
+                                   FontSize="11" FontWeight="SemiBold" Foreground="DarkOrange" TextWrapping="Wrap" />
                         <TextBlock x:Name="PlanarIngressStallWarning" Visibility="Collapsed" Margin="8,2,0,0"
                                    FontSize="11" FontWeight="SemiBold" Foreground="DarkOrange" TextWrapping="Wrap" />
                         <TextBlock x:Name="TriggerBlindWarning" Visibility="Collapsed" Margin="8,2,0,0"

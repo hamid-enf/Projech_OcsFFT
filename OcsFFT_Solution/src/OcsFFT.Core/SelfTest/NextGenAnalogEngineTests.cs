@@ -129,6 +129,8 @@ namespace Enf.OcsFFT.Core
             CheckPlanarGapRecoveryRepeated();
             CheckPlanarOutputRateEstimate();
             CheckPlanarIngressProgress();
+            CheckPlanarConsumerProgress();
+            CheckPlanarPersistenceBudget();
             CheckPlanarAdvancedTriggerParity();
             CheckPlanarAdvancedPendingFailures();
             CheckPlanarAdvancedIrrecoverableFailures();
@@ -2365,6 +2367,163 @@ namespace Enf.OcsFFT.Core
                 && !watch.Observe(second, 0, 22200, 1000, out age)
                 && !watch.Observe(second, 0, 100, 1000, out age);
             SelfTestHost.Check(ok, "planar ingress progress detects stalls and resets on data, session, stop, counter or clock changes");
+        }
+
+        private static void CheckPlanarConsumerProgress()
+        {
+            var monitor = new PlanarConsumerProgressMonitor();
+            object a = new object(), b = new object(); double age;
+            bool ok = !monitor.Observe(a, 1, 10, 0, 3000, out age)
+                && !monitor.Observe(a, 2, 10, 1000, 3000, out age)
+                && !monitor.Observe(a, 3, 10, 2999, 3000, out age)
+                && monitor.Observe(a, 4, 10, 3000, 3000, out age) && age == 3.0
+                && !monitor.Observe(a, 5, 11, 3100, 3000, out age)
+                && !monitor.Observe(a, 5, 11, 8000, 3000, out age) // ingress outage
+                && !monitor.Observe(a, 6, 11, 8100, 3000, out age) // grace after resume
+                && !monitor.Observe(a, 7, 11, 10000, 3000, out age)
+                && monitor.Observe(a, 8, 11, 11100, 3000, out age)
+                && !monitor.Observe(null, 0, 0, 11200, 3000, out age)
+                && !monitor.Observe(b, 1, 0, 12000, 3000, out age)
+                && !monitor.Observe(b, 0, 0, 12100, 3000, out age)
+                && !monitor.Observe(b, 1, 0, 1, 3000, out age);
+            SelfTestHost.Check(ok, "consumer progress distinguishes active ingress, resume, new owner and clock resets");
+        }
+
+        private static void CheckPlanarPersistenceBudget()
+        {
+            int budget = PlanarPersistenceBudget.OutputBudget(3000000, 3);
+            SelfTestHost.Check(budget == 65536
+                && PlanarPersistenceBudget.OutputBudget(10000, 3) == 131072 / 3,
+                "persistence budget uses per-channel rate and bounds UI work");
+            bool ok = true;
+            AcquireMode[] modes = { AcquireMode.Sample, AcquireMode.PeakDetect,
+                AcquireMode.Envelope, AcquireMode.HighRes, AcquireMode.Average };
+            foreach (var mode in modes)
+            foreach (int decim in new[] { 1, 2, 7 })
+            foreach (int window in new[] { 7, 600, 80000 })
+            {
+                int carry = window > 100 ? 89 : 3;
+                int capacity = window + 144000 + 1024;
+                int take = PlanarPersistenceBudget.RawReadLimit(budget, window, carry, capacity,
+                    0, mode, decim, 65536);
+                if (take == 0) { ok = false; continue; }
+                double[] src = new double[take], dst = new double[take];
+                for (int i = 0; i < take; i++) src[i] = Math.Sin(i * 0.01);
+                int outCount;
+                PlanarConditioningTracker.ProcessDecimatedAndAcquireMode(src, take, mode, decim, 4, dst, out outCount);
+                long windows = Math.Min(256L, Math.Max(1L, budget / (long)window));
+                ok &= outCount <= budget && outCount + carry <= capacity
+                    && outCount + carry <= windows * window + window - 1L;
+                int next = PlanarPersistenceBudget.RawReadLimit(budget, window, carry + outCount,
+                    capacity, outCount, mode, decim, 65536);
+                ok &= next >= 0 && next <= 65536;
+            }
+            ok &= PlanarPersistenceBudget.RawReadLimit(budget, 600, 0, 100000,
+                budget, AcquireMode.Sample, 1, 65536) == 0;
+            ok &= PlanarPersistenceBudget.RawReadLimit(budget, 600, 100, 100,
+                0, AcquireMode.Sample, 1, 65536) == 0;
+            SelfTestHost.Check(ok, "persistence reads fit bounded paint and carry for all acquire groups");
+            ok = PlanarPersistenceBudget.MustDrainBeforeDiscontinuity(3, false, 600, 600)
+                && PlanarPersistenceBudget.MustDrainBeforeDiscontinuity(0, true, 1200, 600)
+                && !PlanarPersistenceBudget.MustDrainBeforeDiscontinuity(3, false, 599, 600)
+                && !PlanarPersistenceBudget.MustDrainBeforeDiscontinuity(0, false, 1200, 600);
+            SelfTestHost.Check(ok, "persistence preserves complete windows before gaps or eviction");
+
+            var seamStore = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            var identity = ChannelLinearMap.Identity(16);
+            seamStore.AppendFrameGroup(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 6,
+                SampleRateHz = 1000, Format = SampleCodeFormat.Int16, LinearMaps = new[] { identity },
+                Int16Planes = new[] { new short[] { 1, 2, 3, 4, 5, 6 } } });
+            seamStore.AppendFrameGroup(new PlanarFrameGroup { FirstSampleIndex = 9, SampleCount = 3,
+                SampleRateHz = 1000, Format = SampleCodeFormat.Int16, LinearMaps = new[] { identity },
+                Int16Planes = new[] { new short[] { 7, 8, 9 } } });
+            var seamCarry = new ScopeAcquisition.DeepRing(20); var sample = new double[8];
+            long cursor = 0, start, skipped, published, remaining; int gaps; bool overflow, hole, rateEnd, estimated; double rate;
+            int pre = seamStore.TryCopyNextContiguousCalibratedSegment(0, ref cursor, sample, 8,
+                out start, out skipped, out gaps, out overflow, out hole, out rateEnd, out rate, out estimated, out published, out remaining);
+            seamCarry.AddRange(sample, 0, pre);
+            long beforeGap = cursor;
+            int post = seamStore.TryCopyNextContiguousCalibratedSegment(0, ref cursor, sample, 8,
+                out start, out skipped, out gaps, out overflow, out hole, out rateEnd, out rate, out estimated, out published, out remaining);
+            ok = pre == 6 && post == 3 && skipped == 3 && start == 9
+                && PlanarPersistenceBudget.MustDrainBeforeDiscontinuity(skipped, overflow, seamCarry.Count, 3);
+            cursor = beforeGap; // same retry policy as UI; discard post-gap scratch
+            var preWindow = new double[3]; seamCarry.CopyHead(preWindow); seamCarry.RemoveHead(3);
+            ok &= preWindow[0] == 1 && preWindow[2] == 3;
+            seamCarry.CopyHead(preWindow); seamCarry.RemoveHead(3);
+            ok &= preWindow[0] == 4 && preWindow[2] == 6;
+            post = seamStore.TryCopyNextContiguousCalibratedSegment(0, ref cursor, sample, 8,
+                out start, out skipped, out gaps, out overflow, out hole, out rateEnd, out rate, out estimated, out published, out remaining);
+            ok &= post == 3 && start == 9 && skipped == 3 && sample[0] == 7 && sample[2] == 9;
+            SelfTestHost.Check(ok, "persistence gap retry preserves two complete pre-gap windows and post-gap data");
+
+            // Deterministic scheduling model, not WPF or hardware throughput.
+            // At 3M/ch and 60 ticks/sec, exactly 50k/ch arrives per tick.
+            long pending = 0, paintedTotal = 0;
+            int carried = 0;
+            for (int tick = 0; tick < 600; tick++)
+            {
+                pending += 50000;
+                long fed = 0;
+                for (int pass = 0; pass < 4; pass++)
+                {
+                    int limit = PlanarPersistenceBudget.RawReadLimit(budget, 600, carried,
+                        145624, fed, AcquireMode.Sample, 1, 65536);
+                    int take = (int)Math.Min(pending, limit);
+                    if (take <= 0) break;
+                    pending -= take; fed += take; carried += take;
+                }
+                int painted = (int)Math.Min(256L, Math.Min((long)carried / 600, budget / 600));
+                carried -= painted * 600; paintedTotal += painted * 600;
+                if (carried >= 600) ok = false;
+            }
+            ok &= pending == 0 && paintedTotal + carried == 30000000;
+            SelfTestHost.Check(ok, "persistence scheduling model avoids self-inflicted drops at nominal 3M with 60 ticks/s");
+
+            var ring = new ScopeAcquisition.DeepRing(4);
+            double[] scratch = { -9, 1, 2, 3, 4, 5, 6, -9 };
+            ring.AddRange(scratch, 1, 3); // [1,2,3]
+            ring.RemoveHead(2);          // [3]
+            ring.AddRange(scratch, 4, 2); // [3,4,5], wraps
+            double[] got = new double[3]; ring.CopyHead(got);
+            ok = got[0] == 3 && got[1] == 4 && got[2] == 5 && ring.DroppedSamples == 0;
+            ring.AddRange(scratch, 1, 6); // oversized, keep [3,4,5,6]
+            got = new double[4]; ring.CopyHead(got);
+            ok &= got[0] == 3 && got[1] == 4 && got[2] == 5 && got[3] == 6
+                && ring.TotalAppended == 11 && ring.DroppedSamples == 5;
+            bool bad = false;
+            try { ring.AddRange(scratch, 7, 2); } catch (ArgumentOutOfRangeException) { bad = true; }
+            scratch[3] = 99; // copy ownership: ring must not follow scratch mutation
+            ok &= bad && ring[0] == 3;
+            SelfTestHost.Check(ok, "persistence scratch-range ring copy owns bytes across wrap and oversized append");
+
+            var rng = new Random(7321); var model = new System.Collections.Generic.List<double>();
+            ring = new ScopeAcquisition.DeepRing(7); long offered = 0, overwritten = 0;
+            ok = true;
+            for (int iteration = 0; iteration < 1000; iteration++)
+            {
+                if (rng.Next(4) == 0)
+                {
+                    int remove = rng.Next(12);
+                    ring.RemoveHead(remove); model.RemoveRange(0, Math.Min(remove, model.Count));
+                }
+                else
+                {
+                    var values = new double[16];
+                    for (int i = 0; i < values.Length; i++) values[i] = iteration * 100 + i;
+                    int offset = rng.Next(8), count = rng.Next(9);
+                    ring.AddRange(values, offset, count); offered += count;
+                    for (int i = 0; i < count; i++)
+                    {
+                        if (model.Count == 7) { model.RemoveAt(0); overwritten++; }
+                        model.Add(values[offset + i]);
+                    }
+                }
+                var actual = new double[model.Count]; ring.CopyHead(actual);
+                ok &= ring.Count == model.Count && ring.TotalAppended == offered && ring.DroppedSamples == overwritten;
+                for (int i = 0; i < actual.Length; i++) ok &= actual[i] == model[i];
+            }
+            SelfTestHost.Check(ok, "range ring matches independent queue model across randomized wraps, drains and overflows");
         }
 
         private static void CheckPlanarAdvancedTriggerParity()
