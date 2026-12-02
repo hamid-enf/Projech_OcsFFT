@@ -60,8 +60,8 @@ for old, new in [
     assert rolling_with(lambda s, old=old, new=new: s.replace(old, new, 1)), old
 print('PASS finite-law and rolling-gap guards catch mutations; checkout verifier checks current/stale controls')
 
-# Structural regression control only: runtime parity and fault tests remain
-# the oracle. The owned allocation must follow the one-lock segment decision.
+# Structural controls only: runtime interleavings and parity remain the
+# oracle. Allocation is outside the gate; metadata comes from the second pass.
 store_path = root / 'OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs'
 reader_path = root / 'OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarSynchronizedReader.cs'
 store_text = store_path.read_text(encoding='utf-8-sig')
@@ -76,8 +76,13 @@ def exact_owned_wiring(store, reader):
         read = reader.split('private PlanarSynchronizedBlock ReadCore(', 1)[1]
         return (('maxCount > MaxSynchronizedDisplayPoints' in owned)
             and 'Array.Empty<double>()' in owned
+            and owned.index('CopySynchronizedContiguousSegment(ref plannedCursor, null, maxCount, true,')
+                < owned.index('dstByPlane[ch] = new double[planned];')
+                < owned.index('CopySynchronizedContiguousSegment(ref cursorG, dstByPlane, planned, false,')
+                < owned.index('Array.Resize(ref dstByPlane[ch], copied);')
+            and 'new double[planned]' not in core and 'new double[take]' not in core
             and core.index('lock (_writeGate)') < core.index('int take = avail > maxCount')
-                < core.index('if (allocateExact) dstByPlane[ch] = new double[take];')
+                < core.index('if (!planOnly)\n                    for')
                 < core.index('CopyCalibratedWindowLocked(ch, cursorG, take')
             and 'CopySynchronizedContiguousSegmentOwned(ref next, maxCount, out planes,' in read
             and 'else for (int p = 0; p < planes.Length; p++) planes[p] = new double[maxCount];' not in read)
@@ -86,8 +91,9 @@ def exact_owned_wiring(store, reader):
 
 assert exact_owned_wiring(store_text, reader_text)
 for old, new in [
-    ('if (allocateExact) dstByPlane[ch] = new double[take];',
-     'if (allocateExact) dstByPlane[ch] = new double[maxCount];'),
+    ('dstByPlane[ch] = new double[planned];', 'dstByPlane[ch] = new double[maxCount];'),
+    ('CopySynchronizedContiguousSegment(ref cursorG, dstByPlane, planned, false,',
+     'CopySynchronizedContiguousSegment(ref plannedCursor, dstByPlane, planned, false,'),
     ('maxCount > MaxSynchronizedDisplayPoints', 'maxCount > int.MaxValue'),
 ]:
     assert old in store_text and not exact_owned_wiring(store_text.replace(old, new, 1), reader_text)

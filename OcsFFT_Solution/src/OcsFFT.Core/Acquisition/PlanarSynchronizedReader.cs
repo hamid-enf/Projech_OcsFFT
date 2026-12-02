@@ -219,9 +219,9 @@ namespace Enf.OcsFFT.Core.Acquisition
                 }
                 else
                 {
-                    // The store determines the real count under its gate,
-                    // allocating exact owned planes instead of maxCount and
-                    // a second set of short arrays (including dry polls).
+                    // The store plans a bounded count, allocates outside the
+                    // writer gate, and repeats the copy decision under that
+                    // gate. The second pass supplies data and metadata.
                     count = _session.Store.CopySynchronizedContiguousSegmentOwned(ref next, maxCount, out planes,
                         out start, out skipped, out gaps, out overflowed, out gapAfter, out rate, out estimated, out published);
                 }

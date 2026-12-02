@@ -85,6 +85,9 @@ namespace Enf.OcsFFT.Core.Acquisition
         // In-assembly regression hook; called outside the writer gate after a
         // chunk copy so tests can deterministically interleave a store mutation.
         internal Action<int> TestAfterCaptureCopyChunk = null;
+        // Tests may inject an ingress change after owned-read planning; this
+        // is invoked outside the writer lock and is null in production.
+        internal Action TestAfterOwnedReadPlan = null;
         private double _sampleRateHz;
         private bool _seeded;
 
@@ -2318,33 +2321,56 @@ namespace Enf.OcsFFT.Core.Acquisition
             out bool estimated,
             out long publishedGOut)
         {
-            return CopySynchronizedContiguousSegment(ref cursorG, ref dstByPlane, maxCount, false,
+            return CopySynchronizedContiguousSegment(ref cursorG, dstByPlane, maxCount, false,
                 out wireStart, out gapSamplesSkipped, out gapEventsSkipped, out overflowed,
                 out holeCapped, out sampleRateHz, out estimated, out publishedGOut);
         }
 
-        // Reader-owned output is allocated only after the actual contiguous
-        // length is known. Allocation and the bounded copy happen under the
-        // same lock, so the length, rate epoch and samples cannot diverge.
-        // The reader bounds maxCount to MaxSynchronizedDisplayPoints; this
-        // does not pin pages or make later source cursor updates atomic.
+        // Plan a bounded length under the writer gate, allocate outside it,
+        // then redo the entire segment decision and copy under the gate. The
+        // second pass owns the returned metadata and cursor: intervening
+        // eviction, gap or rate changes can shorten or redirect the copy.
+        // A dry plan returns immediately; an append just afterwards is visible
+        // to the next read. This does not pin pages or make source updates atomic.
         internal int CopySynchronizedContiguousSegmentOwned(
             ref long cursorG, int maxCount, out double[][] dstByPlane,
             out long wireStart, out long gapSamplesSkipped, out int gapEventsSkipped,
             out bool overflowed, out bool holeCapped, out double sampleRateHz,
             out bool estimated, out long publishedGOut)
         {
+            return CopySynchronizedContiguousSegmentOwned(ref cursorG, maxCount, out dstByPlane,
+                out wireStart, out gapSamplesSkipped, out gapEventsSkipped, out overflowed,
+                out holeCapped, out sampleRateHz, out estimated, out publishedGOut, TestAfterOwnedReadPlan);
+        }
+
+        // Deterministic test seam: invoked after planning and outside the gate.
+        internal int CopySynchronizedContiguousSegmentOwned(
+            ref long cursorG, int maxCount, out double[][] dstByPlane,
+            out long wireStart, out long gapSamplesSkipped, out int gapEventsSkipped,
+            out bool overflowed, out bool holeCapped, out double sampleRateHz,
+            out bool estimated, out long publishedGOut, Action afterPlan)
+        {
             if (maxCount < 1 || maxCount > MaxSynchronizedDisplayPoints)
                 throw new ArgumentOutOfRangeException("maxCount");
             dstByPlane = new double[_channelCount][];
             for (int ch = 0; ch < _channelCount; ch++) dstByPlane[ch] = Array.Empty<double>();
-            return CopySynchronizedContiguousSegment(ref cursorG, ref dstByPlane, maxCount, true,
+            long plannedCursor = cursorG;
+            int planned = CopySynchronizedContiguousSegment(ref plannedCursor, null, maxCount, true,
                 out wireStart, out gapSamplesSkipped, out gapEventsSkipped, out overflowed,
                 out holeCapped, out sampleRateHz, out estimated, out publishedGOut);
+            if (afterPlan != null) afterPlan();
+            if (planned == 0) { cursorG = plannedCursor; return 0; }
+            for (int ch = 0; ch < _channelCount; ch++) dstByPlane[ch] = new double[planned];
+            int copied = CopySynchronizedContiguousSegment(ref cursorG, dstByPlane, planned, false,
+                out wireStart, out gapSamplesSkipped, out gapEventsSkipped, out overflowed,
+                out holeCapped, out sampleRateHz, out estimated, out publishedGOut);
+            if (copied != planned)
+                for (int ch = 0; ch < _channelCount; ch++) Array.Resize(ref dstByPlane[ch], copied);
+            return copied;
         }
 
         private int CopySynchronizedContiguousSegment(
-            ref long cursorG, ref double[][] dstByPlane, int maxCount, bool allocateExact,
+            ref long cursorG, double[][] dstByPlane, int maxCount, bool planOnly,
             out long wireStart, out long gapSamplesSkipped, out int gapEventsSkipped,
             out bool overflowed, out bool holeCapped, out double sampleRateHz,
             out bool estimated, out long publishedGOut)
@@ -2357,14 +2383,17 @@ namespace Enf.OcsFFT.Core.Acquisition
             sampleRateHz = 0.0;
             estimated = false;
             publishedGOut = 0L;
-            if (dstByPlane == null || dstByPlane.Length < _channelCount || maxCount <= 0) return 0;
-            if (!allocateExact)
+            if (maxCount <= 0) return 0;
+            if (!planOnly)
+            {
+                if (dstByPlane == null || dstByPlane.Length < _channelCount) return 0;
                 for (int ch = 0; ch < _channelCount; ch++)
                 {
                     if (dstByPlane[ch] == null || dstByPlane[ch].Length < maxCount) return 0;
                     for (int prev = 0; prev < ch; prev++)
                         if (object.ReferenceEquals(dstByPlane[ch], dstByPlane[prev])) return 0;
                 }
+            }
 
             lock (_writeGate)
             {
@@ -2424,11 +2453,9 @@ namespace Enf.OcsFFT.Core.Acquisition
 
                 int take = avail > maxCount ? maxCount : (int)avail;
                 wireStart = cursorG;
-                for (int ch = 0; ch < _channelCount; ch++)
-                {
-                    if (allocateExact) dstByPlane[ch] = new double[take];
-                    CopyCalibratedWindowLocked(ch, cursorG, take, _hardwareMaps[ch], dstByPlane[ch], 0);
-                }
+                if (!planOnly)
+                    for (int ch = 0; ch < _channelCount; ch++)
+                        CopyCalibratedWindowLocked(ch, cursorG, take, _hardwareMaps[ch], dstByPlane[ch], 0);
                 cursorG += take;
                 if (gi < gaps.Count && gaps[gi].StartG == cursorG)
                     holeCapped = true;

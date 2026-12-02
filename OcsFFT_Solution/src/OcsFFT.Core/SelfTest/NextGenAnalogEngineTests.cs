@@ -56,6 +56,8 @@ namespace Enf.OcsFFT.Core
             CheckSynchronizedTriggerReadEpochs();
             CheckPlanarSynchronizedReader();
             CheckPlanarOwnedExactShortReads();
+            CheckOwnedReadInterleavings();
+            CheckOwnedReadWriterProgress();
             CheckOwnedStoreFormats();
             CheckPlanarBorrowedReader();
             CheckPlanarBorrowedShortReads();
@@ -2456,6 +2458,155 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(ok, "owned planar reader allocates for actual short/dry data and preserves retained blocks");
             }
             finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckOwnedReadInterleavings()
+        {
+            foreach (string scenario in new[] { "append", "gap", "eviction", "reset-short", "dry" })
+            {
+                var store = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, null);
+                Action<long, int, short> append = delegate(long first, int length, short value)
+                {
+                    var left = new short[length]; var right = new short[length];
+                    for (int i = 0; i < length; i++) { left[i] = value; right[i] = (short)(value + 100); }
+                    if (!store.AppendFrameGroup(new PlanarFrameGroup { FirstSampleIndex = first, SampleCount = length,
+                        SampleRateHz = 1000, Format = SampleCodeFormat.Int16,
+                        LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                        Int16Planes = new[] { left, right } })) throw new InvalidOperationException("test append failed");
+                };
+                if (scenario != "dry") append(0, 4, 1);
+                object gate = typeof(PlanarAcquisitionStore).GetField("_writeGate",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(store);
+                bool invoked = false, unlocked = false;
+                Action inject = delegate
+                {
+                    invoked = true; unlocked = !System.Threading.Monitor.IsEntered(gate);
+                    if (scenario == "append") append(4, 4, 2);
+                    else if (scenario == "gap") append(7, 4, 2);
+                    else if (scenario == "eviction") append(4, 65536, 3);
+                    else if (scenario == "reset-short") { store.Reset(true); append(10, 2, 4); }
+                    else append(0, 4, 5);
+                };
+                long cursor = -1, wire, skipped, published; int gaps;
+                bool overflow, hole, estimated; double rate; double[][] data;
+                int count = store.CopySynchronizedContiguousSegmentOwned(ref cursor, 8, out data,
+                    out wire, out skipped, out gaps, out overflow, out hole, out rate, out estimated, out published, inject);
+                bool expected = scenario == "dry" ? count == 0 && cursor == -1 && data[0].Length == 0
+                    : scenario == "append" ? count == 4 && cursor == 4 && wire == 0 && !hole && data[0][0] == 1
+                    : scenario == "gap" ? count == 4 && cursor == 4 && wire == 0 && hole && data[1][3] == 101
+                    : scenario == "eviction" ? count == 4 && cursor == 8 && wire == 4 && overflow && skipped == 4 && data[0][0] == 3
+                    : count == 2 && cursor == 12 && wire == 10 && data[0][0] == 4 && data[1][1] == 104;
+                bool shape = data.Length == 2 && data[0].Length == count && data[1].Length == count;
+                if (scenario == "dry")
+                {
+                    int later = store.CopySynchronizedContiguousSegmentOwned(ref cursor, 8, out data,
+                        out wire, out skipped, out gaps, out overflow, out hole, out rate, out estimated, out published);
+                    shape &= later == 4 && wire == 0 && data[0][0] == 5 && cursor == 4;
+                }
+                SelfTestHost.Check(invoked && unlocked && expected && shape,
+                    "owned planar rechecks " + scenario + " after unlocked allocation plan");
+            }
+
+            foreach (string scenario in new[] { "rate", "calibration", "reset", "fault" })
+            {
+                var device = new FrameTestDevice();
+                var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null,
+                    new[] { "CH1", "CH2" });
+                try
+                {
+                    var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+                    var b = new PlanarChannelStreamSource(session, device, 1, "CH2", 1000);
+                    var reader = new PlanarSynchronizedReader(session, new[] { a, b }, 1000);
+                    var frame = new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 4, SampleRateHz = 1000,
+                        Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                        LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                        Int16Planes = new[] { new short[] { 1, 2, 3, 4 }, new short[] { 11, 12, 13, 14 } } };
+                    device.Emit(frame);
+                    bool injected = false;
+                    session.Store.TestAfterOwnedReadPlan = delegate
+                    {
+                        injected = true; session.Store.TestAfterOwnedReadPlan = null;
+                        if (scenario == "reset") session.Store.Reset(true);
+                        else if (scenario == "calibration")
+                        {
+                            var map = ChannelLinearMap.Identity(16); map.Slope = 2;
+                            session.Store.SetHardwareMap(0, map);
+                        }
+                        else
+                        {
+                            frame.FirstSampleIndex = 4; frame.SampleRateHz = scenario == "rate" ? 2000 : 1000;
+                            if (scenario == "fault") session.Store.TestBeforePublication = delegate { throw new InvalidOperationException("test writer fault"); };
+                            device.Emit(frame);
+                        }
+                    };
+                    bool refused = false, retired = false;
+                    try { reader.Read(8); } catch (InvalidOperationException) { refused = true; }
+                    try { reader.Read(8); } catch (InvalidOperationException ex) { retired = ex.Message.Contains("retired"); }
+                    SelfTestHost.Check(injected && refused && retired && a.CursorGOrUninitialized == -1
+                        && b.CursorGOrUninitialized == -1,
+                        "owned reader retires on " + scenario + " between plan and copy without cursor publication");
+                }
+                finally
+                {
+                    session.Store.TestAfterOwnedReadPlan = null;
+                    session.Store.TestBeforePublication = null;
+                    session.Dispose(); device.Dispose();
+                }
+            }
+        }
+
+        private static void CheckOwnedReadWriterProgress()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null,
+                new[] { "CH1", "CH2" });
+            var startWriter = new System.Threading.ManualResetEventSlim(false);
+            var writerDone = new System.Threading.ManualResetEventSlim(false);
+            System.Threading.Thread writer = null;
+            try
+            {
+                var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+                var b = new PlanarChannelStreamSource(session, device, 1, "CH2", 1000);
+                var reader = new PlanarSynchronizedReader(session, new[] { a, b }, 1000);
+                var frame = new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 4, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { 1, 2, 3, 4 }, new short[] { 11, 12, 13, 14 } } };
+                device.Emit(frame);
+                var next = new PlanarFrameGroup { FirstSampleIndex = 4, SampleCount = 4, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { 5, 6, 7, 8 }, new short[] { 15, 16, 17, 18 } } };
+                Exception writerError = null; bool completedInside = false;
+                writer = new System.Threading.Thread(delegate()
+                {
+                    try { startWriter.Wait(); device.Emit(next); }
+                    catch (Exception ex) { writerError = ex; }
+                    finally { writerDone.Set(); }
+                });
+                writer.IsBackground = true; writer.Start();
+                session.Store.TestAfterOwnedReadPlan = delegate
+                {
+                    session.Store.TestAfterOwnedReadPlan = null;
+                    startWriter.Set();
+                    completedInside = writerDone.Wait(3000);
+                };
+                var first = reader.Read(8);
+                bool joined = writer.Join(3000);
+                var second = reader.Read(8);
+                bool ok = completedInside && joined && writerError == null && session.FaultCount == 0
+                    && first.Count == 4 && first.StartG == 0 && first.Planes[0][3] == 4 && first.Planes[1][3] == 14
+                    && second.Count == 4 && second.StartG == 4 && second.Planes[0][0] == 5 && second.Planes[1][3] == 18
+                    && a.EmitWireIndex == 8 && b.EmitWireIndex == 8;
+                SelfTestHost.Check(ok, "concurrent planar writer progresses during owned-read allocation handoff");
+            }
+            finally
+            {
+                session.Store.TestAfterOwnedReadPlan = null;
+                startWriter.Set();
+                if (writer != null) writer.Join();
+                session.Dispose(); device.Dispose(); startWriter.Dispose(); writerDone.Dispose();
+            }
         }
 
         private static void CheckOwnedStoreFormats()
