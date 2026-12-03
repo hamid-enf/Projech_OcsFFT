@@ -3910,9 +3910,9 @@ static int16_t r662_counting_sample_fn(uint8_t ch, uint32_t n,
 static void r662_b12_pool_tests(void)
 {
     /* ---- 1. the pool total, and what it means --------------------- */
-    check("ADC staging and opt-in replay reserve less than 12 MiB SDRAM",
-          ENF_SDRAM_TENANTS_BYTES == 6291456u + ENF_REPLAY_BYTES
-          && ENF_SDRAM_FREE_BYTES >= 20u * 1024u * 1024u);
+    check("ADC staging and 8192 replay slots fit with 14 MiB SDRAM headroom",
+          ENF_REPLAY_SLOTS == 8192u && ENF_SDRAM_TENANTS_BYTES == 6291456u + ENF_REPLAY_BYTES
+          && ENF_SDRAM_FREE_BYTES >= 14u * 1024u * 1024u);
     check("R718: FFT ceiling is N=4096 (LOG2=12) so arena+scratch+state fit 128K DTCMRAM",
           ENF_FFT_MAX_LOG2 == 12u && ENF_FFT_MAX_N == 4096u);
 
@@ -3936,11 +3936,10 @@ static void r662_b12_pool_tests(void)
      * byte it wrote, it just has half as many of them. So the arithmetic
      * is the test. An 8-bit bus on the same address lines would be a
      * 16 MiB bank, and every tenancy figure below it would still "fit". */
-    check("R682e R1.6: halving the bus halves the bank - the tenancy "
-          "asserts would NOT have noticed (816 KiB fits either way)",
+    check("R682e R1.6: halving the bus gives a 16 MiB bank that cannot hold the expanded tenancy",
           (1u << ENF_SDRAM_ROW_BITS) * (1u << ENF_SDRAM_COL_BITS)
               * ENF_SDRAM_BANKS * (8u / 8u) == 16777216u
-          && ENF_SDRAM_TENANTS_BYTES < 16777216u);
+          && ENF_SDRAM_TENANTS_BYTES > 16777216u);
 
     /* The window the firmware admits must end where the chip does: one
      * byte past the last address is outside, and the last address is
@@ -4621,6 +4620,11 @@ static void udp_replay_bench(void)
     check("replay: explicit RAW wide-engine negotiation precedes START",
           dev.replay_enabled == 1u && dg_store[dg_count - 1][17] == ENF_ST_OK);
     feed_cmd(ENF_CMD_START, 88u, NULL, 0u);
+#if !defined(ENF_PROF_DISABLE)
+    check("replay: enabled START reports the actual slot capacity",
+          dev.prof.site[ENF_PROF_REPLAY_CAPACITY].count == 1u
+          && dev.prof.site[ENF_PROF_REPLAY_CAPACITY].min == ENF_REPLAY_SLOTS);
+#endif
     capture_reset();
     eng_w64_val = 1024u;
     mock_now_us = 1000ull;
@@ -4665,8 +4669,15 @@ static void udp_replay_bench(void)
         check("session STATS TX refusal must not create an unreplayable dseq hole",
               ENF_EmitStats(&dev) != 0 && dev.ses_dseq == before
               && ENF_EmitStats(&dev) == 0 && dev.ses_dseq == before + 1u);
-        for (j = 0u; j < ENF_REPLAY_SLOTS; j++)
-            (void)ENF_EmitStats(&dev); /* finite ring overwrites original slot */
+        /* The old 4096-slot cache had already overwritten the original
+         * here. The new 8192-slot cache must retain exact original bytes. */
+        for (j = 0u; j < 4096u; j++) (void)ENF_EmitStats(&dev);
+        capture_reset();
+        check("replay: original remains byte-exact after 4096 newer datagrams",
+              ENF_ReplayFetch(&dev, dev.sid, dseq) == 0 && dg_count == 1
+              && dg_len[0] == original_len && bytes_eq(dg_store[0], original, original_len));
+        for (; j < ENF_REPLAY_SLOTS; j++)
+            (void)ENF_EmitStats(&dev); /* finite ring eventually overwrites original slot */
         request[4] ^= 0x40u; /* restore original dseq */
         capture_reset();
         feed_cmd(ENF_CMD_REPLAY_GET, 92u, request, sizeof(request));

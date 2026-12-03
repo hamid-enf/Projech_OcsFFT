@@ -13,7 +13,7 @@
  * WHY IT IS REQUIRED: `ENF_SECTION_SDRAM` in enf.h only *requests* a section
  * named `.sdram`. A linker script that does not define such an output
  * section can make it an ORPHAN. The current tenants are the 6 MiB ADC
- * staging ring and 4096 x 1480-byte UDP replay slots (~5.78 MiB), both
+ * staging ring and 8192 x 1480-byte UDP replay slots (~11.56 MiB), both
  * CPU-owned and placed here through ENF_SECTION_SDRAM. They cannot fit in
  * the MCU's 512 KiB RAM_D1: a build without the mapped section should fail
  * rather than pretending to offer replay. The boot `DBG mem:` probe checks
@@ -23,7 +23,7 @@
  * THE REGION'S ORIGIN IS ALREADY OFF BY 1 MB in the template
  * (docs/HW_TEMPLATE_REVIEW.md §⑥): `SDRAM ORIGIN = 0xC0100000` while the
  * chip's bank 1 starts at 0xC0000000, so the region's last megabyte falls
- * past the end of the part. The current <12 MiB section placed at the
+ * past the end of the part. The current <18 MiB section placed at the
  * region's START remains inside real memory, but correct the origin before
  * adding tenants so the whole 32 MiB is honestly addressable:
  *

@@ -80,7 +80,8 @@ namespace Enf.OcsFFT.Transport
         // Host holding capacity and firmware retention are different limits.
         // Keep a bounded extra cushion for a replay/late original already in
         // flight while newer packets are queued. This does NOT extend the
-        // board's 4096-slot cache or make an evicted packet recoverable.
+        // board's finite cache or make an evicted packet recoverable; older
+        // firmware has fewer slots than this host window.
         public const int ReplayHostWindowDatagrams = 8192;
         private const int RepairWindow = ReplayHostWindowDatagrams;
 

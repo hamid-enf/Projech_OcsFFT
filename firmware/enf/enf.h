@@ -62,7 +62,7 @@ extern "C" {
 #define ENF_CMD_SET_NET      0x15
 #define ENF_CMD_REPLAY_GET   0x2A
 #define ENF_REPLAY_VERSION   1u
-#define ENF_REPLAY_SLOTS     4096u
+#define ENF_REPLAY_SLOTS     8192u
 #define ENF_REPLAY_SLOT_BYTES (ENF_MTU_PAYLOAD + 8u)
 #define ENF_REPLAY_BYTES (ENF_REPLAY_SLOTS * ENF_REPLAY_SLOT_BYTES)
 /* R280: the on-board FFT channel (his FFTA library). Legal while
@@ -276,7 +276,16 @@ extern "C" {
 #define ENF_PROF_REPLAY_SID          38u /* request SID is zero or not the current SID */
 #define ENF_PROF_REPLAY_EMPTY        39u /* indexed cache slot has no published packet */
 #define ENF_PROF_REPLAY_SLOT_MISMATCH 40u /* occupied slot has another SID or dseq */
-#define ENF_PROF_SITES               41u
+/* STOP-only observations, relative to the lowest enabled channel. They
+ * include any cursor inference and an ADC conversion still in flight. */
+#define ENF_PROF_ADC_FREEZE_OFFSET_CH1 41u
+#define ENF_PROF_ADC_FREEZE_OFFSET_CH2 42u
+#define ENF_PROF_ADC_FREEZE_OFFSET_CH3 43u
+#define ENF_PROF_ADC_TC_AT_FREEZE_CH1 44u
+#define ENF_PROF_ADC_TC_AT_FREEZE_CH2 45u
+#define ENF_PROF_ADC_TC_AT_FREEZE_CH3 46u
+#define ENF_PROF_REPLAY_CAPACITY     47u /* enabled START cache slot count */
+#define ENF_PROF_SITES               48u
 
 #define ENF_PROF_REC_BYTES    18u   /* one encoded row */
 #define ENF_PROF_HDR_BYTES     6u   /* [ver][sites][cyc_per_us u32] */
@@ -740,13 +749,13 @@ typedef struct {
  * compile error, which is the only kind of budget that stays true.
  *
  *   adc_stage  3 x 1048576 x u16      6 MiB  ADC staging ring (.sdram)
- *   replay     4096 x 1480 B     ~5.78 MiB  optional ADC UDP cache (.sdram)
+ *   replay     8192 x 1480 B    ~11.56 MiB  optional ADC UDP cache (.sdram)
  *   la_rle_q     2 x 65536 x u16    256 KiB  logic RLE queue (internal RAM)
  *   la_pool          49152 x u16     96 KiB  logic record pool (internal RAM)
  *   pat_buf      4 x  4096 x u32     64 KiB  pattern tables (internal RAM)
  *   awg_dma_buf  2 x  4096 x u16     16 KiB  DAC tables (internal RAM)
  * adc_stage occupies 6 MiB; the opt-in replay cache reserves a further
- * 5.78 MiB. Finite burst/replay headroom does not cure sustained underspeed.
+ * 11.56 MiB. Finite burst/replay headroom does not cure sustained underspeed.
  * Any future "we are out of memory" belongs to RAM_D1 or to the wire
  * (see A-FW-05), and a plan that proposes to buy headroom by trimming
  * these pools is solving a problem this firmware does not have. */

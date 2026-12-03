@@ -126,6 +126,12 @@ int main(void)
     int c;
     check("test process has 32-bit-addressable host rings and SDRAM fake",
           (uintptr_t)stub_adc_ring <= UINT32_MAX && (uintptr_t)adc_stage + sizeof adc_stage <= UINT32_MAX);
+    check("STOP cursor offsets use signed biased values and saturate safely",
+          adc_freeze_biased_offset(100u,100u)==0x80000000u
+          && adc_freeze_biased_offset(98u,100u)==0x7ffffffeu
+          && adc_freeze_biased_offset(102u,100u)==0x80000002u
+          && adc_freeze_biased_offset(UINT64_MAX,0u)==UINT32_MAX
+          && adc_freeze_biased_offset(0u,UINT64_MAX)==0u);
     setup(); check("three valid handles bind", adc_stage_mdma_ready == 1u);
     {
         MDMA_HandleTypeDef h = *adc_stage_mdma_handles[0];

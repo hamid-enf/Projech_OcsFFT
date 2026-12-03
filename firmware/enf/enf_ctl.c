@@ -673,6 +673,8 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
          * absence is inconclusive (old build, reset, disabled or truncated). */
         ENF_ProfAdd(&dev->prof, ENF_PROF_DIAGNOSTIC_CAPS,
                     ENF_PROF_CAP_LOSS_CURSOR_SCHEMA | ENF_PROF_CAP_DATA_TX_REFUSED_SITE);
+        if (dev->replay_enabled != 0u)
+            ENF_ProfAdd(&dev->prof, ENF_PROF_REPLAY_CAPACITY, ENF_REPLAY_SLOTS);
 #endif
 
         if (dev->port->engine_start != NULL) {

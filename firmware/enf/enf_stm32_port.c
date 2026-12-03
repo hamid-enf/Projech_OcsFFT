@@ -2265,6 +2265,23 @@ static int port_engine_start_fault(void *ctx, ENF_AdcStartFault *out)
 static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
                                      uint64_t *lost);
 
+#if !defined(ENF_PROF_DISABLE)
+/* Saturated signed distance, biased into u32 for the existing v1 profile
+ * wire format. This is an observed software cursor, not proof of a
+ * physically synchronized ADC conversion. */
+static uint32_t adc_freeze_biased_offset(uint64_t cursor, uint64_t reference)
+{
+    if (cursor >= reference) {
+        uint64_t d = cursor - reference;
+        return d > 0x7fffffffull ? UINT32_MAX : 0x80000000u + (uint32_t)d;
+    }
+    {
+        uint64_t d = reference - cursor;
+        return d >= 0x80000000ull ? 0u : 0x80000000u - (uint32_t)d;
+    }
+}
+#endif
+
 /* Halt pacing, observe each DMA cursor while the engines are still marked
  * running (including cache invalidation/staging), then stop ADC/DMA. The
  * returned grid is a best-effort observed prefix: a conversion already in
@@ -2351,6 +2368,20 @@ static int port_engine_freeze64(void *ctx, uint64_t read_pos,
     /* Attempt every stop even on an earlier error, but do not publish a
      * frozen cursor or claim that the physical ADC/DMA is stopped. */
     if (result == 0) {
+#if !defined(ENF_PROF_DISABLE)
+        if (adc_shared_tim6 != 0u && adc_armed_mask != 0u) {
+            int ref = 0;
+            while (ref < 3 && (adc_armed_mask & (uint8_t)(1u << ref)) == 0u) ref++;
+            if (ref < 3) for (i = 0; i < 3; i++) {
+                if ((adc_armed_mask & (uint8_t)(1u << i)) == 0u) continue;
+                ENF_ProfAdd(&ENF_DeviceInstance.prof,
+                    (uint8_t)(ENF_PROF_ADC_FREEZE_OFFSET_CH1 + i),
+                    adc_freeze_biased_offset(enf_eng[i].w, enf_eng[ref].w));
+                ENF_ProfAdd(&ENF_DeviceInstance.prof,
+                    (uint8_t)(ENF_PROF_ADC_TC_AT_FREEZE_CH1 + i), adc_tc_laps[i]);
+            }
+        }
+#endif
         if (observed_w != NULL) *observed_w = frozen;
         if (lost != NULL) *lost = observed_lost;
     }
@@ -5074,8 +5105,8 @@ ENF_STATIC_ASSERT(sizeof(adc_stage) + ENF_REPLAY_BYTES
                   == ENF_SDRAM_TENANTS_BYTES, sdram_tenancy_matches_objects);
 ENF_STATIC_ASSERT(ENF_SDRAM_TENANTS_BYTES < ENF_SDRAM_BYTES,
                   sdram_tenancy_fits_the_bank);
-ENF_STATIC_ASSERT(ENF_SDRAM_FREE_BYTES >= 20u * 1024u * 1024u,
-                  sdram_retention_leaves_20mib_headroom);
+ENF_STATIC_ASSERT(ENF_SDRAM_FREE_BYTES >= 14u * 1024u * 1024u,
+                  sdram_retention_leaves_14mib_headroom);
 
 /* ---- R1 region 6 (R682e): the bank's SIZE is now its GEOMETRY.
  * `32 MiB` used to be a literal in enf.h that nothing compared to the

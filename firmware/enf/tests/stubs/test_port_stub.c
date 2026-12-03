@@ -577,6 +577,14 @@ int main(void)
 
         /* frozen after stop: the finals stay readable, no re-reported loss */
         port->engine_stop(NULL);
+#if !defined(ENF_PROF_DISABLE)
+        check("profile: shared STOP records each cursor offset and actual TC count",
+              ENF_DeviceInstance.prof.site[ENF_PROF_ADC_FREEZE_OFFSET_CH1].min == 0x80000000u
+              && ENF_DeviceInstance.prof.site[ENF_PROF_ADC_FREEZE_OFFSET_CH2].min == 0x7fff8000u
+              && ENF_DeviceInstance.prof.site[ENF_PROF_ADC_FREEZE_OFFSET_CH3].min == 0x7fff8000u
+              && ENF_DeviceInstance.prof.site[ENF_PROF_ADC_TC_AT_FREEZE_CH1].min == 3u
+              && ENF_DeviceInstance.prof.site[ENF_PROF_ADC_TC_AT_FREEZE_CH2].min == 1u);
+#endif
         stub_dma1_stream1.NDTR = 0u;
         stub_dma1_stream4.NDTR = 0u;
         stub_dma1_stream5.NDTR = 0u;

@@ -43,6 +43,9 @@ typedef struct {
     uint8_t bytes[ENF_MTU_PAYLOAD];
 } EnfReplaySlot;
 static EnfReplaySlot replay_slots[ENF_REPLAY_SLOTS] ENF_SECTION_SDRAM;
+ENF_STATIC_ASSERT(ENF_REPLAY_SLOTS != 0u &&
+                  (ENF_REPLAY_SLOTS & (ENF_REPLAY_SLOTS - 1u)) == 0u,
+                  replay_slots_must_be_power_of_two);
 ENF_STATIC_ASSERT(sizeof(replay_slots) == ENF_REPLAY_BYTES,
                   replay_pool_matches_sdram_budget);
 

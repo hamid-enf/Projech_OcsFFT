@@ -3317,7 +3317,9 @@ namespace Enf.OcsFFT.Transport
                         "MDMA_START_FAIL", "MDMA_ERROR", "MDMA_GUARD_TC", "MDMA_GUARD_MARGIN",
                         "MDMA_GUARD_REARM", "ADC_LOSS_CURSOR_SPREAD", "ADC_LOSS_NO_COMMON", "DATA_TX_REFUSED",
                         "DIAGNOSTIC_CAPS", "ADC_TC_COVERED", "ADC_TC_EXTRA", "ADC_TIME_EXTRA",
-                        "REPLAY_UNAVAILABLE", "REPLAY_SID", "REPLAY_EMPTY", "REPLAY_SLOT_MISMATCH"
+                        "REPLAY_UNAVAILABLE", "REPLAY_SID", "REPLAY_EMPTY", "REPLAY_SLOT_MISMATCH",
+                        "ADC_FREEZE_OFFSET_CH1", "ADC_FREEZE_OFFSET_CH2", "ADC_FREEZE_OFFSET_CH3",
+                        "ADC_TC_AT_FREEZE_CH1", "ADC_TC_AT_FREEZE_CH2", "ADC_TC_AT_FREEZE_CH3", "REPLAY_CAPACITY"
                     };
                     Enf.OcsFFT.Core.Log.Info("ENF DWT PROFILE BEGIN; cycles_per_us="
                         + cyclesPerUs.ToString(System.Globalization.CultureInfo.InvariantCulture)
@@ -3344,6 +3346,15 @@ namespace Enf.OcsFFT.Transport
                                 + "; mean_grid=" + meanCycles.ToString(System.Globalization.CultureInfo.InvariantCulture)
                                 + "; max_grid=" + maxCycles.ToString(System.Globalization.CultureInfo.InvariantCulture)
                                 + (maxCycles == uint.MaxValue ? "+(saturated)" : "")
+                                + "; flags=" + flags.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                            continue;
+                        }
+                        if (site >= 41 && site <= 47)
+                        {
+                            Enf.OcsFFT.Core.Log.Info("ENF PROFILE " + name
+                                + (site <= 43 ? "; offset_grid=" + ((long)minCycles - 2147483648L).ToString(System.Globalization.CultureInfo.InvariantCulture)
+                                    : (site <= 46 ? "; tc_count=" : "; slots=") + minCycles.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                                + "; observations=" + count.ToString(System.Globalization.CultureInfo.InvariantCulture)
                                 + "; flags=" + flags.ToString(System.Globalization.CultureInfo.InvariantCulture));
                             continue;
                         }
