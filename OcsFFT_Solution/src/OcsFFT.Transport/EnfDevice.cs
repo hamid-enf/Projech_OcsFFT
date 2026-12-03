@@ -921,7 +921,7 @@ namespace Enf.OcsFFT.Transport
         public long NarrowSamples, Escape16Samples;
     }
 
-    public sealed partial class EnfDevice : IAcquisitionDevice, IDeviceChannelClockDomains, IPlanarAcquisitionDevice, IScopeDataTraceSource
+    public sealed partial class EnfDevice : IAcquisitionDevice, IDeviceChannelClockDomains, IPlanarAcquisitionDevice, IScopeDataTraceSource, IScopeDataTraceIngress
     {
         private readonly ITransport _command;
         private readonly IEnfDatagramSource _stream;
@@ -1250,6 +1250,16 @@ namespace Enf.OcsFFT.Transport
         // Never wait for the parser gate or invoke control commands here.
         // The UDP/handler counters are device-instance lifetime counters and
         // can straddle START/STOP; parser values can reset between samples.
+        private ScopeDataTrace _scopeIngressTrace;
+        void IScopeDataTraceIngress.AttachScopeDataTrace(ScopeDataTrace trace)
+        {
+            Volatile.Write(ref _scopeIngressTrace, trace);
+        }
+        void IScopeDataTraceIngress.DetachScopeDataTrace(ScopeDataTrace trace)
+        {
+            Interlocked.CompareExchange(ref _scopeIngressTrace, null, trace);
+        }
+
         void IScopeDataTraceSource.SampleScopeDataTrace(ScopeDataTrace trace)
         {
             if (trace == null) return;
@@ -4068,6 +4078,20 @@ namespace Enf.OcsFFT.Transport
             // START's shadow queue owns ingress until the negotiated SID is
             // known. After that, hold later session packets ONLY when a
             // missing dseq is being recovered; ctl SID 0 remains responsive.
+            var trace = Volatile.Read(ref _scopeIngressTrace);
+            // Control traffic (SID 0) must not consume the data checkpoint.
+            if (trace != null && dgram != null && length >= 12 && length <= dgram.Length
+                && dgram[5] != 0 && trace.ProbeDue(6))
+            {
+                try
+                {
+                    bool valid = dgram != null && length >= 12 && length <= dgram.Length;
+                    long dseq = valid ? (uint)(dgram[8] | (dgram[9] << 8) | (dgram[10] << 16) | (dgram[11] << 24)) : -1L;
+                    trace.ProbeContext(6, dseq, length);
+                    trace.ProbeValue(ScopeTraceValueStage.DatagramSid, 0, dseq, valid ? dgram[5] : -1);
+                }
+                catch (Exception) { trace.ProbeValue(ScopeTraceValueStage.ProbeError, 0, 6, 0); }
+            }
             if (_startupBuffering) OnDatagramCore(dgram, length, false);
             else OnOrderedSessionDatagram(dgram, length, false);
         }
@@ -4243,6 +4267,22 @@ namespace Enf.OcsFFT.Transport
                     int garbageBefore = _parser.Garbage;
                     int gapsBefore = _parser.DseqGaps;
                     bool accepted = _parser.Feed(dgram, length);
+                    var ingressTrace = Volatile.Read(ref _scopeIngressTrace);
+                    bool probeParsedDatagram = ingressTrace != null && dgram != null && length >= 12
+                        && length <= dgram.Length && dgram[5] != 0 && ingressTrace.ProbeDue(7);
+                    if (probeParsedDatagram)
+                    {
+                        try
+                        {
+                            bool valid = dgram != null && length >= 12 && length <= dgram.Length;
+                            long seq = valid ? (uint)(dgram[8] | (dgram[9] << 8) | (dgram[10] << 16) | (dgram[11] << 24)) : -1L;
+                            ingressTrace.ProbeContext(7, seq, length);
+                            ingressTrace.ProbeValue(ScopeTraceValueStage.DatagramSid, 0, seq, valid ? dgram[5] : -1);
+                            ingressTrace.ProbeValue(ScopeTraceValueStage.DatagramAccepted, 0, seq, accepted ? 1 : 0);
+                            ingressTrace.ProbeValue(ScopeTraceValueStage.DatagramReplay, 0, seq, replay ? 1 : 0);
+                        }
+                        catch (Exception) { ingressTrace.ProbeValue(ScopeTraceValueStage.ProbeError, 0, 7, 0); }
+                    }
                     if (dgram != null && length >= 12 && length <= dgram.Length && dgram[5] != 0)
                     {
                         _lastOrderedFeedSid = dgram[5];
@@ -4551,6 +4591,39 @@ namespace Enf.OcsFFT.Transport
                             _sessionEmitted = AddPackedSamples(_sessionEmitted, count);
                             _sessionWireIndex += count;
                         }
+                    }
+                    if (probeParsedDatagram && hasPendingFrame)
+                    {
+                        try
+                        {
+                            long seq = dgram != null && length >= 12 && length <= dgram.Length
+                                ? (uint)(dgram[8] | (dgram[9] << 8) | (dgram[10] << 16) | (dgram[11] << 24)) : -1L;
+                            int samples = pendingFrame.RawChannels != null ? pendingFrame.RawChannels[0].Length
+                                : pendingFrame.SumChannels != null ? pendingFrame.SumChannels[0].Length : 0;
+                            ingressTrace.ProbeValue(ScopeTraceValueStage.DatagramFrameSeq, 0, pendingFrame.FirstSampleIndex, seq);
+                            ingressTrace.ProbeValue(ScopeTraceValueStage.DatagramFrameCount, 0, pendingFrame.FirstSampleIndex, samples);
+                            for (int p = 0; p < pendingFrame.Channels.Length; p++)
+                            {
+                                int channel = p, number;
+                                string id = pendingFrame.Channels[p].Id;
+                                if (id != null && id.StartsWith("CH", StringComparison.OrdinalIgnoreCase)
+                                    && int.TryParse(id.Substring(2), out number) && number >= 1 && number <= 16)
+                                    channel = number - 1;
+                                ingressTrace.ProbeValue(ScopeTraceValueStage.DecodedFormat, channel, pendingFrame.FirstSampleIndex,
+                                    pendingFrame.SumChannels != null ? 3 : pendingFrame.RawI8 ? 1 : 2);
+                                int last = samples - 1;
+                                for (int k = 0; k < 3 && last >= 0; k++)
+                                {
+                                    int n = k == 0 ? 0 : k == 1 ? last / 2 : last;
+                                    if (k == 1 && n == 0 || k == 2 && n == last / 2) continue;
+                                    if (pendingFrame.RawChannels != null)
+                                        ingressTrace.ProbeValue(ScopeTraceValueStage.DecodedCode, channel, pendingFrame.FirstSampleIndex + n, pendingFrame.RawChannels[p][n]);
+                                    else if (pendingFrame.SumChannels != null)
+                                        ingressTrace.ProbeValue(ScopeTraceValueStage.DecodedSum, channel, pendingFrame.FirstSampleIndex + n, pendingFrame.SumChannels[p][n]);
+                                }
+                            }
+                        }
+                        catch (Exception) { ingressTrace.ProbeValue(ScopeTraceValueStage.ProbeError, 0, 7, 1); }
                     }
                     // The flat-memory law: whatever the parser buffered and we
                     // did NOT emit above (unrequested channels, other sids,

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(ScopeRasterSource)' != ''">
+    <DefineConstants>$(DefineConstants);SCOPE_LAB_RASTER</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(ScopeRasterSource)' != ''">
+    <Compile Include="$(ScopeRasterSource)" Link="RasterProbe.generated.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../OcsFFT_Solution/src/OcsFFT.Core/OcsFFT.Core.csproj" />
+    <ProjectReference Include="../../OcsFFT_Solution/src/OcsFFT.Transport/OcsFFT.Transport.csproj" />
+  </ItemGroup>
+</Project>

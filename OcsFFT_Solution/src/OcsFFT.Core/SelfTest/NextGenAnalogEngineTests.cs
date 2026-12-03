@@ -6528,10 +6528,10 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(ok, "scope trace counters are bounded, concurrent, isolated per session and stop accepting records on dispose");
 
             var events = ScopeDataTrace.CreateForTest();
-            for (int i = 0; i < 300; i++) events.Record(ScopeDataTraceSite.GapObserved, i, i + 1, 0);
+            for (int i = 0; i < ScopeDataTrace.EventCapacity + 44; i++) events.Record(ScopeDataTraceSite.GapObserved, i, i + 1, 0);
             string batch = events.DrainEvents();
             bool history = batch != null && batch.Contains("overwritten_total=44")
-                && batch.Contains("event=45,") && batch.Contains("event=300,")
+                && batch.Contains("event=45,") && batch.Contains("event=" + (ScopeDataTrace.EventCapacity + 44) + ",")
                 && !batch.Contains("event=44,") && events.DrainEvents() == null
                 && events.Snapshot("periodic").Contains("event_overwritten=44");
             events.Dispose();
@@ -6552,10 +6552,10 @@ namespace Enf.OcsFFT.Core
             long dropped = long.Parse(eventSnap.Split(new[] { "event_contended=" }, StringSplitOptions.None)[1].Split(' ')[0]);
             long overwritten = long.Parse(eventSnap.Split(new[] { "event_overwritten=" }, StringSplitOptions.None)[1].Split(' ')[0]);
             string concurrentBatch = concurrentEvents.DrainEvents();
-            long retained = Math.Min(256L, 20000L - dropped);
+            long retained = Math.Min((long)ScopeDataTrace.EventCapacity, 20000L - dropped);
             int batchCount = concurrentBatch == null ? 0 : concurrentBatch.Split(new[] { " event=" }, StringSplitOptions.None).Length - 1;
             bool concurrentOk = eventSnap.Contains("GapObserved=20000,") && dropped >= 0 && dropped <= 20000
-                && overwritten == Math.Max(0L, 20000L - dropped - 256L) && batchCount == retained;
+                && overwritten == Math.Max(0L, 20000L - dropped - ScopeDataTrace.EventCapacity) && batchCount == retained;
             concurrentEvents.Dispose();
             SelfTestHost.Check(concurrentOk, "scope trace accounts for overwritten and contended event records under concurrent writers");
 
@@ -6564,7 +6564,7 @@ namespace Enf.OcsFFT.Core
                 new[] { "CH1", "CH2" });
             try
             {
-                bool enabled = string.Equals(Environment.GetEnvironmentVariable(ScopeDataTrace.EnvironmentVariable), "1", StringComparison.Ordinal);
+                bool enabled = ScopeDataTrace.IsEnabled;
                 bool wiring = enabled == (session.Trace != null);
                 var frame = Frame(0, 4, 1000); frame.ChannelIds = new[] { "CH1", "CH2" }; device.Emit(frame);
                 frame = Frame(8, 4, 1000); frame.ChannelIds = new[] { "CH1", "CH2" }; device.Emit(frame);
@@ -6585,7 +6585,7 @@ namespace Enf.OcsFFT.Core
             }
             finally { session.Dispose(); device.Dispose(); }
 
-            if (string.Equals(Environment.GetEnvironmentVariable(ScopeDataTrace.EnvironmentVariable), "1", StringComparison.Ordinal))
+            if (ScopeDataTrace.IsEnabled)
             {
                 var faulting = ScopeDataTrace.TryCreateFromEnvironment(new FaultingTraceSource());
                 bool isolated = faulting != null && SpinWait.SpinUntil(delegate

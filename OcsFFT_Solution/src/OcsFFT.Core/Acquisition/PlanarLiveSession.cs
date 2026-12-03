@@ -114,6 +114,8 @@ namespace Enf.OcsFFT.Core.Acquisition
             _trace = ScopeDataTrace.TryCreateFromEnvironment(_device as IScopeDataTraceSource);
             try { _device.PlanarDataAvailable += OnPlanarFrameAvailable; }
             catch { if (_trace != null) _trace.Dispose(); throw; }
+            try { if (_trace != null && _device is IScopeDataTraceIngress ingress) ingress.AttachScopeDataTrace(_trace); }
+            catch (Exception) { /* telemetry must not affect session creation */ }
         }
 
         public PlanarAcquisitionStore Store { get { return _store; } }
@@ -336,6 +338,49 @@ namespace Enf.OcsFFT.Core.Acquisition
             return true;
         }
 
+        // A few exact values from one accepted frame, once a second. Read the
+        // store after append while the ingest owner still serializes writes.
+        // Diagnostic failures are isolated from the acquisition contract.
+        private void ProbeAcceptedFrame(PlanarFrameGroup grp)
+        {
+            try
+            {
+                _trace.ProbeContext(0, grp.FirstSampleIndex, grp.SampleCount);
+                for (int p = 0; p < PlaneCount; p++)
+                {
+                    int ch = GetScopeChannelForPlane(p);
+                    var map = _store.GetHardwareMap(p);
+                    _trace.ProbeValue(ScopeTraceValueStage.FrameRate, ch, grp.FirstSampleIndex, grp.SampleRateHz);
+                    _trace.ProbeValue(ScopeTraceValueStage.FrameFormat, ch, grp.FirstSampleIndex, (double)grp.Format);
+                    _trace.ProbeValue(ScopeTraceValueStage.FrameEstimated, ch, grp.FirstSampleIndex, grp.SampleIndexEstimated ? 1 : 0);
+                    _trace.ProbeValue(ScopeTraceValueStage.MapFlags, ch, grp.FirstSampleIndex, (map.IsValid ? 1 : 0) | (map.IsGnd ? 2 : 0));
+                    _trace.ProbeValue(ScopeTraceValueStage.MapSlope, ch, grp.FirstSampleIndex, map.Slope);
+                    _trace.ProbeValue(ScopeTraceValueStage.MapIntercept, ch, grp.FirstSampleIndex, map.Intercept);
+                    int last = grp.SampleCount - 1;
+                    for (int k = 0; k < 3 && last >= 0; k++)
+                    {
+                        int n = k == 0 ? 0 : k == 1 ? last / 2 : last;
+                        if (k == 1 && n == 0 || k == 2 && n == last / 2) continue;
+                        double input = grp.Int8Planes != null && p < grp.Int8Planes.Length && grp.Int8Planes[p] != null
+                            ? grp.Int8Planes[p][n]
+                            : grp.Int16Planes != null && p < grp.Int16Planes.Length && grp.Int16Planes[p] != null
+                            ? grp.Int16Planes[p][n] : grp.Float64Planes[p][n];
+                        long g = grp.FirstSampleIndex + n;
+                        double stored;
+                        bool ok = _store.TryReadRawSample(p, g, out stored);
+                        _trace.ProbeValue(ScopeTraceValueStage.IngressCode, ch, g, input);
+                        _trace.ProbeValue(ScopeTraceValueStage.StoredReadOk, ch, g, ok ? 1 : 0);
+                        if (ok)
+                        {
+                            _trace.ProbeValue(ScopeTraceValueStage.StoredCode, ch, g, stored);
+                            _trace.ProbeValue(ScopeTraceValueStage.HardwareVolts, ch, g, map.MapValue(stored));
+                        }
+                    }
+                }
+            }
+            catch (Exception) { _trace.ProbeValue(ScopeTraceValueStage.ProbeError, 0, 0, 0); }
+        }
+
         private void OnPlanarFrameAvailable(object sender, PlanarFrameEventArgs e)
         {
             if (Volatile.Read(ref _disposed) != 0 || e == null || e.Group == null) return;
@@ -392,6 +437,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                         Interlocked.Increment(ref _rejectedFrames);
                         return;
                     }
+                    if (_trace != null && _trace.ProbeDue(0)) ProbeAcceptedFrame(grp);
                     if (_trace != null)
                     {
                         _trace.Record(ScopeDataTraceSite.FrameAccepted, grp.FirstSampleIndex, grp.SampleCount, _store.PublishedG);
@@ -566,6 +612,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                 _losslessRecorders = null;
                 _losslessScratch = null;
             }
+            try { if (_trace != null && _device is IScopeDataTraceIngress ingress) ingress.DetachScopeDataTrace(_trace); }
+            catch (Exception) { }
             if (_trace != null) _trace.Dispose();
         }
 

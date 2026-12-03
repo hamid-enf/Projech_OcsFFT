@@ -72,6 +72,8 @@ namespace Enf.OcsFFT.App
 
             AppPaths.EnsureDirs();
             Log.Init(AppPaths.LogDir());
+            // Keep bounded scope pipeline diagnostics on for field runs unless explicitly disabled.
+            Enf.OcsFFT.Core.Acquisition.ScopeDataTrace.EnabledByDefault = true;
             // R153: the first-chance ring — an intermittent crash (his
             // Single-button report) must leave a report to send, not a
             // vanishing act. No-op until the first exception.

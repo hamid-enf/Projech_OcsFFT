@@ -66,3 +66,6 @@ firmware/*
 # .ioc + its regen README; the generated CubeIDE tree stays on bench).
 !firmware/cube/
 !firmware/cube/**
+
+# Agent-local SDK, builds and diagnostic runs (not source)
+.arena/

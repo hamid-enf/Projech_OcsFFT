@@ -1239,6 +1239,7 @@ namespace Enf.OcsFFT.App.Views
         // would deadlock the retry path: a wedged task keeps the flag up,
         // and the tick must still be able to retry the handoff.
         private volatile bool _autoHandoffInFlight;
+        private long _legacyAutoTraceTicks;
         // R255-b/R282k: coalesce displays without separating a captured
         // result from its generation and producer lease. Two volatile fields
         // can otherwise pair an old capture with a newer generation.
@@ -1249,11 +1250,12 @@ namespace Enf.OcsFFT.App.Views
             public readonly ScopeTapProducer Producer;
             public readonly ChannelFrontEndState[] FrontEnds;
             public readonly long SubscriptionEpoch;
+            public readonly Enf.OcsFFT.Core.Acquisition.ScopeDataTrace Trace;
             public TriggerDisplay(TriggeredCaptureResult capture, int generation, ScopeTapProducer producer,
-                ChannelFrontEndState[] frontEnds, long subscriptionEpoch)
+                ChannelFrontEndState[] frontEnds, long subscriptionEpoch, Enf.OcsFFT.Core.Acquisition.ScopeDataTrace trace)
             {
                 Capture = capture; Generation = generation; Producer = producer; FrontEnds = frontEnds;
-                SubscriptionEpoch = subscriptionEpoch;
+                SubscriptionEpoch = subscriptionEpoch; Trace = trace;
             }
         }
         private TriggerDisplay _latestCapture;   // Volatile.Read / CAS only
@@ -5869,10 +5871,30 @@ namespace Enf.OcsFFT.App.Views
                 try
                 {
                     if (sweepSession != null) RequireHealthyPlanarTriggerIngress(sweepSession);
-                    // Do not create/dispose a file-reporting collector on the
-                    // UI thread for each sweep. Legacy AUTO retains its existing
-                    // lifetime path counters; planar shares the session trace.
-                    AutoSweep(sweepSession != null ? sweepSession.Trace : null);
+                    // Legacy has no planar session and its trigger worker has
+                    // retired for the handoff. Sample one sweep per second in
+                    // a short-lived collector; file flush stays off the UI.
+                    var sweepTrace = sweepSession != null ? sweepSession.Trace : null;
+                    bool ownsSweepTrace = false;
+                    long autoNow = System.Diagnostics.Stopwatch.GetTimestamp();
+                    if (sweepSession == null && (_legacyAutoTraceTicks == 0
+                        || autoNow - _legacyAutoTraceTicks >= System.Diagnostics.Stopwatch.Frequency))
+                    {
+                        _legacyAutoTraceTicks = autoNow;
+                        sweepTrace = Enf.OcsFFT.Core.Acquisition.ScopeDataTrace.TryCreateFromEnvironment(
+                            _runDevice as Enf.OcsFFT.Core.Acquisition.IScopeDataTraceSource);
+                        ownsSweepTrace = sweepTrace != null;
+                    }
+                    try { AutoSweep(sweepTrace); }
+                    finally
+                    {
+                        if (ownsSweepTrace)
+                        {
+                            var completedSweepTrace = sweepTrace;
+                            try { Task.Run(delegate { completedSweepTrace.Dispose(); }); }
+                            catch (Exception) { completedSweepTrace.Dispose(); }
+                        }
+                    }
                     if (sweepSession != null) RequireHealthyPlanarTriggerIngress(sweepSession);
                     if (!_running || !_autoMode || myGeneration != _triggerGeneration)
                     {
@@ -5885,15 +5907,16 @@ namespace Enf.OcsFFT.App.Views
                         Enf.OcsFFT.Core.Acquisition.ScopeDataTrace.TryCreateFromEnvironment(
                             _runDevice as Enf.OcsFFT.Core.Acquisition.IScopeDataTraceSource);
                     bool ownsTriggerTrace = sweepSession == null && triggerTrace != null;
+                    var triggerIngress = AttachLegacyScopeIngress(_runDevice, triggerTrace, ownsTriggerTrace);
                     try
                     {
                         _triggerTask = Task.Run(delegate
                         {
                             try { TriggerLoop(generation, triggerProducer, triggerTrace); }
-                            finally { if (ownsTriggerTrace) triggerTrace.Dispose(); }
+                            finally { DetachLegacyScopeIngress(triggerIngress, triggerTrace); if (ownsTriggerTrace) triggerTrace.Dispose(); }
                         });
                     }
-                    catch { if (ownsTriggerTrace) triggerTrace.Dispose(); throw; }
+                    catch { DetachLegacyScopeIngress(triggerIngress, triggerTrace); if (ownsTriggerTrace) triggerTrace.Dispose(); throw; }
                     _lastWindowTicks = MonoClock.Ticks;
                 }
                 catch (Exception ex)
@@ -6147,6 +6170,7 @@ namespace Enf.OcsFFT.App.Views
             else Interlocked.Increment(ref _pathAutoFallback);
             if (trace != null) trace.Record(ScopeTraceSite.AutoSweepPath, planarBlock != null ? 1 : 0,
                 rawRequest, planarBlock != null ? planarBlock.Count : -1);
+            ScopeChart.SetScopeDataTrace(trace);
             for (int ch = 0; ch < _sources.Length; ch++)
             {
                 if (_sources[ch] == null)
@@ -6171,6 +6195,17 @@ namespace Enf.OcsFFT.App.Views
                         MarkAutoDiscontinuity(ch);
                 }
                 else chunk = PullAutoRawSegment(_sources[ch], rawRequest, out wireStart);
+                bool probeAuto = trace != null && trace.ProbeDue(10, ch);
+                if (probeAuto)
+                    try
+                    {
+                        trace.ProbeContext(10, wireStart, chunk == null ? 0 : chunk.Length, ch);
+                        trace.ProbeFrontEnd(ch, _chanCfg[ch]);
+                        trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.RollingMode, ch, 0, (int)_acquireMode);
+                        trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.RollingDecimation, ch, 0, _decimFactor);
+                        trace.ProbeArray(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.AutoInput, ch, 0, chunk);
+                    }
+                    catch (Exception) { trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ProbeError, ch, 10, 0); }
                 if (chunk != null && chunk.Length > 0)
                 {
                     long ratio = (long)Math.Max(1, _decimFactor) * (_acquireMode == AcquireMode.HighRes ? 2 : 1);
@@ -6190,6 +6225,9 @@ namespace Enf.OcsFFT.App.Views
                 long tapSubscriptionEpoch = observeTapFrontEnd ? ScopeTapHub.MsoSubscriptionEpoch : -1L;
                 long frontEndRevision = observeTapFrontEnd ? _chanCfg[ch].BeginFrontEndObservation() : 1L;
                 chunk = _chanCfg[ch].Process(chunk);
+                if (probeAuto)
+                    try { trace.ProbeArray(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.AutoConditioned, ch, 0, chunk); }
+                    catch (Exception) { trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ProbeError, ch, 10, 1); }
                 ChannelFrontEndState observedFrontEnd = null;
                 if (observeTapFrontEnd)
                     _chanCfg[ch].TryCompleteFrontEndObservation(frontEndRevision, out observedFrontEnd);
@@ -6200,6 +6238,9 @@ namespace Enf.OcsFFT.App.Views
                 chunk = _streamPairs[ch].Process(chunk, _acquireMode);
                 if (_acquireMode == AcquireMode.Average) chunk = _avgers[ch].Process(chunk);
                 else if (_acquireMode == AcquireMode.Envelope) chunk = _envelopes[ch].Process(chunk);
+                if (probeAuto)
+                    try { trace.ProbeArray(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.AutoAcquired, ch, 0, chunk); }
+                    catch (Exception) { trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ProbeError, ch, 10, 2); }
                 if (ch == _trigChannel && chunk != null && chunk.Length > 0) _lastAutoSweepChunk = chunk;
                 // R282as (the exactly-2x fix, the AUTO twin): the sweep's
                 // acquired stream rides its OWN clock — the meters, the
@@ -6282,9 +6323,13 @@ namespace Enf.OcsFFT.App.Views
                     if (showCh)
                     {
                         double[] view = Transform(ch, chunk);
+                        if (probeAuto)
+                            try { trace.ProbeArray(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.AutoView, ch, 0, view); }
+                            catch (Exception) { trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ProbeError, ch, 10, 3); }
                         double t0 = -sweepPre / acqRate + XPosSeconds(ch)
                             + _displayGroupCenterSeconds;
                         ScopeChart.SetLineData(ch, view, acqRate, t0, _profile.ScopeMaxPointsPerRender);
+                        if (probeAuto) ScopeChart.ProbeStaticLine(trace, ch);
                     }
                     else if (!IsChartRenderMuted && !_displayHold)
                     {
@@ -7834,6 +7879,7 @@ namespace Enf.OcsFFT.App.Views
                 Enf.OcsFFT.Core.Acquisition.ScopeDataTrace.TryCreateFromEnvironment(
                     _runDevice as Enf.OcsFFT.Core.Acquisition.IScopeDataTraceSource);
             bool ownsTriggerTrace = triggerSession == null && triggerTrace != null;
+            var triggerIngress = AttachLegacyScopeIngress(_runDevice, triggerTrace, ownsTriggerTrace);
             long triggerQueuedTicks = System.Diagnostics.Stopwatch.GetTimestamp();
             try { _triggerTask = Task.Run(delegate
             {
@@ -7869,10 +7915,11 @@ namespace Enf.OcsFFT.App.Views
                             + " (wall time, includes scheduling; not device-to-first-sample latency)");
                     }
                     catch { /* Diagnostics cannot change acquisition outcome. */ }
+                    DetachLegacyScopeIngress(triggerIngress, triggerTrace);
                     if (ownsTriggerTrace) triggerTrace.Dispose();
                 }
             }); }
-            catch { if (ownsTriggerTrace) triggerTrace.Dispose(); throw; }
+            catch { DetachLegacyScopeIngress(triggerIngress, triggerTrace); if (ownsTriggerTrace) triggerTrace.Dispose(); throw; }
             _lastWindowTicks = MonoClock.Ticks;   // R236: AUTO's watchdog starts armed
             long nowMs = Environment.TickCount64;
             if (_autoMode)
@@ -8831,9 +8878,26 @@ namespace Enf.OcsFFT.App.Views
                 // exactly the pre/post counts he asked for and the trigger
                 // on sample _preSamples, because rawPre = pre x D is an
                 // exact multiple of D and no group can straddle the trigger.
+                bool probeCapture = trace != null && trace.ProbeDue(3);
+                if (probeCapture)
+                {
+                    try
+                    {
+                        trace.ProbeContext(3, result.TriggerAbsoluteIndex, result.TriggerIndexInWindow);
+                        trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.TriggerDecimation, triggerChannel, 0, capDecim);
+                        if (result.Windows != null && _chanCfg != null)
+                            for (int ch = 0; ch < result.Windows.Length && ch < _chanCfg.Length; ch++)
+                                if (result.Windows[ch] != null) trace.ProbeFrontEnd(ch, _chanCfg[ch]);
+                        trace.ProbePlanes(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.TriggerRaw, result.Windows);
+                    }
+                    catch (Exception) { trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ProbeError, 0, 3, 0); }
+                }
                 TriggeredCaptureResult captured = capDecim > 1
                     ? Enf.OcsFFT.Core.Signals.TriggeredDecimation.DecimateResult(result, capDecim)
                     : result;
+                if (probeCapture)
+                    try { trace.ProbePlanes(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.TriggerDecimated, captured.Windows); }
+                    catch (Exception) { trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ProbeError, 0, 3, 1); }
                 // R282m (the loop armor): an exception BELOW this line used
                 // to kill the capture task WITHOUT the tail \u2014 _running stayed
                 // true, the button said "Stop", nothing ever displayed again
@@ -8844,6 +8908,9 @@ namespace Enf.OcsFFT.App.Views
                 {
                 long capturedSubscriptionEpoch;
                 ChannelFrontEndState[] capturedFrontEnds = ApplyChannelFrontEnd(captured, capDecim, out capturedSubscriptionEpoch);   // processing-time observations
+                if (probeCapture)
+                    try { trace.ProbePlanes(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.TriggerConditioned, captured.Windows); }
+                    catch (Exception) { trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ProbeError, 0, 3, 2); }
                 PushCaptureHistory(captured, triggerChannel, triggerType, generation, capDecim);   // R106: every triggered window lands in history
                 // R255-b (the display-coalescing law — the freeze storm's
                 // drowning half): the loop USED to BeginInvoke a full
@@ -8861,7 +8928,7 @@ namespace Enf.OcsFFT.App.Views
                 // Publish the capture, generation and producer as ONE
                 // immutable reference. A stale writer cannot replace an
                 // already-published successor while retrying its CAS.
-                if (!TryPublishTriggeredDisplay(new TriggerDisplay(captured, generation, producer, capturedFrontEnds, capturedSubscriptionEpoch))) break;
+                if (!TryPublishTriggeredDisplay(new TriggerDisplay(captured, generation, producer, capturedFrontEnds, capturedSubscriptionEpoch, trace))) break;
                 if (System.Threading.Interlocked.CompareExchange(ref _displayQueued, 1, 0) == 0)
                 {
                     Dispatcher.BeginInvoke(new Action(DisplayLatestTriggered));
@@ -9384,7 +9451,7 @@ namespace Enf.OcsFFT.App.Views
                 _lastDisplayedCapture = latest;
                 try
                 {
-                    DisplayTriggered(latest.Capture, true, latest.Producer, latest.FrontEnds, latest.SubscriptionEpoch);
+                    DisplayTriggered(latest.Capture, true, latest.Producer, latest.FrontEnds, latest.SubscriptionEpoch, latest.Trace);
                     RefreshHistoryList();
                 }
                 catch (Exception ex)
@@ -9519,7 +9586,8 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private void DisplayTriggered(TriggeredCaptureResult result, bool requireRunning, ScopeTapProducer producer,
-            ChannelFrontEndState[] capturedFrontEnds, long capturedSubscriptionEpoch)
+            ChannelFrontEndState[] capturedFrontEnds, long capturedSubscriptionEpoch,
+            Enf.OcsFFT.Core.Acquisition.ScopeDataTrace trace = null)
         {
             _lastWindowTicks = MonoClock.Ticks;   // R236: AUTO's watchdog — a real window arrived
             _singleArmDeadlineMs = 0L;   // R282m: the armed watchdog silences on the first capture
@@ -9574,6 +9642,15 @@ namespace Enf.OcsFFT.App.Views
             // The capture still owns its retained windows, meters and taps.
             if (!_displayHold) ApplyGraticule();
             int display = DisplayMode;
+            ScopeChart.SetScopeDataTrace(trace);
+            bool probeDisplay = trace != null && trace.ProbeDue(4);
+            if (probeDisplay)
+                try
+                {
+                    trace.ProbeContext(4, result.TriggerAbsoluteIndex, result.TriggerIndexInWindow);
+                    trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.TriggerDisplayMode, 0, 0, display);
+                }
+                catch (Exception) { trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ProbeError, 0, 4, 0); }
             if (display == 1 && !_displayHold) ScopeChart.SetAxisAutoRange(true, true);
 
             _deepWindowFullRate = false; // this capture, not the previous one, decides whether a full-rate window exists
@@ -9661,6 +9738,15 @@ namespace Enf.OcsFFT.App.Views
                 // display, and only the display is frozen.
                 bool showCh = !IsChartRenderMuted && (_chanVisible == null || _chanVisible[ch]) && !_displayHold;
                 double[] view = showCh ? Transform(ch, window) : null;
+                if (probeDisplay)
+                    try
+                    {
+                        trace.ProbeFrontEnd(ch, _chanCfg[ch]);
+                        trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.TriggerVisible, ch, 0, showCh ? 1 : 0);
+                        trace.ProbeArray(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.TriggerConditioned, ch, 0, window);
+                        trace.ProbeArray(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.TriggerView, ch, 0, view);
+                    }
+                    catch (Exception) { trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ProbeError, ch, 4, 1); }
                 if (showCh && display == 0)
                 {
                     int pre = result.Triggered ? result.TriggerIndexInWindow : 0;
@@ -9670,6 +9756,7 @@ namespace Enf.OcsFFT.App.Views
                         + _displayGroupCenterSeconds;   // the owning capture's group centre
                     ScopeChart.SetLineData(ch, view, _activeSampleRate, t0,
                         _profile.ScopeMaxPointsPerRender);
+                    if (probeDisplay) ScopeChart.ProbeStaticLine(trace, ch);
                 }
                 else if (display == 0 && !IsChartRenderMuted && !_displayHold)
                 {
@@ -10217,7 +10304,7 @@ namespace Enf.OcsFFT.App.Views
                     if (collector.Feed(index, sample))
                     {
                         PushSegmentHistory(collector, queues, pushed, generation, producer, segmentTriggerChannel, segmentTriggerType,
-                            planarReader != null ? (double?)segmentSampleRate : null);
+                            planarReader != null ? (double?)segmentSampleRate : null, trace);
                         pushed++;
                         if (trace != null) trace.Record(ScopeTraceSite.SegmentCaptured, pushed, index, generation);
                     }
@@ -10403,7 +10490,7 @@ namespace Enf.OcsFFT.App.Views
             while (pushed < collector.SegmentCount)
             {
                 PushSegmentHistory(collector, queues, pushed, generation, producer, segmentTriggerChannel, segmentTriggerType,
-                    planarReader != null ? (double?)segmentSampleRate : null);
+                    planarReader != null ? (double?)segmentSampleRate : null, trace);
                 pushed++;
             }
             if (trace != null) trace.Record(ScopeTraceSite.SegmentOutcome,
@@ -10424,7 +10511,7 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>Push one collected segment to history and display it.</summary>
         private void PushSegmentHistory(SegmentedCollector collector, Queue<double>[] queues,
             int segmentIndex, int generation, ScopeTapProducer producer, int triggerChannel, int triggerType,
-            double? capturedRawRate)
+            double? capturedRawRate, Enf.OcsFFT.Core.Acquisition.ScopeDataTrace trace)
         {
             AcquisitionSegment segment = collector.Segments()[segmentIndex];
             int channels = _sources.Length;
@@ -10448,8 +10535,15 @@ namespace Enf.OcsFFT.App.Views
                 if (tail.Length == segment.Samples.Length) windows[ch] = tail;
                 else if (tail.Length > 0) shortCompanions++;
             }
+            bool probeSegment = trace != null && trace.ProbeDue(3);
+            if (probeSegment)
+                try { trace.ProbeContext(3, -1, segmentIndex); trace.ProbePlanes(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.TriggerRaw, windows); }
+                catch (Exception) { trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ProbeError, 0, 3, 3); }
             long capturedSubscriptionEpoch;
             ChannelFrontEndState[] capturedFrontEnds = ApplyChannelFrontEnd(new TriggeredCaptureResult { Windows = windows }, 1, out capturedSubscriptionEpoch, capturedRawRate);   // couple before history shares the arrays
+            if (probeSegment)
+                try { trace.ProbePlanes(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.TriggerConditioned, windows); }
+                catch (Exception) { trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ProbeError, 0, 3, 4); }
             var dense = new List<double[]>();
             var map = new List<int>();
             for (int ch = 0; ch < channels; ch++)
@@ -10495,7 +10589,7 @@ namespace Enf.OcsFFT.App.Views
                 if (generation != _triggerGeneration) return; // a newer run owns the UI
                 try
                 {
-                    DisplayTriggered(captured, true, producer, capturedFrontEnds, capturedSubscriptionEpoch);
+                    DisplayTriggered(captured, true, producer, capturedFrontEnds, capturedSubscriptionEpoch, trace);
                     RefreshHistoryList();
                 }
                 catch (Exception ex)
@@ -12729,11 +12823,32 @@ namespace Enf.OcsFFT.App.Views
         private double _runRequestedHz;
         // Separate keys per worker: a slow retiree must not overwrite a new
         // worker's announcement cache, even if its thread failed to join.
+        private static Enf.OcsFFT.Core.Acquisition.IScopeDataTraceIngress AttachLegacyScopeIngress(
+            IAcquisitionDevice device, Enf.OcsFFT.Core.Acquisition.ScopeDataTrace trace, bool owns)
+        {
+            if (!owns) return null;
+            try
+            {
+                var ingress = device as Enf.OcsFFT.Core.Acquisition.IScopeDataTraceIngress;
+                if (ingress != null) ingress.AttachScopeDataTrace(trace);
+                return ingress;
+            }
+            catch (Exception) { return null; }
+        }
+
+        private static void DetachLegacyScopeIngress(Enf.OcsFFT.Core.Acquisition.IScopeDataTraceIngress ingress,
+            Enf.OcsFFT.Core.Acquisition.ScopeDataTrace trace)
+        {
+            try { if (ingress != null) ingress.DetachScopeDataTrace(trace); }
+            catch (Exception) { }
+        }
+
         private sealed class DrainTapContext
         {
             public readonly ScopeTapProducer Producer;
             public Enf.OcsFFT.Core.Acquisition.ScopeDataTrace Trace;
             public bool OwnsTrace;
+            public Enf.OcsFFT.Core.Acquisition.IScopeDataTraceIngress TraceIngress;
             public AcquireMode ProvAcq = (AcquireMode)(-1);
             public int ProvDecim = -1;
             public double ProvRate = -1.0;
@@ -14561,8 +14676,43 @@ namespace Enf.OcsFFT.App.Views
                         // not given a false front-end observation.
                         bool observeFrontEnd = ScopeTapHub.HasSubscribers;
                         long subEpoch = observeFrontEnd ? ScopeTapHub.MsoSubscriptionEpoch : -1L;
+                        var blockTrace = session.Trace;
+                        bool probeBlock = blockTrace != null && blockTrace.ProbeDue(2);
+                        if (probeBlock)
+                        {
+                            try
+                            {
+                                blockTrace.ProbeContext(2, block.StartG, block.Count);
+                                for (int p = 0; p < planes.Length; p++)
+                                {
+                                    int ch = session.GetScopeChannelForPlane(p);
+                                    blockTrace.ProbeFrontEnd(ch, _chanCfg[ch]);
+                                    blockTrace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.RollingMode, ch, 0, (int)geo.AcquireMode);
+                                    blockTrace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.RollingDecimation, ch, 0, geo.DecimFactor);
+                                    blockTrace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.RollingDepth, ch, 0, geo.AvgCount);
+                                    blockTrace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.RollingRate, ch, 0, geo.ActiveSampleRate);
+                                    blockTrace.ProbeArray(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.RollingInput, ch, block.StartG, block.Planes[p]);
+                                }
+                            }
+                            catch (Exception) { blockTrace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ProbeError, 0, 2, 0); }
+                        }
                         var values = tapContext.RollingProcessor.Process(block, geo.AcquireMode,
                             Math.Max(1, geo.DecimFactor), geo.AvgCount, geo.ActiveSampleRate, observeFrontEnd);
+                        if (probeBlock)
+                        {
+                            try
+                            {
+                                for (int p = 0; p < planes.Length; p++)
+                                {
+                                    int ch = session.GetScopeChannelForPlane(p);
+                                    blockTrace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.RollingSeam, ch, 0,
+                                        (values.SeamBefore ? 1 : 0) | (values.GapAfter ? 2 : 0) | (values.Estimated ? 4 : 0));
+                                    blockTrace.ProbeArray(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.RollingConditioned, ch, 0, values.ConditionedPlanes[p]);
+                                    blockTrace.ProbeArray(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.RollingAcquired, ch, 0, values.AcquiredPlanes[p]);
+                                }
+                            }
+                            catch (Exception) { blockTrace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ProbeError, 0, 2, 1); }
+                        }
                         if (session.Trace != null) session.Trace.Record(ScopeTraceSite.RollingProcessed,
                             block.StartG, block.Count, values.AcquiredPlanes.Length > 0 ? values.AcquiredPlanes[0].Length : 0);
                         double groupCentre = RollingGroupCentreSeconds(
@@ -15934,6 +16084,7 @@ namespace Enf.OcsFFT.App.Views
                     }
                     catch (Exception ex) { Log.Error("FastMetrics drain report failed.", ex); }
                 }
+                DetachLegacyScopeIngress(tapContext.TraceIngress, tapContext.Trace);
                 if (tapContext.OwnsTrace) tapContext.Trace.Dispose();
                 if (exitAnnounce != null) exitAnnounce.TrySetResult(true);
                 // the retiree is gone — a queued successor (or nothing) owns
@@ -16039,12 +16190,14 @@ namespace Enf.OcsFFT.App.Views
                 Enf.OcsFFT.Core.Acquisition.ScopeDataTrace.TryCreateFromEnvironment(
                     _runDevice as Enf.OcsFFT.Core.Acquisition.IScopeDataTraceSource);
             tapContext.OwnsTrace = traceSession == null && tapContext.Trace != null;
+            tapContext.TraceIngress = AttachLegacyScopeIngress(_runDevice, tapContext.Trace, tapContext.OwnsTrace);
+            ScopeChart.SetScopeDataTrace(tapContext.Trace);
             if (tapContext.Trace != null)
                 Log.Info("SCOPE_TRACE drain_start id=" + tapContext.Trace.Id.ToString(CultureInfo.InvariantCulture)
                     + " generation=" + gen.ToString(CultureInfo.InvariantCulture)
                     + " owner=" + (tapContext.OwnsTrace ? "legacy_worker" : "planar_session"));
             try { t.Start(); }
-            catch { if (tapContext.OwnsTrace) tapContext.Trace.Dispose(); throw; }
+            catch { DetachLegacyScopeIngress(tapContext.TraceIngress, tapContext.Trace); if (tapContext.OwnsTrace) tapContext.Trace.Dispose(); throw; }
         }
 
         /// <summary>R282at A5: the structural snapshot's publish — the
@@ -16913,6 +17066,20 @@ namespace Enf.OcsFFT.App.Views
                     tapContext.Trace.Record(ScopeTraceSite.LegacySeam, ch, haveWireStart ? wireStart : -1L,
                         (rawSeamBefore ? 1 : 0) | (holeCapped ? 2 : 0));
             }
+            bool probeLegacy = tapContext.Trace != null && tapContext.Trace.ProbeDue(5, ch);
+            if (probeLegacy)
+            {
+                try
+                {
+                    tapContext.Trace.ProbeContext(5, haveWireStart ? wireStart : -1, generated, ch);
+                    tapContext.Trace.ProbeFrontEnd(ch, _chanCfg[ch]);
+                    tapContext.Trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.RollingMode, ch, 0, (int)geo.AcquireMode);
+                    tapContext.Trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.RollingDecimation, ch, 0, geo.DecimFactor);
+                    tapContext.Trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.RollingDepth, ch, 0, geo.AvgCount);
+                    tapContext.Trace.ProbeArray(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.LegacyInput, ch, 0, chunk);
+                }
+                catch (Exception) { tapContext.Trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ProbeError, ch, 5, 0); }
+            }
             if (rawSeamBefore)
             {
                 // Stateful acquire modes cannot carry a time-domain EMA,
@@ -16955,6 +17122,9 @@ namespace Enf.OcsFFT.App.Views
             long frontEndRevision = observeTapFrontEnd ? _chanCfg[ch].BeginFrontEndObservation() : 1L;
             if (profileChunk) drainProfile.Mark(0);
             chunk = _chanCfg[ch].Process(chunk);
+            if (probeLegacy)
+                try { tapContext.Trace.ProbeArray(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.LegacyConditioned, ch, 0, chunk); }
+                catch (Exception) { tapContext.Trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ProbeError, ch, 5, 1); }
             if (profileChunk) drainProfile.Mark(1);
             // Analysis-grade scope input, after coupling and quantity conversion, before
             // acquisition-mode reshaping. Never Ethernet payload or chart min/max buckets.
@@ -17036,6 +17206,9 @@ namespace Enf.OcsFFT.App.Views
             // S10-01: no early return here either — a mode-emptied slice
             // (peak/high-res on a single raw sample) is continuous work
             // too; the anchor below advances, then the ONE return fires.
+            if (probeLegacy)
+                try { tapContext.Trace.ProbeArray(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.LegacyAcquired, ch, 0, chunk); }
+                catch (Exception) { tapContext.Trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ProbeError, ch, 5, 2); }
             return PublishProcessedAcquisition(ch, chunk, generated, wireStart, haveWireStart, rawSeamBefore,
                 rate, groupCentreR634, di, geo, frontEndHadSamples, observedFrontEnd, tapSubscriptionEpoch,
                 tapContext, drainProfile, profileChunk);
@@ -17720,6 +17893,22 @@ namespace Enf.OcsFFT.App.Views
                                 builder.FirstIndex, builder.EndIndexExclusive, builder.Count);
                         session.Trace.Record(ScopeTraceSite.DisplayConfig, (long)modeNow, decimNow, sincNow);
                     }
+                    if (session.Trace != null && session.Trace.ProbeDue(14))
+                    {
+                        try
+                        {
+                            session.Trace.ProbeContext(14, builder.FirstIndex, builder.Count);
+                            for (int p = 0; p < planeCount; p++)
+                            {
+                                int ch = slot.Lines[p];
+                                session.Trace.ProbeFrontEnd(ch, _chanCfg[ch]);
+                                session.Trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.DisplayMapSlope, ch, 0, composed[p].Slope);
+                                session.Trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.DisplayMapIntercept, ch, 0, composed[p].Intercept);
+                                session.Trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.DisplaySinc, ch, 0, sincNow);
+                            }
+                        }
+                        catch (Exception) { session.Trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ProbeError, 0, 14, 0); }
+                    }
                     var snapshot = builder.Snapshot;
                     if (snapshot.TimeAxis == null || !snapshot.TimeAxis.IsSeeded) continue;
                     if (Math.Abs(snapshot.SampleRateHz - rawExpectedRate) > Math.Max(1e-6, rawExpectedRate * 1e-6)) continue;
@@ -18033,7 +18222,7 @@ namespace Enf.OcsFFT.App.Views
                     int[] useLines = _planarDirectLines ?? slot.Lines;
                     if (!ScopeChart.TryApplyDirectPlanarStandaloneFrame(
                         slot.Builder, useLines, useVdiv, usePos, visibleMask,
-                        slot.Left, slot.Right, slot.LiveEdgeSec, slot.OldestSec, slot.RetainedSpanSec))
+                        slot.Left, slot.Right, slot.LiveEdgeSec, slot.OldestSec, slot.RetainedSpanSec, session.Trace))
                         return NotePlanarDirectBlock(session, "chart rejected frame");
                     if (slot.HasOverview && ovVisible)
                         ScopeChart.TryApplyDirectPlanarStandaloneOverview(slot.Builder, useLines, useVdiv, usePos, visibleMask);
@@ -23989,6 +24178,17 @@ namespace Enf.OcsFFT.App.Views
             _xyCensusWindow = xyWindow;
             _xyCensusGuard = directXy ? 512 : ScopeChart.LastXyGuardBits;
             _xyCensusN = drew ? xyCount : 0;
+            var xyTrace = ScopeChart.CurrentScopeDataTrace;
+            if (xyTrace != null && xyTrace.ProbeDue(15))
+                try
+                {
+                    xyTrace.ProbeContext(15, -1, drew ? xyCount : 0);
+                    xyTrace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.XySelectedX, 0, 0, xch);
+                    xyTrace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.XySelectedY, 0, 0, ych);
+                    xyTrace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.XyRoute, 0, 0, !drew ? 0 : directXy ? (isApproximateXy ? 2 : 1) : 3);
+                    xyTrace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.XyGuard, 0, 0, _xyCensusGuard);
+                }
+                catch (Exception) { xyTrace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ProbeError, 0, 15, 0); }
             if (!drew)
             {
                 // A vanished/incoherent pair is not the last valid frame.
@@ -24159,6 +24359,20 @@ namespace Enf.OcsFFT.App.Views
                             plane, ref _planarPersistCursorsG[ch], _planarPersistRawScratch, readLimit,
                             out wireStart, out gapRaw, out gapEvents, out overflowed,
                             out holeCapped, out rateCapped, out rawRate, out estimated, out pubG, out bufRem);
+                        var persistTrace = pSession.Trace;
+                        bool probePersist = persistTrace != null && got > 0 && persistTrace.ProbeDue(12, ch);
+                        if (probePersist)
+                            try
+                            {
+                                persistTrace.ProbeContext(12, wireStart, got, ch);
+                                persistTrace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.PersistenceMeta, ch, 0,
+                                    (overflowed ? 1 : 0) | (holeCapped ? 2 : 0) | (rateCapped ? 4 : 0) | (estimated ? 8 : 0));
+                                persistTrace.ProbeFrontEnd(ch, _chanCfg[ch]);
+                                persistTrace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.RollingMode, ch, 0, (int)pAcq);
+                                persistTrace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.RollingDecimation, ch, 0, pDecim);
+                                persistTrace.ProbeSpan(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.PersistenceInput, ch, wireStart, _planarPersistRawScratch, got);
+                            }
+                            catch (Exception) { persistTrace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ProbeError, ch, 12, 0); }
                         if (gapRaw > 0 || overflowed)
                         {
                             bool oldWindowsRemain;
@@ -24216,6 +24430,9 @@ namespace Enf.OcsFFT.App.Views
                         Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.ReadConditionedWindow(
                             pSession.Store, plane, wireStart, usable, condMap,
                             _chanCfg[ch].BwLimit, rawRate, _planarPersistRawScratch, 0);
+                        if (probePersist)
+                            try { persistTrace.ProbeSpan(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.PersistenceConditioned, ch, wireStart, _planarPersistRawScratch, usable); }
+                            catch (Exception) { persistTrace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ProbeError, ch, 12, 1); }
                         int feLen = usable;
                         double[] procSrc;
                         int procLen;
@@ -24231,6 +24448,9 @@ namespace Enf.OcsFFT.App.Views
                             procSrc = _planarPersistRawScratch;
                             procLen = feLen;
                         }
+                        if (probePersist)
+                            try { persistTrace.ProbeSpan(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.PersistenceOutput, ch, 0, procSrc, procLen); }
+                            catch (Exception) { persistTrace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ProbeError, ch, 12, 2); }
                         if (procLen > 0)
                         {
                             // procSrc is UI-owned scratch and AddRange copies
@@ -24240,6 +24460,9 @@ namespace Enf.OcsFFT.App.Views
                                 double dv = (procSrc[i] - pos) / vd;
                                 procSrc[i] = double.IsNaN(dv) || double.IsInfinity(dv) ? double.NaN : dv;
                             }
+                            if (probePersist)
+                                try { persistTrace.ProbeSpan(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.PersistenceDisplay, ch, 0, procSrc, procLen); }
+                                catch (Exception) { persistTrace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ProbeError, ch, 12, 3); }
                             AppendPersistCarry(ch, procSrc, procLen);
                             fedOut += procLen;
                         }
@@ -24270,6 +24493,14 @@ namespace Enf.OcsFFT.App.Views
                         }
                     }
                     if (!copied) break;
+                    var paintTrace = ScopeChart.CurrentScopeDataTrace;
+                    if (paintTrace != null && paintTrace.ProbeDue(13, ch))
+                        try
+                        {
+                            paintTrace.ProbeContext(13, -1, _displayWindowSamples, ch);
+                            paintTrace.ProbeSpan(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.PersistencePainted, ch, 0, _persistWindowScratch, _displayWindowSamples);
+                        }
+                        catch (Exception) { paintTrace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ProbeError, ch, 13, 0); }
                     map.AddWindow(_persistWindowScratch);
                     drained++;
                     painted += _displayWindowSamples;

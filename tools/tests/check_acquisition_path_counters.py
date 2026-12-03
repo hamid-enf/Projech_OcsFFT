@@ -208,8 +208,9 @@ print('PASS AUTO uses contiguous planar blocks and marks known discontinuities; 
 
 handoff = scope.split('private void FinishAutoSweepHandoff(', 1)[1].split('internal static bool ShouldStopPlanarAutoFailure', 1)[0]
 assert handoff.count('RequireHealthyPlanarTriggerIngress(sweepSession);') == 2
-assert handoff.index('RequireHealthyPlanarTriggerIngress(sweepSession);') < handoff.index('AutoSweep(sweepSession != null ? sweepSession.Trace : null);')
-assert handoff.index('RequireHealthyPlanarTriggerIngress(sweepSession);', handoff.index('AutoSweep(sweepSession != null ? sweepSession.Trace : null);')) > handoff.index('AutoSweep(sweepSession != null ? sweepSession.Trace : null);')
+assert 'var sweepTrace = sweepSession != null ? sweepSession.Trace : null;' in handoff
+assert handoff.index('RequireHealthyPlanarTriggerIngress(sweepSession);') < handoff.index('AutoSweep(sweepTrace);')
+assert handoff.index('RequireHealthyPlanarTriggerIngress(sweepSession);', handoff.index('AutoSweep(sweepTrace);')) > handoff.index('AutoSweep(sweepTrace);')
 assert 'ShouldStopPlanarAutoFailure(_running, myGeneration, _triggerGeneration,' in handoff
 assert 'Stop("AUTO planar acquisition stopped: "' in handoff
 print('PASS AUTO planar sweep failure stops matching session instead of repeated retry (static wiring only)')

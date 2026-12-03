@@ -13,6 +13,13 @@ namespace Enf.OcsFFT.Core.Acquisition
         void SampleScopeDataTrace(ScopeDataTrace trace);
     }
 
+    /// <summary>Optional attachment for bounded ingress checkpoints.</summary>
+    public interface IScopeDataTraceIngress
+    {
+        void AttachScopeDataTrace(ScopeDataTrace trace);
+        void DetachScopeDataTrace(ScopeDataTrace trace);
+    }
+
     // Values and their units are documented in docs/SCOPE_DATA_TRACE_FA.md.
     // Append sites; do not change existing site meanings without a version bump.
     public enum ScopeDataTraceSite
@@ -40,12 +47,33 @@ namespace Enf.OcsFFT.Core.Acquisition
         SegmentConfig, SegmentCaptured, SegmentOutcome, AutoSweepPath,
         DeviceReplay, DeviceReplayQueue, DeviceReplayGateBusy,
         DisplayAppliedRange,
+        ProbeContext, ProbeValue,
         Count
     }
 
+    // Numeric values are append-only; see the trace guide for stage and index domains.
+    public enum ScopeTraceValueStage
+    {
+        IngressCode = 1, StoredCode, HardwareVolts, MapSlope, MapIntercept,
+        RollingInput, RollingConditioned, RollingAcquired,
+        LegacyInput, LegacyAcquired, TriggerRaw, TriggerDecimated, TriggerConditioned,
+        TriggerView, DisplayPoint, DisplayTime, DisplayBucketMin, DisplayBucketMax,
+        DisplayBucketFlags, ChartValue, DisplayVdiv, DisplayPosition,
+        StoredReadOk, FrameRate, FrameFormat, FrameEstimated, MapFlags, ProbeError, ChartReadOk,
+        DatagramSid, DatagramReplay, DatagramAccepted, DatagramFrameSeq, DatagramFrameCount, DecodedCode, DecodedSum, DecodedFormat, DisplayRoute, DisplayMode,
+        ChartMin, ChartMax, ChartFlags, ChartTime, DisplayCount, DisplayLeft, DisplayRight,
+        RollingMode, RollingDecimation, RollingDepth, RollingRate, RollingSeam,
+        LegacyConditioned, TriggerDecimation, TriggerIndex, TriggerVisible, TriggerDisplayMode,
+        ChartBitmap, ChartRebuilt, ChartRenderMs, ChartLineMask, TriggerTimeOrigin, TriggerRate,
+        AutoInput, AutoConditioned, AutoAcquired, AutoView, XyX, XyY,
+        PersistenceInput, PersistenceConditioned, PersistenceOutput, PersistenceDisplay, PersistencePainted, PersistenceMeta,
+        FrontEndCoupling, FrontEndBandwidth, FrontEndProbe, FrontEndScale, FrontEndOffset, FrontEndInvert,
+        DisplayMapSlope, DisplayMapIntercept, DisplaySinc, XySelectedX, XySelectedY, XyRoute, XyGuard
+    }
+
     /// <summary>
-    /// Opt-in, per-session bounded diagnostic counters. No samples or strings
-    /// are retained by the hot-path recorder. The snapshots are intentionally
+    /// Configurable per-session bounded diagnostic counters and sampled numeric
+    /// checkpoints. Neither strings nor complete waveforms are retained. The snapshots are intentionally
     /// non-transactional: a, b, c, count and timestamps may reflect concurrent
     /// records. This must not be used to make acquisition decisions.
     /// </summary>
@@ -53,6 +81,10 @@ namespace Enf.OcsFFT.Core.Acquisition
     {
         public const string EnvironmentVariable = "OCSFFT_SCOPE_TRACE";
         private static long _nextId;
+        // Application opts in after logger initialization; libraries and tests
+        // remain opt-in. OCSFFT_SCOPE_TRACE=0 always explicitly disables it.
+        public static bool EnabledByDefault { get; set; }
+        private readonly long[] _probeLastTicks = new long[256];
         private readonly long[] _counts = new long[(int)ScopeDataTraceSite.Count];
         private readonly long[] _a = new long[(int)ScopeDataTraceSite.Count];
         private readonly long[] _b = new long[(int)ScopeDataTraceSite.Count];
@@ -65,7 +97,7 @@ namespace Enf.OcsFFT.Core.Acquisition
         private int _writing;
         private int _closed;
         private long _skippedReports;
-        private const int EventCapacity = 256;
+        public const int EventCapacity = 1024;
         private struct TraceEvent
         {
             public long Ticks, A, B, C, Sequence;
@@ -78,13 +110,23 @@ namespace Enf.OcsFFT.Core.Acquisition
 
         private ScopeDataTrace() { }
 
+        public static bool IsEnabled
+        {
+            get
+            {
+                string setting = Environment.GetEnvironmentVariable(EnvironmentVariable);
+                if (string.Equals(setting, "0", StringComparison.Ordinal)) return false;
+                return string.Equals(setting, "1", StringComparison.Ordinal) || EnabledByDefault;
+            }
+        }
+
         /// <summary>Environment is read once per session. A diagnostics failure
         /// cannot reject or alter an acquisition.</summary>
         public static ScopeDataTrace TryCreateFromEnvironment(IScopeDataTraceSource source)
         {
             try
             {
-                if (!string.Equals(Environment.GetEnvironmentVariable(EnvironmentVariable), "1", StringComparison.Ordinal)) return null;
+                if (!IsEnabled) return null;
                 var trace = new ScopeDataTrace();
                 trace._source = source;
                 trace._timer = new Timer(trace.OnTimer, null, 0, 1000);
@@ -110,10 +152,79 @@ namespace Enf.OcsFFT.Core.Acquisition
             if (IsEventSite(site)) RecordEvent(i, now, a, b, c);
         }
 
+        /// <summary>One bounded checkpoint per group/lane per second. A lane
+        /// is per channel for independent legacy streams, zero for lockstep
+        /// batches. A missed event is counted, never waits for disk or a lock.</summary>
+        public bool ProbeDue(int group, int lane = 0)
+        {
+            if ((uint)group >= 16 || (uint)lane >= 16 || Volatile.Read(ref _closed) != 0) return false;
+            int i = group * 16 + lane;
+            long now = Stopwatch.GetTimestamp();
+            long last = Interlocked.Read(ref _probeLastTicks[i]);
+            if (last != 0 && now - last < Stopwatch.Frequency) return false;
+            return Interlocked.CompareExchange(ref _probeLastTicks[i], now, last) == last;
+        }
+
+        public void ProbeContext(int group, long anchor, long count, int lane = 0)
+        {
+            Record(ScopeDataTraceSite.ProbeContext, group | (lane << 8), anchor, count);
+        }
+
+        // channel is a zero-based scope channel, index is documented per stage.
+        public void ProbeValue(ScopeTraceValueStage stage, int channel, long index, double value)
+        {
+            if ((uint)channel > 255) return;
+            Record(ScopeDataTraceSite.ProbeValue, ((long)stage << 8) | (uint)channel,
+                index, BitConverter.DoubleToInt64Bits(value));
+        }
+
+        public void ProbeArray(ScopeTraceValueStage stage, int channel, long anchor, double[] values)
+        {
+            ProbeValue(stage, channel, -1, values == null ? -1 : values.Length);
+            if (values == null || values.Length == 0) return;
+            int last = values.Length - 1, middle = last / 2;
+            ProbeValue(stage, channel, anchor, values[0]);
+            if (middle > 0) ProbeValue(stage, channel, anchor + middle, values[middle]);
+            if (last > middle) ProbeValue(stage, channel, anchor + last, values[last]);
+        }
+
+        public void ProbeSpan(ScopeTraceValueStage stage, int channel, long anchor, double[] values, int count)
+        {
+            ProbeValue(stage, channel, -1, values == null || count < 0 || count > values.Length ? -1 : count);
+            if (values == null || count <= 0 || count > values.Length) return;
+            int last = count - 1, middle = last / 2;
+            ProbeValue(stage, channel, anchor, values[0]);
+            if (middle > 0) ProbeValue(stage, channel, anchor + middle, values[middle]);
+            if (last > middle) ProbeValue(stage, channel, anchor + last, values[last]);
+        }
+
+        /// <summary>Non-atomic observation of the configured front-end fields,
+        /// not proof the configuration stayed stable throughout processing.</summary>
+        public void ProbeFrontEnd(int channel, Enf.OcsFFT.Core.Signals.ScopeChannel settings)
+        {
+            if (settings == null) return;
+            ProbeValue(ScopeTraceValueStage.FrontEndCoupling, channel, 0, (int)settings.Coupling);
+            ProbeValue(ScopeTraceValueStage.FrontEndBandwidth, channel, 0, settings.BwLimit ? 1 : 0);
+            ProbeValue(ScopeTraceValueStage.FrontEndProbe, channel, 0, settings.Probe);
+            ProbeValue(ScopeTraceValueStage.FrontEndScale, channel, 0, settings.Scale);
+            ProbeValue(ScopeTraceValueStage.FrontEndOffset, channel, 0, settings.Offset);
+            ProbeValue(ScopeTraceValueStage.FrontEndInvert, channel, 0, settings.Invert ? 1 : 0);
+        }
+
+        // The caller supplies channel order; indices here are local array
+        // offsets unless an explicit raw-grid anchor is supplied.
+        public void ProbePlanes(ScopeTraceValueStage stage, double[][] planes, long anchor = 0)
+        {
+            if (planes == null) return;
+            for (int ch = 0; ch < planes.Length && ch < 16; ch++)
+                ProbeArray(stage, ch, anchor, planes[ch]);
+        }
+
         private static bool IsEventSite(ScopeDataTraceSite site)
         {
             switch (site)
             {
+                case ScopeDataTraceSite.ProbeContext: case ScopeDataTraceSite.ProbeValue:
                 case ScopeDataTraceSite.GapObserved:
                 case ScopeDataTraceSite.RejectIds: case ScopeDataTraceSite.RejectClock:
                 case ScopeDataTraceSite.RejectOrder: case ScopeDataTraceSite.RejectStoreFault:
@@ -173,6 +284,16 @@ namespace Enf.OcsFFT.Core.Acquisition
             for (int i = 0; i < batch.Length; i++)
             {
                 TraceEvent e = batch[i];
+                if (e.Site == (int)ScopeDataTraceSite.ProbeValue)
+                {
+                    text.Append(" probe=").Append(e.Sequence.ToString(ci)).Append(',')
+                        .Append(ToMs(e.Ticks - _created).ToString(ci)).Append(',')
+                        .Append(e.Thread.ToString(ci)).Append(',')
+                        .Append(((ScopeTraceValueStage)(e.A >> 8)).ToString()).Append(',')
+                        .Append((e.A & 255).ToString(ci)).Append(',').Append(e.B.ToString(ci))
+                        .Append(',').Append(BitConverter.Int64BitsToDouble(e.C).ToString("R", ci));
+                    continue;
+                }
                 text.Append(" event=").Append(e.Sequence.ToString(ci)).Append(',')
                     .Append(ToMs(e.Ticks - _created).ToString(ci)).Append(',')
                     .Append(((ScopeDataTraceSite)e.Site).ToString()).Append(',')
@@ -193,7 +314,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             text.Append(" skipped_reports=").Append(Interlocked.Read(ref _skippedReports).ToString(ci));
             text.Append(" event_overwritten=").Append(Interlocked.Read(ref _eventOverwritten).ToString(ci));
             text.Append(" event_contended=").Append(Interlocked.Read(ref _eventContended).ToString(ci));
-            text.Append(" snapshot=non_atomic");
+            text.Append(" snapshot=non_atomic probe_schema=1 probe_interval_ms=1000 event_capacity=1024");
             for (int i = 0; i < (int)ScopeDataTraceSite.Count; i++)
             {
                 long count = Interlocked.Read(ref _counts[i]);

@@ -1129,6 +1129,23 @@ namespace Enf.OcsFFT.App.Controls
             InvalidateTraces();
         }
 
+        /// <summary>Sample the chart's installed static geometry, including its
+        /// actual skew-adjusted time axis. This is not a pixel/compositor claim.</summary>
+        public void ProbeStaticLine(Enf.OcsFFT.Core.Acquisition.ScopeDataTrace trace, int line)
+        {
+            if (trace == null) return;
+            try
+            {
+                CheckLine(line);
+                var lr = _renderLines[line];
+                if (lr.Kind != LineKind.UniformStatic || lr.StaticY == null) return;
+                trace.ProbeArray(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ChartValue, line, 0, lr.StaticY);
+                trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.TriggerTimeOrigin, line, 0, lr.StaticX0);
+                trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.TriggerRate, line, 0, 1.0 / lr.StaticDx);
+            }
+            catch (Exception) { trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ProbeError, line, 4, 2); }
+        }
+
         public int SetCaptureTraceData(int line, double[] samples, double sampleRateHz,
             double t0Seconds, int maxBuckets, int[] seams)
         {
@@ -1218,6 +1235,21 @@ namespace Enf.OcsFFT.App.Controls
             UpdateBoundsForParametric(line, lr.ParamX, lr.ParamY, count);
             if ((_autoRangeX || _autoRangeY) && !(AutoStickyZoom && _userZoomed)) FitDataBounds(_autoRangeX, _autoRangeY);
             InvalidateTraces();
+            var trace = Volatile.Read(ref _scopeDataTrace);
+            if (trace != null && trace.ProbeDue(11))
+                try
+                {
+                    trace.ProbeContext(11, -1, count);
+                    int last = count - 1;
+                    for (int k = 0; k < 3 && last >= 0; k++)
+                    {
+                        int n = k == 0 ? 0 : k == 1 ? last / 2 : last;
+                        if (k == 1 && n == 0 || k == 2 && n == last / 2) continue;
+                        trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.XyX, line, n, lr.ParamX[n]);
+                        trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.XyY, line, n, lr.ParamY[n]);
+                    }
+                }
+                catch (Exception) { trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ProbeError, line, 11, 0); }
         }
 
         /// <summary>Clear only a previously drawn X-Y curve, retaining its
@@ -2099,7 +2131,8 @@ namespace Enf.OcsFFT.App.Controls
             double right,
             double directLatestX,
             double directOldestX,
-            double directRetainedSpanSec)
+            double directRetainedSpanSec,
+            Enf.OcsFFT.Core.Acquisition.ScopeDataTrace trace = null)
         {
             if (frame == null || scopeLinesByPlane == null || voltsPerDivision == null
                 || verticalPosition == null || voltsPerDivision.Length != scopeLinesByPlane.Length
@@ -2223,7 +2256,59 @@ namespace Enf.OcsFFT.App.Controls
             _lastPassAnchorSpreadSeconds = 0.0;
             _streamPassEverRan = true;
             InvalidateTraces();
+            SetScopeDataTrace(trace);
+            if (trace != null && trace.ProbeDue(1))
+                ProbeDirectPlanarFrame(trace, frame, scopeLinesByPlane, voltsPerDivision, verticalPosition, visibleMask, left, right);
             return true;
+        }
+
+        // Read back the chart's own copied geometry, not an assumed transform.
+        // These records say data was installed, not that WPF presented pixels.
+        private void ProbeDirectPlanarFrame(Enf.OcsFFT.Core.Acquisition.ScopeDataTrace trace,
+            Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder frame, int[] lines,
+            double[] vdiv, double[] position, int visibleMask, double left, double right)
+        {
+            try
+            {
+                trace.ProbeContext(1, frame.FirstIndex, frame.Count);
+                bool points = frame.Mode == Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.FrameMode.Points;
+                for (int p = 0; p < lines.Length; p++)
+                {
+                    int ch = lines[p];
+                    if ((visibleMask & (1 << ch)) == 0) continue;
+                    var lr = _renderLines[ch];
+                    trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.DisplayRoute, ch, 0, (int)frame.LastBuildRoute);
+                    trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.DisplayMode, ch, 0, (int)frame.Mode);
+                    trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.DisplayCount, ch, 0, lr.BucketCount);
+                    trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.DisplayVdiv, ch, 0, vdiv[p]);
+                    trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.DisplayPosition, ch, 0, position[p]);
+                    trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.DisplayLeft, ch, 0, left);
+                    trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.DisplayRight, ch, 0, right);
+                    int last = lr.BucketCount - 1;
+                    for (int k = 0; k < 3 && last >= 0; k++)
+                    {
+                        int n = k == 0 ? 0 : k == 1 ? last / 2 : last;
+                        if (k == 1 && n == 0 || k == 2 && n == last / 2) continue;
+                        double time = points ? (frame.HasPerChannelPoints ? frame.ChannelPointTimes[p][n] : frame.Times[n] + frame.LineSkews[p]) : frame.BucketX[p][n];
+                        trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.DisplayTime, ch, n, time);
+                        if (points)
+                            trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.DisplayPoint, ch, n, frame.Values[p][n]);
+                        else
+                        {
+                            trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.DisplayBucketMin, ch, n, frame.BucketMin[p][n]);
+                            trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.DisplayBucketMax, ch, n, frame.BucketMax[p][n]);
+                            trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.DisplayBucketFlags, ch, n,
+                                (frame.BucketHas[p][n] ? 1 : 0) | (frame.BucketGap[p][n] ? 2 : 0));
+                        }
+                        trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ChartTime, ch, n, lr.BucketX[n]);
+                        trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ChartMin, ch, n, lr.BucketMin[n]);
+                        trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ChartMax, ch, n, lr.BucketMax[n]);
+                        trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ChartFlags, ch, n,
+                            (lr.BucketHas[n] ? 1 : 0) | (lr.BucketGap[n] ? 2 : 0));
+                    }
+                }
+            }
+            catch (Exception) { trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ProbeError, 0, 1, 0); }
         }
 
         /// <summary>M5 standalone direct overview install: copies folded
@@ -2621,6 +2706,29 @@ namespace Enf.OcsFFT.App.Controls
                 _lastDrawnCoverage[line] = maxBuckets > 0 ? (double)filledBuckets / maxBuckets : 0.0;
             }
             InvalidateTraces();
+            var trace = Volatile.Read(ref _scopeDataTrace);
+            if (trace != null && line < 16 && trace.ProbeDue(9, line))
+            {
+                try
+                {
+                    trace.ProbeContext(9, -1, outCount, line);
+                    trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.DisplayLeft, line, 0, bucketLeftX);
+                    trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.DisplayRight, line, 0, bucketRightX);
+                    trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.DisplayMode, line, 0, continuousPoints ? 1 : 2);
+                    int last = outCount - 1;
+                    for (int k = 0; k < 3 && last >= 0; k++)
+                    {
+                        int n = k == 0 ? 0 : k == 1 ? last / 2 : last;
+                        if (k == 1 && n == 0 || k == 2 && n == last / 2) continue;
+                        trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ChartTime, line, n, lr.BucketX[n]);
+                        trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ChartMin, line, n, lr.BucketMin[n]);
+                        trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ChartMax, line, n, lr.BucketMax[n]);
+                        trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ChartFlags, line, n,
+                            (lr.BucketHas[n] ? 1 : 0) | (lr.BucketGap[n] ? 2 : 0));
+                    }
+                }
+                catch (Exception) { trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ProbeError, line, 9, 0); }
+            }
         }
 
         public void EndStreamRenderPass()
@@ -3471,6 +3579,13 @@ namespace Enf.OcsFFT.App.Controls
             return dg;
         }
 
+        private Enf.OcsFFT.Core.Acquisition.ScopeDataTrace _scopeDataTrace;
+        public void SetScopeDataTrace(Enf.OcsFFT.Core.Acquisition.ScopeDataTrace trace)
+        {
+            Volatile.Write(ref _scopeDataTrace, trace);
+        }
+        public Enf.OcsFFT.Core.Acquisition.ScopeDataTrace CurrentScopeDataTrace { get { return Volatile.Read(ref _scopeDataTrace); } }
+
         private void RenderPlot(DrawingContext dc, double width, double height)
         {
             long t0 = Stopwatch.GetTimestamp();
@@ -3518,6 +3633,22 @@ namespace Enf.OcsFFT.App.Controls
             Volatile.Write(ref _lastRenderOverlayMs, overlayMs);
             Volatile.Write(ref _lastRenderTotalMs, totalMs);
 
+            var trace = Volatile.Read(ref _scopeDataTrace);
+            if (trace != null && trace.ProbeDue(8))
+            {
+                try
+                {
+                    int lineMask = 0;
+                    for (int line = 0; line < LineCount; line++)
+                        if (_renderLines[line].Visible && _renderLines[line].Kind != LineKind.None) lineMask |= 1 << line;
+                    trace.ProbeContext(8, (long)width, (long)height);
+                    trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ChartBitmap, 0, 0, _traceBitmap != null ? 1 : 0);
+                    trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ChartRebuilt, 0, 0, needRebuild ? 1 : 0);
+                    trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ChartLineMask, 0, 0, lineMask);
+                    trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ChartRenderMs, 0, 0, totalMs);
+                }
+                catch (Exception) { trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ProbeError, 0, 8, 0); }
+            }
             Interlocked.Increment(ref _renderCount);
             _drawSumMs += totalMs;
             _drawSamples++;
