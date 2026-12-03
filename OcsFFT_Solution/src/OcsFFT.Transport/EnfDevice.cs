@@ -3319,7 +3319,9 @@ namespace Enf.OcsFFT.Transport
                         "DIAGNOSTIC_CAPS", "ADC_TC_COVERED", "ADC_TC_EXTRA", "ADC_TIME_EXTRA",
                         "REPLAY_UNAVAILABLE", "REPLAY_SID", "REPLAY_EMPTY", "REPLAY_SLOT_MISMATCH",
                         "ADC_FREEZE_OFFSET_CH1", "ADC_FREEZE_OFFSET_CH2", "ADC_FREEZE_OFFSET_CH3",
-                        "ADC_TC_AT_FREEZE_CH1", "ADC_TC_AT_FREEZE_CH2", "ADC_TC_AT_FREEZE_CH3", "REPLAY_CAPACITY"
+                        "ADC_TC_AT_FREEZE_CH1", "ADC_TC_AT_FREEZE_CH2", "ADC_TC_AT_FREEZE_CH3", "REPLAY_CAPACITY",
+                        "ADC_TIME_EXTRA_CH1_MS", "ADC_TIME_EXTRA_CH2_MS", "ADC_TIME_EXTRA_CH3_MS",
+                        "DAC_UNDERRUN_CH1_MS", "DAC_UNDERRUN_CH2_MS"
                     };
                     Enf.OcsFFT.Core.Log.Info("ENF DWT PROFILE BEGIN; cycles_per_us="
                         + cyclesPerUs.ToString(System.Globalization.CultureInfo.InvariantCulture)
@@ -3345,6 +3347,16 @@ namespace Enf.OcsFFT.Transport
                                 + "; min_grid=" + minCycles.ToString(System.Globalization.CultureInfo.InvariantCulture)
                                 + "; mean_grid=" + meanCycles.ToString(System.Globalization.CultureInfo.InvariantCulture)
                                 + "; max_grid=" + maxCycles.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                                + (maxCycles == uint.MaxValue ? "+(saturated)" : "")
+                                + "; flags=" + flags.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                            continue;
+                        }
+                        if (site >= 48 && site <= 52)
+                        {
+                            Enf.OcsFFT.Core.Log.Info("ENF PROFILE " + name
+                                + "; observations=" + count.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                                + "; min_elapsed_ms=" + minCycles.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                                + "; max_elapsed_ms=" + maxCycles.ToString(System.Globalization.CultureInfo.InvariantCulture)
                                 + (maxCycles == uint.MaxValue ? "+(saturated)" : "")
                                 + "; flags=" + flags.ToString(System.Globalization.CultureInfo.InvariantCulture));
                             continue;

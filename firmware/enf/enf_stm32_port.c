@@ -213,6 +213,19 @@ static uint8_t awg_on[2];
 static uint32_t awg_fs_hz[2];
 static uint32_t dac_rearm_failures[2];
 static uint32_t dac_underruns[2];
+#if !defined(ENF_PROF_DISABLE)
+/* Diagnostic epoch only. Unset for independent ADC timers and failed arms. */
+static uint64_t adc_profile_epoch_us;
+static uint8_t adc_profile_epoch_valid;
+static void adc_profile_elapsed(uint8_t site, uint64_t now_us)
+{
+    uint64_t ms;
+    if (!adc_profile_epoch_valid || now_us < adc_profile_epoch_us) return;
+    ms = (now_us - adc_profile_epoch_us) / 1000ull;
+    ENF_ProfAdd(&ENF_DeviceInstance.prof, site,
+                ms > UINT32_MAX ? UINT32_MAX : (uint32_t)ms);
+}
+#endif
 
 static int diag_stream_live(void)
 {
@@ -2177,6 +2190,10 @@ static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
 #endif
 #endif
     adc_laps_seen = 0u;
+#if !defined(ENF_PROF_DISABLE)
+    adc_profile_epoch_valid = 0u;
+    adc_profile_epoch_us = 0u;
+#endif
     adc_armed_mask = 0u;
     adc_shared_tim6_armed = 0u;
     /* All diagnostics are acquisition-scoped; clearing counters does not
@@ -2240,12 +2257,19 @@ static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
          * mistake setup time for one or more missed DMA-ring laps. */
         {
             uint64_t start_us = port_now_us(NULL);
+#if !defined(ENF_PROF_DISABLE)
+            adc_profile_epoch_us = start_us;
+            adc_profile_epoch_valid = 1u;
+#endif
             for (i = 0; i < 3; i++)
                 if ((adc_armed_mask & (uint8_t)(1u << i)) != 0u)
                     enf_eng[i].last_us = start_us;
         }
         hal = HAL_TIM_Base_Start(&adc_shared_htim6);
         if (hal != HAL_OK) {
+#if !defined(ENF_PROF_DISABLE)
+            adc_profile_epoch_valid = 0u;
+#endif
             for (i = 2; i >= 0; i--) {
                 if ((adc_armed_mask & (uint8_t)(1u << i)) != 0u) {
                     engine_disarm(i);
@@ -2493,8 +2517,10 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
                     ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_ADC_TC_COVERED, 0u);
                 if (laps_tc > laps)
                     ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_ADC_TC_EXTRA, 0u);
-                else if (laps > laps_tc)
+                else if (laps > laps_tc) {
                     ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_ADC_TIME_EXTRA, 0u);
+                    adc_profile_elapsed((uint8_t)(ENF_PROF_ADC_TIME_EXTRA_CH1 + i), now);
+                }
 #endif
                 if (laps_tc > laps) laps = laps_tc;
             }
@@ -4402,6 +4428,15 @@ static void dac_poll_recover(void)
     if ((sr & (DAC_SR_DMAUDR1 | DAC_SR_DMAUDR2)) == 0u) {
         return;
     }
+#if !defined(ENF_PROF_DISABLE)
+    if (ENF_DeviceInstance.streaming && adc_profile_epoch_valid) {
+        uint64_t observed_us = port_now_us(NULL); /* poll observation, not latch time */
+        if ((sr & DAC_SR_DMAUDR1) != 0u)
+            adc_profile_elapsed(ENF_PROF_DAC_UNDERRUN_CH1_MS, observed_us);
+        if ((sr & DAC_SR_DMAUDR2) != 0u)
+            adc_profile_elapsed(ENF_PROF_DAC_UNDERRUN_CH2_MS, observed_us);
+    }
+#endif
     if (awg_on[0] && awg_on[1] && awg_points[0] > 0u && awg_points[1] > 0u) {
         if ((sr & DAC_SR_DMAUDR1) != 0u) dac_underruns[0]++;
         if ((sr & DAC_SR_DMAUDR2) != 0u) dac_underruns[1]++;

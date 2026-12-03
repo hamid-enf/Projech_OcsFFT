@@ -285,7 +285,13 @@ extern "C" {
 #define ENF_PROF_ADC_TC_AT_FREEZE_CH2 45u
 #define ENF_PROF_ADC_TC_AT_FREEZE_CH3 46u
 #define ENF_PROF_REPLAY_CAPACITY     47u /* enabled START cache slot count */
-#define ENF_PROF_SITES               48u
+/* Elapsed milliseconds from the shared ADC timer start, diagnostic only. */
+#define ENF_PROF_ADC_TIME_EXTRA_CH1  48u
+#define ENF_PROF_ADC_TIME_EXTRA_CH2  49u
+#define ENF_PROF_ADC_TIME_EXTRA_CH3  50u
+#define ENF_PROF_DAC_UNDERRUN_CH1_MS 51u
+#define ENF_PROF_DAC_UNDERRUN_CH2_MS 52u
+#define ENF_PROF_SITES               53u
 
 #define ENF_PROF_REC_BYTES    18u   /* one encoded row */
 #define ENF_PROF_HDR_BYTES     6u   /* [ver][sites][cyc_per_us u32] */

@@ -7120,7 +7120,7 @@ namespace Enf.OcsFFT.App.Views
             _sdivLogIndex = _sdivIndex;   // R282aj: the run adopts the rung (the first mid-run change logs)
             _maskPolicy.Reset();   // R186: a new run restarts the mask episode bookkeeping
             UpdateMaskRunStats();  // R194: the run statistics start over with the run
-            BeginLiveView();   // a live run, including an SCPI start, owns the screen now
+            BeginLiveView(true);   // a configured live run owns its echoed/processed clock
             _running = true;
             _cursorOffsetsValid = false;   // R47: re-adopt cursor offsets for the new run
             _cursorUserPlaced = false;     // R282: the new run's axis re-anchors — the old placement is stale by definition
@@ -7860,7 +7860,7 @@ namespace Enf.OcsFFT.App.Views
             _maskPolicy.Reset();   // R186: a new run restarts the mask episode bookkeeping
             UpdateMaskRunStats();  // R194: the run statistics start over with the run
 
-            BeginLiveView();   // triggered and Single starts retire the file-view owner too
+            BeginLiveView(true);   // preserve the configured clock in triggered/Single too
             _running = true;
             _stopTriggered = false;
             lock (_reusableTrigGate)
@@ -10960,7 +10960,7 @@ namespace Enf.OcsFFT.App.Views
             //     nothing in that window (or refusing outright);
             //   * Deep measure and Go kept indexing the file.
             // The replay is a new data owner exactly like a live start.
-            BeginLiveView();
+            BeginLiveView(false);
             var windows = new double[_sources.Length][];
             int[] map;
             int offset;
@@ -11138,7 +11138,7 @@ namespace Enf.OcsFFT.App.Views
         // only after the complete capture mapping has been validated.
         private void PrepareSessionOwner()
         {
-            BeginLiveView();
+            BeginLiveView(false);
             ScopeChart.ClearAll();
             _maskOverlaySignature = ""; // ClearAll also retires the mask geometry.
             ResetDisplayBuffers();
@@ -21556,7 +21556,7 @@ namespace Enf.OcsFFT.App.Views
         // A successful live start replaces the file as the current data
         // owner. Keeping the old file object after Stop would make export
         // and DeepMeasure silently select the old recording again.
-        private void BeginLiveView()
+        private void BeginLiveView(bool configuredRun)
         {
             _rollingFrozenTraceNote = null;
             RetireFileViewJobs();
@@ -21566,12 +21566,14 @@ namespace Enf.OcsFFT.App.Views
             _mathTraceNote = null;
             if (ScopeZoomChart != null) ScopeZoomChart.ClearAll();
             _refDisplayNote = null; // the previous file/reference lines have left the live view
-            // R667: A FILE'S SESSION SETTINGS ARE NOT A LIVE RUN'S. Speed
-            // and memory depth were applied for the replay's window, but a
-            // live start kept them — the board then armed for a rate the
-            // depth was never chosen for (and the transfer budget with it).
-            // The operator's own saved dial value says which one to use.
-            _activeSampleRate = SelectedSampleRate();
+            // TryBuildSources has already replaced a previous file's rate
+            // with this run's configured, transfer/decimation-effective
+            // clock. Do not overwrite the board echo with the requested dial:
+            // that makes the planar worker reject every non-exact timer rung
+            // and also mislabels triggered/processed time and measurements.
+            // History/session ownership is not a configured run; retain its
+            // historical reset before the selected history rate is applied.
+            if (!configuredRun) _activeSampleRate = SelectedSampleRate();
             UpdateTraceNotices();
             _loadedFileName = null;
             _loadedBigPath = null;

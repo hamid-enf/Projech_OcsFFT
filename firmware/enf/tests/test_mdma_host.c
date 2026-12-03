@@ -464,6 +464,49 @@ int main(void)
               enf_eng[0].w == enf_eng[1].w && enf_eng[1].w == enf_eng[2].w && max_lost == 0u);
         port_engine_stop(NULL);
     }
+    /* Synchronized physical NDTR may nevertheless straddle a software
+     * elapsed-time rounding threshold on one channel. Characterize this
+     * unresolved ambiguity; never silently normalize it away. */
+    setup(); ENF_ProfReset(&ENF_DeviceInstance.prof);
+    adc_stage_force=0u; adc_ch_mask=7u; adc_shared_tim6=1u;
+    check("elapsed ambiguity fixture starts", port_engine_start(NULL,3000000u,8u,15u)==0);
+    {
+        uint64_t lost=0u, w;
+        stub_dwt.CYCCNT += 480u*5400u;
+        stub_dma1_stream5.NDTR=stub_dma1_stream4.NDTR=stub_dma1_stream1.NDTR=ENF_ADC_RING-16200u;
+        w=port_engine_status64(NULL,0u,&lost);
+        check("shared NDTR baseline aligned", w==16200u && !lost);
+        /* Same physical progression for all three channels, but CH2's
+         * previous timestamp is one microsecond older. */
+        enf_eng[1].last_us -= 1u;
+        stub_dwt.CYCCNT += 480u*5461u;
+        stub_dma1_stream5.NDTR=stub_dma1_stream4.NDTR=stub_dma1_stream1.NDTR=ENF_ADC_RING-16201u;
+        w=port_engine_status64(NULL,16200u,&lost);
+        printf("ambiguity w=%llu cursors=%llu/%llu/%llu times=%u/%u/%u counts=%u/%u/%u\n", (unsigned long long)w, (unsigned long long)enf_eng[0].w, (unsigned long long)enf_eng[1].w, (unsigned long long)enf_eng[2].w, ENF_DeviceInstance.prof.site[48].min, ENF_DeviceInstance.prof.site[49].min, ENF_DeviceInstance.prof.site[50].min, ENF_DeviceInstance.prof.site[48].count, ENF_DeviceInstance.prof.site[49].count, ENF_DeviceInstance.prof.site[50].count);
+        check("one-us threshold ambiguity recorded per affected channel",
+              enf_eng[1].w == enf_eng[0].w + ENF_ADC_RING
+              && enf_eng[2].w == enf_eng[0].w
+              && ENF_DeviceInstance.prof.site[ENF_PROF_ADC_TIME_EXTRA_CH2].count==1u
+              && ENF_DeviceInstance.prof.site[ENF_PROF_ADC_TIME_EXTRA_CH2].min==10u
+              && ENF_DeviceInstance.prof.site[ENF_PROF_ADC_TIME_EXTRA_CH1].count==0u
+              && ENF_DeviceInstance.prof.site[ENF_PROF_ADC_TIME_EXTRA_CH3].count==0u);
+        port_engine_stop(NULL);
+    }
+    /* Poll timestamps describe observed latches, not physical latch times.
+     * The high-level counter can span runs; these profile rows cannot. */
+    setup(); ENF_ProfReset(&ENF_DeviceInstance.prof);
+    adc_stage_force=0u; adc_ch_mask=7u; adc_shared_tim6=1u;
+    check("DAC observation fixture starts",port_engine_start(NULL,3000000u,8u,15u)==0);
+    ENF_DeviceInstance.streaming=1u;
+    awg_on[0]=1u; awg_on[1]=0u; awg_points[0]=0u; stub_dac1.SR=DAC_SR_DMAUDR1|DAC_SR_DMAUDR2;
+    stub_dwt.CYCCNT += 480u*12500u; dac_poll_recover();
+    printf("DAC epoch=%llu now=%llu valid=%u ms=%u/%u counts=%u/%u\n", (unsigned long long)adc_profile_epoch_us, (unsigned long long)port_now_us(NULL), adc_profile_epoch_valid, ENF_DeviceInstance.prof.site[51].min, ENF_DeviceInstance.prof.site[52].min, ENF_DeviceInstance.prof.site[51].count, ENF_DeviceInstance.prof.site[52].count);
+    check("DAC underrun observations use common ADC epoch",
+          ENF_DeviceInstance.prof.site[ENF_PROF_DAC_UNDERRUN_CH1_MS].count==1u
+          && ENF_DeviceInstance.prof.site[ENF_PROF_DAC_UNDERRUN_CH1_MS].min==12u
+          && ENF_DeviceInstance.prof.site[ENF_PROF_DAC_UNDERRUN_CH2_MS].count==1u
+          && ENF_DeviceInstance.prof.site[ENF_PROF_DAC_UNDERRUN_CH2_MS].min==12u);
+    ENF_DeviceInstance.streaming=0u; stub_dac1.SR=0u; port_engine_stop(NULL);
     printf("MDMA HOST ADAPTER: %d/%d (fake HAL, not a board test)\n",pass,total);
     return pass == total ? 0 : 1;
 }
