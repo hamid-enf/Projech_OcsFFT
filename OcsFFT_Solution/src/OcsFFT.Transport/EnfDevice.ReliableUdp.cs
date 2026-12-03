@@ -58,6 +58,12 @@ namespace Enf.OcsFFT.Transport
         private int _repairRequests, _repairedPackets, _repairFailures, _repairPendingHighWater;
         private uint _repairSpanHighWater;
         private string _repairFailureDetail = "none";
+        // Per-current-hole timing, protected by _repairGate. These are
+        // observations on the host, not board cache age or network timestamps.
+        private bool _repairDiagValid;
+        private uint _repairDiagNext;
+        private long _repairDiagDetectedTicks, _repairDiagFirstCommandTicks, _repairDiagLastCommandTicks;
+        private int _repairDiagFirstPending;
         public int ReplayRequests { get { lock (_repairGate) return _repairRequests; } }
         /// <summary>Largest held datagram count observed in this run.</summary>
         public int ReplayPendingHighWater { get { lock (_repairGate) return _repairPendingHighWater; } }
@@ -86,6 +92,9 @@ namespace Enf.OcsFFT.Transport
                 _repairRequests = _repairedPackets = _repairFailures = _repairPendingHighWater = 0;
                 _repairSpanHighWater = 0;
                 _repairFailureDetail = "none";
+                _repairDiagValid = false;
+                _repairDiagDetectedTicks = _repairDiagFirstCommandTicks = _repairDiagLastCommandTicks = 0;
+                _repairDiagFirstPending = 0;
                 _repairGeneration++;
                 _repairSid = sid;
                 _repairTerminal = _repairHole = false;
@@ -122,10 +131,27 @@ namespace Enf.OcsFFT.Transport
             if (tap.Length != 0) PublishWireLine(tap, DescribeDatagram(packet, packet.Length));
         }
 
+        private void EnsureRepairDiagnosticLocked()
+        {
+            if (_repairDiagValid && _repairDiagNext == _repairNext) return;
+            _repairDiagValid = true;
+            _repairDiagNext = _repairNext;
+            _repairDiagDetectedTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+            _repairDiagFirstCommandTicks = _repairDiagLastCommandTicks = 0;
+            _repairDiagFirstPending = 0;
+        }
+
+        private static long RepairElapsedMs(long from, long to)
+        {
+            if (from == 0 || to == 0 || to < from) return -1;
+            return (long)((to - from) * (1000.0 / System.Diagnostics.Stopwatch.Frequency));
+        }
+
         private void RequestRepairLocked()
         {
-            if (!_repairActive || (_repairPending.Count == 0 && !_repairTerminal && !_repairHole)
-                || _repairWorkerRunning) return;
+            if (!_repairActive || (_repairPending.Count == 0 && !_repairTerminal && !_repairHole)) return;
+            EnsureRepairDiagnosticLocked();
+            if (_repairWorkerRunning) return;
             _repairWorkerRunning = true;
             byte sid = _repairSid;
             int generation = _repairGeneration;
@@ -285,6 +311,7 @@ namespace Enf.OcsFFT.Transport
                         if (!_repairActive || _repairSid != sid || _repairGeneration != generation
                             || (_repairPending.Count == 0 && !_repairTerminal && !_repairHole)) return;
                         missing = _repairNext;
+                        EnsureRepairDiagnosticLocked();
                         terminalProbe = _repairTerminal && _repairPending.Count == 0;
                     }
                     byte[] ask = BuildReplayRequest(sid, missing);
@@ -299,11 +326,18 @@ namespace Enf.OcsFFT.Transport
                             if (_repairNext != missing) { recovered = true; break; }
                             _repairRequests++;
                             attempts++;
+                            if (_repairDiagNext == missing && _repairDiagFirstCommandTicks == 0)
+                            {
+                                _repairDiagFirstCommandTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+                                _repairDiagFirstPending = _repairPending.Count;
+                            }
                         }
                         EnfCtlResponse response = null;
+                        long commandStartTicks = System.Diagnostics.Stopwatch.GetTimestamp();
                         try { response = SendCommand(EnfProtocol.CmdReplayGet, ask,
                             _options.CommandTimeoutMs, 1); }
                         catch (TimeoutException) { /* the UDP copy may still have arrived */ }
+                        long commandElapsedTicks = System.Diagnostics.Stopwatch.GetTimestamp() - commandStartTicks;
                         lastOutcome = response == null ? "timeout-or-no-response"
                             : "status-0x" + response.Status.ToString("X2");
                         if (response != null && response.Status == EnfProtocol.StOk
@@ -314,6 +348,8 @@ namespace Enf.OcsFFT.Transport
                         {
                             if (!_repairActive || _repairSid != sid || _repairGeneration != generation) return;
                             if (_repairNext != missing) { recovered = true; break; }
+                            if (_repairDiagValid && _repairDiagNext == missing)
+                                _repairDiagLastCommandTicks = commandElapsedTicks;
                             if (response != null && response.Status == EnfProtocol.StOk
                                 && response.Body != null && response.Body.Length == 5
                                 && response.Body[0] == sid
@@ -383,9 +419,16 @@ namespace Enf.OcsFFT.Transport
                     // OnDatagramCore calls under _repairGate.
                     lock (_gate) { _wireAxisEstimated = true; }
                     _repairFailures++;
+                    long failedTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+                    bool diagCurrent = _repairDiagValid && _repairDiagNext == _repairNext;
                     failureDetail = reason + " pending=" + _repairPending.Count
                         + " pendingHigh=" + _repairPendingHighWater + " spanHigh=" + _repairSpanHighWater
-                        + " next=" + _repairNext;
+                        + " next=" + _repairNext
+                        + " hole_age_ms=" + (diagCurrent ? RepairElapsedMs(_repairDiagDetectedTicks, failedTicks) : -1)
+                        + " first_request_delay_ms=" + (diagCurrent ? RepairElapsedMs(_repairDiagDetectedTicks, _repairDiagFirstCommandTicks) : -1)
+                        + " first_request_pending=" + (diagCurrent && _repairDiagFirstCommandTicks != 0 ? _repairDiagFirstPending : -1)
+                        + " last_command_ms=" + (diagCurrent && _repairDiagLastCommandTicks > 0
+                            ? (long)(_repairDiagLastCommandTicks * (1000.0 / System.Diagnostics.Stopwatch.Frequency)) : -1);
                     _repairFailureDetail = failureDetail;
                 }
                 _repairActive = false;

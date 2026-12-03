@@ -268,7 +268,15 @@ extern "C" {
 #define ENF_PROF_DIAGNOSTIC_CAPS     33u /* START-time schema bitmask, not cycles */
 #define ENF_PROF_CAP_LOSS_CURSOR_SCHEMA    0x01u
 #define ENF_PROF_CAP_DATA_TX_REFUSED_SITE  0x02u
-#define ENF_PROF_SITES               34u
+/* Cursor-source observations, counted only when relevant; no samples. */
+#define ENF_PROF_ADC_TC_COVERED      34u /* new callback already covered by published/NDTR cursor */
+#define ENF_PROF_ADC_TC_EXTRA        35u /* TC bound exceeds elapsed-time extra laps */
+#define ENF_PROF_ADC_TIME_EXTRA      36u /* elapsed-time bound exceeds TC extra laps */
+#define ENF_PROF_REPLAY_UNAVAILABLE  37u /* disabled replay or missing port send */
+#define ENF_PROF_REPLAY_SID          38u /* request SID is zero or not the current SID */
+#define ENF_PROF_REPLAY_EMPTY        39u /* indexed cache slot has no published packet */
+#define ENF_PROF_REPLAY_SLOT_MISMATCH 40u /* occupied slot has another SID or dseq */
+#define ENF_PROF_SITES               41u
 
 #define ENF_PROF_REC_BYTES    18u   /* one encoded row */
 #define ENF_PROF_HDR_BYTES     6u   /* [ver][sites][cyc_per_us u32] */

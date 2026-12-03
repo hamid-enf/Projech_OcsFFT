@@ -1,6 +1,6 @@
 #!/bin/sh
-# Known failing regression, intentionally separate from the passing MDMA suite.
-# Runs the actual port with fake HAL; exit 1 means the bug is reproduced.
+# Regression for a previously failing delayed-TC cursor race.
+# Runs the actual port with fake HAL; a failure reproduces the defect.
 # It does not model MCU interrupt timing, cache, buses or physical samples.
 set -eu
 cd "$(dirname "$0")"

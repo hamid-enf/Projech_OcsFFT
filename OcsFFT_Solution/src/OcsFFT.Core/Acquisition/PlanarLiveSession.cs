@@ -356,6 +356,19 @@ namespace Enf.OcsFFT.Core.Acquisition
                     _trace.ProbeValue(ScopeTraceValueStage.MapFlags, ch, grp.FirstSampleIndex, (map.IsValid ? 1 : 0) | (map.IsGnd ? 2 : 0));
                     _trace.ProbeValue(ScopeTraceValueStage.MapSlope, ch, grp.FirstSampleIndex, map.Slope);
                     _trace.ProbeValue(ScopeTraceValueStage.MapIntercept, ch, grp.FirstSampleIndex, map.Intercept);
+                    // A short consecutive segment retains the intra-cycle
+                    // shape needed to distinguish phase drift from a noisy
+                    // three-point fit. Bound the total to 144 samples per
+                    // checkpoint even on devices with many planes.
+                    int prefix = Math.Min(grp.SampleCount, Math.Min(48, Math.Max(1, 144 / PlaneCount)));
+                    for (int n = 0; n < prefix; n++)
+                    {
+                        double value = grp.Int8Planes != null && p < grp.Int8Planes.Length && grp.Int8Planes[p] != null
+                            ? grp.Int8Planes[p][n]
+                            : grp.Int16Planes != null && p < grp.Int16Planes.Length && grp.Int16Planes[p] != null
+                            ? grp.Int16Planes[p][n] : grp.Float64Planes[p][n];
+                        _trace.ProbeValue(ScopeTraceValueStage.IngressSeries, ch, grp.FirstSampleIndex + n, value);
+                    }
                     int last = grp.SampleCount - 1;
                     for (int k = 0; k < 3 && last >= 0; k++)
                     {

@@ -3316,7 +3316,8 @@ namespace Enf.OcsFFT.Transport
                         "MDMA_MODE", "MDMA_CFG_CH1", "MDMA_CFG_CH2", "MDMA_CFG_CH3",
                         "MDMA_START_FAIL", "MDMA_ERROR", "MDMA_GUARD_TC", "MDMA_GUARD_MARGIN",
                         "MDMA_GUARD_REARM", "ADC_LOSS_CURSOR_SPREAD", "ADC_LOSS_NO_COMMON", "DATA_TX_REFUSED",
-                        "DIAGNOSTIC_CAPS"
+                        "DIAGNOSTIC_CAPS", "ADC_TC_COVERED", "ADC_TC_EXTRA", "ADC_TIME_EXTRA",
+                        "REPLAY_UNAVAILABLE", "REPLAY_SID", "REPLAY_EMPTY", "REPLAY_SLOT_MISMATCH"
                     };
                     Enf.OcsFFT.Core.Log.Info("ENF DWT PROFILE BEGIN; cycles_per_us="
                         + cyclesPerUs.ToString(System.Globalization.CultureInfo.InvariantCulture)
@@ -3346,7 +3347,7 @@ namespace Enf.OcsFFT.Transport
                                 + "; flags=" + flags.ToString(System.Globalization.CultureInfo.InvariantCulture));
                             continue;
                         }
-                        if ((site >= 21 && site <= 29) || site == 32 || site == 33)
+                        if ((site >= 21 && site <= 29) || site == 32 || site == 33 || (site >= 34 && site <= 40))
                         {
                             Enf.OcsFFT.Core.Log.Info("ENF DWT " + name
                                 + "; count=" + count.ToString(System.Globalization.CultureInfo.InvariantCulture)
@@ -4602,6 +4603,8 @@ namespace Enf.OcsFFT.Transport
                                 : pendingFrame.SumChannels != null ? pendingFrame.SumChannels[0].Length : 0;
                             ingressTrace.ProbeValue(ScopeTraceValueStage.DatagramFrameSeq, 0, pendingFrame.FirstSampleIndex, seq);
                             ingressTrace.ProbeValue(ScopeTraceValueStage.DatagramFrameCount, 0, pendingFrame.FirstSampleIndex, samples);
+                            ProbeRawWirePrefix(ingressTrace, dgram, length, sessionChannelBytes, pendingFrame,
+                                _parser.LastAccepted.Format, samples);
                             for (int p = 0; p < pendingFrame.Channels.Length; p++)
                             {
                                 int channel = p, number;
@@ -4695,6 +4698,50 @@ namespace Enf.OcsFFT.Transport
                 };
                 if (synchronousOutput) ProcessFrameOutputBatch(outputBatch);
                 else DeliverFrameOutputBatch(outputBatch);
+            }
+        }
+
+        // Diagnostic-only independent walk of the accepted legacy RAW wire
+        // chunks. It does not feed the parser, change acquisition decisions,
+        // or claim anything about ADC samples before this datagram existed.
+        private static void ProbeRawWirePrefix(ScopeDataTrace trace, byte[] data, int length,
+            byte[] channelBytes, PendingFrame frame, int format, int sampleCount)
+        {
+            if (trace == null || data == null || channelBytes == null || channelBytes.Length == 0 || frame.RawChannels == null
+                || !frame.RawTransfer || length < 12 || length > data.Length
+                || (format != EnfProtocol.FmtI8 && format != EnfProtocol.FmtI16)) return;
+            int flags = data[6] | (data[7] << 8);
+            int off = 12 + ((flags & 1) != 0 ? 8 : 0) + ((flags & 0x20) != 0 ? 8 : 0);
+            int width = format == EnfProtocol.FmtI8 ? 1 : 2;
+            int prefix = Math.Min(sampleCount, Math.Min(48, Math.Max(1, 144 / channelBytes.Length)));
+            while (off <= length - 3)
+            {
+                byte id = data[off];
+                int size = data[off + 1] | (data[off + 2] << 8);
+                off += 3;
+                if (size > length - off) break;
+                for (int p = 0; p < channelBytes.Length && p < frame.RawChannels.Length; p++)
+                {
+                    if (channelBytes[p] != id || frame.RawChannels[p] == null
+                        || size / width < prefix || frame.RawChannels[p].Length < prefix) continue;
+                    int channel = p, number;
+                    string name = frame.Channels[p].Id;
+                    if (name != null && name.StartsWith("CH", StringComparison.OrdinalIgnoreCase)
+                        && int.TryParse(name.Substring(2), out number) && number >= 1 && number <= 16)
+                        channel = number - 1;
+                    int mismatches = 0;
+                    for (int n = 0; n < prefix; n++)
+                    {
+                        int wire = width == 1 ? unchecked((sbyte)data[off + n])
+                            : unchecked((short)(data[off + 2 * n] | (data[off + 2 * n + 1] << 8)));
+                        if (wire != frame.RawChannels[p][n]) mismatches++;
+                        trace.ProbeValue(ScopeTraceValueStage.WireCodeSeries, channel, frame.FirstSampleIndex + n, wire);
+                    }
+                    trace.ProbeValue(ScopeTraceValueStage.WireCompared, channel, frame.FirstSampleIndex, prefix);
+                    trace.ProbeValue(ScopeTraceValueStage.WireMismatches, channel, frame.FirstSampleIndex, mismatches);
+                    break;
+                }
+                off += size;
             }
         }
 

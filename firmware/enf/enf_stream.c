@@ -55,10 +55,31 @@ void ENF_ReplayReset(void)
 int ENF_ReplayFetch(ENF_Device *dev, uint8_t sid, uint32_t dseq)
 {
     const EnfReplaySlot *slot = &replay_slots[dseq & (ENF_REPLAY_SLOTS - 1u)];
-    if (dev == NULL || dev->port == NULL || dev->port->stream_send == NULL
-        || !dev->replay_enabled || sid == 0u || sid != dev->sid
-        || slot->len == 0u || slot->sid != sid || slot->dseq != dseq)
+    if (dev == NULL) return 1;
+    if (dev->port == NULL || dev->port->stream_send == NULL || !dev->replay_enabled) {
+#if !defined(ENF_PROF_DISABLE)
+        ENF_ProfAdd(&dev->prof, ENF_PROF_REPLAY_UNAVAILABLE, 0u);
+#endif
         return 1;
+    }
+    if (sid == 0u || sid != dev->sid) {
+#if !defined(ENF_PROF_DISABLE)
+        ENF_ProfAdd(&dev->prof, ENF_PROF_REPLAY_SID, 0u);
+#endif
+        return 1;
+    }
+    if (slot->len == 0u) {
+#if !defined(ENF_PROF_DISABLE)
+        ENF_ProfAdd(&dev->prof, ENF_PROF_REPLAY_EMPTY, 0u);
+#endif
+        return 1;
+    }
+    if (slot->sid != sid || slot->dseq != dseq) {
+#if !defined(ENF_PROF_DISABLE)
+        ENF_ProfAdd(&dev->prof, ENF_PROF_REPLAY_SLOT_MISMATCH, 0u);
+#endif
+        return 1;
+    }
     return dev->port->stream_send(dev->port->ctx, slot->bytes, slot->len) == 0
         ? 0 : -1;
 }

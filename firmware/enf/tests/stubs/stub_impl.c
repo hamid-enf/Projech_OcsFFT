@@ -156,6 +156,7 @@ HAL_StatusTypeDef HAL_ADC_ConfigChannel(ADC_HandleTypeDef *hadc,
 }
 
 uint32_t stub_adc_cal_mode = 0xFFFFu;  /* the CalibrationMode argument */
+uint32_t stub_adc_cal_cycle_advance; /* simulated calibration delay; zero in ordinary tests */
 
 HAL_StatusTypeDef HAL_ADCEx_Calibration_Start(ADC_HandleTypeDef *hadc,
                                               uint32_t CalibrationMode,
@@ -164,6 +165,7 @@ HAL_StatusTypeDef HAL_ADCEx_Calibration_Start(ADC_HandleTypeDef *hadc,
     int i = adc_index(hadc->Instance);
     (void)SingleDiff;
     stub_adc_cal_mode = CalibrationMode;
+    stub_dwt.CYCCNT += stub_adc_cal_cycle_advance;
     stub_adc_cal_calls++;
     stub_adc_cal_calls_by[i]++;
     if (stub_adc_fail_stage == ENF_ADC_START_CALIBRATION && stub_adc_fail_engine == i)

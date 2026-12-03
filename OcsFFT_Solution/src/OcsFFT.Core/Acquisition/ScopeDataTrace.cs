@@ -68,7 +68,8 @@ namespace Enf.OcsFFT.Core.Acquisition
         AutoInput, AutoConditioned, AutoAcquired, AutoView, XyX, XyY,
         PersistenceInput, PersistenceConditioned, PersistenceOutput, PersistenceDisplay, PersistencePainted, PersistenceMeta,
         FrontEndCoupling, FrontEndBandwidth, FrontEndProbe, FrontEndScale, FrontEndOffset, FrontEndInvert,
-        DisplayMapSlope, DisplayMapIntercept, DisplaySinc, XySelectedX, XySelectedY, XyRoute, XyGuard
+        DisplayMapSlope, DisplayMapIntercept, DisplaySinc, XySelectedX, XySelectedY, XyRoute, XyGuard,
+        IngressSeries, WireCodeSeries, WireCompared, WireMismatches
     }
 
     /// <summary>

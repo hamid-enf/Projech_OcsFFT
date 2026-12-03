@@ -553,6 +553,11 @@ int main(void)
         stub_dma1_stream1.NDTR = 16384u - 90u;
         stub_dma1_stream4.NDTR = 16384u - 90u;
         stub_dma1_stream5.NDTR = 16384u - 90u;
+        /* Hardware reached one wrap on each stream. Keep the absolute ISR
+         * counters consistent with that physical history. */
+        ENF_STM32_OnAdcDmaTc(0);
+        ENF_STM32_OnAdcDmaTc(1);
+        ENF_STM32_OnAdcDmaTc(2);
         check("engine: the lap law (lost = oldest - read, once)",
               port->engine_status(NULL, 50u, &lost) == 16474u && lost == 40u);
 #if !defined(ENF_PROF_DISABLE)
@@ -2956,8 +2961,9 @@ int main(void)
               lost == (uint64_t)total - (uint64_t)ENF_ADC_RING);
         check("b2: port records the 5 unobserved laps in ENF_STM32_AdcLapsSeen",
               ENF_STM32_AdcLapsSeen() == 5u);
-        /* Verify hardware DMA Transfer-Complete ISR hook without double-counting
-         * when pos < prev_pos, and catching extra laps when pos >= prev_pos. */
+        /* The first five wraps deliberately lacked callbacks. Two real
+         * additional wraps take time; otherwise a late callback and new
+         * wraps at the same NDTR are observationally indistinguishable. */
         ENF_STM32_OnAdcDmaTc(0);
         ENF_STM32_OnAdcDmaTc(1);
         ENF_STM32_OnAdcDmaTc(2);
@@ -2967,8 +2973,9 @@ int main(void)
         stub_dma1_stream1.NDTR = ENF_ADC_RING - pos;
         stub_dma1_stream4.NDTR = ENF_ADC_RING - pos;
         stub_dma1_stream5.NDTR = ENF_ADC_RING - pos;
+        stub_dwt.CYCCNT += (uint32_t)((2ull * ENF_ADC_RING * 1000000ull / rate) * 480u);
         w64 = port->engine_status64(NULL, w64, &lost);
-        check("b2: hardware DMA TC hook adds 2 whole laps when cursor returned to same slot",
+        check("b2: two real laps after missing callbacks remain detectable via time",
               ENF_STM32_AdcLapsSeen() == 7u && w64 == (uint64_t)total + 2ull * (uint64_t)ENF_ADC_RING);
         port->engine_stop(NULL);
     }

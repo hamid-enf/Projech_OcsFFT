@@ -20,6 +20,10 @@ class PhaseTests(unittest.TestCase):
         self.assertAlmostEqual(phase.phase_difference(a, b, 100000, 3000000), -12.0, places=8)
         self.assertIsNone(phase.phase_difference(a, {i + 1: v for i, v in b.items()}, 100000, 3000000))
         self.assertIsNone(phase.fit({0: 0, 30: 0, 60: 0}, 100000, 3000000, 1, .8))
+        a48 = {i: 70 * math.sin(2 * math.pi * i / 30) + 5 for i in range(400, 448)}
+        b48 = {i: 80 * math.sin(2 * math.pi * i / 30 - math.radians(23)) + 8 for i in range(400, 448)}
+        self.assertAlmostEqual(phase.phase_difference(a48, b48, 100000, 3000000), -23.0, places=8)
+        self.assertIsNone(phase.phase_difference(a48, {i: b48[i] for i in list(b48)[:-1]}, 100000, 3000000))
 
     def test_group_thread_and_estimated_filter(self):
         line = ('SCOPE_TRACE_EVENTS v=1 id=12 '

@@ -132,6 +132,10 @@ static class Program
                 else
                 {
                     long gap = session.Store.Gaps.TotalMissingSamples;
+                    Require(dev.ReplayFailureDetail.Contains("hole_age_ms=")
+                        && dev.ReplayFailureDetail.Contains("first_request_delay_ms=")
+                        && dev.ReplayFailureDetail.Contains("first_request_pending=")
+                        && dev.ReplayFailureDetail.Contains("last_command_ms="), "missing replay latency evidence");
                     Require(gap > 0 && gap <= PerPacket && session.SampleIndexEstimated
                         && session.Store.PublishedG == 2 * PerPacket + gap, "unrecoverable gap not marked / frontier mismatch");
                     var builder = new PlanarDisplayFrameBuilder(session.Store, 1024, 64);
@@ -314,8 +318,31 @@ static class Program
                         Require(match.Success && double.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) == Code(ch, g),
                             "file trace wrong/missing " + stage + " ch="+ch+" g="+g);
                     }
-            Console.WriteLine("PASS real file trace: parser plus exact before/after values at 3 offsets for all three channels: " + logDir);
+            for (int ch = 0; ch < 3; ch++)
+                for (int g = 0; g < 48; g++)
+                    foreach (string stage in new[] {"WireCodeSeries", "IngressSeries"})
+                    {
+                        var match = Regex.Match(log, @"probe=\d+,\d+,\d+," + stage + "," + ch + "," + g + @",([^\s]+)");
+                        Require(match.Success && double.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) == Code(ch, g),
+                            "16-bit prefix trace mismatch " + stage + " ch="+ch+" g="+g);
+                    }
+            foreach (int ch in new[] {0,1,2})
+            {
+                Require(Regex.IsMatch(log, @"probe=\d+,\d+,\d+,WireCompared," + ch + @",0,48(?:\s|$)"), "wire count missing");
+                Require(Regex.IsMatch(log, @"probe=\d+,\d+,\d+,WireMismatches," + ch + @",0,0(?:\s|$)"), "wire mismatch or missing");
+            }
+            Console.WriteLine("PASS real file trace: 16-bit wire and ingress 48-sample prefix for each channel; parser, store and mismatch count: " + logDir);
             ByteCase();
+            log = File.ReadAllText(Path.Combine(logDir, "ocsfft-" + DateTime.Now.ToString("yyyy-MM-dd") + ".log"));
+            for (int ch = 0; ch < 3; ch++)
+                for (int g = 0; g < 48; g++)
+                    foreach (string stage in new[] {"WireCodeSeries", "IngressSeries"})
+                    {
+                        string expected = unchecked((sbyte)(g - 96 + ch * 11)).ToString(CultureInfo.InvariantCulture);
+                        Require(Regex.IsMatch(log, @"probe=\d+,\d+,\d+," + stage + "," + ch + "," + g + "," + expected + @"(?:\s|$)"),
+                            "8-bit prefix trace mismatch " + stage + " ch="+ch+" g="+g);
+                    }
+            Console.WriteLine("PASS real file trace: 8-bit signed wire and ingress prefix for all 3 channels");
             ReplayCase(true);
             ReplayCase(false);
             // This measures CPU/memory-speed synthetic ingress+store only, not

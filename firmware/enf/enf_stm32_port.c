@@ -1491,6 +1491,9 @@ static int engine_arm(int i, uint32_t arr, uint8_t resolution,
                               UINT32_MAX, UINT32_MAX);
     }
     if (adc_shared_tim6 == 0u) {
+        /* Calibration/arming precede the first pacing edge. Counting that
+         * time as ADC uptime can fabricate one or more DMA-ring laps. */
+        e->last_us = port_now_us(NULL);
         hal = HAL_TIM_Base_Start(&e->htim);
         if (hal != HAL_OK) {
             (void)HAL_ADC_Stop_DMA(&e->hadc);
@@ -2195,7 +2198,6 @@ static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
         }
         /* R671 (B2): the lap unwrap needs the pace and a time origin. */
         enf_eng[i].rate_hz = ENF_TIM_CLK / (arr + 1u);
-        enf_eng[i].last_us = port_now_us(NULL);
         if (engine_arm(i, arr, resolution, sample_time_x10) != 0) {
             /* A partial front end never runs — not the engines armed before
              * the failure, and not the FAILING one either: at the
@@ -2225,6 +2227,16 @@ static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
             }
             adc_armed_mask = 0u;
             return -1;
+        }
+        /* All active channels share the same pacing epoch. The previous
+         * epoch was sampled before each ADC's calibration, sometimes several
+         * milliseconds before TIM6 even ran, so the first status poll could
+         * mistake setup time for one or more missed DMA-ring laps. */
+        {
+            uint64_t start_us = port_now_us(NULL);
+            for (i = 0; i < 3; i++)
+                if ((adc_armed_mask & (uint8_t)(1u << i)) != 0u)
+                    enf_eng[i].last_us = start_us;
         }
         hal = HAL_TIM_Base_Start(&adc_shared_htim6);
         if (hal != HAL_OK) {
@@ -2426,16 +2438,28 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
                     laps = (expect - (uint64_t)delta) / (uint64_t)ENF_ADC_RING;
                 }
             }
-            /* B2 + FW-03: read monotonic DMA TC ISR counter via delta so an
-             * ISR firing between load and store never loses a wrap lap. */
+            /* TC is a session-absolute count, not a per-poll increment.
+             * NDTR can cross reload before its ISR executes: that wrap is
+             * already included in delta, even if the callback appears during
+             * a later poll. Treating the later callback as another delta
+             * invents an entire ring. Compare absolute lower bounds instead.
+             * A TC sampled BEFORE NDTR can only certify wraps that have
+             * already happened; delayed or missing callbacks do not certify
+             * continuity, and the elapsed-time estimate is still retained. */
             {
-                uint32_t tc = tc_now - adc_tc_laps_prev[i];
-                if (tc != 0u) {
-                    uint64_t laps_tc = (pos >= e->prev_pos) ? (uint64_t)tc : (uint64_t)(tc - 1u);
-                    if (laps_tc > laps) {
-                        laps = laps_tc;
-                    }
-                }
+                uint64_t projected = e->w + (uint64_t)delta;
+                uint64_t tc_position = (uint64_t)tc_now * (uint64_t)ENF_ADC_RING + pos;
+                uint64_t laps_tc = tc_position > projected
+                    ? (tc_position - projected) / (uint64_t)ENF_ADC_RING : 0ull;
+#if !defined(ENF_PROF_DISABLE)
+                if (tc_now != adc_tc_laps_prev[i] && laps_tc == 0u)
+                    ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_ADC_TC_COVERED, 0u);
+                if (laps_tc > laps)
+                    ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_ADC_TC_EXTRA, 0u);
+                else if (laps > laps_tc)
+                    ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_ADC_TIME_EXTRA, 0u);
+#endif
+                if (laps_tc > laps) laps = laps_tc;
             }
             if (laps > poll_max_laps) {
                 poll_max_laps = laps;

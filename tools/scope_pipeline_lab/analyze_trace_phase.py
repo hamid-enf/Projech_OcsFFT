@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Coarse phase estimates from paired, sampled SCOPE_TRACE ingress checkpoints.
+"""Phase estimates from paired, sampled SCOPE_TRACE ingress checkpoints.
 
-This is NOT a phase measurement instrument: each fit uses only three 8/16-bit
-samples from one frame and assumes a known common sine frequency and rate.
-It cannot prove input, parser, firmware, or displayed phase correctness.
+This is NOT a phase measurement instrument. Legacy stages have only three
+samples per fit; series stages provide a short consecutive prefix. Both assume
+a known common sine frequency/rate and cannot prove physical or display phase.
 """
 import argparse
 import math
@@ -18,23 +18,33 @@ def determinant(a):
 
 
 def fit(points, frequency, rate, minimum_amplitude, determinant_minimum):
-    if len(points) != 3:
+    if len(points) != 3 and len(points) < 8:
         return None
     indices = sorted(points)
     origin = indices[0]
     matrix = [[1.0, math.sin(2 * math.pi * frequency * (i - origin) / rate),
                math.cos(2 * math.pi * frequency * (i - origin) / rate)] for i in indices]
-    d = determinant(matrix)
-    if abs(d) < determinant_minimum:
-        return None
     values = [points[i] for i in indices]
     if not all(math.isfinite(v) for v in values):
         return None
+    if len(indices) == 3:
+        equations = matrix
+        rhs = values
+        d = determinant(equations)
+        if abs(d) < determinant_minimum:
+            return None
+    else:
+        # Normal equations for a short, equally weighted multi-sample fit.
+        equations = [[sum(row[i] * row[j] for row in matrix) for j in range(3)] for i in range(3)]
+        rhs = [sum(row[i] * value for row, value in zip(matrix, values)) for i in range(3)]
+        d = determinant(equations)
+        if abs(d) / len(indices) ** 3 < 0.001:
+            return None
     components = []
     for column in (1, 2):
-        m = [row[:] for row in matrix]
+        m = [row[:] for row in equations]
         for row in range(3):
-            m[row][column] = values[row]
+            m[row][column] = rhs[row]
         components.append(determinant(m) / d)
     amplitude = math.hypot(*components)
     if amplitude < minimum_amplitude:
@@ -53,7 +63,7 @@ def phase_difference(first, second, frequency, rate, minimum_amplitude=45.0, det
 
 
 def frames(path, stage):
-    wanted_group = 0 if stage == 'IngressCode' else 7
+    wanted_group = 0 if stage in ('IngressCode', 'IngressSeries') else 7
     with open(path, encoding='utf-8-sig', errors='replace') as file:
         for line in file:
             if 'SCOPE_TRACE_EVENTS v=1' not in line:
@@ -95,7 +105,7 @@ def frames(path, stage):
                         frame['estimated'] = value
             completed.extend(active.values())
             for frame in completed:
-                if stage == 'IngressCode' and frame['estimated'] != 0:
+                if stage in ('IngressCode', 'IngressSeries') and frame['estimated'] != 0:
                     continue
                 yield frame
 
@@ -107,15 +117,15 @@ def main():
     parser.add_argument('--rate', type=float, default=3000000)
     parser.add_argument('--minimum-amplitude', type=float, default=45.0,
                         help='minimum sine amplitude in signed raw code units (default fits this 8-bit report)')
-    parser.add_argument('--stage', choices=['IngressCode', 'DecodedCode'], default='IngressCode')
+    parser.add_argument('--stage', choices=['IngressCode', 'DecodedCode', 'IngressSeries', 'WireCodeSeries'], default='IngressCode')
     args = parser.parse_args()
     if not (math.isfinite(args.frequency) and math.isfinite(args.rate)
             and 0 < args.frequency < args.rate / 2 and args.minimum_amplitude >= 0):
         parser.error('require 0 < frequency < rate/2 and nonnegative amplitude')
-    print('Three-point estimates only; phase = CH2 minus CH1, wrapped to [-180,180).')
+    print('Phase = CH2 minus CH1, wrapped to [-180,180); short sampled checkpoints only.')
     print('Assumes common sine frequency; 8-bit quantization/noise and sparse checkpoints limit accuracy.')
-    print('DecodedCode context anchor/count are dseq/bytes; sample_grid is the first probed sample index.')
-    print('DecodedCode lacks a per-frame estimated flag; use only before replay failure.')
+    print('Wire/decoded context anchor/count are dseq/bytes; sample_grid is the first probed sample index.')
+    print('Wire/decoded stages lack a per-frame estimated flag; use only before replay failure.')
     for frame in frames(args.log, args.stage):
         phase = phase_difference(frame['codes'][0], frame['codes'][1], args.frequency, args.rate,
                                  args.minimum_amplitude)

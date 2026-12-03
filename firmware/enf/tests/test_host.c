@@ -4672,6 +4672,21 @@ static void udp_replay_bench(void)
         feed_cmd(ENF_CMD_REPLAY_GET, 92u, request, sizeof(request));
         check("replay: an evicted datagram cannot be reported as recoverable",
               dg_count == 1 && dg_store[0][17] == ENF_ST_ORDER);
+#if !defined(ENF_PROF_DISABLE)
+        check("replay: occupied wrong-sequence slot is separately counted",
+              dev.prof.site[ENF_PROF_REPLAY_SLOT_MISMATCH].count >= 2u);
+        check("replay: wrong SID is separately counted",
+              ENF_ReplayFetch(&dev, 0u, dseq) == 1
+              && dev.prof.site[ENF_PROF_REPLAY_SID].count == 1u);
+        ENF_ReplayReset();
+        check("replay: empty slot is separately counted",
+              ENF_ReplayFetch(&dev, dev.sid, dseq) == 1
+              && dev.prof.site[ENF_PROF_REPLAY_EMPTY].count == 1u);
+        dev.replay_enabled = 0u;
+        check("replay: disabled service is separately counted",
+              ENF_ReplayFetch(&dev, dev.sid, dseq) == 1
+              && dev.prof.site[ENF_PROF_REPLAY_UNAVAILABLE].count == 1u);
+#endif
     }
     mock_port.engine_freeze64 = NULL;
     mock_port.engine_retention_samples = NULL;

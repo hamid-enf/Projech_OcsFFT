@@ -15,6 +15,7 @@ static struct { uint32_t src, dst, bytes; } transfer[3];
 static int starts, aborts, reject_start, reject_abort;
 static int pass, total;
 static uint32_t fake_dwt_step;
+extern uint32_t stub_adc_cal_cycle_advance;
 static void owner_callback(MDMA_HandleTypeDef *h) { (void)h; }
 DWT_Type *stub_mdma_get_dwt(void)
 {
@@ -246,6 +247,28 @@ int main(void)
     check("second-segment refusal invalidates the complete span", !adc_stage_mdma_ready
           && enf_eng[0].stage_valid_from == ENF_ADC_RING+384u
           && ENF_DeviceInstance.prof.site[ENF_PROF_MDMA_ERROR].count == 1u);
+    /* Actual status -> deferred wrap copy -> delayed TC -> reap. The
+     * conservative TC guard must invalidate the copy, but the callback must
+     * not advance the source cursor by a second ring after reap. */
+    setup(); adc_stage_force=1u; adc_ch_mask=1u; adc_shared_tim6=0u;
+    check("delayed TC MDMA fixture starts", port_engine_start(NULL,200000u,8u,85u) == 0 && adc_stage_mdma_ready);
+    {
+        uint64_t lost=0u, w;
+        enf_eng[0].w=ENF_ADC_RING-400u;
+        enf_eng[0].prev_pos=ENF_ADC_RING-400u;
+        stub_dma1_stream5.NDTR=ENF_ADC_RING-100u;
+        w=port_engine_status64(NULL,ENF_ADC_RING-400u,&lost);
+        check("MDMA defers publication across observed wrap", w==ENF_ADC_RING-400u && adc_stage_mdma_jobs[0].busy);
+        while (!adc_stage_mdma_jobs[0].done) complete(0,0);
+        ENF_STM32_OnAdcDmaTc(0);
+        w=port_engine_status64(NULL,ENF_ADC_RING-400u,&lost);
+        check("delayed TC conservatively invalidates staged copy without extra lap",
+              w==ENF_ADC_RING+100u && lost==500u && !adc_stage_mdma_ready);
+        stub_dma1_stream5.NDTR=ENF_ADC_RING-101u;
+        w=port_engine_status64(NULL,ENF_ADC_RING+100u,&lost);
+        check("after reap cursor resumes at correct physical index", w==ENF_ADC_RING+101u && lost==0u);
+    }
+    port_engine_stop(NULL);
     setup(); check("post-completion TC test starts", begin(0,0u,512u));
     complete(0,0); adc_tc_laps[0]++; adc_stage_mdma_reap(0);
     check("TC after completion but before reap still conservatively rejects", !adc_stage_mdma_ready
@@ -339,7 +362,56 @@ int main(void)
               && adc_stage_mdma_jobs[0].busy && w == 0x11111111u && lost == 0x22222222u);
         fake_dwt_step=0u;
     }
-#if defined(ENF_TEST_ADC_TC_REPRO)
+    /* Calibration and arming are not samples: even with a long setup,
+     * all three sample clocks start only at the shared timer enable. */
+    setup(); adc_stage_force=0u; adc_ch_mask=7u; adc_shared_tim6=1u;
+    cyc_base=0u; cyc_last=stub_dwt.CYCCNT;
+    stub_adc_cal_cycle_advance=480u * 3000u; /* 3 ms per calibration */
+    check("long-calibration shared START", port_engine_start(NULL,3000000u,8u,15u) == 0);
+    stub_adc_cal_cycle_advance=0u;
+    stub_dwt.CYCCNT += 480u * 100u;
+    stub_dma1_stream5.NDTR=stub_dma1_stream4.NDTR=stub_dma1_stream1.NDTR=ENF_ADC_RING-300u;
+    {
+        uint64_t lost=0u, w=port_engine_status64(NULL,0u,&lost);
+        printf("long shared START w=%llu cursors=%llu/%llu/%llu lost=%llu\n",
+            (unsigned long long)w, (unsigned long long)enf_eng[0].w,
+            (unsigned long long)enf_eng[1].w, (unsigned long long)enf_eng[2].w,
+            (unsigned long long)lost);
+        check("setup time never invents ADC laps at shared start", w==300u && lost==0u
+              && enf_eng[0].w==300u && enf_eng[1].w==300u && enf_eng[2].w==300u);
+    }
+    port_engine_stop(NULL);
+
+    /* A real unobserved set of wraps must still report loss. The new
+     * absolute-TC arithmetic must not merely suppress delayed callbacks. */
+    setup(); adc_stage_force=0u; adc_ch_mask=1u; adc_shared_tim6=0u;
+    check("multi-lap fixture starts ADC", port_engine_start(NULL,200000u,8u,85u) == 0);
+    stub_dma1_stream5.NDTR=ENF_ADC_RING-300u;
+    ENF_STM32_OnAdcDmaTc(0); ENF_STM32_OnAdcDmaTc(0); ENF_STM32_OnAdcDmaTc(0);
+    {
+        uint64_t lost=0u, w=port_engine_status64(NULL,0u,&lost);
+        check("genuine unobserved TC laps still report loss",
+              w==3ull*ENF_ADC_RING+300u && lost==2ull*ENF_ADC_RING+300u
+              && ENF_DeviceInstance.prof.site[ENF_PROF_ADC_TC_EXTRA].count>0u);
+    }
+    port_engine_stop(NULL);
+
+    /* TC saturation is a lower bound only. It must neither wrap to zero
+     * nor drag a longer-running cursor backward or invent another lap. */
+    setup(); adc_stage_force=0u; adc_ch_mask=1u; adc_shared_tim6=0u;
+    check("saturated TC fixture starts ADC", port_engine_start(NULL,200000u,8u,85u) == 0);
+    {
+        uint64_t lost=0u, w, base=(uint64_t)UINT32_MAX*ENF_ADC_RING+100u;
+        adc_tc_laps[0]=UINT32_MAX; adc_tc_laps_prev[0]=UINT32_MAX;
+        enf_eng[0].w=base; enf_eng[0].prev_pos=100u;
+        stub_dma1_stream5.NDTR=ENF_ADC_RING-101u;
+        ENF_STM32_OnAdcDmaTc(0);
+        w=port_engine_status64(NULL,base,&lost);
+        check("saturated TC stays saturated while NDTR advances monotonically",
+              adc_tc_laps[0]==UINT32_MAX && w==base+1u && lost==0u);
+    }
+    port_engine_stop(NULL);
+
     /* NDTR can reload before its TC interrupt handler runs. A poll that
      * sees the wrap must not count that same delayed interrupt as a second
      * whole ring on the next poll. */
@@ -358,7 +430,8 @@ int main(void)
             (unsigned long long)before,(unsigned long long)after,
             (unsigned long long)delayed,(unsigned long long)lost);
         check("a delayed TC callback is not a second ADC ring", before == ENF_ADC_RING - 4u
-              && after == ENF_ADC_RING + 2u && delayed == ENF_ADC_RING + 3u && lost == 0u);
+              && after == ENF_ADC_RING + 2u && delayed == ENF_ADC_RING + 3u && lost == 0u
+              && ENF_DeviceInstance.prof.site[ENF_PROF_ADC_TC_COVERED].count > 0u);
         port_engine_stop(NULL);
     }
     /* Repeat delayed callbacks on only CH1 with three synchronized ADCs and
@@ -385,7 +458,6 @@ int main(void)
               enf_eng[0].w == enf_eng[1].w && enf_eng[1].w == enf_eng[2].w && max_lost == 0u);
         port_engine_stop(NULL);
     }
-#endif
     printf("MDMA HOST ADAPTER: %d/%d (fake HAL, not a board test)\n",pass,total);
     return pass == total ? 0 : 1;
 }

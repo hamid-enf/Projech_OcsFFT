@@ -1574,7 +1574,11 @@ namespace Enf.OcsFFT.Transport
                     && dev.ReplayPendingHighWater >= 1
                     && dev.ReplayFailureDetail.Contains("packet 1")
                     && dev.ReplayFailureDetail.Contains("last=status-0x04")
-                    && dev.ReplayFailureDetail.Contains("pendingHigh="),
+                    && dev.ReplayFailureDetail.Contains("pendingHigh=")
+                    && dev.ReplayFailureDetail.Contains("hole_age_ms=")
+                    && dev.ReplayFailureDetail.Contains("first_request_delay_ms=")
+                    && dev.ReplayFailureDetail.Contains("first_request_pending=")
+                    && dev.ReplayFailureDetail.Contains("last_command_ms="),
                     "RAW replay: expired datagram fails integrity explicitly with status and bounded queue evidence");
                 dev.Stop();
                 dev.Configure(req, EnfProtocol.TmRaw, 1);
