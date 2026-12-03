@@ -2155,7 +2155,11 @@ static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
 #endif
     }
 #endif
-    arr = (ENF_TIM_CLK / rate) - 1u;        /* <= 65534 by the floor */
+    /* CONFIG already rounded TIM/div to integer Hz. Flooring TIM/rate
+     * again loses one whole divisor whenever that echo rounded upwards
+     * (e.g. 240 MHz / 86 -> 2790698 Hz -> floor divisor 85). Recover the
+     * nearest divisor, exactly as ENF_ResolveRate does for a request. */
+    arr = (uint32_t)(((uint64_t)ENF_TIM_CLK * 2u + rate) / (2ull * rate)) - 1u;
     adc_stage_on = (ENF_IN_SDRAM(adc_stage) || adc_stage_force != 0u) ? 1u : 0u;
 #if !defined(ENF_PROF_DISABLE)
     /* One observation per START, after profile reset and pending-job drain.
@@ -2197,7 +2201,9 @@ static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
             continue;
         }
         /* R671 (B2): the lap unwrap needs the pace and a time origin. */
-        enf_eng[i].rate_hz = ENF_TIM_CLK / (arr + 1u);
+        /* Match the integer-Hz echo used by the wire clock. */
+        enf_eng[i].rate_hz = (uint32_t)(((uint64_t)ENF_TIM_CLK * 2u + (arr + 1u))
+                                      / (2ull * (arr + 1u)));
         if (engine_arm(i, arr, resolution, sample_time_x10) != 0) {
             /* A partial front end never runs — not the engines armed before
              * the failure, and not the FAILING one either: at the

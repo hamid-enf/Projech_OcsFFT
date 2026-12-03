@@ -48,6 +48,7 @@ namespace Enf.OcsFFT.Core.Acquisition
         DeviceReplay, DeviceReplayQueue, DeviceReplayGateBusy,
         DisplayAppliedRange,
         ProbeContext, ProbeValue,
+        DisplayClockRejected, DisplayPublished, DisplayNoSlot, DisplaySlotRejected, DisplayAxisUnseeded,
         Count
     }
 

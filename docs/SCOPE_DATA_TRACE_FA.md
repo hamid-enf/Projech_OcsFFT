@@ -138,3 +138,15 @@ UDP فقط برای `UdpDatagramSource` ثبت می‌شود؛ fake یا منب�
 - شش guard ساختاری مرتبط و `git diff --check` گذشتند؛ guardها اجرای WPF نیستند. build واقعی App/Windows و bench واقعی انجام نشده‌اند.
 
 برای نتایج و محدودیت‌های راند رسیدگی به گزارش ممیز مستقل، از جمله لاگ‌های جدید این نسخه، به `REPORT3_INDEPENDENT_AUDIT_FOLLOWUP_FA.md` مراجعه کنید؛ اعداد بالا مربوط به commit قبلی‌اند.
+
+## تفکیک مسیر نمایش planar در بررسی نرخ‌های اعشاری
+
+این siteهای شمارنده به انتهای enum افزوده شده‌اند و `DisplayBuilt` هنوز **قبل** از انتشار slot است. هر شمارنده مانند سایر siteها به‌شکل `count,age_ms,a,b,c` است و snapshot آن اتمی نیست:
+
+- `DisplayAxisUnseeded`: builder برگشته ولی محور snapshot آماده نیست؛ `a` نسل worker.
+- `DisplayClockRejected`: نرخ snapshot با نرخ خام مورد انتظار یکسان نیست؛ `a` و `b` بیت‌های IEEE-754 دو double به‌ترتیب نرخ store و نرخ مورد انتظار (Hz)، `c` نسل. این اعداد signed int64 در log هستند؛ باید با بازتفسیر بیت‌ها، نه تبدیل عددی، خوانده شوند. محافظ همچنان اختلاف بیش از یک ppm را رد می‌کند و اکنون NaN/Infinity را هم رد می‌کند.
+- `DisplayPublished`: slot پس از build واقعاً به exchange منتشر شده؛ `a` نسل، `b` شماره slot و `c` frontier snapshot است. منتشر شدن به معنی اعمال در چارت نیست.
+- `DisplayNoSlot`: `a=1` exchange هنوز وجود ندارد، `a=2` exchange slot آماده ندارد؛ در حالت دوم `b` revision است.
+- `DisplaySlotRejected`: `a` ماسک علت، `b/c` بیت‌های double عرض slot و عرض مورد انتظار برحسب ثانیه. بیت‌ها: 1 slot تهی، 2 اعتبار/مالک session، 4 visibility یا envelope، 8 mode/decimation/average/sinc/BW، 16 فرمول یا موقعیت Math، 32 عرض viewport، 64 builder یا تعداد نقاط. چند بیت می‌توانند هم‌زمان روشن باشند.
+
+این siteها شمارنده‌اند نه رخداد به‌ازای هر فریم در حلقهٔ bounded؛ آخرین مقادیرشان می‌توانند با آخرین count ناهم‌زمان باشند. با trace خاموش صفر یا نبود site نشانهٔ سلامت نیست. برای تمایز مراحل از `DisplayBuilt`، `DisplayPublished`، `DisplayNoSlot`، `DisplaySlotRejected` و `DisplayApplied` همراه یکدیگر استفاده کنید.

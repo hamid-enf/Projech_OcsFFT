@@ -70,6 +70,15 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        // The builder and the run must describe the same raw grid. Keep this
+        // guard strict: accepting a different clock would mislabel the axis.
+        internal static bool ClockMatches(double actual, double expected)
+        {
+            return actual > 0.0 && expected > 0.0
+                && !double.IsInfinity(actual) && !double.IsInfinity(expected)
+                && Math.Abs(actual - expected) <= Math.Max(1e-6, expected * 1e-6);
+        }
+
         // Display snapshots may be coalesced; never throttle or discard ingest.
         internal static int WaitMilliseconds(long now, long previous, long frequency)
         {

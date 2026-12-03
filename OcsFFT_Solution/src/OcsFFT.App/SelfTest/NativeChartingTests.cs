@@ -160,6 +160,13 @@ namespace Enf.OcsFFT.App
             ok &= newRead >= 0 && revision == 1 && pinned.A == 100 && pinned.B == 100;
             newRun.Release(newRead);
             CoreSelfTest.Check(ok, "planar frame exchange pins reader, tracks slot ABA and isolates retired runs");
+            foreach (double rate in new[] {2162162.0, 2181818.0, 2608696.0, 2696629.0, 2790698.0, 2891566.0, 2500000.0, 3000000.0})
+                CoreSelfTest.Check(Enf.OcsFFT.App.Views.PlanarFrameExchange<ExchangeTestSlot>.ClockMatches(rate, rate)
+                    && !Enf.OcsFFT.App.Views.PlanarFrameExchange<ExchangeTestSlot>.ClockMatches(rate, rate * 1.001),
+                    "planar frame clock accepts the exact echoed grid but refuses mismatched rates " + rate);
+            CoreSelfTest.Check(!Enf.OcsFFT.App.Views.PlanarFrameExchange<ExchangeTestSlot>.ClockMatches(double.NaN, 3000000)
+                && !Enf.OcsFFT.App.Views.PlanarFrameExchange<ExchangeTestSlot>.ClockMatches(3000000, double.PositiveInfinity),
+                "planar frame clock rejects non-finite values");
             CoreSelfTest.Check(
                 Enf.OcsFFT.App.Views.PlanarFrameExchange<ExchangeTestSlot>.WaitMilliseconds(1000, 0, 1000) == 0
                 && Enf.OcsFFT.App.Views.PlanarFrameExchange<ExchangeTestSlot>.WaitMilliseconds(1004, 1000, 1000) == 12

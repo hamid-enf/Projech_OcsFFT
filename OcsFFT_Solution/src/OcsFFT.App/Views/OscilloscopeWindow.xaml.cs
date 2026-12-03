@@ -17922,8 +17922,20 @@ namespace Enf.OcsFFT.App.Views
                         catch (Exception) { session.Trace.ProbeValue(Enf.OcsFFT.Core.Acquisition.ScopeTraceValueStage.ProbeError, 0, 14, 0); }
                     }
                     var snapshot = builder.Snapshot;
-                    if (snapshot.TimeAxis == null || !snapshot.TimeAxis.IsSeeded) continue;
-                    if (Math.Abs(snapshot.SampleRateHz - rawExpectedRate) > Math.Max(1e-6, rawExpectedRate * 1e-6)) continue;
+                    if (snapshot.TimeAxis == null || !snapshot.TimeAxis.IsSeeded)
+                    {
+                        if (session.Trace != null)
+                            session.Trace.Record(ScopeTraceSite.DisplayAxisUnseeded, myGen, 0, 0);
+                        continue;
+                    }
+                    if (!PlanarFrameExchange<PreparedPlanarFrame>.ClockMatches(snapshot.SampleRateHz, rawExpectedRate))
+                    {
+                        if (session.Trace != null)
+                            session.Trace.Record(ScopeTraceSite.DisplayClockRejected,
+                                BitConverter.DoubleToInt64Bits(snapshot.SampleRateHz),
+                                BitConverter.DoubleToInt64Bits(rawExpectedRate), myGen);
+                        continue;
+                    }
 
                     bool builtOv = hasOverview && builder.TryBuildOverview(composed);
                     double liveEdgeSec = builder.StorePublishedLastSeconds;
@@ -18033,7 +18045,11 @@ namespace Enf.OcsFFT.App.Views
                     // This worker publishes only to its own run exchange. A
                     // retired worker cannot publish into a successor run.
                     if (myGen == Volatile.Read(ref _planarFrameGeneration) && _running)
+                    {
                         exchange.Publish(writeIdx);
+                        if (session.Trace != null)
+                            session.Trace.Record(ScopeTraceSite.DisplayPublished, myGen, writeIdx, snapshot.PublishedG);
+                    }
                     lastKnobSeq = observedKnobSeq;
                 }
                 catch (Exception ex)
@@ -18188,11 +18204,19 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 var exchange = Volatile.Read(ref _preparedPlanarExchange);
-                if (exchange == null) return NotePlanarDirectBlock(session, PlanarDirectWarmingReason);
+                if (exchange == null)
+                {
+                    if (session.Trace != null) session.Trace.Record(ScopeTraceSite.DisplayNoSlot, 1, 0, 0);
+                    return NotePlanarDirectBlock(session, PlanarDirectWarmingReason);
+                }
                 PreparedPlanarFrame slot;
                 long revision;
                 int slotIdx = exchange.Acquire(out slot, out revision);
-                if (slotIdx < 0) return NotePlanarDirectBlock(session, PlanarDirectWarmingReason);
+                if (slotIdx < 0)
+                {
+                    if (session.Trace != null) session.Trace.Record(ScopeTraceSite.DisplayNoSlot, 2, revision, 0);
+                    return NotePlanarDirectBlock(session, PlanarDirectWarmingReason);
+                }
                 try
                 {
                     AcquireMode modeNow = _acquireMode;
@@ -18202,16 +18226,30 @@ namespace Enf.OcsFFT.App.Views
                     int bwMaskNow = CurrentBwLimitMask();
                     bool wantEnvelope = modeNow == AcquireMode.Envelope;
                     double mathXPosNow = MathXPosSeconds();
-                    if (slot == null || !slot.Valid || !object.ReferenceEquals(slot.Session, session)
-                        || slot.VisibleMask != visibleMask || slot.PreferEnvelope != wantEnvelope
-                        || slot.AcquireMode != modeNow || slot.DecimFactor != decimNow
-                        || slot.AvgCount != avgNow || slot.SincFactor != sincNow
-                        || slot.BwLimitMask != bwMaskNow
-                        || !string.Equals(slot.MathFormula, _mathFormula, StringComparison.Ordinal)
-                        || (!string.IsNullOrWhiteSpace(_mathFormula) && Math.Abs(slot.MathXPosSeconds - mathXPosNow) > 1e-12)
-                        || Math.Abs(slot.SpanWidth - spanWidth) > Math.Max(1e-12, spanWidth * 1e-4)
-                        || slot.Builder == null || slot.Builder.Count <= 0)
+                    // A single warming label previously hid which handoff
+                    // condition failed. Preserve the same rejection policy but
+                    // record an independent bit for each mismatch.
+                    int slotReject = 0;
+                    if (slot == null) slotReject = 1;
+                    else
+                    {
+                        if (!slot.Valid || !object.ReferenceEquals(slot.Session, session)) slotReject |= 2;
+                        if (slot.VisibleMask != visibleMask || slot.PreferEnvelope != wantEnvelope) slotReject |= 4;
+                        if (slot.AcquireMode != modeNow || slot.DecimFactor != decimNow
+                            || slot.AvgCount != avgNow || slot.SincFactor != sincNow || slot.BwLimitMask != bwMaskNow) slotReject |= 8;
+                        if (!string.Equals(slot.MathFormula, _mathFormula, StringComparison.Ordinal)
+                            || (!string.IsNullOrWhiteSpace(_mathFormula) && Math.Abs(slot.MathXPosSeconds - mathXPosNow) > 1e-12)) slotReject |= 16;
+                        if (Math.Abs(slot.SpanWidth - spanWidth) > Math.Max(1e-12, spanWidth * 1e-4)) slotReject |= 32;
+                        if (slot.Builder == null || slot.Builder.Count <= 0) slotReject |= 64;
+                    }
+                    if (slotReject != 0)
+                    {
+                        if (session.Trace != null)
+                            session.Trace.Record(ScopeTraceSite.DisplaySlotRejected, slotReject,
+                                BitConverter.DoubleToInt64Bits(slot == null ? 0.0 : slot.SpanWidth),
+                                BitConverter.DoubleToInt64Bits(spanWidth));
                         return NotePlanarDirectBlock(session, PlanarDirectWarmingReason);
+                    }
 
                     if (slot.ReleasedPageAnchor)
                     {

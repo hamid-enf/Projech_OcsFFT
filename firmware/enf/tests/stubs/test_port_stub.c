@@ -15,6 +15,7 @@
 #include "usart.h"
 #include "lwip.h"
 #include "../enf_stm32_port.h"
+#include "../enf_internal.h"
 
 /* the stub's control panel (defined in stub_impl.c) */
 extern int32_t      stub_invalidate_calls;
@@ -449,6 +450,34 @@ int main(void)
           stub_tick_at_write[1] >= 500);
     check("phy reset: >= 2000 ms boot wait after release (proven timing)",
           stub_gpio_writes == 2 && stub_tick >= stub_tick_at_write[1] + 2000);
+
+    /* Round-trip the config echo back to the timer register. Integer division
+     * of a rounded-up echo by the port must not lose an entire divisor. */
+    reset_stubs();
+    netif_list = &stub_netif;
+    ENF_STM32_Init();
+    {
+        static const uint32_t asks[] = {2160000u, 2170000u, 2600000u, 2700000u,
+                                        2800000u, 2900000u, 2500000u, 3000000u};
+        unsigned j;
+        int all_match = 1;
+        port->engine_set_pacing(NULL, 1u);
+        port->engine_set_channels(NULL, 7u);
+        for (j = 0; j < sizeof(asks)/sizeof(asks[0]); j++) {
+            uint32_t echoed = ENF_ResolveRate(asks[j], 3000000u);
+            uint32_t expected_div = (uint32_t)(((uint64_t)ENF_TIM_CLK * 2u + asks[j]) / (2ull * asks[j]));
+            int rc = port->engine_start(NULL, echoed, 8u, 15u);
+            if (rc != 0 || stub_tim6.ARR + 1u != expected_div) {
+                printf("  rate ask=%lu echo=%lu expected_div=%lu actual_div=%lu\n",
+                       (unsigned long)asks[j], (unsigned long)echoed,
+                       (unsigned long)expected_div, (unsigned long)(stub_tim6.ARR + 1u));
+                all_match = 0;
+            }
+            if (rc == 0) port->engine_stop(NULL);
+        }
+        check("ADC echo round-trips to actual shared timer divisors for fractional and exact rates", all_match);
+        memset(&ENF_DeviceInstance.prof, 0, sizeof ENF_DeviceInstance.prof);
+    }
 
     /* == 7. the 3-engine ADC front end (P1f, R250) ========================== */
     reset_stubs();

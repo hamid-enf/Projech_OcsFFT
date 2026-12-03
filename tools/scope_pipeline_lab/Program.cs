@@ -96,6 +96,61 @@ static class Program
         }
     }
 
+    static void FractionalRateCase(double rate)
+    {
+        var t = typeof(EnfDevice).Assembly.GetType("Enf.OcsFFT.Transport.FakeEnfBoard", true);
+        object fake = Activator.CreateInstance(t, true);
+        t.GetField("LinkBudgetBps").SetValue(fake, 100000000u);
+        t.GetField("BoardId").SetValue(fake, "FAKE-LAB");
+        using (var dev = new EnfDevice((ITransport)fake, (IEnfDatagramSource)t.GetField("Source").GetValue(fake), null))
+        {
+            dev.Open();
+            var req = new AcquisitionRequest {SampleRateHz = rate, ResolutionBits = 8};
+            for (int ch = 1; ch <= 3; ch++) req.Channels.Add(new ChannelRequest {ChannelId = "CH" + ch});
+            dev.Configure(req, EnfProtocol.TmRaw, 1);
+            double grid = dev.EffectiveSampleRateHz;
+            using (var session = new PlanarLiveSession(dev, SampleCodeFormat.Int8, new[] {0,1,2}, 65536, null, new[] {"CH1","CH2","CH3"}))
+            {
+                dev.Start();
+                var parts = new byte[5][];
+                parts[0] = EnfProtocol.StreamHeader(1, (ushort)(1 | (EnfProtocol.FmtI8 << 1)), 0);
+                parts[1] = BitConverter.GetBytes(1000000UL);
+                for (int ch = 0; ch < 3; ch++)
+                {
+                    var bytes = new byte[PerPacket];
+                    for (int i = 0; i < PerPacket; i++) bytes[i] = unchecked((byte)(sbyte)(i - 96 + ch * 11));
+                    parts[ch+2] = EnfProtocol.Chunk((byte)ch, bytes);
+                }
+                using (var stream = new MemoryStream())
+                {
+                    foreach (var part in parts) stream.Write(part, 0, part.Length);
+                    t.GetMethod("PushData").Invoke(fake, new object[] {stream.ToArray()});
+                }
+                Require(SpinWait.SpinUntil(() => session.IngestedFrames >= 1, 5000), "fractional frame timeout");
+                var maps = new ChannelLinearMap[3];
+                for (int ch = 0; ch < 3; ch++) maps[ch] = session.UpdateConditioningMap(ch, new ScopeChannel());
+                var builder = new PlanarDisplayFrameBuilder(session.Store, 512, 32);
+                Require(builder.TryBuildWithProcessing(0, (PerPacket + 0.25) / grid, maps,
+                    new[] {false,false,false}, null, AcquireMode.Sample, 1, 4, 1) && builder.Count == PerPacket,
+                    "fractional display builder refused " + rate);
+                Require(Math.Abs(builder.Times[PerPacket - 1] - (PerPacket - 1) / grid) < 1e-12,
+                    "fractional display time coordinates differ from echoed grid " + rate);
+                Require(Enf.OcsFFT.App.Views.PlanarFrameExchange<object>.ClockMatches(builder.Snapshot.SampleRateHz, grid),
+                    "fractional store clock differs from configured grid " + rate);
+                Require(!Enf.OcsFFT.App.Views.PlanarFrameExchange<object>.ClockMatches(builder.Snapshot.SampleRateHz, grid * 1.001),
+                    "fractional clock guard accepted mismatch " + rate);
+                for (int ch = 0; ch < 3; ch++) for (int i = 0; i < PerPacket; i++)
+                {
+                    var expected = unchecked((sbyte)(i - 96 + ch * 11));
+                    Require(Math.Abs(builder.Values[ch][i] - maps[ch].MapValue(expected)) < 1e-10,
+                        "fractional display mismatch " + rate + " ch=" + ch + " i=" + i);
+                }
+                dev.Stop();
+            }
+        }
+        Console.WriteLine("PASS fractional fake ENF grid -> store -> builder clock: " + rate.ToString("R", CultureInfo.InvariantCulture));
+    }
+
     static void ReplayCase(bool recoverable)
     {
         var t = typeof(EnfDevice).Assembly.GetType("Enf.OcsFFT.Transport.FakeEnfBoard", true);
@@ -333,6 +388,10 @@ static class Program
             }
             Console.WriteLine("PASS real file trace: 16-bit wire and ingress 48-sample prefix for each channel; parser, store and mismatch count: " + logDir);
             ByteCase();
+            // The fake board echoes these exact solved grids; it does not emulate
+            // the physical timer and this does not exercise WPF slot acceptance.
+            foreach (double rate in new[] {2162162.0, 2181818.0, 2608696.0, 2696629.0, 2790698.0, 2891566.0, 2500000.0, 3000000.0})
+                FractionalRateCase(rate);
             log = File.ReadAllText(Path.Combine(logDir, "ocsfft-" + DateTime.Now.ToString("yyyy-MM-dd") + ".log"));
             for (int ch = 0; ch < 3; ch++)
                 for (int g = 0; g < 48; g++)

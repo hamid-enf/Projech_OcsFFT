@@ -11,6 +11,7 @@
     <Compile Include="$(ScopeRasterSource)" Link="RasterProbe.generated.cs" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/PlanarFrameExchange.cs" Link="PlanarFrameExchange.cs" />
     <ProjectReference Include="../../OcsFFT_Solution/src/OcsFFT.Core/OcsFFT.Core.csproj" />
     <ProjectReference Include="../../OcsFFT_Solution/src/OcsFFT.Transport/OcsFFT.Transport.csproj" />
   </ItemGroup>
