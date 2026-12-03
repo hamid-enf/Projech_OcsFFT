@@ -651,3 +651,555 @@
 12:22:22.291 [INFO ] OcsFFT exited cleanly.
 12:22:22.299 [DEBUG] first-chance: SocketException: A blocking operation was interrupted by a call to WSACancelBlockingCall. · at System.Net.Sockets.Socket.ReceiveFrom(Byte[] buffer, Int32 offset, Int32 size, SocketFlags socketFlags, EndPoint& remoteEP)
 12:22:22.305 [INFO ] UDP ingress lifetime — qcap=4096 dg rcvbuf=33554432 B rx=1606382 dg/1240130713 B pinned=1606382 queued=1606382 dispatched=1606382 qdrop=0 dg/0 B oversize=0 rxerr=0 qdepth=0 qhigh=155 dg/120485 B qwait=max 5428 us/mean 42 us
+
+
+
+
+
+
+
+
+
+
+گزارش ممیزی اولیه — شاخه arena/b7999301-projech-ocsfft
+دارای ایرادهای جدی در یکپارچگی داده
+ ممیزی بدون اعمال تغییر
+
+
+یک نکتهٔ مهم در همین ابتدای بررسی مشخص شده است: موتور جدید در این برنچ صرفاً یک طرح پیاده‌سازی‌نشده نیست؛ مسیر Planar واقعاً فعال شده و داده دریافت می‌کند. اما فعال بودن این مسیر به معنی مهاجرت کامل از موتور قدیم نیست.
+
+شواهد اولیه از Report3.txt:
+آزمون	نتیجهٔ ثبت‌شده
+سه کانال، نرخ ۱ MS/s، حالت Rolling	حدود ۳۱٬۵۷۳ فریم
+سه کانال، نرخ ۳ MS/s، حالت Rolling	حدود ۲۷۳٬۲۳۹ فریم
+سه کانال، نرخ ۳ MS/s، حالت Triggered	حدود ۱٬۲۲۷٬۵۷۵ فریم
+سه کانال، نرخ ۳ MS/s، Rolling با پنجرهٔ ۵۰۰ میکروثانیه	حدود ۷۲٬۵۷۴ فریم
+
+اما سه علامت هشدار مهم وجود دارد:
+1. در آزمون‌های گزارش‌شده، پارامتر ارتباطی همچنان wire=LEGACY است؛ بنابراین نباید فعال شدن Planar را با مهاجرت کامل پروتکل و مسیر ورودی یکی گرفت.
+2. در آزمون Triggered حدود ۹٬۴۳۰٬۰۱۶ نمونه به‌ازای هر کانال در GapLedger ثبت شده است. در آزمون‌های Rolling نرخ ۳ MS/s نیز به‌ترتیب ۶۳۱٬۳۰۳ و ۵۹۹٬۲۸۹ نمونه به‌ازای هر کانال مفقود ثبت شده‌اند.
+3. در نرخ ۳ MS/s، FastMetrics بارها DiscontinuousWindow برمی‌گرداند. یعنی دادهٔ پیوستهٔ لازم برای اندازه‌گیری معتبر در پنجرهٔ درخواستی در دسترس نبوده است.
+این‌ها فعلاً شواهد خرابی یا نقص عملکرد هستند؛ هنوز محل دقیق ایجاد هر شکاف را از روی لاگ به‌تنهایی نمی‌توان تعیین کرد. produced == sent در سمت برد نیز به‌تنهایی اثبات نمی‌کند تمام نمونه‌ها به Store رسیده‌اند.
+۱. نتیجهٔ اصلی ممیزی
+بعد از تطبیق کد، تاریخچهٔ Commitها و گزارش اجرا، مسئله را به سه دسته تقسیم می‌کنم:
+- ایراد واقعی در سیاست دریافت داده: بازیابی بسته‌های گمشدهٔ UDP برای مسیر Planar به یک اشتراک اختیاری RAW وابسته شده است. این مهم‌ترین موردی است که باید اصلاح شود.
+- محدودیت جدی در معماری Triggered: بخشی از رخدادهای Trigger در مرحلهٔ Re-arm عمداً دیده می‌شوند، اما Capture نمی‌شوند.
+- مهاجرت ناقص در سطح مصرف‌کننده‌ها: موتور Planar در مسیر اصلی Rolling فعال است، اما کدهای قدیمی، مسیرهای سازگاری و بعضی پل‌های مشترک هنوز وجود دارند.
+نکتهٔ مهم این است که فعلاً شواهدی ندارم که نشان بدهد خود PlanarAcquisitionStore یا منطق ثبت GapLedger باعث این حجم از افت داده شده‌اند. برعکس، Store شکاف‌ها را تشخیص می‌دهد و به مصرف‌کننده‌ها منتقل می‌کند. مشکل مهم‌تر، پیش از رسیدن داده به Store اتفاق می‌افتد.
+
+۲. ممیزی ایرادهای فنی
+ایراد اول — فعال نبودن UDP Replay برای مسیر عادی Planar
+اولویت P0 — اصلاح فوری
+ شرط فعال‌سازی در کد مستند است
+
+
+در EnfDevice.Start() این شرط وجود دارد:
+requestReplay = _config != null
+    && _config.Transfer == EnfProtocol.TmRaw
+    && _rawAdcHandlerSnapshot.Length != 0;
+
+
+یعنی بازیابی بسته‌های ازدست‌رفته فقط وقتی فعال می‌شود که یک مصرف‌کنندهٔ RawAdcAvailable ثبت شده باشد.
+
+اما آرشیو RAW اختیاری است و فقط زمانی این رویداد را Subscribe می‌کند که کاربر آن را فعال کرده باشد:
+if (RawArchiveEnable == null || RawArchiveEnable.IsChecked != true)
+    return null;
+
+
+در مقابل، موتور جدید Planar از مسیر جداگانهٔ PlanarDataAvailable داده می‌گیرد.
+
+بنابراین یک اشکال طراحی وجود دارد:
+
+وجود مصرف‌کنندهٔ Planar برای فعال شدن قابلیت بازیابی UDP کافی نیست؛ فعال بودن یک آرشیو اختیاری، شرط فعال شدن Recovery شده است.
+
+مراجع:
+- شرط فعال‌سازی Replay در EnfDevice
+- اشتراک اختیاری RAW Archive
+- پیاده‌سازی Ordered UDP Recovery
+شواهد گزارش با این اشکال سازگارند:
+
+در آزمون Rolling سه کانال با نرخ ۳ MS/s:
+شاخص	مقدار
+دیتاگرام دریافت‌شده	273,468
+دیتاگرام وارد صف	273,468
+دیتاگرام Dispatch شده	273,468
+Queue Drop	0
+UDP Receive Error	0
+RAW Callback	0
+Planar Callback	273,239
+DSEQ Gap	2,576
+نمونهٔ مفقود به‌ازای هر کانال	631,303
+
+گزارش، خطوط 599 تا 604
+
+در آزمون دیگر با نرخ ۳ MS/s و پنجرهٔ ۵۰۰ میکروثانیه:
+- DSEQ Gap = 2443
+- Unaccounted samples = 599289 / channel
+- UDP Queue Drop = 0
+- RX Error = 0
+- Planar rejected = 0
+- Planar faults = 0
+گزارش، خطوط 645 تا 650
+
+این دو آزمون یک الگوی تقریباً یکسان دارند: به‌ازای هر موقعیت DSEQ ازدست‌رفته، حدود ۲۴۵ نمونه در محور هر کانال شکاف پیدا می‌کند. این همبستگی قوی است، اما به‌تنهایی منشأ فیزیکی ازدست رفتن دیتاگرام را ثابت نمی‌کند.
+
+تشخیص من: مسیر Planar در این اجراها بسته‌های مفقود را به Store منتقل می‌کند، ولی سیاست بازیابی شبکه ظاهراً برای این نوع Run فعال نیست. این نقص را باید پیش از تغییر دادن Store اصلاح کنیم.
+دستور اصلاح برای ایجنت
+1. شرط RawAdcAvailable را از سیاست فعال‌سازی Replay حذف کند.
+2. Replay باید بر اساس نوع Run و مصرف‌کننده‌های واقعی تعیین شود:
+- Disabled
+- BestEffort
+- Required
+3. در حالت TmRaw، وقتی Planar یا Deep Record مصرف‌کنندهٔ داده است و Firmware قابلیت Replay را تأیید کرده، باید پیش از آزادسازی دیتاگرام‌های START، CmdReplaySetup و StartOrderedRecovery فعال شوند.
+4. مسیر دریافت UDP نباید برای اجرای فرمان سریال متوقف شود. ساختار Worker و صف محدود فعلی حفظ شود.
+5. در گزارش STOP این سه شمارنده حتماً اضافه شوند:
+ReplayRequests
+RecoveredUdpDatagrams
+ReplayFailures
+
+
+6. اگر Replay موفق نشد، هیچ نمونه‌ای ساخته یا حدس زده نشود. GapLedger باید شکاف واقعی را نگه دارد و Run ناقص اعلام شود.
+
+یک تست الزامی: یک DSEQ مشخص را عمداً در مسیر UDP حذف کنید. اگر Firmware هنوز آن بسته را در Cache دارد، باید Replay آن را برگرداند و GapLedger دیگر نباید آن شکاف را ثبت کند. اگر Cache بسته را ندارد، باید Gap ثبت شود؛ نه اینکه دادهٔ مصنوعی تولید شود.
+
+ایراد دوم — از دست رفتن رخدادهای Trigger هنگام Re-arm
+اولویت P0 — محدودیت عملکردی جدی
+این موضوع با افت نمونه در شبکه فرق دارد.
+
+در OscilloscopeWindow.xaml.cs انتخاب مسیر AC به این شکل انجام می‌شود:
+bool acPacedRearm = advancedPlanarCapture && !_singleShot
+    && (builtCoupling == ChannelCoupling.AC
+        || (cachedPairedChannel >= 0 && builtDataCoupling == ChannelCoupling.AC)
+        || (triggerType == 0 && _trigCoupling == TriggerCoupling.AC));
+
+
+سپس اجرای زیر انجام می‌شود:
+PlanarAdvancedTriggerRunner.FeedPacedRearm(...)
+
+
+در خود FeedPacedRearm توضیح کامنت کاملاً صریح است: داده‌های بعد از Capture و داده‌های باقی‌مانده در Store دوباره از Trigger عبور می‌کنند تا وضعیت فیلتر AC حفظ شود، اما رخدادهای تشخیص داده‌شده در این مرحله Capture نمی‌شوند.
+
+یعنی:
+
+Trigger رخ می‌دهد، نرم‌افزار آن را می‌بیند، ولی آن رخداد را به یک Capture جدید تبدیل نمی‌کند.
+
+مراجع:
+- انتخاب سیاست AC Re-arm
+- منطق FeedPacedRearm
+- گزارش نهایی Dead Time
+در گزارش Triggered، شمارندهٔ نهایی این مقدار را ثبت کرده است:
+- حدود 61,804,128 نمونه وارد مرحلهٔ Re-arm شده‌اند، بدون اینکه Capture متناظر برای آن‌ها ثبت شود.
+- حدود 2,059,928 رخداد Trigger در این بازه مشاهده شده‌اند.
+این اعداد، به‌هیچ‌وجه به معنی ازدست رفتن ۶۱ میلیون نمونهٔ ADC نیستند؛ نشان‌دهندهٔ فاصلهٔ زمانی‌ای هستند که در آن نمونه‌ها برای حفظ وضعیت Trigger مصرف شده‌اند، ولی رخدادهای جدید به Capture تبدیل نشده‌اند.
+
+در نرخ ۳ MS/s، این تعداد نمونه معادل حدود ۲۰٫۶ ثانیه از محور داده است.
+
+یک مسیر دیگر برای DC نیز وجود دارد: بعد از وقفهٔ Re-arm، تابع RearmAtPublishedTail به انتهای دادهٔ منتشرشده می‌رود و فاصلهٔ بررسی‌نشده را ثبت می‌کند. بنابراین مسئله منحصر به AC نیست؛ سیاست‌های AC و DC هر دو می‌توانند Dead Time ایجاد کنند، اما روش برخوردشان متفاوت است.
+دستور اصلاح برای ایجنت
+این بخش را نباید با دستکاری GapLedger یا افزایش ظرفیت Ring حل کرد.
+
+ایجنت باید:
+1. شمارندهٔ جداگانه برای TriggerEventsSuppressedDuringRearm داشته باشد.
+2. مدت Re-arm، تعداد نمونه‌های بررسی‌شده، تعداد تطبیق‌های Trigger و تعداد Captureهای منتشرشده را مستقل گزارش کند.
+3. Re-arm را به یک مرحلهٔ محدود و قابل‌اندازه‌گیری تبدیل کند؛ نه اینکه بدون نمایش اثر آن، رخدادهای Trigger را نادیده بگیرد.
+4. برای Capture پیوسته با نرخ رخداد بالا، مسیر تشخیص و نگهداری رخداد را از UI جدا کند.
+برای هدفی مثل ثبت رخدادهای ۱۰۰ کیلوهرتزی، اجرای Trigger در حلقهٔ نرم‌افزاری ویندوز و سپس Sleep و Re-arm معماری مناسبی نیست. باید از Trigger سخت‌افزاری، FPGA یا یک بافر پیوستهٔ پیش‌تریگر استفاده شود.
+
+ایراد سوم — FastMetrics به دلیل شکاف داده غیرفعال می‌شود
+اولویت P1 — رفتار فعلی صحیح است، ولی وابستگی آن به پیوستگی داده باید حل شود
+در PlanarFastMetricsFeed حداقل پنجرهٔ اندازه‌گیری ۵۰ میلی‌ثانیه است:
+internal const double MinWindowSeconds = 0.05;
+
+
+در نرخ ۳ MS/s:
+\[
+N = 3,000,000 \times 0.05 = 150,000
+\]
+
+یعنی برای هر کانال حداقل ۱۵۰ هزار نمونه باید در پنجرهٔ اندازه‌گیری وجود داشته باشد.
+
+گزارش صریحاً این وضعیت را ثبت کرده:
+FastMetrics unavailable CH1
+reason=DiscontinuousWindow
+rawWindow=150000
+requestedSeconds=0.05
+
+
+این اتفاق ناشی از این است که پنجرهٔ اندازه‌گیری با GapLedger برخورد می‌کند.
+
+مراجع:
+- PlanarFastMetricsFeed
+- ثبت شکاف‌ها در Store
+در این مورد من رفتار فعلی کد را باگ نمی‌دانم. اتفاقاً درست است که اندازه‌گیری Min/Max/RMS روی پنجرهٔ ناپیوسته، به‌عنوان اندازه‌گیری کامل گزارش نشود.
+
+این رفتار را خراب نکنید. صفرگذاری، درون‌یابی یا حذف Gap برای اینکه FastMetrics دوباره عدد بدهد، صحت اندازه‌گیری را از بین می‌برد.
+
+راه‌حل اصلی، بازیابی داده و تأمین پنجرهٔ پیوسته است.
+
+ایراد چهارم — معنی M6 و سلامت داده در گزارش مبهم است
+در گزارش عبارتی از این جنس وجود دارد:
+M6=L0..L9=10/10 ok
+
+
+اما در همان گزارش:
+gapMissing=631303
+
+
+این دو عبارت متناقض نیستند؛ M6 صحت ساختار Pyramid و سطوح آن را بررسی می‌کند، نه پیوستگی فیزیکی نمونه‌ها را.
+
+مشکل این است که ممکن است کسی M6=10/10 ok را به معنی سلامت کامل Acquisition برداشت کند.
+
+پیشنهاد اصلاح:
+
+وضعیت‌ها از هم جدا شوند:
+PyramidIntegrity = 10/10
+AcquisitionContinuity = DISCONTINUOUS
+StoreGapMissingPerChannel = 631303
+
+
+در گزارش‌های آزمایشگاهی، این تفکیک مهم است.
+
+ایراد پنجم — مسیر ProcessedPyramid همیشه پردازش دقیق را حفظ نمی‌کند
+اولویت P1 — محدودیت دقت نمایش در پنجره‌های بزرگ
+در PlanarDisplayFrameBuilder.TryBuildWithProcessing مسیر اصلی تلاش می‌کند دادهٔ خام را بردارد، پردازش کند و سپس نتیجه را تحویل دهد.
+
+اما وقتی پنجرهٔ درخواست‌شده بزرگ‌تر از بودجهٔ مسیر پیوسته باشد، شرط زیر وارد عمل می‌شود:
+long maxRawForContiguous =
+    PlanarAcquisitionStore.MaxSynchronizedDisplayPoints / 2L;
+
+bool wantContiguous = maxChSpan <= maxRawForContiguous;
+
+
+اگر از این حد عبور شود، مسیر ProcessedPyramid انتخاب می‌شود.
+
+مشکل اینجاست که Pyramid از Min/Max و میانگین دادهٔ خام استفاده می‌کند و الزاماً معادل اجرای کامل فیلتر، Decimation، Sinc یا حالت‌های پردازش وابسته به تاریخچه نیست.
+
+کد فعلی این مسئله را با ProcessingApproximate و هشدار نمایش اعلام می‌کند. بنابراین این مورد یک fallback تقریبیِ قابل‌شناسایی است، نه یک خطای پنهان که بتوان آن را به‌عنوان پردازش دقیق قبول کرد.
+
+مراجع:
+- PlanarDisplayFrameBuilder
+- نمایش مستقیم و هشدار تقریبی بودن
+برای مهاجرت به نرخ‌های بالاتر باید مسیر Pyramid پردازش‌شده در آینده توسعه پیدا کند؛ اما فعلاً باید مسیر تقریبی از مسیر Exact کاملاً متمایز بماند.
+
+۳. مواردی که در کد فعلی درست پیاده شده‌اند
+برای اینکه ممیزی یک‌طرفه نباشد، چند بخش را هم بررسی کردم که فعلاً نباید بی‌دلیل تغییرشان بدهیم.
+
+الف) ثبت Gap در Store
+
+PlanarAcquisitionStore موقع تشخیص پرش در اندیس سراسری، شکاف را در GapLedger ثبت می‌کند. همچنین دادهٔ ناقص را به شکل نمونه‌های معتبر جا نمی‌زند. این رفتار با معماری موردنیاز برای ابزار اندازه‌گیری سازگار است.
+
+ب) Trigger Scanner
+
+PlanarAdvancedTriggerScanner در صورت مشاهدهٔ Gap یا عقب افتادن از Retention، Capture را رد می‌کند. این کار صحیح است؛ چون ساختن Capture از دو قسمت غیرپیوسته می‌تواند محل Trigger و زمان نمونه‌ها را نادرست کند.
+
+Trigger Scanner
+
+ج) Math در حالت Envelope و PeakDetect
+
+کد جدید از محاسبهٔ اشتباه ریاضی روی Min/Max مستقل کانال‌ها جلوگیری می‌کند؛ چون Min یک کانال و Min کانال دیگر الزاماً مربوط به یک لحظه نیستند.
+
+همچنین برابری طول آرایه‌ها به‌تنهایی برای هم‌زمانی کافی فرض نشده و Timestampها نیز بررسی می‌شوند.
+
+این تغییرات درست هستند و نباید صرفاً برای اینکه خروجی Math همیشه نمایش داده شود، حذف شوند.
+
+منطق Math و Bucketها
+
+د) تست‌های Planar
+
+تست‌های Integration قابل‌توجهی برای Rolling، Triggered، Gap، پردازش، Math، Segmented و مسیرهای Non-Planar وجود دارند. اما این تست‌ها جای تست واقعی Firmware و بازپخش دیتاگرام UDP را نمی‌گیرند.
+
+Planar Integration Tests
+
+من در مجموعهٔ تست‌های بررسی‌شده، تست انتهابه‌انتهای کافی برای تزریق DSEQ مفقود، اجرای Replay واقعی و تأیید نهایی GapLedger با Firmware پیدا نکردم. این یک خلأ تستی مهم است.
+
+۴. چند درصد موتور جدید، قدیمی و مشترک است؟
+اینجا باید دو معیار را از یکدیگر جدا کنیم.
+معیار اول: سهم کد موتورهای مجزا
+برای جلوگیری از درصدسازی، فایل‌های اختصاصی موتورهای جدید و قدیمی و اجزای مشترک را جدا کردم و LOC غیرخالی و غیرکامنت را شمردم.
+ترکیب کد ماژول‌های اختصاصی Acquisition
+69.6%
+موتور جدید Planar — 8,474 خط
+
+
+
+
+جدید: 69.6%
+8,474
+
+قدیم: 12.7%
+1,545
+
+مشترک: 17.7%
+2,158
+
+
+مجموع
+12,177 خط
+
+
+دسته‌بندی استفاده‌شده:
+بخش	ماژول‌های اصلی
+جدید	PlanarAcquisitionStore، PlanarLiveSession، PlanarChannelStreamSource، PlanarDisplayFrameBuilder، PlanarAdvancedTriggerRunner، PlanarAdvancedTriggerScanner، PlanarWindowMeasurements، PlanarFftTap، PlanarStftTap، GapLedger و سایر فایل‌های Planar
+قدیمی	ScopeAcquisition، TriggeredAcquisition، StreamDrain، ScopeTriggerInput و ScopeFileTriggerSource
+مشترک	ScopeChannel، ScopeMeasurementClock و ScopeTapHub
+
+محدودیت این اعداد: این درصدها سهم تقریبی کد ماژول‌های اختصاصی Acquisition هستند؛ نه درصد کل سورس پروژه و نه درصد واقعی نمونه‌هایی که در زمان اجرا از هر موتور عبور می‌کنند. فایل‌های بسیار بزرگ و ترکیبی مانند OscilloscopeWindow.xaml.cs، NativeScopeChart.cs و کلاس‌های Transport در این مخرج وارد نشده‌اند؛ چون هرکدام کد جدید، قدیمی یا مشترک دارند و تقسیم صادقانهٔ آن‌ها نیاز به تحلیل متدبه‌متد دارد.
+معیار دوم: واقعاً کدام موتور در زمان اجرا فعال است؟
+اینجا شواهد بهتر از LOC هستند.
+
+در آزمون Rolling یک مگاهرتز:
+legacy:0
+Direct planar chart active
+direct=on(declines=0)
+raw_callback_n=0
+planar_callback_n=31573
+
+
+در Rolling سه مگاهرتز نیز:
+legacy:0
+Direct planar chart active
+direct=on(declines=0)
+raw_callback_n=0
+planar_callback_n=273239
+
+
+بنابراین برای مسیر ورودی داده و رسم اصلی Rolling در همین آزمون‌ها موتور Planar عملاً مسیر فعال بوده است؛ نه موتور قدیمی.
+
+در Triggered نیز شمارندهٔ trgAdvancedPlanar با trgAdvanced برابر شده و مسیر Advanced Planar فعال بوده است. این به معنی مهاجرت تمام مصرف‌کننده‌های Trigger و Display نیست، اما نشان می‌دهد هستهٔ Triggered جدید هم در حال استفاده است.
+
+یک اصلاح مهم در برداشت گزارش:
+
+wire=LEGACY به معنای موتور دادهٔ قدیمی در اپلیکیشن نیست؛ این برچسب مربوط به قالب بستهٔ ADC روی سیم است. می‌توانیم از قالب قدیمی RAW استفاده کنیم و در عین حال داده را کاملاً به Store جدید Planar تحویل بدهیم.
+
+نتیجهٔ معماری: از نظر مسیر اصلی Rolling، مهاجرت خیلی جلوتر از ۶۹٫۶ درصد است؛ اما از نظر حذف کدهای قدیمی و یکپارچه‌سازی تمام مصرف‌کننده‌ها هنوز مهاجرت کامل نیست.
+
+۵. معماری فعلی چه چیزی برای رسیدن به Gigasample کم دارد؟
+به نظر من نباید هدف را «بزرگ کردن Ring فعلی» تعریف کنیم.
+
+در کد Startup، ظرفیت Planar با PlanarRetentionPlanner و بودجهٔ حافظه انتخاب می‌شود. در برخی اجراها ظرفیت Retention در حدود یک میلیون نمونه به‌ازای هر کانال است.
+
+این به معنی تاریخچهٔ تقریباً:
+- ۱٫۰۵ میلی‌ثانیه در نرخ ۱ GS/s
+- ۱۶٫۸ میلی‌ثانیه در ظرفیت ۱۶ میلیون نمونه
+است.
+
+حتی اگر ظرفیت Ring را زیاد کنیم، مشکل ذخیره‌سازی دائمی، انتقال داده و نرخ نوشتن همچنان باقی است.
+
+منطق ساخت Planar Session و انتخاب Retention
+
+من معماری مقصد را این‌طور می‌بینم:
+Acquisition Hardware / FPGA
+
+ADC · DSEQ · Timestamp · Trigger · DMA
+
+Unified Frame Ingress
+
+Packet validation · sequence repair · format decode
+
+Planar Acquisition Store
+
+Global G · GapLedger · Shared TimeAxis · Retention
+
+
+Live Display
+
+Pyramid · Min/Max · GPU/Native renderer
+
+
+Trigger Engine
+
+Pre-trigger · Event capture · Segments
+
+
+DSP Engine
+
+FFT · STFT · Filter · Math · Measurements
+
+
+Deep Recorder
+
+Bounded queue · Chunked file · Index · Integrity
+
+
+
+
+این معماری چند اصل مهم دارد:
+1. یک نقطهٔ مالکیت داده: تمام مصرف‌کننده‌ها باید از یک Store یا قرارداد مشترک بخوانند؛ هیچ موتور موازی نباید نسخهٔ مستقلی از حقیقت داده بسازد.
+2. نمایش مستقل از ذخیره‌سازی: Display نباید مجبور باشد تمام نمونه‌های خام را دریافت و در حافظهٔ خودش نگه دارد.
+3. Trigger مستقل از UI: نرخ رخداد Trigger نباید به مدت Draw یا Dispatcher وابسته باشد.
+4. ذخیره‌سازی مستقل: Ring برای پنجرهٔ زنده و Capture کوتاه است؛ Deep Recorder باید داده را به‌صورت Chunkهای مرتب و دارای شاخص زمانی به دیسک منتقل کند.
+5. پیوستگی داده یک قرارداد است: هر Frame باید اندیس، تعداد نمونه، نرخ، قالب و وضعیت صحت محور داشته باشد. هیچ مصرف‌کننده‌ای حق ندارد Gap را مخفی کند.
+برای سه کانال ۳ MS/s و دادهٔ ۸ بیتی، فقط Payload خام در حدود ۹ MB/s است؛ سربار UDP/IP/Ethernet هم به آن اضافه می‌شود. بنابراین لینک شبکه، سرعت مذاکره‌شدهٔ کارت شبکه، Switch و بافرهای NIC باید بررسی شوند. گزارش فعلی علت فیزیکی Gap را مشخص نمی‌کند. اگر لینک ۱۰۰ مگابیت باشد، حاشیهٔ عملیاتی کافی نخواهیم داشت؛ اما باید سرعت واقعی Link را از سیستم بگیریم، نه اینکه فرض کنیم ۱۰۰ مگابیت است.
+
+۶. ترتیب مهاجرت پیشنهادی
+من این ترتیب را توصیه می‌کنم. مهاجرت باید با حذف وابستگی‌ها انجام شود، نه با انتقال هم‌زمان چندین زیرسیستم.
+ترتیب	اقدام	خروجی قابل قبول
+۱	اصلاح UDP Replay برای Planar	بستهٔ گمشدهٔ قابل‌بازیابی به Store برسد
+۲	تست DSEQ و GapLedger با Firmware واقعی	شکست و بازیابی هر دو قابل اثبات باشند
+۳	تثبیت قرارداد Global G و FrameGroup	تمام کانال‌ها محور یکسان داشته باشند
+۴	اصلاح Trigger Re-arm و Dead Time	تعداد Capture و رخدادهای سرکوب‌شده دقیق گزارش شوند
+۵	تکمیل مسیر Exact Processing در Display	هیچ حالت پردازشی بی‌هشدار به مسیر تقریبی نرود
+۶	انتقال همهٔ Measurementها و DSP به Planar	هیچ وابستگی ضروری به StreamDrain قدیمی باقی نماند
+۷	تکمیل Deep Recorder مستقل	ذخیره‌سازی طولانی بدون وابستگی به Retention
+۸	حذف تدریجی Bridge و موتورهای قدیمی	تست Parity همهٔ حالت‌ها برقرار باشد
+
+نکتهٔ مهم: قبل از مرحلهٔ ۶، حذف ScopeTapHub یا StreamDrain را توصیه نمی‌کنم. ممکن است هنوز چند مصرف‌کنندهٔ عملیاتی به مسیر قدیمی وابسته باشند. ابتدا باید برای هر مصرف‌کننده مشخص شود از کدام منبع داده می‌خواند.
+
+۷. دستور کار قابل تحویل به ایجنت
+متن زیر را می‌توانی مستقیماً برای ایجنت بفرستی.
+Oscilloscope Audit — Required Engineering Tasks
+Target
+Repository: hamid-enf/Projech_OcsFFT
+
+Branch: arena/b7999301-projech-ocsfft
+
+Scope: Oscilloscope acquisition, Planar data engine, UDP reliability, Triggered acquisition and Rolling display.
+
+Do not modify unrelated application features.
+Rules
+1. Preserve the current branch. Do not create another branch.
+2. Do not redesign the entire acquisition architecture in this task.
+3. Do not modify the Planar Store to conceal or remove actual data gaps.
+4. Never insert synthetic samples, zeros or interpolated values to make a discontinuous acquisition look complete.
+5. Do not loosen the Trigger scanner's gap or retention checks.
+6. Implement changes in small, testable commits.
+7. Do not report a structural test as a runtime or hardware test.
+8. Preserve compatibility with non-Planar devices and legacy fallback paths until parity is proven.
+P0 — Fix UDP recovery activation
+Current defect:
+
+EnfDevice.Start() activates ordered UDP recovery only when _rawAdcHandlerSnapshot.Length != 0.
+
+This couples recovery activation to the optional RawAdcAvailable observer, while the Planar session consumes PlanarDataAvailable.
+
+Required changes:
+- Introduce an explicit recovery policy: Disabled, BestEffort, Required.
+- Activate recovery for supported RAW Planar acquisitions independently of the optional RAW archive.
+- Perform replay capability negotiation before releasing START-buffered datagrams.
+- Preserve the bounded recovery window and asynchronous repair worker.
+- Do not block the UDP receive plane waiting for serial commands.
+- On unrecoverable loss, preserve the real GapLedger entry and mark acquisition integrity as incomplete.
+- Required archival mode must not report a complete recording if recovery or integrity verification fails.
+Add per-run STOP counters:
+- ReplayRequests
+- RecoveredUdpDatagrams
+- ReplayFailures
+- DseqGapCount
+- UnaccountedSamples
+- PlanarGapMissingPerChannel
+Tests:
+1. Inject a missing DSEQ packet that is still available in Firmware replay cache.
+2. Verify it is recovered before downstream publication.
+3. Verify that the corresponding Planar GapLedger interval is absent.
+4. Inject a cache-expired packet.
+5. Verify an explicit gap and incomplete-run status.
+6. Test START/STOP races and ensure no packet crosses a session/SID generation.
+P0 — Make Trigger re-arm dead time explicit
+Current behavior:
+
+FeedPacedRearm() feeds samples through the stateful Trigger, but does not publish Capture objects for trigger events observed during this interval.
+
+Required changes:
+- Report the number of Trigger events suppressed during re-arm.
+- Report total re-arm duration.
+- Report samples fed, matches observed and captures published separately.
+- Expose the dead-time interval in the UI and run diagnostics.
+- Define an explicit policy for whether the acquisition is allowed to suppress events during re-arm.
+- Preserve AC filter state correctly.
+- Do not classify re-arm suppression as ADC sample loss.
+Tests:
+- Periodic pulse input at several event frequencies.
+- AC and DC coupling.
+- Single-shot and continuous Trigger modes.
+- Wire gap during re-arm.
+- STOP during re-arm.
+- Verify that every suppressed event is accounted for.
+For high-rate continuous event capture, evaluate a hardware/FPGA trigger and bounded pre-trigger buffer rather than making Windows UI scheduling responsible for event preservation.
+P1 — Clarify integrity diagnostics
+Separate these concepts:
+- PyramidIntegrity
+- AcquisitionContinuity
+- StoreGapMissingPerChannel
+- IndexEstimated
+- RecorderIntegrity
+Do not allow M6=L0..L9=10/10 ok to be interpreted as proof of gap-free acquisition.
+P1 — Audit processed display fallback
+Audit PlanarDisplayFrameBuilder routes:
+- RawPoints
+- RawPyramid
+- ProcessedPoints
+- ProcessedBuckets
+- ProcessedPyramid
+For ProcessedPyramid:
+- Explicitly surface approximate processing.
+- Record the selected route and processing settings.
+- Verify that measurement and Trigger consumers never consume approximate display data.
+- Add threshold-boundary tests for Envelope, HighRes, Average, Decimation and Sinc.
+- Preserve the current refusal of Math operations on independent per-channel extrema.
+Do not silently substitute raw extrema for exact stateful processing.
+P1 — Consumer migration inventory
+Build a concrete list of all Oscilloscope consumers and their data sources:
+- Rolling display
+- Triggered display
+- AUTO
+- Segmented capture
+- FFT
+- STFT
+- Math
+- FastMetrics
+- Running measurements
+- SCPI measurements
+- Deep Record
+- Logger
+- Save/export
+For every consumer, report:
+- Current source
+- Planar or legacy path
+- Whether a fallback exists
+- Whether timestamps and global sample indices are preserved
+- Whether gaps are explicitly handled
+- Required migration work
+Do not delete ScopeTapHub, StreamDrain or legacy acquisition code until each dependent consumer has a verified Planar replacement.
+P2 — Gigascale preparation
+Do not increase Ring capacity without a memory and throughput calculation.
+
+Propose:
+1. Bounded Planar Store for live display and short trigger history.
+2. Independent Deep Recorder with bounded queues and chunked files.
+3. Explicit per-chunk sample index, timestamp, format, calibration, checksum and gap metadata.
+4. Hardware/FPGA event capture for high-rate Triggered acquisition.
+5. Independent display decimation and DSP processing.
+6. Verified transport capacity and NIC/link diagnostics.
+Acceptance criteria
+A change is accepted only when:
+- The official Windows/.NET 10 solution build succeeds.
+- Relevant Planar tests pass.
+- Existing legacy fallback tests pass.
+- Replay recovery is demonstrated with an actual supported Firmware.
+- An unrecoverable gap is preserved and correctly reported.
+- Multi-channel indices remain aligned.
+- No stale session data crosses a Run/STOP boundary.
+- Trigger re-arm suppression is measured and visible.
+- Exact and approximate display routes are distinguishable.
+First implement and test P0 UDP recovery only. Do not combine it with a Trigger or display rewrite.
+
+
+
+
+
+۸. جمع‌بندی نهایی من
+در وضعیت فعلی، موتور Planar از نظر ساختار و مسیر اصلی داده، بخش بزرگی از کار را انجام داده است. مسئله این نیست که موتور جدید هنوز استفاده نمی‌شود؛ استفاده می‌شود، اما هنوز به تمام قابلیت‌های لازم برای یک ابزار Acquisition قابل‌اعتماد مجهز نشده است.
+
+از نظر من سه اشتباه باید حتماً جلوگیری شود:
+1. تغییر Store برای حذف Gapها: این کار فقط خرابی را پنهان می‌کند.
+2. حذف موتور قدیمی قبل از ممیزی مصرف‌کننده‌ها: این کار ممکن است مسیرهای جانبی و قابلیت‌هایی مثل Trigger یا Measurement را خراب کند.
+3. افزایش Retention به امید رسیدن به گیگاسمپل: این کار بدون Recorder مستقل و Trigger مناسب، مسئله را حل نمی‌کند.
+
+
+
+
+
+
+
+
+
