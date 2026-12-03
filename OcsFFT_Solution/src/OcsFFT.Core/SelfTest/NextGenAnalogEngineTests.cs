@@ -1542,6 +1542,13 @@ namespace Enf.OcsFFT.Core
                 ok = ok && writerDone && joined && writerFault == null && !accepted
                     && !result.HasData && double.IsNaN(result.FrequencyHz);
             }
+            // Public UI-facing wrapper reports an exhausted retained range
+            // distinctly instead of an unexplained empty (or fabricated zero).
+            var missedRange = PlanarWindowMeasurements.MeasureWindow(racing, 0, -100, -1, map, false);
+            SelfTestHost.Check(!missedRange.HasData && missedRange.ConditionedWindowUnavailable
+                && missedRange.UnavailableReason == PlanarMeasurementUnavailableReason.SnapshotChanged
+                && !missedRange.HasDiscontinuity && double.IsNaN(missedRange.Vpp),
+                "planar public measurement reports retired snapshot without claiming a data gap or returning zero");
             var reentrantStore = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
             reentrantStore.AppendFrameGroup(PulseFrame(0, 600, 1000));
             var reentrantBoundary = reentrantStore.CaptureSnapshot();

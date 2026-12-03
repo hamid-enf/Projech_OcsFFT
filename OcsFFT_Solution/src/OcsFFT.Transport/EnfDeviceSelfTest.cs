@@ -1298,7 +1298,7 @@ namespace Enf.OcsFFT.Transport
                         EnfTestBytes.U32(1000000u + seq), new byte[4],
                         EnfProtocol.Chunk(0, I16Data((short)(seq % 30000))));
                 };
-                bool ready = false, held = false, delivered = false;
+                bool ready = false, held = false, delivered = false, staleRefused = false, staleStopRefused = false, nextHoleRepaired = false;
                 try
                 {
                     lateBoard.Source.Raise(packet(0));
@@ -1315,9 +1315,30 @@ namespace Enf.OcsFFT.Transport
                         lateBoard.Source.Raise(packet(1)); // late original, still byte-exact
                         delivered = dev.ReplayFailures == 0 && dev.DseqGaps == 0 && wrongOrder == 0
                             && frames == EnfDevice.ReplayHostWindowDatagrams + 2;
+                        // The STOP path may also observe pending work just
+                        // before it is repaired. Recheck under the same gate.
+                        var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                        int generation = (int)typeof(EnfDevice).GetField("_repairGeneration", flags).GetValue(dev);
+                        var abandon = typeof(EnfDevice).GetMethod("AbandonRecovery", flags);
+                        staleStopRefused = !(bool)abandon.Invoke(dev,
+                            new object[] { (byte)1, generation, "stale stop result", null, true });
+                        // Model the exact interleaving after a worker inspected
+                        // an ORDER response for dseq 1, but before it commits
+                        // failure: a late original filled 1 and a NEW hole is
+                        // already waiting. Invoke the real atomic failure path.
+                        lateBoard.Source.Raise(packet(last + 2u));
+                        bool abandoned = (bool)abandon.Invoke(dev, new object[] { (byte)1, generation, "stale replay result", (uint?)1u, false });
+                        staleRefused = !abandoned && dev.ReplayFailures == 0 && !dev.WireAxisEstimated;
+                        lateBoard.Source.Raise(packet(last + 1u));
+                        nextHoleRepaired = dev.ReplayFailures == 0 && dev.DseqGaps == 0 && wrongOrder == 0
+                            && frames == EnfDevice.ReplayHostWindowDatagrams + 4;
                     }
                 }
                 finally { release.Set(); }
+                SelfTestHost.Check(ready && staleRefused && staleStopRefused && nextHoleRepaired,
+                    "stale replay or STOP failure cannot abandon recovered data or a later hole",
+                    "ready=" + ready + " staleRefused=" + staleRefused + " staleStopRefused=" + staleStopRefused + " nextHoleRepaired=" + nextHoleRepaired
+                    + " failures=" + dev.ReplayFailures + " gaps=" + dev.DseqGaps);
                 SelfTestHost.Check(ready && held && delivered,
                     "UDP replay holds a full bounded host window including a duplicate until a late original fills the hole",
                     "ready=" + ready + " held=" + held + " delivered=" + delivered + " frames=" + frames

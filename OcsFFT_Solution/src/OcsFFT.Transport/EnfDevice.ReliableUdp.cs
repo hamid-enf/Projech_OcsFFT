@@ -241,9 +241,16 @@ namespace Enf.OcsFFT.Transport
                 exhaustedNext = _repairNext;
                 exhaustedAhead = ahead;
             }
-            if (exhausted) AbandonRecovery(sid, exhaustedGeneration,
+            if (exhausted && !AbandonRecovery(sid, exhaustedGeneration,
                 "RAW UDP host reorder window exceeded: received=" + dseq + " expected=" + exhaustedNext
-                + " ahead=" + exhaustedAhead + " hostWindow=" + RepairWindow);
+                + " ahead=" + exhaustedAhead + " hostWindow=" + RepairWindow, exhaustedNext))
+            {
+                // The missing original may have advanced the ledger while we
+                // released the gate. Re-evaluate this packet against the new
+                // window rather than publishing it out of order.
+                OnOrderedSessionDatagram(packet, length, alreadyCounted, synchronousOutput);
+                return;
+            }
             OnDatagramCore(packet, length, alreadyCounted, synchronousOutput);
         }
 
@@ -325,10 +332,13 @@ namespace Enf.OcsFFT.Transport
                     }
                     if (!recovered)
                     {
-                        AbandonRecovery(sid, generation, "RAW UDP packet " + missing + " on SID " + sid
+                        if (AbandonRecovery(sid, generation, "RAW UDP packet " + missing + " on SID " + sid
                             + " was unavailable or could not be recovered; attempts=" + attempts + " last=" + lastOutcome
-                            + " terminalProbe=" + terminalProbe);
-                        return;
+                            + " terminalProbe=" + terminalProbe, missing)) return;
+                        // A late original may have arrived between the last
+                        // response check and failure publication. A subsequent
+                        // hole still belongs to this worker and must be handled.
+                        continue;
                     }
                 }
             }
@@ -352,13 +362,16 @@ namespace Enf.OcsFFT.Transport
                 (byte)(dseq >> 16), (byte)(dseq >> 24) };
         }
 
-        private void AbandonRecovery(byte sid, int generation, string reason)
+        private bool AbandonRecovery(byte sid, int generation, string reason, uint? expectedMissing = null,
+                                     bool requirePending = false)
         {
             bool wasActive;
             string failureDetail = null;
             lock (_repairGate)
             {
-                if (_repairSid != sid || _repairGeneration != generation) return;
+                if (_repairSid != sid || _repairGeneration != generation || !_repairActive
+                    || (expectedMissing.HasValue && _repairNext != expectedMissing.Value)
+                    || (requirePending && _repairPending.Count == 0 && !_repairTerminal && !_repairHole)) return false;
                 wasActive = _repairActive;
                 if (wasActive)
                 {
@@ -402,6 +415,7 @@ namespace Enf.OcsFFT.Transport
                         catch (Exception ex) { Enf.OcsFFT.Core.Log.Error("UDP recovery fault observer failed", ex); }
                 PublishError(reason + "; acquisition is incomplete.", null);
             }
+            return wasActive;
         }
 
         private void StopOrderedRecovery()
@@ -416,7 +430,7 @@ namespace Enf.OcsFFT.Transport
                 generation = _repairGeneration;
             }
             if (pending) AbandonRecovery(sid, generation,
-                "RAW UDP recovery did not finish before STOP retired the session");
+                "RAW UDP recovery did not finish before STOP retired the session", null, true);
             lock (_repairGate)
             {
                 if (_repairGeneration == generation)

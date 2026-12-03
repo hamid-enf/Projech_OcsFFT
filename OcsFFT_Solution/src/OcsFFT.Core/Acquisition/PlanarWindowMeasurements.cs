@@ -15,7 +15,10 @@ namespace Enf.OcsFFT.Core.Acquisition
         RateTransition,
         FilterWarmup,
         NoValidProcessedSamples,
-        DiscontinuousWindow
+        DiscontinuousWindow,
+        // Retention, reset, map or write state changed while reading. This
+        // is not evidence of a gap in the source data.
+        SnapshotChanged
     }
 
     /// <summary>
@@ -121,8 +124,16 @@ namespace Enf.OcsFFT.Core.Acquisition
             if (windowStartG < boundary.FirstValidG) windowStartG = boundary.FirstValidG;
             if (windowEndG >= boundary.PublishedG) windowEndG = boundary.PublishedG - 1L;
             PlanarMeasurementSnapshot result;
-            return TryMeasureWindow(store, boundary, planeChannel, windowStartG, windowEndG,
-                displayMap, bwLimitEnabled, acquireMode, decimFactor, avgCount, out result) ? result : CreateEmpty();
+            if (TryMeasureWindow(store, boundary, planeChannel, windowStartG, windowEndG,
+                displayMap, bwLimitEnabled, acquireMode, decimFactor, avgCount, out result)) return result;
+            // Previously this became an indistinguishable empty snapshot:
+            // the UI cleared a row but logged no reason. Do not retain stale
+            // numeric values or call a snapshot race a physical data gap.
+            result = CreateEmpty();
+            result.ConditionedWindowUnavailable = true;
+            result.UnavailableReason = PlanarMeasurementUnavailableReason.SnapshotChanged;
+            result.Min = result.Max = result.Vpp = result.Mean = result.Rms = result.AcRms = double.NaN;
+            return result;
         }
 
         /// <summary>
