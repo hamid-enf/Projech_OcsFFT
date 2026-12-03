@@ -1,485 +1,482 @@
-ممیزی مستقل Oscilloscope — Projech_OcsFFT
-۰) وضعیت مخزن و محدودیت‌های محیط (پیش و پس از کار یکسان)
-مورد	مقدار
-branch	arena/a330cade-projech-ocsfft
-HEAD	d0b3142786caf6e4513540fe3ad430a88b38ace2 (grafted)
-tree	a7b5b51d2465b1a8e086c44042ec8df4b735a081
-git status --short پیش/پس	خالی / خالی — untracked = 0
-Report3.txt	sha256 1f3fd3496c41…f593، 283,341 B، 609 خط، mtime 2026-12-02 16:36:40 UTC، آخرین تغییر در همان commit HEAD
-baseline b7ff6f78…	در clone محلی موجود نیست (shallow / grafted، فقط ۲ commit). از GitHub در /tmp/base_probe (خارج از checkout) fetch و diff گرفته شد؛ هیچ ref/branch جابه‌جا نشد
-
-محدودیت صریح: هیچ ابزار .NET اجرا نشد (dotnet نصب نیست؛ نصب آن به builds.dotnet.microsoft.com نیاز دارد که در allowlist نیست). WPF/Windows/برد/SDK در دسترس نیست. پس هر ادعای «اجرا شد» فقط شامل Python/static است. OcsFFT_Solution/tests/* هر دو روی net10.0 هدف‌گذاری شده‌اند و اجرا نشدند.
-
-دامنهٔ واقعی خواندن کد (ادعای پوشش محدود و دقیق):
-فایل	خطوط	خوانده‌شده
-PlanarAdvancedTriggerRunner.cs	389	۱۰۰٪ خط‌به‌خط
-PlanarAdvancedTriggerScanner.cs	239	۱۰۰٪
-FastWindowMetrics.cs	111	۱۰۰٪
-PlanarWindowMeasurements.cs	767	~۵۵٪ (۱۶۱–۳۷۰، ۴۷۰–۵۴۵)
-PlanarConditioningTracker.cs	836	~۲۲٪ (۳۶۰–۵۴۵)
-PlanarFastMetricsFeed.cs	232	~۵۰٪
-OscilloscopeWindow.xaml.cs	32,004	~۲٪ (ranges: 607–765, 6725, 7054–7114, 7426, 7734–7776, 8078–8300, 8430–8900, 12362, 13318–13600, 15160–15260, 15700–15790, 16666–17071, 17071–17565, 18460–18500, 19140–19180, 21720–21990, 22200–22310, 27000–27035, 28447–28540, 29412–29720)
-OscilloscopeWindow.xaml	2,212	inventory کامل handlerها + ~۲۰۰ خط
-FpsMeter.cs	244	~۵۰٪
-ScopeTapHub.cs	2,420	API/قراردادها (~۱۵٪)
-NativeScopeChart.cs	5,877	~۲٪ (فقط ثابت‌ها/بودجه/قفل)
-۴ lab قدرت/موتور	2,377	grep ساختاری + مسیر داده
-
-هر چیزی که در ماتریس «بررسی نشده» است، واقعاً خوانده نشده — نه «سالم فرض شده».
-۱) ماتریس traceability قابلیت‌ها
-
-منبع داده در همهٔ مسیرهای live: UDP/RAW از برد ENF (STM32H743) ← PlanarLiveSession ← PlanarAcquisitionStore (حلقه + pyramidal envelope). مسیر legacy (DeviceStreamSource/StreamPump/V2) از build حذف شده است.
-قابلیت	مسیر واقعی	مالک state	شاهد	وضعیت
-Run/Stop rolling	SpawnDrainWorker ← PlanarRollingProcessor ← direct planar chart	OscilloscopeWindow._drainWorker/_drainGeneration	Report3:5، 13 (legacy:0, direct=on)	کار می‌کند با شرط (۱۲.۷٪ ریزش نمونه)
-Single	OnSingle ← _singleShot ← break پس از یک capture	_triggerGeneration	فقط کد؛ در Report3 اجرا نشده	بررسی نشده (runtime)
-Triggered (continuous)	PlanarAdvancedTriggerRunner.Capture	_triggerArmRevision, _stopTriggered	Report3:410، 438 (استثنا)	با شرط شدید / عملاً ناپایدار
-Triggered (auto)	_autoMode, probeNormalFit	_autoTimerActive	census: autoPlanar=0, autoFallback=0	بررسی نشده
-Sample / PeakDetect / HighRes / Average / Envelope	PlanarConditioningTracker.ProcessDecimatedAndAcquireMode	_acquireMode (snapshot R66)	فقط کد	بررسی نشده (فقط Sample احتمالاً فعال)
-Coupling کانال DC/AC/GND	AC = نرم‌افزاری (baseline) در ChannelLinearMap.WithFrontEnd + PlanarConditioningTracker	ScopeChannel	Report3:6–8 FE=applied · AC	کار می‌کند (تقریب)
-BW limit 20 MHz	applyBw + گارد FilterWarmup در اندازه‌گیری	ScopeChannel.BwLimit	census bw=0	بررسی نشده
-Probe / external scale / invert / offset	ChannelLinearMap (affine)	_chanCfg[ch]	Report3:6 "1X"؛ کد	کار می‌کند
-Trigger families 0..11	BuildAdvancedTrigger (29589–29688)	_trigType	triggerType=0 در همهٔ runها	فقط Edge تمرین شده؛ بقیه بررسی نشده
-Trigger coupling DC/AC/NoiseReject/HfReject	BuildEdgeStream, AcCoupledStreamTrigger, WrapTriggerForChannelCoupling	_trigCoupling	Report3: triggerCoupling=DC	فقط DC تمرین شده
-Hysteresis / holdoff / zone / mask	Hyst(), _holdoffSeconds, ZoneQualifyCheck, MaskCheck	فیلدهای arm-time	فقط کد	بررسی نشده
-Rendering / decimation / sinc	NativeScopeChart (zero-X WriteableBitmap Bgra32)، bucket ≤2048، sincFactor 1..8	chart	census fps/g50/g95/g99/fmax/fgap, pin/rwr/upd/rnd	کار می‌کند
-Persist / XY	AppendPersistCarry, RenderXy, TrySnapshotXyPair	DisplayMode	xyw/xyg/xyn در یک census؛ در Report3 فعال نبود	بررسی نشده
-Math	MathTickAdd/aligned overlap	_mathFormula	math=/mspread= در census	بررسی نشده
-Cursors A/B/C/D	OnCursorsChanged	UI	—	بررسی نشده
-Measurements (Vpp/mean/RMS/AC-RMS/freq/duty/rise/fall)	PlanarWindowMeasurements + PlanarFastMetricsFeed (10 Hz، off-UI)	feed cache	Report3: meas=2.05V/-0.000/0.704/100000Hz/50.5%	کار می‌کند با سقف‌های مستند‌نشده
-FFT live / spectrogram / scalogram	PlanarFftTap, PlanarStftTap, ScopeTapHub.SubscribeFftSnapshot	_planarFftTap	census fft=0	بررسی نشده
-File open/save/export، reference overlay	CaptureFile, ScopeSession*, RefButton	_loadedCapture	فقط کد	بررسی نشده
-Deep record / playback	ScopeRawArchive (opt-in)	_runRawArchive	Report3:4 «off (not selected)»	بررسی نشده
-Serial / MSO / decoders	SerialTapHub, MixedSignalWindow, DecodeTrigger	—	—	بررسی نشده
-
-نکتهٔ کلیدی traceability: نام‌های legacy در census مرده نیستند بلکه «شمارندهٔ مسیر» هستند؛ در Report3 مقدارشان صفر است (legacy:0, trgEdgeFallback:0, trgFastHandled:0) در حالی که trgAdvancedPlanar=29 — یعنی captureهای triggered واقعاً از runner پلنار رفته‌اند، نه از TriggeredAcquisition.CaptureMulti.
-۲) Trigger: trace، invariantها، AC/DC و gap
-
-زنجیرهٔ واقعی: OscilloscopeWindow.TriggeredLoop (~8430–8760) ← TryCaptureMultiPlanarAdvanced (8888) ← PlanarAdvancedTriggerRunner.Capture ← PlanarAdvancedTriggerScanner.Step ← Store.TryCopySynchronizedContiguousSegment، و پنجره با TryCopyPlanarCaptureWindowChunked.
-
-Invariantهای اثبات‌شده در کد (نه در نام):
-
-    سه source باید هم session، هم plane-index، هم cursor، هم WireEpoch و هم WireClockIdentity مشترک داشته باشند، وگرنه استثنا (Runner:84–98). هیچ alignment خودکاری انجام نمی‌شود.
-    MaxSamplePayloadBytes = 128 MiB و (total+block)*planes قبل از allocation رد می‌شود (Scanner:39,97).
-    نرخ باید در بازهٔ 1e-9 نسبی با نرخ arm برابر باشد (Scanner:RequireExpectedRate), وگرنه capture دور ریخته می‌شود.
-    استثنا ⇐ _failed = true؛ scanner قابل استفادهٔ مجدد نیست (Scanner:Step catch).
-    Estimated بودن ایندکس با TriggeredAcquisition.AllowApproximateTrigger گیت می‌شود (Runner:RequireIndexPolicy).
-
-AC/DC سه‌گانه به‌درستی تفکیک شده است (این نکتهٔ مثبت مهم):
-
-    coupling کانال/داده (AC نرم‌افزاری روی نمایش و روی ورودی trigger): WrapTriggerForChannelCoupling (8243)، AcCoupledPairedStreamTrigger برای setup&hold.
-    coupling خود trigger (فقط خانوادهٔ Edge): BuildEdgeStream → AcCoupledStreamTrigger (8293).
-    coupling داده در حالت paired.
-
-سیاست re-arm v2 (8616–8660):
-
-    acPacedRearm = advancedPlanarCapture && !single && (AC کانال ‖ AC داده ‖ AC trigger).
-    در AC: Sleep(40) سپس FeedPacedRearm که دنبالهٔ post-trigger داخل پنجره + همهٔ دادهٔ store تا published tail را با همان trigger stateful می‌بلعد. این طراحی درست است: هیچ نمونه‌ای دوبار feed نمی‌شود (شروع از TriggerIndexInWindow+1) و self-test CheckPlanarAcPacedRearm دقیقاً fed == n + tail − capture.Examined و برابری با oracle پیوسته را assert می‌کند.
-    در DC: RearmAtPublishedTail بازهٔ اسکن‌نشده را حساب می‌کند و اعلام می‌کند (_planarTriggerBlindSamples) و comparator را دور می‌ریزد؛ این درست است چون بازسازی state بدون ورودی ممکن نیست.
-
-پاسخ صریح به تفکیک‌های خواسته‌شده:
-
-    gap بین captureها: blind (بازهٔ اسکن‌نشده در DC) — شمارش می‌شود، در UI و log اعلام می‌شود، «loss» نامیده نمی‌شود. ✔
-    gap داخل capture: PlanarCaptureWindowStatus.Gap ⇒ WireCaptureDiscontinuityException ⇒ capture منتشر نمی‌شود. ✔
-    loss در ingress: missing>0 یا gaps>0 در read ⇒ همان استثنا. ✔
-    رخدادِ ثبت‌نشده به‌سبب policy: observedMatches = تعداد تصمیم‌های trigger که در طول re-arm دیده شد ولی capture نشد. در Report3: ۱۰۳٬۵۸۴ تصمیم در برابر ۲۹ capture. این عدد «رخداد ازدست‌رفته» نیست، ولی دقیقاً همان چیزی است که کاربر حس می‌کند.
-
-ایرادهای واقعی:
-
-    P0 — یک gap کل run را می‌کشد. Runner:225 استثنا می‌دهد؛ در 8611–8615 به faulted=true; break; تبدیل می‌شود؛ run تمام می‌شود. شاهد: Report3:410 و 438 (first-chance: InvalidOperationException … line 225) و سپس Run start جدید در 405 و 435. عمر runهای triggered: ۱.۲۶ s و ۰.۵۷ s. در همان پلتفرم، ۱۳۷٬۰۸۱ رخداد gap در ۹۰ ثانیه رخ می‌دهد؛ پس «trigger پایدار» در این محیط عملاً وجود ندارد.
-    P1 — dead-time ساختاری ۴۰ ms + زمان feed. در ۳ MS/s هر capture حداقل ~۱۲۰٬۰۰۰ نمونه اسکن‌نشده هزینه دارد؛ duty-cycle واقعی ≈ ۲۹ capture / ۹.۵ s. این در UI با هشدار صادقانه نشان داده می‌شود (19155–19167)، ولی به‌معنای «اسکوپ real-time نیست» است.
-    P2 — شمارش «at least» فقط در مسیر موفق. Interlocked.Add بعد از بازگشت FeedPacedRearm است (8652)، پس در مسیر استثنا همهٔ نمونه‌های واقعاً feed‌شده گم می‌شوند؛ عدد گزارش‌شده کم‌برآورد است. کلمهٔ «at least» این را جبران می‌کند، ولی counter قابل استناد نیست.
-    P2 — عدم اتمی‌بودن cursor چندکاناله. خود کد اذعان دارد (Runner:finally): «individual source locks do not make this multi-source update atomic». اگر drain و trigger هم‌زمان روی یک source جلو بروند، invariant شکسته می‌شود. در Report3 مسیر triggered بدون drain است (pull=0.00, upd=0)، پس در عمل رخ نمی‌دهد — ولی هیچ assert ای آن را تضمین نمی‌کند.
-
-۳) نرخ‌ها: achieved، FpsMeter و واحدها
-
-سه عدد متفاوت در یک خط، سه معنا:
-نماد	منبع	معنا
-dial (Run start)	knob کاربر	درخواست
-grid / fs	_activeSampleRate = boardEffGrid/_decimFactor (12455)	نرخ شبکهٔ پردازش، نه نرخ واقعی دریافت
-cap (census)	شمارندهٔ pull میزبان	نرخ واقعی مکش (≈۱۲.۲ MS/s ظرفیت)
-pull	همان	نرخ واقعی (۲.۹M در rolling، ۰ در triggered)
-achieved	_fps.PointsPerSecond / _enabledCount (22271)	نقاط نمایش بر ثانیه بر کانال
-
-    achieved فقط نمایش است؛ در هیچ تصمیم، eligibility، تخصیص بافر یا گیت fallback مشارکت ندارد (grep کل: تنها مصرف‌کننده UpdateStatusInner است). امن است.
-    منبعش دو مسیر ناهم‌واحد دارد: _fps.AddPoints(generated) (17071، طول chunk هر کانال، پس از decimation) و در مسیر direct planar _fps.AddPoints(deltaIngest / pDecim) (15225). این دو هم‌زمان اجرا نمی‌شوند، ولی در یک تابع با هم اختلاف دارند: دوازده خط بالاتر همان کد outPerPlane = deltaIngest / (pCount * rawPerOut) را با RawSamplesPerOutputSample حساب می‌کند که برای HighRes = 2d است، در حالی که AddPoints فقط /pDecim می‌کند. نتیجه: در HighRes عدد achieved ۲ برابر تعداد نقاطی است که واقعاً append می‌شود و ۲ برابر EffectiveProcessedRateHz که همان کد در 15200 اعلام می‌کند. (P2 — نمایشی، اما درست نیست.)
-    fs در status = نرخ grid؛ اگر decimation فعال باشد با نرخ خام یکی نیست و برچسب آن را نمی‌گوید.
-    FpsMeter: Frame() در CompositionTarget.Rendering (18488)، fps/g50/g95/g99/gN از ring ۲۴۰ تایی، fmax پنجره‌ای و fgap latch کل run — طراحی صادق و بدون allocation در steady state. اما _fps.Frame() قبل از رندر صدا می‌شود، پس نرخ «فریم compositor» است نه «نرخ ترسیم کامل»؛ rnd/upd/xdraw جدا گزارش می‌شوند. ✔
-
-۴) صحت عددی و پیوستگی measurement
-
-آنچه واقعاً اتفاق می‌افتد (PlanarWindowMeasurements.MeasureWindowAtBoundary):
-
-    Min/Max/Vpp/Mean/Rms/AcRms از QueryExactRange روی کل پنجره (int64 aggregate، بدون تقریب) — به‌جز حالت‌های BW/decimation که از slice شرطی‌شده بازمحاسبه می‌شوند.
-    Frequency/Period/Duty/Rise/Fall فقط از ۶۵٬۵۳۶ نمونهٔ آخر پنجره محاسبه می‌شوند (337: tailLen = min(timingLength, FastContiguousSliceCap))، در حالی که thresholds ۱۰/۹۰٪ از min/max کل پنجره می‌آید. برای پنجرهٔ ۳M نمونه‌ای، فرکانس «پنجره» نیست، فرکانس «دم پنجره» است — و هیچ‌جا به کاربر گفته نمی‌شود.
-    سقف‌ها: FastContiguousSliceCap=65536، ExtendedUnfilteredModeCap=196608. فراتر از آن در HighRes/Average/BW ⇐ ConditionedWindowUnavailable و رد صریح ردیف (رفتار درست، ولی یعنی «اندازه‌گیری در پنجرهٔ بزرگ در آن مودها وجود ندارد»).
-    گذر نرخ/گپ: timingStart بعد از آخرین gap/segment قرار می‌گیرد (درست)؛ ولی Min/Max کل پنجره را می‌پوشاند، پس Vpp می‌تواند از دو طرف یک ناپیوستگی بیاید بدون اینکه timing بداند.
-    AC و measurement: MeasurePlane فقط bwLimit را پاس می‌دهد؛ هیچ پرچم AC وجود ندارد. پس Mean/Rms از دامنهٔ خام می‌آید (با intercept ثابت baseline)، در حالی که ترسیم AC-فیلترشده است. Vpp/AcRms نسبت به offset ناوردا هستند ⇒ خطا محدود است، ولی «mean نمایش‌داده‌شده» با «mean اندازه‌گیری‌شده» یکی نیست.
-    FastWindowMetrics (که zero-crossing خام را می‌شمارد) در production استفاده نمی‌شود — فقط در self-test (NextGenAnalogEngineTests:1524) و در گزارش خروج drain (15729). کد مردهٔ فعال‌نشده؛ نامش گمراه‌کننده است.
-
-Oracle مستقل که اجرا کردم (Python، بازپیاده‌سازی از کد، /tmp/audit/ac_oracle.py): فرضیهٔ من این بود که baseline پله‌ای در نرخ بالا (block=1024 @ 3 MS/s) artifact ترکیبی در حد چند درصد تولید می‌کند. رد شد: خطای Vpp نسبت به HPF ایده‌آل ۱۰ Hz حداکثر ۰.۸٪ (بدترین حالت جست‌وجوشده تا ۱۲ kHz) و برای ۵۰ Hz همان ۲٪ طبیعیِ خود فیلتر است. یعنی پیاده‌سازی پله‌ای baseline در حد آزمون من معتبر است. (این را به‌عنوان یافتهٔ «ابطال‌شده» ثبت می‌کنم؛ فرضیهٔ قبلی‌ام غلط بود.)
-۵) Render / persistence / UI stall
-
-    مسیر رندر: NativeScopeChart با WriteableBitmap Bgra32، صفر-X، bucket budget = min(144000/2, 2048)، FIFO 8.39 Mpts، mirror 1.00 MS/ch. ScopeChart.StreamBackwardChunkDrops()!=0 و _triggerMode و WireFamily!=Raw باعث رد direct planar می‌شوند (17552).
-    گیت coalescing برای triggered: حداکثر یک callback در صف (Interlocked.CompareExchange(ref _displayQueued…)) — طراحی درست برای جلوگیری از backlog.
-    Loss نمایشی ≠ loss اکتساب: e.g. StreamBackwardChunkDrops, _planarDirectDeclineCount, qdrop, directSkips, missing/ch همه جدا شمارش می‌شوند. این تفکیک در کد رعایت شده و در Report3 هم جدا گزارش می‌شود. ✔
-    شواهد stall در Report3 (نه benchmark مصنوعی): ۲ رخداد UI freeze (۴۸۳ و ۳۳۳ ms) در ثانیه‌های اول؛ fgap=201ms که تا آخر run latch می‌ماند؛ بازهٔ ۱۹:۵۶:۳۰–۱۹:۵۷:۱۶ با fps ۴۰–۵۳ و alloc=30–35 MB/s (در برابر ۸ MB/s در حالت سالم) — یک رژیم متفاوت (احتمالاً پنجرهٔ lab/FFT باز) که با ۴۵ ثانیه تأخیر و بدون پیام به کاربر، خودش برگشت.
-    Persistence: deep record در Report3 خاموش است (4, 463)، پس ادعای «deep record carries them as holes» در آن run آزموده نشده. مسیر ScopeRawArchive قفل _gate و شمارندهٔ _failedSamples دارد؛ هزینهٔ rollback آن اندازه‌گیری نشده.
-
-۶) Labها و ScopeTapHub
-Lab	منبع داده	live?	محدودیت
-PowerProfiler	.enfcap (یک فایل)	file-driven	shunt دستی؛ بدون tap
-PowerAnalyzer	دو فایل V و I جدا	file-driven	هم‌ترازی دو فایل مستقل
-PolyPhaseAnalyzer	۶ (یا ۸) فایل مستقل	file-driven	PowerCaptureGuard.ValidateAlignedSet(AssumeAlignedCheck.IsChecked==true, …) — چک‌باکس «فرض هم‌ترازی»؛ بدون آن فقط metadata گپ/نرخ بررسی می‌شود، نه فاز
-MotorAnalyzer	tach + vibration، دو فایل	file-driven	ترتیب‌ها از دو فایل مستقل
-FFT/Spectrogram/Scalogram/Eye/MixedSignal/MeasurementSuite/DspLab/RF/Robotics/SignalLab	tap زنده	live	ring ۲^۱۹/کانال، فقط وقتی پنجرهٔ اسکوپ feeder فعال است
-
-ScopeTapHub «فقط scope تغذیه می‌کند» و داده را در دامنهٔ نمایش/شرطی‌شده با header شامل RateEpoch، GapSeq، LastWireGapSamples، Provenance تحویل می‌دهد؛ gap به‌صورت صریح در متادیتا می‌آید و LateFeedsRefused از بازنویسی گذشته جلوگیری می‌کند. محدودیت‌ها: (۱) اگر scope رندر متوقف/بی‌اثر شود، tap هم می‌ایستد (feed وابسته به drain است)؛ (۲) هیچ‌کدام از چهار lab قدرت/موتور از tap استفاده نمی‌کنند ⇐ ادعای «سه‌فاز زنده» یا «دقت صنعتی» برای این labها پشتوانهٔ کد ندارد؛ آن‌ها تحلیل آفلاین روی فایل‌های دستی هستند.
-۷) تحلیل Report3 (۵ run، واحدها و زمان‌ها بررسی شد)
-
-runها: ۱ rolling (۰۹:۵۵:۵۴ → ۵۷:۲۵، ۹۰.۶ s)، سپس ۳ triggered کوتاه (۹.۵ s، ۱.۲۶ s، ۰.۵۷ s) و ۱ rolling پایانی (۴۰ s). ۱۳۱ خط census استخراج شد.
-سنجه	rolling	triggered
-fps min/median/max	۴۰ / ۶۲ / ۷۶	۵۱ / ۵۶ / ۵۹
-g99 median/max	۴۴ / ۲۰۱ ms	۵۷ / ۱۱۹ ms
-alloc median/max	۸٬۰۶۸ / ۳۵٬۳۵۸ KB/s	۴۴۴ / ۸۴٬۹۷۲ KB/s
-mem (managed) max	۱۹۳ MB	۱۵۰ MB
-
-حسابداری برد در برابر میزبان (مهم‌ترین یافتهٔ عددی):
-run	produced	sent	dropped	dseq gaps	unaccounted	missing/ch	نتیجه
-rolling ۹۰ s	۲۷۱٬۷۹۰٬۸۹۱	همان	۰	۱۳۷٬۰۸۱	۳۴٬۶۵۱٬۱۱۴	۳۴٬۶۵۱٬۱۱۴	۱۲.۷٪ نمونه واقعاً نرسید
-rolling ۴۰ s	۱۱۸٬۶۴۶٬۵۱۰	همان	۰	۷٬۷۶۸	۱٬۹۶۲٬۳۳۴	همان	۱.۶۵٪
-triggered ۹.۵ s	۲۱٬۷۳۹٬۷۷۱	۳٬۱۱۲٬۳۶۷	۱۸٬۶۲۷٬۴۰۴	۰	۰	۰	تناقض: ۸۵٪ drop با «صفر گپ»
-
-این تناقض قابل توضیح است ولی حل نشده: در firmware/enf/enf_ctl.c:52–56 با dev->produced = w; dev->pack_pos += lost; موقعیت‌های ازدست‌رفته از شبکهٔ ایندکس سیم حذف می‌شوند، پس میزبان نمی‌تواند آن‌ها را ببیند؛ هم‌زمان enf.h:2368 و توضیح A-FW-04 نشان می‌دهد produced یک accumulator است که خودش می‌تواند بیش‌برآورد کند. دو فرضیهٔ قابل ابطال:
-
-    H1 (loss واقعیِ نامرئی): ۸۵٪ نمونه‌ها در DMA از بین رفتند و ایندکس سیم پیوسته دروغ می‌گوید ⇒ نرخ واقعی ۰.۹ M/s در برابر dial ۳ M/s ⇒ محور زمان پنجرهٔ triggered ۹× غلط است.
-    H2 (شمارندهٔ معیوب): produced به‌خاطر مسیر paced-cursor ~۹× باد کرده؛ دادهٔ تحویلی سالم است.
-    آزمون تفکیک‌کننده: سینوس ۱۰۰ kHz از ژنراتور مرجع + اندازه‌گیری فرکانس/دوره در دو rate dial متفاوت؛ یا خواندن engine_status64 و مقایسهٔ pack_pos با تعداد واقعی فریم ارسالی. هر دو فرضیه یک نتیجهٔ مشترک دارند که قطعی است: qdrop=0 و «no gaps» میزبان اثبات سلامت نیست — و در Report3 همین ترکیب با dropped=18.6M هم‌زمان دیده می‌شود.
-
-ovf=1 در ۷ خط census و disc=312 (NIC discard) هم مستقل از همهٔ شمارنده‌های اپلیکیشن رخ داده‌اند. سه first-chance استثنا در log (خطوط ۴۱۰ و ۴۳۸) نشان می‌دهد مسیر trigger با یک gap کامل می‌میرد — که با ۱۳۷٬۰۸۱ gap در ۹۰ ثانیه کاملاً سازگار است.
-۸) یافته‌ها با اولویت
-#	P	file:line	expected / actual	شاهد	وضعیت علت
-۱	P0	OscilloscopeWindow.xaml.cs:8600–8615 + PlanarAdvancedTriggerRunner.cs:225	انتظار: gap ⇐ بازهٔ محدود، ثبت‌شده، و ادامهٔ capture. واقعیت: run کامل تمام می‌شود	Report3:410/438؛ عمر ۱.۲۶ s و ۰.۵۷ s	اثبات‌شده
-۲	P0	ScopeTapHub/host accounting + firmware enf_ctl.c:52	انتظار: «۰ گپ» ⇐ پیوستگی. واقعیت: ۱۸.۶M drop با ۰ گپ گزارش‌شده	Report3:402–404	تناقض اثبات‌شده؛ علت بین H1/H2 نامعلوم
-۳	P0	۹۰ ثانیه rolling	انتظار: نرخ dial=نرخ دریافتی. واقعیت: ۱۲.۷٪ نمونه غایب در ۱۳۷٬۰۸۱ رخداد	Report3:351–352	اثبات‌شده (loss)
-۴	P1	8616–8660	dead-time ۴۰ ms + feed در ۳ MS/s ⇐ ۱۰۳٬۵۸۴ تصمیم در برابر ۲۹ capture	Report3:381–382، 369	اثبات‌شده (طراحی)
-۵	P1	PlanarWindowMeasurements.cs:337	انتظار: freq روی پنجرهٔ دیده‌شده. واقعیت: ۶۵٬۵۳۶ نمونهٔ آخر	کد	اثبات‌شده (کد)؛ اثر میدانی اندازه‌گیری نشده
-۶	P2	15225 vs 15200–15221	HighRes: achieved دو برابر واقعیت	کد	اثبات‌شده
-۷	P2	8652	شمارندهٔ AC re-arm در مسیر استثنا کم‌برآورد	کد + Report3:410	اثبات‌شده
-۸	P2	Runner.cs finally	cursor چندکاناله non-atomic	کامنت خود کد	فرضیهٔ ریسک (بدون reproducer)
-۹	P2	MeasurePlane (بدون پارامتر AC)	mean/Rms از دامنهٔ خام، ترسیم AC	کد	اثبات‌شده؛ اثر عددی محدود
-۱۰	P3	tools/tests/check_acquisition_path_counters.py	انتظار: PASS. واقعیت: AssertionError روی HEAD	اجرا در /tmp/disp	اثبات‌شده (اجرا)
-
-Reproducer #۱۰: cd <copy> && python3 tools/tests/check_acquisition_path_counters.py ⇒ AssertionError: planar advanced counted at runner (چون بین increment و Runner.Capture( خط var diagnostics = new … اضافه شده). یعنی گارد static خودِ مخزن روی HEAD قرمز است.
-۹) تاریخچهٔ مهاجرت (baseline ← HEAD، از diff واقعی)
-
-git diff b7ff6f78… d0b3142…: ۴۱۴ فایل، +۷۴٬۱۰۴ / −۲۰۰٬۹۳۲؛ در OcsFFT_Solution/src: ۱۳ افزوده، ۷۰ حذف، ۱۴۴ تغییر.
-دسته	چه چیزی	وضعیت
-حذف کامل	۶۵ فایل OcsFFT.Core/Acquisition/V2/* (RawStreamingTriggerV2, RawEdgeTriggerV2, RawDisplayMeasurementsV2, DirectFrameStreamPipelineV2, …)	مرده، حذف‌شده
-حذف کامل	DeviceStreamSource, StreamPump, EarlyRecordAttachment, OscilloscopeWindow.Enf2Live.cs, RawV2ScopeWindow.cs	مرده، حذف‌شده
-حذف کامل	کل لایهٔ SciChart: ChartingBoot, LazyChartInitialization, SimpleLineChart, XyTraceChart, MsoUnifiedChart, DigitalLaneChart, SciChartRuntimeLicense	SciChart فقط در کامنت‌ها مانده
-افزوده	PlanarAdvancedTriggerRunner/Scanner, PlanarChannelStreamSource, PlanarRetentionPlanner, PlanarRollingProcessor, PlanarSynchronizedReader, PlanarFftTap, PlanarStftTap	runtime فعال
-بازنویسی سنگین	OscilloscopeWindow.xaml.cs +۴۸۳۴/−۲۳۹۳؛ NativeScopeChart +۱۸۳۵/−۴۳۳؛ PlanarAcquisitionStore +۱۲۷۶/−۲۲	فعال
-همچنان file-driven	۴ lab قدرت/موتور، playback، .enfcap	بدون تغییر ماهیت
-
-نکتهٔ صریح: درصد کلی «پیشرفت مهاجرت» قابل اثبات نیست؛ آنچه قابل اثبات است این است که مسیر legacy در زمان اجرا صفر بار صدا زده شده (legacy:0) ولی حذف نشده و به‌عنوان fallback کامپایل می‌شود (8461–8475).
-۱۰) برنامهٔ پیشنهادی (اجرا نشد — فقط ترتیب وابستگی)
-
-    قطع‌کردن زنجیرهٔ «gap ⇐ مرگ run» (وابسته به هیچ چیز): در TriggeredLoop نوع WireCaptureDiscontinuityException را از Exception جدا کنید؛ capture جاری را رد، blind/gap را ثبت، و re-arm به tail، بدون faulted. Acceptance: run ۱۰ دقیقه‌ای با ≥۱۰۰ gap، بدون توقف، با missing/ch سازگار با GapLedger.
-    قرارداد شمارندهٔ برد (وابسته به ۱ برای مشاهده‌پذیری): تعریف قطعی produced/sent/dropped برای هر سه‌گانهٔ کانال/فریم/نمونه، و در میزبان: اگر sent != produced و ایندکس سیم پیوسته است ⇐ پرچم «پیوستگی نامعلوم» به‌جای «no gaps».
-    آزمون تفکیک H1/H2 با ژنراتور مرجع (آزمون بالا) — تا آن زمان هیچ ادعای连续性 نکنید.
-    مدت‌های اندازه‌گیری: PlanarWindowMeasurements باید TimingWindowSamples را در snapshot برگرداند و UI بگوید «freq از N نمونهٔ آخر»؛ در پنجرهٔ بزرگ یا RateTransition مقدار را NaN کنید.
-    achieved: از EffectiveProcessedRateHz و RawSamplesPerOutputSample استفاده کند، نه /pDecim.
-    حذف ایمن وابستگی‌های legacy (پس از ۱–۳): مسیر TriggeredAcquisition.CaptureMulti* و پارامترهای acquireMode قدیمی؛ معیار: _pathTriggerEdgeFallback و _pathLegacyChunkCalls در ۱۰ ساعت soak صفر بمانند و هیچ تست self-test روی آن‌ها نباشد.
-    Persistence rollback: قبل از فعال‌کردن deep record در bench، بودجهٔ نوشتن و رفتار روی دیسک کُند اندازه‌گیری شود (شواهد موجود: docs/logs/bench-…-persistence-hang.log).
-
-Regression matrix پیشنهادی (سه لایه، هیچ‌کدام در این ممیزی اجرا نشد):
-
-    Synthetic: oracle سینوس/رمپ/پالس برای Vpp/mean/RMS/freq در ۵ مود × ۳ نرخ × ۳ decimation؛ NaN/gap injection؛ channel alignment.
-    Windows/WPF: UI stall budget (p99 < ۵۰ ms)، fgap بدون latch، بدون freeze > ۲۰۰ ms در ۱۰ دقیقه.
-    Hardware: ۳۰ دقیقه rolling + triggered، با شمارش مستقل loss (LFSR در firmware یا شمارندهٔ ژنراتور) و مقایسه با missing/ch.
-
-۱۱) جمع‌بندی و اطمینان
-
-    قوی و قابل اتکا: رفتار trigger/gap (کد + log)، تفکیک AC/DC، صادقانه بودن نام‌گذاری شمارنده‌ها، achieved بی‌اثر بودن در تصمیم‌ها، file-driven بودن ۴ lab، حذف کامل SciChart/V2.
-    متوسط: اعداد Report3 به‌عنوان شاهد رفتار همین اجرا (نه به‌عنوان benchmark)؛ ۵ run، ۱۳۱ census، همه با واحد و زمان مشخص.
-    ضعیف / نامعلوم: معنای دقیق produced/dropped برد؛ صحت runtime مودهای PeakDetect/HighRes/Average/Envelope، خانواده‌های trigger ۱–۱۱، MSO/serial/decoderها، deep record، و کل مسیر WPF (اجرا نشد).
-    ابطال‌شده: فرضیهٔ artifact ترکیبی baseline AC (خطای ≤۰.۸٪ در oracle من).
-    تست‌های اجراشده: ۵ اسکریپت Python در /tmp/disp (PASS: check_planar_edge_oracle, check_trigger_diagnostics_wiring, check_live_snapshot_defaults, check_ci_failure_propagation; FAIL: check_acquisition_path_counters) + ac_oracle.py + parse_report3.py.
-    تست‌های اجرانشده: تمام self-testهای C# (۱۶۳ متد Check…)، هر دو پروژهٔ تست net10.0، هر آزمون WPF/سخت‌افزار. موفقیت self-test در هیچ‌جای این گزارش معادل صحت میدانی گرفته نشده است.
-
-منابع: فقط مخزن (کد، firmware، Report3.txt) و commit baseline از https://github.com/hamid-enf/Projech_OcsFFT.git (fetch در ۲۰۲۶-۱۲-۰۲، خارج از checkout). از منابع اینترنتی دیگر استفاده نشد؛ استاندارد/مرجع ابزار دقیق خارجی ارجاع داده نشده است.
-
-وضعیت نهایی git: بدون تغییر — status خالی، HEAD=d0b3142…، untracked=0؛ هیچ فایل، branch، commit یا build داخل checkout ساخته نشد.
-
-
-
-
-
-
-
-
-گزارش فنی crítica — inspected مسیر اوسیلوسکوپ (برگشت‌خواندنی)
-۱. خلاصه-gradeراینده (Executive Summary)
-
-این یک بزرگ‌audit خواندنی (read-only) مسیر کامل اوسیلوسکوپ است — از ورودی برد (فریم‌ورک ADC/DMA/رینگ/پیکر/TRX) ← فرمت-TRX ← سوکت-UDP/بافر/سه‌دره/پیوند ← پارس ← کال‌بک ← نرما화‌سازی ← PlanarLiveSession ← PlanarAcquisitionStore ← GapLedger/-piramید/منابع/مصرف‌کنندگان ← توقف/EOS/حساب نهایی.
-
-نتیجه centerpiece: در نسخه HEAD (شاخه arena/e05e7753)، در یک رولینگ ۳ کانال ۳ MS/s حدود ۳۴٫۶۵ میلیون نمونه در کانال (۱۲٫۷۵٪ از تولید شده) producers شده توسط برد است اما هرگز از طریق کال‌بک trasfer به میزبان منتقل نشد. بازnesی‌اف Produktion ( produced=sent=271,790,891, dropped=0, dma_overrun=0 )εί claimed می‌کند که هیچ ازدحام/سقوطی ندارد، اما میزبان emitted=237,139,777 ثبت می‌کند و GapLedger missing/ch=34,651,114 ثبت می‌کند. این Sustain به معنای عدم حفظ-mass (non-conservation) است: تولید شده ≠ ارسال شده در عمل ≠ دریافت شده.
-
-نسخه پیش‌فرض baseline (b7ff6f78) در همان شرایط تقریباً بدون افت بود (unaccounted ≤ 7,656, dseq_gaps ≤ 19) — بنابراین افتHEAD eine ردیافتِ رङ (regression) است، نه رفتار محیطی پایدار.
-
-۵ Issue اولویت‌بندی شده در بخش ۲ مشخص شده است. تمام عددهای زیر مستقیماً از Report3.txt نسخه HEAD و baseline استخراج شده (در /tmp/ocs_audit) و نه تخمین زده شده.
-۲. ۵ Issue برتر بر اساس شدت (Top 5 Issues)
-Issue ۱ — افت samples در لایه TRX/شبکه: تولید شده ≠ ارسال شده در عمل
-
-    شدت: pericoloso/بالا (۱۲٫۷۵٪ افت در یک روند بلند)
-    file:line: firmware/enf/enf_stream.c:698–708 (TX failure → dev->dropped += ...); firmware/enf/enf_device.c:555–570 (ENF_Poll, produced/sent); OcsFFT.Transport/EnfDevice.cs:1309 (SamplesEmitted), EnfDevice.cs:4404 و 4447 (_sessionEmitted +=), EnfDevice.cs:1296 (OverflowEvents)
-    نشان: Report3.txt HEAD روند ۲ ( rolling ۳ کانال ): finals whisper produced 271,790,891, sent 271,790,891, dropped 0 (finals معتبر u32); اما میزبان SamplesEmitted=237,139,777 و GapLedger missing/ch=34,651,114.
-    واقعی vs انتظار: انتظار: produced == sent == emitted == GapLedger.missing == 0 (بدون ازدحام). واقعیت: produced − emitted = 34,651,114 samples/کانال که دقیقاً با missing/ch و با dseq_gaps=137,081 هم‌خوانی دارد (≈۲۵۳ نمونه در هر dseq گрация fehlante).
-    チュین: شمارنده‌ی در边界ِ sent فریم‌ورک تنها시ます وقتی enf_tx (به لوی‌پی) ERR_OK می‌گرداند — نه وقتی 사실은 در شبکه رسیده باشد. UDP ندارد تضمین ارسال؛zoaqd در لایه میزبان qdrop=0, rxerr=0, rcvbuf=32 MiB است، بنابراین افت در etween board TX and host socket (شبکه/سوییچ/نیک veroor الل이彌站) است که فریم‌ورک نمی‌بیند.
-    قطعیت: بالا (سه منبع مستقل هم‌سان: dseq ledger میزبان، GapLedger و وire-final estimate)
-    تأثیر کاربر: داده‌های ناپیوそうだ، گрация‌های ن następها در شکل موج و FFT، وادعاء "بدون افت" که مغالطه است.
-
-Issue ۲ — شمارنده‌ی dropped فریم‌ورک Verlust شبکه را نمایان نمی‌کند (false-narrative)
-
-    شدت: بالا
-    file:line: firmware/enf/enf_stream.c:698–708 (فقط در enf_tx == -1 در zusätz می‌شود); firmware/enf/enf_device.c:555,562,691 (DMA/過渡 فقط); OcsFFT.Transport/EnfDevice.cs:1296 (OverflowEvents — رویداد débordement برد، نه افت شبکه)
-    نشان: dropped=0, dma_overrun=0, OverflowEvents=0 در حالی که ۳۴.۶M samples غایب است.
-    واقعی vs انتظار: dropped باید کل samples occurrences از تولید تا میزبان باشد. در عمل فقط DMA-overrun و TX-fail را数不.
-    قطعیت: میانی-بالا (کد فریم‌ورک ثابت است، اما تفسیر dropped=0 به عنوان "بدون Verlust" مغالطه است)
-    تأثیر کاربر: کارگر بر اساس dropped=0opathotypes لافلة است و veroor assums شده است.
-
-Issue ۳ — مسیر planar direct (جدول axes bezpośrednie) FPS="achieved" المضلّل است
-
-    شدت: میانی
-    file:line: OcsFFT.App/Views/OscilloscopeWindow.xaml.cs:21271 (achievedPerChannel = _fps.PointsPerSecond / _enabledCount), 15225 (_fps.AddPoints(deltaIngest/decim) فقط وقتی outPerPlane > 0), 16588 (_pathLegacyChunkCalls), 14636 (_pathDirectSourceSkips), 17093–17095 (_planarDirectDeclineCount), PlanarLiveSession.cs (OnPlanarFrameAvailable)
-    نشان: census HEAD می‌نویس achievedではなく، pull=2.95M/2.95M/2.95MS/s و direct=on(declines=0)؛ در حالی که _pathDirectSourceSkips=16,749 در روند ۲ ثبت شده است.
-    واقعی vs انتظار: "achieved" اینجا به معنای نرخ ingest دسیمی-ed شده planar در канал、نه نرخ ADC/TRX/ Wire است. AddPoints فقط وقتی outPerPlane > 0 صدا زده می‌شود، بنابراین در gap/حفره contrib نمی‌کند. denominator = _enabledCount (کانال‌های فعال، نه کانال‌های ingested).
-    قطعیت: بالا (کد مستقیماً خوانده شده)
-    تأثیر کاربر: کاربر فکر می‌کند ۲.۹۵ MS/s در هر کانال دست آور شده است، در حالی که این نرخ دسیمی-ed planar ingest است نه Sample-rate真实 ADC.
-
-Issue ۴ — GapLedgerlimit ۱۶,۳۸۴ فاصله و retiring prefix در Runs بلند
-
-    شدت: میانی
-    file:line: Core/Acquisition/GapLedger.cs (MaxRetainedIntervals=16384, RecordGap, PruneBefore); PlanarAcquisitionStore.cs:495–668 (AppendFrameGroupCore, retired prefix وقتی ledger پر است)
-    نشان: در HEAD روند ۲ missing/ch=34,651,114 در حالی که MaxRetainedIntervals=16,384؛ ledger ممکن است intervals قدیمی را prune کند و gapهای قدیمی را پنهان کند.
-    واقعی vs انتظار: GapLedger باید کل gapها را حفظ کند. در Runs بلند،限制 ۱۶K به معنایoverwriting/page-reuse است و gapهای قدیمی ممکن است دیده نشوند.
-    قطعیت: میانی (محدودیت کدی documented است، اما تأثیر در این Log observerded است)
-    تأثیر کاربر: در Runs طولانی،計算 "missing" کمتر از واقعیت می‌تواند باشد (under-count).
-
-Issue ۵ — continuity axis estimation و dseq ambiguous/half-range
-
-    شدت: میانی-پایین
-    file:line: OcsFFT.Transport/EnfProtocol.cs:1086–1120 (seqDiff == 0x80000000 ambiguous, reject whole datagram); EnfDevice.cs:1274 (WireAxisEstimated); PlanarLiveSession.cs (SampleIndexEstimated)
-    نشان: census HEAD index=estimated नहीं در این ورژن، اما wire gap burst ۸۱ بار در روند ۲ ثبت شده است (dseq Positionen در accepted forward jumps).
-    واقعی vs انتظار: یک dseq گрация بخشی از samples ازdatagram verloren شده است، نه فقط "position". وقتی ambiguous/half-range رخ می‌دهد، کل datagram رد می‌شود و samples آن Hilbert نمی‌شود.
-    قطعیت: میانی (کد transactional است، اما Tie-breaking در आधे رینجласد نیست)
-    تأثیر کاربر: محتملِaxis-jump و discontinuity در 시각.
-
-۳. جدول اجزای قدیمی vs جدید (Legacy/New Component Table)
-نام	مالک/ماژول	مسیر فعال؟	شواهد	در حلقه کنترل؟	ریسک	برنامه نگهداشت/حذف
-wire=LEGACY (پروتکل 토کن)	EnfProtocol.cs:302, EnfDevice.cs:4633	بله — فرمت UDP فعلی	census همه runs wire=LEGACY	بله (parse path)	میانی — توکن فرمت است، "موتور قدیمی" نیست	نگهداشت (حذف نمی‌شود؛ فرمت فعال UDP)
-Legacy double-channel conversion	EnfDevice.cs ~4863–5026 (PlanarFrameGroup构造)	جزئی	SupportsPlanarFrames 940	بله (planar emit)	پایین	نگهداشت تا پایان migration
-PlanarChannelStreamSource	Core/Acquisition/PlanarChannelStreamSource.cs	بله (stream source)	341 خط، EmitWireIndex	بله	پایین	نگهداشت
-PlanarLiveSession	Core/Acquisition/PlanarLiveSession.cs	بله (ingest gate)	533 خط	بله	پایین	نگهداشت
-PlanarAcquisitionStore	Core/Acquisition/PlanarAcquisitionStore.cs	بله (append, pyramids)	2969 خط	بله	میانی (GapLedger limit)	نگهداشت
-GapLedger	Core/Acquisition/GapLedger.cs	بله ( gaps )	284 خط	بله	میانی (16,384 cap)	نگهداشت + مراقبت
-PlanarSynchronizedReader	Core/Acquisition/PlanarSynchronizedReader.cs	بل� (rolling drain)	303 خط	بله	پایین	نگهداشت
-PlanarRollingProcessor	Core/Acquisition/PlanarRollingProcessor.cs	بله (rolling)	225 خط	بله	پایین	نگهداشت
-ScopeTapHub	App/ScopeTapHub.cs	بله (taps)	2420 خط	بله	پایین	نگهداشت
-BoardSession	App/BoardSession.cs	بله (session)	547 خط	بله	پایین	نگهداشت
-_pathLegacyChunkCalls	OscilloscopeWindow.xaml.cs:16588	فقط fallback	census legacy:0 در HEAD	خیر (فقط شمارنده)	پایین	حذف پس از migration تکمیل
-PlanarAdvancedTriggerRunner/Scanner	Core/Acquisition/*.cs	بله (trigger)	جدید در rango	بله	پایین	نگهداشت
-
-پاسخ دقیق به سوال achieved:
-achieved فقط در UpdateStatusInner (OscilloscopeWindow.xaml.cs:21271) به صورت double achievedPerChannel = _fps.PointsPerSecond / _enabledCount ظاهر شده و در سطر وضعیت به صورت " | achieved " + FormatRate(achievedPerChannel) + "S/s per channel" چاپ می‌شود. _fps یک FpsMeter است (field خط 310) و AddPoints در خطوط ۱۵۲۲۵ و ۱۷۰۷۱ صدا زده می‌شود. بنابراین "achieved" = نرخ ingest دسیمی-ed شده planar در هر کانال فعال، شمارش‌شده توسط مسیر drain، نه نرخ ADC/TRX/ますWire. سایر hit‌های achieved در پروژه (SignalLabDacPlanner.cs:77, PwmClockSolver.cs:120–133, SpectrumEditor.cs:585, IncrementalDecodeSession.cs:293) unrelated هستند.
-۴. نقشه مالکیت و جدول حفظ-mass (Conservation) در حال اجرا
-نقشه مالکیت (Ownership / Data & Control Map)
+گزارش کامل در فایل زیر قرار گرفت:
+
+audit_work/FULL_SCOPE_ENGINE_REPORT_FA.md
+سه سهم موتور در stage مشخص parse_frame + emit_frame
+
+مخرج مشترک چهار STOP profile در Report3 برابر 43,614.7ms است:
+سهم	زمان	درصد
+موتور قدیم	0.0ms	0.0000%
+Planar/جدید	26,640.0ms	61.0803%
+مشترک/ترکیبی	16,974.7ms	38.9197%
+
+فرمول و جزئیات در گزارش آمده است. این ارقام سهم کل runtime یا کل پروژه نیستند؛ فقط همین stage اندازه‌گیری‌شده‌اند. صفر بودن مسیر قدیم در این stage نیز اجرای fallbackهای دیگر برنامه را رد نمی‌کند.
+عدد گمشدهٔ حدود ۳٪
+
+این عدد سهم موتور قدیمی نیست؛ نسبت wire unaccounted / sent است:
+Run	نسبت
+۱	0.000000%
+۲	3.035435%
+۳	0.932392%
+۴	3.256706%
+مجموع چهار Run	2.637279%
+
+در مجموع: sent = 404,227,569، transport_emitted = 393,566,961 و wire_unaccounted = 10,660,608. مقدار qdrop و rxerr در هر چهار Run صفر است؛ بنابراین qdrop علت این ۳٪ نیست، ولی این محاسبه packet capture فیزیکی یا اثبات محل دقیق drop نیست. تطبیق NIC discard با dseq نیز در evidence جداگانه ثبت شده و علت ریشه‌ای هنوز اثبات‌نشده است.
+گراف‌ها و دیباگ
+
+    گراف موتور قدیم
+    گراف موتور جدید/Planar
+    گراف ترکیبی و مرزهای runtime
+
+نسخه‌های Mermaid و DOT و دفتر کامل node/edge با file:line نیز تولید شده‌اند. سهم nodeهای curated graph، جدا از runtime: قدیم 11.4286%، Planar 42.8571%، مشترک/ترکیبی 45.7143%. این نسبتِ تعداد node است، نه درصد runtime.
+
+شواهد دیباگ و بازتولید:
+
+    audit_work/engine_debug/report3_metrics.json
+    audit_work/engine_debug/report3_runs.csv
+    audit_work/engine_debug/host_time_budget.csv
+    audit_work/report3/arithmetic_checks.txt — 43/43 PASS
+    audit_work/report3/nic_correlation.txt
+    audit_work/engine_debug/source_anchor_checks.json — 37/37 anchor معتبر
+    بازتولید: python3 audit_work/build_full_report.py
+
+هیچ فایل tracked محصول تغییر نکرده است. پوشش ثبت‌شدهٔ ledger فعلاً 7,516 از 164,166 خط، یعنی 4.5783% است؛ بنابراین این گزارش، گزارش کامل این مرحله است، نه گواهی پایان ممیزی خط‌به‌خط کل پروژه. build/WPF، self-test جدید، benchmark و آزمایش برد نیز در این مرحله اجرا نشده‌اند.
+3m 5s | 1 hour ago
+2:39 PM
+
+فایل گزارش دیباگ تو توی همین چت بهم بده. خب فایل گزارش یک پارچه تو توی چت همینجا بهم بده.
+Explored1 read
+ReadFULL_SCOPE_ENGINE_REPORT_FA.md
+گزارش کامل این مرحله: موتور قدیم، موتور Planar، سه درصد و دیباگ
+
+مخزن: hamid-enf/Projech_OcsFFT
+HEAD: 59006180c8129173f76c23b621267b5f562d152d
+شاخه: arena/8150d8fd-projech-ocsfft
+Report3.txt: 653 خط، SHA-256 5951bf4178f39ff6089986b2fa471476e91f26b766f03672056100b474447c37
+ماهیت: گزارش کاملِ یافته‌ها و artifactهای این مرحله؛ ممیزی خط‌به‌خط کامل اعلام نمی‌شود.
+اصلاح کد محصول: انجام نشده؛ build/WPF/bench/برد در این مرحله اجرا نشده است.
+۰. جواب مستقیم و اصلاح دو نقیصهٔ گزارش قبلی
+
+حق با کاربر است: فایل گزارش یک‌جا و سه سهم قدیم / Planar / مشترک را روشن تحویل نداده بودم. این فایل و گراف‌های پیوست آن نقیصه را جبران می‌کنند.
+سه درصدِ قابل اندازه‌گیری در یک stage مشخص
+
+این سه‌تایی مربوط به زمانِ اندازه‌گیری‌شدهٔ parse_frame + emit_frame در چهار STOP profile فعلیِ Report3 است؛ نه کل CPU اسیلوسکوپ و نه درصد مهاجرت پروژه. صفر بودن سهم قدیم فقط در همین stage است و اجرای fallbackهای UI/drain را رد نمی‌کند:
+سهم	صورت (ms)	مخرج (ms)	درصد
+موتور قدیم	0.0	43614.7	0.0000%
+موتور Planar/جدید	26640.0	43614.7	61.0803%
+مشترک/ترکیبی	16974.7	43614.7	38.9197%
+جمع	43614.7	—	100%
+
+فرمول دقیق:
 
 text
 
-فریم‌ورک برد (firmware/enf/)
-  enf_device.c ENF_Poll  →produced/sent/dropped (فاصلهی دسری)
-  enf_stream.c  →packer, dgram头 dseq, ses_dseq, TX via port_stream_send
-  enf_stm32_port.c  →udp_sendto (lwIP), لا تضمین رسانی UDP
-        │ UDP (یک‌طرفه، بدون ACK)
-        ▼
-میزبان — UdpDatagramSource (EnfDevice.cs:101–836)
-  گیرنده ThreadPriority.Highest →ispatchر AboveNormal
-  _rxBuffer 65,507 B; rcvbuf 32 MiB (HEAD) / 16 MiB (baseline)
-  TryEnqueueDatagram → fixed ring 4096×1472 B; qdrop=0 در این لاگ
-        │ parsed by EnfProtocol (transactional: parse → validate → commit)
-        ▼
-OnDatagramCore (EnfDevice.cs:4012–4522)
-  parser.Feed → dseq ledger (gaps counted at accepted-forward jump)
-  frame width = min fresh per channel; _sessionWireIndex += gap+width
-  ClearLiveSamples() drops unemitted samples
-        │ EmitFrame (planar observers snapshot at 4863; PlanarFrameGroup 4929–5026)
-        ▼
-PlanarLiveSession.OnPlanarFrameAvailable (Core/Acquisition/PlanarLiveSession.cs)
-  _ingestedSamplesTotal += grp.SampleCount*ChannelCount (همه Plane‌ها)
-  _ingestedFrames++; faults counted
-        │ AppendFrameGroupCore (PlanarAcquisitionStore.cs:495–668)
-        ▼
-PlanarAcquisitionStore → pyramids L0..L9, GapLedger (missing/ch)
-        │ PlanarChannelStreamSource.EmitWireIndex (cursor)
-        ▼
-ScopeTapHub → PlanarChannelStreamSource / PlanarSynchronizedReader
-        │ OscilloscopeWindow (RunDrainTick, PublishProcessedAcquisition, UpdateGcRates)
-        ▼
-Render / UI (AddPoints, FpsMeter, "achieved")
+legacy  = conversion + data_callback
+planar  = planar_callback
+shared  = parse_frame + emit_frame - planar - legacy - raw_callback
+موخرج   = parse_frame + emit_frame
 
-جدول حفظ-mass در حال اجرا (HEAD vs baseline)
+emit_frame callbackهای planar/legacy/raw را در بر می‌گیرد؛ بنابراین این childها دوباره به مخرج اضافه نشده‌اند. gate_wait=250.8ms انتظار قفل است و چون CPU اثبات‌شده نیست از مخرج خارج شده است. frame_output نیز stage صف جداگانه‌ای است و با این مخرج قاطی نشده است. این تفکیک از timerهای تودرتو و residual ساخته شده، نه از تقسیم خطوط کد.
+همان «۳٪» گمشده
 
-عددهای Report3.txt نسخه HEAD (d0b3142) روند ۲ (rolling ۳ کانال، ۹۰.۷ ثانیه):
-متریک	مقدار HEAD	مقدار baseline (Run ۲)	units	توضیح
-produziert (فریم‌ورک finals)	271,790,891	182,980,603	samples/کانال	ADC/DMA generated grid units
-sent (فریم‌ورک finals)	271,790,891	182,980,603	samples/کانال	به lwIP تحویل داده شده (udp_sendto ERR_OK)
-dropped (فریم‌ورک)	0	0	samples/کانال	فقط DMA-overrun/TX-fail — پوشش شبکه را ندارد
-dma_overrun	0	0	—	بدون ازدحام DMA
-dseq gaps (ledger میزبان)	137,081	19	datagram position	موقعیت‌های تسلسل‌شکسته در dseq
-SamplesEmitted (میزبان)	237,139,777	182,972,947	samples/کانال	به کال‌بک/फ़ریم تحویل داده شده
-unaccounted (فRITE estimate)	34,651,114	7,656	samples/کانال	produced − emitted
-GapLedger missing/ch	34,651,114	7,656	samples/کانال	حفظ-mass شکستHEAD
-UDP rx (در روند)	938,571 dg	450,874 dg	datagrams	در سوکت میزبان رسیده
-qdrop	0	0	dg	رینگ dispath پر نشده
-rxerr	0	0	—	بدون خطای گیرنده
-rcvbuf	32 MiB	16 MiB	B	اندازه بافر گیرنده UDP
-qhigh	214 dg	356 dg	dg	بلندی رینگ (pk)
-STOP / EOS	True / True	True / True	—	توقف تمیز و EOS مشاهده شد
+عدد حدود ۳٪ در Report3 سهم موتور قدیمی نیست؛ نسبت نمونه‌های wire unaccounted به sent در دو run پرنرخ است. ارقام دقیق چهار run:
+Run	mode	sent	transport emitted	wire unaccounted	transport/sent	unaccounted/sent	qdrop	rxerr
+1	rolling	7,453,616	7,453,616	0	100.000000%	0.000000%	0	0
+2	rolling	310,664,353	301,234,337	9,430,016	96.964565%	3.035435%	0	0
+3	triggered	67,707,907	67,076,604	631,303	99.067608%	0.932392%	0	0
+4	rolling	18,401,693	17,802,404	599,289	96.743294%	3.256706%	0	0
+جمع/نسبت تجمیعی	—	404,227,569	393,566,961	10,660,608	97.362721%	2.637279%	0	0
 
-محاسبه ouvrit率: ۳۴,۶۵۱,۱۱۴ / ۲۷۱,۷۹۰,۸۹۱ = ۱۲٫۷۵٪ samples producing شده هرگز به کال‌بک میزبان نرسید. دقتاً برابر با dseq_gaps × ~253 samples/datagram.
-فرضیه‌ها و اثبات/دحر
-فرضیه	durum	شواهد
-H1: افت در شبکه (بین برد و میزبان)	مؤید با ش译者注	dropped=0, dma_overrun=0, qdrop=0, rxerr=0 در میزبان؛ اما dseq_gaps=137,081 و unaccounted=34.6M. UDP بدون ACK ← فریم‌ورک نمی‌داند گريری हुए است.
-H2: افت در رینگ dispath میزبان	رد شده	qdrop=0, qhigh bounded (214 dg)، rcvbuf=32MiB.
-H3: افت در پارس/کال‌بک میزبان	مصرفی جزء	emitted فقط samples کامل-counted frame می-là; ClearLiveSamples() نامکمل‌ها را می‌اندازد؛ اما ریز餘 ۳۴.6M بیش از名義ی partial است.
-H4: شمارنده sent فریم‌ورک pre-transmission است	پ्लausible	sent++ وقتی enf_tx ERR_OK می‌گرداند (lwIP queue)، نه تایید لایه-link.
+بنابراین:
 
-چه کسی گزارش ثابت نمی‌کند:
+    ۳.۰۳۵۴۳۵٪ در run دوم و ۳.۲۵۶۷۰۶٪ در run چهارم است؛ run سوم ۰.۹۳۲۳۹۲٪ و run اول ۰٪ است.
+    روی مجموع چهار run، 2.637279% از sent به transport emitted نسبت داده نشده و 97.362721% رسیده است.
+    این unaccounted یک برآورد wire از produced - dropped - transport_emitted است، نه capture فیزیکی و نه اثبات محل drop. با این حال qdrop=0 و rxerr=0 فقط صف user-space و خطاهای socket را تبرئه می‌کند؛ سلامت NIC/OS/شبکه را ثابت نمی‌کند.
+    تحلیل NIC قبلی نشان می‌دهد دلتاهای dseq با NIC discarded در run ۱ و ۳ و ۴ دقیقاً هم‌خوان‌اند؛ run ۲ در دو بازه ناهم‌خوانی دارد ولی مجموع اختلاف‌ها یکسان است. جزئیات در audit_work/report3/nic_correlation.txt و محاسبهٔ مجدد در audit_work/report3/arithmetic_checks.txt است. علت ریشه‌ای هنوز unproven است.
 
-    قطعاً نمی‌توان با داده‌های موجود ** lugar دقیق افت** (سوییچ، روتر، کابل، NIC میزبان، یا لوی‌پی TX buffer) را مشخص کرد، چون هیچ mirror/port-span و هیچ timestamp-end-to-end در لاگ نیست.
-    نمی‌توان ادعا کرد dropped=0 به معنای "بدون ازدحام فیزیکی" است؛ شمارنده فقط کلاس خاصی از افت را 수 preoccupied است.
-    نمی‌توان نتایج HEAD را به هر commit خاصی نسبت داد بدون bisect، چون ۲۲۶ commit در interval است و Report3 فقط ۱۷ بار آپدیت شده.
+سهم callbackها، فقط به‌عنوان شاهد مکمل
+callback در چهار host profile	تعداد	درصد از 1,604,961 callback
+legacy data_callback	0	0.0000%
+planar planar_callback	1,604,961	100.0000%
+raw archive (مشترک/اختیاری)	0	0.0000%
 
-۵. جدول تغییرات baseline ← HEAD (عددهای مستدل، نه درصد حدس‌زده)
+این جدول تعداد callback است، نه زمان و نه نمونه؛ فقط نشان می‌دهد در این لاگ مسیر legacy DataAvailable صدا زده نشده است. در همان چهار run، planar accepted all-channel samples برابر 1,180,700,883 و سه‌برابر transport emitted برابر 1,180,700,883 است؛ نسبت مرز handoff = 100.000000%. این نسبت تحویل همهٔ نمونه‌ها به consumerهای downstream یا losslessness فیزیکی را ثابت نمی‌کند.
+۱. سه گراف موتور
 
-سäte Range: ۲۲۶ commit؛ ۴۱۴ فایل تغییر یافته؛ +۷۴۱۰۴ / −۲۰۰۹۳۲.
-District	baseline (b7ff6f78)	HEAD (d0b3142)	Δ	وحدة
-canales	2	3	+۱	ch
-funnel	rolling 2ch ۱۰۰µs × ۴ روند	rolling ۳ch ۲۰۰/۱۰۰µs + triggered ۳روند	—	روند
-rcvbuf	۱۶ MiB	۳۲ MiB	+۱۰۰٪	B
-produced (longest roll run)	182,980,603	271,790,891	+۸۸.۸M	samples/ch
-dseq gaps	۱۹	۱۳۷,۰۸۱	+۱۳۷,۰۶۲	datagram pos
-unaccounted	۷,۶۵۶	۳۴,۶۵۱,۱۱۴	+۳۴,۶۴۳,۴۵۸	samples/ch
-GapLedger missing/ch	۷,۶۵۶	۳۴,۶۵۱,۱۱۴	+۳۴,۶۴۳,۴۵۸	samples/ch
-cap= (census)	≈۹۰۵۲ kS/s	≈۱۲۲۸۸ kS/s	+۳۵.۷٪	kS/s
-pull=	۲.۹۷M/۲.۹۷MS/s	۲.۹۵M/۲.۹۵M/۲.۹۵MS/s	یکسان در ظاهر	MS/s
-direct=	(موجود نیست)	on(declines=۰)	جدید	—
-legacy=	(موجود نیست)	۰	—	شمارنده
-native	zero-x / in-place envelope	zero-x / WriteableBitmap Bgra32	تغییر backend render	—
-wire g	۰g	۱۳۶,۳۵۸g	+۱۳۶,۳۵۸	dseq g
-mem (峰值)	۵۰۹/۱۸۲MB	۳۳۰/۱۹۱MB	—	MB/MB
+گراف‌ها به سه صورت SVG، Mermaid و DOT تولید شده‌اند. روی node/edge در SVG، note و file:line به‌صورت tooltip هست. یال‌خط‌چین یعنی historical/absent یا fallback؛ وجودش به معنی اجرا در Report3 نیست.
+۱.۱ موتور قدیم
 
-تغییرات ساختاریذاهم:
+Legacy engine
 
-    حذف شده: Core/Acquisition/V2/* (~۴۹ فایل)، OscilloscopeWindow.Enf2Live.cs, RawV2ScopeWindow.cs, ScopeChartMigrationContract.cs, SciChartRuntimeLicense.cs, Charting/Views قدیمی، DeviceStreamSource/EarlyRecordAttachment/StreamPump.
-    اضافه شده: Charting.Native/NativeRenderPolicy.cs؛ Core/Acquisition/{PlanarAdvancedTriggerRunner,PlanarAdvancedTriggerScanner,PlanarChannelStreamSource,PlanarFftTap,PlanarRetentionPlanner,PlanarRollingProcessor,PlanarStftTap,PlanarSynchronizedReader}.cs؛ Core/SelfTest/RfAuditRegressionTests.cs؛ tests/OcsFFT.App.Planar.Tests/ScopeRollingWindowIntegration.cs (+۳۱۸۵ خط).
+    مبدأ: audit_work/graph/legacy_engine.mmd و audit_work/graph/legacy_engine.dot
+    DeviceStreamSource و StreamPump/PumpedSampleSource در tree فعلی وجود ندارند و به‌عنوان historical/absent علامت خورده‌اند. مسیر قدیمیِ واقعیِ فعلی، fallbackهای ProcessAcquiredChunk و TriggeredAcquisition و شاخهٔ non-planar Generate() است. این دو کلاس حذف‌شده را به HEAD نسبت نمی‌دهم.
 
-۶. برنامه-ol رفع firstویت‌بندی‌شده (Fix Plan — پیشنهاد، اجرا نشده)
+۱.۲ موتور جدید/Planar
 
-اولویت ۱ — آیا-counting/TRX (مهم‌ترین):
+Planar engine
 
-    تفکیک sent (hand-off به لوی‌پی) از delivered-to-host. شمارنده جدید network_dropped_est بر اساس produced − rx_samples در סטاپ-report.
-    در firmware/enf/enf_stream.c:698 و enf_device.c:555، dropped را فقط با نام دقیق-label کنید (dma_drop, tx_drop)، نه "همهٔ افت".
-    اضافه کردن Gegensatz/xid وsequence-end-to-end (در صورت امکان بدون تغییر борد).
+    مبدأ: audit_work/graph/planar_engine.mmd و audit_work/graph/planar_engine.dot
+    planar ingest، store، gap، pyramid، synchronized rolling، direct display، measurement، trigger و tapها با شرط‌هایشان ثبت شده‌اند. DSP، publication، chart، tap hub و recorder مشترک/ترکیبی‌اند؛ بنابراین «Planar تا آخرین consumer = ۱۰۰٪ کد جدید» نیست.
 
-اولویت ۲ — achieved و FPS-meter:
+۱.۳ گراف ترکیبی و عبور از مرزها
 
-    labeling صریح: achieved = decimated planar ingest/کانال، نه ADC rate. denominator را به _ingestedCount تبدیل کنید (نه _enabledCount) اگر معدل واقعی کانال مورد نظر است.
-    AddPoints فقط وقتی outPerPlane > 0 ← در gapها FPS مصنوعی بالا می‌آید؛ gapها را در شمارش 계산 کنید.
+Combined engine
 
-اولویت ۳ — GapLedger limit:
+    مبدأ: audit_work/graph/combined_engine.mmd و audit_work/graph/combined_engine.dot
+    مرز مهم: PlanarRollingProcessor -> PublishProcessedAcquisition؛ از اینجا به بعد ScopeAcquisition، measurement و consumerهای مشترک استفاده می‌شوند. در trigger نیز planar scan می‌تواند با IStreamTrigger مشترک کار کند. fallback trigger در OscilloscopeWindow.xaml.cs:8563 و :8600 دیده می‌شود.
 
-    MaxRetainedIntervals=16,384 را برای Runs بلند افزایش دهید یا rolling-window pruning با snapshot incomplete را مستند کنید.
+درصد ترکیب nodeهای همین گراف — فقط برای خود گراف
+قدیم	Planar	مشترک/ترکیبی
+4 / 35 = 11.4286%	15 / 35 = 42.8571%	16 / 35 = 45.7143%
 
-اولویت ۴ — network/buffer tuning:
+این فقط نسبت تعداد nodeهای curated graph است و دو node تاریخی/حذف‌شده از مخرج خارج‌اند. granularity گراف را تغییر بدهی عدد عوض می‌شود؛ آن را به‌عنوان درصد runtime یا مهاجرت معرفی نمی‌کنم. artifact اصلی audit_work/graph/engine_nodes.csv، audit_work/graph/engine_edges.csv و audit_work/graph/engine_graph.json است.
+۲. یافته‌های فنی
 
-    rcvbuf را از ۳۲ MiB به ۶۴ MiB+ افزایش دهید (از نظر sofa و net.core.rmem_max؛ مراجعه به مستندات لینوکس).direction-reuse multicast عدمِPerformance را بررسی کنید.
+    Planar واقعی است، اما end-to-end exclusive نیست. PlanarLiveSession مستقیم PlanarDataAvailable را مصرف می‌کند و store صفحات planar دارد. تبدیل legacy فقط وقتی handlers.Length != 0 باشد انجام می‌شود؛ raw_callback_n=0، conversion_n=0 و data_callback_n=0 در هر چهار profile با همین شرط سازگار است.
 
-Dependencies: هیچ کدام اعمال نشده (خواندنی audit). برای Apply نیاز به دات‌نت SDK روی ویندوز/موجودی Visual Studio، فریم‌ورک استیمulator، و برد تست است که در sandboxLinux موجود نیست.
+    مسیر planar به DSP مشترک می‌رسد. PlanarRollingProcessor و سپس PublishProcessedAcquisition در OscilloscopeWindow.xaml.cs:14478-14500 دیده می‌شود. بنابراین planar input با shared processing ترکیب می‌شود. ProcessAcquiredChunk مسیر planar rolling نیست (:16762-16955).
 
-Regression / integration / soak: (بسیاری اجرا نشده؛ بخش ۸ مراجعه) — از نظر proposed: Rerun همان ۶ روند Report3 بعد از هر تغییر؛ assert unaccounted == 0 && dseq_gaps == 0 برای lossless target؛ soak ۳۰ دقیقه ۳ MS/s ۳chan.
+    trigger هم ترکیبی است. edge-fast و advanced planar در :8556 و :8591 انتخاب می‌شوند؛ در صورت handled نبودن، TriggeredAcquisition در :8563 و :8600 صدا زده می‌شود. advanced planar از IStreamTrigger مشترک استفاده می‌کند.
 
-Acceptance metrics: missing/ch == 0, dseq_gaps == 0, qdrop == 0, pulled == emitted (در tollerانس fragments).
+    SIMD واقعی است ولی ادعای native یکدست درست نیست. SimdEnvelopePyramid.cs:235-433 مسیر AVX2 و scalar fallback دارد؛ exact query در PlanarAcquisitionStore.cs:1220-1319 از pyramid و fragmentهای scalar استفاده می‌کند. renderer/consumerها هنوز buffer و copy خودشان را دارند.
 
-Rollback: چون کد toucher نشده، rollback trivial است (استفاده از commit قبلی d0b3142).
+    سه درصد host، نه بودجهٔ کل scope/FFT. در این Report3 مرحلهٔ FFT جداگانه در host profile وجود ندارد؛ نمی‌شود از این داده «scope = X ms و FFT = Y ms» استخراج کرد. metricsMs و davg و census نیز مخرج یکسان ندارند.
 
-Independent Windows/board validation: نیاز به برد thực际 و osciloscope مرجع؛ در این sandbox غیرممکن است (Linux، هیچ dotnet/WPF/برد).
-۷. ابزارها و تستهای اجرا نشده / اجرا شده، پوشش خط‌به‌خط، وضعیت گیت
-اجرا شده (این audit)
+    effective rate هنوز یک مرجع زمانی واحد نیست. SampleRateHz، RawRateHz، EffectiveSampleRateHz، timestamp estimate و rate plan نقش‌های متفاوت دارند. بدون run/generation instrumentation نمی‌توان اختلاف نرخ را به یک درصد ثابت تبدیل کرد.
 
-    git status, git branch, git rev-parse HEAD — تایید cherry-pick نشده/ناشده است.
-    استخراج Report3.txt نسخه HEAD و baseline از /tmp/ocs_audit/clone با git show <commit>:Report3.txt.
-    Parse تمام ۱۸ نسخه Report3 (۱۷ آپدیت +creating) در interval baseline→HEAD؛ جدول all_versions.tsv.
-    Census خط‌به‌خطHEAD (census_HEAD.tsv, ۸۵ سطر روند ۲) و baseline (census_BASE.tsv).
-    tree-sitter C# index (cs_index.py) برای متدها/فیلدها/cialling در OscilloscopeWindow.xaml.cs, PlanarAcquisitionStore.cs, EnfDevice.cs.
-    خط‌به‌خط خواندن: PlanarChannelStreamSource.cs (۳۴۱), PlanarLiveSession.cs (۵۳۳), PlanarAcquisitionStore.cs بخش‌ها (۱–۳۰۰, ۴۹۵–۶۶۸, ۱۷۶۵–۲۰۷۵), GapLedger.cs (۲۸۴), UdpDatagramSource (EnfDevice.cs:101–۸۳۶), OnDatagramCore (۴۰۱۲–۴۵۲۲), ContinuityGapAxis (۴۵۴۸–۴۷۱۳), EmitFrameCore بخش (۴۸۶۳–۵۰۲۶), OscilloscopeWindow.xaml.cs stall law (۲۱۵۶۰–۲۱۷۰۰), channels builder (۱۶۴۴۰–۱۶۵۵۰), census (۲۱۳۳۰–۲۲۰۴۰), drain tick (۱۴۳۵۶–۱۵۵۳۴), direct planar worker (۱۷۱۸۵–۱۷۴۸۰).
-    firmware: enf_stream.c (۸۱۳), enf_device.c (۴۰۲), enf_stm32-port.c بخش port_stream_send (۶۶۹–۷۴۵), ENF_Poll produced/sent/dropped.
-    gcc/ASan/UBSan کامپایل تستی در /tmp/ocs_audit/venv (فقط برای ابزار، نه کد 레ポ).
-    tree-sitter + numpy نصب شده (/tmp/ocs_audit/venv).
+    trigger accounting یک finding باز است، نه bug اثبات‌شده. در run triggered، 61,804,128 نمونه در AC re-arm feed شده‌اند بدون capture و 5,498,896 grid position در gap recovery skip شده‌اند. این شمارنده‌ها با «loss» یا «defect» یکی نیستند؛ code path در ledger ثبت شده و hardware/timing root cause ثابت نشده است.
 
-اجرا نشده (چرا؟)
+    هیچ bug اثبات‌شده‌ای در این گزارش ثبت نمی‌کنم. 170 بازه observation و 283 بازه no-finding داریم؛ observation به معنی defect confirmed نیست. پوشش کامل هم نشده، پس «نبود bug» نیز ادعا نمی‌شود.
 
-    dotnet SDK / MSBuild: موجود نیست در Linux sandbox؛ dotnet-install.sh TLS خطا؛ release assets dotnet برای linux-x64 در تگ‌های بررسی شده وجود ندارد. بنابراین build/Unit-test C# اجرا نشد.
-    WPF tests (OcsFFT.App.Planar.Tests): نیاز به Windows/WPF؛ اجرا نشد.
-    فریم‌ورک تست‌های hosted (firmware/enf/tests/*, libs/AcqKernel/test_acq_kernel.c): نیاز به cross-compiler STM32/ARM یا host-harness که در sandboxtools نیست. gcc موجود اما فریم‌ورک به STM32 HAL وابسته است.
-    tcpreplay / wireshark / synthetic packet loss: موجود نیست؛ هر شبیه‌سازی افت/تاخیر باید مصنوعی و 브랜드 "synthetic" باشد و در گزارش به عنوان non-real علامت‌گذاری شود.
-    صحتِ commit datetime: Report3.txt نام تغییر نکرده است؛ blob HEAD sha256 1f3fd349... در合 d0b3142 ثبت شده است (تاریخ commit ۲۰۲۶-۱۲-۰۲ ۱۹:۵۸:۴۷ +۰۳:۳۰).
+۳. وضعیت packet loss و UDP
 
-پوشش خط‌به‌خط (فایل‌های تولیدی اصلی)
+    در چهار run: sent=404,227,569، transport_emitted=393,566,961، wire_unaccounted=10,660,608.
+    جمع UDP: rx=1,606,367، queued=1,606,367، dispatched=1,606,367، qdrop=0، rxerr=0.
+    receive buffer خوانده‌شده: [33554432] بایت؛ ظرفیت صف 4096 و بیشینه qhigh در runها 155 datagram است.
+    بنابراین qdrop در این لاگ علت ۳٪ نیست. اما چون NIC discard با wire gapها هم‌بسته است، باقی‌ماندهٔ مسیر NIC/driver/OS/شبکه هنوز باز است. UAC یک فرضیهٔ عمومی است و بدون شاهد run نباید علت اعلام شود.
 
-خوانده شده (全 یا sezione lớn): PlanarChannelStreamSource، PlanarLiveSession، PlanarAcquisitionStore (بخش‌های کلیدی)، GapLedger، UdpDatagramSource، EnfDevice (OnDatagramCore، EmitFrameCore، ContinuityGapAxis، frame-output queue)، OscilloscopeWindow.xaml.cs (census, stall law, drain tick, direct planar worker, channels builder)، FpsMeter.cs، EnfProtocol.cs (dseq ledger).
-خوانده نشده/جزئی: PlanarSynchronizedReader.cs (کامل)، PlanarRollingProcessor.cs (کامل)، PlanarFftTap/PlanarStftTap (جزئی)، ScopeTapHub.cs (جزئی)، BoardSession.cs (جزئی)، بقیه EmitFrameCore (۴۸۱۲–۵۳۶۸)، lineage trigger runner، Sections fumée:RAW vs non-RAW و wire=LEGACYبرانeder testها.
-وضعیت گیت نهایی (تأیید شده، هیچ تغییر någon)
+۴. دیباگ و artifactها
+Artifact	محتوا
+audit_work/FULL_SCOPE_ENGINE_REPORT_FA.md	همین گزارش
+audit_work/graph/legacy_engine.svg/.mmd/.dot	گراف قدیم + fallbackها
+audit_work/graph/planar_engine.svg/.mmd/.dot	گراف Planar
+audit_work/graph/combined_engine.svg/.mmd/.dot	گراف ترکیبی
+audit_work/graph/engine_graph.json	همهٔ node/edge/شرط/منبع/وضعیت
+audit_work/graph/engine_nodes.csv	node ledger با path:line
+audit_work/graph/engine_edges.csv	edge ledger با call site و شرط
+audit_work/engine_debug/report3_metrics.json	همهٔ صورت/مخرج/درصدها
+audit_work/engine_debug/report3_runs.csv	چهار run و شمارنده‌های خام/مشتق
+audit_work/engine_debug/host_time_budget.csv	سه سهم زمانی و فرمول
+audit_work/engine_debug/source_anchor_checks.json	صحت‌سنجی file:line گره‌ها
+audit_work/report3/arithmetic_checks.txt	۴۳/۴۳ کنترل حسابی PASS
+audit_work/report3/nic_correlation.txt	تطبیق dseq و NIC discard
+audit_work/line_coverage/audit_ledger.csv	دفتر gapless خطوط و شواهد خواندن
+audit_work/evidence/line_reads.jsonl	۲۵ شاهد خواندن واقعی با hash
+audit_work/static_checks.log	کنترل‌های استاتیک قبلی
 
-git status --short خالی؛ شاخه arena/e05e7753-projech-ocsfft؛ HEAD d0b3142786caf6e4513540fe3ad430a88b38ace2؛ untracked خالی؛ ۴۰۹۵ فایل دنباله‌شده. 레po کاملاً budared-true است.
-۸. منابع مرجع برای investigations (بخش ۷ کاربر)
+اسکریپت بازتولید این خروجی: python3 audit_work/build_full_report.py
+parser قبلی Report3: python3 audit_work/parse_report3.py
+راستی‌آزمایی حسابی: python3 audit_work/verify_report3.py
+۵. حدود پوشش و کار باقی‌مانده
 
-باید URLs با تاریخ و نکته allusion شود. در این جلسه هیچ صفحه vendor/standard وبی بازنشسته نشده (محدودیت شبکه به hosts مجاز). برای تکمیل گزارش نهایی، منابع زیر باید citation شوند (در حال حاضر fetch نشده و باید توسط کاربر/مслед در محیطی با دسترسی وب تکمیل شود):
+    graph syntax closure: 207 فایل؛ candidate ledger شامل 236 فایل و 164,166 خط است.
+    خواندن ثبت‌شده: 7,516 خط از 164,166 = 4.5783%؛ خوانده‌نشده: 156,650 خط.
+    بنابراین این فایل «گزارش کامل این مرحله» است، نه گواهی ممیزی کامل ۵۰k+ خط. تا تسویهٔ ledger نباید ادعای پوشش کامل یا نبود باگ کرد.
+    25 evidence entry برای 11 فایل ثبت شده و 225 فایل هیچ evidence خواندن ثبت‌شده‌ای ندارند؛ پوشش کامل هر 236 فایل هنوز بسته نشده است. source anchorهای گراف به‌صورت خودکار validate شده‌اند ولی runtime همهٔ شرط‌ها اجرا نشده است.
+    build ویندوز/WPF، self-test جدید، benchmark، NIC counter take، برد و firmware flash در این مرحله انجام نشده‌اند. Report3 متعلق به build tag R282.682 است و SHA باینری آن مستقل از checkout اثبات نشده است.
+    برای سه درصد کل runtime باید در هر stage شمارنده‌های هم‌واحد run/generation برای legacy/planar/shared/unknown ثبت شوند؛ سپس ماتریس rolling/trigger/AUTO/segmented، RAW/non-RAW، منابع، recorder، display، fault و stop/restart روی Windows/board اجرا شود. میانگین‌گیری از درصد این گزارش جای آن آزمایش را نمی‌گیرد.
 
-    UDP socket buffer — Linux socket(7) / SO_RCVBUF: man-pages project, https://man7.org/linux/man-pages/man7/socket.7.html — نکته: SO_RCVBUF doubling (kernel 2.6.28+), minimum 256 bytes, interactions with net.core.rmem_max.
-    Linux net.core.rmem_max — https://www.kernel.org/doc/Documentation/networking/ip-sysctl.txt — نکته: global maximum receive buffer; default often too small for 3 MS/s × 3ch RAW.
-    UDP reliability/no-guarantee — RFC 768 (UDP), https://tools.ietf.org/html/rfc768 — نکته:无保证トきات delivery, no reorder protection, no loss detection.
-    lwIP udp_sendto / TX pbuf — lwIP docs, https://savannah.nongnu.org/projects/lwip — نکته: ERR_OK means queued, not transmitted over link.
-    Ring buffer / DMA overrun — STM32 reference manual (DMAMUX/ADC/DMA), STMicroelectronics https://www.st.com — نکته: overrun flag when DMA cannot keep ADC; corresponds to dma_overruns.
-    .NET Socket.ReceiveBufferSize — Microsoft learn https://learn.microsoft.com/dotnet/api/system.net.sockets.socket.receivebuffersize — نکست: maps to SO_RCVBUF.
+۶. وضعیت checkout
 
-عدم-compliance: در این audit هیچ ادعای compliance انجام نشده است؛ citaهای بالا برای follow-up رész lasci.
-۹. محدودیت‌ها و آنچه گزارش ثابت نمی‌کند (State what the report does not prove)
+وضعیت ابتدای این مرحله:
 
-    Place确切 fallen: بدون tracert/port-span و بدون timestamp end-to-end، نمی‌توان بین افت در سوییچ/روتر/کابل/NIC میزبان و lwIP TX buffer تفاوت گذاشت.
-    دقیق‌ترین٪ölüm فریم‌ورک: dropped=0 فقط DMA-overrun/TX-fail است؛ verlorene در شبکه توسط فریم‌ورک شمارش نمی‌شود.
-    Commit-cause: Report3 ۱۷ بار در ۲۲۶ commit آپدیت شده است؛ نمی‌توان افتHEAD را به commit خاص نسبت داد بدون git bisect و re-run روی برد واقعی.
-    ynthetic tests: هیچ تست مصنوعی روی کد C#/فریم‌ورک اجرا نشد (نداشتن dotnet/ARM-cross-compiler). هیچ خط لاگ مصنوعی ساخته نشده است.
-    Validation實ایی: بدون برد واقعی، oscilloscope مرجع، و Windows/WPF، نتوان accepted metrics را روی سخت‌افزار تأیید کرد.
+text
 
-تایید نهایی: تمام یافته‌ها مستقیماً از Report3.txt نسخه HEAD و baseline استخراج شده (ب«Eagle-eye`، نه تخمین زده شده). 레po کاربر touche نشده است و در وضعیت awal (خالی، شاخه صحیح، HEAD صحیح) می‌ماند.IndependentRead-only audit تمام شد.
+?? audit_work/
 
-گزارش فنی کامل به فارسی در پاسخ بالا ارائه شد. oocytes Hallowed متون! در summarize،찬 canção، در زیر یک نمایEG-Bench zusammengefasst است:
-جمع‌بندی نهایی (حاصل‌کار این جلسه)
+هیچ فایل tracked محصول ویرایش نشده است. خروجی‌ها فقط زیر audit_work/ هستند. HEAD ابتدا و در ساخت این گزارش: 59006180c8129173f76c23b621267b5f562d152d.
 
-وضعیت 레po (تأیید شده): شاخه arena/e05e7753-projech-ocsfft، HEAD d0b3142786caf6e4513540fe3ad430a88b38ace2، git status خالی، ۴۰۹۵ فایل دنباله‌شده، هیچ فایلی تغییر نکرده است — کار کاملاً خواندنی و در کپی /tmp/ocs_audit/clone انجام شده.
 
-یافته مرکزی: در HEAD، روند rolling ۳ کانال ۳ MS/s حدود ۳۴٫۶۵ میلیون نمونه در کانال (۱۲٫۷۵٪) تولید شده توسط برد است اما هرگز به کال‌بک میزبان نرسید (produced=sent=271,790,891 در حالی که emitted=237,139,777 و missing/ch=34,651,114؛ دقیقاً برابر با dseq_gaps=137,081). نسخه baseline در همان شرایط تقریبا بدون افت بود. این یک ریگرنسی است، نه رفتار محیطی پایدار.
 
-۵ Issue با file:line، واقعی-vs-انتظار، قطعیت و تأثیر کاربر در بخش ۲ نوشته شد؛ جدول اجزای قدیمی/جدید و پاسخ دقیق به achieved در بخش ۳؛ نقشه مالکیت و جدول حفظ-mass با اثبات/دحر فرضیه‌ها در بخش ۴؛ جدول تغییرات baseline→HEAD با عددهای مستدل در بخش ۵؛ برنامه-olرفع firstویت‌بندی‌شده در بخش ۶؛ ابزارها/تستها، پوشش خط‌به‌خط، وضعیت گیت نهایی در بخش ۷؛ منابع مرجع و محدودیت‌ها در بخش ۸ و ۹.
 
-ARTIFACTهای تکمیلی (خارج 레po، در /tmp/ocs_audit/):
 
-    Report3_HEAD.txt، Report3_BASELINE.txt — کپیهایش با디버گ
-    census_HEAD.tsv، census_BASE.tsv — جدول census خط‌به‌خط
-    all_versions.tsv — هر ۱۸ نسخه Report3 با متریک‌های استخراج‌شده
-    runs_HEAD.txt، runs_BASE.txt — تفکیک هر run
-    parse_report.py، extract_runs.py، tab_census.py، cs_index.py — ابزارهایش
 
-هیچ خط کدی در 레po نوشته/تغییر نشده و هیچことに commit/push نشده است. اگر بخواهید بخش خاصی از گزارش را بیشتر گسترش دهم یا numeric metrics دیگری را از intermediate ۱۷ commit استخراج کنم، بفرمایید.
+
+
+# Independent audit — planar advanced trigger & acquisition/UDP path
+
+Date: 2026-12-03
+Branch: `arena/b3c1ff39-projech-ocsfft` @ `59006180` (clean working tree; no code was modified)
+Evidence base: source only, plus `Report3.txt` (a live-session log, 653 lines) used strictly as behavioural evidence.
+Deliverable type: **findings only**. No fix was applied.
+
+---
+
+## 0. Verification limits (read this before the findings)
+
+* **Nothing was compiled or executed.** This sandbox has no .NET SDK (`dotnet: command not found`)
+  and cannot reach NuGet, so `OcsFFT_Solution` (net48/WPF) cannot be built here, and no test was run.
+* Every finding below is therefore **static**: it is argued from a specific code path and the
+  invariants that path is documented to uphold. Where a claim depends on runtime values
+  (rates, gap frequency, ordering of appends) that dependency is stated explicitly.
+* Four executable assertions from `tests/OcsFFT.Core.Tests/PlanarRearmApiContract.cs`
+  were evaluated **by hand** against the implementation and all four hold
+  (`Add(6,3,2)==3`, `OutputBudget(3e6,3)==65536`, `RawReadLimit(...)==65536`,
+  `MustDrainBeforeDiscontinuity(1,false,600,600)==true`, and the three monitor `Observe`
+  expectations). They are not evidence of a defect, but they do mean the contract file is
+  consistent with the code as read.
+
+---
+
+## 1. Coverage ledger
+
+Scope as agreed: the planar advanced trigger and the acquisition/UDP path.
+Read: **4 841 lines line-by-line (≈15 %)**; the remaining ≈27 600 in-scope lines are declared
+uncovered in §1.3 and no conclusion is drawn about them.
+
+In-scope source volume: **≈32 400 lines** (`OcsFFT.Core/Acquisition/*.cs` = 12 277;
+`OcsFFT.Transport/*.cs` = 20 154; planar glue inside `OscilloscopeWindow.xaml.cs`, 32 474 total).
+
+### 1.1 Read in full, line by line (2 813 lines)
+
+| File | Lines |
+|---|---|
+| `Core/Acquisition/PlanarAdvancedTriggerRunner.cs` | 463 |
+| `Core/Acquisition/PlanarAdvancedTriggerScanner.cs` | 238 |
+| `Core/Acquisition/PlanarChannelStreamSource.cs` | 340 |
+| `Core/Acquisition/PlanarLiveSession.cs` | 573 |
+| `Core/Acquisition/GapLedger.cs` | 283 |
+| `Core/Acquisition/PlanarSynchronizedReader.cs` | 318 |
+| `Core/Acquisition/PlanarPersistenceBudget.cs` | 51 |
+| `Core/Acquisition/PlanarOutputRateEstimate.cs` | 49 |
+| `Core/Acquisition/PlanarIngressProgressMonitor.cs` | 44 |
+| `Core/Acquisition/PlanarConsumerProgressMonitor.cs` | 41 |
+| `Core/Signals/AdvancedTrigger.cs` (stream-trigger contract + AC wrappers) | 413 |
+
+### 1.2 Read in part (2 028 of 42 204 lines)
+
+| File | Ranges read | Lines |
+|---|---|---|
+| `Core/Acquisition/PlanarAcquisitionStore.cs` (2 969) | 300–470, 495–660, 1097–1215, 2262–2565 | 760 |
+| `Core/Acquisition/PlanarAcquisitionContracts.cs` (302) | 1–160 | 160 |
+| `App/Views/OscilloscopeWindow.xaml.cs` (32 474) | 6060–6090, 8380–8930, 8993–9140, 23960–24115 | 886 |
+| `Transport/EnfDevice.cs` (6 459) | 860–930, 4180–4330 | 222 |
+
+### 1.3 **Not** covered (no claim is made about these)
+
+`PlanarAcquisitionStore.cs` (2 209 lines: append/pyramid/page-write internals, `TryScanEdgeTriggerWindow`,
+`FoldDisplayBuckets`, `QueryExactRange`, pyramid audit), `PlanarDisplayFrameBuilder.cs` (1 101),
+`PlanarConditioningTracker.cs` (836), `PlanarWindowMeasurements.cs` (792),
+`PlanarFftTap.cs` / `PlanarStftTap.cs` / `SimdEnvelopePyramid.cs` (2 074),
+`PlanarRollingProcessor.cs`, `ScopeDataTrace.cs`, `SyntheticCounterDevice.cs`,
+`Transport/EnfDevice.cs` (6 237 unread lines, incl. the receive/dispatch loop, `ContinuityGapAxis`,
+ordering ledger), `EnfDevice.ReliableUdp.cs` (351), `EnfProtocol.cs` (3 017), all
+`EnfDeviceSelfTest.cs` / `EnfProtocolSelfTest.cs` (5 800), and the remaining ~31 600 lines
+of `OscilloscopeWindow.xaml.cs`.
+
+**Consequence:** this report can support "defect present" claims only for the covered regions.
+It cannot support "no defect elsewhere", and it says nothing about the RF/DSP/UI-render paths.
+
+---
+
+## 2. Findings
+
+### PG-1 — `PlanarChannelStreamSource` can latch permanently "unverified", and its reset/epoch contract is inert (High)
+
+**Where**
+* `Core/Acquisition/PlanarChannelStreamSource.cs:36` — `_acknowledgedRateTransitions` is initialised to `0`,
+  never seeded from the store at construction (`:43-65`).
+* `:324-332` — `Reset()` is the **only** writer of `_acknowledgedRateTransitions` (`:330`) and the
+  **only** incrementer of `_wireEpoch` (`:329`).
+* `:184-208` — `WireIndexVerified` / `WireIndexApproximatelyVerified` both require
+  `Store.RateTransitionsAccepted == _acknowledgedRateTransitions`;
+  `IndexIntegrityAnomaly` (`:151-163`) requires the opposite for its rate term.
+* `Core/Acquisition/PlanarAdvancedTriggerRunner.cs:451-460` and `:86-89`, `:193` — every capture,
+  every step, every re-arm requires `WireIndexApproximatelyVerified` and an unchanged `WireEpoch`.
+
+**Mechanism**
+A solution-wide search finds **no production caller of `PlanarChannelStreamSource.Reset()`**
+(`ISampleSource.Reset()` call sites resolve to decimators, averagers, envelopes, `FilteredSource`,
+`TriggeredAcquisition`'s own wrapper — never to a planar source). Therefore:
+
+1. `_acknowledgedRateTransitions` stays `0` for the life of the source object. The store increments
+   `RateTransitionsAccepted` on a first-seed rate mismatch (`PlanarAcquisitionStore.cs:548`) and on any
+   later frame whose rate differs from the current epoch (`:568-577`). After the first such increment,
+   `WireIndexApproximatelyVerified` is `false` **for the remaining lifetime of those sources**, and
+   `PlanarAdvancedTriggerRunner.Capture` throws
+   `"Planar trigger source index, rate, reset epoch, clock or ingress is no longer valid."`
+   every iteration — a live planar triggered run cannot recover without a new session.
+2. `_wireEpoch` never advances, so the epoch equality checks in the runner (`:87-89`, `:193-195`) and in
+   `PlanarSynchronizedReader` (`:71-73`, `:93`) can never fail. The protection they are documented to
+   provide — "channels from different epochs cannot share an absolute sample origin" — is decorative,
+   even though `Reset()` (`:328`) is precisely the operation that jumps a cursor to `PublishedG`.
+3. `ObservedRateChanges` (`:142-149`) is therefore a lifetime-since-construction count, and the app's
+   Reference-A direct path is gated the same way: `OscilloscopeWindow.xaml.cs:5230` and `:5292` require
+   `RateTransitionsAccepted == 0` outright. So the app agrees with (1) — one accepted transition
+   disqualifies the direct planar paths — but neither side offers a way back to a verified state.
+
+**Consequence** — a rate change that the store *accepts* (not rejects) is a one-way door: the session
+survives, ingestion continues, the display keeps working, but the planar trigger path refuses forever and
+the honest failure surfaces only as a repeated one-line hint per iteration.
+
+**How to confirm (needs a runnable build)**
+Unit-level: construct a store + session, append one frame at fs, append a second frame at 2·fs so that
+`RateTransitionsAccepted == 1`, create sources, and assert `WireIndexApproximatelyVerified` is `true`.
+It will be `false`. Then call `Reset()` and watch it become `true` — demonstrating that the predicate is
+gated on a method no caller invokes.
+
+**Fix direction (not applied)** — acknowledge at construction
+(`_acknowledgedRateTransitions = session.Store.RateTransitionsAccepted`), acknowledge per accepted seam
+in `ApplySynchronizedRead`/`GenerateIntoRateSegment` when the returned epoch's rate matches, or make the
+UI's rate-change path call `Reset()` explicitly. Separately, decide whether `WireEpoch` should be bumped
+by `SyncCursorTo` jumps (`:210-216`) or removed from the contract.
+
+---
+
+### PG-2 — Wire holes crossed during the *trigger search* are skipped without any counter (Medium-High)
+
+**Where**
+* `Core/Acquisition/PlanarAcquisitionStore.cs:2512-2523` — a read whose cursor lands on a hole advances
+  the cursor past it, reports `gapSamplesSkipped`/`gapEventsSkipped`, and returns the post-gap segment
+  with `wireStart` = post-gap position.
+* `Core/Acquisition/PlanarAdvancedTriggerScanner.cs:179-186` — on `gaps > 0` the scanner restores
+  `_cursor = wireStart` (post-gap) and throws; the skipped count is copied only into
+  `DiagnosticLastSkipped` (`:171`).
+* `Core/Acquisition/PlanarAdvancedTriggerRunner.cs:189-196` — the `finally` commits **every** source
+  cursor to `scanner.CursorG` (the post-gap position), i.e. the hole is irrevocably behind the frontier.
+* `App/Views/OscilloscopeWindow.xaml.cs:8666-8687` — the capture-time `WireCaptureDiscontinuityException`
+  is caught, logged as `"Triggered candidate rejected: …"`, and `continue`d. **No counter is touched.**
+  (Contrast `:8853-8886`, where the re-arm-time hole *is* counted via
+  `_planarTriggerGapRecoveryPositions` / `_planarTriggerGapRecoveries`.)
+
+**Mechanism** — a gap encountered while searching produces two distinct outcomes that are accounted
+differently: the *re-arm* variant is counted, the *search* variant is only logged and is additionally
+discarded because the runner then commits the post-gap frontier. The per-generation diagnostic line
+(`FormatPlanarTriggerDiagnostics`) is emitted once per generation, so later search holes are not even
+visible there.
+
+**Consequence** — the Stop summary ("`Planar trigger gap recovery at Stop … N recovery interval(s); M grid
+positions skipped`") is a lower bound that silently excludes search-phase holes, and the accompanying
+claim "Events may be missed" cannot be quantified for them. In `Report3.txt` the summary reports
+32 intervals / 5 498 896 positions while 118 `wire gap burst` warnings occurred in the same 103 s;
+there is no way from the counters to say how many of those bursts hit the search path
+(notably, `"Triggered candidate rejected"` appears **0** times in that log, so the search path was not
+exercised there — the risk is latent, not observed).
+
+**How to confirm** — append frames with a deliberate hole, arm a trigger whose condition only becomes
+true after the hole, and observe that the runner returns a capture (or not) while no trigger counter
+changes although `TryCopySynchronizedContiguousSegment` reported `gapSamplesSkipped > 0`.
+
+**Fix direction** — carry the skipped count out of the scanner on the exception (or into diagnostics that
+the UI aggregates) and add it to the same counters the re-arm path uses.
+
+---
+
+### PG-3 — The AUTO fit probe ignores the synchronized reader's gap contract (Medium)
+
+**Where**
+* `Core/Acquisition/PlanarSynchronizedReader.cs:5-6` and `:38` — the type's documented contract:
+  "A gap or overflow before the block is reported separately" and
+  "**Gap/overflow metadata must be handled before using the returned samples.**"
+* `App/Views/OscilloscopeWindow.xaml.cs:6072-6089` — `TryReadPlanarFitProbe` checks `block.Overflowed`
+  and `block.Estimated`, but **never** `block.SkippedSamples`, `block.SkippedGapEvents` or
+  `block.GapAfter`; it then hands `block.Planes[...]` to the trigger-parameter fit (`:8636`, `:8651`).
+* The sibling paths do check them: `:6144` (`PlanarSynchronizedBlock` consumer) and the trigger runner
+  (`PlanarAdvancedTriggerScanner.cs:179`) both treat `SkippedSamples > 0` as a discontinuity.
+
+**Mechanism** — `Read`/`ReadContiguous` can legitimately return a short block that *starts after* a hole
+(`SkippedSamples > 0`, `StartG` beyond the hole) or *ends at* a hole (`GapAfter == true`). The fit probe
+accepts such a block as contiguous history.
+
+**Consequence** — trigger auto-fit statistics may be computed from a record whose first sample is
+discontinuous with everything before it, on exactly the bench where holes occur roughly once per second
+(`Report3.txt`: 118 bursts / 103 s). The magnitude is not a data-integrity failure of the capture
+(the samples themselves are real), but the fitted thresholds then describe a different record than the
+one the user believes is being fitted, and `FitTriggerParametersForFamilyCore` may lock in
+`_userEditedTrigFamily[fitType]` (`:8654`) on that basis.
+
+**How to confirm** — inject a gap immediately before the probe window and assert the probe returns
+`false` (it currently returns `true`).
+
+**Fix direction** — apply the same three-way test used at `:6144` before returning the block.
+
+---
+
+### PG-4 — A rate seam is detected with exact double equality, against a 1e-9 policy everywhere else (Low-Medium)
+
+**Where** `Core/Acquisition/PlanarAcquisitionStore.cs:541` — `if (segment.SecondsPerSample != dx)`
+where `dx = 1.0 / group.SampleRateHz` (`:517`).
+
+**Mechanism** — every consumer validates rates with a relative tolerance
+(`PlanarAdvancedTriggerRunner.cs:459`, `PlanarAdvancedTriggerScanner.cs:148`,
+`PlanarAdvancedTriggerRunner.cs:282,331`, `PlanarSynchronizedReader.cs:97,264`), but the *producer* of
+"is this a new epoch?" uses bit-exact comparison. A device that reports the same nominal rate through a
+different computation (or a timestamp-derived estimate) produces a 1-ulp difference, which the store
+turns into a genuine epoch break: `TimeAxis.Break`, `RateTransitionsAccepted++`, a gap-free range split in
+two, `PlanarCaptureWindowStatus.RateBoundary` from the capture-window copies (`:2353`, `:2293`), and — via
+PG-1 — a permanently unverified source set.
+
+**Consequence** — a numerically insignificant rate jitter is amplified into a visible discontinuity plus a
+fatal trigger state. Since `Report3.txt` shows an exactly stable `rateHz=3000000`, this is **not observed
+in that run**; it is a fragility, not a demonstrated failure.
+
+**Fix direction** — compare with the same relative tolerance the consumers use (and re-derive `dx` from the
+stored epoch value, not from the incoming rate).
+
+---
+
+## 3. Checked and found sound (so these are *not* reported as bugs)
+
+Recorded because the opposite is easy to assume from the failure symptoms:
+
+1. **Gap-ledger saturation** — `PlanarAcquisitionStore.cs:590-607` retires the readable prefix
+   (`_firstValidG = oldestGapEnd`, then `PruneBefore`) *before* recording a 16 385th interval, so
+   `GapLedger.RecordGap`'s `RemoveAt(0)` (`GapLedger.cs:220-223`) can never drop a hole whose samples are
+   still addressable. The "silently stale page bytes presented as valid" failure mode I looked for first
+   does not exist.
+2. **Chunked capture copy** — `TryCopyPlanarCaptureWindowChunked` (`:2319-2387`) rechecks fault, generation
+   and retention under the lock for *every* chunk and once after the last, and validates the gap interval
+   against the frozen boundary before copying; the frozen boundary cannot gain a gap inside the range
+   because appends only extend `PublishedG`.
+3. **Continuity accounting in the synchronized read** — the gap-skip order
+   (`FirstEndingAfter` → skip while `StartG <= cursor` → `segEnd = min(published, nextGapStart, nextRateBreak)`)
+   never returns a segment that crosses a hole, and `holeCapped` is set only when the *next* grid position
+   is a hole (`:2546-2547`), which is what the persistence reader relies on to rewind its cursor
+   (`OscilloscopeWindow.xaml.cs:24086-24088`).
+4. **Budgets** — `PlanarPersistenceBudget` and `PlanarOutputRateEstimate` match their contract-test
+   assertions exactly, including the carry/remainder arithmetic.
+5. **`-1` cursor semantics** — `PlanarAdvancedTriggerRunner.cs:96-99` deliberately preserves `-1` so the
+   store reports a missed prefix; the store resolves `-1` to `retainedFirst` and only raises `overflowed`
+   when data was actually evicted (`:2496-2510`).
+6. **Snapshot tokens** — `PlanarStoreSnapshot.HasSameStoreGeneration` is used consistently by all three
+   re-arm entry points, and each of them re-validates calibration/rate counters *after* the range check.
+
+---
+
+## 4. What `Report3.txt` establishes (and what it does not)
+
+* The 599 289 missing samples are **wire-side**: the UDP lifetime line reports `qdrop=0 dg / 0 B`,
+  `oversize=0`, `rxerr=0`, `qdepth=0`, so the application's receive queue dropped nothing; the datagrams
+  never arrived (or were rejected before the queue). 2 443 `dseq` gaps over 103 s, 0 ambiguous sequences,
+  0 garbage, 0 overflow events.
+* The four UI-freeze episodes (206–313 ms) overlap the ARB/DAC command traffic at 12:19:19–12:19:53, not
+  the 12:20+ streaming phase, so **the log does not show the UI freezing because of the acquisitions
+  audited here** — that correlation is still open and lives in the unread UI/render region.
+* 86 `FastMetrics unavailable … DiscontinuousWindow` lines are *by design* honest refusals
+  (`PlanarFastMetricsFeed.cs:181-199` logs only on reason change); they are a symptom of the wire holes,
+  not an independent defect.
+* The planar trigger in that run used the AC-monitored path with `startCursor=-1`: the very first capture
+  after arming searched the retained backlog and fired at grid 159 while the tail was at 148 855
+  (`diag … examined=160 … lastPublished=149110`). That is ~50 ms of stale history presented as a live
+  triggered window. The code intends this (no data skipped to align), but nothing in the UI marks the
+  window as historical. **Recorded as an observation, not a finding**, because the intent is explicit in
+  `PlanarAdvancedTriggerRunner.cs:96-99`.
+
+---
+
+## 5. Suggested next step
+
+The three findings that can be settled cheaply *with* a build are PG-1 (two-frame rate test, ~15 lines of
+test), PG-3 (gap-injection test on the probe) and PG-2 (counter assertion). All three are expressible in
+`tests/OcsFFT.Core.Tests` against `PlanarAcquisitionStore`/`PlanarLiveSession`/`PlanarSynchronizedReader`
+without a device. PG-1 is the one I would fix first: it converts a recoverable rate transition into a
+terminal state for the trigger path.
