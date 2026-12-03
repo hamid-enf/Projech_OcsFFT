@@ -145,7 +145,9 @@ namespace Enf.OcsFFT.App
             ok &= Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarRecordVerdict(e).StartsWith("INCOMPLETE");
             e.ReplayFailed = false; e.CapacityStopped = true;
             ok &= Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarRecordVerdict(e).StartsWith("INCOMPLETE");
-            e.CapacityStopped = false;
+            e.CapacityStopped = false; e.BoardLossOrOverflow = true;
+            ok &= Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarRecordVerdict(e).StartsWith("INCOMPLETE");
+            e.BoardLossOrOverflow = false;
             e.RejectedFrames = 1;
             ok &= Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarRecordVerdict(e).StartsWith("INCOMPLETE");
             e.RejectedFrames = 0; e.StoreFault = true;
@@ -167,6 +169,16 @@ namespace Enf.OcsFFT.App
             e.Estimated = false; e.ApproximateFile = false; e.TailRequired = true; e.TailObserved = false;
             ok &= Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarRecordVerdict(e).StartsWith("INCOMPLETE");
             CoreSelfTest.Check(ok, "planar record verdict considers rejected ingress, store gaps, unavailable evidence and STOP/EOS");
+            var f = new Enf.OcsFFT.Transport.EnfSessionFinals { Valid = true, Dropped = 19149571 };
+            bool boardLoss = Enf.OcsFFT.App.Views.OscilloscopeWindow.BoardReportedLossOrOverflow(f, 0);
+            f.Dropped = 0; f.WideValid = true; f.Dropped64 = 1UL << 32;
+            boardLoss &= Enf.OcsFFT.App.Views.OscilloscopeWindow.BoardReportedLossOrOverflow(f, 0);
+            f.Dropped64 = 0;
+            boardLoss &= !Enf.OcsFFT.App.Views.OscilloscopeWindow.BoardReportedLossOrOverflow(f, 0)
+                && Enf.OcsFFT.App.Views.OscilloscopeWindow.BoardReportedLossOrOverflow(f, 1);
+            f.Valid = false; f.Dropped = 1; f.Dropped64 = 1;
+            boardLoss &= !Enf.OcsFFT.App.Views.OscilloscopeWindow.BoardReportedLossOrOverflow(f, 0);
+            CoreSelfTest.Check(boardLoss, "board drop and overflow evidence cannot be hidden by zero host gaps or wrapped low words");
         }
 
         private static void PlanarTriggerRetentionSizing()
@@ -4171,21 +4183,70 @@ namespace Enf.OcsFFT.App
                     feed.MarkStopped();
                 }
                 CoreSelfTest.Check(ok, "FastMetrics feed measures a 150k HighRes and Average window");
-                bool refused = true;
+            }
+            // Exercise the actual asynchronous feed on both sides of its extended
+            // unfiltered/undecimated cap. A nontrivial waveform makes the
+            // Envelope moments different from raw and catches raw fallback.
+            var boundaryDev = new TestPlanarFeedDevice();
+            using (var boundarySession = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(
+                boundaryDev, Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, new[] { 0 }, 262144, null, new[] { "CH1" }))
+            {
+                const int total = 196609;
+                const double rate = 3000000.0;
+                var samples = new short[total];
+                for (int i = 0; i < total; i++) samples[i] = (short)((i % 100 == 0) ? 1000 : (i % 100 == 1 ? -500 : 0));
+                boundaryDev.Emit(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup {
+                    FirstSampleIndex = 0, SampleCount = total, SampleRateHz = rate,
+                    Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16,
+                    ChannelIds = new[] { "CH1" }, Int16Planes = new[] { samples } });
+                var channels = new[] { new Enf.OcsFFT.Core.Signals.ScopeChannel() };
+                var map = boundarySession.UpdateConditioningMap(0, channels[0]);
                 foreach (var mode in new[] { Enf.OcsFFT.Core.Signals.AcquireMode.PeakDetect,
                     Enf.OcsFFT.Core.Signals.AcquireMode.Envelope })
+                foreach (int length in new[] { 150000, 196608, 196609 })
                 {
-                    var feed = new Enf.OcsFFT.App.Views.PlanarFastMetricsFeed(session, channels, 1, () => 0.05);
+                    // Stay inside the requested integer's ceiling interval,
+                    // avoiding binary floating-point rounding to length + 1.
+                    double seconds = (length - 0.25) / rate;
+                    var feed = new Enf.OcsFFT.App.Views.PlanarFastMetricsFeed(boundarySession, channels, 1, () => seconds);
                     feed.SetProcessing(mode, 1, 8);
                     Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot snap;
                     feed.TryGet(0, out snap);
                     bool finished = System.Threading.SpinWait.SpinUntil(() => feed.CompletedCycles > 0, 5000);
-                    refused &= finished && feed.TryGetCached(0, out snap) && snap.HasData
-                        && snap.ConditionedWindowUnavailable && double.IsNaN(snap.Rms)
-                        && snap.UnavailableReason == Enf.OcsFFT.Core.Acquisition.PlanarMeasurementUnavailableReason.ProcessedWindowTooLarge;
+                    bool got = feed.TryGetCached(0, out snap);
                     feed.MarkStopped();
+                    bool ok = finished && got && snap.HasData && snap.RawWindowSamples == length;
+                    if (length > 196608)
+                        ok &= snap.ConditionedWindowUnavailable
+                            && snap.UnavailableReason == Enf.OcsFFT.Core.Acquisition.PlanarMeasurementUnavailableReason.ProcessedWindowTooLarge
+                            && double.IsNaN(snap.Min) && double.IsNaN(snap.Max) && double.IsNaN(snap.Vpp)
+                            && double.IsNaN(snap.Mean) && double.IsNaN(snap.Rms) && double.IsNaN(snap.AcRms);
+                    else
+                    {
+                        var raw = new double[length]; var processed = new double[length];
+                        for (int i = 0; i < length; i++) raw[i] = samples[total - length + i] * map.Slope + map.Intercept;
+                        int n;
+                        int valid = Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.ProcessDecimatedAndAcquireMode(
+                            raw, length, mode, 1, 8, processed, out n);
+                        double min = double.PositiveInfinity, max = double.NegativeInfinity, sum = 0, sq = 0, rawSq = 0;
+                        for (int i = 0; i < length; i++) rawSq += raw[i] * raw[i];
+                        for (int i = 0; i < n; i++)
+                        {
+                            min = Math.Min(min, processed[i]); max = Math.Max(max, processed[i]);
+                            sum += processed[i]; sq += processed[i] * processed[i];
+                        }
+                        ok &= !snap.ConditionedWindowUnavailable
+                            && snap.UnavailableReason == Enf.OcsFFT.Core.Acquisition.PlanarMeasurementUnavailableReason.None
+                            && n > 0 && valid == n && snap.ValidSamples == n
+                            && Math.Abs(snap.Min - min) < 1e-9 && Math.Abs(snap.Max - max) < 1e-9
+                            && Math.Abs(snap.Mean - sum / n) < 1e-9
+                            && Math.Abs(snap.Rms - Math.Sqrt(sq / n)) < 1e-9;
+                        if (mode == Enf.OcsFFT.Core.Signals.AcquireMode.Envelope)
+                            ok &= Math.Abs(snap.Rms - Math.Sqrt(rawSq / length)) > 1e-6;
+                    }
+                    CoreSelfTest.Check(ok, "FastMetrics " + mode + " window " + length
+                        + " processed moments or explicit oversized refusal (no raw fallback)");
                 }
-                CoreSelfTest.Check(refused, "FastMetrics feed refuses oversized PeakDetect and Envelope instead of raw fallback");
             }
             var gapDev = new TestPlanarFeedDevice();
             using (var gapSession = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(

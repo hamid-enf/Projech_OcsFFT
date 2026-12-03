@@ -691,7 +691,7 @@ namespace Enf.OcsFFT.App.Views
         internal struct PlanarRecordEvidence
         {
             public bool Clean, SpaceLimit, SessionAvailable, SessionFault, StoreFault;
-            public bool Estimated, ApproximateFile, StopConfirmed, TailRequired, TailObserved, ReplayFailed, CapacityStopped;
+            public bool Estimated, ApproximateFile, StopConfirmed, TailRequired, TailObserved, ReplayFailed, CapacityStopped, BoardLossOrOverflow;
             public long Written, Dropped, WriteFaults, Holes, Ingested, AccountingDelta;
             public long RejectedFrames, RejectedChunks, UnindexedChunks, PathGapSamples;
         }
@@ -702,6 +702,7 @@ namespace Enf.OcsFFT.App.Views
             if (e.SpaceLimit) return "INCOMPLETE (disk reserve reached)";
             if (e.ReplayFailed) return "INCOMPLETE (UDP replay failed; acquisition integrity unknown)";
             if (e.CapacityStopped) return "INCOMPLETE (board stopped ADC early at retention capacity)";
+            if (e.BoardLossOrOverflow) return "INCOMPLETE (board reported drops or overflow; acquisition integrity unknown)";
             if (e.Dropped > 0 || e.RejectedChunks > 0) return "INCOMPLETE (recorder refused samples or chunks)";
             if (e.Holes > 0 || e.PathGapSamples > 0) return "INCOMPLETE (wire/index or store gaps)";
             if (!e.SessionAvailable) return "UNVERIFIED (planar session accounting unavailable)";
@@ -720,13 +721,21 @@ namespace Enf.OcsFFT.App.Views
                 : "NO KNOWN HOST-SIDE INCOMPLETENESS (physical acquisition continuity not proven)";
         }
 
+        // STOP counters are low words unless a validated wide extension is
+        // present; an overflow event itself is evidence of an integrity fault,
+        // but does not by itself give a lost-sample count.
+        internal static bool BoardReportedLossOrOverflow(Enf.OcsFFT.Transport.EnfSessionFinals finals, int overflowEvents)
+        {
+            return overflowEvents > 0 || (finals.Valid && (finals.WideValid ? finals.Dropped64 != 0 : finals.Dropped != 0));
+        }
+
         /// <summary>M6: close the planar-path RAW deep recorder attached to the planar
         /// session, using the session's ingest total as the accounting oracle. Runs after
         /// the planar teardown stage, so no callback can still append.</summary>
         private void CloseRunPlanarRecorder(Enf.OcsFFT.Core.Storage.DeepRecordStream rec,
             Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planarShadow,
             bool deviceStopConfirmed, bool tailMarkerRequired, bool tailMarkerObserved,
-            int teardownGeneration, long pathGapSamples, int replayFailures, bool capacityStopped)
+            int teardownGeneration, long pathGapSamples, int replayFailures, bool capacityStopped, bool boardLossOrOverflow)
         {
             if (rec == null) return;
             try
@@ -750,7 +759,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     Clean = clean, SpaceLimit = rec.SpaceLimitReached, SessionAvailable = planarShadow != null,
                     SessionFault = sessionFault, StoreFault = storeFault, ReplayFailed = replayFailures > 0,
-                    CapacityStopped = capacityStopped,
+                    CapacityStopped = capacityStopped, BoardLossOrOverflow = boardLossOrOverflow,
                     Estimated = estimated, ApproximateFile = rec.ApproximateIndices,
                     StopConfirmed = deviceStopConfirmed, TailRequired = tailMarkerRequired, TailObserved = tailMarkerObserved,
                     Written = written, Dropped = dropped, WriteFaults = faults, Holes = holes,
@@ -13198,6 +13207,7 @@ namespace Enf.OcsFFT.App.Views
                                     && (!deviceStopConfirmed || (tailMarkerRequired && !tailMarkerObserved));
                                 var boardEos = enfBoard.LastEndOfSession;
                                 bool capacityStopped = boardEos != null && boardEos.CapacityStopped;
+                                bool boardLossOrOverflow = BoardReportedLossOrOverflow(enfBoard.LastFinals, enfOverflowEvents);
                                 Log.Info("ENF board finals — produced "
                                     + enfBoard.LastFinals.Produced.ToString(CultureInfo.InvariantCulture)
                                     + ", sent " + enfBoard.LastFinals.Sent.ToString(CultureInfo.InvariantCulture)
@@ -13242,7 +13252,7 @@ namespace Enf.OcsFFT.App.Views
                                         + " axis point(s) per channel, not raw ADC conversions; subsequent tail is unknown.");
                                 if (scopeTailUnverified)
                                     Log.Warn("Scope acquisition tail unverified: planar subscription stayed live through STOP, but STOP was unconfirmed or END_OF_SESSION was not observed.");
-                                if (scopeTailUnverified || capacityStopped || enfWireGaps > 0 || enfAxisWithheldFrames > 0 || enfBoard.ReplayFailures > 0 || stopFailure != null || !enfUnaccountedKnown || enfUnaccounted > 0)
+                                if (scopeTailUnverified || capacityStopped || boardLossOrOverflow || enfWireGaps > 0 || enfAxisWithheldFrames > 0 || enfBoard.ReplayFailures > 0 || stopFailure != null || !enfUnaccountedKnown || enfUnaccounted > 0)
                                 {
                                     Dispatcher.BeginInvoke(new Action(delegate
                                     {
@@ -13256,6 +13266,7 @@ namespace Enf.OcsFFT.App.Views
                                             + (scopeTailUnverified ? "Scope tail is unverified: STOP unconfirmed or END_OF_SESSION marker not observed. " : "")
                                             + (enfBoard.ReplayFailures > 0 ? "UDP replay failed; acquisition integrity is unknown. " : "")
                                             + (capacityStopped ? "Board stopped ADC early at retention capacity. " : "")
+                                            + (boardLossOrOverflow ? "Board reported drops or overflow; acquisition integrity is not verified. " : "")
                                             + (stopFailure != null ? "STOP unconfirmed; the board may still run: " + stopFailure + ". " : "")
                                             + (enfAxisWithheldFrames > 0 ? "Axis exhaustion withheld "
                                                 + (enfAxisWithheldFrames == long.MaxValue ? "at least " : "")
@@ -13395,7 +13406,8 @@ namespace Enf.OcsFFT.App.Views
                         CloseRunPlanarRecorder(planarRecorder, planarShadow,
                             deviceStopConfirmed, tailMarkerRequired, tailMarkerObserved,
                             teardownGeneration, pathGapSamples, recordBoard != null ? recordBoard.ReplayFailures : 0,
-                            recordBoard != null && recordBoard.LastEndOfSession != null && recordBoard.LastEndOfSession.CapacityStopped);
+                            recordBoard != null && recordBoard.LastEndOfSession != null && recordBoard.LastEndOfSession.CapacityStopped,
+                            recordBoard != null && BoardReportedLossOrOverflow(recordBoard.LastFinals, recordBoard.OverflowEvents));
                         RetireLosslessLeg();
                     },
                     delegate { FaultTeardown("resources", "the planar resource disposal faulted"); })
