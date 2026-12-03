@@ -538,7 +538,12 @@ namespace Enf.OcsFFT.Core.Acquisition
                                 Interlocked.Increment(ref _rateTransitionsRejected);
                                 return false;
                             }
-                            if (segment.SecondsPerSample != dx)
+                            // Use the same relative policy as later appends and
+                            // readers. A rounding-only first seed must not
+                            // create an artificial rate epoch or exhaust a
+                            // full shared axis. The existing segment remains
+                            // the time mapping when the rates are equivalent.
+                            if (Math.Abs(segment.SecondsPerSample - dx) > segment.SecondsPerSample * 1e-9)
                             {
                                 if (!_timeAxis.Break(startG, dx))
                                 {

@@ -1318,6 +1318,19 @@ namespace Enf.OcsFFT.Core
             var tiny = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, null);
             bool tinyRejected = !tiny.AppendFrameGroup(Frame(0, 1, double.Epsilon))
                 && !tiny.IsSeeded && tiny.RateTransitionsRejected == 1;
+            var nearAxis = new Enf.OcsFFT.Core.Signals.SharedTimeAxis();
+            nearAxis.Seed(0, 1.0 / 1000.0);
+            var nearStore = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, nearAxis);
+            bool nearAccepted = nearStore.AppendFrameGroup(Frame(20, 1, 1000.0 * (1.0 + 1e-12)))
+                && nearStore.RateTransitionsAccepted == 0 && nearAxis.GetSnapshot().Count == 1;
+            var farAxis = new Enf.OcsFFT.Core.Signals.SharedTimeAxis();
+            farAxis.Seed(0, 1.0 / 1000.0);
+            var farStore = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, farAxis);
+            bool farAccepted = farStore.AppendFrameGroup(Frame(20, 1, 1000.0 * (1.0 + 1e-6)))
+                && farStore.RateTransitionsAccepted == 1 && farAxis.GetSnapshot().Count == 2
+                && farAxis.GetSnapshot().LatestBreakIndex == 20;
+            SelfTestHost.Check(nearAccepted && farAccepted,
+                "preseeded clock ignores rounding-only rate jitter but records a real first-frame rate seam");
             SelfTestHost.Check(initial && rejected && unchanged && resumed && gap && seedRejected && sameRate
                 && futureRejected && tinyRejected,
                 "clock-break capacity refuses a rate seam without false timing and resumes with an explicit gap");
@@ -2038,10 +2051,11 @@ namespace Enf.OcsFFT.Core
                 gapDevice.Emit(frame); frame.FirstSampleIndex = 8; gapDevice.Emit(frame);
                 bool ok = scan.Step() == PlanarAdvancedTriggerStep.Searching
                     && scan.Step() == PlanarAdvancedTriggerStep.Searching;
-                bool refused = false, retired = false;
-                try { scan.Step(); } catch (WireCaptureDiscontinuityException) { refused = true; }
+                bool refused = false, retired = false; long skipped = -1; int gapEvents = -1;
+                try { scan.Step(); } catch (WireCaptureDiscontinuityException ex)
+                { refused = true; skipped = ex.SkippedGridPositions; gapEvents = ex.SkippedGapEvents; }
                 try { scan.Step(); } catch (InvalidOperationException) { retired = true; }
-                ok &= refused && retired && scan.CursorG == 8;
+                ok &= refused && retired && scan.CursorG == 8 && skipped == 4 && gapEvents == 1;
                 SelfTestHost.Check(ok, "planar advanced trigger rejects gaps and retires the failed scanner");
             }
             finally { gapSession.Dispose(); gapDevice.Dispose(); }

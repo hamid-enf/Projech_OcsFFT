@@ -503,6 +503,12 @@ namespace Enf.OcsFFT.App.Views
         // They are neither a count of received samples nor missed events.
         private long _planarTriggerGapRecoveryPositions;
         private long _planarTriggerGapRecoveries;
+        // Search/probe rejections are distinct from paced re-arm recovery.
+        private long _planarTriggerCandidateGapRejections;
+        private long _planarTriggerCandidateKnownSkipped;
+        private long _planarTriggerCandidateUnknownSkipped;
+        private long _planarTriggerCandidateKnownDiscarded;
+        private long _planarTriggerCandidateUnknownDiscarded;
         private long _planarTriggerMonitoredRearmSamples;
         private long _planarTriggerMonitoredRearmMatches;
         private int _planarRearmConfigGeneration;
@@ -6088,6 +6094,9 @@ namespace Enf.OcsFFT.App.Views
                 throw new InvalidOperationException("Planar fit probe stopped: retained samples were overrun.");
             if (block.Estimated && !TriggeredAcquisition.AllowApproximateTrigger)
                 throw new InvalidOperationException("Planar fit probe stopped: strict index policy rejects estimated indices.");
+            if (block.SkippedSamples > 0 || block.SkippedGapEvents > 0 || block.GapAfter)
+                throw new WireCaptureDiscontinuityException("Planar fit probe refused a block adjacent to a wire gap.",
+                    block.SkippedSamples, block.SkippedGapEvents, block.Count);
             var source = (Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource)sources[triggerChannel];
             samples = block.Planes[source.PlaneIndex];
             return true;
@@ -7788,6 +7797,11 @@ namespace Enf.OcsFFT.App.Views
             Interlocked.Exchange(ref _planarTriggerBlindIntervals, 0);
             Interlocked.Exchange(ref _planarTriggerGapRecoveryPositions, 0);
             Interlocked.Exchange(ref _planarTriggerGapRecoveries, 0);
+            Interlocked.Exchange(ref _planarTriggerCandidateGapRejections, 0);
+            Interlocked.Exchange(ref _planarTriggerCandidateKnownSkipped, 0);
+            Interlocked.Exchange(ref _planarTriggerCandidateUnknownSkipped, 0);
+            Interlocked.Exchange(ref _planarTriggerCandidateKnownDiscarded, 0);
+            Interlocked.Exchange(ref _planarTriggerCandidateUnknownDiscarded, 0);
             Interlocked.Exchange(ref _planarTriggerMonitoredRearmSamples, 0);
             Interlocked.Exchange(ref _planarTriggerMonitoredRearmMatches, 0);
             _streamTimerRunning = false;
@@ -8626,7 +8640,6 @@ namespace Enf.OcsFFT.App.Views
                         && armRev == System.Threading.Volatile.Read(ref _triggerArmRevision)
                         && triggerChannel >= 0 && triggerChannel < _sources.Length && _sources[triggerChannel] != null)
                     {
-                        triedNormalAutoFit = true;
                         int probeCount = Math.Max(256, Math.Min(8192, rawPre + rawPost));
                         double[] probeRaw;
                         if (!TryReadPlanarFitProbe(_sources, _runPlanarShadow, triggerChannel,
@@ -8636,6 +8649,9 @@ namespace Enf.OcsFFT.App.Views
                             probeRaw = PullAutoRawSegment(_sources[triggerChannel], probeCount, out probeWireStart);
                         }
                         RequireHealthyPlanarTriggerSources(_sources);
+                        // A gap rejection above must not consume the only
+                        // fit attempt; retry on the next eligible arm.
+                        triedNormalAutoFit = true;
                         if (probeRaw != null && probeRaw.Length >= 8)
                         {
                             double[] probeDisp = Transform(triggerChannel, probeRaw);
@@ -8673,8 +8689,19 @@ namespace Enf.OcsFFT.App.Views
                     // A recoverable wire hole aborts ONLY this candidate.
                     // The next arm reads each tap's true next index and
                     // catches the slower channel up without Stop/Run.
-                    Log.Warn("Triggered candidate rejected: " + ex.Message);
                     if (_stopTriggered || generation != _triggerGeneration) break;
+                    Interlocked.Increment(ref _planarTriggerCandidateGapRejections);
+                    if (ex.SkippedGridPositions >= 0)
+                        Interlocked.Add(ref _planarTriggerCandidateKnownSkipped, ex.SkippedGridPositions);
+                    else Interlocked.Increment(ref _planarTriggerCandidateUnknownSkipped);
+                    if (ex.DiscardedContiguousSamples >= 0)
+                        Interlocked.Add(ref _planarTriggerCandidateKnownDiscarded, ex.DiscardedContiguousSamples);
+                    else Interlocked.Increment(ref _planarTriggerCandidateUnknownDiscarded);
+                    Log.Warn("Triggered candidate rejected: " + ex.Message
+                        + "; skippedGrid=" + (ex.SkippedGridPositions < 0 ? "unknown" : ex.SkippedGridPositions.ToString(CultureInfo.InvariantCulture))
+                        + "; skippedGapEvents=" + (ex.SkippedGapEvents < 0 ? "unknown" : ex.SkippedGapEvents.ToString(CultureInfo.InvariantCulture))
+                        + "; discardedContiguous=" + (ex.DiscardedContiguousSamples < 0 ? "unknown" : ex.DiscardedContiguousSamples.ToString(CultureInfo.InvariantCulture))
+                        + " (not a physical acquisition-loss count)");
                     // Reset() on an AC wrapper intentionally preserves its
                     // filter history. A new object, not Reset(), is required
                     // after a discontinuity; this also retires paired state.
@@ -13800,6 +13827,15 @@ namespace Enf.OcsFFT.App.Views
                 Log.Warn("Planar trigger gap recovery at Stop (observed so far): " + gapRecoveryAtStop.ToString(CultureInfo.InvariantCulture)
                     + " recovery interval(s); "  + Interlocked.Read(ref _planarTriggerGapRecoveryPositions).ToString(CultureInfo.InvariantCulture)
                     + " grid positions skipped, including holes. Events may have been missed; not an acquisition-loss count.");
+            long candidateGapAtStop = Interlocked.Read(ref _planarTriggerCandidateGapRejections);
+            if (_triggerMode && candidateGapAtStop > 0)
+                Log.Warn("Trigger candidate gap rejections at Stop (observed so far): "
+                    + candidateGapAtStop.ToString(CultureInfo.InvariantCulture) + " rejection(s); known skipped grid positions="
+                    + Interlocked.Read(ref _planarTriggerCandidateKnownSkipped).ToString(CultureInfo.InvariantCulture)
+                    + "; unknown-skip rejections=" + Interlocked.Read(ref _planarTriggerCandidateUnknownSkipped).ToString(CultureInfo.InvariantCulture)
+                    + "; known valid contiguous positions consumed but not used=" + Interlocked.Read(ref _planarTriggerCandidateKnownDiscarded).ToString(CultureInfo.InvariantCulture)
+                    + "; unknown-discard rejections=" + Interlocked.Read(ref _planarTriggerCandidateUnknownDiscarded).ToString(CultureInfo.InvariantCulture)
+                    + ". Separate from re-arm recovery; not an acquisition-loss count.");
             long monitoredAtStop = Interlocked.Read(ref _planarTriggerMonitoredRearmSamples);
             if (_triggerMode && monitoredAtStop > 0)
                 Log.Warn("Planar trigger AC re-arm at Stop: at least " + monitoredAtStop.ToString(CultureInfo.InvariantCulture)

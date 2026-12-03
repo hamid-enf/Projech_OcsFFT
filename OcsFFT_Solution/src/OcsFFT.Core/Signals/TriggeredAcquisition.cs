@@ -64,7 +64,22 @@ namespace Enf.OcsFFT.Core.Signals
     /// candidate as a simultaneous capture.</summary>
     public sealed class WireCaptureDiscontinuityException : InvalidOperationException
     {
-        public WireCaptureDiscontinuityException(string message) : base(message) { }
+        // -1 means not reported, not zero. These are grid positions observed
+        // by this operation, not a count of lost physical acquisition samples.
+        public long SkippedGridPositions { get; private set; }
+        public int SkippedGapEvents { get; private set; }
+        // Valid copied positions consumed but not used by this operation.
+        public int DiscardedContiguousSamples { get; private set; }
+        public WireCaptureDiscontinuityException(string message) : this(message, -1, -1, -1) { }
+        public WireCaptureDiscontinuityException(string message, long skippedGridPositions, int skippedGapEvents,
+            int discardedContiguousSamples = -1) : base(message)
+        {
+            if (skippedGridPositions < -1 || skippedGapEvents < -1 || discardedContiguousSamples < -1)
+                throw new ArgumentOutOfRangeException();
+            SkippedGridPositions = skippedGridPositions;
+            SkippedGapEvents = skippedGapEvents;
+            DiscardedContiguousSamples = discardedContiguousSamples;
+        }
     }
 
     public static class TriggeredAcquisition

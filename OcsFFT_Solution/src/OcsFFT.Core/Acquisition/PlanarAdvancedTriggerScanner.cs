@@ -183,7 +183,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                     if (got > 0) _cursor = wireStart;
                     if (overflow)
                         throw new InvalidOperationException("Planar trigger scan fell behind retained data; trigger events may have been missed.");
-                    throw new WireCaptureDiscontinuityException("Planar trigger scan encountered a wire gap.");
+                    throw new WireCaptureDiscontinuityException("Planar trigger scan encountered a wire gap.", missing, gaps, 0);
                 }
                 if (got == 0) return PlanarAdvancedTriggerStep.Searching;
                 RequireExpectedRate(rate);

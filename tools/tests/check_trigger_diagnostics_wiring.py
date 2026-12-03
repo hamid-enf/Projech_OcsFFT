@@ -65,12 +65,35 @@ def rearm_wiring(runner, scope, xaml):
         return False
 
 
+def candidate_gap_wiring(scanner, scope):
+    try:
+        fit = scope.split('internal static bool TryReadPlanarFitProbe(', 1)[1].split('internal static bool ShouldProbeNormalFit(', 1)[0]
+        loop = scope.split('private bool CollectTriggeredWindows(', 1)[1].split('internal static bool PlanarIngressIncomplete', 1)[0]
+        catch = loop.split('catch (WireCaptureDiscontinuityException ex)', 1)[1].split('catch (Exception ex)', 1)[0]
+        return all((
+            'block.SkippedSamples > 0 || block.SkippedGapEvents > 0 || block.GapAfter' in fit,
+            'throw new WireCaptureDiscontinuityException(' in fit,
+            fit.index('block.SkippedSamples > 0') < fit.index('samples = block.Planes'),
+            'Planar trigger scan encountered a wire gap.", missing, gaps, 0)' in scanner,
+            '_planarTriggerCandidateGapRejections' in catch,
+            'ex.SkippedGridPositions' in catch and '_planarTriggerCandidateUnknownSkipped' in catch,
+            'Trigger candidate gap rejections at Stop' in scope,
+            loop.index('TryReadPlanarFitProbe(') < loop.index('triedNormalAutoFit = true;'),
+        ))
+    except (IndexError, ValueError):
+        return False
+
+
 def main():
     scanner = (CORE / 'PlanarAdvancedTriggerScanner.cs').read_text(encoding='utf-8-sig')
     runner = (CORE / 'PlanarAdvancedTriggerRunner.cs').read_text(encoding='utf-8-sig')
     scope = (APP / 'OscilloscopeWindow.xaml.cs').read_text(encoding='utf-8-sig')
     feed = (APP / 'PlanarFastMetricsFeed.cs').read_text(encoding='utf-8-sig')
     xaml = (APP / 'OscilloscopeWindow.xaml').read_text(encoding='utf-8-sig')
+    assert candidate_gap_wiring(scanner, scope)
+    assert not candidate_gap_wiring(scanner.replace('Planar trigger scan encountered a wire gap.", missing, gaps, 0)', 'Planar trigger scan encountered a wire gap.")'), scope)
+    assert not candidate_gap_wiring(scanner, scope.replace('block.SkippedSamples > 0 || block.SkippedGapEvents > 0 || block.GapAfter', 'false'))
+    assert not candidate_gap_wiring(scanner, scope.replace('Trigger candidate gap rejections at Stop', ''))
     assert rearm_wiring(runner, scope, xaml)
     assert not rearm_wiring(runner.replace('boundary.Gaps.IntersectsInclusive(cursor, end - 1)', 'false'), scope, xaml)
     assert not rearm_wiring(runner.replace('expectedBoundary.HasSameStoreGeneration(boundary)', 'true'), scope, xaml)

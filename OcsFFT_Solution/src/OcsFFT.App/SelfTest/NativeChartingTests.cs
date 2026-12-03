@@ -470,6 +470,38 @@ namespace Enf.OcsFFT.App
                 CoreSelfTest.Check(ok, "planar timed trigger probe reads all planes together and refuses skewed cursors");
             }
             finally { session.Dispose(); device.Dispose(); }
+
+            // The fit must not consume a post-gap block or silently accept a
+            // pre-gap short block that ends immediately at a hole. False is
+            // reserved for non-planar fallback; both cases throw instead.
+            for (int scenario = 0; scenario < 2; scenario++)
+            {
+                var d = new TestPlanarFeedDevice();
+                var live = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(d,
+                    Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+                try
+                {
+                    var src = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(live, d, 0, "CH1", 1000);
+                    var frame = new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                    {
+                        FirstSampleIndex = 0, SampleCount = 4, SampleRateHz = 1000,
+                        Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                        LinearMaps = new[] { Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16) },
+                        Int16Planes = new[] { new short[] { 1, 2, 3, 4 } }
+                    };
+                    d.Emit(frame); frame.FirstSampleIndex = 8; d.Emit(frame);
+                    if (scenario == 1) src.SyncCursorTo(4);
+                    double[] probe; bool refused = false; long skipped = -1; int events = -1, discarded = -1;
+                    try { Enf.OcsFFT.App.Views.OscilloscopeWindow.TryReadPlanarFitProbe(
+                        new Enf.OcsFFT.Core.Signals.ISampleSource[] { src }, live, 0, 8, 1000, out probe); }
+                    catch (Enf.OcsFFT.Core.Signals.WireCaptureDiscontinuityException ex)
+                    { refused = true; skipped = ex.SkippedGridPositions; events = ex.SkippedGapEvents; discarded = ex.DiscardedContiguousSamples; }
+                    CoreSelfTest.Check(refused && discarded == 4 && skipped == (scenario == 0 ? 0 : 4)
+                        && events == (scenario == 0 ? 0 : 1) && src.EmitWireIndex == (scenario == 0 ? 4 : 12),
+                        "planar normal fit refuses " + (scenario == 0 ? "a hole immediately after its block" : "skipped pre-block hole"));
+                }
+                finally { live.Dispose(); d.Dispose(); }
+            }
         }
 
         private static void PlanarRollingSynchronizedBlocks()
