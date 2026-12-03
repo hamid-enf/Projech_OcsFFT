@@ -183,7 +183,7 @@ assert 'autoAllowsAlignmentFallback' not in advanced
 assert 'result = TriggeredAcquisition.CaptureMultiAdvanced(' in scope
 print('PASS planar advanced trigger and fit probe wired; nonplanar fallback remains (static wiring only)')
 
-auto = scope.split('private void AutoSweep()', 1)[1].split('private void ObserveAutoWireChunk', 1)[0] if 'private void ObserveAutoWireChunk' in scope.split('private void AutoSweep()', 1)[1] else scope.split('private void AutoSweep()', 1)[1].split('private void StopForZeroChannelIdle()', 1)[0]
+auto = scope.split('private void AutoSweep(', 1)[1].split('private void ObserveAutoWireChunk', 1)[0] if 'private void ObserveAutoWireChunk' in scope.split('private void AutoSweep(', 1)[1] else scope.split('private void AutoSweep(', 1)[1].split('private void StopForZeroChannelIdle()', 1)[0]
 assert 'TryReadPlanarAutoBlock(_sources, _runPlanarShadow, rawRequest,' in auto
 assert 'planarBlock.SkippedSamples > 0' in auto and 'planarBlock.Overflowed' in auto
 assert 'MarkAutoDiscontinuity(ch);' in auto and 'AdvanceDrainGrid(ref _autoGridIdentity[ch]' in auto
@@ -208,8 +208,8 @@ print('PASS AUTO uses contiguous planar blocks and marks known discontinuities; 
 
 handoff = scope.split('private void FinishAutoSweepHandoff(', 1)[1].split('internal static bool ShouldStopPlanarAutoFailure', 1)[0]
 assert handoff.count('RequireHealthyPlanarTriggerIngress(sweepSession);') == 2
-assert handoff.index('RequireHealthyPlanarTriggerIngress(sweepSession);') < handoff.index('AutoSweep();')
-assert handoff.index('RequireHealthyPlanarTriggerIngress(sweepSession);', handoff.index('AutoSweep();')) > handoff.index('AutoSweep();')
+assert handoff.index('RequireHealthyPlanarTriggerIngress(sweepSession);') < handoff.index('AutoSweep(sweepSession != null ? sweepSession.Trace : null);')
+assert handoff.index('RequireHealthyPlanarTriggerIngress(sweepSession);', handoff.index('AutoSweep(sweepSession != null ? sweepSession.Trace : null);')) > handoff.index('AutoSweep(sweepSession != null ? sweepSession.Trace : null);')
 assert 'ShouldStopPlanarAutoFailure(_running, myGeneration, _triggerGeneration,' in handoff
 assert 'Stop("AUTO planar acquisition stopped: "' in handoff
 print('PASS AUTO planar sweep failure stops matching session instead of repeated retry (static wiring only)')

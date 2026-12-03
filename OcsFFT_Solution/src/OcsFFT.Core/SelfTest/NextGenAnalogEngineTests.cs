@@ -552,14 +552,74 @@ namespace Enf.OcsFFT.Core
             var maps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) };
             var builder = new PlanarDisplayFrameBuilder(store, 2048, 256);
             PlanarDisplayFrameBuilder.FrameMode mathMode;
-            int mathCount;
-            double[] mathX, mathY, mathMin, mathMax;
-            bool[] mathHas, mathGap; string mathError;
+            int mathCount = 0;
+            double[] mathX, mathY, mathMin = null, mathMax = null;
+            bool[] mathHas = null, mathGap = null; string mathError;
             bool exactMath = builder.TryBuildWithProcessing(0, .0001, maps, null, null, AcquireMode.Sample, 1, 1, 1)
                 && builder.TryEvaluateMath("CH1-CH2", new[] { 0, 1 }, out mathMode, out mathCount,
                     out mathX, out mathY, out mathMin, out mathMax, out mathHas, out mathGap, out mathError)
                 && mathCount > 1 && mathY[0] == 200 && mathY[1] == -200;
             SelfTestHost.Check(exactMath, "opposed-channel point math retains synchronized plus/minus 200");
+            var mathBuilder = new PlanarDisplayFrameBuilder(store, 65536, 256);
+            bool denseMath = mathBuilder.TryBuildWithProcessing(0, .004096, maps, null, null, AcquireMode.Sample, 1, 1, 1)
+                && mathBuilder.TryEvaluateMathBuckets("CH1-CH2", new[] { 0, 1 }, 0, .004096, 256,
+                    out mathMode, out mathCount, out mathX, out mathY, out mathMin, out mathMax, out mathHas, out mathGap, out mathError)
+                && mathMode == PlanarDisplayFrameBuilder.FrameMode.Envelope && mathCount == 256;
+            if (denseMath)
+                for (int i = 0; i < mathCount; i++)
+                    denseMath &= mathHas[i] && !mathGap[i] && mathMin[i] == -200 && mathMax[i] == 200;
+            SelfTestHost.Check(denseMath, "dense synchronized Math is evaluated before bucket reduction and preserves plus/minus 200");
+            bool sincMath = mathBuilder.TryBuildWithProcessing(0, .004096, maps, null, null, AcquireMode.Sample, 1, 1, 4)
+                && mathBuilder.Mode == PlanarDisplayFrameBuilder.FrameMode.Points
+                && mathBuilder.TryEvaluateMathBuckets("CH1-CH2", new[] { 0, 1 }, 0, .004096, 256,
+                    out mathMode, out mathCount, out mathX, out mathY, out mathMin, out mathMax, out mathHas, out mathGap, out mathError)
+                && mathMode == PlanarDisplayFrameBuilder.FrameMode.Envelope && mathCount == 256;
+            if (sincMath) sincMath = mathHas[50] && mathMin[50] < -190 && mathMax[50] > 190;
+            SelfTestHost.Check(sincMath, "dense sinc Math evaluates aligned samples before bucket reduction");
+            var g0 = new double[4096]; var g1 = new double[4096];
+            for (int i = 0; i < g0.Length; i++) { g0[i] = (i % 2 == 0 ? 100 : -100); g1[i] = -g0[i]; }
+            g0[1000] = double.NaN;
+            var gapStore = new PlanarAcquisitionStore(2, SampleCodeFormat.Float64, 65536, null);
+            gapStore.AppendFrameGroup(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = g0.Length,
+                SampleRateHz = 1000000, Format = SampleCodeFormat.Float64, Float64Planes = new[] { g0, g1 } });
+            var gapBuilder = new PlanarDisplayFrameBuilder(gapStore, 65536, 256);
+            bool gapMath = gapBuilder.TryBuild(0, .004096, new[] { ChannelLinearMap.Identity(64), ChannelLinearMap.Identity(64) })
+                && gapBuilder.TryEvaluateMathBuckets("CH1-CH2", new[] { 0, 1 }, 0, .004096, 256,
+                    out mathMode, out mathCount, out mathX, out mathY, out mathMin, out mathMax, out mathHas, out mathGap, out mathError)
+                && mathMode == PlanarDisplayFrameBuilder.FrameMode.Envelope && mathGap[62] && !mathHas[62]
+                && mathHas[61] && mathMin[61] == -200 && mathMax[61] == 200;
+            SelfTestHost.Check(gapMath, "dense Math buckets reject a non-finite gap without bridging adjacent values");
+            g1[1500] = double.NaN;
+            var unequalGapStore = new PlanarAcquisitionStore(2, SampleCodeFormat.Float64, 65536, null);
+            unequalGapStore.AppendFrameGroup(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = g0.Length,
+                SampleRateHz = 1000000, Format = SampleCodeFormat.Float64, Float64Planes = new[] { g0, g1 } });
+            var unequalGapBuilder = new PlanarDisplayFrameBuilder(unequalGapStore, 65536, 256);
+            bool gapAlignment = unequalGapBuilder.TryBuildWithProcessing(0, .004096,
+                    new[] { ChannelLinearMap.Identity(64), ChannelLinearMap.Identity(64) }, null, null, AcquireMode.Sample, 1, 1, 4)
+                && unequalGapBuilder.Mode == PlanarDisplayFrameBuilder.FrameMode.Points
+                && unequalGapBuilder.HasPerChannelPoints
+                && !unequalGapBuilder.TryEvaluateMath("CH1-CH2", new[] { 0, 1 }, out mathMode, out mathCount,
+                    out mathX, out mathY, out mathMin, out mathMax, out mathHas, out mathGap, out mathError)
+                && mathError != null;
+            SelfTestHost.Check(gapAlignment, "sinc gaps on different planes never pair equal-count but differently timed samples");
+            bool peakRefused = mathBuilder.TryBuildWithProcessing(0, .0001, maps, null, null, AcquireMode.PeakDetect, 1, 1, 1)
+                && mathBuilder.Mode == PlanarDisplayFrameBuilder.FrameMode.Points
+                && !mathBuilder.TryEvaluateMath("CH1-CH2", new[] { 0, 1 }, out mathMode, out mathCount,
+                    out mathX, out mathY, out mathMin, out mathMax, out mathHas, out mathGap, out mathError)
+                && mathError != null;
+            SelfTestHost.Check(peakRefused, "Math refuses per-channel peak-sorted points that lost simultaneity");
+            var sourceEnv = new double[100];
+            for (int i = 0; i < sourceEnv.Length; i++) sourceEnv[i] = i % 2 == 0 ? 100 : -100;
+            var expectedEnv = new double[100]; int expectedEnvCount;
+            PlanarConditioningTracker.ProcessDecimatedAndAcquireMode(sourceEnv, sourceEnv.Length,
+                AcquireMode.Envelope, 1, 4, expectedEnv, out expectedEnvCount);
+            bool processedEnv = mathBuilder.TryBuildWithProcessing(0, .0001, maps, null, null, AcquireMode.Envelope, 1, 4, 1)
+                && mathBuilder.LastBuildRoute == PlanarDisplayFrameBuilder.BuildRoute.ProcessedPoints
+                && mathBuilder.Count == expectedEnvCount;
+            for (int i = 0; processedEnv && i < expectedEnvCount; i++) processedEnv &= mathBuilder.Values[0][i] == expectedEnv[i];
+            processedEnv &= !mathBuilder.TryEvaluateMath("CH1-CH2", new[] { 0, 1 }, out mathMode, out mathCount,
+                out mathX, out mathY, out mathMin, out mathMax, out mathHas, out mathGap, out mathError) && mathError != null;
+            SelfTestHost.Check(processedEnv, "bounded Envelope uses actual rolling conditioning and refuses uncorrelated extrema Math");
             bool skewRefused = builder.TryBuild(0, .0001, maps, new[] { 0.0, .000001 })
                 && builder.HasPerChannelPoints
                 && !builder.TryEvaluateMath("CH1-CH2", new[] { 0, 1 }, out mathMode, out mathCount,
@@ -594,9 +654,12 @@ namespace Enf.OcsFFT.Core
                 && builder.TryBuildWithProcessing(0, .0001, maps, null, null, AcquireMode.HighRes, 1, 1, 1)
                 && builder.LastBuildRoute == PlanarDisplayFrameBuilder.BuildRoute.ProcessedPoints
                 && builder.TryBuildWithProcessing(0, .004096, maps, null, null, AcquireMode.Sample, 1, 1, 4)
-                && builder.LastBuildRoute == PlanarDisplayFrameBuilder.BuildRoute.ProcessedBuckets
-                && builder.TryBuildWithProcessing(0, .004096, maps, null, null, AcquireMode.Envelope, 1, 2, 1)
-                && builder.LastBuildRoute == PlanarDisplayFrameBuilder.BuildRoute.ProcessedPyramid;
+                && builder.LastBuildRoute == PlanarDisplayFrameBuilder.BuildRoute.ProcessedBuckets;
+            var largeStore = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, null);
+            largeStore.AppendFrameGroup(Frame(0, 40000, 1000000));
+            var largeBuilder = new PlanarDisplayFrameBuilder(largeStore, 2048, 256);
+            routes &= largeBuilder.TryBuildWithProcessing(0, .04, maps, null, null, AcquireMode.Envelope, 1, 2, 1)
+                && largeBuilder.LastBuildRoute == PlanarDisplayFrameBuilder.BuildRoute.ProcessedPyramid;
             SelfTestHost.Check(routes, "display build route diagnostic identifies points, raw pyramid, processed buckets and fallback pyramid");
 
             var channel = new ScopeChannel(); channel.SetSampleRate(30000000);
@@ -8941,17 +9004,17 @@ namespace Enf.OcsFFT.Core
                     okMathPts = Math.Abs(mathY[mid] - 0.5) < 0.05;
                 }
 
-                // Bucket extrema do not encode synchronized samples. Refuse
-                // math rather than publishing a fabricated differential trace.
+                // The bounded path applies Envelope conditioning, but each
+                // channel's extrema still lose cross-channel simultaneity.
                 bool okEnv = builder.TryBuildWithProcessing(0.0, 0.020, null, new[] { false, false }, null,
                     AcquireMode.Envelope, 1, 4, 1)
-                    && builder.Mode == PlanarDisplayFrameBuilder.FrameMode.Envelope
+                    && builder.LastBuildRoute == PlanarDisplayFrameBuilder.BuildRoute.ProcessedPoints
                     && builder.Count > 16;
                 bool okMathEnv = okEnv && !builder.TryEvaluateMath("CH1 - CH2", new[] { 0, 1 },
                     out mathMode, out mathCount, out mathX, out mathY, out mathMin, out mathMax,
                     out mathHas, out mathGap, out mathErr)
                     && mathMode == PlanarDisplayFrameBuilder.FrameMode.Empty
-                    && mathErr != null && mathErr.Contains("do not preserve synchronized samples");
+                    && mathErr != null && mathErr.Contains("not synchronized samples");
 
                 // PlanarFftTap / PlanarStftTap / PlanarWindowMeasurements under Decim=4 + HighRes
                 var sc0 = new ScopeChannel();

@@ -54,6 +54,8 @@ namespace Enf.OcsFFT.Core.Acquisition
         private double[] _mathMax;
         private bool[] _mathHas;
         private bool[] _mathGap;
+        private int _mathSampleFactor = 1;
+        private bool _mathUsesIndependentExtrema;
 
         // Arrays are borrowed until the next Build call; one owner/thread.
         public PlanarAcquisitionStore Store { get { return _store; } }
@@ -151,6 +153,8 @@ namespace Enf.OcsFFT.Core.Acquisition
             ChannelLinearMap[] displayMaps, double[] lineSkews, bool preferEnvelope)
         {
             LastBuildRoute = BuildRoute.None;
+            _mathSampleFactor = 1;
+            _mathUsesIndependentExtrema = false;
             Mode = FrameMode.Empty; Count = 0; HasPerChannelPoints = false; Snapshot = default(PlanarStoreSnapshot);
             FirstIndex = EndIndexExclusive = 0;
             EffectiveSampleRateHz = 0.0;
@@ -367,6 +371,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                 return TryBuild(leftSeconds, rightSeconds, displayMaps, lineSkews, false);
 
             LastBuildRoute = BuildRoute.None;
+            _mathSampleFactor = 1;
+            _mathUsesIndependentExtrema = false;
             Mode = FrameMode.Empty; Count = 0; HasPerChannelPoints = false; Snapshot = default(PlanarStoreSnapshot);
             FirstIndex = EndIndexExclusive = 0;
             EffectiveSampleRateHz = 0.0;
@@ -485,12 +491,12 @@ namespace Enf.OcsFFT.Core.Acquisition
                     return true;
                 }
 
-                // Fast O(log N) pyramid path when raw span exceeds bounded contiguous window
-                // or when unmodified Envelope wants full pyramid extrema buckets.
+                // Prefer the actual conditioning pipeline even for Envelope:
+                // raw pyramid extrema cannot reproduce the rolling Envelope
+                // state. The bounded fallback below remains approximate for
+                // larger windows and is explicitly surfaced by the caller.
                 long maxRawForContiguous = PlanarAcquisitionStore.MaxSynchronizedDisplayPoints / 2L;
                 bool wantContiguous = maxChSpan <= maxRawForContiguous;
-                if (!anyBw && d == 1 && sf == 1 && acquireMode == AcquireMode.Envelope && maxChSpan > 3)
-                    wantContiguous = false;
 
                 if (wantContiguous)
                 {
@@ -654,7 +660,14 @@ namespace Enf.OcsFFT.Core.Acquisition
                         bool allSameLen = true;
                         int c0 = _chCounts[0];
                         for (int ch = 1; ch < nCh; ch++)
+                        {
                             if (_chCounts[ch] != c0) { allSameLen = false; break; }
+                            // Sinc gap segmentation may produce equally sized
+                            // arrays with different timestamps across planes.
+                            for (int i = 0; i < c0; i++)
+                                if (_pointTimes[ch][i] != _pointTimes[0][i]) { allSameLen = false; break; }
+                            if (!allSameLen) break;
+                        }
                         if (allSameLen)
                         {
                             Array.Copy(_pointTimes[0], _times, c0);
@@ -676,6 +689,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                     BeforeRetainedRange = beforeRetained; AfterPublishedRange = afterPublished;
                     StoreFirstValidSeconds = storeFirstSec; StorePublishedLastSeconds = storeLastSec;
                     EffectiveSampleRateHz = effRateHz;
+                    _mathSampleFactor = sf;
+                    _mathUsesIndependentExtrema = acquireMode == AcquireMode.PeakDetect || acquireMode == AcquireMode.Envelope;
                     Mode = FrameMode.Points; LastBuildRoute = BuildRoute.ProcessedPoints;
                     return true;
                 }
@@ -717,9 +732,11 @@ namespace Enf.OcsFFT.Core.Acquisition
             mathX = null; mathY = null; mathMin = null; mathMax = null;
             mathHas = null; mathGap = null; error = null;
             if (string.IsNullOrWhiteSpace(formula) || Count <= 0 || scopeChannelsByPlane == null) return false;
+            if (_mathUsesIndependentExtrema)
+            { error = "Math unavailable: per-channel extrema are not synchronized samples."; return false; }
             int nCh = _store.ChannelCount;
             if (scopeChannelsByPlane.Length < nCh) return false;
-            double evalRate = EffectiveSampleRateHz > 0.0 ? EffectiveSampleRateHz : 1.0;
+            double evalRate = EffectiveSampleRateHz > 0.0 ? EffectiveSampleRateHz * _mathSampleFactor : 1.0;
 
             try
             {
@@ -840,6 +857,51 @@ namespace Enf.OcsFFT.Core.Acquisition
                 return false;
             }
             return false;
+        }
+
+        /// <summary>Evaluate synchronized point Math before reduction. A gap or
+        /// non-finite result invalidates its entire bucket. This never derives
+        /// Math from independent channel extrema.</summary>
+        public bool TryEvaluateMathBuckets(string formula, int[] scopeChannelsByPlane,
+            double leftSeconds, double rightSeconds, int bucketCount,
+            out FrameMode mathMode, out int mathCount, out double[] mathX,
+            out double[] mathY, out double[] mathMin, out double[] mathMax,
+            out bool[] mathHas, out bool[] mathGap, out string error)
+        {
+            mathMode = FrameMode.Empty; mathCount = 0;
+            mathX = mathY = mathMin = mathMax = null; mathHas = mathGap = null; error = null;
+            if (bucketCount < 1 || bucketCount > _maxBuckets || double.IsNaN(leftSeconds)
+                || double.IsInfinity(leftSeconds) || double.IsNaN(rightSeconds) || double.IsInfinity(rightSeconds)
+                || !(rightSeconds > leftSeconds))
+            { error = "Math unavailable: invalid bucket window."; return false; }
+            double width = (rightSeconds - leftSeconds) / bucketCount;
+            if (!(width > 0.0) || double.IsInfinity(width) || !(leftSeconds + width > leftSeconds))
+            { error = "Math unavailable: invalid bucket window."; return false; }
+            if (!TryEvaluateMath(formula, scopeChannelsByPlane, out mathMode, out mathCount,
+                out mathX, out mathY, out mathMin, out mathMax, out mathHas, out mathGap, out error)) return false;
+            if (mathMode != FrameMode.Points || mathCount <= bucketCount) return true;
+            Array.Clear(_mathHas, 0, bucketCount);
+            Array.Clear(_mathGap, 0, bucketCount);
+            for (int i = 0; i < mathCount; i++)
+            {
+                double t = _mathX[i];
+                if (t < leftSeconds || t >= rightSeconds || double.IsNaN(t)) continue;
+                int b = (int)((t - leftSeconds) / width);
+                if (b < 0 || b >= bucketCount) continue;
+                double v = _mathY[i];
+                if (double.IsNaN(v) || double.IsInfinity(v)) { _mathGap[b] = true; continue; }
+                if (!_mathHas[b]) { _mathMin[b] = _mathMax[b] = v; _mathHas[b] = true; }
+                else { if (v < _mathMin[b]) _mathMin[b] = v; if (v > _mathMax[b]) _mathMax[b] = v; }
+            }
+            for (int b = 0; b < bucketCount; b++)
+            {
+                _mathX[b] = leftSeconds + (b + 0.5) * width;
+                if (_mathGap[b]) _mathHas[b] = false;
+            }
+            mathMode = FrameMode.Envelope; mathCount = bucketCount;
+            mathX = _mathX; mathY = null; mathMin = _mathMin; mathMax = _mathMax;
+            mathHas = _mathHas; mathGap = _mathGap;
+            return true;
         }
 
         private void EnsureProcBuffers(int rawCap, int outCap)

@@ -418,6 +418,7 @@ namespace Enf.OcsFFT.App.Views
             public int SincFactor;
             public double EffectiveSampleRate;
             public bool HasMath;
+            public bool ProcessingApproximate;
             public string MathFormula;
             public double MathVdiv;
             public double MathPosition;
@@ -5850,7 +5851,10 @@ namespace Enf.OcsFFT.App.Views
                 try
                 {
                     if (sweepSession != null) RequireHealthyPlanarTriggerIngress(sweepSession);
-                    AutoSweep();
+                    // Do not create/dispose a file-reporting collector on the
+                    // UI thread for each sweep. Legacy AUTO retains its existing
+                    // lifetime path counters; planar shares the session trace.
+                    AutoSweep(sweepSession != null ? sweepSession.Trace : null);
                     if (sweepSession != null) RequireHealthyPlanarTriggerIngress(sweepSession);
                     if (!_running || !_autoMode || myGeneration != _triggerGeneration)
                     {
@@ -5859,7 +5863,19 @@ namespace Enf.OcsFFT.App.Views
                     int generation = ++_triggerGeneration;
                     _stopTriggered = false;
                     ScopeTapProducer triggerProducer = _tapProducer;
-                    _triggerTask = Task.Run(delegate { TriggerLoop(generation, triggerProducer); });
+                    var triggerTrace = sweepSession != null ? sweepSession.Trace :
+                        Enf.OcsFFT.Core.Acquisition.ScopeDataTrace.TryCreateFromEnvironment(
+                            _runDevice as Enf.OcsFFT.Core.Acquisition.IScopeDataTraceSource);
+                    bool ownsTriggerTrace = sweepSession == null && triggerTrace != null;
+                    try
+                    {
+                        _triggerTask = Task.Run(delegate
+                        {
+                            try { TriggerLoop(generation, triggerProducer, triggerTrace); }
+                            finally { if (ownsTriggerTrace) triggerTrace.Dispose(); }
+                        });
+                    }
+                    catch { if (ownsTriggerTrace) triggerTrace.Dispose(); throw; }
                     _lastWindowTicks = MonoClock.Ticks;
                 }
                 catch (Exception ex)
@@ -6080,7 +6096,7 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>One free-run window through the SAME honest pipeline
         /// (front end -> acquisition mode -> measurements -> transform ->
         /// display) — AUTO is not a blank screen.</summary>
-        private void AutoSweep()
+        private void AutoSweep(Enf.OcsFFT.Core.Acquisition.ScopeDataTrace trace)
         {
             // AUTO tails are pulled independently; retire a fit launched
             // on an earlier genuinely paired triggered window immediately,
@@ -6108,6 +6124,8 @@ namespace Enf.OcsFFT.App.Views
                 _activeSampleRate * Math.Max(1, _decimFactor));
             if (planarBlock != null) Interlocked.Increment(ref _pathAutoPlanar);
             else Interlocked.Increment(ref _pathAutoFallback);
+            if (trace != null) trace.Record(ScopeTraceSite.AutoSweepPath, planarBlock != null ? 1 : 0,
+                rawRequest, planarBlock != null ? planarBlock.Count : -1);
             for (int ch = 0; ch < _sources.Length; ch++)
             {
                 if (_sources[ch] == null)
@@ -7975,7 +7993,7 @@ namespace Enf.OcsFFT.App.Views
                 if (_segmented)
                 {
                     // R106 (E1.5): sequence mode — one SegmentedCollector run.
-                    faulted = RunSegmentedCapture(generation, producer);
+                    faulted = RunSegmentedCapture(generation, producer, trace);
                 }
                 else
                 {
@@ -10060,7 +10078,7 @@ namespace Enf.OcsFFT.App.Views
             return false;
         }
 
-        private bool RunSegmentedCapture(int generation, ScopeTapProducer producer)
+        private bool RunSegmentedCapture(int generation, ScopeTapProducer producer, Enf.OcsFFT.Core.Acquisition.ScopeDataTrace trace)
         {
             // R255-b: the segmented run's windows are fixed at collector
             // construction — read the CURRENT knob once (a mid-run drag
@@ -10109,6 +10127,8 @@ namespace Enf.OcsFFT.App.Views
             int pre = Math.Max(0, _preSamples);
             int post = Math.Max(1, _postSamples);
             var collector = new SegmentedCollector(trigger, pre, post, _segmentCount, 0, 0);
+            if (trace != null) trace.Record(ScopeTraceSite.SegmentConfig,
+                planarReader != null ? 1 : indexedReader != null ? 2 : 3, segmentTriggerType, _segmentCount);
             int channels = _sources.Length;
             int windowLength = pre + post;
             var queues = new Queue<double>[channels];
@@ -10160,6 +10180,7 @@ namespace Enf.OcsFFT.App.Views
                         PushSegmentHistory(collector, queues, pushed, generation, producer, segmentTriggerChannel, segmentTriggerType,
                             planarReader != null ? (double?)segmentSampleRate : null);
                         pushed++;
+                        if (trace != null) trace.Record(ScopeTraceSite.SegmentCaptured, pushed, index, generation);
                     }
                     index++;
                     if (collector.Finished) break;
@@ -10346,6 +10367,8 @@ namespace Enf.OcsFFT.App.Views
                     planarReader != null ? (double?)segmentSampleRate : null);
                 pushed++;
             }
+            if (trace != null) trace.Record(ScopeTraceSite.SegmentOutcome,
+                collector.SegmentCount, collector.Examined, pairFault != null ? 1 : 0);
             Dispatcher.BeginInvoke(new Action(delegate
             {
                 if (generation != _triggerGeneration) return; // a newer run owns the UI
@@ -17620,19 +17643,25 @@ namespace Enf.OcsFFT.App.Views
                             if (skewsCopy[p] != 0.0) { anyNonZeroSkew = true; break; }
                         var mathBuilder = builder;
                         bool mathBuiltOk = true;
-                        if (anyNonZeroSkew)
+                        if (anyNonZeroSkew || builder.Mode == Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.FrameMode.Envelope)
                         {
+                            // Math must run on synchronized samples before pixel
+                            // reduction, never on independent channel extrema.
+                            // The larger bounded point budget covers dense raw
+                            // windows and many processed/Sinc windows.
                             if (slot.MathBuilder == null || !object.ReferenceEquals(slot.MathBuilder.Store, session.Store))
-                                slot.MathBuilder = new Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder(session.Store, 2048, 2048);
+                                slot.MathBuilder = new Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder(session.Store,
+                                    Enf.OcsFFT.Core.Acquisition.PlanarAcquisitionStore.MaxSynchronizedDisplayPoints, 2048);
                             mathBuilder = slot.MathBuilder;
                             mathBuiltOk = mathBuilder.TryBuildWithProcessing(
                                 left, right, composed, slot.BwLimits, null,
                                 modeNow, decimNow, avgNow, sincNow) && mathBuilder.Count > 0;
+                            if (!mathBuiltOk) mathErr = "Math unavailable: synchronized sample window could not be prepared.";
                         }
                         double[] evalMathX, evalMathY, evalMathMin, evalMathMax;
                         bool[] evalMathHas, evalMathGap;
-                        if (mathBuiltOk && mathBuilder.TryEvaluateMath(
-                            mathFormulaNow, linesCopy, out mathMode, out mathCount,
+                        if (mathBuiltOk && mathBuilder.TryEvaluateMathBuckets(
+                            mathFormulaNow, linesCopy, left, right, 2048, out mathMode, out mathCount,
                             out evalMathX, out evalMathY, out evalMathMin, out evalMathMax,
                             out evalMathHas, out evalMathGap, out mathErr) && mathCount > 0)
                         {
@@ -17653,6 +17682,7 @@ namespace Enf.OcsFFT.App.Views
                     }
 
                     slot.Session = session;
+                    slot.ProcessingApproximate = builder.LastBuildRoute == Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.BuildRoute.ProcessedPyramid;
                     slot.AcquireMode = modeNow;
                     slot.DecimFactor = decimNow;
                     slot.AvgCount = avgNow;
@@ -17928,6 +17958,16 @@ namespace Enf.OcsFFT.App.Views
                     {
                         ScopeChart.ClearLine(5);
                     }
+
+                    if (slot.ProcessingApproximate && ConfigHint != null)
+                    {
+                        string mathNotice = !slot.HasMath && !string.IsNullOrEmpty(slot.MathError)
+                            ? " MATH: " + slot.MathError : string.Empty;
+                        ConfigHint.Text = "Approximate display: raw pyramid does not apply all selected processing; zoom in." + mathNotice;
+                    }
+                    else if (ConfigHint != null && ConfigHint.Text != null
+                        && ConfigHint.Text.StartsWith("Approximate display: raw pyramid", StringComparison.Ordinal))
+                        ConfigHint.Text = string.Empty;
 
                     _planarDirectLastVisibleMask = visibleMask;
                     _planarDirectLastPreferEnvelope = slot.PreferEnvelope;

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Structural guard only: not a substitute for WPF/board execution."""
 from pathlib import Path
+import re
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -11,7 +12,13 @@ def read(path):
 
 def check(core, app, transport):
     session = core.split("public sealed class PlanarLiveSession", 1)[-1]
+    calls = re.findall(r'\bTriggerLoop\s*\(([^()]*)\)', app)
+    # Include every call and the declaration; catches the AUTO handoff
+    # compilation regression even when normal trigger wiring is present.
+    valid_trigger_signature = len(calls) >= 3 and all(len(c.split(',')) == 3 for c in calls)
     return all((
+        valid_trigger_signature,
+        'mathBuilder.TryEvaluateMathBuckets(' in app,
         'TryCreateFromEnvironment(_device as IScopeDataTraceSource)' in session,
         'ScopeDataTraceSite.FrameAccepted' in session,
         'ScopeDataTraceSite.RejectOrder' in session,
@@ -31,6 +38,11 @@ def check(core, app, transport):
         'ScopeTraceSite.TriggerRun' in app,
         'ScopeTraceSite.TriggerFallbackPath' in app,
         'ScopeTraceSite.TriggerOutcome' in app,
+        'ScopeTraceSite.SegmentConfig' in app,
+        'ScopeTraceSite.SegmentCaptured' in app,
+        'ScopeTraceSite.SegmentOutcome' in app,
+        'ScopeTraceSite.AutoSweepPath' in app,
+        'slot.ProcessingApproximate = builder.LastBuildRoute' in app,
         'if (ownsTriggerTrace) triggerTrace.Dispose();' in app,
         'owner=" + (tapContext.OwnsTrace ? "legacy_worker" : "planar_session")' in app,
         'if (tapContext.OwnsTrace) tapContext.Trace.Dispose();' in app,
@@ -49,6 +61,7 @@ def main():
     assert not check(core.replace('ScopeDataTraceSite.RejectOrder', 'removed'), app, transport)
     assert not check(core, app.replace('ScopeTraceSite.LegacySeam', 'removed'), transport)
     assert not check(core, app.replace('ScopeTraceSite.TriggerFallbackPath', 'removed'), transport)
+    assert not check(core, app.replace('TriggerLoop(generation, triggerProducer, triggerTrace)', 'TriggerLoop(generation, triggerProducer)', 1), transport)
     assert not check(core, app, transport.replace('if (!Monitor.TryEnter(_gate))', 'removed'))
     print('PASS scope trace structural wiring; mutation controls bite (not a runtime test)')
 

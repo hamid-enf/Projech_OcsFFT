@@ -37,6 +37,7 @@ namespace Enf.OcsFFT.Core.Acquisition
         BuildRawPoints, BuildRawPyramid, BuildProcessedPoints, BuildProcessedBuckets, BuildProcessedPyramid,
         DisplayConfig, DisplayMathUnavailable, DisplayWorkerException,
         TriggerRun, TriggerConfig, TriggerFastPath, TriggerFallbackPath, TriggerOutcome, TriggerLoopFault,
+        SegmentConfig, SegmentCaptured, SegmentOutcome, AutoSweepPath,
         Count
     }
 
@@ -122,6 +123,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                 case ScopeDataTraceSite.AdvancedException: case ScopeDataTraceSite.DrainFault:
                 case ScopeDataTraceSite.LegacySeam: case ScopeDataTraceSite.DisplayWorkerException:
                 case ScopeDataTraceSite.DeviceSampleException: case ScopeDataTraceSite.TriggerLoopFault:
+                case ScopeDataTraceSite.SegmentCaptured: case ScopeDataTraceSite.SegmentOutcome:
                     return true;
                 default: return false;
             }

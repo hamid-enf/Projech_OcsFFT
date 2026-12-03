@@ -73,6 +73,10 @@ $env:OCSFFT_SCOPE_TRACE = '1'
 | TriggerFastPath, TriggerFallbackPath | نوع trigger (edge=0) | pre خام | post خام؛ handled/انتخاب مسیر است نه تعداد capture موفق |
 | TriggerOutcome | -1 نتیجه null، 0 بدون trigger، 1 triggered | examined | trigger absolute index یا -1 |
 | TriggerLoopFault | generation | 0 | 0 |
+| SegmentConfig | مسیر: 1 planar، 2 indexed، 3 pull مستقل | نوع trigger | تعداد segment درخواستی |
+| SegmentCaptured | تعداد segment کامل pushشده | index محلی نمونه | generation |
+| SegmentOutcome | تعداد segment جمع‌شده (شامل ناقص) | تعداد samples بررسی‌شده | pair fault=1؛ همهٔ علت‌های توقف در این فیلد نیستند |
+| AutoSweepPath | planar=1، fallback=0 | raw request | تعداد block planar، یا -1 برای fallback؛ فقط session planar trace دارد |
 
 پنج شمارندهٔ Build فقط توزیع **فریم‌های موفق worker نمایش مستقیم planar** را نشان می‌دهند. تقسیم هر یک بر جمع همین پنج شمارنده برای همین session و بازه، درصد انتخاب مسیر فریم است، نه درصد CPU، پهنای باند، سهم کل موتور، یا شمار نمونه‌ها. فریم ساخته‌شده الزاماً روی chart اعمال نشده است؛ با `DisplayApplied` و `DisplayRejected` جداگانه مقایسه کنید. `BuildProcessedPyramid` خصوصاً هشدار است: این fallback برای برخی modeها از extrema/mean خام استفاده می‌کند و اجرای دقیق همهٔ پردازش‌های انتخاب‌شده را اثبات نمی‌کند. خط warning یک‌بار برای هر worker نیز می‌آید.
 
@@ -98,7 +102,7 @@ UDP فقط برای `UdpDatagramSource` ثبت می‌شود؛ fake یا منب�
 
 ## محدوده و موارد باز
 
-این نسخه ابزار تشخیصی افزوده است، نه اثبات رفع افت داده یا پوشش کامل همهٔ توابع. مسیر ingress/session، recorder، synchronized read، rolling پردازش‌شده، بخشی از direct display، اندازه‌گیری plane، planar edge و advanced، انتخاب و نتیجهٔ trigger معمولی قدیم/جدید و chunkهای rolling قدیمی instrument شده‌اند. segmented فعلاً فقط شروع worker را در trace جدید دارد، نه ردیابی هر segment؛ AUTO و همهٔ گزینه‌ها، chart داخلی، FFT/STFT/ریاضی و پنجره‌های مستقل، مسیرهای storage و همهٔ خطاهای transport و تمام نقاط firmware هنوز پوشش کامل ندارند. برای آنها فقط diagnostics قبلی موجود است؛ نبود site نباید سلامت را القا کند. در board، ADC/DMA/TX با counters/profile قبلی قابل مشاهده‌اند، نه trace به ازای هر نمونه؛ qdrop صفر یا marker schema نشانهٔ سلامت انتهابه‌انتها نیست.
+این نسخه ابزار تشخیصی افزوده است، نه اثبات رفع افت داده یا پوشش کامل همهٔ توابع. مسیر ingress/session، recorder، synchronized read، rolling پردازش‌شده، بخشی از direct display، اندازه‌گیری plane، planar edge و advanced، انتخاب و نتیجهٔ trigger معمولی قدیم/جدید، آغاز/نتیجهٔ segmented و هر segment کامل، مسیر AUTO planar و chunkهای rolling قدیمی instrument شده‌اند. AUTO قدیمی همچنان فقط شمارنده‌های lifetime قبلی را دارد؛ همهٔ گزینه‌ها، chart داخلی، FFT/STFT/ریاضی و پنجره‌های مستقل، مسیرهای storage و همهٔ خطاهای transport و تمام نقاط firmware هنوز پوشش کامل ندارند. برای آنها فقط diagnostics قبلی موجود است؛ نبود site نباید سلامت را القا کند. در board، ADC/DMA/TX با counters/profile قبلی قابل مشاهده‌اند، نه trace به ازای هر نمونه؛ qdrop صفر یا marker schema نشانهٔ سلامت انتهابه‌انتها نیست.
 
 سنجش واقعی Windows/.NET 10/WPF، اثر کارایی در نرخ واقعی و تست با برد/firmware اینجا انجام نشده است. تا قبل از آن این بسته را پوشش کامل یا آمادهٔ تأیید تولید ندانید. تست‌های scratch Linux/.NET 3.1 فقط شواهد کمکی‌اند و جایگزین build و bench واقعی نیستند.
 
