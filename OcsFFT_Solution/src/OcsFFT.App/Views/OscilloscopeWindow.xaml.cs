@@ -13902,6 +13902,9 @@ namespace Enf.OcsFFT.App.Views
 
         private void Stop(string reason)
         {
+            var stopSession = _runPlanarShadow;
+            var stopTrace = stopSession == null ? null : stopSession.Trace;
+            bool wasRunningAtStop = _running;
             bool heldWithNewData = (_displayHold
                 && (LifetimeSamples() > _holdSamplesAtStart || _captureCount != _holdCapturesAtStart))
                 || _stopHoldRefreshPending; // a second Stop must requeue, not strand the first refresh
@@ -13980,6 +13983,15 @@ namespace Enf.OcsFFT.App.Views
             _idleZeroChannelRun = false;
             _running = false;
             string deviceAccounting = StopRunDevice();   // R115: the border closes with the run
+            // ScopeDiag's optional ring may not be armed. Log the actual
+            // cause, including manual stops, after signalling retirement.
+            try
+            {
+                Log.Info("Scope stop requested: trace_id="
+                    + (stopTrace == null ? "off" : stopTrace.Id.ToString(CultureInfo.InvariantCulture))
+                    + " running=" + wasRunningAtStop.ToString() + " reason=" + reason);
+            }
+            catch (Exception) { /* Diagnostics must not prevent Stop. */ }
             RunButton.Content = "Run";
             RefreshTransferPendingBadge();   // R119: the run ended — the queue (if any) is over
             RefreshAdcPendingBadge();   // R638 (C10): the ADC queue rides the same law
