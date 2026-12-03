@@ -39,6 +39,7 @@ namespace Enf.OcsFFT.Core.Acquisition
         TriggerRun, TriggerConfig, TriggerFastPath, TriggerFallbackPath, TriggerOutcome, TriggerLoopFault,
         SegmentConfig, SegmentCaptured, SegmentOutcome, AutoSweepPath,
         DeviceReplay, DeviceReplayQueue, DeviceReplayGateBusy,
+        DisplayAppliedRange,
         Count
     }
 

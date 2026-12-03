@@ -56,7 +56,8 @@ $env:OCSFFT_SCOPE_TRACE = '1'
 | RollingProcessed | start grid | input count | تعداد خروجی plane اول |
 | DisplayBuilt | first | end انحصاری | count |
 | DisplayBuildUnavailable | firstValid | published | generation |
-| DisplayApplied | firstValid | published | count |
+| DisplayApplied | firstValid snapshot builder | published snapshot builder | count |
+| DisplayAppliedRange | اولین grid در builder | انتهای انحصاری grid در builder | تعداد point/bucket؛ این بازه به chart تحویل شد، نه اثبات پیکسل یا continuity |
 | DisplayRejected | reason code | firstValid | published |
 | DrainTick, DrainFault | generation | streak خطای پیشین/جاری | 0 |
 | LegacyChunk | شماره channel | اندازهٔ ورودی | wireStartHint یا -1 |

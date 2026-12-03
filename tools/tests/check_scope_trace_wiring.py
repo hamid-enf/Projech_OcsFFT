@@ -29,7 +29,10 @@ def check(core, app, transport):
         'ScopeTraceSite.LegacySeam' in app,
         'ScopeTraceSite.LegacyPlane0 + ch' in app,
         'ScopeTraceSite.EdgeCandidate' in app,
-        'ScopeTraceSite.DisplayApplied' in app,
+        'ScopeTraceSite.DisplayApplied,' in app,
+        'ScopeTraceSite.DisplayAppliedRange,' in app,
+        'slot.Builder.FirstIndex, slot.Builder.EndIndexExclusive, slot.Builder.Count' in app,
+        'slot.PublishedG = snapshot.PublishedG;' in app,
         'ScopeTraceSite.RollingProcessed' in app,
         'ScopeTraceSite.BuildRawPoints + route - 1' in app,
         'ScopeTraceSite.DisplayMathUnavailable' in app,
@@ -60,6 +63,7 @@ def main():
     assert check(core, app, transport)
     assert not check(core.replace('ScopeDataTraceSite.RejectOrder', 'removed'), app, transport)
     assert not check(core, app.replace('ScopeTraceSite.LegacySeam', 'removed'), transport)
+    assert not check(core, app.replace('ScopeTraceSite.DisplayAppliedRange,', 'removed'), transport)
     assert not check(core, app.replace('ScopeTraceSite.TriggerFallbackPath', 'removed'), transport)
     assert not check(core, app.replace('TriggerLoop(generation, triggerProducer, triggerTrace)', 'TriggerLoop(generation, triggerProducer)', 1), transport)
     assert not check(core, app, transport.replace('if (!Monitor.TryEnter(_gate))', 'removed'))

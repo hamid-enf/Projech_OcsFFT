@@ -103,6 +103,7 @@ namespace Enf.OcsFFT.App
             MeasuredAuditInputs();
             PlanarFastMetricsFeedContract();
             PlanarFastMetricsProcessedAvailability();
+            PlanarFrameExchangeOwnership();
             DirectDrainSourceIdentityContract();
             PlanarAdvancedProjectionAndDecimation();
             PlanarAutoSynchronizedBlock();
@@ -122,6 +123,7 @@ namespace Enf.OcsFFT.App
             PlanarTriggerRetentionSizing();
             PlanarRecorderVerdictEvidence();
             DirectPlanarStandaloneAndZeroAllocXy();
+            DirectPlanarGapToChart();
             PlanarFftTapDirectSnapshots();
             PlanarStftTapDirectStreaming();
             AnchoredRetentionWindowFullCoverage();
@@ -131,6 +133,72 @@ namespace Enf.OcsFFT.App
             ScopeTapHubPlanarMsoLockstepSnapshot();
             NativeFftAndDigitalLaneReplacementParity();
             DirectPlanarAuxMathAndProcessingModes();
+        }
+
+        private sealed class ExchangeTestSlot { public int A, B; }
+
+        private static void PlanarFrameExchangeOwnership()
+        {
+            var oldRun = new Enf.OcsFFT.App.Views.PlanarFrameExchange<ExchangeTestSlot>(
+                new[] { new ExchangeTestSlot(), new ExchangeTestSlot(), new ExchangeTestSlot() });
+            ExchangeTestSlot item, pinned;
+            long revision;
+            int first = oldRun.SelectWrite(out item); item.A = item.B = 7; oldRun.Publish(first);
+            int read = oldRun.Acquire(out pinned, out revision);
+            int next = oldRun.SelectWrite(out item); item.A = item.B = 8; oldRun.Publish(next);
+            int third = oldRun.SelectWrite(out item); item.A = item.B = 9; oldRun.Publish(third);
+            bool ok = read == first && next != read && third != read && pinned.A == 7 && pinned.B == 7
+                && revision == 1 && oldRun.ReadyRevision == 3;
+            oldRun.Release(read);
+            int reused = oldRun.SelectWrite(out item); item.A = item.B = 10; oldRun.Publish(reused);
+            ok &= reused == first && oldRun.ReadyRevision == 4; // index ABA is not revision ABA
+            var newRun = new Enf.OcsFFT.App.Views.PlanarFrameExchange<ExchangeTestSlot>(
+                new[] { new ExchangeTestSlot(), new ExchangeTestSlot(), new ExchangeTestSlot() });
+            int newIndex = newRun.SelectWrite(out item); item.A = item.B = 100; newRun.Publish(newIndex);
+            int retiredIndex = oldRun.SelectWrite(out item); item.A = item.B = 11; oldRun.Publish(retiredIndex);
+            int newRead = newRun.Acquire(out pinned, out revision);
+            ok &= newRead >= 0 && revision == 1 && pinned.A == 100 && pinned.B == 100;
+            newRun.Release(newRead);
+            CoreSelfTest.Check(ok, "planar frame exchange pins reader, tracks slot ABA and isolates retired runs");
+            CoreSelfTest.Check(
+                Enf.OcsFFT.App.Views.PlanarFrameExchange<ExchangeTestSlot>.WaitMilliseconds(1000, 0, 1000) == 0
+                && Enf.OcsFFT.App.Views.PlanarFrameExchange<ExchangeTestSlot>.WaitMilliseconds(1004, 1000, 1000) == 12
+                && Enf.OcsFFT.App.Views.PlanarFrameExchange<ExchangeTestSlot>.WaitMilliseconds(1016, 1000, 1000) == 0
+                && Enf.OcsFFT.App.Views.PlanarFrameExchange<ExchangeTestSlot>.WaitMilliseconds(999, 1000, 1000) == 0,
+                "planar frame worker coalesces display builds without changing ingress");
+
+            var race = new Enf.OcsFFT.App.Views.PlanarFrameExchange<ExchangeTestSlot>(
+                new[] { new ExchangeTestSlot(), new ExchangeTestSlot(), new ExchangeTestSlot() });
+            int done = 0, inconsistent = 0, reads = 0;
+            var producer = new System.Threading.Thread(delegate()
+            {
+                for (int value = 1; value <= 20000; value++)
+                {
+                    ExchangeTestSlot write;
+                    int index = race.SelectWrite(out write);
+                    write.A = value;
+                    System.Threading.Thread.Yield();
+                    write.B = value;
+                    race.Publish(index);
+                }
+                System.Threading.Volatile.Write(ref done, 1);
+            });
+            producer.Start();
+            while (System.Threading.Volatile.Read(ref done) == 0)
+            {
+                ExchangeTestSlot current;
+                long rev;
+                int index = race.Acquire(out current, out rev);
+                if (index < 0) { System.Threading.Thread.Yield(); continue; }
+                int a = current.A;
+                System.Threading.Thread.Yield();
+                if (a != current.A || a != current.B) inconsistent++;
+                reads++;
+                race.Release(index);
+            }
+            producer.Join();
+            CoreSelfTest.Check(reads > 0 && inconsistent == 0,
+                "planar frame exchange preserves a stable pinned frame during concurrent publication");
         }
 
         private static void PlanarRecorderVerdictEvidence()
@@ -4331,6 +4399,53 @@ namespace Enf.OcsFFT.App
                 }
                 CoreSelfTest.Check(ok, "FastMetrics feed measures a short 10k HighRes and Average window");
             }
+        }
+
+        private static void DirectPlanarGapToChart()
+        {
+            bool ok = false; Exception error = null;
+            var thread = new System.Threading.Thread(delegate()
+            {
+                try
+                {
+                    var store = new Enf.OcsFFT.Core.Acquisition.PlanarAcquisitionStore(
+                        2, Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, 65536, null);
+                    for (int frame = 0; frame < 2; frame++)
+                    {
+                        int first = frame == 0 ? 0 : 4;
+                        store.AppendFrameGroup(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup {
+                            FirstSampleIndex = first, SampleCount = 2, SampleRateHz = 1000000,
+                            Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16,
+                            ChannelIds = new[] { "CH1", "CH2" },
+                            Int16Planes = new[] { new short[] { (short)(10 + first), (short)(11 + first) },
+                                new short[] { (short)(20 + first), (short)(21 + first) } } });
+                    }
+                    var map = Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16);
+                    var builder = new Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder(store, 16, 4);
+                    bool built = builder.TryBuildWithProcessing(0, 0.00000625, new[] { map, map },
+                        new[] { false, false }, null, Enf.OcsFFT.Core.Signals.AcquireMode.Sample, 1, 1, 1);
+                    var chart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
+                    chart.SetLineVisible(0, true); chart.SetLineVisible(1, true);
+                    bool applied = built && chart.TryApplyDirectPlanarStandaloneFrame(builder,
+                        new[] { 0, 1 }, new[] { 10.0, 10.0 }, new[] { 0.0, 0.0 }, 3,
+                        0, 0.00000625, 0.000005, 0, 0.000005);
+                    double before, after, other, missing, crossing;
+                    bool firstPoint = chart.TryGetDrawnValueAt(0, 0.0000005, out before);
+                    bool last = chart.TryGetDrawnValueAt(0, 0.0000045, out after);
+                    bool second = chart.TryGetDrawnValueAt(1, 0.0000045, out other);
+                    bool insideGap = chart.TryGetDrawnValueAt(0, 0.0000025, out missing);
+                    bool acrossGap = chart.TryGetDrawnValueAt(0, 0.0000015, out crossing);
+                    ok = applied && builder.Count == 6 && firstPoint && last && second && !insideGap && !acrossGap
+                        && Math.Abs(before - 1.05) < 1e-12 && Math.Abs(after - 1.45) < 1e-12
+                        && Math.Abs(other - 2.45) < 1e-12;
+                }
+                catch (Exception ex) { error = ex; }
+            });
+            thread.SetApartmentState(System.Threading.ApartmentState.STA);
+            thread.Start(); thread.Join();
+            CoreSelfTest.Check(ok && error == null,
+                "direct WPF chart preserves both mapped traces and never interpolates across a store gap",
+                error == null ? "" : error.ToString());
         }
 
         private static void DirectPlanarStandaloneAndZeroAllocXy()

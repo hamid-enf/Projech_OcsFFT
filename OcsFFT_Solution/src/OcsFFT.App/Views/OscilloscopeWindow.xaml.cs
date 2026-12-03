@@ -398,7 +398,7 @@ namespace Enf.OcsFFT.App.Views
         private long _planarDirectBlockLogTicks;
         private long _planarDirectDeclineCount;
 
-        // Phase 2: off-UI double-buffered planar frame worker (TryBuildWithProcessing / TryEvaluateMath execute off UI)
+        // Off-UI planar frame worker; each run owns its pinned triple-buffer exchange.
         private sealed class PreparedPlanarFrame
         {
             public Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder Builder;
@@ -453,10 +453,8 @@ namespace Enf.OcsFFT.App.Views
             public int TargetGeneration;
             public bool PreferEnvelope;
         }
-        private PreparedPlanarFrame[] _preparedPlanarSlots;
-        private int _preparedPlanarReadySlot = -1;
-        private int _preparedPlanarUiReadingSlot = -1;
-        private int _lastConsumedPlanarSlot = -1;
+        private PlanarFrameExchange<PreparedPlanarFrame> _preparedPlanarExchange;
+        private long _lastConsumedPlanarRevision;
         private bool _planarDirectLastPreferEnvelope;
         private readonly object _preparedPlanarLock = new object();
         private Thread _planarFrameWorker;
@@ -13023,8 +13021,8 @@ namespace Enf.OcsFFT.App.Views
             Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planarShadow = _runPlanarShadow;
             Interlocked.Increment(ref _planarFrameGeneration);
             try { if (planarShadow != null) planarShadow.PulseFrameWake(); } catch { }
-            Volatile.Write(ref _preparedPlanarReadySlot, -1);
-            _lastConsumedPlanarSlot = -1;
+            Volatile.Write(ref _preparedPlanarExchange, null);
+            _lastConsumedPlanarRevision = 0;
             if (planarShadow != null && !_triggerMode)
                 SnapshotPlanarTailToDeepBufferOnStop(planarShadow, device);
             _runPlanarShadow = null;
@@ -17483,7 +17481,11 @@ namespace Enf.OcsFFT.App.Views
         {
             Volatile.Write(ref _planarTargetDisplayMode, DisplayMode);
             int myGen = Interlocked.Increment(ref _planarFrameGeneration);
-            var worker = new Thread(() => PlanarFrameWorkerLoop(myGen))
+            var exchange = new PlanarFrameExchange<PreparedPlanarFrame>(
+                new[] { new PreparedPlanarFrame(), new PreparedPlanarFrame(), new PreparedPlanarFrame() });
+            Volatile.Write(ref _preparedPlanarExchange, exchange);
+            _lastConsumedPlanarRevision = 0;
+            var worker = new Thread(() => PlanarFrameWorkerLoop(myGen, exchange))
             {
                 IsBackground = true,
                 Name = "OcsFFT planar frame worker",
@@ -17502,12 +17504,11 @@ namespace Enf.OcsFFT.App.Views
             return mask;
         }
 
-        private void PlanarFrameWorkerLoop(int myGen)
+        private void PlanarFrameWorkerLoop(int myGen, PlanarFrameExchange<PreparedPlanarFrame> exchange)
         {
-            if (_preparedPlanarSlots == null)
-                _preparedPlanarSlots = new[] { new PreparedPlanarFrame(), new PreparedPlanarFrame(), new PreparedPlanarFrame() };
             long seenFrames = -1;
             long lastKnobSeq = -1;
+            long lastBuildAttempt = 0;
             bool loggedWorkerFault = false;
             bool loggedProcessedPyramid = false;
             while (_running && myGen == Volatile.Read(ref _planarFrameGeneration))
@@ -17522,6 +17523,17 @@ namespace Enf.OcsFFT.App.Views
                     else
                         seenFrames = session.IngestedFrames;
                     if (!_running || myGen != Volatile.Read(ref _planarFrameGeneration)) break;
+                    // Ingest can arrive thousands of times per second; the UI
+                    // can consume only display-rate snapshots. Coalesce frame
+                    // builds, not samples; knob changes wait at most one extra
+                    // pacing interval under normal thread scheduling.
+                    int pauseMs = PlanarFrameExchange<PreparedPlanarFrame>.WaitMilliseconds(
+                        System.Diagnostics.Stopwatch.GetTimestamp(), lastBuildAttempt,
+                        System.Diagnostics.Stopwatch.Frequency);
+                    if (pauseMs > 0) Thread.Sleep(pauseMs);
+                    if (!_running || myGen != Volatile.Read(ref _planarFrameGeneration)) break;
+                    lastBuildAttempt = System.Diagnostics.Stopwatch.GetTimestamp();
+                    long observedKnobSeq = Interlocked.Read(ref _planarKnobSeq);
                     AcquireMode modeNow = _acquireMode;
                     int decimNow = _decimFactor > 1 ? _decimFactor : 1;
                     int avgNow = _avgCount > 1 ? _avgCount : 1;
@@ -17565,14 +17577,7 @@ namespace Enf.OcsFFT.App.Views
                     sampleRate = _activeSampleRate;
                     if (spanWidth <= 0.0 || visibleMask == 0 || !(sampleRate > 0.0)) continue;
 
-                    int readyIdx = Volatile.Read(ref _preparedPlanarReadySlot);
-                    int uiIdx = Volatile.Read(ref _preparedPlanarUiReadingSlot);
-                    writeIdx = 0;
-                    for (int s = 0; s < _preparedPlanarSlots.Length; s++)
-                    {
-                        if (s != readyIdx && s != uiIdx) { writeIdx = s; break; }
-                    }
-                    slot = _preparedPlanarSlots[writeIdx];
+                    writeIdx = exchange.SelectWrite(out slot);
                     if (slot.Lines == null || slot.Lines.Length != planeCount)
                     {
                         slot.Lines = new int[planeCount];
@@ -17799,8 +17804,10 @@ namespace Enf.OcsFFT.App.Views
                     slot.OldestSec = oldestSec;
                     slot.RetainedSpanSec = retainedSpanSec;
                     slot.SampleDt = storeDt;
-                    slot.PublishedG = storePublishedG;
-                    slot.FirstValidG = storeFirstG;
+                    // The builder may have captured a later boundary than
+                    // the preliminary viewport-bounds read above.
+                    slot.PublishedG = snapshot.PublishedG;
+                    slot.FirstValidG = snapshot.FirstValidG;
                     slot.HasOverview = builtOv;
                     slot.PageAnchorRightSeconds = outPageAnchor;
                     slot.PageAnchorClamped = pageAnchorClamped;
@@ -17822,8 +17829,11 @@ namespace Enf.OcsFFT.App.Views
                         if (prev == curMax) break;
                         curMax = prev;
                     }
-                    Volatile.Write(ref _preparedPlanarReadySlot, writeIdx);
-                    lastKnobSeq = Interlocked.Read(ref _planarKnobSeq);
+                    // This worker publishes only to its own run exchange. A
+                    // retired worker cannot publish into a successor run.
+                    if (myGen == Volatile.Read(ref _planarFrameGeneration) && _running)
+                        exchange.Publish(writeIdx);
+                    lastKnobSeq = observedKnobSeq;
                 }
                 catch (Exception ex)
                 {
@@ -17968,18 +17978,22 @@ namespace Enf.OcsFFT.App.Views
                     targetMoved = true;
                 }
             }
-            if (targetMoved) session.PulseFrameWake();
+            if (targetMoved)
+            {
+                Interlocked.Increment(ref _planarKnobSeq);
+                session.PulseFrameWake();
+            }
 
             try
             {
-                int slotIdx = Volatile.Read(ref _preparedPlanarReadySlot);
-                if (slotIdx < 0 || _preparedPlanarSlots == null || slotIdx >= _preparedPlanarSlots.Length)
-                    return NotePlanarDirectBlock(session, PlanarDirectWarmingReason);
-
-                Volatile.Write(ref _preparedPlanarUiReadingSlot, slotIdx);
+                var exchange = Volatile.Read(ref _preparedPlanarExchange);
+                if (exchange == null) return NotePlanarDirectBlock(session, PlanarDirectWarmingReason);
+                PreparedPlanarFrame slot;
+                long revision;
+                int slotIdx = exchange.Acquire(out slot, out revision);
+                if (slotIdx < 0) return NotePlanarDirectBlock(session, PlanarDirectWarmingReason);
                 try
                 {
-                    var slot = _preparedPlanarSlots[slotIdx];
                     AcquireMode modeNow = _acquireMode;
                     int decimNow = _decimFactor > 1 ? _decimFactor : 1;
                     int avgNow = _avgCount > 1 ? _avgCount : 1;
@@ -18067,16 +18081,21 @@ namespace Enf.OcsFFT.App.Views
                     _planarDirectLastLiveEdgeSec = slot.LiveEdgeSec;
                     _planarLastAppliedOwner = session;
                     _planarLastAppliedPublishedG = slot.PublishedG;
-                    if (session.Trace != null) session.Trace.Record(ScopeTraceSite.DisplayApplied,
-                        slot.FirstValidG, slot.PublishedG, slot.Builder.Count);
-                    _lastConsumedPlanarSlot = slotIdx;
+                    if (session.Trace != null)
+                    {
+                        session.Trace.Record(ScopeTraceSite.DisplayApplied,
+                            slot.FirstValidG, slot.PublishedG, slot.Builder.Count);
+                        session.Trace.Record(ScopeTraceSite.DisplayAppliedRange,
+                            slot.Builder.FirstIndex, slot.Builder.EndIndexExclusive, slot.Builder.Count);
+                    }
+                    _lastConsumedPlanarRevision = revision;
                     for (int p = 0; p < useLines.Length; p++)
                         if ((visibleMask & (1 << useLines[p])) != 0) _seriesRewriteCount++;
                     return true;
                 }
                 finally
                 {
-                    Volatile.Write(ref _preparedPlanarUiReadingSlot, -1);
+                    exchange.Release(slotIdx);
                 }
             }
             catch (Exception ex)
@@ -18444,8 +18463,9 @@ namespace Enf.OcsFFT.App.Views
                 ? _runPlanarShadow.IngestedFrames : _lastSeenPlanarFrames;
             bool planarNew = planarFrames != _lastSeenPlanarFrames;
             if (planarNew) _lastSeenPlanarFrames = planarFrames;
-            int readySlotNow = Volatile.Read(ref _preparedPlanarReadySlot);
-            bool preparedSlotNew = readySlotNow >= 0 && readySlotNow != _lastConsumedPlanarSlot;
+            var preparedExchange = Volatile.Read(ref _preparedPlanarExchange);
+            long readyRevision = preparedExchange == null ? 0 : preparedExchange.ReadyRevision;
+            bool preparedSlotNew = readyRevision != 0 && readyRevision != _lastConsumedPlanarRevision;
             bool newPull = liveStats.PullGeneration != _lastSeenPullGen || planarNew || preparedSlotNew;
             if (liveStats.PullGeneration != _lastSeenPullGen) _lastSeenPullGen = liveStats.PullGeneration;
             long rewriteNow = System.Diagnostics.Stopwatch.GetTimestamp();

@@ -541,6 +541,19 @@ namespace Enf.OcsFFT.Transport
                             && Math.Abs(session.Store.GetHardwareMap(0).MapValue(code) - observed[i]) < 1e-12
                             && Math.Abs(tapValues[i] - observed[i]) < 1e-12;
                     }
+                    // Drive the very same store -> direct display builder path
+                    // from bytes delivered through the fake ENF datagram source.
+                    var display = new PlanarDisplayFrameBuilder(session.Store, 16, 4);
+                    var scope = new ScopeChannel();
+                    var displayMap = session.UpdateConditioningMap(0, scope);
+                    bool displayOk = observed != null && display.TryBuildWithProcessing(0, 0.00000325,
+                        new[] { displayMap }, new[] { false }, null, AcquireMode.Sample, 1, 1, 1)
+                        && display.Mode == PlanarDisplayFrameBuilder.FrameMode.Points
+                        && display.FirstIndex == 0 && display.EndIndexExclusive == 3 && display.Count == 3;
+                    for (int i = 0; i < 3 && displayOk; i++)
+                        displayOk &= Math.Abs(display.Times[i] - i / 1000000.0) < 1e-12
+                            && Math.Abs(display.Values[0][i] - observed[i]) < 1e-12;
+                    SelfTestHost.Check(displayOk, "fake UDP " + bits + "-bit calibrated samples reach direct-display points in wire order");
                     long converted = dev.LegacyDoubleChannelConversions;
                     dev.DataAvailable -= handler;
                     fake.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, flags, 1),
@@ -1225,6 +1238,24 @@ namespace Enf.OcsFFT.Transport
                                 && values[0][2] == 12 && values[1][2] == 22
                                 : dev.ReplayFailures == 1 && dev.DseqGaps == 1
                                     && live.Store.Gaps.TotalMissingSamples == 2 && live.SampleIndexEstimated);
+                        var display = new PlanarDisplayFrameBuilder(live.Store, 16, 4);
+                        bool displayOk = display.TryBuildWithProcessing(0, 0.00000625, maps,
+                            new[] { false, false }, null, AcquireMode.Sample, 1, 1, 1)
+                            && display.Mode == PlanarDisplayFrameBuilder.FrameMode.Points
+                            && display.FirstIndex == 0 && display.EndIndexExclusive == 6 && display.Count == 6;
+                        for (int i = 0; i < 6 && displayOk; i++)
+                        {
+                            displayOk &= Math.Abs(display.Times[i] - i / 1000000.0) < 1e-12;
+                            for (int ch = 0; ch < 2; ch++)
+                            {
+                                double value = display.Values[ch][i];
+                                if (!retained && (i == 2 || i == 3)) displayOk &= double.IsNaN(value);
+                                else displayOk &= value == (ch == 0 ? 10 : 20) + i;
+                            }
+                        }
+                        SelfTestHost.Check(displayOk, retained
+                            ? "repaired fake UDP gap reaches both display planes in exact order"
+                            : "unrecoverable fake UDP gap reaches both display planes as NaNs, not a joined trace");
                         SelfTestHost.Check(ok, retained ? "planar-only RAW replay restores a missing packet before Store publication"
                             : "planar-only expired replay keeps the gap and marks the suffix estimated",
                             "setup=" + dev.ReplaySetupStatus + " requests=" + dev.ReplayRequests

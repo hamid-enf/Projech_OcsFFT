@@ -339,6 +339,53 @@ int main(void)
               && adc_stage_mdma_jobs[0].busy && w == 0x11111111u && lost == 0x22222222u);
         fake_dwt_step=0u;
     }
+#if defined(ENF_TEST_ADC_TC_REPRO)
+    /* NDTR can reload before its TC interrupt handler runs. A poll that
+     * sees the wrap must not count that same delayed interrupt as a second
+     * whole ring on the next poll. */
+    setup(); adc_stage_force=0u; adc_ch_mask=1u; adc_shared_tim6=0u;
+    check("delayed TC fixture starts ADC", port_engine_start(NULL,200000u,8u,85u) == 0);
+    {
+        uint64_t lost=0u, before, after, delayed;
+        stub_dma1_stream5.NDTR = 4u;
+        before = port_engine_status64(NULL,0u,&lost);
+        stub_dma1_stream5.NDTR = ENF_ADC_RING - 2u;
+        after = port_engine_status64(NULL,before,&lost);
+        ENF_STM32_OnAdcDmaTc(0);
+        stub_dma1_stream5.NDTR = ENF_ADC_RING - 3u;
+        delayed = port_engine_status64(NULL,after,&lost);
+        printf("delayed TC observed before=%llu after=%llu delayed=%llu lost=%llu\n",
+            (unsigned long long)before,(unsigned long long)after,
+            (unsigned long long)delayed,(unsigned long long)lost);
+        check("a delayed TC callback is not a second ADC ring", before == ENF_ADC_RING - 4u
+              && after == ENF_ADC_RING + 2u && delayed == ENF_ADC_RING + 3u && lost == 0u);
+        port_engine_stop(NULL);
+    }
+    /* Repeat delayed callbacks on only CH1 with three synchronized ADCs and
+     * the real stage retention. The hardware cursors move in lockstep. */
+    setup(); adc_stage_force=1u; adc_ch_mask=7u; adc_shared_tim6=1u;
+    check("three-channel delayed TC fixture starts ADC", port_engine_start(NULL,200000u,8u,85u) == 0);
+    adc_stage_mdma_ready=0u; /* synchronous stage copy; isolate cursor math */
+    {
+        uint64_t w=0u, lost=0u, max_lost=0u; int n;
+        for (n=0; n<70; n++) {
+            stub_dma1_stream5.NDTR=stub_dma1_stream4.NDTR=stub_dma1_stream1.NDTR=4u;
+            w=port_engine_status64(NULL,w,&lost); if(lost>max_lost)max_lost=lost;
+            stub_dma1_stream5.NDTR=stub_dma1_stream4.NDTR=stub_dma1_stream1.NDTR=ENF_ADC_RING-2u;
+            ENF_STM32_OnAdcDmaTc(1); ENF_STM32_OnAdcDmaTc(2);
+            w=port_engine_status64(NULL,w,&lost); if(lost>max_lost)max_lost=lost;
+            ENF_STM32_OnAdcDmaTc(0);
+            stub_dma1_stream5.NDTR=stub_dma1_stream4.NDTR=stub_dma1_stream1.NDTR=ENF_ADC_RING-3u;
+            w=port_engine_status64(NULL,w,&lost); if(lost>max_lost)max_lost=lost;
+        }
+        printf("three-channel delayed TC: CH1=%llu CH2=%llu CH3=%llu max_reported_lost=%llu\n",
+            (unsigned long long)enf_eng[0].w,(unsigned long long)enf_eng[1].w,
+            (unsigned long long)enf_eng[2].w,(unsigned long long)max_lost);
+        check("synchronized physical cursors never diverge on delayed TC callbacks",
+              enf_eng[0].w == enf_eng[1].w && enf_eng[1].w == enf_eng[2].w && max_lost == 0u);
+        port_engine_stop(NULL);
+    }
+#endif
     printf("MDMA HOST ADAPTER: %d/%d (fake HAL, not a board test)\n",pass,total);
     return pass == total ? 0 : 1;
 }
