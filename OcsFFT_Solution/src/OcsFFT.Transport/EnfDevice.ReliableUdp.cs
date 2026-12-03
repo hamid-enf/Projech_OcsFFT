@@ -55,8 +55,14 @@ namespace Enf.OcsFFT.Transport
         private byte _lastOrderedFeedSid;
         private uint _lastOrderedFeedDseq;
         private int _repairGeneration;
-        private int _repairRequests, _repairedPackets, _repairFailures;
+        private int _repairRequests, _repairedPackets, _repairFailures, _repairPendingHighWater;
+        private string _repairFailureDetail = "none";
         public int ReplayRequests { get { lock (_repairGate) return _repairRequests; } }
+        /// <summary>Largest held datagram count observed in this run.</summary>
+        public int ReplayPendingHighWater { get { lock (_repairGate) return _repairPendingHighWater; } }
+        /// <summary>First recovery failure and its last observed command outcome;
+        /// an ORDER response does not distinguish expiry from other board state.</summary>
+        public string ReplayFailureDetail { get { lock (_repairGate) return _repairFailureDetail; } }
         /// <summary>Expected sequence positions filled while a hole/suffix was
         /// held. A late original is indistinguishable from a replay on wire;
         /// this is not proof that every filled position was retransmitted.</summary>
@@ -69,7 +75,8 @@ namespace Enf.OcsFFT.Transport
             lock (_repairGate)
             {
                 _repairPending.Clear();
-                _repairRequests = _repairedPackets = _repairFailures = 0;
+                _repairRequests = _repairedPackets = _repairFailures = _repairPendingHighWater = 0;
+                _repairFailureDetail = "none";
                 _repairGeneration++;
                 _repairSid = sid;
                 _repairTerminal = _repairHole = false;
@@ -198,6 +205,8 @@ namespace Enf.OcsFFT.Transport
                         var bytes = new byte[length];
                         Buffer.BlockCopy(packet, 0, bytes, 0, length);
                         _repairPending.Add(dseq, new HeldUdp { Bytes = bytes, Counted = true });
+                        if (_repairPending.Count > _repairPendingHighWater)
+                            _repairPendingHighWater = _repairPending.Count;
                     }
                     RequestRepairLocked();
                     return;
@@ -250,6 +259,8 @@ namespace Enf.OcsFFT.Transport
                     }
                     byte[] ask = BuildReplayRequest(sid, missing);
                     bool recovered = false;
+                    int attempts = 0;
+                    string lastOutcome = "no-response";
                     for (int attempt = 0; attempt < (terminalProbe ? 12 : 3); attempt++)
                     {
                         lock (_repairGate)
@@ -257,11 +268,18 @@ namespace Enf.OcsFFT.Transport
                             if (!_repairActive || _repairSid != sid || _repairGeneration != generation) return;
                             if (_repairNext != missing) { recovered = true; break; }
                             _repairRequests++;
+                            attempts++;
                         }
                         EnfCtlResponse response = null;
                         try { response = SendCommand(EnfProtocol.CmdReplayGet, ask,
                             _options.CommandTimeoutMs, 1); }
                         catch (TimeoutException) { /* the UDP copy may still have arrived */ }
+                        lastOutcome = response == null ? "timeout-or-no-response"
+                            : "status-0x" + response.Status.ToString("X2");
+                        if (response != null && response.Status == EnfProtocol.StOk
+                            && (response.Body == null || response.Body.Length != 5
+                                || response.Body[0] != sid || EnfProtocol.ReadU32(response.Body, 1) != missing))
+                            lastOutcome = "ok-invalid-ack";
                         lock (_repairGate)
                         {
                             if (!_repairActive || _repairSid != sid || _repairGeneration != generation) return;
@@ -271,6 +289,7 @@ namespace Enf.OcsFFT.Transport
                                 && response.Body[0] == sid
                                 && EnfProtocol.ReadU32(response.Body, 1) == missing)
                             {
+                                lastOutcome = "ok-ack-copy-not-observed";
                                 Monitor.Wait(_repairGate, 150); // UDP may follow ACK
                                 if (_repairNext != missing) { recovered = true; break; }
                             }
@@ -284,7 +303,8 @@ namespace Enf.OcsFFT.Transport
                     if (!recovered)
                     {
                         AbandonRecovery(sid, generation, "RAW UDP packet " + missing + " on SID " + sid
-                            + " was unavailable or its retransmission never arrived");
+                            + " was unavailable or could not be recovered; attempts=" + attempts + " last=" + lastOutcome
+                            + " terminalProbe=" + terminalProbe);
                         return;
                     }
                 }
@@ -312,6 +332,7 @@ namespace Enf.OcsFFT.Transport
         private void AbandonRecovery(byte sid, int generation, string reason)
         {
             bool wasActive;
+            string failureDetail = null;
             lock (_repairGate)
             {
                 if (_repairSid != sid || _repairGeneration != generation) return;
@@ -326,6 +347,9 @@ namespace Enf.OcsFFT.Transport
                     // OnDatagramCore calls under _repairGate.
                     lock (_gate) { _wireAxisEstimated = true; }
                     _repairFailures++;
+                    failureDetail = reason + " pending=" + _repairPending.Count
+                        + " pendingHigh=" + _repairPendingHighWater + " next=" + _repairNext;
+                    _repairFailureDetail = failureDetail;
                 }
                 _repairActive = false;
                 var order = new List<uint>(_repairPending.Keys);
@@ -343,6 +367,10 @@ namespace Enf.OcsFFT.Transport
             }
             if (wasActive)
             {
+                // Error events are forwarded to UI and may stop the run, but
+                // are not necessarily persisted by any observer. Always keep
+                // the causal outcome in the application log, outside locks.
+                Enf.OcsFFT.Core.Log.Warn("UDP replay abandoned: " + failureDetail);
                 Action<string> observer = RunIntegrityFaultObserved;
                 if (observer != null)
                     foreach (Action<string> callback in observer.GetInvocationList())

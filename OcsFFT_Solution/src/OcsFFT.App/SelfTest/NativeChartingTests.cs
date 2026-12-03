@@ -143,7 +143,9 @@ namespace Enf.OcsFFT.App
             bool ok = Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarRecordVerdict(e).StartsWith("NO KNOWN");
             e.ReplayFailed = true;
             ok &= Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarRecordVerdict(e).StartsWith("INCOMPLETE");
-            e.ReplayFailed = false;
+            e.ReplayFailed = false; e.CapacityStopped = true;
+            ok &= Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarRecordVerdict(e).StartsWith("INCOMPLETE");
+            e.CapacityStopped = false;
             e.RejectedFrames = 1;
             ok &= Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarRecordVerdict(e).StartsWith("INCOMPLETE");
             e.RejectedFrames = 0; e.StoreFault = true;
@@ -4177,8 +4179,33 @@ namespace Enf.OcsFFT.App
                 feed.MarkStopped();
                 Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot stopped;
                 refused &= feed.TryGetCached(0, out stopped) && stopped.ConditionedWindowUnavailable
-                    && stopped.HasDiscontinuity && double.IsNaN(stopped.Vpp);
-                CoreSelfTest.Check(refused, "FastMetrics live and stopped cache refuse discontinuous complete-window metrology");
+                    && stopped.HasDiscontinuity && double.IsNaN(stopped.Vpp)
+                    && Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarUnavailableStatus(stopped) == "Data gap";
+                CoreSelfTest.Check(refused, "FastMetrics live and stopped cache refuse discontinuous complete-window metrology and label the gap");
+                var resumed = new Enf.OcsFFT.App.Views.PlanarFastMetricsFeed(gapSession,
+                    new[] { new Enf.OcsFFT.Core.Signals.ScopeChannel() }, 1, () => 0.05);
+                resumed.RequestRefresh();
+                bool firstReady = System.Threading.SpinWait.SpinUntil(() => resumed.CompletedCycles >= 1, 5000);
+                Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot before, after;
+                bool beforeGap = resumed.TryGetCached(0, out before) && before.ConditionedWindowUnavailable
+                    && before.UnavailableReason == Enf.OcsFFT.Core.Acquisition.PlanarMeasurementUnavailableReason.DiscontinuousWindow;
+                var clean = new short[6000];
+                for (int i = 0; i < clean.Length; i++) clean[i] = (short)(i % 100 < 50 ? -1000 : 1000);
+                gapDev.Emit(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup {
+                    FirstSampleIndex = 2100, SampleCount = clean.Length, SampleRateHz = 100000,
+                    Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16,
+                    ChannelIds = new[] { "CH1" }, Int16Planes = new[] { clean } });
+                bool secondReady = System.Threading.SpinWait.SpinUntil(() => {
+                    if (resumed.CompletedCycles >= 2) return true;
+                    resumed.RequestRefresh();
+                    return false;
+                }, 5000);
+                bool cleanAgain = resumed.TryGetCached(0, out after) && !after.ConditionedWindowUnavailable
+                    && after.UnavailableReason == Enf.OcsFFT.Core.Acquisition.PlanarMeasurementUnavailableReason.None
+                    && after.RawWindowSamples == 5000 && !double.IsNaN(after.Vpp);
+                resumed.MarkStopped();
+                CoreSelfTest.Check(firstReady && beforeGap && secondReady && cleanAgain,
+                    "FastMetrics resumes after a complete fresh rolling window no longer intersects a gap");
             }
             var slowDev = new TestPlanarFeedDevice();
             using (var slowSession = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(

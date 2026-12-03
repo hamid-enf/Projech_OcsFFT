@@ -1423,6 +1423,12 @@ namespace Enf.OcsFFT.Core
             ground.IsGnd = true;
             PlanarMeasurementSnapshot gnd = PlanarWindowMeasurements.MeasureWindow(broken, 0, 0, 299, ground, false);
             var completeGap = gap.ForCompleteWindow();
+            var entirelyMissing = PlanarWindowMeasurements.MeasureWindow(broken, 0, 100, 199, map, false).ForCompleteWindow();
+            SelfTestHost.Check(!entirelyMissing.HasData && entirelyMissing.HasDiscontinuity
+                && entirelyMissing.ConditionedWindowUnavailable && entirelyMissing.RawWindowSamples == 100
+                && entirelyMissing.UnavailableReason == PlanarMeasurementUnavailableReason.DiscontinuousWindow
+                && double.IsNaN(entirelyMissing.Mean),
+                "planar entirely missing measurement retains the gap reason and requested span");
             timing = timing && gap.HasDiscontinuity && double.IsNaN(gap.FrequencyHz)
                 && completeGap.ConditionedWindowUnavailable
                 && completeGap.UnavailableReason == PlanarMeasurementUnavailableReason.DiscontinuousWindow

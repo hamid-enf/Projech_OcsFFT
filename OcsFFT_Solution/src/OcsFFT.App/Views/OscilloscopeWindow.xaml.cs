@@ -685,7 +685,7 @@ namespace Enf.OcsFFT.App.Views
         internal struct PlanarRecordEvidence
         {
             public bool Clean, SpaceLimit, SessionAvailable, SessionFault, StoreFault;
-            public bool Estimated, ApproximateFile, StopConfirmed, TailRequired, TailObserved, ReplayFailed;
+            public bool Estimated, ApproximateFile, StopConfirmed, TailRequired, TailObserved, ReplayFailed, CapacityStopped;
             public long Written, Dropped, WriteFaults, Holes, Ingested, AccountingDelta;
             public long RejectedFrames, RejectedChunks, UnindexedChunks, PathGapSamples;
         }
@@ -695,6 +695,7 @@ namespace Enf.OcsFFT.App.Views
             if (e.WriteFaults > 0 || !e.Clean) return "INCOMPLETE (disk write fault or unclean close)";
             if (e.SpaceLimit) return "INCOMPLETE (disk reserve reached)";
             if (e.ReplayFailed) return "INCOMPLETE (UDP replay failed; acquisition integrity unknown)";
+            if (e.CapacityStopped) return "INCOMPLETE (board stopped ADC early at retention capacity)";
             if (e.Dropped > 0 || e.RejectedChunks > 0) return "INCOMPLETE (recorder refused samples or chunks)";
             if (e.Holes > 0 || e.PathGapSamples > 0) return "INCOMPLETE (wire/index or store gaps)";
             if (!e.SessionAvailable) return "UNVERIFIED (planar session accounting unavailable)";
@@ -719,7 +720,7 @@ namespace Enf.OcsFFT.App.Views
         private void CloseRunPlanarRecorder(Enf.OcsFFT.Core.Storage.DeepRecordStream rec,
             Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planarShadow,
             bool deviceStopConfirmed, bool tailMarkerRequired, bool tailMarkerObserved,
-            int teardownGeneration, long pathGapSamples, int replayFailures)
+            int teardownGeneration, long pathGapSamples, int replayFailures, bool capacityStopped)
         {
             if (rec == null) return;
             try
@@ -743,6 +744,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     Clean = clean, SpaceLimit = rec.SpaceLimitReached, SessionAvailable = planarShadow != null,
                     SessionFault = sessionFault, StoreFault = storeFault, ReplayFailed = replayFailures > 0,
+                    CapacityStopped = capacityStopped,
                     Estimated = estimated, ApproximateFile = rec.ApproximateIndices,
                     StopConfirmed = deviceStopConfirmed, TailRequired = tailMarkerRequired, TailObserved = tailMarkerObserved,
                     Written = written, Dropped = dropped, WriteFaults = faults, Holes = holes,
@@ -773,6 +775,7 @@ namespace Enf.OcsFFT.App.Views
                     + " · record_accounting_delta=" + delta.ToString(CultureInfo.InvariantCulture)
                     + " · path_gap_samples=" + pathGapSamples.ToString(CultureInfo.InvariantCulture)
                     + " · replay_failures=" + replayFailures.ToString(CultureInfo.InvariantCulture)
+                    + " · board_capacity_stop_observed=" + capacityStopped.ToString()
                     + " · session_index_estimated=" + estimated.ToString()
                     + " · session_faults=" + (planarShadow != null ? planarShadow.FaultCount : -1L).ToString(CultureInfo.InvariantCulture)
                     + " · session_rejected_frames=" + rejectedFrames.ToString(CultureInfo.InvariantCulture)
@@ -13166,6 +13169,8 @@ namespace Enf.OcsFFT.App.Views
                                     enfUnaccountedKnown = false;
                                 bool scopeTailUnverified = hasActiveSources
                                     && (!deviceStopConfirmed || (tailMarkerRequired && !tailMarkerObserved));
+                                var boardEos = enfBoard.LastEndOfSession;
+                                bool capacityStopped = boardEos != null && boardEos.CapacityStopped;
                                 Log.Info("ENF board finals — produced "
                                     + enfBoard.LastFinals.Produced.ToString(CultureInfo.InvariantCulture)
                                     + ", sent " + enfBoard.LastFinals.Sent.ToString(CultureInfo.InvariantCulture)
@@ -13195,7 +13200,10 @@ namespace Enf.OcsFFT.App.Views
                                     + " payload bytes; UDP replay: setup=" + enfBoard.ReplaySetupStatus
                                     + " requests=" + enfBoard.ReplayRequests.ToString(CultureInfo.InvariantCulture)
                                     + " holesFilled=" + enfBoard.RecoveredUdpDatagrams.ToString(CultureInfo.InvariantCulture)
-                                    + " (may include late originals) failures=" + enfBoard.ReplayFailures.ToString(CultureInfo.InvariantCulture));
+                                    + " (may include late originals) failures=" + enfBoard.ReplayFailures.ToString(CultureInfo.InvariantCulture)
+                                    + " pendingHigh=" + enfBoard.ReplayPendingHighWater.ToString(CultureInfo.InvariantCulture)
+                                    + " failureDetail=" + enfBoard.ReplayFailureDetail
+                                    + " boardCapacityStop=" + (boardEos == null ? "unknown-no-eos" : capacityStopped.ToString()));
                                 if (enfAxisWithheldFrames > 0)
                                     Log.Warn("ENF axis exhaustion withheld "
                                         + (enfAxisWithheldFrames == long.MaxValue ? "at least " : "")
@@ -13205,7 +13213,7 @@ namespace Enf.OcsFFT.App.Views
                                         + " axis point(s) per channel, not raw ADC conversions; subsequent tail is unknown.");
                                 if (scopeTailUnverified)
                                     Log.Warn("Scope acquisition tail unverified: planar subscription stayed live through STOP, but STOP was unconfirmed or END_OF_SESSION was not observed.");
-                                if (scopeTailUnverified || enfWireGaps > 0 || enfAxisWithheldFrames > 0 || enfBoard.ReplayFailures > 0 || stopFailure != null || !enfUnaccountedKnown || enfUnaccounted > 0)
+                                if (scopeTailUnverified || capacityStopped || enfWireGaps > 0 || enfAxisWithheldFrames > 0 || enfBoard.ReplayFailures > 0 || stopFailure != null || !enfUnaccountedKnown || enfUnaccounted > 0)
                                 {
                                     Dispatcher.BeginInvoke(new Action(delegate
                                     {
@@ -13218,6 +13226,7 @@ namespace Enf.OcsFFT.App.Views
                                             + (enfAmbiguousSequence > 0 || enfAmbiguousSaturated ? "Ambiguous dseq packet ordering was rejected. " : "")
                                             + (scopeTailUnverified ? "Scope tail is unverified: STOP unconfirmed or END_OF_SESSION marker not observed. " : "")
                                             + (enfBoard.ReplayFailures > 0 ? "UDP replay failed; acquisition integrity is unknown. " : "")
+                                            + (capacityStopped ? "Board stopped ADC early at retention capacity. " : "")
                                             + (stopFailure != null ? "STOP unconfirmed; the board may still run: " + stopFailure + ". " : "")
                                             + (enfAxisWithheldFrames > 0 ? "Axis exhaustion withheld "
                                                 + (enfAxisWithheldFrames == long.MaxValue ? "at least " : "")
@@ -13356,7 +13365,8 @@ namespace Enf.OcsFFT.App.Views
                         var recordBoard = device as Enf.OcsFFT.Transport.EnfDevice;
                         CloseRunPlanarRecorder(planarRecorder, planarShadow,
                             deviceStopConfirmed, tailMarkerRequired, tailMarkerObserved,
-                            teardownGeneration, pathGapSamples, recordBoard != null ? recordBoard.ReplayFailures : 0);
+                            teardownGeneration, pathGapSamples, recordBoard != null ? recordBoard.ReplayFailures : 0,
+                            recordBoard != null && recordBoard.LastEndOfSession != null && recordBoard.LastEndOfSession.CapacityStopped);
                         RetireLosslessLeg();
                     },
                     delegate { FaultTeardown("resources", "the planar resource disposal faulted"); })
@@ -15896,6 +15906,12 @@ namespace Enf.OcsFFT.App.Views
         private bool IsFastMetricsReadoutOwned()
         {
             return IsFastMetricsReadoutActive() || (!_running && !_triggerMode && _stoppedFastMetricsOwned);
+        }
+
+        internal static string PlanarUnavailableStatus(Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot snapshot)
+        {
+            return snapshot.UnavailableReason == Enf.OcsFFT.Core.Acquisition.PlanarMeasurementUnavailableReason.DiscontinuousWindow
+                ? "Data gap" : "Unavailable";
         }
 
         private bool TryGetFastMetricSnapshot(int ch, out Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot snap)
@@ -22725,14 +22741,20 @@ namespace Enf.OcsFFT.App.Views
                     // Never fall back to a stale legacy meter while the
                     // active planar feed owns this row. A refused processed
                     // window is not a measurement of its raw samples.
-                    string reason = fast && fastSnap.ConditionedWindowUnavailable
+                    // TryGet can return false while still returning an
+                    // unavailable snapshot (e.g. a window entirely inside a
+                    // gap). Preserve that reason instead of saying waiting.
+                    bool unavailable = IsFastMetricsReadoutOwned()
+                        && (fastSnap.ConditionedWindowUnavailable
+                            || fastSnap.UnavailableReason != Enf.OcsFFT.Core.Acquisition.PlanarMeasurementUnavailableReason.None);
+                    string reason = unavailable
                         ? "Measurement unavailable: " + fastSnap.UnavailableReason.ToString()
                             + "; raw window " + fastSnap.RawWindowSamples.ToString("N0", CultureInfo.InvariantCulture)
                             + " samples. See FastMetrics diagnostics in the log."
                         : "Waiting for a valid measurement snapshot.";
                     for (int metric = 0; metric < MetricCount; metric++)
                     {
-                        _cells[metric, ch].Text = "\u2014";
+                        _cells[metric, ch].Text = metric == 0 && unavailable ? PlanarUnavailableStatus(fastSnap) : "\u2014";
                         _cells[metric, ch].ToolTip = reason;
                     }
                     if (_quickChips != null) _quickChips[ch].Visibility = Visibility.Collapsed;

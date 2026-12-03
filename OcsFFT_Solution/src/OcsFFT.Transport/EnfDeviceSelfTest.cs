@@ -1028,6 +1028,36 @@ namespace Enf.OcsFFT.Transport
                     && parser.EndOfSession == null,
                     "retention stop event without its EOS is rejected atomically");
             }
+            // Capacity EOS can arrive while only a planar consumer is
+            // attached. It must be visible to the ordinary device-error
+            // observer rather than only to the optional RAW archive.
+            var capacityBoard = new FakeEnfBoard();
+            using (var capacityDev = new EnfDevice(capacityBoard, capacityBoard.Source, null))
+            {
+                capacityDev.Open();
+                var request = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 8 };
+                request.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                capacityDev.Configure(request, EnfProtocol.TmRaw, 1);
+                capacityDev.PlanarDataAvailable += delegate { };
+                int capacityErrors = 0;
+                capacityDev.Error += delegate(object sender, DeviceErrorEventArgs error)
+                { if (error.Message.Contains("stopped ADC early")) Interlocked.Increment(ref capacityErrors); };
+                capacityDev.Start();
+                capacityBoard.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, 0, 0),
+                    EnfProtocol.Chunk(EnfProtocol.ChEndOfSession,
+                        EnfTestBytes.Concat(EnfTestBytes.U32(0), EnfTestBytes.U32(0))),
+                    EnfProtocol.Chunk(EnfProtocol.ChEvent,
+                        EnfTestBytes.Concat(new byte[] { EnfProtocol.EvFinals64, 1 },
+                            EnfTestBytes.U64(0), EnfTestBytes.U64(0), EnfTestBytes.U64(0), EnfTestBytes.U64(0))),
+                    EnfProtocol.Chunk(EnfProtocol.ChEvent, new byte[] { EnfProtocol.EvCapacityStop, 1 })));
+                WaitFor(delegate { return Volatile.Read(ref capacityErrors) != 0; }, 3000);
+                SelfTestHost.Check(Volatile.Read(ref capacityErrors) == 1
+                    && capacityDev.LastEndOfSession != null && capacityDev.LastEndOfSession.CapacityStopped,
+                    "planar-only capacity-stop EOS is published as an early-acquisition error",
+                    "errors=" + Volatile.Read(ref capacityErrors) + " eos=" + (capacityDev.LastEndOfSession != null)
+                    + " garbage=" + capacityDev.GarbageDatagrams + " replayFailures=" + capacityDev.ReplayFailures);
+                capacityDev.Stop();
+            }
             // Firmware sends its EOS *after* STOP ACK, on the old UDP SID.
             // A normal Stop retires the SID immediately; the archive opt-in
             // instead gives that final data packet time to reach its callback.
@@ -1392,8 +1422,18 @@ namespace Enf.OcsFFT.Transport
                     EnfTestBytes.U32(1000004), new byte[4], EnfProtocol.Chunk(0, I16Data(5, 6))));
                 WaitFor(delegate { return Volatile.Read(ref alerts) != 0; }, 3000);
                 SelfTestHost.Check(Volatile.Read(ref alerts) != 0 && dev.DseqGaps == 1
-                    && dev.WireAxisEstimated && expired.CommandCount(EnfProtocol.CmdReplayGet) >= 1,
-                    "RAW replay: expired datagram fails integrity explicitly; suffix is not falsely contiguous");
+                    && dev.WireAxisEstimated && expired.CommandCount(EnfProtocol.CmdReplayGet) >= 1
+                    && dev.ReplayPendingHighWater >= 1
+                    && dev.ReplayFailureDetail.Contains("packet 1")
+                    && dev.ReplayFailureDetail.Contains("last=status-0x04")
+                    && dev.ReplayFailureDetail.Contains("pendingHigh="),
+                    "RAW replay: expired datagram fails integrity explicitly with status and bounded queue evidence");
+                dev.Stop();
+                dev.Configure(req, EnfProtocol.TmRaw, 1);
+                dev.Start();
+                SelfTestHost.Check(dev.ReplayFailures == 0 && dev.ReplayPendingHighWater == 0
+                    && dev.ReplayFailureDetail == "none",
+                    "RAW replay diagnostic evidence resets on the next START");
                 dev.Stop();
             }
             // An ACK only proves firmware accepted REPLAY_GET. If every
@@ -1438,6 +1478,8 @@ namespace Enf.OcsFFT.Transport
                 SelfTestHost.Check(dev.ReplayFailures == 1 && dev.RecoveredUdpDatagrams == 0
                     && dev.DseqGaps == 1 && dev.WireAxisEstimated
                     && lostReplay.CommandCount(EnfProtocol.CmdReplayGet) >= 3
+                    && dev.ReplayFailureDetail.Contains("last=ok-ack-copy-not-observed")
+                    && dev.ReplayFailureDetail.Contains("attempts=3")
                     && Volatile.Read(ref alerts) > 0 && Volatile.Read(ref rawSuffix) == 1
                     && Volatile.Read(ref rawEstimated) == 1 && Volatile.Read(ref planarSuffix) == 1
                     && Volatile.Read(ref planarEstimated) == 1,

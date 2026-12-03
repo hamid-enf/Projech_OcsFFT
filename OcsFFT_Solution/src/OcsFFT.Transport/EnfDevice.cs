@@ -4048,6 +4048,16 @@ namespace Enf.OcsFFT.Transport
                 }
                 if (batch.WireTap != null && batch.WireTap.Length != 0)
                     PublishWireLine(batch.WireTap, batch.EndOfSessionWireLine);
+                if (batch.EndOfSessionForLiveSid && eos.CapacityStopped)
+                {
+                    // Capacity-stop is a real, early physical acquisition
+                    // boundary even when produced == sent and replay filled
+                    // every UDP position. The optional archive observer is
+                    // not enough: planar-only UI must be told as well.
+                    const string capacityMessage = "ENF board stopped ADC early at retention capacity; requested acquisition ended early.";
+                    Enf.OcsFFT.Core.Log.Warn(capacityMessage);
+                    PublishError(capacityMessage, null);
+                }
             }
             if (batch.GapWireLine != null && batch.WireTap != null && batch.WireTap.Length != 0)
                 PublishWireLine(batch.WireTap, batch.GapWireLine);

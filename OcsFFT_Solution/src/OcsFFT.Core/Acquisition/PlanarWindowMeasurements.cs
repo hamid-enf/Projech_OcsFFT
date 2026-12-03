@@ -205,6 +205,8 @@ namespace Enf.OcsFFT.Core.Acquisition
             double effFs = PlanarConditioningTracker.EffectiveProcessedRateHz(fs, acquireMode, d);
             if (!(effFs > 0.0) || double.IsInfinity(effFs)) return snap;
             snap.SampleRateHz = effFs;
+            long totalLen = windowEndG - windowStartG + 1L;
+            snap.RawWindowSamples = totalLen;
             GapLedgerSnapshot gaps = boundary.Gaps;
             PyramidAggregate agg = store.QueryExactRange(planeChannel, windowStartG, windowEndG, gaps);
             if (!agg.HasValid || agg.ValidCount <= 0)
@@ -216,8 +218,6 @@ namespace Enf.OcsFFT.Core.Acquisition
             snap.HasData = true;
             snap.HasDiscontinuity = agg.HasGap;
             snap.ValidSamples = agg.ValidCount;
-            long totalLen = windowEndG - windowStartG + 1L;
-            snap.RawWindowSamples = totalLen;
             if (displayMap.IsGnd) return snap;
             bool applyBw = bwLimitEnabled && fs >= 2.0 * Enf.OcsFFT.Core.Signals.ScopeChannel.BwLimitHz;
             bool needSliceProcessing = acquireMode != AcquireMode.Sample || d > 1;

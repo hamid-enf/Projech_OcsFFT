@@ -178,8 +178,12 @@ namespace Enf.OcsFFT.App.Views
                         plane, windowSeconds, scope, observedMode, observedDecim, observedAverage).ForCompleteWindow();
                     var measured = _workerScratch[ch];
                     var reason = measured.UnavailableReason;
-                    if (reason != _lastUnavailable[ch])
+                    // An empty/unseeded snapshot is not evidence that a
+                    // formerly unavailable measurement has recovered.
+                    if (reason != _lastUnavailable[ch]
+                        && (reason != PlanarMeasurementUnavailableReason.None || measured.HasData))
                     {
+                        var previousReason = _lastUnavailable[ch];
                         _lastUnavailable[ch] = reason;
                         if (reason != PlanarMeasurementUnavailableReason.None)
                         {
@@ -194,6 +198,17 @@ namespace Enf.OcsFFT.App.Views
                                     + " average=" + observedAverage.ToString(CultureInfo.InvariantCulture)
                                     + " bw=" + scope.BwLimit.ToString()
                                     + " (observed configuration; not a continuity guarantee)");
+                            }
+                            catch { /* Telemetry must not invalidate a measured snapshot. */ }
+                        }
+                        else if (previousReason != PlanarMeasurementUnavailableReason.None && measured.HasData)
+                        {
+                            try
+                            {
+                                Log.Info("FastMetrics available CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                                    + " after=" + previousReason.ToString()
+                                    + " rawWindow=" + measured.RawWindowSamples.ToString(CultureInfo.InvariantCulture)
+                                    + " (complete-window measurement, not a continuity guarantee)");
                             }
                             catch { /* Telemetry must not invalidate a measured snapshot. */ }
                         }
