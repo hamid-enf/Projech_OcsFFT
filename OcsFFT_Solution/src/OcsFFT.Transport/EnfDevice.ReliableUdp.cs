@@ -5,11 +5,38 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using Enf.OcsFFT.Core.Devices;
 
 namespace Enf.OcsFFT.Transport
 {
+    /// <summary>RAW UDP replay policy for the next START. Auto preserves the
+    /// archive's required replay and requests best-effort replay for planar
+    /// subscribers. It is not a guarantee of a lossless acquisition.</summary>
+    public enum UdpReplayPolicy { Auto, Disabled, BestEffort, Required }
+
     public sealed partial class EnfDevice
     {
+        private UdpReplayPolicy _udpReplayPolicy = UdpReplayPolicy.Auto;
+        private string _replaySetupStatus = "not-started";
+        /// <summary>May only be changed while no START/STOP is in progress.</summary>
+        public UdpReplayPolicy ReplayPolicy
+        {
+            get { lock (_gate) return _udpReplayPolicy; }
+            set
+            {
+                if (!Enum.IsDefined(typeof(UdpReplayPolicy), value)) throw new ArgumentOutOfRangeException("value");
+                lock (_gate)
+                {
+                    if (_starting || _stopping || _state == DeviceState.Streaming)
+                        throw new InvalidOperationException("Replay policy cannot change during an acquisition.");
+                    _udpReplayPolicy = value;
+                }
+            }
+        }
+        /// <summary>Negotiation outcome for the most recent START attempt;
+        /// enabled does not mean replay succeeded or the run is complete.</summary>
+        public string ReplaySetupStatus { get { lock (_gate) return _replaySetupStatus; } }
+
         private sealed class HeldUdp
         {
             public byte[] Bytes;
@@ -30,6 +57,9 @@ namespace Enf.OcsFFT.Transport
         private int _repairGeneration;
         private int _repairRequests, _repairedPackets, _repairFailures;
         public int ReplayRequests { get { lock (_repairGate) return _repairRequests; } }
+        /// <summary>Expected sequence positions filled while a hole/suffix was
+        /// held. A late original is indistinguishable from a replay on wire;
+        /// this is not proof that every filled position was retransmitted.</summary>
         public int RecoveredUdpDatagrams { get { lock (_repairGate) return _repairedPackets; } }
         public int ReplayFailures { get { lock (_repairGate) return _repairFailures; } }
         private const int RepairWindow = 4096; // matches firmware retention slots
@@ -100,7 +130,7 @@ namespace Enf.OcsFFT.Transport
                 RequestRepairLocked();
                 return;
             }
-            if (_repairPending.Count != 0 || _repairHole) _repairedPackets++;
+            if (_repairPending.Count != 0 || _repairHole || _repairTerminal) _repairedPackets++;
             _repairHole = false;
             _repairNext++;
             EnfEndOfSession terminal = ParsedEndOfSession;

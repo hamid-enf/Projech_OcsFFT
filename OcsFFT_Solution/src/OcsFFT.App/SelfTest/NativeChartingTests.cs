@@ -141,6 +141,9 @@ namespace Enf.OcsFFT.App
                 Written = 100, Ingested = 100, PathGapSamples = 0
             };
             bool ok = Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarRecordVerdict(e).StartsWith("NO KNOWN");
+            e.ReplayFailed = true;
+            ok &= Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarRecordVerdict(e).StartsWith("INCOMPLETE");
+            e.ReplayFailed = false;
             e.RejectedFrames = 1;
             ok &= Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarRecordVerdict(e).StartsWith("INCOMPLETE");
             e.RejectedFrames = 0; e.StoreFault = true;

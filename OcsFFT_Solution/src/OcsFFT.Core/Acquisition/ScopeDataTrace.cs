@@ -38,6 +38,7 @@ namespace Enf.OcsFFT.Core.Acquisition
         DisplayConfig, DisplayMathUnavailable, DisplayWorkerException,
         TriggerRun, TriggerConfig, TriggerFastPath, TriggerFallbackPath, TriggerOutcome, TriggerLoopFault,
         SegmentConfig, SegmentCaptured, SegmentOutcome, AutoSweepPath,
+        DeviceReplay, DeviceReplayQueue, DeviceReplayGateBusy,
         Count
     }
 

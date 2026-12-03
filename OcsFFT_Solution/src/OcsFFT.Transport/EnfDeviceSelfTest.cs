@@ -1156,6 +1156,152 @@ namespace Enf.OcsFFT.Transport
                         "RAW replay: missing 2-channel datagram restored byte-exact in shared grid order before EOS");
                 }
             }
+            // Planar-only consumers must negotiate repair without an archive.
+            // The fake retains missing bytes before sending the suffix; the
+            // real store must see a contiguous, byte-exact common grid.
+            foreach (bool retained in new[] { true, false })
+            {
+                var planarBoard = new FakeEnfBoard();
+                using (var dev = new EnfDevice(planarBoard, planarBoard.Source, null))
+                {
+                    dev.Open();
+                    var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 16 };
+                    req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                    req.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
+                    dev.Configure(req, EnfProtocol.TmRaw, 1);
+                    using (var live = new PlanarLiveSession(dev, SampleCodeFormat.Int16,
+                        new[] { 0, 1 }, 65536, null, new[] { "CH1", "CH2" }))
+                    {
+                        dev.Start();
+                        Func<uint, byte[]> packet = delegate(uint seq)
+                        {
+                            return EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, 1, seq),
+                                EnfTestBytes.U32(1000000u + seq * 2u), new byte[4],
+                                EnfProtocol.Chunk(0, I16Data((short)(10 + 2 * seq), (short)(11 + 2 * seq))),
+                                EnfProtocol.Chunk(1, I16Data((short)(20 + 2 * seq), (short)(21 + 2 * seq))));
+                        };
+                        planarBoard.PushData(packet(0));
+                        if (retained) planarBoard.RetainForReplay(packet(1));
+                        planarBoard.PushData(packet(2));
+                        WaitFor(delegate { return retained ? live.IngestedFrames >= 3 : dev.ReplayFailures > 0 && live.IngestedFrames >= 2; }, 5000);
+                        var snap = live.Store.CaptureSnapshot();
+                        var times = new double[6]; var values = new[] { new double[6], new double[6] };
+                        var maps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) };
+                        bool copied = retained && live.Store.TryCopySynchronizedDisplayPoints(snap, snap.FirstValidG, 6, maps, times, values);
+                        bool ok = dev.ReplaySetupStatus == "enabled" && planarBoard.CommandCount(EnfProtocol.CmdReplaySetup) == 1
+                            && planarBoard.CommandCount(EnfProtocol.CmdReplayGet) >= 1
+                            && (retained ? dev.ReplayFailures == 0 && dev.RecoveredUdpDatagrams >= 1
+                                && dev.DseqGaps == 0 && live.Store.Gaps.TotalMissingSamples == 0 && copied
+                                && values[0][2] == 12 && values[1][2] == 22
+                                : dev.ReplayFailures == 1 && dev.DseqGaps == 1
+                                    && live.Store.Gaps.TotalMissingSamples == 2 && live.SampleIndexEstimated);
+                        SelfTestHost.Check(ok, retained ? "planar-only RAW replay restores a missing packet before Store publication"
+                            : "planar-only expired replay keeps the gap and marks the suffix estimated",
+                            "setup=" + dev.ReplaySetupStatus + " requests=" + dev.ReplayRequests
+                            + " repaired=" + dev.RecoveredUdpDatagrams + " failures=" + dev.ReplayFailures
+                            + " gaps=" + dev.DseqGaps + " storeMissing=" + live.Store.Gaps.TotalMissingSamples
+                            + " frames=" + live.IngestedFrames + " estimated=" + live.SampleIndexEstimated);
+                        planarBoard.AfterStopAck = delegate { planarBoard.PushEos(3, 6, 6); };
+                        dev.Stop();
+                    }
+                }
+            }
+            var startupPlanar = new FakeEnfBoard();
+            using (var dev = new EnfDevice(startupPlanar, startupPlanar.Source, null))
+            {
+                dev.Open();
+                var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 16 };
+                req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                dev.Configure(req, EnfProtocol.TmRaw, 1);
+                using (var live = new PlanarLiveSession(dev, SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" }))
+                {
+                    Func<uint, byte[]> packet = delegate(uint seq)
+                    {
+                        return EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, 1, seq),
+                            EnfTestBytes.U32(1000000u + seq * 2u), new byte[4],
+                            EnfProtocol.Chunk(0, I16Data((short)(1 + seq * 2), (short)(2 + seq * 2))));
+                    };
+                    startupPlanar.BeforeStartAck = delegate
+                    {
+                        startupPlanar.PushData(packet(0));
+                        startupPlanar.RetainForReplay(packet(1));
+                        startupPlanar.PushData(packet(2));
+                    };
+                    dev.Start();
+                    WaitFor(delegate { return live.IngestedFrames >= 3; }, 5000);
+                    var commands = startupPlanar.CommandSequence();
+                    SelfTestHost.Check(dev.StartupBufferedDatagrams >= 2 && dev.RecoveredUdpDatagrams >= 1
+                        && live.IngestedFrames == 3 && live.Store.Gaps.TotalMissingSamples == 0
+                        && commands.IndexOf(EnfProtocol.CmdReplaySetup) >= 0
+                        && commands.IndexOf(EnfProtocol.CmdReplaySetup) < commands.IndexOf(EnfProtocol.CmdStart),
+                        "planar replay is negotiated before START and repairs its buffered prefix before publication",
+                        "buffered=" + dev.StartupBufferedDatagrams + " recovered=" + dev.RecoveredUdpDatagrams
+                        + " frames=" + live.IngestedFrames + " gaps=" + live.Store.Gaps.TotalMissingSamples);
+                    startupPlanar.AfterStopAck = delegate { startupPlanar.PushEos(3, 6, 6); };
+                    dev.Stop();
+                }
+            }
+            // An old firmware's explicit refusal is a best-effort fallback;
+            // archive/Required remain fail-closed before START.
+            var planarOld = new FakeEnfBoard { ReplaySupported = false };
+            using (var dev = new EnfDevice(planarOld, planarOld.Source, null))
+            {
+                dev.Open();
+                var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 16 };
+                req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                dev.Configure(req, EnfProtocol.TmRaw, 1);
+                dev.PlanarDataAvailable += delegate { };
+                dev.Start();
+                SelfTestHost.Check(dev.ReplaySetupStatus == "unsupported" && planarOld.CommandCount(EnfProtocol.CmdStart) == 1,
+                    "planar best-effort replay explicitly falls back only on unsupported firmware");
+                dev.Stop();
+            }
+            var planarDisabled = new FakeEnfBoard();
+            using (var dev = new EnfDevice(planarDisabled, planarDisabled.Source, null))
+            {
+                dev.Open();
+                var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 16 };
+                req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                dev.Configure(req, EnfProtocol.TmRaw, 1);
+                dev.PlanarDataAvailable += delegate { };
+                dev.ReplayPolicy = UdpReplayPolicy.Disabled;
+                dev.Start();
+                bool blockedChange = false;
+                try { dev.ReplayPolicy = UdpReplayPolicy.Required; }
+                catch (InvalidOperationException) { blockedChange = true; }
+                SelfTestHost.Check(blockedChange && dev.ReplaySetupStatus == "disabled"
+                    && planarDisabled.CommandCount(EnfProtocol.CmdReplaySetup) == 0,
+                    "replay disabled avoids negotiation and policy is frozen for the run");
+                dev.Stop();
+            }
+            var planarRequired = new FakeEnfBoard { ReplaySupported = false };
+            using (var dev = new EnfDevice(planarRequired, planarRequired.Source, null))
+            {
+                dev.Open();
+                var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 16 };
+                req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                dev.Configure(req, EnfProtocol.TmRaw, 1);
+                dev.PlanarDataAvailable += delegate { };
+                dev.ReplayPolicy = UdpReplayPolicy.Required;
+                bool refused = false;
+                try { dev.Start(); } catch (InvalidOperationException) { refused = true; }
+                SelfTestHost.Check(refused && planarRequired.CommandCount(EnfProtocol.CmdStart) == 0,
+                    "required planar replay refuses START on unsupported firmware");
+            }
+            var archiveDisabled = new FakeEnfBoard();
+            using (var dev = new EnfDevice(archiveDisabled, archiveDisabled.Source, null))
+            {
+                dev.Open();
+                var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 16 };
+                req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                dev.Configure(req, EnfProtocol.TmRaw, 1);
+                dev.RawAdcAvailable += delegate { };
+                dev.ReplayPolicy = UdpReplayPolicy.Disabled;
+                bool refused = false;
+                try { dev.Start(); } catch (InvalidOperationException) { refused = true; }
+                SelfTestHost.Check(refused && archiveDisabled.CommandCount(EnfProtocol.CmdStart) == 0,
+                    "disabled replay cannot silently downgrade the RAW archive integrity contract");
+            }
             var damagedHead = new FakeEnfBoard();
             using (var dev = new EnfDevice(damagedHead, damagedHead.Source, null))
             {
@@ -1210,6 +1356,7 @@ namespace Enf.OcsFFT.Transport
                 bool tail = dev.StopAndObserveTail(1000);
                 SelfTestHost.Check(tail && dev.DseqGaps == 0
                     && missingEnd.CommandCount(EnfProtocol.CmdReplayGet) >= 1
+                    && dev.RecoveredUdpDatagrams >= 1
                     && dev.LastEndOfSession != null && dev.LastEndOfSession.Sid == 1,
                     "RAW replay: proactive post-ACK probe recovers the terminal EOS even with no later dseq");
             }

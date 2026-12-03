@@ -1286,6 +1286,22 @@ namespace Enf.OcsFFT.Transport
             trace.Record(ScopeDataTraceSite.DeviceParser, datagrams, emitted, gaps);
             trace.Record(ScopeDataTraceSite.DeviceParserEvents, garbage, outOfOrder, duplicates);
             trace.Record(ScopeDataTraceSite.DeviceParserGaps, gaps, gapSamples, flags);
+            // Never wait on recovery or reverse _repairGate -> _gate ordering.
+            if (!Monitor.TryEnter(_repairGate))
+            {
+                trace.Record(ScopeDataTraceSite.DeviceReplayGateBusy, 0, 0, 0);
+                return;
+            }
+            int requests, recovered, failures, pending;
+            bool active, worker;
+            try
+            {
+                requests = _repairRequests; recovered = _repairedPackets; failures = _repairFailures;
+                pending = _repairPending.Count; active = _repairActive; worker = _repairWorkerRunning;
+            }
+            finally { Monitor.Exit(_repairGate); }
+            trace.Record(ScopeDataTraceSite.DeviceReplay, requests, recovered, failures);
+            trace.Record(ScopeDataTraceSite.DeviceReplayQueue, pending, active ? 1 : 0, worker ? 1 : 0);
         }
 
         public DeviceCapabilities Capabilities
@@ -2800,7 +2816,7 @@ namespace Enf.OcsFFT.Transport
         {
             EnsureFrameOutputEpochReady("Start");
             byte packedBits = 0, packedMask = 0;
-            bool recoverUnconfirmedStop, requestReplay;
+            bool recoverUnconfirmedStop, requestReplay, replayRequired;
             lock (_gate)
             {
                 if (_logicMaxPerfTransition || _logicMaxPerfStateUnknown || _logicMaxPerfActive)
@@ -2813,8 +2829,17 @@ namespace Enf.OcsFFT.Transport
                 // A failed/timeout STOP leaves the board's physical state
                 // unknown, even though the host has returned to Idle.
                 recoverUnconfirmedStop = _logicAdcStopUnconfirmed;
-                requestReplay = _config != null && _config.Transfer == EnfProtocol.TmRaw
-                    && _rawAdcHandlerSnapshot.Length != 0;
+                bool rawTransfer = _config != null && _config.Transfer == EnfProtocol.TmRaw;
+                bool archiveObserver = _rawAdcHandlerSnapshot.Length != 0;
+                bool planarObserver = _planarHandlerSnapshot.Length != 0;
+                if (_udpReplayPolicy == UdpReplayPolicy.Disabled && archiveObserver && rawTransfer)
+                    throw new InvalidOperationException("RAW archive requires replay; replay policy cannot be Disabled.");
+                replayRequired = _udpReplayPolicy == UdpReplayPolicy.Required || (rawTransfer && archiveObserver);
+                if (replayRequired && !rawTransfer)
+                    throw new InvalidOperationException("Required UDP replay is only supported for RAW acquisition.");
+                requestReplay = rawTransfer && (replayRequired || _udpReplayPolicy == UdpReplayPolicy.BestEffort
+                    || (_udpReplayPolicy == UdpReplayPolicy.Auto && planarObserver));
+                _replaySetupStatus = requestReplay ? "pending" : "disabled";
                 // Finals belong to one completed STOP only. Once a fresh
                 // START is attempted, an older response cannot describe it.
                 LastFinals = default(EnfSessionFinals); // START epoch
@@ -2852,9 +2877,22 @@ namespace Enf.OcsFFT.Transport
                 {
                     EnfCtlResponse setup = SendCommand(EnfProtocol.CmdReplaySetup,
                         new byte[] { 1 }, _options.CommandTimeoutMs, 2);
-                    RequireOk(setup, "RAW UDP replay setup");
-                    if (setup.Body.Length != 1 || setup.Body[0] != 1)
-                        throw new InvalidOperationException("RAW UDP replay version was not confirmed; acquisition was not started.");
+                    if (!replayRequired && setup != null && (setup.Status == EnfProtocol.StBadCmd
+                        || setup.Status == EnfProtocol.StUnsupported))
+                    {
+                        // Explicit refusal guarantees setup was not applied.
+                        // Timeout, malformed ACK and other statuses remain
+                        // fatal: the board state must not be guessed.
+                        requestReplay = false;
+                        lock (_gate) _replaySetupStatus = "unsupported";
+                    }
+                    else
+                    {
+                        RequireOk(setup, "RAW UDP replay setup");
+                        if (setup.Body == null || setup.Body.Length != 1 || setup.Body[0] != 1)
+                            throw new InvalidOperationException("RAW UDP replay version was not confirmed; acquisition was not started.");
+                        lock (_gate) _replaySetupStatus = "enabled";
+                    }
                 }
                 bool packed = packedBits != 0;
                 byte[] startPayload = packed

@@ -685,7 +685,7 @@ namespace Enf.OcsFFT.App.Views
         internal struct PlanarRecordEvidence
         {
             public bool Clean, SpaceLimit, SessionAvailable, SessionFault, StoreFault;
-            public bool Estimated, ApproximateFile, StopConfirmed, TailRequired, TailObserved;
+            public bool Estimated, ApproximateFile, StopConfirmed, TailRequired, TailObserved, ReplayFailed;
             public long Written, Dropped, WriteFaults, Holes, Ingested, AccountingDelta;
             public long RejectedFrames, RejectedChunks, UnindexedChunks, PathGapSamples;
         }
@@ -694,6 +694,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (e.WriteFaults > 0 || !e.Clean) return "INCOMPLETE (disk write fault or unclean close)";
             if (e.SpaceLimit) return "INCOMPLETE (disk reserve reached)";
+            if (e.ReplayFailed) return "INCOMPLETE (UDP replay failed; acquisition integrity unknown)";
             if (e.Dropped > 0 || e.RejectedChunks > 0) return "INCOMPLETE (recorder refused samples or chunks)";
             if (e.Holes > 0 || e.PathGapSamples > 0) return "INCOMPLETE (wire/index or store gaps)";
             if (!e.SessionAvailable) return "UNVERIFIED (planar session accounting unavailable)";
@@ -718,7 +719,7 @@ namespace Enf.OcsFFT.App.Views
         private void CloseRunPlanarRecorder(Enf.OcsFFT.Core.Storage.DeepRecordStream rec,
             Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planarShadow,
             bool deviceStopConfirmed, bool tailMarkerRequired, bool tailMarkerObserved,
-            int teardownGeneration, long pathGapSamples)
+            int teardownGeneration, long pathGapSamples, int replayFailures)
         {
             if (rec == null) return;
             try
@@ -741,7 +742,7 @@ namespace Enf.OcsFFT.App.Views
                 string verdict = PlanarRecordVerdict(new PlanarRecordEvidence
                 {
                     Clean = clean, SpaceLimit = rec.SpaceLimitReached, SessionAvailable = planarShadow != null,
-                    SessionFault = sessionFault, StoreFault = storeFault,
+                    SessionFault = sessionFault, StoreFault = storeFault, ReplayFailed = replayFailures > 0,
                     Estimated = estimated, ApproximateFile = rec.ApproximateIndices,
                     StopConfirmed = deviceStopConfirmed, TailRequired = tailMarkerRequired, TailObserved = tailMarkerObserved,
                     Written = written, Dropped = dropped, WriteFaults = faults, Holes = holes,
@@ -771,6 +772,7 @@ namespace Enf.OcsFFT.App.Views
                     + " · planar_ingested=" + ingested.ToString(CultureInfo.InvariantCulture)
                     + " · record_accounting_delta=" + delta.ToString(CultureInfo.InvariantCulture)
                     + " · path_gap_samples=" + pathGapSamples.ToString(CultureInfo.InvariantCulture)
+                    + " · replay_failures=" + replayFailures.ToString(CultureInfo.InvariantCulture)
                     + " · session_index_estimated=" + estimated.ToString()
                     + " · session_faults=" + (planarShadow != null ? planarShadow.FaultCount : -1L).ToString(CultureInfo.InvariantCulture)
                     + " · session_rejected_frames=" + rejectedFrames.ToString(CultureInfo.InvariantCulture)
@@ -12488,8 +12490,26 @@ namespace Enf.OcsFFT.App.Views
                                         startingPlanarFftTap.SetAcquisitionProcessing(_acquireMode, _decimFactor, _avgCount);
                                     if (startingPlanarStftTap != null)
                                         startingPlanarStftTap.SetAcquisitionProcessing(_acquireMode, _decimFactor, _avgCount);
+                                    string replayOption = Environment.GetEnvironmentVariable("OCSFFT_SCOPE_UDP_REPLAY");
+                                    if (string.IsNullOrWhiteSpace(replayOption) || string.Equals(replayOption, "auto", StringComparison.OrdinalIgnoreCase))
+                                        board.ReplayPolicy = Enf.OcsFFT.Transport.UdpReplayPolicy.Auto;
+                                    else if (string.Equals(replayOption, "off", StringComparison.OrdinalIgnoreCase))
+                                        board.ReplayPolicy = Enf.OcsFFT.Transport.UdpReplayPolicy.Disabled;
+                                    else if (string.Equals(replayOption, "best-effort", StringComparison.OrdinalIgnoreCase))
+                                        board.ReplayPolicy = Enf.OcsFFT.Transport.UdpReplayPolicy.BestEffort;
+                                    else if (string.Equals(replayOption, "required", StringComparison.OrdinalIgnoreCase))
+                                        board.ReplayPolicy = Enf.OcsFFT.Transport.UdpReplayPolicy.Required;
+                                    else throw new InvalidOperationException("OCSFFT_SCOPE_UDP_REPLAY must be auto, off, best-effort, or required.");
                                     board.Start(packedRawRequested);
                                     started = true;
+                                    Log.Info("ENF UDP replay setup: policy=" + board.ReplayPolicy.ToString()
+                                        + " result=" + board.ReplaySetupStatus + " (not a continuity guarantee)");
+                                    if (board.ReplaySetupStatus == "unsupported")
+                                    {
+                                        const string replayWarning = "ENF UDP replay unsupported; acquisition continues without recovery and gaps remain visible.";
+                                        Log.Warn(replayWarning);
+                                        ConfigHint.Text = replayWarning;
+                                    }
                                     OnPackedWireSelected(board.PackedRawActive, packedRawRequested);
                                     _runPlanarSources.AddRange(startingPlanarSources);
                                     for (int k = 0; k < startingPlanarSources.Count; k++)
@@ -13172,7 +13192,10 @@ namespace Enf.OcsFFT.App.Views
                                     + " buffered, " + enfBoard.StartupReplayedDatagrams.ToString(CultureInfo.InvariantCulture)
                                     + " replayed, " + enfBoard.StartupUnbufferedDatagrams.ToString(CultureInfo.InvariantCulture)
                                     + " unbuffered datagram(s), peak " + enfBoard.StartupPeakBytes.ToString(CultureInfo.InvariantCulture)
-                                    + " payload bytes");
+                                    + " payload bytes; UDP replay: setup=" + enfBoard.ReplaySetupStatus
+                                    + " requests=" + enfBoard.ReplayRequests.ToString(CultureInfo.InvariantCulture)
+                                    + " holesFilled=" + enfBoard.RecoveredUdpDatagrams.ToString(CultureInfo.InvariantCulture)
+                                    + " (may include late originals) failures=" + enfBoard.ReplayFailures.ToString(CultureInfo.InvariantCulture));
                                 if (enfAxisWithheldFrames > 0)
                                     Log.Warn("ENF axis exhaustion withheld "
                                         + (enfAxisWithheldFrames == long.MaxValue ? "at least " : "")
@@ -13182,7 +13205,7 @@ namespace Enf.OcsFFT.App.Views
                                         + " axis point(s) per channel, not raw ADC conversions; subsequent tail is unknown.");
                                 if (scopeTailUnverified)
                                     Log.Warn("Scope acquisition tail unverified: planar subscription stayed live through STOP, but STOP was unconfirmed or END_OF_SESSION was not observed.");
-                                if (scopeTailUnverified || enfWireGaps > 0 || enfAxisWithheldFrames > 0 || stopFailure != null || !enfUnaccountedKnown || enfUnaccounted > 0)
+                                if (scopeTailUnverified || enfWireGaps > 0 || enfAxisWithheldFrames > 0 || enfBoard.ReplayFailures > 0 || stopFailure != null || !enfUnaccountedKnown || enfUnaccounted > 0)
                                 {
                                     Dispatcher.BeginInvoke(new Action(delegate
                                     {
@@ -13193,7 +13216,8 @@ namespace Enf.OcsFFT.App.Views
                                             + (enfUnaccountedKnown ? enfUnaccounted.ToString(CultureInfo.InvariantCulture) : "unknown (u32/mode/inconsistent/order/estimated axis)")
                                             + " sample(s) unaccounted (wire estimate). "
                                             + (enfAmbiguousSequence > 0 || enfAmbiguousSaturated ? "Ambiguous dseq packet ordering was rejected. " : "")
-                                            + (scopeTailUnverified ? "Scope tail is unverified: END_OF_SESSION marker was not observed. " : "")
+                                            + (scopeTailUnverified ? "Scope tail is unverified: STOP unconfirmed or END_OF_SESSION marker not observed. " : "")
+                                            + (enfBoard.ReplayFailures > 0 ? "UDP replay failed; acquisition integrity is unknown. " : "")
                                             + (stopFailure != null ? "STOP unconfirmed; the board may still run: " + stopFailure + ". " : "")
                                             + (enfAxisWithheldFrames > 0 ? "Axis exhaustion withheld "
                                                 + (enfAxisWithheldFrames == long.MaxValue ? "at least " : "")
@@ -13258,6 +13282,8 @@ namespace Enf.OcsFFT.App.Views
                                     + " missing/ch=" + planarShadow.Store.Gaps.TotalMissingSamples.ToString(CultureInfo.InvariantCulture)
                                     + " index-estimated=" + planarShadow.SampleIndexEstimated.ToString()
                                     + " M6=" + m6Audit.FormatSummary()
+                                    + " (pyramid integrity only, not acquisition continuity)"
+                                    + " continuity=" + (planarShadow.Store.Gaps.TotalMissingSamples > 0 ? "observed-gaps" : "unverified-no-known-gaps")
                                     + " STOP=" + deviceStopConfirmed.ToString() + " EOS=" + tailMarkerObserved.ToString()
                                     + " trace_id=" + (planarShadow.Trace != null ? planarShadow.Trace.Id.ToString(CultureInfo.InvariantCulture) : "off"));
                                 if (m6Audit.Seeded && !m6Audit.IsComplete)
@@ -13327,9 +13353,10 @@ namespace Enf.OcsFFT.App.Views
                             }
                             catch (Exception uiGapEx) { Log.Error("Could not post the path-gap hint.", uiGapEx); }
                         }
+                        var recordBoard = device as Enf.OcsFFT.Transport.EnfDevice;
                         CloseRunPlanarRecorder(planarRecorder, planarShadow,
                             deviceStopConfirmed, tailMarkerRequired, tailMarkerObserved,
-                            teardownGeneration, pathGapSamples);
+                            teardownGeneration, pathGapSamples, recordBoard != null ? recordBoard.ReplayFailures : 0);
                         RetireLosslessLeg();
                     },
                     delegate { FaultTeardown("resources", "the planar resource disposal faulted"); })

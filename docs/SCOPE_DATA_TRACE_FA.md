@@ -77,6 +77,9 @@ $env:OCSFFT_SCOPE_TRACE = '1'
 | SegmentCaptured | تعداد segment کامل pushشده | index محلی نمونه | generation |
 | SegmentOutcome | تعداد segment جمع‌شده (شامل ناقص) | تعداد samples بررسی‌شده | pair fault=1؛ همهٔ علت‌های توقف در این فیلد نیستند |
 | AutoSweepPath | planar=1، fallback=0 | raw request | تعداد block planar، یا -1 برای fallback؛ فقط session planar trace دارد |
+| DeviceReplay | تعداد درخواست دستور replay | sequence positionهای پرشده در زمان انتظار | تعداد شکست recovery؛ در همان run reset می‌شوند. پرشدن ممکن است از original دیررس باشد نه retransmit |
+| DeviceReplayQueue | تعداد دیتاگرام‌های نگه‌داشته‌شده | recovery فعال=1 | worker در حال اجرا=1 |
+| DeviceReplayGateBusy | 0 | 0 | 0؛ نمونه‌بردار قفل recovery را نگرفت و منتظر نشد |
 
 پنج شمارندهٔ Build فقط توزیع **فریم‌های موفق worker نمایش مستقیم planar** را نشان می‌دهند. تقسیم هر یک بر جمع همین پنج شمارنده برای همین session و بازه، درصد انتخاب مسیر فریم است، نه درصد CPU، پهنای باند، سهم کل موتور، یا شمار نمونه‌ها. فریم ساخته‌شده الزاماً روی chart اعمال نشده است؛ با `DisplayApplied` و `DisplayRejected` جداگانه مقایسه کنید. `BuildProcessedPyramid` خصوصاً هشدار است: این fallback برای برخی modeها از extrema/mean خام استفاده می‌کند و اجرای دقیق همهٔ پردازش‌های انتخاب‌شده را اثبات نمی‌کند. خط warning یک‌بار برای هر worker نیز می‌آید.
 
