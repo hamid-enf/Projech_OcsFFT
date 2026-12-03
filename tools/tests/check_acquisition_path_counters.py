@@ -9,7 +9,7 @@ checks = {
     'direct skip counted at decision':
         'Interlocked.Increment(ref _pathDirectSourceSkips);\n                    continue;',
     'edge fallback counted at call':
-        'Interlocked.Increment(ref _pathTriggerEdgeFallback);\n                            result = TriggeredAcquisition.CaptureMulti(',
+        'Interlocked.Increment(ref _pathTriggerEdgeFallback);\n                            if (trace != null) trace.Record(ScopeTraceSite.TriggerFallbackPath, 0, rawPre, rawPost);\n                            result = TriggeredAcquisition.CaptureMulti(',
     'advanced counted at call':
         'Interlocked.Increment(ref _pathTriggerAdvanced);\n                        // The AUTO',
     'planar advanced counted at runner':

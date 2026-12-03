@@ -24,6 +24,14 @@ def check(core, app, transport):
         'ScopeTraceSite.EdgeCandidate' in app,
         'ScopeTraceSite.DisplayApplied' in app,
         'ScopeTraceSite.RollingProcessed' in app,
+        'ScopeTraceSite.BuildRawPoints + route - 1' in app,
+        'ScopeTraceSite.DisplayMathUnavailable' in app,
+        'if (!mathApplied) ScopeChart.ClearLine(5);' in app,
+        'Clear the rendered line as well as the planar' in app,
+        'ScopeTraceSite.TriggerRun' in app,
+        'ScopeTraceSite.TriggerFallbackPath' in app,
+        'ScopeTraceSite.TriggerOutcome' in app,
+        'if (ownsTriggerTrace) triggerTrace.Dispose();' in app,
         'owner=" + (tapContext.OwnsTrace ? "legacy_worker" : "planar_session")' in app,
         'if (tapContext.OwnsTrace) tapContext.Trace.Dispose();' in app,
         'NotePlanarDirectBlock(session, ' in app,
@@ -40,6 +48,7 @@ def main():
     assert check(core, app, transport)
     assert not check(core.replace('ScopeDataTraceSite.RejectOrder', 'removed'), app, transport)
     assert not check(core, app.replace('ScopeTraceSite.LegacySeam', 'removed'), transport)
+    assert not check(core, app.replace('ScopeTraceSite.TriggerFallbackPath', 'removed'), transport)
     assert not check(core, app, transport.replace('if (!Monitor.TryEnter(_gate))', 'removed'))
     print('PASS scope trace structural wiring; mutation controls bite (not a runtime test)')
 

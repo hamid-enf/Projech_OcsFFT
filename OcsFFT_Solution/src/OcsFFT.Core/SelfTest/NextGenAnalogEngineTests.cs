@@ -27,6 +27,8 @@ namespace Enf.OcsFFT.Core
             CheckConcurrentPlanarDisplayFrames();
             CheckDirectDisplaySettings();
             CheckDirectPlanarProcessingModesAndMath();
+            CheckAuditAxisBoundsAndDisplay();
+            CheckAuditDenseDisplayAndBandwidth();
             CheckSynchronizedDisplayPoints();
             CheckSynchronizedHardwareFrameCopy();
             CheckConcurrentDisplayPoints();
@@ -461,6 +463,155 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(ok, "concurrent synchronized reads never mix channels across wraps and injected gaps",
                 "ready=" + ready + " joined=" + joined + " checks=" + checks + " checkpoints=" + observed + " missing=" + missing
                 + " faults=" + faults + " rejected=" + rejected + " error=" + (error == null ? "none" : error.Message));
+        }
+
+        private static void CheckAuditAxisBoundsAndDisplay()
+        {
+            bool ok = true;
+            foreach (double rate in new[] { 1024.0, 1000000.0, 3000000.0 })
+            {
+                foreach (bool useBreak in new[] { false, true })
+                {
+                    var axis = new SharedTimeAxis(); axis.Seed(0, 1.0 / rate);
+                    if (useBreak) axis.Break(997, 1.0 / (rate * 1.7));
+                    var snap = axis.GetSnapshot();
+                    var times = new double[4097];
+                    for (int i = 0; i < times.Length; i++) times[i] = snap.SecondsAt(i);
+                    for (int g = 1; g < 4095 && ok; g++)
+                    {
+                        foreach (double t in new[] { times[g],
+                            BitConverter.Int64BitsToDouble(BitConverter.DoubleToInt64Bits(times[g]) - 1),
+                            BitConverter.Int64BitsToDouble(BitConverter.DoubleToInt64Bits(times[g]) + 1),
+                            (times[g - 1] + times[g]) * 0.5, (times[g] + times[g + 1]) * 0.5 })
+                        {
+                            long expectedAfter = 0, expectedBefore = times.Length - 1;
+                            while (expectedAfter < times.Length && times[expectedAfter] < t) expectedAfter++;
+                            while (expectedBefore >= 0 && times[expectedBefore] > t) expectedBefore--;
+                            long after, before;
+                            if (!snap.TryGetIndexAtOrAfterSeconds(t, out after)
+                                || !snap.TryGetIndexAtOrBeforeSeconds(t, out before)
+                                || after != expectedAfter || before != expectedBefore)
+                            { ok = false; break; }
+                        }
+                    }
+                }
+            }
+            var random = new Random(91761);
+            for (int k = 0; k < 32 && ok; k++)
+            {
+                long first = random.Next(0, 300);
+                double rate = Math.Pow(10, -1 + random.NextDouble() * 10);
+                var varied = new SharedTimeAxis(); varied.Seed(first, 1.0 / rate);
+                varied.Break(first + 31, 1.0 / (rate * 1.37));
+                varied.Break(first + 89, 1.0 / (rate * 0.73));
+                varied.Break(first + 199, 1.0 / (rate * 2.13));
+                var snap = varied.GetSnapshot(); var values = new double[257];
+                for (int i = 0; i < values.Length; i++) values[i] = snap.SecondsAt(first + i);
+                for (int g = 1; g < 255 && ok; g++)
+                {
+                    foreach (double t in new[] { values[g], (values[g] + values[g + 1]) * .5 })
+                    {
+                        int lo = 0, hi = values.Length - 1;
+                        while (lo < values.Length && values[lo] < t) lo++;
+                        while (hi >= 0 && values[hi] > t) hi--;
+                        long a, b;
+                        if (!snap.TryGetIndexAtOrAfterSeconds(t, out a) || !snap.TryGetIndexAtOrBeforeSeconds(t, out b)
+                            || a != first + lo || b != first + hi) { ok = false; break; }
+                    }
+                }
+            }
+            var plateauAxis = new SharedTimeAxis(); plateauAxis.Seed(9007199254740992L, 0.000001);
+            var plateau = plateauAxis.GetSnapshot(); double equal = plateau.SecondsAt(9007199254740992L);
+            long low, high;
+            ok = ok && plateau.TryGetIndexAtOrAfterSeconds(equal, out low)
+                && plateau.TryGetIndexAtOrBeforeSeconds(equal, out high)
+                && low <= high && plateau.SecondsAt(low) == equal && plateau.SecondsAt(high) == equal
+                && plateau.SecondsAt(low - 1) < equal && plateau.SecondsAt(high + 1) > equal;
+            SelfTestHost.Check(ok, "axis inverse uses forward bounds across non-binary rates, breaks, and representable plateaus");
+
+            var store = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, null);
+            var frame = Frame(0, 128, 1000000); frame.Int16Planes[0][31] = 1000;
+            store.AppendFrameGroup(frame);
+            var s = store.CaptureSnapshot();
+            double[][] x = { new double[1], new double[1] }, mn = { new double[1], new double[1] }, mx = { new double[1], new double[1] };
+            bool[][] has = { new bool[1], new bool[1] }, gap = { new bool[1], new bool[1] }; int[] filled = new int[2];
+            bool impulse = store.TryFoldSynchronizedDisplayBuckets(s, 31, 31, s.TimeAxis.SecondsAt(31),
+                s.TimeAxis.SecondsAt(32) - s.TimeAxis.SecondsAt(31),
+                new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) }, null,
+                1, x, mn, mx, has, gap, filled) && filled[0] == 1 && has[0][0] && mx[0][0] == 1000;
+            SelfTestHost.Check(impulse, "forward-bound inverse retains the impulse exactly on the bucket's inclusive left edge");
+        }
+
+        private static void CheckAuditDenseDisplayAndBandwidth()
+        {
+            var store = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, null);
+            var frame = Frame(0, 8192, 1000000);
+            for (int i = 0; i < frame.SampleCount; i++)
+            { frame.Int16Planes[0][i] = (short)(i % 2 == 0 ? 100 : -100); frame.Int16Planes[1][i] = (short)-frame.Int16Planes[0][i]; }
+            store.AppendFrameGroup(frame);
+            var maps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) };
+            var builder = new PlanarDisplayFrameBuilder(store, 2048, 256);
+            PlanarDisplayFrameBuilder.FrameMode mathMode;
+            int mathCount;
+            double[] mathX, mathY, mathMin, mathMax;
+            bool[] mathHas, mathGap; string mathError;
+            bool exactMath = builder.TryBuildWithProcessing(0, .0001, maps, null, null, AcquireMode.Sample, 1, 1, 1)
+                && builder.TryEvaluateMath("CH1-CH2", new[] { 0, 1 }, out mathMode, out mathCount,
+                    out mathX, out mathY, out mathMin, out mathMax, out mathHas, out mathGap, out mathError)
+                && mathCount > 1 && mathY[0] == 200 && mathY[1] == -200;
+            SelfTestHost.Check(exactMath, "opposed-channel point math retains synchronized plus/minus 200");
+            bool skewRefused = builder.TryBuild(0, .0001, maps, new[] { 0.0, .000001 })
+                && builder.HasPerChannelPoints
+                && !builder.TryEvaluateMath("CH1-CH2", new[] { 0, 1 }, out mathMode, out mathCount,
+                    out mathX, out mathY, out mathMin, out mathMax, out mathHas, out mathGap, out mathError)
+                && mathError != null;
+            SelfTestHost.Check(skewRefused, "math refuses independently skewed or truncated point arrays rather than pairing array offsets");
+            bool dense = false;
+            try { dense = builder.TryBuildWithProcessing(0, .004096, maps, null, null, AcquireMode.Sample, 1, 1, 4)
+                && builder.Mode == PlanarDisplayFrameBuilder.FrameMode.Envelope && builder.Filled[0] > 0 && builder.Filled[1] > 0; }
+            catch (Exception) { dense = false; }
+            bool mathRefused = !builder.TryEvaluateMath("CH1-CH2", new[] { 0, 1 },
+                out mathMode, out mathCount, out mathX, out mathY, out mathMin, out mathMax,
+                out mathHas, out mathGap, out mathError)
+                && mathMode == PlanarDisplayFrameBuilder.FrameMode.Empty && mathError != null;
+            SelfTestHost.Check(mathRefused, "opposed-channel envelope math refuses uncorrelated extrema rather than falsely drawing zero");
+            bool hires = false, mixed = true;
+            try { hires = builder.TryBuildWithProcessing(0, .008192, maps, null, null, AcquireMode.HighRes, 1, 1, 1)
+                && builder.Mode == PlanarDisplayFrameBuilder.FrameMode.Envelope && builder.Filled[0] > 0; }
+            catch (Exception) { hires = false; }
+            foreach (double[] skew in new[] { new[] { 0.0, .0038 }, new[] { .0038, 0.0 } })
+            {
+                try { mixed &= builder.TryBuildWithProcessing(0, .004096, maps, null, skew, AcquireMode.Sample, 1, 1, 4)
+                    && builder.Mode == PlanarDisplayFrameBuilder.FrameMode.Envelope && builder.Filled[0] > 0 && builder.Filled[1] > 0; }
+                catch (Exception) { mixed = false; }
+            }
+            SelfTestHost.Check(dense && hires && mixed, "dense sinc and HighRes fold once and preserve mixed dense/short planes",
+                "sinc=" + dense + " highres=" + hires + " mixed=" + mixed);
+            bool routes = builder.TryBuild(0, .0001, maps, null)
+                && builder.LastBuildRoute == PlanarDisplayFrameBuilder.BuildRoute.RawPoints
+                && builder.TryBuild(0, .004096, maps, null)
+                && builder.LastBuildRoute == PlanarDisplayFrameBuilder.BuildRoute.RawPyramid
+                && builder.TryBuildWithProcessing(0, .0001, maps, null, null, AcquireMode.HighRes, 1, 1, 1)
+                && builder.LastBuildRoute == PlanarDisplayFrameBuilder.BuildRoute.ProcessedPoints
+                && builder.TryBuildWithProcessing(0, .004096, maps, null, null, AcquireMode.Sample, 1, 1, 4)
+                && builder.LastBuildRoute == PlanarDisplayFrameBuilder.BuildRoute.ProcessedBuckets
+                && builder.TryBuildWithProcessing(0, .004096, maps, null, null, AcquireMode.Envelope, 1, 2, 1)
+                && builder.LastBuildRoute == PlanarDisplayFrameBuilder.BuildRoute.ProcessedPyramid;
+            SelfTestHost.Check(routes, "display build route diagnostic identifies points, raw pyramid, processed buckets and fallback pyramid");
+
+            var channel = new ScopeChannel(); channel.SetSampleRate(30000000);
+            channel.Configure(1, ChannelCoupling.DC, true, false);
+            double[] input = { 100, -100, 100, -100 }, expected = (double[])input.Clone();
+            channel.Process(input);
+            bool low = true; for (int i = 0; i < input.Length; i++) low &= input[i] == expected[i];
+            channel.SetSampleRate(80000000); channel.Reset();
+            input = (double[])expected.Clone(); channel.Process(input);
+            bool high = Math.Abs(input[0] - 100 * (1 - Math.Exp(-2 * Math.PI * ScopeChannel.BwLimitHz / 80000000))) < 1e-10;
+            channel.Configure(1, ChannelCoupling.GND, true, false);
+            input = new[] { 100.0, -100.0 }; channel.Process(input);
+            bool ground = input[0] == 0 && input[1] == 0;
+            SelfTestHost.Check(low && high && ground, "legacy BW processing matches advertised Nyquist policy and GND is zero",
+                "low=" + low + " high=" + high + " ground=" + ground);
         }
 
         private static void CheckSynchronizedFolds()
@@ -6286,6 +6437,38 @@ namespace Enf.OcsFFT.Core
             trace.Dispose(); other.Dispose();
             SelfTestHost.Check(ok, "scope trace counters are bounded, concurrent, isolated per session and stop accepting records on dispose");
 
+            var events = ScopeDataTrace.CreateForTest();
+            for (int i = 0; i < 300; i++) events.Record(ScopeDataTraceSite.GapObserved, i, i + 1, 0);
+            string batch = events.DrainEvents();
+            bool history = batch != null && batch.Contains("overwritten_total=44")
+                && batch.Contains("event=45,") && batch.Contains("event=300,")
+                && !batch.Contains("event=44,") && events.DrainEvents() == null
+                && events.Snapshot("periodic").Contains("event_overwritten=44");
+            events.Dispose();
+            SelfTestHost.Check(history, "scope trace anomaly history is ordered, bounded, drained once and reports overwrite");
+
+            var concurrentEvents = ScopeDataTrace.CreateForTest();
+            var writers = new Thread[4];
+            for (int t = 0; t < writers.Length; t++)
+            {
+                writers[t] = new Thread(delegate()
+                {
+                    for (int i = 0; i < 5000; i++) concurrentEvents.Record(ScopeDataTraceSite.GapObserved, i, i + 1, 0);
+                });
+                writers[t].Start();
+            }
+            foreach (var writer in writers) writer.Join();
+            string eventSnap = concurrentEvents.Snapshot("periodic");
+            long dropped = long.Parse(eventSnap.Split(new[] { "event_contended=" }, StringSplitOptions.None)[1].Split(' ')[0]);
+            long overwritten = long.Parse(eventSnap.Split(new[] { "event_overwritten=" }, StringSplitOptions.None)[1].Split(' ')[0]);
+            string concurrentBatch = concurrentEvents.DrainEvents();
+            long retained = Math.Min(256L, 20000L - dropped);
+            int batchCount = concurrentBatch == null ? 0 : concurrentBatch.Split(new[] { " event=" }, StringSplitOptions.None).Length - 1;
+            bool concurrentOk = eventSnap.Contains("GapObserved=20000,") && dropped >= 0 && dropped <= 20000
+                && overwritten == Math.Max(0L, 20000L - dropped - 256L) && batchCount == retained;
+            concurrentEvents.Dispose();
+            SelfTestHost.Check(concurrentOk, "scope trace accounts for overwritten and contended event records under concurrent writers");
+
             var device = new FrameTestDevice();
             var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null,
                 new[] { "CH1", "CH2" });
@@ -8758,16 +8941,17 @@ namespace Enf.OcsFFT.Core
                     okMathPts = Math.Abs(mathY[mid] - 0.5) < 0.05;
                 }
 
-                // Evaluate Math on Envelope buckets cleanly
+                // Bucket extrema do not encode synchronized samples. Refuse
+                // math rather than publishing a fabricated differential trace.
                 bool okEnv = builder.TryBuildWithProcessing(0.0, 0.020, null, new[] { false, false }, null,
                     AcquireMode.Envelope, 1, 4, 1)
                     && builder.Mode == PlanarDisplayFrameBuilder.FrameMode.Envelope
                     && builder.Count > 16;
-                bool okMathEnv = okEnv && builder.TryEvaluateMath("CH1 - CH2", new[] { 0, 1 },
+                bool okMathEnv = okEnv && !builder.TryEvaluateMath("CH1 - CH2", new[] { 0, 1 },
                     out mathMode, out mathCount, out mathX, out mathY, out mathMin, out mathMax,
                     out mathHas, out mathGap, out mathErr)
-                    && mathMode == PlanarDisplayFrameBuilder.FrameMode.Envelope
-                    && mathCount == builder.Count && string.IsNullOrEmpty(mathErr);
+                    && mathMode == PlanarDisplayFrameBuilder.FrameMode.Empty
+                    && mathErr != null && mathErr.Contains("do not preserve synchronized samples");
 
                 // PlanarFftTap / PlanarStftTap / PlanarWindowMeasurements under Decim=4 + HighRes
                 var sc0 = new ScopeChannel();

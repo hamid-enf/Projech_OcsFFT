@@ -34,6 +34,9 @@ namespace Enf.OcsFFT.Core.Acquisition
         MeasurePlane4, MeasurePlane5, MeasurePlane6, MeasurePlane7,
         MeasurePlane8, MeasurePlane9, MeasurePlane10, MeasurePlane11,
         MeasurePlane12, MeasurePlane13, MeasurePlane14, MeasurePlane15,
+        BuildRawPoints, BuildRawPyramid, BuildProcessedPoints, BuildProcessedBuckets, BuildProcessedPyramid,
+        DisplayConfig, DisplayMathUnavailable, DisplayWorkerException,
+        TriggerRun, TriggerConfig, TriggerFastPath, TriggerFallbackPath, TriggerOutcome, TriggerLoopFault,
         Count
     }
 
@@ -59,6 +62,16 @@ namespace Enf.OcsFFT.Core.Acquisition
         private int _writing;
         private int _closed;
         private long _skippedReports;
+        private const int EventCapacity = 256;
+        private struct TraceEvent
+        {
+            public long Ticks, A, B, C, Sequence;
+            public int Site, Thread;
+        }
+        private readonly object _eventGate = new object();
+        private readonly TraceEvent[] _events = new TraceEvent[EventCapacity];
+        private int _eventStart, _eventCount;
+        private long _eventSequence, _eventOverwritten, _eventContended;
 
         private ScopeDataTrace() { }
 
@@ -88,8 +101,81 @@ namespace Enf.OcsFFT.Core.Acquisition
             Interlocked.Exchange(ref _a[i], a);
             Interlocked.Exchange(ref _b[i], b);
             Interlocked.Exchange(ref _c[i], c);
-            Interlocked.Exchange(ref _lastTicks[i], Stopwatch.GetTimestamp());
+            long now = Stopwatch.GetTimestamp();
+            Interlocked.Exchange(ref _lastTicks[i], now);
             Interlocked.Increment(ref _counts[i]);
+            if (IsEventSite(site)) RecordEvent(i, now, a, b, c);
+        }
+
+        private static bool IsEventSite(ScopeDataTraceSite site)
+        {
+            switch (site)
+            {
+                case ScopeDataTraceSite.GapObserved:
+                case ScopeDataTraceSite.RejectIds: case ScopeDataTraceSite.RejectClock:
+                case ScopeDataTraceSite.RejectOrder: case ScopeDataTraceSite.RejectStoreFault:
+                case ScopeDataTraceSite.RejectAppend: case ScopeDataTraceSite.IngestException:
+                case ScopeDataTraceSite.RecorderRejected: case ScopeDataTraceSite.SyncAnomaly:
+                case ScopeDataTraceSite.SyncException: case ScopeDataTraceSite.EdgeAnomaly:
+                case ScopeDataTraceSite.EdgeCandidate: case ScopeDataTraceSite.EdgeCancel:
+                case ScopeDataTraceSite.AdvancedCapture: case ScopeDataTraceSite.AdvancedCancel:
+                case ScopeDataTraceSite.AdvancedException: case ScopeDataTraceSite.DrainFault:
+                case ScopeDataTraceSite.LegacySeam: case ScopeDataTraceSite.DisplayWorkerException:
+                case ScopeDataTraceSite.DeviceSampleException: case ScopeDataTraceSite.TriggerLoopFault:
+                    return true;
+                default: return false;
+            }
+        }
+
+        private void RecordEvent(int site, long ticks, long a, long b, long c)
+        {
+            // Diagnostics must never wait on the consumer or on other writers.
+            if (!Monitor.TryEnter(_eventGate)) { Interlocked.Increment(ref _eventContended); return; }
+            try
+            {
+                if (Volatile.Read(ref _closed) != 0) return;
+                if (_eventCount == EventCapacity)
+                {
+                    _eventStart = (_eventStart + 1) % EventCapacity;
+                    _eventCount--;
+                    Interlocked.Increment(ref _eventOverwritten);
+                }
+                int slot = (_eventStart + _eventCount++) % EventCapacity;
+                _events[slot] = new TraceEvent { Ticks = ticks, A = a, B = b, C = c,
+                    Site = site, Thread = Environment.CurrentManagedThreadId, Sequence = ++_eventSequence };
+            }
+            finally { Monitor.Exit(_eventGate); }
+        }
+
+        // The background reporter drains a bounded batch; entries are coherent
+        // under the gate. Writers never wait and account for contention.
+        internal string DrainEvents()
+        {
+            TraceEvent[] batch;
+            long overwritten;
+            lock (_eventGate)
+            {
+                if (_eventCount == 0) return null;
+                batch = new TraceEvent[_eventCount];
+                for (int i = 0; i < batch.Length; i++) batch[i] = _events[(_eventStart + i) % EventCapacity];
+                _eventStart = _eventCount = 0;
+                overwritten = _eventOverwritten;
+            }
+            var ci = CultureInfo.InvariantCulture;
+            var text = new StringBuilder(256 + batch.Length * 48);
+            text.Append("SCOPE_TRACE_EVENTS v=1 id=").Append(_id.ToString(ci));
+            text.Append(" overwritten_total=").Append(overwritten.ToString(ci));
+            text.Append(" contended_total=").Append(Interlocked.Read(ref _eventContended).ToString(ci));
+            for (int i = 0; i < batch.Length; i++)
+            {
+                TraceEvent e = batch[i];
+                text.Append(" event=").Append(e.Sequence.ToString(ci)).Append(',')
+                    .Append(ToMs(e.Ticks - _created).ToString(ci)).Append(',')
+                    .Append(((ScopeDataTraceSite)e.Site).ToString()).Append(',')
+                    .Append(e.Thread.ToString(ci)).Append(',').Append(e.A.ToString(ci)).Append(',')
+                    .Append(e.B.ToString(ci)).Append(',').Append(e.C.ToString(ci));
+            }
+            return text.ToString();
         }
 
         public string Snapshot(string phase)
@@ -101,6 +187,8 @@ namespace Enf.OcsFFT.Core.Acquisition
             text.Append(" phase=").Append(phase == "end" ? "end" : "periodic");
             text.Append(" elapsed_ms=").Append(ToMs(now - _created).ToString(ci));
             text.Append(" skipped_reports=").Append(Interlocked.Read(ref _skippedReports).ToString(ci));
+            text.Append(" event_overwritten=").Append(Interlocked.Read(ref _eventOverwritten).ToString(ci));
+            text.Append(" event_contended=").Append(Interlocked.Read(ref _eventContended).ToString(ci));
             text.Append(" snapshot=non_atomic");
             for (int i = 0; i < (int)ScopeDataTraceSite.Count; i++)
             {
@@ -137,6 +225,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                     try { if (_source != null) _source.SampleScopeDataTrace(this); }
                     catch (Exception) { Record(ScopeDataTraceSite.DeviceSampleException, 0, 0, 0); }
                     Log.Info(Snapshot("periodic"));
+                    string events = DrainEvents();
+                    if (events != null) Log.Info(events);
                 }
             }
             catch (Exception) { /* telemetry cannot take down acquisition */ }
@@ -148,7 +238,13 @@ namespace Enf.OcsFFT.Core.Acquisition
             if (Interlocked.Exchange(ref _closed, 1) != 0) return;
             Timer timer = Interlocked.Exchange(ref _timer, null);
             if (timer != null) timer.Dispose();
-            try { Log.Info(Snapshot("end")); } catch (Exception) { }
+            try
+            {
+                Log.Info(Snapshot("end"));
+                string events = DrainEvents();
+                if (events != null) Log.Info(events);
+            }
+            catch (Exception) { }
         }
     }
 }

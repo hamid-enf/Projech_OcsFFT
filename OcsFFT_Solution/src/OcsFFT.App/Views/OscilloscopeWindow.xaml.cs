@@ -7785,11 +7785,16 @@ namespace Enf.OcsFFT.App.Views
             RefreshAdcPendingBadge();   // R638 (C10): the ADC queue rides the same law
             int generation = ++_triggerGeneration;
             ScopeTapProducer triggerProducer = _tapProducer;
+            var triggerSession = _runPlanarShadow;
+            var triggerTrace = triggerSession != null ? triggerSession.Trace :
+                Enf.OcsFFT.Core.Acquisition.ScopeDataTrace.TryCreateFromEnvironment(
+                    _runDevice as Enf.OcsFFT.Core.Acquisition.IScopeDataTraceSource);
+            bool ownsTriggerTrace = triggerSession == null && triggerTrace != null;
             long triggerQueuedTicks = System.Diagnostics.Stopwatch.GetTimestamp();
-            _triggerTask = Task.Run(delegate
+            try { _triggerTask = Task.Run(delegate
             {
                 long workerTicks = System.Diagnostics.Stopwatch.GetTimestamp();
-                try { TriggerLoop(generation, triggerProducer); }
+                try { TriggerLoop(generation, triggerProducer, triggerTrace); }
                 finally
                 {
                     // Log only after the loop retires: synchronous logging must
@@ -7812,14 +7817,18 @@ namespace Enf.OcsFFT.App.Views
                         }
                         double freq = System.Diagnostics.Stopwatch.Frequency;
                         Log.Info("Trigger startup gen=" + generation.ToString(CultureInfo.InvariantCulture)
+                            + " trace_id=" + (triggerTrace == null ? "off" : triggerTrace.Id.ToString(CultureInfo.InvariantCulture))
+                            + " trace_owner=" + (triggerTrace == null ? "none" : ownsTriggerTrace ? "legacy_worker" : "planar_session")
                             + " sourcesMs=" + (1000.0 * (triggerSourcesReadyTicks - triggerStartTicks) / freq).ToString("F1", CultureInfo.InvariantCulture)
                             + " setupMs=" + (1000.0 * (triggerQueuedTicks - triggerSourcesReadyTicks) / freq).ToString("F1", CultureInfo.InvariantCulture)
                             + " queueMs=" + (1000.0 * (workerTicks - triggerQueuedTicks) / freq).ToString("F1", CultureInfo.InvariantCulture)
                             + " (wall time, includes scheduling; not device-to-first-sample latency)");
                     }
                     catch { /* Diagnostics cannot change acquisition outcome. */ }
+                    if (ownsTriggerTrace) triggerTrace.Dispose();
                 }
-            });
+            }); }
+            catch { if (ownsTriggerTrace) triggerTrace.Dispose(); throw; }
             _lastWindowTicks = MonoClock.Ticks;   // R236: AUTO's watchdog starts armed
             long nowMs = Environment.TickCount64;
             if (_autoMode)
@@ -7957,11 +7966,12 @@ namespace Enf.OcsFFT.App.Views
             _preSamples = (int)(window - post);
         }
 
-        private void TriggerLoop(int generation, ScopeTapProducer producer)
+        private void TriggerLoop(int generation, ScopeTapProducer producer, Enf.OcsFFT.Core.Acquisition.ScopeDataTrace trace)
         {
             bool faulted = false;
             try
             {
+                if (trace != null) trace.Record(ScopeTraceSite.TriggerRun, generation, _segmented ? 1 : 0, 0);
                 if (_segmented)
                 {
                     // R106 (E1.5): sequence mode — one SegmentedCollector run.
@@ -7969,12 +7979,14 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else
                 {
-                    faulted = CollectTriggeredWindows(generation, producer);
+                    faulted = CollectTriggeredWindows(generation, producer, trace);
                 }
             }
             catch (Exception ex)
             {
                 faulted = true;
+                if (trace != null) trace.Record(ScopeTraceSite.TriggerLoopFault, generation, 0, 0);
+                Log.Error("Triggered acquisition worker failed gen=" + generation.ToString(CultureInfo.InvariantCulture), ex);
                 string message = ex.Message;
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
@@ -8340,7 +8352,7 @@ namespace Enf.OcsFFT.App.Views
             rawPost = (int)expandedPost;
         }
 
-        private bool CollectTriggeredWindows(int generation, ScopeTapProducer producer)
+        private bool CollectTriggeredWindows(int generation, ScopeTapProducer producer, Enf.OcsFFT.Core.Acquisition.ScopeDataTrace trace)
         {
             bool faulted = false;
             int builtArmRev = -1;
@@ -8519,6 +8531,7 @@ namespace Enf.OcsFFT.App.Views
                     long armStartTicks = probeNormalFit ? MonoClock.Ticks : 0L;
                     int rawPre, rawPost;
                     GetTriggerRawWindowSamples(_preSamples, _postSamples, capDecim, out rawPre, out rawPost);
+                    if (trace != null) trace.Record(ScopeTraceSite.TriggerConfig, triggerType, triggerChannel, capDecim);
                     RequireHealthyPlanarTriggerSources(_sources);
                     if (triggerType == 0 && advanced == null)
                     {
@@ -8528,6 +8541,7 @@ namespace Enf.OcsFFT.App.Views
                             out result))
                         {
                             Interlocked.Increment(ref _pathTriggerEdgeFallback);
+                            if (trace != null) trace.Record(ScopeTraceSite.TriggerFallbackPath, 0, rawPre, rawPost);
                             result = TriggeredAcquisition.CaptureMulti(
                                 _sources, triggerChannel, rawLevel, edge,
                                 rawPre, rawPost, 4096,
@@ -8544,6 +8558,7 @@ namespace Enf.OcsFFT.App.Views
                         {
                             // Handled includes an empty result after cancellation/re-arm.
                             Interlocked.Increment(ref _pathTriggerFastHandled);
+                            if (trace != null) trace.Record(ScopeTraceSite.TriggerFastPath, 0, rawPre, rawPost);
                         }
                     }
                     else
@@ -8560,8 +8575,10 @@ namespace Enf.OcsFFT.App.Views
                             probeNormalFit ? (Func<bool>)(delegate { return MonoClock.DueSince(armStartTicks, 900); }) : null,
                             out result, out advancedNativeCapture);
                         advancedPlanarCapture = planarHandled && result != null && result.Triggered;
+                        if (planarHandled && trace != null) trace.Record(ScopeTraceSite.TriggerFastPath, triggerType, rawPre, rawPost);
                         if (!planarHandled)
                         {
+                            if (trace != null) trace.Record(ScopeTraceSite.TriggerFallbackPath, triggerType, rawPre, rawPost);
                             result = TriggeredAcquisition.CaptureMultiAdvanced(
                                 _sources, triggerChannel, advanced,
                                 rawPre, rawPost, 4096,
@@ -8576,6 +8593,9 @@ namespace Enf.OcsFFT.App.Views
                                 true);
                         }
                     }
+                    if (trace != null) trace.Record(ScopeTraceSite.TriggerOutcome,
+                        result == null ? -1 : result.Triggered ? 1 : 0,
+                        result == null ? -1L : result.Examined, result == null ? -1L : result.TriggerAbsoluteIndex);
                     if (!_stopTriggered && generation == _triggerGeneration && armRev == Volatile.Read(ref _triggerArmRevision))
                         RequireHealthyPlanarTriggerSources(_sources);
                     if (ShouldProbeNormalFit(probeNormalFit, MonoClock.DueSince(armStartTicks, 900), result)
@@ -17373,11 +17393,13 @@ namespace Enf.OcsFFT.App.Views
             long seenFrames = -1;
             long lastKnobSeq = -1;
             bool loggedWorkerFault = false;
+            bool loggedProcessedPyramid = false;
             while (_running && myGen == Volatile.Read(ref _planarFrameGeneration))
             {
+                Enf.OcsFFT.Core.Acquisition.PlanarLiveSession session = null;
                 try
                 {
-                    var session = _runPlanarShadow;
+                    session = _runPlanarShadow;
                     if (session == null || !_runPlanarLive) break;
                     if (Interlocked.Read(ref _planarKnobSeq) == lastKnobSeq)
                         session.WaitForNewFrame(ref seenFrames, 16);
@@ -17553,12 +17575,30 @@ namespace Enf.OcsFFT.App.Views
                     }
                     if (!built)
                     {
-                        if (session.Trace != null) session.Trace.Record(ScopeTraceSite.DisplayBuildUnavailable,
-                            session.Store.FirstValidG, session.Store.PublishedG, myGen);
+                        if (session.Trace != null)
+                        {
+                            session.Trace.Record(ScopeTraceSite.DisplayBuildUnavailable,
+                                session.Store.FirstValidG, session.Store.PublishedG, myGen);
+                        }
                         continue;
                     }
-                    if (session.Trace != null) session.Trace.Record(ScopeTraceSite.DisplayBuilt,
-                        builder.FirstIndex, builder.EndIndexExclusive, builder.Count);
+                    if (!loggedProcessedPyramid && builder.LastBuildRoute == Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.BuildRoute.ProcessedPyramid)
+                    {
+                        loggedProcessedPyramid = true;
+                        Log.Warn("Planar display: processed-pyramid fallback uses raw extrema/means; it does not reconstruct all requested processing. gen="
+                            + myGen.ToString(CultureInfo.InvariantCulture) + " mode=" + modeNow.ToString()
+                            + " decim=" + decimNow.ToString(CultureInfo.InvariantCulture)
+                            + " sinc=" + sincNow.ToString(CultureInfo.InvariantCulture));
+                    }
+                    if (session.Trace != null)
+                    {
+                        session.Trace.Record(ScopeTraceSite.DisplayBuilt, builder.FirstIndex, builder.EndIndexExclusive, builder.Count);
+                        int route = (int)builder.LastBuildRoute;
+                        if (route >= 1 && route <= 5)
+                            session.Trace.Record((ScopeTraceSite)((int)ScopeTraceSite.BuildRawPoints + route - 1),
+                                builder.FirstIndex, builder.EndIndexExclusive, builder.Count);
+                        session.Trace.Record(ScopeTraceSite.DisplayConfig, (long)modeNow, decimNow, sincNow);
+                    }
                     var snapshot = builder.Snapshot;
                     if (snapshot.TimeAxis == null || !snapshot.TimeAxis.IsSeeded) continue;
                     if (Math.Abs(snapshot.SampleRateHz - rawExpectedRate) > Math.Max(1e-6, rawExpectedRate * 1e-6)) continue;
@@ -17607,6 +17647,9 @@ namespace Enf.OcsFFT.App.Views
                             slot.MathGap = evalMathGap;
                             hasMathEval = true;
                         }
+                        if (!hasMathEval && session.Trace != null)
+                            session.Trace.Record(ScopeTraceSite.DisplayMathUnavailable,
+                                (long)mathBuilder.Mode, mathBuiltOk ? 1 : 0, mathErr == null ? 0 : 1);
                     }
 
                     slot.Session = session;
@@ -17661,10 +17704,12 @@ namespace Enf.OcsFFT.App.Views
                 }
                 catch (Exception ex)
                 {
+                    if (session != null && session.Trace != null)
+                        session.Trace.Record(ScopeTraceSite.DisplayWorkerException, myGen, 0, 0);
                     if (!loggedWorkerFault)
                     {
                         loggedWorkerFault = true;
-                        Log.Warn("Planar frame worker fault: " + ex.Message);
+                        Log.Error("Planar frame worker fault gen=" + myGen.ToString(CultureInfo.InvariantCulture), ex);
                     }
                 }
             }
@@ -17862,24 +17907,26 @@ namespace Enf.OcsFFT.App.Views
                         double mathP = MathPositionOf();
                         if (slot.HasMath && slot.MathCount > 0 && mathVd > 0.0)
                         {
-                            ScopeChart.SetLineVisible(5, true);
-                            ScopeChart.TryApplyDirectPlanarAuxPointsOrBuckets(
+                            bool mathApplied = ScopeChart.TryApplyDirectPlanarAuxPointsOrBuckets(
                                 5, slot.MathMode, slot.MathCount, slot.MathX, slot.MathY,
                                 slot.MathMin, slot.MathMax, slot.MathHas, slot.MathGap,
                                 mathVd, mathP,
                                 slot.Left, slot.Right, slot.LiveEdgeSec, slot.OldestSec, slot.RetainedSpanSec);
+                            if (!mathApplied) ScopeChart.ClearLine(5);
                             _seriesRewriteCount++;
                         }
                         else
                         {
-                            ScopeChart.ClearDirectPlanarState(5);
+                            // Clear the rendered line as well as the planar
+                            // metadata: otherwise stale point Math remains visible.
+                            ScopeChart.ClearLine(5);
                             if (!string.IsNullOrEmpty(slot.MathError) && ConfigHint != null)
                                 ConfigHint.Text = "MATH: " + slot.MathError;
                         }
                     }
                     else
                     {
-                        ScopeChart.ClearDirectPlanarState(5);
+                        ScopeChart.ClearLine(5);
                     }
 
                     _planarDirectLastVisibleMask = visibleMask;

@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / SharedTimeAxis.cs
 // ---------------------------------------------------------------------
 // ONE time axis for every channel of one acquisition.
@@ -192,7 +192,56 @@ namespace Enf.OcsFFT.Core.Signals
                 || candidate >= 9223372036854775808.0) return false;
             double rounded = roundUp ? Math.Ceiling(candidate) : Math.Floor(candidate);
             if (rounded < (double)long.MinValue || rounded >= 9223372036854775808.0) return false;
-            index = (long)rounded;
+            long guess = (long)rounded;
+            // SecondsAt subtracts the first (nonnegative) anchor in Int64.
+            // Do not probe earlier indices where that subtraction would wrap.
+            long min = long.MinValue + _breaks[0].StartIndex;
+            if (guess < min) return false;
+            // Inverse division is rounded independently of the forward map.
+            // Correct against the actual forward values, including across rate
+            // breaks; a bounded fast path covers normal acquisition grids.
+            for (int step = 0; step < 8; step++)
+            {
+                double value = SecondsAt(guess);
+                if (roundUp)
+                {
+                    if (value < seconds) { if (guess == long.MaxValue) return false; guess++; continue; }
+                    if (guess > min && SecondsAt(guess - 1) >= seconds) { guess--; continue; }
+                }
+                else
+                {
+                    if (value > seconds) { if (guess == min) return false; guess--; continue; }
+                    if (guess < long.MaxValue && SecondsAt(guess + 1) <= seconds) { guess++; continue; }
+                }
+                index = guess;
+                return true;
+            }
+
+            // Plateaus at very large times can span many indices. Find the
+            // lower/upper bound rather than making an arbitrary correction cap
+            // or claiming that equal representable times identify one sample.
+            if (roundUp && SecondsAt(long.MaxValue) < seconds) return false;
+            if (!roundUp && SecondsAt(min) > seconds) return false;
+            ulong lo = unchecked((ulong)(min ^ long.MinValue));
+            ulong hi = ulong.MaxValue;
+            while (lo < hi)
+            {
+                ulong mid = lo + ((hi - lo) >> 1);
+                if (!roundUp && mid < hi) mid++; // upper-bound search
+                long probe = unchecked((long)mid) ^ long.MinValue;
+                double value = SecondsAt(probe);
+                if (roundUp)
+                {
+                    if (value >= seconds) hi = mid;
+                    else lo = mid + 1;
+                }
+                else
+                {
+                    if (value <= seconds) lo = mid;
+                    else hi = mid - 1;
+                }
+            }
+            index = unchecked((long)lo) ^ long.MinValue;
             return true;
         }
 

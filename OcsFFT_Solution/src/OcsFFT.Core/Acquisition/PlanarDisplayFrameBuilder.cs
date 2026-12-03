@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Enf.OcsFFT.Core.Signals;
 
@@ -15,6 +15,9 @@ namespace Enf.OcsFFT.Core.Acquisition
     public sealed class PlanarDisplayFrameBuilder
     {
         public enum FrameMode { Empty, Points, Envelope }
+        public enum BuildRoute { None, RawPoints, RawPyramid, ProcessedPoints, ProcessedBuckets, ProcessedPyramid }
+        /// <summary>Most recent successful route, reset on each build attempt.</summary>
+        public BuildRoute LastBuildRoute { get; private set; }
         /// <summary>Bounded retry count when concurrent page eviction races with
         /// a captured snapshot (G-e in the migration plan).</summary>
         public const int MaxSnapshotRetries = 3;
@@ -33,6 +36,7 @@ namespace Enf.OcsFFT.Core.Acquisition
         private readonly double[] _lineSkews;
         private readonly long[] _chFirst;
         private readonly int[] _chCounts;
+        private readonly bool[] _chAlreadyFolded;
         private readonly double[][] _pointTimes;
 
         // Reusable working buffers for TryBuildWithProcessing and TryEvaluateMath
@@ -106,6 +110,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             _lineSkews = new double[n];
             _chFirst = new long[n];
             _chCounts = new int[n];
+            _chAlreadyFolded = new bool[n];
             _pointTimes = new double[n][];
             for (int ch = 0; ch < n; ch++)
             {
@@ -145,6 +150,7 @@ namespace Enf.OcsFFT.Core.Acquisition
         public bool TryBuild(double leftSeconds, double rightSeconds,
             ChannelLinearMap[] displayMaps, double[] lineSkews, bool preferEnvelope)
         {
+            LastBuildRoute = BuildRoute.None;
             Mode = FrameMode.Empty; Count = 0; HasPerChannelPoints = false; Snapshot = default(PlanarStoreSnapshot);
             FirstIndex = EndIndexExclusive = 0;
             EffectiveSampleRateHz = 0.0;
@@ -238,7 +244,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                         BeforeRetainedRange = beforeRetained; AfterPublishedRange = afterPublished;
                         StoreFirstValidSeconds = storeFirstSec; StorePublishedLastSeconds = storeLastSec;
                         EffectiveSampleRateHz = snapshot.SampleRateHz;
-                        Count = count; Mode = FrameMode.Points; return true;
+                        Count = count; Mode = FrameMode.Points; LastBuildRoute = BuildRoute.RawPoints; return true;
                     }
                     if (preferEnvelope && length <= 3)
                     {
@@ -249,7 +255,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                         BeforeRetainedRange = beforeRetained; AfterPublishedRange = afterPublished;
                         StoreFirstValidSeconds = storeFirstSec; StorePublishedLastSeconds = storeLastSec;
                         EffectiveSampleRateHz = snapshot.SampleRateHz;
-                        Count = count; Mode = FrameMode.Points; return true;
+                        Count = count; Mode = FrameMode.Points; LastBuildRoute = BuildRoute.RawPoints; return true;
                     }
                 }
                 else
@@ -301,7 +307,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                         BeforeRetainedRange = beforeRetained; AfterPublishedRange = afterPublished;
                         StoreFirstValidSeconds = storeFirstSec; StorePublishedLastSeconds = storeLastSec;
                         EffectiveSampleRateHz = snapshot.SampleRateHz;
-                        Count = (int)maxChLen; Mode = FrameMode.Points; return true;
+                        Count = (int)maxChLen; Mode = FrameMode.Points; LastBuildRoute = BuildRoute.RawPoints; return true;
                     }
                     if (preferEnvelope && maxChLen <= 3)
                     {
@@ -312,7 +318,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                         BeforeRetainedRange = beforeRetained; AfterPublishedRange = afterPublished;
                         StoreFirstValidSeconds = storeFirstSec; StorePublishedLastSeconds = storeLastSec;
                         EffectiveSampleRateHz = snapshot.SampleRateHz;
-                        Count = (int)maxChLen; Mode = FrameMode.Points; return true;
+                        Count = (int)maxChLen; Mode = FrameMode.Points; LastBuildRoute = BuildRoute.RawPoints; return true;
                     }
                     first = minChFirst;
                     after = maxChAfter;
@@ -331,7 +337,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                 BeforeRetainedRange = beforeRetained; AfterPublishedRange = afterPublished;
                 StoreFirstValidSeconds = storeFirstSec; StorePublishedLastSeconds = storeLastSec;
                 EffectiveSampleRateHz = snapshot.SampleRateHz;
-                Count = bucketCount; Mode = FrameMode.Envelope; return true;
+                Count = bucketCount; Mode = FrameMode.Envelope; LastBuildRoute = BuildRoute.RawPyramid; return true;
             }
             return false;
         }
@@ -360,6 +366,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             if (!anyBw && d == 1 && sf == 1 && acquireMode == AcquireMode.Sample)
                 return TryBuild(leftSeconds, rightSeconds, displayMaps, lineSkews, false);
 
+            LastBuildRoute = BuildRoute.None;
             Mode = FrameMode.Empty; Count = 0; HasPerChannelPoints = false; Snapshot = default(PlanarStoreSnapshot);
             FirstIndex = EndIndexExclusive = 0;
             EffectiveSampleRateHz = 0.0;
@@ -496,6 +503,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                     bool okAll = true;
                     bool evicted = false;
                     int maxFinalCount = 0;
+                    bool anyFolded = false;
+                    Array.Clear(_chAlreadyFolded, 0, nCh);
 
                     for (int ch = 0; ch < nCh; ch++)
                     {
@@ -599,19 +608,22 @@ namespace Enf.OcsFFT.Core.Acquisition
                         {
                             // Output density exceeds _maxPoints (e.g. Sinc x8 on ~1k points): fold into buckets.
                             FoldMemorySeriesToBuckets(ch, finalT, finalY, finalLen, leftSeconds, rightSeconds, _maxBuckets);
-                            maxFinalCount = -1; // Signal bucket fallback
+                            _chCounts[ch] = 0; // no points were written to the bounded point arrays
+                            _chAlreadyFolded[ch] = true;
+                            anyFolded = true;
                         }
                     }
 
                     if (evicted) continue;
                     if (!okAll) return false;
 
-                    if (maxFinalCount < 0)
+                    if (anyFolded)
                     {
-                        // Bucket path already folded each channel into _x/_min/_max/_has/_gap when finalLen > _maxPoints.
-                        // Re-fold any short channel that wrote _values so all planes share Envelope mode cleanly.
+                        // Preserve dense planes already folded from the larger temporary arrays;
+                        // only fold short planes whose bounded point arrays were actually filled.
                         for (int ch = 0; ch < nCh; ch++)
                         {
+                            if (_chAlreadyFolded[ch]) continue;
                             if (_chCounts[ch] > 0)
                                 FoldMemorySeriesToBuckets(ch, _pointTimes[ch], _values[ch], _chCounts[ch], leftSeconds, rightSeconds, _maxBuckets);
                             else
@@ -625,7 +637,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                         BeforeRetainedRange = beforeRetained; AfterPublishedRange = afterPublished;
                         StoreFirstValidSeconds = storeFirstSec; StorePublishedLastSeconds = storeLastSec;
                         EffectiveSampleRateHz = effRateHz;
-                        Count = _maxBuckets; Mode = FrameMode.Envelope; return true;
+                        Count = _maxBuckets; Mode = FrameMode.Envelope; LastBuildRoute = BuildRoute.ProcessedBuckets; return true;
                     }
 
                     if (maxFinalCount == 0)
@@ -664,7 +676,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                     BeforeRetainedRange = beforeRetained; AfterPublishedRange = afterPublished;
                     StoreFirstValidSeconds = storeFirstSec; StorePublishedLastSeconds = storeLastSec;
                     EffectiveSampleRateHz = effRateHz;
-                    Mode = FrameMode.Points;
+                    Mode = FrameMode.Points; LastBuildRoute = BuildRoute.ProcessedPoints;
                     return true;
                 }
 
@@ -682,7 +694,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                 BeforeRetainedRange = beforeRetained; AfterPublishedRange = afterPublished;
                 StoreFirstValidSeconds = storeFirstSec; StorePublishedLastSeconds = storeLastSec;
                 EffectiveSampleRateHz = effRateHz;
-                Count = bucketCount; Mode = FrameMode.Envelope; return true;
+                Count = bucketCount; Mode = FrameMode.Envelope; LastBuildRoute = BuildRoute.ProcessedPyramid; return true;
             }
             return false;
         }
@@ -717,16 +729,24 @@ namespace Enf.OcsFFT.Core.Acquisition
                     double[] baseX = !HasPerChannelPoints ? _times : _pointTimes[0];
                     if (HasPerChannelPoints)
                     {
-                        len = int.MaxValue;
+                        // Equal positions in independently skewed/trimmed
+                        // arrays are not necessarily simultaneous. Never join
+                        // stale or differently positioned values by array index.
+                        int basePlane = -1;
                         for (int p = 0; p < nCh; p++)
                         {
-                            if (_chCounts[p] > 0 && _chCounts[p] < len)
+                            if (scopeChannelsByPlane[p] < 0) continue;
+                            if (_chCounts[p] <= 0) { error = "Math unavailable: a channel has no aligned points."; return false; }
+                            if (basePlane < 0) { basePlane = p; len = _chCounts[p]; baseX = _pointTimes[p]; }
+                            else
                             {
-                                len = _chCounts[p];
-                                baseX = _pointTimes[p];
+                                if (_chCounts[p] != len) { error = "Math unavailable: channel point counts differ."; return false; }
+                                for (int i = 0; i < len; i++)
+                                    if (_pointTimes[p][i] != baseX[i])
+                                    { error = "Math unavailable: channel timestamps are not synchronized."; return false; }
                             }
                         }
-                        if (len == int.MaxValue || len <= 0) return false;
+                        if (basePlane < 0) { error = "no source channels"; return false; }
                     }
 
                     EnsureMathBuffers(len, len);
@@ -804,85 +824,14 @@ namespace Enf.OcsFFT.Core.Acquisition
                 }
                 else if (Mode == FrameMode.Envelope)
                 {
-                    int bCount = Count;
-                    EnsureMathBuffers(bCount, bCount);
-                    Array.Copy(_x[0], 0, _mathX, 0, bCount);
-                    Array.Clear(_mathHas, 0, bCount);
-                    Array.Clear(_mathGap, 0, bCount);
-
-                    int idx = 0;
-                    while (idx < bCount)
-                    {
-                        bool allHave = true;
-                        bool anyGap = false;
-                        for (int p = 0; p < nCh; p++)
-                        {
-                            if (_gap[p][idx]) anyGap = true;
-                            if (!_has[p][idx]) allHave = false;
-                        }
-                        if (!allHave || anyGap)
-                        {
-                            _mathGap[idx] = anyGap;
-                            idx++;
-                            continue;
-                        }
-                        int end = idx + 1;
-                        while (end < bCount)
-                        {
-                            bool okAtEnd = true;
-                            for (int p = 0; p < nCh; p++)
-                                if (_gap[p][end] || !_has[p][end]) { okAtEnd = false; break; }
-                            if (!okAtEnd) break;
-                            end++;
-                        }
-                        int segLen = end - idx;
-                        var dictMin = new Dictionary<string, double[]>(nCh, StringComparer.Ordinal);
-                        var dictMax = new Dictionary<string, double[]>(nCh, StringComparer.Ordinal);
-                        for (int p = 0; p < nCh; p++)
-                        {
-                            int sc = scopeChannelsByPlane[p];
-                            if (sc < 0) continue;
-                            var sMin = new double[segLen];
-                            var sMax = new double[segLen];
-                            Array.Copy(_min[p], idx, sMin, 0, segLen);
-                            Array.Copy(_max[p], idx, sMax, 0, segLen);
-                            string key = "CH" + (sc + 1);
-                            dictMin[key] = sMin;
-                            dictMax[key] = sMax;
-                        }
-                        if (dictMin.Count == 0) { error = "no source channels"; return false; }
-
-                        double[] resMin = MathEngine.Evaluate(formula, dictMin, evalRate);
-                        double[] resMax = MathEngine.Evaluate(formula, dictMax, evalRate);
-                        int evalLen = Math.Min(segLen, Math.Min(resMin.Length, resMax.Length));
-                        for (int k = 0; k < evalLen; k++)
-                        {
-                            double a = resMin[k];
-                            double b = resMax[k];
-                            if (double.IsNaN(a) || double.IsInfinity(a) || double.IsNaN(b) || double.IsInfinity(b))
-                            {
-                                _mathGap[idx + k] = true;
-                                _mathHas[idx + k] = false;
-                            }
-                            else
-                            {
-                                _mathMin[idx + k] = Math.Min(a, b);
-                                _mathMax[idx + k] = Math.Max(a, b);
-                                _mathHas[idx + k] = true;
-                                _mathGap[idx + k] = false;
-                            }
-                        }
-                        idx = end;
-                    }
-
-                    mathMode = FrameMode.Envelope;
-                    mathCount = bCount;
-                    mathX = _mathX;
-                    mathMin = _mathMin;
-                    mathMax = _mathMax;
-                    mathHas = _mathHas;
-                    mathGap = _mathGap;
-                    return true;
+                    // Per-channel extrema discard simultaneity. Evaluating all
+                    // minima and all maxima is not interval arithmetic and can
+                    // erase a real differential signal (CH1=-CH2). Never draw
+                    // these numbers as if they were a waveform. A future exact
+                    // implementation must evaluate synchronized samples BEFORE
+                    // reduction, respecting filtering, gaps and retention.
+                    error = "Math unavailable: envelope buckets do not preserve synchronized samples; zoom in for point mode.";
+                    return false;
                 }
             }
             catch (Exception ex)

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Threading;
 using System.Globalization;   // GPT-F14: the provenance summary's numbers are culture-stable
 using Enf.OcsFFT.Core.Units;  // LX-01: live channel physical quantity / unit
@@ -555,7 +555,10 @@ namespace Enf.OcsFFT.Core.Signals
             lock (_frontEndConfigGate)
             {
                 probe = _probe; scale = _scale; offset = _offset;
-                invert = _invert; coupling = _coupling; bwLimit = _bwLimit;
+                invert = _invert; coupling = _coupling;
+                // Match the published front-end policy and the planar path:
+                // the 20 MHz pole is inactive below Nyquist and on GND.
+                bwLimit = IsEffectiveBwLimitLocked() && coupling != ChannelCoupling.GND;
                 hpfA = _hpfA; lpfA = _lpfA;
             }
             // Fast path for the common unfiltered DC front end. The
