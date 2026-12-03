@@ -13202,6 +13202,8 @@ namespace Enf.OcsFFT.App.Views
                                     + " holesFilled=" + enfBoard.RecoveredUdpDatagrams.ToString(CultureInfo.InvariantCulture)
                                     + " (may include late originals) failures=" + enfBoard.ReplayFailures.ToString(CultureInfo.InvariantCulture)
                                     + " pendingHigh=" + enfBoard.ReplayPendingHighWater.ToString(CultureInfo.InvariantCulture)
+                                    + " spanHigh=" + enfBoard.ReplaySpanHighWater.ToString(CultureInfo.InvariantCulture)
+                                    + " hostWindow=" + Enf.OcsFFT.Transport.EnfDevice.ReplayHostWindowDatagrams.ToString(CultureInfo.InvariantCulture)
                                     + " failureDetail=" + enfBoard.ReplayFailureDetail
                                     + " boardCapacityStop=" + (boardEos == null ? "unknown-no-eos" : capacityStopped.ToString()));
                                 if (enfAxisWithheldFrames > 0)

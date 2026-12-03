@@ -1271,6 +1271,102 @@ namespace Enf.OcsFFT.Transport
                     dev.Stop();
                 }
             }
+            // Firmware cache depth and host hold depth are independent: a
+            // missing original/replay already in flight may arrive after more
+            // than 4096 newer packets. At the host's exact cap, a duplicate
+            // must not consume another slot or falsely abandon the run.
+            var lateBoard = new FakeEnfBoard { DropReplay = true };
+            using (var entered = new ManualResetEvent(false))
+            using (var release = new ManualResetEvent(false))
+            using (var dev = new EnfDevice(lateBoard, lateBoard.Source, null))
+            {
+                dev.Open();
+                var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 16 };
+                req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                dev.Configure(req, EnfProtocol.TmRaw, 1);
+                int frames = 0, wrongOrder = 0;
+                dev.PlanarDataAvailable += delegate(object sender, PlanarFrameEventArgs e)
+                {
+                    if (e.Group.FirstSampleIndex != frames) wrongOrder++;
+                    frames++;
+                };
+                dev.Start();
+                lateBoard.BeforeReplayGet = delegate { entered.Set(); release.WaitOne(30000); };
+                Func<uint, byte[]> packet = delegate(uint seq)
+                {
+                    return EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, 1, seq),
+                        EnfTestBytes.U32(1000000u + seq), new byte[4],
+                        EnfProtocol.Chunk(0, I16Data((short)(seq % 30000))));
+                };
+                bool ready = false, held = false, delivered = false;
+                try
+                {
+                    lateBoard.Source.Raise(packet(0));
+                    lateBoard.Source.Raise(packet(2));
+                    ready = entered.WaitOne(5000);
+                    if (ready)
+                    {
+                        uint last = (uint)EnfDevice.ReplayHostWindowDatagrams + 1u;
+                        for (uint seq = 3; seq <= last; seq++) lateBoard.Source.Raise(packet(seq));
+                        lateBoard.Source.Raise(packet(last)); // duplicate at the full bounded map
+                        held = EnfDevice.ReplayHostWindowDatagrams == 8192 && dev.ReplayFailures == 0
+                            && dev.ReplayPendingHighWater == EnfDevice.ReplayHostWindowDatagrams
+                            && dev.ReplaySpanHighWater == 8192;
+                        lateBoard.Source.Raise(packet(1)); // late original, still byte-exact
+                        delivered = dev.ReplayFailures == 0 && dev.DseqGaps == 0 && wrongOrder == 0
+                            && frames == EnfDevice.ReplayHostWindowDatagrams + 2;
+                    }
+                }
+                finally { release.Set(); }
+                SelfTestHost.Check(ready && held && delivered,
+                    "UDP replay holds a full bounded host window including a duplicate until a late original fills the hole",
+                    "ready=" + ready + " held=" + held + " delivered=" + delivered + " frames=" + frames
+                    + " wrongOrder=" + wrongOrder + " high=" + dev.ReplayPendingHighWater
+                    + " failures=" + dev.ReplayFailures + " detail=" + dev.ReplayFailureDetail);
+                dev.Stop();
+            }
+            // Exceeding the new bound must still fail honestly; the extra
+            // host cushion must never manufacture or hide an evicted hole.
+            var limitBoard = new FakeEnfBoard { DropReplay = true };
+            using (var entered = new ManualResetEvent(false))
+            using (var release = new ManualResetEvent(false))
+            using (var dev = new EnfDevice(limitBoard, limitBoard.Source, null))
+            {
+                dev.Open();
+                var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 16 };
+                req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                dev.Configure(req, EnfProtocol.TmRaw, 1);
+                dev.PlanarDataAvailable += delegate { };
+                dev.Start();
+                limitBoard.BeforeReplayGet = delegate { entered.Set(); release.WaitOne(30000); };
+                Func<uint, byte[]> packet = delegate(uint seq)
+                {
+                    return EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, 1, seq),
+                        EnfTestBytes.U32(1000000u + seq), new byte[4],
+                        EnfProtocol.Chunk(0, I16Data((short)(seq % 30000))));
+                };
+                bool ready = false, visibleFailure = false;
+                try
+                {
+                    limitBoard.Source.Raise(packet(0));
+                    limitBoard.Source.Raise(packet(2));
+                    ready = entered.WaitOne(5000);
+                    if (ready)
+                    {
+                        limitBoard.Source.Raise(packet((uint)EnfDevice.ReplayHostWindowDatagrams + 2u));
+                        visibleFailure = dev.ReplayFailures == 1 && dev.WireAxisEstimated && dev.DseqGaps > 0
+                            && dev.ReplaySpanHighWater == 8193
+                            && dev.ReplayFailureDetail.Contains("ahead=8193")
+                            && dev.ReplayFailureDetail.Contains("hostWindow=8192");
+                    }
+                }
+                finally { release.Set(); }
+                SelfTestHost.Check(ready && visibleFailure,
+                    "UDP replay exceeding the host window exposes the gap and marks the axis estimated",
+                    "ready=" + ready + " visibleFailure=" + visibleFailure + " failures=" + dev.ReplayFailures
+                    + " gaps=" + dev.DseqGaps + " detail=" + dev.ReplayFailureDetail);
+                dev.Stop();
+            }
             // An old firmware's explicit refusal is a best-effort fallback;
             // archive/Required remain fail-closed before START.
             var planarOld = new FakeEnfBoard { ReplaySupported = false };
@@ -1432,7 +1528,7 @@ namespace Enf.OcsFFT.Transport
                 dev.Configure(req, EnfProtocol.TmRaw, 1);
                 dev.Start();
                 SelfTestHost.Check(dev.ReplayFailures == 0 && dev.ReplayPendingHighWater == 0
-                    && dev.ReplayFailureDetail == "none",
+                    && dev.ReplaySpanHighWater == 0 && dev.ReplayFailureDetail == "none",
                     "RAW replay diagnostic evidence resets on the next START");
                 dev.Stop();
             }
@@ -3745,6 +3841,7 @@ namespace Enf.OcsFFT.Transport
         public int AcqStopDrainReplies; // frozen tail: retry with fresh command sequence
         public bool ReplaySupported = true;
         public bool DropReplay;
+        public Action BeforeReplayGet; // deterministic in-flight command/reordering tests
         private bool _replayEnabled;
         private readonly Dictionary<uint, byte[]> _replayPackets = new Dictionary<uint, byte[]>();
         public Action AfterStopAck; // optional archive-tail ordering witness
@@ -4060,6 +4157,7 @@ namespace Enf.OcsFFT.Transport
                     break;
                 case EnfProtocol.CmdReplayGet:
                 {
+                    if (BeforeReplayGet != null) BeforeReplayGet();
                     byte[] cached;
                     uint dseq = payload.Length == 5 ? EnfProtocol.ReadU32(payload, 1) : 0u;
                     if (!_replayEnabled || payload.Length != 5 || payload[0] != 1

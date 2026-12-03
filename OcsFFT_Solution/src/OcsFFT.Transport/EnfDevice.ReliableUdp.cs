@@ -56,10 +56,13 @@ namespace Enf.OcsFFT.Transport
         private uint _lastOrderedFeedDseq;
         private int _repairGeneration;
         private int _repairRequests, _repairedPackets, _repairFailures, _repairPendingHighWater;
+        private uint _repairSpanHighWater;
         private string _repairFailureDetail = "none";
         public int ReplayRequests { get { lock (_repairGate) return _repairRequests; } }
         /// <summary>Largest held datagram count observed in this run.</summary>
         public int ReplayPendingHighWater { get { lock (_repairGate) return _repairPendingHighWater; } }
+        /// <summary>Maximum forward dseq distance observed before recovery or abandonment.</summary>
+        public uint ReplaySpanHighWater { get { lock (_repairGate) return _repairSpanHighWater; } }
         /// <summary>First recovery failure and its last observed command outcome;
         /// an ORDER response does not distinguish expiry from other board state.</summary>
         public string ReplayFailureDetail { get { lock (_repairGate) return _repairFailureDetail; } }
@@ -68,7 +71,12 @@ namespace Enf.OcsFFT.Transport
         /// this is not proof that every filled position was retransmitted.</summary>
         public int RecoveredUdpDatagrams { get { lock (_repairGate) return _repairedPackets; } }
         public int ReplayFailures { get { lock (_repairGate) return _repairFailures; } }
-        private const int RepairWindow = 4096; // matches firmware retention slots
+        // Host holding capacity and firmware retention are different limits.
+        // Keep a bounded extra cushion for a replay/late original already in
+        // flight while newer packets are queued. This does NOT extend the
+        // board's 4096-slot cache or make an evicted packet recoverable.
+        public const int ReplayHostWindowDatagrams = 8192;
+        private const int RepairWindow = ReplayHostWindowDatagrams;
 
         private void StartOrderedRecovery(bool enabled, byte sid)
         {
@@ -76,6 +84,7 @@ namespace Enf.OcsFFT.Transport
             {
                 _repairPending.Clear();
                 _repairRequests = _repairedPackets = _repairFailures = _repairPendingHighWater = 0;
+                _repairSpanHighWater = 0;
                 _repairFailureDetail = "none";
                 _repairGeneration++;
                 _repairSid = sid;
@@ -183,6 +192,8 @@ namespace Enf.OcsFFT.Transport
                 return; // ordinary acquisition pays no reorder lock/copy
             }
             bool exhausted = false;
+            int exhaustedGeneration = 0;
+            uint exhaustedNext = 0, exhaustedAhead = 0;
             lock (_repairGate)
             {
                 if (!_repairActive || sid != _repairSid)
@@ -191,25 +202,32 @@ namespace Enf.OcsFFT.Transport
                     return;
                 }
                 uint ahead = dseq - _repairNext; // serial arithmetic, wraps at u32
+                if (ahead < 0x80000000u && ahead > _repairSpanHighWater)
+                    _repairSpanHighWater = ahead;
                 if (ahead == 0)
                 {
                     CommitOrderedLocked(packet, length, alreadyCounted, sid, dseq, synchronousOutput);
                     return;
                 }
-                if (ahead < 0x80000000u && ahead <= RepairWindow
-                    && _repairPending.Count < RepairWindow)
+                if (ahead < 0x80000000u && ahead <= RepairWindow)
                 {
-                    if (!alreadyCounted) CountHeldArrival(packet);
-                    if (!_repairPending.ContainsKey(dseq))
+                    bool duplicate = _repairPending.ContainsKey(dseq);
+                    // A duplicate consumes no extra holding capacity. In
+                    // particular, it must not abort recovery at a full map.
+                    if (duplicate || _repairPending.Count < RepairWindow)
                     {
-                        var bytes = new byte[length];
-                        Buffer.BlockCopy(packet, 0, bytes, 0, length);
-                        _repairPending.Add(dseq, new HeldUdp { Bytes = bytes, Counted = true });
-                        if (_repairPending.Count > _repairPendingHighWater)
-                            _repairPendingHighWater = _repairPending.Count;
+                        if (!alreadyCounted) CountHeldArrival(packet);
+                        if (!duplicate)
+                        {
+                            var bytes = new byte[length];
+                            Buffer.BlockCopy(packet, 0, bytes, 0, length);
+                            _repairPending.Add(dseq, new HeldUdp { Bytes = bytes, Counted = true });
+                            if (_repairPending.Count > _repairPendingHighWater)
+                                _repairPendingHighWater = _repairPending.Count;
+                        }
+                        RequestRepairLocked();
+                        return;
                     }
-                    RequestRepairLocked();
-                    return;
                 }
                 if (ahead >= 0x80000000u)
                 {
@@ -219,8 +237,13 @@ namespace Enf.OcsFFT.Transport
                     return;
                 }
                 exhausted = true;
+                exhaustedGeneration = _repairGeneration;
+                exhaustedNext = _repairNext;
+                exhaustedAhead = ahead;
             }
-            if (exhausted) AbandonRecovery(sid, _repairGeneration, "RAW UDP reorder window exceeded before a missing datagram could be replayed");
+            if (exhausted) AbandonRecovery(sid, exhaustedGeneration,
+                "RAW UDP host reorder window exceeded: received=" + dseq + " expected=" + exhaustedNext
+                + " ahead=" + exhaustedAhead + " hostWindow=" + RepairWindow);
             OnDatagramCore(packet, length, alreadyCounted, synchronousOutput);
         }
 
@@ -348,7 +371,8 @@ namespace Enf.OcsFFT.Transport
                     lock (_gate) { _wireAxisEstimated = true; }
                     _repairFailures++;
                     failureDetail = reason + " pending=" + _repairPending.Count
-                        + " pendingHigh=" + _repairPendingHighWater + " next=" + _repairNext;
+                        + " pendingHigh=" + _repairPendingHighWater + " spanHigh=" + _repairSpanHighWater
+                        + " next=" + _repairNext;
                     _repairFailureDetail = failureDetail;
                 }
                 _repairActive = false;
