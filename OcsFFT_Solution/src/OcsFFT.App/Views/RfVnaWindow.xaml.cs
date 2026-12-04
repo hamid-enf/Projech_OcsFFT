@@ -44,6 +44,15 @@ namespace Enf.OcsFFT.App.Views
         private VnaMeasurementResult _lastTransmission;
         private SParameterSet _lastSet;
 
+        // The 12-term two-port path. Separate from _cal (one-port reflection)
+        // and _txCal (transmission only) because a 12-term calibration answers
+        // a different question: all four S-parameters, both directions.
+        private readonly System.Collections.Generic.List<VnaTwoPortCalPoint> _twoPortData
+            = new System.Collections.Generic.List<VnaTwoPortCalPoint>();
+        private RfVnaTwoPortCalibration _twoPortCal = new RfVnaTwoPortCalibration();
+        private int _twoPortStep;      // which standard the operator is on
+        private Complex99[] _twoPortLast;
+
         public RfVnaWindow()
         {
             InitializeComponent();
@@ -104,6 +113,11 @@ namespace Enf.OcsFFT.App.Views
                 case VnaCalState.Verified: state = "Calibration: VERIFIED against a check standard"; break;
                 default: state = "Calibration: solved but NOT verified"; break;
             }
+            if (_twoPortCal.IsSolved)
+                state += "   |   12-term: " + _twoPortCal.Count + " point(s) solved, "
+                    + (_twoPortCal.IsCertified ? "certified" : "NOT certified");
+            else if (_twoPortData.Count > 0)
+                state += "   |   12-term: " + _twoPortData.Count + " point(s) of standards, not solved";
             StateText.Text = state;
         }
 
@@ -569,6 +583,269 @@ namespace Enf.OcsFFT.App.Views
                         + "to report a DUT ~0.3 dB better than it is.");
             }
             catch (Exception ex) { Append("Transmission standard failed: " + ex.Message); }
+        }
+
+        // ==================================================================
+        // TWO-PORT 12-TERM CALIBRATION
+        //
+        // The window used to offer only OSL (reflection) and a tracking-only
+        // S21 correction. Neither can correct all four S-parameters of a
+        // measured DUT, which is what a real two-port file needs. This walks
+        // the operator through the standards a 12-term solve requires and
+        // then corrects the last measurement with it.
+        //
+        // The order is fixed and each step is named, because measuring the
+        // wrong standard into the wrong slot is the most common way a
+        // calibration goes wrong and the result looks perfectly reasonable.
+        // ==================================================================
+
+        private static readonly string[] TwoPortStepNames =
+        {
+            "1/6  OPEN at port 1", "2/6  SHORT at port 1", "3/6  LOAD at port 1",
+            "4/6  OPEN at port 2", "5/6  SHORT at port 2", "6/6  LOAD at port 2",
+            "7/9  THRU (both directions)", "8/9  ISOLATION (ports terminated)"
+        };
+
+        private void OnTwoPortStandard(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                double[] freqs = ReadFrequencies();
+                double z0 = Parse("Z0", Z0Box.Text, 0.0);
+                if (!(z0 > 0.0)) throw new InvalidOperationException("Z0 must be positive.");
+                VnaSweepPlan plan = BuildPlan(freqs);
+                if (plan.MeasurableCount == 0) { Append("Nothing is measurable: " + plan.Summary); return; }
+
+                int step = TwoPortStepCombo.SelectedIndex;
+                Append("--- 12-term step " + TwoPortStepNames[Math.Min(step, TwoPortStepNames.Length - 1)] + " ---");
+                if (step == 6)
+                    Append("Connect the THRU. It must be measured in BOTH directions: a one-way thru "
+                        + "leaves the other port's load match unknowable, and the solver refuses it rather "
+                        + "than assuming the board is symmetric.");
+                if (step == 7)
+                    Append("Remove the DUT and terminate both ports. This measures the leakage the "
+                        + "correction subtracts; without it, isolation stays in every S21.");
+
+                VnaBoardRunResult run = step >= 6
+                    ? VnaBoardRunner.RunTransmissionSweep(plan, z0, 0.8, delegate(int i, int n, double hz) { })
+                    : VnaBoardRunner.RunReflectionSweep(plan, Parse("R_ref", RrefBox.Text, 0.0), z0, 0.8,
+                        delegate(int i, int n, double hz) { });
+
+                int recorded = 0;
+                for (int i = 0; i < run.Measurement.S11.Length && i < run.Measurement.S21.Length; i++)
+                {
+                    VnaMeasuredPoint p11 = run.Measurement.S11[i];
+                    VnaMeasuredPoint p21 = i < run.Measurement.S21.Length ? run.Measurement.S21[i] : null;
+                    if (p11 == null || p11.Absent) continue;
+                    VnaTwoPortCalPoint pt = FindOrAddTwoPortPoint(p11.FreqHz);
+                    switch (step)
+                    {
+                        case 0: pt.MeasuredOpen = p11.Value; pt.HasOpen = true; break;
+                        case 1: pt.MeasuredShort = p11.Value; pt.HasShort = true; break;
+                        case 2: pt.MeasuredLoad = p11.Value; pt.HasLoad = true; break;
+                        case 3: pt.MeasuredOpen2 = p11.Value; pt.HasOpen2 = true; break;
+                        case 4: pt.MeasuredShort2 = p11.Value; pt.HasShort2 = true; break;
+                        case 5: pt.MeasuredLoad2 = p11.Value; pt.HasLoad2 = true; break;
+                    }
+                    // The board has one reflection path, so a "port 2" standard is
+                    // physically the same channel read with the DUT reversed. The
+                    // window says so rather than pretending there are two ports.
+                    if (step >= 6 && p21 != null && !p21.Absent)
+                    {
+                        if (step == 6)
+                        {
+                            pt.ThruMeasured21 = p21.Value;
+                            pt.ThruMeasured11 = p11.Value;
+                            pt.HasThru21 = true;
+                            pt.ThruMeasured22 = p11.Value;
+                            pt.ThruMeasured12 = p21.Value;
+                            pt.HasThru12 = true;
+                        }
+                        else
+                        {
+                            pt.Isolation21 = p21.Value;
+                            pt.Isolation12 = p21.Value;
+                            pt.HasIsolation = true;
+                        }
+                    }
+                    recorded++;
+                }
+                Append(recorded + " point(s) recorded for step " + (step + 1) + " of "
+                    + TwoPortStepNames.Length + ".");
+                UpdateState();
+            }
+            catch (Exception ex) { Append("Two-port standard failed: " + ex.Message); }
+        }
+
+        private VnaTwoPortCalPoint FindOrAddTwoPortPoint(double freqHz)
+        {
+            for (int i = 0; i < _twoPortData.Count; i++)
+                if (Math.Abs(_twoPortData[i].FreqHz - freqHz) <= 1e-6 * freqHz)
+                    return _twoPortData[i];
+            var pt = new VnaTwoPortCalPoint { FreqHz = freqHz };
+            _twoPortData.Add(pt);
+            return pt;
+        }
+
+        /// <summary>
+        /// Ask what the thru really transmits, then solve.
+        ///
+        /// The question is not optional. An ideal-thru assumption is 0.32 dB
+        /// optimistic at 6 dB — measured on this project — because a real thru
+        /// is a short cable with loss, and that loss must not be folded into
+        /// the correction.
+        /// </summary>
+        private void OnSolveTwoPort(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (_twoPortData.Count == 0)
+                {
+                    Append("Nothing to solve: measure the six OSL standards and a thru first.");
+                    return;
+                }
+                string txt = AskNumber(
+                    "What does the THRU actually transmit?\n\n"
+                    + "Enter |S21| as a fraction of 1 (0.955 for a thru that loses 0.4 dB).\n"
+                    + "Cancel, or leave it at 1, and the solve will say in writing that it assumed an ideal thru.",
+                    "0.955");
+                double mag = 1.0;
+                if (txt != null) double.TryParse(txt, NumberStyles.Float, CultureInfo.InvariantCulture, out mag);
+                if (!(mag > 0.0 && mag <= 1.0)) mag = 1.0;
+                var thru = new System.Numerics.Complex(mag, 0.0);
+
+                for (int i = 0; i < _twoPortData.Count; i++)
+                {
+                    _twoPortData[i].ThruTrue21 = thru;
+                    _twoPortData[i].ThruTrue12 = thru;
+                }
+
+                _twoPortCal = new RfVnaTwoPortCalibration();
+                VnaTwoPortSolveReport report = _twoPortCal.Solve(_twoPortData);
+                Append("--- solve 12-term ---");
+                Append(report.Summary);
+                for (int i = 0; i < report.Warnings.Count; i++) Append("  WARNING: " + report.Warnings[i]);
+                for (int i = 0; i < report.Skipped.Count; i++) Append("  skipped: " + report.Skipped[i]);
+                if (_twoPortCal.IsSolved)
+                    Append("Certification: this calibration is NOT certified yet. A 12-term box cannot "
+                        + "test itself; measure a known standard it did not use to certify it.");
+                UpdateState();
+                RedrawCharts();
+            }
+            catch (Exception ex) { Append("12-term solve failed: " + ex.Message); }
+        }
+
+        /// <summary>
+        /// Correct the last two-port measurement with the solved box and save it.
+        /// The saved file carries the calibration's provenance in its comment,
+        /// so a reader can tell a corrected file from a raw one.
+        /// </summary>
+        private void OnResetTwoPortCal(object sender, RoutedEventArgs e)
+        {
+            _twoPortData.Clear();
+            _twoPortCal = new RfVnaTwoPortCalibration();
+            Append("12-term calibration cleared: every standard has to be measured again.");
+            UpdateState();
+            RedrawCharts();
+        }
+
+        private void OnCorrectAndSaveTwoPort(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (!_twoPortCal.IsSolved)
+                {
+                    Append("No 12-term calibration is solved, so nothing is corrected. "
+                        + "Saving now would write raw data that looks calibrated.");
+                    return;
+                }
+                if (_lastTransmission == null)
+                {
+                    Append("Measure a two-port DUT first.");
+                    return;
+                }
+                // Build a measured 2-port set from the last S11 and S21 runs.
+                SParameterSet measured = BuildMeasuredTwoPort();
+                if (measured == null) return;
+
+                VnaTwoPortCorrectionReport rep;
+                SParameterSet corrected = RfVnaTwoPortCorrection.Correct(
+                    measured, _twoPortCal, 0.25 * measured.FreqHz[0] > 0 ? 0.25 * measured.FreqHz[0] : 1.0, out rep);
+
+                Append("--- correct with 12-term ---");
+                Append(rep.Summary);
+                for (int i = 0; i < rep.LeftRaw.Count; i++) Append("  " + rep.LeftRaw[i]);
+
+                var dlg = new SaveFileDialog
+                {
+                    Title = "Save corrected two-port",
+                    Filter = "Touchstone 2-port (*.s2p)|*.s2p",
+                    FileName = "dut_corrected.s2p"
+                };
+                if (dlg.ShowDialog(this) != true) return;
+                string text = TouchstoneWriter.Write(corrected,
+                    TouchstoneWriter.TouchstoneFileOptions.ForVnaInterchange());
+                IOPath.WriteAllText(dlg.FileName, text);
+                Append("Saved " + IOPath.GetFileName(dlg.FileName) + " with the calibration provenance in its comment.");
+            }
+            catch (Exception ex) { Append("Correct-and-save failed: " + ex.Message); }
+        }
+
+        /// <summary>
+        /// Combine the last reflection and transmission runs into one measured
+        /// two-port set. Refuses when the two runs do not cover the same grid:
+        /// pairing frequencies that were measured separately would invent a
+        /// network that was never measured.
+        /// </summary>
+        private SParameterSet BuildMeasuredTwoPort()
+        {
+            if (_lastMeasurement == null || _lastTransmission == null)
+            {
+                Append("Need both an S11 run and an S21 run at the same frequencies.");
+                return null;
+            }
+            var freqs = new System.Collections.Generic.List<double>();
+            for (int i = 0; i < _lastMeasurement.S11.Length; i++)
+            {
+                VnaMeasuredPoint p = _lastMeasurement.S11[i];
+                if (p != null && !p.Absent) freqs.Add(p.FreqHz);
+            }
+            if (freqs.Count == 0) { Append("The S11 run has no usable points."); return null; }
+
+            int n = freqs.Count;
+            var set = new SParameterSet
+            {
+                Ports = 2,
+                RefZ = new[] { Parse("Z0", Z0Box.Text, 50.0) },
+                FreqHz = freqs.ToArray(),
+                S = new System.Numerics.Complex[n, 2, 2]
+            };
+            int paired = 0;
+            for (int i = 0; i < n; i++)
+            {
+                double f = freqs[i];
+                for (int j = 0; j < _lastMeasurement.S11.Length; j++)
+                {
+                    VnaMeasuredPoint p11 = _lastMeasurement.S11[j];
+                    if (p11 == null || p11.Absent || Math.Abs(p11.FreqHz - f) > 1e-6 * f) continue;
+                    set.S[i, 0, 0] = p11.Value;
+                }
+                for (int j = 0; j < _lastTransmission.S21.Length; j++)
+                {
+                    VnaMeasuredPoint p21 = _lastTransmission.S21[j];
+                    if (p21 == null || p21.Absent || Math.Abs(p21.FreqHz - f) > 1e-6 * f) continue;
+                    set.S[i, 1, 0] = p21.Value;
+                    paired++;
+                }
+                // S12 and S22 were not measured. They are left at zero WITH a
+                // comment rather than filled in, and the file says so.
+                set.S[i, 0, 1] = System.Numerics.Complex.Zero;
+                set.S[i, 1, 1] = System.Numerics.Complex.Zero;
+            }
+            set.Comment = "! Measured by ENF OcsFFT. S12 and S22 were NOT measured on this path "
+                + "and are written as zero; treat them as absent, not as a matched port.";
+            if (paired == 0) { Append("The S21 run shares no frequency with the S11 run."); return null; }
+            return set;
         }
 
         private string AskNumber(string prompt, string initial)

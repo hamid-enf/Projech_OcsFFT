@@ -11,6 +11,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -85,7 +86,33 @@
             <Button Content="Solve S21 cal" Click="OnSolveTxCal" Padding="10,5" />
         </StackPanel>
 
-        <TextBox Grid.Row="3" x:Name="LogBox" IsReadOnly="True" AcceptsReturn="True"
+        <!-- ============================================================
+             12-term two-port: six OSL standards, a two-way thru, then a
+             solve that can correct all four S-parameters. This is the path
+             a measured DUT file has to go through; the S21-only tracking
+             above cannot correct S11, S12 or S22.
+             ============================================================ -->
+        <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,0,0,10">
+            <TextBlock Text="12-term:" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" />
+            <ComboBox x:Name="TwoPortStepCombo" SelectedIndex="0" Width="200" Margin="0,0,4,0">
+                <ComboBoxItem Content="1/6  OPEN at port 1" />
+                <ComboBoxItem Content="2/6  SHORT at port 1" />
+                <ComboBoxItem Content="3/6  LOAD at port 1" />
+                <ComboBoxItem Content="4/6  OPEN at port 2" />
+                <ComboBoxItem Content="5/6  SHORT at port 2" />
+                <ComboBoxItem Content="6/6  LOAD at port 2" />
+                <ComboBoxItem Content="7/9  THRU (both directions)" />
+                <ComboBoxItem Content="8/9  ISOLATION (ports terminated)" />
+            </ComboBox>
+            <Button Content="Measure standard" Click="OnTwoPortStandard" Padding="10,5" Margin="0,0,6,0" />
+            <Button Content="Solve 12-term" Click="OnSolveTwoPort" Padding="10,5" Margin="0,0,6,0"
+                    ToolTip="Asks what the thru really transmits, then solves all twelve error terms." />
+            <Button Content="Correct + save .s2p…" Click="OnCorrectAndSaveTwoPort" Padding="10,5" Margin="0,0,6,0"
+                    ToolTip="Apply the solved box to the last measurement and write a file that carries its provenance." />
+            <Button Content="Reset 12-term" Click="OnResetTwoPortCal" Padding="8,5" />
+        </StackPanel>
+
+        <TextBox Grid.Row="4" x:Name="LogBox" IsReadOnly="True" AcceptsReturn="True"
                  FontFamily="Consolas" FontSize="11" VerticalScrollBarVisibility="Auto"
                  HorizontalScrollBarVisibility="Auto" TextWrapping="NoWrap" />
 
@@ -94,7 +121,7 @@
              anyone judges an antenna; the track on the Smith chart and
              the loss against frequency are.
              ============================================================ -->
-        <Grid Grid.Row="4" Margin="0,10,0,0">
+        <Grid Grid.Row="5" Margin="0,10,0,0">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="230" />
@@ -131,7 +158,7 @@
             </Grid>
         </Grid>
 
-        <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+        <StackPanel Grid.Row="6" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
             <TextBlock x:Name="StateText" VerticalAlignment="Center" Margin="0,0,12,0" Opacity="0.8" />
             <Button Content="Save .s1p…" Click="OnSaveS1p" Padding="10,5" Margin="0,0,6,0" />
             <Button Content="Save measurement record…" Click="OnSaveRecord" Padding="10,5" Margin="0,0,6,0" />

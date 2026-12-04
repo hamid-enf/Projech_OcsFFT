@@ -17,6 +17,7 @@
 // =====================================================================
 using System;
 using System.Numerics;
+using System.Collections.Generic;
 using Enf.OcsFFT.Core.Rf;
 
 namespace Enf.OcsFFT.Core
@@ -181,6 +182,62 @@ namespace Enf.OcsFFT.Core
             bad.AddCheck(1e6, q11, q21, q12, q22, w, x * 1.1, y, z);   // 10 % wrong
             SelfTestHost.Check(!bad.IsCertified,
                 "RF-T3: a check standard that disagrees refuses certification");
+
+            // ---- Correcting a whole sweep: gaps are named, never interpolated.
+            var sweepTruth = truth;
+            var sweep = new SParameterSet { Ports = 2, RefZ = new[] { 50.0 } };
+            double[] grid = { 1e6, 2e6, 3e6 };
+            sweep.FreqHz = grid;
+            sweep.S = new Complex[3, 2, 2];
+            Complex[] want11 = { new Complex(0.2, 0.1), new Complex(0.3, -0.2), new Complex(0.4, 0.0) };
+            for (int i = 0; i < 3; i++)
+            {
+                Complex a1, b1, c1, d1;
+                VnaErrorModel.ForwardTwelveTerm(sweepTruth, want11[i], new Complex(0.5, 0.2),
+                    new Complex(0.4, 0.1), new Complex(0.1, -0.1), out a1, out b1, out c1, out d1);
+                sweep.S[i, 0, 0] = a1; sweep.S[i, 1, 0] = b1;
+                sweep.S[i, 0, 1] = c1; sweep.S[i, 1, 1] = d1;
+            }
+            // calibrate only 1 MHz and 3 MHz: 2 MHz must be reported, not filled.
+            var sparse = new RfVnaTwoPortCalibration();
+            var sparsePoints = new List<VnaTwoPortCalPoint>();
+            foreach (double f in new[] { 1e6, 3e6 })
+            {
+                Complex mO3, mS3, mL3;
+                ForwardOnePort(truth.DirectivityF, truth.SourceMatchF, truth.TrackingF, Complex.One, out mO3);
+                ForwardOnePort(truth.DirectivityF, truth.SourceMatchF, truth.TrackingF, -Complex.One, out mS3);
+                ForwardOnePort(truth.DirectivityF, truth.SourceMatchF, truth.TrackingF, Complex.Zero, out mL3);
+                Complex t11, t21, t12, t22;
+                VnaErrorModel.ForwardTwelveTerm(truth, Complex.Zero, thru, thru, Complex.Zero,
+                    out t11, out t21, out t12, out t22);
+                sparsePoints.Add(new VnaTwoPortCalPoint
+                {
+                    FreqHz = f,
+                    HasOpen = true, HasShort = true, HasLoad = true,
+                    HasOpen2 = true, HasShort2 = true, HasLoad2 = true,
+                    HasThru21 = true, HasThru12 = true, HasIsolation = true,
+                    MeasuredOpen = mO1, MeasuredShort = mS1, MeasuredLoad = mL1,
+                    MeasuredOpen2 = mO2, MeasuredShort2 = mS2, MeasuredLoad2 = mL2,
+                    ThruMeasured11 = m11, ThruMeasured21 = m21,
+                    ThruMeasured12 = m12, ThruMeasured22 = m22,
+                    ThruTrue21 = thru, ThruTrue12 = thru
+                });
+            }
+            sparse.Solve(sparsePoints);
+
+            VnaTwoPortCorrectionReport crep;
+            SParameterSet fixedSet = RfVnaTwoPortCorrection.Correct(sweep, sparse, 0.5e6, out crep);
+            SelfTestHost.Check(crep.PointsCorrected == 2 && crep.PointsLeftRaw == 1 && !crep.Complete,
+                "RF-T4: a sweep is corrected where terms exist and the gap is NAMED",
+                crep.PointsCorrected + " corrected, " + crep.PointsLeftRaw + " raw");
+            SelfTestHost.Check((fixedSet.S[1, 0, 0] - sweep.S[1, 0, 0]).Magnitude < 1e-15,
+                "RF-T4: the uncorrected point is left RAW, byte for byte, not interpolated");
+            SelfTestHost.Check((fixedSet.S[0, 0, 0] - want11[0]).Magnitude < 1e-12,
+                "RF-T4: corrected points carry the de-embedded value",
+                (fixedSet.S[0, 0, 0] - want11[0]).Magnitude.ToString("E2"));
+            SelfTestHost.Check(fixedSet.Comment != null
+                && fixedSet.Comment.IndexOf("NOT certified", StringComparison.Ordinal) >= 0,
+                "RF-T4: the corrected file says in its own comment that it is not certified");
 
             // ---- Applying with no solve must throw rather than pass data through.
             bool refused = false;
