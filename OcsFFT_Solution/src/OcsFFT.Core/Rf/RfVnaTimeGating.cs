@@ -216,7 +216,16 @@ namespace Enf.OcsFFT.Core.Rf
             var weights = new double[nFft];
             double flat = request.SpanSeconds;
             double edge = request.TransitionSeconds;
-            bool touchEdge = false;
+
+            // Whether the gate is TRUNCATED is a fact about the gate's GEOMETRY,
+            // not about which sample landed nearest the edge. The gate occupies
+            // [centre-(flat+edge), centre+(flat+edge)]; it is truncated when
+            // that reaches the end of the circular record, i.e. when it is
+            // wider than half a period. Asking the sampled distances instead
+            // makes the answer depend on where the grid happens to fall, which
+            // is how a check like this says "fine" on one sweep and "truncated"
+            // on the same gate a decimation later.
+            bool touchEdge = (flat + edge) >= recordSeconds * 0.5;
 
             for (int i = 0; i < nFft; i++)
             {
@@ -232,7 +241,6 @@ namespace Enf.OcsFFT.Core.Rf
                 else if (d >= flat + edge) w = 0.0;
                 else w = RaisedCosine((d - flat) / edge, request.Shape);
 
-                if (d > recordSeconds * 0.5 - edge) touchEdge = true;
                 weights[i] = request.BandPass ? w : 1.0 - w;
             }
             result.GateWeights = weights;

@@ -121,21 +121,40 @@ namespace Enf.OcsFFT.Core
 
                 // The weights must be monotone through the taper: no bumps, or the
                 // gate is not a taper at all.
+                //
+                // MONOTONE IN DELAY, NOT IN ARRAY ORDER. The time axis is circular,
+                // so one side of the taper sits near the start of the array and the
+                // other near the end: read in sample order the weights run 0.03 ->
+                // 0.87 and then 0.83 -> 0.02. Sorting by |delay| before comparing
+                // is what makes this a statement about the gate rather than about
+                // where the array happens to wrap.
                 VnaGateResult r = RfVnaTimeGating.Gate(two, new VnaGateRequest
                 {
                     CenterSeconds = 3e-9, SpanSeconds = 0.5e-9,
                     TransitionSeconds = 1.5e-9, Shape = VnaGateShape.Hann
                 });
-                bool monotone = true;
-                double prev = 1.0;
+                var taperDelays = new System.Collections.Generic.List<double>();
+                var taperWeights = new System.Collections.Generic.List<double>();
                 for (int i = 0; i < r.TimeSeconds.Length; i++)
                 {
                     double d = CircularDistance(r.TimeSeconds[i], 3e-9, record);
                     if (d < 0.5e-9 || d > 2.0e-9) continue;
-                    if (r.GateWeights[i] > prev + 1e-12) { monotone = false; break; }
-                    prev = r.GateWeights[i];
+                    taperDelays.Add(d);
+                    taperWeights.Add(r.GateWeights[i]);
                 }
-                C(monotone, "gating: the taper's weights fall monotonically from 1 to 0");
+                bool monotone = taperWeights.Count > 8;
+                for (int i = 0; i < taperDelays.Count && monotone; i++)
+                    for (int j = i + 1; j < taperDelays.Count; j++)
+                        if (taperDelays[j] < taperDelays[i])
+                        {
+                            double td = taperDelays[i]; taperDelays[i] = taperDelays[j]; taperDelays[j] = td;
+                            double tw = taperWeights[i]; taperWeights[i] = taperWeights[j]; taperWeights[j] = tw;
+                        }
+                for (int i = 1; i < taperWeights.Count && monotone; i++)
+                    if (taperWeights[i] > taperWeights[i - 1] + 1e-12) monotone = false;
+                C(monotone,
+                    "gating: the taper's weights fall monotonically FROM 1 TO 0 as delay grows",
+                    taperWeights.Count + " samples in the taper");
             }
 
             // ---------- the resolution is a fact about the sweep -----------------
