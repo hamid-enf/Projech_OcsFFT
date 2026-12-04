@@ -3697,7 +3697,18 @@ namespace Enf.OcsFFT.App.Views
                 // hint now stays the handler's, unless the handler said
                 // nothing at all.
                 string spaceWas = ConfigHint == null ? null : ConfigHint.Text;
+                // Capture before the handler; write after it, so diagnostic
+                // file I/O cannot delay the Run/Stop action itself.
+                bool spaceWasRunning = _running;
+                long spaceEntryTicks = System.Diagnostics.Stopwatch.GetTimestamp();
                 OnRunStop(RunButton, new RoutedEventArgs());
+                try
+                {
+                    Log.Info("Scope RunStop shortcut: source=keyboard_space running=" + spaceWasRunning.ToString()
+                        + " host_entry_ticks=" + spaceEntryTicks.ToString(CultureInfo.InvariantCulture)
+                        + " host_tick_hz=" + System.Diagnostics.Stopwatch.Frequency.ToString(CultureInfo.InvariantCulture));
+                }
+                catch (Exception) { /* Diagnostics must not block keyboard handling. */ }
                 e.Handled = true;
                 if (ConfigHint != null && ConfigHint.Text == spaceWas)
                     ConfigHint.Text = "Space — Run / Stop.";
@@ -13905,6 +13916,9 @@ namespace Enf.OcsFFT.App.Views
             var stopSession = _runPlanarShadow;
             var stopTrace = stopSession == null ? null : stopSession.Trace;
             bool wasRunningAtStop = _running;
+            // Capture at entry, before teardown sends STOP; defer file I/O
+            // until the existing stop log so it cannot delay retirement.
+            long stopOriginTicks = System.Diagnostics.Stopwatch.GetTimestamp();
             bool heldWithNewData = (_displayHold
                 && (LifetimeSamples() > _holdSamplesAtStart || _captureCount != _holdCapturesAtStart))
                 || _stopHoldRefreshPending; // a second Stop must requeue, not strand the first refresh
@@ -13989,7 +14003,9 @@ namespace Enf.OcsFFT.App.Views
             {
                 Log.Info("Scope stop requested: trace_id="
                     + (stopTrace == null ? "off" : stopTrace.Id.ToString(CultureInfo.InvariantCulture))
-                    + " running=" + wasRunningAtStop.ToString() + " reason=" + reason);
+                    + " running=" + wasRunningAtStop.ToString() + " reason=" + reason
+                    + " host_stop_entry_ticks=" + stopOriginTicks.ToString(CultureInfo.InvariantCulture)
+                    + " host_tick_hz=" + System.Diagnostics.Stopwatch.Frequency.ToString(CultureInfo.InvariantCulture));
             }
             catch (Exception) { /* Diagnostics must not prevent Stop. */ }
             RunButton.Content = "Run";

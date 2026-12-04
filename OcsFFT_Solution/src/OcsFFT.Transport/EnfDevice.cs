@@ -4093,6 +4093,20 @@ namespace Enf.OcsFFT.Transport
                     Enf.OcsFFT.Core.Log.Warn(capacityMessage);
                     PublishError(capacityMessage, null);
                 }
+                // An EOS observation is not proof of when the ADC stopped.
+                // Use captured parse-time ticks, not output/log order.
+                try
+                {
+                    Enf.OcsFFT.Core.Log.Info("ENF EOS observation: trace_id=" + (batch.EndOfSessionTraceId < 0
+                        ? "off" : batch.EndOfSessionTraceId.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                        + " sid=" + eos.Sid.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        + " live_sid_at_parse=" + batch.EndOfSessionForLiveSid.ToString()
+                        + " host_stop_in_progress_at_parse=" + batch.EndOfSessionStopAtParse.ToString()
+                        + " host_parse_ticks=" + batch.EndOfSessionParsedTicks.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        + " host_tick_hz=" + System.Diagnostics.Stopwatch.Frequency.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        + " board_capacity_stop=" + eos.CapacityStopped.ToString());
+                }
+                catch (Exception) { /* Diagnostics must not block EOS delivery. */ }
             }
             if (batch.GapWireLine != null && batch.WireTap != null && batch.WireTap.Length != 0)
                 PublishWireLine(batch.WireTap, batch.GapWireLine);
@@ -4183,7 +4197,8 @@ namespace Enf.OcsFFT.Transport
             string runIntegrityFault = null;
             List<EnfFftResults> fftEvents = null;
             EnfEndOfSession eos = null;       // GPT-F03: the session's own truth
-            bool eosForLiveSid = false;
+            bool eosForLiveSid = false, eosDuringHostStop = false;
+            long eosParsedTicks = 0, eosTraceId = -1;
             string eosWireLine = null;
             string gapWireLine = null;        // GPT-F01: the wire-hole naming (fires outside the lock)
             string malformedWireLine = null;
@@ -4387,6 +4402,11 @@ namespace Enf.OcsFFT.Transport
                         _parsedEndOfSession = eos;
                         _parser.EndOfSession = null;
                         eosForLiveSid = live && eos.Sid == _sid;
+                        // Capture ordering here, under the same gate as _stopping.
+                        // Publication may happen later on the output worker.
+                        eosParsedTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+                        eosDuringHostStop = _stopping;
+                        eosTraceId = ingressTrace == null ? -1 : ingressTrace.Id;
                         if (eosForLiveSid && eos.CapacityStopped && !_runIntegrityFaultAnnounced)
                         {
                             runIntegrityFault = "board froze ADC early at retention high-water: source rate exceeded sustainable delivery";
@@ -4716,6 +4736,9 @@ namespace Enf.OcsFFT.Transport
                     EndOfSession = eos,
                     HasEndOfSession = eos != null,
                     EndOfSessionForLiveSid = eosForLiveSid,
+                    EndOfSessionStopAtParse = eosDuringHostStop,
+                    EndOfSessionParsedTicks = eosParsedTicks,
+                    EndOfSessionTraceId = eosTraceId,
                     EndOfSessionWireLine = eosWireLine,
                     GapWireLine = gapWireLine,
                     WireTap = wireTap
@@ -6581,6 +6604,9 @@ namespace Enf.OcsFFT.Transport
             public EnfEndOfSession EndOfSession;
             public bool HasEndOfSession;
             public bool EndOfSessionForLiveSid;
+            public bool EndOfSessionStopAtParse;
+            public long EndOfSessionParsedTicks;
+            public long EndOfSessionTraceId;
             public string EndOfSessionWireLine;
             public string GapWireLine;
             public Action<string>[] WireTap;
