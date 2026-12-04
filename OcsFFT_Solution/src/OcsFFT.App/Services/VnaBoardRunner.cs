@@ -42,7 +42,7 @@ namespace Enf.OcsFFT.App.Services
     /// <summary>What a board VNA run produced.</summary>
     public sealed class VnaBoardRunResult
     {
-        public RfVnaMeasurementResult Measurement;
+        public VnaMeasurementResult Measurement;
         public VnaSweepPlan Plan;
         public double ActualSampleRateHz;
         public bool WasCalibrated;
