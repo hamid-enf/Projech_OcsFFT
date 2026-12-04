@@ -384,6 +384,34 @@ namespace Enf.OcsFFT.Core.Rf
         // ==============================================================
         // 3. BUTTERWORTH / CHEBYSHEV RF LC FILTER WITH FINITE Q
         // ==============================================================
+        /// <summary>
+        /// Linear interpolation of a dB response at an arbitrary frequency,
+        /// clamped to the ends of the sweep.
+        ///
+        /// <para>Used for readouts that name an exact frequency ("IL @ 0.5fc").
+        /// Picking the nearest sample instead makes the number depend on the
+        /// point count, which is how the old 8%-window readout reported the
+        /// value at 0.576·fc while saying 0.5·fc.</para>
+        /// </summary>
+        internal static double InterpolateDbAt(double[] freq, double[] values, double at)
+        {
+            if (freq == null || values == null || freq.Length == 0) return 0.0;
+            if (freq.Length == 1) return values[0];
+            if (at <= freq[0]) return values[0];
+            if (at >= freq[freq.Length - 1]) return values[values.Length - 1];
+            for (int i = 1; i < freq.Length; i++)
+            {
+                if (freq[i] >= at)
+                {
+                    double span = freq[i] - freq[i - 1];
+                    if (!(span > 0)) return values[i];
+                    double t = (at - freq[i - 1]) / span;
+                    return values[i - 1] + t * (values[i] - values[i - 1]);
+                }
+            }
+            return values[values.Length - 1];
+        }
+
         public static RfFilterResult SynthesizeRfLowpassFilter(
             int order = 5,
             bool chebyshev05Db = false,
@@ -465,9 +493,26 @@ namespace Enf.OcsFFT.Core.Rf
 
                 s21Db[i] = Math.Max(-95.0, 20.0 * Math.Log10(Math.Max(1e-5, s21.Magnitude)));
                 s11Db[i] = Math.Max(-65.0, 20.0 * Math.Log10(Math.Max(1e-4, s11.Magnitude)));
-                if (Math.Abs(f - 0.5 * fc) < fc * 0.08) ilPass = -s21Db[i];
-                if (Math.Abs(f - 2.0 * fc) < fc * 0.25) attStop = -s21Db[i];
+
             }
+
+            // RF-57 fix: read the response AT 0.5fc and AT 2fc, not "somewhere
+            // within 8% / 25% of them".
+            //
+            // The old code kept the last sample whose frequency fell inside
+            // |f - 0.5fc| < 0.08fc, so the reported passband loss was whatever
+            // sample happened to land there -- measured at 0.576·fc, where a
+            // 5th-order Butterworth is already 0.53 dB down instead of 0.03.
+            // The stopband window was wider still and overstated rejection by up
+            // to 6.9 dB. The readout is now interpolated to the exact frequency,
+            // which makes it independent of the sweep grid and of the sample
+            // count.
+            // s21Db is NEGATIVE (a loss). Both readouts are presented to the
+            // user as positive numbers ("IL = 0.53 dB", "Stopband = 30.2 dB"),
+            // so the sign is removed HERE, once, rather than leaving the summary
+            // to print "IL=-0.53 dB" and "Stopband=-30.2 dB".
+            ilPass = -InterpolateDbAt(fArr, s21Db, 0.5 * fc);
+            attStop = -InterpolateDbAt(fArr, s21Db, 2.0 * fc);
 
             return new RfFilterResult
             {

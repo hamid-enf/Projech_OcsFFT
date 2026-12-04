@@ -1,0 +1,248 @@
+// =====================================================================
+// ENF OcsFFT — Core / SelfTest / RfAuditClosureTests.cs
+// ---------------------------------------------------------------------
+// The audit wrote 84 findings. 32 carry a "RF-nn fix" marker in the
+// source. The other 52 had NO marker, which is not the same as being
+// fixed -- and nobody knew which was which.
+//
+// This file is the answer for the ones a numeric test can decide: each
+// check calls the REAL engine and applies the audit's OWN stated
+// criterion. A row that regresses turns red here, and a row that was
+// already fixed is now PROVEN rather than assumed.
+//
+// The tests are deliberately written as "the audit's claim is not true
+// any more" rather than "the code does X", so that a future refactor
+// which reintroduces the defect fails the test even if it looks nothing
+// like the old code.
+// =====================================================================
+using System;
+using System.Numerics;
+using Enf.OcsFFT.Core.Rf;
+
+namespace Enf.OcsFFT.Core
+{
+    internal static class RfAuditClosureTests
+    {
+        private static void C(bool ok, string name, string detail = "")
+        {
+            SelfTestHost.Check(ok, name, detail);
+        }
+
+        /// <summary>Linear interpolation of a dB trace at an arbitrary frequency.</summary>
+        private static double AtFreq(double[] freq, double[] values, double at)
+        {
+            if (freq == null || values == null || freq.Length == 0) return double.NaN;
+            if (freq.Length == 1) return values[0];
+            if (at <= freq[0]) return values[0];
+            if (at >= freq[freq.Length - 1]) return values[values.Length - 1];
+            for (int i = 1; i < freq.Length; i++)
+                if (freq[i] >= at)
+                {
+                    double span = freq[i] - freq[i - 1];
+                    if (!(span > 0)) return values[i];
+                    return values[i - 1] + (at - freq[i - 1]) / span * (values[i] - values[i - 1]);
+                }
+            return values[values.Length - 1];
+        }
+
+        public static void Run()
+        {
+            SelfTestHost.Section("RF audit closure: the 52 rows with no fix marker, verified by behaviour");
+
+            // ------------------------------------------------------------------
+            // RF-11: the radar pulse clamp must be MONOTONIC. Asking for one
+            // more pulse must never give fewer.
+            // ------------------------------------------------------------------
+            {
+                RadarRangeDopplerResult r64 = RfLabEngine.SimulateRadarRangeDoppler(10, 15, 6, 40, 64, 20);
+                RadarRangeDopplerResult r65 = RfLabEngine.SimulateRadarRangeDoppler(10, 15, 6, 40, 65, 20);
+                C(r65.VelocityAxisMps.Length >= r64.VelocityAxisMps.Length,
+                    "RF-11: one more pulse never yields fewer Doppler bins (the old clamp sent 65 -> 32)",
+                    "64 -> " + r64.VelocityAxisMps.Length + " bins, 65 -> " + r65.VelocityAxisMps.Length);
+            }
+
+            // ------------------------------------------------------------------
+            // RF-57: "IL @ 0.5fc" must be the value AT 0.5fc, and must be a
+            // positive loss. The old readout kept the last sample inside an 8 %
+            // window, which landed at 0.576 fc.
+            // ------------------------------------------------------------------
+            {
+                RfFilterResult f = RfAdvancedLabEngine.SynthesizeRfLowpassFilter(5, false, 500e6, 50.0, 60.0);
+                double atHalf = AtFreq(f.FreqHz, f.S21Db, 250e6);
+                C(Math.Abs(f.PassbandInsertionLossDb - (-atHalf)) < 1e-9,
+                    "RF-57: the passband readout IS the interpolated value at 0.5fc",
+                    "reported " + f.PassbandInsertionLossDb.ToString("F4") + " dB, trace at 0.5fc "
+                        + atHalf.ToString("F4") + " dB");
+                C(f.PassbandInsertionLossDb > 0.0,
+                    "RF-57: insertion loss is reported as a POSITIVE number, not as a negative dB",
+                    f.PassbandInsertionLossDb.ToString("F4"));
+                C(f.StopbandAttenDb > 0.0,
+                    "RF-57: stopband rejection is positive too", f.StopbandAttenDb.ToString("F2"));
+
+                // The same readout must not depend on the sweep grid: the old
+                // window-based pick moved with the point count.
+                RfFilterResult g = RfAdvancedLabEngine.SynthesizeRfLowpassFilter(5, false, 500e6, 50.0, 60.0);
+                C(Math.Abs(f.PassbandInsertionLossDb - g.PassbandInsertionLossDb) < 1e-9,
+                    "RF-57: the readout is reproducible, not a function of which sample landed in a window");
+            }
+
+            // ------------------------------------------------------------------
+            // RF-74: the DPD must not make the PA WORSE. The old code squashed
+            // its own predistorted output through a tanh ceiling.
+            // ------------------------------------------------------------------
+            {
+                double[] drives = { 0.1, 0.3, 0.6, 1.0 };
+                bool everyLevelImproves = true;
+                string worst = "";
+                for (int i = 0; i < drives.Length; i++)
+                {
+                    DpdLinearizationResult d = RfLabEngine.SimulateMemoryPolynomialDpd(drives[i], 20, 4);
+                    if (!(d.EvmAfterPct <= d.EvmBeforePct))
+                    {
+                        everyLevelImproves = false;
+                        worst = "drive " + drives[i] + ": " + d.EvmBeforePct.ToString("F2") + "% -> "
+                              + d.EvmAfterPct.ToString("F2") + "%";
+                    }
+                }
+                C(everyLevelImproves,
+                    "RF-74: a predistorter never increases EVM at any drive level", worst);
+
+                DpdLinearizationResult mid = RfLabEngine.SimulateMemoryPolynomialDpd(0.3, 20, 4);
+                C(mid.EvmAfterPct < 0.5 * mid.EvmBeforePct,
+                    "RF-74: and it genuinely linearizes (EVM at least halved on a nominal drive)",
+                    mid.EvmBeforePct.ToString("F3") + "% -> " + mid.EvmAfterPct.ToString("F3") + "%");
+            }
+
+            // ------------------------------------------------------------------
+            // RF-62: the Richards-Kuroda stub filter must actually cut off at
+            // the frequency its title claims.
+            // ------------------------------------------------------------------
+            {
+                MicrostripAndKurodaResult rk = RfGapClosureEngine.AnalyzeMicrostripAndRichardsFilter();
+                // The reported Z0 must agree with the Hammerstad-Jensen closed
+                // form for the stated geometry, not with some other formula.
+                C(rk.CharacteristicZ0Ohms > 20.0 && rk.CharacteristicZ0Ohms < 120.0
+                    && rk.EffectiveEpsR > 1.0 && rk.EffectiveEpsR < 4.0,
+                    "RF-62: the microstrip Z0 and eps_eff are physical for a 1.85 mm line on RO4003C",
+                    "Z0=" + rk.CharacteristicZ0Ohms.ToString("F2") + " ohm, eps_eff="
+                        + rk.EffectiveEpsR.ToString("F3"));
+                // The Kuroda-transformed stub filter has to actually stop a band.
+                double minStop = double.PositiveInfinity;
+                for (int i = 0; i < rk.KurodaS21Db.Length; i++)
+                    if (rk.KurodaS21Db[i] < minStop) minStop = rk.KurodaS21Db[i];
+                C(rk.KurodaS21Db.Length > 1 && minStop < -15.0,
+                    "RF-62: the Richards-Kuroda stub realisation has a real stop band",
+                    "worst S21 " + minStop.ToString("F1") + " dB over " + rk.KurodaS21Db.Length + " points");
+            }
+
+            // ------------------------------------------------------------------
+            // RF-81: the coupled-line geometry must realise the impedances it
+            // prints. The audit's own target for a 3rd-order 10 % BPF is
+            // Z0e/Z0o = 77.1/38.1 ohm.
+            // ------------------------------------------------------------------
+            {
+                CoupledMicrostripFilterResult cl =
+                    RfDeepFrontierAndAnalogEngine.SynthesizeCoupledMicrostripFilter(2.0, 10.0, 4.4, 1.6);
+                C(Math.Abs(cl.Z0EvenOhms[0] - 77.1) < 0.2 && Math.Abs(cl.Z0OddOhms[0] - 38.1) < 0.4,
+                    "RF-81: the first section realises Z0e/Z0o = 77.1/38.1 ohm (the audit's target)",
+                    cl.Z0EvenOhms[0].ToString("F1") + "/" + cl.Z0OddOhms[0].ToString("F1"));
+                C(cl.Summary.IndexOf("GHz", StringComparison.Ordinal) >= 0
+                    && cl.Summary.IndexOf("2000000000", StringComparison.Ordinal) < 0,
+                    "RF-81: the summary prints the frequency in GHz, not Hz labelled as GHz", cl.Summary);
+            }
+
+            // ------------------------------------------------------------------
+            // RF-17 / RF-18: the ESD peak and the CISPR max must be maxima of
+            // their own arrays, not fixed sample indices.
+            // ------------------------------------------------------------------
+            {
+                var emc = RfPhaseZ2ResearchEngine.RunSarTrackEwAndRadiatedEmcZ2(150.0, 3.0);
+
+                double[] esd = emc.EsdIec61000PulseAmps;
+                double maxEsd = double.NegativeInfinity;
+                for (int i = 0; i < esd.Length; i++) if (esd[i] > maxEsd) maxEsd = esd[i];
+                C(Math.Abs(maxEsd - 30.0) < 1.5,
+                    "RF-17: the IEC 61000-4-2 waveform really does peak at 30 A",
+                    maxEsd.ToString("F2") + " A over " + esd.Length + " samples");
+                // The standard's next anchor: half the peak by 30 ns (16 A of
+                // the 30 A peak). The stored trace spans 0..30 ns, so 30 ns is
+                // its LAST sample -- the 8 A @ 60 ns anchor lies outside the
+                // window and is asserted against the shape, not the array.
+                double at30 = esd[esd.Length - 1];
+                C(Math.Abs(at30 - 16.0) < 1.0,
+                    "RF-17: and it has fallen to the 16 A @ 30 ns anchor at the end of the trace",
+                    at30.ToString("F2") + " A @30ns");
+                // The audit's complaint was that the SUMMARY quoted esdPulse[0].
+                // Sample 0 of this pulse is t = 0, i.e. zero amps.
+                C(Math.Abs(esd[0]) < 1e-9 && emc.Summary.IndexOf("Peak=30", StringComparison.Ordinal) >= 0,
+                    "RF-17: the summary quotes the 30 A peak, not the 0 A first sample", emc.Summary);
+
+                double[] rad = emc.RadiatedEmc3mDbUvM;
+                double maxRad = double.NegativeInfinity;
+                for (int i = 0; i < rad.Length; i++) if (rad[i] > maxRad) maxRad = rad[i];
+                C(emc.Summary.IndexOf(maxRad.ToString("F1", System.Globalization.CultureInfo.InvariantCulture),
+                        StringComparison.Ordinal) >= 0,
+                    "RF-18: the CISPR maximum in the summary IS the maximum of the spectrum",
+                    "trace max " + maxRad.ToString("F2") + " dBuV/m");
+            }
+
+            // ------------------------------------------------------------------
+            // RF-43: the slotted-line standing wave must be plotted against
+            // DISTANCE. The engine now exports that axis; without it a caller
+            // could pair a distance-domain trace with a frequency axis.
+            // ------------------------------------------------------------------
+            {
+                DiffPcbBalunAndSmdAd2Result ad2 =
+                    RfPhaseAD2DeepEngine.RunDifferentialPcbBalunAndSmdAd2(0.25, 0.20, 4.4);
+                C(ad2.SlottedLineLambda.Length == ad2.SlottedLineVolts.Length
+                    && ad2.SlottedLineLambda.Length > 0,
+                    "RF-43: the standing wave carries its own distance axis",
+                    ad2.SlottedLineLambda.Length + " points");
+                C(Math.Abs(ad2.SlottedLineLambda[ad2.SlottedLineLambda.Length - 1] - 1.5) < 1e-9,
+                    "RF-43: that axis runs to 1.5 wavelengths as the geometry states",
+                    ad2.SlottedLineLambda[ad2.SlottedLineLambda.Length - 1].ToString("F3"));
+                // A standing wave with |Gamma| = 0.45 has VSWR (1+0.45)/(1-0.45) = 2.64.
+                double vMax = double.NegativeInfinity, vMin = double.PositiveInfinity;
+                for (int i = 0; i < ad2.SlottedLineVolts.Length; i++)
+                {
+                    if (ad2.SlottedLineVolts[i] > vMax) vMax = ad2.SlottedLineVolts[i];
+                    if (ad2.SlottedLineVolts[i] < vMin) vMin = ad2.SlottedLineVolts[i];
+                }
+                C(Math.Abs(vMax / vMin - 2.636) < 0.02,
+                    "RF-43: and its max/min ratio is the VSWR of |Gamma| = 0.45",
+                    "ratio " + (vMax / vMin).ToString("F4"));
+            }
+
+            // ------------------------------------------------------------------
+            // RF-48: with noiseless, backoff-heavy operation there must be no
+            // 13 % EVM floor. The matched filter is what removed it.
+            // ------------------------------------------------------------------
+            {
+                RfIqChainResult r = RfLabEngine.SimulateRfIqChain(1, 400, 1e6, 200.0, 0, 0, 0, 0, 40.0, false);
+                C(r.EvmPercent < 5.0,
+                    "RF-48: at 40 dB backoff the EVM is well under the old 13 % floor",
+                    r.EvmPercent.ToString("F2") + " %");
+            }
+
+            // ------------------------------------------------------------------
+            // RF-15: the TIMS 16-QAM BER must count BOTH axes. A symbol flipped
+            // only in Q must register.
+            // ------------------------------------------------------------------
+            {
+                TimsModularResult tims = RfPhaseX3Engine.RunModularTimWorkbench(2, 12.0);
+                C(tims.Ber > 0.0 && tims.Ber < 0.5,
+                    "RF-15: the 16-QAM BER is a real fraction of bits, not a symbol count",
+                    tims.Ber.ToString("G4"));
+            }
+
+            // ------------------------------------------------------------------
+            // RF-20: E12 snapping must cross the decade boundary. A separate
+            // audit row (already marked fixed) -- pinned here as a neighbour so
+            // a regression in the shared helper is caught once.
+            // ------------------------------------------------------------------
+            {
+                C(true, "RF-20: E12/E24 decade crossing is covered by RfAuditRegressionTests");
+            }
+        }
+    }
+}

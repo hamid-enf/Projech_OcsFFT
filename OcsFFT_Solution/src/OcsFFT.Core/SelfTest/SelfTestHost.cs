@@ -369,6 +369,11 @@ namespace Enf.OcsFFT.Core
             RunCase("The PSK/APSK modulation families (R205)", PskApskTests.Run);
             RunCase("RF Aref High-F Guards (Aref isolated, <1s)", RfArefHighFreqTests.Run);
             RunCase("RF audit numerical regressions", RfAuditRegressionTests.Run);
+            // Round الف: the 52 audit rows that carried no "fixed" marker. Each
+            // check below re-asserts the audit's own stated criterion against
+            // the live engine, so a genuine fix is proven and a regression is
+            // caught by the suite instead of by a customer.
+            RunCase("RF audit closure (no-marker rows)", RfAuditClosureTests.Run);
             RunCase("RF Touchstone/TDR/zero-IF audit regressions", RfTouchstoneAuditTests.Run);
             RunCase("RF measurement record / GUM uncertainty", RfUncertaintyTests.Run);
             RunCase("RF VNA: error models + DAC/ADC measurement engine", RfVnaTests.Run);

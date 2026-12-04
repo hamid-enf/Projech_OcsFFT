@@ -196,6 +196,9 @@ namespace Enf.OcsFFT.App.Views
 
         private int _rfOfflineCycle;
         private readonly List<T2SmithStepElement> _customSmithSteps = new List<T2SmithStepElement>();
+        /// <summary>The demo ladder is installed ONCE (RF-34), so that Reset
+        /// leaves an empty ladder instead of resurrecting it.</summary>
+        private bool _smithLadderSeeded;
         private string _loadedS2pText;
         private bool[,] _customFdtdPec;
         private int _fdtdBarrierStage;
@@ -212,7 +215,25 @@ namespace Enf.OcsFFT.App.Views
             }
             else
             {
-                _customSmithSteps[_customSmithSteps.Count - 1].Value = RfSmithTuneSlider.Value;
+                // RF-69 fix: the slider edits the last element's value, but only
+                // when that element is one the slider can meaningfully scale.
+                // Writing a 0.2..15 slide range into an OpenStubLambda element
+                // (whose value is a fraction of a wavelength, 0..0.25) produced a
+                // 60x-too-long stub -- a geometry that cannot exist.
+                T2SmithStepElement last = _customSmithSteps[_customSmithSteps.Count - 1];
+                double v = RfSmithTuneSlider.Value;
+                switch (last.Kind)
+                {
+                    case T2SmithElementKind.OpenStubLambda:
+                    case T2SmithElementKind.ShortStubLambda:
+                        // Stub lengths are electrical fractions; clamp rather than
+                        // silently writing an impossible length.
+                        last.Value = Math.Max(0.001, Math.Min(0.25, v / 60.0));
+                        break;
+                    default:
+                        last.Value = v;
+                        break;
+                }
             }
             if (RfAdvModeCombo != null && RfAdvModeCombo.SelectedIndex != 45)
                 RfAdvModeCombo.SelectedIndex = 45;
@@ -258,12 +279,19 @@ namespace Enf.OcsFFT.App.Views
                 "ENF Instrument Studio RF & Microwave Report", "IEEE Std 287 / IEEE 145 / IEEE 802.11 / CISPR 32",
                 RfAdvReadoutBox != null ? RfAdvReadoutBox.Text : "", _lastRfX, _lastRfY, "Freq / Offset / Angle", "Magnitude / dB");
             var dlg = new SaveFileDialog { Filter = "Self-Contained HTML Report (*.html)|*.html", FileName = "OcsFFT_RF_Report.html" };
-            if (dlg.ShowDialog() == true)
+            // RF-40 fix: a CANCELLED dialog is not a success. The old code
+            // announced "Report Exported" outside the if, so pressing Cancel
+            // still claimed the file was written -- and it also overwrote the
+            // readout the user was reading.
+            if (dlg.ShowDialog() != true) return;
+            try { File.WriteAllText(dlg.FileName, html, new UTF8Encoding(false)); }
+            catch (Exception ex)
             {
-                try { File.WriteAllText(dlg.FileName, html, new UTF8Encoding(false)); }
-                catch (Exception ex) { if (RfAdvReadoutBox != null) RfAdvReadoutBox.Text = "HTML export failed: " + ex.Message; return; }
+                if (RfAdvReadoutBox != null) RfAdvReadoutBox.Text = "HTML export failed: " + ex.Message;
+                return;
             }
-            if (RfAdvReadoutBox != null) RfAdvReadoutBox.Text = "Self-Contained RF HTML+SVG Offline Report Exported (" + html.Length + " bytes).";
+            if (RfAdvReadoutBox != null)
+                RfAdvReadoutBox.Text = "Self-Contained RF HTML+SVG Offline Report Exported (" + html.Length + " bytes).";
         }
 
         private void OnLoadVnaCalS2pRf(object sender, RoutedEventArgs e)
@@ -353,10 +381,18 @@ namespace Enf.OcsFFT.App.Views
             double lMm = patch.PatchLengthMm;
             string dxf = OfflineDiskAndFormatsEngine.ExportMicrostripPatchDxf(wMm, lMm, 3.0);
             var dlg = new SaveFileDialog { Filter = "AutoCAD DXF (*.dxf)|*.dxf", FileName = "MicrostripPatch.dxf" };
+            // RF-40 fix: Cancel must not announce an export. The CAD preview below
+            // is still drawn (the user asked to SEE the geometry), but no message
+            // claims a file was written.
+            bool wrote = false;
             if (dlg.ShowDialog() == true)
             {
-                try { File.WriteAllText(dlg.FileName, dxf, Encoding.ASCII); }
-                catch (Exception ex) { if (RfAdvReadoutBox != null) RfAdvReadoutBox.Text = "DXF export failed: " + ex.Message; return; }
+                try { File.WriteAllText(dlg.FileName, dxf, Encoding.ASCII); wrote = true; }
+                catch (Exception ex)
+                {
+                    if (RfAdvReadoutBox != null) RfAdvReadoutBox.Text = "DXF export failed: " + ex.Message;
+                    return;
+                }
             }
             RfAdvTopChart.Visibility = Visibility.Collapsed;
             RfAdvMesh3D.Visibility = Visibility.Collapsed;
@@ -367,7 +403,9 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvCadLayout.Visibility = Visibility.Visible;
                 RfAdvCadLayout.SetPatchGeometry("IEEE 145 Microstrip Patch CAD (" + fGhz.ToString("F2", CultureInfo.InvariantCulture) + " GHz)", wMm, lMm, 3.0);
             }
-            RfAdvReadoutBox.Text = string.Format(CultureInfo.InvariantCulture, "DXF CAD Exported: W={0:F2}mm, L={1:F2}mm ({2} bytes)", wMm, lMm, dxf.Length);
+            RfAdvReadoutBox.Text = wrote
+                ? string.Format(CultureInfo.InvariantCulture, "DXF CAD Exported: W={0:F2}mm, L={1:F2}mm ({2} bytes)", wMm, lMm, dxf.Length)
+                : string.Format(CultureInfo.InvariantCulture, "DXF preview only (not saved): W={0:F2}mm, L={1:F2}mm", wMm, lMm);
         }
 
         private void OnExportKicadRf(object sender, RoutedEventArgs e)
@@ -700,7 +738,16 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (mode == 2) // Butterworth / Chebyshev RF LC Filter
             {
-                int ord = Math.Max(3, Math.Min(9, (int)Math.Round(pA % 10.0)));
+                // RF-72 fix: the order is CLAMPED, not wrapped.
+                //
+                // "% 10" turned a typed 12 into 2 and then clamped it up to 3,
+                // so asking for a 12th-order filter silently produced a 3rd-order
+                // one -- a different filter, with no message. The ladder engine
+                // supports 2..9; anything outside that is said out loud instead.
+                int ordinalAsked = (int)Math.Round(pA);
+                int ord = Math.Max(3, Math.Min(9, ordinalAsked));
+                if (ordinalAsked != ord && RfAdvReadoutBox != null)
+                    RfAdvReadoutBox.Text = "Order " + ordinalAsked + " is outside 3..9; using " + ord + ".";
                 RfFilterResult res = RfAdvancedLabEngine.SynthesizeRfLowpassFilter(ord, sub % 2 == 1, fVal * 50e6, 50.0, pB);
                 RfAdvTopTitle.Text = "RF LC LADDER S-PARAMETERS (■ S21 dB  ■ S11 dB) WITH FINITE-Q LOSS";
                 RfAdvTopChart.SetAxisStyle("Frequency (Hz)", "S-Param (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
@@ -1354,12 +1401,28 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (mode == 45) // T2 IEEE 287 Interactive Smith Matching Builder
             {
-                T2SmithStepElement[] steps = _customSmithSteps.Count > 0 ? _customSmithSteps.ToArray() : new[]
+                // RF-34 fix: an EMPTY ladder is a real state, not a request for a
+                // demo. This used to substitute a three-element ladder the user
+                // never built, so pressing "Reset" (or "Undo" past the first
+                // element) brought that phantom ladder back and the next
+                // trajectory was somebody else's design. The demo ladder still
+                // exists -- it is what the mode shows on a fresh panel -- but it
+                // is now installed into the list once, so it appears in the
+                // editor and can be edited or reset away deliberately.
+                if (_customSmithSteps.Count == 0 && !_smithLadderSeeded)
                 {
-                    new T2SmithStepElement { Kind = T2SmithElementKind.ShuntCapacitor, Value = 1.6 },
-                    new T2SmithStepElement { Kind = T2SmithElementKind.SeriesInductor, Value = 2.8 },
-                    new T2SmithStepElement { Kind = T2SmithElementKind.OpenStubLambda, Value = 0.06 }
-                };
+                    _smithLadderSeeded = true;
+                    _customSmithSteps.Add(new T2SmithStepElement { Kind = T2SmithElementKind.ShuntCapacitor, Value = 1.6 });
+                    _customSmithSteps.Add(new T2SmithStepElement { Kind = T2SmithElementKind.SeriesInductor, Value = 2.8 });
+                    _customSmithSteps.Add(new T2SmithStepElement { Kind = T2SmithElementKind.OpenStubLambda, Value = 0.06 });
+                }
+                T2SmithStepElement[] steps = _customSmithSteps.ToArray();
+                if (steps.Length == 0)
+                {
+                    RfAdvReadoutBox.Text = "No ladder elements. Add one with the Series L/C, Shunt L/C or Open Stub buttons.";
+                    RfAdvTopChart.ClearAll();
+                    return;
+                }
                 T2SmithTrajectoryResult res = RfPhaseT2StandardEngine.SolveStepByStepSmithMatching(Math.Max(5.0, pA), pB, Math.Max(0.5, fVal), steps, 50.0);
                 RfAdvTopTitle.Text = "IEEE 287 INTERACTIVE SMITH MATCHING (" + steps.Length + " Steps)";
                 if (RfAdvSmithChart != null)
@@ -2003,8 +2066,15 @@ namespace Enf.OcsFFT.App.Views
         private void OnRunRfTab4Y2Std(object sender, RoutedEventArgs e)
         {
             double fGhz = RfAdvParseDouble(LinkFreqGhzBox != null ? LinkFreqGhzBox.Text : "12.0", 12.0);
-            double rain = RfAdvParseDouble(LinkRainDbBox != null ? LinkRainDbBox.Text : "25.0", 25.0);
-            SatelliteAndBiasLnaResult res = RfPhaseY2SubLabsEngine.ComputeSatelliteRainAndBiasLnaY2(Math.Max(1.0, fGhz), Math.Max(1.0, rain * 6.0));
+            // RF-51 fix: the box is a RAIN RATE in mm/h, and is passed through as
+            // one. It used to be labelled "Rain Margin" (dB) and multiplied by 6
+            // on the way in, so a 3 dB margin became 18 mm/h of rain -- two
+            // incompatible quantities sharing one box. The default (3.0) matches
+            // the box's own default; the label in the XAML now says mm/h.
+            // The engine clamps to 1..100 mm/h itself.
+            double rainRateMmH = RfAdvParseDouble(LinkRainDbBox != null ? LinkRainDbBox.Text : "3.0", 3.0);
+            SatelliteAndBiasLnaResult res = RfPhaseY2SubLabsEngine.ComputeSatelliteRainAndBiasLnaY2(
+                Math.Max(1.0, fGhz), Math.Max(1.0, rainRateMmH));
             if (LinkDistChart != null)
             {
                 LinkDistChart.ClearAll();
@@ -2497,9 +2567,16 @@ namespace Enf.OcsFFT.App.Views
             if (TxSwrChart != null)
             {
                 TxSwrChart.ClearAll();
-                TxSwrChart.SetParametricData(0, res.FreqGhz, res.SlottedLineVolts);
+                // RF-43 fix: the standing wave is plotted against DISTANCE in
+                // wavelengths. The old call passed res.FreqGhz, pairing a
+                // distance-domain waveform with a frequency axis -- the curve was
+                // meaningless in both axes and looked plausible.
+                TxSwrChart.SetAxisStyle("Position (wavelengths)", "|V| (normalized)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                TxSwrChart.SetParametricData(0, res.SlottedLineLambda, res.SlottedLineVolts);
+                TxSwrChart.SetSeriesLabel(0, "Standing wave |V(z)|");
                 TxSwrChart.ZoomExtents();
             }
+
             if (TxReadoutBox != null) TxReadoutBox.Text = res.Summary;
         }
 
@@ -2683,11 +2760,15 @@ namespace Enf.OcsFFT.App.Views
                        + "# GHz S RI R " + z0.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "\r\n"
                        + string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:R} {1:R} {2:R}\r\n", fHz / 1e9, g.Real, g.Imaginary);
             var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "Touchstone S1P (*.s1p)|*.s1p", FileName = "smith_match.s1p" };
-            if (dlg.ShowDialog() == true)
+            if (dlg.ShowDialog() != true) return;
+            // RF-41 fix: same contract as the Gerber path.
+            try { File.WriteAllText(dlg.FileName, s1p, Encoding.ASCII); }
+            catch (Exception ex)
             {
-                File.WriteAllText(dlg.FileName, s1p, Encoding.ASCII);
-                if (TxReadoutBox != null) TxReadoutBox.Text = "[AG0 Touchstone .s1p Saved] -> " + dlg.FileName;
+                if (TxReadoutBox != null) TxReadoutBox.Text = "S1P export failed: " + ex.Message;
+                return;
             }
+            if (TxReadoutBox != null) TxReadoutBox.Text = "[AG0 Touchstone .s1p Saved] -> " + dlg.FileName;
         }
 
         private void OnRunRfTab2SaveGerberAg0(object sender, RoutedEventArgs e)
@@ -2695,11 +2776,15 @@ namespace Enf.OcsFFT.App.Views
             string gbr = RfAdvCadLayout != null ? RfAdvCadLayout.ExportGerberRs274x() : null;
             if (string.IsNullOrEmpty(gbr)) { if (MatchReadoutBox != null) MatchReadoutBox.Text = "No CAD layout to export."; return; }
             var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "RS-274X Gerber (*.gbr)|*.gbr", FileName = "rf_layout.gbr" };
-            if (dlg.ShowDialog() == true)
+            if (dlg.ShowDialog() != true) return;
+            // RF-41 fix: an I/O failure here used to reach the global crash dialog.
+            try { File.WriteAllText(dlg.FileName, gbr, Encoding.ASCII); }
+            catch (Exception ex)
             {
-                File.WriteAllText(dlg.FileName, gbr, Encoding.ASCII);
-                if (MatchReadoutBox != null) MatchReadoutBox.Text = "[AG0 Gerber RS-274X Saved] -> " + dlg.FileName;
+                if (MatchReadoutBox != null) MatchReadoutBox.Text = "Gerber export failed: " + ex.Message;
+                return;
             }
+            if (MatchReadoutBox != null) MatchReadoutBox.Text = "[AG0 Gerber RS-274X Saved] -> " + dlg.FileName;
         }
 
         private void OnRunRfTab3LoadS2pAg0(object sender, RoutedEventArgs e)

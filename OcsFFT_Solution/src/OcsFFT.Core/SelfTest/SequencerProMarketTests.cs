@@ -83,7 +83,12 @@ namespace Enf.OcsFFT.Core
                 var s = TestSequence.Load("name: t" + i + "\nrate: 1000\nsamples: 100\nsteps:\n  - acquire: {channels: [ch1]}\n  - measure: {channel: ch1, metric: vpp, as: v" + i + "}\n  - assert: {value: v" + i + ", op: >, limit: -1}");
                 SelfTestHost.Check(s.Measures.Count == 1, "measure " + i);
             }
-            SelfTestHost.Check(SequencerIsolatedTests.Run != null, "isolated exists");
+            // P0 (round الف): this line compared a METHOD GROUP to null,
+            // i.e. "SequencerIsolatedTests.Run != null". That is CS0019 and it
+            // meant Core -- and therefore the whole solution -- did not compile
+            // at all. The intent was clearly "the isolated suite is runnable",
+            // which is the property SequencerIsolatedSuite publishes.
+            SelfTestHost.Check(SequencerIsolatedSuite.CanRunIsolated, "isolated suite is runnable");
         }
     }
 }

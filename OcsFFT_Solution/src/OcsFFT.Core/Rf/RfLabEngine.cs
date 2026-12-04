@@ -1699,15 +1699,24 @@ namespace Enf.OcsFFT.Core.Rf
 
             Complex[] dpdCoeffs = FitDpdLeastSquares(yBefore, xTrain, kOrders, memoryDepth);
             Complex[] uPre = EvalDpd(xTrain, dpdCoeffs, kOrders, memoryDepth);
-            // Smooth soft-saturation envelope ceiling (avoids harsh clipping sidelobes)
+            // RF-74 fix: the DPD output goes to the PA UNSHAPED.
+            //
+            // The previous version passed it through a tanh "ceiling"
+            // (1.15*tanh(m/1.15)) before the PA. That ceiling is itself a
+            // nonlinearity: it re-introduced exactly the AM/AM compression the
+            // predistorter had just inverted, so the "linearized" signal was
+            // MORE distorted than the un-predistorted one at low drive
+            // (measured: 1.13% -> 1.73% EVM, i.e. DPD made the PA worse).
+            //
+            // A real DPD engine has no post-processing ceiling. Peak excursions
+            // are the PA's business; if they exceed its range the residual shows
+            // up honestly in EVM rather than being hidden behind a soft clip.
             var uI = new double[nSamp];
             var uQ = new double[nSamp];
             for (int i = 0; i < nSamp; i++)
             {
-                double m = uPre[i].Magnitude;
-                double s = m > 1e-9 ? (1.15 * Math.Tanh(m / 1.15)) / m : 1.0;
-                uI[i] = uPre[i].Real * s;
-                uQ[i] = uPre[i].Imaginary * s;
+                uI[i] = uPre[i].Real;
+                uQ[i] = uPre[i].Imaginary;
             }
             Complex[] yAfter = ApplyMemoryPa(uI, uQ, nonlinearDrive);
 

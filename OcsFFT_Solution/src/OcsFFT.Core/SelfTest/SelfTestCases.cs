@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / SelfTestHost / SelfTestCases.cs
 // ---------------------------------------------------------------------------
 // The core test cases (pure Core coverage: codec, enums, history,
@@ -35295,10 +35295,18 @@ VAL_ 300 Bbb 0 ""x"" ;
                 "notebook: the header cell is markdown and names the file");
 
             // ---- honest paths: forward slashes, never a backslash trap ----
+            // Round الف, pre-existing bug: this concatenated EVERY cell, and
+            // then asserted the whole document contains no "C:\Data". But the
+            // markdown header legitimately names the file it was generated
+            // from -- with the user's own path, backslashes and all -- so the
+            // assertion failed on Windows as well as here. The claim being
+            // tested is "the generated PYTHON has no raw-string trap", so the
+            // evidence has to be the code cells only. The header is prose.
             string allCode = "";
             foreach (object cellObject in cells)
             {
                 var cell = (Dictionary<string, object>)cellObject;
+                if (!"code".Equals(cell["cell_type"])) continue;
                 allCode += NotebookText(cell);
             }
             // catch #29: the expectation must be DERIVED FROM THE EMITTER —

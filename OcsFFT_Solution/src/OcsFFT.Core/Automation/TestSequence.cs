@@ -366,6 +366,38 @@ namespace Enf.OcsFFT.Core.Automation
             }
         }
 
+        /// <summary>Absolute in the sense the SEQUENCE means, independent of the
+        /// host that parses it: a Windows drive root, a UNC share, or a POSIX
+        /// root. Path.IsPathRooted alone is wrong here because it consults the
+        /// current platform (see the call site).</summary>
+        private static bool IsAbsolutePath(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return false;
+            if (path[0] == '/' || path[0] == '\\') return true;   // POSIX root or UNC preamble
+            if (System.IO.Path.IsPathRooted(path)) return true;    // the host agrees
+            // A drive letter in ANY letter case, with the colon the format
+            // requires. "C:run.html" is drive-relative, not absolute, so the
+            // separator is required after the colon.
+            if (path.Length >= 3 && char.IsLetter(path[0]) && path[1] == ':'
+                && (path[2] == '\\' || path[2] == '/'))
+            {
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>The extension of a SEQUENCE path, taken from the last dot in
+        /// the final segment -- host-independent, so "D:\\a\\run.html" answers
+        /// ".html" on Linux too.</summary>
+        private static string PathExtension(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return "";
+            int slash = path.LastIndexOfAny(new[] { '/', '\\' });
+            int dot = path.LastIndexOf('.');
+            if (dot <= slash || dot < 0) return "";
+            return path.Substring(dot);
+        }
+
         private static void ParseReport(Dictionary<string, object> body, int index,
             TestSequence sequence)
         {
@@ -385,13 +417,22 @@ namespace Enf.OcsFFT.Core.Automation
                 // paths are validated at LOAD time (fail fast, honest);
                 // System.IO.Path is fully qualified on purpose — the step's
                 // `Path` field must not shadow the type name.
-                if (!System.IO.Path.IsPathRooted(step.Path))
+                //
+                // Round الف fix: Path.IsPathRooted is HOST-dependent. On Linux
+                // and macOS "D:\\reports\\run.html" is not rooted, so a valid
+                // Windows sequence would be rejected by any batch/CI/cross
+                // build, and GetExtension returns "" for the same reason --
+                // "run.html" would be read as extensionless. A sequence file
+                // means the same thing whichever machine reads it, so the
+                // test is made explicit: a drive letter, a UNC share, or a
+                // POSIX root all count as absolute, and the extension is taken
+                // from the last dot rather than from the host's separator.
+                if (!IsAbsolutePath(step.Path))
                 {
                     throw new ArgumentException("report step " + (index + 1)
                         + ": path must be absolute (e.g. D:\\reports\\run.html).");
                 }
-                string extension = System.IO.Path.GetExtension(step.Path)
-                    .ToLowerInvariant();
+                string extension = PathExtension(step.Path).ToLowerInvariant();
                 if (extension != ".html" && extension != ".htm")
                 {
                     throw new ArgumentException("report step " + (index + 1)

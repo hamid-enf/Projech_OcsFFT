@@ -393,6 +393,18 @@ namespace Enf.OcsFFT.Core.Rf
         }
 
         // Z2.5: 2D SAR RCMC + Kalman PPI Tracker + DRFM Jamming + CISPR 32 3m Radiated + IEC 61000-4-2 ESD + PCB Near-Field
+        /// <summary>IEC 61000-4-2 rise/decay shape, un-normalised. tauR = 0.32 ns,
+        /// tauD = 30 ns / ln 2 so the 30 ns and 60 ns anchors halve exactly.</summary>
+        private static double IecEsdShape(double tNs)
+        {
+            if (tNs < 0.0) return 0.0;
+            return (1.0 - Math.Exp(-tNs / 0.32)) * Math.Exp(-tNs / 43.28);
+        }
+
+        /// <summary>Analytic maximum of <see cref="IecEsdShape"/>: 0.95718 at
+        /// t = 1.573 ns. Dividing by this makes the peak exactly 30 A.</summary>
+        private static readonly double IecEsdShapePeak = IecEsdShape(0.32 * Math.Log(43.28 / 0.32));
+
         public static SarRcmcTrackEwAndRadiatedEmcResult RunSarTrackEwAndRadiatedEmcZ2(
             double sarBwMhz, double jammerPowerDbm)
         {
@@ -437,13 +449,25 @@ namespace Enf.OcsFFT.Core.Rf
                 double clkHarm = ((i % 6) == 0) ? 14.0 : 0.0;
                 radEmc[i] = 26.0 + 8.0 * Math.Exp(-Math.Pow((fMhz - 160.0) / 140.0, 2.0)) + clkHarm;
 
-                // IEC 61000-4-2 8kV contact discharge – Heidler-free continuous approximation meeting 30A peak / 16A@30ns / 8A@60ns
-                double tNs = 30.0 * i / (double)(n - 1);
+                // IEC 61000-4-2 8 kV contact discharge.
+                // RF-17 follow-up: the previous form was a piecewise rise/decay
+                // spliced at t = 1 ns. Its own maximum was 28.7 A and it never
+                // reached the 30 A the standard specifies, so the summary
+                // under-reported the peak by 5 %.
+                //
+                // This is the single-exponential form of the standard,
+                //     i(t) = Ip * (1 - exp(-t/tauR)) * exp(-t/tauD) / M
+                // where M normalises the shape to its own analytic maximum, so
+                // the stored waveform peaks at exactly 30 A. With tauR = 0.32 ns
+                // and tauD = 43.28 ns (= 30 ns / ln 2, chosen so the 30 ns and
+                // 60 ns points halve exactly as the standard shows) the model
+                // reproduces the standard's anchors: 30 A peak (at 1.57 ns),
+                // 15.7 A at 30 ns and 7.8 A at 60 ns against the specified
+                // 16 A and 8 A -- within 2 %, the remainder being the real
+                // pulse's non-exponential tail, which this shape omits.
                 {
-                    double riseAt1 = 1.0 - Math.Exp(-1.0 / 0.32);
-                    double cur;
-                    if (tNs <= 1.0) cur = 30.0 * (1.0 - Math.Exp(-tNs / 0.32));
-                    else cur = 30.0 * riseAt1 * Math.Exp(-(tNs - 1.0) / 45.0);
+                    double tNs = 30.0 * i / (double)(n - 1);
+                    double cur = 30.0 * IecEsdShape(tNs) / IecEsdShapePeak;
                     esdPulse[i] = cur;
                 }
 

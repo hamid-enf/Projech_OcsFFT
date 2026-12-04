@@ -26,6 +26,10 @@ namespace Enf.OcsFFT.Core.Rf
         public double[] WilkinsonS21Db = new double[0];
         public double[] WilkinsonIsolationDb = new double[0];
         public double[] SlottedLineVolts = new double[0];
+        /// <summary>Position along the slotted line, in wavelengths. The standing
+        /// wave is a function of DISTANCE, not of frequency (RF-43): plotting
+        /// SlottedLineVolts against FreqGhz paired two unrelated axes.</summary>
+        public double[] SlottedLineLambda = new double[0];
         public double ZDiffOhms;
         public double ZEvenOhms;
         public double ZOddOhms;
@@ -88,7 +92,8 @@ namespace Enf.OcsFFT.Core.Rf
                 SmdCapImpedanceOhms = new double[n],
                 WilkinsonS21Db = new double[n],
                 WilkinsonIsolationDb = new double[n],
-                SlottedLineVolts = new double[n]
+                SlottedLineVolts = new double[n],
+                SlottedLineLambda = new double[n]
             };
 
             // IPC-2141 / Waddell Differential Microstrip approximation (h = 0.2mm)
@@ -120,8 +125,11 @@ namespace Enf.OcsFFT.Core.Rf
                 res.WilkinsonS21Db[i] = -3.05 - 6.0 * df * df;
                 res.WilkinsonIsolationDb[i] = -32.0 + 18.0 * Math.Min(1.0, df * 2.5);
 
-                // Slotted-line standing wave V(z) for Gamma = 0.45 (IEEE 287)
+                // Slotted-line standing wave V(z) for Gamma = 0.45 (IEEE 287).
+                // RF-43: the abscissa is position in wavelengths and is exported,
+                // so the caller cannot pair this array with a frequency axis.
                 double zLam = 1.5 * i / (double)(n - 1);
+                res.SlottedLineLambda[i] = zLam;
                 res.SlottedLineVolts[i] = Math.Sqrt(1.0 + 0.45 * 0.45 + 2.0 * 0.45 * Math.Cos(4.0 * Math.PI * zLam - 0.8));
             }
 
