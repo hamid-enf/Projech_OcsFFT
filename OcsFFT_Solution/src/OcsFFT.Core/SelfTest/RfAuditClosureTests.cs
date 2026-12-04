@@ -328,6 +328,45 @@ namespace Enf.OcsFFT.Core
                 {
                     new T2SmithStepElement { Kind = T2SmithElementKind.SeriesInductor, Value = 6.8 }
                 };
+                // ---- short stub is an open stub rotated by a quarter wave ----
+                // R690: T2SmithElementKind.ShortStubLambda was REFERENCED by the
+                // Smith tuner's clamp switch while not existing in the enum --
+                // a compile error. Adding the member alone would have been
+                // worse than the error: the engine's if/else chain contributes
+                // NOTHING for a Kind it does not recognise, so a short stub
+                // would have quietly plotted an open circuit. The identity
+                // short(L) == open(L + 0.25 lambda) is the test that the two
+                // branches are actually opposite, and it is the way this is
+                // stated in every textbook worth reading.
+                {
+                    double worst = 0.0;
+                    for (double len = 0.01; len <= 0.23; len += 0.01)
+                    {
+                        var shortStep = new T2SmithStepElement
+                        {
+                            Kind = T2SmithElementKind.ShortStubLambda, Value = len
+                        };
+                        var offsetOpen = new T2SmithStepElement
+                        {
+                            Kind = T2SmithElementKind.OpenStubLambda, Value = len + 0.25
+                        };
+                        var gShort = RfPhaseT2StandardEngine.SolveStepByStepSmithMatching(
+                            75.0, 35.0, 2.45, new[] { shortStep });
+                        var gOpen = RfPhaseT2StandardEngine.SolveStepByStepSmithMatching(
+                            75.0, 35.0, 2.45, new[] { offsetOpen });
+                        // Compare the END of each trajectory: that is the point
+                        // the element moved the load to.
+                        int nS = gShort.TrajectoryGammaRe.Length - 1, nO = gOpen.TrajectoryGammaRe.Length - 1;
+                        if (nS < 0 || nO < 0) { worst = double.PositiveInfinity; break; }
+                        double dr = gShort.TrajectoryGammaRe[nS] - gOpen.TrajectoryGammaRe[nO];
+                        double di = gShort.TrajectoryGammaIm[nS] - gOpen.TrajectoryGammaIm[nO];
+                        worst = Math.Max(worst, Math.Sqrt(dr * dr + di * di));
+                    }
+                    C(worst < 1e-12,
+                        "RF: a SHORT stub of length L is an OPEN stub of L+lambda/4 -- the two branches are opposite",
+                        "worst |dGamma| = " + worst.ToString("G4"));
+                }
+
                 var r0 = RfPhaseT2StandardEngine.SolveStepByStepSmithMatching(75.0, 35.0, 2.45, noSteps);
                 var r1 = RfPhaseT2StandardEngine.SolveStepByStepSmithMatching(75.0, 35.0, 2.45, withStep);
                 bool differs = false;

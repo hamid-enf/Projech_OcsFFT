@@ -25,7 +25,16 @@ namespace Enf.OcsFFT.Core.Rf
         SeriesCapacitor = 1,
         ShuntInductor = 2,
         ShuntCapacitor = 3,
-        OpenStubLambda = 4
+        OpenStubLambda = 4,
+        // A short-circuited stub and an open-circuited one are the two standard
+        // stub terminations and behave oppositely: an open stub presents +jZ0*tan
+        // and a short stub -jZ0*tan for the same length. Leaving the short stub
+        // out of this enum did not mean the app could not ask for one -- the
+        // Smith tuner's clamp switch already named it, and that switch was a
+        // compile error until this member existed. Appended, not inserted, so
+        // the existing numeric values and anything that persisted them are
+        // undisturbed.
+        ShortStubLambda = 5
     }
 
     public sealed class T2SmithStepElement
@@ -127,6 +136,21 @@ namespace Enf.OcsFFT.Core.Rf
                         Complex y = Complex.One / z + new Complex(0.0, b);
                         z = Complex.One / y;
                     }
+                    else if (st.Kind == T2SmithElementKind.ShortStubLambda)
+                    {
+                        // A short-circuited stub has admittance -j/(Z0*tan), i.e.
+                        // -j*cot, where the open stub has +j*tan: the two are
+                        // opposites for the same length, which is why adding the
+                        // enum member without this branch would have been worse
+                        // than the compile error it fixed. An unrecognised Kind
+                        // falls through this chain and contributes NOTHING, so a
+                        // short stub would have quietly plotted an open circuit.
+                        // The guard on tan keeps the quarter-wave point finite.
+                        double t = Math.Tan(2.0 * Math.PI * st.Value);
+                        double b = Math.Abs(t) < 1e-12 ? 0.0 : -1.0 / (z0Ohms * t);
+                        Complex y = Complex.One / z + new Complex(0.0, b);
+                        z = Complex.One / y;
+                    }
                     Complex gi = toGamma(z);
                     gRe.Add(gi.Real);
                     gIm.Add(gi.Imaginary);
@@ -181,6 +205,16 @@ namespace Enf.OcsFFT.Core.Rf
                             // A stub is a length of line: its electrical length
                             // scales with frequency, so tan(2*pi*L*lambda0*f/f0).
                             double b = Math.Tan(2.0 * Math.PI * st.Value * (f / Math.Max(1e-9, freqGhz))) / z0Ohms;
+                            Complex y = Complex.One / zf + new Complex(0.0, b);
+                            zf = Complex.One / y;
+                        }
+                        else if (st.Kind == T2SmithElementKind.ShortStubLambda)
+                        {
+                            // Same scaling, negated and inverted: a short stub is
+                            // an open stub rotated by a quarter wave, so its
+                            // susceptance is -cot where the open one is +tan.
+                            double t = Math.Tan(2.0 * Math.PI * st.Value * (f / Math.Max(1e-9, freqGhz)));
+                            double b = Math.Abs(t) < 1e-12 ? 0.0 : -1.0 / (z0Ohms * t);
                             Complex y = Complex.One / zf + new Complex(0.0, b);
                             zf = Complex.One / y;
                         }
