@@ -748,6 +748,40 @@ namespace Enf.OcsFFT.App.Views
         /// The saved file carries the calibration's provenance in its comment,
         /// so a reader can tell a corrected file from a raw one.
         /// </summary>
+        /// <summary>
+        /// Publish the uncertainty of the corrected result, from the calibration's
+        /// own check standard.
+        ///
+        /// The refusal path is the important one: a solve with no check standard
+        /// prints WHY it has no number, rather than a confident zero.
+        /// </summary>
+        private void ReportUncertainty(SParameterSet corrected)
+        {
+            try
+            {
+                if (_twoPortCal == null || !_twoPortCal.IsSolved) return;
+                if (corrected == null || corrected.FreqHz.Length == 0) return;
+
+                // The DUT magnitude at mid-sweep, which is what a datasheet quotes.
+                int mid = corrected.FreqHz.Length / 2;
+                double mag = corrected.S[mid, 1, 0].Magnitude;
+
+                VnaCalibrationBudget budget = RfCalibrationUncertainty.FromCalibration(_twoPortCal, mag, 4, 2.0);
+                if (!budget.Available)
+                {
+                    Append("uncertainty: NOT AVAILABLE - " + budget.RefusalReason);
+                    Append("  add a check standard (Measure standard, then Certify) and re-solve to obtain one.");
+                    return;
+                }
+                Append("uncertainty: " + budget.Statement);
+                if (!budget.Record.UncertaintyUndeclared)
+                {
+                    Append("  " + budget.Record.ResultWithUncertainty());
+                }
+            }
+            catch (Exception ex) { Append("uncertainty report failed: " + ex.Message); }
+        }
+
         // ==================================================================
         // DESIGN VERSUS MEASUREMENT
         //
@@ -898,6 +932,10 @@ namespace Enf.OcsFFT.App.Views
                 Append("--- correct with 12-term ---");
                 Append(rep.Summary);
                 for (int i = 0; i < rep.LeftRaw.Count; i++) Append("  " + rep.LeftRaw[i]);
+
+                // The error bar comes BEFORE the save prompt, because it is the
+                // thing that decides whether this file is worth keeping.
+                ReportUncertainty(corrected);
 
                 var dlg = new SaveFileDialog
                 {

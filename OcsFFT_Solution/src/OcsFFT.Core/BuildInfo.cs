@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R282.682 \u00b7 2026-11-04 \u2014 Ten more review rows, none closed, each with its own written reason -- and the table did not move by one. Five of the ten want hardware this sandbox does not have, so instead of estimating their numbers again the BOARD was taught to measure itself: enf_prof.c plus GET_PROFILE 0x28 ship a DWT cycle table with the divisor the port derived from the RCC registers, because the port\u0027s own comment records a measured 2.00x error from trusting a HAL clock accessor. The empty bracket is sampled so the profiler declares its own cost rather than charging it to the work. F11 gave up a real defect in a place nobody was looking: FftaSession.Dispose freed the native session and only THEN nulled the handle, so a reader passing the R672 fence in that window handed the DLL the dangling pointer the fence existed to stop -- and test-and-clear was not atomic, so two disposes could both free. The live envelope index and the flight recorder finally left the archive and reached the product, but the index runs in SHADOW: it folds every window, compares each bucket exactly against the legacy fold, and draws nothing. An accelerator may draw only after a soak says it never disagreed.";
+        public const string Tag = "R282.683 \u00b7 2026-11-28 \u2014 A calibrated number became an uncertain one. The calibration's own measured check residual now feeds a GUM budget: u = residual over sqrt 3 because a bound is not a sigma, U = k times u, and the dB answer printed as an INTERVAL rather than a symmetric plus-minus, since a linear bound is not symmetric in dB. The branch that matters is the refusal: a solve with no check standard gets NO number, not a zero, because that zero is exactly what would launder the ideal-thru error this project measured at 0.32 dB. A failing check standard yields a LARGER bound instead of a suppressed one, and the window prints the error bar BEFORE the save prompt, so the number decides whether the file is worth keeping. Repeatability stays a separate, labelled Type A path that cannot see a systematic error at all.";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -75,6 +75,6 @@ namespace Enf.OcsFFT.Core
         /// The real mechanism is now check_r674_build_stamp_freshness:
         /// this id must equal the newest round in docs/ledger.json, so a
         /// round that ships without bumping fails the battery.</summary>
-        public const string Id = "R282.682";
+        public const string Id = "R282.683";
     }
 }
