@@ -146,6 +146,27 @@ namespace Enf.OcsFFT.Core
                 C(rk.KurodaS21Db.Length > 1 && minStop < -15.0,
                     "RF-62: the Richards-Kuroda stub realisation has a real stop band",
                     "worst S21 " + minStop.ToString("F1") + " dB over " + rk.KurodaS21Db.Length + " points");
+
+                // THE ROW: where is the -3 dB corner, as a multiple of the stated
+                // fc? A quarter-wave commensurate design puts it at about 1.0 fc.
+                // The old lambda/8 form put it at 1.58 fc -- which is the audit's
+                // measurement and the whole finding.
+                double fcRatio = double.NaN;
+                for (int i = 1; i < rk.KurodaS21Db.Length; i++)
+                {
+                    if (rk.KurodaS21Db[i - 1] > -3.0 && rk.KurodaS21Db[i] <= -3.0)
+                    {
+                        double t = (-3.0 - rk.KurodaS21Db[i - 1])
+                            / (rk.KurodaS21Db[i] - rk.KurodaS21Db[i - 1]);
+                        double fCross = rk.FreqGhz[i - 1] + t * (rk.FreqGhz[i] - rk.FreqGhz[i - 1]);
+                        fcRatio = fCross / 2.45;   // the analyzer's default fc
+                        break;
+                    }
+                }
+                C(!double.IsNaN(fcRatio) && fcRatio > 0.80 && fcRatio < 1.25,
+                    "RF-62: the -3 dB corner sits at the stated fc, not at 1.58 fc",
+                    double.IsNaN(fcRatio) ? "no -3 dB crossing in the sweep"
+                        : fcRatio.ToString("F2") + " fc");
             }
 
             // ------------------------------------------------------------------

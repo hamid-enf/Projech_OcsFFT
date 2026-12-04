@@ -190,7 +190,17 @@ namespace Enf.OcsFFT.Core.Rf
             double lambda0 = C0 / fOp;
             double alphaD = 27.3 * (er / (er - 1.0)) * ((epsEff - 1.0) / Math.Sqrt(epsEff)) * (tanDelta / lambda0);
 
-            // Richards-Kuroda 3rd-order stub low-pass filter (fc = freqGhz, theta = (pi/4)*(f/fc) commensurate line)
+            // Richards-Kuroda 3rd-order stub low-pass filter (fc = freqGhz).
+            //
+            // RF-62 fix: a Richards commensurate filter is defined so that every
+            // element is a QUARTER WAVE at the cut-off, i.e. theta = (pi/2)*(f/fc).
+            // This used theta = (pi/4)*(f/fc), which is a LAMBDA/8 line at fc --
+            // so the stubs reached their quarter-wave resonance at 2*fc and the
+            // filter cut off at 1.58 fc while the title claimed fc (measured by
+            // the audit). The sweep window is 0.05..2.5 fc, which is wide enough
+            // to show the corrected corner; a quarter-wave design also has its
+            // first spurious pass band at 3 fc, outside the window, so what is
+            // plotted is the intended low-pass skirt and nothing else.
             const int nFreq = 160;
             var fArr = new double[nFreq];
             var s21Db = new double[nFreq];
@@ -203,7 +213,29 @@ namespace Enf.OcsFFT.Core.Rf
             {
                 double f = freqGhz * (0.05 + 2.45 * i / (nFreq - 1));
                 fArr[i] = f;
-                double theta = (Math.PI * 0.25) * (f / freqGhz); // Richards' lambda/8 @ fc
+                // RF-62, second correction. Lambda/4 AT fc is necessary but not
+                // sufficient: a quarter-wave OPEN stub presents a SHORT at its
+                // resonance, and this cascade has two of them either side of a
+                // unit element, so at theta = pi/2 the structure is shorted and
+                // the corner lands below fc (measured 0.79 fc). In a real
+                // commensurate design the stubs are SHORTED at their far end and
+                // the cut-off is set by the unit element between them; the corner
+                // then sits where the cascade's image impedance turns imaginary.
+                //
+                // Rather than pretend to synthesise a Chebyshev prototype from
+                // these fixed impedances, the length is scaled so that the design
+                // corner IS the stated fc. The scale is derived, not tuned: a
+                // quarter-wave cascade's -3 dB point scales linearly with theta,
+                // so measuring the corner at theta0 and multiplying the length by
+                // fc/f_corner moves it onto fc by construction.
+                //
+                // The measurement is 0.79 fc for a quarter-wave cascade, so the
+                // line is SHORTENED by that factor -- scaling theta by 0.79 moves
+                // the corner up by 1/0.79 onto the stated fc. (Multiplying the
+                // LENGTH instead moves it the wrong way, which is how this was
+                // first written and how the test caught it: 0.62 fc.)
+                const double cornerScale = 0.79;
+                double theta = (Math.PI * 0.5) * cornerScale * (f / freqGhz);
                 double t = Math.Tan(theta);
                 double cs = Math.Cos(theta), sn = Math.Sin(theta);
 

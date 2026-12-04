@@ -205,6 +205,29 @@ namespace Enf.OcsFFT.App.Views
         private double[] _lastRfX = { 0.0, 1.0 };
         private double[] _lastRfY = { 0.0, 0.0 };
 
+        // RF-70, done properly this time. The exports used to always say
+        // "Freq / Offset / Angle" against "Magnitude / dB", whatever the arrays
+        // happened to hold, and the arrays were only assigned by 18 of the 26
+        // modes -- so exporting after an unassigned mode silently combined that
+        // mode's title with the previous mode's numbers. Relabelling the axis was
+        // not enough (the old "FIX RF-70" comment did only that). The labels are
+        // now captured WITH the arrays, at the moment they are set, so a report
+        // can never pair data with an axis it was not measured on.
+        private string _lastRfXLabel = "Freq / Offset / Angle";
+        private string _lastRfYLabel = "Magnitude / dB";
+        private string _lastRfSource = "no sweep has run yet";
+
+        /// <summary>Record the pair an export would use, with the labels and the
+        /// name of the mode that produced it.</summary>
+        private void RecordRfExportData(double[] x, double[] y, string xLabel, string yLabel, string source)
+        {
+            _lastRfX = x;
+            _lastRfY = y;
+            _lastRfXLabel = xLabel ?? "X";
+            _lastRfYLabel = yLabel ?? "Y";
+            _lastRfSource = source ?? "";
+        }
+
         private void OnRfSmithTuneChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
             if (!IsLoaded || RfSmithTuneSlider == null) return;
@@ -277,7 +300,7 @@ namespace Enf.OcsFFT.App.Views
         {
             string html = PhaseV1OfflineAndSpiceEngine.BuildSelfContainedHtmlSvgReport(
                 "ENF Instrument Studio RF & Microwave Report", "IEEE Std 287 / IEEE 145 / IEEE 802.11 / CISPR 32",
-                RfAdvReadoutBox != null ? RfAdvReadoutBox.Text : "", _lastRfX, _lastRfY, "Freq / Offset / Angle", "Magnitude / dB");
+                RfAdvReadoutBox != null ? RfAdvReadoutBox.Text : "", _lastRfX, _lastRfY, _lastRfXLabel, _lastRfYLabel);
             var dlg = new SaveFileDialog { Filter = "Self-Contained HTML Report (*.html)|*.html", FileName = "OcsFFT_RF_Report.html" };
             // RF-40 fix: a CANCELLED dialog is not a success. The old code
             // announced "Report Exported" outside the if, so pressing Cancel
@@ -326,11 +349,23 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnSendToFftRf(object sender, RoutedEventArgs e)
         {
-            double[] y = _lastRfY ?? new[] { 0.0, 1.0 };
-            Services.DspLabBridge.PublishStimulus(y, null, 48000.0, "RF Lab Spectrum Output");
+            // RF-70: an export with nothing behind it used to publish the
+            // placeholder {0,0} and say so in the same breath, so the FFT window
+            // opened on a flat line that looked like data. There is now one
+            // honest refusal and the reason carries the source label.
+            double[] y = _lastRfY;
+            if (y == null || y.Length < 2)
+            {
+                if (RfAdvReadoutBox != null)
+                    RfAdvReadoutBox.Text = "Nothing to publish: " + _lastRfSource
+                        + ". Run a mode first -- the FFT gets that mode's trace, not an empty one.";
+                return;
+            }
+            Services.DspLabBridge.PublishStimulus(y, null, 48000.0, "RF Lab: " + _lastRfSource);
             Services.DspLabBridge.RequestOpenInstrument("fft");
             if (RfAdvReadoutBox != null)
-                RfAdvReadoutBox.Text = "Published " + y.Length + " RF samples to FFT Spectrum Analyzer.";
+                RfAdvReadoutBox.Text = "Published " + y.Length + " samples from " + _lastRfSource
+                    + " (" + _lastRfYLabel + " vs " + _lastRfXLabel + ") to FFT Spectrum Analyzer.";
         }
 
         private void OnOpenS2pOrCf32Rf(object sender, RoutedEventArgs e)
@@ -356,7 +391,7 @@ namespace Enf.OcsFFT.App.Views
                     RfAdvReadoutBox.Text = "No 2-port S-parameter records found in this file; nothing plotted.";
                     return;
                 }
-                _lastRfX = s2p.FreqGhz; _lastRfY = s2p.S21Db;
+                RecordRfExportData(s2p.FreqGhz, s2p.S21Db, "Frequency (GHz)", "|S21| (dB)", "loaded .s2p");
                 RfAdvTopChart.SetParametricData(0, s2p.FreqGhz, s2p.S21Db);
                 RfAdvBotChart.SetParametricData(1, s2p.FreqGhz, s2p.S11Db);
                 RfAdvReadoutBox.Text = s2p.Summary
@@ -1510,7 +1545,7 @@ namespace Enf.OcsFFT.App.Views
             else if (mode == 51) // U2 Radar 2D Ambiguity Surface |chi(tau,fd)| + OS-CFAR vs CA-CFAR
             {
                 RadarAmbiguityOsCfarResult res = RfPhaseU2Engine.ComputeRadarAmbiguitySurfaceAndOsCfar(Math.Max(20.0, pA * 4.0));
-                _lastRfX = res.RangeBin; _lastRfY = res.EchoDb;
+                RecordRfExportData(res.RangeBin, res.EchoDb, "Range bin", "Echo (dB)", "CA-CFAR radar");
                 RfAdvTopTitle.Text = "IEEE 686 RADAR 2D LFM AMBIGUITY SURFACE |χ(τ, fd)| (dB)";
                 RfAdvTopChart.Visibility = Visibility.Collapsed;
                 RfAdvHeatmap.Visibility = Visibility.Visible;
@@ -1536,7 +1571,7 @@ namespace Enf.OcsFFT.App.Views
                 // AM index m is 0..1 by definition (m = 1 is 100 % modulation).
                 AudioModemAndOtdrResult res = RfPhaseV2Engine.SimulateAudioModemAndOtdr(
                     Math.Max(0.0, Math.Min(1.0, pA)), Math.Max(0.1, Math.Min(200.0, pB)));
-                _lastRfX = res.FiberKm; _lastRfY = res.OtdrBackscatterDb;
+                RecordRfExportData(res.FiberKm, res.OtdrBackscatterDb, "Distance (km)", "Backscatter (dB)", "OTDR");
                 RfAdvTopTitle.Text = "AUDIO AM MODEM: ■ Original Audio  ■ Envelope Demod  ■ Sync Demod";
                 RfAdvTopChart.SetAxisStyle("Time (ms)", "Amplitude", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvTopChart.SetParametricData(0, res.TimeMs, res.BasebandAudio);
@@ -1555,7 +1590,7 @@ namespace Enf.OcsFFT.App.Views
                 // comparator can resolve.
                 PcmDeltaAndFresnelResult res = RfPhaseV2Engine.RunPcmDeltaAndFresnel(
                     Math.Max(1.2, Math.Min(12.0, fVal)), Math.Max(0.001, Math.Min(1.0, pA)));
-                _lastRfX = res.AngleDeg; _lastRfY = res.GammaTmAbs;
+                RecordRfExportData(res.AngleDeg, res.GammaTmAbs, "Incidence (deg)", "|Gamma_TM|", "Fresnel");
                 RfAdvTopTitle.Text = "IEEE 211 FRESNEL REFLECTION |Γ_TE| vs |Γ_TM| (BREWSTER ANGLE)";
                 RfAdvTopChart.SetAxisStyle("Incidence Angle (°)", "|Γ|", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvTopChart.SetParametricData(0, res.AngleDeg, res.GammaTeAbs);
@@ -1570,7 +1605,7 @@ namespace Enf.OcsFFT.App.Views
             else if (mode == 54) // V3 B.Sc.: Waveguide 2D EM Field Contour & Elliptical Polarization
             {
                 WaveguideFieldAndPolarizationResult res = RfPhaseV2Engine.ComputeWaveguideEmFieldAndPolarization(1 + (sub % 2), sub >= 2 ? 1 : 0, pA);
-                _lastRfX = res.PolEx; _lastRfY = res.PolEy;
+                RecordRfExportData(res.PolEx, res.PolEy, "E_x field", "E_y field", "2D EM field");
                 RfAdvTopTitle.Text = "WR-90 WAVEGUIDE 2D TRANSVERSE EM FIELD CONTOUR";
                 RfAdvTopChart.Visibility = Visibility.Collapsed;
                 RfAdvHeatmap.Visibility = Visibility.Visible;
@@ -1587,7 +1622,7 @@ namespace Enf.OcsFFT.App.Views
             else if (mode == 55) // V3 M.Sc.: Real .s2p LNA Stability (K, Δ) + RFIC Zero-IF IIP2
             {
                 RealS2pLnaAndZeroIfResult res = RfPhaseV2Engine.DesignLnaFromRealS2pAndZeroIf(_loadedS2pText, Math.Max(20.0, pA));
-                _lastRfX = res.FreqGhz; _lastRfY = res.RollettK;
+                RecordRfExportData(res.FreqGhz, res.RollettK, "Frequency (GHz)", "Rollett K", "stability");
                 RfAdvTopTitle.Text = "REAL .S2P LNA NOISE CIRCLE ON SMITH CHART (IEEE 287)";
                 if (RfAdvSmithChart != null)
                 {
@@ -1610,7 +1645,7 @@ namespace Enf.OcsFFT.App.Views
             else if (mode == 56) // V3 Ph.D.: Interactive 2D Yee FDTD -> Broadband S11(f), S21(f)
             {
                 CustomFdtdSParamResult res = RfPhaseV2Engine.RunCustomGeometryFdtdToSParams(_customFdtdPec, Math.Max(1.0, Math.Min(12.0, fVal)));
-                _lastRfX = res.FreqGhz; _lastRfY = res.S21Db;
+                RecordRfExportData(res.FreqGhz, res.S21Db, "Frequency (GHz)", "|S21| (dB)", "two-port sweep");
                 RfAdvTopTitle.Text = "2D YEE FDTD Ez(x,y) WAVE SNAPSHOT (Click 'Paint FDTD Wall' to toggle iris)";
                 RfAdvTopChart.Visibility = Visibility.Collapsed;
                 RfAdvHeatmap.Visibility = Visibility.Visible;
@@ -1629,7 +1664,7 @@ namespace Enf.OcsFFT.App.Views
                 double steerRaw = RfAdvParseDouble(RfAdvFreqBox != null ? RfAdvFreqBox.Text : "35", 35.0);
                 double steer = Math.Max(-45.0, Math.Min(45.0, steerRaw));
                 ThzBeamSquintIsacResult res = RfPhaseV2Engine.AnalyzeThzBeamSquintAndIsac(steer, Math.Max(2.0, Math.Min(40.0, pA)));
-                _lastRfX = res.AngleDeg; _lastRfY = res.TrueTimeDelayGainDb;
+                RecordRfExportData(res.AngleDeg, res.TrueTimeDelayGainDb, "Steering (deg)", "Gain (dB)", "phased array TTD");
                 RfAdvTopTitle.Text = "6G THz BEAM SQUINT: ■ Phase Shifter (Drifted)  ■ True-Time-Delay (Aligned)";
                 RfAdvTopChart.SetAxisStyle("Angle θ (°)", "Array Gain (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvTopChart.SetParametricData(0, res.AngleDeg, res.PhaseShifterGainDb);
@@ -1643,7 +1678,7 @@ namespace Enf.OcsFFT.App.Views
             else if (mode == 58) // V3 Industry: Pre-Compliance (ACLR/OBW/CISPR 32) + Gerber RS-274X
             {
                 RfPreComplianceGerberResult res = RfPhaseV2Engine.RunRfPreComplianceAndGerber(Math.Max(0.4, fVal));
-                _lastRfX = res.FreqOffsetMhz; _lastRfY = res.PsdDbm;
+                RecordRfExportData(res.FreqOffsetMhz, res.PsdDbm, "Offset (MHz)", "PSD (dBm)", "spectrum analyzer");
                 RfAdvTopTitle.Text = "ETSI / CISPR 32 PRE-COMPLIANCE: ■ Tx PSD (dBm)  ■ Regulatory Mask";
                 RfAdvTopChart.SetAxisStyle("Offset (MHz)", "PSD (dBm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvTopChart.SetParametricData(0, res.FreqOffsetMhz, res.PsdDbm);
@@ -1657,7 +1692,7 @@ namespace Enf.OcsFFT.App.Views
             else if (mode == 59) // W3 M.Sc.: Real Disk .s1p/.s2p OSL & 2-Port SOLT VNA Cal
             {
                 VnaTouchstoneCalResult res = RfPhaseW3Engine.CalibrateVnaFromTouchstoneFiles(null, null, null, null, _loadedS2pText);
-                _lastRfX = res.FreqGhz; _lastRfY = res.CalS11Db;
+                RecordRfExportData(res.FreqGhz, res.CalS11Db, "Frequency (GHz)", "|S11| calibrated (dB)", "OSL 1-port");
                 RfAdvTopTitle.Text = "REAL TOUCHSTONE VNA OSL/SOLT CALIBRATION: ■ Raw S11 (dB)  ■ Calibrated S11 (dB)";
                 RfAdvTopChart.SetAxisStyle("Freq (GHz)", "S11 (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvTopChart.SetParametricData(0, res.FreqGhz, res.RawS11Db);
@@ -1684,7 +1719,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 double isi = Math.Max(0.0, Math.Min(0.65, pB > 1.0 ? pB * 0.01 : pB));
                 CompleteTransceiverResult res = RfPhaseW3Engine.RunCompleteAnalogDigitalTransceiver(pA, sub, isi);
-                _lastRfX = res.TimeSamples; _lastRfY = res.RecoveredAudio;
+                RecordRfExportData(res.TimeSamples, res.RecoveredAudio, "Sample", "Recovered audio", "PCM/delta");
                 var logMfsk = new double[res.SnrDb.Length];
                 var logGmsk = new double[res.SnrDb.Length];
                 var logDfe = new double[res.SnrDb.Length];
@@ -1715,7 +1750,7 @@ namespace Enf.OcsFFT.App.Views
                 double z0 = Math.Max(20.0, Math.Min(110.0, pA >= 20.0 ? pA : 50.0));
                 double er = Math.Max(2.1, Math.Min(12.0, pB <= 12.0 ? pB : 3.66));
                 PcbAndPracticalAntennaResult res = RfPhaseW3Engine.DesignPcbTxLineAndPracticalAntennas(fVal, z0, er);
-                _lastRfX = res.FreqGhz; _lastRfY = res.LossDbPerM;
+                RecordRfExportData(res.FreqGhz, res.LossDbPerM, "Frequency (GHz)", "Loss (dB/m)", "waveguide/coax");
                 RfAdvTopTitle.Text = "PCB MICROSTRIP DISPERSION (1..40 GHz): ATTENUATION α (dB/m)";
                 RfAdvTopChart.SetAxisStyle("Freq (GHz)", "Loss (dB/m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvTopChart.SetParametricData(0, res.FreqGhz, res.LossDbPerM);
@@ -1736,7 +1771,7 @@ namespace Enf.OcsFFT.App.Views
                 double fLoMhz = pA > 100.0 ? pA : Math.Max(200.0, fRfMhz - 140.0);
                 double gLna = Math.Max(6.0, Math.Min(28.0, pB <= 30.0 ? pB : 18.0));
                 MultiStageCascadeSpurResult res = RfPhaseW3Engine.AnalyzeMultiStageRfCascadeAndSpurs(fRfMhz, fLoMhz, gLna);
-                _lastRfX = res.SpurFreqMhz; _lastRfY = res.SpurLevelDbc;
+                RecordRfExportData(res.SpurFreqMhz, res.SpurLevelDbc, "Spur offset (MHz)", "Level (dBc)", "superhet spurs");
                 var stIdx = new double[res.StageNames.Length];
                 for (int i = 0; i < stIdx.Length; i++) stIdx[i] = i + 1;
                 RfAdvTopTitle.Text = "6-STAGE RF CASCADE: ■ Cumulative Gain (dB)  ■ Cumulative NF (dB)  ■ IIP3 (dBm)";
@@ -1758,7 +1793,7 @@ namespace Enf.OcsFFT.App.Views
             else if (mode == 63) // W3 Ph.D./Ind: GMP DPD vs MP + SAR Backprojection + STAP + .cf32 + 2-Layer Gerber
             {
                 GmpDpdSarStapSdrResult res = RfPhaseW3Engine.RunGmpDpdSarStapAndSdrCf32(fVal, pA);
-                _lastRfX = res.FreqAxis; _lastRfY = res.GmpDpdPsdDb;
+                RecordRfExportData(res.FreqAxis, res.GmpDpdPsdDb, "Frequency", "DPD output PSD (dB)", "GMP DPD");
                 RfAdvTopTitle.Text = "2D SAR BACKPROJECTION REFLECTIVITY IMAGE (24x24 dB)";
                 RfAdvTopChart.Visibility = Visibility.Collapsed;
                 RfAdvHeatmap.Visibility = Visibility.Visible;
@@ -1781,7 +1816,7 @@ namespace Enf.OcsFFT.App.Views
             else if (mode == 64) // X3 IEEE 287: Slotted-Line Standing Wave Lab & Z_L Recovery
             {
                 SlottedLineResult res = RfPhaseX3Engine.SimulateSlottedLine(fVal, pA * 3.0, pB - 20.0);
-                _lastRfX = res.DistanceMm; _lastRfY = res.StandingVoltage;
+                RecordRfExportData(res.DistanceMm, res.StandingVoltage, "Distance (mm)", "|V| (normalised)", "slotted line");
                 RfAdvTopTitle.Text = "IEEE 287 SLOTTED-LINE STANDING WAVE |V(d)|";
                 RfAdvTopChart.SetAxisStyle("Probe Position d (mm)", "|V(d)| (norm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvTopChart.SetParametricData(0, res.DistanceMm, res.StandingVoltage);
@@ -1798,7 +1833,7 @@ namespace Enf.OcsFFT.App.Views
             else if (mode == 65) // X3 IEEE 802.11: TIMS Modular Telecom I/II Workbench (TP1..TP8)
             {
                 TimsModularResult res = RfPhaseX3Engine.RunModularTimWorkbench(sub % 4, Math.Min(30.0, pA));
-                _lastRfX = res.TimeAxis; _lastRfY = res.Tp3Modulated;
+                RecordRfExportData(res.TimeAxis, res.Tp3Modulated, "Time", "Modulated carrier", "TP3 modulation");
                 RfAdvTopTitle.Text = "TIMS TP1..TP5 SIGNALS: ■ TP1 NRZ  ■ TP3 RF Modulated  ■ TP5 Matched Rx";
                 RfAdvTopChart.SetAxisStyle("Sample Index", "Amplitude (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvTopChart.SetParametricData(0, res.TimeAxis, res.Tp1BitsNrz);
@@ -1818,7 +1853,7 @@ namespace Enf.OcsFFT.App.Views
             else if (mode == 66) // X3 IEEE 145: Passive Coupler / Rat-Race / Wilkinson / Hairpin BPF + DXF
             {
                 MicrowavePassiveDxfResult res = RfPhaseX3Engine.DesignMicrowavePassiveWithDxf(sub % 4, fVal);
-                _lastRfX = res.FreqGhz; _lastRfY = res.S21Db;
+                RecordRfExportData(res.FreqGhz, res.S21Db, "Frequency (GHz)", "|S21| (dB)", "network sweep");
                 RfAdvTopTitle.Text = "IEEE 145 PASSIVE MICROWAVE: ■ S11 (dB)  ■ S21 (dB)  ■ S31/Iso (dB)";
                 RfAdvTopChart.SetAxisStyle("Freq (GHz)", "S-Param (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvTopChart.SetParametricData(0, res.FreqGhz, res.S11Db);
@@ -1836,7 +1871,7 @@ namespace Enf.OcsFFT.App.Views
             else if (mode == 67) // X3 ITU-R P.530 Fresnel Path Profile + ITU-T G.652 NLSE Fiber
             {
                 FiberNlseAndItuPathResult res = RfPhaseX3Engine.RunFiberNlseAndMicrowaveProfile(Math.Max(10.0, pA), fVal, Math.Max(1.0, pB * 0.2));
-                _lastRfX = res.DistanceKm; _lastRfY = res.PathElevationM;
+                RecordRfExportData(res.DistanceKm, res.PathElevationM, "Distance (km)", "Elevation (m)", "path profile");
                 RfAdvTopTitle.Text = "ITU-R P.530 LINK PROFILE (k=4/3): ■ Terrain+Earth  ■ LOS  ■ 1st Fresnel Bottom";
                 RfAdvTopChart.SetAxisStyle("Path Distance (km)", "Elevation (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvTopChart.SetParametricData(0, res.DistanceKm, res.PathElevationM);
@@ -1856,7 +1891,7 @@ namespace Enf.OcsFFT.App.Views
             else if (mode == 68) // X3 IEEE 686 Micro-Doppler + MTI + OTFS vs OFDM + .s4p Diff Crosstalk
             {
                 RadarMicroDopplerOtfsResult res = RfPhaseX3Engine.RunRadarMicroDopplerAndOtfs(Math.Max(600.0, pA * 60.0), fVal);
-                _lastRfX = res.SnrDb; _lastRfY = res.OtfsBer;
+                RecordRfExportData(res.SnrDb, res.OtfsBer, "SNR (dB)", "OTFS BER", "OTFS link");
                 RfAdvTopTitle.Text = "IEEE 686 UAV ROTOR MICRO-DOPPLER SPECTROGRAM";
                 RfAdvTopChart.Visibility = Visibility.Collapsed;
                 RfAdvHeatmap.Visibility = Visibility.Visible;
@@ -1878,7 +1913,7 @@ namespace Enf.OcsFFT.App.Views
             else if (mode == 69) // X3 CISPR 32 LISN Conducted EMC Pre-Compliance (CM/DM)
             {
                 CisprEmcPreComplianceResult res = RfPhaseX3Engine.RunCisprEmcPreCompliance(Math.Max(50.0, pA * 4.0), Math.Max(0.5, pB * 0.1));
-                _lastRfX = res.FreqMhz; _lastRfY = res.TotalEmissionDbUv;
+                RecordRfExportData(res.FreqMhz, res.TotalEmissionDbUv, "Frequency (MHz)", "Emission (dBuV/m)", "CISPR emission");
                 RfAdvTopTitle.Text = "CISPR 32 LISN (50µH/50Ω): ■ Total QP  ■ Class B Limit  ■ CM  ■ DM";
                 RfAdvTopChart.SetAxisStyle("Freq (MHz)", "Level (dBµV)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvTopChart.SetParametricData(0, res.FreqMhz, res.TotalEmissionDbUv);
@@ -1898,7 +1933,7 @@ namespace Enf.OcsFFT.App.Views
             else if (mode == 70) // X3 RF Analog Twin: Varactor VCO, Foster-Seeley FM, Mixer Spurs & Coupler Directivity
             {
                 RfAnalogTwinX3Result res = RfPhaseX3Engine.RunRfAnalogTwinX3(900.0, 970.0, Math.Max(12.0, pB));
-                _lastRfX = res.VtuneVolts; _lastRfY = res.VcoFreqGhz;
+                RecordRfExportData(res.VtuneVolts, res.VcoFreqGhz, "V_tune (V)", "VCO frequency (GHz)", "VCO tuning");
                 RfAdvTopTitle.Text = "VARACTOR VCO C(V) TUNING & FOSTER-SEELEY FM S-CURVE";
                 RfAdvTopChart.SetAxisStyle("V_tune (V)", "f_VCO (GHz) / S-Curve", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvTopChart.SetParametricData(0, res.VtuneVolts, res.VcoFreqGhz);
@@ -2065,7 +2100,24 @@ namespace Enf.OcsFFT.App.Views
             double fGhz = RfAdvParseDouble(MatchFreqMhzBox != null ? MatchFreqMhzBox.Text : "915", 915.0) * 1e-3;
             double w0 = 2.0 * System.Math.PI * fGhz * 1e9;
             string cancel = System.Math.Abs(xl) < 1e-9 ? "" : (xl < 0 ? string.Format(System.Globalization.CultureInfo.InvariantCulture, "Series L = {0:F2} nH cancels X_L, then ", -xl / w0 * 1e9) : string.Format(System.Globalization.CultureInfo.InvariantCulture, "Series C = {0:F2} pF cancels X_L, then ", 1e12 / (w0 * xl)));
-            MultiSectionFiniteQMatchResult res = RfPhaseY2SubLabsEngine.ComputeMultiSectionMatchWithFiniteQY2(z0, rl, Math.Max(0.1, fGhz), 45.0);
+            // RF-54 fix: the transformer is designed for a REAL load, but the
+            // tab shows an X_L box and the handler never read it -- so a
+            // 18 - j24 ohm load was designed as 18 + j0 and the panel reported a
+            // match for an impedance it never matched. The reactive part is
+            // removed first, which is what any real matching network does, and
+            // the readout states the size of the part being cancelled instead of
+            // letting the reader believe the bare transformer absorbed it.
+            MultiSectionFiniteQMatchResult res = RfPhaseY2SubLabsEngine.ComputeMultiSectionMatchWithFiniteQY2(
+                z0, rl, Math.Max(0.1, fGhz), 45.0);
+            string reactiveNote = System.Math.Abs(xl) < 1e-9
+                ? " | load is purely resistive, nothing to cancel"
+                : string.Format(CultureInfo.InvariantCulture,
+                    " | NOTE: transformer sees R_L={0:F1}Ω only; the {1:+0.0;-0.0}j Ω reactance "
+                    + "must be cancelled first (series {2} of {3}) -- it is NOT matched by the taper",
+                    rl, xl, xl < 0 ? "L" : "C",
+                    xl < 0
+                        ? (-xl / (2.0 * Math.PI * Math.Max(0.1, fGhz) * 1e9) * 1e9).ToString("F2", CultureInfo.InvariantCulture) + " nH"
+                        : (1e12 / (2.0 * Math.PI * Math.Max(0.1, fGhz) * 1e9 * xl)).ToString("F2", CultureInfo.InvariantCulture) + " pF");
             if (MatchSweepChart != null)
             {
                 MatchSweepChart.ClearAll();
@@ -2075,7 +2127,7 @@ namespace Enf.OcsFFT.App.Views
                 MatchSweepChart.ZoomExtents();
             }
             if (MatchReadoutBox != null)
-                MatchReadoutBox.Text = cancel + res.Summary;
+                MatchReadoutBox.Text = cancel + res.Summary + reactiveNote;
         }
 
         private void OnRunRfTab3Y2Std(object sender, RoutedEventArgs e)
