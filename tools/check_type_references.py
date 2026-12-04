@@ -45,6 +45,9 @@ TARGETS = [
     SRC / "OcsFFT.Core" / "Rf" / "RfVnaCalibrationSession.cs",
     SRC / "OcsFFT.Core" / "Rf" / "RfVnaProfile.cs",
     SRC / "OcsFFT.Core" / "Rf" / "RfChartGeometry.cs",
+    SRC / "OcsFFT.App" / "Views" / "LabExpansionHubWindow.xaml.cs",
+    SRC / "OcsFFT.App" / "Views" / "RfLabWindow.xaml.cs",
+    SRC / "OcsFFT.App" / "Views" / "RfLabWindow.Advanced.cs",
 ]
 
 PATTERN = re.compile(r"\b((?:Rf)?Vna\w+|RfChart\w+|SmithMap|RfTrace)\b")
@@ -56,6 +59,13 @@ WPF = set("""
 Window Application Brush SolidColorBrush Line Ellipse Rectangle Canvas TextBlock StackPanel
 ComboBox CheckBox Button TextBox Grid Border Separator Point Thickness RoutedEventArgs
 SizeChangedEventArgs Size ChangedEventArgs Clipboard WriteableBitmap BitmapSource
+FlowDirection Color DependencyObject FrameworkElement ScrollViewer ColumnDefinition
+RowDefinition GridLength Visibility HorizontalAlignment VerticalAlignment Orientation
+Style DynamicResource Extension Margin Padding Child Sender Source Key MouseButtonEventArgs
+SolidColorBrush LinearGradientBrush RadialGradientBrush Pen Geometry PathGeometry GeometryGroup
+RotateTransform TranslateTransform ScaleTransform Matrix TransformGroup MatrixTransform
+Dispatcher DispatcherPriority TabItem TabControl GroupBox Expander ListBox ItemsControl
+IValueConverter ContentControl Control Panel Shape Polyline Path UserControl WindowStyle
 """.split())
 
 # BCL names. Any of these appearing as a declaration is ordinary code.
@@ -98,6 +108,36 @@ for f in TARGETS:
             continue
         line = text[: m.start()].count("\n") + 1
         problems.append((f.name, "declares type '%s' which nothing declares (line %d)" % (name, line)))
+
+# System.Tuple is Tuple<T1..T7> or Tuple<T1..T7,TRest>. There is no Tuple with
+# an eighth element, so .Item8 never compiles and Tuple.Create(a..h) silently
+# builds Tuple<...,Tuple<H>>. This shipped once; a compiler on Linux could not
+# see it because the file is WPF.
+for f in SRC.rglob("*.cs"):
+    try:
+        text = f.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        continue
+    for m in re.finditer(r"\.Item(8|9|\d{2,})\b", text):
+        line = text[: m.start()].count("\n") + 1
+        problems.append((f.name, "uses %s, which System.Tuple cannot have (line %d)" % (m.group(0), line)))
+    for m in re.finditer(r"Tuple\.Create\s*\(", text):
+        # count top-level commas to see how many values are being packed
+        i = m.end()
+        depth = 1
+        commas = 0
+        while i < len(text) and depth > 0:
+            c = text[i]
+            if c in "([{":
+                depth += 1
+            elif c in ")]}":
+                depth -= 1
+            elif c == "," and depth == 1:
+                commas += 1
+            i += 1
+        if commas >= 7:
+            line = text[: m.start()].count("\n") + 1
+            problems.append((f.name, "Tuple.Create with %d values nests the last one; use a named type (line %d)" % (commas + 1, line)))
 
 if problems:
     print("FAIL: type names that nothing declares")

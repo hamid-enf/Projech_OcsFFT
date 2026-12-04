@@ -1412,6 +1412,25 @@ namespace Enf.OcsFFT.App.Views
             return null;
         }
 
+        /// <summary>
+        /// Everything one Touchstone analysis produces. Named rather than a
+        /// Tuple because the eighth element of an eight-argument Tuple does
+        /// not exist as Item8 — the last slot must itself be a Tuple, so
+        /// Tuple.Create(a..h) returns Tuple<...,Tuple<H>> and Item8 has never
+        /// compiled. It also reads better than Item3.
+        /// </summary>
+        private sealed class RfTouchstoneRun
+        {
+            public SParameterSet Net;
+            public double[] ReturnLoss;
+            public double[] Vswr;
+            public double[] InsertionLoss;
+            public bool Passive;
+            public bool Reciprocal;
+            public TdrResult Tdr;
+            public string TdrError;
+        }
+
         private async void OnRunRfTouchstone(object sender, RoutedEventArgs e)
         {
             if (_rfBusy) return;
@@ -1435,20 +1454,27 @@ namespace Enf.OcsFFT.App.Views
                     string tdrError = null;
                     try { tdr = RfMetrics.ComputeTdr(net, 0.66, Enf.OcsFFT.Core.Fft.WindowKind.Kaiser, 6.0, 2); }
                     catch (ArgumentException ex) { tdrError = ex.Message; }
-                    // Tuple.Create with eight arguments builds Tuple<...,Tuple<string>>: the
-                    // eighth member would be Item7.Rest, not Item8. Spell the type out.
-                    return new Tuple<SParameterSet, double[], double[], double[], bool, bool, TdrResult, string>(
-                        net, rl, vswr, il, passive, recip, tdr, tdrError);
+                    // Seven results plus a reason they might be partial. A Tuple
+                    // was the wrong container twice over: Tuple.Create with eight
+                    // arguments nests (the last element MUST be a Tuple), and even
+                    // an explicit Tuple<T1..T7,TRest> has no Item8 — the eighth
+                    // value would be Item7.Rest. A named type says what each
+                    // value is and cannot be indexed wrongly.
+                    return new RfTouchstoneRun
+                    {
+                        Net = net, ReturnLoss = rl, Vswr = vswr, InsertionLoss = il,
+                        Passive = passive, Reciprocal = recip, Tdr = tdr, TdrError = tdrError
+                    };
                 });
 
-                SParameterSet netRes = computed.Item1;
-                double[] rlRes = computed.Item2;
-                double[] vswrRes = computed.Item3;
-                double[] ilRes = computed.Item4;
-                bool passiveRes = computed.Item5;
-                bool recipRes = computed.Item6;
-                TdrResult tdrRes = computed.Item7;
-                string tdrErrorRes = computed.Item8;
+                SParameterSet netRes = computed.Net;
+                double[] rlRes = computed.ReturnLoss;
+                double[] vswrRes = computed.Vswr;
+                double[] ilRes = computed.InsertionLoss;
+                bool passiveRes = computed.Passive;
+                bool recipRes = computed.Reciprocal;
+                TdrResult tdrRes = computed.Tdr;
+                string tdrErrorRes = computed.TdrError;
 
                 _lastRfNet = netRes;
                 _hasLoadedTouchstone = true;
