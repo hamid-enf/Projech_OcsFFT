@@ -614,7 +614,7 @@ namespace Enf.OcsFFT.Core.Rf
                 _terms.Add(VnaErrorModel.SolveTransmission(_thru[i], _thru[i],
                     VnaStandard.Thru("thru", _thruTrue[i]), _iso[i], _iso[i]));
             }
-            _solved = _terms.Count == 0;
+            _solved = _terms.Count > 0;   // one solved frequency is enough to correct with; a two-port calibration has no global "certified" state, that is IsCertified on the report
 
             // Check points: the model has no freedom here.
             double worst = 0.0;

@@ -1,8 +1,9 @@
 ﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.RfVnaWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls"
         Title="VNA — measure S-parameters with the DAC/ADC board"
-        Width="980" Height="760"
+        Width="1040" Height="980"
         WindowStartupLocation="CenterOwner"
         Style="{DynamicResource WindowStyle}">
     <Grid Margin="12">
@@ -11,6 +12,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
@@ -87,7 +89,49 @@
                  FontFamily="Consolas" FontSize="11" VerticalScrollBarVisibility="Auto"
                  HorizontalScrollBarVisibility="Auto" TextWrapping="NoWrap" />
 
-        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+        <!-- ============================================================
+             What was measured, drawn. A table of S11 angles is not how
+             anyone judges an antenna; the track on the Smith chart and
+             the loss against frequency are.
+             ============================================================ -->
+        <Grid Grid.Row="4" Margin="0,10,0,0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="230" />
+            </Grid.RowDefinitions>
+
+            <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,4">
+                <TextBlock x:Name="ChartTitle" Text="Charts — nothing measured yet"
+                           FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0" />
+                <CheckBox x:Name="ShowCalibratedChk" Content="Calibrated" IsChecked="True" Click="OnChartOptionChanged"
+                          VerticalAlignment="Center" Margin="0,0,12,0"
+                          ToolTip="Draw the value the calibration produced. Unchecked shows what the board measured." />
+                <CheckBox x:Name="ShowRawChk" Content="Raw" IsChecked="False" Click="OnChartOptionChanged"
+                          VerticalAlignment="Center" Margin="0,0,12,0"
+                          ToolTip="Draw the uncorrected measurement alongside, to see what the calibration changed." />
+                <Button Content="Clear charts" Click="OnClearCharts" Padding="8,3" Margin="0,0,12,0" />
+                <TextBlock x:Name="ChartNote" VerticalAlignment="Center" Opacity="0.75" FontSize="11"
+                           TextWrapping="NoWrap" />
+            </StackPanel>
+
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.15*" />
+                    <ColumnDefinition Width="8" />
+                    <ColumnDefinition Width="1*" />
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0" BorderThickness="1" CornerRadius="3"
+                        BorderBrush="{DynamicResource Brush.Border}">
+                    <Canvas x:Name="SmithCanvas" ClipToBounds="True" SizeChanged="OnSmithCanvasResize" />
+                </Border>
+                <Border Grid.Column="2" BorderThickness="1" CornerRadius="3"
+                        BorderBrush="{DynamicResource Brush.Border}">
+                    <controls:NativeLinePlot x:Name="SparamPlot" />
+                </Border>
+            </Grid>
+        </Grid>
+
+        <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
             <TextBlock x:Name="StateText" VerticalAlignment="Center" Margin="0,0,12,0" Opacity="0.8" />
             <Button Content="Save .s1p…" Click="OnSaveS1p" Padding="10,5" Margin="0,0,6,0" />
             <Button Content="Save measurement record…" Click="OnSaveRecord" Padding="10,5" Margin="0,0,6,0" />

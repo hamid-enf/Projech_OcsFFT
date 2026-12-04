@@ -24,7 +24,11 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Shapes;
 using Enf.OcsFFT.App.Services;
+using Enf.OcsFFT.Charting.Views;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Rf;
 using Microsoft.Win32;
@@ -199,6 +203,7 @@ namespace Enf.OcsFFT.App.Views
                     + "source match and tracking. Measure OPEN, SHORT, LOAD and solve before quoting them.");
 
                 _lastSet = run.Measurement.ToSParameterSet();
+                RedrawCharts();
                 return true;
             }
             catch (Exception ex)
@@ -237,6 +242,7 @@ namespace Enf.OcsFFT.App.Views
                 catch (Exception ex) { Append("  " + Hz(p.FreqHz) + " : calibration refused — " + ex.Message); }
             }
             Append(applied + " point(s) corrected. A point without a check standard is corrected but not certified.");
+            RedrawCharts();
         }
 
         private void OnMeasureStandard(object sender, RoutedEventArgs e)
@@ -491,6 +497,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (!_txCal.IsSolved)
                     Append("These S21 values are RAW: isolation and the thru's tracking are still in them.");
+                RedrawCharts();
             }
             catch (Exception ex) { Append("S21 measurement failed: " + ex.Message); }
         }
@@ -579,6 +586,8 @@ namespace Enf.OcsFFT.App.Views
                 Append(report.Summary);
                 for (int i = 0; i < report.Skipped.Count; i++) Append("  skipped: " + report.Skipped[i]);
                 for (int i = 0; i < report.CheckPoints.Count; i++) Append("  check: " + report.CheckPoints[i]);
+                // The solve just changed what the stored S21 measurement means.
+                RedrawCharts();
             }
             catch (Exception ex) { Append("S21 solve failed: " + ex.Message); }
         }
@@ -586,6 +595,266 @@ namespace Enf.OcsFFT.App.Views
         // ---------------------------------------------------------------
         // output
         // ---------------------------------------------------------------
+
+        // ==================================================================
+        // CHARTS
+        //
+        // Two drawings of the same run: the reflection seen on a Smith
+        // chart, and S11/S21 against frequency. Both are drawn from
+        // whatever is actually in _lastSet/_lastMeasurement, and each
+        // series says in its label whether a calibration touched it and
+        // whether a check standard certified it — a green line that means
+        // "corrected" and another green line that means "corrected and
+        // proven" must not look the same.
+        // ==================================================================
+
+        private readonly List<RfTrace> _traces = new List<RfTrace>();
+
+        /// <summary>
+        /// Build the plotted series from the last measurements. The rules
+        /// (what counts as certified, what happens to a frequency with no
+        /// terms) live in RfChartGeometry so they can be tested; this only
+        /// supplies the data and the checkbox state.
+        /// </summary>
+        private void RebuildTraces()
+        {
+            _traces.Clear();
+            _tracesZ0 = Parse("Z0", Z0Box.Text, 50.0);
+            if (!(_tracesZ0 > 0.0)) _tracesZ0 = 50.0;
+            bool wantCal = ShowCalibratedChk == null || ShowCalibratedChk.IsChecked == true;
+            bool wantRaw = ShowRawChk != null && ShowRawChk.IsChecked == true;
+
+            int gap11 = 0, gap21 = 0;
+            if (_lastMeasurement != null)
+                _traces.AddRange(RfChartGeometry.BuildReflectionTraces(
+                    _lastMeasurement.S11, _cal, wantRaw, wantCal, out gap11));
+            if (_lastTransmission != null)
+                _traces.AddRange(RfChartGeometry.BuildTransmissionTraces(
+                    _lastTransmission.S21, _txCal, wantRaw, wantCal, out gap21));
+            _uncalibratedGaps = gap11 + gap21;
+        }
+
+        private int _uncalibratedGaps;
+
+        private double _tracesZ0 = 50.0;
+
+        private void RedrawCharts()
+        {
+            if (SmithCanvas == null) return;
+            RebuildTraces();
+            DrawSmith();
+            DrawSparamVsFrequency();
+
+            if (ChartTitle != null)
+                ChartTitle.Text = _traces.Count == 0
+                    ? "Charts — nothing measured yet"
+                    : "Charts — drag to zoom is not enabled; Clear charts resets";
+            int absent11 = 0, absent21 = 0;
+            if (_lastMeasurement != null && _lastMeasurement.S11 != null)
+                for (int i = 0; i < _lastMeasurement.S11.Length; i++)
+                    if (_lastMeasurement.S11[i] == null || _lastMeasurement.S11[i].Absent) absent11++;
+            if (_lastTransmission != null && _lastTransmission.S21 != null)
+                for (int i = 0; i < _lastTransmission.S21.Length; i++)
+                    if (_lastTransmission.S21[i] == null || _lastTransmission.S21[i].Absent) absent21++;
+            if (ChartNote != null)
+            {
+                var parts = new List<string>();
+                if (absent11 + absent21 > 0)
+                    parts.Add((absent11 + absent21) + " point(s) absent (not drawn; the log says why)");
+                if (_uncalibratedGaps > 0)
+                    parts.Add(_uncalibratedGaps + " point(s) left out of the calibrated curve (no terms there — not interpolated)");
+                ChartNote.Text = string.Join("; ", parts.ToArray());
+            }
+        }
+
+        /// <summary>
+        /// The Smith chart. Unlike the simulated tab's drawing, real loads
+        /// sit far from the centre, so the grid is scaled out until the
+        /// whole track fits: an antenna at |Γ| = 0.98 must be visible, not
+        /// clipped into looking like a matched load.
+        /// </summary>
+        private void DrawSmith()
+        {
+            Canvas cv = SmithCanvas;
+            cv.Children.Clear();
+            double w = cv.ActualWidth > 60 ? cv.ActualWidth : 420.0;
+            double h = cv.ActualHeight > 60 ? cv.ActualHeight : 220.0;
+
+            // The scaling rule lives in RfChartGeometry.Fit: fit the whole
+            // locus, and never zoom past |Γ| = 1.02.
+            SmithMap map = SmithMap.Fit(w, h, RfChartGeometry.NeededMagnitude(_traces));
+            double scale = map.Scale;
+            double scaleOuter = scale;
+            double cx = map.CenterX, cy = map.CenterY;
+
+            var grid = new SolidColorBrush(Color.FromArgb(70, 120, 150, 185));
+            var unit = new SolidColorBrush(Color.FromArgb(210, 130, 175, 215));
+            var axis = new SolidColorBrush(Color.FromArgb(110, 120, 150, 185));
+
+            // Real-axis line and the r = const circles that fit on screen.
+            cv.Children.Add(Line(cx - half, cy, cx + half, cy, axis, 1));
+            double[] rVals = { 0.0, 0.2, 0.5, 1.0, 2.0, 5.0 };
+            foreach (double r in rVals)
+            {
+                double cr = scale / (1.0 + r);
+                double ccx = cx + scale * r / (1.0 + r);
+                double rr = cr * Math.Sqrt(1.0);
+                if (cr > half * 1.5) continue;
+                Ellipse e = new Ellipse
+                {
+                    Width = 2 * cr, Height = 2 * cr,
+                    Stroke = grid, StrokeThickness = 1
+                };
+                Canvas.SetLeft(e, ccx - cr); Canvas.SetTop(e, cy - cr);
+                cv.Children.Add(e);
+            }
+            double[] xVals = { 0.2, 0.5, 1.0, 2.0 };
+            foreach (double x in xVals)
+            {
+                double cr = scale / x;
+                Ellipse e = new Ellipse
+                {
+                    Width = 2 * cr, Height = 2 * cr,
+                    Stroke = grid, StrokeThickness = 1
+                };
+                Canvas.SetLeft(e, cx + scale - cr); Canvas.SetTop(e, cy - cr);
+                cv.Children.Add(e);
+            }
+            // The unit circle, drawn thicker: |Γ| = 1 is the only absolute
+            // reference on this chart, so it stays put while the grid scales.
+            Ellipse uc = new Ellipse { Width = 2 * scale, Height = 2 * scale, Stroke = unit, StrokeThickness = 1.6 };
+            Canvas.SetLeft(uc, cx - scale); Canvas.SetTop(uc, cy - scale);
+            cv.Children.Add(uc);
+
+            // Traces: the first one drawn is the widest, so raw sits under
+            // the calibrated line instead of hiding it.
+            for (int t = 0; t < _traces.Count; t++)
+            {
+                Trace tr = _traces[t];
+                if (tr.Kind != RfTraceKind.RawReflection && tr.Kind != RfTraceKind.CalReflection) continue;
+                bool isCal = tr.Kind == RfTraceKind.CalReflection;
+                Brush pen = isCal
+                    ? (tr.Label.IndexOf("FAILED", StringComparison.Ordinal) >= 0
+                        ? new SolidColorBrush(Color.FromRgb(240, 80, 80))
+                        : tr.Label.IndexOf("no check", StringComparison.Ordinal) >= 0
+                            ? new SolidColorBrush(Color.FromRgb(240, 190, 70))
+                            : new SolidColorBrush(Color.FromRgb(0, 210, 225)))
+                    : new SolidColorBrush(Color.FromArgb(160, 190, 190, 195));
+
+                Point prev = new Point(double.NaN, double.NaN);
+                for (int i = 0; i < tr.Values.Length; i++)
+                {
+                    System.Numerics.Complex g = tr.Values[i];
+                    if (double.IsNaN(g.Real) || double.IsNaN(g.Imaginary)) { prev = new Point(double.NaN, double.NaN); continue; }
+                    double px = cx + g.Real * scale, py = cy - g.Imaginary * scale;
+                    // Points beyond the drawn grid are still worth showing at
+                    // the edge with the honest note that they are clipped.
+                    if (!double.IsNaN(prev.X))
+                        cv.Children.Add(Line(prev.X, prev.Y, px, py, pen, isCal ? 2.2 : 1.2));
+                    prev = new Point(px, py);
+                }
+                // Frequency direction markers: start = filled, end = ring.
+                if (tr.Values.Length > 0)
+                {
+                    System.Numerics.Complex g0 = tr.Values[0], g1 = tr.Values[tr.Values.Length - 1];
+                    cv.Children.Add(Dot(cx + g0.Real * scale, cy - g0.Imaginary * scale, 4.0, pen, true));
+                    cv.Children.Add(Dot(cx + g1.Real * scale, cy - g1.Imaginary * scale, 4.5, pen, false));
+                }
+            }
+
+            // Legend, top-left, in words rather than colours alone.
+            double ly = 6;
+            var tb = new TextBlock
+            {
+                Text = "SMITH  |Γ| = 1 outer, r circles 0, 0.2, 0.5, 1, 2, 5",
+                FontSize = 10.5, Opacity = 0.8, Margin = new Thickness(6, ly, 0, 0)
+            };
+            Canvas.SetLeft(tb, 0); Canvas.SetTop(tb, 0);
+            cv.Children.Add(tb);
+            ly += 15;
+            foreach (Trace tr in _traces)
+            {
+                if (tr.Kind != RfTraceKind.RawReflection && tr.Kind != RfTraceKind.CalReflection) continue;
+                Brush col = tr.Kind == RfTraceKind.CalReflection
+                    ? (tr.Label.IndexOf("FAILED", StringComparison.Ordinal) >= 0
+                        ? new SolidColorBrush(Color.FromRgb(240, 80, 80))
+                        : tr.Label.IndexOf("no check", StringComparison.Ordinal) >= 0
+                            ? new SolidColorBrush(Color.FromRgb(240, 190, 70))
+                            : new SolidColorBrush(Color.FromRgb(0, 210, 225)))
+                    : new SolidColorBrush(Color.FromArgb(160, 190, 190, 195));
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 0, 0, 0) };
+                row.Children.Add(new Rectangle { Width = 14, Height = 3, Fill = col, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 0) });
+                row.Children.Add(new TextBlock { Text = tr.Label, FontSize = 10.5, Opacity = 0.85 });
+                Canvas.SetLeft(row, 0); Canvas.SetTop(row, ly);
+                cv.Children.Add(row);
+                ly += 15;
+            }
+        }
+
+        private static Line Line(double x1, double y1, double x2, double y2, Brush b, double th)
+        {
+            return new Line { X1 = x1, Y1 = y1, X2 = x2, Y2 = y2, Stroke = b, StrokeThickness = th };
+        }
+
+        private static Ellipse Dot(double x, double y, double r, Brush b, bool filled)
+        {
+            var e = new Ellipse
+            {
+                Width = 2 * r, Height = 2 * r,
+                Stroke = b, StrokeThickness = 1.6,
+                Fill = filled ? b : null
+            };
+            Canvas.SetLeft(e, x - r); Canvas.SetTop(e, y - r);
+            return e;
+        }
+
+        /// <summary>
+        /// S11 return loss and S21 insertion loss against frequency — the
+        /// two curves someone actually tunes an antenna against. Both are
+        /// drawn as -dB, so "higher is better" on both.
+        /// </summary>
+        private void DrawSparamVsFrequency()
+        {
+            if (SparamPlot == null) return;
+            SparamPlot.ClearAll();
+            SparamPlot.SetAxisStyle("Frequency (Hz)", "Return / insertion loss (-dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+
+            int slot = 0;
+            foreach (RfTrace tr in _traces)
+            {
+                // Mag above 1 stays negative dB: it is a real result, not
+                // something to clamp away (see RfChartGeometry.LossDb).
+                double[] ys = RfChartGeometry.LossDbSeries(tr.Values);
+                SparamPlot.SetParametricData(slot, tr.FreqHz, ys);
+                SparamPlot.SetSeriesLabel(slot, RfChartGeometry.ShortLabel(tr));
+                // Raw series get gaps drawn so a measured point is never
+                // implied between two frequencies that were not measured.
+                SparamPlot.SetGapMode(slot, true);
+                slot++;
+            }
+            if (slot == 0)
+                SparamPlot.SetAxisStyle("Frequency (Hz)", "nothing measured", AxisTickStyle.Si, AxisTickStyle.Plain);
+            SparamPlot.ZoomExtents();
+        }
+
+        private void OnChartOptionChanged(object sender, RoutedEventArgs e)
+        {
+            RedrawCharts();
+        }
+
+        private void OnSmithCanvasResize(object sender, SizeChangedEventArgs e)
+        {
+            DrawSmith();
+        }
+
+        private void OnClearCharts(object sender, RoutedEventArgs e)
+        {
+            _traces.Clear();
+            if (SmithCanvas != null) SmithCanvas.Children.Clear();
+            if (SparamPlot != null) SparamPlot.ClearAll();
+            if (ChartTitle != null) ChartTitle.Text = "Charts — cleared (the measurements are still in the log)";
+            if (ChartNote != null) ChartNote.Text = "";
+        }
 
         private void OnSaveS1p(object sender, RoutedEventArgs e)
         {

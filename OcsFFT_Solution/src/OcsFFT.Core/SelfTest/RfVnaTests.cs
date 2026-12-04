@@ -541,6 +541,15 @@ namespace Enf.OcsFFT.Core
                 "RF-V8: isolation without a thru solves nothing instead of guessing a tracking",
                 txNoThruReport.Skipped.Count > 0 ? txNoThruReport.Skipped[0] : "(none)");
 
+            // The inverse state is just as wrong and much quieter: a calibration
+            // that has usable terms but reports IsSolved = false makes the window
+            // skip the correction and print raw numbers under a solved
+            // calibration. This check exists because that is exactly what
+            // happened (IsSolved was set to "no terms", not "terms").
+            SelfTestHost.Check(txGood.IsSolved && !txNoThru.IsSolved,
+                "RF-V8: IsSolved is true with terms and false without — the window branches on it",
+                "solved=" + txGood.IsSolved + ", no-thru solved=" + txNoThru.IsSolved);
+
             // ---- 2-port assembly: reciprocity is an assumption, so it must be asked for.
 
             var reflRun = RfVnaMeasurement.Assembly(
