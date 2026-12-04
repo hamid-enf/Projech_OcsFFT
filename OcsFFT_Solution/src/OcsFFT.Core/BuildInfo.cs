@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R282.684 \u00b7 2026-11-28 \u2014 The lab could be driven but could not drive. A SCPI client now takes the reading off a commercial instrument, and the three rules it enforces each come from a bench that punished somebody. A query drains the pipe BEFORE it writes, because the instrument answers in order and anything already waiting cannot belong to this question: a timeout whose reply merely arrived late discards and counts that reply, while a timeout with nothing waiting refuses the next query outright instead of reading somebody else's answer. Binary blocks are read by declared length and never to a newline, since waveform bytes contain 0x0A, and a link that dies mid-payload says Truncated with both byte counts rather than handing back short data. Set commands answer nothing whether they worked or not, so faults are found in the error queue, with command errors told apart from execution errors and both from a broken cable. Resource parsing accepts real VISA names and refuses the rest by name: a SOCKET with no port is not guessed at 5025. Verified against a scriptable fake only; no instrument, network or VISA install was involved.";
+        public const string Tag = "R282.685 \u00b7 2026-11-28 \u2014 SCPI is a grammar, not a language, and the grammar that matters is the order of three commands. VnaDialect names each vendor's real commands as data and VnaSweepRunner enforces *CLS, explicit band, INIT, *OPC?, FETCH, so the trap can never be walked into twice: fetching without waiting returns the PREVIOUS sweep, whose numbers are valid, whose point count is right, and which says nothing about being stale. The test proves the trap first by walking into it on purpose, then proves the runner avoids it. The frequency axis is rebuilt from the instrument's own read-back rather than the request, because a clamped stop frequency would otherwise stretch a trace against an axis it was never measured on. Three behaviours are now distinct: a CLAMPED point count is believed, a promise of N points that delivers M is refused with both numbers, and a magnitude/phase source is converted exactly but marked, so no group delay is computed from a phase that was never independent information. Unmeasured S-parameters stay NaN; zero S11 is a perfect match this instrument never saw. The dialects are written from published command shapes and no such instrument was present, so they are documented, not verified.";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -75,6 +75,6 @@ namespace Enf.OcsFFT.Core
         /// The real mechanism is now check_r674_build_stamp_freshness:
         /// this id must equal the newest round in docs/ledger.json, so a
         /// round that ships without bumping fails the battery.</summary>
-        public const string Id = "R282.684";
+        public const string Id = "R282.685";
     }
 }

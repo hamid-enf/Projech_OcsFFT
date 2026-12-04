@@ -1,6 +1,6 @@
 {
   "updated": "2026-11-28",
-  "commit": "R282.684",
+  "commit": "R282.685",
   "rows_source": "docs/DEBUGS_V011_REFERENCE_2026-11-02.md",
   "derivation": "DERIVED, never hand-written: tools/ledger_rows.py reads the 162 status cells out of rows_source and tools/ledger_check.py fails if these counts drift from them. Editing a number here without moving a row in the book is now a battery failure.",
   "streams": [
@@ -1823,6 +1823,15 @@
       "work": "The lab could be DRIVEN but could not DRIVE. ScpiInstrumentClient, ScpiResource, ScpiBlockCodec and ScpiTcpLink add the missing half: taking the reading off a commercial instrument over SCPI. Three rules are enforced, each because a bench has punished somebody. (1) A query drains the pipe BEFORE it writes, because the instrument answers in order and anything waiting cannot belong to this question; a timeout with a late reply discards that reply and counts it, while a timeout with NOTHING waiting refuses the next query outright rather than reading somebody else's answer. (2) A binary block is read by DECLARED LENGTH, never to a newline, because waveform bytes contain 0x0A; over-cap declarations are refused before allocation and a link that dies mid-payload reports Truncated with the byte counts. (3) Set commands answer nothing whether they worked or not, so errors are found in the instrument's queue, with command errors (-100..-199) told apart from execution errors and from transport failures. Resource parsing accepts real VISA names and refuses what it cannot open, by name: a SOCKET resource with no port is not defaulted to 5025, and ASRL/GPIB/VXI-11 name the missing VISA runtime instead of failing mysteriously.",
       "why_not_closed": "Everything is verified against a scriptable fake link. No real instrument, no network and no VISA installation were involved, so nothing here claims a session with a specific VNA or scope. Serial (ASRL) and GPIB remain out of reach without a VISA runtime, and the client has no instrument-specific command layer yet -- it speaks SCPI, not 'this is how a Keysight N5230 answers FETCh'.",
       "evidence": "SCPI-R1/R2 (resource names), SCPI-C1..C4 (drain on every query, desynchronization, drain counting, refusal when nothing is waiting, error-queue classification, numeric parse faults) and SCPI-B1..B3 (definite-length blocks with embedded newlines, over-cap refusal before allocation, truncation with counts, NotABlock, encoder round-trip). Suites 296/296."
+    },
+    {
+      "round": "R685",
+      "row": "VNA-SCPI",
+      "front": 1,
+      "closes": false,
+      "work": "SCPI is a grammar, not a language. VnaDialect names each vendor's real commands as DATA (Keysight ENA SDATA ASCII, R&S ZNB SDAT float32 block, a generic magnitude/phase set), and VnaSweepRunner enforces the one sequence that cannot be done wrong twice: *CLS, explicit band and point count, select the measurement, INIT, *OPC? (BLOCK), FETCH. The trap is stated where it is prevented: FETCh without waiting returns the PREVIOUS sweep, and that number is valid, the point count is right, and nothing says it is stale. The axis is rebuilt from the instrument's OWN read-back rather than the request, because a clamped stop frequency would otherwise stretch the trace against an axis it was never measured on. Three behaviours are told apart: an instrument that CLAMPS a point count is believed (its read-back is the axis); an instrument that promises N and sends M<N is refused with both numbers; a magnitude/phase source is converted exactly but MARKED, so nobody computes a group delay from a phase that was never independent information. Unmeasured S-parameters are NaN, never zero -- zero S11 is a perfect match this instrument did not measure.",
+      "why_not_closed": "The dialects are written from the published command shapes, not from a session with either instrument. No Keysight ENA and no R&S ZNB were present, so the strings are documented-but-unverified, and a wrong mnemonic would surface as an instrument error at the first sweep rather than at compile time. Sweep types other than linear (segmented, log) are not handled: the runner derives a linear axis and would describe a segmented sweep wrongly.",
+      "evidence": "VNA-D1..D7 (22 cases). The one that matters is the control: fetching after INIT with no wait is shown to return the PREVIOUS sweep (generation 0, magnitude 0.50), and the real runner is then shown to return the fresh one (0.51) in the wire order INIT -> *OPC? -> FETCH. Also: locale-invariant parsing, odd-value refusal, non-finite sample refusal, float32 block decode, clamp-vs-lie separated, error queue stopping the sweep with its code, and NaN for unmeasured parameters. Suites 318/318."
     }
   ],
   "baseline_history": {
