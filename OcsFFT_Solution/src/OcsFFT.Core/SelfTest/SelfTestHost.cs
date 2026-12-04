@@ -377,10 +377,14 @@ namespace Enf.OcsFFT.Core
             RunCase("RF Touchstone/TDR/zero-IF audit regressions", RfTouchstoneAuditTests.Run);
             RunCase("RF measurement record / GUM uncertainty", RfUncertaintyTests.Run);
             RunCase("RF VNA: error models + DAC/ADC measurement engine", RfVnaTests.Run);
+            RunCase("RF VNA sweep axis (linear/log/segmented, seams, gaps)", RfVnaSweepAxisTests.Run);
+            RunCase("RF VNA sweep type (log axis, unverified fallback, segmented refusal)", VnaSweepTypeTests.Run);
             RunCase("RF VNA end to end (captures -> calibration -> file)", RfVnaEndToEndTests.Run);
             RunCase("RF VNA calibration profile (save/load/integrity)", RfVnaProfileTests.Run);
             RunCase("RF VNA charts (Smith scaling, loss axis, labels)", RfVnaChartTests.Run);
+            RunCase("RF VNA time gating (delay isolation, taper, altered device)", RfVnaTimeGatingTests.Run);
             RunCase("RF VNA two-port 12-term calibration", RfVnaTwoPortTests.Run);
+            RunCase("RF VNA TRL calibration (exact solve, phase rule, refusals)", RfVnaTrlTests.Run);
             RunCase("RF VNA design vs measurement comparison", RfVnaDesignCompareTests.Run);
             RunCase("RF curriculum: shipped labs load and grade", RfLabCurriculumTests.Run);
             RunCase("RF calibration uncertainty from the check standard", RfCalibrationUncertaintyTests.Run);

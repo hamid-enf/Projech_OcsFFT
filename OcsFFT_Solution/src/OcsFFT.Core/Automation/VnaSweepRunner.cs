@@ -41,6 +41,25 @@ namespace Enf.OcsFFT.Core.Automation
         public int Points = 201;
         /// <summary>The measurement mnemonic to select, e.g. "CH1_S21".</summary>
         public string MeasurementName = "";
+
+        /// <summary>
+        /// The sweep type to ASK for. <see cref="VnaSweepType.Unknown"/> means
+        /// "leave the instrument as it is and ask what it is doing", which is
+        /// both safe and informative on a shared bench.
+        /// </summary>
+        public VnaSweepType DesiredSweepType = VnaSweepType.Unknown;
+
+        /// <summary>
+        /// A pre-planned axis (from <see cref="RfVnaSweepAxis"/>, which supports
+        /// segmented and log plans). When present it overrides start/stop/points
+        /// and the trace is labelled with it.
+        ///
+        /// <para>Only the ENVELOPE (first, last, count) can be sent to a
+        /// single-sweep instrument. A genuinely segmented plan therefore needs
+        /// one sweep per segment; this runner reports that rather than sending
+        /// the envelope and pretending the interior points are dense.</para>
+        /// </summary>
+        public double[] PlannedAxisHz;
     }
 
     /// <summary>How a sweep ended.</summary>
@@ -54,10 +73,68 @@ namespace Enf.OcsFFT.Core.Automation
         public string Identity = "";
         /// <summary>One line fit for the .s2p comment.</summary>
         public string ProvenanceLine = "";
+        /// <summary>What the instrument said its sweep type was.</summary>
+        public VnaSweepType SweepType = VnaSweepType.Unknown;
+        /// <summary>True when the axis came from the instrument's stated sweep
+        /// type. False means the axis is the linear CONVENTION and the trace
+        /// says so -- it is still usable, but its frequencies are unverified.</summary>
+        public bool AxisVerified;
+        /// <summary>Set when the requested plan could not be executed as one
+        /// sweep; names the reason so the caller can split it.</summary>
+        public string PlanNotExecutable = "";
     }
 
     public static class VnaSweepRunner
     {
+        /// <summary>The literal this family uses for a sweep type, or empty when
+        /// it has no spelling for it.</summary>
+        private static string TokenFor(VnaSweepType type, VnaDialect dialect)
+        {
+            switch (type)
+            {
+                case VnaSweepType.Linear: return dialect.LinearSweepToken;
+                case VnaSweepType.Logarithmic: return dialect.LogSweepToken;
+                default: return "";
+            }
+        }
+
+        /// <summary>
+        /// Compare a planned axis against the axis that was actually measured.
+        /// A plan that is not the measurement is a fact the file must carry: the
+        /// difference is appended to provenance, and a mismatch beyond half a
+        /// local step is called out as a warning rather than accepted silently.
+        /// </summary>
+        private static void CheckPlannedAgainstMeasured(double[] planned, double[] measured, VnaTrace trace)
+        {
+            if (planned.Length != measured.Length)
+            {
+                trace.Provenance.Add("PLAN/Trace mismatch: the plan has " + planned.Length
+                    + " point(s), the sweep returned " + measured.Length);
+                return;
+            }
+            double worst = 0.0;
+            int worstAt = -1;
+            for (int i = 0; i < planned.Length; i++)
+            {
+                double d = Math.Abs(planned[i] - measured[i]);
+                if (d > worst) { worst = d; worstAt = i; }
+            }
+            double localStep = planned.Length > 1
+                ? Math.Abs(planned[1] - planned[0]) : 0.0;
+            if (localStep > 0.0 && worst > 0.5 * localStep)
+            {
+                trace.Provenance.Add("WARNING: point " + worstAt + " is at "
+                    + worst.ToString("G6", CultureInfo.InvariantCulture)
+                    + " Hz from the plan, more than half a step ("
+                    + localStep.ToString("G6", CultureInfo.InvariantCulture)
+                    + " Hz): the sweep did not follow the plan");
+            }
+            else
+            {
+                trace.Provenance.Add("the sweep followed the plan to within "
+                    + worst.ToString("G6", CultureInfo.InvariantCulture) + " Hz");
+            }
+        }
         /// <summary>
         /// Run one sweep and return the trace.
         ///
@@ -103,6 +180,57 @@ namespace Enf.OcsFFT.Core.Automation
                     + request.Points.ToString(CultureInfo.InvariantCulture));
                 trace.Provenance.Add("band " + Hz(request.StartHz) + " .. " + Hz(request.StopHz)
                     + " in " + request.Points + " point(s)");
+
+                // --- sweep type -------------------------------------------------
+                // Asked for only when the caller expressed a preference; then
+                // READ BACK regardless, because the read-back is what the axis
+                // is built from. An instrument may refuse the type, and a
+                // runner that assumed its own request was honoured would then
+                // label a log sweep as linear.
+                if (dialect.SweepTypeSupported && request.DesiredSweepType != VnaSweepType.Unknown)
+                {
+                    string token = TokenFor(request.DesiredSweepType, dialect);
+                    if (!string.IsNullOrEmpty(token))
+                    {
+                        client.Write(dialect.SetSweepType + " " + token);
+                        trace.Provenance.Add(dialect.SetSweepType + " " + token);
+                    }
+                }
+                VnaSweepType actualType = VnaSweepType.Unknown;
+                if (dialect.SweepTypeSupported && !string.IsNullOrEmpty(dialect.QuerySweepType))
+                {
+                    // A failure here is NOT survivable by "carrying on": the
+                    // client marks the session desynchronized, and the next
+                    // query would read somebody else's answer. So the refusal
+                    // is explicit and names the two honest ways forward.
+                    string answered;
+                    try
+                    {
+                        answered = client.Query(dialect.QuerySweepType);
+                    }
+                    catch (ScpiInstrumentException ex)
+                    {
+                        result.Problem = "the instrument did not answer '" + dialect.QuerySweepType
+                            + "' (" + ex.Kind + "). The sweep type is what the axis is built from, "
+                            + "so a trace produced now would carry an UNVERIFIED axis. Either the "
+                            + "instrument does not implement the command -- set the dialect's "
+                            + "SweepTypeSupported to false to accept a linear axis that is flagged "
+                            + "unverified -- or the link is not healthy.";
+                        trace.Provenance.Add(result.Problem);
+                        return result;
+                    }
+                    actualType = VnaDialect.ParseSweepType(answered);
+                    trace.Provenance.Add(dialect.QuerySweepType + " -> " + Shorten(answered)
+                        + " (" + actualType + ")");
+                    if (request.DesiredSweepType != VnaSweepType.Unknown
+                        && actualType != VnaSweepType.Unknown
+                        && actualType != request.DesiredSweepType)
+                    {
+                        trace.Provenance.Add("WARNING: the instrument is sweeping " + actualType
+                            + ", not the requested " + request.DesiredSweepType);
+                    }
+                }
+                result.SweepType = actualType;
 
                 // --- the measurement to read ---
                 if (dialect.SelectSParameterSupported && !string.IsNullOrEmpty(request.MeasurementName))
@@ -199,8 +327,53 @@ namespace Enf.OcsFFT.Core.Automation
                     return result;
                 }
 
-                trace.FreqHz = VnaTraceParser.LinearFrequencies(actualStart, actualStop, points);
+                // --- the axis, built from what the instrument SAYS it is doing --
+                // Linear is a convention, not a fact. On a log sweep a linear
+                // axis misplaces every point except the endpoints, and it does
+                // so most in the middle of the band. So: build from the read-back
+                // sweep type; when the type is unknown, fall back to linear but
+                // SAY SO, and never claim the axis is verified.
+                double[] axis = VnaDialect.AxisFor(actualType, actualStart, actualStop, points);
+
+                if (axis != null)
+                {
+                    result.AxisVerified = actualType == VnaSweepType.Linear
+                        || actualType == VnaSweepType.Logarithmic;
+                    trace.Provenance.Add("frequency axis: " + actualType
+                        + " from the instrument's own sweep-type read-back");
+                }
+                else if (actualType == VnaSweepType.Segmented)
+                {
+                    // Segmented points cannot be derived from three numbers. A
+                    // uniform axis would be a fabricated density, so the read
+                    // is refused and the caller must ask for the point list.
+                    result.Problem = "the instrument is in SEGMENTED sweep mode: per-point frequencies "
+                        + "cannot be derived from start/stop/points. Read the axis with "
+                        + "CALC:DATA? FREQ (or split the plan into one sweep per segment).";
+                    trace.Provenance.Add(result.Problem);
+                    return result;
+                }
+                else
+                {
+                    axis = VnaDialect.AxisFor(VnaSweepType.Linear, actualStart, actualStop, points);
+                    result.AxisVerified = false;
+                    trace.Provenance.Add("WARNING: the instrument did not report a sweep type; "
+                        + "the axis below is the LINEAR CONVENTION and is NOT verified");
+                }
+
+                if (axis == null || axis.Length != points)
+                {
+                    result.Problem = "the frequency axis could not be built for " + points + " point(s)";
+                    return result;
+                }
+
+                trace.FreqHz = axis;
                 trace.RealImag = reIm;
+                // A planned axis is the one the caller asked for: if it does not
+                // match what came back, that is a mismatch worth naming rather
+                // than a detail to smooth over.
+                if (request.PlannedAxisHz != null && request.PlannedAxisHz.Length > 0)
+                    CheckPlannedAgainstMeasured(request.PlannedAxisHz, axis, trace);
                 trace.Provenance.Add("frequency axis derived from the instrument's own read-back, not the request");
 
                 // The last word on the queue: the fetch itself must not have

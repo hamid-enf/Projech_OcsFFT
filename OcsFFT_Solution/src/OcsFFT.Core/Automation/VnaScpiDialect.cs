@@ -45,6 +45,27 @@ namespace Enf.OcsFFT.Core.Automation
         BinaryRealImagFloat64
     }
 
+    /// <summary>
+    /// How the instrument spaces its sweep points. This is a property of the
+    /// MEASUREMENT, not of the read-out: the same start/stop/point triple
+    /// describes a different set of frequencies in each type. The runner asks
+    /// and records it, because a trace whose axis is assumed is a trace whose
+    /// axis is unverified.
+    /// </summary>
+    public enum VnaSweepType
+    {
+        /// <summary>The instrument would not say, or said something not
+        /// understood. Never silently treated as linear.</summary>
+        Unknown = 0,
+        /// <summary>Equal Hz between points.</summary>
+        Linear,
+        /// <summary>Equal ratio between points.</summary>
+        Logarithmic,
+        /// <summary>Per-segment spans; the axis is not derivable from three
+        /// numbers and must be read from the instrument.</summary>
+        Segmented
+    }
+
     /// <summary>The command set for one instrument family.</summary>
     public sealed class VnaDialect
     {
@@ -67,6 +88,23 @@ namespace Enf.OcsFFT.Core.Automation
         public string QueryStopFrequency = "SENS:FREQ:STOP?";
         public string QueryPoints = "SENS:SWE:POIN?";
         public VnaDataMode DataMode = VnaDataMode.AsciiRealImag;
+        /// <summary>
+        /// How to ASK the instrument what its sweep type is, and how to SET it.
+        /// Empty means this family cannot say -- which the runner must treat as
+        /// "linear is a guess", not as "linear is true".
+        ///
+        /// <para>Without this the runner had no choice but to build a linear
+        /// axis from start/stop/points. On an instrument left in LOG or SEGM
+        /// sweep, every point lands at the wrong frequency, and the curve looks
+        /// perfectly plausible. A wrong axis is worse than a missing one.</para>
+        /// </summary>
+        public string SetSweepType = "SENS:SWE:TYPE";
+        public string QuerySweepType = "SENS:SWE:TYPE?";
+        public bool SweepTypeSupported = true;
+        /// <summary>How this family spells the sweep types, in the order the
+        /// query returns them. Empty entries are not offered.</summary>
+        public string LinearSweepToken = "LIN";
+        public string LogSweepToken = "LOG";
         /// <summary>True when the family needs SENS:FREQ... under a channel
         /// suffix that differs; recorded so a failure names the mismatch.</summary>
         public string Notes = "";
@@ -155,6 +193,74 @@ namespace Enf.OcsFFT.Core.Automation
         public static IList<VnaDialect> All()
         {
             return new List<VnaDialect> { KeysightEna(), RohdeSchwarzZnb(), GenericMagPhase() };
+        }
+
+        /// <summary>
+        /// Build the axis the instrument says it is actually sweeping.
+        ///
+        /// <para>A log sweep places its points geometrically, so a linear axis
+        /// misplaces every point except the two endpoints -- and the error is
+        /// largest in the middle, which is exactly where a narrowband feature
+        /// sits. This method therefore takes the sweep type as an argument and
+        /// refuses to guess: an unknown type returns null, and the caller
+        /// reports the axis as unverified instead of drawing a plausible lie.</para>
+        /// </summary>
+        public static double[] AxisFor(VnaSweepType type, double startHz, double stopHz, int points)
+        {
+            switch (type)
+            {
+                case VnaSweepType.Linear:
+                    // LinearFrequencies lives on VnaTraceParser, not here: an
+                    // unqualified call would not compile from inside VnaDialect.
+                    return VnaTraceParser.LinearFrequencies(startHz, stopHz, points);
+
+                case VnaSweepType.Logarithmic:
+                {
+                    if (points <= 0) return new double[0];
+                    if (!(startHz > 0.0) || !(stopHz > 0.0)) return null;   // log about zero is undefined
+                    var f = new double[points];
+                    if (points == 1) { f[0] = startHz; return f; }
+                    double ratio = stopHz / startHz;
+                    double t = 1.0 / (points - 1);
+                    for (int i = 0; i < points; i++)
+                        f[i] = (i == points - 1) ? stopHz : startHz * Math.Pow(ratio, i * t);
+                    return f;
+                }
+
+                case VnaSweepType.Segmented:
+                    // A segmented sweep's per-point frequencies are NOT derivable
+                    // from start/stop/points: each segment has its own span and
+                    // density. The honest answer is "ask the instrument", which
+                    // is what CalculateData? FREQ would do. Returning null here
+                    // forces the caller to say so rather than invent a uniform
+                    // axis through segments that are not uniform.
+                    return null;
+
+                default:
+                    return null;
+            }
+        }
+
+        /// <summary>Parse the sweep type the instrument answered with. Anything
+        /// not understood is <see cref="VnaSweepType.Unknown"/>, never Linear:
+        /// an unrecognised token is evidence of ignorance, not of linearity.</summary>
+        public static VnaSweepType ParseSweepType(string token)
+        {
+            if (string.IsNullOrEmpty(token)) return VnaSweepType.Unknown;
+            string t = token.Trim().Trim('"').Trim('\'').ToUpperInvariant();
+            if (t.StartsWith("LIN", StringComparison.Ordinal)) return VnaSweepType.Linear;
+            if (t.StartsWith("LOG", StringComparison.Ordinal)) return VnaSweepType.Logarithmic;
+            if (t.StartsWith("SEGM", StringComparison.Ordinal)
+                || t.StartsWith("SEG", StringComparison.Ordinal)) return VnaSweepType.Segmented;
+            // Some families answer with a number: 0=linear, 1=log, 2=segment.
+            int n;
+            if (int.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out n))
+            {
+                if (n == 0) return VnaSweepType.Linear;
+                if (n == 1) return VnaSweepType.Logarithmic;
+                if (n == 2) return VnaSweepType.Segmented;
+            }
+            return VnaSweepType.Unknown;
         }
     }
 
@@ -307,10 +413,16 @@ namespace Enf.OcsFFT.Core.Automation
             return true;
         }
 
-        /// <summary>Build an interleaved frequency axis from a start, a stop and
-        /// a point count. Exact where the instrument's own spacing is linear,
-        /// which is the default sweep type; NOT assumed for segmented sweeps,
-        /// which is why the runner queries rather than infers.</summary>
+        /// <summary>Build a LINEAR interleaved frequency axis from a start, a
+        /// stop and a point count.
+        ///
+        /// <para>Call this only when the instrument has said it is sweeping
+        /// linearly. It builds the arithmetic case and nothing else -- an
+        /// instrument in LOG or SEGM mode needs
+        /// <see cref="AxisFor(VnaSweepType,double,double,int)"/>, and really
+        /// segmented points have to be read from the instrument. This helper
+        /// previously implied the runner had established linearity; it had not.</para>
+        /// </summary>
         public static double[] LinearFrequencies(double startHz, double stopHz, int points)
         {
             if (points <= 0) return new double[0];
@@ -320,5 +432,6 @@ namespace Enf.OcsFFT.Core.Automation
             for (int i = 0; i < points; i++) f[i] = startHz + step * i;
             return f;
         }
+
     }
 }
