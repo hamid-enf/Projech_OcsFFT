@@ -269,6 +269,84 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(!pHigh.Absent && Math.Abs(pHigh.Value.Magnitude - 0.5) < 1e-4,
                 "RF-V4: a 2.4 GHz point is measured with no frequency ceiling in the engine",
                 pHigh.Value.Magnitude.ToString("F6"));
+
+            // ---- Averaging: the phase-wrap trap and the 1/sqrt(n) claim.
+
+            var wrap = new System.Collections.Generic.List<Complex>
+            {
+                Complex.FromPolarCoordinates(1.0, 179.0 * Math.PI / 180.0),
+                Complex.FromPolarCoordinates(1.0, -179.0 * Math.PI / 180.0)
+            };
+            double wrapScatter;
+            Complex wrapMean = VnaAveraging.Mean(wrap, out wrapScatter);
+            SelfTestHost.Check(Math.Abs(Math.Abs(wrapMean.Phase * 180.0 / Math.PI) - 180.0) < 1e-6,
+                "RF-V5: +179 and -179 degrees average to 180, not to 0 (phasor mean, not angle mean)",
+                (wrapMean.Phase * 180.0 / Math.PI).ToString("F4"));
+
+            SelfTestHost.Check(Math.Abs(RfVnaSweepPlanner.StandardErrorOfMean(0.4, 16) - 0.1) < 1e-12,
+                "RF-V5: the standard error of the mean is sigma/sqrt(n): 0.4 over 16 is 0.1",
+                RfVnaSweepPlanner.StandardErrorOfMean(0.4, 16).ToString("G6"));
+
+            // Averaging noisy captures must land on the truth and report scatter.
+            var noisyCaptures = new System.Collections.Generic.List<VnaRawCapture>();
+            for (int i = 0; i < 16; i++)
+                noisyCaptures.Add(new VnaRawCapture
+                {
+                    FreqHz = f, SampleRateHz = fs,
+                    ChannelA = ToneWithNoise(f, fs, n, 1.0, 0.05, 100 + i),
+                    ChannelB = ToneWithNoise(f, fs, n, 0.5, 0.05, 200 + i)
+                });
+            var averaged = VnaAveraging.AverageTransmission(noisyCaptures);
+            SelfTestHost.Check(!averaged.Absent
+                && Math.Abs(averaged.Value.Magnitude - 0.5) < 0.01
+                && averaged.FitResidual > 0.0,
+                "RF-V5: 16 averaged noisy captures recover 0.5 magnitude and report their own scatter",
+                averaged.Value.Magnitude.ToString("F6") + " resid " + averaged.FitResidual.ToString("E3"));
+
+            // ---- Planning: the ceiling is the device's, and it says so.
+
+            var unlimited = new VnaDeviceLimits
+            {
+                MaxFrequencyHz = double.PositiveInfinity,
+                SampleRatesHz = new[] { 48e3, 96e3, 192e3, 480e3, 1e6, 3e6 },
+                MaxSamplesPerCapture = 262144
+            };
+            var planFastDevice = RfVnaSweepPlanner.Plan(new[] { 2.4e9 },
+                new VnaDeviceLimits
+                {
+                    MaxFrequencyHz = double.PositiveInfinity,
+                    SampleRatesHz = new[] { 48e3, 10e9 },
+                    MaxSamplesPerCapture = 65536
+                }, 0.01, 0.001, 64);
+            SelfTestHost.Check(planFastDevice.MeasurableCount == 1,
+                "RF-V5: a 10 GS/s device plans a 2.4 GHz point — the planner has no ceiling of its own",
+                planFastDevice.Summary);
+
+            var limited = new VnaDeviceLimits
+            {
+                MaxFrequencyHz = 500e3,
+                SampleRatesHz = new[] { 48e3, 192e3, 1e6, 3e6 },
+                MaxSamplesPerCapture = 262144
+            };
+            var planLimited = RfVnaSweepPlanner.Plan(new[] { 1e3, 100e3, 1e6 }, limited, 0.01, 0.001, 64);
+            SelfTestHost.Check(planLimited.MeasurableCount == 2 && planLimited.Refusals.Count == 1
+                && planLimited.Refusals[0].IndexOf("device reports", StringComparison.Ordinal) >= 0,
+                "RF-V5: with a 500 kHz device the 1 MHz point is refused and the refusal blames the device",
+                planLimited.Refusals.Count > 0 ? planLimited.Refusals[0] : "(none)");
+
+            // Averages come from the stated noise, not from a constant.
+            var planA = RfVnaSweepPlanner.Plan(new[] { 1e3 }, limited, 0.01, 0.0025, 64);
+            var planB = RfVnaSweepPlanner.Plan(new[] { 1e3 }, limited, 0.01, 0.001, 64);
+            SelfTestHost.Check(planA.Points[0].Averages == 16 && planB.Points[0].Averages == 64,
+                "RF-V5: (0.01/0.0025)^2 = 16 averages, and a 10x tighter target hits the caller's cap of 64",
+                planA.Points[0].Averages + " / " + planB.Points[0].Averages);
+
+            double coherent = RfVnaSweepPlanner.NearestCoherentFrequency(1000.7, 48000.0, 4800);
+            double cycles = 4800 * coherent / 48000.0;
+            SelfTestHost.Check(Math.Abs(cycles - Math.Round(cycles)) < 1e-9
+                && Math.Abs(coherent - 1000.7) < 5.0,
+                "RF-V5: the nearest coherent frequency is a whole cycle count and stays near the request",
+                coherent.ToString("F3"));
         }
     }
 }

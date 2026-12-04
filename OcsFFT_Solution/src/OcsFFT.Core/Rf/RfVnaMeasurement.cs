@@ -289,6 +289,90 @@ namespace Enf.OcsFFT.Core.Rf
         }
     }
 
+    /// <summary>
+    /// Averaging across repeated captures.
+    ///
+    /// THE ONE THING TO GET RIGHT: average the PHASOR, not the magnitude and
+    /// not the phase angle. Averaging phase angles wraps (179 and -179 average
+    /// to 0, which is 180 degrees wrong), and averaging magnitudes throws away
+    /// the noise cancellation that averaging exists to provide. The complex
+    /// mean is the estimator with the 1/sqrt(n) standard error, and that is
+    /// what this returns.
+    ///
+    /// The scatter is kept: the standard deviation of the individual phasors
+    /// about their mean IS the evidence of how much averaging helped, and it
+    /// becomes the Type A uncertainty of the result.
+    /// </summary>
+    public static class VnaAveraging
+    {
+        /// <summary>The complex mean of the captures, plus the per-capture scatter
+        /// (standard deviation of the phasors about that mean, in linear units).</summary>
+        public static Complex Mean(IList<Complex> phasors, out double scatterStdDev)
+        {
+            scatterStdDev = double.NaN;
+            if (phasors == null || phasors.Count == 0)
+                throw new ArgumentException("Averaging needs at least one capture.");
+            Complex sum = Complex.Zero;
+            for (int i = 0; i < phasors.Count; i++) sum += phasors[i];
+            Complex mean = sum / phasors.Count;
+            if (phasors.Count < 2) return mean;
+            double ss = 0.0;
+            for (int i = 0; i < phasors.Count; i++)
+            {
+                double d = (phasors[i] - mean).Magnitude;
+                ss += d * d;
+            }
+            scatterStdDev = Math.Sqrt(ss / (phasors.Count - 1));
+            return mean;
+        }
+
+        /// <summary>
+        /// Averaged measurement of one point: average the two channels' phasors
+        /// over the captures, then form the ratio. Averaging channels
+        /// independently before the division is correct when the two captures are
+        /// simultaneous (the board's ADCs are locked to one trigger), because the
+        /// noise on each channel is what is being reduced.
+        /// </summary>
+        public static VnaMeasuredPoint AverageTransmission(IList<VnaRawCapture> captures)
+        {
+            if (captures == null || captures.Count == 0)
+                throw new ArgumentException("Averaging needs at least one capture.");
+            var aList = new List<Complex>(captures.Count);
+            var bList = new List<Complex>(captures.Count);
+            for (int i = 0; i < captures.Count; i++)
+            {
+                VnaRawCapture c = captures[i];
+                double ra, rb;
+                aList.Add(VnaToneAnalyzer.Analyze(c.FreqHz, c.SampleRateHz, c.ChannelA, out ra));
+                bList.Add(VnaToneAnalyzer.Analyze(c.FreqHz, c.SampleRateHz, c.ChannelB, out rb));
+            }
+            double scatterA, scatterB;
+            Complex a = Mean(aList, out scatterA);
+            Complex b = Mean(bList, out scatterB);
+            var p = new VnaMeasuredPoint
+            {
+                FreqHz = captures[0].FreqHz,
+                Path = "transmission (averaged x" + captures.Count.ToString(CultureInfo.InvariantCulture) + ")",
+                Samples = captures[0].ChannelA == null ? 0 : captures[0].ChannelA.Length * captures.Count
+            };
+            if (a.Magnitude < 1e-12)
+            {
+                p.Absent = true;
+                p.AbsentReason = "the averaged stimulus carries no energy";
+                return p;
+            }
+            // The scatter of the RATIO, expressed relative to its own magnitude:
+            // that is the standard uncertainty of the averaged result.
+            double relative = 0.0;
+            if (!double.IsNaN(scatterA)) relative += (scatterA / a.Magnitude) * (scatterA / a.Magnitude);
+            if (!double.IsNaN(scatterB)) relative += (scatterB / Math.Max(b.Magnitude, 1e-15)) * (scatterB / Math.Max(b.Magnitude, 1e-15));
+            p.FitResidual = Math.Sqrt(relative);
+            p.Value = b / a;
+            p.Absent = false;
+            return p;
+        }
+    }
+
     /// <summary>The measurement engine. Every public entry point takes raw
     /// captures and returns points with their provenance; nothing here knows
     /// the board, the band, or a ceiling.</summary>
