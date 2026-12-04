@@ -2473,6 +2473,17 @@ static uint64_t port_engine_status64_bounded(void *ctx, uint64_t read_pos,
         if (e->running == 0u && (adc_armed_mask & (uint8_t)(1u << i)) == 0u) {
             continue;
         }
+        /* Observe a sticky ADC overrun even while an asynchronous stage job
+         * prevents cursor publication. The timestamp is when the poll sees
+         * the latch, not the physical conversion or the number of lost grids. */
+        if (e->running && __HAL_ADC_GET_FLAG(&e->hadc, ADC_FLAG_OVR) != RESET) {
+            if (adc_ovr_latch_observations[i] != UINT32_MAX)
+                adc_ovr_latch_observations[i]++;
+            __HAL_ADC_CLEAR_FLAG(&e->hadc, ADC_FLAG_OVR);
+#if !defined(ENF_PROF_DISABLE)
+            adc_profile_elapsed((uint8_t)(ENF_PROF_ADC_OVR_CH1_MS + i), port_now_us(NULL));
+#endif
+        }
 #if defined(ENF_ADC_STAGE_USE_MDMA)
         adc_stage_mdma_reap(i);
         if (e->running && adc_stage_mdma_jobs[i].busy != 0u) {
@@ -2482,16 +2493,6 @@ static uint64_t port_engine_status64_bounded(void *ctx, uint64_t read_pos,
         } else
 #endif
         if (e->running) {
-            /* ADC_OVR is sticky. Sample and clear it on the poll thread so
-             * a conversion-data overwrite is not silently confused with a
-             * clean DMA ring. This records observed latches, not exact lost
-             * conversion counts (several events can coalesce between polls). */
-            if (__HAL_ADC_GET_FLAG(&e->hadc, ADC_FLAG_OVR) != RESET) {
-                if (adc_ovr_latch_observations[i] != UINT32_MAX) {
-                    adc_ovr_latch_observations[i]++;
-                }
-                __HAL_ADC_CLEAR_FLAG(&e->hadc, ADC_FLAG_OVR);
-            }
 #if defined(ENF_ADC_STAGE_USE_MDMA)
             uint32_t source_start_cycles = DWT->CYCCNT;
             uint64_t source_margin_cycles = 0ull;
@@ -2790,6 +2791,22 @@ static void port_engine_sample_raw_block_copy(const volatile uint16_t *ring,
     }
 }
 
+/* NDTR and TC alone alias after a whole unobserved ring, especially when
+ * the board does not wire the optional TC callback. Bound possible pacing
+ * progress by elapsed time as well, with two microseconds of quantization
+ * slack. This is a conservative fallback guard, not proof that the ADC clock
+ * or DMA bus behaved ideally. A long interval simply selects staged data. */
+static int adc_direct_time_safe(const enf_engine_t *e, uint64_t now,
+                                uint64_t age, uint32_t max_age)
+{
+    uint64_t elapsed;
+    if (e->rate_hz == 0u || now < e->last_us || age > max_age) return 0;
+    elapsed = now - e->last_us;
+    if (elapsed > 5000000ull) return 0; /* also bounds the multiplication */
+    return age * 1000000ull + (elapsed + 2ull) * e->rate_hz
+        <= (uint64_t)max_age * 1000000ull;
+}
+
 static void port_engine_sample_raw_block(uint8_t ch, uint64_t n_from,
                                          uint32_t count, uint8_t resolution,
                                          uint8_t *dst)
@@ -2798,6 +2815,7 @@ static void port_engine_sample_raw_block(uint8_t ch, uint64_t n_from,
     uint8_t use_d2_direct = 0u;
     uint32_t d2_tc0 = 0u;
     uint32_t d2_pos0 = 0u;
+    uint32_t d2_adv0 = 0u;
     if (ch > 2u || dst == NULL || count == 0u) {
         return;
     }
@@ -2808,7 +2826,7 @@ static void port_engine_sample_raw_block(uint8_t ch, uint64_t n_from,
          * adc_stage whenever the DMA cursor comes close or has frozen. */
         if (e->running != 0u && e->hdma.Instance != NULL
             && n_from >= e->stage_valid_from
-            && n_from + (uint64_t)count <= e->w
+            && n_from <= e->w && (uint64_t)count <= e->w - n_from
             && (e->w - n_from) <= (ENF_ADC_RING - 2048u)) {
             uint32_t tc0 = adc_tc_laps[ch];
             uint32_t ndtr0 = __HAL_DMA_GET_COUNTER(&e->hdma);
@@ -2820,11 +2838,14 @@ static void port_engine_sample_raw_block(uint8_t ch, uint64_t n_from,
             adv0 = (pos0 >= e->prev_pos)
                      ? (pos0 - e->prev_pos)
                      : (ENF_ADC_RING - e->prev_pos + pos0);
+            uint64_t now = port_now_us(NULL);
             if (tc0 == adc_tc_laps_prev[ch]
-                && (e->w - n_from) + (uint64_t)adv0 <= (ENF_ADC_RING - 2048u)) {
+                && (e->w - n_from) + (uint64_t)adv0 <= (ENF_ADC_RING - 2048u)
+                && adc_direct_time_safe(e, now, e->w - n_from, ENF_ADC_RING - 2048u)) {
                 use_d2_direct = 1u;
                 d2_tc0 = tc0;
                 d2_pos0 = pos0;
+                d2_adv0 = adv0;
             }
         }
     }
@@ -2843,7 +2864,10 @@ static void port_engine_sample_raw_block(uint8_t ch, uint64_t n_from,
             adv_during = (pos1 >= d2_pos0)
                            ? (pos1 - d2_pos0)
                            : (ENF_ADC_RING - d2_pos0 + pos1);
-            if (tc1 != d2_tc0 || adv_during >= 1536u || e->running == 0u) {
+            uint64_t now = port_now_us(NULL);
+            if (tc1 != d2_tc0 || adv_during >= 1536u || e->running == 0u
+                || (e->w - n_from) + (uint64_t)d2_adv0 + adv_during > ENF_ADC_RING - 512u
+                || !adc_direct_time_safe(e, now, e->w - n_from, ENF_ADC_RING - 512u)) {
                 port_engine_sample_raw_block_copy(adc_stage[ch],
                                                   ENF_ADC_STAGE_MASK,
                                                   n_from, count, resolution, dst);

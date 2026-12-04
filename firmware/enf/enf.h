@@ -269,6 +269,7 @@ extern "C" {
 #define ENF_PROF_DIAGNOSTIC_CAPS     33u /* START-time schema bitmask, not cycles */
 #define ENF_PROF_CAP_LOSS_CURSOR_SCHEMA    0x01u
 #define ENF_PROF_CAP_DATA_TX_REFUSED_SITE  0x02u
+#define ENF_PROF_CAP_ADC_OVR_TIME          0x04u
 /* Cursor-source observations, counted only when relevant; no samples. */
 #define ENF_PROF_ADC_TC_COVERED      34u /* new callback already covered by published/NDTR cursor */
 #define ENF_PROF_ADC_TC_EXTRA        35u /* TC bound exceeds elapsed-time extra laps */
@@ -292,7 +293,12 @@ extern "C" {
 #define ENF_PROF_ADC_TIME_EXTRA_CH3  50u
 #define ENF_PROF_DAC_UNDERRUN_CH1_MS 51u
 #define ENF_PROF_DAC_UNDERRUN_CH2_MS 52u
-#define ENF_PROF_SITES               53u
+/* Poll-observed ADC sticky overrun times; several hardware events can
+ * coalesce, and HAL/IRQ behavior may clear the flag before observation. */
+#define ENF_PROF_ADC_OVR_CH1_MS      53u
+#define ENF_PROF_ADC_OVR_CH2_MS      54u
+#define ENF_PROF_ADC_OVR_CH3_MS      55u
+#define ENF_PROF_SITES               56u
 
 #define ENF_PROF_REC_BYTES    18u   /* one encoded row */
 #define ENF_PROF_HDR_BYTES     6u   /* [ver][sites][cyc_per_us u32] */

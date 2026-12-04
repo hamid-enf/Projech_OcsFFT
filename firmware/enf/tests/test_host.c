@@ -6331,6 +6331,19 @@ static void r682_profile_wire_tests(void)
               dg_store[dg_count - 1][17] == ENF_ST_BAD_LEN);
     }
 
+    {
+        uint8_t site;
+        ENF_ProfReset(&dev.prof);
+        for (site = 0u; site < ENF_PROF_SITES; site++) ENF_ProfAdd(&dev.prof, site, site);
+        feed_cmd(ENF_CMD_GET_PROFILE, 22u, NULL, 0u);
+        check("profile: full 56-row response carries the last OVR site without truncation",
+              dg_store[dg_count-1][17] == ENF_ST_OK
+              && dev.resp_body[1] == ENF_PROF_SITES
+              && dev.resp_body_len == ENF_PROF_HDR_BYTES + ENF_PROF_SITES * ENF_PROF_REC_BYTES
+              && dev.resp_body[ENF_PROF_HDR_BYTES + (ENF_PROF_SITES-1u)*ENF_PROF_REC_BYTES]
+                 == ENF_PROF_ADC_OVR_CH3_MS);
+    }
+
     /* A port without the optional hook still ships 0, never a guessed clock. */
     profile_port.profiler_init = NULL;
     ENF_Init(&dev, &profile_port, "enf-hw 0.1.0-p0");
@@ -6366,7 +6379,7 @@ static void r682_profile_session_reset_tests(void)
     check("profile: START advertises loss cursor and TX refusal capabilities",
           dev.prof.site[ENF_PROF_DIAGNOSTIC_CAPS].count == 1u
           && dev.prof.site[ENF_PROF_DIAGNOSTIC_CAPS].min ==
-             (ENF_PROF_CAP_LOSS_CURSOR_SCHEMA | ENF_PROF_CAP_DATA_TX_REFUSED_SITE));
+             (ENF_PROF_CAP_LOSS_CURSOR_SCHEMA | ENF_PROF_CAP_DATA_TX_REFUSED_SITE | ENF_PROF_CAP_ADC_OVR_TIME));
     feed_cmd(ENF_CMD_GET_PROFILE, 20, NULL, 0u);
     {
         uint16_t pos;
@@ -6375,7 +6388,7 @@ static void r682_profile_session_reset_tests(void)
              pos = (uint16_t)(pos + ENF_PROF_REC_BYTES)) {
             if (dev.resp_body[pos] == ENF_PROF_DIAGNOSTIC_CAPS &&
                 dev.resp_body[pos + 2u] == 1u &&
-                dev.resp_body[pos + 6u] == (ENF_PROF_CAP_LOSS_CURSOR_SCHEMA | ENF_PROF_CAP_DATA_TX_REFUSED_SITE))
+                dev.resp_body[pos + 6u] == (ENF_PROF_CAP_LOSS_CURSOR_SCHEMA | ENF_PROF_CAP_DATA_TX_REFUSED_SITE | ENF_PROF_CAP_ADC_OVR_TIME))
                 found = 1;
         }
         check("profile: START capability marker is present on GET_PROFILE wire", found);

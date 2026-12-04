@@ -16,10 +16,13 @@ static int starts, aborts, reject_start, reject_abort;
 static int pass, total;
 static uint32_t fake_dwt_step;
 static int fake_after_timer_stop, fake_stop_dwt_reads;
+static int fake_advance_read, fake_dwt_reads;
 extern uint32_t stub_adc_cal_cycle_advance;
 static void owner_callback(MDMA_HandleTypeDef *h) { (void)h; }
 DWT_Type *stub_mdma_get_dwt(void)
 {
+    if (fake_advance_read && ++fake_dwt_reads == fake_advance_read)
+        stub_dwt.CYCCNT += 480u * 6000u;
     if (fake_after_timer_stop && (TIM6->CR1 & TIM_CR1_CEN) == 0u) {
         if (fake_stop_dwt_reads++ > 0) stub_dwt.CYCCNT += 480u * 6000u;
     } else stub_dwt.CYCCNT += fake_dwt_step;
@@ -77,6 +80,7 @@ static void setup(void)
     memset(fake_channel, 0, sizeof fake_channel);
     starts = aborts = reject_start = reject_abort = 0;
     fake_dwt_step = 0u; fake_after_timer_stop = fake_stop_dwt_reads = 0;
+    fake_advance_read = fake_dwt_reads = 0;
     cyc_per_us = 480u; DWT->CYCCNT = 1000u;
     for (i = 0; i < 3; i++) {
         unsigned k; MDMA_HandleTypeDef *h = adc_stage_mdma_handles[i];
@@ -431,6 +435,51 @@ int main(void)
         check("STOP retry does not invent laps while the timer was off",
               port_engine_freeze64(NULL,w,&frozen,&lost)==0 && frozen==300u && lost==0u);
     }
+
+    /* A missing TC callback and identical modulo NDTR cannot prove that the
+     * D2 DMA ring did not lap while the CPU was stalled. The stage is the
+     * previously committed reference, deliberately different from D2. */
+    setup(); adc_stage_force=1u; adc_ch_mask=1u; adc_shared_tim6=1u;
+    cyc_base=0u; cyc_last=stub_dwt.CYCCNT;
+    check("raw direct elapsed fixture starts", port_engine_start(NULL,3000000u,8u,15u)==0);
+    adc_stage_mdma_ready=0u; adc_stage_on=1u;
+    enf_eng[0].w=300u; enf_eng[0].prev_pos=300u; enf_eng[0].stage_valid_from=0u;
+    stub_dma1_stream5.NDTR=ENF_ADC_RING-300u;
+    stub_adc_ring[2][100]=20u; adc_stage[0][100]=40u;
+    {
+        uint8_t out=0;
+        port_engine_sample_raw_block(0u,100u,1u,8u,&out);
+        check("raw direct uses fresh D2 when time and NDTR are safe",out==(20u^0x80u));
+        stub_dwt.CYCCNT += 480u*6000u;
+        port_engine_sample_raw_block(0u,100u,1u,8u,&out);
+        check("raw direct falls back after unobserved full lap with identical NDTR",out==(40u^0x80u));
+        enf_eng[0].last_us=port_now_us(NULL);
+        fake_dwt_reads=0; fake_advance_read=3; /* after prof start and pre-check */
+        port_engine_sample_raw_block(0u,100u,1u,8u,&out);
+        check("raw direct falls back if copying is delayed for a full lap",out==(40u^0x80u));
+        fake_advance_read=0;
+    }
+
+    /* ADC overrun evidence must not disappear behind a pending MDMA job. */
+    setup(); adc_stage_force=1u; adc_ch_mask=1u; adc_shared_tim6=1u;
+    cyc_base=0u; cyc_last=stub_dwt.CYCCNT;
+    check("OVR pending-MDMA fixture starts",port_engine_start(NULL,3000000u,8u,15u)==0);
+    check("OVR pending-MDMA job starts",begin(0,0u,512u));
+    stub_dwt.CYCCNT += 480u*2500u;
+    enf_hw[0].adc->ISR |= ADC_FLAG_OVR;
+    {
+        uint64_t lost=0;
+        (void)port_engine_status64(NULL,0u,&lost);
+        check("OVR is captured and cleared while MDMA remains pending",
+              adc_ovr_latch_observations[0]==1u && !(enf_hw[0].adc->ISR & ADC_FLAG_OVR)
+              && adc_stage_mdma_jobs[0].busy
+              && ENF_DeviceInstance.prof.site[ENF_PROF_ADC_OVR_CH1_MS].count==1u
+              && ENF_DeviceInstance.prof.site[ENF_PROF_ADC_OVR_CH1_MS].min==2u);
+        (void)port_engine_status64(NULL,0u,&lost);
+        check("OVR is counted once per observed latch",adc_ovr_latch_observations[0]==1u
+              && ENF_DeviceInstance.prof.site[ENF_PROF_ADC_OVR_CH1_MS].count==1u);
+    }
+    adc_stage_mdma_abort_pending();
 
     /* A real unobserved set of wraps must still report loss. The new
      * absolute-TC arithmetic must not merely suppress delayed callbacks. */

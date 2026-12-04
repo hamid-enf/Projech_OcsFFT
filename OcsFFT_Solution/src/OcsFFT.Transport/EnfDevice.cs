@@ -3321,7 +3321,8 @@ namespace Enf.OcsFFT.Transport
                         "ADC_FREEZE_OFFSET_CH1", "ADC_FREEZE_OFFSET_CH2", "ADC_FREEZE_OFFSET_CH3",
                         "ADC_TC_AT_FREEZE_CH1", "ADC_TC_AT_FREEZE_CH2", "ADC_TC_AT_FREEZE_CH3", "REPLAY_CAPACITY",
                         "ADC_TIME_EXTRA_CH1_MS", "ADC_TIME_EXTRA_CH2_MS", "ADC_TIME_EXTRA_CH3_MS",
-                        "DAC_UNDERRUN_CH1_MS", "DAC_UNDERRUN_CH2_MS"
+                        "DAC_UNDERRUN_CH1_MS", "DAC_UNDERRUN_CH2_MS",
+                        "ADC_OVR_CH1_MS", "ADC_OVR_CH2_MS", "ADC_OVR_CH3_MS"
                     };
                     Enf.OcsFFT.Core.Log.Info("ENF DWT PROFILE BEGIN; cycles_per_us="
                         + cyclesPerUs.ToString(System.Globalization.CultureInfo.InvariantCulture)
@@ -3351,7 +3352,7 @@ namespace Enf.OcsFFT.Transport
                                 + "; flags=" + flags.ToString(System.Globalization.CultureInfo.InvariantCulture));
                             continue;
                         }
-                        if (site >= 48 && site <= 52)
+                        if (site >= 48 && site <= 55)
                         {
                             Enf.OcsFFT.Core.Log.Info("ENF PROFILE " + name
                                 + "; observations=" + count.ToString(System.Globalization.CultureInfo.InvariantCulture)

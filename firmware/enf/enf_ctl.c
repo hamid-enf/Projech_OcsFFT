@@ -672,7 +672,8 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
          * observations. START seeds it; GET_PROFILE reset clears it. Its
          * absence is inconclusive (old build, reset, disabled or truncated). */
         ENF_ProfAdd(&dev->prof, ENF_PROF_DIAGNOSTIC_CAPS,
-                    ENF_PROF_CAP_LOSS_CURSOR_SCHEMA | ENF_PROF_CAP_DATA_TX_REFUSED_SITE);
+                    ENF_PROF_CAP_LOSS_CURSOR_SCHEMA | ENF_PROF_CAP_DATA_TX_REFUSED_SITE
+                    | ENF_PROF_CAP_ADC_OVR_TIME);
         if (dev->replay_enabled != 0u)
             ENF_ProfAdd(&dev->prof, ENF_PROF_REPLAY_CAPACITY, ENF_REPLAY_SLOTS);
 #endif
