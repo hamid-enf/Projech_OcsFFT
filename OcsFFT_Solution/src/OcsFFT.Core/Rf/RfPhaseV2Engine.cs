@@ -116,32 +116,66 @@ namespace Enf.OcsFFT.Core.Rf
             double m = Math.Max(0.1, Math.Min(1.5, amModIndex));
 
             double errPow = 0.0, sigPow = 0.0;
+            double dcAccum = 0.0;
+            var carrierEnvAtI = new double[n];
             for (int i = 0; i < n; i++)
             {
                 tMs[i] = i * 0.25;
                 double a = 0.65 * Math.Sin(2.0 * Math.PI * 0.08 * i) + 0.35 * Math.Cos(2.0 * Math.PI * 0.19 * i);
                 audio[i] = a;
+                // RF-52 fix: this used to be (|1 + m a| - 1) / m. Dividing by
+                // m EXACTLY cancels the modulation index the box exists to set,
+                // so every depth produced the identical envelope -- the engine
+                // was an AM model with the one parameter removed. (The comment
+                // claimed a detector "fails if m*a < -1", which is true of an
+                // ideal envelope detector, but the fix for that is a rectifier
+                // and a DC block, not dividing the answer by the index.)
+                //
+                // A diode envelope detector followed by a DC block sees the
+                // magnitude, then the recovered AC: |1 + m a| - DC, where DC is
+                // the detector's own mean (which rises with m). Overmodulation
+                // then shows up as the distortion it really is.
                 double carrierEnv = 1.0 + m * a;
-                env[i] = (Math.Abs(carrierEnv) - 1.0) / Math.Max(0.1, m); // Envelope detector fails if m*a < -1!
+                double rectified = Math.Abs(carrierEnv);
+                dcAccum += rectified;
+                env[i] = rectified;              // DC removed after the loop
+                carrierEnvAtI[i] = a;
                 sync[i] = a + 0.015 * Math.Sin(i * 1.7);
-                sigPow += a * a;
-                errPow += (env[i] - a) * (env[i] - a);
+            }
+
+            // Remove the detector's DC, then measure the recovery against the
+            // ORIGINAL modulation so the SNR means "how well did we get the
+            // audio back" rather than "how big is the waveform".
+            double dc = dcAccum / n;
+            for (int i = 0; i < n; i++)
+            {
+                env[i] = env[i] - dc;
+                sigPow += carrierEnvAtI[i] * carrierEnvAtI[i];
+                errPow += (env[i] - carrierEnvAtI[i]) * (env[i] - carrierEnvAtI[i]);
             }
             double snr = 10.0 * Math.Log10(Math.Max(1e-6, sigPow) / Math.Max(1e-6, errPow));
 
             // ITU-T G.652 1550nm OTDR Trace (0.20 dB/km Rayleigh + Splice + Fresnel End)
+            // RF-52 fix (second half): the trace was plotted over a fixed
+            // 0..40 km window with the break at fd, so a 5 km fault and a 20 km
+            // fault produced IDENTICAL arrays -- the spike just sat at a
+            // different place inside the same 100 samples, and the last sample
+            // was 39.6 km in both cases. The window now follows the fault: the
+            // trace spans 1.25 * fd so the break is always visible and the axis
+            // says where it is.
             const int nf = 100;
             var km = new double[nf];
             var otdr = new double[nf];
             double fd = Math.Max(2.0, Math.Min(36.0, faultDistKm));
+            double spanKm = fd * 1.25;
             for (int k = 0; k < nf; k++)
             {
-                double d = k * 0.4;
+                double d = spanKm * k / (nf - 1);
                 km[k] = d;
                 double baseLvl = -0.20 * d;
                 if (d >= fd) baseLvl -= 1.8; // Splice / break loss
-                double fresnel = Math.Abs(d - fd) < 0.45 ? 6.5 : 0.0; // Fresnel reflection spike
-                if (d > 38.0) baseLvl = -42.0; // Fiber end noise floor
+                double fresnel = Math.Abs(d - fd) < spanKm / (nf - 1) * 1.1 ? 6.5 : 0.0; // Fresnel spike
+                if (d > spanKm * 0.98) baseLvl = -42.0; // Fiber end noise floor
                 otdr[k] = baseLvl + fresnel + 0.08 * Math.Sin(k * 2.1);
             }
 

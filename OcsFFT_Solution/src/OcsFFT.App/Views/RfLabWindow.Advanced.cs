@@ -1527,7 +1527,15 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (mode == 52) // V3 TVET: Audio AM/FM Envelope vs Sync + ITU-T G.652 Fiber OTDR
             {
-                AudioModemAndOtdrResult res = RfPhaseV2Engine.SimulateAudioModemAndOtdr(Math.Max(0.2, Math.Min(1.4, pA * 0.04)), Math.Max(4.0, Math.Min(34.0, pB * 0.7)));
+                // RF-52 fix: the boxes are labelled "AM Index m" and "Fault km"
+                // and the code multiplied them by 0.04 and 0.7. A typed index of
+                // 0.8 became 0.032 and then hit the engine's 0.2 floor, so the
+                // number on screen was the floor, not the operator's input; a
+                // 20 km fault was analysed at 14 km. They are passed as typed,
+                // with the engine's own physical limits stated here instead.
+                // AM index m is 0..1 by definition (m = 1 is 100 % modulation).
+                AudioModemAndOtdrResult res = RfPhaseV2Engine.SimulateAudioModemAndOtdr(
+                    Math.Max(0.0, Math.Min(1.0, pA)), Math.Max(0.1, Math.Min(200.0, pB)));
                 _lastRfX = res.FiberKm; _lastRfY = res.OtdrBackscatterDb;
                 RfAdvTopTitle.Text = "AUDIO AM MODEM: ■ Original Audio  ■ Envelope Demod  ■ Sync Demod";
                 RfAdvTopChart.SetAxisStyle("Time (ms)", "Amplitude", AxisTickStyle.Plain, AxisTickStyle.Plain);
@@ -1541,7 +1549,12 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (mode == 53) // V3 B.Sc.: PCM u-Law + Delta Mod + Fresnel Brewster (IEEE 211)
             {
-                PcmDeltaAndFresnelResult res = RfPhaseV2Engine.RunPcmDeltaAndFresnel(Math.Max(1.2, Math.Min(12.0, fVal)), Math.Max(0.04, Math.Min(0.45, pA * 0.008)));
+                // RF-53 fix: "Delta Step" was multiplied by 0.008, so the typed
+                // step was not the step. A PCM quantiser step is a fraction of
+                // full scale; it is used as typed over the 0.001..1 range the
+                // comparator can resolve.
+                PcmDeltaAndFresnelResult res = RfPhaseV2Engine.RunPcmDeltaAndFresnel(
+                    Math.Max(1.2, Math.Min(12.0, fVal)), Math.Max(0.001, Math.Min(1.0, pA)));
                 _lastRfX = res.AngleDeg; _lastRfY = res.GammaTmAbs;
                 RfAdvTopTitle.Text = "IEEE 211 FRESNEL REFLECTION |Γ_TE| vs |Γ_TM| (BREWSTER ANGLE)";
                 RfAdvTopChart.SetAxisStyle("Incidence Angle (°)", "|Γ|", AxisTickStyle.Plain, AxisTickStyle.Plain);

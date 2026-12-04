@@ -45,6 +45,19 @@ namespace Enf.OcsFFT.Core
             return values[values.Length - 1];
         }
 
+        /// <summary>Peak-to-peak span of a trace; used to compare modulation depth.</summary>
+        private static double Span(double[] v)
+        {
+            if (v == null || v.Length == 0) return 0.0;
+            double lo = v[0], hi = v[0];
+            for (int i = 1; i < v.Length; i++)
+            {
+                if (v[i] < lo) lo = v[i];
+                if (v[i] > hi) hi = v[i];
+            }
+            return hi - lo;
+        }
+
         public static void Run()
         {
             SelfTestHost.Section("RF audit closure: the 52 rows with no fix marker, verified by behaviour");
@@ -345,6 +358,43 @@ namespace Enf.OcsFFT.Core
                 double atMatch = RfPhaseAA2FrontierEngine.Tab3TransducerGainDbAt(Complex.Zero, 4.5);
                 C(!double.IsNaN(atMatch),
                     "RF-26: a matched source is evaluated, not refused", atMatch.ToString("F2") + " dB");
+            }
+
+            // ------------------------------------------------------------------
+            // RF-52 / RF-53: a labelled value must be the value used. The
+            // handler multiplied the AM index by 0.04 and the delta step by
+            // 0.008, so a typed 0.8 index reached the engine as 0.032 -- under
+            // its own 0.1 floor, i.e. the plot showed the floor and not the
+            // student's input. These checks pin the ENGINES' behaviour at the
+            // values the boxes now pass through.
+            // ------------------------------------------------------------------
+            {
+                // AM index is honoured across 0.1..1.0: deeper modulation must
+                // give more envelope depth. (m = 1 is 100 % modulation.)
+                AudioModemAndOtdrResult shallow = RfPhaseV2Engine.SimulateAudioModemAndOtdr(0.2, 18.5);
+                AudioModemAndOtdrResult deep = RfPhaseV2Engine.SimulateAudioModemAndOtdr(0.9, 18.5);
+                double shallowSpan = Span(shallow.EnvelopeDemod);
+                double deepSpan = Span(deep.EnvelopeDemod);
+                C(deepSpan > shallowSpan,
+                    "RF-52: a larger AM index really deepens the envelope",
+                    "m=0.2 span " + shallowSpan.ToString("F3") + " vs m=0.9 span " + deepSpan.ToString("F3"));
+
+                // Fault distance must move the OTDR trace's end, not be silently
+                // rescaled: a 20 km fault is not a 14 km fault.
+                AudioModemAndOtdrResult near = RfPhaseV2Engine.SimulateAudioModemAndOtdr(0.85, 5.0);
+                AudioModemAndOtdrResult far = RfPhaseV2Engine.SimulateAudioModemAndOtdr(0.85, 20.0);
+                C(Math.Abs(far.FiberKm[far.FiberKm.Length - 1]
+                    - near.FiberKm[near.FiberKm.Length - 1]) > 1.0,
+                    "RF-52: the fault distance really changes the OTDR span",
+                    "5 km -> " + near.FiberKm[near.FiberKm.Length - 1].ToString("F1")
+                        + " km, 20 km -> " + far.FiberKm[far.FiberKm.Length - 1].ToString("F1") + " km");
+
+                // RF-53: the delta-modulation staircase must follow the step.
+                PcmDeltaAndFresnelResult fine = RfPhaseV2Engine.RunPcmDeltaAndFresnel(4.2, 0.04);
+                PcmDeltaAndFresnelResult coarse = RfPhaseV2Engine.RunPcmDeltaAndFresnel(4.2, 0.40);
+                C(!fine.Summary.Equals(coarse.Summary, StringComparison.Ordinal),
+                    "RF-53: a coarser delta step is a different quantiser, not the same one",
+                    coarse.Summary);
             }
 
             // ------------------------------------------------------------------
