@@ -65,7 +65,15 @@ namespace Enf.OcsFFT.Core.Rf
             var comments = new StringBuilder();
             var tokens = new List<Token>();
             bool seenOption = false;
+            // A European VNA writes "0,12" for a decimal. Accepting it silently would be
+            // wrong (a comma can also be a column separator); we translate it, count it,
+            // and say so on the set's Comment so the readout can state it.
+            bool sawDecimalComma = false;
+            int decimalCommaLines = 0;
 
+            // A UTF-8 BOM (Windows editors, some VNA exports) becomes a stray U+FEFF
+            // on the first line and used to shift every token count by one.
+            if (text.Length > 0 && text[0] == '\uFEFF') text = text.Substring(1);
             string[] lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
             for (int li = 0; li < lines.Length; li++)
             {
@@ -227,7 +235,27 @@ namespace Enf.OcsFFT.Core.Rf
                 }
                 for (int i = 0; i < partsLine.Length; i++)
                 {
-                    tokens.Add(new Token { Text = partsLine[i], Line = lineNo });
+                    string tok = partsLine[i];
+                    // Only a token made of digits with exactly one comma and no dot is a
+                    // decimal (0,12); "1,2,3" or "a,b" stay literal so the error is honest.
+                    if (tok.IndexOf(',') >= 0 && tok.IndexOf('.') < 0 && tok.IndexOf(',') == tok.LastIndexOf(','))
+                    {
+                        bool numeric = true;
+                        for (int k = 0; k < tok.Length; k++)
+                        {
+                            char ch = tok[k];
+                            if (!(ch >= '0' && ch <= '9') && ch != ',' && ch != '+' && ch != '-'
+                                && ch != 'e' && ch != 'E')
+                            { numeric = false; break; }
+                        }
+                        if (numeric)
+                        {
+                            tok = tok.Replace(',', '.');
+                            sawDecimalComma = true;
+                            decimalCommaLines++;
+                        }
+                    }
+                    tokens.Add(new Token { Text = tok, Line = lineNo });
                 }
             }
 
@@ -413,7 +441,11 @@ namespace Enf.OcsFFT.Core.Rf
                 RefZ = finalRefZ,
                 FreqHz = freqs,
                 S = sMat,
-                Comment = comments.ToString()
+                Comment = (sawDecimalComma
+                    ? "Decimal commas were read as decimal points ("
+                      + decimalCommaLines.ToString(CultureInfo.InvariantCulture)
+                      + " token(s)); verify the source locale. " + comments
+                    : comments.ToString())
             };
         }
 

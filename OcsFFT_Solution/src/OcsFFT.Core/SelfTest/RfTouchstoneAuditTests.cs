@@ -133,6 +133,7 @@ namespace Enf.OcsFFT.Core
                 + " offset=" + offset.ImageRejectionDb.ToString("F2", CultureInfo.InvariantCulture));
 
             CheckWriterRoundTrip();
+            CheckRealWorldReader();
         }
 
         /// <summary>
@@ -248,6 +249,66 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(Math.Abs(wb.FreqHz[0] - 1.0) < 1e-9 && Math.Abs(wb.FreqHz[1] - 3e12) < 1.0,
                 "RF-T5: the writer imposes no frequency ceiling (1 Hz .. 3 THz kept)",
                 wb.FreqHz[0] + " .. " + wb.FreqHz[1]);
+        }
+
+        /// <summary>
+        /// Files that real instruments and Windows editors actually produce: a UTF-8
+        /// BOM, European decimal commas, mixed-case option lines, tab columns, a record
+        /// wrapped over two lines, a bare data block and a v2 [Reference] block.
+        /// </summary>
+        private static void CheckRealWorldReader()
+        {
+            Func<string, int?, SParameterSet> p = delegate(string t, int? h) { return TouchstoneParser.Parse(t, h); };
+            string failures = "";
+
+            Action<string, Action> expect = delegate(string label, Action body)
+            {
+                try { body(); }
+                catch (Exception ex) { failures += label + "(" + ex.GetType().Name + ") "; }
+            };
+
+            expect("bom", delegate
+            {
+                SParameterSet s = p("\uFEFF# HZ S RI R 50\n1e6 0.1 0 0.9 0 0.9 0 0.1 0\n", 2);
+                if (s.Ports != 2 || s.FreqHz.Length != 1) throw new Exception();
+            });
+            expect("comma", delegate
+            {
+                SParameterSet s = p("# HZ S RI R 50\n1000000 0,1 0 0,9 0 0,9 0 0,1 0\n", 2);
+                if (Math.Abs(s.S[0, 0, 0].Real - 0.1) > 1e-9) throw new Exception();
+                if (s.Comment == null || s.Comment.IndexOf("Decimal commas", StringComparison.Ordinal) < 0)
+                    throw new Exception("the comma translation was not reported");
+            });
+            expect("mixedcase", delegate
+            {
+                SParameterSet s = p("#   mhz S db R 50   \n100  -20 0 -1 0 -1 0 -20 0\n", 2);
+                if (Math.Abs(s.S[0, 1, 0].Magnitude - Math.Pow(10.0, -1.0 / 20.0)) > 1e-6) throw new Exception();
+            });
+            expect("wrapped", delegate
+            {
+                SParameterSet s = p("# HZ S RI R 50\n1000000 0.1 0 0.9 0\n0.9 0 0.1 0\n", 2);
+                if (s.FreqHz.Length != 1) throw new Exception();
+            });
+            expect("tabs", delegate
+            {
+                SParameterSet s = p("# HZ S RI R 50\n1000000\t0.1\t0\t0.9\t0\t0.9\t0\t0.1\t0\n", 2);
+                if (s.FreqHz.Length != 1) throw new Exception();
+            });
+            expect("bare", delegate
+            {
+                SParameterSet s = p("1000000 0.1 0 0.9 0 0.9 0 0.1 0\n", 2);
+                if (s.Ports != 2 || s.FreqHz.Length != 1) throw new Exception();
+            });
+            expect("v2ref", delegate
+            {
+                SParameterSet s = p("[Version] 2.0\r\n# HZ S RI\r\n[Number of Ports] 2\r\n[Reference]\r\n50\r\n"
+                    + "[Network Data]\r\n1e6 0.1 0 0.9 0 0.9 0 0.1 0\r\n[End]\r\n", 2);
+                if (s.Ports != 2 || Math.Abs(s.RefZ[0] - 50.0) > 1e-9) throw new Exception();
+            });
+
+            SelfTestHost.Check(failures.Length == 0,
+                "RF-T6: real-world files parse (BOM, decimal comma, tabs, wrapped, bare, v2 reference)",
+                failures.Length == 0 ? "all 7 shapes" : failures);
         }
 }
 }
