@@ -369,6 +369,7 @@ namespace Enf.OcsFFT.Core
             RunCase("The PSK/APSK modulation families (R205)", PskApskTests.Run);
             RunCase("RF Aref High-F Guards (Aref isolated, <1s)", RfArefHighFreqTests.Run);
             RunCase("RF audit numerical regressions", RfAuditRegressionTests.Run);
+            RunCase("RF Touchstone/TDR/zero-IF audit regressions", RfTouchstoneAuditTests.Run);
             Area("Automation");
             RunCase("Automation/SCPI engine (E2.4)", ScpiTests.Run);
             RunCase("Pass/fail engine (E3.1)", PassFailTests.Run);

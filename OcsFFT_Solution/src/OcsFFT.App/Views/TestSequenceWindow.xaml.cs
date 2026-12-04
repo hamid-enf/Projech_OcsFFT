@@ -536,10 +536,14 @@ steps:
             for (int i = 0; i < cmds.Length; i++)
             {
                 string resp = Enf.OcsFFT.Core.Signals.PhaseZ3OfflineBenchAndScpiEngine.ExecuteOfflineScpiCommand(cmds[i], 3.3, 1000.0, false);
-                ResultsList.Items.Add(new StepRow(i + 1, cmds[i], "PASS", resp));
+                // The twin answers every command, so a non-empty reply only proves the
+                // parser ran. That is an execution record, not a passing measurement.
+                bool replied = !string.IsNullOrWhiteSpace(resp);
+                ResultsList.Items.Add(new StepRow(i + 1, cmds[i], replied ? "REPLIED" : "NO REPLY", resp));
             }
-            StatusText.Text = "Offline Virtual SCPI Twin campaign finished (5/5 PASS).";
-            SummaryText.Text = "IEEE 488.2 / SCPI-1999 Virtual Instrument Responder verified 100% offline.";
+            StatusText.Text = "Offline Virtual SCPI Twin campaign finished (5 commands answered by the simulator).";
+            SummaryText.Text = "IEEE 488.2 / SCPI-1999 virtual responder executed offline. No physical instrument "
+                + "was commanded; these replies are simulated and were not compared against limit lines.";
         }
 
         private void OnRunAc3BatchReport(object sender, RoutedEventArgs e)
@@ -547,14 +551,15 @@ steps:
             var m = Enf.OcsFFT.Core.Signals.AnalogDigitalPhaseAC3Engine.RunMotorTestsBatteryAndBusAc3(400.0, 1.5, true);
             var n = Enf.OcsFFT.Core.Signals.AnalogDigitalPhaseAC3Engine.RunAnalogNoiseAndLoopCompAc3(1000.0, 0.5, 35.0);
             ResultsList.Items.Clear();
-            ResultsList.Items.Add(new StepRow(1, "IEEE 112 Motor Test", "PASS", m.Summary));
-            ResultsList.Items.Add(new StepRow(2, "Type-III FRA & Noise", "PASS", n.Summary));
+            // Seeded simulation: report execution, not a measurement verdict.
+            ResultsList.Items.Add(new StepRow(1, "IEEE 112 Motor Test (seeded sim)", "SIMULATED", m.Summary));
+            ResultsList.Items.Add(new StepRow(2, "Type-III FRA & Noise (seeded sim)", "SIMULATED", n.Summary));
             string html = Enf.OcsFFT.Core.Signals.AnalogDigitalPhaseAC3Engine.BuildIeeeAbetHtmlReport("TestSequence IEEE Batch", "Industry / ABET", m.Summary + "\n" + n.Summary, "* TestSequence Bench");
             string outDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "OcsFFT_Exports");
             System.IO.Directory.CreateDirectory(outDir);
             string htmlPath = System.IO.Path.Combine(outDir, "TestSequence_IEEE_Report.html");
             System.IO.File.WriteAllText(htmlPath, html, System.Text.Encoding.UTF8);
-            StatusText.Text = "AC3 IEEE 112/1241 Batch PASS + HTML exported -> " + htmlPath + " | " + ProLabsCompletion.SequencerStatus;
+            StatusText.Text = "AC3 IEEE 112/1241 simulated batch + HTML exported -> " + htmlPath + " | " + ProLabsCompletion.SequencerStatus;
             SummaryText.Text = m.Summary + " | " + n.Summary;
         }
     }

@@ -80,14 +80,18 @@ namespace Enf.OcsFFT.App.Views
         private readonly List<AssistantAuditEntry> _auditTrail = new List<AssistantAuditEntry>();
         private enum Tab2PlotMode { None, Audio, Rf, Filter, Rlc }
 
+
         private SParameterSet _lastRfNet;
         private SosFilter _lastSosFilter;
         private Tab2PlotMode _tab2Mode = Tab2PlotMode.None;
         private VerdictStatus _lastHealthVerdict = VerdictStatus.Unknown;
         private bool _hasLoadedTouchstone;
         private bool _rfBusy;
+        // Port count taken from the last loaded .s1p.. .s4p file name; null = unknown.
+        private int? _rfTouchstonePortHint;
         private bool _filterBusy;
         private double[] _lastPowerX, _lastPowerY, _lastPowerY2;
+
         private string _lastPowerTitle = "", _lastPowerXLabel = "", _lastPowerYLabel = "";
         private int _lastPowerMarkerIdx = -1;
 
@@ -1350,7 +1354,21 @@ namespace Enf.OcsFFT.App.Views
             };
             if (dlg.ShowDialog(this) == true)
             {
-                TouchstoneInputBox.Text = File.ReadAllText(dlg.FileName, Encoding.UTF8);
+                try
+                {
+                    // Validate first: the extension states the port count and wins over the
+                    // ambiguous header-less inference. Bad files leave the old text alone.
+                    string text = File.ReadAllText(dlg.FileName, Encoding.UTF8);
+                    int? hint = TouchstonePortHintFromName(dlg.FileName) ?? 2;
+                    TouchstoneParser.Parse(text, hint);
+                    _rfTouchstonePortHint = hint;
+                    TouchstoneInputBox.Text = text;
+                }
+                catch (Exception ex)
+                {
+                    AudioRfOutput.Text = "Touchstone load error (previous input retained): " + ex.Message;
+                    return;
+                }
                 OnRunRfTouchstone(sender, e);
             }
         }
@@ -1379,6 +1397,21 @@ namespace Enf.OcsFFT.App.Views
                 PlotRfCharts(_lastRfNet);
         }
 
+
+        /// <summary>
+        /// Port count stated by a .s1p.. .s4p name, or null when the name cannot say it.
+        /// Pasted 1.x text without a header is otherwise ambiguous for 9-token records.
+        /// </summary>
+        private static int? TouchstonePortHintFromName(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return null;
+            string ext = System.IO.Path.GetExtension(path);
+            if (ext != null && ext.Length == 4 && (ext[1] == 's' || ext[1] == 'S')
+                && (ext[3] == 'p' || ext[3] == 'P') && ext[2] >= '1' && ext[2] <= '4')
+                return ext[2] - '0';
+            return null;
+        }
+
         private async void OnRunRfTouchstone(object sender, RoutedEventArgs e)
         {
             if (_rfBusy) return;
@@ -1388,14 +1421,21 @@ namespace Enf.OcsFFT.App.Views
             {
                 var computed = await Task.Run(() =>
                 {
-                    SParameterSet net = TouchstoneParser.Parse(touchstoneText);
+                    // A 2-port job: if the text does not declare its port count, ask for 2
+                    // ports early so a header-less record cannot be read as 1-port data.
+                    SParameterSet net = TouchstoneParser.Parse(touchstoneText, _rfTouchstonePortHint ?? 2);
                     double[] rl = RfMetrics.ReturnLossDb(net, 0);
                     double[] vswr = RfMetrics.Vswr(net, 0);
                     double[] il = net.Ports >= 2 ? RfMetrics.InsertionLossDb(net, 1, 0) : null;
                     bool passive = RfMetrics.CheckPassivity(net);
                     bool recip = RfMetrics.CheckReciprocity(net);
-                    TdrResult tdr = RfMetrics.ComputeTdr(net, 0.66, Enf.OcsFFT.Core.Fft.WindowKind.Kaiser, 6.0, 2);
-                    return Tuple.Create(net, rl, vswr, il, passive, recip, tdr);
+                    // A sparse or short sweep can exceed the TDR synthesis limits. That must
+                    // not hide the S-parameter results: TDR failure is reported separately.
+                    TdrResult tdr = null;
+                    string tdrError = null;
+                    try { tdr = RfMetrics.ComputeTdr(net, 0.66, Enf.OcsFFT.Core.Fft.WindowKind.Kaiser, 6.0, 2); }
+                    catch (ArgumentException ex) { tdrError = ex.Message; }
+                    return Tuple.Create(net, rl, vswr, il, passive, recip, tdr, tdrError);
                 });
 
                 SParameterSet netRes = computed.Item1;
@@ -1405,6 +1445,7 @@ namespace Enf.OcsFFT.App.Views
                 bool passiveRes = computed.Item5;
                 bool recipRes = computed.Item6;
                 TdrResult tdrRes = computed.Item7;
+                string tdrErrorRes = computed.Item8;
 
                 _lastRfNet = netRes;
                 _hasLoadedTouchstone = true;
@@ -1419,7 +1460,9 @@ namespace Enf.OcsFFT.App.Views
                 sb.AppendLine("=== Touchstone RF-Lite, Smith Chart & TDR (LX-13) ===");
                 sb.AppendLine("Points: " + netRes.FreqHz.Length + " | Ports: " + netRes.Ports
                     + " | Passive: " + passiveRes + " | Reciprocal: " + recipRes);
-                if (tdrRes.StartHzWarning)
+                if (tdrErrorRes != null)
+                    sb.AppendLine("TDR unavailable: " + tdrErrorRes);
+                else if (tdrRes != null && tdrRes.StartHzWarning)
                     sb.AppendLine("WARNING: Start frequency > 50 kHz; TDR step DC/low-f extrapolated.");
                 for (int i = 0; i < netRes.FreqHz.Length; i++)
                 {
@@ -1428,8 +1471,11 @@ namespace Enf.OcsFFT.App.Views
                         + " dB | VSWR=" + vswrRes[i].ToString("F2", CultureInfo.InvariantCulture)
                         + (ilRes != null ? (" | IL=" + ilRes[i].ToString("F2", CultureInfo.InvariantCulture) + " dB") : ""));
                 }
-                if (tdrRes.ImpedanceOhms.Length > 0)
+                if (tdrRes != null && tdrRes.ImpedanceOhms.Length > 0)
                 {
+                    if (tdrRes.HasNonPassiveStep)
+                        sb.AppendLine("Note: the TDR step exceeds the passivity bound (|Gamma|>1) in "
+                            + CountTrue(tdrRes.NonPassiveMask) + " bin(s); Z is shown but the fixture is active or miscalibrated there.");
                     double maxZ = tdrRes.ImpedanceOhms[0];
                     for (int i = 1; i < tdrRes.ImpedanceOhms.Length; i++)
                         if (tdrRes.ImpedanceOhms[i] > maxZ) maxZ = tdrRes.ImpedanceOhms[i];
@@ -1440,7 +1486,12 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex)
             {
-                AudioRfOutput.Text = "Touchstone parse error: " + ex.Message;
+                // Do not leave the previous network on screen beside a new error, and do not
+                // let the status bar keep saying the last analysis succeeded.
+                _lastRfNet = null;
+                _hasLoadedTouchstone = false;
+                AudioRfOutput.Text = "Touchstone analysis error (previous result cleared): " + ex.Message;
+                if (GlobalStatusText != null) GlobalStatusText.Text = "[ERROR] Touchstone analysis failed; see the readout.";
             }
             finally
             {
@@ -1449,10 +1500,11 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private void OnRunDeembedding(object sender, RoutedEventArgs e)
+
         {
             try
             {
-                SParameterSet net = TouchstoneParser.Parse(TouchstoneInputBox.Text);
+                SParameterSet net = TouchstoneParser.Parse(TouchstoneInputBox.Text, _rfTouchstonePortHint ?? 2);
                 if (net.Ports < 2 || net.FreqHz.Length == 0)
                 {
                     AudioRfOutput.Text = "2-Port S-parameter Touchstone data required for ABCD fixture de-embedding.";
@@ -1552,12 +1604,25 @@ namespace Enf.OcsFFT.App.Views
                 + " | Peak GroupDelay=" + gdMax.ToString("F2", CultureInfo.InvariantCulture) + " samples";
         }
 
+        private static int CountTrue(bool[] mask)
+        {
+            int n = 0;
+            if (mask == null) return 0;
+            for (int i = 0; i < mask.Length; i++) if (mask[i]) n++;
+            return n;
+        }
+
         private void PlotRfCharts(SParameterSet net, TdrResult tdrPre = null)
         {
             if (net == null || net.FreqHz.Length < 2) return;
             if (RfPlotTdrRadio.IsChecked == true)
             {
-                TdrResult tdr = tdrPre ?? RfMetrics.ComputeTdr(net, 0.66, Enf.OcsFFT.Core.Fft.WindowKind.Kaiser, 6.0, 2);
+                TdrResult tdr = tdrPre;
+                if (tdr == null)
+                {
+                    try { tdr = RfMetrics.ComputeTdr(net, 0.66, Enf.OcsFFT.Core.Fft.WindowKind.Kaiser, 6.0, 2); }
+                    catch (ArgumentException) { return; }
+                }
                 var dist = tdr.DistanceMeters;
                 if (dist == null || dist.Length != tdr.ImpedanceOhms.Length)
                 {

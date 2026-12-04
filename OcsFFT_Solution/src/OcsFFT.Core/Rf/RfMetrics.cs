@@ -417,6 +417,10 @@ namespace Enf.OcsFFT.Core.Rf
             var nonPassive = new bool[outLen];
             bool anyNonPassive = false;
 
+            // Step response = running sum of the impulse response up to and including the
+            // current sample: the step at t=0 must already contain the reflection at t=0
+            // (a short at the reference plane reads Gamma=-1). The impulse response is
+            // time-aliased, so the wrapped tail behind the record seeds the sum.
             double cum = 0.0;
             int preStart = Math.Max(outLen, nFft - (nFft / 4));
             for (int i = preStart; i < nFft; i++)

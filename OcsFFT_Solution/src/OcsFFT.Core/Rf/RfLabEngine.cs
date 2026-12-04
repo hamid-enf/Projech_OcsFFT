@@ -67,6 +67,8 @@ namespace Enf.OcsFFT.Core.Rf
         public double ReturnLossDb;
         public double MismatchLossDb;
         public double ReflectedPowerPct;
+        // Historic public name kept for callers: on a lossless line this is the
+        // load-absorbed share, 1 - |Gamma|^2, not the power leaving port 2.
         public double TransmittedPowerPct;
         public double ElectricalLengthDeg;
         public double WavelengthMeters;
@@ -78,6 +80,10 @@ namespace Enf.OcsFFT.Core.Rf
         public double[] DistZ = new double[0];
         public double[] StandingV = new double[0];
         public double[] StandingI = new double[0];
+        // The two arrays above carry |V| and |I| against distance; these names say so,
+        // and CurrentWave is what the chart's second axis plots.
+        public double[] VoltageWave = new double[0];
+        public double[] CurrentWave = new double[0];
         public string Summary = "";
     }
 
@@ -318,11 +324,18 @@ namespace Enf.OcsFFT.Core.Rf
                 Complex g = gammaL * Complex.Exp(new Complex(-2.0 * alphaNp * d, -2.0 * beta * d));
                 distZ[i] = d / lambda; // in wavelengths from load
                 vWave[i] = (Complex.One + g).Magnitude;
-                iWave[i] = (Complex.One - g).Magnitude / z0 * 50.0; // normalized to 50-ohm display scale
+                // |I(d)| = |1 - Gamma(d)| / Z0 (amperes per volt of incident wave). The
+                // old expression divided by Z0 and then multiplied by 50, so the trace
+                // silently assumed a 50-ohm system whatever Z0 the user entered.
+                iWave[i] = (Complex.One - g).Magnitude / z0;
             }
 
+            // |Gamma|^2 is the reflected share of the incident wave; the share that the
+            // load absorbs is 1 - |Gamma|^2 on a lossless line. Label them separately:
+            // the old readout called the difference "Transmitted", which reads as the
+            // power forwarded past the load.
             double refPct = 100.0 * gMag * gMag;
-            double transPct = activeLoad ? double.NaN : (100.0 - refPct);
+            double absorbedPct = activeLoad ? double.NaN : (100.0 - refPct);
             double elecDeg = (lengthMeters / lambda) * 360.0;
 
             // Hammerstad-Jensen microstrip synthesis on standard FR-4 (er=4.4, h=1.6 mm)
@@ -349,13 +362,13 @@ namespace Enf.OcsFFT.Core.Rf
             string summary = string.Format(CultureInfo.InvariantCulture,
                 "{0}λ = {1:F4} m | Electrical Len = {2:F1}° ({3:F3} λ)\r\n" +
                 "Γ_load = {4:F4} ∠ {5:F1}° | VSWR = {6:F3}:1 | RL = {7:F2} dB | Mismatch Loss = {8:F3} dB\r\n" +
-                "Reflected Power = {9:F2}% | Transmitted = {10:F2}%\r\n" +
+                "Reflected = {9:F2}% of incident | Load-absorbed = {10:F2}% (lossless line)\r\n" +
                 "Z_in(l) = {11:F2} {12} j{13:F2} Ω\r\n" +
                 "FR-4 Microstrip (1.6mm, εr=4.4): W = {14:F2} mm (ε_eff={15:F2}) | Cu Skin Depth δ = {16:F2} µm",
                 activeLoad ? "[ACTIVE / NEGATIVE-R LOAD: |Γ|>1] " : "",
                 lambda, elecDeg, lengthMeters / lambda,
                 gammaL.Magnitude, gammaL.Phase * 180.0 / Math.PI,
-                vswr, rlDb, mlDb, refPct, transPct,
+                vswr, rlDb, mlDb, refPct, absorbedPct,
                 zIn.Real, zIn.Imaginary >= 0 ? "+" : "-", Math.Abs(zIn.Imaginary),
                 ustripWidthMm, epsEff, skinDepthUm);
 
@@ -368,7 +381,7 @@ namespace Enf.OcsFFT.Core.Rf
                 ReturnLossDb = rlDb,
                 MismatchLossDb = mlDb,
                 ReflectedPowerPct = refPct,
-                TransmittedPowerPct = transPct,
+                TransmittedPowerPct = absorbedPct,
                 ElectricalLengthDeg = elecDeg,
                 WavelengthMeters = lambda,
                 MicrostripWidthMm = ustripWidthMm,
@@ -379,6 +392,8 @@ namespace Enf.OcsFFT.Core.Rf
                 DistZ = distZ,
                 StandingV = vWave,
                 StandingI = iWave,
+                VoltageWave = vWave,
+                CurrentWave = iWave,
                 Summary = summary
             };
         }

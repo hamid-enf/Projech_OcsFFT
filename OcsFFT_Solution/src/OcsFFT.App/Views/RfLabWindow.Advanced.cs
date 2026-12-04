@@ -149,7 +149,12 @@ namespace Enf.OcsFFT.App.Views
             RfAdvTopChart.ClearAll();
             RfAdvTopChart.SetParametricData(0, xs, ys);
             RfAdvTopChart.ZoomExtents();
-            RfAdvReadoutBox.Text = string.Format(CultureInfo.InvariantCulture, "Live ScopeTapHub RF Capture: {0} samples @ {1:F0} Hz", n, fs);
+            // This button streams ONE scope channel. It is not an I/Q measurement: without
+            // that statement a single real waveform is easily misread as complex baseband.
+            RfAdvReadoutBox.Text = string.Format(CultureInfo.InvariantCulture,
+                "Live ScopeTapHub capture (real CH1 waveform, NOT I/Q): {0} samples @ {1:F0} Hz"
+                + " | no RF calibration and no downconversion applied. Use the IQ Constellation pull for CH1/CH2 pairing.",
+                n, hdr.SampleRateHz);
         }
         private void InitializeRfAdvCharts()
         {
@@ -318,10 +323,16 @@ namespace Enf.OcsFFT.App.Views
             {
                 _loadedS2pText = File.ReadAllText(dlg.FileName, Encoding.UTF8);
                 ParsedTouchstoneS2pResult s2p = OfflineDiskAndFormatsEngine.ParseTouchstoneS2pText(_loadedS2pText);
+                if (s2p.FreqGhz.Length == 0)
+                {
+                    RfAdvReadoutBox.Text = "No 2-port S-parameter records found in this file; nothing plotted.";
+                    return;
+                }
                 _lastRfX = s2p.FreqGhz; _lastRfY = s2p.S21Db;
                 RfAdvTopChart.SetParametricData(0, s2p.FreqGhz, s2p.S21Db);
                 RfAdvBotChart.SetParametricData(1, s2p.FreqGhz, s2p.S11Db);
-                RfAdvReadoutBox.Text = s2p.Summary + " (Ready for Mode 56 LNA Design)";
+                RfAdvReadoutBox.Text = s2p.Summary
+                    + " (dB magnitudes straight from the file, no calibration applied; ready for the LNA design mode)";
             }
             else
             {
@@ -643,7 +654,7 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvKpiBar.SetCard(0, "RF MODE", "#" + (mode + 1), KpiStatusKind.Neutral);
                 RfAdvKpiBar.SetCard(1, "FREQ", fVal.ToString("F2", CultureInfo.InvariantCulture) + " GHz", KpiStatusKind.Neutral);
                 RfAdvKpiBar.SetCard(2, "PARAM A / B", pA.ToString("F1", CultureInfo.InvariantCulture) + " / " + pB.ToString("F1", CultureInfo.InvariantCulture), KpiStatusKind.Neutral);
-                RfAdvKpiBar.SetCard(3, "STANDARD", "IEEE / 3GPP", KpiStatusKind.Pass);
+                RfAdvKpiBar.SetCard(3, "STANDARD", "IEEE / 3GPP", KpiStatusKind.Neutral);
             }
             RfAdvTopChart.ClearAll();
             RfAdvBotChart.ClearAll();
@@ -1089,7 +1100,7 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvReadoutBox.Text = res.Summary;
                 if (RfAdvKpiBar != null)
                 {
-                    RfAdvKpiBar.SetCard(0, "CASCADE NF", res.CascadeNfDb.ToString("F2", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+                    RfAdvKpiBar.SetCard(0, "CASCADE NF", res.CascadeNfDb.ToString("F2", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Neutral);
                     RfAdvKpiBar.SetCard(1, "E2E EVM", res.EndToEndEvmPct.ToString("F2", CultureInfo.InvariantCulture) + " %", res.EndToEndEvmPct < 8.0 ? KpiStatusKind.Pass : KpiStatusKind.Warning);
                 }
             }
@@ -1160,8 +1171,8 @@ namespace Enf.OcsFFT.App.Views
                 if (RfAdvKpiBar != null)
                 {
                     RfAdvKpiBar.SetCard(0, "ROLLETT K", res.RollettK.ToString("F3", CultureInfo.InvariantCulture), res.RollettK > 1.0 ? KpiStatusKind.Pass : KpiStatusKind.Warning);
-                    RfAdvKpiBar.SetCard(1, "MAG", res.MaxAvailableGainDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
-                    RfAdvKpiBar.SetCard(2, "NF_min", res.MinNoiseFigureDb.ToString("F2", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+                    RfAdvKpiBar.SetCard(1, "MAG", res.MaxAvailableGainDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Neutral);
+                    RfAdvKpiBar.SetCard(2, "NF_min", res.MinNoiseFigureDb.ToString("F2", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Neutral);
                 }
             }
             else if (mode == 29) // Edge-Coupled Microstrip Bandpass Filter
@@ -1367,7 +1378,7 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvBotChart.SetAxisStyle("Freq (GHz)", "|S11| (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvBotChart.SetParametricData(0, res.FreqGhz, res.MatchedS11Db);
                 RfAdvReadoutBox.Text = res.Summary;
-                if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "VSWR", res.FinalVswr.ToString("F2", CultureInfo.InvariantCulture) + ":1", KpiStatusKind.Pass);
+                if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "VSWR", res.FinalVswr.ToString("F2", CultureInfo.InvariantCulture) + ":1", KpiStatusKind.Neutral);
             }
             else if (mode == 46) // T2 IEEE 802.11 / 3GPP End-to-End Digital Link
             {
@@ -1380,7 +1391,7 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvBotChart.SetParametricData(1, res.SnrSweepDb, res.UncodedBer);
                 RfAdvBotChart.SetParametricData(2, res.SnrSweepDb, res.CodedBer);
                 RfAdvReadoutBox.Text = res.Summary;
-                if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "EVM", res.EvmPct.ToString("F2", CultureInfo.InvariantCulture) + "%", KpiStatusKind.Pass);
+                if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "EVM", res.EvmPct.ToString("F2", CultureInfo.InvariantCulture) + "%", KpiStatusKind.Neutral);
             }
             else if (mode == 47) // T2 ITU-T G.652 Optical Fiber Link
             {
@@ -1405,7 +1416,7 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvBotChart.SetAxisStyle("Delay Bin", "|χ|", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvBotChart.SetParametricData(2, res.RangeBin, res.AmbiguityDelayCut);
                 RfAdvReadoutBox.Text = res.Summary + "\r\n\r\n" + res.KicadFootprintSnippet;
-                if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "SFDR", res.SfdrDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+                if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "SFDR", res.SfdrDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Neutral);
             }
             else if (mode == 49) // U2 Superhet Spur Plan + Two-Tone IMD3 / SFDR
             {
@@ -1417,7 +1428,7 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvBotChart.SetAxisStyle("Spur #", "Level (dBc)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvBotChart.SetParametricData(1, res.SpurIndex, res.SpurLevelDbc);
                 RfAdvReadoutBox.Text = res.Summary;
-                if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "SFDR", res.SfdrDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+                if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "SFDR", res.SfdrDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Neutral);
             }
             else if (mode == 50) // U2 Real Text Payload 16-QAM + Hamming(7,4) Physical Link
             {
@@ -1431,7 +1442,7 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvBotChart.SetAxisStyle("Symbol #", "Bit Errors", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvBotChart.SetParametricData(1, symIdx, res.BitErrorProfile);
                 RfAdvReadoutBox.Text = res.Summary;
-                if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "EVM", res.EvmPct.ToString("F2", CultureInfo.InvariantCulture) + "%", KpiStatusKind.Pass);
+                if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "EVM", res.EvmPct.ToString("F2", CultureInfo.InvariantCulture) + "%", KpiStatusKind.Neutral);
             }
             else if (mode == 51) // U2 Radar 2D Ambiguity Surface |chi(tau,fd)| + OS-CFAR vs CA-CFAR
             {
@@ -1478,7 +1489,7 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvBotChart.SetParametricData(2, res.SampleIdx, res.PcmMuLaw);
                 RfAdvBotChart.SetParametricData(3, res.SampleIdx, res.DeltaModWave);
                 RfAdvReadoutBox.Text = res.Summary;
-                if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "BREWSTER", res.BrewsterAngleDeg.ToString("F1", CultureInfo.InvariantCulture) + "°", KpiStatusKind.Pass);
+                if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "BREWSTER", res.BrewsterAngleDeg.ToString("F1", CultureInfo.InvariantCulture) + "°", KpiStatusKind.Neutral);
             }
             else if (mode == 54) // V3 B.Sc.: Waveguide 2D EM Field Contour & Elliptical Polarization
             {
@@ -1495,7 +1506,7 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvBotChart.SetAxisStyle("Ex", "Ey", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvBotChart.SetParametricData(0, res.PolEx, res.PolEy);
                 RfAdvReadoutBox.Text = res.Summary;
-                if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "AR (dB)", res.AxialRatioDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+                if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "AR (dB)", res.AxialRatioDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Neutral);
             }
             else if (mode == 55) // V3 M.Sc.: Real .s2p LNA Stability (K, Δ) + RFIC Zero-IF IIP2
             {
@@ -1551,7 +1562,7 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvBotChart.SetAxisStyle("Angle θ (°)", "Gain (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvBotChart.SetParametricData(2, res.AngleDeg, res.TrueTimeDelayGainDb);
                 RfAdvReadoutBox.Text = res.Summary;
-                if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "SQUINT", res.SquintShiftDeg.ToString("F1", CultureInfo.InvariantCulture) + "°", KpiStatusKind.Pass);
+                if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "SQUINT", res.SquintShiftDeg.ToString("F1", CultureInfo.InvariantCulture) + "°", KpiStatusKind.Neutral);
             }
             else if (mode == 58) // V3 Industry: Pre-Compliance (ACLR/OBW/CISPR 32) + Gerber RS-274X
             {
@@ -1582,9 +1593,15 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvReadoutBox.Text = res.Summary;
                 if (RfAdvKpiBar != null)
                 {
+                    // A 3-term OSL solve from user standards is a real 1-port correction, but it
+                    // is not a full 12-term IEEE 287 verification (no isolation, no load-match
+                    // definition, no uncertainty budget). Label what was actually done.
                     bool isCal = res.Summary != null && res.Summary.IndexOf("Custom OSL", StringComparison.Ordinal) >= 0;
+                    bool hasCalTrace = false;
+                    for (int k = 0; k < res.CalS11Db.Length; k++)
+                        if (!double.IsNaN(res.CalS11Db[k])) { hasCalTrace = true; break; }
                     RfAdvKpiBar.SetCard(2, "CAL ΔRL", res.MeanReturnLossImprovedDb.ToString("F2", CultureInfo.InvariantCulture) + " dB", isCal ? KpiStatusKind.Pass : KpiStatusKind.Neutral);
-                    RfAdvKpiBar.SetCard(3, "IEEE 287", isCal ? "[PASS] VNA CAL" : "[UNCAL] – load OSL", isCal ? KpiStatusKind.Pass : KpiStatusKind.Warning);
+                    RfAdvKpiBar.SetCard(3, "1-PORT OSL", hasCalTrace ? "[S11 CAL] 3-TERM" : "[UNCAL] load OSL", hasCalTrace ? KpiStatusKind.Pass : KpiStatusKind.Warning);
                 }
             }
             else if (mode == 60) // W3 B.Sc.: Complete Telecom I/II Transceiver (M-FSK/GMSK/DSSS/DFE/Gardner+Costas)
@@ -1613,8 +1630,8 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvReadoutBox.Text = res.Summary;
                 if (RfAdvKpiBar != null)
                 {
-                    RfAdvKpiBar.SetCard(2, "COSTAS ERR", res.CostasPhaseErrDeg.ToString("F2", CultureInfo.InvariantCulture) + "°", KpiStatusKind.Pass);
-                    RfAdvKpiBar.SetCard(3, "SHANNON", "[PASS] -1.59dB REF", KpiStatusKind.Pass);
+                    RfAdvKpiBar.SetCard(2, "COSTAS ERR", res.CostasPhaseErrDeg.ToString("F2", CultureInfo.InvariantCulture) + "°", KpiStatusKind.Neutral);
+                    RfAdvKpiBar.SetCard(3, "SHANNON", "theory -1.59 dB REF", KpiStatusKind.Neutral);
                 }
             }
             else if (mode == 61) // W3 B.Sc./M.Sc.: Bidirectional PCB Tx-Line (40GHz) + Horn/Helical/Dish + ICNIRP SAR
@@ -1632,7 +1649,7 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvReadoutBox.Text = res.Summary;
                 if (RfAdvKpiBar != null)
                 {
-                    RfAdvKpiBar.SetCard(2, "TRACE W", res.WidthMm.ToString("F3", CultureInfo.InvariantCulture) + " mm", KpiStatusKind.Pass);
+                    RfAdvKpiBar.SetCard(2, "TRACE W", res.WidthMm.ToString("F3", CultureInfo.InvariantCulture) + " mm", KpiStatusKind.Neutral);
                     ComplianceBadgeResult sarBadge = PhaseW1OfflineAndBatchEngine.EvaluateComplianceBadge("ICNIRP SAR", res.IcnirpSarWkg, 2.0, 2.4, false, "W/kg");
                     RfAdvKpiBar.SetCard(3, "SAR SAFETY", sarBadge.BadgeText, res.IcnirpSafe ? KpiStatusKind.Pass : KpiStatusKind.Violation);
                 }
@@ -1658,8 +1675,8 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvReadoutBox.Text = res.Summary;
                 if (RfAdvKpiBar != null)
                 {
-                    RfAdvKpiBar.SetCard(2, "CASC NF", res.TotalNfDb.ToString("F2", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
-                    RfAdvKpiBar.SetCard(3, "SFDR", res.TotalSfdrDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+                    RfAdvKpiBar.SetCard(2, "CASC NF", res.TotalNfDb.ToString("F2", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Neutral);
+                    RfAdvKpiBar.SetCard(3, "SFDR", res.TotalSfdrDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Neutral);
                 }
             }
             else if (mode == 63) // W3 Ph.D./Ind: GMP DPD vs MP + SAR Backprojection + STAP + .cf32 + 2-Layer Gerber
@@ -1681,8 +1698,8 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvReadoutBox.Text = res.Summary + "\r\n\r\n" + res.TwoLayerGerberTopBottomDrill;
                 if (RfAdvKpiBar != null)
                 {
-                    RfAdvKpiBar.SetCard(2, "GMP ACPR", "+" + res.GmpAcprImproveDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
-                    RfAdvKpiBar.SetCard(3, "STAP NULL", res.StapNullDepthDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+                    RfAdvKpiBar.SetCard(2, "GMP ACPR", "+" + res.GmpAcprImproveDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Neutral);
+                    RfAdvKpiBar.SetCard(3, "STAP NULL", res.StapNullDepthDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Neutral);
                 }
             }
             else if (mode == 64) // X3 IEEE 287: Slotted-Line Standing Wave Lab & Z_L Recovery
@@ -1699,7 +1716,7 @@ namespace Enf.OcsFFT.App.Views
                 if (RfAdvKpiBar != null)
                 {
                     RfAdvKpiBar.SetCard(2, "VSWR", res.Vswr.ToString("F2", CultureInfo.InvariantCulture) + ":1", res.Vswr < 3.0 ? KpiStatusKind.Pass : KpiStatusKind.Warning);
-                    RfAdvKpiBar.SetCard(3, "d_min", res.FirstMinMm.ToString("F2", CultureInfo.InvariantCulture) + " mm", KpiStatusKind.Pass);
+                    RfAdvKpiBar.SetCard(3, "d_min", res.FirstMinMm.ToString("F2", CultureInfo.InvariantCulture) + " mm", KpiStatusKind.Neutral);
                 }
             }
             else if (mode == 65) // X3 IEEE 802.11: TIMS Modular Telecom I/II Workbench (TP1..TP8)
@@ -1719,7 +1736,7 @@ namespace Enf.OcsFFT.App.Views
                 if (RfAdvKpiBar != null)
                 {
                     RfAdvKpiBar.SetCard(2, "TP7 EVM", res.EvmPct.ToString("F1", CultureInfo.InvariantCulture) + "%", res.EvmPct < 15.0 ? KpiStatusKind.Pass : KpiStatusKind.Warning);
-                    RfAdvKpiBar.SetCard(3, "BER", res.Ber.ToString("E1", CultureInfo.InvariantCulture), KpiStatusKind.Pass);
+                    RfAdvKpiBar.SetCard(3, "BER", res.Ber.ToString("E1", CultureInfo.InvariantCulture), KpiStatusKind.Neutral);
                 }
             }
             else if (mode == 66) // X3 IEEE 145: Passive Coupler / Rat-Race / Wilkinson / Hairpin BPF + DXF
@@ -1736,8 +1753,8 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvReadoutBox.Text = res.Summary + "\r\n\r\n" + res.DxfText;
                 if (RfAdvKpiBar != null)
                 {
-                    RfAdvKpiBar.SetCard(2, "λg/4", res.QuarterWaveMm.ToString("F2", CultureInfo.InvariantCulture) + " mm", KpiStatusKind.Pass);
-                    RfAdvKpiBar.SetCard(3, "CAD DXF", "[READY]", KpiStatusKind.Pass);
+                    RfAdvKpiBar.SetCard(2, "λg/4", res.QuarterWaveMm.ToString("F2", CultureInfo.InvariantCulture) + " mm", KpiStatusKind.Neutral);
+                    RfAdvKpiBar.SetCard(3, "CAD DXF", "export ready", KpiStatusKind.Neutral);
                 }
             }
             else if (mode == 67) // X3 ITU-R P.530 Fresnel Path Profile + ITU-T G.652 NLSE Fiber
@@ -1757,7 +1774,7 @@ namespace Enf.OcsFFT.App.Views
                 if (RfAdvKpiBar != null)
                 {
                     RfAdvKpiBar.SetCard(2, "F1 CLEAR", res.MinFresnelClearancePct.ToString("F1", CultureInfo.InvariantCulture) + "%", res.MinFresnelClearancePct >= 60.0 ? KpiStatusKind.Pass : KpiStatusKind.Warning);
-                    RfAdvKpiBar.SetCard(3, "NLSE Q", res.FiberQFactorDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+                    RfAdvKpiBar.SetCard(3, "NLSE Q", res.FiberQFactorDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Neutral);
                 }
             }
             else if (mode == 68) // X3 IEEE 686 Micro-Doppler + MTI + OTFS vs OFDM + .s4p Diff Crosstalk
@@ -1778,8 +1795,8 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvReadoutBox.Text = res.Summary;
                 if (RfAdvKpiBar != null)
                 {
-                    RfAdvKpiBar.SetCard(2, "MTI CANCEL", res.MtiImprovementDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
-                    RfAdvKpiBar.SetCard(3, ".s4p NEXT", res.NextDbAt10G.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+                    RfAdvKpiBar.SetCard(2, "MTI CANCEL", res.MtiImprovementDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Neutral);
+                    RfAdvKpiBar.SetCard(3, ".s4p NEXT", res.NextDbAt10G.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Neutral);
                 }
             }
             else if (mode == 69) // X3 CISPR 32 LISN Conducted EMC Pre-Compliance (CM/DM)
@@ -1817,7 +1834,7 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvReadoutBox.Text = res.Summary;
                 if (RfAdvKpiBar != null)
                 {
-                    RfAdvKpiBar.SetCard(2, "TRUE SWR", res.TrueSwr.ToString("F2", CultureInfo.InvariantCulture), KpiStatusKind.Pass);
+                    RfAdvKpiBar.SetCard(2, "TRUE SWR", res.TrueSwr.ToString("F2", CultureInfo.InvariantCulture), KpiStatusKind.Neutral);
                     RfAdvKpiBar.SetCard(3, "APP SWR", res.ApparentSwrWithFiniteDirectivity.ToString("F2", CultureInfo.InvariantCulture), KpiStatusKind.Warning);
                 }
             }
@@ -2856,8 +2873,21 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunRfTab3SaveS2pAh0(object sender, RoutedEventArgs e)
         {
-            SParameterSet set = _loadedTouchstone ?? TouchstoneParser.Parse(
-                "# GHz S MA R 50\n1.0 0.12 -35 0.92 -45 0.92 -45 0.12 -35\n5.0 0.18 -90 0.85 -110 0.85 -110 0.18 -90", 2);
+            // Never substitute an invented DUT for an export the user will treat as
+            // calibrated data: refuse instead of writing demo numbers to disk.
+            SParameterSet set = _loadedTouchstone;
+            if (set == null)
+            {
+                if (RfSparamReadoutBox != null)
+                    RfSparamReadoutBox.Text = "[Save .s2p refused] No loaded or measured 2-port network; no demo substitution.";
+                return;
+            }
+            if (set.Ports != 2)
+            {
+                if (RfSparamReadoutBox != null)
+                    RfSparamReadoutBox.Text = "[Save .s2p refused] Need 2-port data; the loaded set has " + set.Ports + " port(s).";
+                return;
+            }
             string s2p = TouchstoneParser.Write(set);
             var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "Touchstone S2P (*.s2p)|*.s2p", FileName = "calibrated_dut.s2p" };
             if (dlg.ShowDialog() == true)

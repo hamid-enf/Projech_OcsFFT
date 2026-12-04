@@ -546,7 +546,12 @@ namespace Enf.OcsFFT.Core.Rf
             double bwHz = 20e6;
             double mdsDbm = -174.0 + 10.0 * Math.Log10(bwHz) + totalNf;
             double sfdr = (2.0 / 3.0) * (totalIip3 - mdsDbm);
-            double imgRej = 48.0 + Math.Abs(fRf - fLo) * 0.015;
+            // Image rejection belongs to the downconversion and collapses when the LO sits
+            // on the RF (zero-IF): the image then coincides with the wanted signal. The
+            // old expression always added 48 dB, advertising a zero-IF receiver as having
+            // 48 dB of image rejection.
+            double ifOffsetMhz = Math.Abs(fRf - fLo);
+            double imgRej = ifOffsetMhz < 1e-6 ? 0.0 : 48.0 + ifOffsetMhz * 0.015;
 
             // Spur table |m*fRF +/- n*fLO| for m,n in 1..4
             var spurF = new List<double>();

@@ -575,37 +575,71 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunSparams(object sender, RoutedEventArgs e)
         {
-            RunSparamSim();
-            AnnounceRf("Tab 3 2-Port S-Parameters, TDR & Stability analyzed");
+            if (RunSparamSim())
+                AnnounceRf("Tab 3 S-parameters analyzed (port count and TDR status in the readout)");
+        }
+
+        private int? SelectedSparamPortHint()
+        {
+            int n = RfSparamPortCombo == null ? 0 : RfSparamPortCombo.SelectedIndex;
+            return n >= 1 && n <= 4 ? (int?)n : null;
+        }
+
+        private static int? TouchstonePortHintFromPath(string path)
+        {
+            string ext = IOPath.GetExtension(path);
+            if (ext.Length == 4 && (ext[1] == 's' || ext[1] == 'S')
+                && (ext[3] == 'p' || ext[3] == 'P') && ext[2] >= '1' && ext[2] <= '4')
+                return ext[2] - '0';
+            return null;
         }
 
         private void OnLoadTouchstone(object sender, RoutedEventArgs e)
         {
             var dlg = new OpenFileDialog
             {
-                Title = "Load Touchstone File (.s1p / .s2p / .snp)",
-                Filter = "Touchstone (*.s1p;*.s2p;*.snp)|*.s1p;*.s2p;*.snp|All (*.*)|*.*"
+                Title = "Load Touchstone File (.s1p to .s4p / .snp)",
+                Filter = "Touchstone (*.s1p;*.s2p;*.s3p;*.s4p;*.snp)|*.s1p;*.s2p;*.s3p;*.s4p;*.snp|All (*.*)|*.*"
             };
             if (dlg.ShowDialog(this) != true) return;
             try
             {
-                RfTouchstoneBox.Text = File.ReadAllText(dlg.FileName, Encoding.UTF8);
-                RunSparamSim();
-                AnnounceRf("Loaded Touchstone: " + IOPath.GetFileName(dlg.FileName));
+                string text = File.ReadAllText(dlg.FileName, Encoding.UTF8);
+                int? hint = TouchstonePortHintFromPath(dlg.FileName);
+                // Validate before replacing the previous input: the file extension states
+                // the port count explicitly and wins over the ambiguous 1.x inference.
+                TouchstoneParser.Parse(text, hint);
+                RfSparamPortCombo.SelectedIndex = hint ?? 0;
+                RfTouchstoneBox.Text = text;
+                if (RunSparamSim()) AnnounceRf("Loaded Touchstone: " + IOPath.GetFileName(dlg.FileName));
             }
             catch (Exception ex)
             {
-                RfSparamReadoutBox.Text = "Touchstone load error: " + ex.Message;
+                RfSparamReadoutBox.Text = "Touchstone load error (previous input retained): " + ex.Message;
             }
         }
 
         private void OnSaveTouchstone(object sender, RoutedEventArgs e)
         {
-            var dlg = new SaveFileDialog { Filter = "Touchstone 2-Port (*.s2p)|*.s2p|Touchstone 1-Port (*.s1p)|*.s1p", FileName = "rflab_network.s2p" };
-            if (dlg.ShowDialog(this) != true) return;
             try
             {
-                File.WriteAllText(dlg.FileName, RfTouchstoneBox.Text ?? "", new UTF8Encoding(false));
+                string text = RfTouchstoneBox.Text ?? "";
+                SParameterSet parsed = TouchstoneParser.Parse(text, SelectedSparamPortHint());
+                if (parsed.Ports != 1 && parsed.Ports != 2)
+                    throw new InvalidOperationException("This save dialog supports 1- or 2-port data only.");
+                var dlg = new SaveFileDialog
+                {
+                    Filter = "Touchstone 1-Port (*.s1p)|*.s1p|Touchstone 2-Port (*.s2p)|*.s2p",
+                    FilterIndex = parsed.Ports,
+                    FileName = "rflab_network.s" + parsed.Ports.ToString(CultureInfo.InvariantCulture) + "p"
+                };
+                if (dlg.ShowDialog(this) != true) return;
+                if (TouchstonePortHintFromPath(dlg.FileName) != parsed.Ports)
+                    throw new InvalidOperationException("File extension must match the parsed port count (.s1p or .s2p).");
+                // Re-emit through the writer so the saved file always carries an explicit
+                // [Version] 2.0 header and port count; saving the raw textbox could persist
+                // header-less text whose port count is ambiguous.
+                File.WriteAllText(dlg.FileName, TouchstoneParser.Write(parsed), new UTF8Encoding(false));
                 AnnounceRf("Saved Touchstone -> " + IOPath.GetFileName(dlg.FileName));
             }
             catch (Exception ex)
@@ -614,16 +648,21 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        private void RunSparamSim()
+        private bool RunSparamSim()
         {
             try
             {
-                _sparamSet = TouchstoneParser.Parse(RfTouchstoneBox.Text ?? "");
+                _sparamSet = TouchstoneParser.Parse(RfTouchstoneBox.Text ?? "", SelectedSparamPortHint());
                 double[] rl = RfMetrics.ReturnLossDb(_sparamSet, 0);
                 double[] vswr = RfMetrics.Vswr(_sparamSet, 0);
                 bool passive = RfMetrics.CheckPassivity(_sparamSet);
                 bool recip = RfMetrics.CheckReciprocity(_sparamSet);
-                _tdrRes = RfMetrics.ComputeTdr(_sparamSet, 0.66, WindowKind.Kaiser, 6.0, 2);
+                _tdrRes = null;
+                string tdrUnavailable = null;
+                // A short/sparse sweep can exceed the TDR synthesis limits; that must not
+                // discard the S-parameter results that were computed successfully.
+                try { _tdrRes = RfMetrics.ComputeTdr(_sparamSet, 0.66, WindowKind.Kaiser, 6.0, 2); }
+                catch (ArgumentException ex) { tdrUnavailable = ex.Message; }
                 _stabRes = _sparamSet.Ports >= 2 ? RfLabEngine.AnalyzeTwoPortStability(_sparamSet) : null;
 
                 var sb = new StringBuilder();
@@ -631,7 +670,16 @@ namespace Enf.OcsFFT.App.Views
                     "Ports: {0} | Points: {1} | Passive: {2} | Reciprocal: {3}",
                     _sparamSet.Ports, _sparamSet.FreqHz.Length, passive, recip));
                 if (_stabRes != null) sb.AppendLine(_stabRes.Summary);
-                if (_tdrRes.StartHzWarning) sb.AppendLine("Note: Start f > 50 kHz; TDR DC bin extrapolated.");
+                if (tdrUnavailable != null) sb.AppendLine("TDR unavailable: " + tdrUnavailable);
+                else
+                {
+                    if (_tdrRes.StartHzWarning) sb.AppendLine("Note: Start f > 50 kHz; TDR DC bin extrapolated.");
+                    if (_tdrRes.HasNonPassiveStep)
+                        sb.AppendLine("Note: the TDR step exceeds the passivity bound (|Gamma|>1) in this sweep; the "
+                            + "impedance trace is shown, but the fixture is active or the data carries calibration error.");
+                    sb.AppendLine("TDR assumptions: velocity factor 0.66, Kaiser beta 6; the distance axis is electrical "
+                        + "length (one-way) computed from that assumption, not a VNA-measured physical length.");
+                }
 
                 double[] il = _sparamSet.Ports >= 2 ? RfMetrics.InsertionLossDb(_sparamSet, 1, 0) : null;
                 for (int i = 0; i < _sparamSet.FreqHz.Length; i++)
@@ -645,10 +693,16 @@ namespace Enf.OcsFFT.App.Views
 
                 DrawSparamSmith(_sparamSet);
                 RenderSparamRightChart();
+                return true;
             }
             catch (Exception ex)
             {
-                RfSparamReadoutBox.Text = "Touchstone parse error: " + ex.Message;
+                // Do not leave the previous network's charts next to a new error message.
+                _sparamSet = null; _tdrRes = null; _stabRes = null;
+                RfSparamChart.ClearAll();
+                if (RfSparamSmithCanvas != null) RfSparamSmithCanvas.Children.Clear();
+                RfSparamReadoutBox.Text = "Touchstone analysis error: " + ex.Message;
+                return false;
             }
         }
 
@@ -656,7 +710,7 @@ namespace Enf.OcsFFT.App.Views
         {
             try
             {
-                SParameterSet net = TouchstoneParser.Parse(RfTouchstoneBox.Text ?? "");
+                SParameterSet net = TouchstoneParser.Parse(RfTouchstoneBox.Text ?? "", SelectedSparamPortHint());
                 if (net.Ports != 2) { RfSparamReadoutBox.Text = "Exactly 2 ports required; .s4p cannot be de-embedded by this 2-port ABCD path."; return; }
                 int nf = net.FreqHz.Length;
                 var fixS = new Complex[nf, 2, 2];
@@ -752,7 +806,7 @@ namespace Enf.OcsFFT.App.Views
                 RfSparamChart.SetAxisStyle("Distance (m)", "Impedance (Ω)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfSparamChart.SetParametricData(1, _tdrRes.DistanceMeters, _tdrRes.ImpedanceOhms);
             }
-            else if (view == 2 && _sparamSet.Ports >= 2)
+            else if (view == 2 && _sparamSet.Ports >= 2 && _sparamSet.FreqHz.Length >= 2)
             {
                 GroupDelayResult gd = RfMetrics.GroupDelayDetailed(_sparamSet, 1, 0);
                 var ns = new double[gd.DelaysSeconds.Length];
@@ -761,13 +815,17 @@ namespace Enf.OcsFFT.App.Views
                 RfSparamChart.SetAxisStyle("Frequency (Hz)", "Group Delay (ns)", AxisTickStyle.Si, AxisTickStyle.Plain);
                 RfSparamChart.SetParametricData(2, _sparamSet.FreqHz, ns);
             }
-            else if (_stabRes != null)
+            else if (view == 3 && _stabRes != null)
             {
                 RfSparamChartTitle.Text = "IEEE STABILITY: ■ Rollett K (Cyan)  ■ Edwards-Sinsky μ1 (Yellow)  ■ MAG/MSG dB (Green)";
                 RfSparamChart.SetAxisStyle("Frequency (Hz)", "K / μ1 / Gain (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
                 RfSparamChart.SetParametricData(2, _stabRes.FreqHz, _stabRes.RollettK);
                 RfSparamChart.SetParametricData(3, _stabRes.FreqHz, _stabRes.Mu1);
                 RfSparamChart.SetParametricData(1, _stabRes.FreqHz, _stabRes.MaxGainDb);
+            }
+            else
+            {
+                RfSparamChartTitle.Text = "Selected view unavailable for this dataset; see readout";
             }
             RfSparamChart.ZoomExtents();
         }

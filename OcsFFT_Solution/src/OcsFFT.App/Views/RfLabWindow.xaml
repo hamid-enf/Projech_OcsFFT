@@ -432,6 +432,14 @@
                                             <ComboBoxItem Content="Preset: 2-Port LNA (Active Gain + Rollett K)" />
                                             <ComboBoxItem Content="Preset: Lossy Microstrip Transmission Line" />
                                         </ComboBox>
+                                        <ComboBox x:Name="RfSparamPortCombo" SelectedIndex="0" Margin="0,0,0,4"
+                                                  ToolTip="Port count for pasted Touchstone 1.x. File loading selects the count from .s1p..s4p; Auto can be ambiguous.">
+                                            <ComboBoxItem Content="Ports: Auto (may be ambiguous)" />
+                                            <ComboBoxItem Content="Ports: 1" />
+                                            <ComboBoxItem Content="Ports: 2" />
+                                            <ComboBoxItem Content="Ports: 3" />
+                                            <ComboBoxItem Content="Ports: 4" />
+                                        </ComboBox>
                                         <TextBox x:Name="RfTouchstoneBox" AcceptsReturn="True" Height="118"
                                                  FontFamily="Consolas" FontSize="10.5" VerticalScrollBarVisibility="Auto"
                                                  HorizontalScrollBarVisibility="Auto" Margin="0,0,0,5" />
@@ -439,7 +447,7 @@
                                             <Button Content="Analyze S-Params + TDR" Click="OnRunSparams" Padding="9,5" Margin="0,0,5,4"
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                             <Button Content="Load .s1p/.s2p…" Click="OnLoadTouchstone" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="Save .s2p…" Click="OnSaveTouchstone" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="Save .s1p/.s2p…" Click="OnSaveTouchstone" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="ABCD De-Embed" Click="OnRunDeembed" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="Gonzalez K/μ &amp; TDR Bounce (Y2)" Click="OnRunRfTab3Y2Std" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="LNA NF · 12-Term VNA · Doherty (Z2)" Click="OnRunRfTab3Z2Research" Padding="8,5" Margin="0,0,5,4" />
@@ -1177,7 +1185,8 @@
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                             <Button Content="Pin Ref" Click="OnPinRfAdvRef" Padding="8,6" Margin="0,0,5,4" />
                                             <Button Content="Clear Ref" Click="OnClearRfAdvRef" Padding="8,6" Margin="0,0,5,4" />
-                                            <Button Content="Live HW Tap" Click="OnPullLiveHwTapRf" Padding="8,6" Margin="0,0,5,4" />
+                                            <Button Content="Live CH1 Tap (real)" Click="OnPullLiveHwTapRf" Padding="8,6" Margin="0,0,5,4"
+                                                    ToolTip="One real scope channel; not calibrated RF I/Q." />
                                             <Button Content="Offline .s2p/.cf32" Click="OnLoadOfflineDatasetRf" Padding="8,6" Margin="0,0,5,4" />
                                             <Button Content="Pull DSP Bus" Click="OnPullDspBusRf" Padding="8,6" Margin="0,0,5,4" />
                                             <Button Content="Open .s2p/.cf32" Click="OnOpenS2pOrCf32Rf" Padding="8,6" Margin="0,0,5,4" />

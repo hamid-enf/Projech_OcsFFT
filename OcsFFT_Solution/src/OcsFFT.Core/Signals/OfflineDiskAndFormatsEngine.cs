@@ -30,7 +30,10 @@ namespace Enf.OcsFFT.Core.Signals
 
     public sealed class ParsedTouchstoneS2pResult
     {
+        // The old field name promised gigahertz but held hertz for every file that
+        // was not explicitly "# GHZ". Keep the name for callers, add the honest one.
         public double[] FreqGhz = new double[0];
+        public double[] FreqHz = new double[0];
         public double[] S11Db = new double[0];
         public double[] S21Db = new double[0];
         public double[] S12Db = new double[0];
@@ -194,76 +197,100 @@ namespace Enf.OcsFFT.Core.Signals
         // ==============================================================
         public static ParsedTouchstoneS2pResult ParseTouchstoneS2pText(string content)
         {
+            double freqMult = 1e9; // Touchstone 1.x default unit is GHz -> Hz multiplier
+            string format = "MA";  // spec default: GHz S MA R 50
+            double refZ = 50.0;
             var freqs = new List<double>();
             var s11 = new List<double>();
             var s21 = new List<double>();
             var s12 = new List<double>();
             var s22 = new List<double>();
-            double freqMult = 1.0; // GHz default
-            bool isMa = true, isRi = false, isDb = false; // spec default: GHz S MA R 50
+            string warning = null;
 
-            string[] lines = (content ?? "").Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
+            string[] lines = (content ?? "").Split(new[] { "\r\n", "\n", "\r" }, StringSplitOptions.None);
             for (int i = 0; i < lines.Length; i++)
             {
-                string ln = lines[i].Trim();
-                if (ln.Length == 0 || ln.StartsWith("!")) continue;
+                string ln = lines[i];
+                int bang = ln.IndexOf('!');
+                if (bang >= 0) ln = ln.Substring(0, bang);
+                ln = ln.Trim();
+                if (ln.Length == 0) continue;
                 if (ln.StartsWith("#"))
                 {
-                    string up = ln.ToUpperInvariant();
-                    if (up.Contains("MHZ")) freqMult = 1e-3;
-                    else if (up.Contains("KHZ")) freqMult = 1e-6;
-                    else if (up.Contains("HZ") && !up.Contains("GHZ")) freqMult = 1e-9;
-                    string[] opt = up.Substring(1).Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-                    if (Array.IndexOf(opt, "RI") >= 0) { isRi = true; isMa = false; isDb = false; }
-                    else if (Array.IndexOf(opt, "DB") >= 0) { isDb = true; isMa = false; isRi = false; }
-                    else if (Array.IndexOf(opt, "MA") >= 0) { isMa = true; isRi = false; isDb = false; }
+                    string[] opt = ln.Substring(1).ToUpperInvariant()
+                        .Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                    freqMult = 1e9;
+                    foreach (string t in opt)
+                    {
+                        if (t == "HZ") freqMult = 1.0;
+                        else if (t == "KHZ") freqMult = 1e3;
+                        else if (t == "MHZ") freqMult = 1e6;
+                        else if (t == "GHZ") freqMult = 1e9;
+                        else if (t == "RI" || t == "MA" || t == "DB") format = t;
+                        else
+                        {
+                            double z;
+                            if (double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out z) && z > 0)
+                                refZ = z;
+                        }
+                    }
                     continue;
                 }
-                string[] tok = ln.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-                if (tok.Length != 5 && tok.Length < 9) continue;
-                double f, a1, b1, a2, b2, a3, b3, a4, b4;
+                string[] tok = ln.Split(new[] { ' ', '\t', ',' }, StringSplitOptions.RemoveEmptyEntries);
+                // A 2-port record is 9 tokens (5 => 1-port noise block, skip it).
+                if (tok.Length < 9) continue;
+                double f;
                 if (!double.TryParse(tok[0], NumberStyles.Float, CultureInfo.InvariantCulture, out f)) continue;
-                // RF-09 fix: stop at v1.1 noise-data block (frequency steps backwards) and drop the 5-token dB-only branch
-                if (freqs.Count > 0 && f * freqMult <= freqs[freqs.Count - 1] + 1e-12) break;
-                if (tok.Length == 5)
-                {
-                    // No standard 2-port format uses 5 tokens per freq; this is noise/data - skip
-                    continue;
-                }
-                double.TryParse(tok[1], NumberStyles.Float, CultureInfo.InvariantCulture, out a1);
-                double.TryParse(tok[2], NumberStyles.Float, CultureInfo.InvariantCulture, out b1);
-                double.TryParse(tok[3], NumberStyles.Float, CultureInfo.InvariantCulture, out a2);
-                double.TryParse(tok[4], NumberStyles.Float, CultureInfo.InvariantCulture, out b2);
-                double.TryParse(tok[5], NumberStyles.Float, CultureInfo.InvariantCulture, out a3);
-                double.TryParse(tok[6], NumberStyles.Float, CultureInfo.InvariantCulture, out b3);
-                double.TryParse(tok[7], NumberStyles.Float, CultureInfo.InvariantCulture, out a4);
-                double.TryParse(tok[8], NumberStyles.Float, CultureInfo.InvariantCulture, out b4);
-
-                Func<double, double, double> toDb = delegate(double x, double y)
-                {
-                    if (isRi) return 20.0 * Math.Log10(Math.Max(1e-6, Math.Sqrt(x * x + y * y)));
-                    if (isMa) return 20.0 * Math.Log10(Math.Max(1e-6, x));
-                    if (isDb) return x; // already in dB
-                    return 20.0 * Math.Log10(Math.Max(1e-6, x)); // default MA per spec when no format token
-                };
-                freqs.Add(f * freqMult);
-                s11.Add(toDb(a1, b1));
-                s21.Add(toDb(a2, b2));
-                s12.Add(toDb(a3, b3));
-                s22.Add(toDb(a4, b4));
+                double fHz = f * freqMult;
+                // RF-09/RF-12: stop at a v1.1 noise block or any sweep that steps backwards.
+                if (freqs.Count > 0 && fHz <= freqs[freqs.Count - 1] + 1e-12) break;
+                double s11Db = ToDbMagnitude(tok[1], tok[2], format);
+                double s21Db = ToDbMagnitude(tok[3], tok[4], format);
+                double s12Db = ToDbMagnitude(tok[5], tok[6], format);
+                double s22Db = ToDbMagnitude(tok[7], tok[8], format);
+                if (double.IsNaN(s11Db) || double.IsNaN(s21Db) || double.IsNaN(s12Db) || double.IsNaN(s22Db))
+                { warning = "non-numeric S-parameter token on line " + (i + 1).ToString(CultureInfo.InvariantCulture); continue; }
+                freqs.Add(fHz);
+                s11.Add(s11Db);
+                s21.Add(s21Db);
+                s12.Add(s12Db);
+                s22.Add(s22Db);
             }
 
+            string span = freqs.Count == 0
+                ? "no 2-port records"
+                : string.Format(CultureInfo.InvariantCulture, "{0:F4}..{1:F4} GHz",
+                    freqs[0] / 1e9, freqs[freqs.Count - 1] / 1e9);
             return new ParsedTouchstoneS2pResult
             {
                 FreqGhz = freqs.ToArray(),
+                FreqHz = freqs.ToArray(),
                 S11Db = s11.ToArray(),
                 S21Db = s21.ToArray(),
                 S12Db = s12.ToArray(),
                 S22Db = s22.ToArray(),
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "Touchstone .s2p Parsed: {0} freq pts ({1:F2}..{2:F2} GHz)",
-                    freqs.Count, freqs.Count > 0 ? freqs[0] : 0.0, freqs.Count > 0 ? freqs[freqs.Count - 1] : 0.0)
+                    "Touchstone .s2p: {0} freq pts ({1}), format {2}, R {3:F1} ohm, dB magnitudes as stored"
+                    + (warning != null ? "; " + warning : ""),
+                    freqs.Count, span, format, refZ)
             };
+        }
+
+        /// <summary>
+        /// Converts one Touchstone S-parameter pair to a dB magnitude, honouring the
+        /// format token of the header (MA / DB / RI). Returns NaN for an unparsable token
+        /// so the caller can report the line instead of silently plotting a zero.
+        /// </summary>
+        private static double ToDbMagnitude(string a, string b, string format)
+        {
+            double x, y;
+            if (!double.TryParse(a, NumberStyles.Float, CultureInfo.InvariantCulture, out x)) return double.NaN;
+            if (!double.TryParse(b, NumberStyles.Float, CultureInfo.InvariantCulture, out y)) return double.NaN;
+            double mag;
+            if (format == "DB") mag = Math.Pow(10.0, x / 20.0);
+            else if (format == "RI") mag = Math.Sqrt(x * x + y * y);
+            else mag = Math.Abs(x); // MA / MAG
+            return 20.0 * Math.Log10(Math.Max(1e-12, mag));
         }
 
         // ==============================================================

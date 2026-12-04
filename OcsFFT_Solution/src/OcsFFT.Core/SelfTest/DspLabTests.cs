@@ -1357,6 +1357,15 @@ namespace Enf.OcsFFT.Core
                 byte[] edfBytes = OfflineDiskAndFormatsEngine.BuildSampleEdfBytes("P01", "EEG Fp1-F7", 256.0, new[] { 12.5, -8.2, 4.1, 15.0 });
                 ParsedEdfResult edf = OfflineDiskAndFormatsEngine.ParseEdfHeaderAndChannel0(edfBytes);
                 ParsedTouchstoneS2pResult s2p = OfflineDiskAndFormatsEngine.ParseTouchstoneS2pText("# GHZ S DB R 50\n2.45 -18.2 14.5 -22.0 -15.1 -25.0 10.0 -19.0 175.0\n");
+                // RF-R2: the dB column must survive the parse unchanged and the frequency
+                // must be exposed in hertz even though the header said GHz.
+                ParsedTouchstoneS2pResult s2pDb = OfflineDiskAndFormatsEngine.ParseTouchstoneS2pText(
+                    "# GHZ S DB R 50\n2.45 -18.2 0 -22.0 0 -25.0 0 -19.0 0\n5.0 -20.0 0 -24.0 0 -27.0 0 -21.0 0\n");
+                bool s2pDbKept = s2pDb.FreqGhz.Length == 2
+                    && Math.Abs(s2pDb.S21Db[0] - (-22.0)) < 1e-9
+                    && Math.Abs(s2pDb.S11Db[1] - (-20.0)) < 1e-9
+                    && Math.Abs(s2pDb.FreqHz[0] - 2.45e9) < 1.0
+                    && Math.Abs(s2pDb.FreqHz[1] - 5.0e9) < 1.0;
                 byte[] cf32 = new byte[16];
                 Array.Copy(BitConverter.GetBytes(0.5f), 0, cf32, 0, 4);
                 Array.Copy(BitConverter.GetBytes(-0.25f), 0, cf32, 4, 4);
@@ -1367,11 +1376,12 @@ namespace Enf.OcsFFT.Core
                 string gcode = OfflineDiskAndFormatsEngine.ExportTrajectoryGCode(new[] { 10.0, 20.0 }, new[] { 5.0, 15.0 }, new[] { 2.0, 4.0 });
 
                 SelfTestHost.Check(diskOk && File.Exists(outFile) && diskFlushed >= 1
-                    && edf.Samples.Length >= 4 && s2p.FreqGhz.Length == 1 && iq.I.Length == 2
+                    && edf.Samples.Length >= 4 && s2p.FreqGhz.Length == 1 && s2pDbKept && iq.I.Length == 2
                     && dxf.Contains("ENTITIES") && gcode.Contains("G21 G90 G17"),
                     "Phase U1 (OfflineDiskAndFormatsEngine): Disk .ocsproj/Outbox, .edf, .s2p, .cf32, .dxf & .gcode",
                     "diskOk=" + diskOk + " outFileExists=" + File.Exists(outFile) + " flushed=" + diskFlushed
                     + " edfSamples=" + edf.Samples.Length + " s2pRows=" + s2p.FreqGhz.Length
+                    + " s2pDbKept=" + s2pDbKept + " s2pHz0=" + s2pDb.FreqHz[0].ToString("G6", CultureInfo.InvariantCulture)
                     + " iqI=" + iq.I.Length + " dxfEntities=" + dxf.Contains("ENTITIES")
                     + " gcodeHeader=" + gcode.Contains("G21 G90 G17"));
             }
