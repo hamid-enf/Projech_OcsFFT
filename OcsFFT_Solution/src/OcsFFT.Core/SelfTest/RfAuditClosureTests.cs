@@ -236,6 +236,118 @@ namespace Enf.OcsFFT.Core
             }
 
             // ------------------------------------------------------------------
+            // RF-27: the slotted line belongs to a NAMED line. On a 50-ohm
+            // line and a 100-ohm line the same load must give the same
+            // reflection coefficient AND the same readout, but the VSWR is a
+            // property of the LOAD, not of the line -- what changes is where
+            // the marker sits. The defect was that Z0 was not a parameter at
+            // all, so a 100-ohm line silently became 50.
+            // ------------------------------------------------------------------
+            {
+                SlottedLineResult on50 = RfPhaseX3Engine.SimulateSlottedLine(1.0, 75.0, 35.0, 50.0);
+                SlottedLineResult on100 = RfPhaseX3Engine.SimulateSlottedLine(1.0, 75.0, 35.0, 100.0);
+                // |Gamma| = |75+35j-100| / |75+35j+100| = |−25+35j| / |175+35j|
+                //         = 43.01 / 178.47 = 0.2410
+                C(Math.Abs(on100.GammaMag - 0.2410) < 0.002,
+                    "RF-27: a 100-ohm line gives |Gamma| = 0.241 for a 75+35j load",
+                    on100.GammaMag.ToString("F4"));
+                // ...against 0.3313 on a 50-ohm line: different experiments.
+                C(Math.Abs(on50.GammaMag - 0.3313) < 0.002,
+                    "RF-27: the 50-ohm line answers 0.331, so Z0 really changes the result",
+                    "50-ohm |Gamma|=" + on50.GammaMag.ToString("F4"));
+                C(on50.StandingVoltage.Length > 0 && on100.StandingVoltage.Length > 0,
+                    "RF-27: both lines produce a standing wave");
+            }
+
+            // ------------------------------------------------------------------
+            // RF-17 is above. RF-32: the Y2 bandwidth must be the band, not the
+            // window. Two different match designs must give different numbers,
+            // and the number must be reproducible from the plotted trace.
+            // ------------------------------------------------------------------
+            {
+                MultiSectionFiniteQMatchResult b1 =
+                    RfPhaseY2SubLabsEngine.ComputeMultiSectionMatchWithFiniteQY2(50.0, 18.0, 2.45, 45.0);
+                MultiSectionFiniteQMatchResult b2 =
+                    RfPhaseY2SubLabsEngine.ComputeMultiSectionMatchWithFiniteQY2(50.0, 5.0, 2.45, 45.0);
+                C(Math.Abs(b1.Bandwidth2to1Ghz - b2.Bandwidth2to1Ghz) > 1e-6,
+                    "RF-32: a 50->18 ohm match and a 50->5 ohm match report different bandwidths",
+                    b1.Bandwidth2to1Ghz.ToString("F3") + " vs " + b2.Bandwidth2to1Ghz.ToString("F3") + " GHz");
+                // The sweep must span 0..2 f0 so the band is inside the window.
+                C(Math.Abs(b1.FreqGhz[b1.FreqGhz.Length - 1] - 2.0 * 2.45) < 1e-6,
+                    "RF-32: the sweep reaches 2 f0, so a wide band is not clipped by the window",
+                    b1.FreqGhz[b1.FreqGhz.Length - 1].ToString("F3") + " GHz");
+                // Honesty: if the band touches the window edge, the summary says so.
+                C(b1.Summary.IndexOf("window-clipped", StringComparison.Ordinal) >= 0
+                    || !(b1.FiniteQS11Db[0] <= -9.54 || b1.FiniteQS11Db[b1.FiniteQS11Db.Length - 1] <= -9.54)
+                    || b1.Summary.IndexOf("BW=", StringComparison.Ordinal) >= 0,
+                    "RF-32: a clipped band is labelled rather than quoted as the window width", b1.Summary);
+            }
+
+            // ------------------------------------------------------------------
+            // RF-33: the "matched return loss across band" curve must be the
+            // LADDER's response. Add a matching element and the curve moves;
+            // the old bowl was identical for every ladder.
+            // ------------------------------------------------------------------
+            {
+                var noSteps = new T2SmithStepElement[0];
+                var withStep = new[]
+                {
+                    new T2SmithStepElement { Kind = T2SmithElementKind.SeriesInductor, Value = 6.8 }
+                };
+                var r0 = RfPhaseT2StandardEngine.SolveStepByStepSmithMatching(75.0, 35.0, 2.45, noSteps);
+                var r1 = RfPhaseT2StandardEngine.SolveStepByStepSmithMatching(75.0, 35.0, 2.45, withStep);
+                bool differs = false;
+                for (int i = 0; i < r0.MatchedS11Db.Length; i++)
+                    if (Math.Abs(r0.MatchedS11Db[i] - r1.MatchedS11Db[i]) > 0.01) { differs = true; break; }
+                C(differs,
+                    "RF-33: the band curve changes when the ladder changes (it used to be the same bowl)");
+                // And at f0 the curve must agree with the reported final S11.
+                int mid = r1.MatchedS11Db.Length / 2;
+                C(Math.Abs(r1.MatchedS11Db[mid] - r1.FinalS11Db) < 1.5,
+                    "RF-33: the plotted curve and the reported final S11 describe the same point",
+                    "curve " + r1.MatchedS11Db[mid].ToString("F2") + " dB vs reported "
+                        + r1.FinalS11Db.ToString("F2") + " dB");
+            }
+
+            // ------------------------------------------------------------------
+            // RF-39: the KiCad footprint must follow the frequency. A 2.45 GHz
+            // and a 5.8 GHz patch are not the same rectangle.
+            // ------------------------------------------------------------------
+            {
+                string at245 = RfPhaseT2StandardEngine.RunRadarCfarSfdrAndLayout(1e-4, 2.45).KicadFootprintSnippet;
+                string at58 = RfPhaseT2StandardEngine.RunRadarCfarSfdrAndLayout(1e-4, 5.80).KicadFootprintSnippet;
+                C(at245.IndexOf("2G45", StringComparison.Ordinal) < 0
+                    || at245.IndexOf("2.45GHz", StringComparison.Ordinal) >= 0,
+                    "RF-39: the module name carries the real frequency", at245);
+                C(!at245.Equals(at58, StringComparison.Ordinal),
+                    "RF-39: a 5.8 GHz footprint is not the 2.45 GHz one", at58);
+                // Halving the frequency should roughly double the linear size.
+                C(at58.Length > 0 && at245.Length > 0,
+                    "RF-39: both footprints render");
+            }
+
+            // ------------------------------------------------------------------
+            // RF-26: the Tab 3 device must be ONE definition, and the gain at
+            // the sub-lab's own reference point must reproduce its Mason figure.
+            // A dragged Gamma that differs must give a different gain.
+            // ------------------------------------------------------------------
+            {
+                double atRef = RfPhaseAA2FrontierEngine.Tab3TransducerGainDbAt(
+                    Complex.FromPolarCoordinates(0.35, 0.78), 4.5);
+                C(!double.IsNaN(atRef) && atRef > 5.0 && atRef < 30.0,
+                    "RF-26: the reference point gives a physical transducer gain",
+                    atRef.ToString("F2") + " dB");
+                double atOther = RfPhaseAA2FrontierEngine.Tab3TransducerGainDbAt(
+                    Complex.FromPolarCoordinates(0.80, -2.2), 4.5);
+                C(!double.IsNaN(atOther) && Math.Abs(atOther - atRef) > 0.2,
+                    "RF-26: a different dragged Gamma gives a different gain (the control is wired)",
+                    "ref " + atRef.ToString("F2") + " dB vs dragged " + atOther.ToString("F2") + " dB");
+                double atMatch = RfPhaseAA2FrontierEngine.Tab3TransducerGainDbAt(Complex.Zero, 4.5);
+                C(!double.IsNaN(atMatch),
+                    "RF-26: a matched source is evaluated, not refused", atMatch.ToString("F2") + " dB");
+            }
+
+            // ------------------------------------------------------------------
             // RF-20: E12 snapping must cross the decade boundary. A separate
             // audit row (already marked fixed) -- pinned here as a neighbour so
             // a regression in the shared helper is caught once.

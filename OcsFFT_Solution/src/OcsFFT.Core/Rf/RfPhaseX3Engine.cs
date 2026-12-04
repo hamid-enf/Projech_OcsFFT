@@ -113,10 +113,22 @@ namespace Enf.OcsFFT.Core.Rf
     public static class RfPhaseX3Engine
     {
         // 1. IEEE Std 287: Slotted-Line Standing Wave Lab
+        /// <summary>The original 50-ohm entry point, kept so no caller breaks.</summary>
         public static SlottedLineResult SimulateSlottedLine(double freqGhz, double rLoadOhms, double xLoadOhms)
         {
+            return SimulateSlottedLine(freqGhz, rLoadOhms, xLoadOhms, 50.0);
+        }
+
+        /// <summary>RF-27 fix: the slotted line belongs to a NAMED line, so the
+        /// line's own Z0 is a parameter. The old form hard-coded 50 ohm and
+        /// then the Tab-1 handler drew the marker at the tab's Z0 while the
+        /// standing wave and the VSWR/d_min readout described a 50-ohm line --
+        /// two different experiments in one panel.</summary>
+        public static SlottedLineResult SimulateSlottedLine(
+            double freqGhz, double rLoadOhms, double xLoadOhms, double lineZ0)
+        {
             freqGhz = Math.Max(0.3, Math.Min(20.0, freqGhz));
-            double z0 = 50.0;
+            double z0 = Math.Max(1.0, lineZ0);
             Complex zl = new Complex(Math.Max(1.0, rLoadOhms), xLoadOhms);
             Complex gamma = (zl - z0) / (zl + z0);
             double gMag = Math.Min(0.999, gamma.Magnitude);

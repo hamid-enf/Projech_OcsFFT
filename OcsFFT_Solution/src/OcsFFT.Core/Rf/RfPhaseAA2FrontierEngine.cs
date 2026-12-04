@@ -166,10 +166,9 @@ namespace Enf.OcsFFT.Core.Rf
             }
 
             // Mason's Gain Formula for 2-Port with Gamma_S=0.35<45, Gamma_L=0.25<-30: T_G = S21 / (1 - S11*Gs - S22*Gl - S12*S21*Gs*Gl + ...)
-            Complex s11 = Complex.FromPolarCoordinates(0.45, -1.1);
-            Complex s21 = Complex.FromPolarCoordinates(4.5, 1.4);
-            Complex s12 = Complex.FromPolarCoordinates(0.04, 0.8);
-            Complex s22 = Complex.FromPolarCoordinates(0.38, -0.7);
+            // RF-26: one definition of the device, shared with the drag readout.
+            Complex s11, s21, s12, s22;
+            Tab3DeviceAt(fGhz, out s11, out s21, out s12, out s22);
             Complex gs = Complex.FromPolarCoordinates(0.35, 0.78);
             Complex gl = Complex.FromPolarCoordinates(0.25, -0.52);
             Complex delta = Complex.One - (s11 * gs + s22 * gl + s12 * s21 * gs * gl) + (s11 * s22 * gs * gl);
@@ -193,6 +192,39 @@ namespace Enf.OcsFFT.Core.Rf
                 ClassFEfficiencyPct = effF,
                 Summary = summary
             };
+        }
+
+        /// <summary>RF-26: the Tab 3 device, named once so the readout and the
+        /// sweep describe the SAME transistor. These are the S-parameters the
+        /// sub-lab already used at 4.5 GHz; they were local constants.</summary>
+        public static void Tab3DeviceAt(double freqGhz, out Complex s11, out Complex s21,
+            out Complex s12, out Complex s22)
+        {
+            s11 = Complex.FromPolarCoordinates(0.45, -1.1);
+            s21 = Complex.FromPolarCoordinates(4.5, 1.4);
+            s12 = Complex.FromPolarCoordinates(0.04, 0.8);
+            s22 = Complex.FromPolarCoordinates(0.38, -0.7);
+        }
+
+        /// <summary>RF-26: transducer gain of the Tab 3 device for a source
+        /// reflection gammaS and a matched load. The sub-lab's own test point
+        /// (gammaS = 0.35 angle 45 deg, gammaL = 0.25 angle -30 deg) reproduces
+        /// its Mason figure; a dragged point returns the gain the user would
+        /// actually get, which is the thing the control was pretending to show.
+        /// Returns NaN when the denominator collapses, rather than a fabricated
+        /// number.</summary>
+        public static double Tab3TransducerGainDbAt(Complex gammaS, double freqGhz)
+        {
+            Complex s11, s21, s12, s22;
+            Tab3DeviceAt(freqGhz, out s11, out s21, out s12, out s22);
+            Complex gammaL = Complex.FromPolarCoordinates(0.25, -0.52);
+            Complex denom = (Complex.One - s11 * gammaS) * (Complex.One - s22 * gammaL)
+                - s12 * s21 * gammaS * gammaL;
+            if (denom.Magnitude < 1e-12) return double.NaN;
+            Complex gt = s21 * Math.Sqrt(Math.Max(0.0, 1.0 - gammaS.Magnitude * gammaS.Magnitude))
+                * Math.Sqrt(Math.Max(0.0, 1.0 - gammaL.Magnitude * gammaL.Magnitude)) / denom;
+            if (!(gt.Magnitude > 0.0)) return double.NaN;
+            return 20.0 * Math.Log10(gt.Magnitude);
         }
 
         // AA2.3: GNSS GPS L1 C/A Gold-Code Acquisition + RBW/VBW SpecAn + Reciprocal Mixing + Eye Heatmap

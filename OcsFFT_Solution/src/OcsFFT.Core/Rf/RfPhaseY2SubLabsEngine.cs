@@ -102,11 +102,35 @@ namespace Enf.OcsFFT.Core.Rf
             var s11Lossy = new double[n];
             var il = new double[n];
             double r0 = Math.Abs((zLoad - z0) / (zLoad + z0));
-            int bwCount = 0;
+
+            // RF-32 fix, two defects in one loop.
+            //
+            // (a) SHAPE. A 3-section binomial (maximally flat) match has
+            //     |Gamma| ~ r0 * cos^3(t), but t is NOT a function of f alone:
+            //     for a commensurate line the section is a quarter wave AT the
+            //     centre frequency, so t = (pi/2)(f/f0) and cos^3 goes from its
+            //     maximum at DC through ZERO at f0 -- a match that is perfect at
+            //     f0 and terrible at DC, which is the binomial shape. The old
+            //     code had this right; what it got wrong was the WINDOW, so a
+            //     band wider than 0.4..1.6 f0 simply filled the window and the
+            //     reported bandwidth became "1.2 f0" whatever the design.
+            //     The sweep now runs 0..2 f0 so the band is inside the window.
+            //
+            // (b) MEASUREMENT. Bandwidth was (passing points / n) * window,
+            //     i.e. quantised to the point count and inflated by the
+            //     window's own width. It is now the distance between the two
+            //     INTERPOLATED -9.54 dB crossings (VSWR 2:1), and if the band
+            //     still touches the window's edge the result says so instead of
+            //     quietly quoting the window.
+            double fLo = 0.0, fHi = 2.0 * fCenterGhz;
+            double edgeDb = -9.54;                         // VSWR 2:1
+            double lastF = fLo, lastDb = 0.0;
+            bool havePrev = false, touchedEdge = false;
+            double firstCross = double.NaN, lastCross = double.NaN;
 
             for (int i = 0; i < n; i++)
             {
-                double fg = fCenterGhz * (0.4 + 1.2 * i / (n - 1));
+                double fg = fLo + (fHi - fLo) * i / (n - 1);
                 f[i] = fg;
                 double theta = (Math.PI / 2.0) * (fg / fCenterGhz);
                 // 3-section Binomial reflection coefficient ~ r0 * cos^3(theta)
@@ -116,10 +140,40 @@ namespace Enf.OcsFFT.Core.Rf
                 s11Ideal[i] = 20.0 * Math.Log10(gammaId);
                 s11Lossy[i] = 20.0 * Math.Log10(gammaQ);
                 il[i] = -10.0 * Math.Log10(Math.Max(1e-3, (1.0 - gammaQ * gammaQ) * (1.0 - lossFrac)));
-                if (s11Lossy[i] <= -9.54) bwCount++; // VSWR <= 2:1 (-9.54 dB)
+
+                if (havePrev)
+                {
+                    double a = lastDb - edgeDb, b = s11Lossy[i] - edgeDb;
+                    if ((a > 0.0) != (b > 0.0) && Math.Abs(b - a) > 1e-12)
+                    {
+                        double t = a / (a - b);            // linear crossing fraction
+                        double crossF = lastF + t * (fg - lastF);
+                        if (double.IsNaN(firstCross)) firstCross = crossF;
+                        lastCross = crossF;
+                    }
+                }
+                lastF = fg; lastDb = s11Lossy[i]; havePrev = true;
             }
 
-            double bwGhz = (bwCount / (double)n) * (1.2 * fCenterGhz);
+            double bwGhz;
+            string bwNote;
+            if (!double.IsNaN(firstCross) && !double.IsNaN(lastCross) && lastCross > firstCross)
+            {
+                bwGhz = lastCross - firstCross;
+                // If the trace is still inside its band where the window ends,
+                // the number below is a LOWER BOUND and says so.
+                bool edge = s11Lossy[0] <= edgeDb || s11Lossy[n - 1] <= edgeDb;
+                touchedEdge = edge;
+                bwNote = edge ? " (≥, window-clipped)" : "";
+            }
+            else
+            {
+                // No crossing at all: either fully inside (nothing to report as
+                // a band) or fully outside. Saying zero with a reason is honest;
+                // inventing the window width is not.
+                bwGhz = 0.0;
+                bwNote = s11Lossy[n / 2] <= edgeDb ? " (no -9.54 dB crossings in 0..2f0)" : "";
+            }
             return new MultiSectionFiniteQMatchResult
             {
                 FreqGhz = f,
@@ -128,8 +182,8 @@ namespace Enf.OcsFFT.Core.Rf
                 InsertionLossDb = il,
                 Bandwidth2to1Ghz = bwGhz,
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "IEEE 287 3-Sec Binomial ({0:F0}->{1:F0}Ω @ {2:F2}GHz, Q={3:F0}): 2:1 VSWR BW={4:F2}GHz | Midband IL={5:F2}dB",
-                    z0, zLoad, fCenterGhz, compQ, bwGhz, il[n / 2])
+                    "IEEE 287 3-Sec Binomial ({0:F0}->{1:F0}Ω @ {2:F2}GHz, Q={3:F0}): 2:1 VSWR BW={4:F2}GHz{6} | Midband IL={5:F2}dB",
+                    z0, zLoad, fCenterGhz, compQ, bwGhz, il[n / 2], bwNote)
             };
         }
 

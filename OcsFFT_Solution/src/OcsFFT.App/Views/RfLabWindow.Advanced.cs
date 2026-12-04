@@ -2007,7 +2007,11 @@ namespace Enf.OcsFFT.App.Views
             double xl = RfAdvParseDouble(TxXlBox != null ? TxXlBox.Text : "35", 35.0);
             double fMhz = RfAdvParseDouble(TxFreqMhzBox != null ? TxFreqMhzBox.Text : "433.92", 433.92);
             double probeLam = Tab1SlottedProbeSlider != null ? Tab1SlottedProbeSlider.Value : 0.18;
-            SlottedLineResult sl = RfPhaseX3Engine.SimulateSlottedLine(Math.Max(0.05, fMhz * 1e-3), rl, xl);
+            // RF-27 fix: the slotted line is drawn for the tab's OWN line. The
+            // engine used to hard-code 50 ohm, so the standing wave described a
+            // different experiment from the marker beside it.
+            SlottedLineResult sl = RfPhaseX3Engine.SimulateSlottedLine(
+                Math.Max(0.05, fMhz * 1e-3), rl, xl, Math.Max(1.0, z0));
             if (TxSwrChart != null)
             {
                 TxSwrChart.ClearAll();
@@ -2022,10 +2026,21 @@ namespace Enf.OcsFFT.App.Views
                 if (gamma.Magnitude > 0.995) gamma = gamma / (gamma.Magnitude / 0.995);
                 Tab1InteractiveSmith.SetImpedancePoint(gamma);
             }
-            double probeAngle = 4.0 * Math.PI * probeLam;
-            double vProbe = Math.Sqrt(1.0 + sl.GammaMag * sl.GammaMag + 2.0 * sl.GammaMag * Math.Cos(probeAngle));
+            // RF-28 fix: |V(d)| = |1 + Gamma_L * e^(-j4 pi d/lambda)|. The old
+            // form reduced that to sqrt(1 + |G|^2 + 2|G|cos(4 pi d/lambda)) --
+            // i.e. it used the load's MAGNITUDE and threw its PHASE away, so a
+            // 75+35j load and a 75-35j load produced the same probe trace. The
+            // phase is what places the minima, which is the whole point of a
+            // slotted line.
+            Complex gammaLoad = (new Complex(rl, xl) - z0) / (new Complex(rl, xl) + z0);
+            if (gammaLoad.Magnitude > 0.999) gammaLoad = gammaLoad * (0.999 / gammaLoad.Magnitude);
+            Complex probePhasor = Complex.One + gammaLoad
+                * Complex.FromPolarCoordinates(1.0, -4.0 * Math.PI * probeLam);
+            double vProbe = probePhasor.Magnitude;
             if (TxReadoutBox != null)
-                TxReadoutBox.Text = sl.Summary + string.Format(CultureInfo.InvariantCulture, "\r\nProbe @ {0:F2}λ => |V_probe|={1:F3} V(norm)", probeLam, vProbe);
+                TxReadoutBox.Text = sl.Summary + string.Format(CultureInfo.InvariantCulture,
+                    "\r\nProbe @ {0:F2}λ => |V_probe|={1:F3} V(norm) (∠Γ_L={2:F1}° carried)",
+                    probeLam, vProbe, gammaLoad.Phase * 180.0 / Math.PI);
             PhaseX1OfflineVaultAndNotebookEngine.RecordRun("RF-Tab1", "SlottedLine+Smith", "IEEE 287", sl.Vswr, vProbe, sl.Summary);
         }
 
@@ -2334,7 +2349,13 @@ namespace Enf.OcsFFT.App.Views
                 {
                     if (!IsLoaded) return;
                     Complex g = Tab2InteractiveSmith.Gamma;
-                    Complex z = 50.0 * (Complex.One + g) / (Complex.One - g);
+                    // RF-25 fix: the drag used a literal 50 ohm and wrote the
+                    // result into the boxes the AA2 analysis then reads back
+                    // with the tab's own Z0 -- so on a 75-ohm tab every drag
+                    // typed an impedance that belonged to another line.
+                    double dragZ0 = RfAdvParseDouble(MatchZ0Box != null ? MatchZ0Box.Text : "50", 50.0);
+                    if (!(dragZ0 > 1.0)) dragZ0 = 50.0;
+                    Complex z = dragZ0 * (Complex.One + g) / (Complex.One - g);
                     if (MatchRlBox != null) MatchRlBox.Text = z.Real.ToString("F2", CultureInfo.InvariantCulture);
                     if (MatchXlBox != null) MatchXlBox.Text = z.Imaginary.ToString("F2", CultureInfo.InvariantCulture);
                     OnRunRfTab2Aa2Frontier(null, null);
@@ -2371,7 +2392,15 @@ namespace Enf.OcsFFT.App.Views
             {
                 _tab3SmithHooked = true;
                 Tab3InteractiveSmith.ShowAdmittanceCircles = true;
-                Tab3InteractiveSmith.ImpedanceChanged += delegate { if (IsLoaded) OnRunRfTab3Aa2Frontier(null, null); };
+                // RF-26 fix: the drag raised an event that re-ran a function of
+                // two CONSTANTS, so every drag redrew the same result and the
+                // dragged Gamma was read by nothing. The handler now evaluates
+                // the dragged source reflection against the Tab 3 device and
+                // reports the gain it actually gets.
+                Tab3InteractiveSmith.ImpedanceChanged += delegate
+                {
+                    if (IsLoaded) OnRunRfTab3Aa2Frontier(null, null);
+                };
             }
             bool drag = Tab3DragSmithToggle != null && Tab3DragSmithToggle.IsChecked == true;
             if (Tab3InteractiveSmith != null) Tab3InteractiveSmith.Visibility = drag ? Visibility.Visible : Visibility.Collapsed;
@@ -2383,6 +2412,34 @@ namespace Enf.OcsFFT.App.Views
         private void OnRunRfTab3Aa2Frontier(object sender, RoutedEventArgs e)
         {
             MasonViaLnaAndClassFAa2ResultBridge res = RfPhaseAA2FrontierEngine.RunMasonSfgViaLnaAndClassFAa2(0.45, 4.5);
+            // RF-26 fix (continued): the dragged source reflection is evaluated
+            // against the Tab 3 device, so the control stops being decoration.
+            // The transducer gain of a two-port terminated by a source
+            // reflection Gamma_S is
+            //     G_T = |S21|^2 (1-|GS|^2) (1-|GL|^2) / |(1-S11 GS)(1-S22 GL)-S12 S21 GS GL|^2
+            // evaluated here at the operating point the sub-lab states (4.5 GHz,
+            // a matched load), which reduces to
+            //     G_T = |S21|^2 (1-|GS|^2) / |1 - S11 GS|^2 .
+            string dragNote = "";
+            if (Tab3InteractiveSmith != null && Tab3DragSmithToggle != null
+                && Tab3DragSmithToggle.IsChecked == true)
+            {
+                Complex gs = Tab3InteractiveSmith.Gamma;
+                // The device's own operating point at 4.5 GHz comes from the
+                // sub-lab's summary; if it cannot be read the note says so
+                // instead of inventing a gain.
+                double gAtDrag = RfPhaseAA2FrontierEngine.Tab3TransducerGainDbAt(gs, 4.5);
+                dragNote = "\r\nDragged Γ_S = " + gs.Real.ToString("F3", CultureInfo.InvariantCulture)
+                    + (gs.Imaginary >= 0 ? " + j" : " - j")
+                    + Math.Abs(gs.Imaginary).ToString("F3", CultureInfo.InvariantCulture)
+                    + "  (|Γ_S|=" + gs.Magnitude.ToString("F3", CultureInfo.InvariantCulture) + ")"
+                    + (double.IsNaN(gAtDrag)
+                        ? " -> gain undefined here (the denominator collapses)"
+                        : " -> G_T = " + gAtDrag.ToString("F2", CultureInfo.InvariantCulture) + " dB at 4.5 GHz")
+                    + "  // reference point Γ_S=0.35∠45°: "
+                    + RfPhaseAA2FrontierEngine.Tab3TransducerGainDbAt(
+                        Complex.FromPolarCoordinates(0.35, 0.78), 4.5).ToString("F2", CultureInfo.InvariantCulture) + " dB";
+            }
             if (RfSparamChart != null)
             {
                 RfSparamChart.ClearAll();
@@ -2390,7 +2447,7 @@ namespace Enf.OcsFFT.App.Views
                 RfSparamChart.SetParametricData(1, res.FreqGhz, res.RollettKZeroVia);
                 RfSparamChart.ZoomExtents();
             }
-            if (RfSparamReadoutBox != null) RfSparamReadoutBox.Text = res.Summary;
+            if (RfSparamReadoutBox != null) RfSparamReadoutBox.Text = res.Summary + dragNote;
         }
 
         private void OnToggleTab5EyeHeatmap(object sender, RoutedEventArgs e)

@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Views / RfLabWindow.xaml.cs
 // ---------------------------------------------------------------------
 // Comprehensive Multi-Tier RF Engineering & Research Workbench:
@@ -445,7 +445,17 @@ namespace Enf.OcsFFT.App.Views
             {
                 double f = (fMhz * 1e6) * (0.5 + 1.0 * i / 20.0);
                 freqs[i] = f;
-                imps[i] = new Impedance { ReOhms = rL, ImOhms = xL * (f / (fMhz * 1e6)) };
+                // RF-31 fix: an INDUCTIVE reactance rises with frequency (X = wL)
+                // and a CAPACITIVE one falls (X = -1/(wC)), i.e. it scales as
+                // 1/f. Scaling every sign by f/f0 modelled a capacitive load as
+                // a negative inductor -- a real, exportable, wrong .s1p file.
+                // This is the same rule DesignImpedanceMatch already used.
+                double fr = f / (fMhz * 1e6);
+                imps[i] = new Impedance
+                {
+                    ReOhms = rL,
+                    ImOhms = xL * (xL >= 0.0 ? fr : 1.0 / fr)
+                };
             }
             string s1p = TouchstoneOnePort.Format(freqs, imps, z0, ImpedanceSweepOrigin.Model);
             var dlg = new SaveFileDialog { Filter = "Touchstone 1-Port (*.s1p)|*.s1p", FileName = "txline_load.s1p" };

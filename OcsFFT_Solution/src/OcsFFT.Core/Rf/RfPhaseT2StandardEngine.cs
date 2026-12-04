@@ -138,6 +138,16 @@ namespace Enf.OcsFFT.Core.Rf
             double vswr = (1.0 + mag) / Math.Max(1e-4, 1.0 - mag);
             double s11EndDb = 20.0 * Math.Log10(Math.Max(1e-4, mag));
 
+            // RF-33 fix: this curve used to be a bowl, sqrt(|G0|^2 + (1-|G0|^2)*6*df^2),
+            // which is the same shape for EVERY ladder -- only its value at f0
+            // was real. A chart labelled "MATCHED RETURN LOSS ACROSS BAND" has to
+            // be the ladder's own response, so it is now computed: each element
+            // is given its true frequency law at every point (X = wL,
+            // X = -1/(wC), shunt admittances, and for an open stub the electrical
+            // length the template stated AT f0, scaled by f/f0 -- a fixed physical
+            // length, which is what a real stub is), and the whole ladder is
+            // re-evaluated. The result therefore moves with the ladder: add a
+            // series inductor and the band tilts.
             const int nf = 48;
             var fArr = new double[nf];
             var s11Arr = new double[nf];
@@ -145,8 +155,38 @@ namespace Enf.OcsFFT.Core.Rf
             {
                 double f = freqGhz * (0.6 + 0.8 * i / (nf - 1));
                 fArr[i] = f;
-                double df = (f - freqGhz) / Math.Max(0.05, freqGhz);
-                double gF = Math.Min(0.99, Math.Sqrt(mag * mag + (1.0 - mag * mag) * Math.Min(1.0, 6.0 * df * df)));
+                double wf = 2.0 * Math.PI * f * 1e9;
+                Complex zf = new Complex(Math.Max(0.5, rLoadOhms), xLoadOhms);
+                if (steps != null)
+                {
+                    for (int k = 0; k < steps.Length; k++)
+                    {
+                        T2SmithStepElement st = steps[k];
+                        if (st.Kind == T2SmithElementKind.SeriesInductor)
+                            zf += new Complex(0.0, wf * st.Value * 1e-9);
+                        else if (st.Kind == T2SmithElementKind.SeriesCapacitor)
+                            zf += new Complex(0.0, -1.0 / Math.Max(1e-6, wf * st.Value * 1e-12));
+                        else if (st.Kind == T2SmithElementKind.ShuntInductor)
+                        {
+                            Complex y = Complex.One / zf + new Complex(0.0, -1.0 / Math.Max(1e-6, wf * st.Value * 1e-9));
+                            zf = Complex.One / y;
+                        }
+                        else if (st.Kind == T2SmithElementKind.ShuntCapacitor)
+                        {
+                            Complex y = Complex.One / zf + new Complex(0.0, wf * st.Value * 1e-12);
+                            zf = Complex.One / y;
+                        }
+                        else if (st.Kind == T2SmithElementKind.OpenStubLambda)
+                        {
+                            // A stub is a length of line: its electrical length
+                            // scales with frequency, so tan(2*pi*L*lambda0*f/f0).
+                            double b = Math.Tan(2.0 * Math.PI * st.Value * (f / Math.Max(1e-9, freqGhz))) / z0Ohms;
+                            Complex y = Complex.One / zf + new Complex(0.0, b);
+                            zf = Complex.One / y;
+                        }
+                    }
+                }
+                double gF = Math.Min(0.999, toGamma(zf).Magnitude);
                 s11Arr[i] = 20.0 * Math.Log10(Math.Max(1e-4, gF));
             }
 
@@ -267,7 +307,8 @@ namespace Enf.OcsFFT.Core.Rf
         // ==============================================================
         // 4. RADAR CA-CFAR + AMBIGUITY (IEEE 686) + SFDR + KICAD LAYOUT
         // ==============================================================
-        public static RadarCfarSfdrLayoutResult RunRadarCfarSfdrAndLayout(double pfa = 1e-4)
+        public static RadarCfarSfdrLayoutResult RunRadarCfarSfdrAndLayout(
+            double pfa = 1e-4, double patchFreqGhz = 2.45)
         {
             const int n = 64;
             var bins = new double[n];
@@ -292,7 +333,20 @@ namespace Enf.OcsFFT.Core.Rf
             // SFDR = 2/3 * (IIP3 - MDS)
             double iip3 = 22.0, mds = -104.0;
             double sfdr = (2.0 / 3.0) * (iip3 - mds);
-            string kicad = "(module MicrostripPatch_2G45 (layer F.Cu) (fp_rect (start -14.8 -19.2) (end 14.8 19.2) (width 0.15)))";
+            // RF-39 fix: this footprint used to be a string LITERAL — the same
+            // 29.6 x 38.4 mm rectangle at every frequency, named "_2G45" even
+            // when the caller asked for 5.8 GHz. A KiCad module that claims to
+            // be a patch antenna and is not one is worse than no export: it
+            // goes straight into a board house. The dimensions now come from the
+            // same closed-form analyzer the DXF and Gerber paths use, so all
+            // three exports agree by construction.
+            PatchYagiSwrResult patchGeom = RfAnalogEquivalentsEngine.AnalyzePatchYagiAndSwrDetector(
+                Math.Max(0.3, patchFreqGhz), 4.4, 1.6);
+            string kicad = string.Format(CultureInfo.InvariantCulture,
+                "(module MicrostripPatch_{0:F2}GHz (layer F.Cu) (fp_rect (start {1:F2} {2:F2}) (end {3:F2} {4:F2}) (width 0.15)))",
+                patchFreqGhz,
+                -patchGeom.PatchWidthMm / 2.0, -patchGeom.PatchLengthMm / 2.0,
+                patchGeom.PatchWidthMm / 2.0, patchGeom.PatchLengthMm / 2.0);
 
             return new RadarCfarSfdrLayoutResult
             {
