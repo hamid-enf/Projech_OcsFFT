@@ -1435,7 +1435,10 @@ namespace Enf.OcsFFT.App.Views
                     string tdrError = null;
                     try { tdr = RfMetrics.ComputeTdr(net, 0.66, Enf.OcsFFT.Core.Fft.WindowKind.Kaiser, 6.0, 2); }
                     catch (ArgumentException ex) { tdrError = ex.Message; }
-                    return Tuple.Create(net, rl, vswr, il, passive, recip, tdr, tdrError);
+                    // Tuple.Create with eight arguments builds Tuple<...,Tuple<string>>: the
+                    // eighth member would be Item7.Rest, not Item8. Spell the type out.
+                    return new Tuple<SParameterSet, double[], double[], double[], bool, bool, TdrResult, string>(
+                        net, rl, vswr, il, passive, recip, tdr, tdrError);
                 });
 
                 SParameterSet netRes = computed.Item1;

@@ -33,6 +33,7 @@ using System.Windows;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Acquisition;
 using Enf.OcsFFT.Core.Calibration;
+using Enf.OcsFFT.Core.Devices;
 using Enf.OcsFFT.Core.Rf;
 using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Transport;

@@ -28,6 +28,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using Enf.OcsFFT.App.Controls;
+using Enf.OcsFFT.App.Dialogs;
 using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Audio;

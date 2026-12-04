@@ -28,7 +28,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using Enf.OcsFFT.App.Services;
-using Enf.OcsFFT.Charting.Views;
+using Enf.OcsFFT.App.Controls;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Rf;
 using Microsoft.Win32;
@@ -684,8 +684,10 @@ namespace Enf.OcsFFT.App.Views
             // locus, and never zoom past |Γ| = 1.02.
             SmithMap map = SmithMap.Fit(w, h, RfChartGeometry.NeededMagnitude(_traces));
             double scale = map.Scale;
-            double scaleOuter = scale;
             double cx = map.CenterX, cy = map.CenterY;
+            // The half-extent the map fitted itself into. SmithMap keeps the
+            // scale and the centre; the grid lines need the box they span.
+            double half = scale * map.Needed;
 
             var grid = new SolidColorBrush(Color.FromArgb(70, 120, 150, 185));
             var unit = new SolidColorBrush(Color.FromArgb(210, 130, 175, 215));
@@ -698,7 +700,6 @@ namespace Enf.OcsFFT.App.Views
             {
                 double cr = scale / (1.0 + r);
                 double ccx = cx + scale * r / (1.0 + r);
-                double rr = cr * Math.Sqrt(1.0);
                 if (cr > half * 1.5) continue;
                 Ellipse e = new Ellipse
                 {
@@ -730,7 +731,7 @@ namespace Enf.OcsFFT.App.Views
             // the calibrated line instead of hiding it.
             for (int t = 0; t < _traces.Count; t++)
             {
-                Trace tr = _traces[t];
+                RfTrace tr = _traces[t];
                 if (tr.Kind != RfTraceKind.RawReflection && tr.Kind != RfTraceKind.CalReflection) continue;
                 bool isCal = tr.Kind == RfTraceKind.CalReflection;
                 Brush pen = isCal
@@ -772,7 +773,7 @@ namespace Enf.OcsFFT.App.Views
             Canvas.SetLeft(tb, 0); Canvas.SetTop(tb, 0);
             cv.Children.Add(tb);
             ly += 15;
-            foreach (Trace tr in _traces)
+            foreach (RfTrace tr in _traces)
             {
                 if (tr.Kind != RfTraceKind.RawReflection && tr.Kind != RfTraceKind.CalReflection) continue;
                 Brush col = tr.Kind == RfTraceKind.CalReflection

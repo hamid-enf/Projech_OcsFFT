@@ -49,6 +49,23 @@ TARGETS = [
 
 PATTERN = re.compile(r"\b((?:Rf)?Vna\w+|RfChart\w+|SmithMap|RfTrace)\b")
 
+# Types the *platform* provides on the real target but this script cannot see.
+# Kept generous on purpose: a false alarm here teaches people to ignore the
+# check, which is worse than a miss the compiler will still catch on Windows.
+WPF = set("""
+Window Application Brush SolidColorBrush Line Ellipse Rectangle Canvas TextBlock StackPanel
+ComboBox CheckBox Button TextBox Grid Border Separator Point Thickness RoutedEventArgs
+SizeChangedEventArgs Size ChangedEventArgs Clipboard WriteableBitmap BitmapSource
+""".split())
+
+# BCL names. Any of these appearing as a declaration is ordinary code.
+BCL = set("""
+DateTime TimeSpan Guid Uri Version Stream MemoryStream FileStream StreamReader StreamWriter
+StringBuilder List Dictionary HashSet Queue Stack Tuple Exception InvalidOperationException
+ArgumentException ArgumentNullException InvalidDataException IOException NotSupportedException
+Math Array Buffer Encoding CultureInfo Regex Random Thread Task CancellationToken
+""".split())
+
 problems = []
 for f in TARGETS:
     if not f.exists():
@@ -67,6 +84,20 @@ for f in TARGETS:
             continue
         line = text[: m.start()].count("\n") + 1
         problems.append((f.name, "%s (line %d)" % (name, line)))
+
+    # A DECLARATION of a type nothing declares. This is the shape that failed
+    # on Windows as CS0246: `Trace tr = _traces[t];` after the type was renamed
+    # RfTrace in Core, and a field declared as RfVnaMeasurementResult. The
+    # identifier pattern above only knows our naming convention; this catches
+    # a stale name no matter what it is called.
+    for m in re.finditer(r"^[ \t]{4,}([A-Z]\w+)\s+\w+\s*[=;]", text, re.M):
+        name = m.group(1)
+        if name in declared or name in WPF or name in BCL:
+            continue
+        if name in ("Var", "String", "Double", "Int", "Bool", "Float", "Long", "Byte", "Object", "Complex"):
+            continue
+        line = text[: m.start()].count("\n") + 1
+        problems.append((f.name, "declares type '%s' which nothing declares (line %d)" % (name, line)))
 
 if problems:
     print("FAIL: type names that nothing declares")
