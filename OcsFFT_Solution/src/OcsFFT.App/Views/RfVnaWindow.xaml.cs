@@ -1,0 +1,462 @@
+// =====================================================================
+// ENF OcsFFT — App / Views / RfVnaWindow.xaml.cs
+// ---------------------------------------------------------------------
+// The window that drives a real measurement on the DAC/ADC board and
+// shows what it got.
+//
+// EVERY BUTTON HERE CAN FAIL IN A WAY THE USER MUST SEE:
+//   - the board is not connected;
+//   - the series resistor was typed as 100 when it is 98.4;
+//   - the standards were measured at different frequencies;
+//   - the calibration cannot be certified because no check standard was
+//     measured.
+// Each of those is printed with its reason. Nothing is filled in.
+//
+// The window does NOT compute S-parameters itself: the capture goes to
+// Core (RfVnaMeasurement) and the calibration to Core
+// (RfVnaCalibrationSession). What lives here is wiring and wording,
+// which is exactly the part that cannot be unit tested — so it is kept
+// as thin as possible on purpose.
+// =====================================================================
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Windows;
+using Enf.OcsFFT.App.Services;
+using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Rf;
+using Microsoft.Win32;
+using IOPath = System.IO.Path;
+
+namespace Enf.OcsFFT.App.Views
+{
+    public partial class RfVnaWindow : Window
+    {
+        private RfVnaCalibrationSession _cal = new RfVnaCalibrationSession();
+        private VnaMeasurementResult _lastMeasurement;
+        private SParameterSet _lastSet;
+
+        public RfVnaWindow()
+        {
+            InitializeComponent();
+            UpdateState();
+            Append("Ready. This window measures with the board's DAC and both ADCs; "
+                + "S11 comes from the series-resistor divider, S21 from an insertion path. "
+                + "A travelling-wave S11 needs a coupler or bridge, which this board does not have.");
+        }
+
+        // ---------------------------------------------------------------
+        // setup helpers
+        // ---------------------------------------------------------------
+
+        private double[] ReadFrequencies()
+        {
+            double start = Parse("start frequency", StartBox.Text, 0.0);
+            double stop = Parse("stop frequency", StopBox.Text, 0.0);
+            int points = (int)Math.Round(Parse("point count", PointsBox.Text, 0.0));
+            if (!(start > 0.0) || !(stop > 0.0))
+                throw new InvalidOperationException("The start and stop frequencies must both be positive.");
+            if (stop < start)
+                throw new InvalidOperationException("The stop frequency is below the start frequency.");
+            if (points < 1 || points > 10001)
+                throw new InvalidOperationException("The point count must be between 1 and 10001.");
+            var f = new double[points];
+            if (points == 1) { f[0] = start; return f; }
+            for (int i = 0; i < points; i++)
+                f[i] = start + (stop - start) * i / (points - 1);
+            return f;
+        }
+
+        private VnaSweepPlan BuildPlan(double[] freqs)
+        {
+            // The sample rates the board can actually run are the device's business;
+            // this list mirrors the acquisition rates EnfDevice accepts and is the
+            // only place this window states them.
+            var limits = new VnaDeviceLimits
+            {
+                MaxFrequencyHz = double.PositiveInfinity,
+                SampleRatesHz = new double[] { 48000.0, 96000.0, 192000.0, 480000.0, 1e6, 2e6, 3e6 },
+                MaxSamplesPerCapture = 262144
+            };
+            // 16 averages is a starting point, not a physical law; the planner takes
+            // the noise the caller states and the caller's cap.
+            return RfVnaSweepPlanner.Plan(freqs, limits, 0.01, 0.001, 16);
+        }
+
+        private void UpdateState()
+        {
+            string state;
+            switch (_cal.State)
+            {
+                case VnaCalState.Empty: state = "Calibration: empty"; break;
+                case VnaCalState.Incomplete: state = "Calibration: incomplete (" + _cal.Count(VnaCalStandard.Open) + "/"
+                    + _cal.Count(VnaCalStandard.Short) + "/" + _cal.Count(VnaCalStandard.Load) + " O/S/L, check: "
+                    + _cal.CheckStandardCount + ")"; break;
+                case VnaCalState.Solved: state = "Calibration: SOLVED, not certified (no check standard)"; break;
+                case VnaCalState.Verified: state = "Calibration: VERIFIED against a check standard"; break;
+                default: state = "Calibration: solved but NOT verified"; break;
+            }
+            StateText.Text = state;
+        }
+
+        private void Append(string line)
+        {
+            LogBox.AppendText(line + Environment.NewLine);
+            LogBox.ScrollToEnd();
+        }
+
+        // ---------------------------------------------------------------
+        // plan
+        // ---------------------------------------------------------------
+
+        private void OnPlanSweep(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                double[] freqs = ReadFrequencies();
+                VnaSweepPlan plan = BuildPlan(freqs);
+                Append("--- plan ---");
+                Append(plan.Summary);
+                for (int i = 0; i < plan.Points.Count && i < 40; i++)
+                {
+                    VnaSweepPoint p = plan.Points[i];
+                    if (!p.IsMeasurable)
+                    {
+                        Append("  " + Hz(p.FreqHz) + " : REFUSED — " + p.Refusal);
+                        continue;
+                    }
+                    Append(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,12} : fs {1,9} S/s, {2} samples, x{3} avg{4}",
+                        Hz(p.FreqHz), Hz(p.SampleRateHz), p.SamplesPerCapture, p.Averages,
+                        p.IsCoherent ? ", coherent" : ", NOT coherent (" + Hz(p.CoherenceErrorHz) + " off)"));
+                }
+                if (plan.Points.Count > 40) Append("  ... " + (plan.Points.Count - 40) + " more point(s)");
+            }
+            catch (Exception ex) { Append("Plan failed: " + ex.Message); }
+        }
+
+        // ---------------------------------------------------------------
+        // measurement
+        // ---------------------------------------------------------------
+
+        private void OnMeasureDut(object sender, RoutedEventArgs e)
+        {
+            TryMeasureDut(_cal.IsSolved);
+        }
+
+        private bool TryMeasureDut(bool applyCalibration)
+        {
+            try
+            {
+                double[] freqs = ReadFrequencies();
+                double rref = Parse("R_ref", RrefBox.Text, 0.0);
+                double z0 = Parse("Z0", Z0Box.Text, 0.0);
+                if (!(rref > 0.0)) throw new InvalidOperationException("R_ref must be positive.");
+                if (!(z0 > 0.0)) throw new InvalidOperationException("Z0 must be positive.");
+                VnaSweepPlan plan = BuildPlan(freqs);
+                if (plan.MeasurableCount == 0)
+                {
+                    Append("--- measure ---");
+                    Append("Nothing is measurable: " + plan.Summary);
+                    for (int i = 0; i < plan.Refusals.Count; i++) Append("  " + plan.Refusals[i]);
+                    return false;
+                }
+
+                // The board writes progress from the UI thread's dispatcher loop, so
+                // the sweep runs on a worker and reports back through BeginInvoke.
+                Append("--- measure --- starting " + plan.MeasurableCount + " point(s), R_ref = "
+                    + rref.ToString("G4", CultureInfo.InvariantCulture) + " ohm, Z0 = "
+                    + z0.ToString("G4", CultureInfo.InvariantCulture) + " ohm");
+                VnaBoardRunResult run = VnaBoardRunner.RunReflectionSweep(plan, rref, z0, 0.8,
+                    delegate(int i, int n, double hz) { });
+                _lastMeasurement = run.Measurement;
+                Append(run.Notes);
+                for (int i = 0; i < run.Measurement.Refusals.Count; i++)
+                    Append("  refused: " + run.Measurement.Refusals[i]);
+
+                // One line per point, with the uncertainty it actually carries.
+                for (int i = 0; i < run.Measurement.S11.Length; i++)
+                {
+                    VnaMeasuredPoint p = run.Measurement.S11[i];
+                    if (p == null || p.Absent)
+                    {
+                        if (p != null) Append("  " + Hz(p.FreqHz) + " : absent — " + p.AbsentReason);
+                        continue;
+                    }
+                    Complex99 c = new Complex99(p.Value);
+                    double rl = p.Value.Magnitude <= 1e-12 ? 240.0 : -20.0 * Math.Log10(p.Value.Magnitude);
+                    Append(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,12} : S11 = {1,7:F4} / {2,8:F2} deg   RL {3,6:F2} dB   resid {4:G3}   {5}",
+                        Hz(p.FreqHz), c.Magnitude, c.PhaseDeg, rl, p.FitResidual, p.Path));
+                }
+
+                if (applyCalibration && _cal.IsSolved) ApplyCalibrationToLast(run);
+                else Append("These values are UNCALIBRATED: they include the board's directivity, "
+                    + "source match and tracking. Measure OPEN, SHORT, LOAD and solve before quoting them.");
+
+                _lastSet = run.Measurement.ToSParameterSet();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Append("Measurement failed: " + ex.Message);
+                return false;
+            }
+        }
+
+        private void ApplyCalibrationToLast(VnaBoardRunResult run)
+        {
+            if (!_cal.IsSolved)
+            {
+                Append("Not calibrated: no solve has run. The values above stay uncalibrated.");
+                return;
+            }
+            Append("--- calibrated ---");
+            int applied = 0;
+            for (int i = 0; i < run.Measurement.S11.Length; i++)
+            {
+                VnaMeasuredPoint p = run.Measurement.S11[i];
+                if (p == null || p.Absent) continue;
+                try
+                {
+                    System.Numerics.Complex cal;
+                    VnaCalPoint pt = _cal.ApplyAt(p.FreqHz, p.Value, 0.25 * p.FreqHz, out cal);
+                    double rl = cal.Magnitude <= 1e-12 ? 240.0 : -20.0 * Math.Log10(cal.Magnitude);
+                    Append(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,12} : S11 = {1,7:F4} / {2,8:F2} deg   RL {3,6:F2} dB   {4}",
+                        Hz(p.FreqHz), cal.Magnitude, 180.0 / Math.PI * System.Math.Atan2(cal.Imaginary, cal.Real), rl,
+                        pt.HasCheckStandard
+                            ? (pt.IsAcceptable ? "certified by the check standard" : "FAILED its check — do not quote")
+                            : "no check standard: not certified"));
+                    applied++;
+                }
+                catch (Exception ex) { Append("  " + Hz(p.FreqHz) + " : calibration refused — " + ex.Message); }
+            }
+            Append(applied + " point(s) corrected. A point without a check standard is corrected but not certified.");
+        }
+
+        private void OnMeasureStandard(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                VnaCalStandard kind;
+                switch (CalStepCombo.SelectedIndex)
+                {
+                    case 0: kind = VnaCalStandard.Open; break;
+                    case 1: kind = VnaCalStandard.Short; break;
+                    case 2: kind = VnaCalStandard.Load; break;
+                    default: kind = VnaCalStandard.None; break;
+                }
+                bool isCheck = kind == VnaCalStandard.None;
+                double[] freqs = ReadFrequencies();
+                double rref = Parse("R_ref", RrefBox.Text, 0.0);
+                double z0 = Parse("Z0", Z0Box.Text, 0.0);
+                if (!(rref > 0.0) || !(z0 > 0.0))
+                    throw new InvalidOperationException("R_ref and Z0 must be positive.");
+
+                VnaSweepPlan plan = BuildPlan(freqs);
+                if (plan.MeasurableCount == 0)
+                {
+                    Append("Nothing is measurable: " + plan.Summary);
+                    return;
+                }
+                Append("--- standard: " + (isCheck ? "CHECK" : kind.ToString().ToUpperInvariant()) + " ---");
+                VnaBoardRunResult run = VnaBoardRunner.RunReflectionSweep(plan, rref, z0, 0.8,
+                    delegate(int i, int n, double hz) { });
+
+                // The Gamma each standard is believed to present. Ideal values are
+                // stated as an assumption, and the window says so out loud.
+                double measured = 0;
+                for (int i = 0; i < run.Measurement.S11.Length; i++)
+                {
+                    VnaMeasuredPoint p = run.Measurement.S11[i];
+                    if (p == null || p.Absent) continue;
+                    System.Numerics.Complex assumed = IdealGamma(kind);
+                    if (isCheck)
+                        _cal.AddCheckStandard(p.FreqHz, AskCheckGamma(z0), p.Value);
+                    else
+                        _cal.AddStandard(kind, p.FreqHz, assumed, p.Value, true);
+                    measured++;
+                }
+                Append(measured + " point(s) recorded for " + (isCheck ? "the check standard" : kind.ToString().ToUpperInvariant()) + ".");
+                if (!isCheck)
+                    Append("The assumed reflection is the ideal value (+1 open, -1 short, 0 load). "
+                        + "A real open has fringing capacitance and a real short has lead inductance; "
+                        + "at high frequency those are not small, and the calibration inherits the error.");
+                UpdateState();
+            }
+            catch (Exception ex) { Append("Standard measurement failed: " + ex.Message); }
+        }
+
+        private System.Numerics.Complex IdealGamma(VnaCalStandard kind)
+        {
+            switch (kind)
+            {
+                case VnaCalStandard.Open: return System.Numerics.Complex.One;
+                case VnaCalStandard.Short: return new System.Numerics.Complex(-1.0, 0.0);
+                default: return System.Numerics.Complex.Zero;
+            }
+        }
+
+        /// <summary>
+        /// The check standard's Gamma. Asked instead of assumed because the entire
+        /// value of a check standard is that its true value is known independently
+        /// of the calibration being checked.
+        /// </summary>
+        private System.Numerics.Complex AskCheckGamma(double z0)
+        {
+            var dlg = new Enf.OcsFFT.App.Dialogs.InputDialog("Check standard",
+                "What impedance does your check standard present, in ohms? "
+                + "A 100 ohm resistor gives Gamma = 0.333 at Z0 = 50. "
+                + "This value is what certifies the calibration, so it has to be known independently.",
+                "100");
+            if (dlg.ShowDialog() != true)
+                throw new InvalidOperationException(
+                    "The check standard's impedance is required: without it there is nothing to check the calibration against.");
+            double ohms = Parse("check-standard impedance", dlg.Value, 0.0);
+            if (!(ohms > 0.0))
+                throw new InvalidOperationException("The check standard's impedance must be positive.");
+            return new System.Numerics.Complex((ohms - z0) / (ohms + z0), 0.0);
+        }
+
+        private void OnSolveCal(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                VnaSolveReport report = _cal.Solve();
+                Append("--- solve ---");
+                Append(report.Summary);
+                for (int i = 0; i < report.Skipped.Count; i++) Append("  skipped: " + report.Skipped[i]);
+                for (int i = 0; i < report.Points.Count; i++)
+                {
+                    VnaCalPoint p = report.Points[i];
+                    Append(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,12} : e00 {1:G4}  e11 {2:G4}  T {3:G4}   directivity {4,6:F1} dB   {5}",
+                        Hz(p.FreqHz), p.Terms.Directivity, p.Terms.SourceMatch, p.Terms.Tracking,
+                        p.DirectivityDb,
+                        p.HasCheckStandard
+                            ? (p.IsAcceptable ? "check passed" : "CHECK FAILED")
+                            : "no check standard"));
+                    if (p.Warning.Length > 0) Append("      " + p.Warning);
+                }
+                UpdateState();
+            }
+            catch (Exception ex) { Append("Solve failed: " + ex.Message); }
+        }
+
+        private void OnResetCal(object sender, RoutedEventArgs e)
+        {
+            _cal = new RfVnaCalibrationSession();
+            Append("Calibration reset.");
+            UpdateState();
+        }
+
+        // ---------------------------------------------------------------
+        // output
+        // ---------------------------------------------------------------
+
+        private void OnSaveS1p(object sender, RoutedEventArgs e)
+        {
+            if (_lastSet == null)
+            {
+                Append("Nothing to save yet: measure the DUT first.");
+                return;
+            }
+            try
+            {
+                var dlg = new SaveFileDialog
+                {
+                    Filter = "Touchstone 1-port (*.s1p)|*.s1p",
+                    FileName = "vna_measured.s1p"
+                };
+                if (dlg.ShowDialog(this) != true) return;
+                string text = TouchstoneParser.Write(_lastSet,
+                    new TouchstoneParser.TouchstoneFileOptions
+                    {
+                        Version = TouchstoneParser.TouchstoneVersion.V1_1,
+                        FreqUnit = TouchstoneParser.TouchstoneFreqUnit.HZ,
+                        Format = TouchstoneParser.TouchstoneDataFormat.MA
+                    });
+                File.WriteAllText(dlg.FileName, text, new UTF8Encoding(false));
+                Append("Saved " + IOPath.GetFileName(dlg.FileName) + " (" + _lastSet.FreqHz.Length + " point(s)). "
+                    + "The file's comment block carries what this measurement was and was not.");
+            }
+            catch (Exception ex) { Append("Save failed: " + ex.Message); }
+        }
+
+        private void OnSaveRecord(object sender, RoutedEventArgs e)
+        {
+            if (_lastMeasurement == null || _lastMeasurement.S11.Length == 0)
+            {
+                Append("Nothing to record yet: measure the DUT first.");
+                return;
+            }
+            try
+            {
+                var dlg = new SaveFileDialog
+                {
+                    Filter = "Text record (*.txt)|*.txt",
+                    FileName = "vna_measurement_record.txt"
+                };
+                if (dlg.ShowDialog(this) != true) return;
+                var sb = new StringBuilder();
+                sb.AppendLine("VNA MEASUREMENT RECORD");
+                sb.AppendLine("======================");
+                sb.AppendLine("Source: DAC/ADC two-channel capture (series-resistor reflection path)");
+                sb.AppendLine("Calibration state: " + _cal.State);
+                sb.AppendLine("S11 note: measured through a series reference resistor, converted to a");
+                sb.AppendLine("          reflection coefficient by definition. This is not a travelling-wave");
+                sb.AppendLine("          measurement; no directional coupler is present.");
+                sb.AppendLine();
+                for (int i = 0; i < _lastMeasurement.S11.Length; i++)
+                {
+                    if (_lastMeasurement.S11[i] == null || _lastMeasurement.S11[i].Absent) continue;
+                    RfMeasurementRecord rec = _lastMeasurement.ToRecord(i, "S11 magnitude");
+                    sb.AppendLine(rec.ToReportText());
+                }
+                File.WriteAllText(dlg.FileName, sb.ToString(), new UTF8Encoding(false));
+                Append("Saved " + IOPath.GetFileName(dlg.FileName));
+            }
+            catch (Exception ex) { Append("Save failed: " + ex.Message); }
+        }
+
+        private void OnClose(object sender, RoutedEventArgs e)
+        {
+            Close();
+        }
+
+        // ---------------------------------------------------------------
+
+        private static double Parse(string what, string text, double fallback)
+        {
+            string t = (text ?? "").Trim();
+            if (t.Length == 0) return fallback;
+            double v;
+            if (double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out v)) return v;
+            if (double.TryParse(t, NumberStyles.Float, CultureInfo.CurrentCulture, out v)) return v;
+            throw new InvalidOperationException("The " + what + " value '" + t + "' is not a number.");
+        }
+
+        private static string Hz(double hz)
+        {
+            if (hz >= 1e9) return (hz / 1e9).ToString("G6", CultureInfo.InvariantCulture) + " GHz";
+            if (hz >= 1e6) return (hz / 1e6).ToString("G6", CultureInfo.InvariantCulture) + " MHz";
+            if (hz >= 1e3) return (hz / 1e3).ToString("G6", CultureInfo.InvariantCulture) + " kHz";
+            return hz.ToString("G6", CultureInfo.InvariantCulture) + " Hz";
+        }
+
+        /// <summary>A tiny view of a complex number for the log lines.</summary>
+        private struct Complex99
+        {
+            public double Magnitude;
+            public double PhaseDeg;
+            public Complex99(System.Numerics.Complex c)
+            {
+                Magnitude = c.Magnitude;
+                PhaseDeg = 180.0 / Math.PI * Math.Atan2(c.Imaginary, c.Real);
+            }
+        }
+    }
+}

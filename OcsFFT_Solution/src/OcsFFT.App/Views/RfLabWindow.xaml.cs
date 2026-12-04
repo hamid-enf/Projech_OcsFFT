@@ -603,6 +603,22 @@ namespace Enf.OcsFFT.App.Views
         /// leaves the accuracy fields blank, those terms are simply not added and the
         /// record prints its budget as it really is.
         /// </summary>
+        /// <summary>Open the real measurement window: the DAC and both ADCs, a
+        /// series resistor, and an OSL calibration. Nothing in that window is
+        /// simulated — if the board is not connected it says so and stops.</summary>
+        private void OnOpenRfVnaWindow(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var w = new RfVnaWindow { Owner = this };
+                w.ShowDialog();
+            }
+            catch (Exception ex)
+            {
+                RfSparamReadoutBox.Text = "VNA window error: " + ex.Message;
+            }
+        }
+
         private void OnSaveMeasurementRecord(object sender, RoutedEventArgs e)
         {
             try

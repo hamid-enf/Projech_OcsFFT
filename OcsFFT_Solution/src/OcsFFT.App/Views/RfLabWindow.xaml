@@ -448,6 +448,8 @@
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                             <Button Content="Load .s1p/.s2p…" Click="OnLoadTouchstone" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="Save .s1p/.s2p…" Click="OnSaveTouchstone" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="VNA — measure with the board…" Click="OnOpenRfVnaWindow" Padding="8,5" Margin="0,0,5,4" FontWeight="SemiBold"
+                                                    ToolTip="Drive the DAC and capture with both ADCs: real reflection/impedance with an OSL calibration, saved as Touchstone" />
                                             <Button Content="Measurement Record…" Click="OnSaveMeasurementRecord" Padding="8,5" Margin="0,0,5,4"
                                                     ToolTip="Measurement conditions, calibration and a GUM uncertainty budget for the current S-parameters (ISO/IEC 17025-style record)" />
                                             <Button Content="ABCD De-Embed" Click="OnRunDeembed" Padding="8,5" Margin="0,0,5,4" />

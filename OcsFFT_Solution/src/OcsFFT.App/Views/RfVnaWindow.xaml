@@ -1,0 +1,81 @@
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.RfVnaWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="VNA — measure S-parameters with the DAC/ADC board"
+        Width="980" Height="760"
+        WindowStartupLocation="CenterOwner"
+        Style="{DynamicResource WindowStyle}">
+    <Grid Margin="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Honest header: what this topology can and cannot measure. -->
+        <Border Grid.Row="0" BorderThickness="1" CornerRadius="4" Padding="10,8" Margin="0,0,0,10"
+                BorderBrush="{DynamicResource Brush.Border}">
+            <TextBlock TextWrapping="Wrap" FontSize="11.5" Opacity="0.9">
+                <Run FontWeight="SemiBold" Text="Topology: " />
+                <Run Text="PA4 (DAC) → R_ref → DUT, with PF7 (CH1) reading the drive and PA6 (CH2) reading across the DUT. "/>
+                <Run FontWeight="SemiBold" Text="S11" />
+                <Run Text=" comes from that divider by definition, Z = R_ref·H/(1−H), so it is a real impedance measurement. "/>
+                <Run FontWeight="SemiBold" Text="S21" />
+                <Run Text=" needs the DUT between the DAC and ADC instead. "/>
+                <Run FontWeight="SemiBold" Text="S11 as a travelling wave needs a directional coupler or a bridge" />
+                <Run Text=" — this board has neither, so this window never claims one."/>
+            </TextBlock>
+        </Border>
+
+        <!-- Setup -->
+        <Grid Grid.Row="1" Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" /><ColumnDefinition Width="90" />
+                <ColumnDefinition Width="Auto" /><ColumnDefinition Width="90" />
+                <ColumnDefinition Width="Auto" /><ColumnDefinition Width="90" />
+                <ColumnDefinition Width="Auto" /><ColumnDefinition Width="90" />
+                <ColumnDefinition Width="Auto" /><ColumnDefinition Width="90" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="Start (Hz)" VerticalAlignment="Center" Margin="0,0,6,0" />
+            <TextBox Grid.Column="1" x:Name="StartBox" Text="1000" Margin="0,0,12,0" />
+            <TextBlock Grid.Column="2" Text="Stop (Hz)" VerticalAlignment="Center" Margin="0,0,6,0" />
+            <TextBox Grid.Column="3" x:Name="StopBox" Text="100000" Margin="0,0,12,0" />
+            <TextBlock Grid.Column="4" Text="Points" VerticalAlignment="Center" Margin="0,0,6,0" />
+            <TextBox Grid.Column="5" x:Name="PointsBox" Text="21" Margin="0,0,12,0" />
+            <TextBlock Grid.Column="6" Text="R_ref (Ω)" VerticalAlignment="Center" Margin="0,0,6,0" />
+            <TextBox Grid.Column="7" x:Name="RrefBox" Text="100" Margin="0,0,12,0"
+                     ToolTip="The physical series resistor. Measure it — a guessed value shifts every impedance." />
+            <TextBlock Grid.Column="8" Text="Z0 (Ω)" VerticalAlignment="Center" Margin="0,0,6,0" />
+            <TextBox Grid.Column="9" x:Name="Z0Box" Text="50" />
+        </Grid>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,10">
+            <Button Content="Plan sweep" Click="OnPlanSweep" Padding="10,5" Margin="0,0,6,0" />
+            <Button Content="Measure DUT (uncalibrated)" Click="OnMeasureDut" Padding="10,5" Margin="0,0,6,0"
+                    ToolTip="Capture the DUT with no calibration. The result says it is uncalibrated." />
+            <Separator Width="1" Margin="6,0" />
+            <ComboBox x:Name="CalStepCombo" SelectedIndex="0" Width="112" Margin="0,0,4,0">
+                <ComboBoxItem Content="1. OPEN" />
+                <ComboBoxItem Content="2. SHORT" />
+                <ComboBoxItem Content="3. LOAD" />
+                <ComboBoxItem Content="4. CHECK (opt)" />
+            </ComboBox>
+            <Button Content="Measure standard" Click="OnMeasureStandard" Padding="10,5" Margin="0,0,6,0" />
+            <Button Content="Solve OSL" Click="OnSolveCal" Padding="10,5" Margin="0,0,6,0" />
+            <Button Content="Reset cal" Click="OnResetCal" Padding="8,5" />
+        </StackPanel>
+
+        <TextBox Grid.Row="3" x:Name="LogBox" IsReadOnly="True" AcceptsReturn="True"
+                 FontFamily="Consolas" FontSize="11" VerticalScrollBarVisibility="Auto"
+                 HorizontalScrollBarVisibility="Auto" TextWrapping="NoWrap" />
+
+        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+            <TextBlock x:Name="StateText" VerticalAlignment="Center" Margin="0,0,12,0" Opacity="0.8" />
+            <Button Content="Save .s1p…" Click="OnSaveS1p" Padding="10,5" Margin="0,0,6,0" />
+            <Button Content="Save measurement record…" Click="OnSaveRecord" Padding="10,5" Margin="0,0,6,0" />
+            <Button Content="Close" Click="OnClose" Padding="10,5" IsCancel="True" />
+        </StackPanel>
+    </Grid>
+</Window>
