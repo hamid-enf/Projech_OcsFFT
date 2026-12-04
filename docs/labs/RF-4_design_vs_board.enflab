@@ -1,0 +1,63 @@
+{
+  "name": "RF-4: did your design survive the board?",
+  "description": "Export your filter or matching network from a simulator, measure the board, and let the comparison tell you where the design stops meeting -10 dB. The output is a band, not a feeling.",
+  "exam": true,
+  "steps": [
+    {
+      "kind": "question",
+      "points": 10,
+      "prompt": "The model is defined on 1.00 to 2.00 GHz in 5 MHz steps; the board measured 1.00 to 2.00 GHz in 50 MHz steps. Which one gets interpolated?",
+      "choices": [
+        "the measurement",
+        "the model",
+        "both"
+      ],
+      "correct": 1
+    },
+    {
+      "kind": "question",
+      "points": 15,
+      "prompt": "Why is comparing point 5 to point 5 a mistake?",
+      "choices": [
+        "It is not",
+        "The two files' point 5 can be at different frequencies",
+        "It wastes time"
+      ],
+      "correct": 1
+    },
+    {
+      "kind": "instruction",
+      "points": 0,
+      "prompt": "Measure your DUT with the 12-term calibration, then load the simulated .s2p and press Compare design."
+    },
+    {
+      "kind": "measurement",
+      "points": 25,
+      "prompt": "Enter the average S21 difference the comparison reports, in dB (measured minus model). Positive means the board did better than the model.",
+      "expected": -0.5,
+      "tolerance": 400,
+      "unit": "dB",
+      "hint": "Enter the average S21 difference in dB. A systematic offset larger than about 0.5 dB usually means the model is missing substrate or connector loss."
+    },
+    {
+      "kind": "measurement",
+      "points": 25,
+      "prompt": "Enter the lowest frequency where the measured S11 first drops below -10 dB, in MHz.",
+      "expected": 1000,
+      "tolerance": 50,
+      "unit": "MHz",
+      "hint": "The window prints the pass bands; use the start of the first one below -10 dB."
+    },
+    {
+      "kind": "question",
+      "points": 25,
+      "prompt": "The comparison refuses to run. The model covers 2.4 to 2.5 GHz and the measurement covers 1.0 to 1.4 GHz. That means:",
+      "choices": [
+        "the design is wrong",
+        "there is nothing to compare; the two do not overlap",
+        "the model needs smoothing"
+      ],
+      "correct": 1
+    }
+  ]
+}

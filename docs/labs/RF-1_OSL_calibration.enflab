@@ -1,0 +1,68 @@
+{
+  "name": "RF-1: OSL calibration — why an uncalibrated S11 is a confession, not a measurement",
+  "description": "Measure a known load with and without OPEN/SHORT/LOAD. The board's own error terms (directivity, source match, tracking) are what you are removing. By the end you can say what an uncalibrated reading is actually reporting, and why the difference is not noise.",
+  "exam": false,
+  "steps": [
+    {
+      "kind": "instruction",
+      "points": 0,
+      "prompt": "Connect the series resistor and leave the DUT port OPEN. In the VNA window set R_ref to the measured value of the resistor (not the nominal one), Z0 = 50."
+    },
+    {
+      "kind": "question",
+      "points": 10,
+      "prompt": "An S11 reading taken before any calibration contains:",
+      "choices": [
+        "only the DUT's reflection",
+        "the DUT convolved with the board's directivity, source match and tracking",
+        "nothing usable at all"
+      ],
+      "correct": 1
+    },
+    {
+      "kind": "question",
+      "points": 10,
+      "prompt": "Why does the OSL solve need three standards rather than one?",
+      "choices": [
+        "Three is customary",
+        "Three unknowns (directivity, source match, tracking) need three equations",
+        "To average out noise"
+      ],
+      "correct": 1
+    },
+    {
+      "kind": "measurement",
+      "points": 20,
+      "prompt": "With the DUT port OPEN, enter the |Gamma| the uncalibrated window reports. An OPEN should be 1.0; what you see is the board's raw error.",
+      "expected": 1.0,
+      "tolerance": 50,
+      "unit": "",
+      "hint": "If it reads 1.00 exactly with no calibration, stop and check you are looking at the raw run."
+    },
+    {
+      "kind": "instruction",
+      "points": 0,
+      "prompt": "Now measure OPEN, SHORT, LOAD and solve OSL. Re-measure the OPEN."
+    },
+    {
+      "kind": "measurement",
+      "points": 30,
+      "prompt": "After the solve, the OPEN should read |Gamma| = 1.000. Enter it.",
+      "expected": 1.0,
+      "tolerance": 2,
+      "unit": "",
+      "hint": "A calibrated OPEN missing by more than a few percent means the standards used in the solve were not the ones measured."
+    },
+    {
+      "kind": "question",
+      "points": 20,
+      "prompt": "The solve reports SOLVED but NOT CERTIFIED. What is missing?",
+      "choices": [
+        "Nothing, it is fine to quote",
+        "A check standard that was measured but not used in the solve",
+        "More frequency points"
+      ],
+      "correct": 1
+    }
+  ]
+}

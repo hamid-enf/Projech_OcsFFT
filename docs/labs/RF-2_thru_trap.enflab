@@ -1,0 +1,50 @@
+{
+  "name": "RF-2: the thru trap — 0.32 dB of optimism you cannot see",
+  "description": "A thru is a short piece of coax, not an ideal wire. If you tell the calibration the thru is perfect, its loss is folded into the correction and every DUT reads better than it is. This lab makes you measure the size of that lie on your own bench.",
+  "exam": true,
+  "steps": [
+    {
+      "kind": "instruction",
+      "points": 0,
+      "prompt": "Use the S21 path. Measure ISOLATION (both ends terminated), then THRU, then a known 6 dB pad."
+    },
+    {
+      "kind": "question",
+      "points": 15,
+      "prompt": "A thru reads 0.955 at -3 degrees. That value is:",
+      "choices": [
+        "the tracking term alone",
+        "tracking multiplied by the thru's own transmission",
+        "the DUT's S21"
+      ],
+      "correct": 1
+    },
+    {
+      "kind": "measurement",
+      "points": 25,
+      "prompt": "Enter the |S21| of your thru (a fraction of 1, not dB). A 0.4 dB thru is about 0.955.",
+      "expected": 0.955,
+      "tolerance": 10,
+      "unit": "",
+      "hint": "If the cable is short, it is closer to 0.99 than to 0.9 — measure it rather than guessing."
+    },
+    {
+      "kind": "measurement",
+      "points": 30,
+      "prompt": "Measure the 6 dB pad with the calibration that assumes an IDEAL thru (enter 1.0 as the thru's transmission). Record the corrected S21 in dB — it should read about -5.70, not -6.02.",
+      "expected": -5.7,
+      "tolerance": 3,
+      "unit": "dB",
+      "hint": "This is the 0.32 dB the project measured on its own bench. It is not noise."
+    },
+    {
+      "kind": "measurement",
+      "points": 30,
+      "prompt": "Now tell the solve what the thru really transmits (your answer above) and re-measure the same pad. Record the corrected S21 in dB.",
+      "expected": -6.02,
+      "tolerance": 2,
+      "unit": "dB",
+      "hint": "If it still reads -5.7, the old solve is still in force — solve again after changing the thru value."
+    }
+  ]
+}

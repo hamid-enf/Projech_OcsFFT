@@ -1,0 +1,63 @@
+{
+  "name": "RF-3: the error bar — what your number is worth",
+  "description": "An S21 of -6.02 dB is not a measurement until you can say how far off it might be. This lab builds the budget from the things you can actually see on this bench, and refuses to invent terms you cannot justify.",
+  "exam": false,
+  "steps": [
+    {
+      "kind": "question",
+      "points": 10,
+      "prompt": "Two sources of uncertainty on this bench that you can justify from the data itself:",
+      "choices": [
+        "the oscilloscope's brochure",
+        "repeat-measurement scatter, and the source's stated level accuracy",
+        "the weather"
+      ],
+      "correct": 1
+    },
+    {
+      "kind": "instruction",
+      "points": 0,
+      "prompt": "Measure the same DUT five times without changing anything. Note the spread in dB."
+    },
+    {
+      "kind": "measurement",
+      "points": 25,
+      "prompt": "Enter the standard deviation of the five readings in dB (a typical value on this board is 0.02 to 0.15).",
+      "expected": 0.05,
+      "tolerance": 200,
+      "unit": "dB",
+      "hint": "If your spread is zero, you are re-reading one value rather than re-measuring."
+    },
+    {
+      "kind": "question",
+      "points": 15,
+      "prompt": "A GUM budget combines independent terms by:",
+      "choices": [
+        "adding the numbers",
+        "adding in quadrature (root of the sum of squares)",
+        "taking the largest"
+      ],
+      "correct": 1
+    },
+    {
+      "kind": "measurement",
+      "points": 25,
+      "prompt": "Enter the worst check-standard residual your calibrated run reported (the number labelled 'worst miss').",
+      "expected": 0.01,
+      "tolerance": 500,
+      "unit": "",
+      "hint": "The check residual is the only number that tells you the calibration itself was right, rather than self-consistent."
+    },
+    {
+      "kind": "question",
+      "points": 25,
+      "prompt": "A calibration with no check standard can still report an uncertainty. What is the honest label for it?",
+      "choices": [
+        "certified",
+        "solved but not certified",
+        "verified"
+      ],
+      "correct": 1
+    }
+  ]
+}

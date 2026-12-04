@@ -377,6 +377,7 @@ namespace Enf.OcsFFT.Core
             RunCase("RF VNA charts (Smith scaling, loss axis, labels)", RfVnaChartTests.Run);
             RunCase("RF VNA two-port 12-term calibration", RfVnaTwoPortTests.Run);
             RunCase("RF VNA design vs measurement comparison", RfVnaDesignCompareTests.Run);
+            RunCase("RF curriculum: shipped labs load and grade", RfLabCurriculumTests.Run);
             Area("Automation");
             RunCase("Automation/SCPI engine (E2.4)", ScpiTests.Run);
             RunCase("Pass/fail engine (E3.1)", PassFailTests.Run);

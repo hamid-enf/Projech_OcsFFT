@@ -109,7 +109,12 @@
                     ToolTip="Asks what the thru really transmits, then solves all twelve error terms." />
             <Button Content="Correct + save .s2p…" Click="OnCorrectAndSaveTwoPort" Padding="10,5" Margin="0,0,6,0"
                     ToolTip="Apply the solved box to the last measurement and write a file that carries its provenance." />
-            <Button Content="Reset 12-term" Click="OnResetTwoPortCal" Padding="8,5" />
+            <Button Content="Reset 12-term" Click="OnResetTwoPortCal" Padding="8,5" Margin="0,0,6,0" />
+            <Separator Width="1" Margin="0,0,6,0" />
+            <Button Content="Load design…" Click="OnLoadModel" Padding="8,5" Margin="0,0,4,0"
+                    ToolTip="A .s1p/.s2p exported from your simulation, to compare against what the board measured." />
+            <Button Content="Compare design" Click="OnCompareDesign" Padding="8,5"
+                    ToolTip="Sample the model onto the measured grid and report where the design stops meeting -10 dB." />
         </StackPanel>
 
         <TextBox Grid.Row="4" x:Name="LogBox" IsReadOnly="True" AcceptsReturn="True"

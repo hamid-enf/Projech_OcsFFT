@@ -53,6 +53,11 @@ namespace Enf.OcsFFT.App.Views
         private int _twoPortStep;      // which standard the operator is on
         private Complex99[] _twoPortLast;
 
+        // Design versus measurement: the model a student exported, and the
+        // comparison of it against what this board actually measured.
+        private SParameterSet _modelSet;
+        private VnaComparisonReport _comparison;
+
         public RfVnaWindow()
         {
             InitializeComponent();
@@ -113,6 +118,9 @@ namespace Enf.OcsFFT.App.Views
                 case VnaCalState.Verified: state = "Calibration: VERIFIED against a check standard"; break;
                 default: state = "Calibration: solved but NOT verified"; break;
             }
+            if (_comparison != null)
+                state += "   |   design: " + _comparison.OverlappingPoints + " point(s) compared"
+                    + (_comparison.Comparable ? "" : " (NOT comparable)");
             if (_twoPortCal.IsSolved)
                 state += "   |   12-term: " + _twoPortCal.Count + " point(s) solved, "
                     + (_twoPortCal.IsCertified ? "certified" : "NOT certified");
@@ -740,6 +748,121 @@ namespace Enf.OcsFFT.App.Views
         /// The saved file carries the calibration's provenance in its comment,
         /// so a reader can tell a corrected file from a raw one.
         /// </summary>
+        // ==================================================================
+        // DESIGN VERSUS MEASUREMENT
+        //
+        // A student exports .s2p from ADS/HFSS, brings it here, and asks
+        // whether the board did what the model said. The comparison itself
+        // is in Core (RfVnaDesignComparison); this is the wiring, and the
+        // two decisions that matter are both about honesty:
+        //   - the model is loaded from a FILE, never typed in;
+        //   - a comparison that Core refuses is shown as a refusal, not as
+        //     an empty table that looks like a perfect match.
+        // ==================================================================
+
+        private void OnLoadModel(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var dlg = new OpenFileDialog
+                {
+                    Title = "Load the simulated design",
+                    Filter = "Touchstone (*.s1p;*.s2p)|*.s1p;*.s2p|All files (*.*)|*.*"
+                };
+                if (dlg.ShowDialog(this) != true) return;
+                string text = IOPath.ReadAllText(dlg.FileName);
+                _modelSet = TouchstoneParser.Parse(text, null);
+                Append("--- loaded model: " + IOPath.GetFileName(dlg.FileName) + " ---");
+                Append(_modelSet.Ports + " port(s), " + _modelSet.FreqHz.Length + " points, "
+                    + _modelSet.FreqHz[0].ToString("G4", CultureInfo.InvariantCulture) + " .. "
+                    + _modelSet.FreqHz[_modelSet.FreqHz.Length - 1].ToString("G4", CultureInfo.InvariantCulture) + " Hz");
+                if (_modelSet.Ports != 2)
+                    Append("This model is " + _modelSet.Ports + "-port. A 2-port measurement cannot be "
+                        + "compared against it — the S11s would not mean the same thing.");
+                UpdateState();
+            }
+            catch (Exception ex) { Append("Model load failed: " + ex.Message); }
+        }
+
+        private void OnCompareDesign(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (_modelSet == null) { Append("Load a simulated design first."); return; }
+                SParameterSet measured = BuildMeasuredTwoPort();
+                if (measured == null) return;
+
+                // Let the model be interpolated no further than a quarter of the
+                // measured spacing; a sparse model must not be read as a smooth one.
+                double spacing = measured.FreqHz.Length > 1
+                    ? Math.Abs(measured.FreqHz[1] - measured.FreqHz[0]) : 1.0e6;
+                _comparison = RfVnaDesignComparison.Compare(measured, _modelSet, Math.Max(spacing * 0.25, 1.0));
+
+                Append("--- design vs measurement ---");
+                Append(_comparison.Summary);
+                for (int i = 0; i < _comparison.OutsideModel.Count; i++)
+                    Append("  " + _comparison.OutsideModel[i]);
+                if (!_comparison.Comparable)
+                    Append("NOT COMPARED: " + _comparison.RefusalReason);
+                Append(_comparison.SamplingNote);
+
+                if (_comparison.Comparable)
+                {
+                    // The bands are what an engineer acts on, so they are printed
+                    // as bands rather than as a second table of numbers.
+                    var bands = RfVnaDesignComparison.Compliance(measured, VnaComparisonMetric.S11Db, -10.0, "measured");
+                    Append("Return-loss bands below -10 dB (measured):");
+                    for (int i = 0; i < bands.Count; i++)
+                    {
+                        if (!bands[i].Passes) continue;
+                        Append("  " + Hz(bands[i].StartHz) + " .. " + Hz(bands[i].StopHz)
+                            + "  (worst " + bands[i].WorstValue.ToString("F2", CultureInfo.InvariantCulture) + " dB at " + Hz(bands[i].WorstFreqHz) + ")");
+                    }
+                }
+                RedrawCharts();
+            }
+            catch (Exception ex) { Append("Comparison failed: " + ex.Message); }
+        }
+
+        /// <summary>
+        /// Draw the comparison: model and measurement on the same axes.
+        ///
+        /// A single line would not answer the question. The point of the
+        /// picture is the DISTANCE between the two, so both are drawn and
+        /// the legend says which is which in words.
+        /// </summary>
+        private void DrawComparison()
+        {
+            if (SparamPlot == null || _comparison == null || !_comparison.Comparable) return;
+            SparamPlot.ClearAll();
+            SparamPlot.SetAxisStyle("Frequency (Hz)", "Loss (-dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+
+            int n = _comparison.Points.Count;
+            var f = new double[n];
+            var measS21 = new double[n];
+            var modelS21 = new double[n];
+            var measS11 = new double[n];
+            var modelS11 = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                VnaComparisonPoint p = _comparison.Points[i];
+                f[i] = p.FreqHz;
+                measS21[i] = p.Measured21.Magnitude <= 1e-12 ? 240.0 : -20.0 * Math.Log10(p.Measured21.Magnitude);
+                modelS21[i] = p.Model21.Magnitude <= 1e-12 ? 240.0 : -20.0 * Math.Log10(p.Model21.Magnitude);
+                measS11[i] = p.Measured11.Magnitude <= 1e-12 ? 240.0 : -20.0 * Math.Log10(p.Measured11.Magnitude);
+                modelS11[i] = p.Model11.Magnitude <= 1e-12 ? 240.0 : -20.0 * Math.Log10(p.Model11.Magnitude);
+            }
+            SparamPlot.SetParametricData(0, f, measS21);
+            SparamPlot.SetSeriesLabel(0, "S21 measured");
+            SparamPlot.SetParametricData(1, f, modelS21);
+            SparamPlot.SetSeriesLabel(1, "S21 model");
+            SparamPlot.SetParametricData(2, f, measS11);
+            SparamPlot.SetSeriesLabel(2, "S11 measured");
+            SparamPlot.SetParametricData(3, f, modelS11);
+            SparamPlot.SetSeriesLabel(3, "S11 model");
+            SparamPlot.ZoomExtents();
+        }
+
         private void OnResetTwoPortCal(object sender, RoutedEventArgs e)
         {
             _twoPortData.Clear();
@@ -1094,6 +1217,13 @@ namespace Enf.OcsFFT.App.Views
         private void DrawSparamVsFrequency()
         {
             if (SparamPlot == null) return;
+            // When a design comparison is on screen it answers the question the
+            // user just asked; the raw sweep would overwrite it.
+            if (_comparison != null && _comparison.Comparable)
+            {
+                DrawComparison();
+                return;
+            }
             SparamPlot.ClearAll();
             SparamPlot.SetAxisStyle("Frequency (Hz)", "Return / insertion loss (-dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
 
