@@ -381,6 +381,102 @@ namespace Enf.OcsFFT.Core
                 && pSingle.Path.IndexOf("averaged", StringComparison.Ordinal) < 0,
                 "RF-V6: a single capture takes the unaveraged path unchanged",
                 pSingle.Path + " / " + pSingle.Samples);
+
+            // ---- Calibration session: the state machine and the one check
+            //      standard that can actually certify a 3-term calibration.
+
+            var calFreqs = new[] { 1e3, 1e4, 1e5 };
+            Func<double, VnaOnePortErrorTerms> boxAt = f => new VnaOnePortErrorTerms
+            {
+                Directivity = new Complex(0.02 + 0.001 * Math.Log10(f), -0.015),
+                SourceMatch = new Complex(0.07, 0.04),
+                Tracking = new Complex(0.93, -0.10)
+            };
+            Complex cO = Complex.One, cS = new Complex(-1.0, 0.0), cL = Complex.Zero;
+
+            // A 3-term fit to its own three standards is EXACT by construction.
+            // This is the fact that makes a self-residual meaningless, and it is
+            // asserted here so nobody "improves" the check into one that passes.
+            var selfFit = VnaErrorModel.SolveOnePort(
+                VnaStandard.Open("o", cO), new Complex(0.9, 0.05),
+                VnaStandard.Short("s", cS), new Complex(-0.9, -0.05),
+                VnaStandard.Load("l", cL), new Complex(0.02, 0.01));
+            SelfTestHost.Check(VnaErrorModel.Residual(selfFit,
+                    new[] { VnaStandard.Open("o", cO), VnaStandard.Short("s", cS), VnaStandard.Load("l", cL) },
+                    new[] { new Complex(0.9, 0.05), new Complex(-0.9, -0.05), new Complex(0.02, 0.01) }) < 1e-12,
+                "RF-V7: a 3-term model fits ANY three standards exactly — its self-residual proves nothing");
+
+            // A check standard it never saw DOES prove something.
+            Complex gCheck = new Complex(0.3333, 0.0);
+            var goodSession = new RfVnaCalibrationSession();
+            foreach (double calF in calFreqs)
+            {
+                VnaOnePortErrorTerms b = boxAt(calF);
+                goodSession.AddStandard(VnaCalStandard.Open, calF, cO, VnaErrorModel.ForwardOnePort(b, cO), true);
+                goodSession.AddStandard(VnaCalStandard.Short, calF, cS, VnaErrorModel.ForwardOnePort(b, cS), true);
+                goodSession.AddStandard(VnaCalStandard.Load, calF, cL, VnaErrorModel.ForwardOnePort(b, cL), true);
+                goodSession.AddCheckStandard(calF, gCheck, VnaErrorModel.ForwardOnePort(b, gCheck));
+            }
+            VnaSolveReport goodReport = goodSession.Solve();
+            SelfTestHost.Check(goodSession.State == VnaCalState.Verified
+                && goodReport.PointsWithCheckStandard == 3
+                && goodReport.WorstResidual < 1e-12,
+                "RF-V7: a bench that predicts its check standard exactly is VERIFIED",
+                goodSession.State + " worst " + goodReport.WorstResidual.ToString("E2"));
+
+            var noCheck = new RfVnaCalibrationSession();
+            foreach (double calF in calFreqs)
+            {
+                VnaOnePortErrorTerms b = boxAt(calF);
+                noCheck.AddStandard(VnaCalStandard.Open, calF, cO, VnaErrorModel.ForwardOnePort(b, cO), true);
+                noCheck.AddStandard(VnaCalStandard.Short, calF, cS, VnaErrorModel.ForwardOnePort(b, cS), true);
+                noCheck.AddStandard(VnaCalStandard.Load, calF, cL, VnaErrorModel.ForwardOnePort(b, cL), true);
+            }
+            VnaSolveReport noCheckReport = noCheck.Solve();
+            SelfTestHost.Check(noCheck.State == VnaCalState.Solved
+                && noCheckReport.Summary.IndexOf("NO CHECK STANDARD", StringComparison.Ordinal) >= 0,
+                "RF-V7: without a check standard the session says SOLVED and states it cannot certify itself",
+                noCheck.State.ToString());
+
+            var badSession = new RfVnaCalibrationSession();
+            foreach (double calF in calFreqs)
+            {
+                double k = 1.0 + 0.15 * Math.Log10(calF / 1e3);
+                badSession.AddStandard(VnaCalStandard.Open, calF, cO, new Complex(0.90 * k, 0.05), true);
+                badSession.AddStandard(VnaCalStandard.Short, calF, cS, new Complex(-0.90, -0.05 * k), true);
+                badSession.AddStandard(VnaCalStandard.Load, calF, cL, new Complex(0.02, 0.01), true);
+                badSession.AddCheckStandard(calF, gCheck, new Complex(0.27 * k, 0.02));
+            }
+            VnaSolveReport badReport = badSession.Solve();
+            SelfTestHost.Check(badSession.State == VnaCalState.SolvedButUnverified
+                && badReport.WorstResidual > 0.02
+                && badReport.Summary.IndexOf("FAILED its check", StringComparison.Ordinal) >= 0,
+                "RF-V7: an inconsistent bench fails its check standard and is not certified",
+                badReport.WorstResidual.ToString("F4"));
+
+            // The state must not claim "Solved" before a solve has run.
+            var measuredOnly = new RfVnaCalibrationSession();
+            foreach (double calF in calFreqs)
+            {
+                measuredOnly.AddStandard(VnaCalStandard.Open, calF, cO, new Complex(0.9, 0.0), true);
+                measuredOnly.AddStandard(VnaCalStandard.Short, calF, cS, new Complex(-0.9, 0.0), true);
+                measuredOnly.AddStandard(VnaCalStandard.Load, calF, cL, new Complex(0.01, 0.0), true);
+            }
+            bool incompleteBeforeSolve = measuredOnly.State == VnaCalState.Incomplete && !measuredOnly.IsSolved;
+            measuredOnly.Solve();
+            bool solvedAfter = measuredOnly.State != VnaCalState.Incomplete;
+            measuredOnly.AddStandard(VnaCalStandard.Load, 2e3, cL, new Complex(0.01, 0.0), true);
+            SelfTestHost.Check(incompleteBeforeSolve && solvedAfter && !measuredOnly.IsSolved,
+                "RF-V7: measured-but-unsolved is Incomplete, and a new standard invalidates the old solve",
+                measuredOnly.State.ToString());
+
+            // A calibrated measurement must land on the truth: 75 ohm -> Gamma 0.2.
+            Complex gTrue75 = new Complex(0.2, 0.0);
+            Complex calibratedFromSession;
+            goodSession.ApplyAt(1e4, VnaErrorModel.ForwardOnePort(boxAt(1e4), gTrue75), 1.0, out calibratedFromSession);
+            SelfTestHost.Check((calibratedFromSession - gTrue75).Magnitude < 1e-12,
+                "RF-V7: a 75 ohm load calibrates to Gamma = 0.2 through the session",
+                calibratedFromSession.ToString());
         }
     }
 }

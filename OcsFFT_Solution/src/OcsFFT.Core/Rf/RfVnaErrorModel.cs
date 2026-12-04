@@ -39,6 +39,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Numerics;
 
 namespace Enf.OcsFFT.Core.Rf
@@ -251,10 +252,17 @@ namespace Enf.OcsFFT.Core.Rf
         }
 
         /// <summary>
-        /// How well this calibration reproduces its own standards, in linear
-        /// Gamma units. A calibration that cannot re-measure the open it just
-        /// measured is wrong, and the caller deserves to know before trusting
-        /// a DUT. Returns NaN when no standards are supplied.
+        /// How well this calibration reproduces ITS OWN three standards.
+        ///
+        /// READ THIS BEFORE TRUSTING THE NUMBER: for a 3-term model this is
+        /// always ~0, whatever the data. Three complex unknowns (e00, e11, T)
+        /// fitted to three complex measurements is an exactly determined
+        /// system, so the fit is exact even when the measurements are garbage.
+        /// The number is useful only for catching an arithmetic failure, never
+        /// as evidence that a calibration is right.
+        ///
+        /// The honest check is a FOURTH standard — see
+        /// <see cref="CheckStandardResidual"/>.
         /// </summary>
         public static double Residual(VnaOnePortErrorTerms terms,
             VnaStandard[] standards, Complex[] measured)
@@ -269,6 +277,44 @@ namespace Enf.OcsFFT.Core.Rf
                 if (e > worst) worst = e;
             }
             return worst;
+        }
+
+        /// <summary>
+        /// The residual against a standard that was NOT used in the solve — a
+        /// check standard. THIS is the number that says whether a calibration
+        /// is right: the model has no freedom left to absorb the error, so
+        /// anything it fails to predict is real error.
+        ///
+        /// A 3-term fit to three points cannot fail; a 3-term fit checked on a
+        /// fourth can, and often does when a connector is loose.
+        /// </summary>
+        public static double CheckStandardResidual(VnaOnePortErrorTerms terms,
+            Complex checkGamma, Complex checkMeasured)
+        {
+            if (terms == null) throw new ArgumentNullException("terms");
+            return (ForwardOnePort(terms, checkGamma) - checkMeasured).Magnitude;
+        }
+
+        /// <summary>
+        /// Whether the solved terms are physically plausible at all, independent
+        /// of any standard. A directivity larger than the signal path, or a
+        /// source match with |e11| >= 1, describes an instrument that cannot
+        /// exist; when the numbers say that, the data was wrong.
+        /// </summary>
+        public static string PlausibilityProblem(VnaOnePortErrorTerms terms)
+        {
+            if (terms == null) return "the error terms are missing";
+            if (terms.SourceMatch.Magnitude >= 1.0)
+                return string.Format(CultureInfo.InvariantCulture,
+                    "|e11| = {0:F3} >= 1 would mean a source match that reflects more than it emits",
+                    terms.SourceMatch.Magnitude);
+            if (terms.Tracking.Magnitude < 1e-6)
+                return "the reflection tracking is zero";
+            if (terms.Directivity.Magnitude > terms.Tracking.Magnitude)
+                return string.Format(CultureInfo.InvariantCulture,
+                    "the leakage ({0:G3}) exceeds the signal path ({1:G3})",
+                    terms.Directivity.Magnitude, terms.Tracking.Magnitude);
+            return "";
         }
 
         // -----------------------------------------------------------------
