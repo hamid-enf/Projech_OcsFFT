@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R282.683 \u00b7 2026-11-28 \u2014 A calibrated number became an uncertain one. The calibration's own measured check residual now feeds a GUM budget: u = residual over sqrt 3 because a bound is not a sigma, U = k times u, and the dB answer printed as an INTERVAL rather than a symmetric plus-minus, since a linear bound is not symmetric in dB. The branch that matters is the refusal: a solve with no check standard gets NO number, not a zero, because that zero is exactly what would launder the ideal-thru error this project measured at 0.32 dB. A failing check standard yields a LARGER bound instead of a suppressed one, and the window prints the error bar BEFORE the save prompt, so the number decides whether the file is worth keeping. Repeatability stays a separate, labelled Type A path that cannot see a systematic error at all.";
+        public const string Tag = "R282.684 \u00b7 2026-11-28 \u2014 The lab could be driven but could not drive. A SCPI client now takes the reading off a commercial instrument, and the three rules it enforces each come from a bench that punished somebody. A query drains the pipe BEFORE it writes, because the instrument answers in order and anything already waiting cannot belong to this question: a timeout whose reply merely arrived late discards and counts that reply, while a timeout with nothing waiting refuses the next query outright instead of reading somebody else's answer. Binary blocks are read by declared length and never to a newline, since waveform bytes contain 0x0A, and a link that dies mid-payload says Truncated with both byte counts rather than handing back short data. Set commands answer nothing whether they worked or not, so faults are found in the error queue, with command errors told apart from execution errors and both from a broken cable. Resource parsing accepts real VISA names and refuses the rest by name: a SOCKET with no port is not guessed at 5025. Verified against a scriptable fake only; no instrument, network or VISA install was involved.";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -75,6 +75,6 @@ namespace Enf.OcsFFT.Core
         /// The real mechanism is now check_r674_build_stamp_freshness:
         /// this id must equal the newest round in docs/ledger.json, so a
         /// round that ships without bumping fails the battery.</summary>
-        public const string Id = "R282.683";
+        public const string Id = "R282.684";
     }
 }

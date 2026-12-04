@@ -1,6 +1,6 @@
 {
   "updated": "2026-11-28",
-  "commit": "R282.683",
+  "commit": "R282.684",
   "rows_source": "docs/DEBUGS_V011_REFERENCE_2026-11-02.md",
   "derivation": "DERIVED, never hand-written: tools/ledger_rows.py reads the 162 status cells out of rows_source and tools/ledger_check.py fails if these counts drift from them. Editing a number here without moving a row in the book is now a battery failure.",
   "streams": [
@@ -1814,6 +1814,15 @@
       "work": "A calibrated number became an uncertain one. RfCalibrationUncertainty turns the calibration's own measured check residual into a GUM record: u = residual/sqrt(3) (rectangular, stated as the conservative reading, not as a sigma), U = k*u, and the dB result printed as an [low .. high] INTERVAL because a linear +/- is not symmetric in dB. The important branch is the refusal: a solve with no check standard gets NO number, not a zero -- that is exactly the shape that would launder the ideal-thru 0.32 dB error. A failing check standard yields a LARGER bound rather than a suppressed one. The window prints it BEFORE the save prompt, so the error bar decides whether the file is worth keeping. Repeatability stays a separate, labelled Type A path that cannot see systematic error, and one reading reports UNDECLARED rather than zero.",
       "why_not_closed": "The budget is derived from ONE measured check standard per point; it does not separate the residual into connector repeatability, cable flex or thermal drift, and it assumes the same bound for all four S-parameters. No calibration certificate from a standards laboratory was involved, so nothing here is an accredited uncertainty.",
       "evidence": "RF-U1..U3 (16 cases): refusal with no check, by-name refusals for null and unsolved, u = residual/sqrt 3 verified to 1e-15, U = k*u, the shared GUM record agreeing with the budget (one implementation), the statement naming its source and the uncovered fraction, [low .. high] dB form, a failing check yielding a larger bound, and Type A = s/sqrt(n). Suites 268/268 in the sandbox harness."
+    },
+    {
+      "round": "R684",
+      "row": "SCPI-CLIENT",
+      "front": 1,
+      "closes": false,
+      "work": "The lab could be DRIVEN but could not DRIVE. ScpiInstrumentClient, ScpiResource, ScpiBlockCodec and ScpiTcpLink add the missing half: taking the reading off a commercial instrument over SCPI. Three rules are enforced, each because a bench has punished somebody. (1) A query drains the pipe BEFORE it writes, because the instrument answers in order and anything waiting cannot belong to this question; a timeout with a late reply discards that reply and counts it, while a timeout with NOTHING waiting refuses the next query outright rather than reading somebody else's answer. (2) A binary block is read by DECLARED LENGTH, never to a newline, because waveform bytes contain 0x0A; over-cap declarations are refused before allocation and a link that dies mid-payload reports Truncated with the byte counts. (3) Set commands answer nothing whether they worked or not, so errors are found in the instrument's queue, with command errors (-100..-199) told apart from execution errors and from transport failures. Resource parsing accepts real VISA names and refuses what it cannot open, by name: a SOCKET resource with no port is not defaulted to 5025, and ASRL/GPIB/VXI-11 name the missing VISA runtime instead of failing mysteriously.",
+      "why_not_closed": "Everything is verified against a scriptable fake link. No real instrument, no network and no VISA installation were involved, so nothing here claims a session with a specific VNA or scope. Serial (ASRL) and GPIB remain out of reach without a VISA runtime, and the client has no instrument-specific command layer yet -- it speaks SCPI, not 'this is how a Keysight N5230 answers FETCh'.",
+      "evidence": "SCPI-R1/R2 (resource names), SCPI-C1..C4 (drain on every query, desynchronization, drain counting, refusal when nothing is waiting, error-queue classification, numeric parse faults) and SCPI-B1..B3 (definite-length blocks with embedded newlines, over-cap refusal before allocation, truncation with counts, NotABlock, encoder round-trip). Suites 296/296."
     }
   ],
   "baseline_history": {
