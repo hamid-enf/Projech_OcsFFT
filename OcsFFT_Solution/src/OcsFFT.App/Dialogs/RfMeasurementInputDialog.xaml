@@ -1,0 +1,102 @@
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Dialogs.RfMeasurementInputDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="RF Measurement Record"
+        Width="560" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        Style="{DynamicResource WindowStyle}">
+    <StackPanel Margin="16">
+        <TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,2"
+                   Text="Conditions and provenance" />
+        <TextBlock TextWrapping="Wrap" Opacity="0.75" Margin="0,0,0,10"
+                   Text="Leave a field empty and the record states it as not recorded. Nothing below is filled in for you." />
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="150" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="16" />
+                <ColumnDefinition Width="120" />
+                <ColumnDefinition Width="90" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <TextBlock Grid.Row="0" Grid.Column="0" Text="Measurand" VerticalAlignment="Center" Margin="0,0,0,6" />
+            <TextBox   Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="4" x:Name="MeasurandBox" Margin="0,0,0,6" />
+
+            <TextBlock Grid.Row="1" Grid.Column="0" Text="Instrument" VerticalAlignment="Center" Margin="0,0,0,6" />
+            <TextBox   Grid.Row="1" Grid.Column="1" x:Name="InstrumentBox" Margin="0,0,6,6" />
+            <TextBlock Grid.Row="1" Grid.Column="3" Text="Serial" VerticalAlignment="Center" Margin="0,0,6,6" />
+            <TextBox   Grid.Row="1" Grid.Column="4" x:Name="SerialBox" Margin="0,0,0,6" />
+
+            <TextBlock Grid.Row="2" Grid.Column="0" Text="Calibration" VerticalAlignment="Center" Margin="0,0,0,6" />
+            <TextBox   Grid.Row="2" Grid.Column="1" x:Name="CalibrationBox" Margin="0,0,6,6" />
+            <TextBlock Grid.Row="2" Grid.Column="3" Text="Cal due (UTC)" VerticalAlignment="Center" Margin="0,0,6,6" />
+            <TextBox   Grid.Row="2" Grid.Column="4" x:Name="CalDueBox" Margin="0,0,0,6" />
+
+            <TextBlock Grid.Row="3" Grid.Column="0" Text="Temperature (degC)" VerticalAlignment="Center" Margin="0,0,0,6" />
+            <TextBox   Grid.Row="3" Grid.Column="1" x:Name="TempBox" Margin="0,0,6,6" />
+            <TextBlock Grid.Row="3" Grid.Column="3" Text="Humidity (%RH)" VerticalAlignment="Center" Margin="0,0,6,6" />
+            <TextBox   Grid.Row="3" Grid.Column="4" x:Name="HumidityBox" Margin="0,0,0,6" />
+
+            <TextBlock Grid.Row="4" Grid.Column="0" Text="Operator" VerticalAlignment="Center" Margin="0,0,0,6" />
+            <TextBox   Grid.Row="4" Grid.Column="1" x:Name="OperatorBox" Margin="0,0,6,6" />
+            <TextBlock Grid.Row="4" Grid.Column="3" Text="Laboratory" VerticalAlignment="Center" Margin="0,0,6,6" />
+            <TextBox   Grid.Row="4" Grid.Column="4" x:Name="LabBox" Margin="0,0,0,6" />
+
+            <TextBlock Grid.Row="5" Grid.Column="0" Text="Notes" VerticalAlignment="Center" />
+            <TextBox   Grid.Row="5" Grid.Column="1" Grid.ColumnSpan="4" x:Name="NotesBox" />
+        </Grid>
+
+        <Separator Margin="0,12,0,10" />
+
+        <TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,2"
+                   Text="Uncertainty budget" />
+        <TextBlock TextWrapping="Wrap" Opacity="0.75" Margin="0,0,0,8"
+                   Text="Only terms this app can justify are offered. Both boxes may be left empty: the record then states that the uncertainty is undeclared instead of printing a number." />
+
+        <CheckBox x:Name="ScatterCheck" Margin="0,0,0,6" IsChecked="True"
+                  Content="Repeated-measurement scatter of this data (Type A, s/sqrt(n))"
+                  ToolTip="Standard deviation of the residuals of |S11| about its sweep mean, divided by sqrt(n)." />
+
+        <Grid Margin="0,0,0,6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="80" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="Source level accuracy (dB, Type B, rectangular half-width):"
+                       VerticalAlignment="Center" Margin="22,0,8,0" />
+            <TextBox Grid.Column="1" x:Name="LevelAccuracyBox" />
+        </Grid>
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="80" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="Coverage factor k:" VerticalAlignment="Center" Margin="22,0,8,0" />
+            <TextBox Grid.Column="1" x:Name="CoverageBox" Text="2" />
+            <TextBlock Grid.Column="2" Text="a convention, recorded as used (k=2 is ~95 % on a normal distribution)"
+                       VerticalAlignment="Center" Margin="10,0,0,0" Opacity="0.75" TextWrapping="Wrap" />
+        </Grid>
+
+        <TextBlock x:Name="PreviewText" TextWrapping="Wrap" Margin="0,12,0,0" Opacity="0.8" FontSize="11" />
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+            <Button Content="Save record…" Style="{StaticResource PrimaryButton}" MinWidth="110" Click="OnOk" />
+            <Button Content="Cancel" MinWidth="86" Margin="8,0,0,0" Click="OnCancel" IsCancel="True" />
+        </StackPanel>
+    </StackPanel>
+</Window>

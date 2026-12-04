@@ -1,4 +1,4 @@
-<Window Icon="/Resources/app.ico"
+﻿<Window Icon="/Resources/app.ico"
         x:Class="Enf.OcsFFT.App.Views.RfLabWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -448,6 +448,8 @@
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                             <Button Content="Load .s1p/.s2p…" Click="OnLoadTouchstone" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="Save .s1p/.s2p…" Click="OnSaveTouchstone" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="Measurement Record…" Click="OnSaveMeasurementRecord" Padding="8,5" Margin="0,0,5,4"
+                                                    ToolTip="Measurement conditions, calibration and a GUM uncertainty budget for the current S-parameters (ISO/IEC 17025-style record)" />
                                             <Button Content="ABCD De-Embed" Click="OnRunDeembed" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="Gonzalez K/μ &amp; TDR Bounce (Y2)" Click="OnRunRfTab3Y2Std" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="LNA NF · 12-Term VNA · Doherty (Z2)" Click="OnRunRfTab3Z2Research" Padding="8,5" Margin="0,0,5,4" />

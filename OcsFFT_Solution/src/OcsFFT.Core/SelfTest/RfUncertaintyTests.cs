@@ -105,6 +105,31 @@ namespace Enf.OcsFFT.Core
             var unmeasured = new RfMeasurementRecord { Measurand = "not taken", Unit = "dB" };
             SelfTestHost.Check(unmeasured.ToReportText().IndexOf("(not measured)", StringComparison.Ordinal) >= 0,
                 "RF-U3: an unmeasured value prints as (not measured)");
+
+            // Type A statistics from a sweep: known values, hand-computed answers.
+            // -10, -10, -10 has zero scatter; 0,2,4 has mean 2 and s = 2 (n-1 = 2).
+            double[] flat = { -10.0, -10.0, -10.0 };
+            double[] ramp = { 0.0, 2.0, 4.0 };
+            SelfTestHost.Check(Near(RfSweepStatistics.Mean(flat), -10.0, 1e-12)
+                && Near(RfSweepStatistics.SampleStandardDeviation(flat), 0.0, 1e-12),
+                "RF-U3: a flat sweep has the right mean and zero scatter");
+            SelfTestHost.Check(Near(RfSweepStatistics.Mean(ramp), 2.0, 1e-12)
+                && Near(RfSweepStatistics.SampleStandardDeviation(ramp), 2.0, 1e-12),
+                "RF-U3: 0,2,4 has mean 2 and s = 2",
+                RfSweepStatistics.SampleStandardDeviation(ramp).ToString("G6"));
+            // A hole in the sweep must be excluded, not read as zero.
+            double[] holed = { 10.0, double.NaN, 20.0, double.PositiveInfinity, 30.0 };
+            SelfTestHost.Check(Near(RfSweepStatistics.Mean(holed), 20.0, 1e-12)
+                && RfSweepStatistics.FiniteCount(holed) == 3,
+                "RF-U3: NaN and Infinity samples are skipped, not treated as zero");
+            // One point cannot show scatter -> no term, not a zero term.
+            SelfTestHost.Check(RfSweepStatistics.TypeATerm("x", new double[] { 1.0 }, "dB") == null
+                && RfSweepStatistics.TypeATerm("x", null, "dB") == null,
+                "RF-U3: fewer than two points yields no Type A term at all");
+            UncertaintyTerm ta = RfSweepStatistics.TypeATerm("sweep", ramp, "dB");
+            SelfTestHost.Check(ta != null && Near(ta.StandardUncertainty, 2.0 / Math.Sqrt(3.0), 1e-12),
+                "RF-U3: Type A term is s/sqrt(n) = 2/sqrt(3)",
+                ta == null ? "null" : ta.StandardUncertainty.ToString("G6"));
         }
     }
 }

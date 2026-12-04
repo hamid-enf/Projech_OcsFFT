@@ -594,6 +594,41 @@ namespace Enf.OcsFFT.App.Views
             return null;
         }
 
+        /// <summary>
+        /// Build a measurement record for the S-parameters currently in the box and
+        /// write it next to the Touchstone file. The uncertainty terms are the ones a
+        /// reader can actually justify from this app's own path: repeated-measurement
+        /// scatter of the data itself, plus a rectangular term for what the source
+        /// states about its own level accuracy. Nothing is invented — if the user
+        /// leaves the accuracy fields blank, those terms are simply not added and the
+        /// record prints its budget as it really is.
+        /// </summary>
+        private void OnSaveMeasurementRecord(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                SParameterSet set = TouchstoneParser.Parse(RfTouchstoneBox.Text ?? "", SelectedSparamPortHint());
+                var input = new RfMeasurementInputDialog(this, set);
+                if (input.ShowDialog() != true) return;   // user cancelled: nothing is written
+
+                RfMeasurementRecord rec = input.BuildRecord(set);
+                var dlg = new SaveFileDialog
+                {
+                    Title = "Save RF measurement record",
+                    Filter = "Text record (*.txt)|*.txt|Markdown (*.md)|*.md",
+                    FileName = "rflab_measurement_record.txt"
+                };
+                if (dlg.ShowDialog(this) != true) return;
+                File.WriteAllText(dlg.FileName, rec.ToReportText(), new UTF8Encoding(false));
+                AnnounceRf("Measurement record saved: " + IOPath.GetFileName(dlg.FileName)
+                    + " — " + rec.ResultWithUncertainty());
+            }
+            catch (Exception ex)
+            {
+                RfSparamReadoutBox.Text = "Measurement record error: " + ex.Message;
+            }
+        }
+
         private void OnLoadTouchstone(object sender, RoutedEventArgs e)
         {
             var dlg = new OpenFileDialog

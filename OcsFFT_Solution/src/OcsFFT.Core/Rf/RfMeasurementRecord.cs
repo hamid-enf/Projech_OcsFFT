@@ -264,6 +264,88 @@ namespace Enf.OcsFFT.Core.Rf
     }
 
     /// <summary>
+    /// Sweep statistics that feed a Type A uncertainty term. Kept in Core, not in
+    /// the dialog, so the arithmetic is testable: a Type A term is the standard
+    /// deviation of the observed values divided by sqrt(n), and the mean that goes
+    /// with it is the reported value. Non-finite samples are excluded, never counted
+    /// as zero — a hole in the sweep is an absence, not a measurement.
+    /// </summary>
+    public static class RfSweepStatistics
+    {
+        /// <summary>Mean of the finite samples. NaN when there is none.</summary>
+        public static double Mean(double[] values)
+        {
+            double sum = 0.0;
+            int n = 0;
+            if (values != null)
+                for (int i = 0; i < values.Length; i++)
+                {
+                    if (double.IsNaN(values[i]) || double.IsInfinity(values[i])) continue;
+                    sum += values[i];
+                    n++;
+                }
+            return n == 0 ? double.NaN : sum / n;
+        }
+
+        /// <summary>Sample standard deviation (n-1 denominator) of the finite samples.
+        /// NaN for fewer than two samples: one point cannot show scatter.</summary>
+        public static double SampleStandardDeviation(double[] values)
+        {
+            double mean = Mean(values);
+            if (double.IsNaN(mean)) return double.NaN;
+            double ss = 0.0;
+            int n = 0;
+            for (int i = 0; i < values.Length; i++)
+            {
+                if (double.IsNaN(values[i]) || double.IsInfinity(values[i])) continue;
+                double d = values[i] - mean;
+                ss += d * d;
+                n++;
+            }
+            return n < 2 ? double.NaN : Math.Sqrt(ss / (n - 1));
+        }
+
+        /// <summary>Count of finite samples.</summary>
+        public static int FiniteCount(double[] values)
+        {
+            int n = 0;
+            if (values == null) return 0;
+            for (int i = 0; i < values.Length; i++)
+                if (!double.IsNaN(values[i]) && !double.IsInfinity(values[i])) n++;
+            return n;
+        }
+
+        /// <summary>
+        /// The Type A term for a sweep, or null when the data cannot support one
+        /// (fewer than two points, or no scatter information at all).
+        /// </summary>
+        public static UncertaintyTerm TypeATerm(string quantity, double[] values, string unit)
+        {
+            int n = FiniteCount(values);
+            double s = SampleStandardDeviation(values);
+            if (n < 2 || double.IsNaN(s)) return null;
+            return UncertaintyTerm.FromRepeatedMeasurements(quantity, s, n, unit);
+        }
+
+        /// <summary>|S11| in dB for every frequency point of a 1-or-more port set.
+        /// A value at or below 1e-12 is reported as -240 dB (the float floor)
+        /// rather than -Infinity, so downstream means stay finite.</summary>
+        public static double[] ReflectionMagnitudeDb(SParameterSet set)
+        {
+            if (set == null || set.FreqHz == null) return null;
+            int n = set.FreqHz.Length;
+            if (n < 1 || set.S == null || set.S.GetLength(0) < n) return null;
+            var o = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                double m = set.S[i, 0, 0].Magnitude;
+                o[i] = m <= 1e-12 ? -240.0 : 20.0 * Math.Log10(m);
+            }
+            return o;
+        }
+    }
+
+    /// <summary>
     /// Uncertainty models for the RF quantities this app reports. The numbers are
     /// datasheet-derived Type B terms stated as such; nothing here is a claim about
     /// a specific instrument. A caller with a calibration certificate supplies its
