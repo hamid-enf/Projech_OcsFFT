@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / SelfTestHost / RfTouchstoneAuditTests.cs
 // ---------------------------------------------------------------------
 // Regressions for the RF audit fixes:
@@ -133,7 +133,85 @@ namespace Enf.OcsFFT.Core
                 + " offset=" + offset.ImageRejectionDb.ToString("F2", CultureInfo.InvariantCulture));
 
             CheckWriterRoundTrip();
+            CheckExchangePrecision();
             CheckRealWorldReader();
+        }
+
+        /// <summary>
+        /// The exchange test that matters: a file produced for a mainstream tool must
+        /// come back with its numbers intact, and the loss must be the text format's
+        /// own quantization rather than a bug. Measured, not assumed:
+        ///   MA/RI at 9 significant digits leave ~5e-10 of linear magnitude;
+        ///   DB stores 20*log10(|S|), so dm/m = (ln10/20)*d_dB ~ 5.8e-9 relative;
+        ///   17-digit RI round-trips bit-exactly.
+        /// Frequency always survives exactly, in every unit.
+        /// </summary>
+        private static void CheckExchangePrecision()
+        {
+            var set = new SParameterSet { Ports = 2, RefZ = new[] { 50.0, 50.0 } };
+            set.FreqHz = new double[5];
+            set.S = new System.Numerics.Complex[5, 2, 2];
+            for (int i = 0; i < 5; i++)
+            {
+                set.FreqHz[i] = 1e6 * (i + 1);
+                for (int a = 0; a < 2; a++)
+                    for (int b = 0; b < 2; b++)
+                        set.S[i, a, b] = new System.Numerics.Complex(0.1 * (a + 1) + 0.01 * i, 0.05 * (b + 1) - 0.02 * i);
+            }
+
+            var dialects = new[]
+            {
+                TouchstoneParser.TouchstoneFileOptions.ForVnaInterchange(),
+                new TouchstoneParser.TouchstoneFileOptions { Format = TouchstoneParser.TouchstoneDataFormat.DB },
+                TouchstoneParser.TouchstoneFileOptions.ForLegacyReader(),
+                new TouchstoneParser.TouchstoneFileOptions
+                {
+                    FreqUnit = TouchstoneParser.TouchstoneFreqUnit.HZ,
+                    Format = TouchstoneParser.TouchstoneDataFormat.RI,
+                    SignificantDigits = 17
+                }
+            };
+
+            for (int d = 0; d < dialects.Length; d++)
+            {
+                var o = dialects[d];
+                SParameterSet back = TouchstoneParser.Parse(TouchstoneParser.Write(set, o), 2);
+                double worstFreq = 0.0, worstS = 0.0, maxMag = 0.0;
+                for (int i = 0; i < 5; i++)
+                {
+                    worstFreq = Math.Max(worstFreq, Math.Abs(back.FreqHz[i] - set.FreqHz[i]) / set.FreqHz[i]);
+                    for (int a = 0; a < 2; a++)
+                        for (int b = 0; b < 2; b++)
+                        {
+                            worstS = Math.Max(worstS, (back.S[i, a, b] - set.S[i, a, b]).Magnitude);
+                            maxMag = Math.Max(maxMag, set.S[i, a, b].Magnitude);
+                        }
+                }
+                bool isDb = o.Format == TouchstoneParser.TouchstoneDataFormat.DB;
+                bool exact = o.Format == TouchstoneParser.TouchstoneDataFormat.RI && o.SignificantDigits >= 17;
+                // The DB dialect's error is relative (log10 encoding); the linear ones are absolute.
+                bool magOk = isDb ? worstS / maxMag <= 1.2e-8 : (exact ? worstS == 0.0 : worstS <= 5.0e-10);
+                SelfTestHost.Check(back.FreqHz.Length == 5 && worstFreq < 1e-15 && magOk,
+                    "RF-T7: " + o.Version + " " + o.FreqUnit + " " + o.Format
+                        + " round-trips within the format's own limit (freq exact, S " + (isDb ? "relative " : "") + "loss)",
+                    "freq=" + worstFreq.ToString("G3") + " S=" + worstS.ToString("G3"));
+            }
+
+            // A file written for a legacy 1.1 reader must not be offered v2 keywords,
+            // and the option line must be exactly what such a reader expects.
+            string legacy = TouchstoneParser.Write(set, TouchstoneParser.TouchstoneFileOptions.ForLegacyReader());
+            SelfTestHost.Check(legacy.IndexOf("[Version]", StringComparison.Ordinal) < 0
+                && legacy.IndexOf("[Number of Ports]", StringComparison.Ordinal) < 0
+                && legacy.IndexOf("[End]", StringComparison.Ordinal) < 0
+                && legacy.IndexOf("# MHZ S MA R 50", StringComparison.Ordinal) >= 0,
+                "RF-T7: a 1.1 file has '# MHZ S MA R 50' and no v2 keywords");
+
+            // A file with no option line at all defaults to GHz/MA per the standard.
+            SParameterSet bare = TouchstoneParser.Parse("1.0 0.5 0\r\n2.0 0.5 0\r\n", 1);
+            SelfTestHost.Check(bare.FreqHz.Length == 2
+                && Math.Abs(bare.FreqHz[0] - 1e9) <= 1e-6
+                && Math.Abs(bare.S[0, 0, 0].Magnitude - 0.5) < 1e-9,
+                "RF-T7: no option line means GHz/MA by the standard's default, not a guess");
         }
 
         /// <summary>
