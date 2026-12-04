@@ -572,6 +572,97 @@ namespace Enf.OcsFFT.Core.Rf
             return aList.Count;
         }
 
+        /// <summary>
+        /// Assemble a 2-port set from a reflection run AND a transmission run.
+        ///
+        /// THE HONEST PROBLEM: a 2-port Touchstone needs four S-parameters. This
+        /// hardware can measure S11 by the divider and S21 by insertion, but S22
+        /// and S12 would need the DUT turned around and a second reflection path
+        /// — and even then S22 needs a coupler. Writing 0 for the missing two
+        /// would be a lie the reader cannot detect, because 0 is a valid value
+        /// for a matched port.
+        ///
+        /// The resolution: a reciprocity assumption. Most passive networks are
+        /// reciprocal, so S12 = S21 is a defensible claim — but it IS an
+        /// assumption, so the caller must ask for it and the returned set's
+        /// Comment says so. S22 remains unmeasured and is stated as such.
+        /// </summary>
+        public static SParameterSet AssembleTwoPort(VnaMeasurementResult reflection,
+            VnaMeasurementResult transmission, double portImpedanceOhms,
+            bool assumeReciprocity, out string statement)
+        {
+            if (reflection == null || reflection.S11.Length == 0)
+                throw new InvalidOperationException(
+                    "A 2-port assembly needs a reflection run for S11; without it there is no port match at all.");
+            if (transmission == null || transmission.S21.Length == 0)
+                throw new InvalidOperationException(
+                    "A 2-port assembly needs a transmission run for S21.");
+            if (!assumeReciprocity)
+                throw new InvalidOperationException(
+                    "S12 cannot be measured with this topology. Pass assumeReciprocity: true to state that "
+                    + "S12 = S21 is an assumption for a reciprocal network, or write a 1-port file instead.");
+
+            int n = reflection.S11.Length;
+            var set = new SParameterSet { Ports = 2, RefZ = new[] { portImpedanceOhms, portImpedanceOhms } };
+            set.FreqHz = new double[n];
+            set.S = new Complex[n, 2, 2];
+            int filled = 0;
+            for (int i = 0; i < n; i++)
+            {
+                VnaMeasuredPoint p11 = reflection.S11[i];
+                if (p11 == null || p11.Absent) continue;
+                set.FreqHz[filled] = p11.FreqHz;
+                set.S[filled, 0, 0] = p11.Value;
+                // S21 from the transmission run at the same frequency, if it has one.
+                VnaMeasuredPoint p21 = FindAt(transmission.S21, p11.FreqHz);
+                if (p21 != null && !p21.Absent)
+                {
+                    set.S[filled, 1, 0] = p21.Value;
+                    set.S[filled, 0, 1] = p21.Value;    // the reciprocity assumption
+                }
+                // S22 stays exactly zero and the statement says it was NOT measured.
+                filled++;
+            }
+            if (filled == 0)
+                throw new InvalidOperationException("No point had both a valid S11 and an S21; nothing to assemble.");
+            if (filled < n)
+            {
+                var f = new double[filled];
+                var sc = new Complex[filled, 2, 2];
+                for (int i = 0; i < filled; i++) { f[i] = set.FreqHz[i]; for (int a = 0; a < 2; a++) for (int b = 0; b < 2; b++) sc[i, a, b] = set.S[i, a, b]; }
+                set.FreqHz = f;
+                set.S = sc;
+            }
+
+            statement = string.Format(CultureInfo.InvariantCulture,
+                "S11 measured through a series-resistor divider; S21 measured by insertion. "
+                + "S12 was NOT measured: it is set equal to S21 on the assumption that the network is "
+                + "reciprocal. S22 was NOT measured and is written as zero — treat it as absent, not as a "
+                + "matched port. {0} of {1} point(s) carried both S11 and S21.",
+                filled, n);
+            set.Comment = statement;
+            return set;
+        }
+
+        private static VnaMeasuredPoint FindAt(VnaMeasuredPoint[] points, double freqHz)
+        {
+            if (points == null) return null;
+            VnaMeasuredPoint best = null;
+            double bestD = double.MaxValue;
+            for (int i = 0; i < points.Length; i++)
+            {
+                if (points[i] == null) continue;
+                double d = Math.Abs(points[i].FreqHz - freqHz);
+                if (d < bestD) { bestD = d; best = points[i]; }
+            }
+            // Only accept a genuine match: pairing S11 at 1 kHz with S21 at 1 MHz
+            // would produce a plausible-looking file with no physical meaning.
+            if (best == null) return null;
+            double scale = Math.Max(Math.Abs(freqHz), 1.0);
+            if (bestD > 1e-6 * scale) return null;
+            return best;
+        }
+
         private static string Fmt(double hz)
         {
             return hz.ToString("G6", CultureInfo.InvariantCulture);

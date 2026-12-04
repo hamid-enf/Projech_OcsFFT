@@ -1,4 +1,4 @@
-<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.RfVnaWindow"
+﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.RfVnaWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="VNA — measure S-parameters with the DAC/ADC board"
@@ -53,8 +53,12 @@
 
         <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,10">
             <Button Content="Plan sweep" Click="OnPlanSweep" Padding="10,5" Margin="0,0,6,0" />
-            <Button Content="Measure DUT (uncalibrated)" Click="OnMeasureDut" Padding="10,5" Margin="0,0,6,0"
-                    ToolTip="Capture the DUT with no calibration. The result says it is uncalibrated." />
+            <Button Content="Measure S11" Click="OnMeasureDut" Padding="10,5" Margin="0,0,6,0"
+                    ToolTip="Reflection through the series resistor. Corrected by the OSL calibration when one is solved." />
+            <Button Content="Measure S21" Click="OnMeasureS21" Padding="10,5" Margin="0,0,6,0"
+                    ToolTip="Insertion: DUT between the DAC and CH2. Needs a thru and isolation measurement to be corrected." />
+            <Button Content="Save .s2p…" Click="OnSaveS2p" Padding="10,5" Margin="0,0,6,0"
+                    ToolTip="Two-port file from an S11 run and an S21 run. S12 = S21 by assumption; S22 was not measured." />
             <Separator Width="1" Margin="6,0" />
             <ComboBox x:Name="CalStepCombo" SelectedIndex="0" Width="112" Margin="0,0,4,0">
                 <ComboBoxItem Content="1. OPEN" />
@@ -64,7 +68,15 @@
             </ComboBox>
             <Button Content="Measure standard" Click="OnMeasureStandard" Padding="10,5" Margin="0,0,6,0" />
             <Button Content="Solve OSL" Click="OnSolveCal" Padding="10,5" Margin="0,0,6,0" />
-            <Button Content="Reset cal" Click="OnResetCal" Padding="8,5" />
+            <Button Content="Reset cal" Click="OnResetCal" Padding="8,5" Margin="0,0,6,0" />
+            <Separator Width="1" Margin="0,0,6,0" />
+            <ComboBox x:Name="TxStepCombo" SelectedIndex="0" Width="132" Margin="0,0,4,0">
+                <ComboBoxItem Content="S21: THRU" />
+                <ComboBoxItem Content="S21: ISOLATION" />
+                <ComboBoxItem Content="S21: PAD CHECK" />
+            </ComboBox>
+            <Button Content="Measure S21 standard" Click="OnMeasureTxStandard" Padding="10,5" Margin="0,0,6,0" />
+            <Button Content="Solve S21 cal" Click="OnSolveTxCal" Padding="10,5" />
         </StackPanel>
 
         <TextBox Grid.Row="3" x:Name="LogBox" IsReadOnly="True" AcceptsReturn="True"

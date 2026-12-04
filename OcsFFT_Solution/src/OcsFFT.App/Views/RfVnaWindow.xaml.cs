@@ -35,7 +35,9 @@ namespace Enf.OcsFFT.App.Views
     public partial class RfVnaWindow : Window
     {
         private RfVnaCalibrationSession _cal = new RfVnaCalibrationSession();
+        private RfVnaTransmissionCalibration _txCal = new RfVnaTransmissionCalibration();
         private VnaMeasurementResult _lastMeasurement;
+        private VnaMeasurementResult _lastTransmission;
         private SParameterSet _lastSet;
 
         public RfVnaWindow()
@@ -349,8 +351,158 @@ namespace Enf.OcsFFT.App.Views
         private void OnResetCal(object sender, RoutedEventArgs e)
         {
             _cal = new RfVnaCalibrationSession();
-            Append("Calibration reset.");
+            _txCal = new RfVnaTransmissionCalibration();
+            Append("Calibration reset (reflection and transmission).");
             UpdateState();
+        }
+
+        /// <summary>
+        /// Measure insertion: the DUT sits between the DAC and CH2. The printed
+        /// S21 is the raw ratio; when an isolation+thru calibration has been
+        /// solved it is corrected and the correction is labelled certified or not.
+        /// </summary>
+        private void OnMeasureS21(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                double[] freqs = ReadFrequencies();
+                double z0 = Parse("Z0", Z0Box.Text, 0.0);
+                if (!(z0 > 0.0)) throw new InvalidOperationException("Z0 must be positive.");
+                VnaSweepPlan plan = BuildPlan(freqs);
+                if (plan.MeasurableCount == 0)
+                {
+                    Append("Nothing is measurable: " + plan.Summary);
+                    return;
+                }
+                Append("--- measure S21 --- connect the DUT between the DAC output and CH2. "
+                    + "For a calibrated S21 also measure the THRU and ISOLATION first.");
+                VnaBoardRunResult run = VnaBoardRunner.RunTransmissionSweep(plan, z0, 0.8,
+                    delegate(int i, int n, double hz) { });
+                _lastTransmission = run.Measurement;
+                Append(run.Notes);
+                for (int i = 0; i < run.Measurement.Refusals.Count; i++)
+                    Append("  refused: " + run.Measurement.Refusals[i]);
+
+                for (int i = 0; i < run.Measurement.S21.Length; i++)
+                {
+                    VnaMeasuredPoint p = run.Measurement.S21[i];
+                    if (p == null || p.Absent)
+                    {
+                        if (p != null) Append("  " + Hz(p.FreqHz) + " : absent — " + p.AbsentReason);
+                        continue;
+                    }
+                    double db = p.Value.Magnitude <= 1e-12 ? -240.0 : 20.0 * Math.Log10(p.Value.Magnitude);
+                    string extra = "";
+                    if (_txCal.IsSolved)
+                    {
+                        try
+                        {
+                            System.Numerics.Complex corrected =
+                                VnaErrorModel.ApplyTransmissionForward(_txCal.TermsAt(p.FreqHz), p.Value);
+                            double cdb = corrected.Magnitude <= 1e-12 ? -240.0 : 20.0 * Math.Log10(corrected.Magnitude);
+                            extra = string.Format(CultureInfo.InvariantCulture,
+                                "   corrected {0,7:F2} dB ({1})", cdb,
+                                _txCal.CheckCount > 0 ? "checked against a known pad" : "NOT certified: no pad check");
+                        }
+                        catch (Exception ex) { extra = "   correction refused: " + ex.Message; }
+                    }
+                    Append(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,12} : S21 = {1,7:F2} dB / {2,8:F2} deg   resid {3:G3}{4}",
+                        Hz(p.FreqHz), db, 180.0 / Math.PI * Math.Atan2(p.Value.Imaginary, p.Value.Real),
+                        p.FitResidual, extra));
+                }
+                if (!_txCal.IsSolved)
+                    Append("These S21 values are RAW: isolation and the thru's tracking are still in them.");
+            }
+            catch (Exception ex) { Append("S21 measurement failed: " + ex.Message); }
+        }
+
+        /// <summary>
+        /// Measure one transmission standard: THRU, ISOLATION, or a known PAD.
+        ///
+        /// The thru case asks what the thru really is. A short piece of coax is
+        /// not a perfect thru, and treating it as one folds its loss into the
+        /// correction and makes every DUT look better than it is.
+        /// </summary>
+        private void OnMeasureTxStandard(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                double[] freqs = ReadFrequencies();
+                double z0 = Parse("Z0", Z0Box.Text, 0.0);
+                if (!(z0 > 0.0)) throw new InvalidOperationException("Z0 must be positive.");
+                int step = TxStepCombo.SelectedIndex;
+                VnaSweepPlan plan = BuildPlan(freqs);
+                if (plan.MeasurableCount == 0) { Append("Nothing is measurable: " + plan.Summary); return; }
+
+                if (step == 1)
+                {
+                    Append("--- S21 ISOLATION --- terminate both ends of the path (no DUT, no thru) "
+                        + "and leave the DAC driving. This measures the leakage the correction removes.");
+                }
+                else
+                {
+                    Append("--- S21 " + (step == 0 ? "THRU" : "PAD CHECK") + " --- connect the standard between the DAC and CH2.");
+                }
+
+                VnaBoardRunResult run = VnaBoardRunner.RunTransmissionSweep(plan, z0, 0.8,
+                    delegate(int i, int n, double hz) { });
+                int recorded = 0;
+                for (int i = 0; i < run.Measurement.S21.Length; i++)
+                {
+                    VnaMeasuredPoint p = run.Measurement.S21[i];
+                    if (p == null || p.Absent) continue;
+                    if (step == 1) _txCal.AddIsolation(p.FreqHz, p.Value);
+                    else if (step == 0)
+                    {
+                        double ownDb = Parse("thru transmission", AskNumber(
+                            "The thru is a real cable, not an ideal wire.\n\n"
+                            + "What is its insertion loss in dB at this sweep? Enter 0 only if you truly have a "
+                            + "zero-length thru at the reference plane — otherwise that number will make every "
+                            + "DUT look better than it is.", "0.2"), 0.0);
+                        double ownPhase = Parse("thru phase", AskNumber(
+                            "And its electrical delay, in degrees at the CENTRE of the sweep? "
+                            + "Enter 0 if you do not know — the calibration will then inherit that as an error.",
+                            "0"), 0.0);
+                        System.Numerics.Complex own = System.Numerics.Complex.FromPolarCoordinates(
+                            Math.Pow(10.0, -Math.Abs(ownDb) / 20.0), ownPhase * Math.PI / 180.0);
+                        _txCal.AddThru(p.FreqHz, p.Value, own);
+                    }
+                    else
+                    {
+                        double padDb = Parse("pad attenuation", AskNumber(
+                            "What is the known attenuation of this pad, in dB?", "10"), 0.0);
+                        System.Numerics.Complex padTrue = System.Numerics.Complex.FromPolarCoordinates(
+                            Math.Pow(10.0, -Math.Abs(padDb) / 20.0), 0.0);
+                        _txCal.AddCheck(p.FreqHz, padTrue, p.Value);
+                    }
+                    recorded++;
+                }
+                Append(recorded + " point(s) recorded.");
+                if (step == 0)
+                    Append("Thru recorded with the stated loss. Treating a thru as ideal is the classic way "
+                        + "to report a DUT ~0.3 dB better than it is.");
+            }
+            catch (Exception ex) { Append("Transmission standard failed: " + ex.Message); }
+        }
+
+        private string AskNumber(string prompt, string initial)
+        {
+            var dlg = new Enf.OcsFFT.App.Dialogs.InputDialog("Value", prompt, initial);
+            return dlg.ShowDialog() == true ? dlg.Value : initial;
+        }
+
+        private void OnSolveTxCal(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                VnaTransmissionSolveReport report = _txCal.Solve();
+                Append("--- solve S21 ---");
+                Append(report.Summary);
+                for (int i = 0; i < report.Skipped.Count; i++) Append("  skipped: " + report.Skipped[i]);
+                for (int i = 0; i < report.CheckPoints.Count; i++) Append("  check: " + report.CheckPoints[i]);
+            }
+            catch (Exception ex) { Append("S21 solve failed: " + ex.Message); }
         }
 
         // ---------------------------------------------------------------
@@ -382,6 +534,39 @@ namespace Enf.OcsFFT.App.Views
                 File.WriteAllText(dlg.FileName, text, new UTF8Encoding(false));
                 Append("Saved " + IOPath.GetFileName(dlg.FileName) + " (" + _lastSet.FreqHz.Length + " point(s)). "
                     + "The file's comment block carries what this measurement was and was not.");
+            }
+            catch (Exception ex) { Append("Save failed: " + ex.Message); }
+        }
+
+        private void OnSaveS2p(object sender, RoutedEventArgs e)
+        {
+            if (_lastSet == null || _lastSet.Ports != 2 || _lastMeasurement == null || _lastTransmission == null)
+            {
+                Append("A 2-port file needs both an S11 run and an S21 run. Measure both first.");
+                return;
+            }
+            try
+            {
+                string statement;
+                SParameterSet twoPort = RfVnaMeasurement.AssembleTwoPort(
+                    _lastMeasurement, _lastTransmission,
+                    Parse("Z0", Z0Box.Text, 50.0), true, out statement);
+                var dlg = new SaveFileDialog
+                {
+                    Filter = "Touchstone 2-port (*.s2p)|*.s2p",
+                    FileName = "vna_measured.s2p"
+                };
+                if (dlg.ShowDialog(this) != true) return;
+                string text = TouchstoneParser.Write(twoPort,
+                    new TouchstoneParser.TouchstoneFileOptions
+                    {
+                        Version = TouchstoneParser.TouchstoneVersion.V2_0,
+                        FreqUnit = TouchstoneParser.TouchstoneFreqUnit.HZ,
+                        Format = TouchstoneParser.TouchstoneDataFormat.MA
+                    });
+                File.WriteAllText(dlg.FileName, text, new UTF8Encoding(false));
+                Append("Saved " + IOPath.GetFileName(dlg.FileName) + " (" + twoPort.FreqHz.Length + " point(s)).");
+                Append(statement);
             }
             catch (Exception ex) { Append("Save failed: " + ex.Message); }
         }

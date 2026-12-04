@@ -540,6 +540,45 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(txNoThruReport.Skipped.Count == 1 && !txNoThruReport.IsCertified,
                 "RF-V8: isolation without a thru solves nothing instead of guessing a tracking",
                 txNoThruReport.Skipped.Count > 0 ? txNoThruReport.Skipped[0] : "(none)");
+
+            // ---- 2-port assembly: reciprocity is an assumption, so it must be asked for.
+
+            var reflRun = RfVnaMeasurement.Assembly(
+                new[] { Capture(f, fs, n, 1.0, 0.0, 0.5, 0.0, 1.65, 21) }, 100.0, null, 50.0, new[] { f });
+            var txRun = RfVnaMeasurement.Assembly(null, 0.0,
+                new[] { Capture(f, fs, n, 1.0, 0.0, 0.5, -Math.PI / 4.0, 0.0, 22) }, 50.0, new[] { f });
+
+            bool refusedNoReciprocity = false;
+            try
+            {
+                string ignored;
+                RfVnaMeasurement.AssembleTwoPort(reflRun, txRun, 50.0, false, out ignored);
+            }
+            catch (InvalidOperationException) { refusedNoReciprocity = true; }
+            SelfTestHost.Check(refusedNoReciprocity,
+                "RF-V9: assembling a 2-port set without accepting the reciprocity assumption is refused");
+
+            string statement;
+            SParameterSet twoPort = RfVnaMeasurement.AssembleTwoPort(reflRun, txRun, 50.0, true, out statement);
+            SelfTestHost.Check(twoPort.Ports == 2 && twoPort.FreqHz.Length == 1
+                && Math.Abs(twoPort.S[0, 0, 1].Magnitude - twoPort.S[0, 1, 0].Magnitude) < 1e-12,
+                "RF-V9: S12 is set equal to S21 only under the stated assumption",
+                twoPort.S[0, 0, 1].ToString());
+
+            SelfTestHost.Check(statement.IndexOf("S22 was NOT measured", StringComparison.Ordinal) >= 0
+                && statement.IndexOf("reciprocal", StringComparison.Ordinal) >= 0
+                && twoPort.Comment.IndexOf("S22 was NOT measured", StringComparison.Ordinal) >= 0,
+                "RF-V9: the file's own comment says S22 was not measured — zero is not a matched port",
+                statement);
+
+            // A transmission point at a different frequency must not be paired.
+            var farTx = RfVnaMeasurement.Assembly(null, 0.0,
+                new[] { Capture(2.0 * f, fs, n, 1.0, 0.0, 0.5, 0.0, 0.0, 23) }, 50.0, new[] { 2.0 * f });
+            string st2;
+            SParameterSet mismatched = RfVnaMeasurement.AssembleTwoPort(reflRun, farTx, 50.0, true, out st2);
+            SelfTestHost.Check(mismatched.S[0, 1, 0].Magnitude < 1e-15,
+                "RF-V9: an S21 measured at another frequency is not paired with this S11",
+                mismatched.S[0, 1, 0].ToString());
         }
     }
 }
