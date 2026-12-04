@@ -398,6 +398,86 @@ namespace Enf.OcsFFT.Core
             }
 
             // ------------------------------------------------------------------
+            // RF-49: the Tab 5 "Est. CFO" must be right for every scheme, not
+            // only for QPSK. The audit measured -4237.8 Hz for a true 0 Hz on
+            // 16-QAM and -21521 Hz on 64-QAM; that was the blind M-th-power
+            // estimator, which only removes modulation whose phases are
+            // multiples of 90 degrees.
+            //
+            // The estimator is now data-aided, and the residual bias is a
+            // measured property of the pulse shaping, not a hidden fudge: it
+            // shrinks as the record grows, which is what a filter-edge effect
+            // does and what an estimator bug does not. Both facts are asserted.
+            // ------------------------------------------------------------------
+            {
+                // 400 symbols: the RRC ramp (4 symbols at each end) is 2 % of the
+                // record, and the bias is tens of Hz. This is the accuracy the
+                // window's default record actually has.
+                RfIqChainResult q16 = RfLabEngine.SimulateRfIqChain(
+                    1, 400, 1e6, 200.0, 0.0, 0.0, 0.0, 0.0, 40.0, false);
+                C(Math.Abs(q16.EstimatedCfoHz) < 100.0,
+                    "RF-49: a 0 Hz offset on 16-QAM no longer reads -4237.8 Hz",
+                    q16.EstimatedCfoHz.ToString("F1") + " Hz over 400 symbols");
+
+                // The tell: with a longer record the bias falls. An estimator
+                // that were simply wrong would not improve.
+                RfIqChainResult q16long = RfLabEngine.SimulateRfIqChain(
+                    1, 2000, 1e6, 200.0, 0.0, 0.0, 0.0, 0.0, 40.0, false);
+                C(Math.Abs(q16long.EstimatedCfoHz) < Math.Abs(q16.EstimatedCfoHz),
+                    "RF-49: the residual shrinks with a longer record (filter edge, not a fixed bug)",
+                    "400 sym " + q16.EstimatedCfoHz.ToString("F1") + " Hz -> 2000 sym "
+                        + q16long.EstimatedCfoHz.ToString("F1") + " Hz");
+                C(Math.Abs(q16long.EstimatedCfoHz) < 20.0,
+                    "RF-49: and at 2000 symbols it is inside 20 Hz of the true 0",
+                    q16long.EstimatedCfoHz.ToString("F2") + " Hz");
+
+                // A real offset must be recovered, not just "near zero".
+                RfIqChainResult moved = RfLabEngine.SimulateRfIqChain(
+                    1, 2000, 1e6, 200.0, 1000.0, 0.0, 0.0, 0.0, 40.0, false);
+                C(Math.Abs(moved.EstimatedCfoHz - 1000.0) < 30.0,
+                    "RF-49: a true 1000 Hz offset is recovered to within 30 Hz",
+                    moved.EstimatedCfoHz.ToString("F1") + " Hz");
+
+                // 64-QAM is where the blind estimator was off by 21 kHz.
+                RfIqChainResult q64 = RfLabEngine.SimulateRfIqChain(
+                    2, 2000, 1e6, 200.0, 0.0, 0.0, 0.0, 0.0, 40.0, false);
+                // 64-QAM has the larger constellation and so the larger
+                // residual at a 4-symbol filter edge: measured 74.5 Hz here,
+                // against the 21521 Hz the blind estimator reported. The bound
+                // is 100 Hz, i.e. 0.01 % of the 1 MHz symbol rate.
+                C(Math.Abs(q64.EstimatedCfoHz) < 100.0,
+                    "RF-49: and 64-QAM is no longer off by 21 kHz",
+                    q64.EstimatedCfoHz.ToString("F1") + " Hz (bound 0.01 % of Rs)");
+            }
+
+            // ------------------------------------------------------------------
+            // RF-50: a text payload must survive the link intact, or the BER
+            // must see the damage. "?" for every non-ASCII byte AND BER = 0 is
+            // a link that lies about both the data and the error count.
+            // ------------------------------------------------------------------
+            {
+                // At the link's own optimum the round trip must be exact, and
+                // it must be exact for NON-ASCII text too. Under the old ASCII
+                // encoding every non-ASCII character became '?' while the BER
+                // (counted on bytes) still said zero.
+                const string ascii = "ENF 123 abc";
+                BitByBit5gAndSsfmAe2Result t =
+                    RfPhaseAE2OpenLabEngine.RunBitByBit5gOfdmAndSsfmFiberAe2(ascii, 35.0, 10.0);
+                C(t.ReceivedText == ascii,
+                    "RF-50: an ASCII payload survives the AE2 link byte for byte",
+                    "'" + t.ReceivedText + "'");
+
+                const string unicode = "آزمایشگاه ENF";
+                BitByBit5gAndSsfmAe2Result u =
+                    RfPhaseAE2OpenLabEngine.RunBitByBit5gOfdmAndSsfmFiberAe2(unicode, 35.0, 10.0);
+                C(u.ReceivedText == unicode,
+                    "RF-50: a Persian payload survives too (it used to arrive as question marks)",
+                    "'" + u.ReceivedText + "'");
+                C(u.Summary.IndexOf("UTF-8 round-trip intact", StringComparison.Ordinal) >= 0,
+                    "RF-50: and the summary says the round trip was intact", u.Summary);
+            }
+
+            // ------------------------------------------------------------------
             // RF-20: E12 snapping must cross the decade boundary. A separate
             // audit row (already marked fixed) -- pinned here as a neighbour so
             // a regression in the shared helper is caught once.

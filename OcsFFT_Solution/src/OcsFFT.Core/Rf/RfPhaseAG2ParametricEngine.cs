@@ -162,7 +162,8 @@ namespace Enf.OcsFFT.Core.Rf
             string payloadText, int modBitsPerSym, bool useHamming74, double snrDb, double fmDevKhz)
         {
             string msg = string.IsNullOrWhiteSpace(payloadText) ? "IEEE-3GPP-5G" : payloadText;
-            byte[] tx = Encoding.ASCII.GetBytes(msg);
+            // RF-50 fix: ASCII encoding maps every non-ASCII character to '?' silently, so a Farsi or Greek payload arrived as question marks while the readout still claimed a clean bit error count. UTF-8 is byte-exact.
+            byte[] tx = Encoding.UTF8.GetBytes(msg);
             int bitsPerSym = Math.Max(1, Math.Min(4, modBitsPerSym)); // 1=BPSK, 2=QPSK, 4=16QAM
             double snrLin = Math.Pow(10.0, Math.Max(0.0, Math.Min(35.0, snrDb)) / 10.0);
             double noiseStd = 1.0 / Math.Sqrt(2.0 * snrLin); // Es=1, fixed noise for fair modulation comparison (RF-14)
@@ -202,7 +203,7 @@ namespace Enf.OcsFFT.Core.Rf
             double fmThresh = snrDb < 10.0 ? (10.0 - snrDb) * 2.2 : 0.0;
             var res = new Configurable5gAndAnalogAg2Result
             {
-                ReceivedText = Encoding.ASCII.GetString(rx),
+                ReceivedText = Encoding.UTF8.GetString(rx),
                 TransmittedBits = tx.Length * 8,
                 RawBitErrors = rawErr,
                 CorrectedBitErrors = fecErr,

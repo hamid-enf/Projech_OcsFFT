@@ -168,7 +168,13 @@ namespace Enf.OcsFFT.Core.Rf
         public static BitByBit5gAndSsfmAe2Result RunBitByBit5gOfdmAndSsfmFiberAe2(string payloadText, double snrDb, double fiberKm)
         {
             string msg = string.IsNullOrWhiteSpace(payloadText) ? "IEEE-5G-OFFLINE" : payloadText;
-            byte[] txBytes = Encoding.ASCII.GetBytes(msg);
+            // RF-50 fix: Encoding.ASCII replaces every non-ASCII character with
+            // '?' -- silently. A Farsi or Greek payload arrived as a row of
+            // question marks while the readout happily said BER = 0, because bit
+            // errors are counted on the BYTES and '?' round-trips perfectly.
+            // UTF-8 carries any payload byte-exactly, and the byte count the
+            // link reports is then the real one.
+            byte[] txBytes = Encoding.UTF8.GetBytes(msg);
             int totalBits = txBytes.Length * 8;
             double snrLin = Math.Pow(10.0, Math.Max(0.0, Math.Min(35.0, snrDb)) / 10.0);
             double noiseStd = 1.0 / Math.Sqrt(2.0 * snrLin);
@@ -221,7 +227,7 @@ namespace Enf.OcsFFT.Core.Rf
 
             res.BitErrorsCount = errors;
             res.MeasuredBer = errors / (double)Math.Max(1, totalBits);
-            res.ReceivedText = Encoding.ASCII.GetString(rxBytes);
+            res.ReceivedText = Encoding.UTF8.GetString(rxBytes);
 
             // ITU-T G.652 SMF-28 Optical SSFM attenuation & pulse broadening
             double lenKm = Math.Max(5.0, Math.Min(150.0, fiberKm));
@@ -232,9 +238,16 @@ namespace Enf.OcsFFT.Core.Rf
                 res.SolitonPeakPowerMw[i] = 4.0 * Math.Pow(10.0, -0.20 * z / 10.0);
             }
 
+            // RF-50 fix (second half): the summary must not claim success for a
+            // payload it corrupted. If the bytes did not survive, that is stated
+            // by name next to the BER, because a BER of 0 on damaged text is the
+            // one reading a reader would trust.
+            bool textIntact = string.Equals(msg, res.ReceivedText, StringComparison.Ordinal)
+                && errors == 0;
             res.Summary = string.Format(CultureInfo.InvariantCulture,
-                "[AE2 End-to-End QPSK & ITU-T G.652 SSFM] Tx=\"{0}\" -> Rx=\"{1}\" | BER={2:E2} ({3}/{4} bits) @ SNR={5:F1}dB.",
-                msg, res.ReceivedText, res.MeasuredBer, errors, totalBits, snrDb);
+                "[AE2 End-to-End QPSK & ITU-T G.652 SSFM] Tx=\"{0}\" -> Rx=\"{1}\" | BER={2:E2} ({3}/{4} bits) @ SNR={5:F1}dB | UTF-8 {6}.",
+                msg, res.ReceivedText, res.MeasuredBer, errors, totalBits, snrDb,
+                textIntact ? "round-trip intact" : "ROUND-TRIP DAMAGED");
             return res;
         }
 

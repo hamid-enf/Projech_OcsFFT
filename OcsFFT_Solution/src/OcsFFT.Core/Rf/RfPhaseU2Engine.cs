@@ -136,7 +136,8 @@ namespace Enf.OcsFFT.Core.Rf
             string payloadText, double snrDb = 16.0)
         {
             string msg = string.IsNullOrEmpty(payloadText) ? "IEEE-802.11-OcsFFT-OK" : payloadText;
-            byte[] bytes = Encoding.ASCII.GetBytes(msg);
+            // RF-50 fix: ASCII encoding maps every non-ASCII character to '?' silently, so a Farsi or Greek payload arrived as question marks while the readout still claimed a clean bit error count. UTF-8 is byte-exact.
+            byte[] bytes = Encoding.UTF8.GetBytes(msg);
             // RF-13 fix: real Hamming(7,4) — 2 codewords (14 bits) per byte, packed into 4 QAM symbols (16 bits, 2 padding bits)
             int nSym = bytes.Length * 4;
             var cI = new double[nSym];
@@ -203,7 +204,7 @@ namespace Enf.OcsFFT.Core.Rf
                 rxBytes[b] = (byte)((decHi << 4) | decLo);
             }
 
-            string recovered = Encoding.ASCII.GetString(rxBytes);
+            string recovered = Encoding.UTF8.GetString(rxBytes);
             double evmPct = 100.0 * Math.Sqrt(errSq / Math.Max(1e-9, refSq));
             double ber = totalBitErr / (double)Math.Max(1, bytes.Length * 8);
 

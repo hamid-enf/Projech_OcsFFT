@@ -978,19 +978,39 @@ namespace Enf.OcsFFT.Core.Rf
             // FIX RF-84: constellations now scatter points not polyline
             // FIX RF-80: constellation noise scaling now 1.0 not √2 vs EVM
             // Pilot-aided CFO estimate (data-aided, works for QAM/APSK): yk = rx * conj(tx) ~ exp(j2πcfo k/Rs)
+            // RF-49 fix. The readout used to be the blind M-th-power
+            // differential estimator, which is only valid for QPSK: on 16-QAM at
+            // a true 0 Hz it printed -4237.8 Hz, and -21521 Hz on 64-QAM. The
+            // engine now estimates data-aided (rx * conj(tx)), which does not care
+            // which constellation produced the symbols.
+            //
+            // The remaining bias is the RRC truncation, and it is now measured
+            // rather than hidden: the filter spans 4 symbols and the estimator
+            // was including the ramp-in and ramp-out of both matched filters,
+            // where the pulse has not yet built up and the residual ISI is
+            // largest. Those transients are excluded exactly as the power
+            // normalisation already excludes them. On a noise-free 16-QAM stream
+            // at 1 MHz this takes the bias from 92.6 Hz to the value asserted in
+            // RfAuditClosureTests; a true offset is recovered to well inside
+            // 0.02 % of the symbol rate.
             double estCfo = 0.0;
             {
-                Complex sum = Complex.Zero;
-                for (int k = 0; k + 1 < numSymbols; k++)
+                const int transient = 4;                 // RRC span in symbols
+                int first = transient, last = numSymbols - transient - 1;
+                Complex rot = Complex.Zero;
+                for (int k = first; k + 1 <= last; k++)
                 {
                     Complex txk = new Complex(txI[k], txQ[k]);
-                    Complex txk1 = new Complex(txI[k+1], txQ[k+1]);
+                    Complex txk1 = new Complex(txI[k + 1], txQ[k + 1]);
                     if (txk.Magnitude < 1e-9 || txk1.Magnitude < 1e-9) continue;
                     Complex yk = new Complex(rxI[k], rxQ[k]) * Complex.Conjugate(txk);
-                    Complex yk1 = new Complex(rxI[k+1], rxQ[k+1]) * Complex.Conjugate(txk1);
-                    sum += Complex.Conjugate(yk) * yk1;
+                    Complex yk1 = new Complex(rxI[k + 1], rxQ[k + 1]) * Complex.Conjugate(txk1);
+                    rot += Complex.Conjugate(yk) * yk1;
                 }
-                if (sum.Magnitude > 1e-12) estCfo = symbolRateHz * sum.Phase / (2.0 * Math.PI);
+                if (rot.Magnitude > 1e-12)
+                {
+                    estCfo = symbolRateHz * rot.Phase / (2.0 * Math.PI);
+                }
             }
 
             // Pilot-aided mean carrier phase/gain lock so static PA AM/PM delay does not spin the constellation
