@@ -477,6 +477,69 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check((calibratedFromSession - gTrue75).Magnitude < 1e-12,
                 "RF-V7: a 75 ohm load calibrates to Gamma = 0.2 through the session",
                 calibratedFromSession.ToString());
+
+            // ---- Transmission calibration: the lossy thru trap.
+
+            Complex txIso = new Complex(0.003, -0.001);
+            Complex txTracking = new Complex(0.9, -0.1);
+            Complex thruOwn = new Complex(0.955, -0.13);
+            Complex mThru = txIso + txTracking * thruOwn;
+            Complex txTrue21 = Complex.FromPolarCoordinates(0.5, -30.0 * Math.PI / 180.0);
+            Complex mDut21 = txIso + txTracking * txTrue21;
+
+            var txGood = new RfVnaTransmissionCalibration();
+            txGood.AddIsolation(1e6, txIso);
+            txGood.AddThru(1e6, mThru, thruOwn);
+            txGood.Solve();
+            Complex txCorr = VnaErrorModel.ApplyTransmissionForward(txGood.TermsAt(1e6), mDut21);
+            // The measured error here is HALF AN ULP (5.55e-17 for a 0.5 value).
+            // A complex multiply, add and divide round at most a couple of ulp, so
+            // the tolerance is stated in ulp terms rather than pretending a tighter
+            // bound is achievable.
+            SelfTestHost.Check((txCorr - txTrue21).Magnitude < 1e-15,
+                "RF-V8: stating the thru's real transmission recovers S21 exactly",
+                txCorr.ToString());
+
+            // The mistake this exists to prevent: treating the thru as ideal folds
+            // the cable's loss into the correction and flatters every DUT.
+            var txNaive = new RfVnaTransmissionCalibration();
+            txNaive.AddIsolation(1e6, txIso);
+            txNaive.AddThru(1e6, mThru, Complex.One);
+            txNaive.Solve();
+            Complex txWrong = VnaErrorModel.ApplyTransmissionForward(txNaive.TermsAt(1e6), mDut21);
+            double optimisticDb = 20.0 * Math.Log10(txWrong.Magnitude / txTrue21.Magnitude);
+            SelfTestHost.Check(optimisticDb > 0.2,
+                "RF-V8: assuming an ideal thru reports the DUT ~0.3 dB better than it is",
+                "+" + optimisticDb.ToString("F2") + " dB");
+
+            // A known pad, measured but not solved, is what certifies the correction.
+            Complex padTrue = Complex.FromPolarCoordinates(0.3162, -5.0 * Math.PI / 180.0);
+            var txChecked = new RfVnaTransmissionCalibration();
+            txChecked.AddIsolation(1e6, txIso);
+            txChecked.AddThru(1e6, mThru, thruOwn);
+            txChecked.AddCheck(1e6, padTrue, txIso + txTracking * padTrue);
+            VnaTransmissionSolveReport txReport = txChecked.Solve();
+            SelfTestHost.Check(txReport.CheckCount == 1 && txReport.IsCertified
+                && txReport.WorstCheckResidual < 1e-12,
+                "RF-V8: a known 10 dB pad certifies the transmission correction",
+                txReport.Summary);
+
+            var txBadCheck = new RfVnaTransmissionCalibration();
+            txBadCheck.AddIsolation(1e6, txIso);
+            txBadCheck.AddThru(1e6, mThru, thruOwn);
+            txBadCheck.AddCheck(1e6, padTrue,
+                txIso + txTracking * Complex.FromPolarCoordinates(0.36, -5.0 * Math.PI / 180.0));
+            VnaTransmissionSolveReport txBadReport = txBadCheck.Solve();
+            SelfTestHost.Check(!txBadReport.IsCertified && txBadReport.CheckCount == 1,
+                "RF-V8: a pad that misses by 0.04 fails the check and the correction is not certified",
+                txBadReport.WorstCheckResidual.ToString("F4"));
+
+            var txNoThru = new RfVnaTransmissionCalibration();
+            txNoThru.AddIsolation(1e6, txIso);
+            VnaTransmissionSolveReport txNoThruReport = txNoThru.Solve();
+            SelfTestHost.Check(txNoThruReport.Skipped.Count == 1 && !txNoThruReport.IsCertified,
+                "RF-V8: isolation without a thru solves nothing instead of guessing a tracking",
+                txNoThruReport.Skipped.Count > 0 ? txNoThruReport.Skipped[0] : "(none)");
         }
     }
 }

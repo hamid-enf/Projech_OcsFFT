@@ -459,6 +459,201 @@ namespace Enf.OcsFFT.Core.Rf
         }
     }
 
+    /// <summary>
+    /// The transmission calibration: isolation and thru, plus the check that
+    /// makes it meaningful.
+    ///
+    /// WHAT A THRU MEASURES. If you connect a thru and the VNA reads 0.97 at
+    /// -8 degrees, that is not "the VNA's tracking is 0.97 at -8". It is the
+    /// tracking TIMES the thru's own transmission, and the thru is a piece of
+    /// coax with loss and a length. Treating the thru as ideal folds its loss
+    /// into the correction and makes every DUT look better than it is — the
+    /// classic way a lossy test cable "improves" an insertion loss spec.
+    ///
+    /// So the caller states the thru's transmission, and the session keeps it.
+    /// The default of 1 is offered and named as an assumption.
+    ///
+    /// THE CHECK. An attenuation standard (a known pad) or a second thru of
+    /// known loss, measured but NOT used in the solve, is what proves the
+    /// transmission correction. Same principle as the reflection check: a fit
+    /// to its own data cannot fail.
+    /// </summary>
+    public sealed class RfVnaTransmissionCalibration
+    {
+        private readonly List<double> _freqs = new List<double>();
+        private readonly List<Complex> _iso = new List<Complex>();
+        private readonly List<Complex> _thru = new List<Complex>();
+        private readonly List<Complex> _thruTrue = new List<Complex>();
+        private readonly List<double> _checkFreq = new List<double>();
+        private readonly List<Complex> _checkTrue = new List<Complex>();
+        private readonly List<Complex> _checkMeasured = new List<Complex>();
+        private List<VnaTwoPortErrorTerms> _terms = new List<VnaTwoPortErrorTerms>();
+        private bool _solved;
+
+        /// <summary>Residual above which the attenuation check fails.</summary>
+        public double AcceptableResidual = 0.02;
+
+        public bool IsSolved { get { return _solved; } }
+        public int PointCount { get { return _freqs.Count; } }
+        public int CheckCount { get { return _checkFreq.Count; } }
+
+        /// <summary>Record the isolation measurement (ports terminated).</summary>
+        public void AddIsolation(double freqHz, Complex measured21)
+        {
+            // Kept in step with the thru list: an isolation with no thru at the
+            // same frequency cannot form a tracking term.
+            int i = IndexOf(freqHz);
+            if (i < 0)
+            {
+                _freqs.Add(freqHz);
+                _iso.Add(measured21);
+                _thru.Add(Complex.Zero);
+                _thruTrue.Add(Complex.One);
+            }
+            else _iso[i] = measured21;
+            _solved = false;
+        }
+
+        /// <summary>Record the thru measurement, and what that thru really is.</summary>
+        public void AddThru(double freqHz, Complex measured21, Complex thruTrueTransmission)
+        {
+            int i = IndexOf(freqHz);
+            if (i < 0)
+            {
+                _freqs.Add(freqHz);
+                _iso.Add(Complex.Zero);
+                _thru.Add(measured21);
+                _thruTrue.Add(thruTrueTransmission);
+            }
+            else
+            {
+                _thru[i] = measured21;
+                _thruTrue[i] = thruTrueTransmission;
+            }
+            _solved = false;
+        }
+
+        /// <summary>Record a known attenuator or thru measured but not used in the solve.</summary>
+        public void AddCheck(double freqHz, Complex trueTransmission, Complex measured21)
+        {
+            _checkFreq.Add(freqHz);
+            _checkTrue.Add(trueTransmission);
+            _checkMeasured.Add(measured21);
+        }
+
+        public void Reset()
+        {
+            _freqs.Clear(); _iso.Clear(); _thru.Clear(); _thruTrue.Clear();
+            _checkFreq.Clear(); _checkTrue.Clear(); _checkMeasured.Clear();
+            _terms = new List<VnaTwoPortErrorTerms>();
+            _solved = false;
+        }
+
+        /// <summary>Solve tracking at every frequency that has both isolation and thru.</summary>
+        public VnaTransmissionSolveReport Solve()
+        {
+            var report = new VnaTransmissionSolveReport();
+            _terms = new List<VnaTwoPortErrorTerms>();
+            for (int i = 0; i < _freqs.Count; i++)
+            {
+                if (_thru[i] == Complex.Zero)
+                {
+                    report.Skipped.Add(FormatHz(_freqs[i]) + " Hz: no thru was measured");
+                    continue;
+                }
+                if (_thruTrue[i].Magnitude < 1e-12)
+                {
+                    report.Skipped.Add(FormatHz(_freqs[i]) + " Hz: the stated thru transmission is zero");
+                    continue;
+                }
+                _terms.Add(VnaErrorModel.SolveTransmission(_thru[i], _thru[i],
+                    VnaStandard.Thru("thru", _thruTrue[i]), _iso[i], _iso[i]));
+            }
+            _solved = _terms.Count == 0;
+
+            // Check points: the model has no freedom here.
+            double worst = 0.0;
+            int checks = 0;
+            for (int i = 0; i < _checkFreq.Count; i++)
+            {
+                VnaTwoPortErrorTerms t = TermsAt(_checkFreq[i]);
+                if (t == null)
+                {
+                    report.Skipped.Add(FormatHz(_checkFreq[i]) + " Hz: check standard has no cal point");
+                    continue;
+                }
+                Complex corrected = VnaErrorModel.ApplyTransmissionForward(t, _checkMeasured[i]);
+                double err = (corrected - _checkTrue[i]).Magnitude;
+                if (err > worst) worst = err;
+                checks++;
+                report.CheckPoints.Add(string.Format(CultureInfo.InvariantCulture,
+                    "{0:G6} Hz: known {1:G4} -> corrected {2:G4}, miss {3:G3}{4}",
+                    _checkFreq[i], _checkTrue[i], corrected, err,
+                    err > AcceptableResidual ? "  [FAILED]" : ""));
+            }
+            report.WorstCheckResidual = worst;
+            report.CheckCount = checks;
+            report.IsCertified = checks > 0 && worst <= AcceptableResidual;
+            report.Summary = string.Format(CultureInfo.InvariantCulture,
+                "{0} frequency point(s) calibrated; {1} check point(s), worst miss {2:G3} (limit {3:G3}). {4}",
+                _terms.Count, checks, worst, AcceptableResidual,
+                checks == 0
+                    ? "NO ATTENUATION CHECK was measured, so the transmission correction is "
+                      + "believed only as far as the thru's stated transmission is believed. "
+                      + "Measure a known pad to certify it."
+                    : report.IsCertified
+                        ? "The correction predicts attenuation it never saw."
+                        : "The correction FAILED its attenuation check — do not quote the corrected S21 as certified.");
+            return report;
+        }
+
+        /// <summary>Correct a measured S21 at, or near, a calibrated frequency.</summary>
+        public VnaTwoPortErrorTerms TermsAt(double freqHz)
+        {
+            if (_terms.Count == 0) return null;
+            // _terms follows _freqs order but only for solved points; rebuild by
+            // looking up the nearest solved frequency.
+            VnaTwoPortErrorTerms best = null;
+            double bestD = double.MaxValue;
+            int k = 0;
+            for (int i = 0; i < _freqs.Count; i++)
+            {
+                if (_thru[i] == Complex.Zero || _thruTrue[i].Magnitude < 1e-12) continue;
+                if (k >= _terms.Count) break;
+                double d = Math.Abs(_freqs[i] - freqHz);
+                if (d < bestD) { bestD = d; best = _terms[k]; }
+                k++;
+            }
+            return best;
+        }
+
+        private int IndexOf(double freqHz)
+        {
+            for (int i = 0; i < _freqs.Count; i++)
+            {
+                double scale = Math.Max(Math.Abs(_freqs[i]), Math.Abs(freqHz));
+                if (scale <= 0.0 || Math.Abs(_freqs[i] - freqHz) <= 1e-9 * scale) return i;
+            }
+            return -1;
+        }
+
+        private static string FormatHz(double hz)
+        {
+            return hz.ToString("G6", CultureInfo.InvariantCulture);
+        }
+    }
+
+    /// <summary>What a transmission solve produced.</summary>
+    public sealed class VnaTransmissionSolveReport
+    {
+        public List<string> Skipped = new List<string>();
+        public List<string> CheckPoints = new List<string>();
+        public double WorstCheckResidual;
+        public int CheckCount;
+        public bool IsCertified;
+        public string Summary = "";
+    }
+
     /// <summary>What a solve produced, including what it could not do.</summary>
     public sealed class VnaSolveReport
     {

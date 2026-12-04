@@ -239,6 +239,167 @@ namespace Enf.OcsFFT.App.Services
             }
         }
 
+        /// <summary>
+        /// Capture the INSERTION path: the DAC drives the DUT input, CH1 reads the
+        /// drive and CH2 reads the DUT output. The engine returns S21_raw = CH2/CH1,
+        /// which is the insertion transfer; an isolation+thru calibration turns it
+        /// into a corrected S21.
+        ///
+        /// WHAT THIS PATH CAN AND CANNOT SAY. It gives |S21| and its phase exactly
+        /// as measured, which is a real transmission measurement. It does NOT give
+        /// S11 or S22 — those need a coupler — and it does not give the DUT's
+        /// match, so a 2-port Touchstone written from this run will have S11 = 0
+        /// only if the caller writes it as zero. This method therefore returns the
+        /// S21 points alone and the caller is responsible for stating in the file
+        /// that S11/S22 were not measured.
+        /// </summary>
+        public static VnaBoardRunResult RunTransmissionSweep(
+            VnaSweepPlan plan,
+            double portImpedanceOhms,
+            double amplitudePeakVolts,
+            Action<int, int, double> onProgress)
+        {
+            if (plan == null) throw new ArgumentNullException("plan");
+            if (!(amplitudePeakVolts >= 0.05 && amplitudePeakVolts <= 1.50))
+                amplitudePeakVolts = 0.80;
+
+            EnfDevice board = ResolveBoard();
+            if (board.State == DeviceState.Streaming)
+                throw new InvalidOperationException(
+                    "The ADC stream is in use. Pause the oscilloscope (or any other stream) first: "
+                    + "the sweep needs both channels locked to one trigger.");
+
+            CalTable cal = BoardSession.ActiveCalibration;
+            double vref = cal.EffectiveVrefVolts > 0.5 ? cal.EffectiveVrefVolts : 3.3;
+            bool prevIndependent = board.IndependentAdcTimers;
+            PlanarLiveSession session = null;
+            PlanarChannelStreamSource tap1 = null, tap2 = null;
+            bool startedStream = false, startedDac = false;
+            var captures = new List<VnaRawCapture>();
+            int taken = 0;
+
+            try
+            {
+                board.IndependentAdcTimers = false;
+                double runRate = 0.0;
+                for (int i = 0; i < plan.Points.Count; i++)
+                    if (plan.Points[i].IsMeasurable) { runRate = plan.Points[i].SampleRateHz; break; }
+                if (runRate <= 0.0)
+                    throw new InvalidOperationException("No planned point is measurable on this device: " + plan.Summary);
+
+                var req = new AcquisitionRequest
+                {
+                    SampleRateHz = runRate,
+                    ResolutionBits = 16,
+                    SampleTimeCyclesX10 = 85
+                };
+                req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                req.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
+                board.Configure(req, EnfProtocol.TmRaw, 1);
+                double actualFs = board.EffectiveSampleRateHz > 0.0 ? board.EffectiveSampleRateHz : runRate;
+
+                session = new PlanarLiveSession(board, SampleCodeFormat.Int16, new int[] { 0, 1 },
+                    262144L, null, new string[] { "CH1", "CH2" }, true);
+                tap1 = new PlanarChannelStreamSource(session, board, 0, "CH1", actualFs);
+                tap2 = new PlanarChannelStreamSource(session, board, 1, "CH2", actualFs);
+                board.Start();
+                startedStream = true;
+
+                var scratch = new double[16384];
+                for (int i = 0; i < plan.Points.Count; i++)
+                {
+                    VnaSweepPoint pt = plan.Points[i];
+                    if (!pt.IsMeasurable) continue;
+                    if (onProgress != null) onProgress(i + 1, plan.Points.Count, pt.FreqHz);
+
+                    double cyclesHere = pt.SamplesPerCapture * pt.FreqHz / actualFs;
+                    if (cyclesHere < 2.0)
+                    {
+                        plan.Refusals.Add(FormatHz(pt.FreqHz) + ": only "
+                            + cyclesHere.ToString("F2", CultureInfo.InvariantCulture)
+                            + " cycles fit in the record at " + FormatHz(actualFs) + " S/s");
+                        continue;
+                    }
+
+                    int tablePoints = ChooseTableLength(240e6, pt.FreqHz);
+                    DacClock.DacClockPlan dacPlan = DacClock.Solve(240e6, pt.FreqHz, tablePoints, 1);
+                    if (dacPlan.Path == "refused")
+                    {
+                        tablePoints = 32;
+                        dacPlan = DacClock.Solve(240e6, pt.FreqHz, tablePoints, 1);
+                    }
+                    if (dacPlan.Path == "refused")
+                    {
+                        plan.Refusals.Add(FormatHz(pt.FreqHz) + ": the DAC clock cannot synthesise this frequency");
+                        continue;
+                    }
+                    double fActual = dacPlan.Fout > 0.0 ? dacPlan.Fout : pt.FreqHz;
+
+                    var targetV = new double[tablePoints];
+                    for (int k = 0; k < tablePoints; k++)
+                        targetV[k] = 1.65 + amplitudePeakVolts * Math.Sin(2.0 * Math.PI * k / tablePoints);
+                    double[] comp = cal.CompensateDacTable(0, targetV);
+                    var codes = new ushort[tablePoints];
+                    for (int k = 0; k < tablePoints; k++)
+                    {
+                        double norm = comp[k] / vref;
+                        if (norm < 0.0) norm = 0.0; else if (norm > 1.0) norm = 1.0;
+                        codes[k] = (ushort)Math.Round(norm * 4095.0);
+                    }
+                    board.SetDacWaveform(0, codes, dacPlan.Psc, dacPlan.Arr, pt.FreqHz);
+                    startedDac = true;
+
+                    int settleMs = Math.Max(18, (int)Math.Ceiling(5000.0 / Math.Max(10.0, fActual)));
+                    if (settleMs > 220) settleMs = 220;
+                    Thread.Sleep(settleMs);
+                    Flush(tap1, tap2, scratch);
+
+                    var repeats = new List<VnaRawCapture>(pt.Averages);
+                    for (int a = 0; a < pt.Averages; a++)
+                    {
+                        int got = WaitFor(tap1, tap2, pt.SamplesPerCapture, actualFs);
+                        if (got < 64)
+                        {
+                            plan.Refusals.Add(FormatHz(pt.FreqHz) + ": timed out waiting for synchronous samples");
+                            break;
+                        }
+                        double[] ch1 = tap1.Generate(got);
+                        double[] ch2 = tap2.Generate(got);
+                        cal.ApplyAdcInPlace("CH1", ch1, vref);
+                        cal.ApplyAdcInPlace("CH2", ch2, vref);
+                        repeats.Add(new VnaRawCapture { FreqHz = fActual, SampleRateHz = actualFs, ChannelA = ch1, ChannelB = ch2 });
+                        taken++;
+                    }
+                    if (repeats.Count == 0) continue;
+                    VnaRawCapture first = repeats[0];
+                    if (repeats.Count > 1) first.Repeats = repeats.GetRange(1, repeats.Count - 1);
+                    captures.Add(first);
+                }
+
+                var result = RfVnaMeasurement.Assembly(null, 0.0, captures, portImpedanceOhms, Frequencies(plan));
+                return new VnaBoardRunResult
+                {
+                    Measurement = result,
+                    Plan = plan,
+                    ActualSampleRateHz = actualFs,
+                    WasCalibrated = cal.IsCalibrated,
+                    CapturesTaken = taken,
+                    Notes = string.Format(CultureInfo.InvariantCulture,
+                        "{0} transmission point(s) from {1} capture(s) at {2:G6} S/s. S21 is measured; "
+                        + "S11 and S22 are NOT measurable on this path (no coupler), so a 2-port file "
+                        + "written from this run carries no port match.",
+                        captures.Count, taken, actualFs)
+                };
+            }
+            finally
+            {
+                if (startedStream) { try { board.Stop(); } catch (Exception) { } }
+                if (session != null) { try { session.Dispose(); } catch (Exception) { } }
+                if (startedDac) { try { board.SetDacStop(0); } catch (Exception) { } }
+                try { board.IndependentAdcTimers = prevIndependent; } catch (Exception) { }
+            }
+        }
+
         private static int ChooseTableLength(double timclkHz, double freqHz)
         {
             // Aim for ~64 points per cycle at the DAC clock, clipped to the board's
