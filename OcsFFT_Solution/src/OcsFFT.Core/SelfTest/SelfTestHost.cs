@@ -370,6 +370,7 @@ namespace Enf.OcsFFT.Core
             RunCase("RF Aref High-F Guards (Aref isolated, <1s)", RfArefHighFreqTests.Run);
             RunCase("RF audit numerical regressions", RfAuditRegressionTests.Run);
             RunCase("RF Touchstone/TDR/zero-IF audit regressions", RfTouchstoneAuditTests.Run);
+            RunCase("RF measurement record / GUM uncertainty", RfUncertaintyTests.Run);
             Area("Automation");
             RunCase("Automation/SCPI engine (E2.4)", ScpiTests.Run);
             RunCase("Pass/fail engine (E3.1)", PassFailTests.Run);
