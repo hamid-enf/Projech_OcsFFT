@@ -131,6 +131,123 @@ namespace Enf.OcsFFT.Core
                 "RF-T4: zero-IF image rejection is 0 dB; 100 MHz offset gives 49.5 dB",
                 "zeroIF=" + zeroIf.ImageRejectionDb.ToString("F2", CultureInfo.InvariantCulture)
                 + " offset=" + offset.ImageRejectionDb.ToString("F2", CultureInfo.InvariantCulture));
+
+            CheckWriterRoundTrip();
         }
-    }
+
+        /// <summary>
+        /// The writer must round-trip every dialect it advertises: 3 data formats x
+        /// 4 frequency units x 3 versions, plus port counts 1, 2 and 4. A file we
+        /// cannot read back is a file we should never have written.
+        /// </summary>
+        private static void CheckWriterRoundTrip()
+        {
+            var set = new SParameterSet
+            {
+                Ports = 2,
+                RefZ = new[] { 50.0 },
+                FreqHz = new[] { 1e6, 2.45e9, 6e9 },
+                S = new Complex[3, 2, 2]
+            };
+            for (int i = 0; i < 3; i++)
+            {
+                set.S[i, 0, 0] = new Complex(0.12, -0.35);
+                set.S[i, 1, 0] = new Complex(0.85, 0.22);
+                set.S[i, 0, 1] = new Complex(0.85, 0.22);
+                set.S[i, 1, 1] = new Complex(-0.44, 0.07);
+            }
+
+            int combos = 0, bad = 0;
+            string firstBad = "";
+            Array formats = Enum.GetValues(typeof(TouchstoneParser.TouchstoneDataFormat));
+            Array units = Enum.GetValues(typeof(TouchstoneParser.TouchstoneFreqUnit));
+            Array versions = Enum.GetValues(typeof(TouchstoneParser.TouchstoneVersion));
+            foreach (TouchstoneParser.TouchstoneDataFormat fmt in formats)
+                foreach (TouchstoneParser.TouchstoneFreqUnit unit in units)
+                    foreach (TouchstoneParser.TouchstoneVersion ver in versions)
+                    {
+                        combos++;
+                        var opt = new TouchstoneParser.TouchstoneFileOptions
+                        { Version = ver, FreqUnit = unit, Format = fmt };
+                        string label = ver + "/" + unit + "/" + fmt;
+                        try
+                        {
+                            string text = TouchstoneParser.Write(set, opt);
+                            int? hint = ver == TouchstoneParser.TouchstoneVersion.V2_0 ? (int?)2 : null;
+                            SParameterSet back = TouchstoneParser.Parse(text, hint);
+                            bool ok = back.Ports == 2 && back.FreqHz.Length == 3;
+                            for (int i = 0; i < 3 && ok; i++)
+                            {
+                                ok = Math.Abs(back.FreqHz[i] - set.FreqHz[i]) <= Math.Max(1e-6, set.FreqHz[i] * 1e-9);
+                                for (int r = 0; r < 2 && ok; r++)
+                                    for (int c = 0; c < 2 && ok; c++)
+                                        ok = (back.S[i, r, c] - set.S[i, r, c]).Magnitude <= 1e-8;
+                            }
+                            if (!ok) { bad++; if (firstBad.Length == 0) firstBad = label + " values"; }
+                        }
+                        catch (Exception ex)
+                        {
+                            bad++;
+                            if (firstBad.Length == 0) firstBad = label + " " + ex.GetType().Name;
+                        }
+                    }
+            SelfTestHost.Check(bad == 0,
+                "RF-T5: every writer dialect round-trips (3 formats x 4 units x 3 versions)",
+                bad + " of " + combos + " failed; first: " + firstBad);
+
+            // 1.x must not emit the 2.0-only keyword block: legacy readers reject it.
+            string v11 = TouchstoneParser.Write(set, new TouchstoneParser.TouchstoneFileOptions
+            {
+                Version = TouchstoneParser.TouchstoneVersion.V1_1,
+                FreqUnit = TouchstoneParser.TouchstoneFreqUnit.MHZ,
+                Format = TouchstoneParser.TouchstoneDataFormat.MA
+            });
+            SelfTestHost.Check(!v11.Contains("[Version]") && !v11.Contains("[Number of Ports]")
+                && !v11.Contains("[End]") && v11.Contains("[Two-Port Data Order]"),
+                "RF-T5: Touchstone 1.1 omits the 2.0-only keywords",
+                v11.Split('\n')[0]);
+
+            // Port counts other than 2.
+            var p1 = new SParameterSet
+            {
+                Ports = 1, RefZ = new[] { 75.0 }, FreqHz = new[] { 1e3 },
+                S = new Complex[1, 1, 1]
+            };
+            p1.S[0, 0, 0] = new Complex(0.3, -0.4);
+            SParameterSet b1 = TouchstoneParser.Parse(
+                TouchstoneParser.Write(p1, new TouchstoneParser.TouchstoneFileOptions
+                { Format = TouchstoneParser.TouchstoneDataFormat.MA, FreqUnit = TouchstoneParser.TouchstoneFreqUnit.KHZ }), 1);
+            SelfTestHost.Check(b1.Ports == 1 && Math.Abs(b1.RefZ[0] - 75.0) < 1e-9
+                && (b1.S[0, 0, 0] - p1.S[0, 0, 0]).Magnitude < 1e-9,
+                "RF-T5: 1-port 75-ohm file keeps its reference impedance");
+
+            var p4 = new SParameterSet
+            {
+                Ports = 4, RefZ = new[] { 50.0 }, FreqHz = new[] { 1e9 },
+                S = new Complex[1, 4, 4]
+            };
+            for (int r = 0; r < 4; r++)
+                for (int c = 0; c < 4; c++)
+                    p4.S[0, r, c] = new Complex(0.01 * (r + 1), 0.01 * (c + 1));
+            SParameterSet b4 = TouchstoneParser.Parse(
+                TouchstoneParser.Write(p4, new TouchstoneParser.TouchstoneFileOptions
+                { Format = TouchstoneParser.TouchstoneDataFormat.DB }), 4);
+            SelfTestHost.Check(b4.Ports == 4 && (b4.S[0, 3, 2] - p4.S[0, 3, 2]).Magnitude < 1e-9,
+                "RF-T5: 4-port DB file keeps every term");
+
+            // No software frequency ceiling: a set outside any instrument's range must
+            // survive the writer untouched. Range limits belong to the acquisition layer.
+            var wide = new SParameterSet
+            {
+                Ports = 1, RefZ = new[] { 50.0 }, FreqHz = new[] { 1.0, 3e12 },
+                S = new Complex[2, 1, 1]
+            };
+            wide.S[0, 0, 0] = new Complex(0.5, 0.0);
+            wide.S[1, 0, 0] = new Complex(0.6, 0.0);
+            SParameterSet wb = TouchstoneParser.Parse(TouchstoneParser.Write(wide), 1);
+            SelfTestHost.Check(Math.Abs(wb.FreqHz[0] - 1.0) < 1e-9 && Math.Abs(wb.FreqHz[1] - 3e12) < 1.0,
+                "RF-T5: the writer imposes no frequency ceiling (1 Hz .. 3 THz kept)",
+                wb.FreqHz[0] + " .. " + wb.FreqHz[1]);
+        }
+}
 }

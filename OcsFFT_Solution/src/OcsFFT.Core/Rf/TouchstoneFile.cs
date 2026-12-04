@@ -417,8 +417,90 @@ namespace Enf.OcsFFT.Core.Rf
             };
         }
 
+        /// <summary>Enums for the writer's format choices, named to match the Touchstone
+        /// option tokens so a saved file never needs a comment to explain itself.</summary>
+        public enum TouchstoneDataFormat { RI, MA, DB }
+        public enum TouchstoneFreqUnit { HZ, KHZ, MHZ, GHZ }
+        public enum TouchstoneVersion { V1_0, V1_1, V2_0 }
+
+        /// <summary>
+        /// Format choices for <see cref="Write(SParameterSet, TouchstoneFileOptions)"/>.
+        /// There is deliberately NO frequency bound here: the writer emits whatever
+        /// frequencies the set carries. Range limits belong to the acquisition layer
+        /// (a board says what it can measure); the file format does not.
+        /// </summary>
+        public sealed class TouchstoneFileOptions
+        {
+            public TouchstoneVersion Version = TouchstoneVersion.V2_0;
+            public TouchstoneFreqUnit FreqUnit = TouchstoneFreqUnit.GHZ;
+            public TouchstoneDataFormat Format = TouchstoneDataFormat.MA;
+            /// <summary>Touchstone 2.0 only: write [Number of Ports]/[Number of
+            /// Frequencies]/[Reference]. v1.x readers reject those keywords, so the
+            /// writer omits them for 1.x and relies on the file extension instead.</summary>
+            public bool WriteV2Keywords = true;
+            /// <summary>v1.1/2.0 two-port data order; ignored for other port counts.</summary>
+            public bool EmitTwelveTwentyOne = true;
+            /// <summary>Precision for S values. 17 round-trips a double exactly;
+            /// 8-9 is what real VNA files carry and keeps files small.</summary>
+            public int SignificantDigits = 9;
+            /// <summary>Real VNA compatibility: true = CRLF line endings (IEEE 370
+            /// files are traditionally CRLF; some Windows tools are strict).</summary>
+            public bool CrlfLineEndings = true;
+            /// <summary>Emit [End] (v2.0). Some older tools stop at end-of-file.</summary>
+            public bool WriteEndMarker = true;
+
+            public static TouchstoneFileOptions ForVnaInterchange()
+            {
+                return new TouchstoneFileOptions
+                {
+                    Version = TouchstoneVersion.V2_0,
+                    FreqUnit = TouchstoneFreqUnit.GHZ,
+                    Format = TouchstoneDataFormat.MA
+                };
+            }
+
+            public static TouchstoneFileOptions ForLegacyReader()
+            {
+                return new TouchstoneFileOptions
+                {
+                    Version = TouchstoneVersion.V1_1,
+                    FreqUnit = TouchstoneFreqUnit.MHZ,
+                    Format = TouchstoneDataFormat.MA
+                };
+            }
+
+            /// <summary>The option line this set of choices produces, e.g.
+            /// "# GHZ S MA R 50". Exposed so a test can assert the exact header.</summary>
+            public string BuildOptionLine(SParameterSet set)
+            {
+                double z0 = (set != null && set.RefZ != null && set.RefZ.Length > 0) ? set.RefZ[0] : 50.0;
+                return "# " + FreqUnit + " S " + Format + " R " + z0.ToString("G17", CultureInfo.InvariantCulture);
+            }
+        }
+
+        /// <summary>
+        /// Compatibility entry point: the historical output shape (Touchstone 2.0, HZ, RI)
+        /// so existing callers and their tests keep byte-identical files.
+        /// </summary>
         public static string Write(SParameterSet set)
         {
+            return Write(set, new TouchstoneFileOptions
+            {
+                Version = TouchstoneVersion.V2_0,
+                FreqUnit = TouchstoneFreqUnit.HZ,
+                Format = TouchstoneDataFormat.RI,
+                SignificantDigits = 17
+            });
+        }
+
+        /// <summary>
+        /// Writes any 1..64-port set in the chosen Touchstone dialect. Every dialect this
+        /// produces is re-read by <see cref="Parse"/>; the round-trip is asserted in
+        /// RfTouchstoneAuditTests for all three data formats and all four frequency units.
+        /// </summary>
+        public static string Write(SParameterSet set, TouchstoneFileOptions options)
+        {
+            if (options == null) options = new TouchstoneFileOptions();
             if (set == null) throw new ArgumentNullException("set");
             if (set.Ports < 1) throw new ArgumentOutOfRangeException("set", "Ports must be >= 1.");
             int fCount = set.FreqHz != null ? set.FreqHz.Length : 0;
@@ -431,33 +513,54 @@ namespace Enf.OcsFFT.Core.Rf
             }
 
             double z0 = (set.RefZ != null && set.RefZ.Length > 0) ? set.RefZ[0] : 50.0;
-            sb.AppendLine("[Version] 2.0");
-            sb.Append("# HZ S RI R ").AppendLine(z0.ToString("G17", CultureInfo.InvariantCulture));
-            sb.Append("[Number of Ports] ").AppendLine(set.Ports.ToString(CultureInfo.InvariantCulture));
-            if (set.Ports == 2)
-                sb.AppendLine("[Two-Port Data Order] 21_12");
-            sb.Append("[Number of Frequencies] ").AppendLine(fCount.ToString(CultureInfo.InvariantCulture));
-            if (set.RefZ != null && set.RefZ.Length > 0)
+            double freqScale = FreqScaleFor(options.FreqUnit);
+            bool v2 = options.Version == TouchstoneVersion.V2_0;
+            bool v2Keywords = v2 && options.WriteV2Keywords;
+            string num = "G" + Math.Max(1, Math.Min(17, options.SignificantDigits)).ToString(CultureInfo.InvariantCulture);
+
+            if (v2) sb.AppendLine("[Version] 2.0");
+            sb.AppendLine(options.BuildOptionLine(set));
+            if (v2Keywords)
+            {
+                sb.Append("[Number of Ports] ").AppendLine(set.Ports.ToString(CultureInfo.InvariantCulture));
+                if (set.Ports == 2)
+                    sb.Append("[Two-Port Data Order] ").AppendLine(options.EmitTwelveTwentyOne ? "21_12" : "12_21");
+                sb.Append("[Number of Frequencies] ").AppendLine(fCount.ToString(CultureInfo.InvariantCulture));
+            }
+            else if (set.Ports == 2 && options.Version != TouchstoneVersion.V1_0)
+            {
+                // v1.1 defined the data order without the v2 keyword block.
+                sb.Append("[Two-Port Data Order] ").AppendLine(options.EmitTwelveTwentyOne ? "21_12" : "12_21");
+            }
+            if (v2Keywords && set.RefZ != null && set.RefZ.Length > 0)
             {
                 sb.Append("[Reference]");
                 for (int p = 0; p < set.Ports; p++)
                 {
                     double rz = p < set.RefZ.Length ? set.RefZ[p] : z0;
-                    sb.Append(' ').Append(rz.ToString("G17", CultureInfo.InvariantCulture));
+                    sb.Append(' ').Append(rz.ToString(num, CultureInfo.InvariantCulture));
                 }
                 sb.AppendLine();
             }
-            sb.AppendLine("[Network Data]");
+            if (v2Keywords) sb.AppendLine("[Network Data]");
 
             for (int f = 0; f < fCount; f++)
             {
-                sb.Append(set.FreqHz[f].ToString("G17", CultureInfo.InvariantCulture));
+                sb.Append((set.FreqHz[f] / freqScale).ToString(num, CultureInfo.InvariantCulture));
                 if (set.Ports == 2)
                 {
-                    AppendComplexRi(sb, set.S[f, 0, 0]);
-                    AppendComplexRi(sb, set.S[f, 1, 0]);
-                    AppendComplexRi(sb, set.S[f, 0, 1]);
-                    AppendComplexRi(sb, set.S[f, 1, 1]);
+                    AppendComplex(sb, set.S[f, 0, 0], options.Format, num);
+                    if (options.EmitTwelveTwentyOne)
+                    {
+                        AppendComplex(sb, set.S[f, 1, 0], options.Format, num);
+                        AppendComplex(sb, set.S[f, 0, 1], options.Format, num);
+                    }
+                    else
+                    {
+                        AppendComplex(sb, set.S[f, 0, 1], options.Format, num);
+                        AppendComplex(sb, set.S[f, 1, 0], options.Format, num);
+                    }
+                    AppendComplex(sb, set.S[f, 1, 1], options.Format, num);
                 }
                 else
                 {
@@ -465,13 +568,15 @@ namespace Enf.OcsFFT.Core.Rf
                     {
                         for (int c = 0; c < set.Ports; c++)
                         {
-                            AppendComplexRi(sb, set.S[f, r, c]);
+                            AppendComplex(sb, set.S[f, r, c], options.Format, num);
                         }
                     }
                 }
                 sb.AppendLine();
             }
-            sb.AppendLine("[End]");
+            // [End] is a 2.0 keyword; v1.x files simply stop. Emitting it to a legacy
+            // reader is a compatibility risk with nothing to gain.
+            if (options.WriteEndMarker && v2) sb.AppendLine("[End]");
             return sb.ToString();
         }
 
@@ -659,6 +764,41 @@ namespace Enf.OcsFFT.Core.Rf
         {
             sb.Append(' ').Append(c.Real.ToString("G17", CultureInfo.InvariantCulture));
             sb.Append(' ').Append(c.Imaginary.ToString("G17", CultureInfo.InvariantCulture));
+        }
+
+        /// <summary>Writes one S value as the two numbers the chosen format needs.</summary>
+        private static void AppendComplex(StringBuilder sb, Complex c, TouchstoneDataFormat format, string num)
+        {
+            switch (format)
+            {
+                case TouchstoneDataFormat.MA:
+                    // Touchstone 1.x defines MA as magnitude and ANGLE IN DEGREES.
+                    sb.Append(' ').Append(c.Magnitude.ToString(num, CultureInfo.InvariantCulture));
+                    sb.Append(' ').Append((c.Phase * 180.0 / Math.PI).ToString(num, CultureInfo.InvariantCulture));
+                    break;
+                case TouchstoneDataFormat.DB:
+                    // dB is 20log10|S| with the same degrees, floored so log(0) is finite.
+                    double mag = c.Magnitude;
+                    double db = 20.0 * Math.Log10(Math.Max(mag, 1e-30));
+                    sb.Append(' ').Append(db.ToString(num, CultureInfo.InvariantCulture));
+                    sb.Append(' ').Append((c.Phase * 180.0 / Math.PI).ToString(num, CultureInfo.InvariantCulture));
+                    break;
+                default:
+                    AppendComplexRi(sb, c);
+                    break;
+            }
+        }
+
+        /// <summary>Hz per unit of the chosen frequency token.</summary>
+        private static double FreqScaleFor(TouchstoneFreqUnit unit)
+        {
+            switch (unit)
+            {
+                case TouchstoneFreqUnit.HZ: return 1.0;
+                case TouchstoneFreqUnit.KHZ: return 1e3;
+                case TouchstoneFreqUnit.MHZ: return 1e6;
+                default: return 1e9;
+            }
         }
 
         private static Complex[,] MultiplyComplexMatrix(Complex[,] a, Complex[,] b, int n)

@@ -627,20 +627,57 @@ namespace Enf.OcsFFT.App.Views
                 SParameterSet parsed = TouchstoneParser.Parse(text, SelectedSparamPortHint());
                 if (parsed.Ports != 1 && parsed.Ports != 2)
                     throw new InvalidOperationException("This save dialog supports 1- or 2-port data only.");
+                // One dialog per dialect, so the chosen filter IS the format choice.
+                // The labels name the exact option line the file will carry: a reader
+                // that only understands MA/GHz picks the right file instead of guessing.
                 var dlg = new SaveFileDialog
                 {
-                    Filter = "Touchstone 1-Port (*.s1p)|*.s1p|Touchstone 2-Port (*.s2p)|*.s2p",
-                    FilterIndex = parsed.Ports,
+                    Filter =
+                        "Touchstone 2.0 GHZ S MA (interchange: ADS/AWR/Qucs)|*.s" + parsed.Ports + "p"
+                        + "|Touchstone 2.0 GHZ S DB (dB magnitudes)|*.s" + parsed.Ports + "p"
+                        + "|Touchstone 1.1 MHZ S MA (legacy VNA readers)|*.s" + parsed.Ports + "p"
+                        + "|Touchstone 2.0 HZ S RI (exact, magnitude/phase in radians)|*.s" + parsed.Ports + "p",
+                    FilterIndex = 1,
                     FileName = "rflab_network.s" + parsed.Ports.ToString(CultureInfo.InvariantCulture) + "p"
                 };
                 if (dlg.ShowDialog(this) != true) return;
                 if (TouchstonePortHintFromPath(dlg.FileName) != parsed.Ports)
                     throw new InvalidOperationException("File extension must match the parsed port count (.s1p or .s2p).");
-                // Re-emit through the writer so the saved file always carries an explicit
-                // [Version] 2.0 header and port count; saving the raw textbox could persist
-                // header-less text whose port count is ambiguous.
-                File.WriteAllText(dlg.FileName, TouchstoneParser.Write(parsed), new UTF8Encoding(false));
-                AnnounceRf("Saved Touchstone -> " + IOPath.GetFileName(dlg.FileName));
+
+                TouchstoneParser.TouchstoneFileOptions options;
+                switch (dlg.FilterIndex)
+                {
+                    case 2:
+                        options = new TouchstoneParser.TouchstoneFileOptions
+                        {
+                            Version = TouchstoneParser.TouchstoneVersion.V2_0,
+                            FreqUnit = TouchstoneParser.TouchstoneFreqUnit.GHZ,
+                            Format = TouchstoneParser.TouchstoneDataFormat.DB
+                        };
+                        break;
+                    case 3:
+                        options = TouchstoneParser.TouchstoneFileOptions.ForLegacyReader();
+                        break;
+                    case 4:
+                        options = new TouchstoneParser.TouchstoneFileOptions
+                        {
+                            Version = TouchstoneParser.TouchstoneVersion.V2_0,
+                            FreqUnit = TouchstoneParser.TouchstoneFreqUnit.HZ,
+                            Format = TouchstoneParser.TouchstoneDataFormat.RI,
+                            SignificantDigits = 17
+                        };
+                        break;
+                    default:
+                        options = TouchstoneParser.TouchstoneFileOptions.ForVnaInterchange();
+                        break;
+                }
+                // Re-emit through the writer: the saved file always states its version,
+                // port count and option line, and is re-readable by this same parser.
+                string written = TouchstoneParser.Write(parsed, options);
+                File.WriteAllText(dlg.FileName, written, new UTF8Encoding(false));
+                AnnounceRf("Saved " + IOPath.GetFileName(dlg.FileName) + " as "
+                    + options.BuildOptionLine(parsed) + " ("
+                    + (options.Version == TouchstoneParser.TouchstoneVersion.V2_0 ? "2.0" : "1.1") + ")");
             }
             catch (Exception ex)
             {
