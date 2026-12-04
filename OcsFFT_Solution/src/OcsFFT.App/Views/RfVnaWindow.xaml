@@ -69,6 +69,10 @@
             <Button Content="Measure standard" Click="OnMeasureStandard" Padding="10,5" Margin="0,0,6,0" />
             <Button Content="Solve OSL" Click="OnSolveCal" Padding="10,5" Margin="0,0,6,0" />
             <Button Content="Reset cal" Click="OnResetCal" Padding="8,5" Margin="0,0,6,0" />
+            <Button Content="Save cal…" Click="OnSaveCalProfile" Padding="8,5" Margin="0,0,4,0"
+                    ToolTip="Save the solved error terms so you do not have to measure OPEN/SHORT/LOAD again" />
+            <Button Content="Load cal…" Click="OnLoadCalProfile" Padding="8,5" Margin="0,0,6,0"
+                    ToolTip="Load saved error terms. The window tells you how old they are and whether they were certified." />
             <Separator Width="1" Margin="0,0,6,0" />
             <ComboBox x:Name="TxStepCombo" SelectedIndex="0" Width="132" Margin="0,0,4,0">
                 <ComboBoxItem Content="S21: THRU" />

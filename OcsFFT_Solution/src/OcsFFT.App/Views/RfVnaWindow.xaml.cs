@@ -348,6 +348,84 @@ namespace Enf.OcsFFT.App.Views
             catch (Exception ex) { Append("Solve failed: " + ex.Message); }
         }
 
+        /// <summary>
+        /// Save the solved terms. This exists because an OSL calibration is
+        /// 10-20 minutes of hand work, and a calibration people repeat is a
+        /// calibration people skip.
+        /// </summary>
+        private void OnSaveCalProfile(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (!_cal.IsSolved || _cal.Points.Count == 0)
+                {
+                    Append("Nothing to save: solve OPEN/SHORT/LOAD first.");
+                    return;
+                }
+                var dlg = new SaveFileDialog
+                {
+                    Title = "Save VNA calibration profile",
+                    Filter = "VNA calibration (*.vnacal)|*.vnacal|All files (*.*)|*.*",
+                    FileName = "vna_calibration.vnacal"
+                };
+                if (dlg.ShowDialog(this) != true) return;
+
+                VnaCalibrationProfile profile = VnaCalibrationProfileFile.FromSession(
+                    _cal, "DAC/ADC two-channel board", "", "saved from the RF VNA window",
+                    Parse("Z0", Z0Box.Text, 50.0), Parse("R_ref", RrefBox.Text, 0.0));
+                VnaCalibrationProfileFile.Save(dlg.FileName, profile);
+                Append("Saved " + IOPath.GetFileName(dlg.FileName) + ": " + profile.Describe());
+                if (!profile.HasCheckStandard)
+                    Append("This profile was saved WITHOUT a check standard, so whoever loads it "
+                        + "inherits an uncertified calibration.");
+            }
+            catch (Exception ex) { Append("Save calibration failed: " + ex.Message); }
+        }
+
+        /// <summary>
+        /// Load saved terms. The window prints the profile's age and certification
+        /// before anything is measured with it — a calibration silently going stale
+        /// is how a good bench produces a bad number.
+        /// </summary>
+        private void OnLoadCalProfile(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var dlg = new OpenFileDialog
+                {
+                    Title = "Load VNA calibration profile",
+                    Filter = "VNA calibration (*.vnacal)|*.vnacal|All files (*.*)|*.*"
+                };
+                if (dlg.ShowDialog(this) != true) return;
+                VnaCalibrationProfile profile = VnaCalibrationProfileFile.Load(dlg.FileName);
+                VnaCalibrationProfileFile.LoadInto(profile, _cal);
+                Append("--- loaded calibration: " + IOPath.GetFileName(dlg.FileName) + " ---");
+                Append(profile.Describe());
+                TimeSpan? age = profile.Age;
+                if (age.HasValue && age.Value.TotalDays > 30)
+                    Append("WARNING: this calibration is more than 30 days old. Connector wear and "
+                        + "temperature drift are not visible in the file; re-measure if the number matters.");
+                int flagged = 0;
+                for (int i = 0; i < _cal.Points.Count; i++) if (!_cal.Points[i].IsAcceptable) flagged++;
+                if (flagged > 0)
+                    Append("WARNING: " + flagged + " loaded point(s) failed their plausibility check and are "
+                        + "not usable — see the solve output.");
+                // The profile's own Z0 must match the window's, or every impedance is off.
+                double windowZ0 = Parse("Z0", Z0Box.Text, 50.0);
+                if (Math.Abs(profile.PortImpedanceOhms - windowZ0) > 1e-9)
+                    Append("WARNING: the profile was taken at Z0 = "
+                        + profile.PortImpedanceOhms.ToString("G4", CultureInfo.InvariantCulture)
+                        + " ohm but this window is set to " + windowZ0.ToString("G4", CultureInfo.InvariantCulture)
+                        + " ohm. Set Z0 to match before measuring.");
+                else if (!double.IsNaN(profile.ReferenceResistorOhms))
+                    Append("Note: the profile used R_ref = "
+                        + profile.ReferenceResistorOhms.ToString("G4", CultureInfo.InvariantCulture)
+                        + " ohm; the error terms already contain that, so R_ref only matters for new measurements.");
+                UpdateState();
+            }
+            catch (Exception ex) { Append("Load calibration failed: " + ex.Message); }
+        }
+
         private void OnResetCal(object sender, RoutedEventArgs e)
         {
             _cal = new RfVnaCalibrationSession();

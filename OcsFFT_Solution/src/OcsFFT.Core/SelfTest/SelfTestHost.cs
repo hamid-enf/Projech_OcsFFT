@@ -373,6 +373,7 @@ namespace Enf.OcsFFT.Core
             RunCase("RF measurement record / GUM uncertainty", RfUncertaintyTests.Run);
             RunCase("RF VNA: error models + DAC/ADC measurement engine", RfVnaTests.Run);
             RunCase("RF VNA end to end (captures -> calibration -> file)", RfVnaEndToEndTests.Run);
+            RunCase("RF VNA calibration profile (save/load/integrity)", RfVnaProfileTests.Run);
             Area("Automation");
             RunCase("Automation/SCPI engine (E2.4)", ScpiTests.Run);
             RunCase("Pass/fail engine (E3.1)", PassFailTests.Run);

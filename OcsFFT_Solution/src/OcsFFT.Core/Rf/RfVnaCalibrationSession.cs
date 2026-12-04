@@ -253,6 +253,51 @@ namespace Enf.OcsFFT.Core.Rf
 
         public int CheckStandardCount { get { return _checks.Count; } }
 
+        /// <summary>
+        /// Install terms that came from a saved profile.
+        ///
+        /// These were solved earlier, by this code or by an earlier run of it, so
+        /// there is nothing to re-solve — but they are still checked: a profile
+        /// written by a different build, or one whose numbers no longer make
+        /// physical sense, must not be applied just because it loaded. Each point
+        /// goes through the same plausibility test the solver uses.
+        /// </summary>
+        public void RestorePoints(VnaCalibrationProfile profile)
+        {
+            if (profile == null) throw new ArgumentNullException("profile");
+            _points = new List<VnaCalPoint>();
+            _solved = false;
+            for (int i = 0; i < profile.Points.Count; i++)
+            {
+                VnaProfilePoint sp = profile.Points[i];
+                var terms = new VnaOnePortErrorTerms
+                {
+                    Directivity = sp.Directivity,
+                    SourceMatch = sp.SourceMatch,
+                    Tracking = sp.Tracking
+                };
+                string problem = VnaErrorModel.PlausibilityProblem(terms);
+                var pt = new VnaCalPoint
+                {
+                    FreqHz = sp.FreqHz,
+                    Terms = terms,
+                    Residual = sp.HasCheck ? sp.CheckResidual : double.NaN,
+                    CheckStandardResidual = sp.HasCheck ? sp.CheckResidual : double.NaN,
+                    HasCheckStandard = sp.HasCheck,
+                    PlausibilityProblem = problem,
+                    DirectivityDb = terms.DirectivityDb,
+                    IsAcceptable = problem.Length == 0
+                        && (!sp.HasCheck || double.IsNaN(sp.CheckResidual) || sp.CheckResidual <= AcceptableResidual)
+                };
+                if (!pt.IsAcceptable)
+                    pt.Warning = problem.Length > 0
+                        ? "loaded terms are physically impossible at " + FormatHz(sp.FreqHz) + " Hz: " + problem
+                        : "the loaded profile's check standard missed by " + sp.CheckResidual.ToString("G3", CultureInfo.InvariantCulture);
+                _points.Add(pt);
+            }
+            _solved = _points.Count > 0;
+        }
+
         /// <summary>Forget everything (the user reconnected the standards).</summary>
         public void Reset()
         {
