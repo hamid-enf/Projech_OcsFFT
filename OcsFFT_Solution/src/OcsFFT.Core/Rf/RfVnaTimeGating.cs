@@ -92,6 +92,16 @@ namespace Enf.OcsFFT.Core.Rf
         /// can show it and a reviewer can see it is smooth.</summary>
         public double[] GateWeights = new double[0];
         public double[] TimeSeconds = new double[0];
+        /// <summary>The UNGATED impulse response, in the same order as
+        /// <see cref="TimeSeconds"/>. Exposed because "where is the reflection"
+        /// is the first question anyone asks of a TDR, and answering it from
+        /// the gate weights (as a caller would otherwise have to) is a guess.</summary>
+        public double[] ImpulseMagnitude = new double[0];
+        /// <summary>Delay of the largest impulse sample, in seconds. This is the
+        /// natural centre for a gate, and computing it here keeps every caller
+        /// from writing its own argmax over a circular axis.</summary>
+        public double PeakDelaySeconds;
+        public double PeakMagnitude;
         /// <summary>Energy kept, as a fraction of the total impulse energy.
         /// Two gates that keep 99% each are not measuring different halves of
         /// anything -- this number is how a user knows the gate is doing work.</summary>
@@ -246,6 +256,19 @@ namespace Enf.OcsFFT.Core.Rf
             result.GateWeights = weights;
             result.TimeSeconds = times;
             result.GateTouchesRecordEdge = touchEdge;
+
+            // ---- the ungated impulse response, and where its peak is --------
+            result.ImpulseMagnitude = new double[nFft];
+            double peakMag = -1.0;
+            int peakIndex = 0;
+            for (int i = 0; i < nFft; i++)
+            {
+                double mag = impulse[i].Magnitude;
+                result.ImpulseMagnitude[i] = mag;
+                if (mag > peakMag) { peakMag = mag; peakIndex = i; }
+            }
+            result.PeakMagnitude = peakMag > 0.0 ? peakMag : 0.0;
+            result.PeakDelaySeconds = peakMag > 0.0 ? times[peakIndex] : 0.0;
 
             // ---- apply and transform back -----------------------------------
             double totalEnergy = 0.0, keptEnergy = 0.0;

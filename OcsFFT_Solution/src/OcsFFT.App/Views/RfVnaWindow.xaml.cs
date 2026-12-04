@@ -71,6 +71,18 @@ namespace Enf.OcsFFT.App.Views
         // setup helpers
         // ---------------------------------------------------------------
 
+        /// <summary>
+        /// The sweep's frequency list, from the three boxes the user can set.
+        ///
+        /// <para>R690: this used to build a LINEAR axis inline, which is the
+        /// same assumption the SCPI runner was making -- and on this bench it
+        /// matters even more, because the board's usable span runs from tens of
+        /// kilohertz to a few megahertz. A linear 1001-point sweep over four
+        /// decades puts almost every point in the top decade. The list now comes
+        /// from RfVnaSweepAxis, the one place that knows how a span is spaced,
+        /// so the chart and the SCPI path cannot disagree about what was asked
+        /// for.</para>
+        /// </summary>
         private double[] ReadFrequencies()
         {
             double start = Parse("start frequency", StartBox.Text, 0.0);
@@ -82,11 +94,24 @@ namespace Enf.OcsFFT.App.Views
                 throw new InvalidOperationException("The stop frequency is below the start frequency.");
             if (points < 1 || points > 10001)
                 throw new InvalidOperationException("The point count must be between 1 and 10001.");
-            var f = new double[points];
-            if (points == 1) { f[0] = start; return f; }
-            for (int i = 0; i < points; i++)
-                f[i] = start + (stop - start) * i / (points - 1);
-            return f;
+
+            VnaSweepAxis axis = RfVnaSweepAxis.Build(start, stop, points, ReadSpacing());
+            return axis.FrequenciesHz;
+        }
+
+        /// <summary>
+        /// Which spacing the user asked for. The 3-way selector carries a tag per
+        /// item rather than a display string, so the mapping does not depend on
+        /// how a label is worded -- a label is for reading, a tag is for code.
+        /// </summary>
+        private VnaSweepSpacing ReadSpacing()
+        {
+            if (SpacingCombo == null || SpacingCombo.SelectedItem == null) return VnaSweepSpacing.Linear;
+            var item = SpacingCombo.SelectedItem as System.Windows.Controls.ComboBoxItem;
+            string tag = item != null && item.Tag != null ? item.Tag.ToString() : "";
+            if (string.Equals(tag, "log", StringComparison.OrdinalIgnoreCase)) return VnaSweepSpacing.Logarithmic;
+            if (string.Equals(tag, "delay", StringComparison.OrdinalIgnoreCase)) return VnaSweepSpacing.ElectricalDelay;
+            return VnaSweepSpacing.Linear;
         }
 
         private VnaSweepPlan BuildPlan(double[] freqs)
@@ -1073,6 +1098,100 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private int _uncalibratedGaps;
+
+        // ==================================================================
+        // R690: TIME-DOMAIN GATING
+        //
+        // A TDR trace shows three discontinuities added together. A gate
+        // removes all but one by DELAY, and that is the difference between a
+        // picture and a measurement. The gate is run on the last measured set,
+        // and every number it has to assume -- the gate's centre and width, the
+        // resolution the sweep can actually support -- is reported rather than
+        // implied, because a gated trace is a DIFFERENT device and the user has
+        // to be told so.
+        // ==================================================================
+        private void OnGateTimeDomain(object sender, System.Windows.RoutedEventArgs e)
+        {
+            if (_lastSet == null)
+            {
+                Append("Gate: there is no measured S11 yet. Run a sweep first.");
+                return;
+            }
+            if (_lastSet.FreqHz == null || _lastSet.FreqHz.Length < 8)
+            {
+                Append("Gate: the sweep has " + (_lastSet.FreqHz == null ? 0 : _lastSet.FreqHz.Length)
+                    + " point(s). Gating needs at least 8, because delay resolution is 1/bandwidth.");
+                return;
+            }
+
+            // The gate is placed on the STRONGEST reflection to begin with: that
+            // is the one a user is almost always isolating, and guessing anywhere
+            // else would hide the only discontinuity that is easy to see.
+            double strongest = 0.0;
+            for (int i = 0; i < _lastSet.FreqHz.Length; i++)
+                if (_lastSet.S[0, 0, i].Magnitude > strongest) strongest = _lastSet.S[0, 0, i].Magnitude;
+            if (!(strongest > 0.0))
+            {
+                Append("Gate: S11 is identically zero -- there is nothing to isolate.");
+                return;
+            }
+
+            double df = _lastSet.FreqHz[1] - _lastSet.FreqHz[0];
+            double recordSeconds = 1.0 / df;
+
+            // Where to put the gate: on the STRONGEST reflection. A first gate
+            // centred on 0 would isolate the connector at the reference plane and
+            // miss the fault the user is looking at, which is the one thing a
+            // one-click gate must not do. The ENGINE reports the peak delay of
+            // the impulse response it already computed, so this is not a second
+            // argmax over a circular axis written here by hand.
+            double span = recordSeconds * 0.02;
+            double taper = recordSeconds * 0.02;
+            double centreGuess = 0.0;
+
+            VnaGateResult gate;
+            try
+            {
+                // First pass: a gate wide enough to keep almost the whole record,
+                // and clearly INSIDE it -- flat 0.40 + taper 0.02 = 0.42 of a
+                // period, against 0.50 available. Sitting at 0.495 to dodge the
+                // edge flag would be luck rather than design, and the flag would
+                // start firing the day someone decimated the sweep.
+                VnaGateResult whole = RfVnaTimeGating.Gate(_lastSet, new VnaGateRequest
+                {
+                    CenterSeconds = 0.0,
+                    SpanSeconds = recordSeconds * 0.40,
+                    TransitionSeconds = recordSeconds * 0.02,
+                    Shape = VnaGateShape.Hann,
+                    BandPass = true
+                });
+                centreGuess = whole.PeakDelaySeconds;
+
+                gate = RfVnaTimeGating.Gate(_lastSet, new VnaGateRequest
+                {
+                    CenterSeconds = centreGuess,
+                    SpanSeconds = span,
+                    TransitionSeconds = taper,
+                    Shape = VnaGateShape.Hann,
+                    BandPass = true
+                });
+            }
+            catch (VnaGatingException ex)
+            {
+                Append("Gate refused: " + ex.Message);
+                return;
+            }
+
+            Append(gate.Summary);
+            Append("  gate centred on the largest reflection, at "
+                + (centreGuess * 1e9).ToString("G4") + " ns");
+            Append("  gate kept " + (gate.EnergyRetained * 100.0).ToString("F1") + "% of the impulse energy");
+            Append("  the delay resolution of THIS sweep is "
+                + (gate.DelayResolutionSeconds * 1e9).ToString("G4") + " ns"
+                + (gate.GateTouchesRecordEdge
+                    ? "  -- and the gate reaches the end of the record, so widen the sweep"
+                    : ""));
+        }
 
         private double _tracesZ0 = 50.0;
 

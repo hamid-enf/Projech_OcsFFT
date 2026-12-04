@@ -272,6 +272,44 @@ namespace Enf.OcsFFT.Core
                 C(warned, "gating: and the summary says to widen the sweep rather than narrow the gate");
             }
 
+            // ---------- the impulse peak is reported, not guessed ------------
+            {
+                // Two reflectors, one clearly stronger and later. The engine must
+                // say WHERE the strongest reflection sits: a caller that has to
+                // write its own argmax over a circular time axis will get the
+                // wrap wrong, and a gate centred on the wrong delay isolates the
+                // wrong discontinuity -- which is worse than no gate.
+                SParameterSet two = TwoReflectors(0.2, 30e-9, 0.6, 12e-9, N, DF);
+                VnaGateResult r = RfVnaTimeGating.Gate(two, new VnaGateRequest
+                {
+                    CenterSeconds = 0.0, SpanSeconds = record * 0.40,
+                    TransitionSeconds = record * 0.02
+                });
+                C(r.ImpulseMagnitude != null && r.ImpulseMagnitude.Length == r.TimeSeconds.Length,
+                    "gating: the ungated impulse response is exposed on the same time grid");
+                C(Math.Abs(r.PeakDelaySeconds - 12e-9) < 1e-9,
+                    "gating: the reported peak delay is the STRONGER reflector's, not the earlier one",
+                    (r.PeakDelaySeconds * 1e9).ToString("F3") + " ns");
+                // NOT an absolute-magnitude check: a finite-bandwidth sweep
+                // spreads each impulse over about 1/resolution, so no single
+                // sample equals the reflector's magnitude. Measured: 0.426 at
+                // the peak for a 0.6 reflector, and 0.151 for a 0.2 one -- a
+                // ratio of 2.8 against the true 3.0. The RATIO is the honest
+                // statement, and it is what a reader of a TDR display uses.
+                C(r.PeakMagnitude > 0.0,
+                    "gating: the reported peak magnitude is positive",
+                    r.PeakMagnitude.ToString("F3"));
+                SParameterSet weak = TwoReflectors(0.2, 12e-9, 0.0, 12e-9, N, DF);
+                VnaGateResult weakOnly = RfVnaTimeGating.Gate(weak, new VnaGateRequest
+                {
+                    CenterSeconds = 0.0, SpanSeconds = record * 0.40,
+                    TransitionSeconds = record * 0.02
+                });
+                C(weakOnly.PeakMagnitude > 0.0 && r.PeakMagnitude > 2.0 * weakOnly.PeakMagnitude,
+                    "gating: a 0.6 reflector reports a peak about 3x a 0.2 one, as its magnitudes are",
+                    r.PeakMagnitude.ToString("F3") + " vs " + weakOnly.PeakMagnitude.ToString("F3"));
+            }
+
             // ---------- Bessel: the Kaiser taper must be evaluated, not guessed -
             {
                 // I0(0) = 1 and I0(1) = 1.2660658... are the two values that

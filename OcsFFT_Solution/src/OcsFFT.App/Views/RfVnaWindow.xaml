@@ -40,6 +40,7 @@
                 <ColumnDefinition Width="Auto" /><ColumnDefinition Width="90" />
                 <ColumnDefinition Width="Auto" /><ColumnDefinition Width="90" />
                 <ColumnDefinition Width="Auto" /><ColumnDefinition Width="90" />
+                <ColumnDefinition Width="Auto" /><ColumnDefinition Width="90" />
             </Grid.ColumnDefinitions>
             <TextBlock Grid.Column="0" Text="Start (Hz)" VerticalAlignment="Center" Margin="0,0,6,0" />
             <TextBox Grid.Column="1" x:Name="StartBox" Text="1000" Margin="0,0,12,0" />
@@ -51,7 +52,15 @@
             <TextBox Grid.Column="7" x:Name="RrefBox" Text="100" Margin="0,0,12,0"
                      ToolTip="The physical series resistor. Measure it — a guessed value shifts every impedance." />
             <TextBlock Grid.Column="8" Text="Z0 (Ω)" VerticalAlignment="Center" Margin="0,0,6,0" />
-            <TextBox Grid.Column="9" x:Name="Z0Box" Text="50" />
+            <TextBox Grid.Column="9" x:Name="Z0Box" Text="50" Margin="0,0,12,0" />
+            <TextBlock Grid.Column="10" Text="Spacing" VerticalAlignment="Center" Margin="0,0,6,0"
+                       ToolTip="Linear spends most of its points in the top part of the span; a logarithmic sweep gives every decade the same count. Electrical-delay spacing is the same as linear in frequency — it is named separately so a readout can say what is actually uniform." />
+            <ComboBox Grid.Column="11" x:Name="SpacingCombo" SelectedIndex="0"
+                      ToolTip="How the sweep's points are spaced between start and stop.">
+                <ComboBoxItem Content="Linear" Tag="lin" />
+                <ComboBoxItem Content="Log" Tag="log" />
+                <ComboBoxItem Content="Delay" Tag="delay" />
+            </ComboBox>
         </Grid>
 
         <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,10">
@@ -71,6 +80,8 @@
             </ComboBox>
             <Button Content="Measure standard" Click="OnMeasureStandard" Padding="10,5" Margin="0,0,6,0" />
             <Button Content="Solve OSL" Click="OnSolveCal" Padding="10,5" Margin="0,0,6,0" />
+            <Button Content="Gate (time domain)" Click="OnGateTimeDomain" Padding="10,5" Margin="0,0,6,0"
+                    ToolTip="Isolate one reflection by delay. A gated trace is a DIFFERENT device: it is the device with the out-of-gate reflections removed, and the report says whether it is still passive." />
             <Button Content="Reset cal" Click="OnResetCal" Padding="8,5" Margin="0,0,6,0" />
             <Button Content="Save cal…" Click="OnSaveCalProfile" Padding="8,5" Margin="0,0,4,0"
                     ToolTip="Save the solved error terms so you do not have to measure OPEN/SHORT/LOAD again" />
