@@ -68,6 +68,11 @@ namespace Enf.OcsFFT.Core.Rf
         public double[] ChannelB;
         /// <summary>The sample rate these arrays were captured at.</summary>
         public double SampleRateHz;
+        /// <summary>Additional captures of the SAME point and settings. When present
+        /// the engine averages their phasors before forming the ratio, which is
+        /// what lowers the noise by sqrt(n). Set by the board runner; a
+        /// single-capture caller leaves it null.</summary>
+        public List<VnaRawCapture> Repeats;
     }
 
     /// <summary>One measured S-parameter point, with the provenance that makes
@@ -393,8 +398,11 @@ namespace Enf.OcsFFT.Core.Rf
             try
             {
                 double residA, residB;
-                Complex a = VnaToneAnalyzer.Analyze(capture.FreqHz, capture.SampleRateHz, capture.ChannelA, out residA);
-                Complex b = VnaToneAnalyzer.Analyze(capture.FreqHz, capture.SampleRateHz, capture.ChannelB, out residB);
+                Complex a, b;
+                int n = AnalyzeAveraged(capture, out a, out b, out residA, out residB);
+                p.Samples = (capture.ChannelA == null ? 0 : capture.ChannelA.Length) * n;
+                p.Path = n > 1 ? "reflection-divider (averaged x" + n.ToString(CultureInfo.InvariantCulture) + ")"
+                               : "reflection-divider";
                 if (a.Magnitude < 1e-12)
                 {
                     p.Absent = true;
@@ -441,8 +449,11 @@ namespace Enf.OcsFFT.Core.Rf
             try
             {
                 double residA, residB;
-                Complex a = VnaToneAnalyzer.Analyze(capture.FreqHz, capture.SampleRateHz, capture.ChannelA, out residA);
-                Complex b = VnaToneAnalyzer.Analyze(capture.FreqHz, capture.SampleRateHz, capture.ChannelB, out residB);
+                Complex a, b;
+                int n = AnalyzeAveraged(capture, out a, out b, out residA, out residB);
+                p.Samples = (capture.ChannelA == null ? 0 : capture.ChannelA.Length) * n;
+                p.Path = n > 1 ? "transmission (averaged x" + n.ToString(CultureInfo.InvariantCulture) + ")"
+                               : "transmission";
                 if (a.Magnitude < 1e-12)
                 {
                     p.Absent = true;
@@ -519,6 +530,46 @@ namespace Enf.OcsFFT.Core.Rf
                     ? string.Format(CultureInfo.InvariantCulture, "; {0} point(s) refused (see Refusals)", result.Refusals.Count)
                     : "");
             return result;
+        }
+
+        /// <summary>
+        /// Analyse one point, honouring <see cref="VnaRawCapture.Repeats"/>.
+        /// With no repeats this is a plain tone fit. With repeats the phasors of
+        /// all captures are averaged (complex mean, never the angle) and the
+        /// residual is the scatter of the captures about that mean, which is the
+        /// uncertainty the averaging actually achieved. Returns the capture count.
+        /// </summary>
+        private static int AnalyzeAveraged(VnaRawCapture capture, out Complex a, out Complex b,
+            out double residA, out double residB)
+        {
+            residA = 0.0; residB = 0.0;
+            if (capture.Repeats == null || capture.Repeats.Count == 0)
+            {
+                double ra, rb;
+                a = VnaToneAnalyzer.Analyze(capture.FreqHz, capture.SampleRateHz, capture.ChannelA, out ra);
+                b = VnaToneAnalyzer.Analyze(capture.FreqHz, capture.SampleRateHz, capture.ChannelB, out rb);
+                residA = ra; residB = rb;
+                return 1;
+            }
+            var aList = new List<Complex>(capture.Repeats.Count + 1);
+            var bList = new List<Complex>(capture.Repeats.Count + 1);
+            double ra0, rb0;
+            aList.Add(VnaToneAnalyzer.Analyze(capture.FreqHz, capture.SampleRateHz, capture.ChannelA, out ra0));
+            bList.Add(VnaToneAnalyzer.Analyze(capture.FreqHz, capture.SampleRateHz, capture.ChannelB, out rb0));
+            for (int i = 0; i < capture.Repeats.Count; i++)
+            {
+                double ra, rb;
+                aList.Add(VnaToneAnalyzer.Analyze(capture.FreqHz, capture.SampleRateHz, capture.Repeats[i].ChannelA, out ra));
+                bList.Add(VnaToneAnalyzer.Analyze(capture.FreqHz, capture.SampleRateHz, capture.Repeats[i].ChannelB, out rb));
+            }
+            double scA, scB;
+            a = VnaAveraging.Mean(aList, out scA);
+            b = VnaAveraging.Mean(bList, out scB);
+            // Relative scatter of each channel's phasor about the mean: this is the
+            // standard error the averaging bought, and it must stay visible.
+            residA = double.IsNaN(scA) ? ra0 : scA;
+            residB = double.IsNaN(scB) ? rb0 : scB;
+            return aList.Count;
         }
 
         private static string Fmt(double hz)

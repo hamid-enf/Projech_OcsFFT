@@ -347,6 +347,40 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(coherent - 1000.7) < 5.0,
                 "RF-V5: the nearest coherent frequency is a whole cycle count and stays near the request",
                 coherent.ToString("F3"));
+
+            // ---- Averaging through the engine's own Repeats field, so the board
+            //      runner and the tests travel the same code path.
+
+            var repeats = new System.Collections.Generic.List<VnaRawCapture>();
+            for (int i = 0; i < 8; i++)
+                repeats.Add(new VnaRawCapture
+                {
+                    FreqHz = f, SampleRateHz = fs,
+                    ChannelA = ToneWithNoise(f, fs, n, 1.0, 0.05, 300 + i),
+                    ChannelB = ToneWithNoise(f, fs, n, 0.6, 0.05, 400 + i)
+                });
+            VnaRawCapture firstOfMany = repeats[0];
+            firstOfMany.Repeats = repeats.GetRange(1, repeats.Count - 1);
+            VnaMeasuredPoint pAveraged = RfVnaMeasurement.MeasureTransmission(firstOfMany);
+            SelfTestHost.Check(!pAveraged.Absent
+                && Math.Abs(pAveraged.Value.Magnitude - 0.6) < 0.006
+                && pAveraged.Samples == n * 8
+                && pAveraged.FitResidual > 0.0,
+                "RF-V6: 8 captures averaged through Repeats recover the gain, count every capture, and keep the noise visible",
+                pAveraged.Value.Magnitude.ToString("F5") + " resid " + pAveraged.FitResidual.ToString("E3"));
+
+            VnaRawCapture singleCap = new VnaRawCapture
+            {
+                FreqHz = f, SampleRateHz = fs,
+                ChannelA = Tone(f, fs, n, 1.0, 0.0, 0.0, 500),
+                ChannelB = Tone(f, fs, n, 0.6, -Math.PI / 4.0, 0.0, 501)
+            };
+            VnaMeasuredPoint pSingle = RfVnaMeasurement.MeasureTransmission(singleCap);
+            SelfTestHost.Check(Math.Abs(pSingle.Value.Magnitude - 0.6) < 1e-6
+                && pSingle.Samples == n
+                && pSingle.Path.IndexOf("averaged", StringComparison.Ordinal) < 0,
+                "RF-V6: a single capture takes the unaveraged path unchanged",
+                pSingle.Path + " / " + pSingle.Samples);
         }
     }
 }
