@@ -15,11 +15,14 @@ static struct { uint32_t src, dst, bytes; } transfer[3];
 static int starts, aborts, reject_start, reject_abort;
 static int pass, total;
 static uint32_t fake_dwt_step;
+static int fake_after_timer_stop, fake_stop_dwt_reads;
 extern uint32_t stub_adc_cal_cycle_advance;
 static void owner_callback(MDMA_HandleTypeDef *h) { (void)h; }
 DWT_Type *stub_mdma_get_dwt(void)
 {
-    stub_dwt.CYCCNT += fake_dwt_step;
+    if (fake_after_timer_stop && (TIM6->CR1 & TIM_CR1_CEN) == 0u) {
+        if (fake_stop_dwt_reads++ > 0) stub_dwt.CYCCNT += 480u * 6000u;
+    } else stub_dwt.CYCCNT += fake_dwt_step;
     return &stub_dwt;
 }
 
@@ -73,7 +76,7 @@ static void setup(void)
     memset(adc_stage, 0xA5, sizeof adc_stage);
     memset(fake_channel, 0, sizeof fake_channel);
     starts = aborts = reject_start = reject_abort = 0;
-    fake_dwt_step = 0u;
+    fake_dwt_step = 0u; fake_after_timer_stop = fake_stop_dwt_reads = 0;
     cyc_per_us = 480u; DWT->CYCCNT = 1000u;
     for (i = 0; i < 3; i++) {
         unsigned k; MDMA_HandleTypeDef *h = adc_stage_mdma_handles[i];
@@ -387,6 +390,47 @@ int main(void)
               && enf_eng[0].w==300u && enf_eng[1].w==300u && enf_eng[2].w==300u);
     }
     port_engine_stop(NULL);
+
+    /* STOP turns the shared timer off, then takes time to drain MDMA and
+     * sample channels. Once stopped, elapsed wall time is not ADC progress. */
+    setup(); adc_stage_force=0u; adc_ch_mask=7u; adc_shared_tim6=1u;
+    cyc_base=0u; cyc_last=stub_dwt.CYCCNT;
+    check("slow STOP fixture starts", port_engine_start(NULL,3000000u,8u,15u) == 0);
+    adc_stage_mdma_ready=0u;
+    stub_dwt.CYCCNT += 480u*100u;
+    stub_dma1_stream5.NDTR=stub_dma1_stream4.NDTR=stub_dma1_stream1.NDTR=ENF_ADC_RING-300u;
+    {
+        uint64_t lost=0u,w=port_engine_status64(NULL,0u,&lost), frozen=0u;
+        check("slow STOP baseline three equal cursors",w==300u && lost==0u);
+        /* Each DWT read advances 6 ms, longer than one ring at 3 MS/s;
+         * the frozen NDTR represents NO further ADC conversions. */
+        fake_after_timer_stop=1; fake_stop_dwt_reads=0;
+        check("STOP does not count time spent after timer halt as ADC laps",
+              port_engine_freeze64(NULL,w,&frozen,&lost)==0 && frozen==300u && lost==0u
+              && enf_eng[0].w==300u && enf_eng[1].w==300u && enf_eng[2].w==300u);
+        printf("slow STOP: frozen=%llu cursors=%llu/%llu/%llu lost=%llu\n",(unsigned long long)frozen,
+              (unsigned long long)enf_eng[0].w,(unsigned long long)enf_eng[1].w,
+              (unsigned long long)enf_eng[2].w,(unsigned long long)lost);
+        fake_after_timer_stop=0;
+    }
+
+    /* A failed ADC stop must preserve the timer-halt epoch across a later
+     * recovery STOP, rather than using the retry's wall-clock time. */
+    setup(); adc_stage_force=0u; adc_ch_mask=1u; adc_shared_tim6=1u;
+    cyc_base=0u; cyc_last=stub_dwt.CYCCNT;
+    check("STOP retry fixture starts", port_engine_start(NULL,3000000u,8u,15u) == 0);
+    adc_stage_mdma_ready=0u;
+    stub_dwt.CYCCNT += 480u*100u; stub_dma1_stream5.NDTR=ENF_ADC_RING-300u;
+    {
+        extern int stub_adc_stopdma_fail_once;
+        uint64_t lost=0u, frozen=0u, w=port_engine_status64(NULL,0u,&lost);
+        stub_adc_stopdma_fail_once=1;
+        check("failed ADC STOP retains ownership and halt time",
+              port_engine_freeze64(NULL,w,&frozen,&lost)==-1 && enf_eng[0].running);
+        stub_dwt.CYCCNT += 480u*20000u;
+        check("STOP retry does not invent laps while the timer was off",
+              port_engine_freeze64(NULL,w,&frozen,&lost)==0 && frozen==300u && lost==0u);
+    }
 
     /* A real unobserved set of wraps must still report loss. The new
      * absolute-TC arithmetic must not merely suppress delayed callbacks. */

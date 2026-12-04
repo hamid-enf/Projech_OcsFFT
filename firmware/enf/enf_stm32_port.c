@@ -1145,6 +1145,10 @@ static uint8_t adc_shared_tim6;
 static uint8_t adc_ch_mask = 0x07u;
 static uint8_t adc_armed_mask;
 static uint8_t adc_shared_tim6_armed;
+/* Survive failed STOP/retry: the timer may already be off while MDMA is
+ * still being recovered, so a later wall-clock reading is not its halt. */
+static uint8_t adc_stopped_mask;
+static uint64_t adc_stop_us[3];
 static TIM_HandleTypeDef adc_shared_htim6;
 
 static void port_engine_set_pacing(void *ctx, uint8_t shared_tim6)
@@ -2196,6 +2200,7 @@ static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
 #endif
     adc_armed_mask = 0u;
     adc_shared_tim6_armed = 0u;
+    adc_stopped_mask = 0u;
     /* All diagnostics are acquisition-scoped; clearing counters does not
      * clear or alter the physical DAC/ADC state. */
     for (i = 0; i < 2; i++) {
@@ -2294,6 +2299,8 @@ static int port_engine_start_fault(void *ctx, ENF_AdcStartFault *out)
 
 static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
                                      uint64_t *lost);
+static uint64_t port_engine_status64_bounded(void *ctx, uint64_t read_pos,
+        uint64_t *lost, const uint64_t stop_us[3], uint8_t stopped_mask);
 
 #if !defined(ENF_PROF_DISABLE)
 /* Saturated signed distance, biased into u32 for the existing v1 profile
@@ -2332,13 +2339,25 @@ static int port_engine_freeze64(void *ctx, uint64_t read_pos,
             result = -1;
             shared_ok = 0;
         }
-        if (shared_ok) adc_shared_tim6_armed = 0u;
+        if (shared_ok) {
+            uint64_t stopped = port_now_us(ctx);
+            adc_shared_tim6_armed = 0u;
+            for (i = 0; i < 3; i++) if (enf_eng[i].running != 0u &&
+                    (adc_stopped_mask & (uint8_t)(1u << i)) == 0u) {
+                adc_stop_us[i] = stopped;
+                adc_stopped_mask |= (uint8_t)(1u << i);
+            }
+        }
     } else {
         for (i = 0; i < 3; i++) {
-            if (enf_eng[i].running != 0u &&
-                HAL_TIM_Base_Stop(&enf_eng[i].htim) != HAL_OK) {
-                result = -1;
-                timer_ok[i] = 0;
+            if (enf_eng[i].running != 0u) {
+                if (HAL_TIM_Base_Stop(&enf_eng[i].htim) != HAL_OK) {
+                    result = -1;
+                    timer_ok[i] = 0;
+                } else if ((adc_stopped_mask & (uint8_t)(1u << i)) == 0u) {
+                    adc_stop_us[i] = port_now_us(ctx);
+                    adc_stopped_mask |= (uint8_t)(1u << i);
+                }
             }
         }
     }
@@ -2364,7 +2383,8 @@ static int port_engine_freeze64(void *ctx, uint64_t read_pos,
                     break;
                 }
             }
-            frozen = port_engine_status64(ctx, read_pos, &observed_lost);
+            frozen = port_engine_status64_bounded(ctx, read_pos, &observed_lost,
+                                                  adc_stop_us, adc_stopped_mask);
             pending = 0u;
             for (j = 0; j < 3; j++) {
                 if (adc_stage_mdma_jobs[j].busy != 0u) pending = 1u;
@@ -2382,7 +2402,8 @@ static int port_engine_freeze64(void *ctx, uint64_t read_pos,
         }
     }
 #else
-    frozen = port_engine_status64(ctx, read_pos, &observed_lost);
+    frozen = port_engine_status64_bounded(ctx, read_pos, &observed_lost,
+                                          adc_stop_us, adc_stopped_mask);
 #endif
     for (i = 0; i < 3; i++) {
         if (enf_eng[i].running != 0u) {
@@ -2430,8 +2451,8 @@ static void port_engine_stop(void *ctx)
  * (disabled channels and CH3 by default) are skipped completely. Each lost
  * sample is reported exactly once (the reader cursor skips it on the caller
  * side). */
-static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
-                                     uint64_t *lost)
+static uint64_t port_engine_status64_bounded(void *ctx, uint64_t read_pos,
+        uint64_t *lost, const uint64_t stop_us[3], uint8_t stopped_mask)
 {
     uint64_t w_min = 0u, oldest_max = 0u, poll_max_laps = 0u;
 #if !defined(ENF_PROF_DISABLE)
@@ -2476,6 +2497,12 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
             uint64_t source_margin_cycles = 0ull;
 #endif
             uint64_t now = port_now_us(NULL);
+            /* After a successful pacing stop, wall time spent waiting for
+             * MDMA/other channels must not create phantom ADC ring laps.
+             * The timestamp was captured just after the timer halt; it is
+             * an upper bound, not proof of the final physical conversion. */
+            if ((stopped_mask & (uint8_t)(1u << i)) != 0u && now > stop_us[i])
+                now = stop_us[i];
             uint32_t tc_now = adc_tc_laps[i];
             uint8_t stage_deferred = 0u;
             uint32_t ndtr = __HAL_DMA_GET_COUNTER(&e->hdma);
@@ -2637,6 +2664,14 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
     ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_ADC_STATUS_POLL,
                 DWT->CYCCNT - prof_start);
     return w_min;
+}
+
+/* While pacing runs, sample timing still recovers unobserved wraps using
+ * the clock and TC lower bound. After a failed STOP it uses the saved halt. */
+static uint64_t port_engine_status64(void *ctx, uint64_t read_pos, uint64_t *lost)
+{
+    return port_engine_status64_bounded(ctx, read_pos, lost,
+                                        adc_stop_us, adc_stopped_mask);
 }
 
 /* Keep the old port slot for existing callers/tests. It exposes only the low
@@ -6958,6 +6993,7 @@ int ENF_STM32_Init(void)
     adc_ch_mask = 0x07u;
     adc_armed_mask = 0u;
     adc_shared_tim6_armed = 0u;
+    adc_stopped_mask = 0u;
     dwt_start();
 
 #ifdef ENF_CRC_HW

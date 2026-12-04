@@ -677,6 +677,10 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
             ENF_ProfAdd(&dev->prof, ENF_PROF_REPLAY_CAPACITY, ENF_REPLAY_SLOTS);
 #endif
 
+        /* Initialize NOLOAD replay metadata before any ADC timer starts.
+         * This does not invalidate an existing session if engine_start fails;
+         * the successful-start epoch change below is constant-time. */
+        if (dev->replay_enabled) ENF_ReplayPrepare();
         if (dev->port->engine_start != NULL) {
             /* P1f (R250): THREE engines, one per channel — the mask may
              * be any subset of 0x07 (bits 0/1/2 = CH1/CH2/CH3; CONFIG

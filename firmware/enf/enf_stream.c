@@ -43,16 +43,36 @@ typedef struct {
     uint8_t bytes[ENF_MTU_PAYLOAD];
 } EnfReplaySlot;
 static EnfReplaySlot replay_slots[ENF_REPLAY_SLOTS] ENF_SECTION_SDRAM;
+/* .sdram is NOLOAD: initialize tags explicitly before the first arm. Tags
+ * belong to the CPU-only replay cache, not to ADC/MDMA-owned buffers. */
+static uint64_t replay_tags[ENF_REPLAY_SLOTS] ENF_SECTION_SDRAM;
+static uint64_t replay_epoch;
+static uint8_t replay_prepared;
 ENF_STATIC_ASSERT(ENF_REPLAY_SLOTS != 0u &&
                   (ENF_REPLAY_SLOTS & (ENF_REPLAY_SLOTS - 1u)) == 0u,
                   replay_slots_must_be_power_of_two);
-ENF_STATIC_ASSERT(sizeof(replay_slots) == ENF_REPLAY_BYTES,
+ENF_STATIC_ASSERT(sizeof(replay_slots) + sizeof(replay_tags) == ENF_REPLAY_BYTES,
                   replay_pool_matches_sdram_budget);
+
+void ENF_ReplayPrepare(void)
+{
+    if (replay_prepared == 0u) {
+        memset(replay_tags, 0, sizeof(replay_tags));
+        replay_prepared = 1u;
+    }
+}
 
 void ENF_ReplayReset(void)
 {
-    uint32_t i;
-    for (i = 0u; i < ENF_REPLAY_SLOTS; i++) replay_slots[i].len = 0u;
+    ENF_ReplayPrepare();
+    /* One write on ordinary START, after successful engine_start. Even if
+     * the 8-bit SID wraps, old slots cannot become valid in the new epoch.
+     * The practically unreachable 64-bit wrap must still invalidate tags. */
+    replay_epoch++;
+    if (replay_epoch == 0u) {
+        memset(replay_tags, 0, sizeof(replay_tags));
+        replay_epoch = 1u;
+    }
 }
 
 int ENF_ReplayFetch(ENF_Device *dev, uint8_t sid, uint32_t dseq)
@@ -71,7 +91,9 @@ int ENF_ReplayFetch(ENF_Device *dev, uint8_t sid, uint32_t dseq)
 #endif
         return 1;
     }
-    if (slot->len == 0u) {
+    if (replay_prepared == 0u || replay_epoch == 0u ||
+        replay_tags[dseq & (ENF_REPLAY_SLOTS - 1u)] != replay_epoch ||
+        slot->len == 0u) {
 #if !defined(ENF_PROF_DISABLE)
         ENF_ProfAdd(&dev->prof, ENF_PROF_REPLAY_EMPTY, 0u);
 #endif
@@ -108,7 +130,9 @@ static int enf_tx(ENF_Device *dev, const uint8_t *dgram, uint16_t len)
         memcpy(slot->bytes, dgram, len);
         slot->sid = dev->sid;
         slot->dseq = dseq;
-        slot->len = len; /* publish last, single main-loop owner */
+        slot->len = len;
+        replay_tags[dseq & (ENF_REPLAY_SLOTS - 1u)] = replay_epoch;
+        /* Published last; replay has one main-loop owner. */
     }
     return rc;
 }

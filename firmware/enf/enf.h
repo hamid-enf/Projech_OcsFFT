@@ -64,7 +64,8 @@ extern "C" {
 #define ENF_REPLAY_VERSION   1u
 #define ENF_REPLAY_SLOTS     8192u
 #define ENF_REPLAY_SLOT_BYTES (ENF_MTU_PAYLOAD + 8u)
-#define ENF_REPLAY_BYTES (ENF_REPLAY_SLOTS * ENF_REPLAY_SLOT_BYTES)
+#define ENF_REPLAY_TAG_BYTES (ENF_REPLAY_SLOTS * 8u)
+#define ENF_REPLAY_BYTES (ENF_REPLAY_SLOTS * ENF_REPLAY_SLOT_BYTES + ENF_REPLAY_TAG_BYTES)
 /* R280: the on-board FFT channel (his FFTA library). Legal while
  * STREAMING - the analyzer's live config changes must reach the board
  * without Stop/Run (his order: the same config, both sides). */
@@ -755,13 +756,14 @@ typedef struct {
  * compile error, which is the only kind of budget that stays true.
  *
  *   adc_stage  3 x 1048576 x u16      6 MiB  ADC staging ring (.sdram)
- *   replay     8192 x 1480 B    ~11.56 MiB  optional ADC UDP cache (.sdram)
+ *   replay     8192 x 1480 B    ~11.56 MiB  ADC UDP cache (.sdram)
+ *   replay tags 8192 x u64         64 KiB  session epoch tags (.sdram)
  *   la_rle_q     2 x 65536 x u16    256 KiB  logic RLE queue (internal RAM)
  *   la_pool          49152 x u16     96 KiB  logic record pool (internal RAM)
  *   pat_buf      4 x  4096 x u32     64 KiB  pattern tables (internal RAM)
  *   awg_dma_buf  2 x  4096 x u16     16 KiB  DAC tables (internal RAM)
  * adc_stage occupies 6 MiB; the opt-in replay cache reserves a further
- * 11.56 MiB. Finite burst/replay headroom does not cure sustained underspeed.
+ * 11.56 MiB plus 64 KiB of tags. Finite burst/replay headroom does not cure sustained underspeed.
  * Any future "we are out of memory" belongs to RAM_D1 or to the wire
  * (see A-FW-05), and a plan that proposes to buy headroom by trimming
  * these pools is solving a problem this firmware does not have. */
@@ -773,7 +775,7 @@ typedef struct {
  * AWG high-rate fix: awg_dma_buf (16 KiB) also moved from SDRAM into
  * RAM_D1 (.dma_buffer_d1) so >=1 MS/s DAC DMA1_Stream2/3 never hit FMC
  * SDRAM row-miss underrun (DAC_SR_DMAUDR1/2).
- * SDRAM tenants: adc_stage + replay slots. */
+ * SDRAM tenants: adc_stage + replay slots and tags. */
 #define ENF_SDRAM_TENANTS_BYTES  (6291456u + ENF_REPLAY_BYTES)
 #define ENF_SDRAM_FREE_BYTES     (ENF_SDRAM_BYTES - ENF_SDRAM_TENANTS_BYTES)
 #define ENF_TIM_CLK          240000000u  /* APB1 timer clock (480/2 core) */
@@ -2564,6 +2566,7 @@ int ENF_FftEngineTick(ENF_Device *dev);
 int ENF_EmitFftResults(ENF_Device *dev, const ENF_FftResults *r);
 /* Optional bounded UDP replay, valid only for this session SID. 0 = sent,
  * 1 = no longer retained, -1 = TX backpressure. */
+void ENF_ReplayPrepare(void);
 void ENF_ReplayReset(void);
 int ENF_ReplayFetch(ENF_Device *dev, uint8_t sid, uint32_t dseq);
 

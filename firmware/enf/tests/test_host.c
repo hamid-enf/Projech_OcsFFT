@@ -4704,6 +4704,56 @@ static void udp_replay_bench(void)
     engine_detach_wide();
 }
 
+static void replay_start_epoch_bench(void)
+{
+    uint8_t cfg[64], setup = ENF_REPLAY_VERSION, saved[ENF_MTU_PAYLOAD];
+    uint16_t n, saved_len;
+    uint8_t old_sid;
+    dev_reset();
+    engine_attach_wide();
+    mock_port.engine_freeze64 = mock_engine_freeze64;
+    mock_port.engine_retention_samples = mock_retention_samples;
+    mock_freeze_fail = 0; eng_start_fail = 0; eng_w64_val = 0u;
+    n = doc_cfg_payload(cfg);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 201u, cfg, n);
+    feed_cmd(ENF_CMD_REPLAY_SETUP, 202u, &setup, 1u);
+    feed_cmd(ENF_CMD_START, 203u, NULL, 0u);
+    old_sid = dev.sid;
+    capture_reset();
+    check("epoch: first session emits sequence zero", ENF_EmitStats(&dev) == 0 && dev.ses_dseq == 1u);
+    saved_len = dg_len[0]; memcpy(saved, dg_store[0], saved_len);
+    mock_fail_eos_once = 1;
+    feed_cmd(ENF_CMD_STOP, 204u, NULL, 0u);
+    feed_cmd(ENF_CMD_START, 207u, NULL, 0u);
+    capture_reset();
+    check("epoch: pending EOS blocks START and retains replay",
+          dev.eos_pending && !dev.streaming && ENF_ReplayFetch(&dev, old_sid, 0u) == 0
+          && dg_count == 1 && dg_len[0] == saved_len && bytes_eq(dg_store[0],saved,saved_len));
+    ENF_Poll(&dev);
+    capture_reset();
+    check("epoch: STOP retains previous session replay",
+          !dev.streaming && ENF_ReplayFetch(&dev, old_sid, 0u) == 0
+          && dg_count == 1 && dg_len[0] == saved_len && bytes_eq(dg_store[0],saved,saved_len));
+    eng_start_fail = 1;
+    feed_cmd(ENF_CMD_START, 205u, NULL, 0u);
+    capture_reset();
+    check("epoch: failed START keeps previous replay byte-exact",
+          !dev.streaming && dev.sid == old_sid && ENF_ReplayFetch(&dev, old_sid, 0u) == 0
+          && dg_count == 1 && dg_len[0] == saved_len && bytes_eq(dg_store[0],saved,saved_len));
+    eng_start_fail = 0;
+    /* Emulate the 8-bit SID wrap without another 254 acquisitions. */
+    dev.sid = 255u;
+    feed_cmd(ENF_CMD_START, 206u, NULL, 0u);
+    capture_reset();
+    check("epoch: wrapped SID cannot resurrect a previous session's slot",
+          dev.streaming && dev.sid == old_sid && ENF_ReplayFetch(&dev, old_sid, 0u) == 1);
+    check("epoch: new session can publish and replay the same dseq",
+          ENF_EmitStats(&dev) == 0 && ENF_ReplayFetch(&dev, old_sid, 0u) == 0);
+    mock_port.engine_freeze64 = NULL;
+    mock_port.engine_retention_samples = NULL;
+    engine_detach_wide();
+}
+
 static void frozen_tail_backpressure_bench(void)
 {
     uint8_t payload[64];
@@ -10130,6 +10180,7 @@ int main(void)
     frozen_tail_backpressure_bench();
     eos_retry_bench();
     udp_replay_bench();
+    replay_start_epoch_bench();
     capacity_stop_bench();
     r661_refusal_evidence_tests();
     scope_stop_restart_recovery_tests();
