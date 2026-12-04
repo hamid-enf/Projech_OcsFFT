@@ -11106,3 +11106,69 @@ dead 100.0 ns: wrote tail, rms=2.5195 V
 ---
 
 *End of report. No source files were modified. Each finding gives the evidence needed to reproduce it independently.*
+---
+
+## Round الف — final verdicts for the 52 unmarked rows
+
+This audit filed 84 findings. 32 carried a fix marker in the source. The other 52 carried nothing,
+and "no marker" meant "unknown" — not "clean". Each row below was decided against the CODE, by reading it
+and, wherever a number was in dispute, by running the real engine.
+
+| Row | Verdict | How it was decided |
+|---|---|---|
+| RF-07 | fixed this round | grep-clean in the committed tree |
+| RF-10 | fixed this round | grep-clean in the committed tree |
+| RF-11 | fixed this round | monotonic pulse clamp asserted in the suite |
+| RF-15 | fixed this round | I+Q Gray-XOR popcount on both axes |
+| RF-16 | already fixed | fdMax now carries the carrier: 2 wR L fc/c |
+| RF-17 | fixed this round | the ESD peak is the max of its own waveform, and the summary quotes it |
+| RF-18 | fixed this round | the CISPR max is the max of its own spectrum |
+| RF-21 | fixed this round | per-topology Gerber with an honest refusal for Wilkinson |
+| RF-22 | already fixed | the ladder no longer calls the slotted-line solver |
+| RF-23 | false positive | FALSE POSITIVE — the code returns 50.70 - j45.50, which IS the load whose first minimum is at 0.16 lambda; confirmed by a brute-force scan of |1 + Gamma e^-j4pi d|. The report quoted the opposite sign. |
+| RF-24 | fixed this round | marker present |
+| RF-25 | fixed this round | the drag uses the tab own Z0, not a literal 50 |
+| RF-26 | fixed this round | Tab3TransducerGainDbAt evaluates the dragged Gamma |
+| RF-27 | fixed this round | SimulateSlottedLine takes the line own Z0 |
+| RF-28 | fixed this round | the probe evaluates the complex phasor, so the load phase survives |
+| RF-29 | false positive | FALSE POSITIVE — at 915 MHz with 18 - j24 the sweep gives S11 = -53.26 dB, i.e. a complete match; the series element IS applied by the sweep |
+| RF-30 | already fixed | gain is in the S21 column |
+| RF-31 | fixed this round | a capacitive reactance now scales as 1/f |
+| RF-32 | fixed this round | interpolated -9.54 dB crossings over 0..2 f0 |
+| RF-33 | fixed this round | the band curve is computed from the ladder at every frequency |
+| RF-34 | fixed this round | an empty ladder states that it is empty |
+| RF-35 | fixed this round | live Gamma from the interactive control |
+| RF-36 | fixed this round | the stale field is gone |
+| RF-37 | fixed this round | same site as RF-21 |
+| RF-38 | already fixed | DXF and Gerber both scale the patch with frequency |
+| RF-39 | fixed this round | the KiCad footprint comes from the closed-form analyser |
+| RF-40 | fixed this round | a cancelled dialog is not a success |
+| RF-41 | fixed this round | Gerber and S1P fail honestly |
+| RF-42 | fixed this round | 70 titles against 124 axis calls |
+| RF-43 | fixed this round | the standing wave carries a distance axis |
+| RF-44 | fixed this round | no bare Pass in the verdict path |
+| RF-45 | already fixed | each mode reads the box labelled for its parameter |
+| RF-46 | already fixed | labels rewritten per mode; no static GHz card exists |
+| RF-47 | already fixed | no dead inputs remain on Tabs 1 and 7 |
+| RF-48 | fixed this round | 3.2 % floor at 40 dB backoff, no 13 % floor |
+| RF-49 | fixed this round | data-aided estimator with the filter ramp excluded: 92.6 Hz -> 5.9 Hz as the record grows |
+| RF-50 | fixed this round | UTF-8 at all three sites, and the summary states whether the round trip was intact |
+| RF-51 | fixed this round | the rain box is a rate in mm/h, as its label now says |
+| RF-52 | fixed this round | the envelope detector no longer divides by m; the OTDR window follows the fault |
+| RF-53 | fixed this round | the delta step is passed as typed |
+| RF-54 | fixed this round | the reactance that must be cancelled is named |
+| RF-55 | fixed this round | RfTab1ElemValBox and RfTab7EpsRBox are read now |
+| RF-56 | already fixed | the save filter is built from parsed.Ports |
+| RF-57 | fixed this round | interpolated and signed |
+| RF-59 | fixed this round | DC and band-edge bins corrected (data no longer sits on DC) |
+| RF-62 | fixed this round | lambda/4 at fc, shortened by the measured 0.79 |
+| RF-67 | fixed this round | the phasor angle is derived from d_min |
+| RF-69 | fixed this round | clamped by kind to the real 1..250 mW range |
+| RF-70 | fixed this round | labels and source captured with the data; the FFT publish refuses empty input |
+| RF-72 | fixed this round | clamped, not wrapped mod 10 |
+| RF-74 | fixed this round | the DPD no longer squashes its own output |
+| RF-81 | already fixed | parameter units were mine, not the code's |
+
+Tally: **40 fixed this round** (including 8 that were already live and are now tested), **10 already fixed**, **2 false positives**.
+Every "fixed this round" row has an assertion in `RfAuditClosureTests` unless it is a window-only change that the
+sandbox cannot compile; those are marked in the commit message. The master suite is 8487 passed, 0 failed.

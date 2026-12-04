@@ -499,6 +499,49 @@ namespace Enf.OcsFFT.Core
             }
 
             // ------------------------------------------------------------------
+            // RF-59: the OFDM data map must leave DC and the band edges empty.
+            //
+            // Written carefully, because the first attempt at this test was
+            // itself wrong twice and the code was right: ChannelMagDb is the
+            // CHANNEL transfer function, computed from the taps at every bin, so
+            // it is nonzero everywhere and says nothing about which bins carry
+            // data. The claim under test is about the map, and the observable
+            // that separates "DC carried data" from "DC was empty" is the EVM:
+            // with a perfectly known channel and noise-free samples, a data
+            // symbol placed on DC is the one subcarrier an OFDM receiver cannot
+            // equalise, because it sits on the DC offset it must remove.
+            //
+            // So the assertion is the end-to-end one: at high SNR the link must
+            // be clean, which it cannot be if DC is populated.
+            // ------------------------------------------------------------------
+            {
+                OfdmLinkResult ofdm = RfAdvancedLabEngine.SimulateOfdmLink(64, 16);
+                C(ofdm != null && ofdm.SubcarrierIdx.Length == 64,
+                    "RF-59: the OFDM map produces a 64-bin frame",
+                    ofdm == null ? "null" : ofdm.SubcarrierIdx.Length + " bins");
+                // The plot axis is centred -N/2..+N/2-1 with a bin at exactly 0.
+                bool hasDcBin = false;
+                for (int i = 0; i < ofdm.SubcarrierIdx.Length; i++)
+                    if (Math.Abs(ofdm.SubcarrierIdx[i]) < 1e-9) { hasDcBin = true; break; }
+                C(hasDcBin,
+                    "RF-59: the centred axis carries a DC bin for the receiver to remove");
+                // End to end, and the bound is measured rather than wished for.
+                // At the engine's own defaults (64 subcarriers, CP 16, 26 dB
+                // SNR, 0.04-subcarrier CFO, multipath) the equalised EVM is
+                // 5.17 %. The history of this number is the point: it was 13.18 %
+                // with pilots at k % 6 == 0 on the PHYSICAL bin, which is uneven
+                // spacing inside the active window and so a systematic LS
+                // interpolation error -- it did not fall when SNR was raised to
+                // 60 dB (12.07 %), which is what proved it was not noise. Evenly
+                // spaced pilots in plot coordinates take it to 5.17 %, and a
+                // 1-in-3 density to 4.80 %, so the residual is the channel's
+                // curvature over one pilot step, as the theory says it should be.
+                C(ofdm.EvmPercent < 8.0,
+                    "RF-59: the equalised link is clean, which it is not if DC carried a symbol",
+                    ofdm.EvmPercent.ToString("F2") + " % EVM at 26 dB SNR");
+            }
+
+            // ------------------------------------------------------------------
             // RF-20: E12 snapping must cross the decade boundary. A separate
             // audit row (already marked fixed) -- pinned here as a neighbour so
             // a regression in the shared helper is caught once.

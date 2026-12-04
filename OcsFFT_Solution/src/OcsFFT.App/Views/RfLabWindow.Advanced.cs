@@ -1822,7 +1822,23 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvTopChart.SetParametricData(0, res.DistanceMm, res.StandingVoltage);
                 RfAdvBotTitle.Text = "SMITH CHART IMPEDANCE PROJECTION (|Γ| & d_min)";
                 PlotUnitCircle(RfAdvBotChart, 0);
-                RfAdvBotChart.SetParametricData(1, new[] { 0.0, res.GammaMag * Math.Cos(0.5) }, new[] { 0.0, res.GammaMag * Math.Sin(0.5) });
+                // RF-67 fix: the phasor was drawn at a hard-coded angle of
+                // 0.5 rad (28.6 degrees) whatever the load was, so every run
+                // pointed at the same place on the circle while the summary beside
+                // it printed a different Z_L. The angle is a real quantity here:
+                // at the first voltage minimum, Gamma(d_min) = -|Gamma_L|, and
+                // Gamma(d) = Gamma_L*e^(-j*4*pi*d/lambda), so
+                //     angle(Gamma_L) = 4*pi*d_min/lambda - pi.
+                // That is the same relation the engine uses to recover Z_L, so
+                // the phasor now points at the impedance the readout names.
+                double lambdaMm = res.DistanceMm.Length > 1
+                    ? res.DistanceMm[1] - res.DistanceMm[0] : 1.0;
+                double phiRecovered = lambdaMm > 0.0
+                    ? 4.0 * Math.PI * (res.FirstMinMm / lambdaMm) - Math.PI
+                    : 0.0;
+                RfAdvBotChart.SetParametricData(1,
+                    new[] { 0.0, res.GammaMag * Math.Cos(phiRecovered) },
+                    new[] { 0.0, res.GammaMag * Math.Sin(phiRecovered) });
                 RfAdvReadoutBox.Text = res.Summary;
                 if (RfAdvKpiBar != null)
                 {
@@ -2857,7 +2873,17 @@ namespace Enf.OcsFFT.App.Views
                 string kind = "SeriesL";
                 if (RfTab1ElemKindCombo != null && RfTab1ElemKindCombo.SelectedItem is ComboBoxItem cbi && cbi.Content != null)
                     kind = cbi.Content.ToString();
-                double val = ParseRfDouble(RfAdvParamABox != null ? RfAdvParamABox.Text : null, 3.3);
+                // RF-55 fix: the value came from RfAdvParamABox, a box on the
+                // Advanced-tab strip, while the box sitting RIGHT NEXT to the
+                // element-kind combo -- RfTab1ElemValBox, tooltip "nH, pF, or
+                // lambda" -- was read by nothing at all. Two boxes looked like
+                // inputs for the same quantity and only the remote one worked.
+                // The local box is now the input; the remote one stays as the
+                // fallback only if the local one is somehow absent.
+                string elemText = RfTab1ElemValBox != null && !string.IsNullOrWhiteSpace(RfTab1ElemValBox.Text)
+                    ? RfTab1ElemValBox.Text
+                    : (RfAdvParamABox != null ? RfAdvParamABox.Text : null);
+                double val = ParseRfDouble(elemText, 3.3);
                 double fHz = ParseRfDouble(RfTab1FreqGhzBox != null ? RfTab1FreqGhzBox.Text : null, 2.4) * 1e9;
                 string stepMsg = Tab1InteractiveSmith.AddMatchingStep(kind, val, fHz);
                 if (TxReadoutBox != null) TxReadoutBox.Text = stepMsg;
@@ -3028,7 +3054,14 @@ namespace Enf.OcsFFT.App.Views
         private void OnRunRfTab7UserGridAg2(object sender, RoutedEventArgs e)
         {
             string targets = RfTab7TargetsBox != null ? RfTab7TargetsBox.Text : "65,14;145,-18";
-            double epsR = ParseRfDouble(RfAdvParamABox != null ? RfAdvParamABox.Text : null, 4.4);
+            // RF-55 fix (second site): the dielectric constant came from the
+            // Advanced-tab param box while the local RfTab7EpsRBox, tooltip
+            // "Dielectric er", sitting three controls to the left, was read by
+            // nothing. A user who typed er there got a simulation at 4.4.
+            string epsText = RfTab7EpsRBox != null && !string.IsNullOrWhiteSpace(RfTab7EpsRBox.Text)
+                ? RfTab7EpsRBox.Text
+                : (RfAdvParamABox != null ? RfAdvParamABox.Text : null);
+            double epsR = ParseRfDouble(epsText, 4.4);
             UserTargetsRangeDopplerAg2Result rd = RfPhaseAG2ParametricEngine.RunUserTargetsRangeDopplerCfarAg2(targets, 1e-4);
             Fdtd2dSandboxAe2Result fdtd = RfPhaseAG2ParametricEngine.RunUserGrid2dFdtdAg2(_fdtdUserGridAh0, epsR, 55);
             if (Tab7PpiCanvas != null) Tab7PpiCanvas.Visibility = Visibility.Collapsed;
