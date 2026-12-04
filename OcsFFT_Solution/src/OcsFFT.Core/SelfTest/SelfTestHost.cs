@@ -372,6 +372,7 @@ namespace Enf.OcsFFT.Core
             RunCase("RF Touchstone/TDR/zero-IF audit regressions", RfTouchstoneAuditTests.Run);
             RunCase("RF measurement record / GUM uncertainty", RfUncertaintyTests.Run);
             RunCase("RF VNA: error models + DAC/ADC measurement engine", RfVnaTests.Run);
+            RunCase("RF VNA end to end (captures -> calibration -> file)", RfVnaEndToEndTests.Run);
             Area("Automation");
             RunCase("Automation/SCPI engine (E2.4)", ScpiTests.Run);
             RunCase("Pass/fail engine (E3.1)", PassFailTests.Run);
