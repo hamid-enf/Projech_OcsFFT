@@ -299,20 +299,32 @@ namespace Enf.OcsFFT.Core.Signals
                 && Math.Abs(firstHintHz - secondHintHz) * n / fs > 0.08;
             // R697: `locked` already carries PhaseDriftDegrees and, when the
             // drift was too large, IsDynamic = true with Valid = false. That
-            // flag is the ONLY way the badge learns to stop smoothing; it must
-            // survive every early return on this path, not just the fast one.
+            // flag is the ONLY way the badge learns to stop smoothing, so it
+            // must survive the give-up paths below.
+            //
+            // It must NOT short-circuit the search. I first wrote
+            //     if (locked.IsDynamic) return locked;
+            // here, meaning "a named moving phase outranks a re-fit on hints
+            // alone". It reads that way and it is wrong: Estimate() refuses on
+            // drift whenever the phase rotates more than 20 degrees between the
+            // window's halves, which is exactly the regime this method exists
+            // to re-fit as TWO tones. The line returned the refusal before
+            // BestTone ran, so every resolvable beat -- the 5% mismatch case,
+            // the 6 Hz case -- came back as Valid=false, df=0. Five assertions
+            // said so, two of them written before this round. A named refusal
+            // is evidence, not a verdict: it says the COMMON-frequency model
+            // failed, not that the record has no answer.
             if (locked.Valid && !hintsApart) return locked;
-            if (locked.IsDynamic) return locked;   // a refused-but-moving phase outranks a re-fit on hints alone
 
             Tone a = BestTone(first, start, n, fs, firstHintHz, secondHintHz);
             Tone b = BestTone(second, start, n, fs, secondHintHz, firstHintHz);
             if (!a.Ok || !b.Ok)
             {
-                // Keep a locked refusal's own reason AND its drift: replacing
-                // "relative phase changes across the window" with "no two
-                // narrowband tones" would erase the finding that made the
-                // caller stop smoothing.
-                if (!locked.Valid && !string.IsNullOrEmpty(locked.Reason)) return locked;
+                // Here the search really has failed, so a named finding is the
+                // best remaining answer. Replacing "relative phase changes
+                // across the window" with "no two narrowband tones" would erase
+                // the measurement that made the caller stop smoothing.
+                if (locked.IsDynamic) return locked;
                 return locked.Valid ? locked : new Result {
                     Reason = "no two reliable narrowband tones in the same clean window" };
             }
@@ -331,7 +343,11 @@ namespace Enf.OcsFFT.Core.Signals
                 // themselves prove an exactly shared oscillator.
                 Result fromSamples = Estimate(first, second, sampleCount, fs,
                     a.FrequencyHz, b.FrequencyHz);
-                return fromSamples.Valid ? fromSamples : new Result {
+                if (fromSamples.Valid) return fromSamples;
+                // Same rule as above: a named moving phase outranks a generic
+                // "not resolvable". If this branch is ever reached with both
+                // facts true, the caller still deserves to hear the angle moves.
+                return locked.IsDynamic ? locked : new Result {
                     Reason = "frequency offset not resolvable in this window" };
             }
             double atCenter = (n - 1) * 0.5 / fs;

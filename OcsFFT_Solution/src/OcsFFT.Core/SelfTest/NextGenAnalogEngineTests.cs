@@ -1193,8 +1193,14 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(r.Valid && !r.IsDynamic,
                     "phase drift: equal frequencies stay a standing phase, not a dynamic refusal",
                     "Valid=" + r.Valid + " IsDynamic=" + r.IsDynamic + " reason=" + r.Reason);
-                SelfTestHost.Check(r.Valid && Math.Abs(r.Degrees - 35.0) < 0.05,
-                    "phase drift: and that standing phase is the angle the record actually has",
+                // SIGN, deliberately: Degrees is phase(first) - phase(second),
+                // and phase0 sits on the SECOND channel here, so the record's
+                // angle is -35, not +35. I wrote +35 first and the suite said so.
+                // The sign is worth an assertion rather than a magnitude: it is
+                // how a caller learns WHICH channel leads, and a test that only
+                // checks |angle| would accept a swapped pair.
+                SelfTestHost.Check(r.Valid && Math.Abs(r.Degrees + 35.0) < 0.05,
+                    "phase drift: and that standing phase is the angle the record actually has (-35 deg: the offset is on the second channel)",
                     r.Degrees.ToString("0.####", CultureInfo.InvariantCulture) + " deg");
                 SelfTestHost.Check(r.PhaseDriftDegrees < 1.0,
                     "phase drift: a standing phase reports a drift near zero, so the field is comparable",

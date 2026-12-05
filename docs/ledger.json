@@ -1,6 +1,6 @@
 {
   "updated": "2026-11-28",
-  "commit": "R282.697b",
+  "commit": "R282.697c",
   "rows_source": "docs/DEBUGS_V011_REFERENCE_2026-11-02.md",
   "derivation": "DERIVED, never hand-written: tools/ledger_rows.py reads the 162 status cells out of rows_source and tools/ledger_check.py fails if these counts drift from them. Editing a number here without moving a row in the book is now a battery failure.",
   "streams": [
@@ -1936,6 +1936,14 @@
       "closes": true,
       "work": "TWELVE CS0103 ERRORS, ONE CAUSE, AND A GUARD THAT EXISTED BUT WAS NEVER RUN. R697 added fourteen uses of CultureInfo to NextGenAnalogEngineTests.cs, which has no using System.Globalization. I assumed the using was there because another file I had open that day imported it -- the same name-guessing that has cost this session three times. The important part is not the missing line. check_bcl_type_usings in static_checks.py catches this exactly, with CultureInfo in its 45-type table; pointed at that file it names the mistake in one line; and it had existed for hundreds of rounds. Nobody ran it before a build. A guard that is not in the preflight exists in the repository and not in the process, and those are not the same thing. One trap inside my own investigation, worth recording: I first ran the check against the file AFTER adding the using, so 'guard passes' proved nothing -- I had tested the fix, not the bug. Removing the using again is what showed the guard was sound and the process was not. Now tools/bcl_usings_gate.py runs inside gate_preflight, with the two rules the mirrors learned: a scan of zero files FAILS rather than passes, and if check_bcl_type_usings is renamed or deleted the wrapper exits 2 instead of reporting clean. Proved in both directions: with the using removed the gate exits 1 and the preflight fails naming the file and the missing namespace; restored, both are green. 874 files checked.",
       "next": "user rebuilds; expect Core OK and 9365+/0. Then the two untouched items: the frequency-discrimination oracle and the logic-analyzer lane readout."
+    },
+    {
+      "round": "R697c",
+      "row": "EVIDENCE-NOT-VERDICT",
+      "front": "Data engine",
+      "closes": true,
+      "work": "FIVE FAILURES, TWO CAUSES, BOTH MINE. Four of them were one line I added to EstimateAuto: if (locked.IsDynamic) return locked; -- written to mean 'a named moving phase outranks a re-fit on hints alone'. It reads that way and it is wrong. Estimate() refuses on drift whenever the phase rotates more than 20 degrees between the window's halves, and that is EXACTLY the regime EstimateAuto exists to re-fit as two separate tones. The line returned before BestTone ever ran, so every resolvable beat came back Valid=false, df=0 -- the 5% mismatch case, the 6 Hz case, and the reversal test. Two of the four failing assertions were written before this round, which is the useful part: the older tests caught a regression the new ones were reporting in the same breath. What I had wrong is a distinction worth writing down: a named refusal is EVIDENCE, not a VERDICT. It says the common-frequency model failed; it does not say the record has no answer. The very finding that must stop the badge smoothing must not stop the search. The early return is gone; the flag now survives only the give-up paths, where BestTone has also failed and a named finding really is the best remaining answer. The fifth failure was in my own test: I asserted +35 degrees where the contract says degrees = phase(first) - phase(second) and the offset sat on the SECOND channel, so -35 is correct. Kept as a signed assertion, not a magnitude, because the sign is how a caller learns which channel leads. Proved by porting the whole algorithm to Python rather than reasoning about it: 6 Hz gives df = -6.0000, cycleDrift 0.1573 above the 0.08 gate, degrees -63.31, drift 56.623; the existing closeA/closeB case gives df -66.8500 with a phase error of 0.000000 rad; the 0 Hz case gives -35.0000 and a drift of 1e-10.",
+      "next": "user rebuilds; expect 9368/0. Then the two untouched items: the frequency-discrimination oracle and the logic-analyzer lane readout."
     }
   ],
   "baseline_history": {
