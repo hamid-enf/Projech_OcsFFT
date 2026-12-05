@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Static RF Lab UI contract checks; parses XAML but does not execute WPF."""
+from collections import Counter
 from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
@@ -25,6 +26,26 @@ def main():
     code = "\n".join(path.read_text(encoding="utf-8-sig") for path in CODE_PATHS)
     tabs = root.findall(f".//{P}TabControl[@{X}Name='RfTabs']/{P}TabItem")
     require(len(tabs) == 8, f"expected 8 workspaces, found {len(tabs)}")
+    expected_workspace_tags = ["D", "D,B", "B,M", "B,M", "M,P", "M,P", "P", "D,B,M,P"]
+    require([tab.attrib.get("Tag") for tab in tabs] == expected_workspace_tags,
+            "learning-path workspace taxonomy is missing or inconsistent")
+    require(all(tab.attrib.get("HorizontalContentAlignment") == "Stretch"
+                and tab.attrib.get("VerticalContentAlignment") == "Stretch" for tab in tabs),
+            "every selected workspace must explicitly stretch across the tab host")
+
+    item_style = next((style for style in root.findall(f".//{P}Style")
+                       if style.attrib.get(X + "Key") == "RfTabItemStyle"), None)
+    require(item_style is not None, "RF tab item style is missing")
+    alignments = {setter.attrib.get("Property"): setter.attrib.get("Value")
+                  for setter in item_style.findall(f"{P}Setter")}
+    require(alignments.get("HorizontalContentAlignment") == "Stretch"
+            and alignments.get("VerticalContentAlignment") == "Stretch",
+            "TabItem content must stretch to fill the selected workspace page")
+    host = root.find(f".//{P}ContentPresenter[@{X}Name='PART_SelectedContentHost']")
+    require(host is not None
+            and host.attrib.get("HorizontalAlignment") == "{TemplateBinding HorizontalContentAlignment}"
+            and host.attrib.get("VerticalAlignment") == "{TemplateBinding VerticalContentAlignment}",
+            "selected workspace content presenter must stretch in both dimensions")
 
     for tab in tabs:
         header = tab.attrib.get("Header", "")
@@ -46,6 +67,29 @@ def main():
     option_numbers = [int(re.match(r"(\d+)\.", item.attrib.get("Content", "")).group(1))
                       for item in options]
     require(option_numbers == list(range(1, 73)), "RF module numbering is incomplete or out of order")
+    valid_codes = {"D", "B", "M", "P"}
+    module_tags = [set(item.attrib.get("Tag", "").split(",")) for item in options]
+    require(all(tags and tags <= valid_codes for tags in module_tags),
+            "every module needs explicit, valid curriculum tags")
+    tier_counts = Counter(code for tags in module_tags for code in tags)
+    require(tier_counts["D"] >= 8 and tier_counts["B"] >= 20
+            and tier_counts["M"] >= 20 and tier_counts["P"] >= 15,
+            "each academic path must expose a meaningful curated module selection")
+    require("B.Sc." in " ".join(item.attrib.get("Content", "") for item in options)
+            and "M.Sc." in " ".join(item.attrib.get("Content", "") for item in options)
+            and "Ph.D." in " ".join(item.attrib.get("Content", "") for item in options),
+            "tiered catalog labels should be visible and understandable")
+    summary = root.find(f".//{P}TextBlock[@{X}Name='RfTierSummaryText']")
+    route = root.find(f".//{P}TextBlock[@{X}Name='RfTierRouteText']")
+    require(summary is not None and route is not None
+            and route.attrib.get("TextWrapping") == "Wrap",
+            "the active learning path needs a persistent visible, non-truncated route summary")
+    require("GetRfTierRoute" in code and "CountRfTierModules(code)" in code
+            and "CountRfTierWorkspaces(code)" in code,
+            "path labels must report curated route and counts from the explicit taxonomy")
+    for route_marker in ("Foundations (Γ, VSWR)", "SOLT calibration", "Stability & noise",
+                         "radar / DOA question", "independent validation"):
+        require(route_marker in code, f"learning route is missing tier-specific guidance: {route_marker}")
 
     browse = [node for node in root.iter(f"{P}Button")
               if node.attrib.get("Content") == "Browse 72 modules"]
@@ -67,6 +111,9 @@ def main():
             "catalog list should fill its responsive star row rather than remain fixed-height")
     require(root.find(f".//{P}TextBlock[@{X}Name='RfAdvCatalogCountText']") is not None,
             "filtered-result count label is missing")
+    require("GetRfTierBadgeText(ci.Tag)" in code and "Text = tierLabels" in code
+            and "Recommended for: " in code,
+            "module cards need visible recommended-tier badges and accessible explanations")
 
     handlers = set()
     for node in root.iter():
@@ -81,6 +128,14 @@ def main():
 
     require(code.count("ApplyRfAdvCatalogFilters()") >= 3,
             "tier and text search must use the shared combined filter")
+    require("tab.Visibility = HasRfTierCode(tab.Tag, code)" in code
+            and "RfAdvTierCombo.SelectedIndex != tier" in code
+            and "GetRfPrimaryTabForTier(tier)" in code,
+            "the learning path must curate workspaces, synchronize catalog tier, and choose a starting workspace")
+    require("matchesTier = HasRfTierCode(item.Tag, tierCode)" in code,
+            "catalog levels must use explicit taxonomy tags, not title substring guesses")
+    require("RfTierCombo.SelectedIndex != 0" in code,
+            "module deep-links must escape a restricted path when needed")
     require("JumpToRfAdvModule(m);" in code,
             "module deep-links should route through the catalog-opening path")
     quick_targets = [int(index) for index in re.findall(
@@ -92,7 +147,7 @@ def main():
     require("RfAdvCatalogList.ScrollIntoView(RfAdvCatalogList.Items[0]);" in code,
             "Browse 72 modules should start the visible list at its first item")
 
-    print("RF Lab UI: 8 responsive workspaces, 72 catalog entries, toolbar/deep-link/filter wiring OK")
+    print("RF Lab UI: full-width workspaces, 4 guided paths, 72 tier-badged modules, filters/deep-links OK")
 
 
 if __name__ == "__main__":

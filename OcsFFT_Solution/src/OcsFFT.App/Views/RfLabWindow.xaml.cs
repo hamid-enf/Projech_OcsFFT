@@ -67,6 +67,7 @@ namespace Enf.OcsFFT.App.Views
         public RfLabWindow()
         {
             InitializeComponent();
+            UpdateRfTierPresentation(0);
             Closed += delegate
             {
                 if (_scopeIqTap != null) { _scopeIqTap.Dispose(); _scopeIqTap = null; }
@@ -238,18 +239,145 @@ namespace Enf.OcsFFT.App.Views
             if (RfRefDockCol != null) RfRefDockCol.Width = visible ? new GridLength(285.0) : new GridLength(0.0);
         }
 
+        private static string GetRfTierCode(int tier)
+        {
+            switch (tier)
+            {
+                case 1: return "D";
+                case 2: return "B";
+                case 3: return "M";
+                case 4: return "P";
+                default: return "";
+            }
+        }
+
+        private static bool HasRfTierCode(object tag, string code)
+        {
+            if (string.IsNullOrWhiteSpace(code)) return true;
+            string codes = Convert.ToString(tag, CultureInfo.InvariantCulture) ?? "";
+            string[] values = codes.Split(',');
+            for (int i = 0; i < values.Length; i++)
+                if (string.Equals(values[i].Trim(), code, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        private static int GetRfPrimaryTabForTier(int tier)
+        {
+            switch (tier)
+            {
+                case 1: return 0;
+                case 2: return 2;
+                case 3: return 4;
+                case 4: return 6;
+                default: return 0;
+            }
+        }
+
+        private int CountRfTierModules(string code)
+        {
+            if (string.IsNullOrWhiteSpace(code) || RfAdvModeCombo == null)
+                return RfAdvModeCombo == null ? 0 : RfAdvModeCombo.Items.Count;
+
+            int count = 0;
+            for (int i = 0; i < RfAdvModeCombo.Items.Count; i++)
+            {
+                var item = RfAdvModeCombo.Items[i] as ComboBoxItem;
+                if (item != null && HasRfTierCode(item.Tag, code)) count++;
+            }
+            return count;
+        }
+
+        private int CountRfTierWorkspaces(string code)
+        {
+            if (string.IsNullOrWhiteSpace(code) || RfTabs == null)
+                return RfTabs == null ? 0 : Math.Max(0, RfTabs.Items.Count - 1);
+
+            int count = 0;
+            for (int i = 0; i < RfTabs.Items.Count; i++)
+            {
+                if (i == 7) continue; // The shared Advanced catalog is available on every path.
+                var tab = RfTabs.Items[i] as TabItem;
+                if (tab != null && HasRfTierCode(tab.Tag, code)) count++;
+            }
+            return count;
+        }
+
+        private static string GetRfTierFocus(int tier)
+        {
+            switch (tier)
+            {
+                case 1: return "foundations & matching";
+                case 2: return "RF core, measurement & link budgets";
+                case 3: return "microwave, IQ & array systems";
+                case 4: return "research, radar & implementation";
+                default: return "full laboratory";
+            }
+        }
+
+        private static string GetRfTierRoute(int tier)
+        {
+            switch (tier)
+            {
+                case 1:
+                    return "PATH  Foundations (Γ, VSWR) → Tx-Line & Smith → L/C and stub matching → slotted-line measurement  |  CHECKPOINT  Recover ZL and justify the match.";
+                case 2:
+                    return "PATH  Network matching → S-parameters & SOLT calibration → link / cascade budget → validate a 2-port design  |  CHECKPOINT  Explain S-parameter and margin trade-offs.";
+                case 3:
+                    return "PATH  Stability & noise → IQ / coded links → phased array & MIMO → robustness analysis  |  CHECKPOINT  Balance EVM, gain, capacity and robustness.";
+                case 4:
+                    return "PATH  Form a radar / DOA question → array or full-wave model → PA / DPD study → standards & export  |  CHECKPOINT  Document assumptions and independent validation.";
+                default:
+                    return "Choose a level for a recommended sequence; all workspaces and modules remain available under All levels.";
+            }
+        }
+
+        private void UpdateRfTierPresentation(int tier)
+        {
+            string code = GetRfTierCode(tier);
+            int workspaces = CountRfTierWorkspaces(code);
+            int modules = CountRfTierModules(code);
+            string summary = tier <= 0
+                ? string.Format(CultureInfo.InvariantCulture, "All levels · {0} workspaces · {1} RF modules",
+                    RfTabs == null ? 0 : RfTabs.Items.Count, modules)
+                : string.Format(CultureInfo.InvariantCulture,
+                    "{0} · {1} · {2} core workspaces · {3} curated modules",
+                    tier == 1 ? "Diploma / Associate" : (tier == 2 ? "B.Sc." : (tier == 3 ? "M.Sc." : "Ph.D. / Industry")),
+                    GetRfTierFocus(tier), workspaces, modules);
+            string route = GetRfTierRoute(tier);
+            if (RfTierSummaryText != null) RfTierSummaryText.Text = summary;
+            if (RfTierRouteText != null)
+            {
+                RfTierRouteText.Text = route;
+                RfTierRouteText.ToolTip = route;
+            }
+        }
+
         private void OnRfTierChanged(object sender, SelectionChangedEventArgs e)
         {
             if (!IsLoaded || RfTierCombo == null || RfTabs == null) return;
-            int tier = RfTierCombo.SelectedIndex;
-            switch (tier)
+            int tier = Math.Max(0, Math.Min(4, RfTierCombo.SelectedIndex));
+            string code = GetRfTierCode(tier);
+            int currentTab = RfTabs.SelectedIndex;
+            bool stayInCatalog = currentTab == 7;
+
+            for (int i = 0; i < RfTabs.Items.Count; i++)
             {
-                case 1: RfTabs.SelectedIndex = 0; break;
-                case 2: RfTabs.SelectedIndex = 2; break;
-                case 3: RfTabs.SelectedIndex = 4; break;
-                case 4: RfTabs.SelectedIndex = 6; break;
+                var tab = RfTabs.Items[i] as TabItem;
+                if (tab != null)
+                    tab.Visibility = HasRfTierCode(tab.Tag, code) ? Visibility.Visible : Visibility.Collapsed;
             }
+
+            if (RfAdvTierCombo != null && RfAdvTierCombo.SelectedIndex != tier)
+                RfAdvTierCombo.SelectedIndex = tier;
+
+            int targetTab = tier == 0 && currentTab >= 0 && currentTab < RfTabs.Items.Count
+                ? currentTab : (stayInCatalog ? 7 : GetRfPrimaryTabForTier(tier));
+            if (targetTab < 0 || targetTab >= RfTabs.Items.Count)
+                targetTab = GetRfPrimaryTabForTier(tier);
+            if (RfTabs.SelectedIndex != targetTab) RfTabs.SelectedIndex = targetTab;
+
             UpdateReferenceCard(RfTabs.SelectedIndex);
+            UpdateRfTierPresentation(tier);
         }
 
         private void OnRfTabSelectionChanged(object sender, SelectionChangedEventArgs e)

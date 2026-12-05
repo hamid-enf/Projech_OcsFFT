@@ -46,6 +46,8 @@ namespace Enf.OcsFFT.App.Views
                 var ti = RfTabs.Items[i] as TabItem;
                 if (ti != null && Convert.ToString(ti.Header, CultureInfo.InvariantCulture).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
                 {
+                    if (ti.Visibility != Visibility.Visible && RfTierCombo != null)
+                        RfTierCombo.SelectedIndex = 0;
                     if (i == 7) SetRfParametersExpanded(true);
                     RfTabs.SelectedIndex = i;
                     return;
@@ -545,8 +547,8 @@ namespace Enf.OcsFFT.App.Views
         private int ApplyRfAdvCatalogFilters()
         {
             if (RfAdvTierCombo == null || RfAdvModeCombo == null) return -1;
-            int tier = Math.Max(0, RfAdvTierCombo.SelectedIndex);
-            string tierTag = tier == 1 ? "Diploma" : (tier == 2 ? "B.Sc." : (tier == 3 ? "M.Sc." : (tier == 4 ? "Ph.D." : "")));
+            int tier = Math.Max(0, Math.Min(4, RfAdvTierCombo.SelectedIndex));
+            string tierCode = GetRfTierCode(tier);
             string query = RfAdvSearchBox == null ? "" : (RfAdvSearchBox.Text ?? "").Trim();
             int firstMatch = -1;
 
@@ -555,9 +557,7 @@ namespace Enf.OcsFFT.App.Views
                 var item = RfAdvModeCombo.Items[i] as ComboBoxItem;
                 if (item == null) continue;
                 string text = Convert.ToString(item.Content, CultureInfo.InvariantCulture) ?? "";
-                bool matchesTier = tierTag.Length == 0
-                    || text.IndexOf(tierTag, StringComparison.OrdinalIgnoreCase) >= 0
-                    || (tier == 4 && text.IndexOf("IEEE", StringComparison.OrdinalIgnoreCase) >= 0);
+                bool matchesTier = HasRfTierCode(item.Tag, tierCode);
                 bool matchesQuery = query.Length == 0
                     || text.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
                 bool visible = matchesTier && matchesQuery;
@@ -609,6 +609,24 @@ namespace Enf.OcsFFT.App.Views
 
         private bool _syncingRfCatalog;
 
+        private static string GetRfTierBadgeText(object tag)
+        {
+            string codes = Convert.ToString(tag, CultureInfo.InvariantCulture) ?? "";
+            string[] values = codes.Split(',');
+            var labels = new List<string>();
+            for (int i = 0; i < values.Length; i++)
+            {
+                switch (values[i].Trim())
+                {
+                    case "D": labels.Add("Diploma"); break;
+                    case "B": labels.Add("B.Sc."); break;
+                    case "M": labels.Add("M.Sc."); break;
+                    case "P": labels.Add("Ph.D."); break;
+                }
+            }
+            return string.Join(" · ", labels.ToArray());
+        }
+
         private void RefreshRfCatalogList()
         {
             if (RfAdvCatalogList == null || RfAdvModeCombo == null) return;
@@ -622,21 +640,56 @@ namespace Enf.OcsFFT.App.Views
                     var ci = RfAdvModeCombo.Items[i] as ComboBoxItem;
                     if (ci == null || ci.Visibility != Visibility.Visible) continue;
                     string txt = Convert.ToString(ci.Content, CultureInfo.InvariantCulture) ?? "";
+                    string tierLabels = GetRfTierBadgeText(ci.Tag);
+                    var row = new Grid { VerticalAlignment = VerticalAlignment.Center };
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                     var label = new TextBlock
                     {
                         Text = txt,
                         TextWrapping = TextWrapping.Wrap,
                         TextTrimming = TextTrimming.CharacterEllipsis,
                         MaxHeight = 34,
-                        FontSize = 11
+                        FontSize = 11,
+                        VerticalAlignment = VerticalAlignment.Center
                     };
+                    Grid.SetColumn(label, 0);
+                    row.Children.Add(label);
+
+                    Brush badgeBackground = TryFindResource("Brush.AccentSoft") as Brush ?? Brushes.Transparent;
+                    Brush badgeForeground = TryFindResource("Brush.Accent") as Brush ?? Foreground;
+                    Brush badgeBorder = TryFindResource("Brush.Border") as Brush ?? Brushes.Transparent;
+                    var badgeText = new TextBlock
+                    {
+                        Text = tierLabels,
+                        FontSize = 8,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = badgeForeground,
+                        TextWrapping = TextWrapping.NoWrap,
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                    var badge = new Border
+                    {
+                        Background = badgeBackground,
+                        BorderBrush = badgeBorder,
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(4),
+                        Padding = new Thickness(4, 2, 4, 2),
+                        Margin = new Thickness(5, 0, 0, 0),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Child = badgeText
+                    };
+                    Grid.SetColumn(badge, 1);
+                    row.Children.Add(badge);
+
                     var item = new ListBoxItem
                     {
-                        Content = label,
+                        Content = row,
                         Tag = i,
-                        ToolTip = txt,
+                        ToolTip = txt + Environment.NewLine + "Recommended for: " + tierLabels,
                         Padding = new Thickness(5, 3, 5, 3),
-                        HorizontalContentAlignment = HorizontalAlignment.Stretch
+                        HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                        VerticalContentAlignment = VerticalAlignment.Center
                     };
                     RfAdvCatalogList.Items.Add(item);
                     if (i == activeMode) RfAdvCatalogList.SelectedItem = item;
@@ -646,7 +699,7 @@ namespace Enf.OcsFFT.App.Views
                     int visibleCount = RfAdvCatalogList.Items.Count;
                     RfAdvCatalogCountText.Text = visibleCount.ToString(CultureInfo.InvariantCulture)
                         + (visibleCount == 1 ? " module shown" : " modules shown")
-                        + " · select one to load it";
+                        + " · badges = recommended levels";
                 }
             }
             finally { _syncingRfCatalog = false; }
@@ -677,6 +730,8 @@ namespace Enf.OcsFFT.App.Views
 
         private void JumpToRfAdvModule(int modeIdx)
         {
+            if (RfTierCombo != null && RfTierCombo.SelectedIndex != 0)
+                RfTierCombo.SelectedIndex = 0;
             SetRfParametersExpanded(true);
             ResetRfAdvCatalogFilters();
             if (RfTabs != null && RfTabs.Items.Count > 7)
