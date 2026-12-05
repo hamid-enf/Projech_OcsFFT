@@ -1540,7 +1540,7 @@ namespace Enf.OcsFFT.App.Services
             {
                 ScopeTapRunHeader header = Current;
                 PlanarLiveReadOnlyTap tap = Volatile.Read(ref _planarLiveReadOnlyTap);
-                return header != null && header.Running && tap != null && tap.IsActive
+                return header != null && header.Running && tap != null && !tap.IsRetired
                     && tap.RunId == header.RunId ? tap : null;
             }
         }
