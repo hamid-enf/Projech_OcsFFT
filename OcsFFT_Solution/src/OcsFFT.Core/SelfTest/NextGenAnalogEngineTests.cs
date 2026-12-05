@@ -3729,11 +3729,15 @@ namespace Enf.OcsFFT.Core
                 bool copyIsolated = session.Store.TryReadCalibratedSample(0, 0,
                     ChannelLinearMap.Identity(16), out storedValue) && storedValue == 1.0
                     && firstA.GetSample(0, 0) == 1.0;
+                // Store index uncertainty is sticky for the whole run. Because the
+                // second (estimated-index) frame was already ingested before this
+                // delayed read, even this earlier block must retain the run-wide
+                // uncertainty flag instead of being presented as exact.
                 bool firstOk = firstStatusA == PlanarLiveReadStatus.Data
                     && firstStatusB == PlanarLiveReadStatus.Data
                     && firstA.RunId == 41 && firstA.SampleCount == 4 && firstA.StartSampleIndex == 0
                     && firstA.SampleRateHz == 1000 && firstA.GapAfter && !firstA.Overflowed
-                    && !firstA.SampleIndexEstimated && !firstA.ScopeFrontEndApplied
+                    && firstA.SampleIndexEstimated && !firstA.ScopeFrontEndApplied
                     && firstA.GetScopeChannelForPlane(0) == 1 && firstA.GetScopeChannelForPlane(1) == 3
                     && firstA.GetHardwareMapForPlane(0).IsValid
                     && firstA.GetSample(0, 3) == 4 && firstA.GetSample(1, 0) == 11
@@ -3793,7 +3797,12 @@ namespace Enf.OcsFFT.Core
 
                 SelfTestHost.Check(firstOk && gapOk && rateOk && startsAtLiveEdge && noReadSideEffects
                     && retiredReader && calibrationRetired,
-                    "read-only planar tap gives independent immutable synchronized blocks, reports gap/overflow/index/rate metadata, and never owns Scope lifecycle");
+                    "read-only planar tap gives independent immutable synchronized blocks, reports gap/overflow/index/rate metadata, and never owns Scope lifecycle",
+                    "first=" + firstOk + ", gap=" + gapOk + ", rate=" + rateOk
+                    + ", liveEdge=" + startsAtLiveEdge + ", noReadSideEffects=" + noReadSideEffects
+                    + ", retired=" + retiredReader + ", calibrationRetired=" + calibrationRetired
+                    + ", firstIndexEstimated=" + firstA.SampleIndexEstimated
+                    + ", edgePublished=" + (edgeEmpty == null ? "null" : edgeEmpty.PublishedSampleIndex.ToString(CultureInfo.InvariantCulture)));
                 readerA.Dispose(); readerB.Dispose(); edgeReader.Dispose(); calibrationReader.Dispose();
                 tap.Retire(); calibrationTap.Retire();
             }

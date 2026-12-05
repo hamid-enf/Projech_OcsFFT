@@ -41,6 +41,7 @@ namespace Enf.OcsFFT.Core.Acquisition
         public readonly int SampleCount;
         public readonly bool Overflowed;
         public readonly bool GapAfter;
+        /// <summary>Run-wide sticky uncertainty: true once any accepted frame used an estimated sample index.</summary>
         public readonly bool SampleIndexEstimated;
         public readonly double SampleRateHz;
 

@@ -85,7 +85,8 @@ def main() -> int:
           "stream processor accumulates scalar metrics without retaining samples and honors epochs/gaps")
     check("CheckPlanarLiveReadOnlyTap();" in tests and "CheckPowerStreamProcessor();" in tests
           and "ConfigurationChanged" in tests and "SkippedGapEvents" in tests
-          and "SampleRateHz == 2000" in tests and "startsAtLiveEdge" in tests,
+          and "SampleRateHz == 2000" in tests and "startsAtLiveEdge" in tests
+          and "Store index uncertainty is sticky for the whole run" in tests,
           "synthetic self-tests cover independent tap and incremental power epoch/gap/rate behavior")
     check("not a continuity" in core and "هیچ‌یک از این metadataها اثبات پیوستگی فیزیکی" in doc,
           "API documentation does not elevate copied blocks to metrology proof")
