@@ -42,6 +42,8 @@ namespace Enf.OcsFFT.App.Views
         public PolyPhaseAnalyzerView()
         {
             InitializeComponent();
+            PowerLabWaveformPlot.Configure(LiveWaveformChart, 6);
+            LiveWaveformZoomBar.Target = LiveWaveformChart;
             _stats["Va"] = VaStat; _stats["Vb"] = VbStat; _stats["Vc"] = VcStat;
             _stats["Ia"] = IaStat; _stats["Ib"] = IbStat; _stats["Ic"] = IcStat;
             _stats["Vdc"] = VdcStat; _stats["Idc"] = IdcStat;
@@ -120,6 +122,9 @@ namespace Enf.OcsFFT.App.Views
                 ? new[] { "Vab", "Vbc", "Vca" } : new[] { "Va", "Vb", "Vc" };
             string[] currentLabels = lineToLine
                 ? new[] { "Ia", "Ib", "Ic · Σ≈0" } : new[] { "Ia", "Ib", "Ic" };
+            LiveV1Legend.Text = voltageLabels[0];
+            LiveV2Legend.Text = voltageLabels[1];
+            LiveV3Legend.Text = voltageLabels[2];
             for (int i = 0; i < 3; i++)
             {
                 _liveVoltageLabels[i].Text = voltageLabels[i];
@@ -168,6 +173,7 @@ namespace Enf.OcsFFT.App.Views
                 outputAmpsPerUnit, 8192, MaxOrder);
             var processor = new PowerLaboratoryStreamProcessor(config);
             int generation = Interlocked.Increment(ref _liveGeneration);
+            PowerLabWaveformPlot.Clear(LiveWaveformChart, 6);
             SetLiveControlsEnabled(false);
             LivePolyText.Text = "Starting 3V3I live processing · 8,192-sample contiguous windows · analysis throttled to at most 10 updates/s. Input V/I comes from the shared header.";
             return delegate(PlanarLiveReadBlock block)
@@ -183,6 +189,7 @@ namespace Enf.OcsFFT.App.Views
         public void StopLiveAnalysis(string message)
         {
             Interlocked.Increment(ref _liveGeneration);
+            PowerLabWaveformPlot.Clear(LiveWaveformChart, 6);
             SetLiveControlsEnabled(true);
             if (!string.IsNullOrEmpty(message)) LivePolyText.Text = message;
         }
@@ -200,6 +207,7 @@ namespace Enf.OcsFFT.App.Views
             Dispatcher.BeginInvoke(new Action(delegate
             {
                 if (generation != Volatile.Read(ref _liveGeneration)) return;
+                PowerLabWaveformPlot.Clear(LiveWaveformChart, 6);
                 LivePolyText.Text = "LIVE HOLD · " + (string.IsNullOrEmpty(result.Message)
                     ? result.Status.ToString() : result.Message)
                     + " · buffered " + result.BufferedSampleCount.ToString(CultureInfo.InvariantCulture)
@@ -213,6 +221,9 @@ namespace Enf.OcsFFT.App.Views
             Dispatcher.BeginInvoke(new Action(delegate
             {
                 if (generation != Volatile.Read(ref _liveGeneration)) return;
+                // ForPolyphaseEfficiency order: input V/I, then the explicitly mapped V phases/lines and I phases.
+                PowerLabWaveformPlot.RenderGroups(LiveWaveformChart, result,
+                    new[] { 2, 3, 4, 5, 6, 7 }, new[] { 0, 0, 0, 1, 1, 1 });
                 PolyPhaseMetrics m = result.PolyphaseMetrics;
                 EfficiencyResult efficiency = result.Efficiency;
                 if (m == null) return;

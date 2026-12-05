@@ -3,154 +3,194 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
         xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls">
-    <!-- R128 (E3.6 UI): the Otii/Joulescope workflow on our hardware.
-         Left deck: the current BANDS (one per line: name, min, max —
-         n/u/m suffixes), the BATTERY form (the event model) and the A/B
-         regression compare. Right: the current capture with its state
-         segments + the per-state statistics table. A sample outside
-         every band is unclassified — counted, never silently lumped. -->
-    <DockPanel Margin="10">
+    <Grid Margin="8">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="0.72*" MinWidth="242" />
+            <ColumnDefinition Width="8" />
+            <ColumnDefinition Width="1.28*" MinWidth="450" />
+        </Grid.ColumnDefinitions>
 
-        <!-- ======================= Toolbar ======================= -->
-        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6">
-            <Button x:Name="LoadButton" Content="Load .enfcap…" MinWidth="104" MinHeight="26" VerticalAlignment="Center" Click="OnLoad"
-                    ToolTip="Open a capture; at Analyze, blank shunt assumes amps, otherwise the current shunt converts assumed volts to amps. Units and calibration are not verified." />
-            <TextBlock Text="shunt (ohms, blank = already amps):" VerticalAlignment="Center" Margin="12,0,6,0" FontSize="11"
-                       Foreground="{DynamicResource Brush.TextDim}" />
-            <TextBox x:Name="ShuntBox" TextChanged="OnProfileInputsChanged" MinWidth="64" />
-            <TextBlock Text="supply (V, 0 = no energy):" VerticalAlignment="Center" Margin="12,0,6,0" FontSize="11"
-                       Foreground="{DynamicResource Brush.TextDim}" />
-            <TextBox x:Name="VoltageBox" TextChanged="OnProfileInputsChanged" MinWidth="52" Text="3.3" />
-            <Button x:Name="AnalyzeButton" Content="Analyze" MinWidth="88" MinHeight="26" Margin="14,0,0,0" VerticalAlignment="Center" Click="OnAnalyze"
-                    ToolTip="Classify every loaded sample, integrate charge/energy and build up to 200,000 segments. A capture requiring more segments is refused, not truncated. Large files still require memory." />
-            <Button Content="Cancel work" MinWidth="88" MinHeight="26" Margin="8,0,0,0" VerticalAlignment="Center" Click="OnCancelWork"
-                    ToolTip="Cancel the current load or profile analysis. A blocked read, band sort or validation may take time to stop." />
-            <CheckBox x:Name="Aa3TwinCheck" Content="Offline Twin" IsChecked="True" VerticalAlignment="Center" Margin="10,0,0,0" />
-            <CheckBox x:Name="Aa3FaultCheck" Content="Leakage/Dropout" VerticalAlignment="Center" Margin="6,0,0,0" />
-            <Button Content="LDO / Flyback Energy Twin (AA3)" MinHeight="26" Padding="8,0" Margin="8,0,0,0" Click="OnRunPwrProfAa3Twin"
-                    Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
-        </StackPanel>
+        <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+                <TextBlock Text="POWER PROFILE" FontSize="15" FontWeight="Bold"
+                           Foreground="{DynamicResource Brush.Accent}" Margin="2,0,0,8" />
 
-        <TextBlock x:Name="StatusText" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"
-                   Text="Load a current capture (.enfcap), define the bands, then Analyze." />
+                <Border Padding="10" Margin="0,0,0,8" Background="{DynamicResource Brush.SurfaceAlt}"
+                        BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="7">
+                    <StackPanel>
+                        <TextBlock Text="CAPTURE WORKFLOW" FontSize="9.5" FontWeight="Bold"
+                                   Foreground="{DynamicResource Brush.TextDim}" Margin="0,0,0,7" />
+                        <Button x:Name="LoadButton" Content="Load current capture (.enfcap)…" MinHeight="30"
+                                HorizontalAlignment="Stretch" Click="OnLoad"
+                                ToolTip="Load a current capture. Blank shunt means samples are already amps; otherwise voltage is divided by the shunt resistance." />
+                        <Grid Margin="0,7,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="86" /></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                            <TextBlock Text="Shunt (Ω; blank = amps)" FontSize="10.5" VerticalAlignment="Center" />
+                            <TextBox x:Name="ShuntBox" Grid.Column="1" TextChanged="OnProfileInputsChanged" />
+                            <TextBlock Grid.Row="1" Text="Supply voltage (V)" FontSize="10.5" VerticalAlignment="Center" />
+                            <TextBox x:Name="VoltageBox" Grid.Row="1" Grid.Column="1" TextChanged="OnProfileInputsChanged" Text="3.3" />
+                        </Grid>
+                        <WrapPanel Margin="0,8,0,0">
+                            <Button x:Name="AnalyzeButton" Content="Analyze capture" MinHeight="29" Margin="0,0,5,5"
+                                    Click="OnAnalyze" Style="{StaticResource PrimaryButton}"
+                                    ToolTip="Classify every loaded sample and integrate charge/energy. Excessive segment counts are refused, never silently truncated." />
+                            <Button Content="Cancel work" MinHeight="29" Margin="0,0,0,5" Click="OnCancelWork" />
+                        </WrapPanel>
+                        <TextBlock x:Name="StatusText" TextWrapping="Wrap" FontSize="10.5"
+                                   Foreground="{DynamicResource Brush.TextDim}" Margin="0,4,0,0"
+                                   Text="Load a current capture, verify units, then analyze." />
+                    </StackPanel>
+                </Border>
 
-        <GroupBox DockPanel.Dock="Top" Header="LIVE PROFILE — current bands, segments, charge and energy (contiguous segment only)" Margin="0,0,0,8">
-            <DockPanel Margin="4">
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
-                    <Button x:Name="LiveBaselineButton" Content="Set live A baseline" Click="OnSetLiveBaseline" Margin="0,0,6,0" />
-                    <Button x:Name="LiveCompareButton" Content="Compare live B" Click="OnCompareLiveProfiles" />
-                </StackPanel>
-                <TextBlock x:Name="LiveProfileText" TextWrapping="Wrap" FontFamily="Consolas"
-                           Text="Waiting for live profile data. Configure current bands before starting the shared live reader." />
-            </DockPanel>
-        </GroupBox>
+                <Border Padding="10" Margin="0,0,0,8" Background="{DynamicResource Brush.SurfaceAlt}"
+                        BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="7">
+                    <StackPanel>
+                        <TextBlock Text="LIVE STATE MODEL" FontSize="9.5" FontWeight="Bold"
+                                   Foreground="{DynamicResource Brush.TextDim}" Margin="0,0,0,5" />
+                        <TextBox x:Name="BandsBox" TextChanged="OnProfileInputsChanged" MinHeight="86"
+                                 FontFamily="Consolas" FontSize="11.5" AcceptsReturn="True"
+                                 VerticalScrollBarVisibility="Auto"
+                                 Text="sleep, 0, 100u&#10;active, 1m, 100m" />
+                        <TextBlock FontSize="10" TextWrapping="Wrap" Margin="0,5,0,7"
+                                   Foreground="{DynamicResource Brush.TextDim}"
+                                   Text="Amps; n/u/m suffixes are accepted. Bands are inclusive and disjoint. Samples outside all bands remain unclassified." />
+                        <TextBlock Text="LIVE A/B · state-mean comparison" FontSize="9.5" FontWeight="Bold"
+                                   Foreground="{DynamicResource Brush.TextDim}" Margin="0,0,0,5" />
+                        <WrapPanel>
+                            <Button x:Name="LiveBaselineButton" Content="Set live A" MinHeight="27" Margin="0,0,5,5"
+                                    Click="OnSetLiveBaseline" />
+                            <Button x:Name="LiveCompareButton" Content="Compare B" MinHeight="27" Margin="0,0,0,5"
+                                    Click="OnCompareLiveProfiles" />
+                        </WrapPanel>
+                        <TextBlock x:Name="LiveProfileText" TextWrapping="Wrap" FontFamily="Consolas"
+                                   FontSize="10.5" LineHeight="15" Margin="0,3,0,0"
+                                   Text="Waiting for the first complete contiguous Scope window. Configure current bands before starting live metrics." />
+                    </StackPanel>
+                </Border>
 
-        <!-- ======================= Main ======================= -->
-        <Grid>
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="300" MinWidth="240" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" MinWidth="380" />
-            </Grid.ColumnDefinitions>
-
-            <!-- ============ Left deck ============ -->
-            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
-                <StackPanel>
-                    <GroupBox Header="CURRENT BANDS — one per line: name, min, max">
-                        <StackPanel Margin="4">
-                            <TextBox x:Name="BandsBox" TextChanged="OnProfileInputsChanged" Height="88" FontFamily="Consolas" FontSize="11.5"
-                                     AcceptsReturn="True" Text="sleep, 0, 100u&#10;active, 1m, 100m"
-                                     VerticalScrollBarVisibility="Auto" />
-                            <TextBlock FontSize="10.5" TextWrapping="Wrap" Margin="0,4,0,0"
-                                       Foreground="{DynamicResource Brush.TextDim}"
-                                       Text="Amps with n/u/m suffixes (100u = 100 µA, 1m = 1 mA). Use unique names (ignoring case); unclassified is reserved. Inclusive bands must be disjoint; samples outside them are counted, not judged." />
+                <Expander Header="BATTERY PROJECTION &amp; OFFLINE A/B" IsExpanded="False" Margin="0,0,0,8">
+                    <StackPanel Margin="8,5,8,8">
+                        <TextBlock Text="Event model: avg = sleep + events/day × charge/event ÷ 86,400"
+                                   FontSize="10" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}" />
+                        <Grid Margin="0,6,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="90" /></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="Sleep current (A)" VerticalAlignment="Center" FontSize="10.5" />
+                            <TextBox Grid.Column="1" x:Name="SleepBox" TextChanged="OnBatteryInputChanged" Text="10u" Margin="3,2" />
+                            <TextBlock Grid.Row="1" Text="Events per day" VerticalAlignment="Center" FontSize="10.5" />
+                            <TextBox Grid.Row="1" Grid.Column="1" x:Name="EventsBox" TextChanged="OnBatteryInputChanged" Text="100" Margin="3,2" />
+                            <TextBlock Grid.Row="2" Text="Charge / event (C)" VerticalAlignment="Center" FontSize="10.5" />
+                            <TextBox Grid.Row="2" Grid.Column="1" x:Name="ChargeBox" TextChanged="OnBatteryInputChanged" Text="300u" Margin="3,2" />
+                            <TextBlock Grid.Row="3" Text="Capacity (mAh)" VerticalAlignment="Center" FontSize="10.5" />
+                            <TextBox Grid.Row="3" Grid.Column="1" x:Name="CapacityBox" TextChanged="OnBatteryInputChanged" Text="1000" Margin="3,2" />
+                        </Grid>
+                        <Button Content="Estimate battery life" MinHeight="28" Margin="0,6,0,0"
+                                HorizontalAlignment="Left" Click="OnBattery" />
+                        <TextBlock x:Name="BatteryText" FontFamily="Consolas" FontSize="10.5"
+                                   TextWrapping="Wrap" Margin="0,6,0,0" />
+                        <Separator Margin="0,10,0,7" />
+                        <Button x:Name="BaselineButton" Content="Set analyzed capture as A" MinHeight="28"
+                                HorizontalAlignment="Stretch" Click="OnSetBaseline"
+                                ToolTip="Compare state means only; dwell time and total power are not regression criteria." />
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                            <TextBlock Text="Tolerance %" FontSize="10.5" VerticalAlignment="Center" />
+                            <TextBox x:Name="ToleranceBox" TextChanged="OnToleranceChanged" Width="58" Text="20" Margin="6,0,0,0" />
+                            <Button Content="Compare" MinHeight="27" Margin="8,0,0,0" Click="OnCompare" />
                         </StackPanel>
-                    </GroupBox>
+                        <TextBlock x:Name="CompareText" FontFamily="Consolas" FontSize="10.5"
+                                   TextWrapping="Wrap" Margin="0,6,0,0" />
+                    </StackPanel>
+                </Expander>
 
-                    <GroupBox Header="BATTERY LIFE — the event model" Margin="0,10,0,0">
-                        <StackPanel Margin="4">
-                            <TextBlock Text="avg = sleep + events/day × charge/event ÷ 86400" FontSize="10.5"
-                                       Foreground="{DynamicResource Brush.TextDim}" />
-                            <Grid Margin="0,6,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="86" />
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition /> <RowDefinition /> <RowDefinition /> <RowDefinition />
-                                </Grid.RowDefinitions>
-                                <TextBlock Text="sleep current (A)" VerticalAlignment="Center" FontSize="11" />
-                                <TextBox Grid.Column="1" x:Name="SleepBox" TextChanged="OnBatteryInputChanged" Text="10u" Margin="4,1,0,1" />
-                                <TextBlock Grid.Row="1" Text="events per day" VerticalAlignment="Center" FontSize="11" />
-                                <TextBox Grid.Row="1" Grid.Column="1" x:Name="EventsBox" TextChanged="OnBatteryInputChanged" Text="100" Margin="4,1,0,1" />
-                                <TextBlock Grid.Row="2" Text="charge / event (C)" VerticalAlignment="Center" FontSize="11" />
-                                <TextBox Grid.Row="2" Grid.Column="1" x:Name="ChargeBox" TextChanged="OnBatteryInputChanged" Text="300u" Margin="4,1,0,1" />
-                                <TextBlock Grid.Row="3" Text="capacity (mAh)" VerticalAlignment="Center" FontSize="11" />
-                                <TextBox Grid.Row="3" Grid.Column="1" x:Name="CapacityBox" TextChanged="OnBatteryInputChanged" Text="1000" Margin="4,1,0,1" />
+                <Border Padding="9" Background="{DynamicResource Brush.SurfaceAlt}"
+                        BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="7">
+                    <StackPanel>
+                        <TextBlock Text="TEACHING TWINS" FontSize="9.5" FontWeight="Bold"
+                                   Foreground="{DynamicResource Brush.TextDim}" Margin="0,0,0,6" />
+                        <CheckBox x:Name="Aa3TwinCheck" Content="Offline Twin" IsChecked="True" />
+                        <CheckBox x:Name="Aa3FaultCheck" Content="Leakage / dropout fault" />
+                        <Button Content="LDO / Flyback Energy Twin" MinHeight="29" Margin="0,3,0,0"
+                                Click="OnRunPwrProfAa3Twin" Style="{StaticResource PrimaryButton}" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Center"
+                      VerticalAlignment="Stretch" Background="{DynamicResource Brush.Border}" />
+
+        <Grid Grid.Column="2">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="3*" MinHeight="260" />
+                <RowDefinition Height="6" />
+                <RowDefinition Height="2*" MinHeight="180" />
+            </Grid.RowDefinitions>
+
+            <Border Grid.Row="0" Padding="9" Background="{DynamicResource Brush.SurfaceAlt}"
+                    BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="7">
+                <DockPanel>
+                    <Grid DockPanel.Dock="Top" Margin="2,0,2,7">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="CURRENT SIGNAL" FontSize="10" FontWeight="Bold"
+                                       Foreground="{DynamicResource Brush.Accent}" />
+                            <TextBlock Text="Live segment trend or loaded capture · drag to zoom · wheel to inspect"
+                                       FontSize="10" Foreground="{DynamicResource Brush.TextDim}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse Width="7" Height="7" Fill="{DynamicResource Brush.Rx}" Margin="0,0,5,0" />
+                            <TextBlock Text="segment mean" FontSize="9.5" Margin="0,0,10,0" />
+                            <Ellipse Width="7" Height="7" Fill="{DynamicResource Brush.Tx}" Margin="0,0,5,0" />
+                            <TextBlock Text="current state mean" FontSize="9.5" />
+                        </StackPanel>
+                    </Grid>
+                    <TabControl>
+                        <TabItem Header="LIVE TREND">
+                            <Grid>
+                                <controls:NativeFftChart x:Name="LiveTrendChart" Margin="2" />
+                                <charting:ZoomToolbar x:Name="LiveTrendZoomBar"
+                                                      HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                      Margin="0,9,9,0" />
                             </Grid>
-                            <Button Content="Estimate life" MinWidth="96" Margin="0,6,0,0" Click="OnBattery" />
-                            <TextBlock x:Name="BatteryText" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap"
-                                       Margin="0,6,0,0" />
-                        </StackPanel>
-                    </GroupBox>
+                        </TabItem>
+                        <TabItem Header="CAPTURE TRACE">
+                            <Grid>
+                                <controls:NativeFftChart x:Name="TraceChart" Margin="2" />
+                                <charting:ZoomToolbar x:Name="TraceZoomBar"
+                                                      HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                      Margin="0,9,9,0" />
+                            </Grid>
+                        </TabItem>
+                    </TabControl>
+                </DockPanel>
+            </Border>
 
-                    <GroupBox Header="A/B — state-mean current only" Margin="0,10,0,0">
-                        <StackPanel Margin="4">
-                            <Button x:Name="BaselineButton" Content="Set current profile as baseline" Click="OnSetBaseline"
-                                    ToolTip="Remember the current analyzed profile; then load a candidate and Compare. This judges state means, not total power or dwell times." />
-                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                                <TextBlock Text="tolerance (%):" VerticalAlignment="Center" FontSize="11" />
-                                <TextBox x:Name="ToleranceBox" TextChanged="OnToleranceChanged" MinWidth="48" Text="20" Margin="6,0,0,0" />
-                                <Button Content="Compare" MinWidth="80" Margin="10,0,0,0" Click="OnCompare" />
-                            </StackPanel>
-                            <TextBlock x:Name="CompareText" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap"
-                                       Margin="0,6,0,0" />
-                        </StackPanel>
-                    </GroupBox>
-                </StackPanel>
-            </ScrollViewer>
+            <GridSplitter Grid.Row="1" Height="5" HorizontalAlignment="Stretch"
+                          Background="{DynamicResource Brush.Border}" />
 
-            <GridSplitter Grid.Column="1" Width="6" Margin="2,0,2,0" HorizontalAlignment="Center"
-                          VerticalAlignment="Stretch" Background="{DynamicResource Brush.Border}" />
-
-            <!-- ============ Right: chart + stats ============ -->
-            <Grid Grid.Column="2">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="*" MinHeight="160" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="2*" MinHeight="160" />
-                </Grid.RowDefinitions>
-
-                <GroupBox Grid.Row="0" Header="Current capture — state segments">
-                    <Grid>
-                    <controls:NativeFftChart x:Name="TraceChart" Margin="2" />
-                    <charting:ZoomToolbar x:Name="TraceZoomBar"
-                                          HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,10,10,0" />
-                </Grid>
-                </GroupBox>
-
-                <GridSplitter Grid.Row="1" Height="6" Margin="0,2,0,2" HorizontalAlignment="Stretch"
-                              Background="{DynamicResource Brush.Border}" />
-
-                <GroupBox Grid.Row="2" Header="Per-state statistics — nothing hidden">
-                    <DockPanel>
-                        <TextBlock x:Name="SummaryText" DockPanel.Dock="Top" FontWeight="Bold" FontSize="12.5"
-                                   Margin="4,2,0,6" Text="—" />
-                        <ListView x:Name="StatesList" Margin="2" FontFamily="Consolas">
-                            <ListView.View>
-                                <GridView>
-                                    <GridViewColumn Header="state" Width="96" DisplayMemberBinding="{Binding State}" />
-                                    <GridViewColumn Header="samples" Width="82" DisplayMemberBinding="{Binding Samples}" />
-                                    <GridViewColumn Header="duration" Width="92" DisplayMemberBinding="{Binding Duration}" />
-                                    <GridViewColumn Header="mean" Width="96" DisplayMemberBinding="{Binding Mean}" />
-                                    <GridViewColumn Header="charge" Width="96" DisplayMemberBinding="{Binding Charge}" />
-                                    <GridViewColumn Header="segments" Width="80" DisplayMemberBinding="{Binding Segments}" />
-                                </GridView>
-                            </ListView.View>
-                        </ListView>
-                    </DockPanel>
-                </GroupBox>
-            </Grid>
+            <Border Grid.Row="2" Padding="8" Background="{DynamicResource Brush.SurfaceAlt}"
+                    BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="7">
+                <DockPanel>
+                    <TextBlock x:Name="SummaryText" DockPanel.Dock="Top" FontWeight="Bold" FontSize="11.5"
+                               Margin="2,0,0,6" Text="STATE SUMMARY · waiting for analysis" />
+                    <ListView x:Name="StatesList" Margin="2" FontFamily="Consolas">
+                        <ListView.View>
+                            <GridView>
+                                <GridViewColumn Header="state" Width="100" DisplayMemberBinding="{Binding State}" />
+                                <GridViewColumn Header="samples" Width="92" DisplayMemberBinding="{Binding Samples}" />
+                                <GridViewColumn Header="duration" Width="92" DisplayMemberBinding="{Binding Duration}" />
+                                <GridViewColumn Header="mean" Width="92" DisplayMemberBinding="{Binding Mean}" />
+                                <GridViewColumn Header="charge" Width="96" DisplayMemberBinding="{Binding Charge}" />
+                                <GridViewColumn Header="segments" Width="82" DisplayMemberBinding="{Binding Segments}" />
+                            </GridView>
+                        </ListView.View>
+                    </ListView>
+                </DockPanel>
+            </Border>
         </Grid>
-    </DockPanel>
+    </Grid>
 </UserControl>

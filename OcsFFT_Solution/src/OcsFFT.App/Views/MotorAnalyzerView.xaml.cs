@@ -36,6 +36,8 @@ namespace Enf.OcsFFT.App.Views
         public MotorAnalyzerView()
         {
             InitializeComponent();
+            PowerLabWaveformPlot.Configure(LiveWaveformChart, 5);
+            LiveWaveformZoomBar.Target = LiveWaveformChart;
             _liveChannelCombos = new[] { LiveTachCombo, LiveTorqueCombo, LiveVibrationCombo };
         }
 
@@ -95,6 +97,7 @@ namespace Enf.OcsFFT.App.Views
                 ppr, orders, 4096, 512, 256, 20);
             var processor = new PowerLaboratoryStreamProcessor(config);
             int generation = Interlocked.Increment(ref _liveGeneration);
+            PowerLabWaveformPlot.Clear(LiveWaveformChart, 5);
             SetLiveControlsEnabled(false);
             LiveMotorText.Text = "Starting synchronized V/I + tach/torque/vibration analysis · 4,096-sample windows · waterfalls use 512-sample blocks/256-sample hop.";
             return delegate(PlanarLiveReadBlock block)
@@ -110,6 +113,7 @@ namespace Enf.OcsFFT.App.Views
         public void StopLiveAnalysis(string message)
         {
             Interlocked.Increment(ref _liveGeneration);
+            PowerLabWaveformPlot.Clear(LiveWaveformChart, 5);
             SetLiveControlsEnabled(true);
             if (!string.IsNullOrEmpty(message)) LiveMotorText.Text = message;
         }
@@ -131,6 +135,7 @@ namespace Enf.OcsFFT.App.Views
             Dispatcher.BeginInvoke(new Action(delegate
             {
                 if (generation != Volatile.Read(ref _liveGeneration)) return;
+                PowerLabWaveformPlot.Clear(LiveWaveformChart, 5);
                 LiveMotorText.Text = "LIVE HOLD · " + (string.IsNullOrEmpty(result.Message)
                     ? result.Status.ToString() : result.Message)
                     + " · buffered " + result.BufferedSampleCount.ToString(CultureInfo.InvariantCulture)
@@ -144,6 +149,9 @@ namespace Enf.OcsFFT.App.Views
             Dispatcher.BeginInvoke(new Action(delegate
             {
                 if (generation != Volatile.Read(ref _liveGeneration)) return;
+                // ForMotor order is [mapped voltage, current, tach, torque, vibration].
+                PowerLabWaveformPlot.Render(LiveWaveformChart, result,
+                    new[] { 0, 1, 2, 3, 4 });
                 var text = new System.Text.StringBuilder();
                 text.Append("CONDITIONAL LIVE · run ").Append(result.RunId.ToString(CultureInfo.InvariantCulture))
                     .Append(" · window [").Append(result.WindowStartSampleIndex.ToString(CultureInfo.InvariantCulture))

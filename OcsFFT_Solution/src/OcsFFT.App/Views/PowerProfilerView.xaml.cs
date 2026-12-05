@@ -36,6 +36,10 @@ namespace Enf.OcsFFT.App.Views
         private string _baselineName;
         private PowerProfileStreamSummary _liveLatestSummary;
         private PowerProfileStreamSummary _liveBaselineSummary;
+        private readonly List<double> _liveTrendTimes = new List<double>();
+        private readonly List<double> _liveTrendMean = new List<double>();
+        private readonly List<double> _liveTrendState = new List<double>();
+        private long _liveTrendRunId = long.MinValue;
         private bool _viewReady;
         private bool _profilerClosed;
         private Window _hostWindow;
@@ -53,6 +57,12 @@ namespace Enf.OcsFFT.App.Views
                 AxisTickStyle.Si, AxisTickStyle.Si);
             TraceChart.AutoStickyZoom = true;
             TraceZoomBar.Target = TraceChart;
+            LiveTrendChart.SetAxisStyle("Segment time (s)", "Current (A)",
+                AxisTickStyle.Si, AxisTickStyle.Si);
+            LiveTrendChart.AutoStickyZoom = true;
+            LiveTrendChart.SetLineStroke(0, 78, 201, 212, 1.8, null);
+            LiveTrendChart.SetLineStroke(1, 240, 180, 88, 1.6, null);
+            LiveTrendZoomBar.Target = LiveTrendChart;
             _viewReady = true;
             Loaded += OnProfilerLoaded;
         }
@@ -69,6 +79,17 @@ namespace Enf.OcsFFT.App.Views
             var configuration = new PowerStreamConfiguration(voltageScopeChannel,
                 currentScopeChannel, voltsPerUnit, ampsPerUnit, supplyVoltage, bands);
             _liveLatestSummary = null;
+            _liveTrendTimes.Clear();
+            _liveTrendMean.Clear();
+            _liveTrendState.Clear();
+            _liveTrendRunId = long.MinValue;
+            LiveTrendChart.BeginUpdate();
+            try
+            {
+                LiveTrendChart.ClearLine(0);
+                LiveTrendChart.ClearLine(1);
+            }
+            finally { LiveTrendChart.EndUpdate(); }
             BandsBox.IsEnabled = false;
             VoltageBox.IsEnabled = false;
             LiveProfileText.Text = "Starting a new contiguous live profile segment; a previous A baseline is retained only if explicitly set.";
@@ -79,6 +100,17 @@ namespace Enf.OcsFFT.App.Views
         {
             BandsBox.IsEnabled = true;
             VoltageBox.IsEnabled = true;
+            _liveTrendTimes.Clear();
+            _liveTrendMean.Clear();
+            _liveTrendState.Clear();
+            _liveTrendRunId = long.MinValue;
+            LiveTrendChart.BeginUpdate();
+            try
+            {
+                LiveTrendChart.ClearLine(0);
+                LiveTrendChart.ClearLine(1);
+            }
+            finally { LiveTrendChart.EndUpdate(); }
             if (!string.IsNullOrEmpty(message)) LiveProfileText.Text = message;
         }
 
@@ -87,12 +119,24 @@ namespace Enf.OcsFFT.App.Views
             if (snapshot == null) return;
             if (!snapshot.HasData)
             {
+                LiveTrendChart.BeginUpdate();
+                try
+                {
+                    LiveTrendChart.ClearLine(0);
+                    LiveTrendChart.ClearLine(1);
+                }
+                finally { LiveTrendChart.EndUpdate(); }
+                _liveTrendTimes.Clear();
+                _liveTrendMean.Clear();
+                _liveTrendState.Clear();
+                _liveTrendRunId = long.MinValue;
                 LiveProfileText.Text = "LIVE HOLD · " + snapshot.Status
                     + " · no profile data accepted for this block.";
                 return;
             }
             PowerProfileStreamSummary summary = snapshot.ProfileSummary;
             _liveLatestSummary = summary;
+            AppendLiveTrend(snapshot, summary);
             if (summary == null)
             {
                 LiveProfileText.Text = "Live current segment "
@@ -132,6 +176,51 @@ namespace Enf.OcsFFT.App.Views
                 text.Append(" · energy uses configured supply voltage, not measured V");
             LiveProfileText.Text = text.ToString();
             UpdateLiveBatteryProjection(summary);
+        }
+
+        private void AppendLiveTrend(PowerStreamSnapshot snapshot,
+            PowerProfileStreamSummary summary)
+        {
+            if (summary == null || snapshot.SampleRateHz <= 0.0) return;
+            if (_liveTrendRunId != snapshot.RunId || snapshot.SegmentBoundary)
+            {
+                _liveTrendTimes.Clear();
+                _liveTrendMean.Clear();
+                _liveTrendState.Clear();
+                _liveTrendRunId = snapshot.RunId;
+            }
+            double segmentDuration = snapshot.SegmentSampleCount / snapshot.SampleRateHz;
+            double totalCharge = summary.UnclassifiedChargeCoulombs;
+            for (int i = 0; i < summary.StateCount; i++)
+                totalCharge += summary.GetState(i).ChargeCoulombs;
+            double segmentMean = segmentDuration > 0.0
+                ? totalCharge / segmentDuration : double.NaN;
+            double stateMean = summary.CurrentStateSampleCount > 0
+                ? summary.CurrentStateMeanAmps : segmentMean;
+            if (!double.IsNaN(segmentDuration) && !double.IsInfinity(segmentDuration)
+                && !double.IsNaN(segmentMean) && !double.IsInfinity(segmentMean))
+            {
+                _liveTrendTimes.Add(segmentDuration);
+                _liveTrendMean.Add(segmentMean);
+                _liveTrendState.Add(double.IsNaN(stateMean) || double.IsInfinity(stateMean)
+                    ? segmentMean : stateMean);
+                const int maxPoints = 240;
+                while (_liveTrendTimes.Count > maxPoints)
+                {
+                    _liveTrendTimes.RemoveAt(0);
+                    _liveTrendMean.RemoveAt(0);
+                    _liveTrendState.RemoveAt(0);
+                }
+                LiveTrendChart.BeginUpdate();
+                try
+                {
+                    LiveTrendChart.SetParametricData(0,
+                        _liveTrendTimes.ToArray(), _liveTrendMean.ToArray());
+                    LiveTrendChart.SetParametricData(1,
+                        _liveTrendTimes.ToArray(), _liveTrendState.ToArray());
+                }
+                finally { LiveTrendChart.EndUpdate(); }
+            }
         }
 
         private void UpdateLiveBatteryProjection(PowerProfileStreamSummary summary)

@@ -208,7 +208,7 @@ namespace Enf.OcsFFT.Core.Power
         }
     }
 
-    /// <summary>One result for the most recently completed exact live window; batch metric DTO references are display-only.</summary>
+    /// <summary>One completed live window; display signals are a capped copy of its tail and never feed the metrics.</summary>
     public sealed class PowerLaboratoryStreamSnapshot
     {
         public readonly PowerLaboratoryStreamStatus Status;
@@ -245,6 +245,9 @@ namespace Enf.OcsFFT.Core.Power
         public readonly double MechanicalPowerW;
         public readonly bool HasMotorEfficiency;
         public readonly double MotorEfficiencyPercent;
+        public readonly long DisplayStartSampleIndex;
+        public readonly int DisplaySampleCount;
+        private readonly double[][] _displaySignals;
 
         internal PowerLaboratoryStreamSnapshot(PowerLaboratoryStreamStatus status,
             PowerLaboratoryStreamKind kind, PlanarLiveReadBlock block,
@@ -257,7 +260,8 @@ namespace Enf.OcsFFT.Core.Power
             RpmProfile motorRpm, OrderRow[] motorOrders,
             OrderWaterfallResult motorWaterfall, double meanTorqueNm,
             double mechanicalPowerW, bool hasMotorEfficiency,
-            double motorEfficiencyPercent)
+            double motorEfficiencyPercent, double[][] displaySignals,
+            int displaySampleCount, long displayStartSampleIndex)
         {
             Status = status;
             Kind = kind;
@@ -293,9 +297,21 @@ namespace Enf.OcsFFT.Core.Power
             MechanicalPowerW = mechanicalPowerW;
             HasMotorEfficiency = hasMotorEfficiency;
             MotorEfficiencyPercent = motorEfficiencyPercent;
+            _displaySignals = displaySignals ?? new double[0][];
+            DisplaySampleCount = displaySampleCount;
+            DisplayStartSampleIndex = displayStartSampleIndex;
         }
 
         public bool HasData { get { return Status == PowerLaboratoryStreamStatus.Data; } }
+        public int DisplaySignalCount { get { return _displaySignals.Length; } }
+
+        /// <summary>Return a caller-owned copy of one bounded preview trace from the analyzed window.</summary>
+        public double[] CopyDisplaySignal(int signal)
+        {
+            if (signal < 0 || signal >= _displaySignals.Length)
+                throw new ArgumentOutOfRangeException("signal");
+            return (double[])_displaySignals[signal].Clone();
+        }
     }
 
     /// <summary>
@@ -637,6 +653,10 @@ namespace Enf.OcsFFT.Core.Power
             }
 
             _windowSequence++;
+            int displaySampleCount = Math.Min(2048, _configuration.WindowSamples);
+            long displayStartSampleIndex = _windowStartSampleIndex
+                + _configuration.WindowSamples - displaySampleCount;
+            double[][] displaySignals = CaptureDisplaySignals(displaySampleCount);
             return new PowerLaboratoryStreamSnapshot(PowerLaboratoryStreamStatus.Data,
                 _configuration.Kind, block, _windowStartSampleIndex,
                 _windowStartSampleIndex + _configuration.WindowSamples,
@@ -645,7 +665,21 @@ namespace Enf.OcsFFT.Core.Power
                 gapDetected, message, ac,
                 motorElectrical, polyphase, efficiency, rpm, motorOrders,
                 waterfall, meanTorque, mechanicalPower, hasMotorEfficiency,
-                motorEfficiency);
+                motorEfficiency, displaySignals, displaySampleCount,
+                displayStartSampleIndex);
+        }
+
+        private double[][] CaptureDisplaySignals(int displaySampleCount)
+        {
+            var signals = new double[_window.Length][];
+            int sourceOffset = _configuration.WindowSamples - displaySampleCount;
+            for (int signal = 0; signal < _window.Length; signal++)
+            {
+                signals[signal] = new double[displaySampleCount];
+                Array.Copy(_window[signal], sourceOffset, signals[signal], 0,
+                    displaySampleCount);
+            }
+            return signals;
         }
 
         private PowerLaboratoryStreamSnapshot Empty(PlanarLiveReadBlock block,
@@ -657,7 +691,8 @@ namespace Enf.OcsFFT.Core.Power
                 _windowSequence, _skippedAnalysisWindows,
                 _configuration.WindowSamples, _filled, boundary, gap, message,
                 null, null, null, null, null,
-                null, null, double.NaN, double.NaN, false, double.NaN);
+                null, null, double.NaN, double.NaN, false, double.NaN,
+                null, 0, -1L);
         }
 
         private void ClearSegment()

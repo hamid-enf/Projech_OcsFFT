@@ -430,7 +430,7 @@ namespace Enf.OcsFFT.App.Views
             if (_liveModuleTag == "Profile")
                 text += " · band state totals/reset boundaries are shown in the Profile tab; scales are assumptions, not calibration evidence";
             else if (_liveModuleTag == "Ac")
-                text += " · the AC tab also analyzes exact 2,048-sample windows for frequency, phase, Q, harmonics and THD; no certification claim";
+                text += " · the AC tab also analyzes exact 16,384-sample windows for frequency, phase, Q, harmonics and THD; no certification claim";
             else
                 text += " · lab-specific synchronized window results are shown in the active tab; no calibration/metrology verdict";
             LiveMetricsText.Text = text;

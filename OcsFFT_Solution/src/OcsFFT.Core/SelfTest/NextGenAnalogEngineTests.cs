@@ -3954,8 +3954,17 @@ namespace Enf.OcsFFT.Core
                 new[] { Slice(volts, 128, 128), Slice(amps, 128, 128) }, new[] { 0, 1 }, maps2);
             PowerLaboratoryStreamSnapshot acPartial = acProcessor.Process(acFirst);
             PowerLaboratoryStreamSnapshot ac = acProcessor.Process(acSecond);
+            double[] acPreview = ac.HasData ? ac.CopyDisplaySignal(0) : new double[0];
+            bool acPreviewIsolated = acPreview.Length == n
+                && Math.Abs(acPreview[1] - volts[1]) < 1e-12;
+            if (acPreview.Length > 1) acPreview[1] = 0.0;
+            acPreviewIsolated &= ac.HasData
+                && Math.Abs(ac.CopyDisplaySignal(0)[1] - volts[1]) < 1e-12;
             bool acExact = acPartial.Status == PowerLaboratoryStreamStatus.NoData
                 && ac.HasData && ac.AcMetrics != null && ac.AcMetrics.SampleCount == n
+                && ac.DisplaySignalCount == 2 && ac.DisplaySampleCount == n
+                && ac.DisplayStartSampleIndex == 0 && acPreviewIsolated
+                && Math.Abs(ac.CopyDisplaySignal(1)[1] - amps[1]) < 1e-12
                 && Math.Abs(ac.AcMetrics.Vrms - 230.0) < 1e-8
                 && Math.Abs(ac.AcMetrics.Irms - 2.0) < 1e-8
                 && Math.Abs(ac.AcMetrics.ActiveW - 230.0 * 2.0 * Math.Cos(Math.PI / 6.0)) < 1e-7
@@ -4057,6 +4066,10 @@ namespace Enf.OcsFFT.Core
             PowerLaboratoryStreamSnapshot polySnapshot = polyProcessor.Process(polyBlock);
             bool polyExact = polySnapshot.HasData && polySnapshot.PolyphaseMetrics != null
                 && polySnapshot.Efficiency != null
+                && polySnapshot.DisplaySignalCount == 8
+                && polySnapshot.DisplaySampleCount == n
+                && Math.Abs(polySnapshot.CopyDisplaySignal(2)[1] - poly[2][1]) < 1e-12
+                && Math.Abs(polySnapshot.CopyDisplaySignal(7)[1] - poly[7][1]) < 1e-12
                 && Math.Abs(polySnapshot.PolyphaseMetrics.TotalActiveW - 3.0 * 230.0 * 2.0) < 1e-5
                 && Math.Abs(polySnapshot.Efficiency.PoutW - polySnapshot.PolyphaseMetrics.TotalActiveW) < 1e-9
                 && polySnapshot.Efficiency.Mode.IndexOf("3V3I", StringComparison.Ordinal) >= 0;
@@ -4139,6 +4152,12 @@ namespace Enf.OcsFFT.Core
             bool motorExact = motorSnapshot.HasData && motorSnapshot.MotorRpm != null
                 && motorSnapshot.MotorElectricalMetrics != null
                 && motorSnapshot.MotorOrders != null && motorSnapshot.MotorWaterfall != null
+                && motorSnapshot.DisplaySignalCount == 5
+                && motorSnapshot.DisplaySampleCount == motorN
+                && motorSnapshot.DisplayStartSampleIndex == 0
+                && Math.Abs(motorSnapshot.CopyDisplaySignal(2)[17] - motor[2][17]) < 1e-12
+                && Math.Abs(motorSnapshot.CopyDisplaySignal(3)[17] - motor[3][17]) < 1e-12
+                && Math.Abs(motorSnapshot.CopyDisplaySignal(4)[17] - motor[4][17]) < 1e-12
                 && Math.Abs(motorSnapshot.MotorRpm.MeanRpm - 1920.0) < 1e-9
                 && Math.Abs(motorSnapshot.MeanTorqueNm - 1.0) < 1e-12
                 && Math.Abs(motorSnapshot.MechanicalPowerW - 64.0 * Math.PI) < 1e-8

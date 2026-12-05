@@ -48,6 +48,8 @@ namespace Enf.OcsFFT.App.Views
         public AcPowerAnalyzerView()
         {
             InitializeComponent();
+            PowerLabWaveformPlot.Configure(LiveWaveformChart, 2);
+            LiveWaveformZoomBar.Target = LiveWaveformChart;
             _viewReady = true;
             Loaded += OnPowerAnalyzerLoaded;
         }
@@ -69,6 +71,7 @@ namespace Enf.OcsFFT.App.Views
                 ampsPerUnit, 16384, MaxOrder);
             var processor = new PowerLaboratoryStreamProcessor(configuration);
             int generation = Interlocked.Increment(ref _liveGeneration);
+            PowerLabWaveformPlot.Clear(LiveWaveformChart, 2);
             LiveAcText.Text = "Starting a 16,384-sample contiguous live AC window. Frequency and harmonic resolution depend on acquired rate and signal; analysis is throttled to at most 10 updates/s.";
             return delegate(PlanarLiveReadBlock block)
             {
@@ -87,6 +90,7 @@ namespace Enf.OcsFFT.App.Views
         public void StopLiveAnalysis(string message)
         {
             Interlocked.Increment(ref _liveGeneration);
+            PowerLabWaveformPlot.Clear(LiveWaveformChart, 2);
             if (!string.IsNullOrEmpty(message)) LiveAcText.Text = message;
         }
 
@@ -95,6 +99,7 @@ namespace Enf.OcsFFT.App.Views
             Dispatcher.BeginInvoke(new Action(delegate
             {
                 if (_switchingClosed || generation != Volatile.Read(ref _liveGeneration)) return;
+                PowerLabWaveformPlot.Clear(LiveWaveformChart, 2);
                 string note = string.IsNullOrEmpty(result.Message) ? result.Status.ToString() : result.Message;
                 LiveAcText.Text = "LIVE HOLD · " + note + " · buffered "
                     + result.BufferedSampleCount.ToString(CultureInfo.InvariantCulture) + "/"
@@ -108,6 +113,8 @@ namespace Enf.OcsFFT.App.Views
             Dispatcher.BeginInvoke(new Action(delegate
             {
                 if (_switchingClosed || generation != Volatile.Read(ref _liveGeneration)) return;
+                // ForAcPower preserves [mapped voltage, mapped current] as signal slots 0 and 1.
+                PowerLabWaveformPlot.Render(LiveWaveformChart, result, new[] { 0, 1 });
                 PowerMetrics m = result.AcMetrics;
                 if (m == null) return;
                 bool voltageFundamental = PowerCompliance.HasFundamentalVoltage(m);

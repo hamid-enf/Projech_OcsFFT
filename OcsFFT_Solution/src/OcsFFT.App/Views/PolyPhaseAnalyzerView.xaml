@@ -1,223 +1,234 @@
 <UserControl x:Class="Enf.OcsFFT.App.Views.PolyPhaseAnalyzerView"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- R136 (E4.1, the Power pack's last UI): the THREE-PHASE workbench.
-         Six explicit channel slots (one .enfcap each — never a guessed
-         assignment), the totals + symmetrical components + unbalance +
-         sequence order + the dq view, the per-phase table, and the
-         efficiency methods (2V2I: DC pair in + 1-phase pair out; 3V3I:
-         the 1-phase pair in + this 3-phase set out). -->
-    <DockPanel Margin="10">
-
-        <CheckBox x:Name="AssumeAlignedCheck" DockPanel.Dock="Top" Margin="0,0,0,4"
-                  Content="I assume the selected channels are sample-aligned, in V/A and represent the same operating state (not verified)"
-                  Checked="OnInputsChanged" Unchecked="OnInputsChanged"
-                  ToolTip="Separate files do not establish a common clock, trigger, phase, units, calibration or operating state." />
-        <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,4"
-                   Text="All selected captures must have exactly the same rate and count. Results are conditional; THD is partial through H10 and is not IEC certification." />
-        <TextBlock x:Name="StatusText" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"
-                   Text="Load channels, then acknowledge the unverified alignment and units assumption." />
-
-        <GroupBox DockPanel.Dock="Top" Header="LIVE SCOPE MAP — explicit output phase mapping for 3V3I windows" Margin="0,0,0,8">
-            <Grid Margin="4">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-                <TextBlock x:Name="LiveVaLabel" Text="Va" VerticalAlignment="Center" Margin="2" />
-                <ComboBox x:Name="LiveVaCombo" Grid.Column="1" Margin="2" MinWidth="90" />
-                <TextBlock x:Name="LiveVbLabel" Grid.Column="2" Text="Vb" VerticalAlignment="Center" Margin="2" />
-                <ComboBox x:Name="LiveVbCombo" Grid.Column="3" Margin="2" MinWidth="90" />
-                <TextBlock x:Name="LiveVcLabel" Grid.Column="4" Text="Vc" VerticalAlignment="Center" Margin="2" />
-                <ComboBox x:Name="LiveVcCombo" Grid.Column="5" Margin="2" MinWidth="90" />
-                <TextBlock Grid.Column="6" Text="V/unit" VerticalAlignment="Center" Margin="2" />
-                <TextBox x:Name="LiveVoltageScaleBox" Grid.Column="7" Margin="2" Text="1" />
-                <TextBlock x:Name="LiveIaLabel" Grid.Row="1" Text="Ia" VerticalAlignment="Center" Margin="2" />
-                <ComboBox x:Name="LiveIaCombo" Grid.Row="1" Grid.Column="1" Margin="2" MinWidth="90" />
-                <TextBlock x:Name="LiveIbLabel" Grid.Row="1" Grid.Column="2" Text="Ib" VerticalAlignment="Center" Margin="2" />
-                <ComboBox x:Name="LiveIbCombo" Grid.Row="1" Grid.Column="3" Margin="2" MinWidth="90" />
-                <TextBlock x:Name="LiveIcLabel" Grid.Row="1" Grid.Column="4" Text="Ic" VerticalAlignment="Center" Margin="2" />
-                <ComboBox x:Name="LiveIcCombo" Grid.Row="1" Grid.Column="5" Margin="2" MinWidth="90" />
-                <TextBlock Grid.Row="1" Grid.Column="6" Text="A/unit" VerticalAlignment="Center" Margin="2" />
-                <TextBox x:Name="LiveCurrentScaleBox" Grid.Row="1" Grid.Column="7" Margin="2" Text="1" />
-                <TextBlock Grid.Row="2" Text="Topology" VerticalAlignment="Center" Margin="2" />
-                <ComboBox x:Name="LiveTopologyCombo" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2"
-                          Margin="2" MinWidth="190" SelectedIndex="0">
-                    <ComboBoxItem Content="3P4W · phase-neutral" />
-                    <ComboBoxItem Content="3P3W · line-to-line" />
-                </ComboBox>
-                <TextBlock Grid.Row="2" Grid.Column="3" Grid.ColumnSpan="5" TextWrapping="Wrap" Margin="2"
-                           Foreground="{DynamicResource Brush.TextDim}"
-                           Text="Choose the voltage topology explicitly; phase order and sensor polarity remain operator-verified." />
-                <TextBlock Grid.Row="3" Grid.ColumnSpan="8" TextWrapping="Wrap" Margin="2"
-                           Foreground="{DynamicResource Brush.TextDim}"
-                           Text="Input V/I is selected in the shared header. Output channels are mandatory and never auto-assigned. Live 3V3I uses an 8,192-sample contiguous window; scales are operator inputs, not calibration evidence." />
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls"
+        xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting">
+    <Grid Margin="8">
+        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" MinHeight="420" /></Grid.RowDefinitions>
+        <Border Grid.Row="0" Padding="10,7" Margin="0,0,0,8" Background="{DynamicResource Brush.SurfaceAlt}"
+                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="7">
+            <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <Border Width="30" Height="30" CornerRadius="8" Background="{DynamicResource Brush.AccentSoft}"
+                        BorderBrush="{DynamicResource Brush.Accent}" BorderThickness="1" VerticalAlignment="Center">
+                    <TextBlock Text="3ϕ" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource Brush.Accent}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+                <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                    <TextBlock Text="THREE-PHASE &amp; EFFICIENCY" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource Brush.Accent}" />
+                    <TextBlock x:Name="StatusText" Text="Explicit capture map · align and scale assumptions are operator-owned."
+                               TextWrapping="Wrap" FontSize="10.5" Foreground="{DynamicResource Brush.TextDim}" />
+                </StackPanel>
+                <WrapPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right">
+                    <CheckBox x:Name="AssumeAlignedCheck" Content="Assume aligned / same state (not verified)"
+                              Checked="OnInputsChanged" Unchecked="OnInputsChanged" Margin="0,0,8,0"
+                              ToolTip="Separate files do not establish a common clock, trigger, phase, units, calibration or operating state." />
+                    <Button x:Name="AnalyzeButton" Content="Analyze capture set" MinHeight="29" Click="OnAnalyze3Phase"
+                            Style="{StaticResource PrimaryButton}"
+                            ToolTip="Totals, symmetrical components (I1/I2/I0), unbalance, sequence and the dq view." />
+                </WrapPanel>
             </Grid>
-        </GroupBox>
+        </Border>
 
-        <GroupBox DockPanel.Dock="Top" Header="LIVE 3-PHASE &amp; EFFICIENCY WINDOW" Margin="0,0,0,8">
-            <TextBlock x:Name="LivePolyText" Margin="5" TextWrapping="Wrap" FontFamily="Consolas"
-                       Text="Select six distinct output channels above and map the single-phase input V/I in the shared header before starting live analysis." />
-        </GroupBox>
-
-        <GroupBox DockPanel.Dock="Top" Header="THREE-PHASE CHANNELS — one .enfcap per channel (explicit, never guessed)">
-            <Grid Margin="4">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition /><ColumnDefinition /><ColumnDefinition />
-                </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-                <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,6,0">
-                    <Button Tag="Va" Content="Load Va…" MinWidth="76" MinHeight="26" HorizontalAlignment="Left" Click="OnLoadChannel" />
-                    <TextBlock x:Name="VaStat" FontSize="10.5" Margin="1,2,0,0" Foreground="{DynamicResource Brush.TextDim}" Text="—" />
-                </StackPanel>
-                <StackPanel Grid.Row="0" Grid.Column="1" Margin="0,0,6,0">
-                    <Button Tag="Vb" Content="Load Vb…" MinWidth="76" MinHeight="26" HorizontalAlignment="Left" Click="OnLoadChannel" />
-                    <TextBlock x:Name="VbStat" FontSize="10.5" Margin="1,2,0,0" Foreground="{DynamicResource Brush.TextDim}" Text="—" />
-                </StackPanel>
-                <StackPanel Grid.Row="0" Grid.Column="2">
-                    <Button Tag="Vc" Content="Load Vc…" MinWidth="76" MinHeight="26" HorizontalAlignment="Left" Click="OnLoadChannel" />
-                    <TextBlock x:Name="VcStat" FontSize="10.5" Margin="1,2,0,0" Foreground="{DynamicResource Brush.TextDim}" Text="—" />
-                </StackPanel>
-                <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,6,6,0">
-                    <Button Tag="Ia" Content="Load Ia…" MinWidth="76" MinHeight="26" HorizontalAlignment="Left" Click="OnLoadChannel" />
-                    <TextBlock x:Name="IaStat" FontSize="10.5" Margin="1,2,0,0" Foreground="{DynamicResource Brush.TextDim}" Text="—" />
-                </StackPanel>
-                <StackPanel Grid.Row="1" Grid.Column="1" Margin="0,6,6,0">
-                    <Button Tag="Ib" Content="Load Ib…" MinWidth="76" MinHeight="26" HorizontalAlignment="Left" Click="OnLoadChannel" />
-                    <TextBlock x:Name="IbStat" FontSize="10.5" Margin="1,2,0,0" Foreground="{DynamicResource Brush.TextDim}" Text="—" />
-                </StackPanel>
-                <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,6,0,0">
-                    <Button Tag="Ic" Content="Load Ic…" MinWidth="76" MinHeight="26" HorizontalAlignment="Left" Click="OnLoadChannel" />
-                    <TextBlock x:Name="IcStat" FontSize="10.5" Margin="1,2,0,0" Foreground="{DynamicResource Brush.TextDim}" Text="—" />
-                </StackPanel>
-            </Grid>
-        </GroupBox>
-
-        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,8,0,8">
-            <Button x:Name="AnalyzeButton" Content="Analyze 3-phase" MinWidth="112" MinHeight="26"
-                    HorizontalAlignment="Left" Click="OnAnalyze3Phase"
-                    ToolTip="Totals, symmetrical components (I1/I2/I0), the IEC unbalance factor, sequence order and the Clarke-Park (dq) view." />
-            <CheckBox x:Name="Aa3TwinCheck" Content="Offline Twin" IsChecked="True" VerticalAlignment="Center" Margin="12,0,0,0" />
-            <CheckBox x:Name="Aa3FaultCheck" Content="Sag/Unbalance Fault" VerticalAlignment="Center" Margin="6,0,0,0" />
-            <Button Content="IEEE 1459 / 1159 &amp; FOC Twin (AA3)" MinHeight="26" Padding="10,0" Margin="8,0,0,0" Click="OnRunPolyAa3Twin"
-                    Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
-        </StackPanel>
-
-        <Grid>
+        <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="308" MinWidth="250" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" MinWidth="380" />
+                <ColumnDefinition Width="0.8*" MinWidth="255" />
+                <ColumnDefinition Width="8" />
+                <ColumnDefinition Width="1.2*" MinWidth="435" />
             </Grid.ColumnDefinitions>
 
-            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
+            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
-                    <GroupBox Header="READOUT — totals · sequence · dq">
-                        <Grid Margin="6,4,6,6">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="96" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-                            <TextBlock Text="P (total)" VerticalAlignment="Center" FontSize="11" />
-                            <TextBlock Grid.Column="1" x:Name="PValue" Text="—" FontFamily="Consolas" VerticalAlignment="Center" />
-                            <TextBlock Grid.Row="1" Text="S (total)" VerticalAlignment="Center" FontSize="11" />
-                            <TextBlock Grid.Row="1" Grid.Column="1" x:Name="SValue" Text="—" FontFamily="Consolas" VerticalAlignment="Center" />
-                            <TextBlock Grid.Row="2" Text="Q (total)" VerticalAlignment="Center" FontSize="11" />
-                            <TextBlock Grid.Row="2" Grid.Column="1" x:Name="QValue" Text="—" FontFamily="Consolas" VerticalAlignment="Center" />
-                            <TextBlock Grid.Row="3" Text="PF (true)" VerticalAlignment="Center" FontSize="11" />
-                            <TextBlock Grid.Row="3" Grid.Column="1" x:Name="PfValue" Text="—" FontFamily="Consolas" VerticalAlignment="Center" />
-                            <TextBlock Grid.Row="4" Text="I1 (+seq)" VerticalAlignment="Center" FontSize="11" />
-                            <TextBlock Grid.Row="4" Grid.Column="1" x:Name="I1Value" Text="—" FontFamily="Consolas" VerticalAlignment="Center" />
-                            <TextBlock Grid.Row="5" Text="I2 (-seq)" VerticalAlignment="Center" FontSize="11" />
-                            <TextBlock Grid.Row="5" Grid.Column="1" x:Name="I2Value" Text="—" FontFamily="Consolas" VerticalAlignment="Center" />
-                            <TextBlock Grid.Row="6" Text="I0 (zero)" VerticalAlignment="Center" FontSize="11" />
-                            <TextBlock Grid.Row="6" Grid.Column="1" x:Name="I0Value" Text="—" FontFamily="Consolas" VerticalAlignment="Center" />
-                            <TextBlock Grid.Row="7" Text="unbalance" VerticalAlignment="Center" FontSize="11" />
-                            <TextBlock Grid.Row="7" Grid.Column="1" x:Name="UnbValue" Text="—" FontFamily="Consolas" VerticalAlignment="Center"
-                                       ToolTip="100 x I2/I1 (IEC). ‘—’ = no measurable positive sequence — no verdict, never 0." />
-                            <TextBlock Grid.Row="8" Text="current order" VerticalAlignment="Center" FontSize="11"
-                                       ToolTip="Dominant current sequence; not proof of voltage phase rotation." />
-                            <TextBlock Grid.Row="8" Grid.Column="1" x:Name="OrderValue" Text="—" FontFamily="Consolas" VerticalAlignment="Center" />
-                            <TextBlock Grid.Row="9" Text="id (d-axis)" VerticalAlignment="Center" FontSize="11" />
-                            <TextBlock Grid.Row="9" Grid.Column="1" x:Name="IdValue" Text="—" FontFamily="Consolas" VerticalAlignment="Center" />
-                            <TextBlock Grid.Row="10" Text="iq (q-axis)" VerticalAlignment="Center" FontSize="11" />
-                            <TextBlock Grid.Row="10" Grid.Column="1" x:Name="IqValue" Text="—" FontFamily="Consolas" VerticalAlignment="Center"
-                                       ToolTip="Negative = lagging (inductive) — the same sign story as phi/Q." />
-                        </Grid>
-                    </GroupBox>
-
-                    <GroupBox Header="EFFICIENCY — the two-power-meter methods" Margin="0,10,0,0">
-                        <StackPanel Margin="4">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="method:" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
-                                <ComboBox x:Name="MethodCombo" MinWidth="170" Margin="6,0,0,0" SelectedIndex="0" SelectionChanged="OnInputsChanged">
-                                    <ComboBoxItem Content="2V2I — DC in, 1-AC out" />
-                                    <ComboBoxItem Content="3V3I — 1-AC in, this 3-AC out" />
-                                </ComboBox>
-                            </StackPanel>
-                            <Grid Margin="0,8,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition /><ColumnDefinition />
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,6,4">
-                                    <Button Tag="Vdc" Content="Load Vdc…" MinWidth="82" MinHeight="26" HorizontalAlignment="Left" Click="OnLoadChannel" />
-                                    <TextBlock x:Name="VdcStat" FontSize="10.5" Margin="1,2,0,0" Foreground="{DynamicResource Brush.TextDim}" Text="—" />
+                    <Border Padding="10" Margin="0,0,0,8" Background="{DynamicResource Brush.Surface}"
+                            BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="7">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,7">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="LIVE SCOPE MAP" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Brush.Rx}" />
+                                    <TextBlock Text="Six distinct output channels · explicit topology" FontSize="9.5" Foreground="{DynamicResource Brush.TextDim}" />
                                 </StackPanel>
-                                <StackPanel Grid.Row="0" Grid.Column="1" Margin="0,0,0,4">
-                                    <Button Tag="Idc" Content="Load Idc…" MinWidth="82" MinHeight="26" HorizontalAlignment="Left" Click="OnLoadChannel" />
-                                    <TextBlock x:Name="IdcStat" FontSize="10.5" Margin="1,2,0,0" Foreground="{DynamicResource Brush.TextDim}" Text="—" />
+                                <Ellipse Grid.Column="1" Width="8" Height="8" Fill="{DynamicResource Brush.Rx}" VerticalAlignment="Center" />
+                            </Grid>
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,4,5">
+                                    <TextBlock x:Name="LiveVaLabel" Text="Va" FontSize="9.5" Foreground="{DynamicResource Brush.TextDim}" />
+                                    <ComboBox x:Name="LiveVaCombo" MinWidth="72" />
                                 </StackPanel>
-                                <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,6,0">
-                                    <Button Tag="Vac" Content="Load V (1-AC)…" MinWidth="82" MinHeight="26" HorizontalAlignment="Left" Click="OnLoadChannel" />
-                                    <TextBlock x:Name="VacStat" FontSize="10.5" Margin="1,2,0,0" Foreground="{DynamicResource Brush.TextDim}" Text="—" />
+                                <StackPanel Grid.Column="1" Margin="2,0,2,5">
+                                    <TextBlock x:Name="LiveVbLabel" Text="Vb" FontSize="9.5" Foreground="{DynamicResource Brush.TextDim}" />
+                                    <ComboBox x:Name="LiveVbCombo" MinWidth="72" />
                                 </StackPanel>
-                                <StackPanel Grid.Row="1" Grid.Column="1">
-                                    <Button Tag="Iac" Content="Load I (1-AC)…" MinWidth="82" MinHeight="26" HorizontalAlignment="Left" Click="OnLoadChannel" />
-                                    <TextBlock x:Name="IacStat" FontSize="10.5" Margin="1,2,0,0" Foreground="{DynamicResource Brush.TextDim}" Text="—" />
+                                <StackPanel Grid.Column="2" Margin="4,0,0,5">
+                                    <TextBlock x:Name="LiveVcLabel" Text="Vc" FontSize="9.5" Foreground="{DynamicResource Brush.TextDim}" />
+                                    <ComboBox x:Name="LiveVcCombo" MinWidth="72" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,4,0">
+                                    <TextBlock x:Name="LiveIaLabel" Text="Ia" FontSize="9.5" Foreground="{DynamicResource Brush.TextDim}" />
+                                    <ComboBox x:Name="LiveIaCombo" MinWidth="72" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="1" Grid.Column="1" Margin="2,0,2,0">
+                                    <TextBlock x:Name="LiveIbLabel" Text="Ib" FontSize="9.5" Foreground="{DynamicResource Brush.TextDim}" />
+                                    <ComboBox x:Name="LiveIbCombo" MinWidth="72" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="1" Grid.Column="2" Margin="4,0,0,0">
+                                    <TextBlock x:Name="LiveIcLabel" Text="Ic" FontSize="9.5" Foreground="{DynamicResource Brush.TextDim}" />
+                                    <ComboBox x:Name="LiveIcCombo" MinWidth="72" />
                                 </StackPanel>
                             </Grid>
-                            <Button Content="Measure eta" MinWidth="104" MinHeight="26" Margin="0,6,0,0" HorizontalAlignment="Left" Click="OnMeasureEfficiency" />
-                            <TextBlock x:Name="EffText" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0" Text="—" />
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                                <StackPanel Grid.Row="0" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,0,0,5">
+                                    <TextBlock Text="Topology" FontSize="10" VerticalAlignment="Center" />
+                                    <ComboBox x:Name="LiveTopologyCombo" Margin="8,0,0,0" MinWidth="160" SelectedIndex="0">
+                                        <ComboBoxItem Content="3P4W · phase-neutral" />
+                                        <ComboBoxItem Content="3P3W · line-to-line" />
+                                    </ComboBox>
+                                </StackPanel>
+                                <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,4,0">
+                                    <TextBlock Text="V/unit · phase voltage scale" FontSize="9" Foreground="{DynamicResource Brush.TextDim}" />
+                                    <TextBox x:Name="LiveVoltageScaleBox" Text="1" ToolTip="Live phase volts per stored unit; not calibration evidence." />
+                                </StackPanel>
+                                <StackPanel Grid.Row="1" Grid.Column="1" Margin="4,0,0,0">
+                                    <TextBlock Text="A/unit · phase current scale" FontSize="9" Foreground="{DynamicResource Brush.TextDim}" />
+                                    <TextBox x:Name="LiveCurrentScaleBox" Text="1" ToolTip="Live phase amps per stored unit; not calibration evidence." />
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock Text="Map the single-phase input V/I in the shared header. Output order follows the six slots above. For 3P3W, Vab/Vbc/Vca and Ia/Ib/Ic closure are checked before metrics."
+                                       TextWrapping="Wrap" FontSize="9.5" Margin="0,7,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+                            <ScrollViewer MaxHeight="95" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,6,0,0">
+                                <TextBlock x:Name="LivePolyText" TextWrapping="Wrap" FontFamily="Consolas" FontSize="9.5" LineHeight="14"
+                                           Text="Select six distinct output channels above and map input V/I in the shared header before starting live analysis." />
+                            </ScrollViewer>
+                            <TextBlock Text="Live 3V3I · 8,192 exact contiguous samples · up to 10 updates/s · no gap/epoch is bridged."
+                                       TextWrapping="Wrap" FontSize="9" Margin="0,4,0,0" Foreground="{DynamicResource Brush.TextDim}" />
                         </StackPanel>
-                    </GroupBox>
+                    </Border>
+
+                    <Border Padding="10" Margin="0,0,0,8" Background="{DynamicResource Brush.Surface}"
+                            BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="7">
+                        <StackPanel>
+                            <TextBlock Text="CAPTURE MAP · SIX EXPLICIT CHANNELS" FontSize="10" FontWeight="Bold"
+                                       Foreground="{DynamicResource Brush.TextDim}" Margin="0,0,0,7" />
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,4,7"><Button Tag="Va" Content="Load Va…" MinHeight="27" Click="OnLoadChannel" /><TextBlock x:Name="VaStat" Text="—" FontSize="9" Foreground="{DynamicResource Brush.TextDim}" TextTrimming="CharacterEllipsis" ToolTip="Capture metadata" /></StackPanel>
+                                <StackPanel Grid.Column="1" Margin="2,0,2,7"><Button Tag="Vb" Content="Load Vb…" MinHeight="27" Click="OnLoadChannel" /><TextBlock x:Name="VbStat" Text="—" FontSize="9" Foreground="{DynamicResource Brush.TextDim}" TextTrimming="CharacterEllipsis" ToolTip="Capture metadata" /></StackPanel>
+                                <StackPanel Grid.Column="2" Margin="4,0,0,7"><Button Tag="Vc" Content="Load Vc…" MinHeight="27" Click="OnLoadChannel" /><TextBlock x:Name="VcStat" Text="—" FontSize="9" Foreground="{DynamicResource Brush.TextDim}" TextTrimming="CharacterEllipsis" ToolTip="Capture metadata" /></StackPanel>
+                                <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,4,0"><Button Tag="Ia" Content="Load Ia…" MinHeight="27" Click="OnLoadChannel" /><TextBlock x:Name="IaStat" Text="—" FontSize="9" Foreground="{DynamicResource Brush.TextDim}" TextTrimming="CharacterEllipsis" ToolTip="Capture metadata" /></StackPanel>
+                                <StackPanel Grid.Row="1" Grid.Column="1" Margin="2,0,2,0"><Button Tag="Ib" Content="Load Ib…" MinHeight="27" Click="OnLoadChannel" /><TextBlock x:Name="IbStat" Text="—" FontSize="9" Foreground="{DynamicResource Brush.TextDim}" TextTrimming="CharacterEllipsis" ToolTip="Capture metadata" /></StackPanel>
+                                <StackPanel Grid.Row="1" Grid.Column="2" Margin="4,0,0,0"><Button Tag="Ic" Content="Load Ic…" MinHeight="27" Click="OnLoadChannel" /><TextBlock x:Name="IcStat" Text="—" FontSize="9" Foreground="{DynamicResource Brush.TextDim}" TextTrimming="CharacterEllipsis" ToolTip="Capture metadata" /></StackPanel>
+                            </Grid>
+                            <TextBlock Text="Every selected capture must have identical rate and count. THD is partial through H10; conditional results are not IEC certification."
+                                       TextWrapping="Wrap" FontSize="9.5" Margin="0,7,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Padding="10" Margin="0,0,0,8" Background="{DynamicResource Brush.Surface}"
+                            BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="7">
+                        <StackPanel>
+                            <TextBlock Text="SYSTEM READOUT" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Brush.TextDim}" Margin="0,0,0,6" />
+                            <UniformGrid Columns="2">
+                                <StackPanel Orientation="Horizontal"><TextBlock Text="P " FontSize="10" Foreground="{DynamicResource Brush.TextDim}" /><TextBlock x:Name="PValue" Text="—" FontFamily="Consolas" /></StackPanel>
+                                <StackPanel Orientation="Horizontal"><TextBlock Text="S " FontSize="10" Foreground="{DynamicResource Brush.TextDim}" /><TextBlock x:Name="SValue" Text="—" FontFamily="Consolas" /></StackPanel>
+                                <StackPanel Orientation="Horizontal"><TextBlock Text="Q " FontSize="10" Foreground="{DynamicResource Brush.TextDim}" /><TextBlock x:Name="QValue" Text="—" FontFamily="Consolas" /></StackPanel>
+                                <StackPanel Orientation="Horizontal"><TextBlock Text="PF " FontSize="10" Foreground="{DynamicResource Brush.TextDim}" /><TextBlock x:Name="PfValue" Text="—" FontFamily="Consolas" /></StackPanel>
+                            </UniformGrid>
+                            <Separator Margin="0,5,0,5" />
+                            <UniformGrid Columns="2">
+                                <StackPanel Orientation="Horizontal"><TextBlock Text="I1 + " FontSize="10" Foreground="{DynamicResource Brush.TextDim}" /><TextBlock x:Name="I1Value" Text="—" FontFamily="Consolas" /></StackPanel>
+                                <StackPanel Orientation="Horizontal"><TextBlock Text="I2 − " FontSize="10" Foreground="{DynamicResource Brush.TextDim}" /><TextBlock x:Name="I2Value" Text="—" FontFamily="Consolas" /></StackPanel>
+                                <StackPanel Orientation="Horizontal"><TextBlock Text="I0 " FontSize="10" Foreground="{DynamicResource Brush.TextDim}" /><TextBlock x:Name="I0Value" Text="—" FontFamily="Consolas" /></StackPanel>
+                                <StackPanel Orientation="Horizontal"><TextBlock Text="Unbalance " FontSize="10" Foreground="{DynamicResource Brush.TextDim}" /><TextBlock x:Name="UnbValue" Text="—" FontFamily="Consolas" ToolTip="100 × I2/I1; no measurable positive sequence means no verdict, never 0." /></StackPanel>
+                                <StackPanel Orientation="Horizontal"><TextBlock Text="Sequence " FontSize="10" Foreground="{DynamicResource Brush.TextDim}" /><TextBlock x:Name="OrderValue" Text="—" FontFamily="Consolas" /></StackPanel>
+                                <StackPanel Orientation="Horizontal"><TextBlock Text="id/iq " FontSize="10" Foreground="{DynamicResource Brush.TextDim}" /><TextBlock x:Name="IdValue" Text="—" FontFamily="Consolas" /><TextBlock Text=" / " Foreground="{DynamicResource Brush.TextDim}" /><TextBlock x:Name="IqValue" Text="—" FontFamily="Consolas" /></StackPanel>
+                            </UniformGrid>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Padding="10" Background="{DynamicResource Brush.Surface}"
+                            BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="7">
+                        <StackPanel>
+                            <TextBlock Text="EFFICIENCY · TWO-POWER-METER METHODS" FontSize="10" FontWeight="Bold"
+                                       Foreground="{DynamicResource Brush.TextDim}" Margin="0,0,0,6" />
+                            <ComboBox x:Name="MethodCombo" SelectedIndex="0" SelectionChanged="OnInputsChanged">
+                                <ComboBoxItem Content="2V2I · DC input, 1-AC output" />
+                                <ComboBoxItem Content="3V3I · 1-AC input, 3-AC output" />
+                            </ComboBox>
+                            <UniformGrid Columns="2" Margin="0,6,0,0">
+                                <StackPanel Margin="0,0,4,4"><Button Tag="Vdc" Content="Load Vdc…" MinHeight="26" Click="OnLoadChannel" /><TextBlock x:Name="VdcStat" Text="—" FontSize="9" Foreground="{DynamicResource Brush.TextDim}" TextTrimming="CharacterEllipsis" /></StackPanel>
+                                <StackPanel Margin="4,0,0,4"><Button Tag="Idc" Content="Load Idc…" MinHeight="26" Click="OnLoadChannel" /><TextBlock x:Name="IdcStat" Text="—" FontSize="9" Foreground="{DynamicResource Brush.TextDim}" TextTrimming="CharacterEllipsis" /></StackPanel>
+                                <StackPanel Margin="0,0,4,0"><Button Tag="Vac" Content="Load V (1-AC)…" MinHeight="26" Click="OnLoadChannel" /><TextBlock x:Name="VacStat" Text="—" FontSize="9" Foreground="{DynamicResource Brush.TextDim}" TextTrimming="CharacterEllipsis" /></StackPanel>
+                                <StackPanel Margin="4,0,0,0"><Button Tag="Iac" Content="Load I (1-AC)…" MinHeight="26" Click="OnLoadChannel" /><TextBlock x:Name="IacStat" Text="—" FontSize="9" Foreground="{DynamicResource Brush.TextDim}" TextTrimming="CharacterEllipsis" /></StackPanel>
+                            </UniformGrid>
+                            <WrapPanel Margin="0,7,0,0">
+                                <Button Content="Measure η" MinHeight="27" Margin="0,0,6,4" Click="OnMeasureEfficiency" Style="{StaticResource PrimaryButton}" />
+                                <CheckBox x:Name="Aa3TwinCheck" Content="Offline Twin" IsChecked="True" Margin="0,0,6,4" />
+                                <CheckBox x:Name="Aa3FaultCheck" Content="Sag / unbalance" Margin="0,0,0,4" />
+                                <Button Content="IEEE 1459 / 1159 · FOC Twin" MinHeight="27" Margin="0,0,0,4" Click="OnRunPolyAa3Twin" />
+                            </WrapPanel>
+                            <TextBlock x:Name="EffText" FontFamily="Consolas" FontSize="10" TextWrapping="Wrap" Margin="0,3,0,0" Text="—" />
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </ScrollViewer>
 
-            <GridSplitter Grid.Column="1" Width="6" Margin="2,0,2,0" HorizontalAlignment="Center"
-                          VerticalAlignment="Stretch" Background="{DynamicResource Brush.Border}" />
+            <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                          Background="{DynamicResource Brush.Border}" />
 
-            <GroupBox Grid.Column="2" Header="PER-PHASE — nothing hidden">
-                <ListView x:Name="PhaseList" Margin="2" FontFamily="Consolas">
-                    <ListView.View>
-                        <GridView>
-                            <GridViewColumn Header="phase" Width="56" DisplayMemberBinding="{Binding Phase}" />
-                            <GridViewColumn Header="Vrms" Width="88" DisplayMemberBinding="{Binding V}" />
-                            <GridViewColumn Header="Irms" Width="88" DisplayMemberBinding="{Binding I}" />
-                            <GridViewColumn Header="P" Width="88" DisplayMemberBinding="{Binding P}" />
-                            <GridViewColumn Header="PF" Width="64" DisplayMemberBinding="{Binding Pf}" />
-                            <GridViewColumn Header="THD I*" Width="84" DisplayMemberBinding="{Binding Thd}" />
-                            <GridViewColumn Header="phi (deg)" Width="84" DisplayMemberBinding="{Binding Phi}" />
-                        </GridView>
-                    </ListView.View>
-                </ListView>
-            </GroupBox>
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions><RowDefinition Height="1.1*" MinHeight="210" /><RowDefinition Height="7" /><RowDefinition Height="1.2*" MinHeight="210" /></Grid.RowDefinitions>
+                <Border Grid.Row="0" Padding="9" Background="{DynamicResource Brush.Surface}"
+                        BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="7">
+                    <DockPanel>
+                        <Grid DockPanel.Dock="Top" Margin="1,0,1,5">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="LIVE PHASE SHAPES" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Brush.Accent}" />
+                                <TextBlock Text="Latest 2,048 points of each 8,192-sample window · relative phase amplitudes retained within V/I groups" FontSize="9.5" Foreground="{DynamicResource Brush.TextDim}" />
+                            </StackPanel>
+                            <WrapPanel Grid.Column="1" VerticalAlignment="Center">
+                                <Ellipse Width="7" Height="7" Fill="#FF42D6FF" Margin="0,0,4,0" /><TextBlock x:Name="LiveV1Legend" Text="Va" FontSize="9" Margin="0,0,8,0" />
+                                <Ellipse Width="7" Height="7" Fill="#FFFFB048" Margin="0,0,4,0" /><TextBlock x:Name="LiveV2Legend" Text="Vb" FontSize="9" Margin="0,0,8,0" />
+                                <Ellipse Width="7" Height="7" Fill="#FFA0E880" Margin="0,0,4,0" /><TextBlock x:Name="LiveV3Legend" Text="Vc" FontSize="9" Margin="0,0,8,0" />
+                                <Ellipse Width="7" Height="7" Fill="#FFE084FF" Margin="0,0,4,0" /><TextBlock Text="Ia" FontSize="9" Margin="0,0,8,0" />
+                                <Ellipse Width="7" Height="7" Fill="#FFFF7084" Margin="0,0,4,0" /><TextBlock Text="Ib" FontSize="9" Margin="0,0,8,0" />
+                                <Ellipse Width="7" Height="7" Fill="#FF80AAFF" Margin="0,0,4,0" /><TextBlock Text="Ic" FontSize="9" />
+                            </WrapPanel>
+                        </Grid>
+                        <Grid>
+                            <controls:NativeFftChart x:Name="LiveWaveformChart" Margin="2" />
+                            <charting:ZoomToolbar x:Name="LiveWaveformZoomBar" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,8,0" />
+                        </Grid>
+                    </DockPanel>
+                </Border>
+                <GridSplitter Grid.Row="1" Height="5" HorizontalAlignment="Stretch" Background="{DynamicResource Brush.Border}" />
+                <Border Grid.Row="2" Padding="8" Background="{DynamicResource Brush.Surface}"
+                        BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="7">
+                    <DockPanel>
+                        <Grid DockPanel.Dock="Top" Margin="1,0,1,5">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <StackPanel><TextBlock Text="CAPTURE PHASE TABLE" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Brush.Accent}" /><TextBlock Text="Per-phase voltage, current and power" FontSize="9.5" Foreground="{DynamicResource Brush.TextDim}" /></StackPanel>
+                            <TextBlock Grid.Column="1" Text="aligned capture set · operator assumption" FontSize="9" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
+                        </Grid>
+                        <ListView x:Name="PhaseList" Margin="1" FontFamily="Consolas" ScrollViewer.HorizontalScrollBarVisibility="Auto">
+                            <ListView.View><GridView>
+                                <GridViewColumn Header="phase" Width="56" DisplayMemberBinding="{Binding Phase}" />
+                                <GridViewColumn Header="Vrms" Width="78" DisplayMemberBinding="{Binding V}" />
+                                <GridViewColumn Header="Irms" Width="78" DisplayMemberBinding="{Binding I}" />
+                                <GridViewColumn Header="P" Width="76" DisplayMemberBinding="{Binding P}" />
+                                <GridViewColumn Header="PF" Width="56" DisplayMemberBinding="{Binding Pf}" />
+                                <GridViewColumn Header="THD I*" Width="74" DisplayMemberBinding="{Binding Thd}" />
+                                <GridViewColumn Header="φ deg" Width="68" DisplayMemberBinding="{Binding Phi}" />
+                            </GridView></ListView.View>
+                        </ListView>
+                    </DockPanel>
+                </Border>
+            </Grid>
         </Grid>
-    </DockPanel>
+    </Grid>
 </UserControl>
