@@ -211,7 +211,7 @@ namespace Enf.OcsFFT.Core.Automation
                     catch (ScpiInstrumentException ex)
                     {
                         result.Problem = "the instrument did not answer '" + dialect.QuerySweepType
-                            + "' (" + ex.Kind + "). The sweep type is what the axis is built from, "
+                            + "' (" + ex.Kind.ToString() + "). The sweep type is what the axis is built from, "
                             + "so a trace produced now would carry an UNVERIFIED axis. Either the "
                             + "instrument does not implement the command -- set the dialect's "
                             + "SweepTypeSupported to false to accept a linear axis that is flagged "
@@ -267,52 +267,90 @@ namespace Enf.OcsFFT.Core.Automation
                 }
 
                 // --- initiate, WAIT, fetch ---
-                client.Write(dialect.Initiate);
-                trace.Provenance.Add(dialect.Initiate);
-
-                // *OPC? blocks until the sweep is done. Skipping it returns the
-                // PREVIOUS sweep, which is why it is written here and not left
-                // to the caller.
-                string opc = client.Query(dialect.WaitForSweep);
-                trace.Provenance.Add(dialect.WaitForSweep + " -> " + opc + " (sweep complete)");
-
-                // --- fetch ---
+                //
+                // Every step below talks to the instrument, and any of them can
+                // fail because the link dropped, the instrument reset, or the
+                // answer never came. That is a NORMAL failure of a measurement
+                // and it belongs in result.Problem with a sentence a person can
+                // act on -- not propagated as an exception that kills the caller's
+                // whole test case. (This guard exists because a scripted
+                // instrument that answered nothing made six assertions die with
+                // "the link closed while waiting for the answer", which told the
+                // reader nothing about what the sweep had done so far.)
+                // Declared OUTSIDE the guard below: it is assigned inside and read
+                // after, and a local declared inside a try is not definitely
+                // assigned after it (CS0165).
                 double[] reIm;
                 string parseProblem;
-                if (dialect.DataMode == VnaDataMode.BinaryRealImagFloat32
-                    || dialect.DataMode == VnaDataMode.BinaryRealImagFloat64)
+
+                try
                 {
-                    ScpiBlock block = client.QueryBlock(dialect.FetchTrace);
-                    trace.Provenance.Add(dialect.FetchTrace + " -> " + block.Status
-                        + ", " + block.Data.Length + " byte(s)");
-                    if (!block.IsUsable)
+                        client.Write(dialect.Initiate);
+                    trace.Provenance.Add(dialect.Initiate);
+
+                    // *OPC? blocks until the sweep is done. Skipping it returns the
+                    // PREVIOUS sweep, which is why it is written here and not left
+                    // to the caller.
+                    string opc = client.Query(dialect.WaitForSweep);
+                    trace.Provenance.Add(dialect.WaitForSweep + " -> " + opc + " (sweep complete)");
+
+                        // --- fetch ---
+                        if (dialect.DataMode == VnaDataMode.BinaryRealImagFloat32
+                        || dialect.DataMode == VnaDataMode.BinaryRealImagFloat64)
                     {
-                        result.Problem = "the trace block was not usable: " + block.WhyNotUsable();
-                        return result;
+                        ScpiBlock block = client.QueryBlock(dialect.FetchTrace);
+                        trace.Provenance.Add(dialect.FetchTrace + " -> " + block.Status
+                            + ", " + block.Data.Length + " byte(s)");
+                        if (!block.IsUsable)
+                        {
+                            result.Problem = "the trace block was not usable: " + block.WhyNotUsable();
+                            return result;
+                        }
+                        if (!VnaTraceParser.FromBinaryBlock(block.Data, dialect.DataMode, out reIm, out parseProblem))
+                        {
+                            result.Problem = "the trace block did not decode: " + parseProblem;
+                            return result;
+                        }
                     }
-                    if (!VnaTraceParser.FromBinaryBlock(block.Data, dialect.DataMode, out reIm, out parseProblem))
+                    else
                     {
-                        result.Problem = "the trace block did not decode: " + parseProblem;
-                        return result;
+                        string text = client.Query(dialect.FetchTrace);
+                        trace.Provenance.Add(dialect.FetchTrace + " -> " + Shorten(text));
+                        int pairs;
+                        double[] values = VnaTraceParser.ParseAsciiPairs(text, out pairs, out parseProblem);
+                        if (values.Length == 0)
+                        {
+                            result.Problem = "the trace did not parse: " + parseProblem;
+                            return result;
+                        }
+                        if (!VnaTraceParser.ToComplex(values, dialect.DataMode, out reIm, out parseProblem))
+                        {
+                            result.Problem = "the trace did not convert: " + parseProblem;
+                            return result;
+                        }
+                        trace.WasMagPhase = dialect.DataMode == VnaDataMode.AsciiMagPhase;
                     }
+
                 }
-                else
+                catch (ScpiInstrumentException ex)
                 {
-                    string text = client.Query(dialect.FetchTrace);
-                    trace.Provenance.Add(dialect.FetchTrace + " -> " + Shorten(text));
-                    int pairs;
-                    double[] values = VnaTraceParser.ParseAsciiPairs(text, out pairs, out parseProblem);
-                    if (values.Length == 0)
-                    {
-                        result.Problem = "the trace did not parse: " + parseProblem;
-                        return result;
-                    }
-                    if (!VnaTraceParser.ToComplex(values, dialect.DataMode, out reIm, out parseProblem))
-                    {
-                        result.Problem = "the trace did not convert: " + parseProblem;
-                        return result;
-                    }
-                    trace.WasMagPhase = dialect.DataMode == VnaDataMode.AsciiMagPhase;
+                    // ex.Kind is an ENUM: string + enum does not compile (CS0019).
+                    // ToString() is required, and this is the third time this
+                    // session that an enum has been used as if it were a string.
+                    result.Problem = "the instrument stopped answering during the sweep ("
+                        + ex.Kind.ToString() + "): " + ex.Message;
+                    return result;
+                }
+                catch (TimeoutException ex)
+                {
+                    result.Problem = "the instrument did not finish the sweep: " + ex.Message;
+                    return result;
+                }
+                catch (System.IO.IOException ex)
+                {
+                    result.Problem = "the link to the instrument failed during the sweep: "
+                        + ex.Message;
+                    return result;
                 }
 
                 int got = reIm.Length / 2;

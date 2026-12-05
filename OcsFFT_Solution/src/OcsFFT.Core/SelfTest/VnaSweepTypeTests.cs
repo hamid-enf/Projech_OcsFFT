@@ -40,7 +40,15 @@ namespace Enf.OcsFFT.Core
             public void Write(string text)
             {
                 Sent.Add(text);
-                if (!text.EndsWith("?", StringComparison.Ordinal)) return;
+                // A SCPI query is a command CONTAINING a '?', not one ENDING with
+                // it: "CALC:DATA? SDATA" carries its parameter after the question
+                // mark. Testing EndsWith("?") made this instrument answer nothing
+                // to the trace fetch, the link then closed, and six assertions
+                // failed with "the link closed while waiting for the answer to
+                // 'CALC:DATA? SDATA'". The ENGINE was right and the double was
+                // wrong -- the seventh time this session the test was the suspect
+                // part rather than the code under test.
+                if (text.IndexOf('?') < 0) return;
 
                 if (text.StartsWith("*IDN", StringComparison.OrdinalIgnoreCase))
                 { _lines.Enqueue("ENF,Scripted VNA,0,1.0"); return; }

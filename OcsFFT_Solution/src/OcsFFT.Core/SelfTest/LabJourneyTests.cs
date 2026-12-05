@@ -31,7 +31,7 @@ namespace Enf.OcsFFT.Core
             var lab = new LabTemplate { Name = "Series resonance" };
             lab.Steps.Add(new LabStep
             {
-                Kind = "Measurement",
+                Kind = "measurement",
                 Prompt = "Measure the resonant frequency.",
                 Points = 10.0,
                 ExpectedValue = 1591549.0,      // 1/(2*pi*sqrt(1mH*100pF))
@@ -39,7 +39,7 @@ namespace Enf.OcsFFT.Core
             });
             lab.Steps.Add(new LabStep
             {
-                Kind = "Question",
+                Kind = "question",
                 Prompt = "Which element sets the bandwidth?",
                 Points = 5.0,
                 Choices = new System.Collections.Generic.List<string> { "R", "L", "C" },
@@ -47,7 +47,7 @@ namespace Enf.OcsFFT.Core
             });
             lab.Steps.Add(new LabStep
             {
-                Kind = "Info",
+                Kind = "instruction",
                 Prompt = "Record the room temperature.",
                 Points = 0.0
             });

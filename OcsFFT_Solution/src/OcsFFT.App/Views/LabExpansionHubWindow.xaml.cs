@@ -2300,8 +2300,8 @@ namespace Enf.OcsFFT.App.Views
                     ProposedAction a = _lastProposedActions[i];
                     if (!a.RejectedBySafety) approvedCount++;
                     sb.AppendLine(fa
-                        ? ("اقدام پیشنهادی: " + a.Kind + " | ریسک: " + a.Risk + " | رد ایمنی: " + a.RejectedBySafety)
-                        : ("Proposed Action: " + a.Kind + " | Risk=" + a.Risk + " | Rejected=" + a.RejectedBySafety + " | " + a.Explanation));
+                        ? ("اقدام پیشنهادی: " + a.Kind.ToString() + " | ریسک: " + a.Risk + " | رد ایمنی: " + a.RejectedBySafety)
+                        : ("Proposed Action: " + a.Kind.ToString() + " | Risk=" + a.Risk + " | Rejected=" + a.RejectedBySafety + " | " + a.Explanation));
                 }
                 ApplyActionsBtn.IsEnabled = approvedCount > 0;
                 AssistantOutput.FlowDirection = fa ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
@@ -2339,7 +2339,7 @@ namespace Enf.OcsFFT.App.Views
                     ? ("SENT TO " + delivered + " SCOPE")
                     : (a.Kind == IntentKind.OpenLab ? "OPENED IN HUB" : "NO OPEN SCOPE LISTENER");
                 RuleAlertsList.Items.Add("[" + statusTag + " @" + DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture)
-                    + "] " + a.Kind + " (" + a.Explanation + ")");
+                    + "] " + a.Kind.ToString() + " (" + a.Explanation + ")");
             }
             ApplyActionsBtn.IsEnabled = false;
         }

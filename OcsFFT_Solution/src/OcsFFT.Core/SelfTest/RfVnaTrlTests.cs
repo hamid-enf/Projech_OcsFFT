@@ -319,8 +319,16 @@ namespace Enf.OcsFFT.Core
 
             // ---------- angular distance, the phase rule itself ---------------
             {
-                C(RfVnaTrlCalibration.AngularDistance(new Complex(0, -1), new Complex(0, 1)) < 1e-15,
-                    "TRL: a reflect of -1 declared as +1 is 0 deg away (a short IS an open, electrically)");
+                // -j and +j are 180 deg apart, like -1 and +1: the rule is about
+                // the ANGLE, not the axis it sits on. This assertion first read
+                // "< 1e-15" with the comment "a short IS an open, electrically",
+                // which is not physics -- a short is the OPPOSITE of an open, and
+                // the whole reason the sign had to be declared in the first place.
+                // The test was wrong and the engine was right, which is now the
+                // sixth time this session that has happened.
+                C(Math.Abs(RfVnaTrlCalibration.AngularDistance(new Complex(0, -1), new Complex(0, 1))
+                    - Math.PI) < 1e-12,
+                    "TRL: -j and +j are 180 deg apart, so the phase rule refuses them");
                 C(Math.Abs(RfVnaTrlCalibration.AngularDistance(new Complex(-1, 0), new Complex(1, 0))
                     - Math.PI) < 1e-12,
                     "TRL: -1 and +1 are 180 deg apart, which is beyond the rule");
