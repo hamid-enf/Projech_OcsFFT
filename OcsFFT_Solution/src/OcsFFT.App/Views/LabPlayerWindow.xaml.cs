@@ -29,6 +29,10 @@ namespace Enf.OcsFFT.App.Views
         private LabGrade _grade;
         private bool _examLocked;
         private string _lastGateReason = "";
+        /// <summary>R692: a sealed evidence file the student attached to a step.
+        /// Indexed like _answers. A null entry means "typed only", which the
+        /// journey reports as Declared.</summary>
+        private LabEvidenceFile[] _evidence;
         private SafetyConsentRecord _lastConsent;
 
         public LabPlayerWindow()
@@ -118,6 +122,7 @@ namespace Enf.OcsFFT.App.Views
 
             _lab = lab;
             _answers = new LabAnswer[lab.Steps.Count];
+            _evidence = new Enf.OcsFFT.Core.Education.LabEvidenceFile[lab.Steps.Count];
             _graded = false;
             _grade = null;
             _lastConsent = consent;
@@ -440,16 +445,73 @@ namespace Enf.OcsFFT.App.Views
             for (int i = 0; i < _answers.Length; i++)
             {
                 if (_answers[i] == null) continue;
+                LabEvidenceFile file = _evidence != null ? _evidence[i] : null;
                 journey.Answers.Add(new LabEvidencedAnswer
                 {
                     StepIndex = i,
                     Answer = _answers[i],
-                    Source = LabEvidenceSource.Declared,
-                    Record = null,
-                    Method = "typed into the lab player"
+                    // Measured ONLY because a sealed file is attached -- never
+                    // because the student said so. The file was checksum-verified
+                    // when it was attached; Parse refuses a modified one.
+                    Source = file != null ? LabEvidenceSource.Measured : LabEvidenceSource.Declared,
+                    Record = file != null ? file.ToRecord() : null,
+                    Method = file != null
+                        ? "measured by " + file.Instrument + " and attached as a sealed evidence file"
+                        : "typed into the lab player"
                 });
             }
             return journey;
+        }
+
+        /// <summary>
+        /// Attach a sealed evidence file to the CURRENT step.
+        ///
+        /// <para>A file that fails to parse is REFUSED and the refusal is shown:
+        /// a tampered or damaged file must not silently fall back to "typed",
+        /// because the student would then believe they had attached evidence.
+        /// The step keeps its typed answer either way; only the SOURCE changes,
+        /// and only when a verified record exists.</para>
+        /// </summary>
+        private void OnAttachEvidence(object sender, RoutedEventArgs e)
+        {
+            if (_lab == null || _index < 0 || _evidence == null)
+            {
+                SetStatus("Select a step first.", FailBrush);
+                return;
+            }
+            if (!CommitCurrent()) return;
+
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Attach a sealed evidence file for step " + (_index + 1),
+                Filter = "Evidence file (*.evidence)|*.evidence|All files (*.*)|*.*"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+
+            Enf.OcsFFT.Core.Education.LabEvidenceFile file;
+            try
+            {
+                file = Enf.OcsFFT.Core.Education.LabEvidenceFile.Parse(
+                    File.ReadAllText(dialog.FileName));
+            }
+            catch (Exception ex)
+            {
+                // Name the step and say the answer is UNCHANGED, so the student
+                // does not wonder whether the attach half-succeeded.
+                SetStatus("REFUSED for step " + (_index + 1) + ": " + ex.Message
+                    + "  The answer on this step is unchanged and remains DECLARED.",
+                    FailBrush);
+                return;
+            }
+
+            _evidence[_index] = file;
+            SetStatus("Step " + (_index + 1) + " now MEASURED: " + file.Measurand
+                + " = " + file.Value.ToString("0.####", CultureInfo.InvariantCulture)
+                + " " + file.Unit
+                + (file.Terms.Count == 0
+                    ? "  (the file declares NO uncertainty)"
+                    : "  (sealed, " + file.Terms.Count + " uncertainty term(s))"),
+                PassBrush);
         }
 
         private void OnSaveJourney(object sender, RoutedEventArgs e)

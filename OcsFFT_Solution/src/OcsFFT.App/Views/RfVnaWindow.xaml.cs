@@ -1519,6 +1519,90 @@ namespace Enf.OcsFFT.App.Views
             catch (Exception ex) { Append("Save failed: " + ex.Message); }
         }
 
+        // ---- R692: write a SEALED evidence file for a lab answer ----------
+        //
+        // The report-quality record above is for a human to read. This one is
+        // for the Lab Player to CONSUME, and it exists so that a student answer
+        // can be Measured in the evidence sense without the student asserting
+        // anything. Written from the same RfMeasurementRecord the report prints,
+        // so the two documents cannot disagree about what was measured.
+        private void OnSaveEvidence(object sender, RoutedEventArgs e)
+        {
+            if (_lastMeasurement == null || _lastMeasurement.S11 == null
+                || _lastMeasurement.S11.Length == 0)
+            {
+                Append("Evidence: measure S11 first -- there is nothing to seal.");
+                return;
+            }
+            // Find the first frequency that actually produced a point. Sealing a
+            // file for an ABSENT measurement would be the exact opposite of this
+            // button's purpose.
+            int index = -1;
+            for (int i = 0; i < _lastMeasurement.S11.Length; i++)
+                if (_lastMeasurement.S11[i] != null && !_lastMeasurement.S11[i].Absent)
+                { index = i; break; }
+            if (index < 0)
+            {
+                Append("Evidence: every point in the sweep is absent; "
+                    + "there is no measurement to seal.");
+                return;
+            }
+
+            RfMeasurementRecord rec;
+            try { rec = _lastMeasurement.ToRecord(index, "S11 magnitude"); }
+            catch (Exception ex)
+            {
+                Append("Evidence: the record could not be built - " + ex.Message);
+                return;
+            }
+
+            var file = new Enf.OcsFFT.Core.Education.LabEvidenceFile
+            {
+                Measurand = rec.Measurand,
+                Value = rec.Value,
+                Unit = rec.Unit,
+                Instrument = "ENF board, series-resistor reflection path",
+                InstrumentSerial = "",
+                CalibrationState = _cal.State,
+                TakenAt = System.DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss",
+                    CultureInfo.InvariantCulture),
+                Caveat = "Measured through a series reference resistor and converted "
+                    + "to a reflection coefficient by definition. This is NOT a "
+                    + "travelling-wave measurement; no directional coupler is present.",
+                CoverageFactor = rec.CoverageFactor
+            };
+            for (int i = 0; i < rec.Terms.Count; i++) file.Terms.Add(rec.Terms[i]);
+
+            // A budget that is empty is recorded as EMPTY, not filled with a
+            // plausible zero: the lab report must be able to show that no
+            // uncertainty was declared for this number.
+            file.Seal();
+            string text = file.ToText();
+
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Save the sealed evidence file (for the Lab Player)",
+                Filter = "Evidence file (*.evidence)|*.evidence|Text file (*.txt)|*.txt|All files (*.*)|*.*",
+                FileName = "s11-evidence.evidence"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            try
+            {
+                System.IO.File.WriteAllText(dialog.FileName, text,
+                    new System.Text.UTF8Encoding(false));
+            }
+            catch (Exception ex)
+            {
+                Append("Evidence: cannot write the file - " + ex.Message);
+                return;
+            }
+            Append("Sealed evidence written: " + System.IO.Path.GetFileName(dialog.FileName));
+            Append("  checksum " + file.Checksum
+                + (file.Terms.Count == 0
+                    ? "  -- with NO uncertainty terms: the file says so"
+                    : "  -- with " + file.Terms.Count + " uncertainty term(s)"));
+        }
+
         private void OnClose(object sender, RoutedEventArgs e)
         {
             Close();

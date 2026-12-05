@@ -178,6 +178,8 @@
             <TextBlock x:Name="StateText" VerticalAlignment="Center" Margin="0,0,12,0" Opacity="0.8" />
             <Button Content="Save .s1p…" Click="OnSaveS1p" Padding="10,5" Margin="0,0,6,0" />
             <Button Content="Save measurement record…" Click="OnSaveRecord" Padding="10,5" Margin="0,0,6,0" />
+            <Button Content="Seal evidence…" Click="OnSaveEvidence" Padding="10,5" Margin="0,0,6,0"
+                    ToolTip="Write a sealed, checksummed evidence file that the Lab Player can attach to a student answer. Without this, the answer is only DECLARED; with it, the answer is MEASURED because a record exists." />
             <Button Content="Close" Click="OnClose" Padding="10,5" IsCancel="True" />
         </StackPanel>
     </Grid>

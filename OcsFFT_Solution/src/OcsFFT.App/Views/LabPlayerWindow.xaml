@@ -79,6 +79,9 @@
                         <Button x:Name="SaveReportButton" Content="Save report…" MinWidth="104" MinHeight="26" Margin="8,0,0,0"
                                 Click="OnSaveReport" IsEnabled="False"
                                 ToolTip="The graded card as a self-contained HTML file (print or e-mail for the instructor)." />
+                        <Button x:Name="AttachEvidenceButton" Content="Attach evidence…" MinWidth="124" MinHeight="26" Margin="8,0,0,0"
+                                Click="OnAttachEvidence"
+                                ToolTip="Attach a sealed evidence file written by an instrument (VNA: 'Seal evidence…'). The checksum is verified on attach; a modified file is refused and the answer stays DECLARED." />
                         <Button x:Name="SaveJourneyButton" Content="Save journey…" MinWidth="112" MinHeight="26" Margin="8,0,0,0"
                                 Click="OnSaveJourney"
                                 ToolTip="The same session as an EVIDENCE document: every answer here is marked DECLARED, because this window records what you typed, not what an instrument measured. That distinction is the report's whole purpose." />
