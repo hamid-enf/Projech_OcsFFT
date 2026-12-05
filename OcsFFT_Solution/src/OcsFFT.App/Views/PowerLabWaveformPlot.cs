@@ -1,7 +1,6 @@
 using System;
 using System.Windows.Media;
 using Enf.OcsFFT.App.Controls;
-using Enf.OcsFFT.Charting.Views;
 using Enf.OcsFFT.Core.Power;
 
 namespace Enf.OcsFFT.App.Views
@@ -21,7 +20,8 @@ namespace Enf.OcsFFT.App.Views
         {
             if (chart == null) throw new ArgumentNullException("chart");
             chart.SetAxisStyle("Window time (s)", "Normalized amplitude",
-                AxisTickStyle.Si, AxisTickStyle.Plain);
+                Enf.OcsFFT.Charting.Views.AxisTickStyle.Si,
+                Enf.OcsFFT.Charting.Views.AxisTickStyle.Plain);
             chart.AutoStickyZoom = true;
             for (int i = 0; i < NativeFftChart.LineCount; i++)
             {
