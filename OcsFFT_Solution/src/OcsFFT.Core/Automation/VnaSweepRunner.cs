@@ -285,7 +285,7 @@ namespace Enf.OcsFFT.Core.Automation
 
                 try
                 {
-                        client.Write(dialect.Initiate);
+                    client.Write(dialect.Initiate);
                     trace.Provenance.Add(dialect.Initiate);
 
                     // *OPC? blocks until the sweep is done. Skipping it returns the
@@ -294,49 +294,51 @@ namespace Enf.OcsFFT.Core.Automation
                     string opc = client.Query(dialect.WaitForSweep);
                     trace.Provenance.Add(dialect.WaitForSweep + " -> " + opc + " (sweep complete)");
 
-                        // --- fetch ---
-                        if (dialect.DataMode == VnaDataMode.BinaryRealImagFloat32
-                        || dialect.DataMode == VnaDataMode.BinaryRealImagFloat64)
+                    // --- fetch ---
+                    if (dialect.DataMode == VnaDataMode.BinaryRealImagFloat32
+                    || dialect.DataMode == VnaDataMode.BinaryRealImagFloat64)
                     {
-                        ScpiBlock block = client.QueryBlock(dialect.FetchTrace);
-                        trace.Provenance.Add(dialect.FetchTrace + " -> " + block.Status
-                            + ", " + block.Data.Length + " byte(s)");
-                        if (!block.IsUsable)
-                        {
-                            result.Problem = "the trace block was not usable: " + block.WhyNotUsable();
-                            return result;
-                        }
-                        if (!VnaTraceParser.FromBinaryBlock(block.Data, dialect.DataMode, out reIm, out parseProblem))
-                        {
-                            result.Problem = "the trace block did not decode: " + parseProblem;
-                            return result;
-                        }
+                    ScpiBlock block = client.QueryBlock(dialect.FetchTrace);
+                    trace.Provenance.Add(dialect.FetchTrace + " -> " + block.Status
+                        + ", " + block.Data.Length + " byte(s)");
+                    if (!block.IsUsable)
+                    {
+                        result.Problem = "the trace block was not usable: " + block.WhyNotUsable();
+                        return result;
+                    }
+                    if (!VnaTraceParser.FromBinaryBlock(block.Data, dialect.DataMode, out reIm, out parseProblem))
+                    {
+                        result.Problem = "the trace block did not decode: " + parseProblem;
+                        return result;
+                    }
                     }
                     else
                     {
-                        string text = client.Query(dialect.FetchTrace);
-                        trace.Provenance.Add(dialect.FetchTrace + " -> " + Shorten(text));
-                        int pairs;
-                        double[] values = VnaTraceParser.ParseAsciiPairs(text, out pairs, out parseProblem);
-                        if (values.Length == 0)
-                        {
-                            result.Problem = "the trace did not parse: " + parseProblem;
-                            return result;
-                        }
-                        if (!VnaTraceParser.ToComplex(values, dialect.DataMode, out reIm, out parseProblem))
-                        {
-                            result.Problem = "the trace did not convert: " + parseProblem;
-                            return result;
-                        }
-                        trace.WasMagPhase = dialect.DataMode == VnaDataMode.AsciiMagPhase;
+                    string text = client.Query(dialect.FetchTrace);
+                    trace.Provenance.Add(dialect.FetchTrace + " -> " + Shorten(text));
+                    int pairs;
+                    double[] values = VnaTraceParser.ParseAsciiPairs(text, out pairs, out parseProblem);
+                    if (values.Length == 0)
+                    {
+                        result.Problem = "the trace did not parse: " + parseProblem;
+                        return result;
+                    }
+                    if (!VnaTraceParser.ToComplex(values, dialect.DataMode, out reIm, out parseProblem))
+                    {
+                        result.Problem = "the trace did not convert: " + parseProblem;
+                        return result;
+                    }
+                    trace.WasMagPhase = dialect.DataMode == VnaDataMode.AsciiMagPhase;
                     }
 
-                }
+            }
                 catch (ScpiInstrumentException ex)
                 {
-                    // ex.Kind is an ENUM: string + enum does not compile (CS0019).
-                    // ToString() is required, and this is the third time this
-                    // session that an enum has been used as if it were a string.
+                    // ex.Kind is an enum. "string" + enum DOES compile -- it
+                    // binds to String.Concat(object, object) -- so ToString()
+                    // here is explicit rather than required. The CS0019 that
+                    // sent me looking was an ASSIGNMENT of an enum to a string,
+                    // which is a different thing; confusing the two cost a round.
                     result.Problem = "the instrument stopped answering during the sweep ("
                         + ex.Kind.ToString() + "): " + ex.Message;
                     return result;

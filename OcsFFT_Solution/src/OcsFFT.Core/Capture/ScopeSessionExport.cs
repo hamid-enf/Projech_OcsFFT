@@ -68,7 +68,7 @@ namespace Enf.OcsFFT.Core.Capture
         private static string CsvPrefix(ScopeLogRecord r)
         {
             // Metadata does not change between the samples in one native frame.
-            return Date(r.UtcTicks) + ",CH" + (r.Channel + 1).ToString(Inv) + "," + r.Kind.ToString()
+            return Date(r.UtcTicks) + ",CH" + (r.Channel + 1).ToString(Inv) + "," + r.Kind
                 + "," + Csv(r.Name) + "," + Csv(r.Unit) + "," + r.FirstIndex.ToString(Inv) + ",";
         }
         private static void Row(TextWriter w, string beforeOffset, string afterOffset,
@@ -335,7 +335,7 @@ namespace Enf.OcsFFT.Core.Capture
                     {
                         cancellation.ThrowIfCancellationRequested();
                         string metadata = r.UtcTicks.ToString(Inv) + "," + Date(r.UtcTicks)
-                            + ",CH" + (r.Channel + 1) + "," + r.Kind.ToString() + "," + Csv(r.Name) + "," + Csv(r.Unit)
+                            + ",CH" + (r.Channel + 1) + "," + r.Kind + "," + Csv(r.Name) + "," + Csv(r.Unit)
                             + "," + r.FirstIndex.ToString(Inv) + "," + Num(r.RateHz) + "," + r.Missing.ToString(Inv);
                         WriteByteMatrix(w, "m" + (++ordinal).ToString("D8", Inv), Encoding.UTF8.GetBytes(metadata));
                         if ((ordinal & 15) == 0 && progress != null) progress(-ordinal);
