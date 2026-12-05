@@ -310,6 +310,70 @@ static uint16_t wr32b(uint8_t *p, uint32_t v)
     return 4;
 }
 
+static void wr64b(uint8_t *p, uint64_t v)
+{
+    (void)wr32b(p, (uint32_t)v);
+    (void)wr32b(p + 4, (uint32_t)(v >> 32));
+}
+
+static void status_diagnostics_body(ENF_Device *dev, uint8_t *out,
+                                    uint64_t sample_us, uint8_t reset_window)
+{
+    uint8_t flags = 0u;
+    uint32_t pending32, capacity = 0u, free_bytes = 0u;
+    uint32_t tx_run_high_water = 0u, tx_window_high_water = 0u;
+    uint64_t pending = dev->produced > dev->pack_pos
+                     ? dev->produced - dev->pack_pos : 0u;
+    uint16_t o = 0u;
+
+    if (dev->port != NULL && dev->port->now_us != NULL)
+        flags |= ENF_STATUS_DIAG_CLOCK_VALID;
+    if (dev->sid != 0u)
+        flags |= ENF_STATUS_DIAG_SESSION_VALID;
+    if (dev->port != NULL
+        && (dev->port->engine_status != NULL || dev->port->engine_status64 != NULL)) {
+        flags |= ENF_STATUS_DIAG_ADC_STAGE_VALID;
+        if (pending > dev->adc_stage_window_high_water)
+            dev->adc_stage_window_high_water = pending > UINT32_MAX
+                ? UINT32_MAX : (uint32_t)pending;
+    }
+    pending32 = pending > UINT32_MAX ? UINT32_MAX : (uint32_t)pending;
+    if (dev->port != NULL && dev->port->stream_tx_diagnostics != NULL) {
+        flags |= (uint8_t)(dev->port->stream_tx_diagnostics(dev->port->ctx,
+            &capacity, &free_bytes, &tx_run_high_water, &tx_window_high_water,
+            reset_window) & (ENF_STATUS_DIAG_TXBUF_SUPPORTED
+                | ENF_STATUS_DIAG_TXBUF_CURRENT_VALID
+                | ENF_STATUS_DIAG_TXBUF_RUN_HWM_VALID
+                | ENF_STATUS_DIAG_TXBUF_WINDOW_HWM_VALID));
+    }
+    if (dev->tx_refused_count != 0u)
+        flags |= ENF_STATUS_DIAG_TX_REFUSAL_SEEN;
+
+    out[o++] = ENF_STATUS_DIAG_VERSION;
+    out[o++] = flags;
+    out[o++] = dev->stream_transport;
+    out[o++] = 0u;
+    wr64b(out + o, sample_us); o = (uint16_t)(o + 8u);
+    wr64b(out + o, dev->status_window_start_us); o = (uint16_t)(o + 8u);
+    wr64b(out + o, dev->tx_refused_count); o = (uint16_t)(o + 8u);
+    wr64b(out + o, dev->tx_refused_window_count); o = (uint16_t)(o + 8u);
+    wr64b(out + o, dev->tx_refused_last_us); o = (uint16_t)(o + 8u);
+    (void)wr32b(out + o, pending32); o = (uint16_t)(o + 4u);
+    (void)wr32b(out + o, dev->adc_stage_high_water); o = (uint16_t)(o + 4u);
+    (void)wr32b(out + o, dev->adc_stage_window_high_water); o = (uint16_t)(o + 4u);
+    (void)wr32b(out + o, capacity); o = (uint16_t)(o + 4u);
+    (void)wr32b(out + o, free_bytes); o = (uint16_t)(o + 4u);
+    (void)wr32b(out + o, tx_run_high_water); o = (uint16_t)(o + 4u);
+    (void)wr32b(out + o, tx_window_high_water); o = (uint16_t)(o + 4u);
+
+    if (reset_window != 0u) {
+        dev->tx_refused_window_count = 0u;
+        dev->status_window_start_us = sample_us;
+        dev->adc_stage_window_high_water =
+            (flags & ENF_STATUS_DIAG_ADC_STAGE_VALID) != 0u ? pending32 : 0u;
+    }
+}
+
 static uint16_t stats_body(ENF_Device *dev, uint8_t *out)
 {
     uint16_t o = 0;
@@ -483,11 +547,17 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
     }
 
     case ENF_CMD_GET_STATUS: {
-        uint8_t v[4];
+        uint8_t v[4], diagnostics[ENF_STATUS_DIAG_BYTES];
+        uint8_t reset_window = 0u;
+        uint64_t sample_us = 0u;
         uint32_t mbps_x10 = dev->gp_bytes / 12500u;   /* window bytes ×10/125000 */
-        if (len != 0) {
-            return ENF_ST_BAD_LEN;
+        if (len > 1u) return ENF_ST_BAD_LEN;
+        if (len == 1u) {
+            if (payload[0] != 1u) return ENF_ST_PARAM;
+            reset_window = 1u;       /* snapshot the old interval, then rebase */
         }
+        if (dev->port != NULL && dev->port->now_us != NULL)
+            sample_us = dev->port->now_us(dev->port->ctx);
         if (mbps_x10 > 255u) {
             mbps_x10 = 255u;
         }
@@ -499,6 +569,10 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o, ENF_TAG_STAT_DROPPED, v, 4));
         v[0] = (uint8_t)mbps_x10;
         o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o, ENF_TAG_STAT_MBPS, v, 1));
+        status_diagnostics_body(dev, diagnostics, sample_us, reset_window);
+        o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o,
+                                   ENF_TAG_STAT_DIAGNOSTICS,
+                                   diagnostics, (uint8_t)sizeof(diagnostics)));
         break;
     }
 
@@ -750,11 +824,18 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
                                              * 2^32 - 2046 with sent = 0. */
         dev->dma_overruns = 0;
         dev->overflow_evented = 0;
+        dev->tx_refused_count = 0u;
+        dev->tx_refused_window_count = 0u;
+        dev->tx_refused_last_us = 0u;
         dev->t0_us = dev->port->now_us(dev->port->ctx);
+        dev->status_window_start_us = dev->t0_us;
         dev->last_stats_us = dev->t0_us;
         dev->adc_poll_last_us = dev->t0_us;
         dev->adc_poll_gap_max_us = 0u;
         dev->adc_stage_high_water = 0u;
+        dev->adc_stage_window_high_water = 0u;
+        if (dev->port->stream_tx_session_start != NULL)
+            dev->port->stream_tx_session_start(dev->port->ctx);
         /* A-FW-04 (R661): the paced cursor is SESSION-SCOPED, like every
          * other counter above. STOP freezes it where it stood (nothing
          * here runs while streaming is 0); START re-bases it on this

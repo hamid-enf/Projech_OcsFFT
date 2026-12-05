@@ -52,7 +52,7 @@ same `sample_fn` hook.
 | `enf_fft.c` | the hardware-FFT config/results plane (R280) |
 | `enf_device.c` | `ENF_Init` / `ENF_Poll` |
 | `enf_stm32_port.c/.h` | **the only HAL/lwIP file** — UART1 DMA RX, UDP/TCP ENFS send paths, DWT µs clock |
-| `tests/test_host.c` + `tests/run.sh` | host C core (849/849) + STM32 port stubs (423/423) vs twin-generated `tests/enf_goldens.h` — never hand-edit |
+| `tests/test_host.c` + `tests/run.sh` | host C core (862/862) + STM32 port stubs (427/427) vs twin-generated `tests/enf_goldens.h` — never hand-edit |
 
 ## Integrating into the Cube project (ENF's machine — HAL files untouched)
 

@@ -104,6 +104,38 @@ static void mock_set_stream_transport(void *ctx, uint8_t transport)
     mock_transport_set_calls++;
 }
 
+/* R817 GET_STATUS send-buffer fixture: mirrors a port's run and interval
+ * peaks without introducing lwIP into the portable host test. */
+static uint32_t mock_status_txbuf_capacity, mock_status_txbuf_free;
+static uint32_t mock_status_txbuf_run_hwm, mock_status_txbuf_window_hwm;
+static uint8_t mock_status_txbuf_flags;
+static uint32_t mock_status_session_resets;
+static void mock_status_stream_session_start(void *ctx)
+{
+    (void)ctx;
+    mock_status_session_resets++;
+    mock_status_txbuf_run_hwm = 0u;
+    mock_status_txbuf_window_hwm = 0u;
+    mock_status_txbuf_flags &= (uint8_t)~(ENF_STATUS_DIAG_TXBUF_RUN_HWM_VALID
+                                           | ENF_STATUS_DIAG_TXBUF_WINDOW_HWM_VALID);
+}
+static uint8_t mock_status_stream_diagnostics(void *ctx, uint32_t *capacity,
+        uint32_t *free_bytes, uint32_t *run_hwm, uint32_t *window_hwm,
+        uint8_t reset_window)
+{
+    uint8_t flags = mock_status_txbuf_flags;
+    (void)ctx;
+    if (capacity != NULL) *capacity = mock_status_txbuf_capacity;
+    if (free_bytes != NULL) *free_bytes = mock_status_txbuf_free;
+    if (run_hwm != NULL) *run_hwm = mock_status_txbuf_run_hwm;
+    if (window_hwm != NULL) *window_hwm = mock_status_txbuf_window_hwm;
+    if (reset_window != 0u) {
+        mock_status_txbuf_window_hwm = 0u;
+        mock_status_txbuf_flags &= (uint8_t)~ENF_STATUS_DIAG_TXBUF_WINDOW_HWM_VALID;
+    }
+    return flags;
+}
+
 static uint16_t mock_uart_rx(void *ctx, uint8_t *buf, uint16_t cap)
 {
     (void)ctx;
@@ -380,7 +412,9 @@ static ENF_Port mock_port = {
     NULL,                         /* hardware GPIO PUPDR pull bias (opt-in) */
     NULL,                         /* DMA-to-RLE ring drain during concurrent ADC */
     mock_stream_transport_supported,
-    mock_set_stream_transport
+    mock_set_stream_transport,
+    NULL,                         /* R817: optional per-session TCP buffer reset */
+    NULL                          /* R817: optional timestamped send-buffer snapshot */
 };
 
 static uint32_t mock_adc_revision(void *ctx)
@@ -899,11 +933,24 @@ static int16_t doc_sample_fn(uint8_t ch, uint32_t n, uint8_t resolution)
     return doc_samples[n & 3u];
 }
 
+/* Packed-RAW fixture: signed 12-bit values left-aligned in the i16
+ * container, matching the ADC port's normalized sample convention. */
+static int16_t packed_12_sample_fn(uint8_t ch, uint32_t n, uint8_t resolution)
+{
+    uint32_t code = (n + 97u * (uint32_t)ch) & 0x0FFFu;
+    (void)resolution;
+    return (int16_t)((int32_t)code * 16 - 32768);
+}
+
 /* Independent wire-value oracle for the synthetic 3*n+7*channel engine.
  * It checks every window/channel byte, not just the parser's shape/count. */
 static uint32_t read_u32_le_test(const uint8_t *p)
 {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+static uint64_t read_u64_le_test(const uint8_t *p)
+{
+    return (uint64_t)read_u32_le_test(p) | ((uint64_t)read_u32_le_test(p + 4) << 32);
 }
 static int16_t read_i16_le_test(const uint8_t *p)
 {
@@ -4363,6 +4410,45 @@ static void r661_b3_aggregate_bench(void)
           "assumed (28-byte data header: 12 base + 8 timestamp + 8 "
           "sample index)", overhead_3ch == 333u);
 
+    /* Format 7 has the same 28-byte data header, plus each channel's
+     * three-byte chunk header and four-byte metadata. Exercise the real
+     * emitter with a non-byte-aligned 12-bit chunk (357 * 12 bits) so
+     * independent per-chunk padding is visible in the budget. */
+    {
+        uint32_t bytes = 0u;
+        uint64_t predicted;
+        int di;
+        dev_reset();
+        dev.cfg.channels = 0x03u;
+        dev.cfg.resolution = 12u;
+        dev.cfg.rate = 3200000u;
+        dev.cfg.transfer = ENF_TM_RAW;
+        dev.cfg.k = 1u;
+        dev.packed_raw = 1u;
+        dev.sid = 1u;
+        dev.sample_fn = packed_12_sample_fn;
+        mock_port.engine_status = NULL;
+        mock_port.engine_sample = NULL;
+        mock_port.engine_status64 = NULL;
+        mock_port.engine_sample64 = NULL;
+        capture_reset();
+        ENF_StreamDataBatch(&dev, 0u, 714u, 1u);
+        for (di = 0; di < dg_count; di++) bytes += dg_len[di];
+        predicted = ENF_StreamPackedAggregateBps(2u, 12u, 714u);
+        check("R661 B3 packed: emitted 12-bit chunks (357 samples/channel) "
+              "match 28-byte header + per-channel headers/padding exactly",
+              dg_count == 2
+              && dg_len[0] == 1114u && dg_len[1] == 1114u
+              && dg_store[0][0] == 'E' && dg_store[0][1] == 'N'
+              && dg_store[0][2] == 'F' && dg_store[0][3] == 'S'
+              && dg_store[0][6] == 0x2Fu && dg_store[0][7] == 0u
+              && dg_store[0][28] == 0u
+              && dg_store[0][29] == 0x1Cu && dg_store[0][30] == 0x02u
+              && dg_store[0][571] == 1u
+              && dg_store[0][572] == 0x1Cu && dg_store[0][573] == 0x02u
+              && bytes == 2228u && predicted == bytes);
+    }
+
     /* ---- the estimate itself, finally checked ---------------------- */
     {
         uint64_t raw5 = ENF_StreamAggregateBps(1u, ENF_TM_RAW, 1u, 5000000u);
@@ -6383,6 +6469,182 @@ static void r682_profile_wire_tests(void)
 
 /* R682: START opens a clean per-acquisition DWT window and re-seeds
  * the bracket baseline after clearing the old session's measurements. */
+static int r817_find_status_diagnostics(const ENF_Device *d,
+                                        const uint8_t **value, uint8_t *len)
+{
+    uint16_t off = 0u;
+    if (value != NULL) *value = NULL;
+    if (len != NULL) *len = 0u;
+    while (off + 2u <= d->resp_body_len) {
+        uint8_t tag = d->resp_body[off];
+        uint8_t n = d->resp_body[off + 1u];
+        if ((uint32_t)off + 2u + n > d->resp_body_len) return 0;
+        if (tag == ENF_TAG_STAT_DIAGNOSTICS) {
+            if (value != NULL) *value = d->resp_body + off + 2u;
+            if (len != NULL) *len = n;
+            return 1;
+        }
+        off = (uint16_t)(off + 2u + n);
+    }
+    return 0;
+}
+
+static void r817_status_telemetry_tests(void)
+{
+    ENF_Port status_port = mock_port;
+    const uint8_t *v = NULL;
+    uint8_t n = 0u, reset = 1u, bad_reset = 2u;
+
+    status_port.stream_tx_session_start = mock_status_stream_session_start;
+    status_port.stream_tx_diagnostics = mock_status_stream_diagnostics;
+    status_port.engine_status64 = eng_status64_fn;
+    dev_reset();
+    dev.port = &status_port;
+    mock_now_us = 9000u;
+    mock_now_advance_us = 0u;
+    dev.cfg.channels = 1u;
+    dev.cfg.resolution = 16u;
+    dev.cfg.rate = 1000000u;
+    dev.cfg.transfer = ENF_TM_RAW;
+    dev.cfg.k = 1u;
+    dev.sample_fn = doc_sample_fn;
+    dev.sid = 4u;
+    dev.streaming = 1u;
+    dev.t0_us = 1000u;
+    mock_send_fail_next = 1;
+    ENF_StreamDataBatch(&dev, 0u, 4u, 1u);
+    check("R817: a refused DATA datagram increments per-run and interval refusal counters and timestamps it",
+          dev.tx_refused_count == 1u && dev.tx_refused_window_count == 1u
+          && dev.tx_refused_last_us == 9000u);
+#if !defined(ENF_PROF_DISABLE)
+    check("R817: GET_STATUS refusal telemetry stays identical to the profiled DATA_TX_REFUSED site",
+          dev.prof.site[ENF_PROF_DATA_TX_REFUSED].count == 1u);
+#endif
+
+    /* Make a deterministic backlog and TCP send-buffer observation. */
+    dev.stream_transport = ENF_STREAM_TRANSPORT_TCP;
+    dev.produced = 100u;
+    dev.sent = 80u;
+    dev.dropped = 4u;
+    dev.pack_pos = 50u;
+    dev.adc_stage_high_water = 75u;
+    dev.adc_stage_window_high_water = 20u;
+    dev.status_window_start_us = 1000u;
+    mock_status_session_resets = 0u;
+    mock_status_txbuf_capacity = 4096u;
+    mock_status_txbuf_free = 512u;
+    mock_status_txbuf_run_hwm = 3584u;
+    mock_status_txbuf_window_hwm = 1024u;
+    mock_status_txbuf_flags = ENF_STATUS_DIAG_TXBUF_SUPPORTED
+        | ENF_STATUS_DIAG_TXBUF_CURRENT_VALID
+        | ENF_STATUS_DIAG_TXBUF_RUN_HWM_VALID
+        | ENF_STATUS_DIAG_TXBUF_WINDOW_HWM_VALID;
+    mock_now_us = 12000u;
+    feed_cmd(ENF_CMD_GET_STATUS, 31u, NULL, 0u);
+    check("R817: legacy GET_STATUS TLVs remain first and diagnostics append as a 72-byte v1 block",
+          dg_store[dg_count - 1u][17] == ENF_ST_OK
+          && r817_find_status_diagnostics(&dev, &v, &n) == 1
+          && n == ENF_STATUS_DIAG_BYTES
+          && dev.resp_body_len == 21u + 2u + ENF_STATUS_DIAG_BYTES);
+    if (v != NULL && n == ENF_STATUS_DIAG_BYTES) {
+        check("R817: timed snapshot carries monotonic time, interval anchor, refusal total/window and last-refusal time",
+              v[0] == ENF_STATUS_DIAG_VERSION
+              && read_u64_le_test(v + 4u) == 12000u
+              && read_u64_le_test(v + 12u) == 1000u
+              && read_u64_le_test(v + 20u) == 1u
+              && read_u64_le_test(v + 28u) == 1u
+              && read_u64_le_test(v + 36u) == 9000u
+              && (v[1] & (ENF_STATUS_DIAG_CLOCK_VALID | ENF_STATUS_DIAG_SESSION_VALID
+                           | ENF_STATUS_DIAG_TX_REFUSAL_SEEN
+                           | ENF_STATUS_DIAG_ADC_STAGE_VALID))
+                 == (ENF_STATUS_DIAG_CLOCK_VALID | ENF_STATUS_DIAG_SESSION_VALID
+                     | ENF_STATUS_DIAG_TX_REFUSAL_SEEN | ENF_STATUS_DIAG_ADC_STAGE_VALID));
+        check("R817: current backlog, run/window high-water and TCP send-buffer free/capacity are distinct values",
+              read_u32_le_test(v + 44u) == 50u
+              && read_u32_le_test(v + 48u) == 75u
+              && read_u32_le_test(v + 52u) == 50u
+              && read_u32_le_test(v + 56u) == 4096u
+              && read_u32_le_test(v + 60u) == 512u
+              && read_u32_le_test(v + 64u) == 3584u
+              && read_u32_le_test(v + 68u) == 1024u
+              && (v[1] & (ENF_STATUS_DIAG_TXBUF_SUPPORTED
+                           | ENF_STATUS_DIAG_TXBUF_CURRENT_VALID
+                           | ENF_STATUS_DIAG_TXBUF_RUN_HWM_VALID
+                           | ENF_STATUS_DIAG_TXBUF_WINDOW_HWM_VALID))
+                 == (ENF_STATUS_DIAG_TXBUF_SUPPORTED
+                     | ENF_STATUS_DIAG_TXBUF_CURRENT_VALID
+                     | ENF_STATUS_DIAG_TXBUF_RUN_HWM_VALID
+                     | ENF_STATUS_DIAG_TXBUF_WINDOW_HWM_VALID));
+    }
+    check("R817: a non-reset status read leaves all interval counters and buffer peaks intact",
+          dev.tx_refused_window_count == 1u
+          && dev.status_window_start_us == 1000u
+          && mock_status_txbuf_window_hwm == 1024u);
+
+    mock_now_us = 25000u;
+    feed_cmd(ENF_CMD_GET_STATUS, 32u, &reset, 1u);
+    (void)r817_find_status_diagnostics(&dev, &v, &n);
+    check("R817: reset-after-read reports the completed interval, then atomically opens the next one",
+          v != NULL && n == ENF_STATUS_DIAG_BYTES
+          && read_u64_le_test(v + 4u) == 25000u
+          && read_u64_le_test(v + 12u) == 1000u
+          && read_u64_le_test(v + 28u) == 1u
+          && dev.tx_refused_window_count == 0u
+          && dev.status_window_start_us == 25000u
+          && dev.adc_stage_window_high_water == 50u
+          && mock_status_txbuf_window_hwm == 0u
+          && (mock_status_txbuf_flags & ENF_STATUS_DIAG_TXBUF_WINDOW_HWM_VALID) == 0u);
+
+    /* A second refusal belongs to the next wall-time bucket, while the
+     * session total and last-event timestamp remain cumulative. */
+    dev.produced = 150u;
+    dev.pack_pos = 70u;
+    dev.adc_stage_high_water = 80u;
+    dev.adc_stage_window_high_water = 80u;  /* prior Poll observed the peak before draining */
+    mock_now_us = 28000u;
+    mock_send_fail_next = 1;
+    ENF_StreamDataBatch(&dev, 70u, 4u, 1u);
+    mock_now_us = 30000u;
+    feed_cmd(ENF_CMD_GET_STATUS, 33u, NULL, 0u);
+    (void)r817_find_status_diagnostics(&dev, &v, &n);
+    check("R817: later snapshots separate interval refusal rate from session total and preserve event time",
+          v != NULL && read_u64_le_test(v + 4u) == 30000u
+          && read_u64_le_test(v + 12u) == 25000u
+          && read_u64_le_test(v + 20u) == 2u
+          && read_u64_le_test(v + 28u) == 1u
+          && read_u64_le_test(v + 36u) == 28000u
+          && read_u32_le_test(v + 52u) == 80u);
+
+    feed_cmd(ENF_CMD_GET_STATUS, 34u, &bad_reset, 1u);
+    check("R817: unknown GET_STATUS reset selector is PARAM and does not consume the interval",
+          dg_store[dg_count - 1u][17] == ENF_ST_PARAM
+          && dev.tx_refused_window_count == 1u);
+    {
+        const uint8_t too_long[2] = { 1u, 0u };
+        feed_cmd(ENF_CMD_GET_STATUS, 35u, too_long, 2u);
+        check("R817: GET_STATUS rejects request payloads longer than one byte",
+              dg_store[dg_count - 1u][17] == ENF_ST_BAD_LEN
+              && dev.tx_refused_window_count == 1u);
+    }
+
+    /* START is the run boundary for refusal/high-water telemetry. */
+    dev.streaming = 0u;
+    dev.has_config = 1u;
+    status_port.engine_status64 = NULL; /* the next run is the mock P0 source */
+    mock_now_us = 40000u;
+    feed_cmd(ENF_CMD_START, 36u, NULL, 0u);
+    check("R817: START clears the session counters and re-arms the port high-water window",
+          dg_store[dg_count - 1u][17] == ENF_ST_OK
+          && dev.tx_refused_count == 0u && dev.tx_refused_window_count == 0u
+          && dev.status_window_start_us == 40000u
+          && dev.adc_stage_high_water == 0u
+          && mock_status_session_resets == 1u
+          && mock_status_txbuf_run_hwm == 0u
+          && mock_status_txbuf_window_hwm == 0u);
+    dev.streaming = 0u;
+    dev.port = &mock_port;
+}
+
 static void r682_profile_session_reset_tests(void)
 {
     ENF_Port profile_port = mock_port;
@@ -10320,6 +10582,7 @@ int main(void)
     r682_profile_table_tests();
     mdma_pending_profile_tests();
     r682_profile_wire_tests();
+    r817_status_telemetry_tests();
     r682_profile_session_reset_tests();
     r682_poll_profile_tests();
 
@@ -10639,8 +10902,9 @@ int main(void)
         /* FW-09: 3ch x 2 MS/s x 12-bit packed fits under 10 MB/s while 16-bit RAW exceeds it */
         packed_bps = ENF_StreamPackedAggregateBps(3u, 12u, 2000000u);
         raw_bps = ENF_StreamAggregateBps(3u, ENF_TM_RAW, 1u, 2000000u);
-        check("FW-09: 12-bit packed link budget < 10 MB/s while 16-bit RAW > 10 MB/s",
-              packed_bps > 0u && packed_bps < (uint64_t)ENF_LINK_BUDGET_BPS
+        check("FW-09: 3ch 12-bit packed costs 9,426,168 ENFS B/s while 16-bit RAW exceeds the 10 MB/s budget",
+              packed_bps == 9426168ull
+              && packed_bps < (uint64_t)ENF_LINK_BUDGET_BPS
               && raw_bps > (uint64_t)ENF_LINK_BUDGET_BPS);
     }
 
@@ -10726,8 +10990,12 @@ int main(void)
 
         check("8-bit RAW bps: 1 ch @ 6 MS/s fits 10 MB/s link budget",
               ENF_StreamAggregateBpsEx(1u, ENF_TM_RAW, 1u, 8u, 6000000u) < ENF_LINK_BUDGET_BPS);
-        check("8-bit RAW bps: 2 ch @ 4.9 MS/s does NOT fit 10 MB/s link budget (10,031,744 B/s with the 28-byte data header)",
-              ENF_StreamAggregateBpsEx(2u, ENF_TM_RAW, 1u, 8u, 4900000u) > ENF_LINK_BUDGET_BPS);
+        check("8-bit RAW bps: 2 ch @ 4.9 MS/s is exactly 10,031,744 ENFS B/s with the 28-byte data header",
+              ENF_StreamAggregateBpsEx(2u, ENF_TM_RAW, 1u, 8u, 4900000u) == 10031744ull
+              && ENF_StreamAggregateBpsEx(2u, ENF_TM_RAW, 1u, 8u, 4900000u) > ENF_LINK_BUDGET_BPS);
+        check("8-bit RAW bps: firmware's 2 ch ceiling is exactly 4,884,502 Hz; the next hertz exceeds 10 MB/s",
+              ENF_StreamAggregateBpsEx(2u, ENF_TM_RAW, 1u, 8u, 4884502u) == ENF_LINK_BUDGET_BPS
+              && ENF_StreamAggregateBpsEx(2u, ENF_TM_RAW, 1u, 8u, 4884503u) > ENF_LINK_BUDGET_BPS);
         check("8-bit RAW bps: 2 ch @ 6 MS/s exceeds 10 MB/s link budget",
               ENF_StreamAggregateBpsEx(2u, ENF_TM_RAW, 1u, 8u, 6000000u) > ENF_LINK_BUDGET_BPS);
 

@@ -28,6 +28,8 @@ struct tcp_pcb {
     u8_t is_listen;
 };
 
+/* The production board's documented lwipopts.h sets TCP_SND_BUF to 8192. */
+#define TCP_SND_BUF 8192u
 #define TCP_WRITE_FLAG_COPY 0x01u
 
 struct tcp_pcb *tcp_new(void);

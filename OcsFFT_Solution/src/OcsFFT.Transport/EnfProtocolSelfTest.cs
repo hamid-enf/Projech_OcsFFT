@@ -171,6 +171,75 @@ namespace Enf.OcsFFT.Transport
             SelfTestHost.Check(!EnfProtocol.TryParseTlvs(new byte[] { 0x01, 0x05, 0x41, 0x42 },
                 0, 4, out tlvs), "TLV: an out-of-bounds length fails the whole parse");
 
+            // R817 GET_STATUS: the legacy four-TLV prefix remains parseable;
+            // timed v1 values are board-clock buckets, not host wall-clock guesses.
+            byte[] statusDiag = new byte[EnfProtocol.StatusDiagnosticsV1Bytes];
+            statusDiag[0] = EnfProtocol.StatusDiagnosticsVersion;
+            statusDiag[1] = EnfProtocol.StatusDiagClockValid
+                | EnfProtocol.StatusDiagSessionValid
+                | EnfProtocol.StatusDiagRefusalSeen
+                | EnfProtocol.StatusDiagAdcStageValid
+                | EnfProtocol.StatusDiagSendBufferSupported
+                | EnfProtocol.StatusDiagSendBufferCurrentValid
+                | EnfProtocol.StatusDiagSendBufferRunHighWaterValid
+                | EnfProtocol.StatusDiagSendBufferWindowHighWaterValid;
+            statusDiag[2] = EnfProtocol.StreamTransportTcp;
+            Buffer.BlockCopy(EnfTestBytes.U64(5000000UL), 0, statusDiag, 4, 8);
+            Buffer.BlockCopy(EnfTestBytes.U64(1000000UL), 0, statusDiag, 12, 8);
+            Buffer.BlockCopy(EnfTestBytes.U64(8UL), 0, statusDiag, 20, 8);
+            Buffer.BlockCopy(EnfTestBytes.U64(3UL), 0, statusDiag, 28, 8);
+            Buffer.BlockCopy(EnfTestBytes.U64(4990000UL), 0, statusDiag, 36, 8);
+            Buffer.BlockCopy(EnfTestBytes.U32(1000u), 0, statusDiag, 44, 4);
+            Buffer.BlockCopy(EnfTestBytes.U32(2048u), 0, statusDiag, 48, 4);
+            Buffer.BlockCopy(EnfTestBytes.U32(1024u), 0, statusDiag, 52, 4);
+            Buffer.BlockCopy(EnfTestBytes.U32(8192u), 0, statusDiag, 56, 4);
+            Buffer.BlockCopy(EnfTestBytes.U32(512u), 0, statusDiag, 60, 4);
+            Buffer.BlockCopy(EnfTestBytes.U32(7680u), 0, statusDiag, 64, 4);
+            Buffer.BlockCopy(EnfTestBytes.U32(4096u), 0, statusDiag, 68, 4);
+            byte[] statusBody = EnfTestBytes.Concat(
+                EnfProtocol.TlvU32(EnfProtocol.TagStatProduced, 150000u),
+                EnfProtocol.TlvU32(EnfProtocol.TagStatSent, 149900u),
+                EnfProtocol.TlvU32(EnfProtocol.TagStatDropped, 100u),
+                EnfProtocol.Tlv(EnfProtocol.TagStatMbpsX10, new byte[] { 75u }),
+                EnfProtocol.Tlv(EnfProtocol.TagStatusDiagnostics, statusDiag));
+            EnfStatusSnapshot parsedStatus;
+            bool statusParsed = EnfProtocol.TryParseStatus(statusBody, out parsedStatus);
+            SelfTestHost.Check(statusParsed && parsedStatus.DiagnosticsValid
+                && parsedStatus.Produced == 150000u && parsedStatus.Sent == 149900u
+                && parsedStatus.Dropped == 100u && parsedStatus.MbpsX10 == 75u
+                && parsedStatus.SampleTimeUs == 5000000UL
+                && parsedStatus.WindowStartUs == 1000000UL
+                && parsedStatus.DataTxRefusedTotal == 8UL
+                && parsedStatus.DataTxRefusedWindow == 3UL
+                && parsedStatus.DataTxRefusedLastUs == 4990000UL
+                && parsedStatus.PendingGridSamples == 1000u
+                && parsedStatus.AdcStageHighWater == 2048u
+                && parsedStatus.AdcStageWindowHighWater == 1024u
+                && parsedStatus.SendBufferCapacityBytes == 8192u
+                && parsedStatus.SendBufferFreeBytes == 512u
+                && parsedStatus.SendBufferUsedHighWaterBytes == 7680u
+                && parsedStatus.SendBufferWindowUsedHighWaterBytes == 4096u
+                && parsedStatus.ClockValid && parsedStatus.SessionValid
+                && parsedStatus.DataTxRefusalSeen && parsedStatus.AdcStageValid
+                && parsedStatus.SendBufferSupported && parsedStatus.SendBufferCurrentValid
+                && parsedStatus.SendBufferRunHighWaterValid && parsedStatus.SendBufferWindowHighWaterValid,
+                "R817 GET_STATUS: host decodes the legacy counters and all timestamped refusal/backlog/TCP-buffer fields");
+            byte[] oldStatusBody = EnfTestBytes.Concat(
+                EnfProtocol.TlvU32(EnfProtocol.TagStatProduced, 7u),
+                EnfProtocol.TlvU32(EnfProtocol.TagStatSent, 6u),
+                EnfProtocol.TlvU32(EnfProtocol.TagStatDropped, 1u),
+                EnfProtocol.Tlv(EnfProtocol.TagStatMbpsX10, new byte[] { 2u }));
+            SelfTestHost.Check(EnfProtocol.TryParseStatus(oldStatusBody, out parsedStatus)
+                && !parsedStatus.DiagnosticsValid && parsedStatus.Produced == 7u,
+                "R817 GET_STATUS: pre-telemetry firmware remains compatible and does not invent timed zeroes");
+            byte[] invalidStatusDiag = (byte[])statusDiag.Clone();
+            Buffer.BlockCopy(EnfTestBytes.U32(9000u), 0, invalidStatusDiag, 60, 4);
+            byte[] invalidStatusBody = EnfTestBytes.Concat(oldStatusBody,
+                EnfProtocol.Tlv(EnfProtocol.TagStatusDiagnostics, invalidStatusDiag));
+            SelfTestHost.Check(EnfProtocol.TryParseStatus(invalidStatusBody, out parsedStatus)
+                && !parsedStatus.DiagnosticsValid && parsedStatus.Produced == 7u,
+                "R817 GET_STATUS: impossible send-buffer free space invalidates only the optional block, not legacy counters");
+
             // ---- 4. the STREAM parser: the data datagram golden -------------
             // Generated by the twin: build_data_dgrams(cfg sid=3 dseq=0,
             // n=0..15, t0=123456 us, the P0 ramp) — flush.
@@ -772,30 +841,38 @@ namespace Enf.OcsFFT.Transport
                     "R282: the decim-K TLV rides only with the aggregates (RAW stays R278-byte-identical)");
             }
 
-            // 11e. real wire-budget + resolution-aware start ceilings (no 2.0 MS/s cap)
+            // 11e. real ENFS packet-byte budget + resolution-aware start ceilings (no 2.0 MS/s cap)
             SelfTestHost.Check(
                 !EnfStreamLimits.TotalStreamRateFits(2000000, 3)
                 && !EnfStreamLimits.TotalStreamRateFits(2000000, 3, EnfProtocol.TmRaw, 1)
                 && EnfStreamLimits.TotalStreamRateFits(2000000, 3, EnfProtocol.TmMinmax, 4)
                 && EnfStreamLimits.TotalStreamRateFits(2000000, 3, EnfProtocol.TmSkip, 2)
                 && EnfStreamLimits.FitsLinkBudget(6000000, 1, EnfProtocol.TmRaw, 1, 8, false, 10000000L)
-                && EnfStreamLimits.FitsLinkBudget(4900000, 2, EnfProtocol.TmRaw, 1, 8, false, 10000000L)
+                && !EnfStreamLimits.FitsLinkBudget(4900000, 2, EnfProtocol.TmRaw, 1, 8, false, 10000000L)
+                && EnfStreamLimits.StreamAggregateBytesPerSecond(4900000, 2, EnfProtocol.TmRaw, 1, 8, false) == 10031744L
+                && EnfStreamLimits.StreamAggregateBytesPerSecond(4884502, 2, EnfProtocol.TmRaw, 1, 8, false) == 10000000L
+                && EnfStreamLimits.StreamAggregateBytesPerSecond(4884503, 2, EnfProtocol.TmRaw, 1, 8, false) == 10000002L
+                && EnfStreamLimits.FitsLinkBudget(4884502, 2, EnfProtocol.TmRaw, 1, 8, false, 10000000L)
+                && !EnfStreamLimits.FitsLinkBudget(4884503, 2, EnfProtocol.TmRaw, 1, 8, false, 10000000L)
                 && !EnfStreamLimits.FitsLinkBudget(6000000, 2, EnfProtocol.TmRaw, 1, 8, false, 10000000L)
+                && EnfStreamLimits.StreamAggregateBytesPerSecond(714, 2, EnfProtocol.TmRaw, 1, 12, true) == 2228L
+                && EnfStreamLimits.StreamAggregateBytesPerSecond(3200000, 2, EnfProtocol.TmRaw, 1, 12, true) == 9985452L
+                && EnfStreamLimits.StreamAggregateBytesPerSecond(2000000, 3, EnfProtocol.TmRaw, 1, 12, true) == 9426168L
                 && EnfStreamLimits.FitsLinkBudget(3200000, 2, EnfProtocol.TmRaw, 1, 12, true, 10000000L)
                 && EnfStreamLimits.EffectiveSampleRateHz(10000, EnfProtocol.TmMinmax, 4) == 5000.0
                 && EnfStreamLimits.EffectiveSampleRateHz(10000, EnfProtocol.TmAvg, 4) == 2500.0
                 && EnfStreamLimits.EffectiveSampleRateHz(10000, EnfProtocol.TmRaw, 1) == 10000.0,
-                "Real wire-budget ceiling: 8-bit 1ch@6MS/s & 2ch@4.9MS/s & 12-bit packed 2ch@3.2MS/s fit 10 MB/s; 3x2MS/s RAW needs aggregate");
+                "ENFS-byte budget: 1ch 8b@6MS/s fits; 2ch 8b tops out at 4,884,502 Hz; 12b packed 2ch@3.2MS/s fits; 3x2MS/s RAW needs aggregate");
 
             SelfTestHost.Check(
                 EnfStreamLimits.MaxStartSampleRateHz(0, 6000000.0, EnfProtocol.TmRaw, 1) == 0.0
                 && EnfStreamLimits.MaxStartSampleRateHz(1, 3600000.0, EnfProtocol.TmRaw, 1, 16, false, 10000000L) == 3600000.0
                 && EnfStreamLimits.MaxStartSampleRateHz(1, 6000000.0, EnfProtocol.TmRaw, 1, 8, false, 10000000L) == 6000000.0
-                && EnfStreamLimits.MaxStartSampleRateHz(2, 6000000.0, EnfProtocol.TmRaw, 1, 8, false, 10000000L) > 4900000.0
+                && EnfStreamLimits.MaxStartSampleRateHz(2, 6000000.0, EnfProtocol.TmRaw, 1, 8, false, 10000000L) == 4884502.0
                 && EnfStreamLimits.MaxStartSampleRateHz(2, 3600000.0, EnfProtocol.TmMinmax, 4, 16, false, 10000000L) == 3600000.0
                 && EnfStreamLimits.MaxStartSampleRateHz(2, 6000000.0, EnfProtocol.TmRaw, 1, 8, false, 40000000L) == 6000000.0
                 && EnfStreamLimits.MaxStartSampleRateHz(1, 43956.0, EnfProtocol.TmRaw, 1) == 43956.0,
-                "Start sample-rate limit: 0 ch idle, 1 ch 16b 3.6 MS/s, 1 ch 8b 6.0 MS/s, 2 ch 8b ~4.91 MS/s, 480M USB scales cleanly");
+                "Start sample-rate limit: 0 ch idle, 1 ch 16b 3.6 MS/s, 1 ch 8b 6.0 MS/s, 2 ch 8b exactly 4,884,502 S/s, 480M USB scales cleanly");
 
             // ---- R282m: the AWG upload wire (SET_DAC 0x17 / SET_DAC_DATA
             //      0x18). The goldens were computed by the twin's law

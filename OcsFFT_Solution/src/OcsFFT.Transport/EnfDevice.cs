@@ -1477,6 +1477,46 @@ namespace Enf.OcsFFT.Transport
         public EnfStats LastStats { get { lock (_gate) { return LastStatsValue; } } }
         private EnfStats LastStatsValue;
 
+        /// <summary>Read one board-timestamped GET_STATUS observation. The
+        /// returned refusal/backlog/send-buffer bucket starts at START or the
+        /// previous reset read. With resetIntervalAfterRead=true the reply
+        /// contains the completed bucket and the board atomically rebases the
+        /// next one; callers choose the sampling cadence.</summary>
+        public EnfStatusSnapshot GetStatus(bool resetIntervalAfterRead)
+        {
+            lock (_gate)
+            {
+                if (_state == DeviceState.Disconnected)
+                    throw new InvalidOperationException("GET_STATUS: open the device first.");
+                if (_starting || _stopping || _configuring || _closing)
+                    throw new InvalidOperationException("GET_STATUS: a device transition is in progress.");
+            }
+
+            byte[] request = resetIntervalAfterRead
+                ? new byte[] { EnfProtocol.GetStatusResetInterval } : null;
+            EnfCtlResponse response = SendCommand(EnfProtocol.CmdGetStatus, request,
+                _options.CommandTimeoutMs, 2);
+            // Pre-telemetry firmware accepted only the empty GET_STATUS body.
+            // Keep its four counters readable; the returned model marks its
+            // timed diagnostics unavailable instead of mistaking zeros for data.
+            if (resetIntervalAfterRead && response != null
+                && response.Status == EnfProtocol.StBadLen)
+                response = SendCommand(EnfProtocol.CmdGetStatus, null,
+                    _options.CommandTimeoutMs, 2);
+            RequireOk(response, "GET_STATUS");
+
+            EnfStatusSnapshot snapshot;
+            if (response.Body == null
+                || !EnfProtocol.TryParseStatus(response.Body, out snapshot))
+                throw new InvalidOperationException("GET_STATUS returned malformed legacy counters or timed diagnostics.");
+            return snapshot;
+        }
+
+        public EnfStatusSnapshot GetStatus()
+        {
+            return GetStatus(false);
+        }
+
         /// <summary>The finals of the last stopped session.</summary>
         public EnfSessionFinals LastFinals;
 

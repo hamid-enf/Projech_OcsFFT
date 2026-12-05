@@ -4587,11 +4587,12 @@ namespace Enf.OcsFFT.App.Views
             byte xferMode = SelectedTransferMode();
             ushort xferK = xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw
                 ? (ushort)1 : SelectedTransferK();
-            // P3-03c (2026-11-29, fix R248 + user 800k rejection): wire budget is the advertised
-            // transport budget (10 MB/s on 100Mbit, up to 480 MB/s via Tag 0x49). Measured 6.2 MB/s and
-            // sender 2.4M agg remain advisory (drops are counted, not refused) so that the spec ceilings
-            // hold: 1ch 8b 6.0MS/s, 1ch 16b 3.6MS/s, 2ch 8b ~4.91MS/s, 3x2MS RAW refused but Minmax/Skip pass,
-            // and 480M scales. 3ch RAW at 800k is not a hard wall — the wire decides.
+            // P3-03c (2026-11-29, fix R248 + user 800k rejection): the advertised budget is ENFS packet
+            // bytes (10 MB/s by default, up to 480 MB/s via Tag 0x49); IP/UDP/Ethernet/TCP framing is extra.
+            // Measured 6.2 MB/s and sender 2.4M aggregate remain advisory (drops are counted, not refused).
+            // The byte-exact 28-byte DATA header + per-channel chunk headers put 2ch 8-bit RAW at
+            // 4,884,502 S/s max; 1ch 8b 6.0MS/s and 1ch 16b 3.6MS/s still fit. 3x2MS RAW is refused,
+            // while MINMAX/SKIP can fit. 3ch RAW at 800k is not a hard wall — the packet budget decides.
             long linkBudget = ActiveTransportLinkBudgetBps();
             double linkCapped = Enf.OcsFFT.Transport.EnfStreamLimits.MaxStartSampleRateHz(
                 channelCount, adcCeiling, xferMode, xferK, bits, packedRaw,

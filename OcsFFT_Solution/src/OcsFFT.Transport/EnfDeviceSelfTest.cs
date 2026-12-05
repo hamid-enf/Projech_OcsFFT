@@ -2368,6 +2368,39 @@ namespace Enf.OcsFFT.Transport
             CheckStreamTransportSelection();
             CheckDualStreamIngress();
             CheckTcpEnfDeviceDataPath();
+            var statusBoard = new FakeEnfBoard();
+            using (var statusDevice = new EnfDevice(statusBoard, statusBoard.Source, null))
+            {
+                statusDevice.Open();
+                EnfStatusSnapshot status = statusDevice.GetStatus(true);
+                SelfTestHost.Check(status != null && status.DiagnosticsValid
+                    && status.ClockValid && status.DataTxRefusalSeen
+                    && status.DataTxRefusedTotal == 8UL
+                    && status.DataTxRefusedWindow == 3UL
+                    && status.PendingGridSamples == 1000u
+                    && !status.SendBufferSupported
+                    && statusBoard.GetStatusRequests == 1
+                    && statusBoard.GetStatusResetRequests == 1
+                    && statusBoard.GetStatusLastPayloadLength == 1,
+                    "GET_STATUS: public device query requests the timed snapshot and reset bucket on the board's command plane");
+            }
+            var oldStatusBoard = new FakeEnfBoard { RejectGetStatusResetAsOldFlash = true };
+            oldStatusBoard.GetStatusBody = EnfTestBytes.Concat(
+                EnfProtocol.TlvU32(EnfProtocol.TagStatProduced, 7u),
+                EnfProtocol.TlvU32(EnfProtocol.TagStatSent, 6u),
+                EnfProtocol.TlvU32(EnfProtocol.TagStatDropped, 1u),
+                EnfProtocol.Tlv(EnfProtocol.TagStatMbpsX10, new byte[] { 2u }));
+            using (var oldStatusDevice = new EnfDevice(oldStatusBoard, oldStatusBoard.Source, null))
+            {
+                oldStatusDevice.Open();
+                EnfStatusSnapshot oldStatus = oldStatusDevice.GetStatus(true);
+                SelfTestHost.Check(oldStatus != null && !oldStatus.DiagnosticsValid
+                    && oldStatus.Produced == 7u && oldStatus.Sent == 6u
+                    && oldStatusBoard.GetStatusRequests == 2
+                    && oldStatusBoard.GetStatusResetRequests == 0
+                    && oldStatusBoard.GetStatusLastPayloadLength == 0,
+                    "GET_STATUS: reset request falls back to an empty read on old firmware, preserving legacy counters without claiming reset");
+            }
             if (string.Equals(Environment.GetEnvironmentVariable(ScopeDataTrace.EnvironmentVariable), "1", StringComparison.Ordinal))
             {
                 var traceBoard = new FakeEnfBoard();
@@ -4332,6 +4365,10 @@ namespace Enf.OcsFFT.Transport
         private uint _dseq;
         public bool Silent;
         public bool AcqStreaming;
+        public byte[] GetStatusBody;
+        public bool RejectGetStatusResetAsOldFlash;
+        public int GetStatusRequests, GetStatusResetRequests;
+        public byte GetStatusLastPayloadLength;
         public byte StreamTransport = EnfProtocol.StreamTransportUdp;
         public bool StreamTransportSupported = true;
         public byte LastResponseTransport = EnfProtocol.StreamTransportUdp;
@@ -4547,6 +4584,22 @@ namespace Enf.OcsFFT.Transport
                 case EnfProtocol.CmdPing:
                     Respond(cmd, seq, EnfProtocol.StOk,
                         EnfTestBytes.Concat(EnfTestBytes.U32(123456), Encoding.ASCII.GetBytes("enf-hw 0.1.0-p1f")));
+                    break;
+                case EnfProtocol.CmdGetStatus:
+                    GetStatusRequests++;
+                    GetStatusLastPayloadLength = (byte)payload.Length;
+                    if (payload.Length > 1)
+                        Respond(cmd, seq, EnfProtocol.StBadLen, new byte[0]);
+                    else if (payload.Length == 1 && payload[0] != EnfProtocol.GetStatusResetInterval)
+                        Respond(cmd, seq, EnfProtocol.StParam, new byte[0]);
+                    else if (payload.Length == 1 && RejectGetStatusResetAsOldFlash)
+                        Respond(cmd, seq, EnfProtocol.StBadLen, new byte[0]);
+                    else
+                    {
+                        if (payload.Length == 1) GetStatusResetRequests++;
+                        Respond(cmd, seq, EnfProtocol.StOk,
+                            GetStatusBody ?? BuildGetStatusBody());
+                    }
                     break;
                 case EnfProtocol.CmdGetInfo:
                     if (PwmOldFlash)
@@ -5452,6 +5505,42 @@ namespace Enf.OcsFFT.Transport
                 EnfTestBytes.U32(11u), EnfTestBytes.U32(13u),
                 EnfTestBytes.U32(17u), EnfTestBytes.U32(19u),
                 EnfTestBytes.U32(5678u));
+        }
+
+        private byte[] BuildGetStatusBody()
+        {
+            byte[] diag = new byte[EnfProtocol.StatusDiagnosticsV1Bytes];
+            bool hasTcpBuffer = StreamTransport == EnfProtocol.StreamTransportTcp;
+            byte flags = EnfProtocol.StatusDiagClockValid
+                | EnfProtocol.StatusDiagSessionValid
+                | EnfProtocol.StatusDiagRefusalSeen
+                | EnfProtocol.StatusDiagAdcStageValid;
+            if (hasTcpBuffer)
+                flags |= EnfProtocol.StatusDiagSendBufferSupported
+                    | EnfProtocol.StatusDiagSendBufferCurrentValid
+                    | EnfProtocol.StatusDiagSendBufferRunHighWaterValid
+                    | EnfProtocol.StatusDiagSendBufferWindowHighWaterValid;
+            diag[0] = EnfProtocol.StatusDiagnosticsVersion;
+            diag[1] = flags;
+            diag[2] = StreamTransport;
+            Buffer.BlockCopy(EnfTestBytes.U64(5000000UL), 0, diag, 4, 8);
+            Buffer.BlockCopy(EnfTestBytes.U64(1000000UL), 0, diag, 12, 8);
+            Buffer.BlockCopy(EnfTestBytes.U64(8UL), 0, diag, 20, 8);
+            Buffer.BlockCopy(EnfTestBytes.U64(3UL), 0, diag, 28, 8);
+            Buffer.BlockCopy(EnfTestBytes.U64(4990000UL), 0, diag, 36, 8);
+            Buffer.BlockCopy(EnfTestBytes.U32(1000u), 0, diag, 44, 4);
+            Buffer.BlockCopy(EnfTestBytes.U32(2048u), 0, diag, 48, 4);
+            Buffer.BlockCopy(EnfTestBytes.U32(1024u), 0, diag, 52, 4);
+            Buffer.BlockCopy(EnfTestBytes.U32(hasTcpBuffer ? 8192u : 0u), 0, diag, 56, 4);
+            Buffer.BlockCopy(EnfTestBytes.U32(hasTcpBuffer ? 512u : 0u), 0, diag, 60, 4);
+            Buffer.BlockCopy(EnfTestBytes.U32(hasTcpBuffer ? 7680u : 0u), 0, diag, 64, 4);
+            Buffer.BlockCopy(EnfTestBytes.U32(hasTcpBuffer ? 4096u : 0u), 0, diag, 68, 4);
+            return EnfTestBytes.Concat(
+                EnfProtocol.TlvU32(EnfProtocol.TagStatProduced, 150000u),
+                EnfProtocol.TlvU32(EnfProtocol.TagStatSent, 149900u),
+                EnfProtocol.TlvU32(EnfProtocol.TagStatDropped, 100u),
+                EnfProtocol.Tlv(EnfProtocol.TagStatMbpsX10, new byte[] { 75u }),
+                EnfProtocol.Tlv(EnfProtocol.TagStatusDiagnostics, diag));
         }
 
         private void EmitDatagram(byte[] dgram, byte transport)

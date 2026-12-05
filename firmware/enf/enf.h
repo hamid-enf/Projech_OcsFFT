@@ -46,6 +46,7 @@ extern "C" {
 #define ENF_MAX_FRAME        (8 + ENF_MAX_PAYLOAD + 2)   /* 1034 */
 
 #define ENF_MTU_PAYLOAD      1472                        /* UDP, no frag */
+#define ENF_DATA_HEADER_BYTES 28u                       /* 12-byte base + timestamp + sample index */
 
 /* commands */
 #define ENF_CMD_PING         0x01
@@ -687,6 +688,21 @@ typedef struct {
 #define ENF_TAG_STAT_SENT    0x31
 #define ENF_TAG_STAT_DROPPED 0x32
 #define ENF_TAG_STAT_MBPS    0x33
+/* GET_STATUS-only additive diagnostics block (TLV tag 0x34; tag values are
+ * command-scoped, so this intentionally shares a number with DAC progress).
+ * v1 payload is 72 bytes: [version, flags, transport, reserved], five u64
+ * times/counters, then seven u32 queue/backlog values. */
+#define ENF_TAG_STAT_DIAGNOSTICS 0x34u
+#define ENF_STATUS_DIAG_VERSION  1u
+#define ENF_STATUS_DIAG_BYTES    72u
+#define ENF_STATUS_DIAG_CLOCK_VALID          0x01u
+#define ENF_STATUS_DIAG_TXBUF_SUPPORTED      0x02u
+#define ENF_STATUS_DIAG_TXBUF_CURRENT_VALID  0x04u
+#define ENF_STATUS_DIAG_TXBUF_RUN_HWM_VALID  0x08u
+#define ENF_STATUS_DIAG_TXBUF_WINDOW_HWM_VALID 0x10u
+#define ENF_STATUS_DIAG_ADC_STAGE_VALID      0x20u
+#define ENF_STATUS_DIAG_SESSION_VALID        0x40u
+#define ENF_STATUS_DIAG_TX_REFUSAL_SEEN       0x80u
 /* Additive v1.1 terminal evidence. STOP retains its 12-byte u32 prefix,
  * followed by 'W','6','4',version=1 and four u64 grid counters.
  * EOS retains its eight-byte prefix and carries this event in the same
@@ -1772,11 +1788,12 @@ typedef struct ENF_AdcStartFault {
  * never confirmed against what this firmware actually puts on the wire,
  * and the row said so: an estimate is not a measured capacity.
  *
- * It is measured now. Every datagram costs a 20-byte header plus three
+ * It is measured now. Every datagram costs a 28-byte ENFS header
+ * (12-byte base + 8-byte timestamp + 8-byte sample index) plus three
  * bytes of chunk header PER ACTIVE CHANNEL, and carries whole samples
- * only, so the real cost of a session is
+ * only, so the real ENFS cost of a session is
  *
- *     bytes = D * (20 + 3*C) + grid * C * window_bytes / window_grid
+ *     bytes = D * (28 + 3*C) + grid * C * window_bytes / window_grid
  *
  * where D is the datagram count implied by how many grid samples fit in
  * one datagram. ENF_StreamWireBytes() computes exactly that, and
@@ -2125,6 +2142,16 @@ typedef struct ENF_Port {
      * retain their meaning. */
     int      (*stream_transport_supported)(void *ctx, uint8_t transport);
     void     (*set_stream_transport)(void *ctx, uint8_t transport);
+    /* R817 status telemetry: reset the port's TCP send-buffer high-water
+     * observations at each successful START. The snapshot hook returns the
+     * ENF_STATUS_DIAG_TXBUF_* validity bits and the byte values observed at
+     * GET_STATUS; reset_window clears only the interval peak AFTER returning
+     * it. UDP/ports without a send buffer return 0. Appended LAST. */
+    void     (*stream_tx_session_start)(void *ctx);
+    uint8_t  (*stream_tx_diagnostics)(void *ctx, uint32_t *capacity_bytes,
+                    uint32_t *free_bytes, uint32_t *run_used_high_water_bytes,
+                    uint32_t *window_used_high_water_bytes,
+                    uint8_t reset_window);
 } ENF_Port;
 #define ENF_HAS_ENGINE_FREEZE64 1
 
@@ -2433,10 +2460,17 @@ typedef struct enf_device {
     uint64_t   pack_pos;               /* R243k: packing cursor (held tail) */
     uint64_t   fft_last_cursor;         /* per-device, reset for every START */
     uint64_t   t0_us, last_stats_us;
+    /* GET_STATUS v1 timed telemetry. Refusal counts are per-session and
+     * saturating; the interval counter/anchor are reset only by an explicit
+     * read-and-reset request. The last refusal timestamp plus snapshot time
+     * make the event's position within the interval inspectable. */
+    uint64_t   tx_refused_count, tx_refused_window_count;
+    uint64_t   tx_refused_last_us, status_window_start_us;
     /* B2: session-scoped ADC poll-gap & stage-backlog telemetry. */
     uint64_t   adc_poll_last_us;
     uint32_t   adc_poll_gap_max_us;
     uint32_t   adc_stage_high_water;
+    uint32_t   adc_stage_window_high_water;
     uint8_t    overflow_evented;
     uint8_t    eos_pending;
 

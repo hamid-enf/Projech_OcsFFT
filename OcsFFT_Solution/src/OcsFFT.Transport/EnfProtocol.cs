@@ -81,6 +81,26 @@ namespace Enf.OcsFFT.Transport
         public const byte StOverrun = 0x06;
         public const byte StUnsupported = 0x07;
 
+        // ---- GET_STATUS TLVs / timed telemetry ----------------------------
+        public const byte TagStatProduced = 0x30; // u32 legacy prefix
+        public const byte TagStatSent = 0x31;     // u32 legacy prefix
+        public const byte TagStatDropped = 0x32;  // u32 legacy prefix
+        public const byte TagStatMbpsX10 = 0x33;  // u8 legacy prefix
+        // Command-scoped v1 block; 0x34 is also a DAC progress tag in a
+        // different command and intentionally does not conflict on the wire.
+        public const byte TagStatusDiagnostics = 0x34;
+        public const byte StatusDiagnosticsVersion = 1;
+        public const int StatusDiagnosticsV1Bytes = 72;
+        public const byte StatusDiagClockValid = 0x01;
+        public const byte StatusDiagSendBufferSupported = 0x02;
+        public const byte StatusDiagSendBufferCurrentValid = 0x04;
+        public const byte StatusDiagSendBufferRunHighWaterValid = 0x08;
+        public const byte StatusDiagSendBufferWindowHighWaterValid = 0x10;
+        public const byte StatusDiagAdcStageValid = 0x20;
+        public const byte StatusDiagSessionValid = 0x40;
+        public const byte StatusDiagRefusalSeen = 0x80;
+        public const byte GetStatusResetInterval = 1;
+
         // ---- chunk ids (ENF-STREAM) ---------------------------------------
         public const byte ChEvent = 0xFC;
         public const byte ChCtlResponse = 0xFD;
@@ -650,6 +670,85 @@ namespace Enf.OcsFFT.Transport
             }
             return false;
         }
+
+        /// <summary>Parses legacy GET_STATUS counters and the optional
+        /// timestamped v1 diagnostics block. Unknown/malformed optional blocks
+        /// leave DiagnosticsValid false without discarding the legacy prefix.</summary>
+        public static bool TryParseStatus(byte[] body, out EnfStatusSnapshot status)
+        {
+            status = null;
+            List<KeyValuePair<byte, byte[]>> tlvs;
+            if (body == null || !TryParseTlvs(body, 0, body.Length, out tlvs)) return false;
+            byte[] produced, sent, dropped, mbps;
+            if (!TryFindTlv(tlvs, TagStatProduced, out produced) || produced.Length != 4
+                || !TryFindTlv(tlvs, TagStatSent, out sent) || sent.Length != 4
+                || !TryFindTlv(tlvs, TagStatDropped, out dropped) || dropped.Length != 4
+                || !TryFindTlv(tlvs, TagStatMbpsX10, out mbps) || mbps.Length != 1)
+                return false;
+
+            var parsed = new EnfStatusSnapshot
+            {
+                Produced = ReadU32(produced, 0),
+                Sent = ReadU32(sent, 0),
+                Dropped = ReadU32(dropped, 0),
+                MbpsX10 = mbps[0]
+            };
+            byte[] diagnostic;
+            if (TryFindTlv(tlvs, TagStatusDiagnostics, out diagnostic)
+                && diagnostic.Length == StatusDiagnosticsV1Bytes
+                && diagnostic[0] == StatusDiagnosticsVersion
+                && diagnostic[3] == 0
+                && diagnostic[2] <= StreamTransportTcp)
+            {
+                byte flags = diagnostic[1];
+                ulong sampleUs = ReadU64(diagnostic, 4);
+                ulong windowStartUs = ReadU64(diagnostic, 12);
+                ulong refusalTotal = ReadU64(diagnostic, 20);
+                ulong refusalWindow = ReadU64(diagnostic, 28);
+                ulong refusalLastUs = ReadU64(diagnostic, 36);
+                uint pending = ReadU32(diagnostic, 44);
+                uint stageHighWater = ReadU32(diagnostic, 48);
+                uint stageWindowHighWater = ReadU32(diagnostic, 52);
+                uint sendBufferCapacity = ReadU32(diagnostic, 56);
+                uint sendBufferFree = ReadU32(diagnostic, 60);
+                uint sendBufferRunHighWater = ReadU32(diagnostic, 64);
+                uint sendBufferWindowHighWater = ReadU32(diagnostic, 68);
+                bool sendBufferSupported = (flags & StatusDiagSendBufferSupported) != 0;
+                bool sendBufferCurrentValid = (flags & StatusDiagSendBufferCurrentValid) != 0;
+                bool sendBufferRunHighWaterValid = (flags & StatusDiagSendBufferRunHighWaterValid) != 0;
+                bool sendBufferWindowHighWaterValid = (flags & StatusDiagSendBufferWindowHighWaterValid) != 0;
+                bool valuesValid = (!sendBufferCurrentValid
+                        || (sendBufferSupported && sendBufferCapacity != 0
+                            && sendBufferFree <= sendBufferCapacity))
+                    && (!sendBufferRunHighWaterValid
+                        || (sendBufferSupported && sendBufferCapacity != 0
+                            && sendBufferRunHighWater <= sendBufferCapacity))
+                    && (!sendBufferWindowHighWaterValid
+                        || (sendBufferSupported && sendBufferCapacity != 0
+                            && sendBufferWindowHighWater <= sendBufferCapacity));
+                if (valuesValid)
+                {
+                    parsed.DiagnosticsValid = true;
+                    parsed.DiagnosticsVersion = diagnostic[0];
+                    parsed.DiagnosticsFlags = flags;
+                    parsed.StreamTransport = diagnostic[2];
+                    parsed.SampleTimeUs = sampleUs;
+                    parsed.WindowStartUs = windowStartUs;
+                    parsed.DataTxRefusedTotal = refusalTotal;
+                    parsed.DataTxRefusedWindow = refusalWindow;
+                    parsed.DataTxRefusedLastUs = refusalLastUs;
+                    parsed.PendingGridSamples = pending;
+                    parsed.AdcStageHighWater = stageHighWater;
+                    parsed.AdcStageWindowHighWater = stageWindowHighWater;
+                    parsed.SendBufferCapacityBytes = sendBufferCapacity;
+                    parsed.SendBufferFreeBytes = sendBufferFree;
+                    parsed.SendBufferUsedHighWaterBytes = sendBufferRunHighWater;
+                    parsed.SendBufferWindowUsedHighWaterBytes = sendBufferWindowHighWater;
+                }
+            }
+            status = parsed;
+            return true;
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -669,6 +768,40 @@ namespace Enf.OcsFFT.Transport
     public sealed class EnfStats
     {
         public uint Produced, Sent, Dropped, DmaOverruns;
+    }
+
+    /// <summary>One reliable GET_STATUS observation. The four legacy counters
+    /// are always parsed; timed refusal/backlog/send-buffer fields are valid
+    /// only when DiagnosticsValid is true. Call with resetInterval=true to
+    /// close the reported board-time bucket and begin another.</summary>
+    public sealed class EnfStatusSnapshot
+    {
+        public uint Produced, Sent, Dropped;
+        public byte MbpsX10;
+        public bool DiagnosticsValid;
+        public byte DiagnosticsVersion, DiagnosticsFlags, StreamTransport;
+        public ulong SampleTimeUs, WindowStartUs;
+        public ulong DataTxRefusedTotal, DataTxRefusedWindow, DataTxRefusedLastUs;
+        public uint PendingGridSamples, AdcStageHighWater, AdcStageWindowHighWater;
+        public uint SendBufferCapacityBytes, SendBufferFreeBytes;
+        public uint SendBufferUsedHighWaterBytes, SendBufferWindowUsedHighWaterBytes;
+
+        public bool ClockValid { get { return DiagnosticsValid
+            && (DiagnosticsFlags & EnfProtocol.StatusDiagClockValid) != 0; } }
+        public bool SessionValid { get { return DiagnosticsValid
+            && (DiagnosticsFlags & EnfProtocol.StatusDiagSessionValid) != 0; } }
+        public bool DataTxRefusalSeen { get { return DiagnosticsValid
+            && (DiagnosticsFlags & EnfProtocol.StatusDiagRefusalSeen) != 0; } }
+        public bool AdcStageValid { get { return DiagnosticsValid
+            && (DiagnosticsFlags & EnfProtocol.StatusDiagAdcStageValid) != 0; } }
+        public bool SendBufferSupported { get { return DiagnosticsValid
+            && (DiagnosticsFlags & EnfProtocol.StatusDiagSendBufferSupported) != 0; } }
+        public bool SendBufferCurrentValid { get { return DiagnosticsValid
+            && (DiagnosticsFlags & EnfProtocol.StatusDiagSendBufferCurrentValid) != 0; } }
+        public bool SendBufferRunHighWaterValid { get { return DiagnosticsValid
+            && (DiagnosticsFlags & EnfProtocol.StatusDiagSendBufferRunHighWaterValid) != 0; } }
+        public bool SendBufferWindowHighWaterValid { get { return DiagnosticsValid
+            && (DiagnosticsFlags & EnfProtocol.StatusDiagSendBufferWindowHighWaterValid) != 0; } }
     }
 
     public sealed class EnfEndOfSession
@@ -2787,12 +2920,13 @@ namespace Enf.OcsFFT.Transport
         private const int StreamHeaderBytes = 12;
         private const int ChunkHeaderBytes = 3;
         private const int EnfMtuPayload = 1472;
+        private const int StreamDataHeaderBytes = 28; // base + timestamp + sample index on DATA packets
 
         /// <summary>Host-side mirror of firmware ENF_StreamAggregateBps /
-        /// ENF_StreamWireBytes: bytes/second in the existing UDP-based
-        /// admission model (ENFS + UDP + chunk headers, 16-bit RAW). It excludes
-        /// IP/Ethernet and TCP record/TCP headers; the selector does not change
-        /// this established rate limit.</summary>
+        /// ENF_StreamWireBytes: ENFS datagram bytes/second (the 28-byte ENFS
+        /// data header, per-channel chunk headers, and sample payload). It
+        /// excludes IP/UDP/Ethernet and TCP record/framing overhead; the
+        /// selector does not change this established admission budget.</summary>
         public static long StreamAggregateBytesPerSecond(double sampleRateHz, int channelCount,
             byte transferMode, ushort decimK)
         {
@@ -2812,16 +2946,25 @@ namespace Enf.OcsFFT.Transport
             if (transferMode == EnfProtocol.TmRaw && packedRaw
                 && (resolutionBits == 10 || resolutionBits == 12 || resolutionBits == 14))
             {
-                // 2026-11-28: header is 28 B (12 + 8 timestamp + 8 sampleIndex 0x0020), not 20. Firmware's
-                // ENF_StreamPackedAggregateBps uses 28 + 7*nch; mirror it exactly so FitsLinkBudget matches the wire.
-                long usable = EnfMtuPayload - 28 - 7 * channelCount;
-                if (usable <= 0) return long.MaxValue;
-                long perCh = usable / channelCount;
-                long spg = (perCh * 8L) / resolutionBits;
-                if (spg <= 0L) return long.MaxValue;
-                ulong dgramsP = (grid + (ulong)spg - 1ul) / (ulong)spg;
-                ulong payloadP = ((grid * (ulong)resolutionBits + 7ul) / 8ul) * (ulong)channelCount;
-                ulong totalP = dgramsP * (20ul + 7ul * (ulong)channelCount) + payloadP;
+                // Match stream_packed_raw: reserve a 16-bit escape in every
+                // chunk, then account for each chunk's independent byte padding.
+                // The DATA header is 12-byte base + 8-byte timestamp + 8-byte index.
+                if (channelCount > 3) return long.MaxValue;
+                long perChannel16 = (EnfMtuPayload - StreamDataHeaderBytes) / channelCount;
+                long maxSamplesPerDatagram = (perChannel16 - 7L) / 2L;
+                if (maxSamplesPerDatagram <= 0L) return long.MaxValue;
+                ulong maxSamples = (ulong)maxSamplesPerDatagram;
+                ulong fullDgramsP = grid / maxSamples;
+                ulong tailSamplesP = grid % maxSamples;
+                ulong dgramsP = fullDgramsP + (tailSamplesP != 0ul ? 1ul : 0ul);
+                ulong fullChunkBytes = (maxSamples * (ulong)resolutionBits + 7ul) / 8ul;
+                ulong tailChunkBytes = tailSamplesP != 0ul
+                    ? (tailSamplesP * (ulong)resolutionBits + 7ul) / 8ul
+                    : 0ul;
+                ulong payloadP = (fullDgramsP * fullChunkBytes + tailChunkBytes)
+                    * (ulong)channelCount;
+                ulong totalP = dgramsP * ((ulong)StreamDataHeaderBytes + 7ul * (ulong)channelCount)
+                    + payloadP;
                 return totalP > (ulong)long.MaxValue ? long.MaxValue : (long)totalP;
             }
             uint k = decimK < 1 ? 1u : (uint)decimK;
@@ -2843,13 +2986,10 @@ namespace Enf.OcsFFT.Transport
             {
                 wbytes = 2u; wgrid = k;
             }
-            // 2026-11-29: mirror firmware ENF_StreamGridPerDatagramEx / ENF_StreamWireBytesEx exactly:
-            // usable = MTU -28 -3*nch (28 = 20 header + 8 sampleIndex 0x0020). Firmware's WireBytes then
-            // uses 20+3*nch per datagram for the budget (header 20 in the accounted size, 28 for capacity).
-            // The previous host patch used 28 for both and double-subtracted the 3-B chunk header, which
-            // made 2ch 4.9MS/s @8b appear >10MB/s (10,032,696) vs firmware's 9,977,216 that fits.
-            // Match firmware byte-exact so FitsLinkBudget / MaxStartSampleRate pass R248.
-            long usableRaw = (long)EnfMtuPayload - 28 - 3 * channelCount;
+            // Each DATA packet sets both timestamp and sample-index flags:
+            // 12-byte base + 8 + 8 = 28 bytes. The same 28 bytes are removed
+            // for MTU capacity and charged once per datagram in the budget.
+            long usableRaw = (long)EnfMtuPayload - StreamDataHeaderBytes - 3 * channelCount;
             if (usableRaw <= 0) return long.MaxValue;
             ulong perChan = (ulong)(usableRaw / channelCount);
             if (wbytes >= 2u) perChan &= ~1ul; // whole 16-bit samples only — firmware parity
@@ -2858,12 +2998,12 @@ namespace Enf.OcsFFT.Transport
             ulong gpd = windowsPerDatagram * (ulong)wgrid;
             ulong dgrams = (grid + gpd - 1ul) / gpd;
             ulong payload = (grid / (ulong)wgrid) * (ulong)wbytes * (ulong)channelCount;
-            ulong total = dgrams * (20ul + 3ul * (ulong)channelCount) + payload;
+            ulong total = dgrams * ((ulong)StreamDataHeaderBytes + 3ul * (ulong)channelCount) + payload;
             return total > (ulong)long.MaxValue ? long.MaxValue : (long)total;
         }
 
-        /// <summary>Verifies that the stream fits the transport link budget
-        /// (default 10,000,000 B/s on 100 Mbit Ethernet).</summary>
+        /// <summary>Verifies that the ENFS packet-byte estimate fits the
+        /// admission budget (default 10,000,000 B/s; lower-layer framing is extra).</summary>
         public static bool FitsLinkBudget(double sampleRateHz, int channelCount,
             byte transferMode, ushort decimK)
         {

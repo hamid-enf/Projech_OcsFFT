@@ -407,6 +407,12 @@ static uint32_t cur_dest_ip;               /* network order (ip4 .addr) */
 static uint16_t cur_dest_port;             /* set in ENF_STM32_Init */
 static uint8_t cur_stream_transport = ENF_STREAM_TRANSPORT_UDP;
 static uint8_t tcp_listener_ready;
+/* TCP send-buffer evidence, sampled on every stream-send attempt and on
+ * GET_STATUS. High-water values are session and read/reset-window scoped. */
+static uint32_t tcp_sndbuf_run_used_high_water;
+static uint32_t tcp_sndbuf_window_used_high_water;
+static uint8_t tcp_sndbuf_run_observed;
+static uint8_t tcp_sndbuf_window_observed;
 
 static void enf_memcpy_fast(void *dst_p, const void *src_p, size_t n)
 {
@@ -782,6 +788,77 @@ static void port_set_stream_transport(void *ctx, uint8_t transport)
     }
 }
 
+static uint32_t port_tcp_sndbuf_free(struct tcp_pcb *pcb)
+{
+    uint32_t free_bytes;
+    uint32_t capacity = (uint32_t)TCP_SND_BUF;
+    if (pcb == NULL) return 0u;
+    free_bytes = (uint32_t)tcp_sndbuf(pcb);
+    return free_bytes > capacity ? capacity : free_bytes;
+}
+
+static void port_tcp_sndbuf_observe(struct tcp_pcb *pcb)
+{
+    uint32_t capacity, free_bytes, used;
+    if (pcb == NULL) return;
+    capacity = (uint32_t)TCP_SND_BUF;
+    free_bytes = port_tcp_sndbuf_free(pcb);
+    used = capacity - free_bytes;
+    if (tcp_sndbuf_run_observed == 0u || used > tcp_sndbuf_run_used_high_water)
+        tcp_sndbuf_run_used_high_water = used;
+    if (tcp_sndbuf_window_observed == 0u || used > tcp_sndbuf_window_used_high_water)
+        tcp_sndbuf_window_used_high_water = used;
+    tcp_sndbuf_run_observed = 1u;
+    tcp_sndbuf_window_observed = 1u;
+}
+
+static void port_stream_tx_session_start(void *ctx)
+{
+    (void)ctx;
+    tcp_sndbuf_run_used_high_water = 0u;
+    tcp_sndbuf_window_used_high_water = 0u;
+    tcp_sndbuf_run_observed = 0u;
+    tcp_sndbuf_window_observed = 0u;
+}
+
+static uint8_t port_stream_tx_diagnostics(void *ctx, uint32_t *capacity_bytes,
+                                          uint32_t *free_bytes,
+                                          uint32_t *run_high_water_bytes,
+                                          uint32_t *window_high_water_bytes,
+                                          uint8_t reset_window)
+{
+    struct tcp_pcb *pcb = tcp_peer_pcb;
+    uint8_t flags = 0u;
+    uint32_t capacity = (uint32_t)TCP_SND_BUF;
+    uint32_t available = 0u;
+    (void)ctx;
+    if (cur_stream_transport != ENF_STREAM_TRANSPORT_TCP) return 0u;
+
+    flags |= ENF_STATUS_DIAG_TXBUF_SUPPORTED;
+    if (pcb != NULL) {
+        port_tcp_sndbuf_observe(pcb);       /* timestamped GET_STATUS sample */
+        available = port_tcp_sndbuf_free(pcb);
+        flags |= ENF_STATUS_DIAG_TXBUF_CURRENT_VALID;
+    }
+    if (tcp_sndbuf_run_observed != 0u)
+        flags |= ENF_STATUS_DIAG_TXBUF_RUN_HWM_VALID;
+    if (tcp_sndbuf_window_observed != 0u)
+        flags |= ENF_STATUS_DIAG_TXBUF_WINDOW_HWM_VALID;
+
+    if (capacity_bytes != NULL) *capacity_bytes = capacity;
+    if (free_bytes != NULL) *free_bytes = available;
+    if (run_high_water_bytes != NULL)
+        *run_high_water_bytes = tcp_sndbuf_run_used_high_water;
+    if (window_high_water_bytes != NULL)
+        *window_high_water_bytes = tcp_sndbuf_window_used_high_water;
+
+    if (reset_window != 0u) {
+        tcp_sndbuf_window_used_high_water = 0u;
+        tcp_sndbuf_window_observed = 0u;
+    }
+    return flags;
+}
+
 static int port_stream_send_tcp(const uint8_t *dgram, uint16_t len)
 {
     struct tcp_pcb *pcb = tcp_peer_pcb;
@@ -793,6 +870,7 @@ static int port_stream_send_tcp(const uint8_t *dgram, uint16_t len)
         ENF_PROF_END(t0, ENF_PROF_STREAM_SEND);
         return -1;
     }
+    port_tcp_sndbuf_observe(pcb);           /* before the admission test */
     record[0] = (uint8_t)(len & 0xFFu);
     record[1] = (uint8_t)(len >> 8);
     memcpy(record + 2, dgram, len);
@@ -806,6 +884,7 @@ static int port_stream_send_tcp(const uint8_t *dgram, uint16_t len)
         ENF_PROF_END(t0, ENF_PROF_STREAM_SEND);
         return -1;
     }
+    port_tcp_sndbuf_observe(pcb);           /* after lwIP queued the record */
     /* tcp_write has copied the full record into lwIP's retransmission queue.
      * A transient tcp_output refusal leaves it queued for a later poll/ACK;
      * report accepted here so the ENF sample cursor is not falsely advanced
@@ -7145,7 +7224,9 @@ static const ENF_Port stm32_port = {
     port_logic_set_pull,            /* GPIO PUPDR pull-up/pull-down per lane */
     port_logic_pump,                /* DMA-to-RLE ring drain during concurrent ADC */
     port_stream_transport_supported,
-    port_set_stream_transport
+    port_set_stream_transport,
+    port_stream_tx_session_start,    /* GET_STATUS: reset TCP send-buffer run peaks */
+    port_stream_tx_diagnostics
 };
 
 const ENF_Port *ENF_STM32_Port(void)
@@ -7160,6 +7241,10 @@ int ENF_STM32_Init(void)
     tcp_peer_pcb = NULL;
     cur_stream_transport = ENF_STREAM_TRANSPORT_UDP;
     tcp_listener_ready = 0u;
+    tcp_sndbuf_run_used_high_water = 0u;
+    tcp_sndbuf_window_used_high_water = 0u;
+    tcp_sndbuf_run_observed = 0u;
+    tcp_sndbuf_window_observed = 0u;
     adc_ch_mask = 0x07u;
     adc_armed_mask = 0u;
     adc_shared_tim6_armed = 0u;

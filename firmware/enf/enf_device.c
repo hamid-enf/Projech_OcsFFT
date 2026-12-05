@@ -266,6 +266,9 @@ void ENF_Poll(ENF_Device *dev)
                 if (hw > dev->adc_stage_high_water) {
                     dev->adc_stage_high_water = hw;
                 }
+                if (hw > dev->adc_stage_window_high_water) {
+                    dev->adc_stage_window_high_water = hw;
+                }
             }
             {
                 uint16_t k = (dev->cfg.transfer != ENF_TM_RAW) ? dev->cfg.k : 1;

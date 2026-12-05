@@ -320,6 +320,8 @@ int main(void)
             'E', 'N', 'F', 'S', 1, 1, 0, 0, 7, 0, 0, 0
         };
         int writes_before;
+        uint32_t sendbuf_capacity, sendbuf_free, sendbuf_run_hwm, sendbuf_window_hwm;
+        uint8_t sendbuf_flags;
         check("transport: TCP support is advertised only after the listener is ready",
               port->stream_transport_supported(NULL, ENF_STREAM_TRANSPORT_TCP) == 1);
         port->set_stream_transport(NULL, ENF_STREAM_TRANSPORT_TCP);
@@ -328,6 +330,12 @@ int main(void)
         check("transport: host TCP connection is accepted",
               stub_tcp_accept_client() == ERR_OK && stub_tcp_accept_calls == 1
               && stub_tcp_peer != NULL);
+        check("transport: optional timed send-buffer telemetry hooks are installed",
+              port->stream_tx_session_start != NULL
+              && port->stream_tx_diagnostics != NULL);
+        stub_tcp_peer->snd_buf = (u16_t)TCP_SND_BUF;
+        if (port->stream_tx_session_start != NULL)
+            port->stream_tx_session_start(NULL);
         writes_before = stub_tcp_write_calls;
         check("transport: TCP record is LE16 length + exact ENFS bytes",
               port->stream_send(NULL, dg, sizeof(dg)) == 0
@@ -337,6 +345,35 @@ int main(void)
               && stub_tcp_sent_bytes[0] == sizeof(dg)
               && stub_tcp_sent_bytes[1] == 0u
               && memcmp(stub_tcp_sent_bytes + 2, dg, sizeof(dg)) == 0);
+        sendbuf_flags = port->stream_tx_diagnostics(NULL, &sendbuf_capacity,
+            &sendbuf_free, &sendbuf_run_hwm, &sendbuf_window_hwm, 0u);
+        check("transport: timed telemetry reports TCP capacity, current free space and run/window used high-water",
+              (sendbuf_flags & (ENF_STATUS_DIAG_TXBUF_SUPPORTED
+                  | ENF_STATUS_DIAG_TXBUF_CURRENT_VALID
+                  | ENF_STATUS_DIAG_TXBUF_RUN_HWM_VALID
+                  | ENF_STATUS_DIAG_TXBUF_WINDOW_HWM_VALID))
+                  == (ENF_STATUS_DIAG_TXBUF_SUPPORTED
+                      | ENF_STATUS_DIAG_TXBUF_CURRENT_VALID
+                      | ENF_STATUS_DIAG_TXBUF_RUN_HWM_VALID
+                      | ENF_STATUS_DIAG_TXBUF_WINDOW_HWM_VALID)
+              && sendbuf_capacity == TCP_SND_BUF
+              && sendbuf_free == TCP_SND_BUF - sizeof(dg) - 2u
+              && sendbuf_run_hwm == sizeof(dg) + 2u
+              && sendbuf_window_hwm == sizeof(dg) + 2u);
+        sendbuf_flags = port->stream_tx_diagnostics(NULL, &sendbuf_capacity,
+            &sendbuf_free, &sendbuf_run_hwm, &sendbuf_window_hwm, 1u);
+        check("transport: reset-window snapshot returns the completed TCP peak but preserves the run peak",
+              (sendbuf_flags & ENF_STATUS_DIAG_TXBUF_WINDOW_HWM_VALID) != 0u
+              && sendbuf_window_hwm == sizeof(dg) + 2u
+              && sendbuf_run_hwm == sizeof(dg) + 2u);
+        stub_tcp_peer->snd_buf = (u16_t)TCP_SND_BUF; /* ACK freed the queued record. */
+        sendbuf_flags = port->stream_tx_diagnostics(NULL, &sendbuf_capacity,
+            &sendbuf_free, &sendbuf_run_hwm, &sendbuf_window_hwm, 0u);
+        check("transport: after interval reset the next window starts at observed current usage",
+              (sendbuf_flags & ENF_STATUS_DIAG_TXBUF_WINDOW_HWM_VALID) != 0u
+              && sendbuf_free == TCP_SND_BUF
+              && sendbuf_run_hwm == sizeof(dg) + 2u
+              && sendbuf_window_hwm == 0u);
         stub_tcp_peer->snd_buf = (u16_t)(sizeof(dg) + 1u);
         writes_before = stub_tcp_write_calls;
         check("transport: TCP send-buffer pressure is reported without truncating a record",
