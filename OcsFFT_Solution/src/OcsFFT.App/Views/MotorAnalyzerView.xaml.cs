@@ -19,6 +19,7 @@ using System.Windows.Media;
 using Enf.OcsFFT.Core.Acquisition;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Motor;
+using Enf.OcsFFT.Core.Power;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -190,12 +191,6 @@ namespace Enf.OcsFFT.App.Views
                 text.Append("Mechanical/electrical efficiency is a conditional ratio of operator-scaled sensors, not a certified motor efficiency.");
                 LiveMotorText.Text = text.ToString();
             }));
-        }
-
-        private static bool TryParseNumber(string text, out double value)
-        {
-            return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
-                && !double.IsNaN(value) && !double.IsInfinity(value);
         }
 
         private static bool TryParseOrders(string text, out int orderCount)
