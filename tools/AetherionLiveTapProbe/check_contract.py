@@ -9,6 +9,9 @@ SESSION = ROOT / "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarLiveSession.
 HUB = ROOT / "OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs"
 SCOPE = ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs"
 LAB = ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/PowerLaboratoryWindow.xaml.cs"
+LAB_XAML = ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/PowerLaboratoryWindow.xaml"
+RUNNER = ROOT / "OcsFFT_Solution/src/OcsFFT.App/Services/PowerLiveStreamRunner.cs"
+PROCESSOR = ROOT / "OcsFFT_Solution/src/OcsFFT.Core/Power/PowerStreamProcessor.cs"
 TESTS = ROOT / "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs"
 DOC = ROOT / "docs/AETHERION_POWER_LAB_DESIGN_2026-12-05_FA.md"
 
@@ -20,8 +23,9 @@ def body(text: str, start: str, end: str) -> str:
 
 
 def main() -> int:
-    core, session, hub, scope, lab, tests, doc = [
-        p.read_text(encoding="utf-8") for p in (CORE, SESSION, HUB, SCOPE, LAB, TESTS, DOC)
+    core, session, hub, scope, lab, lab_xaml, runner, processor, tests, doc = [
+        p.read_text(encoding="utf-8")
+        for p in (CORE, SESSION, HUB, SCOPE, LAB, LAB_XAML, RUNNER, PROCESSOR, TESTS, DOC)
     ]
     checks = []
 
@@ -60,12 +64,29 @@ def main() -> int:
     check("_planarReadOnlyGate" in stop and "planar.Retire();" in stop
           and "CompareExchange(ref _header, updated, now)" in stop,
           "Scope stop retires the read capability before publishing stopped state")
-    check("ScopeTapHub.LivePlanarReadOnlyTap" in lab and "CreateReader(" not in lab and "TryRead(" not in lab,
-          "Aetherion reports availability but does not yet drain or calculate samples")
-    check("CheckPlanarLiveReadOnlyTap();" in tests and "ConfigurationChanged" in tests
-          and "SkippedGapEvents" in tests and "SampleRateHz == 2000" in tests
-          and "startsAtLiveEdge" in tests,
-          "synthetic self-test covers live-edge start, gap, rate and calibration-epoch behavior")
+    check("GetScopeChannelForPlane(int plane)" in tap and "_scopeChannelsByPlane[plane]" in tap,
+          "consumer can select a mapped Scope channel without receiving the session or store")
+    check("ScopeTapHub.LivePlanarReadOnlyTap" in lab and "new PowerLiveStreamRunner(tap, config)" in lab
+          and "header.Running" in lab and "tap.RunId != header.RunId" in lab,
+          "Aetherion starts live processing only for the matching active Scope run")
+    check('Click="OnStartLive"' in lab_xaml and 'Click="OnStopLive"' in lab_xaml
+          and "VoltageScopeChannelCombo" in lab_xaml and "CurrentScopeChannelCombo" in lab_xaml
+          and "TryReadScale" in lab and "SetLiveMappingControlsEnabled(false)" in lab,
+          "live UI requires explicit channel/scaling inputs and freezes mapping during a run")
+    check("_tap.CreateReader()" in runner and "reader.TryRead(MaxSamplesPerRead" in runner
+          and "MaxSamplesPerRead = 65536" in runner and "WaitHandle.WaitOne" in runner
+          and "ScopeTapHub.Stop" not in runner,
+          "bounded background reader owns only an independent cursor and never stops Scope")
+    check("CopyPlaneTo(" not in processor and "PlanarLiveReadOnlyReader" not in processor
+          and "block.GetSample(" in processor and "_sumInstantaneousPower" in processor
+          and "block.SkippedGapEvents" in processor and "block.CalibrationTransitions" in processor
+          and "block.AcceptedRateTransitions" in processor and "block.RejectedIngressFrames" in processor
+          and "VoltageHardwareMap" in processor and "CurrentHardwareMap" in processor,
+          "stream processor accumulates scalar metrics without retaining samples and honors epochs/gaps")
+    check("CheckPlanarLiveReadOnlyTap();" in tests and "CheckPowerStreamProcessor();" in tests
+          and "ConfigurationChanged" in tests and "SkippedGapEvents" in tests
+          and "SampleRateHz == 2000" in tests and "startsAtLiveEdge" in tests,
+          "synthetic self-tests cover independent tap and incremental power epoch/gap/rate behavior")
     check("not a continuity" in core and "هیچ‌یک از این metadataها اثبات پیوستگی فیزیکی" in doc,
           "API documentation does not elevate copied blocks to metrology proof")
 

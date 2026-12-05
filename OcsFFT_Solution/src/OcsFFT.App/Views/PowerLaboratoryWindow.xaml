@@ -39,7 +39,40 @@
                 BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
             <TextBlock x:Name="QualityGateText" TextWrapping="Wrap"
                        Foreground="{DynamicResource Brush.TextDim}"
-                       Text="Live source status is read from the active Scope run. Live power processing is not yet connected; existing validated file-analysis workflows remain available in each module." />
+                       Text="Live metrics start only on explicit request and use an independent read-only Scope cursor. Configure mapping/scales first; summaries are conditional, not metrology results." />
+        </Border>
+
+        <Border DockPanel.Dock="Top" Margin="0,0,0,8" Padding="8,6"
+                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1"
+                Background="{DynamicResource Brush.Surface}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <WrapPanel Grid.Row="0" VerticalAlignment="Center">
+                    <TextBlock Text="LIVE MAP" FontWeight="Bold" Margin="0,0,12,0"
+                               VerticalAlignment="Center" Foreground="{DynamicResource Brush.Accent}" />
+                    <TextBlock Text="V CH" VerticalAlignment="Center" Margin="0,0,4,0" />
+                    <ComboBox x:Name="VoltageScopeChannelCombo" Width="112" Margin="0,0,10,0" />
+                    <TextBlock Text="V/unit" VerticalAlignment="Center" Margin="0,0,4,0" />
+                    <TextBox x:Name="VoltageScaleBox" Width="62" Margin="0,0,12,0"
+                             ToolTip="Operator-entered volts per stored unit. This is not a calibration certificate." />
+                    <TextBlock Text="I CH" VerticalAlignment="Center" Margin="0,0,4,0" />
+                    <ComboBox x:Name="CurrentScopeChannelCombo" Width="112" Margin="0,0,10,0" />
+                    <TextBlock Text="A/unit" VerticalAlignment="Center" Margin="0,0,4,0" />
+                    <TextBox x:Name="CurrentScaleBox" Width="62" Margin="0,0,12,0"
+                             ToolTip="Operator-entered amps per stored unit. For a shunt, enter 1/shunt-ohms when the selected channel is shunt volts." />
+                    <Button x:Name="StartLiveButton" Content="Start live metrics" MinHeight="25" Padding="10,0"
+                            IsEnabled="False"
+                            Margin="0,0,6,0" Click="OnStartLive" />
+                    <Button x:Name="StopLiveButton" Content="Stop live" MinHeight="25" Padding="10,0"
+                            IsEnabled="False" Click="OnStopLive" />
+                </WrapPanel>
+                <TextBlock Grid.Row="1" x:Name="LiveMetricsText" Margin="0,5,0,0" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Brush.TextDim}"
+                           Text="Stopped — map the Scope voltage/current channels to show conditional time-domain RMS, power, charge and energy. No harmonic or metrology claim is made." />
+            </Grid>
         </Border>
 
         <TabControl x:Name="ModuleTabs">

@@ -152,6 +152,14 @@ namespace Enf.OcsFFT.Core.Acquisition
 
         public long RunId { get; private set; }
         public int PlaneCount { get { return _scopeChannelsByPlane.Length; } }
+        /// <summary>Return the Scope channel mapped to a plane without exposing the session or store.</summary>
+        public int GetScopeChannelForPlane(int plane)
+        {
+            if (plane < 0 || plane >= _scopeChannelsByPlane.Length)
+                throw new ArgumentOutOfRangeException("plane");
+            return _scopeChannelsByPlane[plane];
+        }
+
         public bool IsRetired
         {
             get { return Volatile.Read(ref _retired) != 0 || _session.IsDisposed; }

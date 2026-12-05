@@ -8,6 +8,7 @@ using Enf.OcsFFT.Core.Acquisition;
 using Enf.OcsFFT.Core.Devices;
 using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Core.Storage;
+using Enf.OcsFFT.Core.Power;
 
 namespace Enf.OcsFFT.Core
 {
@@ -110,6 +111,7 @@ namespace Enf.OcsFFT.Core
             CheckConditionedWindowFiniteCountIsNotLength();
             CheckPlanarSynchronizedReader();
             CheckPlanarLiveReadOnlyTap();
+            CheckPowerStreamProcessor();
             CheckPlanarOwnedExactShortReads();
             CheckOwnedReadInterleavings();
             CheckOwnedReadWriterProgress();
@@ -3824,6 +3826,71 @@ namespace Enf.OcsFFT.Core
                 reader.Dispose();
             }
             finally { overrunSession.Dispose(); overrunDevice.Dispose(); }
+        }
+
+        private static void CheckPowerStreamProcessor()
+        {
+            var processor = new PowerStreamProcessor(new PowerStreamConfiguration(0, 1, 1.0, 1.0));
+            ChannelLinearMap[] maps = { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) };
+            PlanarLiveReadBlock first = new PlanarLiveReadBlock(71, 3, 0, 0,
+                0, 4, 0, 0, false, false, false, 1000.0, 3, 4, 5,
+                new[] { new[] { 2.0, 2.0, 2.0, 2.0 }, new[] { 1.0, 1.0, 1.0, 1.0 } },
+                new[] { 0, 1 }, maps);
+            PowerStreamSnapshot a = processor.Process(first);
+            bool firstExact = a.Status == PowerStreamBlockStatus.Data && a.SegmentBoundary
+                && a.RunId == 71 && a.StoreGeneration == 3 && a.CurrentScopeChannel == 1
+                && a.VoltageScopeChannel == 0 && a.CurrentHardwareMap.IsValid
+                && a.VoltageHardwareMap.IsValid && a.RejectedIngressFrames == 3
+                && a.ClockDomainRejectedFrames == 4 && a.IngressFaultCount == 5
+                && a.SegmentSampleCount == 4 && a.SampleRateHz == 1000.0
+                && Math.Abs(a.VoltageRmsV - 2.0) < 1e-12
+                && Math.Abs(a.CurrentRmsA - 1.0) < 1e-12
+                && Math.Abs(a.ActivePowerW - 2.0) < 1e-12
+                && Math.Abs(a.ApparentPowerVA - 2.0) < 1e-12
+                && Math.Abs(a.TruePowerFactor - 1.0) < 1e-12
+                && Math.Abs(a.ChargeCoulombs - 0.004) < 1e-12
+                && Math.Abs(a.EnergyJoules - 0.008) < 1e-12;
+
+            PlanarLiveReadBlock second = new PlanarLiveReadBlock(71, 3, 0, 0,
+                4, 8, 0, 0, false, false, false, 1000.0, 0, 0, 0,
+                new[] { new[] { 2.0, 2.0, 2.0, 2.0 }, new[] { 1.0, 1.0, 1.0, 1.0 } },
+                new[] { 0, 1 }, maps);
+            PowerStreamSnapshot b = processor.Process(second);
+            bool accumulatesContiguous = b.Status == PowerStreamBlockStatus.Data && !b.SegmentBoundary
+                && b.SegmentSampleCount == 8 && Math.Abs(b.ChargeCoulombs - 0.008) < 1e-12
+                && Math.Abs(b.EnergyJoules - 0.016) < 1e-12;
+
+            PlanarLiveReadBlock gap = new PlanarLiveReadBlock(71, 3, 0, 0,
+                10, 14, 2, 1, false, false, false, 1000.0, 0, 0, 0,
+                new[] { new[] { 3.0, 3.0, 3.0, 3.0 }, new[] { 2.0, 2.0, 2.0, 2.0 } },
+                new[] { 0, 1 }, maps);
+            PowerStreamSnapshot c = processor.Process(gap);
+            bool gapStartsNewSegment = c.Status == PowerStreamBlockStatus.Data && c.SegmentBoundary
+                && c.GapDetected && c.SkippedSamples == 2 && c.SkippedGapEvents == 1
+                && c.SegmentSampleCount == 4 && Math.Abs(c.EnergyJoules - 0.024) < 1e-12;
+
+            PlanarLiveReadBlock rate = new PlanarLiveReadBlock(71, 3, 0, 1,
+                14, 18, 0, 0, false, false, false, 2000.0, 0, 0, 0,
+                new[] { new[] { 4.0, 4.0, 4.0, 4.0 }, new[] { 1.0, 1.0, 1.0, 1.0 } },
+                new[] { 0, 1 }, maps);
+            PowerStreamSnapshot d = processor.Process(rate);
+            bool rateStartsNewSegment = d.Status == PowerStreamBlockStatus.Data && d.SegmentBoundary
+                && d.SampleRateHz == 2000.0 && d.SegmentSampleCount == 4
+                && Math.Abs(d.EnergyJoules - 0.008) < 1e-12;
+
+            var currentOnly = new PowerStreamProcessor(new PowerStreamConfiguration(-1, 1, 1.0, 2.0));
+            PlanarLiveReadBlock currentOnlyBlock = new PlanarLiveReadBlock(72, 1, 0, 0,
+                0, 2, 0, 0, false, false, false, 500.0, 0, 0, 0,
+                new[] { new[] { 2.0, 4.0 } }, new[] { 1 }, new[] { ChannelLinearMap.Identity(16) });
+            PowerStreamSnapshot currentMetrics = currentOnly.Process(currentOnlyBlock);
+            bool currentOnlyWorks = currentMetrics.Status == PowerStreamBlockStatus.Data
+                && !currentMetrics.HasVoltage && double.IsNaN(currentMetrics.ActivePowerW)
+                && Math.Abs(currentMetrics.CurrentRmsA - Math.Sqrt(40.0)) < 1e-12
+                && Math.Abs(currentMetrics.ChargeCoulombs - 0.024) < 1e-12;
+
+            SelfTestHost.Check(firstExact && accumulatesContiguous && gapStartsNewSegment
+                && rateStartsNewSegment && currentOnlyWorks,
+                "Aetherion live scalar processor computes bounded RMS/P/Q-independent power, charge and energy, and resets at gaps/rate epochs");
         }
 
         private static ChannelLinearMap ChangedMap(ChannelLinearMap map, double slope)
