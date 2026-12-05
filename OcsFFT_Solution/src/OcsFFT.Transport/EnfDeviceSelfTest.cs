@@ -1989,6 +1989,7 @@ namespace Enf.OcsFFT.Transport
             int hostUdpPort = 0;
             bool accepted = false;
             bool opened = false;
+            bool activeStreamTcp = false;
             bool configured = false;
             bool started = false;
             bool delivered = false;
@@ -2069,6 +2070,7 @@ namespace Enf.OcsFFT.Transport
 
                     device.Open();
                     opened = device.State == DeviceState.Idle;
+                    activeStreamTcp = device.SelectedStreamTransport == EnfDataTransport.Tcp;
                     selectorAckPath = fake.LastResponseTransport;
                     bool transportSelected = fake.StreamTransport == EnfProtocol.StreamTransportTcp;
                     accepted = acceptReady.WaitOne(1000) && boardPeer != null
@@ -2093,10 +2095,10 @@ namespace Enf.OcsFFT.Transport
                             && receivedFrames[0].Channels[0].Analog.Length == 16
                             && receivedFrames[0].FirstSampleIndex == 0;
                     }
-                    detail = "opened=" + opened + " configured=" + configured
-                        + " started=" + started + " selectorAckPath=" + selectorAckPath
-                        + " dataPath=" + dataPath + " frames=" + receivedFrames.Count
-                        + " rxErrors=" + dual.ReceiveErrors;
+                    detail = "opened=" + opened + " stream=" + device.SelectedStreamTransport
+                        + " configured=" + configured + " started=" + started
+                        + " selectorAckPath=" + selectorAckPath + " dataPath=" + dataPath
+                        + " frames=" + receivedFrames.Count + " rxErrors=" + dual.ReceiveErrors;
                     // The listener acceptance above proves the board-side
                     // peer is present before any post-switch control reply.
                     if (selectorAckPath != EnfProtocol.StreamTransportUdp) exact = false;
@@ -2118,7 +2120,7 @@ namespace Enf.OcsFFT.Transport
                     acceptThread.Join(500);
             }
 
-            SelfTestHost.Check(opened && accepted && configured && started
+            SelfTestHost.Check(opened && activeStreamTcp && accepted && configured && started
                 && delivered && exact,
                 "R817 end-to-end host path: SET_STREAM_TRANSPORT ACK arrives over UDP, subsequent control/data records arrive over TCP and produce the same ENF frames",
                 detail);

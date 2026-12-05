@@ -6831,8 +6831,12 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_sources[r282anC] != null) r282anCh++;
             }
+            var runEnfDevice = _runDevice as Enf.OcsFFT.Transport.EnfDevice;
+            string selectedStreamToken = runEnfDevice == null ? ""
+                : " · stream=" + runEnfDevice.SelectedStreamTransport.ToString().ToUpperInvariant();
             Log.Info("Run start (rolling): "
                 + r282anCh.ToString(CultureInfo.InvariantCulture) + " ch" + ScopeTraceRunLabel()
+                + selectedStreamToken
                 + " · dial " + FormatRate(SelectedSampleRate())
                 + " · grid " + FormatRate(_activeSampleRate)
                 + _runAcqCensusToken

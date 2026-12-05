@@ -1269,6 +1269,17 @@ namespace Enf.OcsFFT.Transport
                 ? EnfProtocol.StreamTransportTcp : EnfProtocol.StreamTransportUdp;
         }
 
+        /// <summary>The selected ENF stream carrier. This is independent of
+        /// the ADC sample encoding (for example, wire=LEGACY is not UDP).</summary>
+        public EnfDataTransport SelectedStreamTransport
+        {
+            get
+            {
+                return GetSelectedStreamTransport() == EnfProtocol.StreamTransportTcp
+                    ? EnfDataTransport.Tcp : EnfDataTransport.Udp;
+            }
+        }
+
         private UdpDatagramSource GetActiveUdpIngressSource()
         {
             return GetSelectedStreamTransport() == EnfProtocol.StreamTransportUdp
@@ -4170,7 +4181,7 @@ namespace Enf.OcsFFT.Transport
                     // boundary even when produced == sent and replay filled
                     // every ENFS sequence position. The optional archive observer is
                     // not enough: planar-only UI must be told as well.
-                    const string capacityMessage = "ENF board stopped ADC early at retention capacity; requested acquisition ended early.";
+                    const string capacityMessage = "ENF board stopped ADC early at the finite retention high-water; the requested acquisition is incomplete. Lower the sample rate or channel count, or reduce downstream load, before retrying.";
                     Enf.OcsFFT.Core.Log.Warn(capacityMessage);
                     PublishError(capacityMessage, null);
                 }
