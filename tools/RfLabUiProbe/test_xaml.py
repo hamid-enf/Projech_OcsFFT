@@ -205,7 +205,7 @@ def main():
     require("RfAdvCatalogList.ScrollIntoView(RfAdvCatalogList.Items[0]);" in code,
             "Browse 72 modules should start the visible list at its first item")
 
-    print("RF UI: independent RF Lab/VNA routes, legacy aliases/deep-links, 8 workspaces, 72 modules OK")
+    print("RF UI: independent RF Lab/VNA routes, legacy aliases/deep-links, responsive workspaces, 4 paths, 72 modules OK")
 
 
 if __name__ == "__main__":
