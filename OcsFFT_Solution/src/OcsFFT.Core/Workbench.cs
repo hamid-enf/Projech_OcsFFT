@@ -59,6 +59,9 @@ namespace Enf.OcsFFT.Core
         public const string FraBode = "fra-bode";
         public const string LogicAnalyzer = "logic-analyzer";
         public const string TestSequences = "test-sequences";
+        /// <summary>The single power and motion laboratory Instrument.</summary>
+        public const string Aetherion = "aetherion";
+        /// <summary>Retired sub-instrument IDs; kept as aliases for saved workspaces and automation.</summary>
         public const string PowerProfiler = "power-profiler";
         public const string AcPower = "ac-power";
         public const string PolyPhase = "poly-phase";
@@ -74,8 +77,13 @@ namespace Enf.OcsFFT.Core
         public const string FilterDesigner = "filter-designer";
         /// <summary>DSP Lab: RC/RL/RLC simulation &amp; HIL, full Filter Designer &amp; Vivado COE/XFFT verification.</summary>
         public const string DspLab = "dsp-lab";
-        /// <summary>RF Engineering &amp; Research Lab: Smith Chart, Matching, 2-Port S-Params/TDR, Link/Cascade, IQ/PA/OBW, Array/MIMO, MUSIC/Radar/DPD.</summary>
+        /// <summary>RF design, simulation and guided-learning workbench.</summary>
         public const string RfLab = "rf-lab";
+        /// <summary>Independent board-backed VNA measurement, calibration and Touchstone workbench.</summary>
+        public const string RfVna = "rf-vna";
+        /// <summary>Stable shortcut aliases; `rf:*` remains the RF Lab module deep-link namespace.</summary>
+        public const string RfLabAlias = "rf";
+        public const string RfVnaAlias = "vna";
         /// <summary>Parts Vault: electronic component inventory, warehouse bins, resistor colour-band decoder &amp; BOM verification.</summary>
         public const string PartsVault = "parts-vault";
         /// <summary>R193 (A8): the correlation / coherence / cepstrum window.</summary>
@@ -129,6 +137,7 @@ namespace Enf.OcsFFT.Core
             new Instrument(FraBode, "FRA / Bode"),
             new Instrument(DspLab, "DSP Lab"),
             new Instrument(RfLab, "RF Lab"),
+            new Instrument(RfVna, "RF VNA Bench — Measurement"),
             new Instrument(PartsVault, "Parts Vault — Inventory"),
             new Instrument(Correlation, "Correlation · Coherence"),
             new Instrument(Modulation, "Modulation EVM · Constellation"),
@@ -136,10 +145,7 @@ namespace Enf.OcsFFT.Core
             new Instrument(Scalogram, "Morlet Scalogram"),
             new Instrument(LogicAnalyzer, "Logic Analyzer"),
             new Instrument(TestSequences, "Test Sequences"),
-            new Instrument(PowerProfiler, "Power Profiler"),
-            new Instrument(AcPower, "AC Power Analyzer"),
-            new Instrument(PolyPhase, "3-Phase & Efficiency"),
-            new Instrument(Motor, "Motor Analyzer"),
+            new Instrument(Aetherion, "Aetherion — Power & Motion Lab"),
             new Instrument(Can, "CAN Analyzer"),
             new Instrument(LabPlayer, "Lab Player"),
             new Instrument(RoboticsLab, "Robotics Lab (2D/3D/AR)"),
@@ -157,13 +163,17 @@ namespace Enf.OcsFFT.Core
             return found == null ? null : found.Label;
         }
 
-        /// <summary>R175: Redirects retired legacy IDs (PatternOut, FilterDesigner) to
-        /// the live instrument that now owns their hardware surface.</summary>
+        /// <summary>Redirects retired instrument IDs to the active instrument that
+        /// owns their surface. Power sub-lab IDs remain valid aliases for saved
+        /// workspaces, launcher commands and automation payloads.</summary>
         public static string ResolveActiveId(string id)
         {
+            if (id == RfLabAlias) return RfLab;
+            if (id == RfVnaAlias) return RfVna;
             if (id == PatternOut) return DigitalScope;
             if (id == FilterDesigner) return DspLab;
             if (id == AudioAnalyzer) return DspLab;
+            if (id == PowerProfiler || id == AcPower || id == PolyPhase || id == Motor) return Aetherion;
             return id;
         }
 
@@ -182,6 +192,7 @@ namespace Enf.OcsFFT.Core
                 case MixedSignal:
                 case DspLab:
                 case RfLab:
+                case RfVna:
                     return WorkbenchInstrumentTier.HardwareBoard;
 
                 case Console:
@@ -189,14 +200,11 @@ namespace Enf.OcsFFT.Core
                 case Spectrogram:
                 case TestSequences:
                 case MeasurementSuite:
+                case Aetherion:
                     return WorkbenchInstrumentTier.LiveTapOrSerial;
 
                 case EyeJitter:
                 case Scalogram:
-                case PowerProfiler:
-                case AcPower:
-                case PolyPhase:
-                case Motor:
                 case Can:
                 case LabPlayer:
                 case PartsVault:
@@ -260,6 +268,7 @@ namespace Enf.OcsFFT.Core
 
         private static Instrument Find(string id)
         {
+            id = ResolveActiveId(id);
             foreach (Instrument instrument in All)
             {
                 if (instrument.Id == id) return instrument;

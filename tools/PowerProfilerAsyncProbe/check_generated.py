@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Generate test-only chart bodies and instrumented Core checkpoints.
+"""Generate test-only native-chart bodies and instrumented Core checkpoints.
 
-The instrumented copy is not the product assembly; fake chart methods are not
-SciChart/WPF. Assertions additionally exercise the real Core implementation.
+The instrumented copy is not the product assembly; no WPF rendering is run.
+Assertions additionally exercise the real Core implementation.
 """
 import importlib.util
 from pathlib import Path
@@ -81,12 +81,14 @@ def instrumented():
 
 
 def chart():
-    src = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs').read_text(encoding='utf-8-sig')
-    old = extract(src, 'public void SetLineData(int line, double[] samples, double sampleRateHz, double t0Seconds, int maxPoints)')
-    new = extract(src, 'public void SetPreparedStaticData(')
+    src = (ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Controls/NativeFftChart.cs').read_text(encoding='utf-8-sig')
+    uniform = extract(src, 'public void SetLineData(int line, double[] samples, double sampleRateHz, double x0, int maxPoints)')
+    parametric = extract(src, 'public void SetParametricData(int line, double[] xs, double[] ys)')
+    prepared = extract(src, 'public void SetPreparedStaticData(')
     template = (HERE / 'ChartCases.template').read_text(encoding='utf-8')
     if template.count('%METHODS%') != 1: raise ValueError('chart template anchor changed')
-    return '// Generated test-only chart extraction; not WPF or SciChart.\n' + template.replace('%METHODS%', old + '\n' + new)
+    methods = uniform + '\n' + parametric + '\n' + prepared
+    return '// Generated test-only NativeFftChart extraction; not WPF.\n' + template.replace('%METHODS%', methods)
 
 
 def main():

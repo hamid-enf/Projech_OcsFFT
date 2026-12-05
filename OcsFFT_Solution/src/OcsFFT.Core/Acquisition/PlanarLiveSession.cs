@@ -122,6 +122,19 @@ namespace Enf.OcsFFT.Core.Acquisition
         /// <summary>Optional per-session diagnostic collector; null unless enabled before session creation.</summary>
         public ScopeDataTrace Trace { get { return _trace; } }
         public int PlaneCount { get { return _scopeChannelsByPlane.Length; } }
+        internal bool IsDisposed { get { return Volatile.Read(ref _disposed) != 0; } }
+
+        /// <summary>
+        /// Create a capability that can copy synchronized planar blocks without
+        /// exposing this session, mutating source cursors, or taking lifecycle
+        /// ownership. The caller must supply the Scope run identity that owns
+        /// this session; retiring the capability never stops or disposes it.
+        /// </summary>
+        public PlanarLiveReadOnlyTap CreateReadOnlyTap(long runId)
+        {
+            if (IsDisposed) throw new ObjectDisposedException("PlanarLiveSession");
+            return new PlanarLiveReadOnlyTap(this, runId);
+        }
         public long IngestedSamplesTotal { get { return Volatile.Read(ref _ingestedSamplesTotal); } }
         public long IngestedFrames { get { return Volatile.Read(ref _ingestedFrames); } }
         public long RejectedFrames { get { return Volatile.Read(ref _rejectedFrames); } }

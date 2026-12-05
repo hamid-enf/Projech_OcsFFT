@@ -36,6 +36,7 @@ namespace Enf.OcsFFT.App.Dialogs
             _allItems.Add(new PaletteItem { Tag = "DSP · Ph.D.", Title = "11C. PhD DSP & Spatial Audio (OMP CS, Bispectrum, RIR, MVDR, AEC)", ActionKey = "dsp:11C" });
             _allItems.Add(new PaletteItem { Tag = "Online · IEEE 1876", Title = "11D. Unified Guided Lab, Auto-Grader, .ocslab HMAC, ABET + GUM & WebSocket Gateway", ActionKey = "dsp:11D" });
             _allItems.Add(new PaletteItem { Tag = "RF · Diploma..6G", Title = "RF & Microwave Lab (Smith, TDR, PA/Mixer, LNA, 5G NR, RIS/ISAC)", ActionKey = "rf" });
+            _allItems.Add(new PaletteItem { Tag = "RF · Measurement", Title = "RF VNA Bench — board S11/S21, calibration & Touchstone", ActionKey = "rf-vna" });
             _allItems.Add(new PaletteItem { Tag = "RF · Diploma", Title = "Coax RG-58/LMR-400 Standing Wave |V(z)| & TDR Bounce", ActionKey = "rf:RG-58" });
             _allItems.Add(new PaletteItem { Tag = "RF · B.Sc.", Title = "NRZ/Manchester/AMI PSD + RRC ISI Eye & Circular Waveguide TE11/TM01", ActionKey = "rf:Waveguide" });
             _allItems.Add(new PaletteItem { Tag = "RF · M.Sc.", Title = "PA Load-Pull Contours, Colpitts Startup & MIMO Water-Filling", ActionKey = "rf:Load-Pull" });

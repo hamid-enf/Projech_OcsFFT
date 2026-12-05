@@ -24,10 +24,10 @@ def read_sources():
         "power": "OcsFFT_Solution/src/OcsFFT.Core/Power/PowerAnalysis.cs",
         "guard": "OcsFFT_Solution/src/OcsFFT.Core/Power/PowerCaptureGuard.cs",
         "shunt": "OcsFFT_Solution/src/OcsFFT.Core/Power/PowerProfiler.cs",
-        "ui": "OcsFFT_Solution/src/OcsFFT.App/Views/PowerAnalyzerWindow.xaml.cs",
-        "xaml": "OcsFFT_Solution/src/OcsFFT.App/Views/PowerAnalyzerWindow.xaml",
+        "ui": "OcsFFT_Solution/src/OcsFFT.App/Views/AcPowerAnalyzerView.xaml.cs",
+        "xaml": "OcsFFT_Solution/src/OcsFFT.App/Views/AcPowerAnalyzerView.xaml",
         "selftest": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/AcPowerCancellationTests.cs",
-        "registry": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
+        "registry": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestHost.cs",
         "runner": "tools/AcPowerAsyncProbe/Program.cs",
         "coretests": "tools/AcPowerAsyncProbe/CoreCases.cs",
         "windowtests": "tools/AcPowerAsyncProbe/WindowCases.cs",
@@ -146,7 +146,9 @@ def check(source):
         for signature, argument in (("private async void OnLoadVoltage(", "true"), ("private async void OnLoadCurrent(", "false")):
             need("await LoadCaptureAsync(" + argument + ");" in extract(ui, signature), "load event must await its operation: " + signature)
         load_capture = extract(ui, "private async Task LoadCaptureAsync(")
-        need(ordered(load_capture, "ClearResult();", "dialog.ShowDialog(this)"), "load must retire old work before its dialog")
+        need(ordered(load_capture, "ClearResult();", "Window owner = Window.GetWindow(this);",
+                     "bool? accepted = owner == null ? dialog.ShowDialog() : dialog.ShowDialog(owner);"),
+             "load must retire old work before opening an owned modal file dialog")
         render = extract(ui, "private void RenderMetrics(")
         fill = extract(ui, "private void FillHarmonics(")
         need("FillHarmonics(m, limitIndex, thdLimit);" in render and "LimitCombo.SelectedIndex" not in fill and "ThdLimit()" not in fill,

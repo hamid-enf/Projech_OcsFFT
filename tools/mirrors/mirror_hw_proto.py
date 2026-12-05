@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""mirror_hw_proto.py — the golden twin of the ENF wire protocols v1.2.
+"""mirror_hw_proto.py — the golden twin of the ENF wire protocols v1.3.
 
 The device-side reference implementation (ENF-CTL parser + ENF-STREAM
 encoder + the effective-config model) for the STM32H743 library
@@ -11,8 +11,8 @@ Modes:
   selftest          run the golden battery (counted, exits 0/1)
   vectors           (re)generate firmware/enf/tests/enf_goldens.h
   vectors --check   verify the committed golden header is in sync
-  serve             device simulator: TCP :50002 = the serial wire
-                    (commands in, nothing back), UDP = the stream plane
+  serve             device simulator: TCP :50002 = the serial-command
+                    harness; UDP or framed TCP :50001 = the selected stream
   bench             host-side bench tester against the REAL board
                     (optional pyserial; UDP receive-only on :50000)
   capture           the analog eye: one engine session against the REAL
@@ -22,10 +22,10 @@ Modes:
 Concealment law: bench/serve print verdicts and counters, never raw
 protocol bytes, unless --monitor is passed (ENF's explicit opt-in).
 
-Doc reference: docs/HW_PROTOCOLS.md v1.2 (byte-exact contract; v1.2 =
-additive 0x0020 SAMPLE_INDEX on stream data datagrams — the 8-byte
-absolute sample index that follows the timestamp; first ENF release
-to carry it on the wire).
+Doc reference: docs/HW_PROTOCOLS.md v1.3 (byte-exact contract; v1.3 adds
+SET_STREAM_TRANSPORT 0x2B and the board-listener/host-client TCP stream
+with LE16-length-prefixed ENFS records, alongside v1.2's 0x0020
+SAMPLE_INDEX on data datagrams).
 All multi-byte fields little-endian. CRC-16/MODBUS (poly 0x8005,
 init 0xFFFF, reflected, no final xor).
 """
@@ -40,7 +40,7 @@ import time
 import types
 
 # ---------------------------------------------------------------------------
-# Constants — the wire contract (HW_PROTOCOLS v1.2)
+# Constants — the wire contract (HW_PROTOCOLS v1.3)
 # ---------------------------------------------------------------------------
 
 CTL_SYNC = b"ENF"                      # 45 4E 46
@@ -62,6 +62,10 @@ CMD_START = 0x11
 CMD_STOP = 0x12
 CMD_SET_TRIGGER = 0x13
 CMD_SET_NET = 0x15
+CMD_SET_STREAM_TRANSPORT = 0x2B
+STREAM_TRANSPORT_UDP = 0
+STREAM_TRANSPORT_TCP = 1
+TCP_STREAM_PORT = 50001
 
 # status codes
 ST_OK = 0x00
@@ -107,6 +111,7 @@ TAG_ADC_COUNT = 0x03
 TAG_HW_CAPS = 0x04
 TAG_SDRAM_BYTES = 0x05
 TAG_NET_DEST = 0x06
+TAG_STREAM_TRANSPORT = 0x07
 TAG_CHANNELS = 0x10
 TAG_RESOLUTION = 0x11
 TAG_RATE = 0x12
@@ -578,6 +583,13 @@ def dgram_header(sid, flags, dseq, tstamp=None, sidx=None):
     return h
 
 
+def tcp_record(dgram):
+    """One ENFS packet in the TCP byte stream: u16 LE length + payload."""
+    if not isinstance(dgram, (bytes, bytearray)) or not 12 <= len(dgram) <= MTU_PAYLOAD:
+        raise ValueError("TCP ENF record must contain 12..1472 ENFS bytes")
+    return struct.pack("<H", len(dgram)) + bytes(dgram)
+
+
 def chunk(ch, data):
     return bytes([ch]) + struct.pack("<H", len(data)) + data
 
@@ -774,17 +786,21 @@ class EngineSource:
 
 
 class Device:
-    """The full v1 device state machine. `send` receives datagram bytes
-    (the UDP plane). The serial plane is receive-only on the device."""
+    """The ENF device state machine. `send` receives UDP datagrams;
+    `send_tcp` receives framed records after mode 1 is selected. The serial
+    command plane remains receive-only on the device."""
 
-    def __init__(self, send, now_us=lambda: 0, fw=FW_VERSION, engine=None):
+    def __init__(self, send, now_us=lambda: 0, fw=FW_VERSION, engine=None,
+                 send_tcp=None):
         self.send = send
+        self.send_tcp = send_tcp
         self.now_us = now_us
         self.fw = fw
         self.engine = engine          # P1: the ADC engine (None = P0 pattern)
         self.cfg = Config()
         self.has_config = False
         self.streaming = False
+        self.logic_armed = False
         self.sid = 0
         self.ses_dseq = 0
         self.ctl_dseq = 0
@@ -796,6 +812,10 @@ class Device:
         self.parser = CTLParser()
         self.cache = None                # (cmd, seq, chunk_bytes)
         self._eos_pending = False
+        self.stream_transport = STREAM_TRANSPORT_UDP
+        self.tcp_available = True
+        self._pending_stream_transport = None  # (cmd, seq, mode), commits after accepted ACK
+        self.tx_transport_log = []
         self.dest_ip = DEFAULT_DEST_IP
         self.dest_port = DEFAULT_DEST_PORT
         self.t0_us = 0
@@ -815,12 +835,27 @@ class Device:
         # response cache: same (CMD,SEQ) → re-send, never re-execute
         if self.cache and self.cache[0] == cmd and self.cache[1] == seq:
             self._emit_ctl(self.cache[2])
+            self._commit_stream_transport(cmd, seq, payload)
             return
+        # A different command supersedes an unanswered selector. Only its
+        # exact cached retry may commit a transport change.
+        if self._pending_stream_transport is not None:
+            pending_cmd, pending_seq, _mode = self._pending_stream_transport
+            if (cmd, seq) != (pending_cmd, pending_seq):
+                self._pending_stream_transport = None
         status, body = self._execute(cmd, seq, payload)
         chunk_bytes = ctl_response_chunk(cmd | 0x80, seq, status, body)
         self.cache = (cmd, seq, chunk_bytes)
         self._emit_ctl(chunk_bytes)
+        self._commit_stream_transport(cmd, seq, payload)
         self._post_respond(cmd)
+
+    def _commit_stream_transport(self, cmd, seq, payload):
+        pending = self._pending_stream_transport
+        if (pending is not None and (cmd, seq) == pending[:2]
+                and payload == bytes([pending[2]])):
+            self.stream_transport = pending[2]
+            self._pending_stream_transport = None
 
     def _post_respond(self, cmd):
         """After-response emissions (ordering: the host's 100 ms window sees
@@ -839,8 +874,14 @@ class Device:
         self._tx(d)
 
     def _tx(self, dgram):
+        transport = self.stream_transport
         self._send_log.append((self.now_us(), len(dgram)))
-        self.send(dgram)
+        self.tx_transport_log.append(transport)
+        if transport == STREAM_TRANSPORT_TCP:
+            wire = tcp_record(dgram)
+            (self.send_tcp or self.send)(wire)
+        else:
+            self.send(dgram)
 
     def _dg_samples(self, d):
         """GRID samples carried by one data datagram (R250): the session
@@ -902,7 +943,7 @@ class Device:
         self.exec_count[cmd] = self.exec_count.get(cmd, 0) + 1
         if cmd not in (CMD_PING, CMD_GET_INFO, CMD_GET_STATUS, CMD_GET_CONFIG,
                        CMD_SET_ACQ_CONFIG, CMD_START, CMD_STOP,
-                       CMD_SET_TRIGGER, CMD_SET_NET):
+                       CMD_SET_TRIGGER, CMD_SET_NET, CMD_SET_STREAM_TRANSPORT):
             return ST_BAD_CMD, b""
         need_empty = (CMD_PING, CMD_GET_INFO, CMD_GET_STATUS, CMD_GET_CONFIG,
                       CMD_START, CMD_STOP)
@@ -1028,6 +1069,18 @@ class Device:
                 return ST_PARAM, b""
             self.dest_ip, self.dest_port = ip, port
             return ST_OK, tlv(TAG_NET_DEST, self._net_dest())
+        if cmd == CMD_SET_STREAM_TRANSPORT:
+            if self.streaming or self.logic_armed:
+                return ST_ORDER, b""
+            if len(payload) != 1:
+                return ST_BAD_LEN, b""
+            mode = payload[0]
+            if mode not in (STREAM_TRANSPORT_UDP, STREAM_TRANSPORT_TCP):
+                return ST_PARAM, b""
+            if mode == STREAM_TRANSPORT_TCP and not self.tcp_available:
+                return ST_PARAM, b""
+            self._pending_stream_transport = (cmd, seq, mode)
+            return ST_OK, tlv(TAG_STREAM_TRANSPORT, bytes([mode]))
         return ST_BAD_CMD, b""                                    # unreachable
 
     def _net_dest(self):
@@ -1543,6 +1596,117 @@ def selftest():
     eos = [x for x in sent if x[5] != 0 and x[12] == CH_END_OF_SESSION]
     check("session: 3 END_OF_SESSION, each on its session SID",
           len(eos) == 3 and [x[5] for x in eos] == [1, 2, 3])
+
+    # ---- 12a. R817: selectable UDP/TCP stream and ACK-before-commit -----
+    selector_frame = ctl_frame(CMD_SET_STREAM_TRANSPORT, 0x31,
+                               bytes([STREAM_TRANSPORT_TCP]))
+    check("transport: SET_STREAM_TRANSPORT TCP request is byte-exact",
+          hx(selector_frame) == "45 4E 46 01 2B 31 01 00 01 BB 30")
+    udp_wire, tcp_wire = [], []
+    td = Device(send=udp_wire.append, send_tcp=tcp_wire.append,
+                now_us=lambda: 0)
+    td.ctl_feed(selector_frame)
+    rsp = StreamParser()
+    rsp.feed(udp_wire[0])
+    mode_tlvs = parse_tlvs(rsp.ctl_responses[0][3])
+    check("transport: TCP selector ACK rides old UDP, echoes tag 0x07, then commits",
+          td.stream_transport == STREAM_TRANSPORT_TCP
+          and td.tx_transport_log == [STREAM_TRANSPORT_UDP]
+          and rsp.ctl_responses[0][:3] == (CMD_SET_STREAM_TRANSPORT | 0x80,
+                                            0x31, ST_OK)
+          and mode_tlvs == [(TAG_STREAM_TRANSPORT, bytes([STREAM_TRANSPORT_TCP]))])
+    sample_packet = dgram_header(1, 0, 7) + chunk(0, b"sample bytes")
+    td._tx(sample_packet)
+    check("transport: TCP data path carries LE16 length + byte-exact ENFS payload",
+          tcp_wire == [tcp_record(sample_packet)]
+          and int.from_bytes(tcp_wire[0][:2], "little") == len(sample_packet)
+          and tcp_wire[0][2:] == sample_packet)
+    td.ctl_feed(ctl_frame(CMD_SET_STREAM_TRANSPORT, 0x32,
+                          bytes([STREAM_TRANSPORT_UDP])))
+    back = StreamParser()
+    back.feed(tcp_wire[-1][2:])
+    check("transport: switching TCP back to UDP sends the ACK on old TCP first",
+          td.stream_transport == STREAM_TRANSPORT_UDP
+          and td.tx_transport_log[-1] == STREAM_TRANSPORT_TCP
+          and back.ctl_responses[-1][:3] == (CMD_SET_STREAM_TRANSPORT | 0x80,
+                                              0x32, ST_OK)
+          and parse_tlvs(back.ctl_responses[-1][3])
+              == [(TAG_STREAM_TRANSPORT, bytes([STREAM_TRANSPORT_UDP]))])
+
+    fail_state = {"first": True}
+    retry_udp = []
+    def fail_first_udp(dgram):
+        if fail_state["first"]:
+            fail_state["first"] = False
+            raise OSError("injected old-path ACK refusal")
+        retry_udp.append(dgram)
+    retry_device = Device(send=fail_first_udp, send_tcp=lambda rec: None,
+                          now_us=lambda: 0)
+    try:
+        retry_device.handle(CMD_SET_STREAM_TRANSPORT, 0x41,
+                            bytes([STREAM_TRANSPORT_TCP]))
+    except OSError:
+        pass
+    retry_pending = (retry_device.stream_transport == STREAM_TRANSPORT_UDP
+                     and retry_device._pending_stream_transport
+                         == (CMD_SET_STREAM_TRANSPORT, 0x41, STREAM_TRANSPORT_TCP))
+    retry_device.handle(CMD_SET_STREAM_TRANSPORT, 0x41,
+                        bytes([STREAM_TRANSPORT_UDP]))
+    altered_retry_stays_pending = (
+        retry_device.stream_transport == STREAM_TRANSPORT_UDP
+        and retry_device._pending_stream_transport
+            == (CMD_SET_STREAM_TRANSPORT, 0x41, STREAM_TRANSPORT_TCP))
+    check("transport: cached (CMD,SEQ) response with changed selector payload cannot commit the pending mode",
+          retry_pending and altered_retry_stays_pending
+          and retry_device.exec_count[CMD_SET_STREAM_TRANSPORT] == 1
+          and len(retry_udp) == 1)
+    retry_device.handle(CMD_SET_STREAM_TRANSPORT, 0x41,
+                        bytes([STREAM_TRANSPORT_TCP]))
+    check("transport: exact cached selector retry commits after a refused ACK without re-executing",
+          retry_device.stream_transport == STREAM_TRANSPORT_TCP
+          and retry_device._pending_stream_transport is None
+          and retry_device.exec_count[CMD_SET_STREAM_TRANSPORT] == 1
+          and len(retry_udp) == 2)
+
+    cancel_state = {"first": True}
+    def cancel_fail_once(dgram):
+        if cancel_state["first"]:
+            cancel_state["first"] = False
+            raise OSError("injected ACK refusal")
+    cancel_device = Device(send=cancel_fail_once, now_us=lambda: 0)
+    try:
+        cancel_device.handle(CMD_SET_STREAM_TRANSPORT, 0x51,
+                             bytes([STREAM_TRANSPORT_TCP]))
+    except OSError:
+        pass
+    cancel_device.handle(CMD_PING, 0x52, b"")
+    check("transport: a different command cancels an unanswered selector instead of committing it",
+          cancel_device.stream_transport == STREAM_TRANSPORT_UDP
+          and cancel_device._pending_stream_transport is None)
+
+    unavailable = Device(send=lambda d: None, now_us=lambda: 0)
+    unavailable.tcp_available = False
+    unavailable.handle(CMD_SET_STREAM_TRANSPORT, 0x61,
+                       bytes([STREAM_TRANSPORT_TCP]))
+    check("transport: TCP selection is refused when the listener is unavailable",
+          unavailable.stream_transport == STREAM_TRANSPORT_UDP
+          and unavailable._pending_stream_transport is None
+          and unavailable.cache[2][5] == ST_PARAM)
+    logic_busy = Device(send=lambda d: None, now_us=lambda: 0)
+    logic_busy.logic_armed = True
+    logic_busy.handle(CMD_SET_STREAM_TRANSPORT, 0x62,
+                      bytes([STREAM_TRANSPORT_TCP]))
+    check("transport: mode changes are refused while logic acquisition is armed",
+          logic_busy.stream_transport == STREAM_TRANSPORT_UDP
+          and logic_busy._pending_stream_transport is None
+          and logic_busy.cache[2][5] == ST_ORDER)
+    try:
+        tcp_record(b"too short")
+        bad_record_rejected = False
+    except ValueError:
+        bad_record_rejected = True
+    check("transport: record framing rejects payloads shorter than an ENFS header",
+          bad_record_rejected)
 
     # ---- 12b. R244a: session boundaries clear the response cache ----------
     # The bench-rerun hazard, pinned as behaviour: a run that dies mid-
@@ -2128,7 +2292,7 @@ def vectors(out_path, check_only=False):
     text.append(" * (`python3 tools/mirrors/mirror_hw_proto.py vectors`).")
     text.append(" * Do not edit by hand: regenerate instead. The twin is the")
     text.append(" * authority (the twin-polices-its-author law).")
-    text.append(" * Source contract: docs/HW_PROTOCOLS.md v1.2. */")
+    text.append(" * Source contract: docs/HW_PROTOCOLS.md v1.3. */")
     text.append("#ifndef ENF_GOLDENS_H")
     text.append("#define ENF_GOLDENS_H")
     text.append("")
@@ -2177,7 +2341,7 @@ def vectors(out_path, check_only=False):
 
 
 # ---------------------------------------------------------------------------
-# serve — the device simulator (TCP = serial wire in, UDP = stream out)
+# serve — device simulator (TCP serial-command harness + UDP/TCP stream plane)
 # ---------------------------------------------------------------------------
 
 def serve(dest_ip, dest_port, serial_port_tcp, p0=False):
@@ -2195,27 +2359,88 @@ def serve(dest_ip, dest_port, serial_port_tcp, p0=False):
     def now_us():
         return int((time.time() - t0) * 1_000_000)
 
+    tcp_peer_lock = threading.Lock()
+    tcp_peer = {"conn": None}
+
+    def send_tcp(record):
+        with tcp_peer_lock:
+            conn = tcp_peer["conn"]
+        if conn is None:
+            raise OSError("no connected TCP stream client")
+        try:
+            conn.sendall(record)
+        except OSError:
+            with tcp_peer_lock:
+                if tcp_peer["conn"] is conn:
+                    tcp_peer["conn"] = None
+            raise
+
     # P1b: the simulator speaks ENGINE by default (the P0 pattern source
     # is closed) — the sample source is a rate/1000 Hz sine, exactly what
     # the port's EngineSource models. --p0 restores the legacy pattern.
-    dev = Device(send=send_udp, now_us=now_us,
+    dev = Device(send=send_udp, send_tcp=send_tcp, now_us=now_us,
                  engine=None if p0 else EngineSource(),
                  fw=FW_VERSION if p0 else "enf-hw 0.1.0-p1f")
 
     def poller():
         while True:
-            dev.poll()
+            try:
+                dev.poll()
+            except OSError:
+                # A selected TCP stream may have no connected host yet, or
+                # the peer may have reset. The poller stays alive and retries
+                # on the next tick; a failed ENFS send is not a server death.
+                pass
             time.sleep(0.002)
 
     threading.Thread(target=poller, daemon=True).start()
+
+    stream_srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    stream_srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    stream_srv.bind(("0.0.0.0", TCP_STREAM_PORT))
+    stream_srv.listen(1)
+
+    def stream_acceptor():
+        while True:
+            conn, addr = stream_srv.accept()
+            conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            with tcp_peer_lock:
+                old = tcp_peer["conn"]
+                tcp_peer["conn"] = conn
+            if old is not None:
+                try:
+                    old.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                old.close()
+            print("  TCP ENFS client connected from %s:%s" % addr)
+
+            def watch_peer(c):
+                try:
+                    while c.recv(1024):
+                        pass
+                except OSError:
+                    pass
+                finally:
+                    with tcp_peer_lock:
+                        if tcp_peer["conn"] is c:
+                            tcp_peer["conn"] = None
+                    try:
+                        c.close()
+                    except OSError:
+                        pass
+            threading.Thread(target=watch_peer, args=(conn,), daemon=True).start()
+
+    threading.Thread(target=stream_acceptor, daemon=True).start()
 
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(("127.0.0.1", serial_port_tcp))
     srv.listen(4)
     print("mirror_hw_proto serve: device simulator")
-    print("  serial wire (commands in, NOTHING back): connect TCP 127.0.0.1:%d" % serial_port_tcp)
-    print("  stream plane (everything back): UDP %s:%d" % (dest_ip, dest_port))
+    print("  serial-command harness (commands in, NOTHING back): TCP 127.0.0.1:%d" % serial_port_tcp)
+    print("  UDP stream destination: %s:%d (SET_NET)" % (dest_ip, dest_port))
+    print("  TCP stream listener: 0.0.0.0:%d (board server; host client)" % TCP_STREAM_PORT)
     print("  %s active (fw %s)"
           % ("P0 pattern source" if p0
              else "P1 engine sine (rate/1000 Hz on the wire)", dev.fw))
@@ -3182,7 +3407,7 @@ def capture(com_port, baud, listen_port, rate, seconds, csv_path, vref,
 # ---------------------------------------------------------------------------
 
 def main():
-    ap = argparse.ArgumentParser(description="ENF wire-protocol golden twin v1.2")
+    ap = argparse.ArgumentParser(description="ENF wire-protocol golden twin v1.3")
     ap.add_argument("mode", choices=["selftest", "vectors", "serve", "bench",
                                      "benchsim", "capture"])
     ap.add_argument("--out", default=None, help="vectors: output path")
@@ -3192,7 +3417,7 @@ def main():
                     help="bench: baud (default 1000000 — the v0.1 template's USART1)")
     ap.add_argument("--listen", type=int, default=50000, help="bench/serve: UDP port")
     ap.add_argument("--dest", default="127.0.0.1",
-                    help="serve: UDP destination for the stream plane")
+                    help="serve: UDP SET_NET destination (TCP mode uses the connected host peer)")
     ap.add_argument("--serial-tcp", type=int, default=50002,
                     help="serve: TCP port standing in for the serial wire")
     ap.add_argument("--monitor", action="store_true",

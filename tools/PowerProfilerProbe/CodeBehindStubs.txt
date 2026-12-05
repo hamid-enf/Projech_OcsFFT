@@ -3,11 +3,12 @@ using System;
 namespace System.Windows
 {
     public class RoutedEventArgs : EventArgs { }
-    public class Window { public event EventHandler Closed; }
+    public class Window { public event EventHandler Closed; public static Window GetWindow(object source) { return new Window(); } }
     public delegate void RoutedEventHandler(object sender, RoutedEventArgs e);
 }
 namespace System.Windows.Controls
 {
+    public class UserControl { public event System.Windows.RoutedEventHandler Loaded; }
     public class TextChangedEventArgs : System.Windows.RoutedEventArgs { }
     public delegate void TextChangedEventHandler(object sender, TextChangedEventArgs e);
     public class TextBox { public string Text; }
@@ -25,6 +26,7 @@ namespace Microsoft.Win32
     public class OpenFileDialog
     {
         public string Title, Filter, FileName;
+        public bool? ShowDialog() { return false; }
         public bool? ShowDialog(object owner) { return false; }
     }
 }
@@ -48,7 +50,7 @@ namespace Enf.OcsFFT.App.Controls
 }
 namespace Enf.OcsFFT.App.Views
 {
-    public partial class PowerProfilerWindow
+    public partial class PowerProfilerView
     {
         private readonly Enf.OcsFFT.App.Controls.NativeFftChart TraceChart = new Enf.OcsFFT.App.Controls.NativeFftChart();
         private readonly Enf.OcsFFT.Charting.Views.ZoomToolbar TraceZoomBar = new Enf.OcsFFT.Charting.Views.ZoomToolbar();

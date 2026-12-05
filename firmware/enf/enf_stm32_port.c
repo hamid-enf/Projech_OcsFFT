@@ -7,9 +7,10 @@
  *   - UART1 (the CP2104): command plane, RECEIVE-ONLY (two-wire: PC-TX →
  *     PA10 + GND). RX runs on his Cube-configured DMA1_Stream0 CIRCULAR
  *     channel; we just poll the DMA counter — no IRQ, no callbacks.
- *   - UDP: the stream plane, device → PC only. One bound socket
- *     (0.0.0.0:50001), udp_sendto to the configured destination. The
- *     socket NEVER receives — there is no back-channel (HW_PROTOCOLS §2).
+ *   - ENF stream plane: UDP by default (send-only PCB at 0.0.0.0:50001)
+ *     or TCP with the board listening on port 50001 for a host-initiated
+ *     peer. Both carry device→host ENFS packets; neither accepts host
+ *     application data (HW_PROTOCOLS §§2, 2.8).
  *   - µs clock: DWT cycle counter (wrap-safe, polled every ENF_Poll). The
  *     divisor is c_k = SYSCLK >> D1CPRE, decoded once from the RCC
  *     registers — NEVER SystemCoreClock / HAL_RCC_GetHCLKFreq(), which on
@@ -27,6 +28,7 @@
 #include "lwip.h"                /* the Cube lwIP app header */
 #include "lwip/netif.h"          /* netif_default / netif_list / netif_set_addr */
 #include "lwip/udp.h"
+#include "lwip/tcp.h"
 #include "lwip/pbuf.h"
 #if defined(ENF_ADC_STAGE_USE_MDMA)
 #include "mdma.h"               /* CubeMX-generated MDMA channel handles */
@@ -396,11 +398,21 @@ int ENF_STM32_PhyReset(void)
 #define ENF_PROF_END(name, site) ((void)0)
 #endif
 
-/* ---- UDP: send-only socket + async zero-copy ETH TX -------------------- */
+/* ---- ENF stream transport: UDP datagrams or TCP framed records -------- */
 
 static struct udp_pcb *tx_pcb;
+static struct tcp_pcb *tcp_listen_pcb;
+static struct tcp_pcb *tcp_peer_pcb;
 static uint32_t cur_dest_ip;               /* network order (ip4 .addr) */
 static uint16_t cur_dest_port;             /* set in ENF_STM32_Init */
+static uint8_t cur_stream_transport = ENF_STREAM_TRANSPORT_UDP;
+static uint8_t tcp_listener_ready;
+/* TCP send-buffer evidence, sampled on every stream-send attempt and on
+ * GET_STATUS. High-water values are session and read/reset-window scoped. */
+static uint32_t tcp_sndbuf_run_used_high_water;
+static uint32_t tcp_sndbuf_window_used_high_water;
+static uint8_t tcp_sndbuf_run_observed;
+static uint8_t tcp_sndbuf_window_observed;
 
 static void enf_memcpy_fast(void *dst_p, const void *src_p, size_t n)
 {
@@ -679,12 +691,218 @@ static void enf_eth_reap_tx(void) {}
 static void enf_eth_try_attach(void) {}
 #endif
 
+static err_t port_tcp_recv(void *arg, struct tcp_pcb *pcb,
+                           struct pbuf *p, err_t err)
+{
+    (void)arg;
+    if (err != ERR_OK) {
+        if (p != NULL) (void)pbuf_free(p);
+        return err;
+    }
+    if (p == NULL) {                 /* orderly host close */
+        if (tcp_peer_pcb == pcb) tcp_peer_pcb = NULL;
+        if (tcp_close(pcb) != ERR_OK) {
+            tcp_abort(pcb);
+            return ERR_ABRT;
+        }
+        return ERR_OK;
+    }
+    /* The TCP stream is device->host only at the application layer. Drain
+     * any unexpected host payload so the peer's receive window cannot stall. */
+    tcp_recved(pcb, p->tot_len);
+    (void)pbuf_free(p);
+    return ERR_OK;
+}
+
+static void port_tcp_err(void *arg, err_t err)
+{
+    (void)err;
+    if (tcp_peer_pcb == (struct tcp_pcb *)arg) tcp_peer_pcb = NULL;
+}
+
+static err_t port_tcp_poll(void *arg, struct tcp_pcb *pcb)
+{
+    (void)arg;
+    if (tcp_peer_pcb == pcb) (void)tcp_output(pcb);
+    return ERR_OK;
+}
+
+static err_t port_tcp_accept(void *arg, struct tcp_pcb *newpcb, err_t err)
+{
+    (void)arg;
+    if (err != ERR_OK || newpcb == NULL) return ERR_VAL;
+
+    /* The board session is single-owner, like the serial command link. A
+     * fresh host connection replaces a stale peer left by an app restart. */
+    if (tcp_peer_pcb != NULL && tcp_peer_pcb != newpcb) {
+        struct tcp_pcb *old = tcp_peer_pcb;
+        tcp_peer_pcb = NULL;
+        tcp_arg(old, NULL);
+        tcp_recv(old, NULL);
+        tcp_err(old, NULL);
+        tcp_poll(old, NULL, 0u);
+        tcp_abort(old);
+    }
+    tcp_peer_pcb = newpcb;
+    tcp_arg(newpcb, newpcb);
+    tcp_recv(newpcb, port_tcp_recv);
+    tcp_err(newpcb, port_tcp_err);
+    tcp_poll(newpcb, port_tcp_poll, 2u);
+    tcp_nagle_disable(newpcb);
+    return ERR_OK;
+}
+
+static int port_tcp_server_init(void)
+{
+    struct tcp_pcb *pcb;
+    if (tcp_listener_ready != 0u && tcp_listen_pcb != NULL) return 0;
+    pcb = tcp_new();
+    if (pcb == NULL) return -1;
+    if (tcp_bind(pcb, IP_ADDR_ANY, ENF_TCP_STREAM_PORT) != ERR_OK) {
+        (void)tcp_close(pcb);
+        return -1;
+    }
+    tcp_listen_pcb = tcp_listen(pcb);
+    if (tcp_listen_pcb == NULL) {
+        return -1;
+    }
+    tcp_accept(tcp_listen_pcb, port_tcp_accept);
+    tcp_listener_ready = 1u;
+    return 0;
+}
+
+static int port_stream_transport_supported(void *ctx, uint8_t transport)
+{
+    (void)ctx;
+    if (transport == ENF_STREAM_TRANSPORT_UDP) return 1;
+    return transport == ENF_STREAM_TRANSPORT_TCP
+        && port_tcp_server_init() == 0;
+}
+
+static void port_set_stream_transport(void *ctx, uint8_t transport)
+{
+    (void)ctx;
+    if (transport == ENF_STREAM_TRANSPORT_UDP
+        || (transport == ENF_STREAM_TRANSPORT_TCP && tcp_listener_ready != 0u)) {
+        cur_stream_transport = transport;
+    }
+}
+
+static uint32_t port_tcp_sndbuf_free(struct tcp_pcb *pcb)
+{
+    uint32_t free_bytes;
+    uint32_t capacity = (uint32_t)TCP_SND_BUF;
+    if (pcb == NULL) return 0u;
+    free_bytes = (uint32_t)tcp_sndbuf(pcb);
+    return free_bytes > capacity ? capacity : free_bytes;
+}
+
+static void port_tcp_sndbuf_observe(struct tcp_pcb *pcb)
+{
+    uint32_t capacity, free_bytes, used;
+    if (pcb == NULL) return;
+    capacity = (uint32_t)TCP_SND_BUF;
+    free_bytes = port_tcp_sndbuf_free(pcb);
+    used = capacity - free_bytes;
+    if (tcp_sndbuf_run_observed == 0u || used > tcp_sndbuf_run_used_high_water)
+        tcp_sndbuf_run_used_high_water = used;
+    if (tcp_sndbuf_window_observed == 0u || used > tcp_sndbuf_window_used_high_water)
+        tcp_sndbuf_window_used_high_water = used;
+    tcp_sndbuf_run_observed = 1u;
+    tcp_sndbuf_window_observed = 1u;
+}
+
+static void port_stream_tx_session_start(void *ctx)
+{
+    (void)ctx;
+    tcp_sndbuf_run_used_high_water = 0u;
+    tcp_sndbuf_window_used_high_water = 0u;
+    tcp_sndbuf_run_observed = 0u;
+    tcp_sndbuf_window_observed = 0u;
+}
+
+static uint8_t port_stream_tx_diagnostics(void *ctx, uint32_t *capacity_bytes,
+                                          uint32_t *free_bytes,
+                                          uint32_t *run_high_water_bytes,
+                                          uint32_t *window_high_water_bytes,
+                                          uint8_t reset_window)
+{
+    struct tcp_pcb *pcb = tcp_peer_pcb;
+    uint8_t flags = 0u;
+    uint32_t capacity = (uint32_t)TCP_SND_BUF;
+    uint32_t available = 0u;
+    (void)ctx;
+    if (cur_stream_transport != ENF_STREAM_TRANSPORT_TCP) return 0u;
+
+    flags |= ENF_STATUS_DIAG_TXBUF_SUPPORTED;
+    if (pcb != NULL) {
+        port_tcp_sndbuf_observe(pcb);       /* timestamped GET_STATUS sample */
+        available = port_tcp_sndbuf_free(pcb);
+        flags |= ENF_STATUS_DIAG_TXBUF_CURRENT_VALID;
+    }
+    if (tcp_sndbuf_run_observed != 0u)
+        flags |= ENF_STATUS_DIAG_TXBUF_RUN_HWM_VALID;
+    if (tcp_sndbuf_window_observed != 0u)
+        flags |= ENF_STATUS_DIAG_TXBUF_WINDOW_HWM_VALID;
+
+    if (capacity_bytes != NULL) *capacity_bytes = capacity;
+    if (free_bytes != NULL) *free_bytes = available;
+    if (run_high_water_bytes != NULL)
+        *run_high_water_bytes = tcp_sndbuf_run_used_high_water;
+    if (window_high_water_bytes != NULL)
+        *window_high_water_bytes = tcp_sndbuf_window_used_high_water;
+
+    if (reset_window != 0u) {
+        tcp_sndbuf_window_used_high_water = 0u;
+        tcp_sndbuf_window_observed = 0u;
+    }
+    return flags;
+}
+
+static int port_stream_send_tcp(const uint8_t *dgram, uint16_t len)
+{
+    struct tcp_pcb *pcb = tcp_peer_pcb;
+    uint8_t record[ENF_MTU_PAYLOAD + 2u];
+    uint16_t record_len;
+    err_t rc;
+    ENF_PROF_BEGIN(t0);
+    if (pcb == NULL || len < 12u || len > ENF_MTU_PAYLOAD) {
+        ENF_PROF_END(t0, ENF_PROF_STREAM_SEND);
+        return -1;
+    }
+    port_tcp_sndbuf_observe(pcb);           /* before the admission test */
+    record[0] = (uint8_t)(len & 0xFFu);
+    record[1] = (uint8_t)(len >> 8);
+    memcpy(record + 2, dgram, len);
+    record_len = (uint16_t)(len + 2u);
+    if (tcp_sndbuf(pcb) < record_len) {
+        ENF_PROF_END(t0, ENF_PROF_STREAM_SEND);
+        return -1;
+    }
+    rc = tcp_write(pcb, record, record_len, TCP_WRITE_FLAG_COPY);
+    if (rc != ERR_OK) {
+        ENF_PROF_END(t0, ENF_PROF_STREAM_SEND);
+        return -1;
+    }
+    port_tcp_sndbuf_observe(pcb);           /* after lwIP queued the record */
+    /* tcp_write has copied the full record into lwIP's retransmission queue.
+     * A transient tcp_output refusal leaves it queued for a later poll/ACK;
+     * report accepted here so the ENF sample cursor is not falsely advanced
+     * as a drop while TCP owns the bytes. */
+    (void)tcp_output(pcb);
+    ENF_PROF_END(t0, ENF_PROF_STREAM_SEND);
+    return 0;
+}
+
 static int port_stream_send(void *ctx, const uint8_t *dgram, uint16_t len)
 {
     struct pbuf *p;
     ip_addr_t dst;
     err_t rc;
     (void)ctx;
+    if (cur_stream_transport == ENF_STREAM_TRANSPORT_TCP) {
+        return port_stream_send_tcp(dgram, len);
+    }
     if (!tx_pcb) {
         return -1;
     }
@@ -5053,7 +5271,7 @@ static void port_engine_stage_diagnostics(void *ctx, uint8_t *flags,
 }
 
 /* Snapshot only: no timer, DMA, ADC or DAC register is modified here.
- * The UART-only AWG diagnostics are mirrored into the end-of-session UDP
+ * The UART-only AWG diagnostics are mirrored into the end-of-session ENFS
  * evidence so a scope run does not require a second serial terminal. */
 static void port_engine_hardware_diagnostics(void *ctx,
         uint32_t adc_ovr[3], uint32_t adc_dma_error[3],
@@ -7004,7 +7222,11 @@ static const ENF_Port stm32_port = {
     port_profiler_init,             /* R682: post-memset DWT profiler seed */
     port_profiler_cycle_count,      /* R682: full ENF_Poll cycle timing */
     port_logic_set_pull,            /* GPIO PUPDR pull-up/pull-down per lane */
-    port_logic_pump                 /* DMA-to-RLE ring drain during concurrent ADC */
+    port_logic_pump,                /* DMA-to-RLE ring drain during concurrent ADC */
+    port_stream_transport_supported,
+    port_set_stream_transport,
+    port_stream_tx_session_start,    /* GET_STATUS: reset TCP send-buffer run peaks */
+    port_stream_tx_diagnostics
 };
 
 const ENF_Port *ENF_STM32_Port(void)
@@ -7014,6 +7236,15 @@ const ENF_Port *ENF_STM32_Port(void)
 
 int ENF_STM32_Init(void)
 {
+    tx_pcb = NULL;
+    tcp_listen_pcb = NULL;
+    tcp_peer_pcb = NULL;
+    cur_stream_transport = ENF_STREAM_TRANSPORT_UDP;
+    tcp_listener_ready = 0u;
+    tcp_sndbuf_run_used_high_water = 0u;
+    tcp_sndbuf_window_used_high_water = 0u;
+    tcp_sndbuf_run_observed = 0u;
+    tcp_sndbuf_window_observed = 0u;
     adc_ch_mask = 0x07u;
     adc_armed_mask = 0u;
     adc_shared_tim6_armed = 0u;
@@ -7080,15 +7311,23 @@ int ENF_STM32_Init(void)
     apply_device_addr();
     enf_eth_try_attach();
 
-    /* the stream plane socket: bound, send-only, never receives */
+    /* UDP remains the legacy send-only plane; the TCP listener uses the
+     * same numeric port in the separate TCP namespace. */
     tx_pcb = udp_new();
     if (!tx_pcb) {
         return -1;
     }
-    if (udp_bind(tx_pcb, IP_ADDR_ANY, 50001) != ERR_OK) {
+    if (udp_bind(tx_pcb, IP_ADDR_ANY, ENF_TCP_STREAM_PORT) != ERR_OK) {
         return -1;
     }
-    /* no udp_recv — by law there is no data-plane back-channel */
+    /* no udp_recv — the UDP data plane still has no back-channel */
+
+    /* TCP is additive: failure to reserve a listener must not break the
+     * existing UDP device. SET_STREAM_TRANSPORT(TCP) will report PARAM
+     * unless the listener is ready. A later command retries this lazily. */
+    if (port_tcp_server_init() != 0) {
+        ENF_DIAG("DBG stream: TCP listener unavailable; UDP remains active\n");
+    }
 
     /* P1e: the test tones AUTO-START here. The -p1b/-p1d board rounds spent
      * three flashes on a missing main.c line ("ENF_DAC_TestTones() was

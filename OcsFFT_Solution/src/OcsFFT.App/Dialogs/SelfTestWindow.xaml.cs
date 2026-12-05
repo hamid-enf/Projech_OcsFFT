@@ -120,10 +120,7 @@ namespace Enf.OcsFFT.App.Dialogs
                     return "Logic analyzer & decoders";
                 case "CanAnalyzerWindow":
                     return "CAN bus";
-                case "PowerAnalyzerWindow":
-                case "PolyPhaseAnalyzerWindow":
-                case "PowerProfilerWindow":
-                case "MotorAnalyzerWindow":
+                case "PowerLaboratoryWindow":
                     return "Power & machines";
                 case "AudioAnalyzerWindow":
                     return "Audio & acoustics";

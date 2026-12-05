@@ -19,6 +19,7 @@ namespace Microsoft.Win32
         public static string NextPath;
         public static bool? NextResult = true;
         public static Action DuringShow;
+        public bool? ShowDialog() { return ShowDialog(null); }
         public bool? ShowDialog(object owner)
         {
             FakeUiThread.Check();
@@ -37,6 +38,10 @@ internal delegate void TextChangedEventHandler(object sender, TextChangedEventAr
 internal delegate void SelectionChangedEventHandler(object sender, SelectionChangedEventArgs e);
 internal delegate void RoutedEventHandler(object sender, RoutedEventArgs e);
 internal sealed class SolidColorBrush { }
+internal sealed class Window
+{
+    public static Window GetWindow(object source) { FakeUiThread.Check(); return new Window(); }
+}
 internal static class FakeUiThread
 {
     public static int Owner;
@@ -200,7 +205,8 @@ private async Task LoadCaptureAsync(bool voltage)
                     Title = voltage ? "Load the VOLTAGE channel" : "Load the CURRENT channel",
                     Filter = "ENF capture (*.enfcap)|*.enfcap|All files (*.*)|*.*"
                 };
-                bool? accepted = dialog.ShowDialog(this);
+                Window owner = Window.GetWindow(this);
+                bool? accepted = owner == null ? dialog.ShowDialog() : dialog.ShowDialog(owner);
                 if (_switchingClosed || !object.ReferenceEquals(_loadJob, job)) return;
                 if (accepted != true)
                 {

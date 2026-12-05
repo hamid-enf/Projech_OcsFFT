@@ -45,6 +45,11 @@ def main():
     dev = read("firmware", "enf", "enf_device.c")
     ctl = read("firmware", "enf", "enf_ctl.c")
     strm = read("firmware", "enf", "enf_stream.c")
+    port = read("firmware", "enf", "enf_stm32_port.c")
+    host = read("OcsFFT_Solution", "src", "OcsFFT.Transport", "EnfProtocol.cs")
+    host_device = read("OcsFFT_Solution", "src", "OcsFFT.Transport", "EnfDevice.cs")
+    host_tests = read("OcsFFT_Solution", "src", "OcsFFT.Transport", "EnfProtocolSelfTest.cs")
+    host_device_tests = read("OcsFFT_Solution", "src", "OcsFFT.Transport", "EnfDeviceSelfTest.cs")
 
     # -----------------------------------------------------------------
     # B23 - the resync bench
@@ -165,12 +170,53 @@ def main():
     check("3u * (uint32_t)nch" in strm,
           "B3 the formula counts the PER-CHANNEL chunk header - the term "
           "the original estimate omitted, and the reason it was wrong")
+    check("ENF_DATA_HEADER_BYTES 28u" in hdr
+          and "dgrams * (ENF_DATA_HEADER_BYTES + 3u * (uint64_t)nch)" in strm
+          and "StreamDataHeaderBytes = 28" in host
+          and "dgrams * ((ulong)StreamDataHeaderBytes + 3ul * (ulong)channelCount)" in host,
+          "B3 firmware and host both charge the actual 28-byte DATA header "
+          "plus each channel chunk on every datagram")
+    check("max_count = packed_raw_max_count(nch);" in strm
+          and "maxSamplesPerDatagram = (perChannel16 - 7L) / 2L;" in host
+          and "ENF_StreamPackedAggregateBps(2u, 12u, 714u)" in th
+          and "StreamAggregateBytesPerSecond(714, 2, EnfProtocol.TmRaw, 1, 12, true) == 2228L" in host_tests,
+          "B3 packed RAW shares the emitter's 16-bit escape geometry and per-chunk padding law")
     check("transfer == ENF_TM_SUM" in strm,
           "B3 SUM is four bytes per window, not two - the bench caught "
           "that on its first run, which is what a bench is for")
     check("REFUTED by measurement" in th,
           "B3 and the package's own ~5 MS/s claim is recorded as refuted "
           "rather than quietly corrected")
+
+    # -----------------------------------------------------------------
+    # R817 - timestamped refusal / backlog / TCP send-buffer telemetry
+    # -----------------------------------------------------------------
+    check("ENF_STATUS_DIAG_BYTES    72u" in hdr
+          and "ENF_TAG_STAT_DIAGNOSTICS 0x34u" in hdr
+          and "StatusDiagnosticsV1Bytes = 72" in host
+          and "StatusDiagnosticsVersion = 1" in host,
+          "R817 firmware and host pin the same command-scoped 72-byte v1 status block")
+    check("note_data_tx_refused(dev);" in strm
+          and "tx_refused_count" in hdr and "tx_refused_window_count" in hdr
+          and "tx_refused_last_us" in hdr
+          and "ENF_STATUS_DIAG_TX_REFUSAL_SEEN" in ctl
+          and "reset_window" in ctl,
+          "R817 each refused DATA send is timed/counted, and GET_STATUS snapshots then optionally rebases the interval")
+    check("ENF_STATUS_DIAG_ADC_STAGE_VALID" in ctl
+          and "adc_stage_window_high_water" in dev
+          and "adc_stage_high_water" in ctl,
+          "R817 current grid backlog and session/window ADC-stage high-water remain distinct")
+    check("TCP_SND_BUF" in port
+          and port.count("port_tcp_sndbuf_observe(pcb);") >= 3
+          and "tcp_sndbuf(pcb)" in port
+          and "stream_tx_diagnostics" in hdr,
+          "R817 STM32 samples actual lwIP free bytes before/after sends and at status time, tracking run/window peaks")
+    check("TryParseStatus" in host
+          and "GetStatus(bool resetIntervalAfterRead)" in host_device
+          and "R817 GET_STATUS:" in host_tests
+          and "public device query" in host_device_tests
+          and "r817_status_telemetry_tests();" in th,
+          "R817 parser/API and firmware wire/reset tests are both wired into their batteries")
 
     print("")
     print("mirror_r661_contracts: %d/%d laws hold"

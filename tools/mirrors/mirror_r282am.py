@@ -84,9 +84,10 @@ law_pinned = ("public const long MaxLinkBudgetBytesPerSecond = 10000000L;" in tr
               and "public static bool FitsLinkBudget(" in transport
               and "public static bool TotalStreamRateFits(" in transport)
 
-# Real 10 MB/s transport wire budget checks (100 Mbps Ethernet):
-#   - 16-bit unpacked (2 B/sample): 2ch x 1.0M = 4.0 MB/s (fits), 3ch x 2.0M = 12.0 MB/s (refused)
-#   - 8-bit unpacked (1 B/sample): 1ch x 6.0M = 6.0 MB/s (fits), 2ch x 4.9M = 9.8 MB/s (fits)
+# ENFS packet-byte admission budget (10 MB/s by default; IP/UDP/Ethernet/TCP framing is extra):
+#   - 16-bit unpacked payload: 2ch x 1.0M = 4.0 MB/s (fits), 3ch x 2.0M = 12.0 MB/s before headers (refused)
+#   - 8-bit unpacked payload: 1ch x 6.0M = 6.0 MB/s (fits); 2ch x 4.9M has 9.8 MB/s payload,
+#     but 6,816 datagrams x (28-byte data header + 6-byte chunk headers) raises it to 10,031,744 B/s (refused).
 today = [(2, 250e3, True), (2, 570e3, True), (2, 1000e3, True),
          (2, 1100e3, True),         # 4.4 MB/s <= 10 MB/s on 100 Mbps Ethernet — now unlocked!
          (3, 2000e3, False)]        # 12.0 MB/s > 10 MB/s — wire-budget gate refuses

@@ -1,7 +1,8 @@
 /*
- * enf_stream.c — the ENF-STREAM v1.1 encoder (the UDP plane, device -> PC,
- * one-way): datagram headers, the four chunk emitters, and the data batch
- * packer (whole windows, per-channel chunks, MTU-safe).
+ * enf_stream.c — the transport-neutral ENF-STREAM v1.3 encoder (device -> host,
+ * one-way): ENFS packet headers, chunk emitters, and the data batch packer
+ * (whole windows, per-channel chunks, MTU-safe). The STM32 port adapts each
+ * packet to one UDP datagram or a length-prefixed TCP record.
  *
  * Mirrors mirror_hw_proto.py byte-for-byte; the host C tests prove it
  * against the twin's golden datagrams.
@@ -110,6 +111,17 @@ int ENF_ReplayFetch(ENF_Device *dev, uint8_t sid, uint32_t dseq)
 }
 
 /* ---- the central TX path (goodput accounting + the port) --------------- */
+
+static void note_data_tx_refused(ENF_Device *dev)
+{
+    if (dev->tx_refused_count != UINT64_MAX) dev->tx_refused_count++;
+    if (dev->tx_refused_window_count != UINT64_MAX) dev->tx_refused_window_count++;
+    if (dev->port != NULL && dev->port->now_us != NULL)
+        dev->tx_refused_last_us = dev->port->now_us(dev->port->ctx);
+#if !defined(ENF_PROF_DISABLE)
+    ENF_ProfAdd(&dev->prof, ENF_PROF_DATA_TX_REFUSED, 0u);
+#endif
+}
 
 static int enf_tx(ENF_Device *dev, const uint8_t *dgram, uint16_t len)
 {
@@ -265,8 +277,9 @@ int ENF_EmitEndOfSession(ENF_Device *dev)
     wr32(dev->dg + h + 7, (uint32_t)dev->sent);
     h = (uint16_t)(h + 11u);
     /* Old parsers still see their exact eight-byte EOS. The additional
-     * session-SID event is committed atomically in this SAME UDP datagram;
-     * lost EOS cannot be paired with a later or previous run's counters. */
+     * session-SID event is committed atomically in this SAME ENFS packet;
+     * UDP sends it as a datagram and TCP wraps it as one record. Lost EOS
+     * cannot be paired with a later or previous run's counters. */
     dev->dg[h] = ENF_CH_EVENT;
     wr16(dev->dg + h + 1, 34u);
     dev->dg[h + 3] = ENF_EV_FINALS64;
@@ -504,6 +517,19 @@ uint16_t ENF_PackWindow(uint8_t mode, uint16_t k, const int16_t *vals,
                            out, cap);
 }
 
+/* Packed RAW's per-datagram count reserves room for a 16-bit lossless
+ * escape, even when the normal packet is 10/12/14-bit. Keep the budget
+ * estimator on this same geometry; using the selected packed width here
+ * would predict larger chunks than the emitter can actually send. */
+static uint32_t packed_raw_max_count(uint8_t nch)
+{
+    uint32_t per_ch_16;
+    if (nch == 0u || nch > 3u) return 0u;
+    per_ch_16 = ((uint32_t)ENF_MTU_PAYLOAD - ENF_DATA_HEADER_BYTES) / nch;
+    if (per_ch_16 <= 7u) return 0u;
+    return (per_ch_16 - 7u) / 2u;
+}
+
 /* v1 packed RAW uses exact per-channel sample counts. Size every packet for
  * the worst-case 16-bit escape, snapshot each sample ONCE before encoding,
  * then try the selected width. If any low bit is meaningful, or the helper
@@ -538,9 +564,10 @@ static void stream_packed_raw(ENF_Device *dev, uint64_t n_from, uint64_t n_count
         if (cfg->channels & (1u << ci)) chans[nch++] = ci;
     if (nch == 0u || (cfg->channels & ~0x07u) != 0u || cfg->rate == 0u)
         return;
-    /* [20-byte header] + nch * ([3-byte chunk header][4-byte metadata]
-     * + count * 2) fits both the UDP MTU and the scratch snapshot. */
-    max_count = ((ENF_MTU_PAYLOAD - 28u) / nch - 7u) / 2u;
+    /* [28-byte ENFS data header] + nch * ([3-byte chunk header]
+     * [4-byte packed metadata] + count * 2 for the 16-bit escape) fits
+     * the packet ceiling and scratch. The budget uses this same count. */
+    max_count = packed_raw_max_count(nch);
     if (max_count == 0u || max_count * nch > ENF_MTU_PAYLOAD / 2u) return;
     max_reachable = max_count < ENF_POLL_BATCH_MAX ? max_count : ENF_POLL_BATCH_MAX;
     threshold = (uint32_t)nch * (7u + (max_reachable * cfg->resolution + 7u) / 8u);
@@ -596,9 +623,7 @@ static void stream_packed_raw(ENF_Device *dev, uint64_t n_from, uint64_t n_count
             if (failed) wire_bits = 16u;    /* lossless retry from scratch */
         } while (failed);
         if (enf_tx(dev, dev->dg, h) != 0) {
-#if !defined(ENF_PROF_DISABLE)
-            ENF_ProfAdd(&dev->prof, ENF_PROF_DATA_TX_REFUSED, 0u);
-#endif
+            note_data_tx_refused(dev);
             if (dev->port != NULL && (dev->port->engine_status != NULL || dev->port->engine_status64 != NULL)
                 && (!flush || dev->port->engine_freeze64 != NULL))
                 break;                      /* keep live/frozen hardware cursor for retry */
@@ -726,15 +751,13 @@ void ENF_StreamDataBatch(ENF_Device *dev, uint64_t n_from, uint64_t n_count,
             return;
         }
         if (enf_tx(dev, dev->dg, h) != 0) {
-#if !defined(ENF_PROF_DISABLE)
-            ENF_ProfAdd(&dev->prof, ENF_PROF_DATA_TX_REFUSED, 0u);
-#endif
+            note_data_tx_refused(dev);
             if (dev->port != NULL && (dev->port->engine_status != NULL || dev->port->engine_status64 != NULL)
                 && (!flush || dev->port->engine_freeze64 != NULL)) {
-                /* R186: transient UDP TX backpressure (e.g. LwIP pbuf pool
-                 * temporarily full) during live hardware streaming — HOLD n
-                 * in the deep SDRAM staging ring without advancing ses_dseq or
-                 * dropping samples, so the next ENF_Poll re-sends seamlessly. */
+                /* R186: transient stream TX backpressure (e.g. a full LwIP
+                 * pbuf pool or TCP send buffer) during live hardware streaming
+                 * — HOLD n in the deep SDRAM staging ring without advancing
+                 * ses_dseq or dropping samples, so ENF_Poll retries it. */
                 break;
             }
             /* R250 grid law: the counters are in GRID units — a datagram
@@ -796,8 +819,9 @@ uint32_t ENF_StreamGridPerDatagramEx(uint8_t nch, uint8_t transfer, uint16_t k,
     uint32_t usable, per_ch, wbytes, wgrid, windows;
     if (nch == 0u) return 0u;
     enf_window_shape_ex(transfer, k, resolution, &wbytes, &wgrid);
-    /* the datagram header, then three bytes of chunk header per channel */
-    usable = (uint32_t)ENF_MTU_PAYLOAD - 28u - 3u * (uint32_t)nch;
+    /* the 28-byte data header, then three bytes of chunk header per channel */
+    usable = (uint32_t)ENF_MTU_PAYLOAD - ENF_DATA_HEADER_BYTES
+             - 3u * (uint32_t)nch;
     per_ch = usable / (uint32_t)nch;
     if (wbytes >= 2u) {
         per_ch &= ~1u;                  /* whole 16-bit samples only */
@@ -817,7 +841,7 @@ uint64_t ENF_StreamWireBytesEx(uint8_t nch, uint8_t transfer, uint16_t k,
     enf_window_shape_ex(transfer, k, resolution, &wbytes, &wgrid);
     dgrams = (grid + gpd - 1u) / gpd;
     payload = (grid / wgrid) * (uint64_t)wbytes * (uint64_t)nch;
-    return dgrams * (28u + 3u * (uint64_t)nch) + payload;
+    return dgrams * (ENF_DATA_HEADER_BYTES + 3u * (uint64_t)nch) + payload;
 }
 
 uint64_t ENF_StreamAggregateBpsEx(uint8_t nch, uint8_t transfer, uint16_t k,
@@ -848,20 +872,24 @@ uint64_t ENF_StreamAggregateBps(uint8_t nch, uint8_t transfer, uint16_t k,
 uint64_t ENF_StreamPackedAggregateBps(uint8_t nch, uint8_t bits,
                                       uint32_t rate_hz)
 {
-    uint32_t usable, per_ch, spg, dgrams;
-    uint64_t payload;
+    uint32_t max_count;
+    uint64_t full_dgrams, tail_count, dgrams;
+    uint64_t full_bytes, tail_bytes, payload;
     if (nch == 0u || rate_hz == 0u
-        || (bits != 8u && bits != 10u && bits != 12u && bits != 14u && bits != 16u)) {
+        || (bits != 10u && bits != 12u && bits != 14u)) {
         return 0u;
     }
-    /* Packed RAW datagram format 7: 28-byte datagram header (12-byte base
-     * + 8-byte timestamp + 8-byte sample index, flags 0x0001|0x0020) +
-     * nch * (3-byte chunk header + 4-byte packed header + ceil(count * bits / 8)). */
-    usable = (uint32_t)ENF_MTU_PAYLOAD - 28u - 7u * (uint32_t)nch;
-    per_ch = usable / (uint32_t)nch;
-    spg = (per_ch * 8u) / (uint32_t)bits;
-    if (spg == 0u) return 0u;
-    dgrams = (uint32_t)(((uint64_t)rate_hz + spg - 1u) / spg);
-    payload = ((uint64_t)rate_hz * (uint64_t)bits + 7u) / 8u * (uint64_t)nch;
-    return (uint64_t)dgrams * (28u + 7u * (uint64_t)nch) + payload;
+    /* Format 7 is emitted with a 28-byte ENFS data header and, per channel,
+     * a 3-byte chunk header + 4-byte packed metadata + bitstream. Packets
+     * reserve the 16-bit escape count, and each chunk rounds its bitstream
+     * up independently to a whole byte. */
+    max_count = packed_raw_max_count(nch);
+    if (max_count == 0u) return 0u;
+    full_dgrams = (uint64_t)rate_hz / max_count;
+    tail_count = (uint64_t)rate_hz % max_count;
+    dgrams = full_dgrams + (tail_count != 0u ? 1u : 0u);
+    full_bytes = ((uint64_t)max_count * bits + 7u) / 8u;
+    tail_bytes = tail_count != 0u ? (tail_count * bits + 7u) / 8u : 0u;
+    payload = ((full_dgrams * full_bytes + tail_bytes) * nch);
+    return dgrams * (ENF_DATA_HEADER_BYTES + 7u * (uint64_t)nch) + payload;
 }

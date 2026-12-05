@@ -1,5 +1,5 @@
 // =====================================================================
-// ENF OcsFFT — App / Views / PowerProfilerWindow.xaml.cs
+// ENF OcsFFT — App / Views / PowerProfilerView.xaml.cs
 // ---------------------------------------------------------------------------
 // R128 (E3.6 UI): the IoT power-profiler workbench — the R127 core made
 // reachable: Load a current capture (shunt conversion at Analyze),
@@ -23,7 +23,7 @@ using Enf.OcsFFT.Charting.Views;
 
 namespace Enf.OcsFFT.App.Views
 {
-    public partial class PowerProfilerWindow : Window
+    public partial class PowerProfilerView : UserControl
     {
         private const int ChartPointBudget = 20000;
         private const int MaxSegmentMarkers = 400;   // catch #27: annotations never overload
@@ -34,14 +34,21 @@ namespace Enf.OcsFFT.App.Views
         private PowerProfile _profile;
         private PowerProfile _baseline;
         private string _baselineName;
+        private PowerProfileStreamSummary _liveLatestSummary;
+        private PowerProfileStreamSummary _liveBaselineSummary;
+        private readonly List<double> _liveTrendTimes = new List<double>();
+        private readonly List<double> _liveTrendMean = new List<double>();
+        private readonly List<double> _liveTrendState = new List<double>();
+        private long _liveTrendRunId = long.MinValue;
         private bool _viewReady;
         private bool _profilerClosed;
+        private Window _hostWindow;
         private CancellationTokenSource _loadJob;
         private CancellationTokenSource _analysisJob;
         // One worker per window, not a global memory or latency guarantee.
         private readonly SemaphoreSlim _profilerWorkGate = new SemaphoreSlim(1, 1);
 
-        public PowerProfilerWindow()
+        public PowerProfilerView()
         {
             InitializeComponent();
 
@@ -50,8 +57,275 @@ namespace Enf.OcsFFT.App.Views
                 AxisTickStyle.Si, AxisTickStyle.Si);
             TraceChart.AutoStickyZoom = true;
             TraceZoomBar.Target = TraceChart;
+            LiveTrendChart.SetAxisStyle("Segment time (s)", "Current (A)",
+                AxisTickStyle.Si, AxisTickStyle.Si);
+            LiveTrendChart.AutoStickyZoom = true;
+            LiveTrendChart.SetLineStroke(0, 78, 201, 212, 1.8, null);
+            LiveTrendChart.SetLineStroke(1, 240, 180, 88, 1.6, null);
+            LiveTrendZoomBar.Target = LiveTrendChart;
             _viewReady = true;
-            Closed += OnProfilerClosed;
+            Loaded += OnProfilerLoaded;
+        }
+
+        public PowerStreamConfiguration CreateLiveConfiguration(int voltageScopeChannel,
+            int currentScopeChannel, double voltsPerUnit, double ampsPerUnit)
+        {
+            PowerBand[] bands;
+            if (!TryParseBands(out bands))
+                throw new ArgumentException("Fix the current-band definitions before starting live profile analysis.");
+            double supplyVoltage;
+            if (!TryParseNumber(VoltageBox.Text, out supplyVoltage) || supplyVoltage < 0.0)
+                throw new ArgumentException("Profile supply voltage must be finite and >= 0.");
+            var configuration = new PowerStreamConfiguration(voltageScopeChannel,
+                currentScopeChannel, voltsPerUnit, ampsPerUnit, supplyVoltage, bands);
+            _liveLatestSummary = null;
+            _liveTrendTimes.Clear();
+            _liveTrendMean.Clear();
+            _liveTrendState.Clear();
+            _liveTrendRunId = long.MinValue;
+            LiveTrendChart.BeginUpdate();
+            try
+            {
+                LiveTrendChart.ClearLine(0);
+                LiveTrendChart.ClearLine(1);
+            }
+            finally { LiveTrendChart.EndUpdate(); }
+            BandsBox.IsEnabled = false;
+            VoltageBox.IsEnabled = false;
+            LiveProfileText.Text = "Starting a new contiguous live profile segment; a previous A baseline is retained only if explicitly set.";
+            return configuration;
+        }
+
+        public void StopLiveAnalysis(string message)
+        {
+            BandsBox.IsEnabled = true;
+            VoltageBox.IsEnabled = true;
+            _liveTrendTimes.Clear();
+            _liveTrendMean.Clear();
+            _liveTrendState.Clear();
+            _liveTrendRunId = long.MinValue;
+            LiveTrendChart.BeginUpdate();
+            try
+            {
+                LiveTrendChart.ClearLine(0);
+                LiveTrendChart.ClearLine(1);
+            }
+            finally { LiveTrendChart.EndUpdate(); }
+            if (!string.IsNullOrEmpty(message)) LiveProfileText.Text = message;
+        }
+
+        public void RenderLiveSnapshot(PowerStreamSnapshot snapshot)
+        {
+            if (snapshot == null) return;
+            if (!snapshot.HasData)
+            {
+                LiveTrendChart.BeginUpdate();
+                try
+                {
+                    LiveTrendChart.ClearLine(0);
+                    LiveTrendChart.ClearLine(1);
+                }
+                finally { LiveTrendChart.EndUpdate(); }
+                _liveTrendTimes.Clear();
+                _liveTrendMean.Clear();
+                _liveTrendState.Clear();
+                _liveTrendRunId = long.MinValue;
+                LiveProfileText.Text = "LIVE HOLD · " + snapshot.Status
+                    + " · no profile data accepted for this block.";
+                return;
+            }
+            PowerProfileStreamSummary summary = snapshot.ProfileSummary;
+            _liveLatestSummary = summary;
+            AppendLiveTrend(snapshot, summary);
+            if (summary == null)
+            {
+                LiveProfileText.Text = "Live current segment "
+                    + snapshot.SegmentSampleCount.ToString("N0", CultureInfo.InvariantCulture)
+                    + " samples; no bands are configured. Define bands and restart live metrics.";
+                return;
+            }
+
+            var text = new System.Text.StringBuilder();
+            text.Append("run ").Append(snapshot.RunId.ToString(CultureInfo.InvariantCulture))
+                .Append(" · contiguous samples ").Append(snapshot.SegmentSampleCount.ToString("N0", CultureInfo.InvariantCulture))
+                .Append(" · state segments ").Append(summary.TotalSegmentCount.ToString(CultureInfo.InvariantCulture))
+                .Append(" · current state ").Append(summary.CurrentState ?? "—")
+                .Append(" (").Append(summary.CurrentStateSampleCount.ToString("N0", CultureInfo.InvariantCulture))
+                .Append(" samples, mean ").Append(FormatValue(summary.CurrentStateMeanAmps, "A"))
+                .Append(")");
+            for (int i = 0; i < summary.StateCount; i++)
+            {
+                PowerProfileStreamState state = summary.GetState(i);
+                text.AppendLine().Append(state.Name).Append(": ")
+                    .Append(state.SampleCount.ToString("N0", CultureInfo.InvariantCulture)).Append(" samples / ")
+                    .Append(state.SegmentCount.ToString(CultureInfo.InvariantCulture)).Append(" segment(s), mean ")
+                    .Append(FormatValue(state.MeanAmps, "A")).Append(", charge ")
+                    .Append(FormatValue(state.ChargeCoulombs, "C"));
+                if (state.HasEnergy) text.Append(", energy ").Append(FormatValue(state.EnergyJoules, "J"));
+            }
+            text.AppendLine().Append("unclassified ")
+                .Append(summary.UnclassifiedSampleCount.ToString("N0", CultureInfo.InvariantCulture))
+                .Append(" sample(s), charge ").Append(FormatValue(summary.UnclassifiedChargeCoulombs, "C"));
+            if (summary.HasEnergy)
+                text.Append(", energy ").Append(FormatValue(summary.UnclassifiedEnergyJoules, "J"));
+            if (snapshot.SegmentBoundary) text.Append(" · new contiguous segment");
+            if (snapshot.GapDetected || snapshot.Overflowed || snapshot.GapAfter)
+                text.Append(" · GAP/OVERFLOW boundary — no integration crosses missing samples");
+            if (snapshot.SampleIndexEstimated) text.Append(" · sample index estimated");
+            if (snapshot.EnergyEstimatedFromConfiguredSupply)
+                text.Append(" · energy uses configured supply voltage, not measured V");
+            LiveProfileText.Text = text.ToString();
+            UpdateLiveBatteryProjection(summary);
+        }
+
+        private void AppendLiveTrend(PowerStreamSnapshot snapshot,
+            PowerProfileStreamSummary summary)
+        {
+            if (summary == null || snapshot.SampleRateHz <= 0.0) return;
+            if (_liveTrendRunId != snapshot.RunId || snapshot.SegmentBoundary)
+            {
+                _liveTrendTimes.Clear();
+                _liveTrendMean.Clear();
+                _liveTrendState.Clear();
+                _liveTrendRunId = snapshot.RunId;
+            }
+            double segmentDuration = snapshot.SegmentSampleCount / snapshot.SampleRateHz;
+            double totalCharge = summary.UnclassifiedChargeCoulombs;
+            for (int i = 0; i < summary.StateCount; i++)
+                totalCharge += summary.GetState(i).ChargeCoulombs;
+            double segmentMean = segmentDuration > 0.0
+                ? totalCharge / segmentDuration : double.NaN;
+            double stateMean = summary.CurrentStateSampleCount > 0
+                ? summary.CurrentStateMeanAmps : segmentMean;
+            if (!double.IsNaN(segmentDuration) && !double.IsInfinity(segmentDuration)
+                && !double.IsNaN(segmentMean) && !double.IsInfinity(segmentMean))
+            {
+                _liveTrendTimes.Add(segmentDuration);
+                _liveTrendMean.Add(segmentMean);
+                _liveTrendState.Add(double.IsNaN(stateMean) || double.IsInfinity(stateMean)
+                    ? segmentMean : stateMean);
+                const int maxPoints = 240;
+                while (_liveTrendTimes.Count > maxPoints)
+                {
+                    _liveTrendTimes.RemoveAt(0);
+                    _liveTrendMean.RemoveAt(0);
+                    _liveTrendState.RemoveAt(0);
+                }
+                LiveTrendChart.BeginUpdate();
+                try
+                {
+                    LiveTrendChart.SetParametricData(0,
+                        _liveTrendTimes.ToArray(), _liveTrendMean.ToArray());
+                    LiveTrendChart.SetParametricData(1,
+                        _liveTrendTimes.ToArray(), _liveTrendState.ToArray());
+                }
+                finally { LiveTrendChart.EndUpdate(); }
+            }
+        }
+
+        private void UpdateLiveBatteryProjection(PowerProfileStreamSummary summary)
+        {
+            PowerProfileStreamState sleep = null;
+            for (int i = 0; i < summary.StateCount; i++)
+            {
+                PowerProfileStreamState state = summary.GetState(i);
+                if (string.Equals(state.Name, "sleep", StringComparison.OrdinalIgnoreCase))
+                {
+                    sleep = state;
+                    break;
+                }
+            }
+            double events, eventCharge, capacity;
+            if (sleep == null || sleep.SampleCount == 0
+                || !TryParseNumber(EventsBox.Text, out events) || events < 0.0
+                || !TryParseEngineering(ChargeBox.Text, out eventCharge) || eventCharge < 0.0
+                || !TryParseNumber(CapacityBox.Text, out capacity) || capacity <= 0.0)
+                return;
+            try
+            {
+                double average = BatteryLife.AverageCurrent(sleep.MeanAmps, events, eventCharge);
+                double days = BatteryLife.EstimateDays(capacity, average);
+                BatteryText.Text = "CONDITIONAL LIVE EVENT-MODEL PROJECTION — sleep band mean "
+                    + FormatValue(sleep.MeanAmps, "A") + "; avg " + FormatValue(average, "A")
+                    + " → " + days.ToString("G6", CultureInfo.InvariantCulture)
+                    + " days. Uses operator-entered events/day, charge/event and capacity; not a measured lifetime.";
+                BatteryText.Foreground = WarnBrush;
+            }
+            catch (Exception ex)
+            {
+                BatteryText.Text = "LIVE battery projection unavailable — " + ex.Message;
+                BatteryText.Foreground = WarnBrush;
+            }
+        }
+
+        private void OnSetLiveBaseline(object sender, RoutedEventArgs e)
+        {
+            if (_liveLatestSummary == null)
+            {
+                LiveProfileText.Text = "No live profile summary to set as baseline. Start live metrics first.";
+                return;
+            }
+            _liveBaselineSummary = _liveLatestSummary;
+            LiveProfileText.Text = "Live A baseline captured for this contiguous segment. Stop/restart on candidate hardware or firmware, then compare B.";
+        }
+
+        private void OnCompareLiveProfiles(object sender, RoutedEventArgs e)
+        {
+            if (_liveBaselineSummary == null || _liveLatestSummary == null)
+            {
+                LiveProfileText.Text = "Set live A baseline and collect a candidate live B segment first.";
+                return;
+            }
+            double tolerance;
+            if (!TryParseNumber(ToleranceBox.Text, out tolerance) || tolerance < 0.0)
+            {
+                LiveProfileText.Text = "INVALID — live A/B tolerance must be finite and >= 0 (%).";
+                return;
+            }
+            try
+            {
+                PowerProfileStreamCompareResult result = PowerProfileStreamCompare.Compare(
+                    _liveBaselineSummary, _liveLatestSummary, tolerance);
+                var text = new System.Text.StringBuilder();
+                text.AppendLine(result.ComparisonComplete
+                    ? (result.OverallPassed ? "LIVE STATE-MEAN PASS (conditional)" : "LIVE STATE-MEAN REGRESSION")
+                    : "INCOMPLETE LIVE A/B — no overall PASS");
+                foreach (PowerProfileStreamCompareRow row in GetLiveCompareRows(result))
+                {
+                    text.Append(row.State).Append("  ").Append(FormatValue(row.BaselineMeanAmps, "A"))
+                        .Append(" → ").Append(FormatValue(row.CandidateMeanAmps, "A")).Append("  ");
+                    text.AppendLine(!row.IsComparable ? "n/m (missing or uncomparable coverage)"
+                        : double.IsPositiveInfinity(row.DeltaPercent)
+                            ? "unbounded increase from zero — REGRESSION"
+                            : FormatPercent(row.DeltaPercent) + " %" + (row.Pass ? " — pass" : " — regression"));
+                }
+                if (result.HasUnclassifiedSamples) text.AppendLine("Unclassified samples prevent complete coverage.");
+                LiveProfileText.Text = text.ToString();
+            }
+            catch (Exception ex) { LiveProfileText.Text = "Live A/B unavailable — " + ex.Message; }
+        }
+
+        private static IEnumerable<PowerProfileStreamCompareRow> GetLiveCompareRows(
+            PowerProfileStreamCompareResult result)
+        {
+            for (int i = 0; i < result.RowCount; i++) yield return result.GetRow(i);
+        }
+
+        private void OnProfilerLoaded(object sender, RoutedEventArgs e)
+        {
+            Window host = Window.GetWindow(this);
+            if (object.ReferenceEquals(host, _hostWindow)) return;
+            if (_hostWindow != null) _hostWindow.Closed -= OnProfilerHostClosed;
+            _hostWindow = host;
+            if (_hostWindow != null) _hostWindow.Closed += OnProfilerHostClosed;
+        }
+
+        private void OnProfilerHostClosed(object sender, EventArgs e)
+        {
+            Window host = _hostWindow;
+            _hostWindow = null;
+            if (host != null) host.Closed -= OnProfilerHostClosed;
+            OnProfilerClosed(sender, e);
         }
 
         // ---- toolbar -----------------------------------------------------
@@ -78,7 +352,8 @@ namespace Enf.OcsFFT.App.Views
                     Title = "Load a current capture",
                     Filter = "ENF capture (*.enfcap)|*.enfcap|All files (*.*)|*.*"
                 };
-                bool? accepted = dialog.ShowDialog(this);
+                Window owner = Window.GetWindow(this);
+                bool? accepted = owner == null ? dialog.ShowDialog() : dialog.ShowDialog(owner);
                 if (_profilerClosed || !object.ReferenceEquals(_loadJob, job)) return;
                 if (accepted != true)
                 {

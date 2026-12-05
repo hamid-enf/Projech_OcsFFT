@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / RfLabWindow.xaml.cs
 // ---------------------------------------------------------------------
 // Comprehensive Multi-Tier RF Engineering & Research Workbench:
@@ -43,9 +43,13 @@ namespace Enf.OcsFFT.App.Views
 {
     public partial class RfLabWindow : Window
     {
+        /// <summary>Ask the workbench shell to open its independent, single-instance VNA instrument.</summary>
+        public event EventHandler OpenRfVnaRequested;
+
         private readonly bool[] _tabInit = new bool[8];
+        private const double RfParametersPaneMinWidth = 320.0;
         private bool _paramsExpanded = true;
-        private bool _refExpanded = true;
+        private bool _refExpanded = false;
         private volatile bool _dacBusy;
         private bool _rfDacStarted;
         private ScopeTapHub.Tap _scopeIqTap;
@@ -66,6 +70,7 @@ namespace Enf.OcsFFT.App.Views
         public RfLabWindow()
         {
             InitializeComponent();
+            UpdateRfTierPresentation(0);
             Closed += delegate
             {
                 if (_scopeIqTap != null) { _scopeIqTap.Dispose(); _scopeIqTap = null; }
@@ -160,10 +165,18 @@ namespace Enf.OcsFFT.App.Views
         // ---- Top Bar: Docks, Tiers, Lazy Tabs, Exports ----
         private void OnRfToggleParamsDock(object sender, RoutedEventArgs e)
         {
-            _paramsExpanded = RfToggleParamsBtn != null && RfToggleParamsBtn.IsChecked == true;
+            SetRfParametersExpanded(RfToggleParamsBtn != null && RfToggleParamsBtn.IsChecked == true);
+        }
+
+        private void SetRfParametersExpanded(bool expanded)
+        {
+            _paramsExpanded = expanded;
             if (RfToggleParamsBtn != null)
-                RfToggleParamsBtn.Content = _paramsExpanded ? "◀ Parameters" : "Parameters ▶";
-            ApplyCollapseToTabs(RfTabs, _paramsExpanded);
+            {
+                RfToggleParamsBtn.IsChecked = expanded;
+                RfToggleParamsBtn.Content = expanded ? "◀ Parameters" : "Parameters ▶";
+            }
+            ApplyCollapseToTabs(RfTabs, expanded);
         }
 
         private static void ApplyCollapseToTabs(DependencyObject root, bool expanded)
@@ -175,24 +188,33 @@ namespace Enf.OcsFFT.App.Views
                 DependencyObject ch = VisualTreeHelper.GetChild(root, i);
                 if (ch is Grid g && g.ColumnDefinitions.Count >= 2)
                 {
-                    ScrollViewer sv = null;
+                    FrameworkElement parametersPane = null;
+                    FrameworkElement splitter = null;
                     foreach (UIElement el in g.Children)
                     {
-                        if (el is ScrollViewer s && Grid.GetColumn(s) == 0) { sv = s; break; }
+                        if (el is ScrollViewer s && Grid.GetColumn(s) == 0) parametersPane = s;
+                        else if (el is FrameworkElement fe && fe.Name == "RfAdvParametersPane"
+                                 && Grid.GetColumn(fe) == 0) parametersPane = fe;
+                        else if (el is GridSplitter gs && Grid.GetColumn(gs) == 1) splitter = gs;
                     }
-                    if (sv != null)
+                    if (parametersPane != null)
                     {
                         ColumnDefinition c0 = g.ColumnDefinitions[0];
-                        if (!(c0.Tag is GridLength)) c0.Tag = c0.Width;
                         if (expanded)
                         {
+                            if (!(c0.Tag is GridLength)) c0.Tag = c0.Width;
+                            c0.MinWidth = RfParametersPaneMinWidth;
                             c0.Width = (GridLength)c0.Tag;
-                            sv.Visibility = Visibility.Visible;
+                            parametersPane.Visibility = Visibility.Visible;
+                            if (splitter != null) splitter.Visibility = Visibility.Visible;
                         }
                         else
                         {
+                            if (c0.Width.Value > 0.0) c0.Tag = c0.Width;
+                            c0.MinWidth = 0.0;
                             c0.Width = new GridLength(0.0);
-                            sv.Visibility = Visibility.Collapsed;
+                            parametersPane.Visibility = Visibility.Collapsed;
+                            if (splitter != null) splitter.Visibility = Visibility.Collapsed;
                         }
                     }
                 }
@@ -220,18 +242,145 @@ namespace Enf.OcsFFT.App.Views
             if (RfRefDockCol != null) RfRefDockCol.Width = visible ? new GridLength(285.0) : new GridLength(0.0);
         }
 
+        private static string GetRfTierCode(int tier)
+        {
+            switch (tier)
+            {
+                case 1: return "D";
+                case 2: return "B";
+                case 3: return "M";
+                case 4: return "P";
+                default: return "";
+            }
+        }
+
+        private static bool HasRfTierCode(object tag, string code)
+        {
+            if (string.IsNullOrWhiteSpace(code)) return true;
+            string codes = Convert.ToString(tag, CultureInfo.InvariantCulture) ?? "";
+            string[] values = codes.Split(',');
+            for (int i = 0; i < values.Length; i++)
+                if (string.Equals(values[i].Trim(), code, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        private static int GetRfPrimaryTabForTier(int tier)
+        {
+            switch (tier)
+            {
+                case 1: return 0;
+                case 2: return 2;
+                case 3: return 4;
+                case 4: return 6;
+                default: return 0;
+            }
+        }
+
+        private int CountRfTierModules(string code)
+        {
+            if (string.IsNullOrWhiteSpace(code) || RfAdvModeCombo == null)
+                return RfAdvModeCombo == null ? 0 : RfAdvModeCombo.Items.Count;
+
+            int count = 0;
+            for (int i = 0; i < RfAdvModeCombo.Items.Count; i++)
+            {
+                var item = RfAdvModeCombo.Items[i] as ComboBoxItem;
+                if (item != null && HasRfTierCode(item.Tag, code)) count++;
+            }
+            return count;
+        }
+
+        private int CountRfTierWorkspaces(string code)
+        {
+            if (string.IsNullOrWhiteSpace(code) || RfTabs == null)
+                return RfTabs == null ? 0 : Math.Max(0, RfTabs.Items.Count - 1);
+
+            int count = 0;
+            for (int i = 0; i < RfTabs.Items.Count; i++)
+            {
+                if (i == 7) continue; // The shared Advanced catalog is available on every path.
+                var tab = RfTabs.Items[i] as TabItem;
+                if (tab != null && HasRfTierCode(tab.Tag, code)) count++;
+            }
+            return count;
+        }
+
+        private static string GetRfTierFocus(int tier)
+        {
+            switch (tier)
+            {
+                case 1: return "foundations & matching";
+                case 2: return "RF core, measurement & link budgets";
+                case 3: return "microwave, IQ & array systems";
+                case 4: return "research, radar & implementation";
+                default: return "full laboratory";
+            }
+        }
+
+        private static string GetRfTierRoute(int tier)
+        {
+            switch (tier)
+            {
+                case 1:
+                    return "PATH  Foundations (Γ, VSWR) → Tx-Line & Smith → L/C and stub matching → slotted-line measurement  |  CHECKPOINT  Recover ZL and justify the match.";
+                case 2:
+                    return "PATH  Network matching → S-parameters & SOLT calibration → link / cascade budget → validate a 2-port design  |  CHECKPOINT  Explain S-parameter and margin trade-offs.";
+                case 3:
+                    return "PATH  Stability & noise → IQ / coded links → phased array & MIMO → robustness analysis  |  CHECKPOINT  Balance EVM, gain, capacity and robustness.";
+                case 4:
+                    return "PATH  Form a radar / DOA question → array or full-wave model → PA / DPD study → standards & export  |  CHECKPOINT  Document assumptions and independent validation.";
+                default:
+                    return "Choose a level for a recommended sequence; all workspaces and modules remain available under All levels.";
+            }
+        }
+
+        private void UpdateRfTierPresentation(int tier)
+        {
+            string code = GetRfTierCode(tier);
+            int workspaces = CountRfTierWorkspaces(code);
+            int modules = CountRfTierModules(code);
+            string summary = tier <= 0
+                ? string.Format(CultureInfo.InvariantCulture, "All levels · {0} workspaces · {1} RF modules",
+                    RfTabs == null ? 0 : RfTabs.Items.Count, modules)
+                : string.Format(CultureInfo.InvariantCulture,
+                    "{0} · {1} · {2} core workspaces · {3} curated modules",
+                    tier == 1 ? "Diploma / Associate" : (tier == 2 ? "B.Sc." : (tier == 3 ? "M.Sc." : "Ph.D. / Industry")),
+                    GetRfTierFocus(tier), workspaces, modules);
+            string route = GetRfTierRoute(tier);
+            if (RfTierSummaryText != null) RfTierSummaryText.Text = summary;
+            if (RfTierRouteText != null)
+            {
+                RfTierRouteText.Text = route;
+                RfTierRouteText.ToolTip = route;
+            }
+        }
+
         private void OnRfTierChanged(object sender, SelectionChangedEventArgs e)
         {
             if (!IsLoaded || RfTierCombo == null || RfTabs == null) return;
-            int tier = RfTierCombo.SelectedIndex;
-            switch (tier)
+            int tier = Math.Max(0, Math.Min(4, RfTierCombo.SelectedIndex));
+            string code = GetRfTierCode(tier);
+            int currentTab = RfTabs.SelectedIndex;
+            bool stayInCatalog = currentTab == 7;
+
+            for (int i = 0; i < RfTabs.Items.Count; i++)
             {
-                case 1: RfTabs.SelectedIndex = 0; break;
-                case 2: RfTabs.SelectedIndex = 2; break;
-                case 3: RfTabs.SelectedIndex = 4; break;
-                case 4: RfTabs.SelectedIndex = 6; break;
+                var tab = RfTabs.Items[i] as TabItem;
+                if (tab != null)
+                    tab.Visibility = HasRfTierCode(tab.Tag, code) ? Visibility.Visible : Visibility.Collapsed;
             }
+
+            if (RfAdvTierCombo != null && RfAdvTierCombo.SelectedIndex != tier)
+                RfAdvTierCombo.SelectedIndex = tier;
+
+            int targetTab = tier == 0 && currentTab >= 0 && currentTab < RfTabs.Items.Count
+                ? currentTab : (stayInCatalog ? 7 : GetRfPrimaryTabForTier(tier));
+            if (targetTab < 0 || targetTab >= RfTabs.Items.Count)
+                targetTab = GetRfPrimaryTabForTier(tier);
+            if (RfTabs.SelectedIndex != targetTab) RfTabs.SelectedIndex = targetTab;
+
             UpdateReferenceCard(RfTabs.SelectedIndex);
+            UpdateRfTierPresentation(tier);
         }
 
         private void OnRfTabSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -621,6 +770,15 @@ namespace Enf.OcsFFT.App.Views
         {
             try
             {
+                EventHandler request = OpenRfVnaRequested;
+                if (request != null)
+                {
+                    request(this, EventArgs.Empty);
+                    return;
+                }
+
+                // Preserve the standalone-window fallback for callers that create
+                // RF Lab outside the main workbench shell.
                 var w = new RfVnaWindow { Owner = this };
                 w.ShowDialog();
             }

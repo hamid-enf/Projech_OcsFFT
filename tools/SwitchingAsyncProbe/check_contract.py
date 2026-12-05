@@ -26,8 +26,8 @@ extract = load(ROOT / "tools/CaptureGapProbe/check_scope_stub.py", "async_contra
 def read_sources():
     files = {
         "core": "OcsFFT_Solution/src/OcsFFT.Core/Power/SwitchingPowerAnalysis.cs",
-        "ui": "OcsFFT_Solution/src/OcsFFT.App/Views/PowerAnalyzerWindow.xaml.cs",
-        "xaml": "OcsFFT_Solution/src/OcsFFT.App/Views/PowerAnalyzerWindow.xaml",
+        "ui": "OcsFFT_Solution/src/OcsFFT.App/Views/AcPowerAnalyzerView.xaml.cs",
+        "xaml": "OcsFFT_Solution/src/OcsFFT.App/Views/AcPowerAnalyzerView.xaml",
         "selftest": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SwitchingPowerTests.cs",
         "runner": "tools/SwitchingAsyncProbe/Program.cs",
         "coretests": "tools/SwitchingAsyncProbe/CoreCases.cs",
@@ -88,7 +88,11 @@ def check(source):
 
         need("private readonly SemaphoreSlim _powerWorkGate = new SemaphoreSlim(1, 1)" in ui,
              "one semaphore must bound actual work per window")
-        need("Closed += OnPowerAnalyzerClosed;" in ui, "window must wire close retirement")
+        loaded = extract(ui, "private void OnPowerAnalyzerLoaded(")
+        host_close = extract(ui, "private void OnPowerAnalyzerHostClosed(")
+        need("_hostWindow.Closed += OnPowerAnalyzerHostClosed;" in loaded
+             and "OnPowerAnalyzerClosed(sender, e);" in host_close,
+             "the parent Window close must retire the hosted UserControl work")
         wrapper = extract(ui, "private async void OnSwitchingAnalyze(")
         need("await AnalyzeSwitchingAsync();" in wrapper, "event must await the async operation")
         analyze = extract(ui, "private async Task AnalyzeSwitchingAsync(")
@@ -127,7 +131,9 @@ def check(source):
         for handler, argument in (("private async void OnLoadVoltage(", "true"), ("private async void OnLoadCurrent(", "false")):
             need("await LoadCaptureAsync(" + argument + ");" in extract(ui, handler), "load event must await its operation: " + handler)
         load_capture = extract(ui, "private async Task LoadCaptureAsync(")
-        need(ordered(load_capture, "ClearResult();", "dialog.ShowDialog(this)"), "load must retire work before dialog")
+        need(ordered(load_capture, "ClearResult();", "Window owner = Window.GetWindow(this);",
+                     "bool? accepted = owner == null ? dialog.ShowDialog() : dialog.ShowDialog(owner);"),
+             "load must retire work before opening an owned modal file dialog")
         elements = list(ET.fromstring(xaml).iter())
         need(any(e.get("Click") == "OnSwitchingAnalyze" for e in elements)
              and any(e.get("Click") == "OnCancelSwitching" for e in elements), "XAML must wire integrate and cancel")

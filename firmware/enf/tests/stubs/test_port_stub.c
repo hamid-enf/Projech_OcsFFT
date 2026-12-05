@@ -14,6 +14,7 @@
 #include "stm32h7xx_hal.h"      /* the stubs, incl. DWT/CoreDebug shapes */
 #include "usart.h"
 #include "lwip.h"
+#include "lwip/tcp.h"
 #include "../enf_stm32_port.h"
 #include "../enf_internal.h"
 
@@ -128,6 +129,15 @@ static void reset_stubs(void)
     stub_send_calls = 0;
     stub_sent_len = 0;
     memset(stub_sent_bytes, 0, sizeof(stub_sent_bytes));
+    stub_tcp_listener = NULL;
+    stub_tcp_peer = NULL;
+    stub_tcp_bind_calls = stub_tcp_listen_calls = stub_tcp_accept_calls = 0;
+    stub_tcp_bind_port = 0;
+    stub_tcp_write_calls = stub_tcp_output_calls = 0;
+    stub_tcp_send_result = stub_tcp_output_result = ERR_OK;
+    stub_tcp_sndbuf_bytes = 65535u;
+    stub_tcp_sent_len = 0;
+    memset(stub_tcp_sent_bytes, 0, sizeof(stub_tcp_sent_bytes));
     memset(&stub_sent_ip, 0, sizeof(stub_sent_ip));
     stub_sent_ip_type = 0xFF;
     stub_sent_port = 0;
@@ -257,6 +267,9 @@ int main(void)
     check("gateway zeroed", stub_netif_gw.addr == 0u);
     check("UDP socket bound to port 50001",
           stub_bind_calls == 1 && stub_bind_port == 50001);
+    check("TCP listener is additive on port 50001",
+          stub_tcp_bind_calls == 1 && stub_tcp_bind_port == ENF_TCP_STREAM_PORT
+          && stub_tcp_listen_calls == 1 && stub_tcp_listener != NULL);
     check("UART DMA not armed at init (lazy, on first poll)",
           stub_uart_armed == 0);
     check("DWT cycle counter enabled",
@@ -265,9 +278,11 @@ int main(void)
 
     /* == 2. the UDP send path ============================================ */
     port = ENF_STM32_Port();
-    check("port vtable fully populated",
+    check("port vtable includes the optional stream selector hooks",
           port != NULL && port->stream_send != NULL && port->set_dest != NULL &&
-          port->uart_rx != NULL && port->now_us != NULL);
+          port->uart_rx != NULL && port->now_us != NULL
+          && port->stream_transport_supported != NULL
+          && port->set_stream_transport != NULL);
 
     {
         const uint8_t dg[7] = { 0x45, 0x4E, 0x46, 0x53, 0x01, 0x00, 0x42 };
@@ -299,6 +314,86 @@ int main(void)
         check("send: pbuf_alloc failure returns nonzero",
               port->stream_send(NULL, (const uint8_t *)"z", 1) != 0);
         stub_alloc_fail = 0;
+    }
+    {
+        const uint8_t dg[12] = {
+            'E', 'N', 'F', 'S', 1, 1, 0, 0, 7, 0, 0, 0
+        };
+        int writes_before;
+        uint32_t sendbuf_capacity, sendbuf_free, sendbuf_run_hwm, sendbuf_window_hwm;
+        uint8_t sendbuf_flags;
+        check("transport: TCP support is advertised only after the listener is ready",
+              port->stream_transport_supported(NULL, ENF_STREAM_TRANSPORT_TCP) == 1);
+        port->set_stream_transport(NULL, ENF_STREAM_TRANSPORT_TCP);
+        check("transport: TCP refuses a send until a host client is accepted",
+              port->stream_send(NULL, dg, sizeof(dg)) != 0);
+        check("transport: host TCP connection is accepted",
+              stub_tcp_accept_client() == ERR_OK && stub_tcp_accept_calls == 1
+              && stub_tcp_peer != NULL);
+        check("transport: optional timed send-buffer telemetry hooks are installed",
+              port->stream_tx_session_start != NULL
+              && port->stream_tx_diagnostics != NULL);
+        stub_tcp_peer->snd_buf = (u16_t)TCP_SND_BUF;
+        if (port->stream_tx_session_start != NULL)
+            port->stream_tx_session_start(NULL);
+        writes_before = stub_tcp_write_calls;
+        check("transport: TCP record is LE16 length + exact ENFS bytes",
+              port->stream_send(NULL, dg, sizeof(dg)) == 0
+              && stub_tcp_write_calls == writes_before + 1
+              && stub_tcp_output_calls == 1
+              && stub_tcp_sent_len == sizeof(dg) + 2u
+              && stub_tcp_sent_bytes[0] == sizeof(dg)
+              && stub_tcp_sent_bytes[1] == 0u
+              && memcmp(stub_tcp_sent_bytes + 2, dg, sizeof(dg)) == 0);
+        sendbuf_flags = port->stream_tx_diagnostics(NULL, &sendbuf_capacity,
+            &sendbuf_free, &sendbuf_run_hwm, &sendbuf_window_hwm, 0u);
+        check("transport: timed telemetry reports TCP capacity, current free space and run/window used high-water",
+              (sendbuf_flags & (ENF_STATUS_DIAG_TXBUF_SUPPORTED
+                  | ENF_STATUS_DIAG_TXBUF_CURRENT_VALID
+                  | ENF_STATUS_DIAG_TXBUF_RUN_HWM_VALID
+                  | ENF_STATUS_DIAG_TXBUF_WINDOW_HWM_VALID))
+                  == (ENF_STATUS_DIAG_TXBUF_SUPPORTED
+                      | ENF_STATUS_DIAG_TXBUF_CURRENT_VALID
+                      | ENF_STATUS_DIAG_TXBUF_RUN_HWM_VALID
+                      | ENF_STATUS_DIAG_TXBUF_WINDOW_HWM_VALID)
+              && sendbuf_capacity == TCP_SND_BUF
+              && sendbuf_free == TCP_SND_BUF - sizeof(dg) - 2u
+              && sendbuf_run_hwm == sizeof(dg) + 2u
+              && sendbuf_window_hwm == sizeof(dg) + 2u);
+        sendbuf_flags = port->stream_tx_diagnostics(NULL, &sendbuf_capacity,
+            &sendbuf_free, &sendbuf_run_hwm, &sendbuf_window_hwm, 1u);
+        check("transport: reset-window snapshot returns the completed TCP peak but preserves the run peak",
+              (sendbuf_flags & ENF_STATUS_DIAG_TXBUF_WINDOW_HWM_VALID) != 0u
+              && sendbuf_window_hwm == sizeof(dg) + 2u
+              && sendbuf_run_hwm == sizeof(dg) + 2u);
+        stub_tcp_peer->snd_buf = (u16_t)TCP_SND_BUF; /* ACK freed the queued record. */
+        sendbuf_flags = port->stream_tx_diagnostics(NULL, &sendbuf_capacity,
+            &sendbuf_free, &sendbuf_run_hwm, &sendbuf_window_hwm, 0u);
+        check("transport: after interval reset the next window starts at observed current usage",
+              (sendbuf_flags & ENF_STATUS_DIAG_TXBUF_WINDOW_HWM_VALID) != 0u
+              && sendbuf_free == TCP_SND_BUF
+              && sendbuf_run_hwm == sizeof(dg) + 2u
+              && sendbuf_window_hwm == 0u);
+        stub_tcp_peer->snd_buf = (u16_t)(sizeof(dg) + 1u);
+        writes_before = stub_tcp_write_calls;
+        check("transport: TCP send-buffer pressure is reported without truncating a record",
+              port->stream_send(NULL, dg, sizeof(dg)) != 0
+              && stub_tcp_write_calls == writes_before);
+        stub_tcp_peer->snd_buf = 65535u;
+        stub_tcp_send_result = ERR_MEM;
+        check("transport: tcp_write refusal returns nonzero",
+              port->stream_send(NULL, dg, sizeof(dg)) != 0);
+        stub_tcp_send_result = ERR_OK;
+        stub_tcp_output_result = ERR_MEM;
+        check("transport: accepted TCP bytes stay owned by lwIP after transient output refusal",
+              port->stream_send(NULL, dg, sizeof(dg)) == 0);
+        stub_tcp_output_result = ERR_OK;
+        port->set_stream_transport(NULL, ENF_STREAM_TRANSPORT_UDP);
+        check("transport: UDP mode still sends the original datagram unchanged",
+              port->stream_send(NULL, dg, sizeof(dg)) == 0
+              && stub_sent_len == sizeof(dg)
+              && memcmp(stub_sent_bytes, dg, sizeof(dg)) == 0
+              && stub_send_calls == 4);
     }
 
     /* == 3. lazy address (ENF_STM32_Init called BEFORE MX_LWIP_Init) ==== */

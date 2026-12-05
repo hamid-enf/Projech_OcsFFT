@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Power / PowerProfiler.cs
 // ---------------------------------------------------------------------------
 // R127 (Epoch 3.6): the IoT POWER-PROFILER pack — the Otii/Joulescope
@@ -249,6 +249,11 @@ namespace Enf.OcsFFT.Core.Power
             }
             cancellationToken.ThrowIfCancellationRequested();
             return amps;
+        }
+
+        internal static PowerBand[] SnapshotBandsForStream(IList<PowerBand> bands)
+        {
+            return SnapshotBands(bands, CancellationToken.None).ToArray();
         }
 
         private static List<PowerBand> SnapshotBands(IList<PowerBand> bands, CancellationToken cancellationToken)

@@ -1,0 +1,184 @@
+<UserControl x:Class="Enf.OcsFFT.App.Views.MotorAnalyzerView"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls"
+        xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting">
+    <Grid Margin="8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="1.05*" MinHeight="200" />
+            <RowDefinition Height="7" />
+            <RowDefinition Height="1.2*" MinHeight="215" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Padding="10,7" Margin="0,0,0,8" Background="{DynamicResource Brush.SurfaceAlt}"
+                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="7">
+            <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                <Border Width="30" Height="30" CornerRadius="8" Background="{DynamicResource Brush.AccentSoft}"
+                        BorderBrush="{DynamicResource Brush.Accent}" BorderThickness="1" VerticalAlignment="Center">
+                    <TextBlock Text="↻" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource Brush.Accent}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+                <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                    <TextBlock Text="MOTOR &amp; MOTION" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource Brush.Accent}" />
+                    <TextBlock x:Name="StatusText" Text="Map tach and sensors explicitly · synchronized windows only · scales are operator assumptions."
+                               TextWrapping="Wrap" FontSize="10.5" Foreground="{DynamicResource Brush.TextDim}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="0.78*" MinWidth="245" /><ColumnDefinition Width="8" /><ColumnDefinition Width="1.22*" MinWidth="390" /></Grid.ColumnDefinitions>
+            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <Border Padding="10" Background="{DynamicResource Brush.Surface}"
+                        BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="7">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,7">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <StackPanel><TextBlock Text="LIVE SENSOR ROUTE" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Brush.Rx}" /><TextBlock Text="One synchronized Scope stream · select three distinct inputs" FontSize="9.5" Foreground="{DynamicResource Brush.TextDim}" /></StackPanel>
+                            <Ellipse Grid.Column="1" Width="8" Height="8" Fill="{DynamicResource Brush.Rx}" VerticalAlignment="Center" />
+                        </Grid>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Margin="0,0,4,0"><TextBlock Text="TACH" FontSize="9" Foreground="{DynamicResource Brush.TextDim}" /><ComboBox x:Name="LiveTachCombo" MinWidth="88" /></StackPanel>
+                            <StackPanel Grid.Column="1" Margin="2,0,2,0"><TextBlock Text="TORQUE" FontSize="9" Foreground="{DynamicResource Brush.TextDim}" /><ComboBox x:Name="LiveTorqueCombo" MinWidth="88" /></StackPanel>
+                            <StackPanel Grid.Column="2" Margin="4,0,0,0"><TextBlock Text="VIBRATION" FontSize="9" Foreground="{DynamicResource Brush.TextDim}" /><ComboBox x:Name="LiveVibrationCombo" MinWidth="88" /></StackPanel>
+                        </Grid>
+                        <Grid Margin="0,7,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Margin="0,0,4,0"><TextBlock Text="Tach scale" FontSize="9" Foreground="{DynamicResource Brush.TextDim}" /><TextBox x:Name="LiveTachScaleBox" Text="1" /></StackPanel>
+                            <StackPanel Grid.Column="1" Margin="2,0,2,0"><TextBlock Text="Torque N·m/unit" FontSize="9" Foreground="{DynamicResource Brush.TextDim}" /><TextBox x:Name="LiveTorqueScaleBox" Text="1" /></StackPanel>
+                            <StackPanel Grid.Column="2" Margin="4,0,0,0"><TextBlock Text="Vibration scale" FontSize="9" Foreground="{DynamicResource Brush.TextDim}" /><TextBox x:Name="LiveVibrationScaleBox" Text="1" /></StackPanel>
+                        </Grid>
+                        <Grid Margin="0,7,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                            <StackPanel Grid.Column="0" Margin="0,0,4,0"><TextBlock Text="Tach low" FontSize="9" Foreground="{DynamicResource Brush.TextDim}" /><TextBox x:Name="LowBox" Text="0.2" /></StackPanel>
+                            <StackPanel Grid.Column="1" Margin="2,0,2,0"><TextBlock Text="Tach high" FontSize="9" Foreground="{DynamicResource Brush.TextDim}" /><TextBox x:Name="HighBox" Text="0.8" /></StackPanel>
+                            <StackPanel Grid.Column="2" Margin="4,0,0,0"><TextBlock Text="Pulses / rev" FontSize="9" Foreground="{DynamicResource Brush.TextDim}" /><TextBox x:Name="PprBox" Text="4" /></StackPanel>
+                            <StackPanel Grid.Row="1" Grid.ColumnSpan="3" Margin="0,5,0,0"><TextBlock Text="Orders · unique positive integers" FontSize="9" Foreground="{DynamicResource Brush.TextDim}" /><TextBox x:Name="OrdersBox" Text="1, 3, 5" ToolTip="Comma-separated unique positive order numbers." /></StackPanel>
+                        </Grid>
+                        <TextBlock Text="V/I electrical input is mapped in the shared route panel. Tach levels use scaled units; torque × angular speed estimates mechanical power. No sensor calibration is inferred."
+                                   TextWrapping="Wrap" FontSize="9.3" Margin="0,7,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+                        <ScrollViewer MaxHeight="87" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,6,0,0">
+                            <TextBlock x:Name="LiveMotorText" TextWrapping="Wrap" FontFamily="Consolas" FontSize="9.4" LineHeight="14"
+                                       Text="Select tach, torque and vibration Scope channels explicitly above; map V/I in the shared route panel." />
+                        </ScrollViewer>
+                    </StackPanel>
+                </Border>
+            </ScrollViewer>
+            <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                          Background="{DynamicResource Brush.Border}" />
+            <Border Grid.Column="2" Padding="9" Background="{DynamicResource Brush.Surface}"
+                    BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="7">
+                <DockPanel>
+                    <Grid DockPanel.Dock="Top" Margin="1,0,1,5">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <StackPanel><TextBlock Text="LIVE SENSOR WINDOW" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Brush.Accent}" /><TextBlock Text="Latest 2,048 of each 4,096-sample window · sensor traces normalized independently" FontSize="9.5" Foreground="{DynamicResource Brush.TextDim}" /></StackPanel>
+                        <WrapPanel Grid.Column="1" VerticalAlignment="Center">
+                            <Ellipse Width="7" Height="7" Fill="#FF42D6FF" Margin="0,0,4,0" /><TextBlock Text="V" FontSize="9" Margin="0,0,8,0" />
+                            <Ellipse Width="7" Height="7" Fill="#FFFFB048" Margin="0,0,4,0" /><TextBlock Text="I" FontSize="9" Margin="0,0,8,0" />
+                            <Ellipse Width="7" Height="7" Fill="#FFA0E880" Margin="0,0,4,0" /><TextBlock Text="tach" FontSize="9" Margin="0,0,8,0" />
+                            <Ellipse Width="7" Height="7" Fill="#FFE084FF" Margin="0,0,4,0" /><TextBlock Text="torque" FontSize="9" Margin="0,0,8,0" />
+                            <Ellipse Width="7" Height="7" Fill="#FFFF7084" Margin="0,0,4,0" /><TextBlock Text="vibration" FontSize="9" />
+                        </WrapPanel>
+                    </Grid>
+                    <Grid>
+                        <controls:NativeFftChart x:Name="LiveWaveformChart" Margin="2" />
+                        <charting:ZoomToolbar x:Name="LiveWaveformZoomBar" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,8,0" />
+                    </Grid>
+                </DockPanel>
+            </Border>
+        </Grid>
+
+        <GridSplitter Grid.Row="2" Height="5" HorizontalAlignment="Stretch" Background="{DynamicResource Brush.Border}" />
+
+        <TabControl Grid.Row="3">
+            <TabItem Header="STEADY STATE · ORDER ANALYSIS">
+                <Grid Margin="8">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" MinHeight="100" /></Grid.RowDefinitions>
+                    <Grid Grid.Row="0" Margin="0,0,0,7">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <WrapPanel VerticalAlignment="Center">
+                            <Button x:Name="AnalyzeButton" Content="Analyze captures" MinHeight="29" Margin="0,0,7,4" Click="OnAnalyze"
+                                    Style="{StaticResource PrimaryButton}" ToolTip="Edges → revolutions → RPM; order amplitudes and phases on the vibration capture." />
+                            <Button Content="Load tach…" MinHeight="29" Margin="0,0,7,4" Click="OnLoadTach" />
+                            <TextBlock x:Name="TachStat" VerticalAlignment="Center" Margin="0,0,10,4" FontSize="9.5" Foreground="{DynamicResource Brush.TextDim}" Text="—" />
+                            <Button Content="Load vibration…" MinHeight="29" Margin="0,0,7,4" Click="OnLoadVibration" />
+                            <TextBlock x:Name="VibStat" VerticalAlignment="Center" Margin="0,0,10,4" FontSize="9.5" Foreground="{DynamicResource Brush.TextDim}" Text="—" />
+                            <TextBlock Text="Probe Hz" VerticalAlignment="Center" FontSize="9.5" Margin="0,0,4,4" Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="ProbeBox" Width="70" Margin="0,0,8,4" ToolTip="Optional non-synchronous frequency probe between orders." />
+                        </WrapPanel>
+                        <WrapPanel Grid.Column="1" VerticalAlignment="Center">
+                            <CheckBox x:Name="Aa3TwinCheck" Content="Offline Twin" IsChecked="True" Margin="0,0,7,4" />
+                            <CheckBox x:Name="Aa3FaultCheck" Content="Bearing Fault" Margin="0,0,7,4" />
+                            <Button Content="FOC / IEEE 112 Twin" MinHeight="29" Margin="0,0,5,4" Click="OnRunMotorAa3Twin" />
+                            <Button Content="Lead-Lag / Kurtogram" MinHeight="29" Margin="0,0,0,4" Click="OnRunMotAb3Kurtogram" />
+                        </WrapPanel>
+                    </Grid>
+                    <Grid Grid.Row="1">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="275" MinWidth="240" /><ColumnDefinition Width="7" /><ColumnDefinition Width="*" MinWidth="340" /></Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Padding="10" Background="{DynamicResource Brush.SurfaceAlt}"
+                                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="7">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Top" Margin="0,0,0,5">
+                                    <TextBlock Text="RPM &amp; SENSOR READOUT" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Brush.Accent}" />
+                                    <TextBlock Text="From loaded tach/vibration captures" FontSize="9.5" Foreground="{DynamicResource Brush.TextDim}" />
+                                </StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="95" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                                    <TextBlock Text="mean RPM" FontSize="10" /><TextBlock x:Name="MeanValue" Grid.Column="1" Text="—" FontFamily="Consolas" />
+                                    <TextBlock Grid.Row="1" Text="min / max" FontSize="10" /><StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal"><TextBlock x:Name="MinValue" Text="—" FontFamily="Consolas" /><TextBlock Text=" / " /><TextBlock x:Name="MaxValue" Text="—" FontFamily="Consolas" /></StackPanel>
+                                    <TextBlock Grid.Row="2" Text="revolutions" FontSize="10" /><TextBlock x:Name="RevsValue" Grid.Row="2" Grid.Column="1" Text="—" FontFamily="Consolas" />
+                                    <TextBlock Grid.Row="3" Text="tach pulses" FontSize="10" /><TextBlock x:Name="PulsesValue" Grid.Row="3" Grid.Column="1" Text="—" FontFamily="Consolas" />
+                                    <TextBlock Grid.Row="4" Text="rotation" FontSize="10" /><TextBlock x:Name="RotValue" Grid.Row="4" Grid.Column="1" Text="—" FontFamily="Consolas" />
+                                    <TextBlock Grid.Row="5" Text="probe" FontSize="10" /><TextBlock x:Name="ProbeValue" Grid.Row="5" Grid.Column="1" Text="—" FontFamily="Consolas" TextWrapping="Wrap" />
+                                    <TextBlock Grid.Row="6" Text="live map" FontSize="10" /><TextBlock Grid.Row="6" Grid.Column="1" Text="separate synchronized tap" FontSize="9.5" Foreground="{DynamicResource Brush.TextDim}" TextWrapping="Wrap" />
+                                </Grid>
+                                <TextBlock DockPanel.Dock="Bottom" Text="RPM from hysteresis edges · order vibration from same clock only when captured together; cross-rate steady-state path uses physical RPM."
+                                           TextWrapping="Wrap" FontSize="9" Margin="0,8,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+                            </DockPanel>
+                        </Border>
+                        <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Center" VerticalAlignment="Stretch" Background="{DynamicResource Brush.Border}" />
+                        <Border Grid.Column="2" Padding="9" Background="{DynamicResource Brush.SurfaceAlt}"
+                                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="7">
+                            <DockPanel>
+                                <Grid DockPanel.Dock="Top" Margin="1,0,1,5"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="ORDERS · N × ROTATION" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Brush.Accent}" /><TextBlock Text="Amplitude and phase measured on the vibration channel" FontSize="9.5" Foreground="{DynamicResource Brush.TextDim}" /></StackPanel><TextBlock Grid.Column="1" Text="order · Hz · peak · RMS · phase" FontSize="9" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" /></Grid>
+                                <ListView x:Name="OrdersList" Margin="1" FontFamily="Consolas" ScrollViewer.HorizontalScrollBarVisibility="Auto">
+                                    <ListView.View><GridView>
+                                        <GridViewColumn Header="order" Width="55" DisplayMemberBinding="{Binding Order}" />
+                                        <GridViewColumn Header="f Hz" Width="78" DisplayMemberBinding="{Binding F}" />
+                                        <GridViewColumn Header="peak" Width="88" DisplayMemberBinding="{Binding Peak}" />
+                                        <GridViewColumn Header="RMS" Width="82" DisplayMemberBinding="{Binding Rms}" />
+                                        <GridViewColumn Header="phase°" Width="82" DisplayMemberBinding="{Binding Phase}" />
+                                    </GridView></ListView.View>
+                                </ListView>
+                            </DockPanel>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </TabItem>
+
+            <TabItem Header="WATERFALL · RPM SWEEP">
+                <Grid Margin="8">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="48" /><RowDefinition Height="Auto" /><RowDefinition Height="*" MinHeight="40" /></Grid.RowDefinitions>
+                    <WrapPanel Grid.Row="0" Margin="0,0,0,6">
+                        <Button Content="Analyze sweep" MinWidth="104" MinHeight="29" Margin="0,0,7,4" Click="OnAnalyzeSweep"
+                                ToolTip="Block-wise orders over the sweep; local rotation comes from in-block tach edges." Style="{StaticResource PrimaryButton}" />
+                        <TextBlock Text="Block" VerticalAlignment="Center" Margin="0,0,4,4" FontSize="10" Foreground="{DynamicResource Brush.TextDim}" />
+                        <TextBox x:Name="BlockBox" Width="60" Text="1024" Margin="0,0,8,4" ToolTip="Block size in samples." />
+                        <TextBlock Text="Hop" VerticalAlignment="Center" Margin="0,0,4,4" FontSize="10" Foreground="{DynamicResource Brush.TextDim}" />
+                        <TextBox x:Name="HopBox" Width="60" Text="1024" Margin="0,0,8,4" ToolTip="Block advance in samples; smaller means overlap." />
+                        <TextBlock x:Name="WaterfallStat" VerticalAlignment="Center" Margin="0,0,0,4" FontSize="10" Foreground="{DynamicResource Brush.TextDim}" Text="—" TextWrapping="Wrap" />
+                    </WrapPanel>
+                    <TextBlock Grid.Row="1" Text="RPM PER BLOCK · gaps indicate no tach reference" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource Brush.TextDim}" Margin="1,0,0,3" />
+                    <Border Grid.Row="2" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" SnapsToDevicePixels="True"><Canvas x:Name="RpmCanvas" SizeChanged="OnWaterfallSizeChanged" /></Border>
+                    <TextBlock Grid.Row="3" Text="ORDER × TIME · brighter means stronger · gray column means no reference" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource Brush.TextDim}" Margin="1,7,0,3" />
+                    <Border Grid.Row="4" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" SnapsToDevicePixels="True"><Canvas x:Name="HeatCanvas" SizeChanged="OnWaterfallSizeChanged" /></Border>
+                </Grid>
+            </TabItem>
+        </TabControl>
+    </Grid>
+</UserControl>

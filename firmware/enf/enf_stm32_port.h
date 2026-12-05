@@ -26,8 +26,8 @@
 extern "C" {
 #endif
 
-/* Create the UDP socket, start the UART DMA reception, start the µs clock.
- * Call once after MX_LWIP_Init() + MX_USART1_UART_Init(). */
+/* Initialize UDP and optional TCP stream paths, start UART DMA reception,
+ * and start the µs clock. Call after MX_LWIP_Init() + MX_USART1_UART_Init(). */
 int ENF_STM32_Init(void);
 
 /* PHY hardware reset (LAN8720A nRST on PB10): LOW 500 ms -> HIGH -> 2 s

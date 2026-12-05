@@ -22,8 +22,8 @@ FILES = {
     'guard': 'OcsFFT_Solution/src/OcsFFT.Core/Power/PowerCaptureGuard.cs',
     'detector': 'OcsFFT_Solution/src/OcsFFT.Core/Power/SwitchingEventDetection.cs',
     'switch': 'OcsFFT_Solution/src/OcsFFT.Core/Power/SwitchingPowerAnalysis.cs',
-    'powerui': 'OcsFFT_Solution/src/OcsFFT.App/Views/PowerAnalyzerWindow.xaml.cs',
-    'powerx': 'OcsFFT_Solution/src/OcsFFT.App/Views/PowerAnalyzerWindow.xaml',
+    'powerui': 'OcsFFT_Solution/src/OcsFFT.App/Views/AcPowerAnalyzerView.xaml.cs',
+    'powerx': 'OcsFFT_Solution/src/OcsFFT.App/Views/AcPowerAnalyzerView.xaml',
 }
 
 
@@ -58,7 +58,6 @@ def check(s):
              'retry keeps its own accepted snapshot stamp')
         capture = x(s['mso'], 'private void RunCapturePass(')
         for token in ('out onlyRefusal, onlyStamp)', 'ref onlyRefusal, onlyStamp)', 'ApplyNewCapture(!isLiveTick, onlyStamp)',
-                      'out tapRefusal, initialStamp)', 'ApplyNewCapture(!isLiveTick, initialStamp)',
                       'out freshTapRefusal, freshStamp)', 'ApplyNewCapture(!isLiveTick, hasTap ? freshStamp : null)'):
             need(token in capture, 'each published Scope Tap view uses its own snapshot stamp: ' + token)
         applied = x(s['tel'], 'public void Applied(')
@@ -74,7 +73,7 @@ def check(s):
              and ordered(math, 'ValidateFileMathWindow(fileOwner', 'MathEngine.Evaluate(', 'ValidateFileMathWindow(fileOwner',
                          'CaptureTraceProjection.ContainsNonFinite(mathView)', 'ScopeChart.SetLineData(5'),
              'file Math validates before/after evaluation and before chart delivery')
-        need('MathEngine.Evaluate(_mathFormula, mathChannels, _activeSampleRate, fileOwner != null)' in math
+        need('MathEngine.Evaluate(_mathFormula, mathChannels, StaticWindowRateHz(), fileOwner != null)' in math
              and 'mathChannels.Count != 1 || CaptureTraceProjection.ContainsNonFinite(fileWindow)' in math,
              'file Math uses strict numeric behavior and a single finite file channel')
         guard = x(s['scope'], 'private void ValidateFileMathWindow(')
@@ -94,8 +93,10 @@ def check(s):
                      '_zoomScratch = null;'), 'ready pyramid retires the fallback scratch')
         expr_legacy = x(s['expr'], 'public static double[] SampleChannels(string expression, string[] channelNames,\n            double[][] channelData, double sampleRateHz, int count)')
         expr_strict = x(s['expr'], 'public static double[] SampleChannels(string expression, string[] channelNames,\n            double[][] channelData, double sampleRateHz, int count, bool rejectNonFinite)')
+        expr_at = x(s['expr'], 'public static double[] SampleChannelsAt(string expression, string[] channelNames,\n            double[][] channelData, double sampleRateHz, int count, bool rejectNonFinite,\n            long firstSampleIndex, double firstTimeSeconds)')
         need('sampleRateHz, count, false)' in expr_legacy
-             and ordered(expr_strict, 'double.IsNaN(v) || double.IsInfinity(v)', 'if (rejectNonFinite)',
+             and 'count, rejectNonFinite, 0, 0.0)' in expr_strict
+             and ordered(expr_at, 'double.IsNaN(v) || double.IsInfinity(v)', 'if (rejectNonFinite)',
                          'throw new ArgumentException(', 'v = lastGood;', 'lastGood = v;')
              and 'sampleRateHz, length, rejectNonFinite' in s['engine'],
              'file Math strict mode reaches the evaluator and legacy live holds the last finite value')

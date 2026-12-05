@@ -21,12 +21,12 @@ extract = load(ROOT / 'tools/CaptureGapProbe/check_scope_stub.py', 'profiler_asy
 
 def read_sources():
     paths = {
-        'ui': 'OcsFFT_Solution/src/OcsFFT.App/Views/PowerProfilerWindow.xaml.cs',
-        'xaml': 'OcsFFT_Solution/src/OcsFFT.App/Views/PowerProfilerWindow.xaml',
+        'ui': 'OcsFFT_Solution/src/OcsFFT.App/Views/PowerProfilerView.xaml.cs',
+        'xaml': 'OcsFFT_Solution/src/OcsFFT.App/Views/PowerProfilerView.xaml',
         'core': 'OcsFFT_Solution/src/OcsFFT.Core/Power/PowerProfiler.cs',
         'trace': 'OcsFFT_Solution/src/OcsFFT.Core/Power/PowerProfileTrace.cs',
-        'chart': 'OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs',
-        'selftest': 'OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs',
+        'chart': 'OcsFFT_Solution/src/OcsFFT.App/Controls/NativeFftChart.cs',
+        'selftest': 'OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestHost.cs',
         'selftest_cases': 'OcsFFT_Solution/src/OcsFFT.Core/SelfTest/ProfilerCancellationTests.cs',
         'fixture': 'tools/PowerProfilerProbe/WindowChecks.generated.cs',
         'windowtests': 'tools/PowerProfilerAsyncProbe/WindowCases.cs',
@@ -69,7 +69,8 @@ def check(source):
         load_pre, sep, load_rest = load_body.partition('await Task.Run(delegate')
         load_worker, end, load_after = load_rest.partition('}, token);')
         need(bool(sep and end) and ordered(load_pre, 'if (_profilerClosed) return;', 'RetireLoadJob();', 'ClearResult();',
-             'job = new CancellationTokenSource();', '_loadJob = job;', 'dialog.ShowDialog(this)',
+             'job = new CancellationTokenSource();', '_loadJob = job;', 'Window owner = Window.GetWindow(this);',
+             'bool? accepted = owner == null ? dialog.ShowDialog() : dialog.ShowDialog(owner);',
              'if (_profilerClosed || !object.ReferenceEquals(_loadJob, job)) return;', 'if (accepted != true)',
              'string path = dialog.FileName;', 'string captureName = System.IO.Path.GetFileName(path);', 'CancellationToken token = job.Token;'),
              'load must retire analysis before the modal dialog and snapshot path/identity')
@@ -137,9 +138,13 @@ def check(source):
         cancel = extract(ui, 'private void OnCancelWork(')
         need(ordered(cancel, 'if (_profilerClosed || (_loadJob == null && _analysisJob == null)) return;',
              'RetireLoadJob();', 'ClearResult();', 'Load canceled', 'Analysis canceled'), 'cancel action retires either worker and reports retained input')
+        loaded = extract(ui, 'private void OnProfilerLoaded(')
+        host_close = extract(ui, 'private void OnProfilerHostClosed(')
         closed = extract(ui, 'private void OnProfilerClosed(')
-        need(ordered(closed, '_profilerClosed = true;', 'RetireLoadJob();', 'RetireAnalysisJob();') and 'Closed += OnProfilerClosed;' in ui,
-             'close must retire both worker types')
+        need(ordered(closed, '_profilerClosed = true;', 'RetireLoadJob();', 'RetireAnalysisJob();')
+             and '_hostWindow.Closed += OnProfilerHostClosed;' in loaded
+             and 'OnProfilerClosed(sender, e);' in host_close,
+             'parent Window close must retire both hosted UserControl worker types')
         render = extract(ui, 'private void RenderProfile(')
         need(ordered(render, 'TraceChart.SetPreparedStaticData(0, trace.Values, trace.SourceCount, trace.Stride, _fs, 0.0);',
              'Math.Min(profile.Segments.Count, MaxSegmentMarkers)', 'StatesList.Items.Clear();', 'profile.HasEnergy'),
@@ -174,15 +179,34 @@ def check(source):
              'if ((i & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();', 'double.IsNaN(value) || double.IsInfinity(value)',
              'if (value < lo) lo = value;', 'if (value > hi) hi = value;', 'cancellationToken.ThrowIfCancellationRequested();',
              'return new PowerProfileTrace(values, samples.Length, stride);'), 'trace must retain finite extrema, bounded values and cancellation')
+        uniform = extract(chart, 'public void SetLineData(int line, double[] samples, double sampleRateHz, double x0, int maxPoints)')
+        need(ordered(uniform, 'if (line < 0 || line >= LineCount) return;', 'if (samples == null)',
+             'double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0.0',
+             'var ls = _lines[line];', 'ls.Kind = LineKind.Uniform;', 'ls.UniformY = samples;',
+             'ls.X0 = x0;', 'ls.Dx = 1.0 / sampleRateHz;', 'ls.ParamX = null;', 'ls.ParamY = null;',
+             'ComputeUniformBounds(ls);', 'InvalidatePlot(true);'),
+             'NativeFftChart uniform handoff must retain the prepared trace and sample-time mapping')
+        parametric = extract(chart, 'public void SetParametricData(int line, double[] xs, double[] ys)')
+        need(ordered(parametric, 'if (line < 0 || line >= LineCount) return;', 'if (xs == null || ys == null)',
+             'ls.Kind = LineKind.Parametric;', 'ls.ParamX = xs;', 'ls.ParamY = ys;',
+             'ls.UniformY = null;', 'ComputeParametricBounds(ls);', 'InvalidatePlot(true);'),
+             'NativeFftChart envelope handoff must retain paired x/y arrays')
         prepared = extract(chart, 'public void SetPreparedStaticData(')
-        need(ordered(prepared, 'CheckLine(line);', 'sourceCount < 1 || stride < 1 || stride > sourceCount',
-             'expected > 40000 || values.Length != expected', 'double.IsNaN(lastX) || double.IsInfinity(lastX)',
-             'double.IsNaN(values[i]) || double.IsInfinity(values[i])', 'var x = new double[values.Length];',
-             'RestoreCaptureTraceMode(line);', 'AppendCapped(series, x, values, false, "static");', '_lines[line].DataSeries = series;',
-             'MirrorStatic(line, values, t0Seconds,', 'stride > 1 ? stride / (2.0 * sampleRateHz) : 1.0 / sampleRateHz', 'UpdateNavRegion();'),
-             'prepared chart must validate shape and preserve static handoff/mirror')
+        need(ordered(prepared, 'if (line < 0 || line >= LineCount) return;', 'if (values == null)',
+             'sourceCount < 1 || stride < 1 || stride > sourceCount',
+             'long bucketCount = ((long)sourceCount + stride - 1) / stride;',
+             'long expected = stride == 1 ? bucketCount : bucketCount * 2;',
+             'expected > 40000 || values.Length != expected',
+             'double lastX = t0Seconds + ((bucketCount - 1) * stride) / sampleRateHz;',
+             'double.IsNaN(lastX) || double.IsInfinity(lastX)',
+             'double.IsNaN(values[i]) || double.IsInfinity(values[i])',
+             'SetLineData(line, values, sampleRateHz, t0Seconds, values.Length);', 'return;',
+             'double[] x = _preparedXScratch[line];', 'for (int bucket = 0; bucket < bucketCount; bucket++)',
+             'double bx = t0Seconds + ((long)bucket * stride) / sampleRateHz;',
+             'x[bucket * 2] = bx;', 'x[bucket * 2 + 1] = bx;', 'SetParametricData(line, x, values);'),
+             'prepared chart must validate shape, bound the handoff and preserve uniform/envelope time mapping')
         need('RunCase("Power/profiler cooperative cancellation and bounded trace", ProfilerCancellationTests.Run);' in source['selftest']
-             and source['selftest_cases'].count('SelfTest.Check') >= 8, 'real Core self-test must retain focused pins')
+             and source['selftest_cases'].count('SelfTestHost.Check') >= 8, 'real Core self-test must retain focused pins')
         need(source['fixture'] == source['fixture_expected'] and source['instrumented'] == source['instrumented_expected']
              and source['chartfixture'] == source['chartfixture_expected'], 'all generated synthetic fixtures must match the sources')
         for pin in ('int[] minimum = { 25, 18, 11, 20, 26, 9, 14, 30 }', 'total >= 153',
@@ -194,7 +218,10 @@ def check(source):
             need(pin in source['windowtests'], 'fake UI lifecycle test pin missing: ' + pin)
         for pin in ('reached && canceled && !wentPast', 'real Core sees cancellation triggered by its band enumerator', 'trace-envelope'):
             need(pin in source['coretests'], 'Core cancellation test pin missing: ' + pin)
-        for pin in ('1200', 'Same(old.X, current.X)', 'Same(old.MirrorDx, current.MirrorDx)', 'invalid calls leave the prior fake chart'):
+        for pin in ('1,200 NativeFftChart projections', 'projections match prepared values and time coordinates',
+                    'chart.MatchesProjection(input, trace, budget, fs, origin)',
+                    'both extrema are projected at their bucket-start time',
+                    'invalid calls and line indices leave the prior chart state untouched'):
             need(pin in source['charttests'], 'chart parity test pin missing: ' + pin)
         need('../PowerProfilerProbe/WindowChecks.generated.cs' in source['project'], 'runner must link the extracted profiler handlers')
     except Exception as exc:

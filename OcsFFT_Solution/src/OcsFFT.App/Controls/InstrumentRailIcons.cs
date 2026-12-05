@@ -87,9 +87,11 @@ namespace Enf.OcsFFT.App.Controls
                 case WorkbenchInstruments.RoboticsLab: return "Brush.Warning";
                 case WorkbenchInstruments.FraBode:
                 case WorkbenchInstruments.RfLab:
+                case WorkbenchInstruments.RfVna:
                 case WorkbenchInstruments.Impedance:
                 case WorkbenchInstruments.PowerProfiler:
-                case WorkbenchInstruments.AcPower: return "Brush.Tx";
+                case WorkbenchInstruments.AcPower:
+                case WorkbenchInstruments.Aetherion: return "Brush.Tx";
                 default: return "Brush.Accent";
             }
         }
@@ -128,6 +130,8 @@ namespace Enf.OcsFFT.App.Controls
                     return "M 7,3 L 17,3 17,21 7,21 Z M 3,6 L 7,6 M 3,12 L 7,12 M 3,18 L 7,18 M 17,6 L 21,6 M 17,12 L 21,12 M 17,18 L 21,18 M 10,12 L 12,8 14,16";
                 case WorkbenchInstruments.RfLab:
                     return "M 12,20 L 12,7 M 7,20 L 17,20 M 10,7 L 12,4 14,7 M 7,8 C 3,11 3,15 7,18 M 17,8 C 21,11 21,15 17,18 M 5,5 C 0,9 0,17 5,20 M 19,5 C 24,9 24,17 19,20";
+                case WorkbenchInstruments.RfVna:
+                    return "M 3,5 L 9,5 9,19 3,19 Z M 15,5 L 21,5 21,19 15,19 Z M 9,12 L 15,12 M 11,9 L 14,12 11,15 M 5,9 L 7,11 5,13";
                 case WorkbenchInstruments.PartsVault:
                     return "M 3,7 L 21,7 21,20 3,20 Z M 7,7 L 7,20 M 13,7 L 13,20 M 3,12 L 21,12 M 7,4 L 17,4 M 15,15 L 18,15";
                 case WorkbenchInstruments.Correlation:
@@ -142,6 +146,8 @@ namespace Enf.OcsFFT.App.Controls
                     return "M 3,3 L 3,20 M 8,3 L 8,20 M 13,3 L 13,20 M 18,3 L 18,20 M 2,17 L 5,17 M 7,8 L 10,8 M 12,13 L 15,13 M 17,6 L 21,6";
                 case WorkbenchInstruments.TestSequences:
                     return "M 5,3 L 19,3 19,21 5,21 Z M 8,8 L 10,10 14,6 M 8,15 L 10,17 15,12";
+                case WorkbenchInstruments.Aetherion:
+                    return "M 2,13 C 5,13 5,7 8,7 C 11,7 11,17 14,17 C 17,17 17,11 22,11 M 12,2 L 9,8 13,8 11,14 16,7 12,7 Z";
                 case WorkbenchInstruments.PowerProfiler:
                     return "M 12,2 L 6,13 11,13 9,22 19,10 14,10 17,2 Z";
                 case WorkbenchInstruments.AcPower:

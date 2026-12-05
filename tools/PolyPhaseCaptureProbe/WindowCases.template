@@ -14,8 +14,13 @@ namespace Microsoft.Win32
         public string Title, Filter, FileName;
         public static string NextPath;
         public static bool? NextResult = true;
+        public bool? ShowDialog() { return ShowDialog(null); }
         public bool? ShowDialog(object owner) { FileName = NextPath; return NextResult; }
     }
+}
+internal sealed class Window
+{
+    public static Window GetWindow(object source) { return new Window(); }
 }
 internal class RoutedEventArgs { }
 internal sealed class SelectionChangedEventArgs : RoutedEventArgs { }

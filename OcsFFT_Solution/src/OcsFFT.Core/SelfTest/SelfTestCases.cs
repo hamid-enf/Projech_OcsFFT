@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / SelfTestHost / SelfTestCases.cs
 // ---------------------------------------------------------------------------
 // The core test cases (pure Core coverage: codec, enums, history,
@@ -498,6 +498,7 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(enfMissing.EnfBoard.Port == "COM5"
                     && enfMissing.EnfBoard.BaudRate == 1000000
                     && enfMissing.EnfBoard.UdpListenPort == 50000
+                    && enfMissing.EnfBoard.DataTransport == EnfDataTransport.Udp
                     && Math.Abs(enfMissing.EnfBoard.VrefVolts - 3.3) < 1e-9,
                     "enf_board: missing section yields the bench defaults (COM5, 1 Mbaud, UDP 50000, Vref 3.3)");
                 var enfRound = new Dictionary<string, object>
@@ -505,7 +506,8 @@ namespace Enf.OcsFFT.Core
                     { "enf_board", new Dictionary<string, object>
                         {
                             { "port", "COM7" }, { "baud_rate", 2000000 },
-                            { "udp_listen_port", 4999 }, { "vref_volts", 2.5 },
+                            { "udp_listen_port", 4999 }, { "data_transport", "tcp" },
+                            { "vref_volts", 2.5 },
                             { "dest_ip", "10.1.2.3" }, { "dest_port", 51000 }
                         } }
                 };
@@ -513,16 +515,23 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(enfLoaded.EnfBoard.Port == "COM7"
                     && enfLoaded.EnfBoard.BaudRate == 2000000
                     && enfLoaded.EnfBoard.UdpListenPort == 4999
+                    && enfLoaded.EnfBoard.DataTransport == EnfDataTransport.Tcp
                     && Math.Abs(enfLoaded.EnfBoard.VrefVolts - 2.5) < 1e-9
                     && enfLoaded.EnfBoard.DestIp == "10.1.2.3"
                     && enfLoaded.EnfBoard.DestPort == 51000,
                     "enf_board: values survive a round-trip");
+                var enfPersisted = new AppConfig();
+                enfPersisted.EnfBoard = enfLoaded.EnfBoard.Clone();
+                SelfTestHost.Check(AppConfig.FromDict(enfPersisted.ToDict())
+                        .EnfBoard.DataTransport == EnfDataTransport.Tcp,
+                    "enf_board: selected TCP mode persists through the full application config JSON dictionary");
                 var enfHostile = new Dictionary<string, object>
                 {
                     { "enf_board", new Dictionary<string, object>
                         {
                             { "port", "  " }, { "baud_rate", "not-a-number" },
-                            { "udp_listen_port", 99999 }, { "vref_volts", -1 },
+                            { "udp_listen_port", 99999 }, { "data_transport", "quic" },
+                            { "vref_volts", -1 },
                             { "dest_ip", "not-an-ip" }, { "dest_port", 0 }
                         } }
                 };
@@ -530,6 +539,7 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(enfRepaired.EnfBoard.Port == "COM5"
                     && enfRepaired.EnfBoard.BaudRate == 1000000
                     && enfRepaired.EnfBoard.UdpListenPort == 65535
+                    && enfRepaired.EnfBoard.DataTransport == EnfDataTransport.Udp
                     && Math.Abs(enfRepaired.EnfBoard.VrefVolts - 3.3) < 1e-9
                     && enfRepaired.EnfBoard.DestIp == "192.168.137.1"
                     && enfRepaired.EnfBoard.DestPort == 1,
@@ -8774,7 +8784,9 @@ namespace Enf.OcsFFT.Core
             // The window, its board model and its self-test case are gone,
             // not hidden: a retired feature left in the tree is a feature
             // someone will wire back up by accident.
-            SelfTestHost.CheckEqual(29, WorkbenchInstruments.All.Length, "instrument catalogue has 29 entries including Parts Vault");
+            // Power Profiler, AC Power, Polyphase and Motor now share one
+            // Aetherion rail/menu entry; their legacy IDs remain redirects.
+            SelfTestHost.CheckEqual(26, WorkbenchInstruments.All.Length, "instrument catalogue has 26 entries including the unified Aetherion laboratory");
             var ids = new HashSet<string>();
             bool unique = true, labeled = true, consoleFirst = WorkbenchInstruments.All[0].Id == WorkbenchInstruments.Console;
             foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
@@ -8785,11 +8797,18 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(unique && labeled && consoleFirst,
                 "instrument ids unique, labels non-blank, console first");
             SelfTestHost.Check(WorkbenchInstruments.IsKnown(WorkbenchInstruments.SignalLab)
+                && WorkbenchInstruments.IsKnown(WorkbenchInstruments.Motor)
                 && !WorkbenchInstruments.IsKnown("nonexistent"),
-                "IsKnown accepts registered ids only");
+                "IsKnown accepts active instruments and their aliases, rejects unknown ids");
             SelfTestHost.Check(WorkbenchInstruments.LabelOf(WorkbenchInstruments.Oscilloscope) == "Oscilloscope CH1..CH2"
                 && WorkbenchInstruments.LabelOf("nonexistent") == null,
                 "LabelOf resolves labels, null on unknown");
+            SelfTestHost.Check(Array.FindIndex(WorkbenchInstruments.All, item => item.Id == WorkbenchInstruments.Aetherion) >= 0
+                && Array.FindIndex(WorkbenchInstruments.All, item => item.Id == WorkbenchInstruments.PowerProfiler) < 0
+                && Array.FindIndex(WorkbenchInstruments.All, item => item.Id == WorkbenchInstruments.AcPower) < 0
+                && Array.FindIndex(WorkbenchInstruments.All, item => item.Id == WorkbenchInstruments.PolyPhase) < 0
+                && Array.FindIndex(WorkbenchInstruments.All, item => item.Id == WorkbenchInstruments.Motor) < 0,
+                "the four power/motion workspaces have exactly one visible Instrument entry");
 
             // --------------------------------------------------------------
             // Busy states: change-only events, reason updates, validation.
@@ -46267,20 +46286,27 @@ steps:
 
                 // ---- R175 / R176 / R177: Honest Workbench provenance & simulation quarantine
                 SelfTestHost.Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.HardwareBoard) == 9
-                    && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.LiveTapOrSerial) == 5
-                    && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.FileAnalysis) == 9
+                    && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.LiveTapOrSerial) == 6
+                    && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.FileAnalysis) == 5
                     && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.SimulationDemo) == 4
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.LogicAnalyzer) == "HW"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.SignalLab) == "HW"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.MixedSignal) == "HW"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.DspLab) == "HW"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.MeasurementSuite) == "LIVE"
+                    && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.Aetherion) == "LIVE"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.PartsVault) == "FILE"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.FraBode) == "SIM"
                     && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.PatternOut) == WorkbenchInstruments.DigitalScope
                     && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.FilterDesigner) == WorkbenchInstruments.DspLab
-                    && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.AudioAnalyzer) == WorkbenchInstruments.DspLab,
-                    "R175: Honest Workbench classifies all rail instruments (9 HW + 5 LIVE + 9 FILE + 4 SIM + 2 LAB) and redirects retired IDs");
+                    && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.AudioAnalyzer) == WorkbenchInstruments.DspLab
+                    && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.PowerProfiler) == WorkbenchInstruments.Aetherion
+                    && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.AcPower) == WorkbenchInstruments.Aetherion
+                    && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.PolyPhase) == WorkbenchInstruments.Aetherion
+                    && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.Motor) == WorkbenchInstruments.Aetherion
+                    && WorkbenchInstruments.IsKnown(WorkbenchInstruments.PowerProfiler)
+                    && WorkbenchInstruments.LabelOf(WorkbenchInstruments.Motor) == "Aetherion — Power & Motion Lab",
+                    "R175: Honest Workbench classifies rail instruments (9 HW + 6 LIVE + 5 FILE + 4 SIM + 2 LAB); retired power IDs remain aliases");
                 // R675 retired one SIM instrument (6 -> 5). This assertion
                 // was the THIRD place that count was pinned and the only one
                 // the R675 sweep missed: it names no instrument at all, it

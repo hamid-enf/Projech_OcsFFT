@@ -1,7 +1,8 @@
-// Bounded, opt-in, byte-exact RAW UDP recovery. The receive plane never
-// waits for a serial command: a worker requests missing dseqs while later
-// multi-channel datagrams wait in a bounded FIFO. Failure is explicit;
-// a cache miss or sustained outrun is not renamed a complete acquisition.
+// Bounded, opt-in, byte-exact RAW ENFS packet replay over the selected stream.
+// The receive plane never waits for a serial command: a worker requests
+// missing dseqs while later packets wait in a bounded FIFO. Failure is
+// explicit; a cache miss or sustained outrun is not a complete acquisition.
+// UdpReplayPolicy keeps its historical name for source compatibility.
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -9,7 +10,7 @@ using Enf.OcsFFT.Core.Devices;
 
 namespace Enf.OcsFFT.Transport
 {
-    /// <summary>RAW UDP replay policy for the next START. Auto preserves the
+    /// <summary>RAW ENF packet replay policy for the next START. Auto preserves the
     /// archive's required replay and requests best-effort replay for planar
     /// subscribers. It is not a guarantee of a lossless acquisition.</summary>
     public enum UdpReplayPolicy { Auto, Disabled, BestEffort, Required }
@@ -472,12 +473,12 @@ namespace Enf.OcsFFT.Transport
                 // Error events are forwarded to UI and may stop the run, but
                 // are not necessarily persisted by any observer. Always keep
                 // the causal outcome in the application log, outside locks.
-                Enf.OcsFFT.Core.Log.Warn("UDP replay abandoned: " + failureDetail);
+                Enf.OcsFFT.Core.Log.Warn("ENF stream replay abandoned: " + failureDetail);
                 Action<string> observer = RunIntegrityFaultObserved;
                 if (observer != null)
                     foreach (Action<string> callback in observer.GetInvocationList())
                         try { callback(reason); }
-                        catch (Exception ex) { Enf.OcsFFT.Core.Log.Error("UDP recovery fault observer failed", ex); }
+                        catch (Exception ex) { Enf.OcsFFT.Core.Log.Error("ENF stream-replay fault observer failed", ex); }
                 PublishError(reason + "; acquisition is incomplete.", null);
             }
             return wasActive;

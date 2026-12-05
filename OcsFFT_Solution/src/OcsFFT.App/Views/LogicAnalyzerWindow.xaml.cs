@@ -4625,11 +4625,19 @@ namespace Enf.OcsFFT.App.Views
                         _liveStartPending = false;
                         _captureAfterOpen = false;
                         LiveText.Text = "no board";
+                        bool useTcpStream = link.DataTransport == Enf.OcsFFT.Core.EnfDataTransport.Tcp;
+                        string streamHint = useTcpStream
+                            ? "TCP to board " + link.SourceIp + ":"
+                                + Enf.OcsFFT.Transport.EnfProtocol.TcpStreamPort.ToString(CultureInfo.InvariantCulture)
+                                + " must be reachable with outbound TCP allowed; UDP listen port "
+                                + link.UdpListenPort.ToString(CultureInfo.InvariantCulture)
+                                + " must be free; inbound UDP must also be allowed if the board is still using UDP for the old-path handshake."
+                            : "the firewall allows inbound UDP "
+                                + link.UdpListenPort.ToString(CultureInfo.InvariantCulture) + ".";
                         HintText.Text = "Board: not connected \u2014 " + failure
                             + ". Check that the board is powered, its Ethernet reaches this PC, "
-                            + link.Port + " is its COM port, and the firewall allows inbound UDP "
-                            + link.UdpListenPort.ToString(CultureInfo.InvariantCulture)
-                            + ". Then press Connect board (the synthetic sources need no board).";
+                            + link.Port + " is its COM port, and " + streamHint
+                            + " Then press Connect board (the synthetic sources need no board).";
                     }
                 }));
             });
@@ -5036,7 +5044,7 @@ namespace Enf.OcsFFT.App.Views
                     {
                         if (pushActive)
                         {
-                            // R186: Double-Buffer -> SDRAM RLE -> 100 Mbps UDP push.
+                            // R186: Double-Buffer -> SDRAM RLE -> selected ENF stream push (UDP default).
                             // Older firmware can hide an overrun seam inside an
                             // RLE payload, so stop before accepting a lossy push.
                             while (!_liveStop)

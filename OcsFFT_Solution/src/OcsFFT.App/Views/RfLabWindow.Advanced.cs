@@ -46,6 +46,9 @@ namespace Enf.OcsFFT.App.Views
                 var ti = RfTabs.Items[i] as TabItem;
                 if (ti != null && Convert.ToString(ti.Header, CultureInfo.InvariantCulture).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
                 {
+                    if (ti.Visibility != Visibility.Visible && RfTierCombo != null)
+                        RfTierCombo.SelectedIndex = 0;
+                    if (i == 7) SetRfParametersExpanded(true);
                     RfTabs.SelectedIndex = i;
                     return;
                 }
@@ -57,8 +60,7 @@ namespace Enf.OcsFFT.App.Views
                     var ci = RfAdvModeCombo.Items[m] as ComboBoxItem;
                     if (ci != null && Convert.ToString(ci.Content, CultureInfo.InvariantCulture).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
                     {
-                        RfTabs.SelectedIndex = RfTabs.Items.Count - 1;
-                        RfAdvModeCombo.SelectedIndex = m;
+                        JumpToRfAdvModule(m);
                         return;
                     }
                 }
@@ -492,19 +494,16 @@ namespace Enf.OcsFFT.App.Views
         {
             if (RfAdvTierCombo == null || RfAdvModeCombo == null) return;
             int t = Math.Max(0, RfAdvTierCombo.SelectedIndex);
-            string tag = t == 1 ? "Diploma" : (t == 2 ? "B.Sc." : (t == 3 ? "M.Sc." : (t == 4 ? "Ph.D." : "")));
-            for (int i = 0; i < RfAdvModeCombo.Items.Count; i++)
-            {
-                var ci = RfAdvModeCombo.Items[i] as ComboBoxItem;
-                if (ci == null) continue;
-                string txt = Convert.ToString(ci.Content, CultureInfo.InvariantCulture) ?? "";
-                bool show = tag.Length == 0 || txt.IndexOf(tag, StringComparison.OrdinalIgnoreCase) >= 0 || (t == 4 && txt.IndexOf("IEEE", StringComparison.OrdinalIgnoreCase) >= 0);
-                ci.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-            }
             CurriculumGuideEntry g = OfflineFirstLabPlatform.GetCurriculumGuide((CurriculumTierLevel)Math.Min(5, t + (t > 0 ? 1 : 0)), "RF");
             if (RfAdvReadoutBox != null)
                 RfAdvReadoutBox.Text = g.StandardReference + "\r\n" + g.EnglishGuide + "\r\n" + g.PersianGuide;
-            RefreshRfCatalogList();
+
+            int firstMatch = ApplyRfAdvCatalogFilters();
+            int selected = RfAdvModeCombo.SelectedIndex;
+            var selectedItem = selected >= 0 && selected < RfAdvModeCombo.Items.Count
+                ? RfAdvModeCombo.Items[selected] as ComboBoxItem : null;
+            if ((selectedItem == null || selectedItem.Visibility != Visibility.Visible) && firstMatch >= 0)
+                RfAdvModeCombo.SelectedIndex = firstMatch;
         }
 
         private void OnLoadOfflineDatasetRf(object sender, RoutedEventArgs e)
@@ -545,21 +544,36 @@ namespace Enf.OcsFFT.App.Views
         private System.Windows.Threading.DispatcherTimer _rfAdvSearchTimer;
         private int _pendingRfAdvSearchIndex = -1;
 
+        private int ApplyRfAdvCatalogFilters()
+        {
+            if (RfAdvTierCombo == null || RfAdvModeCombo == null) return -1;
+            int tier = Math.Max(0, Math.Min(4, RfAdvTierCombo.SelectedIndex));
+            string tierCode = GetRfTierCode(tier);
+            string query = RfAdvSearchBox == null ? "" : (RfAdvSearchBox.Text ?? "").Trim();
+            int firstMatch = -1;
+
+            for (int i = 0; i < RfAdvModeCombo.Items.Count; i++)
+            {
+                var item = RfAdvModeCombo.Items[i] as ComboBoxItem;
+                if (item == null) continue;
+                string text = Convert.ToString(item.Content, CultureInfo.InvariantCulture) ?? "";
+                bool matchesTier = HasRfTierCode(item.Tag, tierCode);
+                bool matchesQuery = query.Length == 0
+                    || text.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+                bool visible = matchesTier && matchesQuery;
+                item.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+                if (visible && firstMatch < 0) firstMatch = i;
+            }
+
+            RefreshRfCatalogList();
+            return firstMatch;
+        }
+
         private void OnRfAdvSearchChanged(object sender, TextChangedEventArgs e)
         {
             if (RfAdvSearchBox == null || RfAdvModeCombo == null) return;
             string q = (RfAdvSearchBox.Text ?? "").Trim();
-            int firstMatch = -1;
-            for (int i = 0; i < RfAdvModeCombo.Items.Count; i++)
-            {
-                var ci = RfAdvModeCombo.Items[i] as ComboBoxItem;
-                if (ci == null) continue;
-                string txt = Convert.ToString(ci.Content, CultureInfo.InvariantCulture) ?? "";
-                bool match = q.Length == 0 || txt.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0;
-                ci.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
-                if (match && firstMatch < 0) firstMatch = i;
-            }
-            RefreshRfCatalogList();
+            int firstMatch = ApplyRfAdvCatalogFilters();
 
             if (q.Length > 0 && firstMatch >= 0)
             {
@@ -573,10 +587,13 @@ namespace Enf.OcsFFT.App.Views
                     _rfAdvSearchTimer.Tick += delegate
                     {
                         _rfAdvSearchTimer.Stop();
-                        if (_pendingRfAdvSearchIndex >= 0 && RfAdvModeCombo != null
-                            && _pendingRfAdvSearchIndex < RfAdvModeCombo.Items.Count)
+                        int pending = _pendingRfAdvSearchIndex;
+                        _pendingRfAdvSearchIndex = -1;
+                        if (pending >= 0 && RfAdvModeCombo != null && pending < RfAdvModeCombo.Items.Count)
                         {
-                            RfAdvModeCombo.SelectedIndex = _pendingRfAdvSearchIndex;
+                            var item = RfAdvModeCombo.Items[pending] as ComboBoxItem;
+                            if (item != null && item.Visibility == Visibility.Visible)
+                                RfAdvModeCombo.SelectedIndex = pending;
                         }
                     };
                 }
@@ -592,6 +609,24 @@ namespace Enf.OcsFFT.App.Views
 
         private bool _syncingRfCatalog;
 
+        private static string GetRfTierBadgeText(object tag)
+        {
+            string codes = Convert.ToString(tag, CultureInfo.InvariantCulture) ?? "";
+            string[] values = codes.Split(',');
+            var labels = new List<string>();
+            for (int i = 0; i < values.Length; i++)
+            {
+                switch (values[i].Trim())
+                {
+                    case "D": labels.Add("Diploma"); break;
+                    case "B": labels.Add("B.Sc."); break;
+                    case "M": labels.Add("M.Sc."); break;
+                    case "P": labels.Add("Ph.D."); break;
+                }
+            }
+            return string.Join(" · ", labels.ToArray());
+        }
+
         private void RefreshRfCatalogList()
         {
             if (RfAdvCatalogList == null || RfAdvModeCombo == null) return;
@@ -605,9 +640,66 @@ namespace Enf.OcsFFT.App.Views
                     var ci = RfAdvModeCombo.Items[i] as ComboBoxItem;
                     if (ci == null || ci.Visibility != Visibility.Visible) continue;
                     string txt = Convert.ToString(ci.Content, CultureInfo.InvariantCulture) ?? "";
-                    var item = new ListBoxItem { Content = txt, Tag = i, Padding = new Thickness(4, 2, 4, 2) };
+                    string tierLabels = GetRfTierBadgeText(ci.Tag);
+                    var row = new Grid { VerticalAlignment = VerticalAlignment.Center };
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    var label = new TextBlock
+                    {
+                        Text = txt,
+                        TextWrapping = TextWrapping.Wrap,
+                        TextTrimming = TextTrimming.CharacterEllipsis,
+                        MaxHeight = 34,
+                        FontSize = 11,
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                    Grid.SetColumn(label, 0);
+                    row.Children.Add(label);
+
+                    Brush badgeBackground = TryFindResource("Brush.AccentSoft") as Brush ?? Brushes.Transparent;
+                    Brush badgeForeground = TryFindResource("Brush.Accent") as Brush ?? Foreground;
+                    Brush badgeBorder = TryFindResource("Brush.Border") as Brush ?? Brushes.Transparent;
+                    var badgeText = new TextBlock
+                    {
+                        Text = tierLabels,
+                        FontSize = 8,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = badgeForeground,
+                        TextWrapping = TextWrapping.NoWrap,
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                    var badge = new Border
+                    {
+                        Background = badgeBackground,
+                        BorderBrush = badgeBorder,
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(4),
+                        Padding = new Thickness(4, 2, 4, 2),
+                        Margin = new Thickness(5, 0, 0, 0),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Child = badgeText
+                    };
+                    Grid.SetColumn(badge, 1);
+                    row.Children.Add(badge);
+
+                    var item = new ListBoxItem
+                    {
+                        Content = row,
+                        Tag = i,
+                        ToolTip = txt + Environment.NewLine + "Recommended for: " + tierLabels,
+                        Padding = new Thickness(5, 3, 5, 3),
+                        HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                        VerticalContentAlignment = VerticalAlignment.Center
+                    };
                     RfAdvCatalogList.Items.Add(item);
                     if (i == activeMode) RfAdvCatalogList.SelectedItem = item;
+                }
+                if (RfAdvCatalogCountText != null)
+                {
+                    int visibleCount = RfAdvCatalogList.Items.Count;
+                    RfAdvCatalogCountText.Text = visibleCount.ToString(CultureInfo.InvariantCulture)
+                        + (visibleCount == 1 ? " module shown" : " modules shown")
+                        + " · badges = recommended levels";
                 }
             }
             finally { _syncingRfCatalog = false; }
@@ -628,8 +720,20 @@ namespace Enf.OcsFFT.App.Views
             RunRfAdvModule();
         }
 
+        private void ResetRfAdvCatalogFilters()
+        {
+            if (RfAdvTierCombo != null && RfAdvTierCombo.SelectedIndex != 0)
+                RfAdvTierCombo.SelectedIndex = 0;
+            if (RfAdvSearchBox != null && !string.IsNullOrWhiteSpace(RfAdvSearchBox.Text))
+                RfAdvSearchBox.Clear();
+        }
+
         private void JumpToRfAdvModule(int modeIdx)
         {
+            if (RfTierCombo != null && RfTierCombo.SelectedIndex != 0)
+                RfTierCombo.SelectedIndex = 0;
+            SetRfParametersExpanded(true);
+            ResetRfAdvCatalogFilters();
             if (RfTabs != null && RfTabs.Items.Count > 7)
             {
                 RfTabs.SelectedIndex = 7;
@@ -641,6 +745,12 @@ namespace Enf.OcsFFT.App.Views
             }
             RefreshRfCatalogList();
             RunRfAdvModule();
+            if (RfAdvCatalogList != null)
+            {
+                var selected = RfAdvCatalogList.SelectedItem as ListBoxItem;
+                if (selected != null) RfAdvCatalogList.ScrollIntoView(selected);
+                RfAdvCatalogList.Focus();
+            }
         }
 
         private void OnQuickSmithRf(object sender, RoutedEventArgs e) { JumpToRfAdvModule(45); }
@@ -674,6 +784,11 @@ namespace Enf.OcsFFT.App.Views
         {
             int cur = RfAdvModeCombo != null && RfAdvModeCombo.SelectedIndex >= 0 ? RfAdvModeCombo.SelectedIndex : 45;
             JumpToRfAdvModule(cur);
+            if (RfAdvCatalogList != null && RfAdvCatalogList.Items.Count > 0)
+            {
+                RfAdvCatalogList.ScrollIntoView(RfAdvCatalogList.Items[0]);
+                RfAdvCatalogList.Focus();
+            }
         }
 
         private void UpdateRfAdvContextLabels(int mode)

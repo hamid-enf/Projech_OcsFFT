@@ -5,12 +5,13 @@
 // scripted FAKE board — the C# sibling of the Python benchsim. The fake
 // is an ITransport that decodes ENF-CTL frames (EnfProtocol.TryDecodeFrame)
 // and answers on a direct datagram source, exactly the way the real board
-// does: commands in on serial, EVERYTHING back on UDP — including the
-// control responses. The scenario scripts mirror the proven board rounds:
+// does: commands in on serial, EVERYTHING back on the currently-selected
+// stream path — including control responses. The scenario scripts mirror
+// the proven board rounds:
 //
 //   * Open: blind STOP (a leftover session) -> SET_NET (aim the stream
 //     at this PC — the bench default 192.168.137.1:50000) -> PING ->
-//     GET_INFO -> caps
+//     GET_INFO -> caps -> optional SET_STREAM_TRANSPORT
 //   * Configure: the SET frame's PAYLOAD must be the golden bytes; the
 //     echo is verified by checksum AND values; a corrupted echo refuses
 //   * Start/Stop: sid capture, finals reconciliation, the idle no-op
@@ -1371,7 +1372,7 @@ namespace Enf.OcsFFT.Transport
                     "ready=" + ready + " staleRefused=" + staleRefused + " staleStopRefused=" + staleStopRefused + " nextHoleRepaired=" + nextHoleRepaired
                     + " failures=" + dev.ReplayFailures + " gaps=" + dev.DseqGaps);
                 SelfTestHost.Check(ready && held && delivered,
-                    "UDP replay holds a full bounded host window including a duplicate until a late original fills the hole",
+                    "ENF packet replay holds a full bounded host window including a duplicate until a late original fills the hole",
                     "ready=" + ready + " held=" + held + " delivered=" + delivered + " frames=" + frames
                     + " wrongOrder=" + wrongOrder + " high=" + dev.ReplayPendingHighWater
                     + " failures=" + dev.ReplayFailures + " detail=" + dev.ReplayFailureDetail);
@@ -1414,7 +1415,7 @@ namespace Enf.OcsFFT.Transport
                 }
                 finally { release.Set(); }
                 SelfTestHost.Check(ready && visibleFailure,
-                    "UDP replay exceeding the host window exposes the gap and marks the axis estimated",
+                    "ENF packet replay exceeding the host window exposes the gap and marks the axis estimated",
                     "ready=" + ready + " visibleFailure=" + visibleFailure + " failures=" + dev.ReplayFailures
                     + " gaps=" + dev.DseqGaps + " detail=" + dev.ReplayFailureDetail);
                 dev.Stop();
@@ -1585,7 +1586,7 @@ namespace Enf.OcsFFT.Transport
                 var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 8 };
                 req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
                 dev.Configure(req, EnfProtocol.TmRaw, 1);
-                dev.RawAdcAvailable += delegate { }; // negotiate bounded UDP replay
+                dev.RawAdcAvailable += delegate { }; // negotiate bounded ENF packet replay
                 dev.Start();
                 missingEnd.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, 3, 0),
                     EnfTestBytes.U32(1000000), new byte[4],
@@ -1761,6 +1762,375 @@ namespace Enf.OcsFFT.Transport
         {
             if (packet == null || length < 4) return -1;
             return packet[0] | (packet[1] << 8) | (packet[2] << 16) | (packet[3] << 24);
+        }
+
+        private static void CheckStreamTransportSelection()
+        {
+            var tcpBoard = new FakeEnfBoard();
+            var tcpOptions = new EnfDeviceOptions
+            {
+                ApplyStreamTransport = true,
+                DataTransport = EnfDataTransport.Tcp,
+                CommandTimeoutMs = 250
+            };
+            using (var tcpDevice = new EnfDevice(tcpBoard, tcpBoard.Source, tcpOptions))
+            {
+                tcpDevice.Open();
+                List<byte> sequence = tcpBoard.CommandSequence();
+                byte[] selectorPayload;
+                byte selectorSeq;
+                bool selectorSent = tcpBoard.LastPayloadOf(
+                    EnfProtocol.CmdSetStreamTransport, out selectorPayload, out selectorSeq);
+                SelfTestHost.Check(tcpDevice.State == DeviceState.Idle
+                    && sequence.Count >= 5
+                    && sequence[0] == EnfProtocol.CmdStop
+                    && sequence[1] == EnfProtocol.CmdSetNet
+                    && sequence[2] == EnfProtocol.CmdPing
+                    && sequence[3] == EnfProtocol.CmdGetInfo
+                    && sequence[4] == EnfProtocol.CmdSetStreamTransport
+                    && selectorSent && selectorPayload.Length == 1
+                    && selectorPayload[0] == EnfProtocol.StreamTransportTcp,
+                    "R817 host Open: request TCP after UDP destination, PING and GET_INFO",
+                    "commands=" + string.Join(",", sequence)
+                        + " selector=" + (selectorPayload == null ? "missing" : Hex(selectorPayload)));
+                SelfTestHost.Check(tcpBoard.LastResponseTransport == EnfProtocol.StreamTransportUdp
+                    && tcpBoard.StreamTransport == EnfProtocol.StreamTransportTcp,
+                    "R817 host Open: TCP selector ACK is received on the old UDP path before the board changes mode",
+                    "ackPath=" + tcpBoard.LastResponseTransport
+                        + " applied=" + tcpBoard.StreamTransport);
+            }
+
+            var returnBoard = new FakeEnfBoard
+            {
+                StreamTransport = EnfProtocol.StreamTransportTcp
+            };
+            var udpOptions = new EnfDeviceOptions
+            {
+                ApplyStreamTransport = true,
+                DataTransport = EnfDataTransport.Udp,
+                CommandTimeoutMs = 250
+            };
+            using (var udpDevice = new EnfDevice(returnBoard, returnBoard.Source, udpOptions))
+            {
+                udpDevice.Open();
+                SelfTestHost.Check(returnBoard.LastResponseTransport == EnfProtocol.StreamTransportTcp
+                    && returnBoard.StreamTransport == EnfProtocol.StreamTransportUdp,
+                    "R817 host recovery: a process restarted while the board was on TCP can select UDP, with its ACK on TCP",
+                    "ackPath=" + returnBoard.LastResponseTransport
+                        + " applied=" + returnBoard.StreamTransport);
+            }
+
+            var legacyUdp = new FakeEnfBoard { StreamTransportSupported = false };
+            using (var legacyUdpDevice = new EnfDevice(legacyUdp, legacyUdp.Source,
+                new EnfDeviceOptions
+                {
+                    ApplyStreamTransport = true,
+                    DataTransport = EnfDataTransport.Udp,
+                    CommandTimeoutMs = 250
+                }))
+            {
+                bool opened = true;
+                try { legacyUdpDevice.Open(); }
+                catch (Exception) { opened = false; }
+                SelfTestHost.Check(opened && legacyUdpDevice.State == DeviceState.Idle
+                    && legacyUdp.StreamTransport == EnfProtocol.StreamTransportUdp,
+                    "R817 backwards compatibility: an old UDP-only board's BAD_CMD selector does not break the default UDP open");
+            }
+
+            var legacyTcp = new FakeEnfBoard { StreamTransportSupported = false };
+            using (var legacyTcpDevice = new EnfDevice(legacyTcp, legacyTcp.Source,
+                new EnfDeviceOptions
+                {
+                    ApplyStreamTransport = true,
+                    DataTransport = EnfDataTransport.Tcp,
+                    CommandTimeoutMs = 250
+                }))
+            {
+                bool refused = false;
+                try { legacyTcpDevice.Open(); }
+                catch (NotSupportedException ex)
+                {
+                    refused = ex.Message.Contains("SET_STREAM_TRANSPORT");
+                }
+                SelfTestHost.Check(refused,
+                    "R817 compatibility refusal: TCP gives a clear firmware-version error instead of waiting for a stream that cannot arrive");
+            }
+        }
+
+        private static void CheckDualStreamIngress()
+        {
+            TcpListener listener = null;
+            TcpClient peer = null;
+            EnfDualDatagramSource dual = null;
+            Thread acceptThread = null;
+            int udpPort = 0;
+            int tcpPort = 0;
+            bool tcpConnected = false;
+            bool listenerAccepted = false;
+            bool bothDelivered = false;
+            bool exactBytes = false;
+            string detail = "";
+
+            try
+            {
+                listener = new TcpListener(IPAddress.Loopback, 0);
+                listener.Start();
+                tcpPort = ((IPEndPoint)listener.LocalEndpoint).Port;
+                using (var udpProbe = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0)))
+                    udpPort = ((IPEndPoint)udpProbe.Client.LocalEndPoint).Port;
+
+                using (var accepted = new ManualResetEvent(false))
+                using (var delivered = new ManualResetEvent(false))
+                {
+                    var packets = new List<byte[]>();
+                    object packetGate = new object();
+                    dual = new EnfDualDatagramSource(
+                        new UdpDatagramSource(udpPort, "127.0.0.1", 16),
+                        new TcpStreamSource("127.0.0.1", tcpPort, 16));
+                    dual.DatagramReceived += delegate(byte[] buffer, int length)
+                    {
+                        var copy = new byte[length];
+                        Buffer.BlockCopy(buffer, 0, copy, 0, length);
+                        lock (packetGate)
+                        {
+                            packets.Add(copy);
+                            if (packets.Count >= 3) delivered.Set();
+                        }
+                    };
+                    acceptThread = new Thread(delegate()
+                    {
+                        try
+                        {
+                            peer = listener.AcceptTcpClient();
+                            accepted.Set();
+                        }
+                        catch (Exception) { }
+                    });
+                    acceptThread.IsBackground = true;
+                    acceptThread.Name = "ENF TCP ingress self-test accept";
+                    acceptThread.Start();
+
+                    dual.Start();
+                    tcpConnected = dual.WaitForTcpConnected(3000);
+                    listenerAccepted = accepted.WaitOne(1000);
+                    if (tcpConnected && listenerAccepted && peer != null)
+                    {
+                        byte[] udpPacket = EnfProtocol.StreamHeader(1, 0, 0x11223344u);
+                        byte[] tcpPacket = EnfProtocol.StreamHeader(2, 0, 0xA1B2C3D4u);
+                        using (var sender = new UdpClient(AddressFamily.InterNetwork))
+                            sender.Send(udpPacket, udpPacket.Length,
+                                new IPEndPoint(IPAddress.Loopback, udpPort));
+
+                        byte[] firstRecord = EnfTcpRecordFraming.Encode(tcpPacket, tcpPacket.Length);
+                        byte[] secondPacket = EnfProtocol.StreamHeader(3, 0, 0x55667788u);
+                        byte[] secondRecord = EnfTcpRecordFraming.Encode(secondPacket, secondPacket.Length);
+                        NetworkStream stream = peer.GetStream();
+                        stream.Write(firstRecord, 0, 1); // split the LE16 prefix
+                        stream.Write(firstRecord, 1, 4); // finish prefix + partial ENFS header
+                        byte[] coalesced = new byte[firstRecord.Length - 5 + secondRecord.Length];
+                        Buffer.BlockCopy(firstRecord, 5, coalesced, 0, firstRecord.Length - 5);
+                        Buffer.BlockCopy(secondRecord, 0, coalesced,
+                            firstRecord.Length - 5, secondRecord.Length);
+                        stream.Write(coalesced, 0, coalesced.Length); // finish one + coalesce next
+                        bothDelivered = delivered.WaitOne(3000);
+
+                        byte[] gotUdp = null;
+                        byte[] gotTcp = null;
+                        byte[] gotTcpSecond = null;
+                        lock (packetGate)
+                        {
+                            for (int i = 0; i < packets.Count; i++)
+                            {
+                                uint dseq = packets[i].Length >= 12
+                                    ? EnfProtocol.ReadU32(packets[i], 8) : 0u;
+                                if (dseq == 0x11223344u) gotUdp = packets[i];
+                                if (dseq == 0xA1B2C3D4u) gotTcp = packets[i];
+                                if (dseq == 0x55667788u) gotTcpSecond = packets[i];
+                            }
+                        }
+                        exactBytes = ByteArraysEqual(gotUdp, udpPacket)
+                            && ByteArraysEqual(gotTcp, tcpPacket)
+                            && ByteArraysEqual(gotTcpSecond, secondPacket);
+                        detail = "packets=" + packets.Count
+                            + " udp=" + (gotUdp == null ? "missing" : "exact")
+                            + " tcp=" + (gotTcp == null ? "missing" : "exact")
+                            + " coalesced=" + (gotTcpSecond == null ? "missing" : "exact")
+                            + " rxErrors=" + dual.ReceiveErrors;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                detail = ex.GetType().Name + ": " + ex.Message;
+            }
+            finally
+            {
+                if (dual != null) try { dual.Dispose(); } catch (Exception) { }
+                if (peer != null) try { peer.Close(); } catch (Exception) { }
+                if (listener != null) try { listener.Stop(); } catch (Exception) { }
+                if (acceptThread != null && acceptThread.IsAlive)
+                    acceptThread.Join(500);
+            }
+
+            SelfTestHost.Check(tcpConnected && listenerAccepted && bothDelivered
+                && exactBytes && dual != null && dual.ReceiveErrors == 0,
+                "R817 host ingress: dual UDP/TCP source preserves UDP datagrams and reassembles split/coalesced TCP records byte-exactly",
+                detail);
+        }
+
+        private static void CheckTcpEnfDeviceDataPath()
+        {
+            TcpListener listener = null;
+            TcpClient boardPeer = null;
+            EnfDualDatagramSource dual = null;
+            EnfDevice device = null;
+            UdpClient boardUdp = null;
+            Thread acceptThread = null;
+            int hostUdpPort = 0;
+            bool accepted = false;
+            bool opened = false;
+            bool activeStreamTcp = false;
+            bool configured = false;
+            bool started = false;
+            bool delivered = false;
+            bool exact = false;
+            byte selectorAckPath = 0xFF;
+            byte dataPath = 0xFF;
+            string detail = "";
+            object boardSendGate = new object();
+
+            try
+            {
+                listener = new TcpListener(IPAddress.Loopback, 0);
+                listener.Start();
+                int boardTcpPort = ((IPEndPoint)listener.LocalEndpoint).Port;
+                using (var udpProbe = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0)))
+                    hostUdpPort = ((IPEndPoint)udpProbe.Client.LocalEndPoint).Port;
+                IPEndPoint hostUdpEndPoint = new IPEndPoint(IPAddress.Loopback, hostUdpPort);
+                boardUdp = new UdpClient(AddressFamily.InterNetwork);
+
+                using (var acceptReady = new ManualResetEvent(false))
+                using (var frameReady = new ManualResetEvent(false))
+                {
+                    var receivedFrames = new List<DeviceFrame>();
+                    object frameGate = new object();
+                    var fake = new FakeEnfBoard();
+                    fake.DatagramSender = delegate(byte[] dgram, byte transport)
+                    {
+                        if (transport == EnfProtocol.StreamTransportUdp)
+                        {
+                            boardUdp.Send(dgram, dgram.Length, hostUdpEndPoint);
+                            return;
+                        }
+                        byte[] record = EnfTcpRecordFraming.Encode(dgram, dgram.Length);
+                        lock (boardSendGate)
+                        {
+                            if (boardPeer == null)
+                                throw new InvalidOperationException("The host TCP client has not connected.");
+                            NetworkStream stream = boardPeer.GetStream();
+                            stream.Write(record, 0, record.Length);
+                        }
+                    };
+
+                    dual = new EnfDualDatagramSource(
+                        new UdpDatagramSource(hostUdpPort, "127.0.0.1", 64),
+                        new TcpStreamSource("127.0.0.1", boardTcpPort, 64));
+                    device = new EnfDevice(fake, dual, new EnfDeviceOptions
+                    {
+                        ApplyStreamTransport = true,
+                        DataTransport = EnfDataTransport.Tcp,
+                        VrefVolts = 3.3,
+                        DestIp = "127.0.0.1",
+                        DestPort = hostUdpPort,
+                        SourceIp = "127.0.0.1",
+                        CommandTimeoutMs = 500,
+                        TcpConnectTimeoutMs = 3000
+                    });
+                    device.DataAvailable += delegate(object sender, DeviceDataEventArgs args)
+                    {
+                        lock (frameGate)
+                        {
+                            receivedFrames.Add(args.Frame);
+                            frameReady.Set();
+                        }
+                    };
+
+                    acceptThread = new Thread(delegate()
+                    {
+                        try
+                        {
+                            boardPeer = listener.AcceptTcpClient();
+                            acceptReady.Set();
+                        }
+                        catch (Exception) { }
+                    });
+                    acceptThread.IsBackground = true;
+                    acceptThread.Name = "ENF board TCP self-test accept";
+                    acceptThread.Start();
+
+                    device.Open();
+                    opened = device.State == DeviceState.Idle;
+                    activeStreamTcp = device.SelectedStreamTransport == EnfDataTransport.Tcp;
+                    selectorAckPath = fake.LastResponseTransport;
+                    bool transportSelected = fake.StreamTransport == EnfProtocol.StreamTransportTcp;
+                    accepted = acceptReady.WaitOne(1000) && boardPeer != null
+                        && transportSelected;
+
+                    var request = new AcquisitionRequest();
+                    request.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                    request.SampleRateHz = 1000000;
+                    device.Configure(request);
+                    configured = device.State == DeviceState.Armed;
+                    device.Start();
+                    started = device.State == DeviceState.Streaming;
+
+                    fake.PushData(DatagramWithDseq(0));
+                    dataPath = fake.LastDataTransport;
+                    delivered = frameReady.WaitOne(3000);
+                    lock (frameGate)
+                    {
+                        exact = receivedFrames.Count == 1
+                            && receivedFrames[0].Channels.Count == 1
+                            && receivedFrames[0].Channels[0].ChannelId == "CH1"
+                            && receivedFrames[0].Channels[0].Analog.Length == 16
+                            && receivedFrames[0].FirstSampleIndex == 0;
+                    }
+                    detail = "opened=" + opened + " stream=" + device.SelectedStreamTransport
+                        + " configured=" + configured + " started=" + started
+                        + " selectorAckPath=" + selectorAckPath + " dataPath=" + dataPath
+                        + " frames=" + receivedFrames.Count + " rxErrors=" + dual.ReceiveErrors;
+                    // The listener acceptance above proves the board-side
+                    // peer is present before any post-switch control reply.
+                    if (selectorAckPath != EnfProtocol.StreamTransportUdp) exact = false;
+                    if (dataPath != EnfProtocol.StreamTransportTcp) exact = false;
+                }
+            }
+            catch (Exception ex)
+            {
+                detail = ex.GetType().Name + ": " + ex.Message;
+            }
+            finally
+            {
+                if (device != null) try { device.Dispose(); } catch (Exception) { }
+                if (dual != null) try { dual.Dispose(); } catch (Exception) { }
+                if (boardPeer != null) try { boardPeer.Close(); } catch (Exception) { }
+                if (boardUdp != null) try { boardUdp.Close(); } catch (Exception) { }
+                if (listener != null) try { listener.Stop(); } catch (Exception) { }
+                if (acceptThread != null && acceptThread.IsAlive)
+                    acceptThread.Join(500);
+            }
+
+            SelfTestHost.Check(opened && activeStreamTcp && accepted && configured && started
+                && delivered && exact,
+                "R817 end-to-end host path: SET_STREAM_TRANSPORT ACK arrives over UDP, subsequent control/data records arrive over TCP and produce the same ENF frames",
+                detail);
+        }
+
+        private static bool ByteArraysEqual(byte[] a, byte[] b)
+        {
+            if (a == null || b == null || a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false;
+            return true;
         }
 
         private static void CheckUdpDispatchIsolation()
@@ -1995,6 +2365,42 @@ namespace Enf.OcsFFT.Transport
         {
             SelfTestHost.Section("Transport/ENF device (R248)");
             CheckUdpDispatchIsolation();
+            CheckStreamTransportSelection();
+            CheckDualStreamIngress();
+            CheckTcpEnfDeviceDataPath();
+            var statusBoard = new FakeEnfBoard();
+            using (var statusDevice = new EnfDevice(statusBoard, statusBoard.Source, null))
+            {
+                statusDevice.Open();
+                EnfStatusSnapshot status = statusDevice.GetStatus(true);
+                SelfTestHost.Check(status != null && status.DiagnosticsValid
+                    && status.ClockValid && status.DataTxRefusalSeen
+                    && status.DataTxRefusedTotal == 8UL
+                    && status.DataTxRefusedWindow == 3UL
+                    && status.PendingGridSamples == 1000u
+                    && !status.SendBufferSupported
+                    && statusBoard.GetStatusRequests == 1
+                    && statusBoard.GetStatusResetRequests == 1
+                    && statusBoard.GetStatusLastPayloadLength == 1,
+                    "GET_STATUS: public device query requests the timed snapshot and reset bucket on the board's command plane");
+            }
+            var oldStatusBoard = new FakeEnfBoard { RejectGetStatusResetAsOldFlash = true };
+            oldStatusBoard.GetStatusBody = EnfTestBytes.Concat(
+                EnfProtocol.TlvU32(EnfProtocol.TagStatProduced, 7u),
+                EnfProtocol.TlvU32(EnfProtocol.TagStatSent, 6u),
+                EnfProtocol.TlvU32(EnfProtocol.TagStatDropped, 1u),
+                EnfProtocol.Tlv(EnfProtocol.TagStatMbpsX10, new byte[] { 2 }));
+            using (var oldStatusDevice = new EnfDevice(oldStatusBoard, oldStatusBoard.Source, null))
+            {
+                oldStatusDevice.Open();
+                EnfStatusSnapshot oldStatus = oldStatusDevice.GetStatus(true);
+                SelfTestHost.Check(oldStatus != null && !oldStatus.DiagnosticsValid
+                    && oldStatus.Produced == 7u && oldStatus.Sent == 6u
+                    && oldStatusBoard.GetStatusRequests == 2
+                    && oldStatusBoard.GetStatusResetRequests == 0
+                    && oldStatusBoard.GetStatusLastPayloadLength == 0,
+                    "GET_STATUS: reset request falls back to an empty read on old firmware, preserving legacy counters without claiming reset");
+            }
             if (string.Equals(Environment.GetEnvironmentVariable(ScopeDataTrace.EnvironmentVariable), "1", StringComparison.Ordinal))
             {
                 var traceBoard = new FakeEnfBoard();
@@ -2409,7 +2815,7 @@ namespace Enf.OcsFFT.Transport
                 catch (Exception ex) { threw = true; thrownMessage = ex.Message; }
                 SelfTestHost.Check(threw, "a silent board makes Open throw (no hang)");
                 SelfTestHost.Check(threw
-                    && thrownMessage.Contains("0 UDP datagram(s) received since open")
+                    && thrownMessage.Contains("0 ENFS packet(s) received since open")
                     && thrownMessage.Contains("receive-pump errors: 0"),
                     "the timeout carries its wire diagnostics (nothing arrived, the pump healthy)",
                     thrownMessage);
@@ -3558,7 +3964,7 @@ namespace Enf.OcsFFT.Transport
                     SelfTestHost.Check(devCal.Calibration == null && Math.Abs(devCal.EffectiveVrefVolts - 3.3) < 1e-9,
                         "R184: ApplyCalibration(null) restores nominal 3.300 V");
 
-                    // R186: autonomous EvLogicStream (0xFC / 0x06) UDP push decode + queue drain
+                    // R186: autonomous EvLogicStream (0xFC / 0x06) stream-push decode + queue drain
                     byte[] rleBlk = new byte[17 + 8]; // 2 RLE pairs covering 64 samples @ 2 MHz
                     rleBlk[2] = 0x01; // RLE flag
                     rleBlk[7] = 64;   // sample_count = 64
@@ -3946,10 +4352,10 @@ namespace Enf.OcsFFT.Transport
 
     // ====================================================================
     // The fake board: an ITransport (the command plane) that decodes
-    // ENF-CTL frames and answers on its direct datagram source (the stream
-    // plane) — commands in on "serial", EVERYTHING back on "UDP", including
-    // control responses. Responses are pushed from threadpool threads like
-    // real UDP arrivals, so the device's wait/notify path is exercised.
+    // ENF-CTL frames and answers on its direct fake stream source — commands
+    // in on "serial", responses out on the selected stream path. The fake
+    // models transport selection while callbacks arrive as ENFS packets.
+    // Responses are pushed from threadpool threads to exercise wait/notify.
     // ====================================================================
     internal sealed class FakeEnfBoard : ITransport
     {
@@ -3958,6 +4364,16 @@ namespace Enf.OcsFFT.Transport
         private byte[] _rxBuffer = new byte[0];
         private uint _dseq;
         public bool Silent;
+        public bool AcqStreaming;
+        public byte[] GetStatusBody;
+        public bool RejectGetStatusResetAsOldFlash;
+        public int GetStatusRequests, GetStatusResetRequests;
+        public byte GetStatusLastPayloadLength;
+        public byte StreamTransport = EnfProtocol.StreamTransportUdp;
+        public bool StreamTransportSupported = true;
+        public byte LastResponseTransport = EnfProtocol.StreamTransportUdp;
+        public byte LastDataTransport = EnfProtocol.StreamTransportUdp;
+        public Action<byte[], byte> DatagramSender;
         public bool DoubleRespond;   // R62 (S1-16's cache law): re-emit every response twice — the straggler laws must survive it
         public bool CorruptEcho;
         public byte AcqStopStatus = EnfProtocol.StOk; // injected physical STOP refusal
@@ -4169,6 +4585,22 @@ namespace Enf.OcsFFT.Transport
                     Respond(cmd, seq, EnfProtocol.StOk,
                         EnfTestBytes.Concat(EnfTestBytes.U32(123456), Encoding.ASCII.GetBytes("enf-hw 0.1.0-p1f")));
                     break;
+                case EnfProtocol.CmdGetStatus:
+                    GetStatusRequests++;
+                    GetStatusLastPayloadLength = (byte)payload.Length;
+                    if (payload.Length > 1)
+                        Respond(cmd, seq, EnfProtocol.StBadLen, new byte[0]);
+                    else if (payload.Length == 1 && payload[0] != EnfProtocol.GetStatusResetInterval)
+                        Respond(cmd, seq, EnfProtocol.StParam, new byte[0]);
+                    else if (payload.Length == 1 && RejectGetStatusResetAsOldFlash)
+                        Respond(cmd, seq, EnfProtocol.StBadLen, new byte[0]);
+                    else
+                    {
+                        if (payload.Length == 1) GetStatusResetRequests++;
+                        Respond(cmd, seq, EnfProtocol.StOk,
+                            GetStatusBody ?? BuildGetStatusBody());
+                    }
+                    break;
                 case EnfProtocol.CmdGetInfo:
                     if (PwmOldFlash)
                     {
@@ -4289,7 +4721,7 @@ namespace Enf.OcsFFT.Transport
                         Respond(cmd, seq, EnfProtocol.StOrder, new byte[0]);
                     else
                     {
-                        if (!DropReplay) Source.Raise(cached);
+                        if (!DropReplay) EmitDatagram(cached, StreamTransport);
                         Respond(cmd, seq, EnfProtocol.StOk, payload);
                     }
                     break;
@@ -4299,7 +4731,11 @@ namespace Enf.OcsFFT.Transport
                     if (BeforeStartAck != null) BeforeStartAck();
                     Respond(cmd, seq, AcqStartStatus,
                         AcqStartStatus == EnfProtocol.StOk ? new byte[] { 1 } : AcqStartFaultBody);
-                    if (AcqStartStatus == EnfProtocol.StOk) lock (_gate) _dseq = 0;
+                    if (AcqStartStatus == EnfProtocol.StOk)
+                    {
+                        AcqStreaming = true;
+                        lock (_gate) _dseq = 0;
+                    }
                     break;
                 case EnfProtocol.CmdSetFftConfig:
                 {
@@ -4308,6 +4744,31 @@ namespace Enf.OcsFFT.Transport
                     ushort ck = EnfProtocol.Crc16(payload, 0, payload.Length);
                     Respond(cmd, seq, EnfProtocol.StOk,
                         EnfTestBytes.Concat(new[] { (byte)(ck & 0xFF), (byte)((ck >> 8) & 0xFF) }, payload));
+                    break;
+                }
+                case EnfProtocol.CmdSetStreamTransport:
+                {
+                    if (!StreamTransportSupported)
+                    {
+                        Respond(cmd, seq, EnfProtocol.StBadCmd, new byte[0]);
+                    }
+                    else if (payload.Length != 1)
+                    {
+                        Respond(cmd, seq, EnfProtocol.StBadLen, new byte[0]);
+                    }
+                    else if (payload[0] > EnfProtocol.StreamTransportTcp)
+                    {
+                        Respond(cmd, seq, EnfProtocol.StParam, new byte[0]);
+                    }
+                    else if (AcqStreaming)
+                    {
+                        Respond(cmd, seq, EnfProtocol.StOrder, new byte[0]);
+                    }
+                    else
+                    {
+                        Respond(cmd, seq, EnfProtocol.StOk,
+                            EnfProtocol.TlvU8(EnfProtocol.TagStreamTransport, payload[0]));
+                    }
                     break;
                 }
                 case EnfProtocol.CmdSetNet:
@@ -4341,6 +4802,7 @@ namespace Enf.OcsFFT.Transport
                         AcqStopStatus == EnfProtocol.StOk
                             ? BuildStopResponseBody()
                             : new byte[0]);
+                    if (AcqStopStatus == EnfProtocol.StOk) AcqStreaming = false;
                     if (AfterStopAck != null) AfterStopAck();
                     break;
                 case EnfProtocol.CmdSetDac:
@@ -4538,8 +5000,8 @@ namespace Enf.OcsFFT.Transport
                                 EnfTestBytes.U32(slice.Key), LogicStreamPackedMode
                                     ? FakePackedLogicBlock(slice.Value, first)
                                     : FakeLogicBlock(slice.Value, first, false));
-                            Source.Raise(EnfTestBytes.Concat(EnfProtocol.StreamHeader(0, 0, _dseq++),
-                                EnfProtocol.Chunk(EnfProtocol.ChEvent, ev)));
+                            EmitDatagram(EnfTestBytes.Concat(EnfProtocol.StreamHeader(0, 0, _dseq++),
+                                EnfProtocol.Chunk(EnfProtocol.ChEvent, ev)), StreamTransport);
                             first += (uint)(slice.Value == null ? 0 : slice.Value.Length);
                             pushSeq++;
                         }
@@ -5045,22 +5507,70 @@ namespace Enf.OcsFFT.Transport
                 EnfTestBytes.U32(5678u));
         }
 
+        private byte[] BuildGetStatusBody()
+        {
+            byte[] diag = new byte[EnfProtocol.StatusDiagnosticsV1Bytes];
+            bool hasTcpBuffer = StreamTransport == EnfProtocol.StreamTransportTcp;
+            byte flags = EnfProtocol.StatusDiagClockValid
+                | EnfProtocol.StatusDiagSessionValid
+                | EnfProtocol.StatusDiagRefusalSeen
+                | EnfProtocol.StatusDiagAdcStageValid;
+            if (hasTcpBuffer)
+                flags |= EnfProtocol.StatusDiagSendBufferSupported
+                    | EnfProtocol.StatusDiagSendBufferCurrentValid
+                    | EnfProtocol.StatusDiagSendBufferRunHighWaterValid
+                    | EnfProtocol.StatusDiagSendBufferWindowHighWaterValid;
+            diag[0] = EnfProtocol.StatusDiagnosticsVersion;
+            diag[1] = flags;
+            diag[2] = StreamTransport;
+            Buffer.BlockCopy(EnfTestBytes.U64(5000000UL), 0, diag, 4, 8);
+            Buffer.BlockCopy(EnfTestBytes.U64(1000000UL), 0, diag, 12, 8);
+            Buffer.BlockCopy(EnfTestBytes.U64(8UL), 0, diag, 20, 8);
+            Buffer.BlockCopy(EnfTestBytes.U64(3UL), 0, diag, 28, 8);
+            Buffer.BlockCopy(EnfTestBytes.U64(4990000UL), 0, diag, 36, 8);
+            Buffer.BlockCopy(EnfTestBytes.U32(1000u), 0, diag, 44, 4);
+            Buffer.BlockCopy(EnfTestBytes.U32(2048u), 0, diag, 48, 4);
+            Buffer.BlockCopy(EnfTestBytes.U32(1024u), 0, diag, 52, 4);
+            Buffer.BlockCopy(EnfTestBytes.U32(hasTcpBuffer ? 8192u : 0u), 0, diag, 56, 4);
+            Buffer.BlockCopy(EnfTestBytes.U32(hasTcpBuffer ? 512u : 0u), 0, diag, 60, 4);
+            Buffer.BlockCopy(EnfTestBytes.U32(hasTcpBuffer ? 7680u : 0u), 0, diag, 64, 4);
+            Buffer.BlockCopy(EnfTestBytes.U32(hasTcpBuffer ? 4096u : 0u), 0, diag, 68, 4);
+            return EnfTestBytes.Concat(
+                EnfProtocol.TlvU32(EnfProtocol.TagStatProduced, 150000u),
+                EnfProtocol.TlvU32(EnfProtocol.TagStatSent, 149900u),
+                EnfProtocol.TlvU32(EnfProtocol.TagStatDropped, 100u),
+                EnfProtocol.Tlv(EnfProtocol.TagStatMbpsX10, new byte[] { 75 }),
+                EnfProtocol.Tlv(EnfProtocol.TagStatusDiagnostics, diag));
+        }
+
+        private void EmitDatagram(byte[] dgram, byte transport)
+        {
+            Action<byte[], byte> sender = DatagramSender;
+            if (sender != null) sender(dgram, transport);
+            else Source.Raise(dgram);
+        }
+
         private void Respond(byte cmd, byte seq, byte status, byte[] body)
         {
             if ((cmd == EnfProtocol.CmdLogicArm && LogicArmDropAck)
                 || (cmd == EnfProtocol.CmdLogicStreamArm && LogicStreamArmDropAck))
                 return;
             byte respCmd = (byte)(cmd | 0x80);   // the response mirrors cmd | 0x80
-            Source.Raise(EnfTestBytes.Concat(EnfProtocol.StreamHeader(0, 0, _dseq++),
-                EnfProtocol.CtlResponseChunk(respCmd, seq, status, body)));
+            byte responseTransport = StreamTransport;
+            LastResponseTransport = responseTransport;
+            EmitDatagram(EnfTestBytes.Concat(EnfProtocol.StreamHeader(0, 0, _dseq++),
+                EnfProtocol.CtlResponseChunk(respCmd, seq, status, body)), responseTransport);
+            if (cmd == EnfProtocol.CmdSetStreamTransport && status == EnfProtocol.StOk
+                && body != null && body.Length >= 3 && body[0] == EnfProtocol.TagStreamTransport)
+                StreamTransport = body[2];
             // R62 (S1-16's cache law): a board whose response cache re-emits
             // the stored answer for a repeated (CMD,SEQ). A distinct dseq
             // rides the twin (the sequence ledger would eat a true
             // datagram duplicate whole — GPT-F01).
             if (DoubleRespond)
             {
-                Source.Raise(EnfTestBytes.Concat(EnfProtocol.StreamHeader(0, 0, _dseq++),
-                    EnfProtocol.CtlResponseChunk(respCmd, seq, status, body)));
+                EmitDatagram(EnfTestBytes.Concat(EnfProtocol.StreamHeader(0, 0, _dseq++),
+                    EnfProtocol.CtlResponseChunk(respCmd, seq, status, body)), StreamTransport);
             }
         }
 
@@ -5072,8 +5582,14 @@ namespace Enf.OcsFFT.Transport
             lock (_gate) _replayPackets[EnfProtocol.ReadU32(dgram, 8)] = (byte[])dgram.Clone();
         }
 
-        /// <summary>Test-side: push a data datagram "from the board".</summary>
-        public void PushData(byte[] dgram) { RetainForReplay(dgram); Source.Raise(dgram); }
+        /// <summary>Test-side: push a data datagram "from the board" on the
+        /// fake's currently-selected stream path.</summary>
+        public void PushData(byte[] dgram)
+        {
+            RetainForReplay(dgram);
+            LastDataTransport = StreamTransport;
+            EmitDatagram(dgram, LastDataTransport);
+        }
 
         /// <summary>Test-side: push a STATS datagram "from the board" with
         /// an explicit dseq — STATS rides the SESSION's dseq series (the
@@ -5085,7 +5601,8 @@ namespace Enf.OcsFFT.Transport
                 EnfProtocol.Chunk(EnfProtocol.ChStats,
                     EnfTestBytes.Concat(EnfTestBytes.U32(440000), EnfTestBytes.U32(439000), EnfTestBytes.U32(1000), EnfTestBytes.U32(5))));
             RetainForReplay(dgram);
-            Source.Raise(dgram);
+            LastDataTransport = StreamTransport;
+            EmitDatagram(dgram, LastDataTransport);
         }
 
         /// <summary>Test-side: push the FIRMWARE's END_OF_SESSION (GPT-F03:
@@ -5097,7 +5614,8 @@ namespace Enf.OcsFFT.Transport
                 EnfProtocol.Chunk(EnfProtocol.ChEndOfSession,
                     EnfTestBytes.Concat(EnfTestBytes.U32(produced), EnfTestBytes.U32(sent))));
             RetainForReplay(dgram);
-            Source.Raise(dgram);
+            LastDataTransport = StreamTransport;
+            EmitDatagram(dgram, LastDataTransport);
         }
 
         public int CommandCount(byte cmd)

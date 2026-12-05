@@ -310,6 +310,70 @@ static uint16_t wr32b(uint8_t *p, uint32_t v)
     return 4;
 }
 
+static void wr64b(uint8_t *p, uint64_t v)
+{
+    (void)wr32b(p, (uint32_t)v);
+    (void)wr32b(p + 4, (uint32_t)(v >> 32));
+}
+
+static void status_diagnostics_body(ENF_Device *dev, uint8_t *out,
+                                    uint64_t sample_us, uint8_t reset_window)
+{
+    uint8_t flags = 0u;
+    uint32_t pending32, capacity = 0u, free_bytes = 0u;
+    uint32_t tx_run_high_water = 0u, tx_window_high_water = 0u;
+    uint64_t pending = dev->produced > dev->pack_pos
+                     ? dev->produced - dev->pack_pos : 0u;
+    uint16_t o = 0u;
+
+    if (dev->port != NULL && dev->port->now_us != NULL)
+        flags |= ENF_STATUS_DIAG_CLOCK_VALID;
+    if (dev->sid != 0u)
+        flags |= ENF_STATUS_DIAG_SESSION_VALID;
+    if (dev->port != NULL
+        && (dev->port->engine_status != NULL || dev->port->engine_status64 != NULL)) {
+        flags |= ENF_STATUS_DIAG_ADC_STAGE_VALID;
+        if (pending > dev->adc_stage_window_high_water)
+            dev->adc_stage_window_high_water = pending > UINT32_MAX
+                ? UINT32_MAX : (uint32_t)pending;
+    }
+    pending32 = pending > UINT32_MAX ? UINT32_MAX : (uint32_t)pending;
+    if (dev->port != NULL && dev->port->stream_tx_diagnostics != NULL) {
+        flags |= (uint8_t)(dev->port->stream_tx_diagnostics(dev->port->ctx,
+            &capacity, &free_bytes, &tx_run_high_water, &tx_window_high_water,
+            reset_window) & (ENF_STATUS_DIAG_TXBUF_SUPPORTED
+                | ENF_STATUS_DIAG_TXBUF_CURRENT_VALID
+                | ENF_STATUS_DIAG_TXBUF_RUN_HWM_VALID
+                | ENF_STATUS_DIAG_TXBUF_WINDOW_HWM_VALID));
+    }
+    if (dev->tx_refused_count != 0u)
+        flags |= ENF_STATUS_DIAG_TX_REFUSAL_SEEN;
+
+    out[o++] = ENF_STATUS_DIAG_VERSION;
+    out[o++] = flags;
+    out[o++] = dev->stream_transport;
+    out[o++] = 0u;
+    wr64b(out + o, sample_us); o = (uint16_t)(o + 8u);
+    wr64b(out + o, dev->status_window_start_us); o = (uint16_t)(o + 8u);
+    wr64b(out + o, dev->tx_refused_count); o = (uint16_t)(o + 8u);
+    wr64b(out + o, dev->tx_refused_window_count); o = (uint16_t)(o + 8u);
+    wr64b(out + o, dev->tx_refused_last_us); o = (uint16_t)(o + 8u);
+    (void)wr32b(out + o, pending32); o = (uint16_t)(o + 4u);
+    (void)wr32b(out + o, dev->adc_stage_high_water); o = (uint16_t)(o + 4u);
+    (void)wr32b(out + o, dev->adc_stage_window_high_water); o = (uint16_t)(o + 4u);
+    (void)wr32b(out + o, capacity); o = (uint16_t)(o + 4u);
+    (void)wr32b(out + o, free_bytes); o = (uint16_t)(o + 4u);
+    (void)wr32b(out + o, tx_run_high_water); o = (uint16_t)(o + 4u);
+    (void)wr32b(out + o, tx_window_high_water); o = (uint16_t)(o + 4u);
+
+    if (reset_window != 0u) {
+        dev->tx_refused_window_count = 0u;
+        dev->status_window_start_us = sample_us;
+        dev->adc_stage_window_high_water =
+            (flags & ENF_STATUS_DIAG_ADC_STAGE_VALID) != 0u ? pending32 : 0u;
+    }
+}
+
 static uint16_t stats_body(ENF_Device *dev, uint8_t *out)
 {
     uint16_t o = 0;
@@ -483,11 +547,17 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
     }
 
     case ENF_CMD_GET_STATUS: {
-        uint8_t v[4];
+        uint8_t v[4], diagnostics[ENF_STATUS_DIAG_BYTES];
+        uint8_t reset_window = 0u;
+        uint64_t sample_us = 0u;
         uint32_t mbps_x10 = dev->gp_bytes / 12500u;   /* window bytes ×10/125000 */
-        if (len != 0) {
-            return ENF_ST_BAD_LEN;
+        if (len > 1u) return ENF_ST_BAD_LEN;
+        if (len == 1u) {
+            if (payload[0] != 1u) return ENF_ST_PARAM;
+            reset_window = 1u;       /* snapshot the old interval, then rebase */
         }
+        if (dev->port != NULL && dev->port->now_us != NULL)
+            sample_us = dev->port->now_us(dev->port->ctx);
         if (mbps_x10 > 255u) {
             mbps_x10 = 255u;
         }
@@ -499,6 +569,10 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o, ENF_TAG_STAT_DROPPED, v, 4));
         v[0] = (uint8_t)mbps_x10;
         o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o, ENF_TAG_STAT_MBPS, v, 1));
+        status_diagnostics_body(dev, diagnostics, sample_us, reset_window);
+        o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o,
+                                   ENF_TAG_STAT_DIAGNOSTICS,
+                                   diagnostics, (uint8_t)sizeof(diagnostics)));
         break;
     }
 
@@ -750,11 +824,18 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
                                              * 2^32 - 2046 with sent = 0. */
         dev->dma_overruns = 0;
         dev->overflow_evented = 0;
+        dev->tx_refused_count = 0u;
+        dev->tx_refused_window_count = 0u;
+        dev->tx_refused_last_us = 0u;
         dev->t0_us = dev->port->now_us(dev->port->ctx);
+        dev->status_window_start_us = dev->t0_us;
         dev->last_stats_us = dev->t0_us;
         dev->adc_poll_last_us = dev->t0_us;
         dev->adc_poll_gap_max_us = 0u;
         dev->adc_stage_high_water = 0u;
+        dev->adc_stage_window_high_water = 0u;
+        if (dev->port->stream_tx_session_start != NULL)
+            dev->port->stream_tx_session_start(dev->port->ctx);
         /* A-FW-04 (R661): the paced cursor is SESSION-SCOPED, like every
          * other counter above. STOP freezes it where it stood (nothing
          * here runs while streaming is 0); START re-bases it on this
@@ -822,7 +903,7 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         o = (uint16_t)(o + wr32b(b + o, dev->adc_poll_gap_max_us));
         /* HWD1 is an additive, versioned snapshot returned on the reliable
          * STOP command plane. This is what makes diagnostics available to
-         * ordinary Stop(), which deliberately does not wait for EOS UDP. */
+         * ordinary Stop(), which deliberately does not wait for stream-plane EOS. */
         if (dev->port != NULL && dev->port->engine_hardware_diagnostics != NULL) {
             uint32_t adc_ovr[3] = { 0u, 0u, 0u };
             uint32_t adc_dma_error[3] = { 0u, 0u, 0u };
@@ -923,6 +1004,33 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         break;
     }
 
+    case ENF_CMD_SET_STREAM_TRANSPORT: {
+        uint8_t mode;
+        uint8_t value[1];
+        if (dev->streaming || dev->logic_armed != 0u) {
+            return ENF_ST_ORDER;
+        }
+        if (len != 1u) {
+            return ENF_ST_BAD_LEN;
+        }
+        mode = payload[0];
+        if (mode != ENF_STREAM_TRANSPORT_UDP
+            && mode != ENF_STREAM_TRANSPORT_TCP) {
+            return ENF_ST_PARAM;
+        }
+        if (mode == ENF_STREAM_TRANSPORT_TCP
+            && (dev->port->stream_transport_supported == NULL
+                || dev->port->set_stream_transport == NULL
+                || dev->port->stream_transport_supported(dev->port->ctx, mode) == 0)) {
+            return ENF_ST_PARAM;
+        }
+        value[0] = mode;
+        o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o,
+                                  ENF_TAG_STREAM_TRANSPORT, value, 1u));
+        dev->pending_stream_transport = mode;
+        dev->stream_transport_pending = 1u;
+        break;
+    }
 
     case ENF_CMD_SET_FFT_CONFIG: {
         uint8_t apply_st;
@@ -1112,7 +1220,7 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
     case ENF_CMD_LOGIC_MAXPERF: {
         /* R174.12: hardware Max-Performance quiesce ([enable u8]).
          * When enabled, halts every real bus/DMA/SDRAM competitor on the board:
-         *   1) ADC acquisition stream (DMA1 + D2 AHB1 + UDP framing),
+         *   1) ADC acquisition stream (DMA1 + D2 AHB1 + ENFS framing),
          *   2) DAC / AWG channels + boot 20 kHz TestTones (DMA1_Stream2..3),
          *   3) PWM Pattern DMA2 transfers (DMA2_Stream0..3 + FMC SDRAM).
          * Pure static hardware PWM timers (0 DMA, 0 SDRAM, 0 CPU) are left
@@ -1768,17 +1876,46 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
 
 /* ---- dispatch: cache + emit + post-response ordering -------------------- */
 
+static void commit_stream_transport(ENF_Device *dev, uint8_t cmd, uint8_t seq,
+                                    const uint8_t *payload, uint16_t len, int tx_rc)
+{
+    /* The generic response cache keys by (CMD,SEQ). During a pending path
+     * change, additionally require the one-byte selector payload to match
+     * before allowing a cache replay to commit the mode. */
+    if (cmd != ENF_CMD_SET_STREAM_TRANSPORT
+        || dev->cache_cmd != cmd || dev->cache_seq != seq
+        || dev->stream_transport_pending == 0u || tx_rc != 0
+        || payload == NULL || len != 1u
+        || payload[0] != dev->pending_stream_transport) {
+        return;
+    }
+    if (dev->port != NULL && dev->port->set_stream_transport != NULL) {
+        dev->port->set_stream_transport(dev->port->ctx,
+                                        dev->pending_stream_transport);
+    }
+    dev->stream_transport = dev->pending_stream_transport;
+    dev->stream_transport_pending = 0u;
+}
+
 void ENF_CtlDispatch(ENF_Device *dev, uint8_t cmd, uint8_t seq,
                      const uint8_t *payload, uint16_t len)
 {
     uint8_t status;
+    int tx_rc;
 
     if (dev->cache_valid && dev->cache_cmd == cmd && dev->cache_seq == seq) {
-        /* same (CMD,SEQ): re-send the cached answer, NEVER re-execute */
-        (void)ENF_EmitCtlResponse(dev, dev->cache_buf, dev->cache_len);
+        /* same (CMD,SEQ): re-send the cached answer, NEVER re-execute.
+         * A switch whose first ACK send failed commits only if this retry
+         * reaches the current (old) path successfully. Once committed, a
+         * later retry is returned on the new path and remains idempotent. */
+        tx_rc = ENF_EmitCtlResponse(dev, dev->cache_buf, dev->cache_len);
+        commit_stream_transport(dev, cmd, seq, payload, len, tx_rc);
         return;
     }
 
+    /* A different command supersedes a selector whose ACK could not be
+     * accepted. Only the exact cached duplicate is allowed to commit it. */
+    dev->stream_transport_pending = 0u;
     status = enf_execute(dev, cmd, seq, payload, len);
 
     if ((uint32_t)3 + dev->resp_body_len > ENF_CACHE_BUF) {
@@ -1793,10 +1930,12 @@ void ENF_CtlDispatch(ENF_Device *dev, uint8_t cmd, uint8_t seq,
     dev->cache_cmd = cmd;
     dev->cache_seq = seq;
 
-    (void)ENF_EmitCtlResponse(dev, dev->cache_buf, dev->cache_len);
+    tx_rc = ENF_EmitCtlResponse(dev, dev->cache_buf, dev->cache_len);
+    commit_stream_transport(dev, cmd, seq, payload, len, tx_rc);
 
     /* A SET_LOGIC inline MAXPERF transition can also end an ADC session.
-     * Submit EOS after its response; UDP delivery order is not guaranteed. */
+     * Submit EOS after its response to preserve emission order; UDP may
+     * reorder them in flight, while TCP preserves the accepted byte order. */
     if ((cmd == ENF_CMD_STOP || cmd == ENF_CMD_LOGIC_MAXPERF ||
          cmd == ENF_CMD_SET_LOGIC) && dev->eos_pending) {
         if (ENF_EmitEndOfSession(dev) == 0) dev->eos_pending = 0;

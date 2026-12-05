@@ -1,8 +1,8 @@
-﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.RfVnaWindow"
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.RfVnaWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls"
-        Title="VNA — measure S-parameters with the DAC/ADC board"
+        Title="RF VNA Bench — S-parameter measurement &amp; calibration"
         Width="1040" Height="980"
         WindowStartupLocation="CenterOwner"
         Style="{DynamicResource WindowStyle}">

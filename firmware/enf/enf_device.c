@@ -266,6 +266,9 @@ void ENF_Poll(ENF_Device *dev)
                 if (hw > dev->adc_stage_high_water) {
                     dev->adc_stage_high_water = hw;
                 }
+                if (hw > dev->adc_stage_window_high_water) {
+                    dev->adc_stage_window_high_water = hw;
+                }
             }
             {
                 uint16_t k = (dev->cfg.transfer != ENF_TM_RAW) ? dev->cfg.k : 1;
@@ -378,14 +381,14 @@ void ENF_Poll(ENF_Device *dev)
         }
     }
 
-    /* STOP ACK may have succeeded while the EOS UDP send met transient
+    /* STOP ACK may have succeeded while the EOS stream send met transient
      * backpressure. Retry the exact terminal marker with the old SID and
      * dseq; never start a new acquisition before it is accepted by TX. */
     if (dev->eos_pending && !dev->streaming) {
         if (ENF_EmitEndOfSession(dev) == 0) dev->eos_pending = 0u;
     }
 
-    /* 3. R186: autonomous Double-Buffer -> SDRAM RLE Logic Analyzer UDP push */
+    /* 3. R186: autonomous Double-Buffer -> SDRAM RLE Logic Analyzer stream push */
     if (dev->logic_armed && dev->logic_push_mode) {
         ENF_LogicStreamPoll(dev, 0u);
     }

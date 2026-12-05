@@ -258,6 +258,11 @@ namespace Enf.OcsFFT.Core.ProfilerInstrumented
             return amps;
         }
 
+        internal static PowerBand[] SnapshotBandsForStream(IList<PowerBand> bands)
+        {
+            return SnapshotBands(bands, CancellationToken.None).ToArray();
+        }
+
         private static List<PowerBand> SnapshotBands(IList<PowerBand> bands, CancellationToken cancellationToken)
         {
             if (bands == null || bands.Count == 0)
@@ -554,7 +559,7 @@ namespace Enf.OcsFFT.Core.ProfilerInstrumented
             return Prepare(samples, maxBuckets, CancellationToken.None);
         }
 
-        /// <summary>Match the current SimpleLineChart static-mode values:
+        /// <summary>Prepare values for NativeFftChart's uniform or envelope mode:
         /// one point per sample for stride one, otherwise min then max for
         /// every bucket. It retains spikes but does not locate extrema within
         /// a bucket. Cancellation is cooperative; no partial array is returned.

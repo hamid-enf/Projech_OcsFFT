@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Services / BoardSession.cs
 // ---------------------------------------------------------------------------
 // R152 (his verdict: «چرا باید به روشن بودن اسکوپ ربط داشته باشه؟!»):
@@ -12,8 +12,9 @@
 // outputs' control path. Backwards: outputs are their own instrument.
 //
 // The physics has not changed: the command plane is ONE serial port
-// and ONE UDP listener — two devices cannot exist. What changes is
-// the OWNER. BoardSession holds the single EnfDevice for the app's
+// and the data plane is ONE ENF stream session (with UDP and TCP
+// receive paths prepared together) — two devices cannot exist. What
+// changes is the OWNER. BoardSession holds the single EnfDevice for the app's
 // whole life:
 //
 //   * EnsureOpen(link) — open (or reopen) the session from the usual
@@ -379,7 +380,8 @@ namespace Enf.OcsFFT.App.Services
         /// <summary>Open the app session if needed and return the
         /// device. Throws the link's own error when the board cannot
         /// be reached (the scope's firewall offer keys off it).
-        /// Blocking: serial handshake + UDP bind + PING/GET_INFO.</summary>
+        /// Blocking: start UDP/TCP ingress, serial handshake, PING/GET_INFO,
+        /// then apply the selected stream path.</summary>
         public static Enf.OcsFFT.Transport.EnfDevice EnsureOpen(EnfBoardSettings link)
         {
             if (link == null) throw new ArgumentNullException("link");
@@ -440,10 +442,10 @@ namespace Enf.OcsFFT.App.Services
                 }
 
                 Enf.OcsFFT.Transport.EnfDevice fresh =
-                    Enf.OcsFFT.Transport.EnfDevice.CreateSerialUdp(
+                    Enf.OcsFFT.Transport.EnfDevice.CreateSerialSwitchable(
                         link.Port, link.BaudRate, link.UdpListenPort,
                         link.VrefVolts, link.DestIp, link.DestPort,
-                        link.SourceIp);   // R86 (S17d-01): the stream pin
+                        link.SourceIp, link.DataTransport);   // board address + selected data path
                 fresh.Error += ForwardError;
                 try
                 {
@@ -538,6 +540,7 @@ namespace Enf.OcsFFT.App.Services
             return (link.Port ?? "") + "|"
                 + link.BaudRate.ToString(CultureInfo.InvariantCulture) + "|"
                 + link.UdpListenPort.ToString(CultureInfo.InvariantCulture) + "|"
+                + ((int)link.DataTransport).ToString(CultureInfo.InvariantCulture) + "|"
                 + link.VrefVolts.ToString("R", CultureInfo.InvariantCulture) + "|"
                 + (link.DestIp ?? "") + "|"
                 + link.DestPort.ToString(CultureInfo.InvariantCulture) + "|"

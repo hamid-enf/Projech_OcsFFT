@@ -6,7 +6,7 @@ namespace System.Windows
     public class RoutedEventArgs : EventArgs { }
     public class SizeChangedEventArgs : RoutedEventArgs { }
     public delegate void RoutedEventHandler(object sender, RoutedEventArgs e);
-    public class Window { public event EventHandler Closed; }
+    public class Window { public event EventHandler Closed; public static Window GetWindow(object source) { return new Window(); } }
     public struct Point { public Point(double x, double y) { } }
 }
 namespace System.Windows.Media
@@ -16,6 +16,7 @@ namespace System.Windows.Media
 }
 namespace System.Windows.Controls
 {
+    public class UserControl { public event System.Windows.RoutedEventHandler Loaded; }
     public class TextChangedEventArgs : System.Windows.RoutedEventArgs { }
     public delegate void TextChangedEventHandler(object sender, TextChangedEventArgs e);
     public class TextBox { public string Text; }
@@ -47,12 +48,13 @@ namespace Microsoft.Win32
     public class OpenFileDialog
     {
         public string Title, Filter, FileName;
+        public bool? ShowDialog() { return false; }
         public bool? ShowDialog(object owner) { return false; }
     }
 }
 namespace Enf.OcsFFT.App.Views
 {
-    public partial class PowerAnalyzerWindow
+    public partial class AcPowerAnalyzerView
     {
         private readonly System.Windows.Controls.TextBox ShuntBox = new System.Windows.Controls.TextBox(),
             ThdLimitBox = new System.Windows.Controls.TextBox(), SwitchOnFirstBox = new System.Windows.Controls.TextBox(),

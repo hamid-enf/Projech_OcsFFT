@@ -1,4 +1,4 @@
-﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.MainWindow"
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:Enf.OcsFFT.App"
@@ -102,6 +102,7 @@
                 <MenuItem Header="FRA / _Bode — gain · phase…" Click="OnFraBode" />
                 <MenuItem Header="_DSP Lab — RC/RL/RLC HIL · filter design · Vivado verify…" Click="OnDspLab" />
                 <MenuItem Header="_RF Lab — Smith · Matching · S-Params · Link · Array · MUSIC/Radar/DPD…" Click="OnRfLab" />
+                <MenuItem Header="RF _VNA Bench — board S11/S21 · calibration · Touchstone…" Click="OnRfVna" />
                 <MenuItem Header="Parts _Vault — electronics inventory · resistor bands · BOM…" Click="OnPartsVault" />
                 <MenuItem Header="_Correlation — cross-corr · coherence · cepstrum…" Click="OnCorrelation" />
                 <MenuItem Header="_Modulation — EVM · MER · BER · CCDF…" Click="OnModulation" />
@@ -118,10 +119,7 @@
                 <MenuItem Header="_Script Lab — C# automation…" Click="OnScriptLab" />
                 <MenuItem Header="Serial _Dashboard — name=value frames…" Click="OnDashboard" />
                 <MenuItem Header="Test _Sequences — YAML ATE · HTML report…" Click="OnTestSequences" />
-                <MenuItem Header="IoT _Power Profiler — states · battery · A/B…" Click="OnPowerProfiler" />
-                <MenuItem Header="AC _Power Analyzer — P/Q/S/PF · harmonics · limits…" Click="OnAcPower" />
-                <MenuItem Header="3-_Phase &amp; Efficiency — sequence · unbalance · dq · eta…" Click="OnPolyPhase" />
-                <MenuItem Header="Motor _Analyzer — RPM · orders · probe…" Click="OnMotor" />
+                <MenuItem Header="_Aetherion — Power &amp; Motion Laboratory · Scope · profile · AC · 3-phase · motor…" Click="OnAetherion" />
                 <MenuItem Header="CAN _Analyzer — DBC · decode · log…" Click="OnCan" />
                 <MenuItem Header="Lab _Player — course mode · graded labs…" Click="OnLabPlayer" />
                 <Separator />

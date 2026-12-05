@@ -151,6 +151,7 @@ AppendLiveRows: فقط channelIdx 0 و 1
 ### 4.3 aggregateها (non-packed)
 - `window_bytes`: RAW 1/2, MINMAX/SUM 4, AVG/RMS/SKIP 2 — FW `enf_window_shape_ex` و Host `wbytes` یکسان.
 - Chunk header 3B، datagram header 28B (12+8 timestamp+8 sampleIndex) — هر دو سمت همیشه `0x0001|0x0020` می‌فرستند.
+- این بودجه byteهای ENFS datagram را می‌شمارد؛ IP/UDP/Ethernet و framing رکورد TCP خارج از بودجه‌اند.
 
 ---
 
@@ -169,36 +170,89 @@ AppendLiveRows: فقط channelIdx 0 و 1
 
 ---
 
-## 6. ناسازگاری برآورد پهنای‌باند (خودِ host ↔ firmware)
+## 6. بودجهٔ پهنای‌باند (هم‌اکنون، firmware ↔ host)
 
-**قبل:**
-- FW `ENF_StreamPackedAggregateBps`: `usable = MTU(1472)-28-7*nch` و `total = dgrams*(28+7*nch)+payload`
-- Host `EnfProtocol.StreamAggregateBytesPerSecond` (packed): `usable = 1472-20-7*nch`, `total = dgrams*(20+7*nch)+payload` → 8 B هر دیتاگرام کم می‌گفت
-- Host non-packed: `perChanBudget = (1460-12)/nch` (=MTU-12-... ) و `total = dgrams*(20+3*nch)+payload` — دوباره 28 باید می‌بود
+نسخهٔ قدیمی این بخش header داده را ۲۰ بایت می‌شمرد و برای RAW از یک ظرفیت per-channel ناهماهنگ با emitter استفاده می‌کرد. آن فرمول را نباید به‌عنوان قرارداد فعلی خواند. هر DATA datagram واقعاً ۲۸ بایت header دارد: ۱۲ بایت پایه + timestamp هشت‌بایتی + sample-index هشت‌بایتی؛ به‌ازای هر کانال نیز ۳ بایت chunk header اضافه می‌شود. هر دو flag مربوط به timestamp/index روی wire حاضرند. سقف admission برابر `ENF_LINK_BUDGET_BPS = 10,000,000 B/s` است و فقط byteهای ENFS datagram را می‌شمارد، نه IP/UDP/Ethernet یا framing رکورد TCP.
 
-**بعد (این commit):**
-```cs
-long usable = EnfMtuPayload -28 -7*nch; // packed
-ulong totalP = dgrams*(28+7*nch)+payload;
+برای RAW و transferهای aggregate، firmware `ENF_StreamGridPerDatagramEx` و host `EnfStreamLimits.StreamAggregateBytesPerSecond` از این geometry پیروی می‌کنند:
 
-long usableRaw = EnfMtuPayload -28 -3*nch; // non-packed (mirror FW ENF_StreamGridPerDatagramEx)
-ulong total = dgrams*(28+3*nch)+payload;
+```text
+usable      = 1472 - 28 - 3*C
+per_channel = floor(usable / C)
+if window_bytes >= 2: per_channel &= ~1       // فقط sample/window کامل
+windows_per_datagram = floor(per_channel / window_bytes)
+grid_per_datagram    = windows_per_datagram * window_grid
+D = ceil(grid / grid_per_datagram)
+payload = floor(grid / window_grid) * window_bytes * C
+wire_bytes = D * (28 + 3*C) + payload
 ```
-برآورد host حالا byte-for-byte با packer Firmware می‌خواند. اثر: سقف 6.2M/2.4M کمی محافظه‌کارتر (8B دیتاگرام → ~چند صد KB/s در 3×3M)، اما صادق.
+
+در این‌جا RAW دارای `window_bytes=1` برای 8-bit یا `2` برای I16 و `window_grid=1` است؛ MINMAX و SUM چهار بایت بر window می‌گیرند و AVG/RMS/SKIP دو بایت. ظرفیت، alignment، تعداد datagram و overhead host/fw یکسان‌اند.
+
+Packed RAW (10/12/14-bit) از مسیر جداگانهٔ `ENF_StreamPackedAggregateBps` استفاده می‌کند. هر channel chunk بودجهٔ ۷ بایتی metadata/header دارد و ظرفیت هر datagram بر مبنای فرارِ lossless به 16-bit رزرو می‌شود:
+
+```text
+per_ch_16 = floor((1472 - 28) / C)
+max_count = floor((per_ch_16 - 7) / 2)
+D = ceil(rate / max_count)
+wire_bytes = D*(28 + 7*C) + C*sum_j ceil(count_j*bits/8)
+```
+
+`j` هر chunk مستقل است؛ padding آخر هر channel chunk جداگانه به بایت گرد می‌شود. Emitter، budget firmware و host mirror همین `max_count` و همین padding را به‌کار می‌برند. نمونهٔ emitter دوکانالهٔ 12-bit/714 grid samples برابر دو datagram × 1,114 B = 2,228 B بود.
+
+اعداد boundary دوباره برای RAW دوکانالهٔ 8-bit تأیید شدند: 4,884,502 Hz دقیقاً `10,000,000 B/s` و یک هرتز بالاتر `10,000,002 B/s`؛ 4.9 MS/s برابر `10,031,744 B/s` است و باید رد شود. مثال‌های دیگر: packed 2ch/12-bit/3.2 MS/s برابر `9,985,452 B/s`، packed 3ch/12-bit/2 MS/s برابر `9,426,168 B/s`. این‌ها نتیجهٔ مدل ENFS-byte هستند، نه تضمین توان عملی لینک یا throughput firmware؛ coalescing، refusal و لایه‌های پایین‌تر باید جداگانه سنجیده شوند.
 
 ---
 
-## 7. فایل‌های تغییریافته
+## 7. GET_STATUS — telemetry زمان‌مندِ backpressure
 
-- `OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs` — CH3 live path کامل + رندر خط 7
-- `OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.LiveSync.cs` — `LiveChannelCount`, triple reset
-- `OcsFFT_Solution/src/OcsFFT.App/Views/SpectrogramWindow.xaml` — Row3/Pane3/Chart3
-- `OcsFFT_Solution/src/OcsFFT.App/Views/SpectrogramWindow.xaml.cs` — triple streamer/buffer/row/tick/rebuild/append/markers
-- `OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs` — header 28 fix
+فرمان `GET_STATUS` همان `0x03` می‌ماند و چهار TLV legacy (`0x30..0x33`: produced/sent/dropped و Mbps×10) را بدون تغییر و در ابتدای پاسخ نگه می‌دارد. یک TLV افزایشیِ command-scoped، tag `0x34`، payload نسخهٔ 1 با طول 72 بایت است؛ host قدیمی می‌تواند آن را نادیده بگیرد.
 
-Graph: `4186 / 158 / 171`
+| offset در value | اندازه | مقدار |
+|---:|---:|---|
+| 0 | u8 | version = 1 |
+| 1 | u8 | flags اعتبار clock/session/refusal و منبع/اعتبار send-buffer و ADC stage |
+| 2 | u8 | transport جاری: UDP=0 / TCP=1 |
+| 3 | u8 | reserved=0 |
+| 4 | u64 | زمان snapshot از monotonic `now_us` برد، µs |
+| 12 | u64 | ابتدای bucket زمانی، µs |
+| 20 | u64 | تعداد کل DATA-send refusal در Run |
+| 28 | u64 | DATA-send refusalهای همین bucket |
+| 36 | u64 | زمان آخرین DATA refusal، µs |
+| 44 | u32 | backlog فعلی، grid sampleهای تولیدشده و هنوز عبور نکرده از pack cursor |
+| 48 | u32 | ADC stage pending high-water کل Run |
+| 52 | u32 | ADC stage pending high-water از ابتدای bucket |
+| 56 | u32 | ظرفیت `TCP_SND_BUF` برحسب بایت |
+| 60 | u32 | فضای آزاد فعلیِ `tcp_sndbuf(pcb)`، بایت |
+| 64 | u32 | بیشترین استفادهٔ send-buffer در Run |
+| 68 | u32 | بیشترین استفاده از ابتدای bucket |
 
-## 8. تأیید دستی
+درخواست خالی فقط snapshot می‌گیرد و state را پاک نمی‌کند. درخواست یک‌بایتی `[1]` پاسخ همان bucket را می‌سازد و سپس interval refusal، ADC-stage window high-water و TCP send-buffer window high-water را برای bucket بعدی reset می‌کند؛ مقدار session-total / session-high-water باقی می‌ماند. Stage-window با backlog فعلی rebase می‌شود. هر selector دیگر `PARAM` و payload بلندتر `BAD_LEN` است. `GET_STATUS` ازاین‌رو یک snapshot سری‌زمانیِ pull-based می‌دهد؛ cadence را caller تعیین می‌کند و timestamp برد مبناست، نه ساعت host.
+
+`DATA_TX_REFUSED` فقط تلاش datagram داده‌ای را می‌شمارد که adapter رد کرده است؛ count نسبت نمونه‌های ازدست‌رفته نیست. هر refusal دارای timestamp آخرین رویداد است و همان رخداد در profile site 32 نیز می‌ماند. برای TCP، STM32 `tcp_sndbuf` را پیش و پس از queue شدن هر stream record و هنگام status snapshot نمونه می‌گیرد؛ high-waterها از همین نمونه‌ها هستند. free/capacity فقط وقتی validity flag می‌گوید معتبرند معنا دارند؛ UDP یا port بی‌send-buffer مقدار صفر را به‌عنوان «buffer خالی» جا نمی‌زند. کنترل، stats و DATA همگی همان lwIP send queue را مصرف می‌کنند.
+
+Host `EnfDevice.GetStatus(resetIntervalAfterRead)` parser نسخه‌دار را صدا می‌زند. روی firmware قدیمی اگر payload reset با `BAD_LEN` رد شود، host با درخواست خالی دوباره چهار counter legacy را می‌خواند و diagnostics را unavailable علامت می‌زند، نه صفر.
+
+## 8. فایل‌های مرتبط با این audit
+
+- `OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs`، `FftAnalyzerWindow.LiveSync.cs`، `SpectrogramWindow.xaml` و `.xaml.cs` — مسیر سه‌کاناله FFT/STFT
+- `OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs` — توضیح بودجهٔ ENFS
+- `OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs`، `EnfProtocolSelfTest.cs`، `EnfDevice.cs` و `EnfDeviceSelfTest.cs` — header 28، parity estimate و GET_STATUS telemetry/query
+- `firmware/enf/enf.h`, `enf_stream.c`, `enf_ctl.c`, `enf_device.c`, `enf_stm32_port.c`, `firmware/enf/tests/test_host.c` — admission/emitter و telemetry سری‌زمانی
+- `tools/mirrors/mirror_r661_contracts.py`, `tools/mirrors/mirror_r282am.py`, `docs/ledger.json` — contract mirrors و سابقهٔ عددی
+- `docs/CH3_FFT_STFT_PACKET_AUDIT_2026-11-28.md` — همین audit
+
+Graph تاریخی این audit: `4186 / 158 / 171`.
+
+## 9. اعتبارسنجی این مرحله
+
+- Firmware C: `862/862`، با ASan/UBSan نیز `862/862`.
+- FFTA parity: portable `205/205`، ASan/UBSan `205/205`، CMSIS fast `208/208`.
+- STM32-port host stubs: `427/427`.
+- `mirror_r661_contracts.py`: `38/38`; `mirror_r282am.py`: `7/7`; `git diff --check` پاک.
+- C# parser/device self-tests برای GET_STATUS اضافه شده‌اند، اما build/run نشده‌اند چون .NET SDK در محیط موجود نیست.
+
+## 10. تأیید دستیِ packet/ADC
 
 - `BuildChannels() = [Ch x AnalogInputCount(3)]` → ScopeTapHub سه رینگ دارد
 - `EnfPackedAdc.DecodeSegment(16)` → `short` با `code-32768` معکوس `sample^0x8000`

@@ -37,7 +37,7 @@ def main():
         ("retire prior load", "ui", "RetireLoadJob();\n            ClearResult();", "IgnoreRetire();\n            ClearResult();", body),
         ("retire prior analyses", "ui", "RetireLoadJob();\n            ClearResult();", "RetireLoadJob();\n            IgnoreClear();", body),
         ("job identity", "ui", "_loadJob = job;", "_loadJob = null;", body),
-        ("modal identity", "ui", "bool? accepted = dialog.ShowDialog(this);\n                if (_switchingClosed || !object.ReferenceEquals(_loadJob, job)) return;", "bool? accepted = dialog.ShowDialog(this);\n                if (_switchingClosed) return;", body),
+        ("modal identity", "ui", "bool? accepted = owner == null ? dialog.ShowDialog() : dialog.ShowDialog(owner);\n                if (_switchingClosed || !object.ReferenceEquals(_loadJob, job)) return;", "bool? accepted = owner == null ? dialog.ShowDialog() : dialog.ShowDialog(owner);\n                if (_switchingClosed) return;", body),
         ("selected path", "ui", "string path = dialog.FileName;", "string path = null;", body),
         ("job token", "ui", "CancellationToken token = job.Token;", "CancellationToken token = CancellationToken.None;", body),
         ("background dispatch", "ui", "await Task.Run(delegate", "await RunOnUi(delegate", body),

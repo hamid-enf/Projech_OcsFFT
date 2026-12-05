@@ -10,6 +10,7 @@
 #include "stm32h7xx_hal.h"
 #include "usart.h"
 #include "lwip.h"
+#include "lwip/tcp.h"
 #include "../../enf.h"   /* shared diagnostic stage identifiers for injection */
 
 /* ---- P1f: the 3-engine ADC fakes (R250) — the shapes
@@ -672,6 +673,22 @@ u8_t       stub_sent_ip_type;     /* must be IPADDR_TYPE_V4 (dual-stack law) */
 uint16_t   stub_sent_port;
 int        stub_send_calls;
 
+/* R817: raw-TCP server/send controls, separate from the legacy UDP capture. */
+static struct tcp_pcb stub_tcp_server_pcb, stub_tcp_accepted_pcb;
+struct tcp_pcb *stub_tcp_listener;
+struct tcp_pcb *stub_tcp_peer;
+int stub_tcp_bind_calls;
+u16_t stub_tcp_bind_port;
+int stub_tcp_listen_calls;
+int stub_tcp_accept_calls;
+int stub_tcp_write_calls;
+int stub_tcp_output_calls;
+int stub_tcp_send_result = ERR_OK;
+int stub_tcp_output_result = ERR_OK;
+u16_t stub_tcp_sndbuf_bytes = 65535u;
+u8_t stub_tcp_sent_bytes[2048];
+u16_t stub_tcp_sent_len;
+
 int ip4addr_aton(const char *cp, ip4_addr_t *addr)
 {
     unsigned a, b, c, d;
@@ -782,6 +799,120 @@ err_t udp_sendto(struct udp_pcb *pcb, struct pbuf *p,
         return nf->linkoutput(nf, p);
     }
     return ERR_OK;
+}
+
+struct tcp_pcb *tcp_new(void)
+{
+    memset(&stub_tcp_server_pcb, 0, sizeof(stub_tcp_server_pcb));
+    stub_tcp_server_pcb.snd_buf = stub_tcp_sndbuf_bytes;
+    return &stub_tcp_server_pcb;
+}
+
+err_t tcp_bind(struct tcp_pcb *pcb, const ip_addr_t *ipaddr, u16_t port)
+{
+    (void)ipaddr;
+    stub_tcp_bind_calls++;
+    stub_tcp_bind_port = port;
+    pcb->local_port = port;
+    return ERR_OK;
+}
+
+struct tcp_pcb *tcp_listen(struct tcp_pcb *pcb)
+{
+    stub_tcp_listen_calls++;
+    pcb->is_listen = 1u;
+    stub_tcp_listener = pcb;
+    return pcb;
+}
+
+void tcp_accept(struct tcp_pcb *pcb, tcp_accept_fn accept)
+{
+    pcb->accept = accept;
+}
+
+void tcp_arg(struct tcp_pcb *pcb, void *arg)
+{
+    pcb->callback_arg = arg;
+}
+
+void tcp_recv(struct tcp_pcb *pcb, tcp_recv_fn recv)
+{
+    pcb->recv = recv;
+}
+
+void tcp_err(struct tcp_pcb *pcb, tcp_err_fn err)
+{
+    pcb->err = err;
+}
+
+void tcp_poll(struct tcp_pcb *pcb, tcp_poll_fn poll, u8_t interval)
+{
+    pcb->poll = poll;
+    pcb->poll_interval = interval;
+}
+
+void tcp_nagle_disable(struct tcp_pcb *pcb)
+{
+    (void)pcb;
+}
+
+u16_t tcp_sndbuf(const struct tcp_pcb *pcb)
+{
+    return pcb == NULL ? 0u : pcb->snd_buf;
+}
+
+err_t tcp_write(struct tcp_pcb *pcb, const void *data, u16_t len, u8_t apiflags)
+{
+    stub_tcp_write_calls++;
+    if (stub_tcp_send_result != ERR_OK) return (err_t)stub_tcp_send_result;
+    if (pcb == NULL || data == NULL || pcb->snd_buf < len
+        || len > sizeof(stub_tcp_sent_bytes)) return ERR_MEM;
+    if (apiflags != TCP_WRITE_FLAG_COPY) return ERR_VAL;
+    memcpy(stub_tcp_sent_bytes, data, len);
+    stub_tcp_sent_len = len;
+    pcb->snd_buf = (u16_t)(pcb->snd_buf - len);
+    return ERR_OK;
+}
+
+err_t tcp_output(struct tcp_pcb *pcb)
+{
+    (void)pcb;
+    stub_tcp_output_calls++;
+    return (err_t)stub_tcp_output_result;
+}
+
+void tcp_recved(struct tcp_pcb *pcb, u16_t len)
+{
+    if (pcb != NULL && (uint32_t)pcb->snd_buf + len <= 65535u)
+        pcb->snd_buf = (u16_t)(pcb->snd_buf + len);
+}
+
+err_t tcp_close(struct tcp_pcb *pcb)
+{
+    if (pcb == stub_tcp_peer) stub_tcp_peer = NULL;
+    if (pcb == stub_tcp_listener) stub_tcp_listener = NULL;
+    return ERR_OK;
+}
+
+void tcp_abort(struct tcp_pcb *pcb)
+{
+    if (pcb == stub_tcp_peer) stub_tcp_peer = NULL;
+    if (pcb == stub_tcp_listener) stub_tcp_listener = NULL;
+}
+
+int stub_tcp_accept_client(void)
+{
+    err_t rc;
+    if (stub_tcp_listener == NULL || stub_tcp_listener->accept == NULL)
+        return ERR_VAL;
+    memset(&stub_tcp_accepted_pcb, 0, sizeof(stub_tcp_accepted_pcb));
+    stub_tcp_accepted_pcb.snd_buf = stub_tcp_sndbuf_bytes;
+    stub_tcp_peer = &stub_tcp_accepted_pcb;
+    stub_tcp_accept_calls++;
+    rc = stub_tcp_listener->accept(stub_tcp_listener->callback_arg,
+                                   stub_tcp_peer, ERR_OK);
+    if (rc != ERR_OK && rc != ERR_ABRT) stub_tcp_peer = NULL;
+    return (int)rc;
 }
 
 /* ---- STM32H7 HAL ETH async TX stub (mirrors v1.11.5 / v1.12.1) --------- */

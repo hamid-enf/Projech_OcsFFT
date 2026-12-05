@@ -25,11 +25,13 @@ namespace System.IO.Ports
 }
 namespace Enf.OcsFFT.Core
 {
+    public enum EnfDataTransport { Udp = 0, Tcp = 1 }
     public sealed class EnfBoardSettings
     {
         public string Port = "COM5", DestIp = "127.0.0.1", SourceIp = "", CalibrationFilePath = "";
         public int BaudRate = 115200, UdpListenPort = 50000, DestPort = 50000;
         public double VrefVolts = 3.3;
+        public EnfDataTransport DataTransport = EnfDataTransport.Udp;
         public bool UseSiliconVrefInt, IndependentAdcTimers;
         public EnfBoardSettings Clone() { return (EnfBoardSettings)MemberwiseClone(); }
     }
@@ -73,8 +75,9 @@ namespace Enf.OcsFFT.Transport
         public DeviceCapabilities Capabilities = new DeviceCapabilities();
         public bool IndependentAdcTimers;
         public string Port;
-        public static EnfDevice CreateSerialUdp(string port, int baud, int udp, double vref,
-            string dest, int destPort, string source) { return new EnfDevice { Port = port }; }
+        public static EnfDevice CreateSerialSwitchable(string port, int baud, int udp, double vref,
+            string dest, int destPort, string source, EnfDataTransport dataTransport)
+            { return new EnfDevice { Port = port }; }
         public void Open()
         {
             Interlocked.Increment(ref OpenCount);

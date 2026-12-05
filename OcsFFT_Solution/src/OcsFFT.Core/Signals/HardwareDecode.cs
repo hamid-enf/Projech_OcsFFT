@@ -964,9 +964,9 @@ namespace Enf.OcsFFT.Core.Signals
     /// the app quotes the SAME number and nobody has to guess again.</summary>
     public static class DigitalWireBudget
     {
-        /// <summary>The achievable payload of the 100 Mbit/s link, bytes per
-        /// second. Not the line rate: the measured ceiling this bench has
-        /// always quoted (R186's autonomous UDP push).</summary>
+        /// <summary>The established UDP-based stream budget in bytes per second
+        /// (10 MB/s for 100 Mbit/s Ethernet). It is not a measured TCP
+        /// throughput guarantee.</summary>
         public const long LinkBytesPerSecond = 10L * 1000L * 1000L;
 
         public static int LaneBits(int laneMask)
