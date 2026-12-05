@@ -50,8 +50,11 @@ namespace Enf.OcsFFT.App.Views
         private readonly System.Collections.Generic.List<VnaTwoPortCalPoint> _twoPortData
             = new System.Collections.Generic.List<VnaTwoPortCalPoint>();
         private RfVnaTwoPortCalibration _twoPortCal = new RfVnaTwoPortCalibration();
-        private int _twoPortStep;      // which standard the operator is on
-        private Complex99[] _twoPortLast;
+        // Removed (compiler CS0169 x2): _twoPortStep and _twoPortLast were declared
+        // as "which standard the operator is on" and "the last capture" and were
+        // never written or read. A field that promises state the window does not
+        // keep is worse than no field: the README of this file says the two-port
+        // step is tracked, and it was not.
 
         // Design versus measurement: the model a student exported, and the
         // comparison of it against what this board actually measured.
@@ -829,7 +832,7 @@ namespace Enf.OcsFFT.App.Views
                     Filter = "Touchstone (*.s1p;*.s2p)|*.s1p;*.s2p|All files (*.*)|*.*"
                 };
                 if (dlg.ShowDialog(this) != true) return;
-                string text = IOPath.ReadAllText(dlg.FileName);
+                string text = System.IO.File.ReadAllText(dlg.FileName);
                 _modelSet = TouchstoneParser.Parse(text, null);
                 Append("--- loaded model: " + IOPath.GetFileName(dlg.FileName) + " ---");
                 Append(_modelSet.Ports + " port(s), " + _modelSet.FreqHz.Length + " points, "
@@ -969,9 +972,13 @@ namespace Enf.OcsFFT.App.Views
                     FileName = "dut_corrected.s2p"
                 };
                 if (dlg.ShowDialog(this) != true) return;
-                string text = TouchstoneWriter.Write(corrected,
-                    TouchstoneWriter.TouchstoneFileOptions.ForVnaInterchange());
-                IOPath.WriteAllText(dlg.FileName, text);
+                // TouchstoneWriter does not exist: Write lives on TouchstoneParser,
+                // and the options type is nested inside it. (The compiler said so;
+                // the phantom name had survived every static guard because a static
+                // guard cannot know which of two plausible names is real.)
+                string text = TouchstoneParser.Write(corrected,
+                    TouchstoneParser.TouchstoneFileOptions.ForVnaInterchange());
+                System.IO.File.WriteAllText(dlg.FileName, text);
                 Append("Saved " + IOPath.GetFileName(dlg.FileName) + " with the calibration provenance in its comment.");
             }
             catch (Exception ex) { Append("Correct-and-save failed: " + ex.Message); }
@@ -1563,7 +1570,7 @@ namespace Enf.OcsFFT.App.Views
                 Unit = rec.Unit,
                 Instrument = "ENF board, series-resistor reflection path",
                 InstrumentSerial = "",
-                CalibrationState = _cal.State,
+                CalibrationState = _cal.State.ToString(),
                 TakenAt = System.DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss",
                     CultureInfo.InvariantCulture),
                 Caveat = "Measured through a series reference resistor and converted "
