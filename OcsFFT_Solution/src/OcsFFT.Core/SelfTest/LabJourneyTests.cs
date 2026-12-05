@@ -76,6 +76,35 @@ namespace Enf.OcsFFT.Core
             };
         }
 
+        private static bool ThrowsFormat(Action action)
+        {
+            try { action(); }
+            catch (FormatException) { return true; }
+            catch (ArgumentException) { return true; }
+            return false;
+        }
+
+        private static LabEvidenceFile MakeEvidence(double value)
+        {
+            var f = new LabEvidenceFile
+            {
+                Measurand = "S11 magnitude at the DUT",
+                Value = value,
+                Unit = "dB",
+                Instrument = "ENF board + series-resistor VNA",
+                InstrumentSerial = "ENF-0001",
+                CalibrationState = "OSL solved at the reference plane",
+                TakenAt = "2026-11-28",
+                Caveat = "no directional coupler present",
+                CoverageFactor = 2.0
+            };
+            f.Terms.Add(UncertaintyTerm.FromRectangular(
+                "VNA magnitude accuracy", 0.05, "dB", "datasheet"));
+            f.Terms.Add(UncertaintyTerm.FromRepeatedMeasurements(
+                "connector repeatability", 0.02, 10, "dB"));
+            return f;
+        }
+
         public static void Run()
         {
             SelfTestHost.Section("R691 — student journey: an answer is evidenced or it is not");
@@ -291,6 +320,98 @@ namespace Enf.OcsFFT.Core
                     "typed: a perfect typed session is NOT hand-in ready");
                 C(a.WeakestSource == "declared", "typed: the weakest source is declared, honestly",
                     a.WeakestSource);
+            }
+
+            // ---------- 8c. an evidence FILE makes an answer Measured ----------
+            {
+                // This is the bridge: an instrument writes a sealed file, the
+                // player reads it, and the answer is Measured because a RECORD
+                // EXISTS rather than because a student ticked a box.
+                LabEvidenceFile file = MakeEvidence(-3.02);
+                file.Seal();
+                string text = file.ToText();
+                LabEvidenceFile back = LabEvidenceFile.Parse(text);
+                C(Math.Abs(back.Value - (-3.02)) < 1e-12,
+                    "evidence: the value survives the round trip", back.Value.ToString("R"));
+                C(back.Terms.Count == 2, "evidence: both uncertainty terms survive",
+                    back.Terms.Count.ToString());
+                C(back.Terms[0].StandardUncertainty > 0.0
+                    && back.Terms[1].StandardUncertainty > 0.0,
+                    "evidence: both parsed terms carry a non-zero standard uncertainty",
+                    back.Terms[0].StandardUncertainty.ToString("R") + " / "
+                        + back.Terms[1].StandardUncertainty.ToString("R"));
+
+                var j = new LabJourney { Lab = MakeLab() };
+                RfMeasurementRecord rec = back.ToRecord();
+                C(!rec.UncertaintyUndeclared,
+                    "evidence: the record carries a real uncertainty budget");
+                j.Answers.Add(new LabEvidencedAnswer
+                {
+                    StepIndex = 0, Source = LabEvidenceSource.Measured, Record = rec,
+                    Answer = new LabAnswer { MeasuredValue = 1591549.0 }
+                });
+                j.Answers.Add(new LabEvidencedAnswer
+                {
+                    StepIndex = 1, Source = LabEvidenceSource.Measured,
+                    Record = back.ToRecord(),
+                    Answer = new LabAnswer { ChoiceIndex = 0 }
+                });
+                j.Answers.Add(new LabEvidencedAnswer
+                {
+                    StepIndex = 2, Source = LabEvidenceSource.Declared,
+                    Answer = new LabAnswer { MeasuredValue = 22.0 }
+                });
+                LabEvidenceAudit a = LabJourneyEngine.Audit(j);
+                C(a.EvidencedCount == 2,
+                    "evidence: a file-backed answer IS evidenced (the bridge works)",
+                    a.EvidencedCount.ToString());
+                C(LabJourneyEngine.IsHandInReady(j, a),
+                    "evidence: a journey backed by sealed files is hand-in ready");
+            }
+
+            // ---------- 8d. a TAMPERED file is refused ----------
+            {
+                // The one thing an evidence reader must never do is accept an
+                // edited number. Each of these is the edit someone would make.
+                LabEvidenceFile f = MakeEvidence(-3.02);
+                f.Seal();
+                string good = f.ToText();
+
+                C(ThrowsFormat(() => LabEvidenceFile.Parse(
+                        good.Replace("value=-3.02", "value=-1.02"))),
+                    "evidence: changing the VALUE is detected");
+
+                C(ThrowsFormat(() => LabEvidenceFile.Parse(
+                        good.Replace("unit=dB", "unit=linear"))),
+                    "evidence: changing the UNIT is detected");
+
+                C(ThrowsFormat(() => LabEvidenceFile.Parse(
+                        good.Replace("calibration=OSL solved at the reference plane",
+                                     "calibration=uncalibrated"))),
+                    "evidence: softening the CALIBRATION STATE is detected");
+
+                // Dropping a term is the subtle one: the number and unit still
+                // look right, and the uncertainty just quietly shrinks.
+                string noTerm = "";
+                string[] lines = good.Replace("\r\n", "\n").Split('\n');
+                for (int i = 0; i < lines.Length; i++)
+                    if (lines[i].IndexOf("connector repeatability", StringComparison.Ordinal) < 0
+                        && lines[i].Length > 0)
+                        noTerm += lines[i] + "\n";
+                C(ThrowsFormat(() => LabEvidenceFile.Parse(noTerm)),
+                    "evidence: DELETING a term is detected, so uncertainty cannot be quietly shrunk");
+
+                C(ThrowsFormat(() => LabEvidenceFile.Parse(
+                        "format=ENF-EVIDENCE-1\nmeasurand=x\nvalue=1\n")),
+                    "evidence: a file with no checksum is refused, not accepted by default");
+
+                C(ThrowsFormat(() => LabEvidenceFile.Parse(
+                        "format=ENF-EVIDENCE-9\nmeasurand=x\nvalue=1\nchecksum=00\n")),
+                    "evidence: an unknown FORMAT version is refused, not guessed at");
+
+                C(ThrowsFormat(() => LabEvidenceFile.Parse(
+                        good + "extra_key=surprise\n")),
+                    "evidence: an unknown KEY is refused, because dropping evidence is not an option");
             }
 
             // ---------- 9. malformed journeys are refused, not guessed at ----------
