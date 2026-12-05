@@ -200,7 +200,7 @@ namespace Enf.OcsFFT.Transport
                 EnfProtocol.TlvU32(EnfProtocol.TagStatProduced, 150000u),
                 EnfProtocol.TlvU32(EnfProtocol.TagStatSent, 149900u),
                 EnfProtocol.TlvU32(EnfProtocol.TagStatDropped, 100u),
-                EnfProtocol.Tlv(EnfProtocol.TagStatMbpsX10, new byte[] { 75u }),
+                EnfProtocol.Tlv(EnfProtocol.TagStatMbpsX10, new byte[] { 75 }),
                 EnfProtocol.Tlv(EnfProtocol.TagStatusDiagnostics, statusDiag));
             EnfStatusSnapshot parsedStatus;
             bool statusParsed = EnfProtocol.TryParseStatus(statusBody, out parsedStatus);
@@ -228,7 +228,7 @@ namespace Enf.OcsFFT.Transport
                 EnfProtocol.TlvU32(EnfProtocol.TagStatProduced, 7u),
                 EnfProtocol.TlvU32(EnfProtocol.TagStatSent, 6u),
                 EnfProtocol.TlvU32(EnfProtocol.TagStatDropped, 1u),
-                EnfProtocol.Tlv(EnfProtocol.TagStatMbpsX10, new byte[] { 2u }));
+                EnfProtocol.Tlv(EnfProtocol.TagStatMbpsX10, new byte[] { 2 }));
             SelfTestHost.Check(EnfProtocol.TryParseStatus(oldStatusBody, out parsedStatus)
                 && !parsedStatus.DiagnosticsValid && parsedStatus.Produced == 7u,
                 "R817 GET_STATUS: pre-telemetry firmware remains compatible and does not invent timed zeroes");

@@ -2389,7 +2389,7 @@ namespace Enf.OcsFFT.Transport
                 EnfProtocol.TlvU32(EnfProtocol.TagStatProduced, 7u),
                 EnfProtocol.TlvU32(EnfProtocol.TagStatSent, 6u),
                 EnfProtocol.TlvU32(EnfProtocol.TagStatDropped, 1u),
-                EnfProtocol.Tlv(EnfProtocol.TagStatMbpsX10, new byte[] { 2u }));
+                EnfProtocol.Tlv(EnfProtocol.TagStatMbpsX10, new byte[] { 2 }));
             using (var oldStatusDevice = new EnfDevice(oldStatusBoard, oldStatusBoard.Source, null))
             {
                 oldStatusDevice.Open();
@@ -5539,7 +5539,7 @@ namespace Enf.OcsFFT.Transport
                 EnfProtocol.TlvU32(EnfProtocol.TagStatProduced, 150000u),
                 EnfProtocol.TlvU32(EnfProtocol.TagStatSent, 149900u),
                 EnfProtocol.TlvU32(EnfProtocol.TagStatDropped, 100u),
-                EnfProtocol.Tlv(EnfProtocol.TagStatMbpsX10, new byte[] { 75u }),
+                EnfProtocol.Tlv(EnfProtocol.TagStatMbpsX10, new byte[] { 75 }),
                 EnfProtocol.Tlv(EnfProtocol.TagStatusDiagnostics, diag));
         }
 
