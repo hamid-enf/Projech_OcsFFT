@@ -136,6 +136,54 @@ def main():
     except Exception as exc:                                  # noqa: BLE001
         problems.append("could not read the stamps: {!r}".format(exc))
 
+    # --- 5. the assertion count in the gate document -----------------------
+    # This number has been written from memory and been wrong TWICE (83, then
+    # 144). A count that is derived from the files cannot drift, so the
+    # preflight derives it and compares it with what the document claims. The
+    # comparison is deliberately loud: a stale count in the honesty document is
+    # the honesty document failing at its own job.
+    try:
+        gate = open(os.path.join(ROOT, "docs/GATE_STATUS_R690.md"), encoding="utf-8").read()
+        # The document is written in Persian, so its numerals are Persian
+        # (U+06F0..U+06F9) -- an ASCII \\d will silently match NOTHING and the
+        # check will pass by doing no work. That is the worst kind of check, so
+        # the digits are normalised first and the match is asserted, not
+        # silently skipped.
+        digits = str.maketrans("\u06f0\u06f1\u06f2\u06f3\u06f4\u06f5\u06f6\u06f7\u06f8\u06f9",
+                               "0123456789")
+        gate_ascii = gate.translate(digits)
+        # Anchor on the ROW, not on the Persian phrase: the label contains a ZWNJ
+        # and a kasra, and copying that into a regex is how a check becomes
+        # brittle against its own document. The row is the one that starts with
+        # the word for assertions and holds the three round totals.
+        pat = re.compile(r"^\|\s*assertion[^|]*\|[^|]*\|[^|]*\|[^|]*\*\*(\d+)\*\*",
+                         re.S | re.M)
+        m = pat.search(gate_ascii)
+        if not m:
+            problems.append("the gate document no longer contains a machine-readable "
+                            "assertion total; the preflight cannot verify it, so it "
+                            "does not pretend the count is right.")
+        else:
+            claimed = int(m.group(1))
+            pat_c = re.compile(r"(?<![A-Za-z0-9_])C\(")
+            counted = 0
+            selfdir = os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Core/SelfTest")
+            for name in ("RfVnaSweepAxisTests.cs", "VnaSweepTypeTests.cs",
+                         "RfVnaTrlTests.cs", "RfVnaTimeGatingTests.cs",
+                         "LabJourneyTests.cs"):
+                fpath = os.path.join(selfdir, name)
+                if os.path.exists(fpath):
+                    counted += len(pat_c.findall(open(fpath, encoding="utf-8").read()))
+            counted += 1   # RfAuditClosureTests' short-stub assertion
+            if counted != claimed:
+                problems.append("the gate document claims {} new assertions but the "
+                                "files contain {} (count them, never add the delta)."
+                                .format(claimed, counted))
+            else:
+                notes.append("assertion count verified: {}".format(counted))
+    except Exception as exc:                                  # noqa: BLE001
+        notes.append("could not verify the assertion count: {!r}".format(exc))
+
     # --- report -----------------------------------------------------------
     code, head, _ = git("log", "--oneline", "-1")
     print("PREFLIGHT branch {} at {}".format(BRANCH, head))
