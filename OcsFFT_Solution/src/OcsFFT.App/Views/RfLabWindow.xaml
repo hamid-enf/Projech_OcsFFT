@@ -3,21 +3,22 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls"
-        Title="ENF RF Engineering &amp; Research Lab — Diploma · BSc · MSc · PhD / Postdoc"
-        Width="1440" Height="930" MinWidth="1080" MinHeight="720"
+        Title="RF &amp; Microwave Laboratory"
+        Width="1540" Height="960" MinWidth="1120" MinHeight="720"
         WindowStartupLocation="CenterOwner"
         Style="{DynamicResource WindowStyle}"
-        Background="{DynamicResource Brush.Background}"
+        Background="{DynamicResource Brush.Window}"
         Foreground="{DynamicResource Brush.Text}">
     <Window.Resources>
-        <Style TargetType="GroupBox">
+        <Style TargetType="GroupBox" BasedOn="{StaticResource {x:Type GroupBox}}">
             <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="8,6" />
-            <Setter Property="Margin" Value="0,0,0,8" />
+            <Setter Property="Padding" Value="10,8" />
+            <Setter Property="Margin" Value="0,0,0,10" />
             <Setter Property="Foreground" Value="{DynamicResource Brush.TextDim}" />
+            <Setter Property="FontSize" Value="11.5" />
         </Style>
-        <Style TargetType="TextBox">
+        <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
             <Setter Property="Background" Value="{DynamicResource Brush.SurfaceAlt}" />
             <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
             <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
@@ -30,38 +31,35 @@
         </Style>
         <Style x:Key="RfTabItemStyle" TargetType="TabItem">
             <Setter Property="Foreground" Value="{DynamicResource Brush.TextDim}" />
-            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FontSize" Value="10.5" />
             <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="TabItem">
-                        <Border x:Name="Chip"
-                                Background="{DynamicResource Brush.Surface}"
-                                BorderBrush="{DynamicResource Brush.Border}"
-                                BorderThickness="1" CornerRadius="6"
-                                Padding="11,6" Margin="0,0,5,5" SnapsToDevicePixels="True">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Border x:Name="Pip" Width="6" Height="6" CornerRadius="3"
-                                        Background="{DynamicResource Brush.BorderStrong}"
-                                        Margin="0,0,7,0" VerticalAlignment="Center" />
-                                <ContentPresenter ContentSource="Header" VerticalAlignment="Center" />
-                            </StackPanel>
+                        <Border x:Name="Card" Background="{DynamicResource Brush.Surface}"
+                                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1"
+                                CornerRadius="7" Padding="8,7" Margin="0,0,6,6" SnapsToDevicePixels="True">
+                            <TextBlock Text="{TemplateBinding Header}" TextWrapping="Wrap" TextAlignment="Center"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Foreground="{TemplateBinding Foreground}" FontSize="10.5"
+                                       TextTrimming="CharacterEllipsis" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Chip" Property="Background" Value="{DynamicResource Brush.SurfaceHover}" />
-                                <Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
+                                <Setter TargetName="Card" Property="Background" Value="{DynamicResource Brush.SurfaceHover}" />
+                                <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
                                 <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Chip" Property="Background" Value="{DynamicResource Brush.AccentSoft}" />
-                                <Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
-                                <Setter TargetName="Pip" Property="Background" Value="{DynamicResource Brush.Accent}" />
-                                <Setter TargetName="Pip" Property="Width" Value="8" />
-                                <Setter TargetName="Pip" Property="Height" Value="8" />
-                                <Setter TargetName="Pip" Property="CornerRadius" Value="4" />
+                                <Setter TargetName="Card" Property="Background" Value="{DynamicResource Brush.AccentSoft}" />
+                                <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
                                 <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
                                 <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.Disabled.Text}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -72,7 +70,7 @@
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
             <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
-            <Setter Property="Padding" Value="4" />
+            <Setter Property="Padding" Value="7" />
             <Setter Property="ItemContainerStyle" Value="{StaticResource RfTabItemStyle}" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -82,13 +80,73 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
-                            <WrapPanel Grid.Row="0" IsItemsHost="True" Orientation="Horizontal" Margin="2,0,2,4" />
+                            <UniformGrid Grid.Row="0" Rows="1" IsItemsHost="True" Margin="0,0,0,3" />
                             <Border Grid.Row="1" Background="{DynamicResource Brush.Surface}"
                                     BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
-                                    CornerRadius="6" Padding="{TemplateBinding Padding}">
-                                <ContentPresenter ContentSource="SelectedContent" />
+                                    CornerRadius="9" Padding="{TemplateBinding Padding}" ClipToBounds="True">
+                                <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent" />
                             </Border>
                         </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="RfAdvancedExpanderStyle" TargetType="Expander">
+            <Setter Property="Margin" Value="0,6,0,0" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+            <Setter Property="Background" Value="{DynamicResource Brush.SurfaceAlt}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Expander">
+                        <Border x:Name="Card" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="6">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <ToggleButton Grid.Row="0" Content="{TemplateBinding Header}"
+                                              IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                              Foreground="{TemplateBinding Foreground}" Background="Transparent"
+                                              BorderThickness="0" Padding="9,7" HorizontalContentAlignment="Stretch">
+                                    <ToggleButton.Template>
+                                        <ControlTemplate TargetType="ToggleButton">
+                                            <Border x:Name="HeaderBorder" Background="Transparent" CornerRadius="5"
+                                                    Padding="{TemplateBinding Padding}">
+                                                <DockPanel LastChildFill="True">
+                                                    <TextBlock x:Name="Chevron" DockPanel.Dock="Right" Text="›" FontSize="18"
+                                                               Foreground="{DynamicResource Brush.TextDim}"
+                                                               Margin="10,0,2,0" VerticalAlignment="Center" />
+                                                    <ContentPresenter ContentSource="Content" RecognizesAccessKey="True"
+                                                                      VerticalAlignment="Center" />
+                                                </DockPanel>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="HeaderBorder" Property="Background" Value="{DynamicResource Brush.SurfaceHover}" />
+                                                </Trigger>
+                                                <Trigger Property="IsChecked" Value="True">
+                                                    <Setter TargetName="Chevron" Property="Text" Value="⌄" />
+                                                    <Setter TargetName="Chevron" Property="Foreground" Value="{DynamicResource Brush.Accent}" />
+                                                </Trigger>
+                                                <Trigger Property="IsEnabled" Value="False">
+                                                    <Setter Property="Foreground" Value="{DynamicResource Brush.Disabled.Text}" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </ToggleButton.Template>
+                                </ToggleButton>
+                                <ContentPresenter x:Name="ExpandSite" Grid.Row="1" ContentSource="Content"
+                                                  Margin="10,2,10,10" Visibility="Collapsed" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsExpanded" Value="True">
+                                <Setter TargetName="ExpandSite" Property="Visibility" Value="Visible" />
+                                <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -96,73 +154,110 @@
     </Window.Resources>
 
     <DockPanel Margin="10">
-        <!-- ======================== TOP BAR ======================== -->
-        <Border DockPanel.Dock="Top" Padding="10,7" Margin="0,0,0,8"
+        <!-- ======================== WORKSPACE IDENTITY ======================== -->
+        <Border DockPanel.Dock="Top" Padding="14,10" Margin="0,0,0,8"
                 Background="{DynamicResource Brush.Surface}"
-                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="6">
+                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="9">
             <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-                <Grid Grid.Row="0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
-                        <TextBlock Text="RF &amp; MICROWAVE ENGINEERING LAB" FontSize="13.5" FontWeight="Bold"
-                                   Foreground="{DynamicResource Brush.Accent}" Margin="0,0,10,0" VerticalAlignment="Center" />
-                        <Border Background="{DynamicResource Brush.AccentSoft}" BorderBrush="{DynamicResource Brush.BorderStrong}"
-                                BorderThickness="1" CornerRadius="4" Padding="7,2" VerticalAlignment="Center">
-                            <TextBlock x:Name="RfStatusBadge" Text="Ready" FontSize="11" FontFamily="Consolas"
-                                       Foreground="{DynamicResource Brush.Accent}" />
-                        </Border>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Border Width="44" Height="44" CornerRadius="10"
+                        Background="{DynamicResource Brush.AccentSoft}"
+                        BorderBrush="{DynamicResource Brush.Accent}" BorderThickness="1"
+                        VerticalAlignment="Center">
+                    <TextBlock Text="RF" FontSize="15" FontWeight="Bold"
+                               Foreground="{DynamicResource Brush.Accent}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+                <StackPanel Grid.Column="1" Margin="12,0,12,0" VerticalAlignment="Center">
+                    <TextBlock Text="RF &amp; MICROWAVE LAB" FontSize="16" FontWeight="Bold"
+                               Foreground="{DynamicResource Brush.Accent}" />
+                    <TextBlock Text="Design  /  Measurement  /  Research" FontSize="10.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                </StackPanel>
+                <Border Grid.Column="2" Background="{DynamicResource Brush.SurfaceAlt}"
+                        BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1"
+                        CornerRadius="6" Padding="10,7" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse Width="7" Height="7" Fill="{DynamicResource Brush.Success}"
+                                 VerticalAlignment="Center" Margin="0,0,7,0" />
+                        <TextBlock x:Name="RfStatusBadge" Text="Ready" FontSize="10.5" FontFamily="Consolas"
+                                   FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text}" />
                     </StackPanel>
-                    <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <ToggleButton x:Name="RfToggleParamsBtn" Content="◀ Parameters" IsChecked="True"
-                                      Click="OnRfToggleParamsDock" Padding="8,4" Margin="0,2,5,2" FontSize="11.5" />
-                        <ToggleButton x:Name="RfToggleRefBtn" Content="RF Reference ▶" IsChecked="True"
-                                      Click="OnRfToggleRefDock" Padding="8,4" Margin="0,2,8,2" FontSize="11.5" />
-                        <TextBlock Text="Academic Tier:" FontSize="11.5" Foreground="{DynamicResource Brush.TextDim}"
-                                   VerticalAlignment="Center" Margin="0,2,5,2" />
-                        <ComboBox x:Name="RfTierCombo" Width="175" SelectedIndex="0" Margin="0,2,8,2"
-                                  SelectionChanged="OnRfTierChanged">
-                            <ComboBoxItem Content="All Tiers (Diploma..Postdoc)" />
-                            <ComboBoxItem Content="1. Diploma / Associate" />
-                            <ComboBoxItem Content="2. BSc RF Engineering" />
-                            <ComboBoxItem Content="3. MSc Microwave &amp; Comms" />
-                            <ComboBoxItem Content="4. PhD / Postdoc Research" />
-                        </ComboBox>
-                        <ToggleButton x:Name="RfTheoryDrawerBtn" Content="Theory (EN/FA)" Click="OnToggleRfTheoryDrawer"
-                                      Padding="8,4" Margin="0,2,5,2" FontSize="11.5" />
-                        <Button Content="Oscilloscope" Click="OnRfOpenScope" Padding="8,4" Margin="0,2,5,2" FontSize="11.5" />
-                        <Button Content="Export PNG" Click="OnRfExportPng" Padding="8,4" Margin="0,2,5,2" FontSize="11.5" />
-                        <Button Content="Report (.html)" Click="OnRfExportReport" Padding="9,4" Margin="0,2,0,2" FontSize="11.5"
-                                Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
-                    </WrapPanel>
-                </Grid>
-                <WrapPanel Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,5,0,0">
-                    <TextBlock Text="Quick RF Studio:" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Accent}"
-                               VerticalAlignment="Center" Margin="0,2,8,2" />
-                    <Button Content="🧭 Z+Y Interactive Smith" Click="OnQuickSmithRf" Padding="8,3" Margin="0,2,5,2" FontSize="11"
-                            Background="{DynamicResource Brush.AccentSoft}" BorderBrush="{DynamicResource Brush.Accent}" FontWeight="SemiBold" />
-                    <Button Content="📏 VNA .s2p Cal" Click="OnQuickVnaCalRf" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
-                    <Button Content="📻 Telecom I/II" Click="OnQuickTelecomRf" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
-                    <Button Content="📐 PCB 40GHz &amp; Dish/SAR" Click="OnQuickPcbAntRf" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
-                    <Button Content="🎛 Cascade &amp; Spurs" Click="OnQuickCascadeRf" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
-                    <Button Content="〰 2D Yee FDTD Wave" Click="OnQuickFdtdRf" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
-                    <Button Content="📡 3D UPA Array" Click="OnQuickUpa3dRf" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
-                    <Button Content="🛰 SAR / STAP / GMP" Click="OnQuickSarGmpRf" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
-                    <Button Content="📐 Slotted Line SWR" Click="OnQuickSlottedLineRf" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
-                    <Button Content="📻 TIMS 8-TP Bench" Click="OnQuickTimsRf" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
-                    <Button Content="🗺 ITU-R P.530 &amp; NLSE" Click="OnQuickItuFiberRf" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
-                    <Button Content="🛡 CISPR 32 LISN" Click="OnQuickCisprRf" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
-                    <Button Content="🧊 3D Ant Sphere" Click="OnQuick3dSphereRf" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
-                    <Button Content="🌐 EN/FA" Click="OnToggleGlobalLangRf" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
-                    <Button Content="📋 All 72 Modules" Click="OnQuickAllModulesRf" Padding="7,3" Margin="0,2,0,2" FontSize="11" />
-                </WrapPanel>
+                </Border>
             </Grid>
+        </Border>
+
+        <!-- ======================== WORKFLOW & TOOLBAR ======================== -->
+        <Border DockPanel.Dock="Top" Padding="8,6" Margin="0,0,0,8"
+                Background="{DynamicResource Brush.SurfaceAlt}"
+                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="7">
+            <WrapPanel VerticalAlignment="Center">
+                <StackPanel Margin="2,0,8,0" VerticalAlignment="Center">
+                    <TextBlock Text="ACADEMIC TIER" FontSize="9" FontWeight="Bold"
+                               Foreground="{DynamicResource Brush.TextDim}" Margin="1,0,0,2" />
+                    <ComboBox x:Name="RfTierCombo" Width="185" SelectedIndex="0"
+                              SelectionChanged="OnRfTierChanged">
+                        <ComboBoxItem Content="All Tiers (Diploma..Postdoc)" />
+                        <ComboBoxItem Content="1. Diploma / Associate" />
+                        <ComboBoxItem Content="2. BSc RF Engineering" />
+                        <ComboBoxItem Content="3. MSc Microwave &amp; Comms" />
+                        <ComboBoxItem Content="4. PhD / Postdoc Research" />
+                    </ComboBox>
+                </StackPanel>
+                <Border Width="1" Height="34" Background="{DynamicResource Brush.BorderStrong}"
+                        Margin="2,0,8,0" VerticalAlignment="Center" />
+                <Menu Background="Transparent" Foreground="{DynamicResource Brush.Text}"
+                      VerticalAlignment="Center" Margin="0,0,5,0">
+                    <MenuItem Header="Quick tools">
+                        <MenuItem Header="MATCHING &amp; MEASUREMENT" IsEnabled="False" />
+                        <MenuItem Header="Interactive Smith ladder" Click="OnQuickSmithRf" />
+                        <MenuItem Header="VNA .s2p calibration" Click="OnQuickVnaCalRf" />
+                        <MenuItem Header="Slotted-line SWR lab" Click="OnQuickSlottedLineRf" />
+                        <Separator />
+                        <MenuItem Header="RF CHAIN &amp; SIGNALS" IsEnabled="False" />
+                        <MenuItem Header="Telecom I / II" Click="OnQuickTelecomRf" />
+                        <MenuItem Header="Cascade &amp; spurs" Click="OnQuickCascadeRf" />
+                        <MenuItem Header="2D Yee FDTD wave" Click="OnQuickFdtdRf" />
+                        <MenuItem Header="TIMS modular bench" Click="OnQuickTimsRf" />
+                        <Separator />
+                        <MenuItem Header="ANTENNAS &amp; RADAR" IsEnabled="False" />
+                        <MenuItem Header="PCB, horn, dish &amp; SAR" Click="OnQuickPcbAntRf" />
+                        <MenuItem Header="3D UPA array" Click="OnQuickUpa3dRf" />
+                        <MenuItem Header="SAR / STAP / GMP" Click="OnQuickSarGmpRf" />
+                        <MenuItem Header="3D antenna sphere" Click="OnQuick3dSphereRf" />
+                        <Separator />
+                        <MenuItem Header="PROPAGATION &amp; COMPLIANCE" IsEnabled="False" />
+                        <MenuItem Header="ITU-R P.530 &amp; fiber" Click="OnQuickItuFiberRf" />
+                        <MenuItem Header="CISPR 32 LISN" Click="OnQuickCisprRf" />
+                        <Separator />
+                        <MenuItem Header="Toggle English / فارسی" Click="OnToggleGlobalLangRf" />
+                    </MenuItem>
+                </Menu>
+                <Button Content="All 72 modules" Click="OnQuickAllModulesRf" Padding="10,6" Margin="0,0,8,0"
+                        Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                <Border Width="1" Height="34" Background="{DynamicResource Brush.BorderStrong}"
+                        Margin="0,0,8,0" VerticalAlignment="Center" />
+                <ToggleButton x:Name="RfToggleParamsBtn" Content="◀ Parameters" IsChecked="True"
+                              Click="OnRfToggleParamsDock" Padding="9,6" Margin="0,0,5,0"
+                              ToolTip="Show or hide the active workspace inputs" />
+                <ToggleButton x:Name="RfToggleRefBtn" Content="Reference" IsChecked="False"
+                              Click="OnRfToggleRefDock" Padding="9,6" Margin="0,0,5,0"
+                              ToolTip="Open the contextual RF equations and curriculum guide" />
+                <ToggleButton x:Name="RfTheoryDrawerBtn" Content="Theory EN / FA" Click="OnToggleRfTheoryDrawer"
+                              Padding="9,6" Margin="0,0,5,0" />
+                <Button Content="Oscilloscope" Click="OnRfOpenScope" Padding="9,6" Margin="0,0,5,0" />
+                <Menu Background="Transparent" Foreground="{DynamicResource Brush.Text}"
+                      VerticalAlignment="Center" Margin="0,0,5,0">
+                    <MenuItem Header="Export">
+                        <MenuItem Header="Export active workspace as PNG" Click="OnRfExportPng" />
+                        <MenuItem Header="Export lab report (.html)" Click="OnRfExportReport" />
+                    </MenuItem>
+                </Menu>
+            </WrapPanel>
         </Border>
 
         <!-- ======================== BOTTOM STATUS & THEORY DRAWER ======================== -->
@@ -181,7 +276,7 @@
                 Background="{DynamicResource Brush.Surface}"
                 BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4">
             <TextBlock x:Name="RfHintText"
-                       Text="Unified RF Lab (consolidating Core.Rf, ModulationMath, PskApskMath, SpectrumMetrics, EmcAnalysis, TouchstoneOnePort, ScopeTapHub &amp; Board DAC)."
+                       Text="Choose a workspace, adjust its inputs, then run a simulation or start an explicit hardware measurement."
                        FontSize="11.5" Foreground="{DynamicResource Brush.TextDim}" TextWrapping="Wrap" />
         </Border>
 
@@ -190,14 +285,14 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition x:Name="RfRefSplitterCol" Width="Auto" />
-                <ColumnDefinition x:Name="RfRefDockCol" Width="285" />
+                <ColumnDefinition x:Name="RfRefDockCol" Width="0" />
             </Grid.ColumnDefinitions>
 
             <TabControl x:Name="RfTabs" Grid.Column="0" Style="{StaticResource RfTabControlStyle}"
                         SelectionChanged="OnRfTabSelectionChanged">
 
                 <!-- ============ TAB 1: DIPLOMA / ASSOCIATE — TX LINE & SMITH ============ -->
-                <TabItem Header="1. [Diploma] Tx-Line · VSWR · Smith Chart">
+                <TabItem Header="01 · Tx-Line &amp; Smith">
                     <Grid Margin="6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="360" MinWidth="0" />
@@ -240,36 +335,43 @@
                                             <Button Content="Simulate Tx-Line" Click="OnRunTxLine" Padding="10,5" Margin="0,0,5,4"
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                             <Button Content="Export .s1p" Click="OnExportTxLineS1p" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="Slotted-Line &amp; IEEE 287 (Y2)" Click="OnRunRfTab1Y2Std" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="Double-Stub · Bode-Fano · SMD (Z2)" Click="OnRunRfTab1Z2Research" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="Slotted Challenge Grade (AA2)" Click="OnRunRfTab1Aa2Frontier" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="Diff PCB · Balun · Slotted (AD2)" Click="OnRunRfTab1Ad2DiffPcb" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="Smith Ladder + Slotted (AF0)" Click="OnRunRfTab1SmithLadderAf0" Padding="8,5" Margin="0,0,5,4" />
-                                            <ComboBox x:Name="RfTab1ElemKindCombo" SelectedIndex="0" Width="92" FontSize="10.5" Margin="0,0,4,4">
-                                                <ComboBoxItem Content="SeriesL" />
-                                                <ComboBoxItem Content="SeriesC" />
-                                                <ComboBoxItem Content="ShuntC" />
-                                                <ComboBoxItem Content="ShuntL" />
-                                                <ComboBoxItem Content="OpenStub" />
-                                                <ComboBoxItem Content="ShortStub" />
-                                                <ComboBoxItem Content="SeriesTxLine" />
-                                            </ComboBox>
-                                            <TextBox x:Name="RfTab1ElemValBox" Text="3.3" Width="40" FontSize="10.5" Margin="0,0,4,4" ToolTip="nH, pF, or lambda" />
-                                            <TextBox x:Name="RfTab1FreqGhzBox" Text="2.4" Width="38" FontSize="10.5" Margin="0,0,4,4" ToolTip="Freq GHz" />
-                                            <Button Content="Undo Smith" Click="OnRunRfTab1UndoSmithAh0" Padding="6,4" FontSize="10.5" Margin="0,0,4,4" />
-                                            <Button Content="Clear Smith" Click="OnRunRfTab1ClearSmithAg0" Padding="6,4" FontSize="10.5" Margin="0,0,4,4" />
-                                            <Button Content="Save .s1p" Click="OnRunRfTab1SaveS1pAg0" Padding="6,4" FontSize="10.5" Margin="0,0,0,4" />
                                         </WrapPanel>
-                                        <DockPanel Margin="0,4,0,0">
-                                            <TextBlock Text="Slotted Probe (λ):" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                            <Slider x:Name="Tab1SlottedProbeSlider" Minimum="0" Maximum="1.0" Value="0.18"
-                                                    ValueChanged="OnTab1SlottedProbeChanged" VerticalAlignment="Center" />
-                                        </DockPanel>
+                                        <Expander Style="{StaticResource RfAdvancedExpanderStyle}" Header="More line tools · stubs, standards &amp; Smith ladder" IsExpanded="False">
+                                            <StackPanel>
+                                                <WrapPanel>
+                                                    <Button Content="Slotted-Line &amp; IEEE 287 (Y2)" Click="OnRunRfTab1Y2Std" Padding="8,5" Margin="0,0,5,4" />
+                                                    <Button Content="Double-Stub · Bode-Fano · SMD (Z2)" Click="OnRunRfTab1Z2Research" Padding="8,5" Margin="0,0,5,4" />
+                                                    <Button Content="Slotted Challenge Grade (AA2)" Click="OnRunRfTab1Aa2Frontier" Padding="8,5" Margin="0,0,5,4" />
+                                                    <Button Content="Diff PCB · Balun · Slotted (AD2)" Click="OnRunRfTab1Ad2DiffPcb" Padding="8,5" Margin="0,0,5,4" />
+                                                    <Button Content="Smith Ladder + Slotted (AF0)" Click="OnRunRfTab1SmithLadderAf0" Padding="8,5" Margin="0,0,5,4" />
+                                                    <ComboBox x:Name="RfTab1ElemKindCombo" SelectedIndex="0" Width="92" FontSize="10.5" Margin="0,0,4,4">
+                                                        <ComboBoxItem Content="SeriesL" />
+                                                        <ComboBoxItem Content="SeriesC" />
+                                                        <ComboBoxItem Content="ShuntC" />
+                                                        <ComboBoxItem Content="ShuntL" />
+                                                        <ComboBoxItem Content="OpenStub" />
+                                                        <ComboBoxItem Content="ShortStub" />
+                                                        <ComboBoxItem Content="SeriesTxLine" />
+                                                    </ComboBox>
+                                                    <TextBox x:Name="RfTab1ElemValBox" Text="3.3" Width="40" FontSize="10.5" Margin="0,0,4,4" ToolTip="nH, pF, or lambda" />
+                                                    <TextBox x:Name="RfTab1FreqGhzBox" Text="2.4" Width="38" FontSize="10.5" Margin="0,0,4,4" ToolTip="Freq GHz" />
+                                                    <Button Content="Undo Smith" Click="OnRunRfTab1UndoSmithAh0" Padding="6,4" FontSize="10.5" Margin="0,0,4,4" />
+                                                    <Button Content="Clear Smith" Click="OnRunRfTab1ClearSmithAg0" Padding="6,4" FontSize="10.5" Margin="0,0,4,4" />
+                                                    <Button Content="Save .s1p" Click="OnRunRfTab1SaveS1pAg0" Padding="6,4" FontSize="10.5" Margin="0,0,0,4" />
+                                                </WrapPanel>
+                                                <DockPanel Margin="0,4,0,0">
+                                                    <TextBlock Text="Slotted Probe (λ):" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                    <Slider x:Name="Tab1SlottedProbeSlider" Minimum="0" Maximum="1.0" Value="0.18"
+                                                        ValueChanged="OnTab1SlottedProbeChanged" VerticalAlignment="Center" />
+                                                </DockPanel>
+                                            </StackPanel>
+                                        </Expander>
+
                                     </StackPanel>
                                 </GroupBox>
                                 <GroupBox Header="Γ, VSWR, Return Loss, Z_in(l)">
                                     <TextBox x:Name="TxReadoutBox" IsReadOnly="True" TextWrapping="Wrap"
-                                             FontFamily="Consolas" FontSize="11" Height="270"
+                                             FontFamily="Consolas" FontSize="11" Height="190"
                                              VerticalScrollBarVisibility="Auto" BorderThickness="0" />
                                 </GroupBox>
                             </StackPanel>
@@ -316,7 +418,7 @@
                 </TabItem>
 
                 <!-- ============ TAB 2: DIPLOMA / BSc — IMPEDANCE MATCHING ============ -->
-                <TabItem Header="2. [Diploma/BSc] Impedance Matching">
+                <TabItem Header="02 · Impedance Matching">
                     <Grid Margin="6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="360" MinWidth="0" />
@@ -357,19 +459,23 @@
                                         <WrapPanel Margin="0,6,0,0">
                                             <Button Content="Synthesize &amp; Sweep Match" Click="OnRunMatch" Padding="10,5" Margin="0,0,5,4"
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
-                                            <Button Content="3-Sec Binomial/Cheby + Q (Y2)" Click="OnRunRfTab2Y2Std" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="Bode-Fano · Substrate · SMD (Z2)" Click="OnRunRfTab2Z2Research" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="Klopfenstein Taper (AA2)" Click="OnRunRfTab2Aa2Frontier" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="SMD ESR/ESL/SRF · Wilkinson (AD2)" Click="OnRunRfTab2Ad2SmdMatch" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="PCB Stackup + Gerber (AE0)" Click="OnRunRfTab2Ae0CadStackup" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="Save Gerber .gbr" Click="OnRunRfTab2SaveGerberAg0" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="E12 SMD + Touchstone SOLT (AF2)" Click="OnRunRfTab2SmdTouchstoneAf2" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
+                                        <Expander Style="{StaticResource RfAdvancedExpanderStyle}" Header="Advanced synthesis · research, substrate &amp; PCB tools" IsExpanded="False">
+                                            <WrapPanel>
+                                                <Button Content="3-Sec Binomial/Cheby + Q (Y2)" Click="OnRunRfTab2Y2Std" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="Bode-Fano · Substrate · SMD (Z2)" Click="OnRunRfTab2Z2Research" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="Klopfenstein Taper (AA2)" Click="OnRunRfTab2Aa2Frontier" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="SMD ESR/ESL/SRF · Wilkinson (AD2)" Click="OnRunRfTab2Ad2SmdMatch" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="PCB Stackup + Gerber (AE0)" Click="OnRunRfTab2Ae0CadStackup" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="Save Gerber .gbr" Click="OnRunRfTab2SaveGerberAg0" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="E12 SMD + Touchstone SOLT (AF2)" Click="OnRunRfTab2SmdTouchstoneAf2" Padding="8,5" Margin="0,0,0,4" />
+                                            </WrapPanel>
+                                        </Expander>
                                     </StackPanel>
                                 </GroupBox>
                                 <GroupBox Header="Component Values &amp; -10 dB Bandwidth">
                                     <TextBox x:Name="MatchReadoutBox" IsReadOnly="True" TextWrapping="Wrap"
-                                             FontFamily="Consolas" FontSize="11" Height="290"
+                                             FontFamily="Consolas" FontSize="11" Height="190"
                                              VerticalScrollBarVisibility="Auto" BorderThickness="0" />
                                 </GroupBox>
                             </StackPanel>
@@ -416,7 +522,7 @@
                 </TabItem>
 
                 <!-- ============ TAB 3: BSc / MSc — S-PARAMS, TDR, DE-EMBED, STABILITY ============ -->
-                <TabItem Header="3. [BSc/MSc] S-Params · TDR · De-Embed · Stability">
+                <TabItem Header="03 · S-Parameters">
                     <Grid Margin="6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="385" MinWidth="0" />
@@ -453,22 +559,26 @@
                                             <Button Content="Measurement Record…" Click="OnSaveMeasurementRecord" Padding="8,5" Margin="0,0,5,4"
                                                     ToolTip="Measurement conditions, calibration and a GUM uncertainty budget for the current S-parameters (ISO/IEC 17025-style record)" />
                                             <Button Content="ABCD De-Embed" Click="OnRunDeembed" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="Gonzalez K/μ &amp; TDR Bounce (Y2)" Click="OnRunRfTab3Y2Std" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="LNA NF · 12-Term VNA · Doherty (Z2)" Click="OnRunRfTab3Z2Research" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="Mason SFG · Via LNA · Class-F (AA2)" Click="OnRunRfTab3Aa2Frontier" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="4-Port 112G COM · Load-Pull (AD2)" Click="OnRunRfTab3Ad2MixedMode" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="IEEE 370 2x-Thru VNA Cal (AE2)" Click="OnRunRfTab3Ae2VnaCal" Padding="8,5" Margin="0,0,5,4" />
-                                            <ComboBox x:Name="RfTab3VnaStepCombo" SelectedIndex="3" Width="105" FontSize="10.5" Margin="0,0,4,4">
-                                                <ComboBoxItem Content="1. OPEN" />
-                                                <ComboBoxItem Content="2. SHORT" />
-                                                <ComboBoxItem Content="3. LOAD" />
-                                                <ComboBoxItem Content="4. THRU+Apply" />
-                                            </ComboBox>
-                                            <Button Content="Run VNA Step (AG2)" Click="OnRunRfTab3VnaWizardAg2" Padding="7,4" FontSize="10.5" Margin="0,0,4,4" />
-                                            <Button Content="TRL + Edge-Coupled BPF (AH2)" Click="OnRunRfTab3TrlBpfAh2" Padding="7,4" FontSize="10.5" Margin="0,0,4,4" />
-                                            <Button Content="Save .s2p" Click="OnRunRfTab3SaveS2pAh0" Padding="7,4" FontSize="10.5" Margin="0,0,4,4" />
-                                            <Button Content="Load .s2p…" Click="OnRunRfTab3LoadS2pAg0" Padding="7,4" FontSize="10.5" Margin="0,0,0,4" />
                                         </WrapPanel>
+                                        <Expander Style="{StaticResource RfAdvancedExpanderStyle}" Header="Calibration, stability &amp; specialized analysis" IsExpanded="False">
+                                            <WrapPanel>
+                                                <Button Content="Gonzalez K/μ &amp; TDR Bounce (Y2)" Click="OnRunRfTab3Y2Std" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="LNA NF · 12-Term VNA · Doherty (Z2)" Click="OnRunRfTab3Z2Research" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="Mason SFG · Via LNA · Class-F (AA2)" Click="OnRunRfTab3Aa2Frontier" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="4-Port 112G COM · Load-Pull (AD2)" Click="OnRunRfTab3Ad2MixedMode" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="IEEE 370 2x-Thru VNA Cal (AE2)" Click="OnRunRfTab3Ae2VnaCal" Padding="8,5" Margin="0,0,5,4" />
+                                                <ComboBox x:Name="RfTab3VnaStepCombo" SelectedIndex="3" Width="105" FontSize="10.5" Margin="0,0,4,4">
+                                                    <ComboBoxItem Content="1. OPEN" />
+                                                    <ComboBoxItem Content="2. SHORT" />
+                                                    <ComboBoxItem Content="3. LOAD" />
+                                                    <ComboBoxItem Content="4. THRU+Apply" />
+                                                </ComboBox>
+                                                <Button Content="Run VNA Step (AG2)" Click="OnRunRfTab3VnaWizardAg2" Padding="7,4" FontSize="10.5" Margin="0,0,4,4" />
+                                                <Button Content="TRL + Edge-Coupled BPF (AH2)" Click="OnRunRfTab3TrlBpfAh2" Padding="7,4" FontSize="10.5" Margin="0,0,4,4" />
+                                                <Button Content="Save .s2p" Click="OnRunRfTab3SaveS2pAh0" Padding="7,4" FontSize="10.5" Margin="0,0,4,4" />
+                                                <Button Content="Load .s2p…" Click="OnRunRfTab3LoadS2pAg0" Padding="7,4" FontSize="10.5" Margin="0,0,0,4" />
+                                            </WrapPanel>
+                                        </Expander>
                                         <Grid Margin="0,4,0,0">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="120" />
@@ -487,7 +597,7 @@
                                 </GroupBox>
                                 <GroupBox Header="RF Metrics · Stability · SOLT / De-Embedding">
                                     <TextBox x:Name="RfSparamReadoutBox" IsReadOnly="True" TextWrapping="Wrap"
-                                             FontFamily="Consolas" FontSize="11" Height="270"
+                                             FontFamily="Consolas" FontSize="11" Height="190"
                                              VerticalScrollBarVisibility="Auto" BorderThickness="0" />
                                 </GroupBox>
                             </StackPanel>
@@ -534,7 +644,7 @@
                 </TabItem>
 
                 <!-- ============ TAB 4: BSc / MSc — LINK BUDGET & CASCADE NF/IIP3 ============ -->
-                <TabItem Header="4. [BSc/MSc] Link Budget · Cascade NF · IIP3">
+                <TabItem Header="04 · Link Budget">
                     <Grid Margin="6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="385" MinWidth="0" />
@@ -613,15 +723,19 @@
                                         <WrapPanel Margin="0,6,0,0">
                                             <Button Content="Compute Link &amp; Cascade Budget" Click="OnRunLinkBudget" Padding="10,5" Margin="0,0,5,4"
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
-                                            <Button Content="ITU-R P.618 Rain &amp; Bias-T (Y2)" Click="OnRunRfTab4Y2Std" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="COST-231 · 3GPP · LEO Doppler (Z2)" Click="OnRunRfTab4Z2Research" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="5G LDPC/OTFS · 400G PAM4 (AD2)" Click="OnRunRfTab4Ad2WirelessOpt" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
+                                        <Expander Style="{StaticResource RfAdvancedExpanderStyle}" Header="Propagation standards &amp; research workflows" IsExpanded="False">
+                                            <WrapPanel>
+                                                <Button Content="ITU-R P.618 Rain &amp; Bias-T (Y2)" Click="OnRunRfTab4Y2Std" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="COST-231 · 3GPP · LEO Doppler (Z2)" Click="OnRunRfTab4Z2Research" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="5G LDPC/OTFS · 400G PAM4 (AD2)" Click="OnRunRfTab4Ad2WirelessOpt" Padding="8,5" Margin="0,0,0,4" />
+                                            </WrapPanel>
+                                        </Expander>
                                     </StackPanel>
                                 </GroupBox>
                                 <GroupBox Header="Friis Cascade · MDS · SFDR · Link Margin">
                                     <TextBox x:Name="LinkReadoutBox" IsReadOnly="True" TextWrapping="Wrap"
-                                             FontFamily="Consolas" FontSize="11" Height="210"
+                                             FontFamily="Consolas" FontSize="11" Height="180"
                                              VerticalScrollBarVisibility="Auto" BorderThickness="0" />
                                 </GroupBox>
                             </StackPanel>
@@ -669,7 +783,7 @@
                 </TabItem>
 
                 <!-- ============ TAB 5: MSc / PhD — RF IQ MODULATION, PA, OBW/ACPR, SCOPE & DAC ============ -->
-                <TabItem Header="5. [MSc/PhD] IQ Mod · PA · OBW/ACPR · Scope/DAC">
+                <TabItem Header="05 · IQ Modulation">
                     <Grid Margin="6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="385" MinWidth="0" />
@@ -734,29 +848,33 @@
                                             <Button Content="Send I -> DAC1" Click="OnSendRfDac" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="Stop RF DAC1" Click="OnStopRfDac" Padding="8,5" Margin="0,0,5,4"
                                                     ToolTip="Explicitly send STOP to PA4 after any RF Lab upload. A shared board session is not silently stopped when this window closes." />
-                                            <Button Content="Line Codes · FM · IQ IRR (Y2)" Click="OnRunRfTab5Y2Std" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="Viterbi/LDPC/Polar · Leeson (Z2)" Click="OnRunRfTab5Z2Research" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="GNSS C/A + RBW SpecAn (AA2)" Click="OnRunRfTab5Aa2Frontier" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="OFDM 3GPP · PAPR · Costas (AC2)" Click="OnRunRfTab5Ac2Ofdm" Padding="8,5" Margin="0,0,5,4" />
-                                            <TextBox x:Name="RfTab5TextBox" Text="IEEE-5G-OFFLINE" Width="115" FontFamily="Consolas" FontSize="11" Margin="0,0,4,4" VerticalContentAlignment="Center" />
-                                            <ComboBox x:Name="RfTab5ModCombo" SelectedIndex="1" Width="74" FontSize="10.5" Margin="0,0,4,4">
-                                                <ComboBoxItem Content="BPSK" />
-                                                <ComboBoxItem Content="QPSK" />
-                                                <ComboBoxItem Content="16QAM" />
-                                            </ComboBox>
-                                            <CheckBox x:Name="RfTab5FecCheck" Content="Hamming(7,4)" IsChecked="True" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,5,4" />
-                                            <TextBox x:Name="RfTab5SnrBox" Text="12" Width="34" FontSize="10.5" Margin="0,0,4,4" ToolTip="SNR dB" />
-                                            <TextBox x:Name="RfTab5FmDevBox" Text="75" Width="34" FontSize="10.5" Margin="0,0,4,4" ToolTip="FM Dev kHz" />
-                                            <Button Content="Bit Tx/Rx + SSFM Fiber (AE2)" Click="OnRunRfTab5Ae2BitTxRx" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="AM/FM vs QPSK + FDTD 2D (AF2)" Click="OnRunRfTab5AnalogDigitalAf2" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="Run Configurable 5G (AG2)" Click="OnRunRfTab5Config5gAg2" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="MIMO Water-Fill + Ambiguity (AH2)" Click="OnRunRfTab5MimoAmbiguityAh2" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
+                                        <Expander Style="{StaticResource RfAdvancedExpanderStyle}" Header="Advanced modem, coding &amp; signal studies" IsExpanded="False">
+                                            <WrapPanel>
+                                                <Button Content="Line Codes · FM · IQ IRR (Y2)" Click="OnRunRfTab5Y2Std" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="Viterbi/LDPC/Polar · Leeson (Z2)" Click="OnRunRfTab5Z2Research" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="GNSS C/A + RBW SpecAn (AA2)" Click="OnRunRfTab5Aa2Frontier" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="OFDM 3GPP · PAPR · Costas (AC2)" Click="OnRunRfTab5Ac2Ofdm" Padding="8,5" Margin="0,0,5,4" />
+                                                <TextBox x:Name="RfTab5TextBox" Text="IEEE-5G-OFFLINE" Width="115" FontFamily="Consolas" FontSize="11" Margin="0,0,4,4" VerticalContentAlignment="Center" />
+                                                <ComboBox x:Name="RfTab5ModCombo" SelectedIndex="1" Width="74" FontSize="10.5" Margin="0,0,4,4">
+                                                    <ComboBoxItem Content="BPSK" />
+                                                    <ComboBoxItem Content="QPSK" />
+                                                    <ComboBoxItem Content="16QAM" />
+                                                </ComboBox>
+                                                <CheckBox x:Name="RfTab5FecCheck" Content="Hamming(7,4)" IsChecked="True" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,5,4" />
+                                                <TextBox x:Name="RfTab5SnrBox" Text="12" Width="34" FontSize="10.5" Margin="0,0,4,4" ToolTip="SNR dB" />
+                                                <TextBox x:Name="RfTab5FmDevBox" Text="75" Width="34" FontSize="10.5" Margin="0,0,4,4" ToolTip="FM Dev kHz" />
+                                                <Button Content="Bit Tx/Rx + SSFM Fiber (AE2)" Click="OnRunRfTab5Ae2BitTxRx" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="AM/FM vs QPSK + FDTD 2D (AF2)" Click="OnRunRfTab5AnalogDigitalAf2" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="Run Configurable 5G (AG2)" Click="OnRunRfTab5Config5gAg2" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="MIMO Water-Fill + Ambiguity (AH2)" Click="OnRunRfTab5MimoAmbiguityAh2" Padding="8,5" Margin="0,0,0,4" />
+                                            </WrapPanel>
+                                        </Expander>
                                     </StackPanel>
                                 </GroupBox>
                                 <GroupBox Header="EVM · MER · BER · OBW · ACPR · PAPR">
                                     <TextBox x:Name="RfModReadoutBox" IsReadOnly="True" TextWrapping="Wrap"
-                                             FontFamily="Consolas" FontSize="11" Height="235"
+                                             FontFamily="Consolas" FontSize="11" Height="180"
                                              VerticalScrollBarVisibility="Auto" BorderThickness="0" />
                                 </GroupBox>
                             </StackPanel>
@@ -801,7 +919,7 @@
                 </TabItem>
 
                 <!-- ============ TAB 6: MSc / PhD — PHASED ARRAY & MIMO CAPACITY ============ -->
-                <TabItem Header="6. [MSc/PhD] Phased Array · Beamforming · MIMO">
+                <TabItem Header="06 · Phased Array &amp; MIMO">
                     <Grid Margin="6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="365" MinWidth="0" />
@@ -858,16 +976,20 @@
                                             </ComboBox>
                                             <Button Content="Run Phased Array &amp; MIMO" Click="OnRunPhasedArray" Padding="10,5" Margin="0,0,5,4"
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
-                                            <Button Content="Squint (TTD) &amp; Z_mn (Y2)" Click="OnRunRfTab6Y2Std" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="Radome · SAR · .ffe (Z2)" Click="OnRunRfTab6Z2Research" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="UPA (u,v) · Pol · Cavity (AA2)" Click="OnRunRfTab6Aa2Frontier" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="Massive MIMO · NOMA · PLL (AC2)" Click="OnRunRfTab6Ac2MimoPll" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
+                                        <Expander Style="{StaticResource RfAdvancedExpanderStyle}" Header="Array research &amp; 3D antenna models" IsExpanded="False">
+                                            <WrapPanel>
+                                                <Button Content="Squint (TTD) &amp; Z_mn (Y2)" Click="OnRunRfTab6Y2Std" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="Radome · SAR · .ffe (Z2)" Click="OnRunRfTab6Z2Research" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="UPA (u,v) · Pol · Cavity (AA2)" Click="OnRunRfTab6Aa2Frontier" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="Massive MIMO · NOMA · PLL (AC2)" Click="OnRunRfTab6Ac2MimoPll" Padding="8,5" Margin="0,0,0,4" />
+                                            </WrapPanel>
+                                        </Expander>
                                     </StackPanel>
                                 </GroupBox>
                                 <GroupBox Header="Beamwidth · SLL · Directivity · Ergodic Capacity">
                                     <TextBox x:Name="ArrReadoutBox" IsReadOnly="True" TextWrapping="Wrap"
-                                             FontFamily="Consolas" FontSize="11" Height="270"
+                                             FontFamily="Consolas" FontSize="11" Height="190"
                                              VerticalScrollBarVisibility="Auto" BorderThickness="0" />
                                 </GroupBox>
                             </StackPanel>
@@ -933,7 +1055,7 @@
                 </TabItem>
 
                 <!-- ============ TAB 7: PhD / POSTDOC — MUSIC DOA · RADAR · DPD ============ -->
-                <TabItem Header="7. [PhD/Postdoc] MUSIC DOA · Radar Range-Doppler · DPD">
+                <TabItem Header="07 · Research / Radar / DPD">
                     <Grid Margin="6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="385" MinWidth="0" />
@@ -988,25 +1110,29 @@
                                         <WrapPanel Margin="0,6,0,0">
                                             <Button Content="Run PhD / Postdoc Simulation" Click="OnRunPhdLab" Padding="10,5" Margin="0,0,5,4"
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
-                                            <Button Content="ISAC + OS-CFAR (Y2)" Click="OnRunRfTab7Y2Std" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="SAR · Kalman · CISPR 3m · ESD (Z2)" Click="OnRunRfTab7Z2Research" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="CRT PRF · 2D STAP · CISPR17 (AA2)" Click="OnRunRfTab7Aa2Frontier" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="77GHz Radar · CISPR32 · MoM (AD2)" Click="OnRunRfTab7Ad2RadarEmc" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="2D Yee FDTD + Multi-CFAR (AE2)" Click="OnRunRfTab7Ae2FdtdCfar" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="2D Range-Doppler · CISPR32 · SSFM (AF2)" Click="OnRunRfTab7Radar2dSsfmAf2" Padding="8,5" Margin="0,0,5,4" />
-                                            <TextBox x:Name="RfTab7TargetsBox" Text="65,14;145,-18" Width="95" FontFamily="Consolas" FontSize="10.5" Margin="0,0,4,4" ToolTip="Targets: R(m),V(m/s);..." />
-                                            <TextBox x:Name="RfTab7EpsRBox" Text="4.4" Width="34" FontSize="10.5" Margin="0,0,4,4" ToolTip="Dielectric er" />
-                                            <TextBox x:Name="RfTab7LoopAreaBox" Text="1.8" Width="34" FontSize="10.5" Margin="0,0,4,4" ToolTip="PCB Loop cm2" />
-                                            <CheckBox x:Name="RfTab7FerriteCheck" Content="Ferrite" IsChecked="True" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,4,4" />
-                                            <TextBox x:Name="RfTab7FiberKmBox" Text="80" Width="34" FontSize="10.5" Margin="0,0,4,4" ToolTip="Fiber km" />
-                                            <Button Content="Custom Targets + FDTD Grid (AG2)" Click="OnRunRfTab7UserGridAg2" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="▶ Play Live 2D FDTD Wave (AH0)" Click="OnRunRfTab7PlayLiveFdtdAh0" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
+                                        <Expander Style="{StaticResource RfAdvancedExpanderStyle}" Header="Advanced radar, FDTD &amp; compliance studies" IsExpanded="False">
+                                            <WrapPanel>
+                                                <Button Content="ISAC + OS-CFAR (Y2)" Click="OnRunRfTab7Y2Std" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="SAR · Kalman · CISPR 3m · ESD (Z2)" Click="OnRunRfTab7Z2Research" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="CRT PRF · 2D STAP · CISPR17 (AA2)" Click="OnRunRfTab7Aa2Frontier" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="77GHz Radar · CISPR32 · MoM (AD2)" Click="OnRunRfTab7Ad2RadarEmc" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="2D Yee FDTD + Multi-CFAR (AE2)" Click="OnRunRfTab7Ae2FdtdCfar" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="2D Range-Doppler · CISPR32 · SSFM (AF2)" Click="OnRunRfTab7Radar2dSsfmAf2" Padding="8,5" Margin="0,0,5,4" />
+                                                <TextBox x:Name="RfTab7TargetsBox" Text="65,14;145,-18" Width="95" FontFamily="Consolas" FontSize="10.5" Margin="0,0,4,4" ToolTip="Targets: R(m),V(m/s);..." />
+                                                <TextBox x:Name="RfTab7EpsRBox" Text="4.4" Width="34" FontSize="10.5" Margin="0,0,4,4" ToolTip="Dielectric er" />
+                                                <TextBox x:Name="RfTab7LoopAreaBox" Text="1.8" Width="34" FontSize="10.5" Margin="0,0,4,4" ToolTip="PCB Loop cm2" />
+                                                <CheckBox x:Name="RfTab7FerriteCheck" Content="Ferrite" IsChecked="True" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,4,4" />
+                                                <TextBox x:Name="RfTab7FiberKmBox" Text="80" Width="34" FontSize="10.5" Margin="0,0,4,4" ToolTip="Fiber km" />
+                                                <Button Content="Custom Targets + FDTD Grid (AG2)" Click="OnRunRfTab7UserGridAg2" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="▶ Play Live 2D FDTD Wave (AH0)" Click="OnRunRfTab7PlayLiveFdtdAh0" Padding="8,5" Margin="0,0,0,4" />
+                                            </WrapPanel>
+                                        </Expander>
                                     </StackPanel>
                                 </GroupBox>
                                 <GroupBox Header="Research Telemetry &amp; Eigen / Radar / DPD Results">
                                     <TextBox x:Name="PhdReadoutBox" IsReadOnly="True" TextWrapping="Wrap"
-                                             FontFamily="Consolas" FontSize="11" Height="270"
+                                             FontFamily="Consolas" FontSize="11" Height="190"
                                              VerticalScrollBarVisibility="Auto" BorderThickness="0" />
                                 </GroupBox>
                             </StackPanel>
@@ -1058,7 +1184,7 @@
                 </TabItem>
 
                 <!-- TAB 8: ADVANCED RF MODULES (SMITH LADDER, WAVEGUIDE, RF FILTER, LNA/OSL, BER/OFDM, 3D UPA, 77GHZ FMCW, MP-DPD, ESPRIT, GRADER) -->
-                <TabItem Header="8. [All Tiers] Waveguide · LNA · OFDM · 3D UPA · FMCW · Grader">
+                <TabItem Header="08 · Advanced RF Modules">
                     <Grid Margin="6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="340" />
@@ -1066,22 +1192,27 @@
                         </Grid.ColumnDefinitions>
                         <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
                             <StackPanel>
-                                <GroupBox Header="ADVANCED RF MODULE SELECTOR &amp; TIER LENS">
+                                <GroupBox Header="72-module library">
                                     <StackPanel>
-                                        <ComboBox x:Name="RfAdvTierCombo" SelectedIndex="0" SelectionChanged="OnRfAdvTierChanged" Margin="0,0,0,4">
-                                            <ComboBoxItem Content="Tier Lens: All Levels (Expert 49 Modules)" />
+                                        <ComboBox x:Name="RfAdvTierCombo" SelectedIndex="0" SelectionChanged="OnRfAdvTierChanged" Margin="0,0,0,4"
+                                                  ToolTip="Limit the library to a curriculum level">
+                                            <ComboBoxItem Content="Tier Lens: All Levels (72 Modules)" />
                                             <ComboBoxItem Content="Tier Lens: Diploma / Associate" />
                                             <ComboBoxItem Content="Tier Lens: B.Sc. (IEEE RF Core)" />
                                             <ComboBoxItem Content="Tier Lens: M.Sc. (Graduate)" />
                                             <ComboBoxItem Content="Tier Lens: Ph.D. &amp; Industry" />
                                         </ComboBox>
-                                        <TextBox x:Name="RfAdvSearchBox" ToolTip="Search 64 RF modules (e.g. Smith, VNA, Telecom, PCB, Cascade, SAR)"
+                                        <TextBox x:Name="RfAdvSearchBox" ToolTip="Search 72 RF modules (e.g. Smith, VNA, Telecom, PCB, Cascade, SAR)"
                                                  TextChanged="OnRfAdvSearchChanged" Margin="0,0,0,4" />
-                                        <ListBox x:Name="RfAdvCatalogList" Height="150" Margin="0,0,0,4" FontSize="11"
+                                        <TextBlock Text="Type to filter · select a module to load it" FontSize="10"
+                                                   Foreground="{DynamicResource Brush.TextDim}" Margin="2,0,0,4" />
+                                        <ListBox x:Name="RfAdvCatalogList" Height="176" Margin="0,0,0,4" FontSize="11"
+                                                 ToolTip="Choose a module; the controls and plots update for that selection"
                                                  SelectionChanged="OnRfAdvCatalogSelected"
                                                  Background="{DynamicResource Brush.SurfaceAlt}"
                                                  BorderBrush="{DynamicResource Brush.Border}" />
-                                        <ComboBox x:Name="RfAdvModeCombo" SelectedIndex="45" SelectionChanged="OnRfAdvParamChanged" Margin="0,2">
+                                        <ComboBox x:Name="RfAdvModeCombo" SelectedIndex="45" SelectionChanged="OnRfAdvParamChanged"
+                                                  Visibility="Collapsed" Height="0" IsTabStop="False">
                                             <ComboBoxItem Content="1. Interactive Smith Ladder Builder" />
                                             <ComboBoxItem Content="2. Rectangular Waveguide (TE_mn / TM_mn)" />
                                             <ComboBoxItem Content="3. Butterworth / Chebyshev RF LC Filter (Finite Q)" />
@@ -1155,6 +1286,13 @@
                                             <ComboBoxItem Content="71. [X3 Analog Twin] Varactor VCO, Foster-Seeley FM, Mixer &amp; SWR" />
                                             <ComboBoxItem Content="72. [X1+X3 3D] True 3D Antenna Radiation Sphere (Software Z-Buffer)" />
                                         </ComboBox>
+                                    </StackPanel>
+                                </GroupBox>
+                                <GroupBox Header="Selected module · parameters">
+                                    <StackPanel>
+                                        <TextBlock Text="Module-specific controls · run to refresh the plots and readout."
+                                                   FontSize="10" Foreground="{DynamicResource Brush.TextDim}"
+                                                   TextWrapping="Wrap" Margin="2,0,2,5" />
                                         <DockPanel Margin="0,4,0,0">
                                             <TextBlock Text="Smith L/C Slide:" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0" />
                                             <Slider x:Name="RfSmithTuneSlider" Minimum="0.2" Maximum="15.0" Value="2.8" ValueChanged="OnRfSmithTuneChanged" VerticalAlignment="Center" />
@@ -1187,35 +1325,47 @@
                                         <WrapPanel Margin="0,6,0,0">
                                             <Button Content="Run Advanced RF Module" Click="OnRunRfAdvModule" Padding="10,6" Margin="0,0,5,4"
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
-                                            <Button Content="Pin Ref" Click="OnPinRfAdvRef" Padding="8,6" Margin="0,0,5,4" />
-                                            <Button Content="Clear Ref" Click="OnClearRfAdvRef" Padding="8,6" Margin="0,0,5,4" />
-                                            <Button Content="Live CH1 Tap (real)" Click="OnPullLiveHwTapRf" Padding="8,6" Margin="0,0,5,4"
-                                                    ToolTip="One real scope channel; not calibrated RF I/Q." />
-                                            <Button Content="Offline .s2p/.cf32" Click="OnLoadOfflineDatasetRf" Padding="8,6" Margin="0,0,5,4" />
-                                            <Button Content="Pull DSP Bus" Click="OnPullDspBusRf" Padding="8,6" Margin="0,0,5,4" />
-                                            <Button Content="Open .s2p/.cf32" Click="OnOpenS2pOrCf32Rf" Padding="8,6" Margin="0,0,5,4" />
-                                            <Button Content="Export .dxf" Click="OnExportDxfRf" Padding="8,6" Margin="0,0,5,4" />
-                                            <Button Content="Export KiCad" Click="OnExportKicadRf" Padding="8,6" Margin="0,0,5,4" />
-                                            <Button Content="+Ser L" Click="OnAddSmithSeriesLRf" Padding="6,5" Margin="0,0,4,4" />
-                                            <Button Content="+Ser C" Click="OnAddSmithSeriesCRf" Padding="6,5" Margin="0,0,4,4" />
-                                            <Button Content="+Shunt L" Click="OnAddSmithShuntLRf" Padding="6,5" Margin="0,0,4,4" />
-                                            <Button Content="+Shunt C" Click="OnAddSmithShuntCRf" Padding="6,5" Margin="0,0,4,4" />
-                                            <Button Content="+Stub" Click="OnAddSmithStubRf" Padding="6,5" Margin="0,0,4,4" />
-                                            <Button Content="Undo Match" Click="OnUndoSmithStepRf" Padding="6,5" Margin="0,0,4,4" />
-                                            <Button Content="Reset Match" Click="OnResetSmithStepsRf" Padding="6,5" Margin="0,0,4,4" />
-                                            <Button Content="Export Gerber" Click="OnExportGerberRf" Padding="6,5" Margin="0,0,4,4" />
-                                            <Button Content="Paint FDTD Wall" Click="OnToggleFdtdBarrierRf" Padding="6,5" Margin="0,0,4,4" />
-                                            <Button Content="Load OSL .s2p" Click="OnLoadVnaCalS2pRf" Padding="6,5" Margin="0,0,4,4" />
-                                            <Button Content="Z+Y Smith" Click="OnToggleSmithAdmittanceRf" Padding="6,5" Margin="0,0,4,4" />
-                                            <Button Content="Guide FA/EN" Click="OnShowBilingualGuideRf" Padding="6,5" Margin="0,0,4,4" />
-                                            <Button Content="Open in FFT" Click="OnSendToFftRf" Padding="6,5" Margin="0,0,4,4" />
-                                            <Button Content="HTML+SVG Report" Click="OnExportHtmlReportRf" Padding="6,5" Margin="0,0,0,4" />
                                         </WrapPanel>
+                                        <Expander Style="{StaticResource RfAdvancedExpanderStyle}" Header="Hardware &amp; datasets" IsExpanded="False">
+                                            <WrapPanel>
+                                                <Button Content="Live CH1 Tap (real)" Click="OnPullLiveHwTapRf" Padding="8,6" Margin="0,0,5,4"
+                                                    ToolTip="One real scope channel; not calibrated RF I/Q." />
+                                                <Button Content="Offline .s2p/.cf32" Click="OnLoadOfflineDatasetRf" Padding="8,6" Margin="0,0,5,4" />
+                                                <Button Content="Pull DSP Bus" Click="OnPullDspBusRf" Padding="8,6" Margin="0,0,5,4" />
+                                                <Button Content="Open .s2p/.cf32" Click="OnOpenS2pOrCf32Rf" Padding="8,6" Margin="0,0,5,4" />
+                                                <Button Content="Load OSL .s2p" Click="OnLoadVnaCalS2pRf" Padding="6,5" Margin="0,0,4,4" />
+                                            </WrapPanel>
+                                        </Expander>
+                                        <Expander Style="{StaticResource RfAdvancedExpanderStyle}" Header="Smith ladder &amp; field tools" IsExpanded="False">
+                                            <WrapPanel>
+                                                <Button Content="+Ser L" Click="OnAddSmithSeriesLRf" Padding="6,5" Margin="0,0,4,4" />
+                                                <Button Content="+Ser C" Click="OnAddSmithSeriesCRf" Padding="6,5" Margin="0,0,4,4" />
+                                                <Button Content="+Shunt L" Click="OnAddSmithShuntLRf" Padding="6,5" Margin="0,0,4,4" />
+                                                <Button Content="+Shunt C" Click="OnAddSmithShuntCRf" Padding="6,5" Margin="0,0,4,4" />
+                                                <Button Content="+Stub" Click="OnAddSmithStubRf" Padding="6,5" Margin="0,0,4,4" />
+                                                <Button Content="Undo Match" Click="OnUndoSmithStepRf" Padding="6,5" Margin="0,0,4,4" />
+                                                <Button Content="Reset Match" Click="OnResetSmithStepsRf" Padding="6,5" Margin="0,0,4,4" />
+                                                <Button Content="Z+Y Smith" Click="OnToggleSmithAdmittanceRf" Padding="6,5" Margin="0,0,4,4" />
+                                                <Button Content="Paint FDTD Wall" Click="OnToggleFdtdBarrierRf" Padding="6,5" Margin="0,0,4,4" />
+                                            </WrapPanel>
+                                        </Expander>
+                                        <Expander Style="{StaticResource RfAdvancedExpanderStyle}" Header="Reference, CAD &amp; reports" IsExpanded="False">
+                                            <WrapPanel>
+                                                <Button Content="Pin Ref" Click="OnPinRfAdvRef" Padding="8,6" Margin="0,0,5,4" />
+                                                <Button Content="Clear Ref" Click="OnClearRfAdvRef" Padding="8,6" Margin="0,0,5,4" />
+                                                <Button Content="Export .dxf" Click="OnExportDxfRf" Padding="8,6" Margin="0,0,5,4" />
+                                                <Button Content="Export KiCad" Click="OnExportKicadRf" Padding="8,6" Margin="0,0,5,4" />
+                                                <Button Content="Export Gerber" Click="OnExportGerberRf" Padding="6,5" Margin="0,0,4,4" />
+                                                <Button Content="Guide FA/EN" Click="OnShowBilingualGuideRf" Padding="6,5" Margin="0,0,4,4" />
+                                                <Button Content="Open in FFT" Click="OnSendToFftRf" Padding="6,5" Margin="0,0,4,4" />
+                                                <Button Content="HTML+SVG Report" Click="OnExportHtmlReportRf" Padding="6,5" Margin="0,0,0,4" />
+                                            </WrapPanel>
+                                        </Expander>
                                     </StackPanel>
                                 </GroupBox>
-                                <GroupBox Header="RF TELEMETRY &amp; AUTO-GRADER REPORT">
+                                <GroupBox Header="Module output · telemetry &amp; auto-grader">
                                     <TextBox x:Name="RfAdvReadoutBox" IsReadOnly="True" TextWrapping="Wrap"
-                                             FontFamily="Consolas" FontSize="11" Height="330" VerticalScrollBarVisibility="Auto" />
+                                             FontFamily="Consolas" FontSize="11" Height="230" VerticalScrollBarVisibility="Auto" />
                                 </GroupBox>
                             </StackPanel>
                         </ScrollViewer>
@@ -1253,10 +1403,10 @@
             </TabControl>
 
             <GridSplitter x:Name="RfRefSplitter" Grid.Column="1" Width="6" HorizontalAlignment="Stretch"
-                          VerticalAlignment="Stretch" Background="Transparent" />
+                          VerticalAlignment="Stretch" Background="Transparent" Visibility="Collapsed" />
 
             <!-- ======================== RIGHT COLLAPSIBLE RF REFERENCE DOCK ======================== -->
-            <Border x:Name="RfRefDock" Grid.Column="2" Margin="4,0,0,0"
+            <Border x:Name="RfRefDock" Grid.Column="2" Margin="4,0,0,0" Visibility="Collapsed"
                     Background="{DynamicResource Brush.Surface}"
                     BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="6" Padding="8">
                 <DockPanel>

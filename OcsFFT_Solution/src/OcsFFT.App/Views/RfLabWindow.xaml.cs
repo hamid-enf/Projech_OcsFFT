@@ -45,7 +45,7 @@ namespace Enf.OcsFFT.App.Views
     {
         private readonly bool[] _tabInit = new bool[8];
         private bool _paramsExpanded = true;
-        private bool _refExpanded = true;
+        private bool _refExpanded = false;
         private volatile bool _dacBusy;
         private bool _rfDacStarted;
         private ScopeTapHub.Tap _scopeIqTap;
