@@ -184,6 +184,28 @@ def main():
     except Exception as exc:                                  # noqa: BLE001
         notes.append("could not verify the assertion count: {!r}".format(exc))
 
+    # --- the lexer check --------------------------------------------------
+    # R694 shipped a build that failed with one error: CS1002, a missing ';'
+    # after the BuildInfo Tag, because a scripted edit matched '";' and wrote
+    # back only '"'.  Nothing else noticed -- braces balanced, quotes balanced,
+    # every name resolved -- because no guard parsed string literals at all.
+    try:
+        import subprocess as _sp
+        _lex = _sp.run(
+            [sys.executable, os.path.join(ROOT, "tools", "cs_literal_terminators.py")],
+            stdout=_sp.PIPE, stderr=_sp.STDOUT,
+        )
+        if _lex.returncode != 0:
+            tail = _lex.stdout.decode("utf-8", "replace").strip().splitlines()
+            problems.append(
+                "cs_literal_terminators found a lexical problem (this is what "
+                "broke the R694 build): " + (tail[1].strip() if len(tail) > 1 else tail[0])
+            )
+        else:
+            notes.append("lexer: every string literal closes and every declaration is terminated")
+    except Exception as exc:                                  # noqa: BLE001
+        notes.append("could not run the lexer check: {!r}".format(exc))
+
     # --- report -----------------------------------------------------------
     code, head, _ = git("log", "--oneline", "-1")
     print("PREFLIGHT branch {} at {}".format(BRANCH, head))
