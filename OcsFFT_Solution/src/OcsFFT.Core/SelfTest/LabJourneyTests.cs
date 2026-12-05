@@ -219,8 +219,25 @@ namespace Enf.OcsFFT.Core
                 var j = new LabJourney { Lab = MakeLab() };
                 j.Answers.Add(Answer(0, 1591549.0, LabEvidenceSource.Measured, true));
                 LabEvidenceAudit a = LabJourneyEngine.Audit(j);
-                C(a.UnansweredCount == 2, "journey: two unanswered steps are counted",
+                // One unanswered GRADED step: the question. The other skipped
+                // step is the zero-point instruction, which owes no evidence --
+                // it belongs in UngradedCount, not here. The first version of
+                // this test said 2 and was simply wrong about the template:
+                // it had counted the instruction as if it were graded.
+                C(a.UnansweredCount == 1, "journey: the one unanswered GRADED step is counted",
                     a.UnansweredCount.ToString());
+                C(a.UngradedCount == 1, "journey: and the skipped instruction is counted as ungraded",
+                    a.UngradedCount.ToString());
+                // The property that actually matters: no step may be counted
+                // NOWHERE. This is the assertion that would have caught the bug
+                // the first version of this test walked past -- when an
+                // instruction was counted in neither branch, the summary
+                // reported "1 of 2" for a three-step lab.
+                C(a.EvidencedCount + a.UnderEvidencedCount + a.UnansweredCount + a.UngradedCount
+                    == j.Lab.Steps.Count,
+                    "journey: every step is accounted for exactly once (no step vanishes)",
+                    (a.EvidencedCount + a.UnderEvidencedCount + a.UnansweredCount + a.UngradedCount)
+                        + " counted of " + j.Lab.Steps.Count);
                 C(!LabJourneyEngine.IsHandInReady(j, a),
                     "journey: an unanswered graded step blocks hand-in");
             }
@@ -303,13 +320,26 @@ namespace Enf.OcsFFT.Core
                 // red -- which is the point: it would be a quiet redefinition of
                 // what the word "lab" means.
                 var j = new LabJourney { Lab = MakeLab(), StudentName = "Typed" };
-                for (int i = 0; i < 3; i++)
-                    j.Answers.Add(new LabEvidencedAnswer
-                    {
-                        StepIndex = i,
-                        Source = LabEvidenceSource.Declared,
-                        Answer = new LabAnswer { MeasuredValue = i == 0 ? 1591549.0 : 22.0 }
-                    });
+                j.Answers.Add(new LabEvidencedAnswer
+                {
+                    StepIndex = 0, Source = LabEvidenceSource.Declared,
+                    Answer = new LabAnswer { MeasuredValue = 1591549.0 }   // the measurement
+                });
+                // Step 1 is Kind="question": the grader reads ChoiceIndex there
+                // and never looks at MeasuredValue. The first version of this
+                // test put a NUMBER in it, so the step graded NotAnswered and
+                // the audit counted it as MISSING rather than as unevidenced --
+                // the test was asserting a rule the engine does not have.
+                j.Answers.Add(new LabEvidencedAnswer
+                {
+                    StepIndex = 1, Source = LabEvidenceSource.Declared,
+                    Answer = new LabAnswer { ChoiceIndex = 0 }              // "R", the correct one
+                });
+                j.Answers.Add(new LabEvidencedAnswer
+                {
+                    StepIndex = 2, Source = LabEvidenceSource.Declared,
+                    Answer = new LabAnswer { MeasuredValue = 22.0 }        // the room temperature
+                });
                 LabEvidenceAudit a = LabJourneyEngine.Audit(j);
                 C(a.UnansweredCount == 0, "typed: every step is answered (nothing is missing)");
                 C(a.EvidencedCount == 0, "typed: answering everything earns NO evidence credit",
@@ -318,6 +348,11 @@ namespace Enf.OcsFFT.Core
                     a.UnderEvidencedCount.ToString());
                 C(!LabJourneyEngine.IsHandInReady(j, a),
                     "typed: a perfect typed session is NOT hand-in ready");
+                C(a.EvidencedCount + a.UnderEvidencedCount + a.UnansweredCount + a.UngradedCount
+                    == j.Lab.Steps.Count,
+                    "typed: every step is still accounted for exactly once",
+                    (a.EvidencedCount + a.UnderEvidencedCount + a.UnansweredCount + a.UngradedCount)
+                        + " counted of " + j.Lab.Steps.Count);
                 C(a.WeakestSource == "declared", "typed: the weakest source is declared, honestly",
                     a.WeakestSource);
             }

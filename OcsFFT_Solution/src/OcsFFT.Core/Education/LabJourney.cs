@@ -128,6 +128,13 @@ namespace Enf.OcsFFT.Core.Education
         public int UnderEvidencedCount;
         /// <summary>Count of graded answers left unanswered.</summary>
         public int UnansweredCount;
+        /// <summary>Steps that carry no points, so no evidence can be owed for
+        /// them (instructions, observations). Counted so that the report's
+        /// arithmetic is a true partition: evidenced + under-evidenced +
+        /// unanswered + ungraded == every step in the lab. Without this, a
+        /// skipped instruction is counted nowhere and the report says "1 of 2"
+        /// about a three-step lab.</summary>
+        public int UngradedCount;
         /// <summary>Steps where the student got graded credit but the evidence
         /// does not support it. A non-empty list BLOCKS the report from claiming
         /// to be a completed lab.</summary>
@@ -269,15 +276,27 @@ namespace Enf.OcsFFT.Core.Education
                     row.Note = "information step (no points)";
                 }
 
+                // R695: count the steps that owe no evidence. Without this the
+                // audit's three counters did not partition the lab: a skipped
+                // instruction matched neither "NotAnswered" (the grader calls
+                // it "Info") nor the graded branch, so it was counted NOWHERE
+                // and the summary said "1 of 2 step(s)" about a three-step lab.
+                if (!gradedStep) audit.UngradedCount++;
+
                 audit.Rows.Add(row);
             }
 
             audit.WeakestSource = weakestName;
 
             var parts = new List<string>();
-            parts.Add(audit.EvidencedCount + " of "
-                + (audit.EvidencedCount + audit.UnderEvidencedCount + audit.UnansweredCount)
-                + " step(s) carry measurement evidence");
+            // R695: the denominator is the GRADED steps -- the ones that can owe
+            // evidence. An instruction owes none, so folding it in would drag the
+            // fraction down for a step no measurement could ever support.
+            int gradedTotal = audit.EvidencedCount + audit.UnderEvidencedCount + audit.UnansweredCount;
+            parts.Add(audit.EvidencedCount + " of " + gradedTotal
+                + " graded step(s) carry measurement evidence");
+            if (audit.UngradedCount > 0)
+                parts.Add(audit.UngradedCount + " ungraded step(s) owe no evidence");
             if (audit.UnderEvidencedCount > 0)
                 parts.Add(audit.UnderEvidencedCount
                     + " claim(s) rest on simulated, declared, or missing evidence");
