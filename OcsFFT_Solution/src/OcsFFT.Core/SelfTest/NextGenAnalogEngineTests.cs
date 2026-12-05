@@ -89,6 +89,7 @@ namespace Enf.OcsFFT.Core
             CheckPlanarStftSharedEndAndSynchronizedMsoTap();
             CheckRateEpochLogLastFirstSample();
             CheckSynchronizedPairSnapshot();
+            CheckPhaseDriftIsNamedOnRefusal();
             CheckPlanarCursor();
             CheckEstimatedIndexProvenance();
             CheckIndependentClockRefusal();
@@ -1088,6 +1089,166 @@ namespace Enf.OcsFFT.Core
             ok = ok && bxPhase.Valid && Math.Abs(bxPhase.Degrees - 30.0) < 0.1;
 
             SelfTestHost.Check(ok, "XY snapshot uses one immutable boundary, does not bridge gaps, clips to newest rate, and preserves zero phase skew on boxcar downsampling");
+        }
+
+        /// <summary>
+        /// R697. A phase that ROTATES across the window must be REFUSED and
+        /// must SAY SO IN THE TYPE. Before this test, Estimate() returned an
+        /// invalid result whose IsDynamic was still false, so the quick-phase
+        /// badge could not distinguish "no phase available" from "the phase is
+        /// moving" -- and it smoothed the PREVIOUS angle through the refusal,
+        /// which is the one thing a moving reference must never be shown as.
+        ///
+        /// The oracle is arithmetic, not a golden number: two tones offset by
+        /// df rotate by exactly 360*df*span degrees across a window of span
+        /// seconds, so the drift this test demands is the drift physics
+        /// demands. Two cases bracket the 20-degree rule from both sides.
+        /// </summary>
+        private static void CheckPhaseDriftIsNamedOnRefusal()
+        {
+            const double fs = 2_500_000.0;   // the bench grid in the reviewed run
+            const int n = 65536;             // QuickPhaseMaxSamples
+            double span = n / fs;            // 26.2144 ms
+            double phase0 = 35.0 * Math.PI / 180.0;
+
+            // --- case 1: 6 Hz apart -> 56.6 deg of drift -> MUST be named ----
+            {
+                double f1 = 100_000.0, f2 = 100_006.0;
+                var a = new double[n]; var b = new double[n];
+                for (int i = 0; i < n; i++)
+                {
+                    double t = i / fs;
+                    a[i] = Math.Sin(2.0 * Math.PI * f1 * t);
+                    b[i] = Math.Sin(2.0 * Math.PI * f2 * t + phase0);
+                }
+                // NOTE on which entry point this exercises. Estimate() is the
+                // COMMON-FREQUENCY model: it fits one shared tone and, if the
+                // relative phase rotates across its two halves, refuses outright
+                // (drift > 20 deg). That refusal is the path whose IsDynamic was
+                // left false -- the defect R697 fixes.
+                //
+                // EstimateAuto() does NOT take this path for a 6 Hz offset: the
+                // counters are 0.157 cycle apart, above its own 0.08 gate, so it
+                // fits each tone separately and returns a VALID dynamic result
+                // with a df. Both behaviours are correct and they are different
+                // facts; the test pins each on its own entry point rather than
+                // asking one to prove the other.
+                var r = ScopePhaseDifference.Estimate(a, b, n, fs, (f1 + f2) * 0.5, double.NaN);
+                // The 20-degree REFUSAL rule is measured between the window's
+                // two halves; the PUBLISHED PhaseDriftDegrees is the equivalent
+                // full-window rotation (both entry points use one definition).
+                // The oracle states both, so the test can tell which quantity
+                // each assertion is about.
+                double halfWindowDrift = 360.0 * Math.Abs(f1 - f2) * span * 0.5;
+                double expectedDrift = halfWindowDrift * 2.0;
+                SelfTestHost.Check(halfWindowDrift > 20.0 && expectedDrift < 180.0,
+                    "phase drift oracle: the 6 Hz case really does exceed the 20 deg rule",
+                    halfWindowDrift.ToString("0.##", CultureInfo.InvariantCulture)
+                        + " deg half-window, " + expectedDrift.ToString("0.##", CultureInfo.InvariantCulture)
+                        + " deg full");
+                SelfTestHost.Check(!r.Valid && r.IsDynamic,
+                    "phase drift: Estimate REFUSES a rotating pair **and** flags it dynamic, not silently invalid",
+                    "Valid=" + r.Valid + " IsDynamic=" + r.IsDynamic + " reason=" + r.Reason);
+                // 28.3 deg for df=6 -- above the rule, and below the half-cycle
+                // wrap, so this is the clause that catches a refusal which
+                // forgets to carry its own evidence.
+                // 56.6 deg full-window for df=6 -- the clause that catches a
+                // refusal which forgets to carry its own evidence.
+                SelfTestHost.Check(r.PhaseDriftDegrees > 40.0 && r.PhaseDriftDegrees < 180.0,
+                    "phase drift: the refusal carries HOW FAR it rotated (the evidence, not just the verdict)",
+                    r.PhaseDriftDegrees.ToString("0.##", CultureInfo.InvariantCulture) + " deg");
+
+                // And the auto path, on the same record, must reach the OTHER
+                // honest answer: resolvable df -> a valid dynamic reading with a
+                // reported df, never a standing angle.
+                var auto = ScopePhaseDifference.EstimateAuto(a, b, n, fs, f1, f2);
+                // df is SIGNED (first minus second); the SPACING between the
+                // two tones is its magnitude. Asserting `df - 6` would fail on a
+                // perfectly correct -6, so the test asks for the magnitude and
+                // then checks the sign separately -- the sign carries real
+                // meaning here (which channel leads), so it is worth one clause.
+                double df = auto.FirstFrequencyHz - auto.SecondFrequencyHz;
+                SelfTestHost.Check(auto.Valid && auto.IsDynamic && Math.Abs(Math.Abs(df) - 6.0) < 1.0,
+                    "phase drift: EstimateAuto resolves the same 6 Hz as a VALID dynamic beat with its df",
+                    "Valid=" + auto.Valid + " dynamic=" + auto.IsDynamic
+                        + " df=" + df.ToString("0.###", CultureInfo.InvariantCulture));
+                SelfTestHost.Check(auto.Valid && df < 0.0,
+                    "phase drift: and df keeps its SIGN (first minus second), not just a spacing",
+                    "df=" + df.ToString("0.###", CultureInfo.InvariantCulture));
+            }
+
+            // --- case 2: identical frequencies -> a standing phase, NO drift --
+            {
+                var a = new double[n]; var b = new double[n];
+                for (int i = 0; i < n; i++)
+                {
+                    double t = i / fs;
+                    a[i] = Math.Sin(2.0 * Math.PI * 100_000.0 * t);
+                    b[i] = Math.Sin(2.0 * Math.PI * 100_000.0 * t + phase0);
+                }
+                // Estimate here, EstimateAuto below: comparing two calls to the
+                // SAME function would compare nothing.
+                var r = ScopePhaseDifference.Estimate(a, b, n, fs, 100_000.0, double.NaN);
+                SelfTestHost.Check(r.Valid && !r.IsDynamic,
+                    "phase drift: equal frequencies stay a standing phase, not a dynamic refusal",
+                    "Valid=" + r.Valid + " IsDynamic=" + r.IsDynamic + " reason=" + r.Reason);
+                SelfTestHost.Check(r.Valid && Math.Abs(r.Degrees - 35.0) < 0.05,
+                    "phase drift: and that standing phase is the angle the record actually has",
+                    r.Degrees.ToString("0.####", CultureInfo.InvariantCulture) + " deg");
+                SelfTestHost.Check(r.PhaseDriftDegrees < 1.0,
+                    "phase drift: a standing phase reports a drift near zero, so the field is comparable",
+                    r.PhaseDriftDegrees.ToString("0.####", CultureInfo.InvariantCulture) + " deg");
+                // The two entry points must speak the SAME language about the
+                // same record: one field, one meaning. Estimate measures drift
+                // between two halves; EstimateAuto measures it across the whole
+                // window; both now publish the FULL-window rotation, so on this
+                // standing-phase record both must report the same near-zero.
+                // (Asserting only that Estimate is near zero would pass even if
+                // EstimateAuto reported a half-window figure elsewhere.)
+                var auto0 = ScopePhaseDifference.EstimateAuto(a, b, n, fs, 100_000.0, 100_000.0);
+                SelfTestHost.Check(auto0.Valid && !auto0.IsDynamic
+                        && Math.Abs(auto0.PhaseDriftDegrees - r.PhaseDriftDegrees) < 0.5,
+                    "phase drift: Estimate and EstimateAuto publish ONE definition of drift, not two",
+                    "Estimate=" + r.PhaseDriftDegrees.ToString("0.###", CultureInfo.InvariantCulture)
+                        + " EstimateAuto=" + auto0.PhaseDriftDegrees.ToString("0.###", CultureInfo.InvariantCulture));
+            }
+
+            // --- case 3: sub-resolution offset -> steady in-window, NOT dynamic
+            {
+                // 1 Hz is 9.4 deg across this window: below the 20-degree rule,
+                // so it is correctly called steady IN WINDOW even though the
+                // long-term phase moves 360 deg/s. This pins the honest limit
+                // instead of pretending one window can resolve a slow beat.
+                double f1 = 100_000.0, f2 = 100_001.0;
+                var a = new double[n]; var b = new double[n];
+                for (int i = 0; i < n; i++)
+                {
+                    double t = i / fs;
+                    a[i] = Math.Sin(2.0 * Math.PI * f1 * t);
+                    b[i] = Math.Sin(2.0 * Math.PI * f2 * t);
+                }
+                var r = ScopePhaseDifference.EstimateAuto(a, b, n, fs, f1, f2);
+                double halfWindowDrift = 360.0 * 1.0 * span * 0.5;
+                SelfTestHost.Check(halfWindowDrift < 20.0,
+                    "phase drift oracle: the 1 Hz case really is below the 20 deg rule",
+                    halfWindowDrift.ToString("0.##", CultureInfo.InvariantCulture) + " deg half-window");
+                SelfTestHost.Check(!r.IsDynamic,
+                    "phase drift: a sub-resolution offset is never sold as a measured beat",
+                    "IsDynamic=" + r.IsDynamic + " drift="
+                        + r.PhaseDriftDegrees.ToString("0.##", CultureInfo.InvariantCulture));
+                // The honest limit, stated as an assertion: inside this window a
+                // 1 Hz offset is NOT resolvable, so the beat rate is not claimed
+                // even though the long-term phase really does move 360 deg/s.
+                // Freedom from a false df claim is worth pinning.
+                // Explicit parentheses: `A && B || C` binds as `(A && B) || C`,
+                // which is not what this assertion means.
+                bool noInventedBeat = !r.IsDynamic
+                    || (r.Valid && double.IsNaN(r.FirstFrequencyHz - r.SecondFrequencyHz));
+                SelfTestHost.Check(noInventedBeat,
+                    "phase drift: and it never invents a beat rate it cannot resolve in one window",
+                    "df=" + (r.FirstFrequencyHz - r.SecondFrequencyHz)
+                        .ToString("0.###", CultureInfo.InvariantCulture));
+            }
         }
 
         private static void CheckPlanarCursor()

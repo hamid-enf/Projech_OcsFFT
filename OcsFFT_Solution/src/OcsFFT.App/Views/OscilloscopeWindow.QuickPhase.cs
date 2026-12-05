@@ -468,6 +468,28 @@ namespace Enf.OcsFFT.App.Views
                     if (!result.Valid)
                     {
                         _quickPhaseHasValue = false; // never display a stale plausible angle
+                        // R697: a REFUSED reading that is nonetheless MOVING is
+                        // not the same fact as "no phase available". The engine
+                        // now says which (IsDynamic + PhaseDriftDegrees), so the
+                        // badge stops presenting a rotating pair as a steady
+                        // number and stops smoothing the previous angle through
+                        // it -- and the reader is told the angle is moving, in
+                        // degrees across the window, rather than being shown a
+                        // bare refusal that hides the measurement.
+                        if (result.IsDynamic)
+                        {
+                            _quickPhaseWasDynamic = true;
+                            QuickPhaseText.Text = "\u0394\u03c6 " + fitPairLabel + " \u2014 moving"
+                                + "  (\u0394=" + result.PhaseDriftDegrees.ToString("0.0", CultureInfo.InvariantCulture)
+                                + "\u00b0 across the window)"
+                                + "\n" + result.Reason;
+                            QuickPhaseText.ToolTip = "The relative phase ROTATED across this window by the "
+                                + "amount shown, so no single standing angle describes it. Nothing is smoothed "
+                                + "and no previous angle is carried over. A frequency difference below about "
+                                + "3 Hz is NOT resolvable in one window: a slow beat is never sold here as a "
+                                + "constant phase, nor as a measured \u0394f.";
+                            return;
+                        }
                         QuickPhaseText.Text = "\u0394\u03c6 " + fitPairLabel + " \u2014 (" + result.Reason + ")";
                         QuickPhaseText.ToolTip = null;
                         return;

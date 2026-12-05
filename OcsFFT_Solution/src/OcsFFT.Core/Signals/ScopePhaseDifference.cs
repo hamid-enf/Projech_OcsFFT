@@ -19,6 +19,21 @@ namespace Enf.OcsFFT.Core.Signals
             public double FrequencyHz;
             public string Reason;
             public bool IsDynamic; // false = approximately constant within this window
+            /// <summary>How far the relative phase rotates ACROSS THE WHOLE
+            /// window, in degrees (unsigned). Always reported, valid or not:
+            /// it is the evidence behind the steady/dynamic verdict. A caller
+            /// that sees a large drift must not present the angle as a
+            /// standing phase, even when the value itself is refused.
+            ///
+            /// ONE DEFINITION, deliberately: the rotation over the full
+            /// (n-1)/fs span. Estimate() measures drift between the window's
+            /// two HALVES -- that is what its 20-degree refusal rule has always
+            /// used, and changing the rule was not the point -- so it publishes
+            /// twice the quantity it tested. Reporting the half-window number
+            /// from one entry point and the full-window number from the other
+            /// would put two meanings in one field, which is exactly the kind
+            /// of quiet inconsistency this file exists to avoid.</summary>
+            public double PhaseDriftDegrees;
             public double FirstFrequencyHz, SecondFrequencyHz;
             public double WindowSeconds; // paired, clean span; dynamic phase is at its midpoint
             internal double FitQuality; // rank alternate frequency hints; not a metrology uncertainty
@@ -209,12 +224,41 @@ namespace Enf.OcsFFT.Core.Signals
             double drift = Math.Atan2(
                 Math.Sin((late.Phase1 - late.Phase2) - (early.Phase1 - early.Phase2)),
                 Math.Cos((late.Phase1 - late.Phase2) - (early.Phase1 - early.Phase2)));
-            if (Math.Abs(drift) > 20.0 * Math.PI / 180.0)
-            { invalid.Reason = "relative phase changes across the window (check frequencies)"; return invalid; }
+            double driftDegrees = Math.Abs(drift) * 180.0 / Math.PI;
+
+            // R697: a phase that rotates >20 degrees across the window is NOT
+            // a standing phase, and saying so was already this function's job.
+            // What it did not do is SAY IT IN THE TYPE: it returned an invalid
+            // result whose IsDynamic stayed false, so a caller could not tell
+            // "this angle is meaningless" from "there is no phase to report".
+            // The quick-phase badge then kept smoothing the PREVIOUS angle --
+            // the one thing a moving phase must never be shown as. A refusal
+            // that does not name its reason is half a refusal.
+            //
+            // Carrying IsDynamic on the refusal is not a claim that the two
+            // frequencies differ (this window cannot resolve that); it is a
+            // claim that no constant angle explains this record, which is
+            // exactly what the drift measurement just showed.
+            // The 20-degree rule stays on the HALF-window measurement: across
+            // two halves, 20 degrees of local rotation already means no single
+            // angle describes the record. The REPORTED figure is the equivalent
+            // full-window rotation, so both entry points speak one language.
+            double fullWindowDriftDegrees = driftDegrees * 2.0;
+            if (driftDegrees > 20.0)
+            {
+                return new Result
+                {
+                    Valid = false,
+                    IsDynamic = true,
+                    PhaseDriftDegrees = fullWindowDriftDegrees,
+                    Reason = "relative phase changes across the window (check frequencies)"
+                };
+            }
             double angle = Math.Atan2(Math.Sin(best.Phase1 - best.Phase2),
                                       Math.Cos(best.Phase1 - best.Phase2));
             return new Result { Valid = true, Degrees = angle * 180.0 / Math.PI,
-                FrequencyHz = bestHz, FitQuality = best.Score, Reason = "" };
+                FrequencyHz = bestHz, FitQuality = best.Score, Reason = "",
+                PhaseDriftDegrees = fullWindowDriftDegrees };
         }
 
         private struct Tone
@@ -253,13 +297,25 @@ namespace Enf.OcsFFT.Core.Signals
             // frequencies OR the common model already refused the data.
             bool hintsApart = ValidHint(firstHintHz, fs) && ValidHint(secondHintHz, fs)
                 && Math.Abs(firstHintHz - secondHintHz) * n / fs > 0.08;
+            // R697: `locked` already carries PhaseDriftDegrees and, when the
+            // drift was too large, IsDynamic = true with Valid = false. That
+            // flag is the ONLY way the badge learns to stop smoothing; it must
+            // survive every early return on this path, not just the fast one.
             if (locked.Valid && !hintsApart) return locked;
+            if (locked.IsDynamic) return locked;   // a refused-but-moving phase outranks a re-fit on hints alone
 
             Tone a = BestTone(first, start, n, fs, firstHintHz, secondHintHz);
             Tone b = BestTone(second, start, n, fs, secondHintHz, firstHintHz);
             if (!a.Ok || !b.Ok)
+            {
+                // Keep a locked refusal's own reason AND its drift: replacing
+                // "relative phase changes across the window" with "no two
+                // narrowband tones" would erase the finding that made the
+                // caller stop smoothing.
+                if (!locked.Valid && !string.IsNullOrEmpty(locked.Reason)) return locked;
                 return locked.Valid ? locked : new Result {
                     Reason = "no two reliable narrowband tones in the same clean window" };
+            }
             double span = n / fs;
             double cycleDrift = Math.Abs(a.FrequencyHz - b.FrequencyHz) * span;
             // A tiny frequency offset below the information in this
@@ -286,6 +342,7 @@ namespace Enf.OcsFFT.Core.Signals
                 Degrees = angle * 180.0 / Math.PI, FrequencyHz = a.FrequencyHz,
                 FirstFrequencyHz = a.FrequencyHz, SecondFrequencyHz = b.FrequencyHz,
                 WindowSeconds = span, FitQuality = Math.Min(a.Quality, b.Quality),
+                PhaseDriftDegrees = cycleDrift * 360.0,
                 Reason = "" };
         }
 
