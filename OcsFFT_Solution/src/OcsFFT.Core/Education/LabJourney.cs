@@ -355,6 +355,157 @@ namespace Enf.OcsFFT.Core.Education
             return sb.ToString();
         }
 
+        /// <summary>
+        /// The journey as a self-contained HTML document: the same offline,
+        /// no-script, no-external-reference shape as LabReport, because a lab
+        /// report that needs the internet to open is not an archive.
+        ///
+        /// <para>The table's EVIDENCE column is the point of this document. A
+        /// teacher reading a score cannot tell a measured 100 % from a
+        /// simulated one; a column that says "measured" or "SIMULATED — real
+        /// arithmetic on an idealised model, not a measurement" makes that
+        /// distinction impossible to miss.</para>
+        /// </summary>
+        public static string BuildHtml(LabJourney journey)
+        {
+            if (journey == null) throw new ArgumentNullException("journey");
+            LabEvidenceAudit audit = Audit(journey);
+            LabGrade grade = GradeOf(journey);
+            bool ready = IsHandInReady(journey, audit);
+
+            var sb = new StringBuilder(8192);
+            sb.Append("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\"/>\n");
+            sb.Append("<title>Lab journey \u2014 ").Append(Esc(journey.Lab.Name)).Append("</title>\n");
+            // Inline CSS only: no <link>, no <script>, no font fetch. The card
+            // must render identically on a machine with no network.
+            sb.Append("<style>");
+            sb.Append("body{font-family:Segoe UI,Arial,sans-serif;margin:28px;color:#1b1b1b;background:#fff}");
+            sb.Append("h1{font-size:20px;margin:0 0 4px 0} .sub{color:#666;font-size:12.5px;margin-bottom:18px}");
+            sb.Append("table{border-collapse:collapse;width:100%;font-size:12.5px}");
+            sb.Append("th,td{border:1px solid #ddd;padding:6px 8px;text-align:left;vertical-align:top}");
+            sb.Append("th{background:#f4f4f6;font-weight:600}");
+            sb.Append(".ok{color:#12651f} .bad{color:#a1111b;font-weight:600} .warn{color:#8a5600}");
+            sb.Append(".banner{padding:10px 12px;border-radius:4px;margin:14px 0;font-size:13.5px}");
+            sb.Append(".pass{background:#eaf6ec;border:1px solid #b7dfbe}");
+            sb.Append(".fail{background:#fdecec;border:1px solid #f0bcbc}");
+            sb.Append(".mono{font-family:Consolas,monospace;font-size:12px}");
+            sb.Append("ul.claims{margin:8px 0 0 0;padding-left:18px;font-size:12.5px;color:#333}");
+            sb.Append("</style>\n</head>\n<body>\n");
+
+            sb.Append("<h1>").Append(Esc(journey.Lab.Name)).Append("</h1>\n");
+            sb.Append("<div class=\"sub\">");
+            if (!string.IsNullOrWhiteSpace(journey.StudentName))
+                sb.Append(Esc(journey.StudentName)).Append(" \u00b7 ");
+            sb.Append(Esc(journey.StartedAt)).Append(" \u2192 ").Append(Esc(journey.ClosedAt));
+            sb.Append("</div>\n");
+
+            // The banner states the STATUS, not the score: a score says how well
+            // the answers matched, the status says whether the document is
+            // supported by evidence. They are different questions.
+            sb.Append("<div class=\"banner ").Append(ready ? "pass" : "fail").Append("\">");
+            sb.Append(ready
+                ? "<b>COMPLETE</b> \u2014 every graded step is answered and carries measurement evidence."
+                : "<b>NOT COMPLETE</b> \u2014 this document must not be presented as a finished lab.");
+            sb.Append("</div>\n");
+
+            sb.Append("<p class=\"sub\"><b>").Append(Esc(audit.Summary)).Append("</b>");
+            if (!double.IsNaN(grade.PercentScore))
+                sb.Append(" Score: ").Append(grade.EarnedPoints.ToString("0.#", CultureInfo.InvariantCulture))
+                  .Append(" / ").Append(grade.TotalPoints.ToString("0.#", CultureInfo.InvariantCulture))
+                  .Append(" \u00b7 ").Append(grade.PercentScore.ToString("0.##", CultureInfo.InvariantCulture)).Append(" %.");
+            sb.Append("</p>\n");
+
+            sb.Append("<table>\n<tr><th style=\"width:28px\">#</th><th>Step</th>");
+            sb.Append("<th style=\"width:82px\">Verdict</th><th style=\"width:96px\">Evidence</th>");
+            sb.Append("<th>What the evidence is, and what it is not</th></tr>\n");
+            for (int i = 0; i < audit.Rows.Count; i++)
+            {
+                LabEvidenceRow row = audit.Rows[i];
+                string cls = row.Verdict == "Pass" ? "ok"
+                           : row.Verdict == "Fail" ? "bad"
+                           : row.Verdict == "NotAnswered" ? "warn" : "";
+                string evCls = (row.Source == "measured" || row.Source == "imported") ? "ok"
+                             : row.Source == "unknown" ? "warn" : "bad";
+                sb.Append("<tr><td>").Append(i + 1).Append("</td>");
+                sb.Append("<td>").Append(Esc(row.Prompt)).Append("</td>");
+                sb.Append("<td class=\"").Append(cls).Append("\">").Append(Esc(row.Verdict)).Append("</td>");
+                sb.Append("<td class=\"").Append(evCls).Append("\">")
+                  .Append(Esc(row.Source.ToUpperInvariant())).Append("</td>");
+                sb.Append("<td>").Append(Esc(row.Note)).Append("</td></tr>\n");
+            }
+            sb.Append("</table>\n");
+
+            // The student's own words. Printed verbatim and escaped, never
+            // summarised: this is the part a teacher can act on.
+            sb.Append("<h2 style=\"font-size:15px;margin:22px 0 6px\">Method, as the student describes it</h2>\n<ul class=\"claims\">");
+            for (int i = 0; i < journey.Answers.Count; i++)
+            {
+                LabEvidencedAnswer a = journey.Answers[i];
+                if (a == null || string.IsNullOrWhiteSpace(a.Method)) continue;
+                sb.Append("<li><b>Step ").Append(a.StepIndex + 1).Append(":</b> ")
+                  .Append(Esc(a.Method)).Append("</li>");
+                if (!string.IsNullOrWhiteSpace(a.Observation))
+                    sb.Append("<li><i>Observation:</i> ").Append(Esc(a.Observation)).Append("</li>");
+            }
+            sb.Append("</ul>\n");
+
+            sb.Append("<h2 style=\"font-size:15px;margin:22px 0 6px\">Conclusion</h2>\n");
+            sb.Append(string.IsNullOrWhiteSpace(journey.Conclusion)
+                ? "<p class=\"warn\">The student wrote no conclusion.</p>\n"
+                : "<p>" + Esc(journey.Conclusion) + "</p>\n");
+
+            // Front matter's "does not claim" list, at the end where a reader
+            // lands after seeing the numbers rather than before.
+            sb.Append("<h2 style=\"font-size:15px;margin:22px 0 6px\">What this document does not claim</h2>\n<ul class=\"claims\">");
+            sb.Append("<li>It is not a calibration certificate: no accredited procedure, no traceability statement, and no claim of conformance.</li>");
+            if (audit.UnderEvidencedCount > 0)
+                sb.Append("<li>").Append(audit.UnderEvidencedCount)
+                  .Append(" graded answer(s) rest on simulated, declared, or missing evidence \u2014 each is named in the table above.</li>");
+            if (audit.UnansweredCount > 0)
+                sb.Append("<li>").Append(audit.UnansweredCount).Append(" step(s) were not answered.</li>");
+            if (string.IsNullOrWhiteSpace(journey.Conclusion))
+                sb.Append("<li>No conclusion was written.</li>");
+            sb.Append("</ul>\n");
+
+            sb.Append("</body>\n</html>\n");
+            return sb.ToString();
+        }
+
+        /// <summary>The grade, through the existing grader (one rule, one place).</summary>
+        private static LabGrade GradeOf(LabJourney journey)
+        {
+            var answers = new List<LabAnswer>();
+            for (int i = 0; i < journey.Lab.Steps.Count; i++)
+            {
+                LabAnswer found = null;
+                for (int j = 0; j < journey.Answers.Count; j++)
+                    if (journey.Answers[j] != null && journey.Answers[j].StepIndex == i)
+                        found = journey.Answers[j].Answer;
+                answers.Add(found);
+            }
+            return LabGrader.Grade(journey.Lab, answers);
+        }
+
+        /// <summary>The same escaper the existing lab card uses, char for char:
+        /// a second escaper is a second chance to get it wrong.</summary>
+        private static string Esc(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return "";
+            var sb = new StringBuilder(text.Length + 8);
+            foreach (char c in text)
+            {
+                switch (c)
+                {
+                    case '&': sb.Append("&amp;"); break;
+                    case '<': sb.Append("&lt;"); break;
+                    case '>': sb.Append("&gt;"); break;
+                    case '"': sb.Append("&quot;"); break;
+                    default: sb.Append(c); break;
+                }
+            }
+            return sb.ToString();
+        }
+
         private static string Shorten(string s, int max)
         {
             if (string.IsNullOrEmpty(s)) return "";

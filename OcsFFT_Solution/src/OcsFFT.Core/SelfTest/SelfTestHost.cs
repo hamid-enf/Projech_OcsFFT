@@ -492,6 +492,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Oscilloscope/setup & hold trigger (R282at-B24)", SetupHoldTests.Run);
             RunCase("Education/lab template + grader (E4.4)", EducationTests.Run);
             RunCase("Education/lab report card (E4.4)", LabReportTests.Run);
+            RunCase("R691 — student journey (evidence rule, hand-in gate, offline card)", LabJourneyTests.Run);
             RunCase("Lab Expansion/Phase A (LX-01..04, LX-07)", LabExpansionPhaseATests.Run);
             RunCase("Lab Expansion/Phase B (LX-10..11)", LabExpansionPhaseBTests.Run);
             RunCase("Lab Expansion/Phase C (LX-12, LX-13, LX-05)", LabExpansionPhaseCTests.Run);
