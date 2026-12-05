@@ -265,6 +265,34 @@ namespace Enf.OcsFFT.Core
                     "html: ends with </html>");
             }
 
+            // ---------- 8b. a fully-answered TYPED session is still not measured ----------
+            {
+                // This pins the rule the Lab Player depends on. The player can
+                // only collect typed answers, so a student can answer every step
+                // perfectly and still have measured nothing. If a later change
+                // makes "declared" count toward hand-in readiness, this test goes
+                // red -- which is the point: it would be a quiet redefinition of
+                // what the word "lab" means.
+                var j = new LabJourney { Lab = MakeLab(), StudentName = "Typed" };
+                for (int i = 0; i < 3; i++)
+                    j.Answers.Add(new LabEvidencedAnswer
+                    {
+                        StepIndex = i,
+                        Source = LabEvidenceSource.Declared,
+                        Answer = new LabAnswer { MeasuredValue = i == 0 ? 1591549.0 : 22.0 }
+                    });
+                LabEvidenceAudit a = LabJourneyEngine.Audit(j);
+                C(a.UnansweredCount == 0, "typed: every step is answered (nothing is missing)");
+                C(a.EvidencedCount == 0, "typed: answering everything earns NO evidence credit",
+                    a.EvidencedCount.ToString());
+                C(a.UnderEvidencedCount == 2, "typed: the two graded steps are named under-evidenced",
+                    a.UnderEvidencedCount.ToString());
+                C(!LabJourneyEngine.IsHandInReady(j, a),
+                    "typed: a perfect typed session is NOT hand-in ready");
+                C(a.WeakestSource == "declared", "typed: the weakest source is declared, honestly",
+                    a.WeakestSource);
+            }
+
             // ---------- 9. malformed journeys are refused, not guessed at ----------
             {
                 var j = new LabJourney { Lab = MakeLab() };

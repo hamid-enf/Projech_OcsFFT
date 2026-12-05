@@ -414,6 +414,87 @@ namespace Enf.OcsFFT.App.Views
             ShowStep();
         }
 
+        // ---- R691: the journey view ---------------------------------------
+        //
+        // The player collects TYPED answers. Nothing in this window measures
+        // anything, so every answer here is Declared -- and the journey report
+        // will say exactly that, which is the point rather than a limitation to
+        // work around.
+        //
+        // The tempting alternative is a dropdown letting the student label an
+        // answer "measured". That would make the evidence rule ceremonial: a
+        // label the claimant chooses proves nothing, and a report cannot audit
+        // its own author. When the VNA or the scope hands this window a real
+        // record, the source becomes Measured because a RECORD EXISTS -- never
+        // because someone asserted it.
+
+        private LabJourney BuildJourney()
+        {
+            var journey = new LabJourney
+            {
+                Lab = _lab,
+                StudentName = StudentNameBox == null ? "" : StudentNameBox.Text,
+                ClosedAt = _graded ? "submitted" : "in progress"
+            };
+            if (_answers == null) return journey;
+            for (int i = 0; i < _answers.Length; i++)
+            {
+                if (_answers[i] == null) continue;
+                journey.Answers.Add(new LabEvidencedAnswer
+                {
+                    StepIndex = i,
+                    Answer = _answers[i],
+                    Source = LabEvidenceSource.Declared,
+                    Record = null,
+                    Method = "typed into the lab player"
+                });
+            }
+            return journey;
+        }
+
+        private void OnSaveJourney(object sender, RoutedEventArgs e)
+        {
+            if (_lab == null)
+            {
+                SetStatus("Load a lab first.", FailBrush);
+                return;
+            }
+            if (!CommitCurrent()) return;
+
+            LabJourney journey = BuildJourney();
+            string html;
+            try
+            {
+                html = LabJourneyEngine.BuildHtml(journey);
+            }
+            catch (Exception ex)
+            {
+                SetStatus("INVALID - " + ex.Message, FailBrush);
+                return;
+            }
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Save the lab journey (with its evidence column)",
+                Filter = "HTML report (*.html)|*.html|All files (*.*)|*.*",
+                FileName = "lab-journey.html"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            try
+            {
+                File.WriteAllText(dialog.FileName, html,
+                    new System.Text.UTF8Encoding(false));
+            }
+            catch (Exception ex)
+            {
+                SetStatus("Cannot write the file - " + ex.Message, FailBrush);
+                return;
+            }
+            // Say what the file is BEFORE saying where it went: a student who
+            // reads only the first line should learn that nothing was measured.
+            SetStatus("Journey saved. It says DECLARED throughout: this window "
+                + "records what you typed, not what an instrument measured.", PassBrush);
+        }
+
         // ---- the graded card as HTML (R146) -------------------------------
 
         private void OnSaveReport(object sender, RoutedEventArgs e)
