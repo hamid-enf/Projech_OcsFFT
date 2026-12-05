@@ -123,7 +123,13 @@ def main():
         ledger_commit = ledger.get("commit", "")
         build = open(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs"),
                      encoding="utf-8").read()
-        m = re.search(r"R282\.(\d+)", build)
+        # R697b: the pattern used to be r"R282\.(\d+)" and that silently DROPPED
+        # a letter suffix -- BuildInfo carrying "R282.697b" was read as
+        # "R282.697", so the preflight compared the wrong stamp and reported the
+        # document as stale while it was correct. A regex that matches less than
+        # the value it is validating does not validate it. The suffix is part of
+        # the identity (697b is a different round from 697), so it is captured.
+        m = re.search(r"R282\.(\d+[a-z]*)", build)
         stamp = "R282." + m.group(1) if m else "(no stamp)"
         if last_round != "R" + stamp.split(".")[-1]:
             problems.append("ledger's last round is {} but BuildInfo says {}".format(
@@ -183,6 +189,31 @@ def main():
                 notes.append("assertion count verified: {}".format(counted))
     except Exception as exc:                                  # noqa: BLE001
         notes.append("could not verify the assertion count: {!r}".format(exc))
+
+    # --- BCL type usings --------------------------------------------------
+    # R697b: R697 added 12 uses of CultureInfo to a SelfTest file that has no
+    # `using System.Globalization;` and shipped. The guard that catches exactly
+    # this -- check_bcl_type_usings, with CultureInfo in its 45-type table --
+    # already existed and was CORRECT: run against that file it names the
+    # mistake. Nobody ran it. A guard that is not in the preflight is a guard
+    # that exists in the repository and not in the process, which this round
+    # proved is the same as not having it.
+    try:
+        import subprocess as _sp2
+        _bcl = _sp2.run(
+            [sys.executable, os.path.join(ROOT, "tools", "bcl_usings_gate.py")],
+            stdout=_sp2.PIPE, stderr=_sp2.STDOUT,
+        )
+        if _bcl.returncode != 0:
+            _lines = _bcl.stdout.decode("utf-8", "replace").strip().splitlines()
+            problems.append(
+                "a BCL type is used without its using directive (this is what "
+                "broke the R697 build): " + (_lines[1].strip() if len(_lines) > 1 else _lines[0])
+            )
+        else:
+            notes.append("BCL usings: every BCL type name has its namespace imported")
+    except Exception as exc:                                  # noqa: BLE001
+        notes.append("could not run the BCL-using check: {!r}".format(exc))
 
     # --- the lexer check --------------------------------------------------
     # R694 shipped a build that failed with one error: CS1002, a missing ';'
