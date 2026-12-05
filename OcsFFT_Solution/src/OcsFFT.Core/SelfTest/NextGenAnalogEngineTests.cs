@@ -112,6 +112,7 @@ namespace Enf.OcsFFT.Core
             CheckPlanarSynchronizedReader();
             CheckPlanarLiveReadOnlyTap();
             CheckPowerStreamProcessor();
+            CheckPowerLaboratoryStreamProcessor();
             CheckPlanarOwnedExactShortReads();
             CheckOwnedReadInterleavings();
             CheckOwnedReadWriterProgress();
@@ -3900,6 +3901,268 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(firstExact && accumulatesContiguous && gapStartsNewSegment
                 && rateStartsNewSegment && currentOnlyWorks,
                 "Aetherion live scalar processor computes bounded RMS/P/Q-independent power, charge and energy, and resets at gaps/rate epochs");
+        }
+
+        private static void CheckPowerLaboratoryStreamProcessor()
+        {
+            ChannelLinearMap[] maps2 = { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) };
+            var profileBands = new[]
+            {
+                new PowerBand("sleep", -0.5, 0.5),
+                new PowerBand("active", 1.0, 3.0)
+            };
+            var profileProcessor = new PowerStreamProcessor(new PowerStreamConfiguration(
+                -1, 1, 1.0, 1.0, 3.3, profileBands));
+            var profileBlock = new PlanarLiveReadBlock(90, 2, 0, 0,
+                0, 4, 0, 0, false, false, false, 1000.0, 0, 0, 0,
+                new[] { new[] { 0.0, 0.2, 2.0, 2.0 } }, new[] { 1 },
+                new[] { ChannelLinearMap.Identity(16) });
+            PowerStreamSnapshot profile = profileProcessor.Process(profileBlock);
+            bool profileExact = profile.HasData && profile.ProfileSummary != null
+                && profile.ProfileSummary.StateCount == 3
+                && profile.ProfileSummary.TotalSampleCount == 4
+                && profile.ProfileSummary.TotalSegmentCount == 2
+                && profile.ProfileSummary.GetState(0).Name == "sleep"
+                && profile.ProfileSummary.GetState(0).SampleCount == 2
+                && profile.ProfileSummary.GetState(0).SegmentCount == 1
+                && profile.ProfileSummary.GetState(1).Name == "active"
+                && profile.ProfileSummary.GetState(1).SampleCount == 2
+                && profile.ProfileSummary.GetState(1).SegmentCount == 1
+                && profile.ProfileSummary.UnclassifiedSampleCount == 0
+                && profile.HasEnergy && profile.EnergyEstimatedFromConfiguredSupply
+                && Math.Abs(profile.EnergyJoules - 0.01386) < 1e-12
+                && PowerProfileStreamCompare.Compare(profile.ProfileSummary,
+                    profile.ProfileSummary, 20.0).OverallPassed;
+
+            const int n = 256;
+            const double fs = 1024.0;
+            var acConfig = PowerLaboratoryStreamConfiguration.ForAcPower(0, 1,
+                1.0, 1.0, n, 5);
+            var acProcessor = new PowerLaboratoryStreamProcessor(acConfig);
+            double[] volts = new double[n], amps = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                double phase = 2.0 * Math.PI * 64.0 * i / fs;
+                volts[i] = Math.Sqrt(2.0) * 230.0 * Math.Sin(phase);
+                amps[i] = Math.Sqrt(2.0) * 2.0 * Math.Sin(phase - Math.PI / 6.0);
+            }
+            PlanarLiveReadBlock acFirst = new PlanarLiveReadBlock(91, 4, 0, 0,
+                0, 128, 0, 0, false, false, false, fs, 0, 0, 0,
+                new[] { Slice(volts, 0, 128), Slice(amps, 0, 128) }, new[] { 0, 1 }, maps2);
+            PlanarLiveReadBlock acSecond = new PlanarLiveReadBlock(91, 4, 0, 0,
+                128, 256, 0, 0, false, false, false, fs, 0, 0, 0,
+                new[] { Slice(volts, 128, 128), Slice(amps, 128, 128) }, new[] { 0, 1 }, maps2);
+            PowerLaboratoryStreamSnapshot acPartial = acProcessor.Process(acFirst);
+            PowerLaboratoryStreamSnapshot ac = acProcessor.Process(acSecond);
+            bool acExact = acPartial.Status == PowerLaboratoryStreamStatus.NoData
+                && ac.HasData && ac.AcMetrics != null && ac.AcMetrics.SampleCount == n
+                && Math.Abs(ac.AcMetrics.Vrms - 230.0) < 1e-8
+                && Math.Abs(ac.AcMetrics.Irms - 2.0) < 1e-8
+                && Math.Abs(ac.AcMetrics.ActiveW - 230.0 * 2.0 * Math.Cos(Math.PI / 6.0)) < 1e-7
+                && ac.WindowStartSampleIndex == 0 && ac.WindowEndSampleIndex == n
+                && ac.SegmentBoundary;
+
+            PlanarLiveReadBlock acGapPart = new PlanarLiveReadBlock(91, 4, 0, 0,
+                512, 640, 2, 1, false, false, false, fs, 0, 0, 0,
+                new[] { Slice(volts, 0, 128), Slice(amps, 0, 128) }, new[] { 0, 1 }, maps2);
+            PowerLaboratoryStreamSnapshot afterGapPart = acProcessor.Process(acGapPart);
+            PlanarLiveReadBlock acGapTail = new PlanarLiveReadBlock(91, 4, 0, 0,
+                640, 768, 0, 0, false, false, false, fs, 0, 0, 0,
+                new[] { Slice(volts, 128, 128), Slice(amps, 128, 128) }, new[] { 0, 1 }, maps2);
+            PowerLaboratoryStreamSnapshot afterGap = acProcessor.Process(acGapTail);
+            bool gapDoesNotJoin = afterGapPart.Status == PowerLaboratoryStreamStatus.NoData
+                && afterGapPart.GapDetected && afterGap.HasData && afterGap.GapDetected
+                && afterGap.WindowStartSampleIndex == 512 && afterGap.WindowEndSampleIndex == 512 + n;
+            PlanarLiveReadBlock ratePart = new PlanarLiveReadBlock(91, 4, 0, 1,
+                768, 896, 0, 0, false, false, false, 2048.0, 0, 0, 0,
+                new[] { Slice(volts, 0, 128), Slice(amps, 0, 128) }, new[] { 0, 1 }, maps2);
+            PowerLaboratoryStreamSnapshot ratePartial = acProcessor.Process(ratePart);
+            PlanarLiveReadBlock rateTail = new PlanarLiveReadBlock(91, 4, 0, 1,
+                896, 1024, 0, 0, false, false, true, 2048.0, 0, 0, 0,
+                new[] { Slice(volts, 128, 128), Slice(amps, 128, 128) }, new[] { 0, 1 }, maps2);
+            PowerLaboratoryStreamSnapshot rateWindow = acProcessor.Process(rateTail);
+            bool rateReset = ratePartial.Status == PowerLaboratoryStreamStatus.NoData
+                && ratePartial.SegmentBoundary && rateWindow.HasData
+                && rateWindow.SegmentBoundary && !rateWindow.GapDetected
+                && rateWindow.SampleRateHz == 2048.0 && rateWindow.SampleIndexEstimated
+                && rateWindow.WindowStartSampleIndex == 768;
+
+            PlanarLiveReadBlock overflowPart = new PlanarLiveReadBlock(91, 4, 0, 1,
+                1200, 1328, 176, 1, true, false, false, 2048.0, 0, 0, 0,
+                new[] { Slice(volts, 0, 128), Slice(amps, 0, 128) }, new[] { 0, 1 }, maps2);
+            PowerLaboratoryStreamSnapshot overflowPartial = acProcessor.Process(overflowPart);
+            PlanarLiveReadBlock overflowTail = new PlanarLiveReadBlock(91, 4, 0, 1,
+                1328, 1456, 0, 0, false, false, false, 2048.0, 0, 0, 0,
+                new[] { Slice(volts, 128, 128), Slice(amps, 128, 128) }, new[] { 0, 1 }, maps2);
+            PowerLaboratoryStreamSnapshot overflowWindow = acProcessor.Process(overflowTail);
+            bool overflowReset = overflowPartial.Status == PowerLaboratoryStreamStatus.NoData
+                && overflowPartial.GapDetected && overflowWindow.HasData
+                && overflowWindow.SegmentBoundary && overflowWindow.GapDetected
+                && overflowWindow.WindowStartSampleIndex == 1200;
+            PlanarLiveReadBlock restartPart = new PlanarLiveReadBlock(95, 4, 0, 1,
+                1456, 1584, 0, 0, false, false, false, 2048.0, 0, 0, 0,
+                new[] { Slice(volts, 0, 128), Slice(amps, 0, 128) }, new[] { 0, 1 }, maps2);
+            PowerLaboratoryStreamSnapshot restartPartial = acProcessor.Process(restartPart);
+            PlanarLiveReadBlock restartTail = new PlanarLiveReadBlock(95, 4, 0, 1,
+                1584, 1712, 0, 0, false, false, false, 2048.0, 0, 0, 0,
+                new[] { Slice(volts, 128, 128), Slice(amps, 128, 128) }, new[] { 0, 1 }, maps2);
+            PowerLaboratoryStreamSnapshot restartWindow = acProcessor.Process(restartTail);
+            bool restartReset = restartPartial.Status == PowerLaboratoryStreamStatus.NoData
+                && restartPartial.SegmentBoundary && restartWindow.HasData
+                && restartWindow.RunId == 95 && restartWindow.SegmentBoundary
+                && restartWindow.WindowStartSampleIndex == 1456;
+
+            var soakProcessor = new PowerLaboratoryStreamProcessor(acConfig);
+            PowerLaboratoryStreamSnapshot soak = null;
+            int maxBuffered = 0, completedWindows = 0;
+            for (int i = 0; i < 2048; i++)
+            {
+                double phase = 2.0 * Math.PI * 64.0 * i / fs;
+                PlanarLiveReadBlock sampleBlock = new PlanarLiveReadBlock(94, 7, 0, 0,
+                    i, i + 1, 0, 0, false, false, false, fs, 0, 0, 0,
+                    new[] { new[] { Math.Sqrt(2.0) * 230.0 * Math.Sin(phase) },
+                        new[] { Math.Sqrt(2.0) * 2.0 * Math.Sin(phase) } },
+                    new[] { 0, 1 }, maps2);
+                soak = soakProcessor.Process(sampleBlock);
+                if (soak.BufferedSampleCount > maxBuffered) maxBuffered = soak.BufferedSampleCount;
+                if (soak.HasData) completedWindows++;
+            }
+            bool boundedSoak = soak != null && maxBuffered < n
+                && completedWindows == 8 && soak.WindowSequence == 8
+                && soak.WindowStartSampleIndex == 1792 && soak.WindowEndSampleIndex == 2048;
+
+            var phaseChannels = new[] { 0, 1, 2, 3, 4, 5, 6, 7 };
+            var polyConfig = PowerLaboratoryStreamConfiguration.ForPolyphaseEfficiency(
+                0, 1, 2, 3, 4, 5, 6, 7, 1.0, 1.0, 1.0, 1.0, n, 4);
+            var polyProcessor = new PowerLaboratoryStreamProcessor(polyConfig);
+            double[][] poly = new double[8][];
+            for (int p = 0; p < poly.Length; p++) poly[p] = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                double phase = 2.0 * Math.PI * 64.0 * i / fs;
+                poly[0][i] = Math.Sqrt(2.0) * 230.0 * Math.Sin(phase);
+                poly[1][i] = Math.Sqrt(2.0) * 2.0 * Math.Sin(phase);
+                poly[2][i] = Math.Sqrt(2.0) * 230.0 * Math.Sin(phase);
+                poly[3][i] = Math.Sqrt(2.0) * 230.0 * Math.Sin(phase - 2.0 * Math.PI / 3.0);
+                poly[4][i] = Math.Sqrt(2.0) * 230.0 * Math.Sin(phase + 2.0 * Math.PI / 3.0);
+                poly[5][i] = Math.Sqrt(2.0) * 2.0 * Math.Sin(phase);
+                poly[6][i] = Math.Sqrt(2.0) * 2.0 * Math.Sin(phase - 2.0 * Math.PI / 3.0);
+                poly[7][i] = Math.Sqrt(2.0) * 2.0 * Math.Sin(phase + 2.0 * Math.PI / 3.0);
+            }
+            ChannelLinearMap[] maps8 = new ChannelLinearMap[8];
+            for (int p = 0; p < maps8.Length; p++) maps8[p] = ChannelLinearMap.Identity(16);
+            PlanarLiveReadBlock polyBlock = new PlanarLiveReadBlock(92, 5, 0, 0,
+                0, n, 0, 0, false, false, false, fs, 0, 0, 0,
+                poly, phaseChannels, maps8);
+            PowerLaboratoryStreamSnapshot polySnapshot = polyProcessor.Process(polyBlock);
+            bool polyExact = polySnapshot.HasData && polySnapshot.PolyphaseMetrics != null
+                && polySnapshot.Efficiency != null
+                && Math.Abs(polySnapshot.PolyphaseMetrics.TotalActiveW - 3.0 * 230.0 * 2.0) < 1e-5
+                && Math.Abs(polySnapshot.Efficiency.PoutW - polySnapshot.PolyphaseMetrics.TotalActiveW) < 1e-9
+                && polySnapshot.Efficiency.Mode.IndexOf("3V3I", StringComparison.Ordinal) >= 0;
+
+            double[][] lineLine = new double[8][];
+            lineLine[0] = (double[])poly[0].Clone();
+            lineLine[1] = (double[])poly[1].Clone();
+            lineLine[2] = new double[n];
+            lineLine[3] = new double[n];
+            lineLine[4] = new double[n];
+            lineLine[5] = (double[])poly[5].Clone();
+            lineLine[6] = (double[])poly[6].Clone();
+            lineLine[7] = (double[])poly[7].Clone();
+            for (int i = 0; i < n; i++)
+            {
+                lineLine[2][i] = poly[2][i] - poly[3][i];
+                lineLine[3][i] = poly[3][i] - poly[4][i];
+                lineLine[4][i] = poly[4][i] - poly[2][i];
+            }
+            var lineConfig = PowerLaboratoryStreamConfiguration.ForPolyphaseEfficiency(
+                0, 1, 2, 3, 4, 5, 6, 7,
+                PowerPolyphaseTopology.ThreePhaseThreeWireLineLine,
+                1.0, 1.0, 1.0, 1.0, n, 4);
+            var lineProcessor = new PowerLaboratoryStreamProcessor(lineConfig);
+            PlanarLiveReadBlock lineBlock = new PlanarLiveReadBlock(96, 5, 0, 0,
+                0, n, 0, 0, false, false, false, fs, 0, 0, 0,
+                lineLine, phaseChannels, maps8);
+            PowerLaboratoryStreamSnapshot lineSnapshot = lineProcessor.Process(lineBlock);
+            bool lineLineExact = lineSnapshot.HasData && lineSnapshot.PolyphaseMetrics != null
+                && lineSnapshot.Efficiency != null
+                && Math.Abs(lineSnapshot.PolyphaseMetrics.PerPhase[0].Vrms - 230.0) < 1e-7
+                && Math.Abs(lineSnapshot.PolyphaseMetrics.TotalActiveW - 3.0 * 230.0 * 2.0) < 1e-5
+                && Math.Abs(lineSnapshot.Efficiency.PoutW - lineSnapshot.PolyphaseMetrics.TotalActiveW) < 1e-9;
+
+            double[][] badLineLine = (double[][])lineLine.Clone();
+            badLineLine[4] = (double[])lineLine[4].Clone();
+            for (int i = 0; i < n; i++) badLineLine[4][i] += 100.0;
+            var badLineProcessor = new PowerLaboratoryStreamProcessor(lineConfig);
+            PlanarLiveReadBlock badLineBlock = new PlanarLiveReadBlock(97, 5, 0, 0,
+                0, n, 0, 0, false, false, false, fs, 0, 0, 0,
+                badLineLine, phaseChannels, maps8);
+            PowerLaboratoryStreamSnapshot badLineSnapshot = badLineProcessor.Process(badLineBlock);
+            bool lineClosureRejected = badLineSnapshot.Status == PowerLaboratoryStreamStatus.AnalysisRejected
+                && badLineSnapshot.Message.IndexOf("5% RMS closure", StringComparison.Ordinal) >= 0;
+            double[][] badCurrentLine = (double[][])lineLine.Clone();
+            badCurrentLine[7] = (double[])lineLine[7].Clone();
+            for (int i = 0; i < n; i++) badCurrentLine[7][i] += 1.0;
+            var badCurrentProcessor = new PowerLaboratoryStreamProcessor(lineConfig);
+            PlanarLiveReadBlock badCurrentBlock = new PlanarLiveReadBlock(98, 5, 0, 0,
+                0, n, 0, 0, false, false, false, fs, 0, 0, 0,
+                badCurrentLine, phaseChannels, maps8);
+            PowerLaboratoryStreamSnapshot badCurrentSnapshot = badCurrentProcessor.Process(badCurrentBlock);
+            bool currentClosureRejected = badCurrentSnapshot.Status == PowerLaboratoryStreamStatus.AnalysisRejected
+                && badCurrentSnapshot.Message.IndexOf("line currents fail the 5% RMS closure", StringComparison.Ordinal) >= 0;
+
+            const int motorN = 1024;
+            const double motorFs = 4096.0;
+            var motorConfig = PowerLaboratoryStreamConfiguration.ForMotor(
+                0, 1, 2, 3, 4, 1.0, 1.0, 1.0, 1.0, 1.0,
+                0.2, 0.8, 1, new[] { 1, 2 }, motorN, 256, 128, 4);
+            var motorProcessor = new PowerLaboratoryStreamProcessor(motorConfig);
+            double[][] motor = new double[5][];
+            for (int p = 0; p < motor.Length; p++) motor[p] = new double[motorN];
+            for (int i = 0; i < motorN; i++)
+            {
+                double electricPhase = 2.0 * Math.PI * 64.0 * i / motorFs;
+                motor[0][i] = Math.Sqrt(2.0) * 230.0 * Math.Sin(electricPhase);
+                motor[1][i] = Math.Sqrt(2.0) * 2.0 * Math.Sin(electricPhase);
+                motor[2][i] = i % 128 < 64 ? 0.0 : 1.0;
+                motor[3][i] = 1.0;
+                motor[4][i] = Math.Sin(2.0 * Math.PI * 32.0 * i / motorFs);
+            }
+            ChannelLinearMap[] maps5 = new ChannelLinearMap[5];
+            int[] motorChannels = new[] { 0, 1, 2, 3, 4 };
+            for (int p = 0; p < maps5.Length; p++) maps5[p] = ChannelLinearMap.Identity(16);
+            PlanarLiveReadBlock motorBlock = new PlanarLiveReadBlock(93, 6, 0, 0,
+                0, motorN, 0, 0, false, false, false, motorFs, 0, 0, 0,
+                motor, motorChannels, maps5);
+            PowerLaboratoryStreamSnapshot motorSnapshot = motorProcessor.Process(motorBlock);
+            bool motorExact = motorSnapshot.HasData && motorSnapshot.MotorRpm != null
+                && motorSnapshot.MotorElectricalMetrics != null
+                && motorSnapshot.MotorOrders != null && motorSnapshot.MotorWaterfall != null
+                && Math.Abs(motorSnapshot.MotorRpm.MeanRpm - 1920.0) < 1e-9
+                && Math.Abs(motorSnapshot.MeanTorqueNm - 1.0) < 1e-12
+                && Math.Abs(motorSnapshot.MechanicalPowerW - 64.0 * Math.PI) < 1e-8
+                && motorSnapshot.HasMotorEfficiency
+                && motorSnapshot.MotorWaterfall.Blocks.Count > 0;
+
+            SelfTestHost.Check(profileExact && acExact && gapDoesNotJoin && rateReset
+                && overflowReset && restartReset && boundedSoak && polyExact
+                && lineLineExact && lineClosureRejected && currentClosureRejected && motorExact,
+                "Aetherion live profile bands, AC harmonics, 3V3I polyphase topologies and synchronized motor windows are incremental, bounded and reject invalid closure across gaps, overflow and rate epochs",
+                "profile=" + profileExact + ", AC=" + acExact + ", gap=" + gapDoesNotJoin
+                    + ", rate=" + rateReset + ", overflow=" + overflowReset
+                    + ", restart=" + restartReset + ", boundedSoak=" + boundedSoak
+                    + ", poly4w=" + polyExact + ", poly3w=" + lineLineExact
+                    + ", voltageClosure=" + lineClosureRejected
+                    + ", currentClosure=" + currentClosureRejected + ", motor=" + motorExact
+                    + ", AC status=" + ac.Status + ", motor note=" + motorSnapshot.Message);
+        }
+
+        private static double[] Slice(double[] source, int start, int count)
+        {
+            var result = new double[count];
+            Array.Copy(source, start, result, 0, count);
+            return result;
         }
 
         private static ChannelLinearMap ChangedMap(ChannelLinearMap map, double slope)

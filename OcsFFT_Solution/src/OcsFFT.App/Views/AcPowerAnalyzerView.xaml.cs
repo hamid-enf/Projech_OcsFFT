@@ -18,6 +18,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using Enf.OcsFFT.Core.Acquisition;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Fft;
 using Enf.OcsFFT.Core.Power;
@@ -40,6 +41,7 @@ namespace Enf.OcsFFT.App.Views
         // Capture loading, AC spectra and manual switching integration share
         // one worker per window. This is not a global RAM or latency bound.
         private readonly SemaphoreSlim _powerWorkGate = new SemaphoreSlim(1, 1);
+        private int _liveGeneration;
         private bool _switchingClosed;
         private Window _hostWindow;
 
@@ -48,6 +50,114 @@ namespace Enf.OcsFFT.App.Views
             InitializeComponent();
             _viewReady = true;
             Loaded += OnPowerAnalyzerLoaded;
+        }
+
+        public PowerStreamConfiguration CreateLiveSummaryConfiguration(
+            int voltageScopeChannel, int currentScopeChannel,
+            double voltsPerUnit, double ampsPerUnit)
+        {
+            return new PowerStreamConfiguration(voltageScopeChannel,
+                currentScopeChannel, voltsPerUnit, ampsPerUnit);
+        }
+
+        public Action<PlanarLiveReadBlock> CreateLiveBlockHandler(
+            int voltageScopeChannel, int currentScopeChannel,
+            double voltsPerUnit, double ampsPerUnit)
+        {
+            var configuration = PowerLaboratoryStreamConfiguration.ForAcPower(
+                voltageScopeChannel, currentScopeChannel, voltsPerUnit,
+                ampsPerUnit, 16384, MaxOrder);
+            var processor = new PowerLaboratoryStreamProcessor(configuration);
+            int generation = Interlocked.Increment(ref _liveGeneration);
+            LiveAcText.Text = "Starting a 16,384-sample contiguous live AC window. Frequency and harmonic resolution depend on acquired rate and signal; analysis is throttled to at most 10 updates/s.";
+            return delegate(PlanarLiveReadBlock block)
+            {
+                PowerLaboratoryStreamSnapshot result = processor.Process(block);
+                if (!result.HasData)
+                {
+                    if (result.Status != PowerLaboratoryStreamStatus.NoData
+                        || result.SegmentBoundary || result.GapDetected || result.GapAfter)
+                        PublishLiveAcStatus(result, generation);
+                    return;
+                }
+                PublishLiveAcResult(result, generation);
+            };
+        }
+
+        public void StopLiveAnalysis(string message)
+        {
+            Interlocked.Increment(ref _liveGeneration);
+            if (!string.IsNullOrEmpty(message)) LiveAcText.Text = message;
+        }
+
+        private void PublishLiveAcStatus(PowerLaboratoryStreamSnapshot result, int generation)
+        {
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (_switchingClosed || generation != Volatile.Read(ref _liveGeneration)) return;
+                string note = string.IsNullOrEmpty(result.Message) ? result.Status.ToString() : result.Message;
+                LiveAcText.Text = "LIVE HOLD · " + note + " · buffered "
+                    + result.BufferedSampleCount.ToString(CultureInfo.InvariantCulture) + "/"
+                    + result.WindowSampleCount.ToString(CultureInfo.InvariantCulture)
+                    + (result.GapDetected ? " · gap/overflow; no samples bridged" : "");
+            }));
+        }
+
+        private void PublishLiveAcResult(PowerLaboratoryStreamSnapshot result, int generation)
+        {
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (_switchingClosed || generation != Volatile.Read(ref _liveGeneration)) return;
+                PowerMetrics m = result.AcMetrics;
+                if (m == null) return;
+                bool voltageFundamental = PowerCompliance.HasFundamentalVoltage(m);
+                bool currentFundamental = PowerCompliance.HasFundamentalCurrent(m);
+                bool hasDisplacementReference = voltageFundamental && currentFundamental;
+                bool hasVoltageThd = voltageFundamental && PowerCompliance.HasMeasuredOvertones(m);
+                bool hasCurrentThd = currentFundamental && PowerCompliance.HasMeasuredOvertones(m);
+                var text = new System.Text.StringBuilder();
+                text.Append("CONDITIONAL LIVE · run ").Append(result.RunId.ToString(CultureInfo.InvariantCulture))
+                    .Append(" · window [").Append(result.WindowStartSampleIndex.ToString(CultureInfo.InvariantCulture))
+                    .Append("..").Append(result.WindowEndSampleIndex.ToString(CultureInfo.InvariantCulture))
+                    .Append(") · f0 ").Append(voltageFundamental ? FormatValue(m.FundamentalHz, "Hz") : "n/m")
+                    .Append(" · Vrms ").Append(FormatValue(m.Vrms, "V"))
+                    .Append(" · Irms ").Append(FormatValue(m.Irms, "A"))
+                    .Append(" · P/Q/S ").Append(FormatValue(m.ActiveW, "W"))
+                    .Append(" / ").Append(m.ApparentVa > 0.0 ? FormatValue(m.NonActiveVar, "var") : "n/m")
+                    .Append(" / ").Append(FormatValue(m.ApparentVa, "VA"))
+                    .Append(" · PF/DPF ").Append(m.ApparentVa > 0.0 ? m.PowerFactor.ToString("0.####", CultureInfo.InvariantCulture) : "n/m")
+                    .Append(" / ").Append(hasDisplacementReference ? m.DisplacementFactor.ToString("0.####", CultureInfo.InvariantCulture) : "n/m")
+                    .Append(" · φ ").Append(hasDisplacementReference ? m.PhaseDeg.ToString("0.##", CultureInfo.InvariantCulture) + "°" : "n/m")
+                    .Append(" · THD V/I ").Append(hasVoltageThd ? m.VoltageThdPercent.ToString("0.##", CultureInfo.InvariantCulture) : "n/m")
+                    .Append(" / ").Append(hasCurrentThd ? m.CurrentThdPercent.ToString("0.##", CultureInfo.InvariantCulture) : "n/m").Append(" %");
+                if (result.SkippedAnalysisWindows > 0)
+                    text.Append(" · throttled ").Append(result.SkippedAnalysisWindows.ToString(CultureInfo.InvariantCulture)).Append(" full window(s)");
+                if (result.SegmentBoundary) text.Append(" · new segment");
+                if (result.GapDetected || result.Overflowed || result.GapAfter)
+                    text.Append(" · gap/overflow boundary; window does not cross it");
+                if (result.SampleIndexEstimated) text.Append(" · estimated sample index");
+                text.AppendLine();
+                bool any = false;
+                foreach (PowerHarmonicRow row in m.Harmonics)
+                {
+                    if (!voltageFundamental || !row.IsMeasured) continue;
+                    if (any) text.Append("  |  ");
+                    text.Append("H").Append(row.Order.ToString(CultureInfo.InvariantCulture)).Append(' ')
+                        .Append(FormatValue(row.FrequencyHz, "Hz")).Append(" V=")
+                        .Append(FormatValue(row.VoltsRms, "V")).Append(" I=")
+                        .Append(FormatValue(row.AmpsRms, "A")).Append(" P=")
+                        .Append(FormatValue(row.Watts, "W")).Append(" φ=")
+                        .Append(row.PhaseDeg.ToString("0.#", CultureInfo.InvariantCulture)).Append('°');
+                    any = true;
+                }
+                if (!voltageFundamental)
+                    text.Append("Harmonics withheld: no measurable voltage fundamental reference.");
+                else if (!any)
+                    text.Append("No harmonic order is measurable inside this window's Nyquist/bin limits.");
+                text.Append(" · bounded ").Append(result.WindowSampleCount.ToString(CultureInfo.InvariantCulture))
+                    .Append("-sample window; no samples are retained between windows. Conditional sensor scales are not calibration evidence.");
+                LiveAcText.Text = text.ToString();
+            }));
         }
 
         private void OnPowerAnalyzerLoaded(object sender, RoutedEventArgs e)

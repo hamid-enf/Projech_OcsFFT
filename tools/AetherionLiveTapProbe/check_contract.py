@@ -66,7 +66,8 @@ def main() -> int:
           "Scope stop retires the read capability before publishing stopped state")
     check("GetScopeChannelForPlane(int plane)" in tap and "_scopeChannelsByPlane[plane]" in tap,
           "consumer can select a mapped Scope channel without receiving the session or store")
-    check("ScopeTapHub.LivePlanarReadOnlyTap" in lab and "new PowerLiveStreamRunner(tap, config)" in lab
+    check("ScopeTapHub.LivePlanarReadOnlyTap" in lab and "scalarConfiguration == null" in lab
+          and "new PowerLiveStreamRunner(tap, scalarConfiguration)" in lab
           and "header.Running" in lab and "tap.RunId != header.RunId" in lab,
           "Aetherion starts live processing only for the matching active Scope run")
     check('Click="OnStartLive"' in lab_xaml and 'Click="OnStopLive"' in lab_xaml

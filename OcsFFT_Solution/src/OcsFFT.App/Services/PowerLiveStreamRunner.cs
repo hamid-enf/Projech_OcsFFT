@@ -13,6 +13,16 @@ namespace Enf.OcsFFT.App.Services
         public PowerLiveStreamSnapshotEventArgs(PowerStreamSnapshot snapshot) { Snapshot = snapshot; }
     }
 
+    /// <summary>
+    /// One caller-owned raw block, delivered synchronously on the live worker.
+    /// Subscribers must process/copy it before returning and must not touch WPF controls.
+    /// </summary>
+    public sealed class PowerLiveStreamBlockEventArgs : EventArgs
+    {
+        public readonly PlanarLiveReadBlock Block;
+        public PowerLiveStreamBlockEventArgs(PlanarLiveReadBlock block) { Block = block; }
+    }
+
     public sealed class PowerLiveStreamEndedEventArgs : EventArgs
     {
         public readonly PlanarLiveReadStatus? ReadStatus;
@@ -39,23 +49,30 @@ namespace Enf.OcsFFT.App.Services
         private const int PublishIntervalMilliseconds = 100;
 
         private readonly PlanarLiveReadOnlyTap _tap;
-        private readonly PowerStreamProcessor _processor;
+        private PowerStreamProcessor _processor;
         private readonly CancellationTokenSource _cancel = new CancellationTokenSource();
         private Task _worker;
         private int _started;
         private int _disposed;
 
         public event EventHandler<PowerLiveStreamSnapshotEventArgs> SnapshotAvailable;
+        public event EventHandler<PowerLiveStreamBlockEventArgs> BlockAvailable;
         public event EventHandler<PowerLiveStreamEndedEventArgs> Ended;
 
         public long RunId { get { return _tap.RunId; } }
 
-        public PowerLiveStreamRunner(PlanarLiveReadOnlyTap tap, PowerStreamConfiguration configuration)
+        public PowerLiveStreamRunner(PlanarLiveReadOnlyTap tap)
         {
             if (tap == null) throw new ArgumentNullException("tap");
-            if (configuration == null) throw new ArgumentNullException("configuration");
             if (tap.IsRetired) throw new ObjectDisposedException("PlanarLiveReadOnlyTap");
             _tap = tap;
+            _processor = null;
+        }
+
+        public PowerLiveStreamRunner(PlanarLiveReadOnlyTap tap,
+            PowerStreamConfiguration configuration) : this(tap)
+        {
+            if (configuration == null) throw new ArgumentNullException("configuration");
             _processor = new PowerStreamProcessor(configuration);
         }
 
@@ -105,20 +122,25 @@ namespace Enf.OcsFFT.App.Services
                             if (block != null && (block.SampleCount > 0 || block.SkippedSamples > 0
                                 || block.SkippedGapEvents > 0 || block.Overflowed || block.GapAfter))
                             {
-                                PowerStreamSnapshot snapshot = _processor.Process(block);
-                                bool urgent = snapshot.SegmentBoundary || snapshot.GapDetected
-                                    || snapshot.Status != PowerStreamBlockStatus.Data;
-                                if (snapshot.Status != PowerStreamBlockStatus.NoData
-                                    && (urgent || clock.ElapsedMilliseconds - lastPublishedAt >= PublishIntervalMilliseconds))
+                                PowerStreamSnapshot snapshot = _processor == null
+                                    ? null : _processor.Process(block);
+                                RaiseBlock(block);
+                                if (snapshot != null)
                                 {
-                                    lastPublishedAt = clock.ElapsedMilliseconds;
-                                    RaiseSnapshot(snapshot);
-                                }
-                                if (snapshot.Status != PowerStreamBlockStatus.Data
-                                    && snapshot.Status != PowerStreamBlockStatus.NoData)
-                                {
-                                    terminalMessage = MessageFor(snapshot.Status);
-                                    break;
+                                    bool urgent = snapshot.SegmentBoundary || snapshot.GapDetected
+                                        || snapshot.Status != PowerStreamBlockStatus.Data;
+                                    if (snapshot.Status != PowerStreamBlockStatus.NoData
+                                        && (urgent || clock.ElapsedMilliseconds - lastPublishedAt >= PublishIntervalMilliseconds))
+                                    {
+                                        lastPublishedAt = clock.ElapsedMilliseconds;
+                                        RaiseSnapshot(snapshot);
+                                    }
+                                    if (snapshot.Status != PowerStreamBlockStatus.Data
+                                        && snapshot.Status != PowerStreamBlockStatus.NoData)
+                                    {
+                                        terminalMessage = MessageFor(snapshot.Status);
+                                        break;
+                                    }
                                 }
                             }
 
@@ -169,6 +191,14 @@ namespace Enf.OcsFFT.App.Services
                 default:
                     return "Live processing stopped — " + status + ".";
             }
+        }
+
+        private void RaiseBlock(PlanarLiveReadBlock block)
+        {
+            EventHandler<PowerLiveStreamBlockEventArgs> handler = BlockAvailable;
+            if (handler == null) return;
+            try { handler(this, new PowerLiveStreamBlockEventArgs(block)); }
+            catch (Exception ex) { Trace.TraceError("Aetherion live block observer failed: " + ex.Message); }
         }
 
         private void RaiseSnapshot(PowerStreamSnapshot snapshot)

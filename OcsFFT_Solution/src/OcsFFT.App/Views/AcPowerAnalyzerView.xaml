@@ -45,6 +45,11 @@
         <TextBlock x:Name="StatusText" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"
                    Text="Load voltage and current files, then acknowledge the unverified alignment assumption." />
 
+        <GroupBox DockPanel.Dock="Top" Header="LIVE AC WINDOW — 16,384-sample frequency, phase, Q, THD and harmonic analysis; at most 10 updates/s" Margin="0,0,0,8">
+            <TextBlock x:Name="LiveAcText" Margin="5" TextWrapping="Wrap" FontFamily="Consolas"
+                       Text="Waiting for a live AC window. Map voltage/current in the shared header; each result is one exact contiguous analysis window." />
+        </GroupBox>
+
         <Expander DockPanel.Dock="Bottom" Header="Switching-window energy — manual or threshold detection (experimental)" Margin="0,6,0,0">
             <StackPanel Margin="4">
                 <TextBlock TextWrapping="Wrap" FontSize="10.5" Foreground="{DynamicResource Brush.TextDim}"

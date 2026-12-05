@@ -13,9 +13,11 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using Enf.OcsFFT.Core.Acquisition;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Power;
 
@@ -30,6 +32,10 @@ namespace Enf.OcsFFT.App.Views
         private readonly Dictionary<string, CaptureData> _channels =
             new Dictionary<string, CaptureData>();
         private bool _viewReady;
+        private int _liveGeneration;
+        private readonly ComboBox[] _liveChannelCombos;
+        private readonly TextBlock[] _liveVoltageLabels;
+        private readonly TextBlock[] _liveCurrentLabels;
         private readonly Dictionary<string, TextBlock> _stats =
             new Dictionary<string, TextBlock>();
 
@@ -40,7 +46,250 @@ namespace Enf.OcsFFT.App.Views
             _stats["Ia"] = IaStat; _stats["Ib"] = IbStat; _stats["Ic"] = IcStat;
             _stats["Vdc"] = VdcStat; _stats["Idc"] = IdcStat;
             _stats["Vac"] = VacStat; _stats["Iac"] = IacStat;
+            _liveChannelCombos = new[] { LiveVaCombo, LiveVbCombo, LiveVcCombo,
+                LiveIaCombo, LiveIbCombo, LiveIcCombo };
+            _liveVoltageLabels = new[] { LiveVaLabel, LiveVbLabel, LiveVcLabel };
+            _liveCurrentLabels = new[] { LiveIaLabel, LiveIbLabel, LiveIcLabel };
+            LiveTopologyCombo.SelectionChanged += OnLiveTopologyChanged;
+            SetLiveVoltageTopology(PowerPolyphaseTopology.ThreePhaseFourWirePhaseNeutral);
             _viewReady = true;
+        }
+
+        public void SetLiveChannels(PlanarLiveReadOnlyTap tap)
+        {
+            foreach (ComboBox combo in _liveChannelCombos)
+            {
+                combo.Items.Clear();
+                combo.Items.Add(new ScopeChannelChoice(-1, "(select channel)"));
+                if (tap != null && !tap.IsRetired)
+                {
+                    for (int plane = 0; plane < tap.PlaneCount; plane++)
+                    {
+                        int channel = tap.GetScopeChannelForPlane(plane);
+                        combo.Items.Add(new ScopeChannelChoice(channel,
+                            "CH" + (channel + 1).ToString(CultureInfo.InvariantCulture)));
+                    }
+                }
+                combo.SelectedIndex = 0;
+            }
+            string topologyPrompt = GetTopologyPrompt(SelectedLiveVoltageTopology);
+            LivePolyText.Text = (tap == null || tap.IsRetired
+                ? "No active Scope planar run. Six output channels must be mapped explicitly. "
+                : "Map the six distinct output channels explicitly; map input V/I in the shared header. ")
+                + topologyPrompt;
+        }
+
+        public PowerPolyphaseTopology SelectedLiveVoltageTopology
+        {
+            get
+            {
+                if (LiveTopologyCombo.SelectedIndex == 0)
+                    return PowerPolyphaseTopology.ThreePhaseFourWirePhaseNeutral;
+                if (LiveTopologyCombo.SelectedIndex == 1)
+                    return PowerPolyphaseTopology.ThreePhaseThreeWireLineLine;
+                throw new InvalidOperationException("Select the live three-phase voltage topology explicitly.");
+            }
+        }
+
+        private void OnLiveTopologyChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_liveVoltageLabels == null) return;
+            PowerPolyphaseTopology topology;
+            if (LiveTopologyCombo.SelectedIndex == 0)
+                topology = PowerPolyphaseTopology.ThreePhaseFourWirePhaseNeutral;
+            else if (LiveTopologyCombo.SelectedIndex == 1)
+                topology = PowerPolyphaseTopology.ThreePhaseThreeWireLineLine;
+            else return;
+            ApplyLiveVoltageTopology(topology);
+        }
+
+        public void SetLiveVoltageTopology(PowerPolyphaseTopology topology)
+        {
+            if (topology == PowerPolyphaseTopology.ThreePhaseFourWirePhaseNeutral)
+                LiveTopologyCombo.SelectedIndex = 0;
+            else if (topology == PowerPolyphaseTopology.ThreePhaseThreeWireLineLine)
+                LiveTopologyCombo.SelectedIndex = 1;
+            else throw new ArgumentOutOfRangeException("topology");
+            ApplyLiveVoltageTopology(topology);
+        }
+
+        private void ApplyLiveVoltageTopology(PowerPolyphaseTopology topology)
+        {
+            bool lineToLine = topology == PowerPolyphaseTopology.ThreePhaseThreeWireLineLine;
+            string[] voltageLabels = lineToLine
+                ? new[] { "Vab", "Vbc", "Vca" } : new[] { "Va", "Vb", "Vc" };
+            string[] currentLabels = lineToLine
+                ? new[] { "Ia", "Ib", "Ic · Σ≈0" } : new[] { "Ia", "Ib", "Ic" };
+            for (int i = 0; i < 3; i++)
+            {
+                _liveVoltageLabels[i].Text = voltageLabels[i];
+                _liveCurrentLabels[i].Text = currentLabels[i];
+                _liveChannelCombos[i].ToolTip = lineToLine
+                    ? "3P3W line-to-line channel " + voltageLabels[i] + "; ordered Vab + Vbc + Vca closure is checked before deriving virtual phase-neutral voltages."
+                    : "3P4W phase-to-neutral channel " + voltageLabels[i] + ".";
+                _liveChannelCombos[i + 3].ToolTip = lineToLine
+                    ? "3P3W line current " + currentLabels[i] + "; Ia + Ib + Ic current closure is checked."
+                    : "3P4W phase current " + currentLabels[i] + ".";
+            }
+            LivePolyText.Text = GetTopologyPrompt(topology);
+        }
+
+        private static string GetTopologyPrompt(PowerPolyphaseTopology topology)
+        {
+            return topology == PowerPolyphaseTopology.ThreePhaseThreeWireLineLine
+                ? "3P3W: map ordered Vab/Vbc/Vca and Ia/Ib/Ic. A 5% RMS closure precheck verifies both voltage and current sums before virtual phase-neutral power/sequence metrics are shown."
+                : "3P4W: map phase-neutral Va/Vb/Vc and Ia/Ib/Ic. No phase mapping is guessed.";
+        }
+
+        public Action<PlanarLiveReadBlock> CreateLiveBlockHandler(
+            int inputVoltageScopeChannel, int inputCurrentScopeChannel,
+            double inputVoltsPerUnit, double inputAmpsPerUnit,
+            PowerPolyphaseTopology topology)
+        {
+            int[] channels = new int[_liveChannelCombos.Length];
+            for (int i = 0; i < _liveChannelCombos.Length; i++)
+            {
+                var choice = _liveChannelCombos[i].SelectedItem as ScopeChannelChoice;
+                if (choice == null || choice.ScopeChannel < 0)
+                    throw new ArgumentException("Select every live phase channel explicitly before starting.");
+                channels[i] = choice.ScopeChannel;
+            }
+            double outputVoltsPerUnit, outputAmpsPerUnit;
+            if (!TryReadScale(LiveVoltageScaleBox.Text, out outputVoltsPerUnit))
+                throw new ArgumentException("Live phase V/unit must be finite and nonzero.");
+            if (!TryReadScale(LiveCurrentScaleBox.Text, out outputAmpsPerUnit))
+                throw new ArgumentException("Live phase A/unit must be finite and nonzero.");
+
+            SetLiveVoltageTopology(topology);
+            var config = PowerLaboratoryStreamConfiguration.ForPolyphaseEfficiency(
+                inputVoltageScopeChannel, inputCurrentScopeChannel,
+                channels[0], channels[1], channels[2], channels[3], channels[4], channels[5],
+                topology, inputVoltsPerUnit, inputAmpsPerUnit, outputVoltsPerUnit,
+                outputAmpsPerUnit, 8192, MaxOrder);
+            var processor = new PowerLaboratoryStreamProcessor(config);
+            int generation = Interlocked.Increment(ref _liveGeneration);
+            SetLiveControlsEnabled(false);
+            LivePolyText.Text = "Starting 3V3I live processing · 8,192-sample contiguous windows · analysis throttled to at most 10 updates/s. Input V/I comes from the shared header.";
+            return delegate(PlanarLiveReadBlock block)
+            {
+                PowerLaboratoryStreamSnapshot result = processor.Process(block);
+                if (result.HasData) PublishLivePolyResult(result, generation);
+                else if (result.Status != PowerLaboratoryStreamStatus.NoData
+                    || result.SegmentBoundary || result.GapDetected || result.GapAfter)
+                    PublishLivePolyStatus(result, generation);
+            };
+        }
+
+        public void StopLiveAnalysis(string message)
+        {
+            Interlocked.Increment(ref _liveGeneration);
+            SetLiveControlsEnabled(true);
+            if (!string.IsNullOrEmpty(message)) LivePolyText.Text = message;
+        }
+
+        private void SetLiveControlsEnabled(bool enabled)
+        {
+            foreach (ComboBox combo in _liveChannelCombos) combo.IsEnabled = enabled;
+            LiveTopologyCombo.IsEnabled = enabled;
+            LiveVoltageScaleBox.IsEnabled = enabled;
+            LiveCurrentScaleBox.IsEnabled = enabled;
+        }
+
+        private void PublishLivePolyStatus(PowerLaboratoryStreamSnapshot result, int generation)
+        {
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (generation != Volatile.Read(ref _liveGeneration)) return;
+                LivePolyText.Text = "LIVE HOLD · " + (string.IsNullOrEmpty(result.Message)
+                    ? result.Status.ToString() : result.Message)
+                    + " · buffered " + result.BufferedSampleCount.ToString(CultureInfo.InvariantCulture)
+                    + "/" + result.WindowSampleCount.ToString(CultureInfo.InvariantCulture)
+                    + (result.GapDetected ? " · gap/overflow; window discarded at seam" : string.Empty);
+            }));
+        }
+
+        private void PublishLivePolyResult(PowerLaboratoryStreamSnapshot result, int generation)
+        {
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (generation != Volatile.Read(ref _liveGeneration)) return;
+                PolyPhaseMetrics m = result.PolyphaseMetrics;
+                EfficiencyResult efficiency = result.Efficiency;
+                if (m == null) return;
+                var text = new System.Text.StringBuilder();
+                text.Append("CONDITIONAL LIVE · run ").Append(result.RunId.ToString(CultureInfo.InvariantCulture))
+                    .Append(" · ").Append(SelectedLiveVoltageTopology == PowerPolyphaseTopology.ThreePhaseThreeWireLineLine
+                        ? "3P3W Vab/Vbc/Vca → virtual phase-neutral"
+                        : "3P4W phase-neutral")
+                    .Append(" · window [").Append(result.WindowStartSampleIndex.ToString(CultureInfo.InvariantCulture))
+                    .Append("..").Append(result.WindowEndSampleIndex.ToString(CultureInfo.InvariantCulture))
+                    .Append(") · P/S/Q ").Append(FormatLiveValue(m.TotalActiveW, "W"))
+                    .Append(" / ").Append(FormatLiveValue(m.TotalApparentVa, "VA"))
+                    .Append(" / ").Append(FormatLiveValue(m.TotalNonActiveVar, "var"))
+                    .Append(" · PF ").Append(m.TotalApparentVa > 0.0 ? FormatLiveValue(m.TotalPowerFactor, "") : "n/m")
+                    .Append(" · sequence ").Append(m.HasPhaseAReference ? m.SequenceOrder : "n/m")
+                    .Append(" · I1/I2/I0 ").Append(m.HasPhaseAReference ? FormatLiveValue(m.I1Rms, "A") : "n/m")
+                    .Append(" / ").Append(m.HasPhaseAReference ? FormatLiveValue(m.I2Rms, "A") : "n/m")
+                    .Append(" / ").Append(m.HasPhaseAReference ? FormatLiveValue(m.I0Rms, "A") : "n/m")
+                    .Append(" · unbalance ").Append(m.HasPhaseAReference ? FormatLiveValue(m.UnbalancePercent, "%") : "n/m")
+                    .Append(" · id/iq ").Append(m.HasPhaseAReference ? FormatLiveValue(m.IdRms, "A") : "n/m")
+                    .Append(" / ").Append(m.HasPhaseAReference ? FormatLiveValue(m.IqRms, "A") : "n/m");
+                if (efficiency != null)
+                    text.Append(" · η ").Append(FormatLiveValue(efficiency.EfficiencyPercent, "%"))
+                        .Append(" (Pin ").Append(FormatLiveValue(efficiency.PinW, "W"))
+                        .Append(", Pout ").Append(FormatLiveValue(efficiency.PoutW, "W"))
+                        .Append(", loss ").Append(FormatLiveValue(efficiency.LossW, "W"))
+                        .Append(efficiency.OverUnity ? "; over-unity, not clamped)" : ")");
+                text.AppendLine();
+                for (int i = 0; i < m.PerPhase.Count; i++)
+                {
+                    PowerMetrics phase = m.PerPhase[i];
+                    text.Append("phase ").Append((char)('A' + i)).Append(" V/I/P/PF ")
+                        .Append(FormatLiveValue(phase.Vrms, "V")).Append(" / ")
+                        .Append(FormatLiveValue(phase.Irms, "A")).Append(" / ")
+                        .Append(FormatLiveValue(phase.ActiveW, "W")).Append(" / ")
+                        .Append(phase.ApparentVa > 0.0 ? FormatLiveValue(phase.PowerFactor, "") : "n/m")
+                        .Append(" · THD I ").Append(PowerCompliance.HasFundamentalCurrent(phase)
+                            && PowerCompliance.HasMeasuredOvertones(phase)
+                            ? phase.CurrentThdPercent.ToString("0.##", CultureInfo.InvariantCulture) + "%"
+                            : "n/m");
+                    if (i + 1 < m.PerPhase.Count) text.AppendLine();
+                }
+                if (result.SkippedAnalysisWindows > 0)
+                    text.AppendLine().Append("Analysis throttled; skipped ").Append(result.SkippedAnalysisWindows.ToString(CultureInfo.InvariantCulture)).Append(" complete window(s) for UI rate budget.");
+                if (result.SegmentBoundary) text.AppendLine().Append("New contiguous segment.");
+                if (result.GapDetected || result.Overflowed || result.GapAfter)
+                    text.AppendLine().Append("Gap/overflow epoch reported; no window crosses missing samples.");
+                if (result.SampleIndexEstimated) text.AppendLine().Append("Sample index estimated by the acquisition store.");
+                text.Append("· H1–H").Append(MaxOrder).Append(" THD/order limits are analytical indicators, not IEC certification. Input and output scales are operator values, not calibration evidence.");
+                LivePolyText.Text = text.ToString();
+            }));
+        }
+
+        private static bool TryReadScale(string text, out double value)
+        {
+            return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
+                && value != 0.0 && !double.IsNaN(value) && !double.IsInfinity(value);
+        }
+
+        private static string FormatLiveValue(double value, string unit)
+        {
+            if (double.IsNaN(value)) return "n/m";
+            if (double.IsInfinity(value)) return "out of range";
+            return string.IsNullOrEmpty(unit) ? value.ToString("G5", CultureInfo.InvariantCulture)
+                : value.ToString("G5", CultureInfo.InvariantCulture) + " " + unit;
+        }
+
+        private sealed class ScopeChannelChoice
+        {
+            public readonly int ScopeChannel;
+            private readonly string _label;
+            public ScopeChannelChoice(int scopeChannel, string label)
+            {
+                ScopeChannel = scopeChannel;
+                _label = label;
+            }
+            public override string ToString() { return _label; }
         }
 
         // ---- loading (one handler, the Tag names the slot) ---------------

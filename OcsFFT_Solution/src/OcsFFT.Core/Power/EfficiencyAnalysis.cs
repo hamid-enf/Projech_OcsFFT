@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Power / EfficiencyAnalysis.cs
 // ---------------------------------------------------------------------------
 // R134 (E4.1, the Power pack): DRIVE EFFICIENCY — the Dewesoft-style
@@ -75,6 +75,16 @@ namespace Enf.OcsFFT.Core.Power
             double pout = PolyPhaseAnalysis.Analyze(vaOut, vbOut, vcOut,
                 iaOut, ibOut, icOut, sampleRateHz, maxOrder).TotalActiveW;
             return Finish("3V3I (1-AC in, 3-AC out)", pin, pout);
+        }
+
+        /// <summary>Reuse already-computed input/output metrics from one live window.</summary>
+        public static EfficiencyResult Measure3V3I(PowerMetrics input,
+            PolyPhaseMetrics output)
+        {
+            if (input == null) throw new ArgumentNullException("input");
+            if (output == null) throw new ArgumentNullException("output");
+            return Finish("3V3I (1-AC in, 3-AC out)", input.ActiveW,
+                output.TotalActiveW);
         }
 
         private static EfficiencyResult Finish(string mode, double pin, double pout)

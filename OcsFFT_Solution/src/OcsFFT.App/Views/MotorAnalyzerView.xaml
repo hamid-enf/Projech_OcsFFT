@@ -13,6 +13,38 @@
         <TextBlock x:Name="StatusText" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"
                    Text="Load a tach channel (.enfcap), set its levels and pulses/rev, then Analyze." />
 
+        <GroupBox DockPanel.Dock="Top" Header="LIVE MOTOR MAP — one synchronized Scope stream" Margin="0,0,0,8">
+            <Grid Margin="4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                <TextBlock Text="tach" VerticalAlignment="Center" Margin="2" />
+                <ComboBox x:Name="LiveTachCombo" Grid.Column="1" Margin="2" MinWidth="84" />
+                <TextBlock Grid.Column="2" Text="torque" VerticalAlignment="Center" Margin="2" />
+                <ComboBox x:Name="LiveTorqueCombo" Grid.Column="3" Margin="2" MinWidth="84" />
+                <TextBlock Grid.Column="4" Text="vibration" VerticalAlignment="Center" Margin="2" />
+                <ComboBox x:Name="LiveVibrationCombo" Grid.Column="5" Margin="2" MinWidth="84" />
+                <TextBlock Grid.Column="6" Text="T scale (N·m/unit)" VerticalAlignment="Center" Margin="2" />
+                <TextBox x:Name="LiveTorqueScaleBox" Grid.Column="7" Margin="2" Text="1" />
+                <TextBlock Grid.Row="1" Text="tach scale" VerticalAlignment="Center" Margin="2" />
+                <TextBox x:Name="LiveTachScaleBox" Grid.Row="1" Grid.Column="1" Margin="2" Text="1" />
+                <TextBlock Grid.Row="1" Grid.Column="2" Text="vibration scale" VerticalAlignment="Center" Margin="2" />
+                <TextBox x:Name="LiveVibrationScaleBox" Grid.Row="1" Grid.Column="3" Margin="2" Text="1" />
+                <TextBlock Grid.Row="1" Grid.Column="4" Grid.ColumnSpan="4" TextWrapping="Wrap" Margin="2"
+                           Foreground="{DynamicResource Brush.TextDim}"
+                           Text="V/I is mapped in the shared header. Tach thresholds and pulses/rev use the controls below. Torque × angular speed reports mechanical power; all sensor scales remain operator assumptions." />
+            </Grid>
+        </GroupBox>
+
+        <GroupBox DockPanel.Dock="Top" Header="LIVE MOTOR WINDOW — synchronized tach, torque, vibration and electrical power" Margin="0,0,0,8">
+            <TextBlock x:Name="LiveMotorText" Margin="5" TextWrapping="Wrap" FontFamily="Consolas"
+                       Text="Select tach, torque and vibration Scope channels explicitly above; map V/I in the shared header." />
+        </GroupBox>
+
         <GroupBox DockPanel.Dock="Top" Header="TACHOMETER — the RPM source">
             <StackPanel Orientation="Horizontal" Margin="4">
                 <Button Content="Load tach…" MinWidth="96" MinHeight="26" VerticalAlignment="Center" Click="OnLoadTach" />

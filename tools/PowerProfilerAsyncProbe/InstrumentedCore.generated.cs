@@ -258,6 +258,11 @@ namespace Enf.OcsFFT.Core.ProfilerInstrumented
             return amps;
         }
 
+        internal static PowerBand[] SnapshotBandsForStream(IList<PowerBand> bands)
+        {
+            return SnapshotBands(bands, CancellationToken.None).ToArray();
+        }
+
         private static List<PowerBand> SnapshotBands(IList<PowerBand> bands, CancellationToken cancellationToken)
         {
             if (bands == null || bands.Count == 0)

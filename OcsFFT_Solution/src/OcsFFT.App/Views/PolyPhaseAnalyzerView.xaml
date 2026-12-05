@@ -18,6 +18,54 @@
         <TextBlock x:Name="StatusText" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"
                    Text="Load channels, then acknowledge the unverified alignment and units assumption." />
 
+        <GroupBox DockPanel.Dock="Top" Header="LIVE SCOPE MAP — explicit output phase mapping for 3V3I windows" Margin="0,0,0,8">
+            <Grid Margin="4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <TextBlock x:Name="LiveVaLabel" Text="Va" VerticalAlignment="Center" Margin="2" />
+                <ComboBox x:Name="LiveVaCombo" Grid.Column="1" Margin="2" MinWidth="90" />
+                <TextBlock x:Name="LiveVbLabel" Grid.Column="2" Text="Vb" VerticalAlignment="Center" Margin="2" />
+                <ComboBox x:Name="LiveVbCombo" Grid.Column="3" Margin="2" MinWidth="90" />
+                <TextBlock x:Name="LiveVcLabel" Grid.Column="4" Text="Vc" VerticalAlignment="Center" Margin="2" />
+                <ComboBox x:Name="LiveVcCombo" Grid.Column="5" Margin="2" MinWidth="90" />
+                <TextBlock Grid.Column="6" Text="V/unit" VerticalAlignment="Center" Margin="2" />
+                <TextBox x:Name="LiveVoltageScaleBox" Grid.Column="7" Margin="2" Text="1" />
+                <TextBlock x:Name="LiveIaLabel" Grid.Row="1" Text="Ia" VerticalAlignment="Center" Margin="2" />
+                <ComboBox x:Name="LiveIaCombo" Grid.Row="1" Grid.Column="1" Margin="2" MinWidth="90" />
+                <TextBlock x:Name="LiveIbLabel" Grid.Row="1" Grid.Column="2" Text="Ib" VerticalAlignment="Center" Margin="2" />
+                <ComboBox x:Name="LiveIbCombo" Grid.Row="1" Grid.Column="3" Margin="2" MinWidth="90" />
+                <TextBlock x:Name="LiveIcLabel" Grid.Row="1" Grid.Column="4" Text="Ic" VerticalAlignment="Center" Margin="2" />
+                <ComboBox x:Name="LiveIcCombo" Grid.Row="1" Grid.Column="5" Margin="2" MinWidth="90" />
+                <TextBlock Grid.Row="1" Grid.Column="6" Text="A/unit" VerticalAlignment="Center" Margin="2" />
+                <TextBox x:Name="LiveCurrentScaleBox" Grid.Row="1" Grid.Column="7" Margin="2" Text="1" />
+                <TextBlock Grid.Row="2" Text="Topology" VerticalAlignment="Center" Margin="2" />
+                <ComboBox x:Name="LiveTopologyCombo" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2"
+                          Margin="2" MinWidth="190" SelectedIndex="0">
+                    <ComboBoxItem Content="3P4W · phase-neutral" />
+                    <ComboBoxItem Content="3P3W · line-to-line" />
+                </ComboBox>
+                <TextBlock Grid.Row="2" Grid.Column="3" Grid.ColumnSpan="5" TextWrapping="Wrap" Margin="2"
+                           Foreground="{DynamicResource Brush.TextDim}"
+                           Text="Choose the voltage topology explicitly; phase order and sensor polarity remain operator-verified." />
+                <TextBlock Grid.Row="3" Grid.ColumnSpan="8" TextWrapping="Wrap" Margin="2"
+                           Foreground="{DynamicResource Brush.TextDim}"
+                           Text="Input V/I is selected in the shared header. Output channels are mandatory and never auto-assigned. Live 3V3I uses an 8,192-sample contiguous window; scales are operator inputs, not calibration evidence." />
+            </Grid>
+        </GroupBox>
+
+        <GroupBox DockPanel.Dock="Top" Header="LIVE 3-PHASE &amp; EFFICIENCY WINDOW" Margin="0,0,0,8">
+            <TextBlock x:Name="LivePolyText" Margin="5" TextWrapping="Wrap" FontFamily="Consolas"
+                       Text="Select six distinct output channels above and map the single-phase input V/I in the shared header before starting live analysis." />
+        </GroupBox>
+
         <GroupBox DockPanel.Dock="Top" Header="THREE-PHASE CHANNELS — one .enfcap per channel (explicit, never guessed)">
             <Grid Margin="4">
                 <Grid.ColumnDefinitions>

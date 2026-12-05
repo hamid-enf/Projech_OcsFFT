@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Enf.OcsFFT.Core.Acquisition;
 
 namespace Enf.OcsFFT.Core.Power
@@ -14,9 +15,19 @@ namespace Enf.OcsFFT.Core.Power
         public readonly int CurrentScopeChannel;
         public readonly double VoltageVoltsPerUnit;
         public readonly double CurrentAmpsPerUnit;
+        public readonly double ProfileSupplyVoltageV;
+        internal readonly PowerBand[] ProfileBands;
 
         public PowerStreamConfiguration(int voltageScopeChannel, int currentScopeChannel,
             double voltageVoltsPerUnit, double currentAmpsPerUnit)
+            : this(voltageScopeChannel, currentScopeChannel, voltageVoltsPerUnit,
+                currentAmpsPerUnit, 0.0, null)
+        {
+        }
+
+        public PowerStreamConfiguration(int voltageScopeChannel, int currentScopeChannel,
+            double voltageVoltsPerUnit, double currentAmpsPerUnit,
+            double profileSupplyVoltageV, IList<PowerBand> profileBands)
         {
             if (voltageScopeChannel < -1 || voltageScopeChannel > 15)
                 throw new ArgumentOutOfRangeException("voltageScopeChannel");
@@ -28,14 +39,21 @@ namespace Enf.OcsFFT.Core.Power
                 throw new ArgumentOutOfRangeException("voltageVoltsPerUnit");
             if (!FiniteNonZero(currentAmpsPerUnit))
                 throw new ArgumentOutOfRangeException("currentAmpsPerUnit");
+            if (profileSupplyVoltageV < 0.0 || double.IsNaN(profileSupplyVoltageV)
+                || double.IsInfinity(profileSupplyVoltageV))
+                throw new ArgumentOutOfRangeException("profileSupplyVoltageV");
 
             VoltageScopeChannel = voltageScopeChannel;
             CurrentScopeChannel = currentScopeChannel;
             VoltageVoltsPerUnit = voltageVoltsPerUnit;
             CurrentAmpsPerUnit = currentAmpsPerUnit;
+            ProfileSupplyVoltageV = profileSupplyVoltageV;
+            ProfileBands = profileBands == null ? new PowerBand[0]
+                : PowerProfiler.SnapshotBandsForStream(profileBands);
         }
 
         public bool HasVoltage { get { return VoltageScopeChannel >= 0; } }
+        public bool HasProfileBands { get { return ProfileBands.Length > 0; } }
 
         private static bool FiniteNonZero(double value)
         {
@@ -81,6 +99,9 @@ namespace Enf.OcsFFT.Core.Power
         public readonly double TruePowerFactor;
         public readonly double ChargeCoulombs;
         public readonly double EnergyJoules;
+        public readonly bool HasEnergy;
+        public readonly bool EnergyEstimatedFromConfiguredSupply;
+        public readonly PowerProfileStreamSummary ProfileSummary;
         public readonly bool HasVoltage;
         public readonly int VoltageScopeChannel;
         public readonly int CurrentScopeChannel;
@@ -104,7 +125,9 @@ namespace Enf.OcsFFT.Core.Power
             double sampleRateHz, double meanVoltageV, double voltageRmsV,
             double meanCurrentA, double currentRmsA, double activePowerW,
             double apparentPowerVA, double truePowerFactor, double chargeCoulombs,
-            double energyJoules, bool hasVoltage, int voltageScopeChannel, int currentScopeChannel,
+            double energyJoules, bool hasEnergy, bool energyEstimatedFromConfiguredSupply,
+            PowerProfileStreamSummary profileSummary, bool hasVoltage,
+            int voltageScopeChannel, int currentScopeChannel,
             double voltageVoltsPerUnit, double currentAmpsPerUnit,
             ChannelLinearMap voltageHardwareMap, ChannelLinearMap currentHardwareMap,
             long rejectedIngressFrames, long clockDomainRejectedFrames, long ingressFaultCount,
@@ -132,6 +155,9 @@ namespace Enf.OcsFFT.Core.Power
             TruePowerFactor = truePowerFactor;
             ChargeCoulombs = chargeCoulombs;
             EnergyJoules = energyJoules;
+            HasEnergy = hasEnergy;
+            EnergyEstimatedFromConfiguredSupply = energyEstimatedFromConfiguredSupply;
+            ProfileSummary = profileSummary;
             HasVoltage = hasVoltage;
             VoltageScopeChannel = voltageScopeChannel;
             CurrentScopeChannel = currentScopeChannel;
@@ -162,6 +188,7 @@ namespace Enf.OcsFFT.Core.Power
     public sealed class PowerStreamProcessor
     {
         private readonly PowerStreamConfiguration _configuration;
+        private readonly PowerProfileStreamAccumulator _profileAccumulator;
         private bool _hasEpoch;
         private long _runId;
         private long _storeGeneration;
@@ -182,6 +209,8 @@ namespace Enf.OcsFFT.Core.Power
         {
             if (configuration == null) throw new ArgumentNullException("configuration");
             _configuration = configuration;
+            _profileAccumulator = new PowerProfileStreamAccumulator(configuration.ProfileBands,
+                configuration.ProfileSupplyVoltageV);
         }
 
         public void Reset()
@@ -283,6 +312,17 @@ namespace Enf.OcsFFT.Core.Power
                     blockVoltageSquared += voltage * voltage;
                     blockPower += voltage * current;
                 }
+                try
+                {
+                    _profileAccumulator.Add(current, voltage, _configuration.HasVoltage,
+                        block.SampleRateHz);
+                }
+                catch (ArgumentException)
+                {
+                    ResetSegment();
+                    return EmptySnapshot(block, true, gapDetected,
+                        PowerStreamBlockStatus.NumericRangeExceeded);
+                }
             }
 
             if (!Finite(blockCurrent) || !Finite(blockCurrentSquared)
@@ -315,6 +355,8 @@ namespace Enf.OcsFFT.Core.Power
             double meanVoltage = double.NaN, voltageRms = double.NaN;
             double activePower = double.NaN, apparentPower = double.NaN, powerFactor = double.NaN;
             double energy = double.NaN;
+            bool hasEnergy = _configuration.HasVoltage || _configuration.ProfileSupplyVoltageV > 0.0;
+            bool energyEstimatedFromConfiguredSupply = !_configuration.HasVoltage && hasEnergy;
             if (_configuration.HasVoltage)
             {
                 meanVoltage = _sumVoltage / _segmentSampleCount;
@@ -324,23 +366,51 @@ namespace Enf.OcsFFT.Core.Power
                 powerFactor = apparentPower > 0.0 ? activePower / apparentPower : double.NaN;
                 energy = _sumInstantaneousPower / _sampleRateHz;
             }
+            else if (energyEstimatedFromConfiguredSupply)
+            {
+                try
+                {
+                    energy = PowerProfiler.CheckedProduct(charge,
+                        _configuration.ProfileSupplyVoltageV, "live profile supply-voltage energy");
+                }
+                catch (ArgumentException)
+                {
+                    ResetSegment();
+                    return EmptySnapshot(block, true, gapDetected,
+                        PowerStreamBlockStatus.NumericRangeExceeded);
+                }
+            }
 
             if (!Finite(meanCurrent) || !Finite(currentRms) || !Finite(charge)
+                || (hasEnergy && !Finite(energy))
                 || (_configuration.HasVoltage && (!Finite(meanVoltage) || !Finite(voltageRms)
-                    || !Finite(activePower) || !Finite(apparentPower) || !Finite(energy)
+                    || !Finite(activePower) || !Finite(apparentPower)
                     || (!double.IsNaN(powerFactor) && !Finite(powerFactor)))))
             {
                 ResetSegment();
                 return EmptySnapshot(block, true, gapDetected, PowerStreamBlockStatus.NumericRangeExceeded);
             }
 
+            PowerProfileStreamSummary profileSummary = null;
+            try
+            {
+                profileSummary = _profileAccumulator.Snapshot(_sampleRateHz,
+                    _configuration.HasVoltage);
+            }
+            catch (ArgumentException)
+            {
+                ResetSegment();
+                return EmptySnapshot(block, true, gapDetected,
+                    PowerStreamBlockStatus.NumericRangeExceeded);
+            }
             var snapshot = new PowerStreamSnapshot(PowerStreamBlockStatus.Data,
                 block.RunId, block.StoreGeneration, block.CalibrationTransitions,
                 block.AcceptedRateTransitions, block.StartSampleIndex,
                 block.PublishedSampleIndex, block.SkippedSamples, block.SkippedGapEvents,
                 block.SampleCount, _segmentSampleCount, block.SampleRateHz,
                 meanVoltage, voltageRms, meanCurrent, currentRms, activePower,
-                apparentPower, powerFactor, charge, energy, _configuration.HasVoltage,
+                apparentPower, powerFactor, charge, energy, hasEnergy,
+                energyEstimatedFromConfiguredSupply, profileSummary, _configuration.HasVoltage,
                 _configuration.VoltageScopeChannel, _configuration.CurrentScopeChannel,
                 _configuration.VoltageVoltsPerUnit, _configuration.CurrentAmpsPerUnit,
                 voltageHardwareMap, currentHardwareMap, block.RejectedIngressFrames,
@@ -366,7 +436,8 @@ namespace Enf.OcsFFT.Core.Power
                 block.SkippedGapEvents, block.SampleCount, _segmentSampleCount,
                 block.SampleRateHz, double.NaN, double.NaN, double.NaN, double.NaN,
                 double.NaN, double.NaN, double.NaN, double.NaN, double.NaN,
-                _configuration.HasVoltage, _configuration.VoltageScopeChannel,
+                false, false, null, _configuration.HasVoltage,
+                _configuration.VoltageScopeChannel,
                 _configuration.CurrentScopeChannel, _configuration.VoltageVoltsPerUnit,
                 _configuration.CurrentAmpsPerUnit, default(ChannelLinearMap),
                 default(ChannelLinearMap), block.RejectedIngressFrames,
@@ -383,6 +454,7 @@ namespace Enf.OcsFFT.Core.Power
             _sumCurrent = 0.0;
             _sumCurrentSquared = 0.0;
             _sumInstantaneousPower = 0.0;
+            _profileAccumulator.Reset();
         }
 
         private static int FindPlane(PlanarLiveReadBlock block, int scopeChannel)

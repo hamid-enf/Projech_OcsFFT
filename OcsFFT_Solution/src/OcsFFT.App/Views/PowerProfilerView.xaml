@@ -34,6 +34,17 @@
         <TextBlock x:Name="StatusText" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"
                    Text="Load a current capture (.enfcap), define the bands, then Analyze." />
 
+        <GroupBox DockPanel.Dock="Top" Header="LIVE PROFILE — current bands, segments, charge and energy (contiguous segment only)" Margin="0,0,0,8">
+            <DockPanel Margin="4">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                    <Button x:Name="LiveBaselineButton" Content="Set live A baseline" Click="OnSetLiveBaseline" Margin="0,0,6,0" />
+                    <Button x:Name="LiveCompareButton" Content="Compare live B" Click="OnCompareLiveProfiles" />
+                </StackPanel>
+                <TextBlock x:Name="LiveProfileText" TextWrapping="Wrap" FontFamily="Consolas"
+                           Text="Waiting for live profile data. Configure current bands before starting the shared live reader." />
+            </DockPanel>
+        </GroupBox>
+
         <!-- ======================= Main ======================= -->
         <Grid>
             <Grid.ColumnDefinitions>

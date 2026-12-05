@@ -21,6 +21,9 @@ namespace Enf.OcsFFT.App.Views
         private readonly DispatcherTimer _sourceStatusTimer;
         private PowerLiveStreamRunner _liveRunner;
         private PlanarLiveReadOnlyTap _mappingTap;
+        private Action<PlanarLiveReadBlock> _liveBlockHandler;
+        private string _liveModuleTag;
+        private UserControl _liveModuleView;
         private int _liveGeneration;
         private bool _updatingMappings;
         private bool _closed;
@@ -126,7 +129,7 @@ namespace Enf.OcsFFT.App.Views
             }
             else
             {
-                QualityGateText.Text = "The Scope header reports a raw-uniform wire stream, not calibration or continuity proof. Live scalar summaries show only mean/RMS/P/S/PF/charge/energy on a known contiguous segment; frequency, phase, harmonics and metrology acceptance are not implemented in this live MVP." + planarNote;
+                QualityGateText.Text = "The Scope header reports a raw-uniform wire stream, not calibration or continuity proof. Live Profile uses band/state totals on a contiguous segment; AC uses bounded frequency/phase/harmonic windows; Polyphase/efficiency and motor use explicit synchronized channel maps. Any reported gap, overflow, rate/epoch change or index discontinuity resets the live window. Sensor scales remain operator assumptions; no result is calibration or certification evidence." + planarNote;
             }
         }
 
@@ -168,15 +171,30 @@ namespace Enf.OcsFFT.App.Views
                     && CurrentScopeChannelCombo.SelectedItem != null && _liveRunner == null;
             }
             finally { _updatingMappings = false; }
+            RefreshModuleLiveChannels(tap);
 
             LiveMetricsText.Text = tap == null
                 ? "No active planar Scope run. Start acquisition in the Oscilloscope before enabling live metrics."
                 : "Ready · map current and optional voltage channels. Operator scales are conditional inputs, not calibration evidence.";
         }
 
+        private void RefreshModuleLiveChannels(PlanarLiveReadOnlyTap tap)
+        {
+            foreach (object item in ModuleTabs.Items)
+            {
+                var tab = item as TabItem;
+                if (tab == null) continue;
+                var polyphase = tab.Content as PolyPhaseAnalyzerView;
+                if (polyphase != null) polyphase.SetLiveChannels(tap);
+                var motor = tab.Content as MotorAnalyzerView;
+                if (motor != null) motor.SetLiveChannels(tap);
+            }
+        }
+
         private void OnStartLive(object sender, RoutedEventArgs e)
         {
             if (_updatingMappings || _closed) return;
+            EnsureSelectedModuleLoaded();
             ScopeTapRunHeader header = ScopeTapHub.Current;
             PlanarLiveReadOnlyTap tap = ScopeTapHub.LivePlanarReadOnlyTap;
             if (header == null || !header.Running || tap == null || tap.RunId != header.RunId)
@@ -191,15 +209,29 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            var selectedTab = ModuleTabs.SelectedItem as TabItem;
+            string moduleTag = selectedTab == null ? null : selectedTab.Tag as string;
+            UserControl moduleView = selectedTab == null ? null : selectedTab.Content as UserControl;
+            if (moduleView == null || string.IsNullOrEmpty(moduleTag))
+            {
+                LiveMetricsText.Text = "Cannot start — select a power laboratory tab first.";
+                return;
+            }
+
             var voltageChoice = VoltageScopeChannelCombo.SelectedItem as ScopeChannelChoice;
             var currentChoice = CurrentScopeChannelCombo.SelectedItem as ScopeChannelChoice;
             if (currentChoice == null || currentChoice.ScopeChannel < 0)
             {
-                LiveMetricsText.Text = "Cannot start — select a current Scope channel.";
+                LiveMetricsText.Text = "Cannot start — select the input/current Scope channel.";
                 return;
             }
-
             bool hasVoltage = voltageChoice != null && voltageChoice.ScopeChannel >= 0;
+            bool requiresInputVoltage = moduleTag != "Profile";
+            if (requiresInputVoltage && !hasVoltage)
+            {
+                LiveMetricsText.Text = "This live analyzer requires an explicitly mapped input voltage and current pair.";
+                return;
+            }
             double voltageScale = 1.0, currentScale;
             if (hasVoltage && !TryReadScale(VoltageScaleBox.Text, out voltageScale))
             {
@@ -215,21 +247,58 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 if (_liveRunner != null) StopLiveProcessing(null);
+                _liveModuleTag = moduleTag;
+                _liveModuleView = moduleView;
                 int voltageScopeChannel = hasVoltage ? voltageChoice.ScopeChannel : -1;
-                var config = new PowerStreamConfiguration(voltageScopeChannel,
-                    currentChoice.ScopeChannel, voltageScale, currentScale);
-                var runner = new PowerLiveStreamRunner(tap, config);
+                PowerStreamConfiguration scalarConfiguration = null;
+                Action<PlanarLiveReadBlock> blockHandler = null;
+                switch (moduleTag)
+                {
+                    case "Profile":
+                        scalarConfiguration = ((PowerProfilerView)moduleView).CreateLiveConfiguration(
+                            voltageScopeChannel, currentChoice.ScopeChannel, voltageScale, currentScale);
+                        break;
+                    case "Ac":
+                        var acView = (AcPowerAnalyzerView)moduleView;
+                        scalarConfiguration = acView.CreateLiveSummaryConfiguration(
+                            voltageScopeChannel, currentChoice.ScopeChannel, voltageScale, currentScale);
+                        blockHandler = acView.CreateLiveBlockHandler(voltageScopeChannel,
+                            currentChoice.ScopeChannel, voltageScale, currentScale);
+                        break;
+                    case "Polyphase":
+                    {
+                        var polyphaseView = (PolyPhaseAnalyzerView)moduleView;
+                        blockHandler = polyphaseView.CreateLiveBlockHandler(
+                            voltageScopeChannel, currentChoice.ScopeChannel, voltageScale, currentScale,
+                            polyphaseView.SelectedLiveVoltageTopology);
+                        break;
+                    }
+                    case "Motor":
+                        blockHandler = ((MotorAnalyzerView)moduleView).CreateLiveBlockHandler(
+                            voltageScopeChannel, currentChoice.ScopeChannel, voltageScale, currentScale);
+                        break;
+                    default:
+                        throw new ArgumentException("The selected laboratory has no live processor.");
+                }
+
+                var runner = scalarConfiguration == null
+                    ? new PowerLiveStreamRunner(tap)
+                    : new PowerLiveStreamRunner(tap, scalarConfiguration);
+                if (blockHandler != null) runner.BlockAvailable += OnLiveBlockAvailable;
                 runner.SnapshotAvailable += OnLiveSnapshotAvailable;
                 runner.Ended += OnLiveProcessingEnded;
+                _liveBlockHandler = blockHandler;
+                _liveModuleTag = moduleTag;
+                _liveModuleView = moduleView;
                 _liveRunner = runner;
                 Interlocked.Increment(ref _liveGeneration);
                 runner.Start();
                 StartLiveButton.IsEnabled = false;
                 StopLiveButton.IsEnabled = true;
                 SetLiveMappingControlsEnabled(false);
-                LiveMetricsText.Text = "Starting at the current Scope live edge · run "
+                LiveMetricsText.Text = "Starting " + moduleTag + " live processing at the current Scope edge · run "
                     + header.RunId.ToString(CultureInfo.InvariantCulture)
-                    + " · Scope Start/Stop remains owned by the Oscilloscope.";
+                    + " · independent read-only cursor; Scope Start/Stop remains owned by the Oscilloscope.";
             }
             catch (Exception ex)
             {
@@ -245,19 +314,42 @@ namespace Enf.OcsFFT.App.Views
         private void StopLiveProcessing(string message)
         {
             Interlocked.Increment(ref _liveGeneration);
+            Interlocked.Exchange(ref _liveBlockHandler, null);
             PowerLiveStreamRunner runner = _liveRunner;
             _liveRunner = null;
             if (runner != null)
             {
+                runner.BlockAvailable -= OnLiveBlockAvailable;
                 runner.SnapshotAvailable -= OnLiveSnapshotAvailable;
                 runner.Ended -= OnLiveProcessingEnded;
                 runner.Stop();
                 runner.Dispose();
             }
+            string stopMessage = string.IsNullOrEmpty(message)
+                ? "Live session ended; restart after reviewing the Scope mapping."
+                : message;
+            var profile = _liveModuleView as PowerProfilerView;
+            if (profile != null) profile.StopLiveAnalysis(stopMessage);
+            var ac = _liveModuleView as AcPowerAnalyzerView;
+            if (ac != null) ac.StopLiveAnalysis(stopMessage);
+            var polyphase = _liveModuleView as PolyPhaseAnalyzerView;
+            if (polyphase != null) polyphase.StopLiveAnalysis(stopMessage);
+            var motor = _liveModuleView as MotorAnalyzerView;
+            if (motor != null) motor.StopLiveAnalysis(stopMessage);
+            _liveModuleView = null;
+            _liveModuleTag = null;
             StopLiveButton.IsEnabled = false;
             SetLiveMappingControlsEnabled(true);
             StartLiveButton.IsEnabled = _mappingTap != null && !_mappingTap.IsRetired;
             if (!string.IsNullOrEmpty(message)) LiveMetricsText.Text = message;
+        }
+
+        private void OnLiveBlockAvailable(object sender, PowerLiveStreamBlockEventArgs e)
+        {
+            if (!object.ReferenceEquals(sender, Volatile.Read(ref _liveRunner))) return;
+            Action<PlanarLiveReadBlock> handler = Interlocked.CompareExchange(
+                ref _liveBlockHandler, null, null);
+            if (handler != null) handler(e.Block);
         }
 
         private void OnLiveSnapshotAvailable(object sender, PowerLiveStreamSnapshotEventArgs e)
@@ -268,6 +360,8 @@ namespace Enf.OcsFFT.App.Views
                 if (_closed || generation != Volatile.Read(ref _liveGeneration)
                     || !object.ReferenceEquals(sender, _liveRunner)) return;
                 RenderLiveSnapshot(e.Snapshot);
+                var profile = _liveModuleView as PowerProfilerView;
+                if (profile != null) profile.RenderLiveSnapshot(e.Snapshot);
             }));
         }
 
@@ -278,18 +372,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_closed || generation != Volatile.Read(ref _liveGeneration)
                     || !object.ReferenceEquals(sender, _liveRunner)) return;
-                PowerLiveStreamRunner runner = _liveRunner;
-                _liveRunner = null;
-                if (runner != null)
-                {
-                    runner.SnapshotAvailable -= OnLiveSnapshotAvailable;
-                    runner.Ended -= OnLiveProcessingEnded;
-                    runner.Dispose();
-                }
-                StopLiveButton.IsEnabled = false;
-                SetLiveMappingControlsEnabled(true);
-                StartLiveButton.IsEnabled = _mappingTap != null && !_mappingTap.IsRetired;
-                LiveMetricsText.Text = e.Message;
+                StopLiveProcessing(e.Message);
             }));
         }
 
@@ -344,7 +427,12 @@ namespace Enf.OcsFFT.App.Views
                 text += " · ingress rejected " + snapshot.RejectedIngressFrames.ToString(CultureInfo.InvariantCulture)
                     + " / clock-domain " + snapshot.ClockDomainRejectedFrames.ToString(CultureInfo.InvariantCulture)
                     + " / faults " + snapshot.IngressFaultCount.ToString(CultureInfo.InvariantCulture);
-            text += " · time-domain only; no live frequency/phase/THD/harmonics or metrology verdict";
+            if (_liveModuleTag == "Profile")
+                text += " · band state totals/reset boundaries are shown in the Profile tab; scales are assumptions, not calibration evidence";
+            else if (_liveModuleTag == "Ac")
+                text += " · the AC tab also analyzes exact 2,048-sample windows for frequency, phase, Q, harmonics and THD; no certification claim";
+            else
+                text += " · lab-specific synchronized window results are shown in the active tab; no calibration/metrology verdict";
             LiveMetricsText.Text = text;
         }
 
@@ -382,8 +470,10 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnModuleSelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            // SelectionChanged bubbles from controls inside a view as well;
-            // this idempotent check safely loads only the active lab tab.
+            // Nested controls also raise SelectionChanged. Only switching the
+            // outer laboratory tab retires the active processor and its map.
+            if (object.ReferenceEquals(e.OriginalSource, ModuleTabs) && _liveRunner != null)
+                StopLiveProcessing("Laboratory tab changed; live processing stopped. Start it again from the selected lab.");
             EnsureSelectedModuleLoaded();
         }
 
@@ -398,6 +488,13 @@ namespace Enf.OcsFFT.App.Views
                 case "Ac": selected.Content = new AcPowerAnalyzerView(); break;
                 case "Polyphase": selected.Content = new PolyPhaseAnalyzerView(); break;
                 case "Motor": selected.Content = new MotorAnalyzerView(); break;
+            }
+            if (_mappingTap != null && !_mappingTap.IsRetired)
+            {
+                var polyphase = selected.Content as PolyPhaseAnalyzerView;
+                if (polyphase != null) polyphase.SetLiveChannels(_mappingTap);
+                var motor = selected.Content as MotorAnalyzerView;
+                if (motor != null) motor.SetLiveChannels(_mappingTap);
             }
         }
 
