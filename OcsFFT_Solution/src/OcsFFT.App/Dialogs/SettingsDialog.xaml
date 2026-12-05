@@ -1,4 +1,4 @@
-﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Dialogs.SettingsDialog"
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Dialogs.SettingsDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Settings"
@@ -59,6 +59,29 @@
                         </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
+            </TabItem>
+
+            <!-- ===================== ENF Board ===================== -->
+            <TabItem Header="ENF Board">
+                <StackPanel Margin="2">
+                    <GroupBox Header="DATA STREAM TRANSPORT">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="150" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Grid.Column="0" Content="Protocol" VerticalAlignment="Center" />
+                                <ComboBox Grid.Column="1" x:Name="DataTransportCombo"
+                                          HorizontalAlignment="Left" MinWidth="180"
+                                          ToolTip="Select the device-to-host ENF stream transport. UDP is the backward-compatible default." />
+                            </Grid>
+                            <TextBlock TextWrapping="Wrap" FontSize="11.5"
+                                       Foreground="{DynamicResource Brush.TextDim}"
+                                       Text="UDP keeps the current datagram path unchanged. TCP sends the same ENFS packets as length-prefixed records over the board's TCP port 50001; the PC connects to the board. Firmware with SET_STREAM_TRANSPORT support is required for TCP. The selector is applied during the next board open (while stopped), and the board acknowledges over the current transport before switching." />
+                        </StackPanel>
+                    </GroupBox>
+                </StackPanel>
             </TabItem>
 
             <!-- ===================== Commands ===================== -->

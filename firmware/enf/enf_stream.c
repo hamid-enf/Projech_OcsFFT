@@ -1,7 +1,8 @@
 /*
- * enf_stream.c — the ENF-STREAM v1.1 encoder (the UDP plane, device -> PC,
- * one-way): datagram headers, the four chunk emitters, and the data batch
- * packer (whole windows, per-channel chunks, MTU-safe).
+ * enf_stream.c — the transport-neutral ENF-STREAM v1.3 encoder (device -> host,
+ * one-way): ENFS packet headers, chunk emitters, and the data batch packer
+ * (whole windows, per-channel chunks, MTU-safe). The STM32 port adapts each
+ * packet to one UDP datagram or a length-prefixed TCP record.
  *
  * Mirrors mirror_hw_proto.py byte-for-byte; the host C tests prove it
  * against the twin's golden datagrams.

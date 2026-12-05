@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Settings.cs
 // ---------------------------------------------------------------------------
 // The full application configuration tree and its (repairing) JSON
@@ -13,6 +13,14 @@ using System.Collections.Generic;
 
 namespace Enf.OcsFFT.Core
 {
+    /// <summary>The selected ENF board data-plane transport. UDP remains the
+    /// default and keeps its existing packet-for-packet wire behavior.</summary>
+    public enum EnfDataTransport
+    {
+        Udp = 0,
+        Tcp = 1
+    }
+
     public sealed class SerialSettings
     {
         public string Port = "";
@@ -357,6 +365,9 @@ namespace Enf.OcsFFT.Core
         public string Port = "COM5";
         public int BaudRate = 1000000;
         public int UdpListenPort = 50000;
+        /// <summary>Device-to-host ENF stream protocol. UDP is the legacy
+        /// default; TCP uses the board's length-prefixed TCP stream endpoint.</summary>
+        public EnfDataTransport DataTransport = EnfDataTransport.Udp;
         /// <summary>The board's VREF+/VDDA rail (the volts law's scale).</summary>
         public double VrefVolts = 3.3;
         /// <summary>Where the board must AIM its UDP stream (SET_NET): this
@@ -389,6 +400,7 @@ namespace Enf.OcsFFT.Core
                 { "port", Port ?? "" },
                 { "baud_rate", BaudRate },
                 { "udp_listen_port", UdpListenPort },
+                { "data_transport", DataTransport == EnfDataTransport.Tcp ? "tcp" : "udp" },
                 { "vref_volts", VrefVolts },
                 { "dest_ip", DestIp ?? "" },
                 { "dest_port", DestPort },
@@ -410,6 +422,9 @@ namespace Enf.OcsFFT.Core
                 Dicts.AsInt(dict, "baud_rate", e.BaudRate), 9600, 4000000);
             e.UdpListenPort = SettingsClamp.Clamp(
                 Dicts.AsInt(dict, "udp_listen_port", e.UdpListenPort), 1, 65535);
+            string dataTransport = Dicts.AsString(dict, "data_transport", "udp").Trim().ToLowerInvariant();
+            e.DataTransport = dataTransport == "tcp"
+                ? EnfDataTransport.Tcp : EnfDataTransport.Udp;
             double vref = Dicts.AsDouble(dict, "vref_volts", e.VrefVolts);
             if (!(vref > 0.5) || vref > 6.0) vref = e.VrefVolts;   // outside the plausible rail band
             e.VrefVolts = vref;

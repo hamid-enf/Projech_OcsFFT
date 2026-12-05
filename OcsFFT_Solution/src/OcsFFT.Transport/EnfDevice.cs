@@ -13,13 +13,15 @@
 //     are ENF-CTL frames (EnfProtocol.BuildFrame); the device never puts
 //     protocol bytes back on this wire (its DBG debug TEXT is ignored
 //     here — the plane law; ENF's terminal may read it, the app does not).
-//   * STREAM plane: UDP, device -> PC only. EVERYTHING arrives here:
-//     control responses (CTL_RESPONSE chunks), sample data, stats, EOS.
+//   * STREAM plane: UDP by default, or selected TCP (v1.3), device -> PC
+//     application payload only. EVERYTHING arrives here: control responses
+//     (CTL_RESPONSE chunks), sample data, stats and EOS. TCP records are
+//     length-prefixed and decoded before the shared ENFS parser.
 //
 // So a command is: write the frame on serial, then wait for the matching
-// CTL_RESPONSE chunk on UDP (cmd|0x80 + seq) — with resend retries, safe
-// by the response-cache law (a re-received (CMD,SEQ) re-emits the same
-// answer without re-executing). The bench's discipline is baked in:
+// CTL_RESPONSE chunk on the active stream path (cmd|0x80 + seq) — with
+// resend retries, safe by the response-cache law (a re-received (CMD,SEQ)
+// re-emits the same answer without re-executing). The bench's discipline is baked in:
 //   * Open sends a BLIND STOP first (a leftover session from a dead app
 //     must not poison this one — cache-safe, capable when idle);
 //   * Close ALWAYS sends a blind STOP (the same law, the other edge);
@@ -27,13 +29,13 @@
 //     cached-answer trap);
 //   * datagram gaps are COUNTED (dseq accounting), never silent.
 //
-// Data path: the socket reader copies pinned UDP datagrams into a bounded
-// preallocated FIFO. A dedicated single consumer feeds EnfStreamParser in
-// arrival order. Parsed sample frames then enter a second bounded, ordered
-// output FIFO; one worker performs conversion and consumer callbacks without
-// holding the UDP dispatcher. Frame and EOS order is preserved. The START
-// prefix is replayed on the START caller's thread before Start returns; the
-// parser never carries samples across datagrams.
+// Data path: the UDP reader copies pinned datagrams and the TCP reader
+// reassembles length-prefixed ENFS records into bounded preallocated FIFOs.
+// Each ingress has one ordered consumer feeding EnfStreamParser; parsed
+// sample frames then enter the shared bounded output FIFO. One worker does
+// conversion and consumer callbacks away from network readers. Frame and
+// EOS order is preserved. The START prefix is replayed on the START caller's
+// thread before Start returns; the parser never carries samples across ENFS packets.
 // =====================================================================
 
 using System;
@@ -42,14 +44,15 @@ using System.Net;
 using System.Net.Sockets;
 using System.Threading;
 using System.Text;
+using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Acquisition;
 using Enf.OcsFFT.Core.Calibration;
 using Enf.OcsFFT.Core.Devices;
 
 namespace Enf.OcsFFT.Transport
 {
-    /// <summary>Where the stream plane comes from. Production: UDP. Tests:
-    /// a direct source the fake device pushes into.</summary>
+    /// <summary>Where ENFS stream packets arrive. Production supports the
+    /// selected UDP or TCP ingress; tests can use a direct fake-board source.</summary>
     public interface IEnfDatagramSource : IDisposable
     {
         void Start();
@@ -838,6 +841,16 @@ namespace Enf.OcsFFT.Transport
     /// <summary>Tuning knobs (the bench's proven defaults).</summary>
     public sealed class EnfDeviceOptions
     {
+        /// <summary>When true, Open sends SET_STREAM_TRANSPORT after SET_NET.
+        /// Direct/test devices can leave this false to retain their existing
+        /// handshake; the shared BoardSession enables it.</summary>
+        public bool ApplyStreamTransport;
+        /// <summary>Requested device-to-host stream mode. UDP is the safe
+        /// backward-compatible default.</summary>
+        public EnfDataTransport DataTransport = EnfDataTransport.Udp;
+        /// <summary>Maximum time to wait for the TCP peer after a successful
+        /// TCP selector ACK (milliseconds).</summary>
+        public int TcpConnectTimeoutMs = 3000;
         /// <summary>The board's VREF+/VDDA. The volts law:
         /// (raw + 32768) / 65535 * Vref.</summary>
         public double VrefVolts = EnfVolts.DefaultVref;
@@ -1176,7 +1189,9 @@ namespace Enf.OcsFFT.Transport
             if (streamPlane == null) throw new ArgumentNullException("streamPlane");
             _command = commandPlane;
             _stream = streamPlane;
-            _useFrameOutputQueue = streamPlane is UdpDatagramSource;
+            _useFrameOutputQueue = streamPlane is UdpDatagramSource
+                || streamPlane is TcpStreamSource
+                || streamPlane is EnfDualDatagramSource;
             _options = options ?? new EnfDeviceOptions();
         }
 
@@ -1205,6 +1220,59 @@ namespace Enf.OcsFFT.Transport
                     DestPort = destPort,
                     SourceIp = sourceIp
                 });
+        }
+
+        /// <summary>Production shared-session wiring. UDP and TCP are both
+        /// receive-ready before the board sees commands, so a startup from a
+        /// stale TCP mode and either direction of selector ACK are safe. The
+        /// requested mode is applied after PING/GET_INFO via 0x2B.</summary>
+        public static EnfDevice CreateSerialSwitchable(string portName, int baud,
+                                                       int listenPort, double vrefVolts,
+                                                       string destIp, int destPort,
+                                                       string boardIp,
+                                                       EnfDataTransport dataTransport)
+        {
+            if (dataTransport != EnfDataTransport.Udp
+                && dataTransport != EnfDataTransport.Tcp)
+                throw new ArgumentOutOfRangeException("dataTransport");
+            var settings = new Core.SerialSettings
+            {
+                Port = portName,
+                BaudRate = baud,
+                ReadTimeoutMs = 50,
+                WriteTimeoutMs = 2000
+            };
+            var udp = new UdpDatagramSource(listenPort, boardIp);
+            var tcp = new TcpStreamSource(boardIp, EnfProtocol.TcpStreamPort);
+            return new EnfDevice(new SerialPortTransport(settings),
+                new EnfDualDatagramSource(udp, tcp),
+                new EnfDeviceOptions
+                {
+                    ApplyStreamTransport = true,
+                    DataTransport = dataTransport,
+                    VrefVolts = vrefVolts,
+                    DestIp = destIp,
+                    DestPort = destPort,
+                    SourceIp = boardIp
+                });
+        }
+
+        private UdpDatagramSource GetUdpIngressSource()
+        {
+            UdpDatagramSource direct = _stream as UdpDatagramSource;
+            if (direct != null) return direct;
+            EnfDualDatagramSource dual = _stream as EnfDualDatagramSource;
+            return dual == null ? null : dual.Udp;
+        }
+
+        private int GetStreamDispatchQueueDepth()
+        {
+            EnfDualDatagramSource dual = _stream as EnfDualDatagramSource;
+            if (dual != null) return dual.DispatchQueueDepth;
+            UdpDatagramSource udp = _stream as UdpDatagramSource;
+            if (udp != null) return udp.DispatchQueueDepth;
+            TcpStreamSource tcp = _stream as TcpStreamSource;
+            return tcp == null ? 0 : tcp.DispatchQueueDepth;
         }
 
         /// <summary>True only for a still-streaming session whose packed START
@@ -1263,7 +1331,7 @@ namespace Enf.OcsFFT.Transport
         void IScopeDataTraceSource.SampleScopeDataTrace(ScopeDataTrace trace)
         {
             if (trace == null) return;
-            var udp = _stream as UdpDatagramSource;
+            var udp = GetUdpIngressSource();
             if (udp != null)
             {
                 trace.Record(ScopeDataTraceSite.UdpLifetime, udp.ReceivedDatagrams,
@@ -1536,12 +1604,12 @@ namespace Enf.OcsFFT.Transport
         public long PlanarHandlerFaults { get { return Interlocked.Read(ref _planarHandlerFaults); } }
         public long PlanarFramesEmitted { get { return Interlocked.Read(ref _planarFramesEmitted); } }
         public long LegacyDoubleChannelConversions { get { return Interlocked.Read(ref _legacyDoubleChannelConversions); } }
-        /// <summary>Decoded sample frames. For the production UDP source,
-        /// callbacks run on the ordered frame-output worker, not the socket
-        /// receive or parser-dispatch thread. The worker serializes frames
-        /// and keeps their sample-index order. Consumers should still keep
-        /// callbacks bounded and must marshal UI work to the UI thread.
-        /// Non-UDP/test sources retain their source-defined callback thread.</summary>
+        /// <summary>Decoded sample frames. Production UDP and TCP sources
+        /// enqueue callbacks to the ordered frame-output worker, not the
+        /// socket receive or parser-dispatch thread. The worker serializes
+        /// frames and keeps their sample-index order. Consumers should still
+        /// keep callbacks bounded and marshal UI work to the UI thread.
+        /// Direct/test sources retain their source-defined callback thread.</summary>
         public event EventHandler<DeviceDataEventArgs> DataAvailable
         {
             add { lock (_dataHandlerGate) { _dataHandlers += value; RefreshDataHandlers(); } }
@@ -1554,11 +1622,11 @@ namespace Enf.OcsFFT.Transport
             for (int i = 0; i < list.Length; i++) snapshot[i] = (EventHandler<DeviceDataEventArgs>)list[i];
             _dataHandlerSnapshot = snapshot;
         }
-        /// <summary>Optional RAW-only pre-calibration observer. On the UDP
-        /// path it executes on the ordered frame-output worker, not the socket
-        /// or parser thread. Consumers must copy codes synchronously to
-        /// a bounded nonblocking queue, NEVER write a file or draw here.
-        /// No observer is attached by default; this is NOT an acquisition
+        /// <summary>Optional RAW-only pre-calibration observer. On production
+        /// stream paths it executes on the ordered frame-output worker, not the
+        /// socket or parser thread. Consumers must copy codes synchronously to
+        /// a bounded nonblocking queue, NEVER write a file or draw here. No
+        /// observer is attached by default; this is NOT an acquisition
         /// integrity guarantee until lifecycle/wire accounting is wired.</summary>
         public event EventHandler<EnfRawAdcEventArgs> RawAdcAvailable
         {
@@ -1590,7 +1658,7 @@ namespace Enf.OcsFFT.Transport
         /// <summary>UDP diagnostic observer exceptions, or zero for other source types.</summary>
         public long DatagramDiagnosticHandlerFaults
         {
-            get { var d = _stream as UdpDatagramSource; return d == null ? 0 : d.DiagnosticHandlerFaults; }
+            get { var d = GetUdpIngressSource(); return d == null ? 0 : d.DiagnosticHandlerFaults; }
         }
 
         /// <summary>R613: the UDP receive buffer the OS actually granted,
@@ -1603,10 +1671,10 @@ namespace Enf.OcsFFT.Transport
         /// keep. Never assume a setter took; read it back and publish it.</summary>
         public int ReceiveBufferBytes
         {
-            get { var d = _stream as UdpDatagramSource; return d == null ? 0 : d.ReceiveBufferBytes; }
+            get { var d = GetUdpIngressSource(); return d == null ? 0 : d.ReceiveBufferBytes; }
         }
-        /// <summary>UDP handler callback exceptions since source creation;
-        /// unavailable on other sources, which report zero.</summary>
+        /// <summary>Stream-ingress handler callback exceptions since source
+        /// creation; direct sources without diagnostics report zero.</summary>
         public long DatagramHandlerFaults
         {
             get { var d = _stream as IEnfDatagramDiagnostics; return d == null ? 0 : d.HandlerFaults; }
@@ -1617,15 +1685,16 @@ namespace Enf.OcsFFT.Transport
         public event EventHandler<DeviceErrorEventArgs> Error;
 
         /// <summary>R280 (the hardware-FFT parity): one event per 0xFC
-        /// FFT-results datagram the board streams. On UDP it is raised by
-        /// the ordered frame-output worker — the panel marshals to its own thread.</summary>
+        /// FFT-results packet the board streams. Production stream transports
+        /// raise it from the ordered frame-output worker; the panel marshals
+        /// to its own thread.</summary>
         public event EventHandler<EnfFftResultsEventArgs> FftResultsReceived;
 
         /// <summary>GPT-F03 (the external audit's EOS item): the board's
         /// END_OF_SESSION — its own produced/sent truth for the session,
-        /// in the FIRMWARE's shape (chunk len 8; the SID from the datagram
-        /// header). On UDP it is raised by the ordered frame-output worker
-        /// after earlier frame callbacks; the wire line beside it reconciles
+        /// in the FIRMWARE's shape (chunk len 8; the SID from the ENFS packet
+        /// header). Production stream sources raise it from the ordered
+        /// frame-output worker after earlier frame callbacks; the wire line beside it reconciles
         /// the board's own count (the old shape never read the chunk at
         /// all — the real device's EOS was counted garbage).</summary>
         public event Action<EnfEndOfSession> EndOfSessionReceived;
@@ -1635,10 +1704,11 @@ namespace Enf.OcsFFT.Transport
         private volatile Action<string>[] _wireHandlerSnapshot = new Action<string>[0];
         /// <summary>R281 (his order: print the board's wire traffic in the
         /// serial console, in its own color — the console's serial link and
-        /// the scope's UDP link are TWO units): one line per datagram that
-        /// ARRIVES and one per command that RIDES the wire. On UDP, datagram
-        /// lines are delivered by the ordered frame-output worker so a slow
-        /// console cannot block the parser. Raised ONLY while subscribed —
+        /// the scope's selected stream link are TWO units): one line per ENFS
+        /// packet that ARRIVES and one per command that RIDES the wire. On
+        /// production stream transports, packet lines are delivered by the
+        /// ordered frame-output worker so a slow console cannot block parser.
+        /// Raised ONLY while subscribed —
         /// an off tap is one cached empty-array check per datagram. Each
         /// subscribed observer is isolated so a broken trace sink cannot
         /// suppress the next one.</summary>
@@ -1773,6 +1843,8 @@ namespace Enf.OcsFFT.Transport
                     _options.CommandTimeoutMs, 2);
                 RequireOk(info, "GET_INFO");
                 _caps = BuildCapabilities(info.Body, fw);
+                if (_options.ApplyStreamTransport)
+                    ApplyStreamTransportSelection();
                 List<KeyValuePair<byte, byte[]>> bootTlvs;
                 byte[] stageDiag;
                 if (EnfProtocol.TryParseTlvs(info.Body, 0, info.Body.Length, out bootTlvs)
@@ -2879,7 +2951,7 @@ namespace Enf.OcsFFT.Transport
             }
             bool startSent = false;
             bool ingressDiagnosticsStarted = false;
-            UdpDatagramSource ingressDiagnostics = _stream as UdpDatagramSource;
+            UdpDatagramSource ingressDiagnostics = GetUdpIngressSource();
             try
             {
                 if (recoverUnconfirmedStop) RecoverUnconfirmedAdcStop();
@@ -3423,7 +3495,7 @@ namespace Enf.OcsFFT.Transport
                 }
                 finally
                 {
-                    UdpDatagramSource ingressDiagnostics = _stream as UdpDatagramSource;
+                    UdpDatagramSource ingressDiagnostics = GetUdpIngressSource();
                     if (ingressDiagnostics != null)
                     {
                         string ingressLine = ingressDiagnostics.EndAcquisitionDiagnostics("STOP");
@@ -3471,7 +3543,7 @@ namespace Enf.OcsFFT.Transport
                     }
                     Enf.OcsFFT.Core.Log.Warn("ENF frame-output pipeline did not drain within 5 s during Close; queued host output remains unconfirmed.");
                 }
-                UdpDatagramSource ingressDiagnostics = _stream as UdpDatagramSource;
+                UdpDatagramSource ingressDiagnostics = GetUdpIngressSource();
                 if (ingressDiagnostics != null)
                 {
                     string ingressLine = ingressDiagnostics.EndAcquisitionDiagnostics("CLOSE");
@@ -3525,6 +3597,7 @@ namespace Enf.OcsFFT.Transport
         public void Dispose()
         {
             Close();
+            try { _stream.Dispose(); } catch (Exception) { }
             StopFrameOutputWorker();
         }
 
@@ -3834,16 +3907,14 @@ namespace Enf.OcsFFT.Transport
             if (object.ReferenceEquals(Thread.CurrentThread, _frameOutputThread)) return false;
             if (timeoutMs < 0) timeoutMs = 0;
             System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
-            UdpDatagramSource ingress = _stream as UdpDatagramSource;
             while (true)
             {
-                bool ingressIdle = ingress == null || ingress.DispatchQueueDepth == 0;
+                bool ingressIdle = GetStreamDispatchQueueDepth() == 0;
                 lock (_frameOutputGate)
                 {
                     bool outputIdle = _frameOutputQueue.Count == 0
                         && !_frameOutputInFlight && _frameOutputOutstandingBytes == 0;
-                    if (ingressIdle && outputIdle
-                        && (ingress == null || ingress.DispatchQueueDepth == 0))
+                    if (ingressIdle && outputIdle && GetStreamDispatchQueueDepth() == 0)
                         return true;
                     long remaining = timeoutMs - clock.ElapsedMilliseconds;
                     if (remaining <= 0) return false;
@@ -4146,7 +4217,7 @@ namespace Enf.OcsFFT.Transport
                 if (_closing || _state == DeviceState.Disconnected) return;
                 _wireAxisEstimated = true;
             }
-            FireError("UDP parser callback failed (sid " + (sid < 0 ? "unknown" : sid.ToString())
+            FireError("ENF stream parser callback failed (sid " + (sid < 0 ? "unknown" : sid.ToString())
                 + ", dseq " + (sid < 0 ? "unknown" : dseq.ToString())
                 + "); sample continuity is unknown. " + ex.Message, ex);
         }
@@ -4158,7 +4229,7 @@ namespace Enf.OcsFFT.Transport
                 if (_closing || _state == DeviceState.Disconnected) return;
                 _wireAxisEstimated = true;
             }
-            FireError("UDP receive pump stopped after 100 consecutive errors; sample continuity is unknown. "
+            FireError("ENF stream receive reported an error; sample continuity is unknown. "
                 + ex.Message, ex);
         }
 
@@ -5997,10 +6068,10 @@ namespace Enf.OcsFFT.Transport
             catch (Exception) { serialWaiting = -1; }
             throw new TimeoutException("ENF command 0x" + cmd.ToString("X2",
                 System.Globalization.CultureInfo.InvariantCulture)
-                + " (seq " + seq + "): no response on UDP after " + tries + " tries."
+                + " (seq " + seq + "): no response on the active ENF stream path after " + tries + " tries."
                 + " Wire: " + received.ToString(
                     System.Globalization.CultureInfo.InvariantCulture)
-                + " UDP datagram(s) received since open, "
+                + " ENFS packet(s) received since open, "
                 + garbage.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 + " garbage; "
                 + (serialWaiting < 0
@@ -6171,6 +6242,66 @@ namespace Enf.OcsFFT.Transport
                 text += "; CFGR.RES actual=0x" + actual.ToString("X8")
                     + " expected=0x" + expected.ToString("X8");
             return text + ".";
+        }
+
+        private void ApplyStreamTransportSelection()
+        {
+            byte mode = _options.DataTransport == EnfDataTransport.Tcp
+                ? EnfProtocol.StreamTransportTcp : EnfProtocol.StreamTransportUdp;
+            byte[] payload = EnfProtocol.SetStreamTransportPayload(mode);
+            EnfCtlResponse response = SendCommand(
+                EnfProtocol.CmdSetStreamTransport, payload,
+                _options.CommandTimeoutMs, 2);
+
+            // A pre-R817 board is UDP-only and answers this additive opcode
+            // with BAD_CMD. Preserve its default UDP operation; TCP is an
+            // explicit opt-in and must fail clearly instead of timing out.
+            if (response.Status == EnfProtocol.StBadCmd)
+            {
+                if (mode == EnfProtocol.StreamTransportUdp)
+                {
+                    EnfDualDatagramSource legacyDual = _stream as EnfDualDatagramSource;
+                    if (legacyDual != null)
+                        legacyDual.SetSelectedTransport(EnfProtocol.StreamTransportUdp);
+                    return;
+                }
+                throw new NotSupportedException(
+                    "TCP ENF streaming needs firmware with SET_STREAM_TRANSPORT (0x2B); "
+                    + "this board answered BAD_CMD. Select UDP or update the board firmware.");
+            }
+            if (mode == EnfProtocol.StreamTransportTcp
+                && response.Status == EnfProtocol.StParam)
+            {
+                throw new NotSupportedException(
+                    "The board refused TCP ENF streaming because its TCP listener is not ready. "
+                    + "Check port 50001, the lwIP TCP setup, and the current host connection.");
+            }
+            RequireOk(response, "SET_STREAM_TRANSPORT");
+
+            List<KeyValuePair<byte, byte[]>> tlvs;
+            byte[] echoed;
+            if (response.Body == null
+                || !EnfProtocol.TryParseTlvs(response.Body, 0, response.Body.Length, out tlvs)
+                || tlvs.Count != 1
+                || !EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagStreamTransport, out echoed)
+                || echoed == null || echoed.Length != 1 || echoed[0] != mode)
+            {
+                throw new InvalidOperationException(
+                    "SET_STREAM_TRANSPORT echo mismatch; the board did not confirm the requested "
+                    + (mode == EnfProtocol.StreamTransportTcp ? "TCP" : "UDP") + " mode.");
+            }
+
+            EnfDualDatagramSource dual = _stream as EnfDualDatagramSource;
+            if (dual != null) dual.SetSelectedTransport(mode);
+            if (mode == EnfProtocol.StreamTransportTcp)
+            {
+                if (dual != null && !dual.WaitForTcpConnected(_options.TcpConnectTimeoutMs))
+                {
+                    throw new TimeoutException(
+                        "The board acknowledged TCP streaming but no TCP connection was established "
+                        + "at " + _options.SourceIp + ":" + EnfProtocol.TcpStreamPort + ".");
+                }
+            }
         }
 
         private void RequireOk(EnfCtlResponse response, string what)

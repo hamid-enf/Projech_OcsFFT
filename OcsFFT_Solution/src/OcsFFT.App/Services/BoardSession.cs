@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Services / BoardSession.cs
 // ---------------------------------------------------------------------------
 // R152 (his verdict: «چرا باید به روشن بودن اسکوپ ربط داشته باشه؟!»):
@@ -440,10 +440,10 @@ namespace Enf.OcsFFT.App.Services
                 }
 
                 Enf.OcsFFT.Transport.EnfDevice fresh =
-                    Enf.OcsFFT.Transport.EnfDevice.CreateSerialUdp(
+                    Enf.OcsFFT.Transport.EnfDevice.CreateSerialSwitchable(
                         link.Port, link.BaudRate, link.UdpListenPort,
                         link.VrefVolts, link.DestIp, link.DestPort,
-                        link.SourceIp);   // R86 (S17d-01): the stream pin
+                        link.SourceIp, link.DataTransport);   // board address + selected data path
                 fresh.Error += ForwardError;
                 try
                 {
@@ -538,6 +538,7 @@ namespace Enf.OcsFFT.App.Services
             return (link.Port ?? "") + "|"
                 + link.BaudRate.ToString(CultureInfo.InvariantCulture) + "|"
                 + link.UdpListenPort.ToString(CultureInfo.InvariantCulture) + "|"
+                + ((int)link.DataTransport).ToString(CultureInfo.InvariantCulture) + "|"
                 + link.VrefVolts.ToString("R", CultureInfo.InvariantCulture) + "|"
                 + (link.DestIp ?? "") + "|"
                 + link.DestPort.ToString(CultureInfo.InvariantCulture) + "|"

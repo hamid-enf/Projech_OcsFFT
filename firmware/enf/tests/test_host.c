@@ -48,6 +48,10 @@ static uint16_t last_dest_port = 0;
 
 static int mock_send_fail_next = 0;
 static int mock_fail_eos_once = 0;
+static uint8_t mock_current_transport = ENF_STREAM_TRANSPORT_UDP;
+static uint8_t mock_tcp_supported = 1u;
+static uint32_t mock_transport_set_calls;
+static uint8_t dg_transport[MAX_DG];
 
 static const uint8_t *r662_dg_ptr[8];
 static int r662_dg_ptr_n;
@@ -70,6 +74,7 @@ static int mock_stream_send(void *ctx, const uint8_t *dgram, uint16_t len)
     if (dg_count < MAX_DG) {
         memcpy(dg_store[dg_count], dgram, len);
         dg_len[dg_count] = len;
+        dg_transport[dg_count] = mock_current_transport;
         dg_count++;
     } else {
         dg_overflow = 1;
@@ -83,6 +88,20 @@ static void mock_set_dest(void *ctx, uint32_t ip, uint16_t port)
     set_dest_calls++;
     last_dest_ip = ip;
     last_dest_port = port;
+}
+
+static int mock_stream_transport_supported(void *ctx, uint8_t transport)
+{
+    (void)ctx;
+    return transport == ENF_STREAM_TRANSPORT_UDP
+        || (transport == ENF_STREAM_TRANSPORT_TCP && mock_tcp_supported != 0u);
+}
+
+static void mock_set_stream_transport(void *ctx, uint8_t transport)
+{
+    (void)ctx;
+    mock_current_transport = transport;
+    mock_transport_set_calls++;
 }
 
 static uint16_t mock_uart_rx(void *ctx, uint8_t *buf, uint16_t cap)
@@ -359,7 +378,9 @@ static ENF_Port mock_port = {
     NULL,                         /* profile bootstrap is opt-in per fixture */
     NULL,                         /* whole-poll cycle counter is opt-in per fixture */
     NULL,                         /* hardware GPIO PUPDR pull bias (opt-in) */
-    NULL                          /* DMA-to-RLE ring drain during concurrent ADC */
+    NULL,                         /* DMA-to-RLE ring drain during concurrent ADC */
+    mock_stream_transport_supported,
+    mock_set_stream_transport
 };
 
 static uint32_t mock_adc_revision(void *ctx)
@@ -856,6 +877,9 @@ static ENF_Device dev;
 static void dev_reset(void)
 {
     capture_reset();
+    mock_current_transport = ENF_STREAM_TRANSPORT_UDP;
+    mock_tcp_supported = 1u;
+    mock_transport_set_calls = 0u;
     ENF_Init(&dev, &mock_port, "enf-hw 0.1.0-p0");
 }
 
@@ -7587,6 +7611,98 @@ int main(void)
             check("net: port 0 → PARAM",
                   dg_store[dg_count - 1][17] == ENF_ST_PARAM);
         }
+    }
+
+    /* ---- R817: transport switch ACK ordering, retries, and data routing ---------- */
+    {
+        const uint8_t tcp = ENF_STREAM_TRANSPORT_TCP;
+        const uint8_t udp = ENF_STREAM_TRANSPORT_UDP;
+        uint32_t before_exec;
+        dev_reset();
+        /* A failed old-path ACK must leave the mode alone. The cached retry
+         * is sent on UDP and commits TCP only after the port accepts it. */
+        mock_send_fail_next = 1;
+        feed_cmd(ENF_CMD_SET_STREAM_TRANSPORT, 0x51, &tcp, 1u);
+        check("transport: failed switch ACK keeps the current UDP mode and leaves a retryable cache",
+              dg_count == 0 && mock_current_transport == ENF_STREAM_TRANSPORT_UDP
+              && dev.stream_transport == ENF_STREAM_TRANSPORT_UDP
+              && dev.stream_transport_pending == 1u
+              && dev.exec_count[ENF_CMD_SET_STREAM_TRANSPORT] == 1u);
+        {
+            const uint8_t altered_retry = ENF_STREAM_TRANSPORT_UDP;
+            feed_cmd(ENF_CMD_SET_STREAM_TRANSPORT, 0x51, &altered_retry, 1u);
+            check("transport: cached (CMD,SEQ) response with a changed selector payload cannot commit the pending mode",
+                  dg_count == 1 && dg_transport[0] == ENF_STREAM_TRANSPORT_UDP
+                  && dg_store[0][20] == tcp
+                  && mock_current_transport == ENF_STREAM_TRANSPORT_UDP
+                  && dev.stream_transport == ENF_STREAM_TRANSPORT_UDP
+                  && dev.stream_transport_pending == 1u
+                  && dev.exec_count[ENF_CMD_SET_STREAM_TRANSPORT] == 1u);
+        }
+        feed_cmd(ENF_CMD_SET_STREAM_TRANSPORT, 0x51, &tcp, 1u);
+        check("transport: exact cached TCP retry rides UDP, echoes mode, then commits TCP",
+              dg_count == 2 && dg_transport[1] == ENF_STREAM_TRANSPORT_UDP
+              && dg_store[1][15] == (ENF_CMD_SET_STREAM_TRANSPORT | 0x80u)
+              && dg_store[1][17] == ENF_ST_OK
+              && dg_store[1][18] == ENF_TAG_STREAM_TRANSPORT
+              && dg_store[1][19] == 1u && dg_store[1][20] == tcp
+              && mock_current_transport == tcp && dev.stream_transport == tcp
+              && dev.exec_count[ENF_CMD_SET_STREAM_TRANSPORT] == 1u);
+        before_exec = dev.exec_count[ENF_CMD_SET_STREAM_TRANSPORT];
+        feed_cmd(ENF_CMD_SET_STREAM_TRANSPORT, 0x51, &tcp, 1u);
+        check("transport: post-switch duplicate ACK uses TCP and never re-executes",
+              dg_count == 3 && dg_transport[2] == tcp
+              && mock_current_transport == tcp
+              && dev.exec_count[ENF_CMD_SET_STREAM_TRANSPORT] == before_exec);
+
+        /* The unchanged ENFS data packet now follows the selected TCP path. */
+        dev.cfg.channels = 1u;
+        dev.cfg.rate = 1000000u;
+        dev.cfg.resolution = 16u;
+        dev.cfg.transfer = ENF_TM_RAW;
+        dev.cfg.k = 1u;
+        dev.sid = 1u;
+        dev.ses_dseq = 0u;
+        dev.t0_us = 0u;
+        dev.sample_fn = doc_sample_fn;
+        ENF_StreamDataBatch(&dev, 0u, 4u, 1u);
+        check("transport: TCP data delivery keeps the ENFS payload byte-exact",
+              dg_count == 4 && dg_transport[3] == tcp
+              && dg_store[3][0] == 'E' && dg_store[3][1] == 'N'
+              && dg_store[3][2] == 'F' && dg_store[3][3] == 'S'
+              && dg_store[3][5] == 1u && dg_store[3][28] == 0u
+              && dg_store[3][29] == 8u && dg_store[3][30] == 0u
+              && memcmp(dg_store[3] + 31, "\x64\x00\x38\xFF\x2C\x01\x70\xFE", 8) == 0
+              && dev.sent == 4u);
+
+        /* Switching back is symmetric: the ACK is on TCP, then UDP resumes. */
+        feed_cmd(ENF_CMD_SET_STREAM_TRANSPORT, 0x52, &udp, 1u);
+        check("transport: TCP-to-UDP ACK uses TCP before returning to legacy UDP",
+              dg_count == 5 && dg_transport[4] == tcp
+              && dg_store[4][17] == ENF_ST_OK
+              && dg_store[4][20] == udp
+              && mock_current_transport == udp
+              && dev.stream_transport == udp);
+
+        mock_tcp_supported = 0u;
+        feed_cmd(ENF_CMD_SET_STREAM_TRANSPORT, 0x53, &tcp, 1u);
+        check("transport: TCP is refused when the port has no TCP listener",
+              dg_store[dg_count - 1][17] == ENF_ST_PARAM
+              && mock_current_transport == udp);
+        mock_tcp_supported = 1u;
+        dev.streaming = 1u;
+        feed_cmd(ENF_CMD_SET_STREAM_TRANSPORT, 0x54, &tcp, 1u);
+        check("transport: mode changes are refused while an acquisition session is streaming",
+              dg_store[dg_count - 1][17] == ENF_ST_ORDER
+              && mock_current_transport == udp);
+        dev.streaming = 0u;
+        dev.logic_armed = 1u;
+        feed_cmd(ENF_CMD_SET_STREAM_TRANSPORT, 0x55, &tcp, 1u);
+        check("transport: mode changes are refused while the independent logic acquisition is armed",
+              dg_store[dg_count - 1][17] == ENF_ST_ORDER
+              && mock_current_transport == udp
+              && dev.stream_transport == udp);
+        dev.logic_armed = 0u;
     }
 
     /* ---- 18. BAD_CMD / BAD_LEN --------------------------------------------------------- */

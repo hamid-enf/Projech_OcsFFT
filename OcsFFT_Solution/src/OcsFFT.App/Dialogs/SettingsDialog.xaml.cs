@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Dialogs / SettingsDialog.xaml.cs
 // ---------------------------------------------------------------------------
 // Tabbed settings: Terminal · Commands · Appearance · Performance · Licensing.
@@ -39,6 +39,11 @@ namespace Enf.OcsFFT.App.Dialogs
             _hardware = HardwareCapabilities.Detect();
 
             _suppress = true;
+
+            // ---- ENF board data transport ----
+            DataTransportCombo.Items.Add("UDP — legacy datagrams");
+            DataTransportCombo.Items.Add("TCP — framed stream");
+            DataTransportCombo.SelectedIndex = config.EnfBoard.DataTransport == EnfDataTransport.Tcp ? 1 : 0;
 
             // ---- Terminal ----
             for (int i = 0; i < BufferPresets.Labels.Length; i++)
@@ -137,6 +142,8 @@ namespace Enf.OcsFFT.App.Dialogs
             if (_suppress) return;
 
             // Repair-not-reject: bad numbers fall back to the previous value.
+            _config.EnfBoard.DataTransport = DataTransportCombo.SelectedIndex == 1
+                ? EnfDataTransport.Tcp : EnfDataTransport.Udp;
             TerminalSettings t = _config.Terminal;
             int bufferIndex = Math.Max(0, BufferCombo.SelectedIndex);
             if (bufferIndex < BufferPresets.Bytes.Length)

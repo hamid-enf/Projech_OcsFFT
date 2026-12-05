@@ -6,13 +6,14 @@
  * enf_stm32_port.c, so the same sources build on the PC host tests and will
  * port to the G/F series (and an FPGA) unchanged.
  *
- * Wire contract: docs/HW_PROTOCOLS.md v1.1, pinned byte-exact by
- * tools/mirrors/mirror_hw_proto.py (the golden twin) BEFORE this code.
+ * Wire contract: docs/HW_PROTOCOLS.md v1.3, pinned byte-exact by
+ * tools/mirrors/mirror_hw_proto.py (the golden twin) and host tests.
  * All multi-byte fields little-endian. CRC-16/MODBUS.
  *
  * P0 scope: the full ENF-CTL command plane + the full ENF-STREAM encoder,
  * driven by a deterministic pattern source (sample_fn — the ADC engine
- * replaces it in P1). Plane law: serial receives only, UDP sends only.
+ * replaces it in P1). Plane law: serial receives commands only; the
+ * selected UDP/TCP stream path sends ENFS application data board→host.
  */
 
 #ifndef ENF_H
@@ -60,6 +61,15 @@ extern "C" {
  * A cache miss is reported, never replaced with synthetic ADC codes. */
 #define ENF_CMD_REPLAY_SETUP 0x14
 #define ENF_CMD_SET_NET      0x15
+/* R817: SELECTABLE STREAM TRANSPORT (transport-neutral ENFS payloads).
+ * SET_STREAM_TRANSPORT [mode u8] returns the applied mode as TLV 0x07.
+ * Its response travels on the CURRENT stream path; the port changes only
+ * after that old-path response has been accepted by stream_send. */
+#define ENF_CMD_SET_STREAM_TRANSPORT 0x2B
+#define ENF_STREAM_TRANSPORT_UDP 0u
+#define ENF_STREAM_TRANSPORT_TCP 1u
+#define ENF_TAG_STREAM_TRANSPORT 0x07u
+#define ENF_TCP_STREAM_PORT      50001u
 #define ENF_CMD_REPLAY_GET   0x2A
 #define ENF_REPLAY_VERSION   1u
 #define ENF_REPLAY_SLOTS     8192u
@@ -1794,8 +1804,10 @@ uint64_t ENF_StreamPackedAggregateBps(uint8_t nch, uint8_t bits,
 
 typedef struct ENF_Port {
     void *ctx;
-    /* Send one UDP datagram (the stream plane, device -> PC only).
-     * Returns 0 on success, nonzero on failure (counted as drops). */
+    /* Send one ENFS packet on the selected stream path (device -> host).
+     * UDP sends it as one datagram; TCP adds the length prefix in the port.
+     * Returns 0 when accepted by the adapter, nonzero on failure (counted
+     * as drops). */
     int  (*stream_send)(void *ctx, const uint8_t *dgram, uint16_t len);
     /* Optional: redirect the UDP destination (SET_NET). NULL = fixed. */
     void (*set_dest)(void *ctx, uint32_t ip_be, uint16_t port);
@@ -2098,8 +2110,17 @@ typedef struct ENF_Port {
     int      (*logic_set_pull)(void *ctx, uint16_t groups, uint32_t pull_cfg);
     /* Optional lightweight DMA-to-RLE ring pump called between long ADC/FFT batches
      * so concurrent analog+digital mode keeps the 96 KiB RAM_D2_LA ring drained.
-     * Appended LAST (the R118 law). */
+     * It remains in its original positional slot; new transport hooks follow it. */
     void     (*logic_pump)(void *ctx);
+    /* R817: selectable device->host data path. UDP is always available and
+     * remains the zero/default mode. stream_transport_supported returns
+     * nonzero when a requested mode is ready. The library invokes
+     * set_stream_transport ONLY AFTER
+     * the SET_STREAM_TRANSPORT response has been accepted on the old path.
+     * Both fields are appended so existing positional port initializers
+     * retain their meaning. */
+    int      (*stream_transport_supported)(void *ctx, uint8_t transport);
+    void     (*set_stream_transport)(void *ctx, uint8_t transport);
 } ENF_Port;
 #define ENF_HAS_ENGINE_FREEZE64 1
 
@@ -2461,9 +2482,16 @@ typedef struct enf_device {
     uint16_t cache_len;
     uint8_t  cache_buf[ENF_CACHE_BUF];
 
-    /* UDP destination (SET_NET; default per HW_PROTOCOLS §2) */
+    /* SET_NET's UDP destination (default per HW_PROTOCOLS §2). TCP uses
+     * the board's listening endpoint and an accepted host connection. */
     uint32_t dest_ip;               /* big-endian (network order) */
     uint16_t dest_port;
+
+    /* R817: current transport is UDP after ENF_Init (zero-initialized).
+     * A selector command stages a target until its response is accepted. */
+    uint8_t stream_transport;
+    uint8_t pending_stream_transport;
+    uint8_t stream_transport_pending;
 
     /* goodput window (GET_STATUS tag 0x33) */
     uint64_t gp_start_us;

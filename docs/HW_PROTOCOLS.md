@@ -1,4 +1,4 @@
-# ENF OcsFFT — Hardware Wire Protocols v1.2 (ENF-CTL · ENF-STREAM)
+# ENF OcsFFT — Hardware Wire Protocols v1.3 (ENF-CTL · ENF-STREAM)
 
 > The byte-exact contract between the STM32H743IIT6 library
 > (`firmware/enf/`) and the C# `Stm32ControlLink`/`Stm32DataLink`.
@@ -44,6 +44,18 @@
 > parses the datagram — but it MUST skip the 8 sidx bytes by reading the
 > FLAGS, never by assuming offset 20; a parser with a hard-coded chunk
 > offset 20 is not wire-compatible with v1.2 data datagrams.
+>
+> **v1.3 ADDENDUM (2026-12-05):** additive `SET_STREAM_TRANSPORT`
+> (`0x2B`) selects UDP (`0`) or TCP (`1`) for the ENF stream plane. UDP
+> remains the default and unchanged legacy path. In TCP mode the board is
+> the listener on port `50001`; the host connects outbound. Every ENFS
+> datagram becomes one record `[length u16 LE][ENFS bytes]` (12..1472
+> bytes). The selector response is sent on the old path and the board
+> changes only after that response is accepted; an exact cached retry may
+> complete the switch after an initial send refusal. A different command
+> cancels the pending switch. The control request still travels over the
+> serial command plane; all ENF stream messages remain application-level
+> board-to-host.
 
 > **v1.1 (ENF's directives, 2026-09-28):** **(1) STRICT ONE-WAY PLANES**
 > — the serial link carries ONLY commands, PC → device (the software's
@@ -74,9 +86,10 @@
   The wiring is **two wires: PC-TX → device-RX + GND** — the device's
   UART TX is unused by the protocol (§2 carries everything back).
 - Model: the HOST sends commands; the DEVICE answers with
-  **CTL_RESPONSE datagrams on UDP** (§2.2) — never on the serial line.
-  One outstanding command at a time; host timeout **100 ms**, **3
-  retries**; both loss directions are covered by the device's
+  **CTL_RESPONSE ENFS messages on the currently selected stream path**
+  (§2.2/§2.8) — never on the serial line. One outstanding command at a
+  time; host timeout **100 ms**, **3 retries**; both loss directions are
+  covered by the device's
   **response cache**: a re-received command with a matching
   `(CMD, SEQ)` re-sends the cached response WITHOUT re-executing
   (retry-safety: a lost answer plus a resend must not double-execute).
@@ -122,9 +135,9 @@ back to the software law on ANY mismatch: a wrong peripheral config can
 never corrupt the wire. The bitwise reference (`ENF_Crc16Reference`)
 stays as the yardstick both for the boot check and the host battery.
 
-### 1.2 Command set v1.1
+### 1.2 Command set v1.3
 
-| Code | Command | Payload (request) | Response (over UDP, §2.2) | Idempotent |
+| Code | Command | Payload (request) | Response (current stream path, §2.2/§2.8) | Idempotent |
 |---|---|---|---|---|
 | 0x01 | **PING** | — | `u32 uptime_ms` + `char[] fw_version` | yes |
 | 0x02 | **GET_INFO** | — | device descriptor TLVs (§1.4) | yes |
@@ -138,6 +151,21 @@ stays as the yardstick both for the boot check and the host battery.
 | 0x16 | **SET_FFT_CONFIG** (v1.2) | FFT TLVs (§2.6) | `u16 ck` + the effective FFT config echo — the same checksum-AND-values parity law as 0x10 | yes (legal WHILE STREAMING — the live-change law) |
 | 0x17 | **SET_DAC** (v1.3, R282m) | DAC TLVs (§2.7): a CONFIG (channel+points+psc+arr+target-mHz) arms the receiver, or a STOP (channel+enable 0) | `u16 ck` + the DAC state echo (§2.7) — the same parity law | yes (config re-arms; stop idempotent; legal WHILE STREAMING) |
 | 0x18 | **SET_DAC_DATA** (v1.3, R282m) | BINARY `[ch u8][pad u8=0][count u16 LE][count x u16 LE codes]` — the TLV length byte tops at 255, a table chunk cannot ride a TLV | `u16 ck` + the DAC state echo — the received cursor is the progress truth | no (each frame appends at the device's own cursor; count 1..510: 4 + 2x510 = 1024, the payload ceiling exact) |
+| 0x2B | **SET_STREAM_TRANSPORT** (v1.3) | `[mode u8]`: `0=UDP`, `1=TCP` | TLV `0x07` echoing the requested mode; ACK is emitted on the old path before commit | yes (same `(CMD,SEQ)` and exact selector payload) |
+
+`SET_STREAM_TRANSPORT` is legal only while analog and logic acquisition are
+stopped. UDP is always available; TCP is accepted only when the board's
+listener is ready, otherwise the response is `ERR_PARAM`. A legacy UDP-only
+flash answers `ERR_BAD_CMD`: a host requesting UDP may keep the unchanged UDP
+behavior, while an explicit TCP request must fail clearly. For a valid
+selector, the response contains exactly TLV `[0x07, 0x01, mode]` and is
+transmitted using the *current* path. The device commits the new mode only
+after the complete response is accepted by the port. If that send fails,
+only a cached retry with the same `(CMD,SEQ)` and exact one-byte selector
+payload can commit it; a different command or changed selector payload
+cannot. Thus UDP→TCP ACK uses UDP and TCP→UDP ACK uses TCP. Open prepares both receive paths, sends STOP/SET_NET/PING/GET_INFO,
+then applies the selector; the TCP client reconnects until the board accepts
+it, and the host waits for the connection after a successful TCP ACK.
 
 **STATUS byte** (first payload byte of every response): `0x00` OK ·
 `0x01` ERR_BAD_CMD · `0x02` ERR_BAD_LEN · `0x03` ERR_PARAM · `0x04`
@@ -169,8 +197,8 @@ SET_ACQ_CONFIG  →  START  →  (stream)  →  STOP  →  SET_ACQ_CONFIG …
 
 - START without a config since power-on → **ERR_ORDER** (refused,
   never defaulted — the device never guesses what ENF wanted).
-- SET_ACQ_CONFIG / SET_TRIGGER / SET_NET while streaming →
-  **ERR_ORDER** (reconfiguration only while stopped).
+- SET_ACQ_CONFIG / SET_TRIGGER / SET_NET / SET_STREAM_TRANSPORT while
+  streaming → **ERR_ORDER** (reconfiguration only while stopped).
 - The config is **sticky** across sessions until re-set or reboot —
   and always queryable (GET_CONFIG).
 
@@ -206,6 +234,7 @@ device. Canonical tag table:
 | 0x04 | hw_caps | u32 bitmask | bit0 dual_interleave, bit1 third_adc, bit2 dac, bit3 fast_gpio |
 | 0x05 | sdram_bytes | u32 | 33554432 |
 | 0x06 | dest_ip / dest_port | u32, u16 (6 B) | the SET_NET echo — same layout as the SET_NET payload |
+| 0x07 | stream_transport | u8 | SET_STREAM_TRANSPORT response echo: 0=UDP, 1=TCP |
 | 0x10 | channels_mask | u8 | one bit per enabled sampling unit |
 | 0x11 | resolution_bits | u8 | 8/10/12/14/16 |
 | 0x12 | rate_hz | u32 | requested; the ECHO carries the resolved ACTUAL |
@@ -234,23 +263,33 @@ PING (SEQ=07):
 SET_ACQ_CONFIG (SEQ=01): channels=1 · resolution=16 · rate=1000000 ·
 mode=free-run · transfer=RAW:
 45 4E 46 01 10 01 12 00 10 01 01 11 01 10 12 04 40 42 0F 00 13 01 00 14 01 00 7F 9A
+
+SET_STREAM_TRANSPORT TCP (SEQ=31):
+45 4E 46 01 2B 31 01 00 01 BB 30
 ```
 
-The RESPONSES to these commands are UDP datagrams — §2.4.
+The RESPONSES to these commands are ENFS messages on the currently
+selected UDP or TCP path — §2.2 and §2.8.
 
 ---
 
-## 2. ENF-STREAM v1.2 — the UDP plane (device → PC, one-way, carries EVERYTHING back)
+## 2. ENF-STREAM v1.3 — the device-to-host stream plane (carries EVERYTHING back)
 
-- Transport: **UDP**, device→PC only. Default: device `192.168.137.2:50001`
-  → PC `192.168.137.1:50000` (SET_NET changes the destination). Payload
-  ≤ **1472 bytes** (MTU-safe, **no IP fragmentation, ever**). The
-  device's UDP socket **never receives** — there is no data-plane
-  back-channel, no RX processing stealing cycles from streaming.
-- **Fire-and-forget for data; cache-and-retry for control responses**
-  (§1). Loss of DATA is detected via `DSEQ` and counted — never
-  retransmitted; loss of a RESPONSE is covered by the host's command
-  retry + the device's response cache.
+- **UDP remains the default** and unchanged legacy transport: device
+  `192.168.137.2:50001` → PC `192.168.137.1:50000` (`SET_NET` changes
+  the UDP destination). Payload ≤ **1472 bytes** (MTU-safe, no IP
+  fragmentation). The board's UDP socket is send-only.
+- Optional **TCP mode** uses the board as a listener at
+  `board-ip:50001`; the host connects outbound. ENF still sends only
+  device→host application data/responses/events on that connection (TCP
+  ACKs are transport mechanics, not a host-to-board ENF data channel).
+  TCP records are defined in §2.8.
+- Both transports carry the same byte-identical ENFS packets after record
+  framing is removed. `DSEQ`, SID, flags and chunks are transport-neutral.
+  **Fire-and-forget for data; cache-and-retry for control responses**
+  (§1). UDP loss is detected via `DSEQ` and counted, never retransmitted;
+  TCP uses its ordered reliable byte stream. A lost control response is
+  covered by command retry + the device response cache.
 
 ### 2.1 Datagram layout
 
@@ -545,6 +584,35 @@ own `__GNUC_PYTHON__` path): one law, both backends, both green. The
 DTCM ceiling drop is honest on the wire too — a size the build cannot
 run is refused at the command (`ERR_PARAM`, the R280a law).
 
+### 2.8 Selectable stream transport (v1.3)
+
+`SET_STREAM_TRANSPORT` selects the delivery path for the complete ENF
+stream plane: CTL_RESPONSE, events, stats, end markers, and acquisition
+data. It changes no ENFS header, chunk, DSEQ, or sample encoding.
+
+| Mode | Board role | Host role | Wire record |
+|---|---|---|---|
+| `0` UDP (default) | Send-only UDP source, normally `board-ip:50001` | Bind configured UDP listen port; pin packets to the board IPv4 address | One complete ENFS packet per UDP datagram |
+| `1` TCP | Listen on TCP port `50001`; accept one active host peer (a newer peer replaces the old one) | Connect outbound to `board-ip:50001`; reconnect after a peer reset | `[length u16 LE][ENFS packet]` |
+
+The 2-byte TCP length is the ENFS packet size only (12..1472 bytes); it
+does not include the prefix. A TCP `Read` is not a packet boundary: hosts
+must support split prefixes, split payloads, and multiple coalesced records.
+After removing the prefix, the bytes are identical to the UDP packet and
+are passed to the same parser. The device does not accept host application
+payload on the TCP connection; only TCP-level acknowledgements travel in
+the reverse direction.
+
+`SET_NET` still configures the UDP destination only. TCP uses the board IP
+from host settings and the fixed board listener port. On Open, the host
+starts both UDP and TCP receive paths before issuing control commands;
+TCP clients retry while a lazy listener is not yet ready. The host sends
+STOP → SET_NET → PING → GET_INFO → SET_STREAM_TRANSPORT and waits for the
+TCP peer after a successful TCP ACK. The ACK ordering and retry/cancel
+behavior are part of §1.2. A selector received while analog or logic
+acquisition is active is refused with `ERR_ORDER`; transport changes occur
+only at a stopped-session boundary.
+
 ## 3. IMPLEMENTATION RULINGS (R243 — pinned by the twin before the C)
 
 The v1.1 text left four details ambiguous and carried three wrong example
@@ -576,8 +644,9 @@ These rulings are now THE contract (byte-pinned in
    mode's cap is ERR_PARAM. Exact top rates need the P1 trigger-timer
    kernel mux — never a lie in the echo.
 7. **Order gates:** START before any SET → ERR_ORDER; START while
-   streaming → ERR_ORDER; SET/SET_TRIGGER/SET_NET while streaming →
-   ERR_ORDER; STOP is idempotent (reports the last session's finals).
+   streaming → ERR_ORDER; SET/SET_TRIGGER/SET_NET/SET_STREAM_TRANSPORT
+   while streaming → ERR_ORDER; STOP is idempotent (reports the last
+   session's finals).
    `record_samples > 0` → ERR_PARAM until P3. Empty TLV payload = legal
    no-op re-commit. TAG_FULLSCALE (0x21) is derived — incoming ignored.
 8. **The response cache** is a single slot (one outstanding command per

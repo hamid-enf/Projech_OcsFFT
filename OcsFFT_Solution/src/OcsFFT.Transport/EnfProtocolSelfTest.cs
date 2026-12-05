@@ -47,6 +47,22 @@ namespace Enf.OcsFFT.Transport
             SelfTestHost.Check(Hex(ping) == "454E460101070000A9FD",
                 "PING frame byte-exact (doc 1.5)", Hex(ping));
 
+            byte[] tcpSelector = EnfProtocol.SetStreamTransportPayload(
+                EnfProtocol.StreamTransportTcp);
+            byte[] setTcpFrame = EnfProtocol.BuildFrame(
+                EnfProtocol.CmdSetStreamTransport, 0x31, tcpSelector);
+            SelfTestHost.Check(EnfProtocol.CmdSetStreamTransport == 0x2B
+                && EnfProtocol.TagStreamTransport == 0x07
+                && EnfProtocol.TcpStreamPort == 50001
+                && Hex(tcpSelector) == "01"
+                && Hex(setTcpFrame) == "454E46012B31010001BB30",
+                "R817 selector: command 0x2B, mode 1 TCP, echo tag 0x07, port 50001 and frame bytes match the Python mirror",
+                Hex(setTcpFrame));
+            SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate
+            {
+                EnfProtocol.SetStreamTransportPayload(2);
+            }, "stream transport selector rejects undefined modes");
+
             var cfg = new EnfAcqConfig();
             cfg.ChannelsMask = 0x01;
             cfg.ResolutionBits = 16;

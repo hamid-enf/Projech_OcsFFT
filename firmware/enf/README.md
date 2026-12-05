@@ -26,14 +26,16 @@ FULL V6.0). **ENF passes handles only** — the library never touches HAL or
 lwIP itself, so the same sources build in the host C tests on the PC and
 will port to the G/F series (and an FPGA) unchanged.
 
-Wire contract: `docs/HW_PROTOCOLS.md` v1.1 — pinned **byte-exact** by the
-golden twin `tools/mirrors/mirror_hw_proto.py` (run before this code was
-written; the twin caught 6 of its own author's bugs in the process).
+Wire contract: `docs/HW_PROTOCOLS.md` v1.3 — pinned byte-exact by the
+golden twin `tools/mirrors/mirror_hw_proto.py` and the host C tests.
 
 P0 scope: the complete ENF-CTL command plane (serial, PC→device) and the
-complete ENF-STREAM encoder (UDP, device→PC — data, responses, events,
-stats). The sample source is the deterministic **P0 pattern** (fw version
-`-p0`); the ADC engine replaces it in P1 through the same `sample_fn` hook.
+transport-neutral ENF-STREAM encoder. UDP remains the default; additive
+`SET_STREAM_TRANSPORT` (`0x2B`) can select the TCP stream on board port
+50001. Both paths carry the same ENFS packets; TCP records use a 2-byte
+little-endian length prefix. The sample source is the deterministic **P0
+pattern** (fw version `-p0`); the ADC engine replaces it in P1 through the
+same `sample_fn` hook.
 
 ## Files
 
@@ -49,8 +51,8 @@ stats). The sample source is the deterministic **P0 pattern** (fw version
 | `enf_dac.c` | R282m: the AWG command core (SET_DAC arm/append/complete + the state echo) — portable, no registers |
 | `enf_fft.c` | the hardware-FFT config/results plane (R280) |
 | `enf_device.c` | `ENF_Init` / `ENF_Poll` |
-| `enf_stm32_port.c/.h` | **the only HAL/lwIP file** — UART1 DMA RX, send-only UDP, DWT µs clock |
-| `tests/test_host.c` + `tests/run.sh` | host C tests (160/160) vs `tests/enf_goldens.h` (twin-generated — never hand-edit) |
+| `enf_stm32_port.c/.h` | **the only HAL/lwIP file** — UART1 DMA RX, UDP/TCP ENFS send paths, DWT µs clock |
+| `tests/test_host.c` + `tests/run.sh` | host C core (847/847) + STM32 port stubs (423/423) vs twin-generated `tests/enf_goldens.h` — never hand-edit |
 
 ## Integrating into the Cube project (ENF's machine — HAL files untouched)
 
@@ -129,10 +131,15 @@ once in Cube/`*.ld` — no action if the template already has it):
   lwipopts.h is ever regenerated.)
 
 **Bench network defaults** (runtime, no Cube edits): the adapter sets the
-device to `192.168.137.2/24` at init; datagrams flow to
-`192.168.137.1:50000` (changeable live via SET_NET). Set the PC's Ethernet
-adapter to static `192.168.137.1`. Serial: whatever USART1 is configured
-at (the v0.1 template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
+device to `192.168.137.2/24` at init; UDP datagrams flow to
+`192.168.137.1:50000` (changeable live via SET_NET). Optional TCP mode
+keeps the board as listener on `192.168.137.2:50001`; the PC connects
+outbound and receives `[length u16 LE][ENFS packet]` records. The control
+response for `SET_STREAM_TRANSPORT` uses the old path; the port switches
+only after its send accepts the response. A failed response can be completed
+by an exact cached retry. Set the PC's Ethernet adapter to static
+`192.168.137.1`. Serial: whatever USART1 is configured at (the v0.1
+template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
 
 ## Testing
 
@@ -159,7 +166,7 @@ at (the v0.1 template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
   and the stub tests model the real board topology (SYSCLK 480 / D1CPRE
   /1 / bus 240), so both the original bug and the first wrong fix fail
   them.
-- The twin: `python3 tools/mirrors/mirror_hw_proto.py selftest` — **134/134**.
+- The twin: `python3 tools/mirrors/mirror_hw_proto.py selftest` — **164/164**.
   (R243j pins the per-poll send budget — 2048 samples/poll, excess
   generated-and-dropped — in both the twin and `ENF_POLL_BATCH_MAX`;
   §12f pins the capture analyzer: frequency, Vpp, the volts mapping
@@ -193,10 +200,11 @@ at (the v0.1 template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
   (STREAM + µs-clock must FAIL) and an executable model of the
   pre-R245a poisoned-cursor bug (STREAM must FAIL and the wrap
   diagnostic must print).
-- Device simulator (for the future C# links, no hardware needed):
-  `python3 tools/mirrors/mirror_hw_proto.py serve` — TCP :50002 stands in
-  for the serial wire (commands in, nothing back), UDP streams out. P1b:
-  the simulator speaks ENGINE by default (a rate/1000 Hz sine, fw
+- Device simulator (no hardware needed):
+  `python3 tools/mirrors/mirror_hw_proto.py serve` — TCP :50002 is the
+  serial-command harness (commands in, nothing back); UDP is the default
+  stream and a TCP ENFS listener is available at :50001 after selection.
+  P1b: the simulator speaks ENGINE by default (a rate/1000 Hz sine, fw
   `-p1d`); `--p0` restores the legacy pattern source.
 - **The analog eye (P1b, R247)** — until the C# scope window is wired,
   this is how the analog chain gets SEEN:
@@ -386,7 +394,7 @@ again. The ONLY main.c edit from now on is the version string.
 
 Until the ADC engine lands (P1), `ENF_P0Sample` drives the stream: a
 deterministic signed ramp per channel — clearly marked (`-p0` in the
-version, documented here), so the entire UDP path, all six transfer modes,
-loss accounting and parity can be proven on the bench **before** any
-analog trust is claimed. P1 swaps `sample_fn` for the ADC DMA engine; the
+version, documented here), so both transport paths, all six transfer
+modes, loss accounting and parity can be proven on the bench **before**
+any analog trust is claimed. P1 swaps `sample_fn` for the ADC DMA engine; the
 wire layer does not change.

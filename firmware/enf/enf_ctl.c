@@ -923,6 +923,33 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         break;
     }
 
+    case ENF_CMD_SET_STREAM_TRANSPORT: {
+        uint8_t mode;
+        uint8_t value[1];
+        if (dev->streaming || dev->logic_armed != 0u) {
+            return ENF_ST_ORDER;
+        }
+        if (len != 1u) {
+            return ENF_ST_BAD_LEN;
+        }
+        mode = payload[0];
+        if (mode != ENF_STREAM_TRANSPORT_UDP
+            && mode != ENF_STREAM_TRANSPORT_TCP) {
+            return ENF_ST_PARAM;
+        }
+        if (mode == ENF_STREAM_TRANSPORT_TCP
+            && (dev->port->stream_transport_supported == NULL
+                || dev->port->set_stream_transport == NULL
+                || dev->port->stream_transport_supported(dev->port->ctx, mode) == 0)) {
+            return ENF_ST_PARAM;
+        }
+        value[0] = mode;
+        o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o,
+                                  ENF_TAG_STREAM_TRANSPORT, value, 1u));
+        dev->pending_stream_transport = mode;
+        dev->stream_transport_pending = 1u;
+        break;
+    }
 
     case ENF_CMD_SET_FFT_CONFIG: {
         uint8_t apply_st;
@@ -1768,17 +1795,46 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
 
 /* ---- dispatch: cache + emit + post-response ordering -------------------- */
 
+static void commit_stream_transport(ENF_Device *dev, uint8_t cmd, uint8_t seq,
+                                    const uint8_t *payload, uint16_t len, int tx_rc)
+{
+    /* The generic response cache keys by (CMD,SEQ). During a pending path
+     * change, additionally require the one-byte selector payload to match
+     * before allowing a cache replay to commit the mode. */
+    if (cmd != ENF_CMD_SET_STREAM_TRANSPORT
+        || dev->cache_cmd != cmd || dev->cache_seq != seq
+        || dev->stream_transport_pending == 0u || tx_rc != 0
+        || payload == NULL || len != 1u
+        || payload[0] != dev->pending_stream_transport) {
+        return;
+    }
+    if (dev->port != NULL && dev->port->set_stream_transport != NULL) {
+        dev->port->set_stream_transport(dev->port->ctx,
+                                        dev->pending_stream_transport);
+    }
+    dev->stream_transport = dev->pending_stream_transport;
+    dev->stream_transport_pending = 0u;
+}
+
 void ENF_CtlDispatch(ENF_Device *dev, uint8_t cmd, uint8_t seq,
                      const uint8_t *payload, uint16_t len)
 {
     uint8_t status;
+    int tx_rc;
 
     if (dev->cache_valid && dev->cache_cmd == cmd && dev->cache_seq == seq) {
-        /* same (CMD,SEQ): re-send the cached answer, NEVER re-execute */
-        (void)ENF_EmitCtlResponse(dev, dev->cache_buf, dev->cache_len);
+        /* same (CMD,SEQ): re-send the cached answer, NEVER re-execute.
+         * A switch whose first ACK send failed commits only if this retry
+         * reaches the current (old) path successfully. Once committed, a
+         * later retry is returned on the new path and remains idempotent. */
+        tx_rc = ENF_EmitCtlResponse(dev, dev->cache_buf, dev->cache_len);
+        commit_stream_transport(dev, cmd, seq, payload, len, tx_rc);
         return;
     }
 
+    /* A different command supersedes a selector whose ACK could not be
+     * accepted. Only the exact cached duplicate is allowed to commit it. */
+    dev->stream_transport_pending = 0u;
     status = enf_execute(dev, cmd, seq, payload, len);
 
     if ((uint32_t)3 + dev->resp_body_len > ENF_CACHE_BUF) {
@@ -1793,7 +1849,8 @@ void ENF_CtlDispatch(ENF_Device *dev, uint8_t cmd, uint8_t seq,
     dev->cache_cmd = cmd;
     dev->cache_seq = seq;
 
-    (void)ENF_EmitCtlResponse(dev, dev->cache_buf, dev->cache_len);
+    tx_rc = ENF_EmitCtlResponse(dev, dev->cache_buf, dev->cache_len);
+    commit_stream_transport(dev, cmd, seq, payload, len, tx_rc);
 
     /* A SET_LOGIC inline MAXPERF transition can also end an ADC session.
      * Submit EOS after its response; UDP delivery order is not guaranteed. */

@@ -2,7 +2,7 @@
  * (`python3 tools/mirrors/mirror_hw_proto.py vectors`).
  * Do not edit by hand: regenerate instead. The twin is the
  * authority (the twin-polices-its-author law).
- * Source contract: docs/HW_PROTOCOLS.md v1.2. */
+ * Source contract: docs/HW_PROTOCOLS.md v1.3. */
 #ifndef ENF_GOLDENS_H
 #define ENF_GOLDENS_H
 

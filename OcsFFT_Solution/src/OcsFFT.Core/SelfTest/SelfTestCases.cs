@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / SelfTestHost / SelfTestCases.cs
 // ---------------------------------------------------------------------------
 // The core test cases (pure Core coverage: codec, enums, history,
@@ -498,6 +498,7 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(enfMissing.EnfBoard.Port == "COM5"
                     && enfMissing.EnfBoard.BaudRate == 1000000
                     && enfMissing.EnfBoard.UdpListenPort == 50000
+                    && enfMissing.EnfBoard.DataTransport == EnfDataTransport.Udp
                     && Math.Abs(enfMissing.EnfBoard.VrefVolts - 3.3) < 1e-9,
                     "enf_board: missing section yields the bench defaults (COM5, 1 Mbaud, UDP 50000, Vref 3.3)");
                 var enfRound = new Dictionary<string, object>
@@ -505,7 +506,8 @@ namespace Enf.OcsFFT.Core
                     { "enf_board", new Dictionary<string, object>
                         {
                             { "port", "COM7" }, { "baud_rate", 2000000 },
-                            { "udp_listen_port", 4999 }, { "vref_volts", 2.5 },
+                            { "udp_listen_port", 4999 }, { "data_transport", "tcp" },
+                            { "vref_volts", 2.5 },
                             { "dest_ip", "10.1.2.3" }, { "dest_port", 51000 }
                         } }
                 };
@@ -513,16 +515,23 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(enfLoaded.EnfBoard.Port == "COM7"
                     && enfLoaded.EnfBoard.BaudRate == 2000000
                     && enfLoaded.EnfBoard.UdpListenPort == 4999
+                    && enfLoaded.EnfBoard.DataTransport == EnfDataTransport.Tcp
                     && Math.Abs(enfLoaded.EnfBoard.VrefVolts - 2.5) < 1e-9
                     && enfLoaded.EnfBoard.DestIp == "10.1.2.3"
                     && enfLoaded.EnfBoard.DestPort == 51000,
                     "enf_board: values survive a round-trip");
+                var enfPersisted = new AppConfig();
+                enfPersisted.EnfBoard = enfLoaded.EnfBoard.Clone();
+                SelfTestHost.Check(AppConfig.FromDict(enfPersisted.ToDict())
+                        .EnfBoard.DataTransport == EnfDataTransport.Tcp,
+                    "enf_board: selected TCP mode persists through the full application config JSON dictionary");
                 var enfHostile = new Dictionary<string, object>
                 {
                     { "enf_board", new Dictionary<string, object>
                         {
                             { "port", "  " }, { "baud_rate", "not-a-number" },
-                            { "udp_listen_port", 99999 }, { "vref_volts", -1 },
+                            { "udp_listen_port", 99999 }, { "data_transport", "quic" },
+                            { "vref_volts", -1 },
                             { "dest_ip", "not-an-ip" }, { "dest_port", 0 }
                         } }
                 };
@@ -530,6 +539,7 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(enfRepaired.EnfBoard.Port == "COM5"
                     && enfRepaired.EnfBoard.BaudRate == 1000000
                     && enfRepaired.EnfBoard.UdpListenPort == 65535
+                    && enfRepaired.EnfBoard.DataTransport == EnfDataTransport.Udp
                     && Math.Abs(enfRepaired.EnfBoard.VrefVolts - 3.3) < 1e-9
                     && enfRepaired.EnfBoard.DestIp == "192.168.137.1"
                     && enfRepaired.EnfBoard.DestPort == 1,
