@@ -109,6 +109,7 @@ namespace Enf.OcsFFT.Core
             CheckDirectProcessingGroupBoundaries();
             CheckConditionedWindowFiniteCountIsNotLength();
             CheckPlanarSynchronizedReader();
+            CheckPlanarLiveReadOnlyTap();
             CheckPlanarOwnedExactShortReads();
             CheckOwnedReadInterleavings();
             CheckOwnedReadWriterProgress();
@@ -3684,6 +3685,151 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(rejected && retryRefused && resetRefused,
                     "planar processor retires after " + fault + " validation failure");
             }
+        }
+
+        private static void CheckPlanarLiveReadOnlyTap()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 1, 3 }, 65536, null,
+                new[] { "CH1", "CH2" });
+            try
+            {
+                var tap = session.CreateReadOnlyTap(41);
+                var readerA = tap.CreateReader();
+                var readerB = tap.CreateReader();
+                var frame = new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = 4, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { 1, 2, 3, 4 }, new short[] { 11, 12, 13, 14 } }
+                };
+                device.Emit(frame);
+                frame.FirstSampleIndex = 8;
+                frame.SampleIndexEstimated = true;
+                frame.Int16Planes = new[] { new short[] { 8, 9, 10, 11 }, new short[] { 18, 19, 20, 21 } };
+                device.Emit(frame);
+
+                var edgeReader = tap.CreateReader();
+                PlanarLiveReadBlock edgeEmpty;
+                PlanarLiveReadStatus edgeEmptyStatus = edgeReader.TryRead(8, out edgeEmpty);
+                bool startsAtLiveEdge = edgeEmptyStatus == PlanarLiveReadStatus.NoData
+                    && edgeEmpty.SampleCount == 0 && edgeEmpty.PublishedSampleIndex == 12;
+                long publishedBeforeRead = session.Store.PublishedG;
+                long framesBeforeRead = session.IngestedFrames;
+                PlanarLiveReadBlock firstA, firstB;
+                PlanarLiveReadStatus firstStatusA = readerA.TryRead(8, out firstA);
+                PlanarLiveReadStatus firstStatusB = readerB.TryRead(8, out firstB);
+                double[] copied = new double[4];
+                firstA.CopyPlaneTo(0, copied, 0);
+                copied[0] = 9999.0;
+                double storedValue;
+                bool copyIsolated = session.Store.TryReadCalibratedSample(0, 0,
+                    ChannelLinearMap.Identity(16), out storedValue) && storedValue == 1.0
+                    && firstA.GetSample(0, 0) == 1.0;
+                bool firstOk = firstStatusA == PlanarLiveReadStatus.Data
+                    && firstStatusB == PlanarLiveReadStatus.Data
+                    && firstA.RunId == 41 && firstA.SampleCount == 4 && firstA.StartSampleIndex == 0
+                    && firstA.SampleRateHz == 1000 && firstA.GapAfter && !firstA.Overflowed
+                    && !firstA.SampleIndexEstimated && !firstA.ScopeFrontEndApplied
+                    && firstA.GetScopeChannelForPlane(0) == 1 && firstA.GetScopeChannelForPlane(1) == 3
+                    && firstA.GetHardwareMapForPlane(0).IsValid
+                    && firstA.GetSample(0, 3) == 4 && firstA.GetSample(1, 0) == 11
+                    && firstB.GetSample(0, 0) == 1 && copyIsolated;
+
+                PlanarLiveReadBlock secondA, secondB;
+                PlanarLiveReadStatus secondStatusA = readerA.TryRead(8, out secondA);
+                PlanarLiveReadStatus secondStatusB = readerB.TryRead(8, out secondB);
+                bool gapOk = secondStatusA == PlanarLiveReadStatus.Data
+                    && secondStatusB == PlanarLiveReadStatus.Data
+                    && secondA.StartSampleIndex == 8 && secondA.SampleCount == 4
+                    && secondA.SkippedSamples == 4 && secondA.SkippedGapEvents == 1
+                    && !secondA.Overflowed && secondA.SampleIndexEstimated
+                    && secondB.StartSampleIndex == 8 && secondB.SkippedSamples == 4;
+                bool noReadSideEffects = session.Store.PublishedG == publishedBeforeRead
+                    && session.IngestedFrames == framesBeforeRead;
+
+                frame.FirstSampleIndex = 12;
+                frame.SampleRateHz = 2000;
+                frame.SampleIndexEstimated = false;
+                frame.Int16Planes = new[] { new short[] { 12, 13, 14, 15 }, new short[] { 22, 23, 24, 25 } };
+                device.Emit(frame);
+                long beforeRateRead = session.Store.PublishedG;
+                long framesBeforeRateRead = session.IngestedFrames;
+                PlanarLiveReadBlock rateBlock, edgeRateBlock;
+                PlanarLiveReadStatus rateStatus = readerA.TryRead(8, out rateBlock);
+                PlanarLiveReadStatus edgeRateStatus = edgeReader.TryRead(8, out edgeRateBlock);
+                bool rateOk = rateStatus == PlanarLiveReadStatus.Data
+                    && rateBlock.StartSampleIndex == 12 && rateBlock.SampleRateHz == 2000
+                    && rateBlock.AcceptedRateTransitions > 0
+                    && edgeRateStatus == PlanarLiveReadStatus.Data
+                    && edgeRateBlock.StartSampleIndex == 12 && edgeRateBlock.SampleRateHz == 2000;
+                noReadSideEffects &= session.Store.PublishedG == beforeRateRead
+                    && session.IngestedFrames == framesBeforeRateRead;
+
+                long beforeRetire = session.Store.PublishedG;
+                tap.Retire();
+                PlanarLiveReadBlock retiredBlock;
+                bool retiredReader = readerA.TryRead(8, out retiredBlock) == PlanarLiveReadStatus.Retired
+                    && retiredBlock == null && session.Store.PublishedG == beforeRetire && !session.IsDisposed;
+
+                frame.FirstSampleIndex = 16;
+                frame.SampleRateHz = 2000;
+                frame.LinearMaps = new[] { ChangedMap(ChannelLinearMap.Identity(16), 2.0), ChannelLinearMap.Identity(16) };
+                frame.Int16Planes = new[] { new short[] { 16, 17, 18, 19 }, new short[] { 26, 27, 28, 29 } };
+                device.Emit(frame);
+                var calibrationTap = session.CreateReadOnlyTap(42);
+                var calibrationReader = calibrationTap.CreateReader();
+                frame.FirstSampleIndex = 20;
+                frame.LinearMaps = new[] { ChangedMap(ChannelLinearMap.Identity(16), 3.0), ChannelLinearMap.Identity(16) };
+                frame.Int16Planes = new[] { new short[] { 20, 21, 22, 23 }, new short[] { 30, 31, 32, 33 } };
+                device.Emit(frame);
+                PlanarLiveReadBlock changedBlock;
+                bool calibrationRetired = calibrationReader.TryRead(8, out changedBlock)
+                    == PlanarLiveReadStatus.ConfigurationChanged && changedBlock == null
+                    && calibrationTap.IsRetired;
+
+                SelfTestHost.Check(firstOk && gapOk && rateOk && startsAtLiveEdge && noReadSideEffects
+                    && retiredReader && calibrationRetired,
+                    "read-only planar tap gives independent immutable synchronized blocks, reports gap/overflow/index/rate metadata, and never owns Scope lifecycle");
+                readerA.Dispose(); readerB.Dispose(); edgeReader.Dispose(); calibrationReader.Dispose();
+                tap.Retire(); calibrationTap.Retire();
+            }
+            finally { session.Dispose(); device.Dispose(); }
+
+            var overrunDevice = new FrameTestDevice();
+            var overrunSession = new PlanarLiveSession(overrunDevice, SampleCodeFormat.Int16, new[] { 0 }, 65536, null,
+                new[] { "CH1" });
+            try
+            {
+                var reader = overrunSession.CreateReadOnlyTap(43).CreateReader();
+                var overrunFrame = new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = 4, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[4] }
+                };
+                overrunDevice.Emit(overrunFrame);
+                overrunFrame.FirstSampleIndex = 4;
+                overrunFrame.SampleCount = checked((int)overrunSession.Store.RetentionCapacitySamples);
+                overrunFrame.Int16Planes = new[] { new short[overrunFrame.SampleCount] };
+                overrunDevice.Emit(overrunFrame);
+                PlanarLiveReadBlock overrun;
+                PlanarLiveReadStatus overrunStatus = reader.TryRead(8, out overrun);
+                bool overflowOk = overrunStatus == PlanarLiveReadStatus.Data && overrun.Overflowed
+                    && overrun.StartSampleIndex == overrunSession.Store.CaptureSnapshot().FirstValidG
+                    && overrun.SkippedSamples == overrun.StartSampleIndex && overrun.SampleCount == 8;
+                SelfTestHost.Check(overflowOk, "read-only planar tap reports retained-store overflow without advancing a Scope source cursor");
+                reader.Dispose();
+            }
+            finally { overrunSession.Dispose(); overrunDevice.Dispose(); }
+        }
+
+        private static ChannelLinearMap ChangedMap(ChannelLinearMap map, double slope)
+        {
+            map.Slope = slope;
+            return map;
         }
 
         private static void CheckPlanarSynchronizedReader()

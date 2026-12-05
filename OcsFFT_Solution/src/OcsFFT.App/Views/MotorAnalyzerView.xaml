@@ -1,11 +1,6 @@
-<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.MotorAnalyzerWindow"
+<UserControl x:Class="Enf.OcsFFT.App.Views.MotorAnalyzerView"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Motor Analyzer — RPM · orders · waterfall"
-        Width="1020" Height="640" MinWidth="860" MinHeight="520"
-        WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="True"
-        Style="{DynamicResource WindowStyle}">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <!-- R138/R140 (E4.2, the Motor pack UI): tab 1 = the steady-state
          tach + order workbench; tab 2 = the ORDER WATERFALL over an RPM
          sweep (the Campbell data view): the RPM strip (gaps where a block
@@ -158,4 +153,4 @@
             </TabItem>
         </TabControl>
     </DockPanel>
-</Window>
+</UserControl>

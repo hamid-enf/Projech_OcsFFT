@@ -900,8 +900,9 @@ namespace Enf.OcsFFT.App.Services
         }
     }
 
-    /// <summary>The scope's live-stream hub. The scope window is the ONLY
-    /// feeder; the analyzer windows hold Taps and read the rings.</summary>
+    /// <summary>The scope's live-stream hub. Scope remains the sole device
+    /// owner/feeder; analyzers use ring Taps, while planar consumers get only
+    /// independent read-only copied-block cursors.</summary>
     public static class ScopeTapHub
     {
         private static readonly ScopeTapChannel[] _channels = BuildChannels();
@@ -1492,6 +1493,8 @@ namespace Enf.OcsFFT.App.Services
         private static ScopeTapRunHeader _header =
             new ScopeTapRunHeader(0, 0, 0.0, "", false, 0,
                 Enf.OcsFFT.Core.Signals.AcquisitionProvenance.Default);
+        private static readonly object _planarReadOnlyGate = new object();
+        private static PlanarLiveReadOnlyTap _planarLiveReadOnlyTap;
 
         // R280 (the hardware-FFT parity) + R152 (the app owns the
         // connection): the LIVE board of the app session — BoardSession
@@ -1524,6 +1527,47 @@ namespace Enf.OcsFFT.App.Services
         public static ScopeTapRunHeader Current
         {
             get { return Volatile.Read(ref _header); }
+        }
+
+        /// <summary>
+        /// Current live planar read capability, if the active Scope run owns a
+        /// PlanarLiveSession. Consumers receive copied synchronized blocks only;
+        /// this property never exposes the session, store, or device.
+        /// </summary>
+        public static PlanarLiveReadOnlyTap LivePlanarReadOnlyTap
+        {
+            get
+            {
+                ScopeTapRunHeader header = Current;
+                PlanarLiveReadOnlyTap tap = Volatile.Read(ref _planarLiveReadOnlyTap);
+                return header != null && header.Running && tap != null && tap.IsActive
+                    && tap.RunId == header.RunId ? tap : null;
+            }
+        }
+
+        /// <summary>Publish the Scope-owned session as a read-only planar capability for its active run.</summary>
+        internal static bool AttachPlanarLiveReadOnlyTap(PlanarLiveSession session, ScopeTapRunHeader owner)
+        {
+            if (session == null || owner == null || owner.RunId <= 0) return false;
+            PlanarLiveReadOnlyTap created;
+            try { created = session.CreateReadOnlyTap(owner.RunId); }
+            catch (ObjectDisposedException) { return false; }
+
+            PlanarLiveReadOnlyTap previous;
+            lock (_planarReadOnlyGate)
+            {
+                ScopeTapRunHeader now = Current;
+                if (now == null || !now.Running || now.RunId != owner.RunId
+                    || !object.ReferenceEquals(now.Producer, owner.Producer))
+                {
+                    created.Retire();
+                    return false;
+                }
+                previous = _planarLiveReadOnlyTap;
+                Volatile.Write(ref _planarLiveReadOnlyTap, created);
+            }
+            if (previous != null) previous.Retire();
+            return true;
         }
 
         private static long _runId;
@@ -1595,10 +1639,16 @@ namespace Enf.OcsFFT.App.Services
                 // crossing the clear even when the header has not yet swapped.
                 long id = Interlocked.Increment(ref _runId);
                 ScopeTapProducer next = guarded ? new ScopeTapProducer() : null;
-                for (int ch = 0; ch < _channels.Length; ch++) _channels[ch].Clear(id);
-                Volatile.Write(ref _header,
-                    new ScopeTapRunHeader(id, channels, sampleRateHz, mode, true, resolutionBits,
-                        (provenance ?? AcquisitionProvenance.Default).WithRunId(id), null, next, units));
+                lock (_planarReadOnlyGate)
+                {
+                    PlanarLiveReadOnlyTap previous = _planarLiveReadOnlyTap;
+                    Volatile.Write(ref _planarLiveReadOnlyTap, null);
+                    if (previous != null) previous.Retire();
+                    for (int ch = 0; ch < _channels.Length; ch++) _channels[ch].Clear(id);
+                    Volatile.Write(ref _header,
+                        new ScopeTapRunHeader(id, channels, sampleRateHz, mode, true, resolutionBits,
+                            (provenance ?? AcquisitionProvenance.Default).WithRunId(id), null, next, units));
+                }
                 producer = next;
             }
         }
@@ -1800,13 +1850,23 @@ namespace Enf.OcsFFT.App.Services
             // rate/provenance announce must not lose the Running=false the
             // stop just wrote (FFT/STFT kept spinning on a stopped scope).
             ScopeTapRunHeader now, updated;
-            do
+            while (true)
             {
-                now = Volatile.Read(ref _header);
-                if (!CanMutate(now, producer, guarded)) return false;
-                updated = new ScopeTapRunHeader(now.RunId, now.Channels, now.SampleRateHz,
-                    now.Mode, false, now.ResolutionBits, now.Provenance, now.MsoFeedEpoch, now.Producer, now.Units);
-            } while (Interlocked.CompareExchange(ref _header, updated, now) != now);
+                lock (_planarReadOnlyGate)
+                {
+                    now = Volatile.Read(ref _header);
+                    if (!CanMutate(now, producer, guarded)) return false;
+                    PlanarLiveReadOnlyTap planar = _planarLiveReadOnlyTap;
+                    if (planar != null && planar.RunId == now.RunId)
+                    {
+                        Volatile.Write(ref _planarLiveReadOnlyTap, null);
+                        planar.Retire();
+                    }
+                    updated = new ScopeTapRunHeader(now.RunId, now.Channels, now.SampleRateHz,
+                        now.Mode, false, now.ResolutionBits, now.Provenance, now.MsoFeedEpoch, now.Producer, now.Units);
+                    if (Interlocked.CompareExchange(ref _header, updated, now) == now) break;
+                }
+            }
             // Snapshot without waiting for channel locks. Logging can block
             // on I/O or the shared logger gate, so it also runs off the UI.
             // Missing/late diagnostics are explicitly counted, not fabricated.

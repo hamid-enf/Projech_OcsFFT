@@ -21,8 +21,8 @@ extract = load(ROOT / "tools/CaptureGapProbe/check_scope_stub.py", "load_contrac
 
 def read_sources():
     files = {
-        "ui": "OcsFFT_Solution/src/OcsFFT.App/Views/PowerAnalyzerWindow.xaml.cs",
-        "xaml": "OcsFFT_Solution/src/OcsFFT.App/Views/PowerAnalyzerWindow.xaml",
+        "ui": "OcsFFT_Solution/src/OcsFFT.App/Views/AcPowerAnalyzerView.xaml.cs",
+        "xaml": "OcsFFT_Solution/src/OcsFFT.App/Views/AcPowerAnalyzerView.xaml",
         "capture": "OcsFFT_Solution/src/OcsFFT.Core/Capture/CaptureFile.cs",
         "fixture": "tools/PowerCaptureProbe/WindowChecks.generated.cs",
         "fixturegen": "tools/PowerCaptureProbe/check_window_fixture.py",
@@ -60,7 +60,8 @@ def check(source):
         pre, sep, remaining = body.partition("await Task.Run(delegate")
         worker, ending, continuation = remaining.partition("}, token);")
         need(bool(sep and ending) and ordered(pre, "if (_switchingClosed) return;", "RetireLoadJob();", "ClearResult();",
-                     "job = new CancellationTokenSource();", "_loadJob = job;", "dialog.ShowDialog(this)",
+                     "job = new CancellationTokenSource();", "_loadJob = job;", "Window owner = Window.GetWindow(this);",
+                     "bool? accepted = owner == null ? dialog.ShowDialog() : dialog.ShowDialog(owner);",
                      "if (_switchingClosed || !object.ReferenceEquals(_loadJob, job)) return;", "if (accepted != true)",
                      "string path = dialog.FileName;", "CancellationToken token = job.Token;"),
              "dialog must run on UI after retirement with identity checked even during modal reentrancy")

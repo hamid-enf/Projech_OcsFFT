@@ -34,7 +34,7 @@ def generated_source():
     spec = importlib.util.spec_from_file_location("power_window_extractor", str(helper))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    window = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/PowerAnalyzerWindow.xaml.cs").read_text(encoding="utf-8-sig")
+    window = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/AcPowerAnalyzerView.xaml.cs").read_text(encoding="utf-8-sig")
     methods = "\n".join(mod.extract_method(window, signature) for signature in SIGNATURES)
     # Test-only controlled worker seams live ONLY in this extracted fixture.
     # The production semaphore still surrounds each injected callback.

@@ -18,6 +18,7 @@ namespace Microsoft.Win32
         public static string NextPath;
         public static bool? NextResult = true;
         public static Action DuringShow;
+        public bool? ShowDialog() { return ShowDialog(null); }
         public bool? ShowDialog(object owner)
         {
             FakeUiThread.Check();
@@ -36,6 +37,10 @@ internal delegate void TextChangedEventHandler(object sender, TextChangedEventAr
 internal delegate void SelectionChangedEventHandler(object sender, SelectionChangedEventArgs e);
 internal delegate void RoutedEventHandler(object sender, RoutedEventArgs e);
 internal sealed class SolidColorBrush { }
+internal sealed class Window
+{
+    public static Window GetWindow(object source) { FakeUiThread.Check(); return new Window(); }
+}
 internal static class FakeUiThread
 {
     public static int Owner;

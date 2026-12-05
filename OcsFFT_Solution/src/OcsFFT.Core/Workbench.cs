@@ -59,6 +59,9 @@ namespace Enf.OcsFFT.Core
         public const string FraBode = "fra-bode";
         public const string LogicAnalyzer = "logic-analyzer";
         public const string TestSequences = "test-sequences";
+        /// <summary>The single power and motion laboratory Instrument.</summary>
+        public const string Aetherion = "aetherion";
+        /// <summary>Retired sub-instrument IDs; kept as aliases for saved workspaces and automation.</summary>
         public const string PowerProfiler = "power-profiler";
         public const string AcPower = "ac-power";
         public const string PolyPhase = "poly-phase";
@@ -136,10 +139,7 @@ namespace Enf.OcsFFT.Core
             new Instrument(Scalogram, "Morlet Scalogram"),
             new Instrument(LogicAnalyzer, "Logic Analyzer"),
             new Instrument(TestSequences, "Test Sequences"),
-            new Instrument(PowerProfiler, "Power Profiler"),
-            new Instrument(AcPower, "AC Power Analyzer"),
-            new Instrument(PolyPhase, "3-Phase & Efficiency"),
-            new Instrument(Motor, "Motor Analyzer"),
+            new Instrument(Aetherion, "Aetherion — Power & Motion Lab"),
             new Instrument(Can, "CAN Analyzer"),
             new Instrument(LabPlayer, "Lab Player"),
             new Instrument(RoboticsLab, "Robotics Lab (2D/3D/AR)"),
@@ -157,13 +157,15 @@ namespace Enf.OcsFFT.Core
             return found == null ? null : found.Label;
         }
 
-        /// <summary>R175: Redirects retired legacy IDs (PatternOut, FilterDesigner) to
-        /// the live instrument that now owns their hardware surface.</summary>
+        /// <summary>Redirects retired instrument IDs to the active instrument that
+        /// owns their surface. Power sub-lab IDs remain valid aliases for saved
+        /// workspaces, launcher commands and automation payloads.</summary>
         public static string ResolveActiveId(string id)
         {
             if (id == PatternOut) return DigitalScope;
             if (id == FilterDesigner) return DspLab;
             if (id == AudioAnalyzer) return DspLab;
+            if (id == PowerProfiler || id == AcPower || id == PolyPhase || id == Motor) return Aetherion;
             return id;
         }
 
@@ -189,14 +191,11 @@ namespace Enf.OcsFFT.Core
                 case Spectrogram:
                 case TestSequences:
                 case MeasurementSuite:
+                case Aetherion:
                     return WorkbenchInstrumentTier.LiveTapOrSerial;
 
                 case EyeJitter:
                 case Scalogram:
-                case PowerProfiler:
-                case AcPower:
-                case PolyPhase:
-                case Motor:
                 case Can:
                 case LabPlayer:
                 case PartsVault:
@@ -260,6 +259,7 @@ namespace Enf.OcsFFT.Core
 
         private static Instrument Find(string id)
         {
+            id = ResolveActiveId(id);
             foreach (Instrument instrument in All)
             {
                 if (instrument.Id == id) return instrument;

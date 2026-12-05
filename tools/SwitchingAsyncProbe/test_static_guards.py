@@ -40,7 +40,7 @@ def main():
         ("periodic checkpoint", "core", "((i - window.FirstIndex) & 4095) == 0", "false", loop, False),
         ("entry and final checkpoints", "core", "cancellationToken.ThrowIfCancellationRequested()", "SkipCancel()", loop, True),
         ("per-window semaphore", "ui", "private readonly SemaphoreSlim _powerWorkGate = new SemaphoreSlim(1, 1)", "private readonly SemaphoreSlim _powerWorkGate = new SemaphoreSlim(2, 2)", None, False),
-        ("close event wiring", "ui", "Closed += OnPowerAnalyzerClosed;", "Closed += Other;", None, False),
+        ("close event wiring", "ui", "_hostWindow.Closed += OnPowerAnalyzerHostClosed;", "_hostWindow.Closed += Other;", None, False),
         ("handler actually awaits", "ui", "await AnalyzeSwitchingAsync();", "AnalyzeSwitchingAsync();", "private async void OnSwitchingAnalyze(", False),
         ("closed before touching controls", "ui", "if (_switchingClosed) return;", "if (false) return;", analyze, False),
         ("capture references snapshot", "ui", "CaptureData voltage = _voltageCapture, current = _currentCapture;", "CaptureData voltage = null, current = null;", analyze, False),

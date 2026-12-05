@@ -1,5 +1,5 @@
 // =====================================================================
-// ENF OcsFFT - App / Views / PolyPhaseAnalyzerWindow.xaml.cs
+// ENF OcsFFT - App / Views / PolyPhaseAnalyzerView.xaml.cs
 // ---------------------------------------------------------------------------
 // R136 (E4.1, the Power pack's last UI): the THREE-PHASE workbench -
 // six explicit .enfcap channel slots (never a guessed assignment), the
@@ -21,7 +21,7 @@ using Enf.OcsFFT.Core.Power;
 
 namespace Enf.OcsFFT.App.Views
 {
-    public partial class PolyPhaseAnalyzerWindow : Window
+    public partial class PolyPhaseAnalyzerView : UserControl
     {
         private const int MaxOrder = 10;
 
@@ -33,7 +33,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly Dictionary<string, TextBlock> _stats =
             new Dictionary<string, TextBlock>();
 
-        public PolyPhaseAnalyzerWindow()
+        public PolyPhaseAnalyzerView()
         {
             InitializeComponent();
             _stats["Va"] = VaStat; _stats["Vb"] = VbStat; _stats["Vc"] = VcStat;
@@ -56,7 +56,9 @@ namespace Enf.OcsFFT.App.Views
                 Title = "Load channel " + slot,
                 Filter = "ENF capture (*.enfcap)|*.enfcap|All files (*.*)|*.*"
             };
-            if (dialog.ShowDialog(this) != true)
+            Window owner = Window.GetWindow(this);
+            bool? accepted = owner == null ? dialog.ShowDialog() : dialog.ShowDialog(owner);
+            if (accepted != true)
             {
                 SetStatus("Load canceled - prior inputs remain; results were cleared.", WarnBrush);
                 return;

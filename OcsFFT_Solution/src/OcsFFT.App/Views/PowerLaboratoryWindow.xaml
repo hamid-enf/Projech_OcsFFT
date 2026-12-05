@@ -1,0 +1,52 @@
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.PowerLaboratoryWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Aetherion — Power &amp; Motion Laboratory"
+        Width="1420" Height="920" MinWidth="980" MinHeight="660"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="True"
+        Style="{DynamicResource WindowStyle}">
+    <DockPanel Margin="10">
+        <Border DockPanel.Dock="Top" Margin="0,0,0,8" Padding="12,9"
+                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1"
+                Background="{DynamicResource Brush.Surface}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="230" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="AETHERION" FontSize="18" FontWeight="Bold"
+                               Foreground="{DynamicResource Brush.Accent}" />
+                    <TextBlock Text="POWER &amp; MOTION LABORATORY" FontSize="10.5"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Padding="9,5" CornerRadius="3" BorderThickness="1"
+                            BorderBrush="{DynamicResource Brush.Border}" Margin="0,0,10,0">
+                        <TextBlock x:Name="SourceStateText" FontWeight="SemiBold" Text="SCOPE · CHECKING" />
+                    </Border>
+                    <TextBlock x:Name="RunMetadataText" VerticalAlignment="Center"
+                               Foreground="{DynamicResource Brush.TextDim}"
+                               Text="Waiting for a Scope run…" />
+                </StackPanel>
+                <Button Grid.Column="2" Content="Open Oscilloscope…" Padding="12,6"
+                        VerticalAlignment="Center" Click="OnOpenScope" />
+            </Grid>
+        </Border>
+
+        <Border DockPanel.Dock="Top" Margin="0,0,0,8" Padding="8,6"
+                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
+            <TextBlock x:Name="QualityGateText" TextWrapping="Wrap"
+                       Foreground="{DynamicResource Brush.TextDim}"
+                       Text="Live source status is read from the active Scope run. Live power processing is not yet connected; existing validated file-analysis workflows remain available in each module." />
+        </Border>
+
+        <TabControl x:Name="ModuleTabs">
+            <TabItem Header="01 · Power Profile" Tag="Profile" />
+            <TabItem Header="02 · AC Analyzer" Tag="Ac" />
+            <TabItem Header="03 · 3-Phase &amp; Efficiency" Tag="Polyphase" />
+            <TabItem Header="04 · Motor &amp; Motion" Tag="Motor" />
+        </TabControl>
+    </DockPanel>
+</Window>

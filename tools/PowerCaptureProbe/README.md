@@ -8,7 +8,7 @@ dotnet run --project tools/PowerCaptureProbe -c Debug
 ```
 
 Expected: `POWER-P1..P5 PASS`. The program runs the actual Core power area,
-158 Core/guard checks and 37 checks of extracted PowerAnalyzerWindow methods
+158 Core/guard checks and 37 checks of extracted AcPowerAnalyzerView methods
 with synthetic files, controls, dialogs and phasor. It uses a private temporary
 directory and tries to remove it. It does **not** run WPF, prove clock alignment,
 calibrate shunts, test a board, or run the full self-test. It accepts a manually

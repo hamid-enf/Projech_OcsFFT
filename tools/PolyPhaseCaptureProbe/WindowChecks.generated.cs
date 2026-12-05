@@ -15,8 +15,13 @@ namespace Microsoft.Win32
         public string Title, Filter, FileName;
         public static string NextPath;
         public static bool? NextResult = true;
+        public bool? ShowDialog() { return ShowDialog(null); }
         public bool? ShowDialog(object owner) { FileName = NextPath; return NextResult; }
     }
+}
+internal sealed class Window
+{
+    public static Window GetWindow(object source) { return new Window(); }
 }
 internal class RoutedEventArgs { }
 internal sealed class SelectionChangedEventArgs : RoutedEventArgs { }
@@ -96,7 +101,9 @@ private void OnLoadChannel(object sender, RoutedEventArgs e)
                 Title = "Load channel " + slot,
                 Filter = "ENF capture (*.enfcap)|*.enfcap|All files (*.*)|*.*"
             };
-            if (dialog.ShowDialog(this) != true)
+            Window owner = Window.GetWindow(this);
+            bool? accepted = owner == null ? dialog.ShowDialog() : dialog.ShowDialog(owner);
+            if (accepted != true)
             {
                 SetStatus("Load canceled - prior inputs remain; results were cleared.", WarnBrush);
                 return;

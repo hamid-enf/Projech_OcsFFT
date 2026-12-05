@@ -1,5 +1,5 @@
 // =====================================================================
-// ENF OcsFFT - App / Views / MotorAnalyzerWindow.xaml.cs
+// ENF OcsFFT - App / Views / MotorAnalyzerView.xaml.cs
 // ---------------------------------------------------------------------------
 // R138 (E4.2, the Motor pack UI): the tach + order workbench - RPM from
 // the tach channel (hysteresis edges -> revolutions), the order
@@ -20,7 +20,7 @@ using Enf.OcsFFT.Core.Motor;
 
 namespace Enf.OcsFFT.App.Views
 {
-    public partial class MotorAnalyzerWindow : Window
+    public partial class MotorAnalyzerView : UserControl
     {
         private double[] _tach;
         private double _tachFs;
@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.App.Views
         private double _vibFs;
         private OrderWaterfallResult _waterfall;
 
-        public MotorAnalyzerWindow()
+        public MotorAnalyzerView()
         {
             InitializeComponent();
         }
@@ -68,7 +68,9 @@ namespace Enf.OcsFFT.App.Views
                 Title = title,
                 Filter = "ENF capture (*.enfcap)|*.enfcap|All files (*.*)|*.*"
             };
-            if (dialog.ShowDialog(this) != true) return null;
+            Window owner = Window.GetWindow(this);
+            bool? accepted = owner == null ? dialog.ShowDialog() : dialog.ShowDialog(owner);
+            if (accepted != true) return null;
             try
             {
                 CaptureData capture = CaptureFile.Load(dialog.FileName);

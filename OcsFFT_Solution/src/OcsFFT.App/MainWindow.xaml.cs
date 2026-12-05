@@ -87,7 +87,8 @@ namespace Enf.OcsFFT.App
                 if (payload == null || payload.Primary == null || payload.Primary.Length == 0) return;
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
-                    string target = payload.TargetInstrumentId ?? WorkbenchInstruments.ArbEditor;
+                    string target = WorkbenchInstruments.ResolveActiveId(
+                        payload.TargetInstrumentId ?? WorkbenchInstruments.ArbEditor);
                     ShowInstrument(target);
                     Window win;
                     if (!_instrumentWindows.TryGetValue(target, out win) || win == null) return;
@@ -1342,14 +1343,12 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.TestSequenceWindow();
                 case WorkbenchInstruments.Dashboard:
                     return new Enf.OcsFFT.App.Views.DashboardWindow();
-                case WorkbenchInstruments.PowerProfiler:
-                    return new Enf.OcsFFT.App.Views.PowerProfilerWindow();
-                case WorkbenchInstruments.AcPower:
-                    return new Enf.OcsFFT.App.Views.PowerAnalyzerWindow();
-                case WorkbenchInstruments.PolyPhase:
-                    return new Enf.OcsFFT.App.Views.PolyPhaseAnalyzerWindow();
-                case WorkbenchInstruments.Motor:
-                    return new Enf.OcsFFT.App.Views.MotorAnalyzerWindow();
+                case WorkbenchInstruments.Aetherion:
+                {
+                    var lab = new Enf.OcsFFT.App.Views.PowerLaboratoryWindow();
+                    lab.OpenScopeRequested += delegate { ShowInstrument(WorkbenchInstruments.Oscilloscope); };
+                    return lab;
+                }
                 case WorkbenchInstruments.Can:
                     return new Enf.OcsFFT.App.Views.CanAnalyzerWindow();
                 case WorkbenchInstruments.LabPlayer:
@@ -1654,31 +1653,11 @@ namespace Enf.OcsFFT.App
             ShowInstrument(WorkbenchInstruments.Can);
         }
 
-        private void OnMotor(object sender, RoutedEventArgs e)
+        private void OnAetherion(object sender, RoutedEventArgs e)
         {
-            // R138 (E4.2): the tach + order workbench - RPM, orders, probe.
-            ShowInstrument(WorkbenchInstruments.Motor);
-        }
-
-        private void OnPolyPhase(object sender, RoutedEventArgs e)
-        {
-            // R136 (E4.1): the three-phase workbench - sequence, unbalance,
-            // Clarke-Park, per-phase table + the efficiency methods.
-            ShowInstrument(WorkbenchInstruments.PolyPhase);
-        }
-
-        private void OnAcPower(object sender, RoutedEventArgs e)
-        {
-            // R131 (E4.1): the single-phase AC power analyzer — P/Q/S/PF,
-            // phasor, harmonics + the standard limit gates.
-            ShowInstrument(WorkbenchInstruments.AcPower);
-        }
-
-        private void OnPowerProfiler(object sender, RoutedEventArgs e)
-        {
-            // R128 (E3.6 UI): the IoT power-profiler workbench — states,
-            // battery life, firmware A/B power regression.
-            ShowInstrument(WorkbenchInstruments.PowerProfiler);
+            // One Instrument owns the four power/motion workspaces. The old
+            // IDs remain routed through WorkbenchInstruments.ResolveActiveId.
+            ShowInstrument(WorkbenchInstruments.Aetherion);
         }
 
         private void OnOscilloscope(object sender, RoutedEventArgs e)

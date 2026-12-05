@@ -7009,6 +7009,10 @@ namespace Enf.OcsFFT.App.Views
             }
             ScopeTapHub.RunStarted(_sources.Length, tapRate, "rolling", ArmRunResolutionBits(),
                 BuildTapProvenance(tapRate, _acquireMode, _decimFactor), out _tapProducer, ActiveChannelUnits());   // provenance and producer lease start together
+            // Scope remains the session/device owner. Aetherion receives only
+            // a copied-block reader capability, never the PlanarLiveSession.
+            if (_runPlanarLive && _runPlanarShadow != null)
+                ScopeTapHub.AttachPlanarLiveReadOnlyTap(_runPlanarShadow, ScopeTapHub.Current);
             ScopeTapHub.UpdatePlanarProcessing(_acquireMode, _decimFactor, _avgCount);
             ResetDirectPlanarScopeLogger(-1L);
             _planarPersistCursorsG = null;
@@ -7804,6 +7808,10 @@ namespace Enf.OcsFFT.App.Views
             ScopeTapHub.ClearPlanarStftTap();
             ScopeTapHub.RunStarted(_sources.Length, _activeSampleRate, "triggered", ArmRunResolutionBits(),
                 BuildTapProvenance(_activeSampleRate, AcquireMode.Sample, _decimFactor), out _tapProducer, ActiveChannelUnits());   // below the board floor the finished window is a D-code mean
+            // The read-only planar tap shares this Scope-owned run; it does not
+            // create a second board session or alter Scope source cursors.
+            if (_runPlanarLive && _runPlanarShadow != null)
+                ScopeTapHub.AttachPlanarLiveReadOnlyTap(_runPlanarShadow, ScopeTapHub.Current);
             // R152: BoardSession publishes the tap hub's live-board
             // handle (the app session) — the parity panel follows the
             // not this regime.

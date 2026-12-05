@@ -1,4 +1,4 @@
-// Production PowerProfilerWindow methods extracted into synthetic controls.
+// Production PowerProfilerView methods extracted into synthetic controls.
 // This fixture does not exercise WPF, SciChart, Windows, hardware or calibration.
 using System;
 using System.Collections.Generic;
@@ -24,6 +24,7 @@ namespace Microsoft.Win32
         public static string NextPath;
         public static bool? NextResult = true;
         public static Action DuringShow;
+        public bool? ShowDialog() { return ShowDialog(null); }
         public bool? ShowDialog(object owner)
         {
             ProfilerFakeUi.Check();
@@ -32,6 +33,10 @@ namespace Microsoft.Win32
             FileName = path; return result;
         }
     }
+}
+internal sealed class Window
+{
+    public static Window GetWindow(object source) { ProfilerFakeUi.Check(); return new Window(); }
 }
 internal static class ProfilerFakeUi
 {

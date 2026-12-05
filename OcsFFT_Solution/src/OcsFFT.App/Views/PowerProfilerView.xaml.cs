@@ -1,5 +1,5 @@
 // =====================================================================
-// ENF OcsFFT — App / Views / PowerProfilerWindow.xaml.cs
+// ENF OcsFFT — App / Views / PowerProfilerView.xaml.cs
 // ---------------------------------------------------------------------------
 // R128 (E3.6 UI): the IoT power-profiler workbench — the R127 core made
 // reachable: Load a current capture (shunt conversion at Analyze),
@@ -23,7 +23,7 @@ using Enf.OcsFFT.Charting.Views;
 
 namespace Enf.OcsFFT.App.Views
 {
-    public partial class PowerProfilerWindow : Window
+    public partial class PowerProfilerView : UserControl
     {
         private const int ChartPointBudget = 20000;
         private const int MaxSegmentMarkers = 400;   // catch #27: annotations never overload
@@ -36,12 +36,13 @@ namespace Enf.OcsFFT.App.Views
         private string _baselineName;
         private bool _viewReady;
         private bool _profilerClosed;
+        private Window _hostWindow;
         private CancellationTokenSource _loadJob;
         private CancellationTokenSource _analysisJob;
         // One worker per window, not a global memory or latency guarantee.
         private readonly SemaphoreSlim _profilerWorkGate = new SemaphoreSlim(1, 1);
 
-        public PowerProfilerWindow()
+        public PowerProfilerView()
         {
             InitializeComponent();
 
@@ -51,7 +52,24 @@ namespace Enf.OcsFFT.App.Views
             TraceChart.AutoStickyZoom = true;
             TraceZoomBar.Target = TraceChart;
             _viewReady = true;
-            Closed += OnProfilerClosed;
+            Loaded += OnProfilerLoaded;
+        }
+
+        private void OnProfilerLoaded(object sender, RoutedEventArgs e)
+        {
+            Window host = Window.GetWindow(this);
+            if (object.ReferenceEquals(host, _hostWindow)) return;
+            if (_hostWindow != null) _hostWindow.Closed -= OnProfilerHostClosed;
+            _hostWindow = host;
+            if (_hostWindow != null) _hostWindow.Closed += OnProfilerHostClosed;
+        }
+
+        private void OnProfilerHostClosed(object sender, EventArgs e)
+        {
+            Window host = _hostWindow;
+            _hostWindow = null;
+            if (host != null) host.Closed -= OnProfilerHostClosed;
+            OnProfilerClosed(sender, e);
         }
 
         // ---- toolbar -----------------------------------------------------
@@ -78,7 +96,8 @@ namespace Enf.OcsFFT.App.Views
                     Title = "Load a current capture",
                     Filter = "ENF capture (*.enfcap)|*.enfcap|All files (*.*)|*.*"
                 };
-                bool? accepted = dialog.ShowDialog(this);
+                Window owner = Window.GetWindow(this);
+                bool? accepted = owner == null ? dialog.ShowDialog() : dialog.ShowDialog(owner);
                 if (_profilerClosed || !object.ReferenceEquals(_loadJob, job)) return;
                 if (accepted != true)
                 {

@@ -118,10 +118,7 @@
                 <MenuItem Header="_Script Lab — C# automation…" Click="OnScriptLab" />
                 <MenuItem Header="Serial _Dashboard — name=value frames…" Click="OnDashboard" />
                 <MenuItem Header="Test _Sequences — YAML ATE · HTML report…" Click="OnTestSequences" />
-                <MenuItem Header="IoT _Power Profiler — states · battery · A/B…" Click="OnPowerProfiler" />
-                <MenuItem Header="AC _Power Analyzer — P/Q/S/PF · harmonics · limits…" Click="OnAcPower" />
-                <MenuItem Header="3-_Phase &amp; Efficiency — sequence · unbalance · dq · eta…" Click="OnPolyPhase" />
-                <MenuItem Header="Motor _Analyzer — RPM · orders · probe…" Click="OnMotor" />
+                <MenuItem Header="_Aetherion — Power &amp; Motion Laboratory · Scope · profile · AC · 3-phase · motor…" Click="OnAetherion" />
                 <MenuItem Header="CAN _Analyzer — DBC · decode · log…" Click="OnCan" />
                 <MenuItem Header="Lab _Player — course mode · graded labs…" Click="OnLabPlayer" />
                 <Separator />

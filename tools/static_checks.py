@@ -7461,23 +7461,29 @@ def check_gpt_f07_stft_grid():
 
 
 
-def _chart_local_rate_guard_problems(chart):
-    """Check each known chart handoff, not a brittle file-wide occurrence count."""
+def _chart_local_rate_guard_problems(chart, component="SimpleLineChart", signatures=None):
+    """Check selected chart entry points, not a brittle file-wide count.
+
+    The optional defaults preserve the retired SimpleLineChart audit. Current
+    callers pass the NativeFftChart/NativeScopeChart signatures explicitly.
+    """
     import importlib.util
     path = os.path.join(ROOT, "tools", "CaptureGapProbe", "check_scope_stub.py")
     spec = importlib.util.spec_from_file_location("f10_chart_method_extract", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    signatures = (
-        ("SetLineData", "public void SetLineData(int line, double[] samples, double sampleRateHz, double t0Seconds, int maxPoints)"),
-        ("SetPreparedStaticData", "public void SetPreparedStaticData("),
-        ("FeedStreamMirror", "public void FeedStreamMirror(int line, double[] samples, double sampleRateHz,\n            double tSkewSeconds, long wireStartIndex)"),
-        ("AppendStream", "public void AppendStream(int line, double[] samples, double sampleRateHz, double tSkewSeconds)"),
-    )
+    if signatures is None:
+        signatures = (
+            ("SetLineData", "public void SetLineData(int line, double[] samples, double sampleRateHz, double t0Seconds, int maxPoints)"),
+            ("SetPreparedStaticData", "public void SetPreparedStaticData("),
+            ("FeedStreamMirror", "public void FeedStreamMirror(int line, double[] samples, double sampleRateHz,\n            double tSkewSeconds, long wireStartIndex)"),
+            ("AppendStream", "public void AppendStream(int line, double[] samples, double sampleRateHz, double tSkewSeconds)"),
+        )
     guard = re.compile(
         r"if\s*\(\s*double\.IsNaN\(sampleRateHz\)\s*\|\|\s*"
         r"double\.IsInfinity\(sampleRateHz\)\s*\|\|\s*sampleRateHz\s*<=\s*0\.0\s*\)"
-        r"\s*(?:\{\s*)?throw\s+new\s+ArgumentOutOfRangeException\s*\(\s*\)\s*;"
+        r"\s*(?:\{\s*)?throw\s+new\s+ArgumentOutOfRangeException\s*\(\s*"
+        r"(?:\"sampleRateHz\"\s*)?\)\s*;"
     )
     problems = []
     for name, signature in signatures:
@@ -7485,9 +7491,9 @@ def _chart_local_rate_guard_problems(chart):
             body = module.extract_method(chart, signature)
             code = _scan_code(body)
             if not guard.search(code):
-                problems.append("SimpleLineChart.%s must reject nonfinite/nonpositive sampleRateHz locally (GPT-F10)" % name)
+                problems.append("%s.%s must reject nonfinite/nonpositive sampleRateHz locally (GPT-F10)" % (component, name))
         except (ValueError, IndexError) as ex:
-            problems.append("SimpleLineChart.%s handoff missing or malformed (GPT-F10): %s" % (name, ex))
+            problems.append("%s.%s handoff missing or malformed (GPT-F10): %s" % (component, name, ex))
     return problems
 
 
@@ -17954,7 +17960,7 @@ def check_r93_scpi_honest_boundary_round():
                 'private static string LimitText(string s)',
                 'upper.StartsWith("HOST:", StringComparison.Ordinal)',
                 'if (LooksLikeHttp(line))',
-                'if (_clients.Count >= MaxClients)',
+                'if (stopSignal.WaitOne(0) || _clients.Count >= MaxClients)',
                 'Log.Info("SCPI: " + LimitText(line)'):
         if tok not in srv:
             problems.append('the server lost: %r' % tok)
@@ -21473,8 +21479,8 @@ def check_ac_power_file_assumptions_and_coverage():
         analysis = text(src, "OcsFFT.Core", "Power", "PowerAnalysis.cs")
         compliance = text(src, "OcsFFT.Core", "Power", "PowerCompliance.cs")
         profiler = text(src, "OcsFFT.Core", "Power", "PowerProfiler.cs")
-        window = text(src, "OcsFFT.App", "Views", "PowerAnalyzerWindow.xaml.cs")
-        xaml_path = os.path.join(src, "OcsFFT.App", "Views", "PowerAnalyzerWindow.xaml")
+        window = text(src, "OcsFFT.App", "Views", "AcPowerAnalyzerView.xaml.cs")
+        xaml_path = os.path.join(src, "OcsFFT.App", "Views", "AcPowerAnalyzerView.xaml")
         runner = text(ROOT, "tools", "PowerCaptureProbe", "Program.cs")
         def ordered(body, *tokens):
             positions = [body.find(token) for token in tokens]
@@ -21523,7 +21529,11 @@ def check_ac_power_file_assumptions_and_coverage():
                 problems.append("load event must await its matching capture operation: " + method)
         load_capture = extract(window, "private async Task LoadCaptureAsync(")
         before_worker, separator, after_worker = load_capture.partition("await Task.Run(delegate")
-        if not separator or not ordered(before_worker, "RetireLoadJob();", "ClearResult();", "dialog.ShowDialog(this)") or not ordered(
+        if not separator or not ordered(before_worker, "RetireLoadJob();", "ClearResult();",
+                "Window owner = Window.GetWindow(this);",
+                "bool? accepted = owner == null ? dialog.ShowDialog() : dialog.ShowDialog(owner);",
+                "if (_switchingClosed || !object.ReferenceEquals(_loadJob, job)) return;",
+                "if (accepted != true)") or not ordered(
                 after_worker, "ReadPowerCapture(path, token)",
                 "if (_switchingClosed || !object.ReferenceEquals(_loadJob, job)) return;",
                 "ClearResult();", "AssumeAlignedCheck.IsChecked = false;", "_voltageCapture = capture;", "_currentCapture = capture;"):
@@ -21600,8 +21610,8 @@ def check_polyphase_file_safety_and_coverage():
         guard = text(src, "OcsFFT.Core", "Power", "PowerCaptureGuard.cs")
         efficiency = text(src, "OcsFFT.Core", "Power", "EfficiencyAnalysis.cs")
         poly = text(src, "OcsFFT.Core", "Power", "PolyPhaseAnalysis.cs")
-        ui = text(src, "OcsFFT.App", "Views", "PolyPhaseAnalyzerWindow.xaml.cs")
-        xaml_path = os.path.join(src, "OcsFFT.App", "Views", "PolyPhaseAnalyzerWindow.xaml")
+        ui = text(src, "OcsFFT.App", "Views", "PolyPhaseAnalyzerView.xaml.cs")
+        xaml_path = os.path.join(src, "OcsFFT.App", "Views", "PolyPhaseAnalyzerView.xaml")
         runner = text(ROOT, "tools", "PolyPhaseCaptureProbe", "Program.cs")
         legacy_aligned = extract(guard, "public static void ValidateAlignedSet(bool alignmentAssumed, params CaptureData[] captures)")
         aligned = extract(guard, "public static void ValidateAlignedSet(bool alignmentAssumed, CancellationToken cancellationToken,")
@@ -21627,7 +21637,9 @@ def check_polyphase_file_safety_and_coverage():
                       "2.0 * Math.PI * (f0 / sampleRateHz)", "!IsFinite(metrics.IdRms)", "!IsFinite(metrics.IqRms)"):
             if token not in analyze: problems.append("three-phase references and results need guard: " + token)
         load_channel = extract(ui, "private void OnLoadChannel(")
-        if not ordered(load_channel, "ClearOutputs();", "dialog.ShowDialog(this)", "CaptureFile.Load(dialog.FileName)",
+        if not ordered(load_channel, "ClearOutputs();", "Window owner = Window.GetWindow(this);",
+                       "bool? accepted = owner == null ? dialog.ShowDialog() : dialog.ShowDialog(owner);",
+                       "if (accepted != true)", "CaptureFile.Load(dialog.FileName)",
                        "PowerCaptureGuard.ValidateCapture(capture)", "_channels[slot] = capture;", "AssumeAlignedCheck.IsChecked = false;"):
             problems.append("loading must clear output, validate capture, and withdraw acknowledgement on replacement")
         phase = extract(ui, "private void OnAnalyze3Phase(")
@@ -21699,14 +21711,16 @@ def check_profiler_file_safety_and_coverage():
             return min(positions) >= 0 and positions == sorted(positions)
         src = os.path.join(SOLUTION, "src")
         core = text(src, "OcsFFT.Core", "Power", "PowerProfiler.cs")
-        ui = text(src, "OcsFFT.App", "Views", "PowerProfilerWindow.xaml.cs")
+        ui = text(src, "OcsFFT.App", "Views", "PowerProfilerView.xaml.cs")
         runner = text(ROOT, "tools", "PowerProfilerProbe", "Program.cs")
         load_event = extract(ui, "private async void OnLoad(")
         load_file = extract(ui, "private async Task LoadProfileCaptureAsync(")
         read_file = extract(ui, "private static CaptureData ReadProfilerCapture(")
         load_before, separator, load_after = load_file.partition("await Task.Run(delegate")
         if "await LoadProfileCaptureAsync();" not in load_event or not separator or not ordered(load_before,
-                "RetireLoadJob();", "ClearResult();", "dialog.ShowDialog(this)") or not ordered(load_after,
+                "RetireLoadJob();", "ClearResult();", "Window owner = Window.GetWindow(this);",
+                "bool? accepted = owner == null ? dialog.ShowDialog() : dialog.ShowDialog(owner);",
+                "if (_profilerClosed || !object.ReferenceEquals(_loadJob, job)) return;", "if (accepted != true)") or not ordered(load_after,
                 "ReadProfilerCapture(path, token)", "if (_profilerClosed || !object.ReferenceEquals(_loadJob, job)) return;",
                 "ClearResult();", "_capture = capture;") or not ordered(read_file,
                 "CaptureFile.LoadBounded(path, CaptureFile.MaxSamples, token)", "PowerCaptureGuard.ValidateCapture(capture, token)", "return capture;"):
@@ -21800,7 +21814,7 @@ def check_profiler_file_safety_and_coverage():
         render = extract(ui, "private void RenderProfile(")
         if "profile.HasEnergy" not in render or "energy n/m" not in render:
             problems.append("signed/zero computed energy must differ from unavailable energy")
-        path = os.path.join(src, "OcsFFT.App", "Views", "PowerProfilerWindow.xaml")
+        path = os.path.join(src, "OcsFFT.App", "Views", "PowerProfilerView.xaml")
         elements = ET.parse(path).getroot().iter()
         xname = "{http://schemas.microsoft.com/winfx/2006/xaml}Name"
         controls = {e.attrib[xname]: e for e in elements if xname in e.attrib}
@@ -21849,7 +21863,7 @@ def check_switching_window_safety_and_coverage():
             return min(positions) >= 0 and positions == sorted(positions)
         src = os.path.join(SOLUTION, "src")
         core = text(src, "OcsFFT.Core", "Power", "SwitchingPowerAnalysis.cs")
-        ui = text(src, "OcsFFT.App", "Views", "PowerAnalyzerWindow.xaml.cs")
+        ui = text(src, "OcsFFT.App", "Views", "AcPowerAnalyzerView.xaml.cs")
         runner = text(ROOT, "tools", "SwitchingPowerProbe", "Program.cs")
         ctor = extract(core, "public SwitchingSampleWindow(")
         if not ordered(ctor, "firstIndex < 0", "lastIndex <= firstIndex", "throw new ArgumentException"):
@@ -21893,7 +21907,7 @@ def check_switching_window_safety_and_coverage():
             problems.append("switching inputs must invalidate output without touching unfinished controls")
         if "ClearSwitchingResult();" not in extract(ui, "private void ClearResult("):
             problems.append("AC input/load changes must also invalidate switching output")
-        xaml = os.path.join(src, "OcsFFT.App", "Views", "PowerAnalyzerWindow.xaml")
+        xaml = os.path.join(src, "OcsFFT.App", "Views", "AcPowerAnalyzerView.xaml")
         elements = list(ET.parse(xaml).getroot().iter())
         xname = "{http://schemas.microsoft.com/winfx/2006/xaml}Name"
         controls = {e.attrib[xname]: e for e in elements if xname in e.attrib}

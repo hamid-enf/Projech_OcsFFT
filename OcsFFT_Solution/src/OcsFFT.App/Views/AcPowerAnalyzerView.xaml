@@ -1,11 +1,6 @@
-<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.PowerAnalyzerWindow"
+<UserControl x:Class="Enf.OcsFFT.App.Views.AcPowerAnalyzerView"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="AC Power Analyzer — single phase · P/Q/S/PF · harmonics · limits"
-        Width="1180" Height="800" MinWidth="960" MinHeight="620"
-        WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="True"
-        Style="{DynamicResource WindowStyle}">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <!-- R131 (E4.1): the Power pack window. Load a VOLTAGE capture and a
          CURRENT capture (.enfcap; the current channel may go through a
          shunt), Analyze: the P/Q/S/PF readout, the PHASOR at the
@@ -205,4 +200,4 @@
             </Grid>
         </Grid>
     </DockPanel>
-</Window>
+</UserControl>

@@ -1,13 +1,8 @@
-<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.PowerProfilerWindow"
+<UserControl x:Class="Enf.OcsFFT.App.Views.PowerProfilerView"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
-        xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls"
-        Title="IoT Power Profiler — states · battery · A/B state means"
-        Width="1150" Height="780" MinWidth="940" MinHeight="600"
-        WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="True"
-        Style="{DynamicResource WindowStyle}">
+        xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls">
     <!-- R128 (E3.6 UI): the Otii/Joulescope workflow on our hardware.
          Left deck: the current BANDS (one per line: name, min, max —
          n/u/m suffixes), the BATTERY form (the event model) and the A/B
@@ -147,4 +142,4 @@
             </Grid>
         </Grid>
     </DockPanel>
-</Window>
+</UserControl>

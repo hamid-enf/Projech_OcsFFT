@@ -1,11 +1,6 @@
-<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.PolyPhaseAnalyzerWindow"
+<UserControl x:Class="Enf.OcsFFT.App.Views.PolyPhaseAnalyzerView"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="3-Phase &amp; Efficiency — sequence · unbalance · Clarke-Park · eta"
-        Width="1150" Height="780" MinWidth="940" MinHeight="600"
-        WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="True"
-        Style="{DynamicResource WindowStyle}">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <!-- R136 (E4.1, the Power pack's last UI): the THREE-PHASE workbench.
          Six explicit channel slots (one .enfcap each — never a guessed
          assignment), the totals + symmetrical components + unbalance +
@@ -177,4 +172,4 @@
             </GroupBox>
         </Grid>
     </DockPanel>
-</Window>
+</UserControl>

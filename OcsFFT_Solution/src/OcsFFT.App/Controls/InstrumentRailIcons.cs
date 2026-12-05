@@ -89,7 +89,8 @@ namespace Enf.OcsFFT.App.Controls
                 case WorkbenchInstruments.RfLab:
                 case WorkbenchInstruments.Impedance:
                 case WorkbenchInstruments.PowerProfiler:
-                case WorkbenchInstruments.AcPower: return "Brush.Tx";
+                case WorkbenchInstruments.AcPower:
+                case WorkbenchInstruments.Aetherion: return "Brush.Tx";
                 default: return "Brush.Accent";
             }
         }
@@ -142,6 +143,8 @@ namespace Enf.OcsFFT.App.Controls
                     return "M 3,3 L 3,20 M 8,3 L 8,20 M 13,3 L 13,20 M 18,3 L 18,20 M 2,17 L 5,17 M 7,8 L 10,8 M 12,13 L 15,13 M 17,6 L 21,6";
                 case WorkbenchInstruments.TestSequences:
                     return "M 5,3 L 19,3 19,21 5,21 Z M 8,8 L 10,10 14,6 M 8,15 L 10,17 15,12";
+                case WorkbenchInstruments.Aetherion:
+                    return "M 2,13 C 5,13 5,7 8,7 C 11,7 11,17 14,17 C 17,17 17,11 22,11 M 12,2 L 9,8 13,8 11,14 16,7 12,7 Z";
                 case WorkbenchInstruments.PowerProfiler:
                     return "M 12,2 L 6,13 11,13 9,22 19,10 14,10 17,2 Z";
                 case WorkbenchInstruments.AcPower:

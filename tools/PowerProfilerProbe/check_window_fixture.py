@@ -28,7 +28,7 @@ def generated_source():
         "profiler_window_extractor", ROOT / "tools/CaptureGapProbe/check_scope_stub.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    source = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/PowerProfilerWindow.xaml.cs").read_text(encoding="utf-8-sig")
+    source = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/PowerProfilerView.xaml.cs").read_text(encoding="utf-8-sig")
     methods = "\n".join(module.extract_method(source, signature) for signature in SIGNATURES)
     # Hooks exist only in this generated fake-window fixture. Product gate,
     # cancellation, context and identity logic remain the extracted bodies.

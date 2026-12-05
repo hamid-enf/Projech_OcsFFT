@@ -45,7 +45,7 @@ def main():
     rsp = out / "PowerAnalyzerCodeBehind.rsp"
     lines = ["-nostdlib", "-target:library", "-langversion:7.1", "-out:" + quote(target)]
     lines += ["-r:" + quote(refs / (name + ".dll")) for name in REFS]
-    lines += ["-r:" + quote(core), quote(fake), quote(ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/PowerAnalyzerWindow.xaml.cs")]
+    lines += ["-r:" + quote(core), quote(fake), quote(ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/AcPowerAnalyzerView.xaml.cs")]
     rsp.write_text("\n".join(lines) + "\n", encoding="utf-8")
     result = subprocess.run([str(dotnet), str(csc), "-noconfig", "@" + str(rsp)])
     if result.returncode:

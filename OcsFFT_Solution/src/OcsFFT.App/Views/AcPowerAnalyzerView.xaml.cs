@@ -1,5 +1,5 @@
 // =====================================================================
-// ENF OcsFFT — App / Views / PowerAnalyzerWindow.xaml.cs
+// ENF OcsFFT — App / Views / AcPowerAnalyzerView.xaml.cs
 // ---------------------------------------------------------------------------
 // R131 (E4.1, the Power pack): the single-phase AC power analyzer — the
 // R129/R130 core made visible: the P/Q/S/PF readout (true PF kept apart
@@ -24,7 +24,7 @@ using Enf.OcsFFT.Core.Power;
 
 namespace Enf.OcsFFT.App.Views
 {
-    public partial class PowerAnalyzerWindow : Window
+    public partial class AcPowerAnalyzerView : UserControl
     {
         private const int MaxOrder = 20;
 
@@ -41,12 +41,30 @@ namespace Enf.OcsFFT.App.Views
         // one worker per window. This is not a global RAM or latency bound.
         private readonly SemaphoreSlim _powerWorkGate = new SemaphoreSlim(1, 1);
         private bool _switchingClosed;
+        private Window _hostWindow;
 
-        public PowerAnalyzerWindow()
+        public AcPowerAnalyzerView()
         {
             InitializeComponent();
             _viewReady = true;
-            Closed += OnPowerAnalyzerClosed;
+            Loaded += OnPowerAnalyzerLoaded;
+        }
+
+        private void OnPowerAnalyzerLoaded(object sender, RoutedEventArgs e)
+        {
+            Window host = Window.GetWindow(this);
+            if (object.ReferenceEquals(host, _hostWindow)) return;
+            if (_hostWindow != null) _hostWindow.Closed -= OnPowerAnalyzerHostClosed;
+            _hostWindow = host;
+            if (_hostWindow != null) _hostWindow.Closed += OnPowerAnalyzerHostClosed;
+        }
+
+        private void OnPowerAnalyzerHostClosed(object sender, EventArgs e)
+        {
+            Window host = _hostWindow;
+            _hostWindow = null;
+            if (host != null) host.Closed -= OnPowerAnalyzerHostClosed;
+            OnPowerAnalyzerClosed(sender, e);
         }
 
         // ---- loading ------------------------------------------------------
@@ -79,7 +97,8 @@ namespace Enf.OcsFFT.App.Views
                     Title = voltage ? "Load the VOLTAGE channel" : "Load the CURRENT channel",
                     Filter = "ENF capture (*.enfcap)|*.enfcap|All files (*.*)|*.*"
                 };
-                bool? accepted = dialog.ShowDialog(this);
+                Window owner = Window.GetWindow(this);
+                bool? accepted = owner == null ? dialog.ShowDialog() : dialog.ShowDialog(owner);
                 if (_switchingClosed || !object.ReferenceEquals(_loadJob, job)) return;
                 if (accepted != true)
                 {

@@ -1,104 +1,91 @@
-// Generated test-only chart extraction; not WPF or SciChart.
+// Generated test-only NativeFftChart extraction; not WPF.
 using System;
 using Enf.OcsFFT.Core.Power;
 
-// The method bodies below are extracted from SimpleLineChart, while the
-// series and mirror are fakes capturing the handoff. They are not SciChart.
+// These setter bodies are extracted from NativeFftChart. WPF/native rendering
+// helpers are no-op fakes; this checks prepared projection and validation.
 internal static class ProfilerChartChecks
 {
-    private sealed class XyDataSeries<TX, TY> { }
-    private sealed class FakeLine { public object DataSeries; }
+    private enum LineKind { None = 0, Uniform = 1, Parametric = 2 }
+    private const int LineCount = 9;
+
+    private sealed class LineState
+    {
+        public LineKind Kind;
+        public double[] UniformY;
+        public double X0, Dx;
+        public double[] ParamX, ParamY;
+    }
+
     private sealed class Chart
     {
-        private readonly FakeLine[] _lines = { new FakeLine() };
-        public double[] X, Y, Mirror;
-        public double MirrorOrigin, MirrorDx;
-        public int RestoreCount, AppendCount, Updates;
-        private void CheckLine(int line) { if (line != 0) throw new ArgumentOutOfRangeException("line"); }
-        private void RestoreCaptureTraceMode(int line) { RestoreCount++; }
-        private void AppendCapped(XyDataSeries<double, double> series, double[] xs, double[] ys, bool unsorted, string label)
+        private readonly LineState[] _lines = new LineState[LineCount];
+        private readonly double[][] _preparedXScratch = new double[LineCount][];
+        private bool _autoX, _autoY, _autoStickyZoom, _userZoomed;
+        private bool _overviewVisible, _overviewDirty;
+
+        public Chart()
         {
-            if (unsorted || label != "static") throw new InvalidOperationException("unexpected chart handoff");
-            AppendCount++; X = (double[])xs.Clone(); Y = (double[])ys.Clone();
+            for (int i = 0; i < _lines.Length; i++) _lines[i] = new LineState();
         }
-        private void MirrorStatic(int line, double[] ys, double origin, double dx)
-        { Mirror = (double[])ys.Clone(); MirrorOrigin = origin; MirrorDx = dx; }
-        private void UpdateNavRegion() { Updates++; }
-public void SetLineData(int line, double[] samples, double sampleRateHz, double t0Seconds, int maxPoints)
+
+        private void ComputeUniformBounds(LineState line) { }
+        private void ComputeParametricBounds(LineState line) { }
+        private void FitDataBounds(bool fitX, bool fitY) { }
+        private void InvalidatePlot() { }
+        private void InvalidatePlot(bool liveDataUpdate) { }
+        private void ClearLine(int line) { _lines[line] = new LineState(); }
+
+public void SetLineData(int line, double[] samples, double sampleRateHz, double x0, int maxPoints)
         {
-            CheckLine(line);
+            if (line < 0 || line >= LineCount) return;
             if (samples == null) throw new ArgumentNullException("samples");
-            // GPT-F10: NaN passed '<= 0' and +Inf passed everything — the LOCAL finite gate (the layering ask: no Core dependency for one condition)
             if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0.0)
-            {
                 throw new ArgumentOutOfRangeException("sampleRateHz");
-            }
+            if (double.IsNaN(x0) || double.IsInfinity(x0)) x0 = 0.0;
 
-            RestoreCaptureTraceMode(line);
-            int stride = Math.Max(1, (int)Math.Ceiling((double)samples.Length / Math.Max(1, maxPoints)));
-            int drawn = (samples.Length + stride - 1) / stride;
+            var ls = _lines[line];
+            ls.Kind = LineKind.Uniform;
+            ls.UniformY = samples;
+            ls.X0 = x0;
+            ls.Dx = 1.0 / sampleRateHz;
+            ls.ParamX = null;
+            ls.ParamY = null;
+            ComputeUniformBounds(ls);
 
-            var series = new XyDataSeries<double, double>();
-            double[] x;
-            double[] y;
-            if (stride == 1)
+            if ((_autoX || _autoY) && !(_autoStickyZoom && _userZoomed))
             {
-                // Exact: every sample is a point.
-                x = new double[drawn];
-                y = new double[drawn];
-                for (int i = 0; i < drawn; i++)
-                {
-                    x[i] = t0Seconds + i / sampleRateHz;
-                    y[i] = samples[i];
-                }
+                FitDataBounds(_autoX, _autoY);
             }
-            else
+            InvalidatePlot(true);
+            if (_overviewVisible) _overviewDirty = true;
+        }
+public void SetParametricData(int line, double[] xs, double[] ys)
+        {
+            if (line < 0 || line >= LineCount) return;
+            if (xs == null || ys == null)
             {
-                // R71: MIN/MAX ENVELOPE decimation. The old stride sampling
-                // took ONE sample per bucket, so a narrow spike between
-                // strides vanished (a single high spectrum bin, a glitch).
-                // Two points per bucket (min, max at the bucket's x) can
-                // never hide anything: any excursion becomes a vertical
-                // line — the honest scope display. Cost: <= 2*maxPoints.
-                x = new double[drawn * 2];
-                y = new double[drawn * 2];
-                for (int b = 0; b < drawn; b++)
-                {
-                    int start = b * stride;
-                    int end = Math.Min(start + stride, samples.Length);
-                    double lo = samples[start];
-                    double hi = lo;
-                    for (int i = start + 1; i < end; i++)
-                    {
-                        if (samples[i] < lo) lo = samples[i];
-                        if (samples[i] > hi) hi = samples[i];
-                    }
-                    double bx = t0Seconds + start / sampleRateHz;
-                    x[b * 2] = bx;
-                    x[b * 2 + 1] = bx;
-                    y[b * 2] = lo;
-                    y[b * 2 + 1] = hi;
-                }
+                ClearLine(line);
+                return;
             }
-            AppendCapped(series, x, y, false, "static");   // GPT-F13: the boundary (the envelope re-fold keeps every extremum)
-            _lines[line].DataSeries = series;
-            // S10-02 (the V2 audit's static-mirror item): the stride>1
-            // handoff above is a (min,max) PAIR per bucket — TWO grid
-            // elements per stride — so the mirror's dx is HALF the bucket
-            // width, not the bucket width. The full-width dx doubled the
-            // static record's time axis (_gridTotal = 2*drawn at
-            // stride/fs): JumpEnd landed at twice the true end, the nav
-            // region and the overview envelope rode the doubled span (the
-            // right half of the nav was empty). stride == 1 is the raw
-            // array — dx = 1/fs, exact.
-            MirrorStatic(line, y, t0Seconds,
-                stride > 1 ? stride / (2.0 * sampleRateHz) : 1.0 / sampleRateHz);
-            UpdateNavRegion();
+            var ls = _lines[line];
+            ls.Kind = LineKind.Parametric;
+            ls.ParamX = xs;
+            ls.ParamY = ys;
+            ls.UniformY = null;
+            ComputeParametricBounds(ls);
+
+            if ((_autoX || _autoY) && !(_autoStickyZoom && _userZoomed))
+            {
+                FitDataBounds(_autoX, _autoY);
+            }
+            InvalidatePlot(true);
+            if (_overviewVisible) _overviewDirty = true;
         }
 public void SetPreparedStaticData(int line, double[] values, int sourceCount,
             int stride, double sampleRateHz, double t0Seconds)
         {
-            CheckLine(line);
+            if (line < 0 || line >= LineCount) return;
             if (values == null) throw new ArgumentNullException("values");
             if (sourceCount < 1 || stride < 1 || stride > sourceCount)
                 throw new ArgumentOutOfRangeException("sourceCount", "A positive source and valid stride are required.");
@@ -108,8 +95,6 @@ public void SetPreparedStaticData(int line, double[] values, int sourceCount,
                 throw new ArgumentOutOfRangeException("t0Seconds");
             long bucketCount = ((long)sourceCount + stride - 1) / stride;
             long expected = stride == 1 ? bucketCount : bucketCount * 2;
-            // Keep validation, X construction and chart handoff bounded even
-            // if a caller bypasses the profiler's own preparation limit.
             if (expected > 40000 || values.Length != expected)
                 throw new ArgumentException("Prepared static values have an invalid shape or exceed the 40,000-point limit.", "values");
             double lastX = t0Seconds + ((bucketCount - 1) * stride) / sampleRateHz;
@@ -119,33 +104,92 @@ public void SetPreparedStaticData(int line, double[] values, int sourceCount,
                 if (double.IsNaN(values[i]) || double.IsInfinity(values[i]))
                     throw new ArgumentException("Prepared static values must be finite.", "values");
 
-            var x = new double[values.Length];
             if (stride == 1)
             {
-                for (int i = 0; i < x.Length; i++) x[i] = t0Seconds + i / sampleRateHz;
+                SetLineData(line, values, sampleRateHz, t0Seconds, values.Length);
+                return;
             }
-            else
+            double[] x = _preparedXScratch[line];
+            if (x == null || x.Length != values.Length)
             {
-                for (int bucket = 0; bucket < bucketCount; bucket++)
-                {
-                    double bx = t0Seconds + ((long)bucket * stride) / sampleRateHz;
-                    x[bucket * 2] = bx;
-                    x[bucket * 2 + 1] = bx;
-                }
+                x = new double[values.Length];
+                _preparedXScratch[line] = x;
             }
-            RestoreCaptureTraceMode(line);
-            var series = new XyDataSeries<double, double>();
-            AppendCapped(series, x, values, false, "static");
-            _lines[line].DataSeries = series;
-            MirrorStatic(line, values, t0Seconds,
-                stride > 1 ? stride / (2.0 * sampleRateHz) : 1.0 / sampleRateHz);
-            UpdateNavRegion();
+            for (int bucket = 0; bucket < bucketCount; bucket++)
+            {
+                double bx = t0Seconds + ((long)bucket * stride) / sampleRateHz;
+                x[bucket * 2] = bx;
+                x[bucket * 2 + 1] = bx;
+            }
+            SetParametricData(line, x, values);
+        }
+
+        public bool IsUniform(double[] expectedValues, double origin, double sampleRateHz)
+        {
+            LineState line = _lines[0];
+            return line.Kind == LineKind.Uniform
+                && object.ReferenceEquals(line.UniformY, expectedValues)
+                && line.ParamX == null && line.ParamY == null
+                && Same(line.X0, origin) && Same(line.Dx, 1.0 / sampleRateHz);
+        }
+
+        public bool IsParametric(double[] expectedX, double[] expectedY)
+        {
+            LineState line = _lines[0];
+            return line.Kind == LineKind.Parametric
+                && line.UniformY == null
+                && object.ReferenceEquals(line.ParamX, expectedX)
+                && object.ReferenceEquals(line.ParamY, expectedY);
+        }
+
+        public bool MatchesProjection(double[] samples, PowerProfileTrace trace,
+            int maxBuckets, double sampleRateHz, double origin)
+        {
+            if (samples == null || trace == null || samples.Length < 1 || maxBuckets < 1) return false;
+            int stride = (int)(((long)samples.Length + maxBuckets - 1) / maxBuckets);
+            int buckets = (int)(((long)samples.Length + stride - 1) / stride);
+            int expectedLength = stride == 1 ? buckets : buckets * 2;
+            if (trace.SourceCount != samples.Length || trace.Stride != stride
+                || trace.Values.Length != expectedLength || trace.Values.Length > 2 * maxBuckets)
+                return false;
+
+            if (stride == 1)
+            {
+                for (int i = 0; i < samples.Length; i++)
+                {
+                    if (!Same(trace.Values[i], samples[i])) return false;
+                }
+                return IsUniform(trace.Values, origin, sampleRateHz);
+            }
+
+            var expectedX = new double[expectedLength];
+            for (int bucket = 0; bucket < buckets; bucket++)
+            {
+                int start = bucket * stride;
+                int end = (int)Math.Min((long)start + stride, samples.Length);
+                double lo = samples[start], hi = lo;
+                for (int i = start; i < end; i++)
+                {
+                    double value = samples[i];
+                    if (double.IsNaN(value) || double.IsInfinity(value)) return false;
+                    if (value < lo) lo = value;
+                    if (value > hi) hi = value;
+                }
+                if (!Same(trace.Values[bucket * 2], lo)
+                    || !Same(trace.Values[bucket * 2 + 1], hi)) return false;
+                double bucketX = origin + ((long)bucket * stride) / sampleRateHz;
+                expectedX[bucket * 2] = bucketX;
+                expectedX[bucket * 2 + 1] = bucketX;
+            }
+            return IsParametric(expectedX, trace.Values);
         }
     }
+
     private static int passed, failed;
     private static void Check(bool condition, string name)
     { if (condition) passed++; else { failed++; Console.WriteLine("  [FAIL] chart extraction: " + name); } }
-    private static bool Same(double a, double b) { return BitConverter.DoubleToInt64Bits(a) == BitConverter.DoubleToInt64Bits(b); }
+    private static bool Same(double a, double b)
+    { return BitConverter.DoubleToInt64Bits(a) == BitConverter.DoubleToInt64Bits(b); }
     private static bool Same(double[] a, double[] b)
     {
         if (a == null || b == null || a.Length != b.Length) return false;
@@ -157,6 +201,7 @@ public void SetPreparedStaticData(int line, double[] values, int sourceCount,
         try { action(); return false; }
         catch (ArgumentException) { return true; }
     }
+
     public static int Run(out int failures)
     {
         passed = failed = 0;
@@ -173,54 +218,53 @@ public void SetPreparedStaticData(int line, double[] values, int sourceCount,
                 if (input.Length > 5) input[input.Length / 2] = test % 2 == 0 ? 1e6 : -1e6;
                 double fs = test % 4 == 0 ? 0.125 : test % 4 == 1 ? 7.0 : test % 4 == 2 ? 65536.0 : 2.3e9;
                 double origin = test % 3 == 0 ? -2.75 : test % 3 == 1 ? 0.0 : 112.0;
-                var old = new Chart(); var current = new Chart();
-                old.SetLineData(0, input, fs, origin, budget);
                 PowerProfileTrace trace = PowerProfileTraceBuilder.Prepare(input, budget);
-                current.SetPreparedStaticData(0, trace.Values, trace.SourceCount, trace.Stride, fs, origin);
-                bool same = Same(old.X, current.X) && Same(old.Y, current.Y) && Same(old.Mirror, current.Mirror)
-                    && Same(old.MirrorOrigin, current.MirrorOrigin) && Same(old.MirrorDx, current.MirrorDx)
-                    && old.AppendCount == current.AppendCount && old.RestoreCount == current.RestoreCount
-                    && old.Updates == current.Updates && trace.Values.Length <= 2 * budget;
+                var chart = new Chart();
+                chart.SetPreparedStaticData(0, trace.Values, trace.SourceCount, trace.Stride, fs, origin);
+                bool same = chart.MatchesProjection(input, trace, budget, fs, origin);
                 comparisons += trace.Values.Length;
                 if (!same && all) { all = false; firstMismatch = test; }
             }
-            Check(all, "1,200 randomized projections match the old chart handoff and mirror (first mismatch " + firstMismatch + ")");
-            Console.WriteLine("Chart parity: 1200 cases, " + comparisons + " values compared bit-for-bit.");
+            Check(all, "1,200 NativeFftChart projections match prepared values and time coordinates (first mismatch " + firstMismatch + ")");
+            Console.WriteLine("Native chart projection: 1200 cases, " + comparisons + " prepared values compared bit-for-bit.");
             {
                 var input = new[] { 3.0, -0.0, 0.0, -9.0, 2.0, 42.0, 1.0 };
-                PowerProfileTrace p = PowerProfileTraceBuilder.Prepare(input, 2);
-                var c = new Chart(); c.SetPreparedStaticData(0, p.Values, p.SourceCount, p.Stride, 4, 0);
-                Check(p.Stride == 4 && p.Values.Length == 4, "partial final bucket respects the budget and stride");
-                Check(p.Values[0] == -9.0 && p.Values[1] == 3.0 && p.Values[2] == 1.0 && p.Values[3] == 42.0,
-                    "each bucket retains its first minimum/maximum and the narrow spike");
-                Check(Same(c.X, new[] { 0.0, 0.0, 1.0, 1.0 }), "both extrema retain the old bucket-start time");
-                Check(Same(c.MirrorDx, 0.5), "navigation mirror uses half the bucket spacing");
+                PowerProfileTrace trace = PowerProfileTraceBuilder.Prepare(input, 2);
+                var chart = new Chart();
+                chart.SetPreparedStaticData(0, trace.Values, trace.SourceCount, trace.Stride, 4, 0);
+                Check(trace.Stride == 4 && trace.Values.Length == 4, "partial final bucket respects the budget and stride");
+                Check(trace.Values[0] == -9.0 && trace.Values[1] == 3.0 && trace.Values[2] == 1.0 && trace.Values[3] == 42.0,
+                    "each bucket retains its extrema and the narrow spike");
+                Check(chart.MatchesProjection(input, trace, 2, 4, 0)
+                    && chart.IsParametric(new[] { 0.0, 0.0, 1.0, 1.0 }, trace.Values),
+                    "both extrema are projected at their bucket-start time");
             }
             {
                 var input = new[] { -0.0, 0.0, 5.0 };
-                var p = PowerProfileTraceBuilder.Prepare(input, 10);
-                var c = new Chart(); c.SetPreparedStaticData(0, p.Values, p.SourceCount, p.Stride, 2, -1);
-                Check(p.Stride == 1 && Same(p.Values, input), "short input stays exact, including negative zero");
-                Check(Same(c.X, new[] { -1.0, -0.5, 0.0 }) && Same(c.MirrorDx, 0.5), "exact trace and mirror preserve origin/rate");
+                PowerProfileTrace trace = PowerProfileTraceBuilder.Prepare(input, 10);
+                var chart = new Chart();
+                chart.SetPreparedStaticData(0, trace.Values, trace.SourceCount, trace.Stride, 2, -1);
+                Check(trace.Stride == 1 && Same(trace.Values, input), "short input stays exact, including negative zero");
+                Check(chart.MatchesProjection(input, trace, 10, 2, -1)
+                    && chart.IsUniform(trace.Values, -1, 2), "uniform trace preserves values, origin and sample rate");
             }
             {
-                var c = new Chart(); var valid = new[] { 1.0, 2.0 };
-                c.SetPreparedStaticData(0, valid, 2, 1, 10, 0);
-                int restores = c.RestoreCount, appends = c.AppendCount, updates = c.Updates;
-                double[] x = c.X, y = c.Y, mirror = c.Mirror;
-                Check(Throws(delegate { c.SetPreparedStaticData(0, null, 2, 1, 10, 0); }), "null values refused");
-                Check(Throws(delegate { c.SetPreparedStaticData(0, valid, 2, 0, 10, 0); }), "zero stride refused");
-                Check(Throws(delegate { c.SetPreparedStaticData(0, valid, 2, 3, 10, 0); }), "stride longer than source refused");
-                Check(Throws(delegate { c.SetPreparedStaticData(0, valid, 3, 1, 10, 0); }), "wrong array shape refused");
-                Check(Throws(delegate { c.SetPreparedStaticData(0, new double[40001], 40001, 1, 10, 0); }), "over-budget prepared array refused");
-                Check(Throws(delegate { c.SetPreparedStaticData(0, new[] { 0.0, double.NaN }, 2, 1, 10, 0); }), "NaN refused");
-                Check(Throws(delegate { c.SetPreparedStaticData(0, new[] { 0.0, double.PositiveInfinity }, 2, 1, 10, 0); }), "infinity refused");
-                Check(Throws(delegate { c.SetPreparedStaticData(0, valid, 2, 1, 0, 0); }), "zero rate refused");
-                Check(Throws(delegate { c.SetPreparedStaticData(0, valid, 2, 1, 10, double.NaN); }), "nonfinite origin refused");
-                Check(Throws(delegate { c.SetPreparedStaticData(0, valid, 2, 1, double.Epsilon, 0); }), "unrepresentable last X refused");
-                Check(c.RestoreCount == restores && c.AppendCount == appends && c.Updates == updates
-                    && object.ReferenceEquals(c.X, x) && object.ReferenceEquals(c.Y, y) && object.ReferenceEquals(c.Mirror, mirror),
-                    "invalid calls leave the prior fake chart and mirror untouched");
+                var chart = new Chart(); var valid = new[] { 1.0, 2.0 };
+                chart.SetPreparedStaticData(0, valid, 2, 1, 10, 0);
+                Check(chart.IsUniform(valid, 0, 10), "valid uniform baseline accepted");
+                Check(Throws(delegate { chart.SetPreparedStaticData(0, null, 2, 1, 10, 0); }), "null values refused");
+                Check(Throws(delegate { chart.SetPreparedStaticData(0, valid, 2, 0, 10, 0); }), "zero stride refused");
+                Check(Throws(delegate { chart.SetPreparedStaticData(0, valid, 2, 3, 10, 0); }), "stride longer than source refused");
+                Check(Throws(delegate { chart.SetPreparedStaticData(0, valid, 3, 1, 10, 0); }), "wrong array shape refused");
+                Check(Throws(delegate { chart.SetPreparedStaticData(0, new double[40001], 40001, 1, 10, 0); }), "over-budget prepared array refused");
+                Check(Throws(delegate { chart.SetPreparedStaticData(0, new[] { 0.0, double.NaN }, 2, 1, 10, 0); }), "NaN refused");
+                Check(Throws(delegate { chart.SetPreparedStaticData(0, new[] { 0.0, double.PositiveInfinity }, 2, 1, 10, 0); }), "infinity refused");
+                Check(Throws(delegate { chart.SetPreparedStaticData(0, valid, 2, 1, 0, 0); }), "zero rate refused");
+                Check(Throws(delegate { chart.SetPreparedStaticData(0, valid, 2, 1, 10, double.NaN); }), "nonfinite origin refused");
+                Check(Throws(delegate { chart.SetPreparedStaticData(0, valid, 2, 1, double.Epsilon, 0); }), "unrepresentable last X refused");
+                chart.SetPreparedStaticData(-1, valid, 2, 1, 10, 0);
+                chart.SetPreparedStaticData(LineCount, valid, 2, 1, 10, 0);
+                Check(chart.IsUniform(valid, 0, 10), "invalid calls and line indices leave the prior chart state untouched");
             }
         }
         catch (Exception ex) { failed++; Console.WriteLine("  [FAIL] chart extraction exception: " + ex); }

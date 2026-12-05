@@ -21,7 +21,7 @@ def generated_source():
     spec = importlib.util.spec_from_file_location("poly_window_extractor", str(path))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    source = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/PolyPhaseAnalyzerWindow.xaml.cs").read_text(encoding="utf-8-sig")
+    source = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/PolyPhaseAnalyzerView.xaml.cs").read_text(encoding="utf-8-sig")
     methods = "\n".join(module.extract_method(source, signature) for signature in SIGNATURES)
     template = (HERE / "WindowCases.template").read_text(encoding="utf-8")
     if template.count("%METHODS%") != 1:

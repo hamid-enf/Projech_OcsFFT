@@ -554,7 +554,7 @@ namespace Enf.OcsFFT.Core.ProfilerInstrumented
             return Prepare(samples, maxBuckets, CancellationToken.None);
         }
 
-        /// <summary>Match the current SimpleLineChart static-mode values:
+        /// <summary>Prepare values for NativeFftChart's uniform or envelope mode:
         /// one point per sample for stride one, otherwise min then max for
         /// every bucket. It retains spikes but does not locate extrema within
         /// a bucket. Cancellation is cooperative; no partial array is returned.
