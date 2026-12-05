@@ -1419,6 +1419,74 @@ namespace Enf.OcsFFT.Transport
                     + " gaps=" + dev.DseqGaps + " detail=" + dev.ReplayFailureDetail);
                 dev.Stop();
             }
+
+            // ---- R700: an abandonment must report where the STREAM had got to,
+            // not just where the hole is.
+            //
+            // On 2026-12-05 the failure detail gave `next=259759`, but nothing
+            // in it said what the highest dseq seen was. To work out the lag I
+            // subtracted the ingress counter (272393) from the hole -- and
+            // ingress also counts replay replies, so that arithmetic was
+            // meaningless. The conclusion I drew from it (a 12,634-packet lag)
+            // was contradicted by spanHigh=8192 in the same line.
+            // That number is now recorded and reported as streamLag.
+            var lagBoard = new FakeEnfBoard { DropReplay = true };
+            using (var entered = new ManualResetEvent(false))
+            using (var release = new ManualResetEvent(false))
+            using (var dev = new EnfDevice(lagBoard, lagBoard.Source, null))
+            {
+                dev.Open();
+                var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 16 };
+                req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                dev.Configure(req, EnfProtocol.TmRaw, 1);
+                dev.PlanarDataAvailable += delegate { };
+                dev.Start();
+                lagBoard.BeforeReplayGet = delegate { entered.Set(); release.WaitOne(30000); };
+                Func<uint, byte[]> packet = delegate(uint seq)
+                {
+                    return EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, 1, seq),
+                        EnfTestBytes.U32(1000000u + seq), new byte[4],
+                        EnfProtocol.Chunk(0, I16Data((short)(seq % 30000))));
+                };
+                bool ready = false, tracks = false, named = false;
+                uint highest = 0;
+                string detail = "";
+                try
+                {
+                    lagBoard.Source.Raise(packet(0));
+                    // 1 is the hole: it is deliberately never raised. Raising
+                    // it would fill the hole and leave nothing to measure --
+                    // my first version of this test did exactly that and would
+                    // have passed while testing nothing.
+                    lagBoard.Source.Raise(packet(2));
+                    ready = entered.WaitOne(5000);
+                    if (ready)
+                    {
+                        // 499 more past the hole. Highest seen becomes 500 and
+                        // the span becomes 499 -- both from dseq alone, never
+                        // from an ingress counter that also counts replay
+                        // replies.
+                        for (uint seq = 3u; seq <= 500u; seq++)
+                            lagBoard.Source.Raise(packet(seq));
+                        highest = dev.ReplayHighestSeenDseq;
+                        tracks = highest == 500u
+                            && dev.ReplaySpanHighWater == 499u;
+                        // Force the abandonment by running past the window.
+                        for (uint seq = 501u; seq <= (uint)EnfDevice.ReplayHostWindowDatagrams + 3u; seq++)
+                            lagBoard.Source.Raise(packet(seq));
+                        detail = dev.ReplayFailureDetail ?? "";
+                        named = dev.ReplayFailures == 1
+                            && detail.Contains("highestSeen=")
+                            && detail.Contains("streamLag=");
+                    }
+                }
+                finally { release.Set(); }
+                SelfTestHost.Check(ready && tracks && named,
+                    "replay abandonment reports the stream lag from dseq alone, never from an ingress counter",
+                    "ready=" + ready + " highest=" + highest
+                    + " tracks=" + tracks + " named=" + named + " detail=" + detail);
+                dev.Stop();
+            }
             // An old firmware's explicit refusal is a best-effort fallback;
             // archive/Required remain fail-closed before START.
             var planarOld = new FakeEnfBoard { ReplaySupported = false };

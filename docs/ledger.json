@@ -1,6 +1,6 @@
 {
   "updated": "2026-11-28",
-  "commit": "R282.697c",
+  "commit": "R282.700",
   "rows_source": "docs/DEBUGS_V011_REFERENCE_2026-11-02.md",
   "derivation": "DERIVED, never hand-written: tools/ledger_rows.py reads the 162 status cells out of rows_source and tools/ledger_check.py fails if these counts drift from them. Editing a number here without moving a row in the book is now a battery failure.",
   "streams": [
@@ -1944,6 +1944,14 @@
       "closes": true,
       "work": "FIVE FAILURES, TWO CAUSES, BOTH MINE. Four of them were one line I added to EstimateAuto: if (locked.IsDynamic) return locked; -- written to mean 'a named moving phase outranks a re-fit on hints alone'. It reads that way and it is wrong. Estimate() refuses on drift whenever the phase rotates more than 20 degrees between the window's halves, and that is EXACTLY the regime EstimateAuto exists to re-fit as two separate tones. The line returned before BestTone ever ran, so every resolvable beat came back Valid=false, df=0 -- the 5% mismatch case, the 6 Hz case, and the reversal test. Two of the four failing assertions were written before this round, which is the useful part: the older tests caught a regression the new ones were reporting in the same breath. What I had wrong is a distinction worth writing down: a named refusal is EVIDENCE, not a VERDICT. It says the common-frequency model failed; it does not say the record has no answer. The very finding that must stop the badge smoothing must not stop the search. The early return is gone; the flag now survives only the give-up paths, where BestTone has also failed and a named finding really is the best remaining answer. The fifth failure was in my own test: I asserted +35 degrees where the contract says degrees = phase(first) - phase(second) and the offset sat on the SECOND channel, so -35 is correct. Kept as a signed assertion, not a magnitude, because the sign is how a caller learns which channel leads. Proved by porting the whole algorithm to Python rather than reasoning about it: 6 Hz gives df = -6.0000, cycleDrift 0.1573 above the 0.08 gate, degrees -63.31, drift 56.623; the existing closeA/closeB case gives df -66.8500 with a phase error of 0.000000 rad; the 0 Hz case gives -35.0000 and a drift of 1e-10.",
       "next": "user rebuilds; expect 9368/0. Then the two untouched items: the frequency-discrimination oracle and the logic-analyzer lane readout."
+    },
+    {
+      "round": "R700",
+      "row": "THE-TEST-I-THREW-AWAY",
+      "front": "Verification",
+      "closes": true,
+      "work": "I WROTE THREE TESTS AND THREW ALL THREE AWAY. The first confirmed the hypothesis it was written to test, which makes it worthless as evidence. The second duplicated an existing test (limitBoard already pins the window edge at ahead=8193 with the exact reason string). The third had a BUG: it raised packet(1) to create a hole, but raising packet 1 fills the hole -- the test would have gone green while measuring nothing. A test that confirms its author's assumption is more dangerous than no test, because it spends the credibility that a missing test at least leaves intact. AND THE REAL MISTAKE WAS IN THE LOG ANALYSIS, not the code: I reported ahead = 272393 - 259759 = 12634, subtracting an INGRESS counter from a dseq. Ingress also counts replay replies, so the two numbers are not on the same scale. spanHigh=8192 in that same line refuted my own arithmetic and I read past it. Simulation then settled the shape: every path where ahead actually exceeds 8192 drives spanHigh to 8193, so the 8192 in the log proves ahead never left the window. The 7,693 pending packets were therefore never held and then released -- they were never held at all, and the log says neither why nor how far the stream had really advanced. That number now exists: _repairHighestSeen, reported as highestSeen= and streamLag= in every replay abandonment, derived from dseq alone. Its test measures highestSeen=500 and spanHigh=499 on a real hole, then forces abandonment past the window.",
+      "next": "user runs the 20-round 3 M test and sends the whole log. Then read highestSeen/streamLag in any abandonment to close the remaining question."
     }
   ],
   "baseline_history": {

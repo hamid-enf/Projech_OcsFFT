@@ -57,6 +57,14 @@ namespace Enf.OcsFFT.Transport
         private int _repairGeneration;
         private int _repairRequests, _repairedPackets, _repairFailures, _repairPendingHighWater;
         private uint _repairSpanHighWater;
+        // R700: the highest dseq this session has actually SEEN. Replay
+        // abandonment could say `next` (where the hole is) and `spanHigh`
+        // (how far ahead the farthest packet ever was), but not where the
+        // stream had got to by then. On 2026-12-05 that gap forced me to
+        // subtract an INGRESS counter from a dseq -- two different things --
+        // and I concluded a 12,634-packet lag that the span figure flatly
+        // contradicted. The number was never in the log. Now it is.
+        private uint _repairHighestSeen;
         private string _repairFailureDetail = "none";
         // Per-current-hole timing, protected by _repairGate. These are
         // observations on the host, not board cache age or network timestamps.
@@ -69,6 +77,11 @@ namespace Enf.OcsFFT.Transport
         public int ReplayPendingHighWater { get { lock (_repairGate) return _repairPendingHighWater; } }
         /// <summary>Maximum forward dseq distance observed before recovery or abandonment.</summary>
         public uint ReplaySpanHighWater { get { lock (_repairGate) return _repairSpanHighWater; } }
+        /// <summary>R700: the highest session dseq seen since StartOrderedRecovery.
+        /// Recorded so an abandonment can report how far the stream had really
+        /// advanced, instead of leaving the reader to infer it from an ingress
+        /// counter that also counts replay replies.</summary>
+        public uint ReplayHighestSeenDseq { get { lock (_repairGate) return _repairHighestSeen; } }
         /// <summary>First recovery failure and its last observed command outcome;
         /// an ORDER response does not distinguish expiry from other board state.</summary>
         public string ReplayFailureDetail { get { lock (_repairGate) return _repairFailureDetail; } }
@@ -92,6 +105,7 @@ namespace Enf.OcsFFT.Transport
                 _repairPending.Clear();
                 _repairRequests = _repairedPackets = _repairFailures = _repairPendingHighWater = 0;
                 _repairSpanHighWater = 0;
+                _repairHighestSeen = 0u;
                 _repairFailureDetail = "none";
                 _repairDiagValid = false;
                 _repairDiagDetectedTicks = _repairDiagFirstCommandTicks = _repairDiagLastCommandTicks = 0;
@@ -231,6 +245,11 @@ namespace Enf.OcsFFT.Transport
                 uint ahead = dseq - _repairNext; // serial arithmetic, wraps at u32
                 if (ahead < 0x80000000u && ahead > _repairSpanHighWater)
                     _repairSpanHighWater = ahead;
+                // Serial "is this newer than what we have seen": both the
+                // forward gap and the newest dseq are measured from the same
+                // origin, so one comparison keeps them consistent.
+                if (ahead < 0x80000000u && (dseq - _repairHighestSeen) < 0x80000000u)
+                    _repairHighestSeen = dseq;
                 if (ahead == 0)
                 {
                     CommitOrderedLocked(packet, length, alreadyCounted, sid, dseq, synchronousOutput);
@@ -425,6 +444,8 @@ namespace Enf.OcsFFT.Transport
                     failureDetail = reason + " pending=" + _repairPending.Count
                         + " pendingHigh=" + _repairPendingHighWater + " spanHigh=" + _repairSpanHighWater
                         + " next=" + _repairNext
+                        + " highestSeen=" + _repairHighestSeen
+                        + " streamLag=" + (_repairHighestSeen - _repairNext)
                         + " hole_age_ms=" + (diagCurrent ? RepairElapsedMs(_repairDiagDetectedTicks, failedTicks) : -1)
                         + " first_request_delay_ms=" + (diagCurrent ? RepairElapsedMs(_repairDiagDetectedTicks, _repairDiagFirstCommandTicks) : -1)
                         + " first_request_pending=" + (diagCurrent && _repairDiagFirstCommandTicks != 0 ? _repairDiagFirstPending : -1)

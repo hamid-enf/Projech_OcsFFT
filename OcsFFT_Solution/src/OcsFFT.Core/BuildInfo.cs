@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R282.697c · 2026-11-28 — Five failures, two causes, both mine. Four of them were one line I added to EstimateAuto: if (locked.IsDynamic) return locked -- written to mean that a named moving phase outranks a re-fit on hints alone. It reads that way and it is wrong. Estimate refuses on drift whenever the relative phase rotates more than twenty degrees between the window's two halves, and that is exactly the regime EstimateAuto exists to re-fit as two separate tones; the line returned before BestTone ran, so every resolvable beat came back invalid with df zero. Two of the four failing assertions predate this round, which is the useful part: the older tests caught the regression. The distinction I had wrong is worth stating plainly -- a named refusal is evidence, not a verdict. It says the common-frequency model failed; it does not say the record has no answer. The finding that must stop the badge smoothing must not stop the search. The early return is gone and the flag survives only the give-up paths. The fifth failure was in my own test: I asserted plus thirty-five degrees where the contract is phase(first) minus phase(second) and the offset sat on the second channel. Proved by porting the algorithm to Python: the six-hertz case gives df minus six and a drift of fifty-six point six degrees; the older mismatch case gives a phase error of zero to six decimals. Suite: 9363 passed, 5 failed before this round.";
+        public const string Tag = "R282.700 · 2026-11-28 — Three tests written and all three thrown away, then the real error found in my own log analysis. The first test confirmed the hypothesis it existed to test; the second duplicated limitBoard, which already pins the window edge. The third had a bug: it raised packet 1 to create a hole, and raising packet 1 fills the hole, so it would have gone green while measuring nothing. A test that confirms its author's assumption spends credibility that a missing test leaves intact. The analysis error underneath: I reported a lag of 12,634 by subtracting 272,393 ingress datagrams from dseq 259,759, but ingress also counts replay replies, so the two counts are not comparable, and spanHigh=8192 on the same line already refuted my own arithmetic. Simulation then showed every path above the window drives spanHigh to 8193, so 8192 proves the lag never left the window at all -- the 7,693 missing packets were never held and released, only never held. The host now records the highest dseq it has seen and reports highestSeen and streamLag in every abandonment, computed from dseq alone.";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -75,6 +75,6 @@ namespace Enf.OcsFFT.Core
         /// The real mechanism is now check_r674_build_stamp_freshness:
         /// this id must equal the newest round in docs/ledger.json, so a
         /// round that ships without bumping fails the battery.</summary>
-        public const string Id = "R282.697c";
+        public const string Id = "R282.700";
     }
 }
