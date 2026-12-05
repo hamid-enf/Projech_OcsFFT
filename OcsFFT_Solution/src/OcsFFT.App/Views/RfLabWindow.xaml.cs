@@ -44,6 +44,7 @@ namespace Enf.OcsFFT.App.Views
     public partial class RfLabWindow : Window
     {
         private readonly bool[] _tabInit = new bool[8];
+        private const double RfParametersPaneMinWidth = 320.0;
         private bool _paramsExpanded = true;
         private bool _refExpanded = false;
         private volatile bool _dacBusy;
@@ -160,10 +161,18 @@ namespace Enf.OcsFFT.App.Views
         // ---- Top Bar: Docks, Tiers, Lazy Tabs, Exports ----
         private void OnRfToggleParamsDock(object sender, RoutedEventArgs e)
         {
-            _paramsExpanded = RfToggleParamsBtn != null && RfToggleParamsBtn.IsChecked == true;
+            SetRfParametersExpanded(RfToggleParamsBtn != null && RfToggleParamsBtn.IsChecked == true);
+        }
+
+        private void SetRfParametersExpanded(bool expanded)
+        {
+            _paramsExpanded = expanded;
             if (RfToggleParamsBtn != null)
-                RfToggleParamsBtn.Content = _paramsExpanded ? "◀ Parameters" : "Parameters ▶";
-            ApplyCollapseToTabs(RfTabs, _paramsExpanded);
+            {
+                RfToggleParamsBtn.IsChecked = expanded;
+                RfToggleParamsBtn.Content = expanded ? "◀ Parameters" : "Parameters ▶";
+            }
+            ApplyCollapseToTabs(RfTabs, expanded);
         }
 
         private static void ApplyCollapseToTabs(DependencyObject root, bool expanded)
@@ -175,24 +184,33 @@ namespace Enf.OcsFFT.App.Views
                 DependencyObject ch = VisualTreeHelper.GetChild(root, i);
                 if (ch is Grid g && g.ColumnDefinitions.Count >= 2)
                 {
-                    ScrollViewer sv = null;
+                    FrameworkElement parametersPane = null;
+                    FrameworkElement splitter = null;
                     foreach (UIElement el in g.Children)
                     {
-                        if (el is ScrollViewer s && Grid.GetColumn(s) == 0) { sv = s; break; }
+                        if (el is ScrollViewer s && Grid.GetColumn(s) == 0) parametersPane = s;
+                        else if (el is FrameworkElement fe && fe.Name == "RfAdvParametersPane"
+                                 && Grid.GetColumn(fe) == 0) parametersPane = fe;
+                        else if (el is GridSplitter gs && Grid.GetColumn(gs) == 1) splitter = gs;
                     }
-                    if (sv != null)
+                    if (parametersPane != null)
                     {
                         ColumnDefinition c0 = g.ColumnDefinitions[0];
-                        if (!(c0.Tag is GridLength)) c0.Tag = c0.Width;
                         if (expanded)
                         {
+                            if (!(c0.Tag is GridLength)) c0.Tag = c0.Width;
+                            c0.MinWidth = RfParametersPaneMinWidth;
                             c0.Width = (GridLength)c0.Tag;
-                            sv.Visibility = Visibility.Visible;
+                            parametersPane.Visibility = Visibility.Visible;
+                            if (splitter != null) splitter.Visibility = Visibility.Visible;
                         }
                         else
                         {
+                            if (c0.Width.Value > 0.0) c0.Tag = c0.Width;
+                            c0.MinWidth = 0.0;
                             c0.Width = new GridLength(0.0);
-                            sv.Visibility = Visibility.Collapsed;
+                            parametersPane.Visibility = Visibility.Collapsed;
+                            if (splitter != null) splitter.Visibility = Visibility.Collapsed;
                         }
                     }
                 }
