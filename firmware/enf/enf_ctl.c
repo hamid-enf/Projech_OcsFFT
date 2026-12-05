@@ -822,7 +822,7 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         o = (uint16_t)(o + wr32b(b + o, dev->adc_poll_gap_max_us));
         /* HWD1 is an additive, versioned snapshot returned on the reliable
          * STOP command plane. This is what makes diagnostics available to
-         * ordinary Stop(), which deliberately does not wait for EOS UDP. */
+         * ordinary Stop(), which deliberately does not wait for stream-plane EOS. */
         if (dev->port != NULL && dev->port->engine_hardware_diagnostics != NULL) {
             uint32_t adc_ovr[3] = { 0u, 0u, 0u };
             uint32_t adc_dma_error[3] = { 0u, 0u, 0u };
@@ -1139,7 +1139,7 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
     case ENF_CMD_LOGIC_MAXPERF: {
         /* R174.12: hardware Max-Performance quiesce ([enable u8]).
          * When enabled, halts every real bus/DMA/SDRAM competitor on the board:
-         *   1) ADC acquisition stream (DMA1 + D2 AHB1 + UDP framing),
+         *   1) ADC acquisition stream (DMA1 + D2 AHB1 + ENFS framing),
          *   2) DAC / AWG channels + boot 20 kHz TestTones (DMA1_Stream2..3),
          *   3) PWM Pattern DMA2 transfers (DMA2_Stream0..3 + FMC SDRAM).
          * Pure static hardware PWM timers (0 DMA, 0 SDRAM, 0 CPU) are left
@@ -1853,7 +1853,8 @@ void ENF_CtlDispatch(ENF_Device *dev, uint8_t cmd, uint8_t seq,
     commit_stream_transport(dev, cmd, seq, payload, len, tx_rc);
 
     /* A SET_LOGIC inline MAXPERF transition can also end an ADC session.
-     * Submit EOS after its response; UDP delivery order is not guaranteed. */
+     * Submit EOS after its response to preserve emission order; UDP may
+     * reorder them in flight, while TCP preserves the accepted byte order. */
     if ((cmd == ENF_CMD_STOP || cmd == ENF_CMD_LOGIC_MAXPERF ||
          cmd == ENF_CMD_SET_LOGIC) && dev->eos_pending) {
         if (ENF_EmitEndOfSession(dev) == 0) dev->eos_pending = 0;

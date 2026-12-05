@@ -54,6 +54,8 @@ namespace Enf.OcsFFT.Transport
             SelfTestHost.Check(EnfProtocol.CmdSetStreamTransport == 0x2B
                 && EnfProtocol.TagStreamTransport == 0x07
                 && EnfProtocol.TcpStreamPort == 50001
+                && EnfProtocol.MaxEnfPacketBytes == 1472
+                && EnfProtocol.MaxUdpDatagramBytes == EnfProtocol.MaxEnfPacketBytes
                 && Hex(tcpSelector) == "01"
                 && Hex(setTcpFrame) == "454E46012B31010001BB30",
                 "R817 selector: command 0x2B, mode 1 TCP, echo tag 0x07, port 50001 and frame bytes match the Python mirror",

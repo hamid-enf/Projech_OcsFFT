@@ -7,9 +7,10 @@
  *   - UART1 (the CP2104): command plane, RECEIVE-ONLY (two-wire: PC-TX →
  *     PA10 + GND). RX runs on his Cube-configured DMA1_Stream0 CIRCULAR
  *     channel; we just poll the DMA counter — no IRQ, no callbacks.
- *   - UDP: the stream plane, device → PC only. One bound socket
- *     (0.0.0.0:50001), udp_sendto to the configured destination. The
- *     socket NEVER receives — there is no back-channel (HW_PROTOCOLS §2).
+ *   - ENF stream plane: UDP by default (send-only PCB at 0.0.0.0:50001)
+ *     or TCP with the board listening on port 50001 for a host-initiated
+ *     peer. Both carry device→host ENFS packets; neither accepts host
+ *     application data (HW_PROTOCOLS §§2, 2.8).
  *   - µs clock: DWT cycle counter (wrap-safe, polled every ENF_Poll). The
  *     divisor is c_k = SYSCLK >> D1CPRE, decoded once from the RCC
  *     registers — NEVER SystemCoreClock / HAL_RCC_GetHCLKFreq(), which on
@@ -5191,7 +5192,7 @@ static void port_engine_stage_diagnostics(void *ctx, uint8_t *flags,
 }
 
 /* Snapshot only: no timer, DMA, ADC or DAC register is modified here.
- * The UART-only AWG diagnostics are mirrored into the end-of-session UDP
+ * The UART-only AWG diagnostics are mirrored into the end-of-session ENFS
  * evidence so a scope run does not require a second serial terminal. */
 static void port_engine_hardware_diagnostics(void *ctx,
         uint32_t adc_ovr[3], uint32_t adc_dma_error[3],

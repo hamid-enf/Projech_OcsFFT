@@ -37,6 +37,7 @@ namespace Enf.OcsFFT.Transport
 
         internal UdpDatagramSource Udp { get { return _udp; } }
         internal TcpStreamSource Tcp { get { return _tcp; } }
+        internal byte SelectedTransport { get { return _selectedTransport; } }
         internal int DispatchQueueDepth
         {
             get

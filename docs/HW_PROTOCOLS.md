@@ -49,7 +49,7 @@
 > (`0x2B`) selects UDP (`0`) or TCP (`1`) for the ENF stream plane. UDP
 > remains the default and unchanged legacy path. In TCP mode the board is
 > the listener on port `50001`; the host connects outbound. Every ENFS
-> datagram becomes one record `[length u16 LE][ENFS bytes]` (12..1472
+> packet becomes one record `[length u16 LE][ENFS bytes]` (12..1472
 > bytes). The selector response is sent on the old path and the board
 > changes only after that response is accepted; an exact cached retry may
 > complete the switch after an initial send refusal. A different command
@@ -58,11 +58,12 @@
 > board-to-host.
 
 > **v1.1 (ENF's directives, 2026-09-28):** **(1) STRICT ONE-WAY PLANES**
-> — the serial link carries ONLY commands, PC → device (the software's
-> serial port transmits, period); the Ethernet link carries ONLY
-> device → PC traffic: sample data AND every control response and event
-> (the device's UDP socket never receives — there is no back-channel on
-> either medium). **(2) THE FULL TRANSFER-MODE FAMILY** — min-max was
+> — the serial link carries ONLY command requests, PC → device (the
+> software's serial port transmits, period); the selected stream path carries
+> sample data, every control response and event. At the application layer,
+> Ethernet carries only device → PC ENF messages: UDP is send-only, and the
+> TCP listener accepts host connections but discards host payload (TCP ACKs
+> are transport mechanics, not an ENF back-channel). **(2) THE FULL TRANSFER-MODE FAMILY** — min-max was
 > one method, not the method: RAW / MIN-MAX / AVERAGE / RMS / SUM /
 > SKIP, each a first-class configuration. **(3) CONFIG-FIRST +
 > CONFIG-PARITY** — every session starts with SET_ACQ_CONFIG; the
@@ -113,7 +114,7 @@
 | 0 | 3 | SYNC | `'E' 'N' 'F'` = `45 4E 46` |
 | 3 | 1 | VER | `0x01` |
 | 4 | 1 | CMD | command code (§1.2) |
-| 5 | 1 | SEQ | host-chosen 0..255, echoed in the UDP response |
+| 5 | 1 | SEQ | host-chosen 0..255, echoed in the response on the current stream path |
 | 6 | 2 | LEN | payload length, 0..1024 |
 | 8 | LEN | PAYLOAD | command-specific (TLV, §1.4) |
 | 8+LEN | 2 | CRC16 | **CRC-16/MODBUS** (poly 0x8005, init 0xFFFF, reflected, no final xor) over bytes `3 .. 8+LEN-1` (VER..PAYLOAD), stored LE |
@@ -588,7 +589,10 @@ run is refused at the command (`ERR_PARAM`, the R280a law).
 
 `SET_STREAM_TRANSPORT` selects the delivery path for the complete ENF
 stream plane: CTL_RESPONSE, events, stats, end markers, and acquisition
-data. It changes no ENFS header, chunk, DSEQ, or sample encoding.
+data. It changes no ENFS header, chunk, DSEQ, or sample encoding. The existing
+10,000,000-byte/s admission limit is unchanged: its established estimate uses
+the legacy UDP packet-cost model and is not a measured TCP-throughput promise
+(it does not price the TCP record prefix or TCP/IP headers separately).
 
 | Mode | Board role | Host role | Wire record |
 |---|---|---|---|

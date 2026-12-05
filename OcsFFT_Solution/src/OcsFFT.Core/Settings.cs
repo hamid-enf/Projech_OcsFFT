@@ -354,10 +354,11 @@ namespace Enf.OcsFFT.Core
     }
 
     /// <summary>R248 (phase 3): the ENF acquisition board's link
-    /// parameters — the two planes of HW_PROTOCOLS: `Port`/`BaudRate` =
-    /// the serial COMMAND plane (PC -> device), `UdpListenPort` = the UDP
-    /// STREAM plane (device -> PC, everything back). Config-first: the
-    /// JSON file is the editor (a picker dialog can grow later), and
+    /// parameters — `Port`/`BaudRate` select the serial COMMAND plane
+    /// (PC -> device); `DataTransport` selects the device-to-host ENF stream.
+    /// `UdpListenPort` configures UDP ingress (also prepared during Open for
+    /// old-path replies); `DestIp`/`DestPort` configure UDP only. TCP connects
+    /// to the board's fixed listener. Config-first: the JSON file is the editor, and
     /// every value repairs instead of rejecting — the same law as every
     /// other section. Defaults = the proven bench wiring.</summary>
     public sealed class EnfBoardSettings
@@ -377,9 +378,9 @@ namespace Enf.OcsFFT.Core
         public string DestIp = "192.168.137.1";
         /// <summary>The UDP port the board sends TO.</summary>
         public int DestPort = 50000;
-        /// <summary>R86 (S17d-01): the board's own ADDRESS — the stream
-        /// pin (who is allowed to send TO US). The documented bench
-        /// wiring: the device is 192.168.137.2.</summary>
+        /// <summary>Board IPv4 address. UDP uses it to pin the sender;
+        /// TCP connects outbound to this address at the fixed stream port.
+        /// The documented bench device is 192.168.137.2.</summary>
         public string SourceIp = "192.168.137.2";
         /// <summary>R184: optional path to a persisted .enfcal hardware calibration certificate.</summary>
         public string CalibrationFilePath = "";
@@ -441,8 +442,8 @@ namespace Enf.OcsFFT.Core
             }
             e.DestPort = SettingsClamp.Clamp(
                 Dicts.AsInt(dict, "dest_port", e.DestPort), 1, 65535);
-            // R86 (S17d-01): the stream pin — the same IPv4 law as the
-            // destination (anything else falls back to the bench default)
+            // Board IPv4 address for sender pinning and the TCP connect
+            // target; invalid values fall back to the bench default.
             string sourceIp = Dicts.AsString(dict, "source_ip", e.SourceIp).Trim();
             System.Net.IPAddress parsedPin;
             if (sourceIp.Length > 0

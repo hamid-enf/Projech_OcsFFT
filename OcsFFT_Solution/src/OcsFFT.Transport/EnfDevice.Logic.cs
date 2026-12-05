@@ -567,7 +567,7 @@ namespace Enf.OcsFFT.Transport
         }
 
         /// <summary>R185/R186: arm continuous gapless logic streaming (CmdLogicStreamArm = 0x21).
-        /// Requests R186 autonomous Double-Buffer -> SDRAM RLE UDP push first (payload={1});
+        /// Requests R186 autonomous Double-Buffer -> SDRAM RLE stream push first (payload={1});
         /// falls back transparently to R185 circular poll (payload={}) or pre-R185 burst capture.</summary>
         public bool TryArmLogicStream(out string refusalDetail)
         {
@@ -625,7 +625,7 @@ namespace Enf.OcsFFT.Transport
             _logicPushActive = false;
             ResetLogicPushQueue();
 
-            // 1) Request R186 autonomous UDP push mode (payload = { 1 })
+            // 1) Request R186 autonomous stream push mode (payload = { 1 })
             EnfCtlResponse response = SendLogicStreamArm(new byte[] { 1 });
             if (response != null && response.Status == EnfProtocol.StBadLen)
             {
@@ -873,7 +873,8 @@ namespace Enf.OcsFFT.Transport
         /// pair ceiling, ENF_LOGIC_STREAM_READ_MAX_PAIRS in enf.h.
         ///
         /// m-6 counted three numbers governing one path -- a bare 236 twice in
-        /// enf_ctl.c, the block's own 240, the UDP stream's 340 -- and this
+        /// enf_ctl.c, the block's own 240, the ENFS stream packet budget of
+        /// 340 -- and this
         /// host clamp of 238 was the fourth. None of them could corrupt a
         /// block, because the firmware clamps whatever it is asked for; the
         /// risk m-6 named is that four numbers for one limit is how an

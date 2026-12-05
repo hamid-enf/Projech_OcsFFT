@@ -343,10 +343,18 @@ namespace Enf.OcsFFT.App.Views
                     else
                     {
                         BoardText.Text = "Board: not connected \u2014 " + failure;
+                        bool useTcpStream = link.DataTransport == Enf.OcsFFT.Core.EnfDataTransport.Tcp;
+                        string streamHint = useTcpStream
+                            ? "TCP to board " + link.SourceIp + ":"
+                                + Enf.OcsFFT.Transport.EnfProtocol.TcpStreamPort.ToString(CultureInfo.InvariantCulture)
+                                + " must be reachable with outbound TCP allowed; UDP listen port "
+                                + link.UdpListenPort.ToString(CultureInfo.InvariantCulture)
+                                + " must be free; inbound UDP must also be allowed if the board is still using UDP for the old-path handshake."
+                            : "the firewall allows inbound UDP "
+                                + link.UdpListenPort.ToString(CultureInfo.InvariantCulture) + ".";
                         HintText.Text = "Check: the board is powered, its Ethernet reaches this PC, "
-                            + link.Port + " is the board's COM port, and the firewall allows inbound UDP "
-                            + link.UdpListenPort.ToString(CultureInfo.InvariantCulture)
-                            + ". Then press Refresh board. (Design + preview work without a board.)";
+                            + link.Port + " is the board's COM port, and " + streamHint
+                            + " Then press Refresh board. (Design + preview work without a board.)";
                     }
                 }));
             });

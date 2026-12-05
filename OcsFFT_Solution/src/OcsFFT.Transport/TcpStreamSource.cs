@@ -23,7 +23,7 @@ namespace Enf.OcsFFT.Transport
     internal static class EnfTcpRecordFraming
     {
         internal const int PrefixBytes = 2;
-        internal const int MaxRecordBytes = EnfProtocol.MaxUdpDatagramBytes;
+        internal const int MaxRecordBytes = EnfProtocol.MaxEnfPacketBytes;
 
         internal static byte[] Encode(byte[] payload, int length)
         {
@@ -508,8 +508,12 @@ namespace Enf.OcsFFT.Transport
 
         public void Dispose()
         {
+            lock (_lifecycleGate)
+            {
+                if (_disposed) return;
+                _disposed = true;
+            }
             Stop();
-            lock (_lifecycleGate) _disposed = true;
             _connected.Dispose();
             _stopWait.Dispose();
         }

@@ -266,8 +266,9 @@ int ENF_EmitEndOfSession(ENF_Device *dev)
     wr32(dev->dg + h + 7, (uint32_t)dev->sent);
     h = (uint16_t)(h + 11u);
     /* Old parsers still see their exact eight-byte EOS. The additional
-     * session-SID event is committed atomically in this SAME UDP datagram;
-     * lost EOS cannot be paired with a later or previous run's counters. */
+     * session-SID event is committed atomically in this SAME ENFS packet;
+     * UDP sends it as a datagram and TCP wraps it as one record. Lost EOS
+     * cannot be paired with a later or previous run's counters. */
     dev->dg[h] = ENF_CH_EVENT;
     wr16(dev->dg + h + 1, 34u);
     dev->dg[h + 3] = ENF_EV_FINALS64;
@@ -540,7 +541,7 @@ static void stream_packed_raw(ENF_Device *dev, uint64_t n_from, uint64_t n_count
     if (nch == 0u || (cfg->channels & ~0x07u) != 0u || cfg->rate == 0u)
         return;
     /* [20-byte header] + nch * ([3-byte chunk header][4-byte metadata]
-     * + count * 2) fits both the UDP MTU and the scratch snapshot. */
+     * + count * 2) fits the ENFS packet ceiling (UDP-MTU-safe) and scratch. */
     max_count = ((ENF_MTU_PAYLOAD - 28u) / nch - 7u) / 2u;
     if (max_count == 0u || max_count * nch > ENF_MTU_PAYLOAD / 2u) return;
     max_reachable = max_count < ENF_POLL_BATCH_MAX ? max_count : ENF_POLL_BATCH_MAX;
@@ -732,10 +733,10 @@ void ENF_StreamDataBatch(ENF_Device *dev, uint64_t n_from, uint64_t n_count,
 #endif
             if (dev->port != NULL && (dev->port->engine_status != NULL || dev->port->engine_status64 != NULL)
                 && (!flush || dev->port->engine_freeze64 != NULL)) {
-                /* R186: transient UDP TX backpressure (e.g. LwIP pbuf pool
-                 * temporarily full) during live hardware streaming — HOLD n
-                 * in the deep SDRAM staging ring without advancing ses_dseq or
-                 * dropping samples, so the next ENF_Poll re-sends seamlessly. */
+                /* R186: transient stream TX backpressure (e.g. a full LwIP
+                 * pbuf pool or TCP send buffer) during live hardware streaming
+                 * — HOLD n in the deep SDRAM staging ring without advancing
+                 * ses_dseq or dropping samples, so ENF_Poll retries it. */
                 break;
             }
             /* R250 grid law: the counters are in GRID units — a datagram

@@ -2365,9 +2365,15 @@ def serve(dest_ip, dest_port, serial_port_tcp, p0=False):
     def send_tcp(record):
         with tcp_peer_lock:
             conn = tcp_peer["conn"]
-            if conn is None:
-                raise OSError("no connected TCP stream client")
+        if conn is None:
+            raise OSError("no connected TCP stream client")
+        try:
             conn.sendall(record)
+        except OSError:
+            with tcp_peer_lock:
+                if tcp_peer["conn"] is conn:
+                    tcp_peer["conn"] = None
+            raise
 
     # P1b: the simulator speaks ENGINE by default (the P0 pattern source
     # is closed) — the sample source is a rate/1000 Hz sine, exactly what
@@ -2378,7 +2384,13 @@ def serve(dest_ip, dest_port, serial_port_tcp, p0=False):
 
     def poller():
         while True:
-            dev.poll()
+            try:
+                dev.poll()
+            except OSError:
+                # A selected TCP stream may have no connected host yet, or
+                # the peer may have reset. The poller stays alive and retries
+                # on the next tick; a failed ENFS send is not a server death.
+                pass
             time.sleep(0.002)
 
     threading.Thread(target=poller, daemon=True).start()
@@ -3405,7 +3417,7 @@ def main():
                     help="bench: baud (default 1000000 — the v0.1 template's USART1)")
     ap.add_argument("--listen", type=int, default=50000, help="bench/serve: UDP port")
     ap.add_argument("--dest", default="127.0.0.1",
-                    help="serve: UDP destination for the stream plane")
+                    help="serve: UDP SET_NET destination (TCP mode uses the connected host peer)")
     ap.add_argument("--serial-tcp", type=int, default=50002,
                     help="serve: TCP port standing in for the serial wire")
     ap.add_argument("--monitor", action="store_true",

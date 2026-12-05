@@ -1,7 +1,7 @@
 // =====================================================================
 // ENF OcsFFT — App / Dialogs / SettingsDialog.xaml.cs
 // ---------------------------------------------------------------------------
-// Tabbed settings: Terminal · Commands · Appearance · Performance · Licensing.
+// Tabbed settings: ENF Board · Terminal · Commands · Appearance · Performance · Licensing.
 // Ported from serial_console/ui/dialogs/settings_dialog.py and extended with
 // the ENF performance-profile foundation.
 // =====================================================================

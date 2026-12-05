@@ -38,7 +38,9 @@ namespace Enf.OcsFFT.Transport
 
         // ENF firmware/enf/enf.h: ENF_MTU_PAYLOAD — maximum ENFS packet
         // bytes. UDP keeps this MTU-safe; TCP uses it as the record limit.
-        public const int MaxUdpDatagramBytes = 1472;
+        public const int MaxEnfPacketBytes = 1472;
+        // Retained as a source-compatible name for the UDP ingress API.
+        public const int MaxUdpDatagramBytes = MaxEnfPacketBytes;
 
         // ---- commands (ENF-CTL) ------------------------------------------
         public const byte CmdPing = 0x01;
@@ -51,7 +53,7 @@ namespace Enf.OcsFFT.Transport
         public const byte CmdSetTrigger = 0x13;
         public const byte CmdReplaySetup = 0x14; // opt-in before RAW START, [version=1]
         public const byte CmdSetNet = 0x15;
-        public const byte CmdReplayGet = 0x2A; // [sid][dseq u32], original session datagram
+        public const byte CmdReplayGet = 0x2A; // [sid][dseq u32], original session ENFS packet
         /// <summary>Set the device-to-host ENF stream transport: payload
         /// [mode u8], 0=UDP and 1=TCP. The response is sent over the current
         /// transport; firmware applies the new mode only after accepting that
@@ -367,7 +369,7 @@ namespace Enf.OcsFFT.Transport
         /// results (47 bytes, enf_fft.c ENF_FftResultsPacket).</summary>
         public const byte EvFftResults = 0x05;
         /// <summary>R186: autonomous Double-Buffer -> SDRAM RLE Logic Analyzer
-        /// UDP push event ([0x06][push_seq u16 LE][dropped u32 LE][LogicBlock]).</summary>
+        /// ENFS stream push event ([0x06][push_seq u16 LE][dropped u32 LE][LogicBlock]).</summary>
         public const byte EvLogicStream = 0x06;
         /// <summary>The board's overflow event (enf_stream.c
         /// ENF_EmitOverflowEvent): the wire's own loss report, TLV context
@@ -456,9 +458,9 @@ namespace Enf.OcsFFT.Transport
         // NOTE the two length laws: a STREAM chunk header is [id][len u16]
         // (these builders); a config TLV header is [tag][len u8] (above).
 
-        /// <summary>The ENF-STREAM datagram header. flags bit0 adds the u64
-        /// timestamp (callers append it themselves — data datagrams carry
-        /// it, response datagrams do not).</summary>
+        /// <summary>The ENFS packet header. flags bit0 adds the u64 timestamp
+        /// (callers append it themselves — data packets carry it, response
+        /// packets do not).</summary>
         public static byte[] StreamHeader(byte sid, ushort flags, uint dseq)
         {
             byte[] header = new byte[12];
@@ -1017,25 +1019,25 @@ namespace Enf.OcsFFT.Transport
             LastAccepted = null;
         }
 
-        /// <summary>Feed one UDP datagram. Returns true when it parsed.</summary>
+        /// <summary>Feed one ENFS packet (a UDP datagram or a decoded TCP
+        /// record). Returns true when it parsed.</summary>
         /// <remarks>GPT-F02 (the external audit's transactional law): the
-        /// datagram is decoded into STAGING state first; every shared list,
+        /// packet is decoded into STAGING state first; every shared list,
         /// the samples, the sums and the DSEQ accounting are touched ONLY
-        /// when the WHOLE datagram parsed — parse, validate, then commit
-        /// as one operation. A datagram whose valid chunks are followed by
+        /// when the WHOLE packet parsed — parse, validate, then commit
+        /// as one operation. A packet whose valid chunks are followed by
         /// a broken tail can no longer half-commit (the old shape left its
         /// valid chunks in the live lists, returned false, and the device
-        /// ignored the false — the half-datagram EMITTED while the
-        /// datagram was counted garbage). THE DSEQ POLICY: _lastDseq
-        /// advances only on ACCEPTED datagrams — a rejected one leaves no
-        /// trace in the sequence, so its loss is counted exactly ONCE, at
-        /// the next accepted datagram (the old shape silently advanced
-        /// through a reject and the loss never reached the gap counter).
-        /// GPT-F03: END_OF_SESSION carries the FIRMWARE's shape (chunk
-        /// len 8 = [u32 produced][u32 sent]; the SID rides the datagram
-        /// header, never the body — enf_stream.c + HW_PROTOCOLS.md are
-        /// the reference; the old len==12 host-invented shape is
-        /// rejected).</remarks>
+        /// ignored the false — the half-packet EMITTED while the packet
+        /// was counted garbage). THE DSEQ POLICY: _lastDseq advances only
+        /// on ACCEPTED packets — a rejected one leaves no trace in the
+        /// sequence, so its loss is counted exactly ONCE, at the next
+        /// accepted packet (the old shape silently advanced through a
+        /// reject and the loss never reached the gap counter). GPT-F03:
+        /// END_OF_SESSION carries the FIRMWARE's shape (chunk len 8 =
+        /// [u32 produced][u32 sent]; the SID rides the ENFS packet header,
+        /// never the body. The reference is enf_stream.c + HW_PROTOCOLS.md;
+        /// the old len==12 host-invented shape is rejected.</remarks>
         public bool Feed(byte[] dgram)
         {
             return Feed(dgram, dgram == null ? 0 : dgram.Length);
@@ -2787,8 +2789,10 @@ namespace Enf.OcsFFT.Transport
         private const int EnfMtuPayload = 1472;
 
         /// <summary>Host-side mirror of firmware ENF_StreamAggregateBps /
-        /// ENF_StreamWireBytes: exact wire bytes/second including UDP/ENF-STREAM
-        /// headers and per-channel chunk headers (16-bit RAW assumption).</summary>
+        /// ENF_StreamWireBytes: bytes/second in the existing UDP-based
+        /// admission model (ENFS + UDP + chunk headers, 16-bit RAW). It excludes
+        /// IP/Ethernet and TCP record/TCP headers; the selector does not change
+        /// this established rate limit.</summary>
         public static long StreamAggregateBytesPerSecond(double sampleRateHz, int channelCount,
             byte transferMode, ushort decimK)
         {
@@ -2993,7 +2997,7 @@ namespace Enf.OcsFFT.Transport
     }
 
     /// <summary>R186: autonomous Double-Buffer -> SDRAM RLE Logic Analyzer
-    /// UDP stream push event ([0x06][push_seq u16 LE][dropped u32 LE][LogicBlock]).</summary>
+    /// ENFS stream push event ([0x06][push_seq u16 LE][dropped u32 LE][LogicBlock]).</summary>
     public sealed class EnfLogicStreamEvent
     {
         public ushort PushSeq;

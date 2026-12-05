@@ -165,7 +165,7 @@ namespace Enf.OcsFFT.App
                 "Transport/ENF protocol (R248)", "Platform & system",
                 Enf.OcsFFT.Transport.EnfProtocolSelfTest.Run);
             // R248 phase 2: the ENF device backend (IAcquisitionDevice over
-            // serial commands + the UDP stream plane) against the fake board.
+            // serial commands + the selected ENF stream path) against the fake board.
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
                 "Transport/ENF device (R248)", "Platform & system",
                 Enf.OcsFFT.Transport.EnfDeviceSelfTest.Run);
@@ -272,7 +272,7 @@ namespace Enf.OcsFFT.App
             // no longer disposed by any scope teardown (it is borrowed
             // per run; the Digital Output rack opens it too). After the
             // teardown drain above, the session closes: blind STOP to
-            // the board, serial + UDP released.
+            // the board, serial + UDP/TCP ingress released.
             try
             {
                 Enf.OcsFFT.App.Services.BoardSession.Shutdown();

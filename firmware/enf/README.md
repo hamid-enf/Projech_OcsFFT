@@ -46,13 +46,13 @@ same `sample_fn` hook.
 | `enf_crc.c` | CRC-16/MODBUS |
 | `enf_config.c` | effective-config model: atomic apply, timer-ladder rate resolution, canonical echo + checksum |
 | `enf_pack.c` | window wire sizes + the P0 pattern source |
-| `enf_stream.c` | the six packers + datagram/chunk emitters + the data batch |
+| `enf_stream.c` | the six packers + transport-neutral ENFS packet/chunk emitters + the data batch |
 | `enf_ctl.c` | the command parser (resync, bounded) + dispatcher (cache, gates) |
 | `enf_dac.c` | R282m: the AWG command core (SET_DAC arm/append/complete + the state echo) — portable, no registers |
 | `enf_fft.c` | the hardware-FFT config/results plane (R280) |
 | `enf_device.c` | `ENF_Init` / `ENF_Poll` |
 | `enf_stm32_port.c/.h` | **the only HAL/lwIP file** — UART1 DMA RX, UDP/TCP ENFS send paths, DWT µs clock |
-| `tests/test_host.c` + `tests/run.sh` | host C core (847/847) + STM32 port stubs (423/423) vs twin-generated `tests/enf_goldens.h` — never hand-edit |
+| `tests/test_host.c` + `tests/run.sh` | host C core (849/849) + STM32 port stubs (423/423) vs twin-generated `tests/enf_goldens.h` — never hand-edit |
 
 ## Integrating into the Cube project (ENF's machine — HAL files untouched)
 
@@ -203,9 +203,9 @@ template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
 - Device simulator (no hardware needed):
   `python3 tools/mirrors/mirror_hw_proto.py serve` — TCP :50002 is the
   serial-command harness (commands in, nothing back); UDP is the default
-  stream and a TCP ENFS listener is available at :50001 after selection.
-  P1b: the simulator speaks ENGINE by default (a rate/1000 Hz sine, fw
-  `-p1d`); `--p0` restores the legacy pattern source.
+  stream. The TCP ENFS listener runs at :50001; the selector activates
+  TCP packet sending. P1b: the simulator speaks ENGINE by default (a
+  rate/1000 Hz sine, fw `-p1d`); `--p0` restores the legacy pattern source.
 - **The analog eye (P1b, R247)** — until the C# scope window is wired,
   this is how the analog chain gets SEEN:
   ```
@@ -224,7 +224,7 @@ template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
 
 `enf_stm32_port.c` now carries the real engine, SELF-CONTAINED by the
 runtime-config law (no CubeMX objects, no Cube edits — the same doctrine
-as the UDP socket): **ADC1 on PA3 (INP15)**, 16-bit, kernel clock
+as the ENF stream adapter): **ADC1 on PA3 (INP15)**, 16-bit, kernel clock
 PCLK2/4 = 30 MHz (the ≤36 MHz law), paced by **TIM6 TRGO** at exactly
 `cfg.rate` (ARR = 240 MHz/rate − 1), drained by **DMA1_Stream1**
 (Stream0 is the UART command plane) into a **16384-sample circular
@@ -282,7 +282,7 @@ the P1 single-channel law is RETIRED) selects what gets packed, and
 production follows the **intersection law**: W = min(W_i) — the slowest
 engine paces the session, the fastest engine's ring lap is what loses
 samples. Counters are in **GRID units** (one unit = one sample per
-active channel — a 3-channel datagram with 240 windows carries 240
+active channel — a 3-channel ENFS packet with 240 windows carries 240
 units, not 720; `produced == sent + dropped` holds as ever). **The PWM
 generator** (`ENF_PWM_Setup(freq_hz, duty_pct)`, auto-started at
 **1 kHz / 30%** — the §12 acceptance numbers) drives PH10 at zero CPU;

@@ -698,7 +698,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (e.WriteFaults > 0 || !e.Clean) return "INCOMPLETE (disk write fault or unclean close)";
             if (e.SpaceLimit) return "INCOMPLETE (disk reserve reached)";
-            if (e.ReplayFailed) return "INCOMPLETE (UDP replay failed; acquisition integrity unknown)";
+            if (e.ReplayFailed) return "INCOMPLETE (ENF stream replay failed; acquisition integrity unknown)";
             if (e.CapacityStopped) return "INCOMPLETE (board stopped ADC early at retention capacity)";
             if (e.BoardLossOrOverflow) return "INCOMPLETE (board reported drops or overflow; acquisition integrity unknown)";
             if (e.Dropped > 0 || e.RejectedChunks > 0) return "INCOMPLETE (recorder refused samples or chunks)";
@@ -12106,7 +12106,7 @@ namespace Enf.OcsFFT.App.Views
                 bool packedRawPref = PackedRawCheck != null && PackedRawCheck.IsChecked == true;
                 // R248 (phase 3) / R251: the REAL board on the same official
                 // device border the simulation rides — EnfDevice over the
-                // two planes (serial commands out, UDP everything back),
+                // two planes (serial commands out, selected ENF stream back),
                 // the REAL capabilities from GET_INFO, the SAME policy
                 // seam (AcquisitionPolicy) as every live source, and one
                 // live-stream tap per channel feeding its trace. The link
@@ -12133,8 +12133,8 @@ namespace Enf.OcsFFT.App.Views
                     // one session device (the Digital Output rack opens
                     // it too, scope or no scope). The bench's opening law
                     // still rides the first open (leftover session idled
-                    // by blind STOP, SET_NET aims the stream, PING ->
-                    // GET_INFO); an already-open session is simply
+                    // by blind STOP, SET_NET repairs the UDP destination,
+                    // PING -> GET_INFO -> selected transport); an already-open session is simply
                     // handed over — no re-Open, no wire disturbance.
                     // A silent board throws here — no hang — and the
                     // checklist below names every wire that can break.
@@ -12145,23 +12145,24 @@ namespace Enf.OcsFFT.App.Views
                     }
                     catch (Exception ex)
                     {
-                        // R282i (his security verdict — «فایروال ویندوز من
-                        // چند روز خاموشه این اصلاً قابل قبول نیست»): the
-                        // firewall is no longer the user's problem to
-                        // disable. When the open fails AND the firewall
-                        // policy shows NO inbound rule for our UDP port,
-                        // offer to add it RIGHT HERE — one UAC confirmation,
-                        // the app relaunches itself elevated, adds the rule
-                        // and exits; the firewall stays ON.
+                        // R282i: UDP can need an inbound allow-rule. Even when
+                        // TCP is requested, Open prepares both paths and the
+                        // first control responses/selector ACK use the board's
+                        // current path until the switch is confirmed.
+                        bool useTcpStream = link.DataTransport == EnfDataTransport.Tcp;
                         bool? ruleMissing = Enf.OcsFFT.App.Services.FirewallGate
                             .UdpInboundAllowed(link.UdpListenPort);
+                        string firewallPrompt = useTcpStream
+                            ? "TCP is selected, but Open prepares UDP too so it can recover a board "
+                                + "still using UDP. PING/GET_INFO and the selector ACK then arrive on "
+                                + "UDP port " + link.UdpListenPort.ToString(CultureInfo.InvariantCulture)
+                                + ".\n\nAdd the inbound UDP rule now? (one Windows UAC confirmation — "
+                                + "the firewall stays ON)"
+                            : "The ENF board link failed, and the Windows Firewall has no inbound "
+                                + "rule for UDP " + link.UdpListenPort.ToString(CultureInfo.InvariantCulture)
+                                + ".\n\nAdd the rule now? (one Windows UAC confirmation — the firewall stays ON)";
                         if (ruleMissing == false
-                            && MessageBox.Show(
-                                "The ENF board link failed, and the Windows Firewall has "
-                                + "no inbound rule for UDP "
-                                + link.UdpListenPort.ToString(CultureInfo.InvariantCulture)
-                                + ".\n\nAdd the rule now? (one Windows UAC confirmation — "
-                                + "the firewall stays ON)",
+                            && MessageBox.Show(firewallPrompt,
                                 "ENF Instrument Studio — firewall rule",
                                 MessageBoxButton.YesNo, MessageBoxImage.Question)
                             == MessageBoxResult.Yes)
@@ -12179,19 +12180,28 @@ namespace Enf.OcsFFT.App.Views
                                     + "then press Run again.";
                             }
                         }
+                        string linkChecklist = useTcpStream
+                            ? "(1) the board is reachable at " + link.SourceIp + ":"
+                                + Enf.OcsFFT.Transport.EnfProtocol.TcpStreamPort.ToString(CultureInfo.InvariantCulture)
+                                + " and host policy permits outbound TCP, (2) UDP port "
+                                + link.UdpListenPort.ToString(CultureInfo.InvariantCulture)
+                                + " is available and inbound UDP is allowed if the board is still on its "
+                                + "old UDP path (the selector ACK returns on that path), (3) COM port "
+                                + link.Port + " is available."
+                            : "(1) the board is powered with Ethernet to this PC "
+                                + "(device " + link.SourceIp + " -> PC " + link.DestIp
+                                + "; 'ipconfig' must show " + link.DestIp
+                                + " on that adapter), (2) the Windows Firewall allows "
+                                + "this app inbound UDP "
+                                + link.UdpListenPort.ToString(CultureInfo.InvariantCulture)
+                                + " (the app can add this rule itself — run again and accept "
+                                + "the UAC prompt when offered), (3) nothing else holds "
+                                + link.Port + " or UDP "
+                                + link.UdpListenPort.ToString(CultureInfo.InvariantCulture)
+                                + " (close terminals and captures).";
                         throw new InvalidOperationException(
                             "open failed (" + ex.Message + "). The link checklist: "
-                            + "(1) the board is powered with Ethernet to this PC "
-                            + "(device 192.168.137.2 -> PC " + link.DestIp
-                            + "; 'ipconfig' must show " + link.DestIp
-                            + " on that adapter), (2) the Windows Firewall allows "
-                            + "this app inbound UDP "
-                            + link.UdpListenPort.ToString(CultureInfo.InvariantCulture)
-                            + " (the app can add this rule itself — run again and accept "
-                            + "the UAC prompt when offered), (3) nothing else holds "
-                            + link.Port + " or UDP "
-                            + link.UdpListenPort.ToString(CultureInfo.InvariantCulture)
-                            + " (close terminals and captures).", ex);
+                            + linkChecklist, ex);
                     }
                     // Apply Auto only after GET_INFO supplied the real H7 identity/revision.
                     // R700 (his 2x bench: «دو برابر هر چیزی که من می‌دم اونجا ران
@@ -12644,11 +12654,11 @@ namespace Enf.OcsFFT.App.Views
                                     else throw new InvalidOperationException("OCSFFT_SCOPE_UDP_REPLAY must be auto, off, best-effort, or required.");
                                     board.Start(packedRawRequested);
                                     started = true;
-                                    Log.Info("ENF UDP replay setup: policy=" + board.ReplayPolicy.ToString()
+                                    Log.Info("ENF stream replay setup: policy=" + board.ReplayPolicy.ToString()
                                         + " result=" + board.ReplaySetupStatus + " (not a continuity guarantee)");
                                     if (board.ReplaySetupStatus == "unsupported")
                                     {
-                                        const string replayWarning = "ENF UDP replay unsupported; acquisition continues without recovery and gaps remain visible.";
+                                        const string replayWarning = "ENF stream replay unsupported; acquisition continues without recovery and gaps remain visible.";
                                         Log.Warn(replayWarning);
                                         ConfigHint.Text = replayWarning;
                                     }
@@ -12663,7 +12673,7 @@ namespace Enf.OcsFFT.App.Views
                                     {
                                         RawArchiveStatus.Text = "Recording RAW ADC codes before calibration · "
                                             + startingArchive.DirectoryPath
-                                            + " · NOT a verified lossless UDP/STOP run.";
+                                            + " · NOT a verified lossless ENF-stream/STOP run.";
                                     }
                                     _runPlanarLive = true;
                                     _lastSeenPlanarFrames = 0;
@@ -13339,13 +13349,13 @@ namespace Enf.OcsFFT.App.Views
                                     + " (finals " + (enfBoard.LastFinals.Valid ? "valid u32 low words" : "not reported")
                                     + "); wire: " + (enfDseqSaturated ? "at least " : "") + enfWireGaps.ToString(CultureInfo.InvariantCulture)
                                     + " dseq gap(s), " + (enfAxisEstimated ? "axis positions estimated, " : "") + enfGarbage.ToString(CultureInfo.InvariantCulture)
-                                    + " garbage datagram(s), " + enfOverflowEvents.ToString(CultureInfo.InvariantCulture)
+                                    + " garbage packet(s), " + enfOverflowEvents.ToString(CultureInfo.InvariantCulture)
                                     + " overflow event(s), " + (enfAmbiguousSaturated ? "at least " : "")
                                     + enfAmbiguousSequence.ToString(CultureInfo.InvariantCulture) + " ambiguous dseq packet(s), "
                                     + (enfUnaccountedKnown ? enfUnaccounted.ToString(CultureInfo.InvariantCulture) : "unknown (u32/mode/inconsistent/order/estimated axis)")
                                     + " sample(s) unaccounted (wire estimate), "
                                     + enfBoard.SamplesEmitted.ToString(CultureInfo.InvariantCulture)
-                                    + " sample(s) emitted by transport (not proof of acquisition delivery); callback faults since source/device creation: UDP="
+                                    + " sample(s) emitted by transport (not proof of acquisition delivery); callback faults since source/device creation: ENF ingress="
                                     + FormatCallbackFaultCount(enfBoard.DatagramHandlerFaults)
                                     + ", data=" + FormatCallbackFaultCount(enfBoard.DataHandlerFaults)
                                     + ", wire trace=" + FormatCallbackFaultCount(enfBoard.WireHandlerFaults)
@@ -13357,8 +13367,8 @@ namespace Enf.OcsFFT.App.Views
                                     + enfBoard.StartupBufferedDatagrams.ToString(CultureInfo.InvariantCulture)
                                     + " buffered, " + enfBoard.StartupReplayedDatagrams.ToString(CultureInfo.InvariantCulture)
                                     + " replayed, " + enfBoard.StartupUnbufferedDatagrams.ToString(CultureInfo.InvariantCulture)
-                                    + " unbuffered datagram(s), peak " + enfBoard.StartupPeakBytes.ToString(CultureInfo.InvariantCulture)
-                                    + " payload bytes; UDP replay: setup=" + enfBoard.ReplaySetupStatus
+                                    + " unbuffered ENFS packet(s), peak " + enfBoard.StartupPeakBytes.ToString(CultureInfo.InvariantCulture)
+                                    + " payload bytes; ENF stream replay: setup=" + enfBoard.ReplaySetupStatus
                                     + " requests=" + enfBoard.ReplayRequests.ToString(CultureInfo.InvariantCulture)
                                     + " holesFilled=" + enfBoard.RecoveredUdpDatagrams.ToString(CultureInfo.InvariantCulture)
                                     + " (may include late originals) failures=" + enfBoard.ReplayFailures.ToString(CultureInfo.InvariantCulture)
@@ -13388,7 +13398,7 @@ namespace Enf.OcsFFT.App.Views
                                             + " sample(s) unaccounted (wire estimate). "
                                             + (enfAmbiguousSequence > 0 || enfAmbiguousSaturated ? "Ambiguous dseq packet ordering was rejected. " : "")
                                             + (scopeTailUnverified ? "Scope tail is unverified: STOP unconfirmed or END_OF_SESSION marker not observed. " : "")
-                                            + (enfBoard.ReplayFailures > 0 ? "UDP replay failed; acquisition integrity is unknown. " : "")
+                                            + (enfBoard.ReplayFailures > 0 ? "ENF stream replay failed; acquisition integrity is unknown. " : "")
                                             + (capacityStopped ? "Board stopped ADC early at retention capacity. " : "")
                                             + (boardLossOrOverflow ? "Board reported drops or overflow; acquisition integrity is not verified. " : "")
                                             + (stopFailure != null ? "STOP unconfirmed; the board may still run: " + stopFailure + ". " : "")
@@ -16272,7 +16282,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // The draw clock is the physical ADC grid, not how many samples
-        // happened to arrive on each channel. A board/UDP gap can make
+        // happened to arrive on each channel. An ENF stream gap can make
         // pulled totals equal while the actual positions are far apart;
         // the old count-only allowance kept paying both channels equally
         // and the older one never caught up without Stop/Run. Use each
@@ -22199,7 +22209,7 @@ namespace Enf.OcsFFT.App.Views
                     // R282 (his ethernet-meter question — «پیمانه دریافت
                     // دیتا از اترنت — آیا استاندارد و به‌اندازه دریافت
                     // می‌کنی؟»): the receive plane's own per-second numbers —
-                    // datagrams and payload bytes off the socket, plus the
+                    // ENFS packets and payload bytes from ingress, plus the
                     // board's overflow events. The demand side sits right
                     // there in cfg= (channels x rate); rx= answers whether
                     // the plane DELIVERED it (the transfer family made the

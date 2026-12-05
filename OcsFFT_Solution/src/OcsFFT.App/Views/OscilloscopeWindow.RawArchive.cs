@@ -16,7 +16,7 @@ namespace Enf.OcsFFT.App.Views
 
         // An archive is an explicit per-run opt-in, never an implicit attempt
         // to fill an unknown disk. Arm before START, just like Scope's taps:
-        // START can replay its first UDP datagrams before it returns.
+        // START can deliver its first ENFS packets before it returns.
         private ScopeRawArchive ArmRawArchive(EnfDevice board,
             IList<DeviceChannel> channels, int bits, double rate, byte transfer)
         {
@@ -35,7 +35,7 @@ namespace Enf.OcsFFT.App.Views
         // Only called from the background device teardown, AFTER the device
         // STOP attempt. Do not confuse a clean FILE seal with the physical
         // tail: EnfDevice still retires its SID at STOP without an end marker
-        // proving that all outstanding UDP datagrams reached this observer.
+        // proving that all outstanding ENFS packets reached this observer.
         private sealed class ScopeRawArchive
         {
             private readonly OscilloscopeWindow _scope;
@@ -244,7 +244,7 @@ namespace Enf.OcsFFT.App.Views
                 EnfEndOfSession eos = _board.LastEndOfSession;
                 int rxErrors = _board.DatagramReceiveErrors - _receiveErrorsAtArm;
                 if (rxErrors < 0) rxErrors = int.MaxValue; // saturated/reset counter: unknown, not zero
-                // Versioned wide STOP + same-datagram EOS counters, where
+                // Versioned wide STOP + same-packet EOS counters, where
                 // available. Legacy boards retain the explicitly weaker
                 // u32 comparison; never let one wide marker corroborate
                 // a different-width STOP or silently truncate a wrap.
@@ -292,9 +292,9 @@ namespace Enf.OcsFFT.App.Views
                     + " callback-unaccepted(at least)=" + failed.ToString(CultureInfo.InvariantCulture)
                     + " index-gap-boundaries=" + gapBoundaries.ToString(CultureInfo.InvariantCulture)
                     + " wire-dseq-gaps=" + _board.DseqGaps.ToString(CultureInfo.InvariantCulture)
-                    + " late/duplicate-udp=" + _board.OutOfOrderDatagrams.ToString(CultureInfo.InvariantCulture)
+                    + " late/duplicate-packets=" + _board.OutOfOrderDatagrams.ToString(CultureInfo.InvariantCulture)
                     + "/" + _board.DuplicateDatagrams.ToString(CultureInfo.InvariantCulture)
-                    + " udp-replay-requests/recovered/failures="
+                    + " stream-replay-requests/recovered/failures="
                     + _board.ReplayRequests.ToString(CultureInfo.InvariantCulture) + "/"
                     + _board.RecoveredUdpDatagrams.ToString(CultureInfo.InvariantCulture) + "/"
                     + _board.ReplayFailures.ToString(CultureInfo.InvariantCulture)
@@ -316,7 +316,7 @@ namespace Enf.OcsFFT.App.Views
                         + finals.Dropped64.ToString(CultureInfo.InvariantCulture) + "/"
                         + finals.DmaOverruns64.ToString(CultureInfo.InvariantCulture) : "")
                     + " udp-buffer-B=" + _board.ReceiveBufferBytes.ToString(CultureInfo.InvariantCulture)
-                    + " udp-receive-errors-this-run="
+                    + " stream-receive-errors-this-run="
                     + (_receiveErrorsAtArm == int.MaxValue ? "unknown (saturated)"
                         : rxErrors.ToString(CultureInfo.InvariantCulture))
                     + " peak-writer-queued/ch=" + peakQueuedPerChannel.ToString(CultureInfo.InvariantCulture)
@@ -324,8 +324,8 @@ namespace Enf.OcsFFT.App.Views
                     + " index-estimated=" + estimatedIndex + " verified-files=" + allFiles
                     + (failure != null ? " reason=" + failure : "")
                     + (finals.WideValid && eosMatches
-                        ? ". Wide counters exclude a hidden u32 wrap, not unobserved physical conversions; UDP repair is limited to packets still in the firmware cache."
-                        : ". Legacy u32 counts cannot exclude a wrap; neither format proves every physical conversion or arbitrary UDP recovery.");
+                        ? ". Wide counters exclude a hidden u32 wrap, not unobserved physical conversions; ENF packet replay can recover only packets still in the firmware cache."
+                        : ". Legacy u32 counts cannot exclude a wrap; neither format proves every physical conversion or arbitrary stream recovery.");
                 if (anomalies) Enf.OcsFFT.Core.Log.Warn(result);
                 else Enf.OcsFFT.Core.Log.Info(result);
                 _scope.Dispatcher.BeginInvoke(new Action(delegate

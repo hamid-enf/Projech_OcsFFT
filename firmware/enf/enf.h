@@ -56,9 +56,10 @@ extern "C" {
 #define ENF_CMD_START        0x11
 #define ENF_CMD_STOP         0x12
 #define ENF_CMD_SET_TRIGGER  0x13
-/* Optional RAW UDP recovery: setup [version=1] before START, then
- * fetch [sid u8][dseq u32 LE] from the bounded datagram retention window.
- * A cache miss is reported, never replaced with synthetic ADC codes. */
+/* Optional RAW ENFS packet replay: setup [version=1] before START, then
+ * fetch [sid u8][dseq u32 LE] from the bounded packet-retention window.
+ * The original packet is resent on the selected stream path; a cache miss
+ * is reported, never replaced with synthetic ADC codes. */
 #define ENF_CMD_REPLAY_SETUP 0x14
 #define ENF_CMD_SET_NET      0x15
 /* R817: SELECTABLE STREAM TRANSPORT (transport-neutral ENFS payloads).
@@ -172,7 +173,7 @@ extern "C" {
  * append-only forever. */
 #define ENF_PROF_ADC_DMA_ISR   0u   /* B30: the ADC/DMA half+complete ISR */
 #define ENF_PROF_PACK          1u   /* B30: sample packing (enf_pack.c)   */
-#define ENF_PROF_STREAM_SEND   2u   /* B30: the UDP hand-off (port)       */
+#define ENF_PROF_STREAM_SEND   2u   /* B30: the selected stream hand-off */
 #define ENF_PROF_FFT           3u   /* B30: one FFT frame                 */
 #define ENF_PROF_DAC_REFILL    4u   /* B30: DAC buffer refill             */
 #define ENF_PROF_PWM_UPDATE    5u   /* B30: PWM/pattern update            */
@@ -456,8 +457,9 @@ typedef struct {
 /* R186: autonomous Double-Buffer DMA -> SDRAM RLE Logic Analyzer stream push
  * event on ENF_CH_EVENT (0xFC) with sid=0 (ctl_dseq):
  *   [0x06][push_seq u16 LE][dropped_samples u32 LE][ENF_LogicBlock ...]
- * Eliminates UART command-poll round-trip latency and streams continuously
- * over 100 Mbps Ethernet UDP with non-destructive TX backpressure hold. */
+ * Eliminates UART command-poll round-trip latency. UDP remains the default;
+ * TCP carries the same ENFS packet with record framing. The staging queue
+ * holds data on transient backpressure instead of consuming it early. */
 #define ENF_EV_LOGIC_STREAM  0x06
 
 /* transfer modes */
@@ -589,7 +591,7 @@ typedef struct {
                                       * these groups — the host clamps to THIS
                                       * number instead of guessing one */
 #define ENF_TAG_LOGIC_MAXPERF  0x58  /* u8: R174.12 hardware max-performance state (0/1) */
-#define ENF_TAG_LOGIC_PUSH     0x59  /* u8: R186 autonomous UDP stream push active (0/1) */
+#define ENF_TAG_LOGIC_PUSH     0x59  /* u8: R186 autonomous ENF stream push active (0/1) */
 #define ENF_TAG_LOGIC_LANE_MASK 0x5A /* u16: R189 active RLE lane bitmask (0xFFFF = all lanes, omitted at default) */
 #define ENF_TAG_PAT_REPEAT     0x5B  /* u16: R189 0 = infinite circular loop (default), 1..65535 = finite DMA_NORMAL burst count */
 #define ENF_TAG_PAT_HOLD       0x5C  /* u8:  R189 1 = arm halted at CNT=0 awaiting ENF_CMD_PWM_SYNC_START */
@@ -772,7 +774,7 @@ typedef struct {
  * compile error, which is the only kind of budget that stays true.
  *
  *   adc_stage  3 x 1048576 x u16      6 MiB  ADC staging ring (.sdram)
- *   replay     8192 x 1480 B    ~11.56 MiB  ADC UDP cache (.sdram)
+ *   replay     8192 x 1480 B    ~11.56 MiB  ADC ENFS packet cache (.sdram)
  *   replay tags 8192 x u64         64 KiB  session epoch tags (.sdram)
  *   la_rle_q     2 x 65536 x u16    256 KiB  logic RLE queue (internal RAM)
  *   la_pool          49152 x u16     96 KiB  logic record pool (internal RAM)
@@ -1027,7 +1029,8 @@ typedef struct enf_device ENF_Device;   /* forward: the laws below take it */
  *
  * Three different numbers used to govern one path: this reply was capped
  * at a bare 236 written twice in enf_ctl.c, the block's own ceiling is
- * 240, the UDP stream's is 340, and the host clamped its request to 238.
+ * 240, the ENFS stream packet budget is 340, and the host clamped its
+ * request to 238.
  * None of them disagreed in a way that could corrupt a block -- the
  * firmware clamps whatever it is asked for -- but four numbers for one
  * limit is how an off-by-two eventually ships.
@@ -1925,10 +1928,11 @@ typedef struct ENF_Port {
                                   uint32_t *dropped_out);
     void     (*logic_stream_consume)(void *ctx, uint16_t count);
     /* R186: optional Double-Buffer DMA -> SDRAM RLE staging queue hooks for
-     * autonomous zero-loss 100 Mbps UDP push (ENF_EV_LOGIC_STREAM = 0x06).
+     * autonomous ENF stream push (ENF_EV_LOGIC_STREAM = 0x06). UDP remains
+     * the default; TCP carries the same packet with record framing.
      * peek_rle drains completed DMA banks into the SDRAM RLE ring and peeks
      * up to max_pairs without consuming; commit_rle advances the queue tail
-     * only after UDP TX succeeds. Appended LAST (the R118 law). */
+     * only after stream_send accepts the packet. Appended LAST (the R118 law). */
     uint16_t (*logic_stream_peek_rle)(void *ctx, uint16_t *out_index,
                                       uint16_t *out_word, uint16_t max_pairs,
                                       uint32_t *out_samples,
@@ -2381,9 +2385,9 @@ typedef struct enf_device {
     uint32_t   logic_written;
     uint32_t   logic_first;
     uint16_t   logic_block_seq;
-    uint8_t    logic_push_mode;    /* R186: 1 = autonomous UDP EvLogicStream push */
+    uint8_t    logic_push_mode;    /* R186: 1 = autonomous ENF EvLogicStream push */
     uint16_t   logic_push_seq;     /* R186: monotonic push sequence on EvLogicStream */
-    uint64_t   logic_last_push_us; /* R186: last UDP push timestamp (8 ms idle coalesce) */
+    uint64_t   logic_last_push_us; /* R186: last stream push timestamp (8 ms idle coalesce) */
     uint64_t   logic_poll_last_us;    /* R617: previous ENF_LogicStreamPoll entry */
     uint32_t   logic_poll_gap_max_us; /* R617: worst gap between polls this stream */
 
@@ -2596,10 +2600,11 @@ int ENF_FftResultsPacket(const ENF_FftResults *r, uint8_t *out, uint16_t cap);
  * law: (raw+32768)/65535*VREF), runs FFTA, and emits the results event.
  * Call from the port's poll. Returns 1 when an analysis was emitted. */
 int ENF_FftEngineTick(ENF_Device *dev);
-/* The emitter (enf_stream.c): the results event datagram on the wire. */
+/* The emitter (enf_stream.c): the results event ENFS packet on the wire. */
 int ENF_EmitFftResults(ENF_Device *dev, const ENF_FftResults *r);
-/* Optional bounded UDP replay, valid only for this session SID. 0 = sent,
- * 1 = no longer retained, -1 = TX backpressure. */
+/* Optional bounded ENFS packet replay, valid only for this session SID.
+ * Resends on the selected stream path: 0 = sent, 1 = no longer retained,
+ * -1 = TX backpressure. */
 void ENF_ReplayPrepare(void);
 void ENF_ReplayReset(void);
 int ENF_ReplayFetch(ENF_Device *dev, uint8_t sid, uint32_t dseq);

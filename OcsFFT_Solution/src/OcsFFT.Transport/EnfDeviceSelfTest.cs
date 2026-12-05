@@ -1372,7 +1372,7 @@ namespace Enf.OcsFFT.Transport
                     "ready=" + ready + " staleRefused=" + staleRefused + " staleStopRefused=" + staleStopRefused + " nextHoleRepaired=" + nextHoleRepaired
                     + " failures=" + dev.ReplayFailures + " gaps=" + dev.DseqGaps);
                 SelfTestHost.Check(ready && held && delivered,
-                    "UDP replay holds a full bounded host window including a duplicate until a late original fills the hole",
+                    "ENF packet replay holds a full bounded host window including a duplicate until a late original fills the hole",
                     "ready=" + ready + " held=" + held + " delivered=" + delivered + " frames=" + frames
                     + " wrongOrder=" + wrongOrder + " high=" + dev.ReplayPendingHighWater
                     + " failures=" + dev.ReplayFailures + " detail=" + dev.ReplayFailureDetail);
@@ -1415,7 +1415,7 @@ namespace Enf.OcsFFT.Transport
                 }
                 finally { release.Set(); }
                 SelfTestHost.Check(ready && visibleFailure,
-                    "UDP replay exceeding the host window exposes the gap and marks the axis estimated",
+                    "ENF packet replay exceeding the host window exposes the gap and marks the axis estimated",
                     "ready=" + ready + " visibleFailure=" + visibleFailure + " failures=" + dev.ReplayFailures
                     + " gaps=" + dev.DseqGaps + " detail=" + dev.ReplayFailureDetail);
                 dev.Stop();
@@ -1586,7 +1586,7 @@ namespace Enf.OcsFFT.Transport
                 var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 8 };
                 req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
                 dev.Configure(req, EnfProtocol.TmRaw, 1);
-                dev.RawAdcAvailable += delegate { }; // negotiate bounded UDP replay
+                dev.RawAdcAvailable += delegate { }; // negotiate bounded ENF packet replay
                 dev.Start();
                 missingEnd.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, 3, 0),
                     EnfTestBytes.U32(1000000), new byte[4],
@@ -1894,7 +1894,7 @@ namespace Enf.OcsFFT.Transport
                         lock (packetGate)
                         {
                             packets.Add(copy);
-                            if (packets.Count >= 2) delivered.Set();
+                            if (packets.Count >= 3) delivered.Set();
                         }
                     };
                     acceptThread = new Thread(delegate()
@@ -2780,7 +2780,7 @@ namespace Enf.OcsFFT.Transport
                 catch (Exception ex) { threw = true; thrownMessage = ex.Message; }
                 SelfTestHost.Check(threw, "a silent board makes Open throw (no hang)");
                 SelfTestHost.Check(threw
-                    && thrownMessage.Contains("0 UDP datagram(s) received since open")
+                    && thrownMessage.Contains("0 ENFS packet(s) received since open")
                     && thrownMessage.Contains("receive-pump errors: 0"),
                     "the timeout carries its wire diagnostics (nothing arrived, the pump healthy)",
                     thrownMessage);
@@ -3929,7 +3929,7 @@ namespace Enf.OcsFFT.Transport
                     SelfTestHost.Check(devCal.Calibration == null && Math.Abs(devCal.EffectiveVrefVolts - 3.3) < 1e-9,
                         "R184: ApplyCalibration(null) restores nominal 3.300 V");
 
-                    // R186: autonomous EvLogicStream (0xFC / 0x06) UDP push decode + queue drain
+                    // R186: autonomous EvLogicStream (0xFC / 0x06) stream-push decode + queue drain
                     byte[] rleBlk = new byte[17 + 8]; // 2 RLE pairs covering 64 samples @ 2 MHz
                     rleBlk[2] = 0x01; // RLE flag
                     rleBlk[7] = 64;   // sample_count = 64
@@ -4317,10 +4317,10 @@ namespace Enf.OcsFFT.Transport
 
     // ====================================================================
     // The fake board: an ITransport (the command plane) that decodes
-    // ENF-CTL frames and answers on its direct datagram source (the stream
-    // plane) — commands in on "serial", EVERYTHING back on "UDP", including
-    // control responses. Responses are pushed from threadpool threads like
-    // real UDP arrivals, so the device's wait/notify path is exercised.
+    // ENF-CTL frames and answers on its direct fake stream source — commands
+    // in on "serial", responses out on the selected stream path. The fake
+    // models transport selection while callbacks arrive as ENFS packets.
+    // Responses are pushed from threadpool threads to exercise wait/notify.
     // ====================================================================
     internal sealed class FakeEnfBoard : ITransport
     {
