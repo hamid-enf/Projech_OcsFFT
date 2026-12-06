@@ -5,6 +5,26 @@ using Enf.OcsFFT.Core.Signals;
 namespace Enf.OcsFFT.Core.Acquisition
 {
     /// <summary>
+    /// Diagnostic-only record of the global sample range which produced an
+    /// applied display frame. Render code must never consult this value to
+    /// make a drawing or acquisition decision. WindowEndG is inclusive.
+    /// </summary>
+    public struct DisplayFrameProvenance
+    {
+        public long FrameId;
+        public long Generation;
+        public long SnapshotFirstValidG;
+        public long SnapshotPublishedG;
+        public long WindowStartG;
+        public long WindowEndG;
+        public int WindowSamples;
+        public double SampleRateHz;
+        public int PlaneCount;
+        public byte Route;
+        public bool PersistenceActive;
+    }
+
+    /// <summary>
     /// Reusable, bounded frame preparation for an experimental direct planar chart.
     /// One publication boundary and hardware calibration serve all channels.
     /// Point mode preserves individual sample times and NaN gaps; envelope
@@ -14,6 +34,62 @@ namespace Enf.OcsFFT.Core.Acquisition
     /// </summary>
     public sealed class PlanarDisplayFrameBuilder
     {
+        private static long _frameIdCounter;
+
+        /// <summary>Most recently completed non-empty frame from this builder;
+        /// diagnostic only and never read by the render algorithm.</summary>
+        public DisplayFrameProvenance LastProvenance;
+
+        /// <summary>Reset at acquisition START.</summary>
+        public static void ResetFrameCounter()
+        {
+            System.Threading.Interlocked.Exchange(ref _frameIdCounter, 0L);
+        }
+
+        private static long NextFrameId()
+        {
+            return System.Threading.Interlocked.Increment(ref _frameIdCounter);
+        }
+
+        private void RecordLastProvenance()
+        {
+            if (Count <= 0 || EndIndexExclusive <= FirstIndex || Snapshot.TimeAxis == null)
+            {
+                LastProvenance = default(DisplayFrameProvenance);
+                return;
+            }
+
+            byte route = 255;
+            switch (LastBuildRoute)
+            {
+                case BuildRoute.RawPoints:
+                case BuildRoute.RawPyramid:
+                    route = 0;
+                    break;
+                case BuildRoute.ProcessedPoints:
+                case BuildRoute.ProcessedBuckets:
+                case BuildRoute.ProcessedPyramid:
+                    route = 1;
+                    break;
+            }
+
+            LastProvenance = new DisplayFrameProvenance
+            {
+                FrameId = NextFrameId(),
+                Generation = Snapshot.Generation,
+                SnapshotFirstValidG = Snapshot.FirstValidG,
+                SnapshotPublishedG = Snapshot.PublishedG,
+                WindowStartG = FirstIndex,
+                WindowEndG = EndIndexExclusive - 1L,
+                WindowSamples = EndIndexExclusive - FirstIndex > int.MaxValue
+                    ? int.MaxValue : (int)(EndIndexExclusive - FirstIndex),
+                SampleRateHz = Snapshot.SampleRateHz,
+                PlaneCount = _store.ChannelCount,
+                Route = route,
+                PersistenceActive = false
+            };
+        }
+
         public enum FrameMode { Empty, Points, Envelope }
         public enum BuildRoute { None, RawPoints, RawPyramid, ProcessedPoints, ProcessedBuckets, ProcessedPyramid }
         /// <summary>Most recent successful route, reset on each build attempt.</summary>
@@ -152,6 +228,7 @@ namespace Enf.OcsFFT.Core.Acquisition
         public bool TryBuild(double leftSeconds, double rightSeconds,
             ChannelLinearMap[] displayMaps, double[] lineSkews, bool preferEnvelope)
         {
+            LastProvenance = default(DisplayFrameProvenance);
             LastBuildRoute = BuildRoute.None;
             _mathSampleFactor = 1;
             _mathUsesIndependentExtrema = false;
@@ -248,7 +325,9 @@ namespace Enf.OcsFFT.Core.Acquisition
                         BeforeRetainedRange = beforeRetained; AfterPublishedRange = afterPublished;
                         StoreFirstValidSeconds = storeFirstSec; StorePublishedLastSeconds = storeLastSec;
                         EffectiveSampleRateHz = snapshot.SampleRateHz;
-                        Count = count; Mode = FrameMode.Points; LastBuildRoute = BuildRoute.RawPoints; return true;
+                        Count = count; Mode = FrameMode.Points; LastBuildRoute = BuildRoute.RawPoints;
+                        RecordLastProvenance();
+                        return true;
                     }
                     if (preferEnvelope && length <= 3)
                     {
@@ -259,7 +338,9 @@ namespace Enf.OcsFFT.Core.Acquisition
                         BeforeRetainedRange = beforeRetained; AfterPublishedRange = afterPublished;
                         StoreFirstValidSeconds = storeFirstSec; StorePublishedLastSeconds = storeLastSec;
                         EffectiveSampleRateHz = snapshot.SampleRateHz;
-                        Count = count; Mode = FrameMode.Points; LastBuildRoute = BuildRoute.RawPoints; return true;
+                        Count = count; Mode = FrameMode.Points; LastBuildRoute = BuildRoute.RawPoints;
+                        RecordLastProvenance();
+                        return true;
                     }
                 }
                 else
@@ -311,7 +392,9 @@ namespace Enf.OcsFFT.Core.Acquisition
                         BeforeRetainedRange = beforeRetained; AfterPublishedRange = afterPublished;
                         StoreFirstValidSeconds = storeFirstSec; StorePublishedLastSeconds = storeLastSec;
                         EffectiveSampleRateHz = snapshot.SampleRateHz;
-                        Count = (int)maxChLen; Mode = FrameMode.Points; LastBuildRoute = BuildRoute.RawPoints; return true;
+                        Count = (int)maxChLen; Mode = FrameMode.Points; LastBuildRoute = BuildRoute.RawPoints;
+                        RecordLastProvenance();
+                        return true;
                     }
                     if (preferEnvelope && maxChLen <= 3)
                     {
@@ -322,7 +405,9 @@ namespace Enf.OcsFFT.Core.Acquisition
                         BeforeRetainedRange = beforeRetained; AfterPublishedRange = afterPublished;
                         StoreFirstValidSeconds = storeFirstSec; StorePublishedLastSeconds = storeLastSec;
                         EffectiveSampleRateHz = snapshot.SampleRateHz;
-                        Count = (int)maxChLen; Mode = FrameMode.Points; LastBuildRoute = BuildRoute.RawPoints; return true;
+                        Count = (int)maxChLen; Mode = FrameMode.Points; LastBuildRoute = BuildRoute.RawPoints;
+                        RecordLastProvenance();
+                        return true;
                     }
                     first = minChFirst;
                     after = maxChAfter;
@@ -341,7 +426,9 @@ namespace Enf.OcsFFT.Core.Acquisition
                 BeforeRetainedRange = beforeRetained; AfterPublishedRange = afterPublished;
                 StoreFirstValidSeconds = storeFirstSec; StorePublishedLastSeconds = storeLastSec;
                 EffectiveSampleRateHz = snapshot.SampleRateHz;
-                Count = bucketCount; Mode = FrameMode.Envelope; LastBuildRoute = BuildRoute.RawPyramid; return true;
+                Count = bucketCount; Mode = FrameMode.Envelope; LastBuildRoute = BuildRoute.RawPyramid;
+                RecordLastProvenance();
+                return true;
             }
             return false;
         }
@@ -357,6 +444,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             int avgCount,
             int sincFactor)
         {
+            LastProvenance = default(DisplayFrameProvenance);
             bool anyBw = false;
             int nCh = _store.ChannelCount;
             if (bwLimits != null)
@@ -643,7 +731,9 @@ namespace Enf.OcsFFT.Core.Acquisition
                         BeforeRetainedRange = beforeRetained; AfterPublishedRange = afterPublished;
                         StoreFirstValidSeconds = storeFirstSec; StorePublishedLastSeconds = storeLastSec;
                         EffectiveSampleRateHz = effRateHz;
-                        Count = _maxBuckets; Mode = FrameMode.Envelope; LastBuildRoute = BuildRoute.ProcessedBuckets; return true;
+                        Count = _maxBuckets; Mode = FrameMode.Envelope; LastBuildRoute = BuildRoute.ProcessedBuckets;
+                        RecordLastProvenance();
+                        return true;
                     }
 
                     if (maxFinalCount == 0)
@@ -692,6 +782,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                     _mathSampleFactor = sf;
                     _mathUsesIndependentExtrema = acquireMode == AcquireMode.PeakDetect || acquireMode == AcquireMode.Envelope;
                     Mode = FrameMode.Points; LastBuildRoute = BuildRoute.ProcessedPoints;
+                    RecordLastProvenance();
                     return true;
                 }
 
@@ -709,7 +800,9 @@ namespace Enf.OcsFFT.Core.Acquisition
                 BeforeRetainedRange = beforeRetained; AfterPublishedRange = afterPublished;
                 StoreFirstValidSeconds = storeFirstSec; StorePublishedLastSeconds = storeLastSec;
                 EffectiveSampleRateHz = effRateHz;
-                Count = bucketCount; Mode = FrameMode.Envelope; LastBuildRoute = BuildRoute.ProcessedPyramid; return true;
+                Count = bucketCount; Mode = FrameMode.Envelope; LastBuildRoute = BuildRoute.ProcessedPyramid;
+                RecordLastProvenance();
+                return true;
             }
             return false;
         }

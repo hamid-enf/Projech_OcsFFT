@@ -11,6 +11,7 @@
 // =====================================================================
 
 using System;
+using System.Reflection;
 
 namespace Enf.OcsFFT.Core
 {
@@ -75,6 +76,51 @@ namespace Enf.OcsFFT.Core
         /// The real mechanism is now check_r674_build_stamp_freshness:
         /// this id must equal the newest round in docs/ledger.json, so a
         /// round that ships without bumping fails the battery.</summary>
+        private static string _stampId;
+
+        /// <summary>
+        /// Unique identifier of this Core binary, stamped at compile time.
+        /// Returns "unstamped" when the assembly metadata is absent and never throws.
+        /// </summary>
+        public static string StampId
+        {
+            get
+            {
+                string cached = System.Threading.Volatile.Read(ref _stampId);
+                if (cached != null) return cached;
+
+                string value = "unstamped";
+                try
+                {
+                    object[] attrs = typeof(BuildInfo).Assembly
+                        .GetCustomAttributes(typeof(AssemblyMetadataAttribute), false);
+                    for (int i = 0; i < attrs.Length; i++)
+                    {
+                        AssemblyMetadataAttribute meta = attrs[i] as AssemblyMetadataAttribute;
+                        if (meta != null
+                            && string.Equals(meta.Key, "BuildStampId", StringComparison.Ordinal)
+                            && !string.IsNullOrWhiteSpace(meta.Value))
+                        {
+                            value = meta.Value.Trim();
+                            break;
+                        }
+                    }
+                }
+                catch
+                {
+                    value = "unstamped";
+                }
+
+                return System.Threading.Interlocked.CompareExchange(ref _stampId, value, null) ?? value;
+            }
+        }
+
+        /// <summary>Runtime build identity used by acquisition and fault logs.</summary>
+        public static string RuntimeId
+        {
+            get { return Id + "+" + StampId; }
+        }
+
         public const string Id = "R282.700";
     }
 }

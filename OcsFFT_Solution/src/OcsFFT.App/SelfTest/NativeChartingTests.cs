@@ -1602,7 +1602,7 @@ namespace Enf.OcsFFT.App
                     bool passMask = chart.StreamPassSharedMask() == 3;
                     sharedRender = sharedRender && passMask
                         && Math.Abs(drawnSpread) < 1.0e-9;
-                    double renderedA, renderedB;
+                    double renderedA = 0.0, renderedB = 0.0;
                     tailWitness = chart.TryGetRenderedTailX(0, out renderedA)
                         && !chart.TryGetRenderedTailX(1, out renderedB);
                     var catchUp = new double[4096];
@@ -1695,8 +1695,8 @@ namespace Enf.OcsFFT.App
                     pairedRate = rateChart.TrySnapshotPhasePair(0, 1, 128, 128,
                         out x, out y, out pairHz) && x.Length == 128 && Math.Abs(pairHz - 1000) < 1e-9;
                     double[] reuseX = null, reuseY = null;
-                    int reuseCount;
-                    double reuseHz;
+                    int reuseCount = 0;
+                    double reuseHz = 0.0;
                     pairedRate = pairedRate && rateChart.TrySnapshotPhasePair(0, 1, 128, 128,
                         ref reuseX, ref reuseY, out reuseCount, out reuseHz)
                         && reuseCount == 128 && reuseX != null && reuseX.Length == 128 && Math.Abs(reuseHz - 1000) < 1e-9;
@@ -1852,7 +1852,7 @@ namespace Enf.OcsFFT.App
                     object staticLine = ((Array)linesField.GetValue(staticChart)).GetValue(0);
                     double staticTraceX0 = (double)staticLine.GetType().GetField("StaticX0").GetValue(staticLine);
                     staticChart.ZoomExtents();
-                    double skewMin, skewMax;
+                    double skewMin = 0.0, skewMax = 0.0;
                     triggeredDeskew = initialDeskew && Math.Abs(staticTraceX0 - 0.003) < 1e-12
                         && staticChart.TryGetDrawnValueAt(0, 0.004, out staticValue)
                         && Math.Abs(staticValue - 2.0) < 1e-9
@@ -5503,7 +5503,7 @@ namespace Enf.OcsFFT.App
                         double[] testX = { 0, 1, 2 };
                         var ptMode = Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.FrameMode.Points;
                         var envMode = Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.FrameMode.Envelope;
-                        double cv;
+                        double cv = 0.0;
                         bool pointCursor = cursor.TryApplyDirectPlanarAuxPointsOrBuckets(4, ptMode, 3, testX,
                             new[] { 10.0, 20.0, 30.0 }, null, null, null, null, 2, 2, 0, 2, 2, 0, 2)
                             && cursor.TryGetDrawnValueAt(4, 0.5, out cv) && Math.Abs(cv - 6.5) < 1e-12

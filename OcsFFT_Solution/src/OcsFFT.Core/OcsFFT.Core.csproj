@@ -43,4 +43,28 @@
              Link="GoldenCaptures\%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <!-- Stamp each Core binary with the checked-out source revision. Fall back
+       to UTC time for source archives or build hosts without Git. -->
+  <Target Name="StampBuildIdentity" BeforeTargets="GenerateAssemblyInfo">
+    <Exec Command="git rev-parse --short=12 HEAD"
+          ConsoleToMSBuild="true"
+          IgnoreExitCode="true"
+          StandardOutputImportance="low"
+          ContinueOnError="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_RevRaw" />
+    </Exec>
+    <PropertyGroup>
+      <_Rev Condition="'$(_RevRaw)' != ''">$([System.String]::Copy('$(_RevRaw)').Trim())</_Rev>
+      <_Stamp>$([System.DateTime]::UtcNow.ToString('yyyyMMddHHmmss'))</_Stamp>
+      <BuildStampId Condition="'$(_Rev)' != ''">$(_Rev)</BuildStampId>
+      <BuildStampId Condition="'$(BuildStampId)' == ''">t$(_Stamp)</BuildStampId>
+    </PropertyGroup>
+    <ItemGroup>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>BuildStampId</_Parameter1>
+        <_Parameter2>$(BuildStampId)</_Parameter2>
+      </AssemblyAttribute>
+    </ItemGroup>
+  </Target>
+
 </Project>

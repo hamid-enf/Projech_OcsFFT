@@ -399,6 +399,19 @@ namespace Enf.OcsFFT.App.Views
         private long _planarDirectBlockLogTicks;
         private long _planarDirectDeclineCount;
 
+        // Display provenance is diagnostic bookkeeping only; it never feeds a render decision.
+        private Enf.OcsFFT.Core.Acquisition.DisplayFrameProvenance _lastAppliedProvenance;
+        private long _provPrevStartG = long.MinValue;
+        private long _provSecFrames;
+        private long _provSecDeltas;
+        private long _provRouteChanges;
+        private long _provGenChanges;
+        private long _provStartGDeltaMin = long.MaxValue;
+        private long _provStartGDeltaMax = long.MinValue;
+        private long _provStartGDeltaSum;
+        private byte _provPrevRoute = 255;
+        private long _provPrevGeneration = long.MinValue;
+
         // Off-UI planar frame worker; each run owns its pinned triple-buffer exchange.
         private sealed class PreparedPlanarFrame
         {
@@ -420,6 +433,7 @@ namespace Enf.OcsFFT.App.Views
             public double EffectiveSampleRate;
             public bool HasMath;
             public bool ProcessingApproximate;
+            public Enf.OcsFFT.Core.Acquisition.DisplayFrameProvenance Provenance;
             public string MathFormula;
             public double MathVdiv;
             public double MathPosition;
@@ -6779,6 +6793,121 @@ namespace Enf.OcsFFT.App.Views
                 : " trace_id=off_or_no_planar_session";
         }
 
+        private void ResetDisplayProvenanceForRun()
+        {
+            Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.ResetFrameCounter();
+            _lastAppliedProvenance = default(Enf.OcsFFT.Core.Acquisition.DisplayFrameProvenance);
+            _provPrevStartG = long.MinValue;
+            _provSecFrames = 0;
+            _provSecDeltas = 0;
+            _provRouteChanges = 0;
+            _provGenChanges = 0;
+            _provStartGDeltaMin = long.MaxValue;
+            _provStartGDeltaMax = long.MinValue;
+            _provStartGDeltaSum = 0;
+            _provPrevRoute = 255;
+            _provPrevGeneration = long.MinValue;
+        }
+
+        /// <summary>Pure bookkeeping for the most recently accepted display frame.</summary>
+        private void AccumulateFrameProvenance(Enf.OcsFFT.Core.Acquisition.DisplayFrameProvenance p)
+        {
+            if (p.FrameId <= 0) return;
+            _provSecFrames++;
+            bool generationChanged = _provPrevGeneration != long.MinValue
+                && p.Generation != _provPrevGeneration;
+            if (_provPrevStartG != long.MinValue && !generationChanged)
+            {
+                long delta = p.WindowStartG - _provPrevStartG;
+                if (delta < _provStartGDeltaMin) _provStartGDeltaMin = delta;
+                if (delta > _provStartGDeltaMax) _provStartGDeltaMax = delta;
+                _provStartGDeltaSum += delta;
+                _provSecDeltas++;
+            }
+            _provPrevStartG = p.WindowStartG;
+            if (_provPrevRoute != 255 && p.Route != _provPrevRoute) _provRouteChanges++;
+            _provPrevRoute = p.Route;
+            if (generationChanged) _provGenChanges++;
+            _provPrevGeneration = p.Generation;
+        }
+
+        private double GetLastValidFrequencyHz()
+        {
+            var feed = _fastMetricsFeed;
+            if (feed == null) return 0.0;
+            Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot snapshot;
+            if (!feed.TryGetCached(0, out snapshot) || !(snapshot.FrequencyHz > 0.0)
+                || double.IsNaN(snapshot.FrequencyHz) || double.IsInfinity(snapshot.FrequencyHz))
+                return 0.0;
+            return snapshot.FrequencyHz;
+        }
+
+        /// <summary>One low-volume provenance line per census interval; never per frame.</summary>
+        private void EmitDisplayProvenanceLine()
+        {
+            Enf.OcsFFT.Core.Acquisition.DisplayFrameProvenance p = _lastAppliedProvenance;
+            bool valid = p.FrameId > 0;
+            p.PersistenceActive = DisplayMode == 2;
+            long frames = _provSecFrames;
+            long deltas = _provSecDeltas;
+            string deltaMin = deltas > 0 && _provStartGDeltaMin != long.MaxValue
+                ? _provStartGDeltaMin.ToString(CultureInfo.InvariantCulture) : "n/a";
+            string deltaMax = deltas > 0 && _provStartGDeltaMax != long.MinValue
+                ? _provStartGDeltaMax.ToString(CultureInfo.InvariantCulture) : "n/a";
+            string deltaMean = deltas > 0
+                ? (_provStartGDeltaSum / deltas).ToString(CultureInfo.InvariantCulture)
+                : "n/a";
+
+            string modPeriod = "n/a";
+            double freq = GetLastValidFrequencyHz();
+            if (valid && freq > 0.0 && p.SampleRateHz > 0.0)
+            {
+                double period = p.SampleRateHz / freq;
+                if (period >= 1.0 && period < (double)long.MaxValue
+                    && !double.IsNaN(period) && !double.IsInfinity(period))
+                {
+                    long periodSamples = (long)Math.Round(period);
+                    long m = p.WindowStartG % periodSamples;
+                    if (m < 0) m += periodSamples;
+                    modPeriod = m.ToString(CultureInfo.InvariantCulture) + "/"
+                        + periodSamples.ToString(CultureInfo.InvariantCulture);
+                }
+            }
+
+            Log.Info(string.Format(CultureInfo.InvariantCulture,
+                "DISPLAY_PROV v=1 build={0} frame={1} gen={2} firstValidG={3} publishedG={4} "
+              + "winStartG={5} winEndG={6} winSamples={7} fs={8} planes={9} route={10} persist={11} "
+              + "secFrames={12} routeChanges={13} genChanges={14} "
+              + "startGDeltaMin={15} startGDeltaMax={16} startGDeltaMean={17} "
+              + "startGDeltaN={18} startGModPeriod={19}",
+                Enf.OcsFFT.Core.BuildInfo.RuntimeId,
+                valid ? p.FrameId.ToString(CultureInfo.InvariantCulture) : "unknown",
+                valid ? p.Generation.ToString(CultureInfo.InvariantCulture) : "unknown",
+                valid ? p.SnapshotFirstValidG.ToString(CultureInfo.InvariantCulture) : "unknown",
+                valid ? p.SnapshotPublishedG.ToString(CultureInfo.InvariantCulture) : "unknown",
+                valid ? p.WindowStartG.ToString(CultureInfo.InvariantCulture) : "unknown",
+                valid ? p.WindowEndG.ToString(CultureInfo.InvariantCulture) : "unknown",
+                valid ? p.WindowSamples.ToString(CultureInfo.InvariantCulture) : "unknown",
+                valid && p.SampleRateHz > 0.0
+                    ? p.SampleRateHz.ToString("F0", CultureInfo.InvariantCulture) : "unknown",
+                valid ? p.PlaneCount.ToString(CultureInfo.InvariantCulture) : "-1",
+                valid ? p.Route.ToString(CultureInfo.InvariantCulture) : "255",
+                p.PersistenceActive ? "1" : "0",
+                frames.ToString(CultureInfo.InvariantCulture),
+                _provRouteChanges.ToString(CultureInfo.InvariantCulture),
+                _provGenChanges.ToString(CultureInfo.InvariantCulture),
+                deltaMin, deltaMax, deltaMean,
+                deltas.ToString(CultureInfo.InvariantCulture), modPeriod));
+
+            _provSecFrames = 0;
+            _provSecDeltas = 0;
+            _provRouteChanges = 0;
+            _provGenChanges = 0;
+            _provStartGDeltaMin = long.MaxValue;
+            _provStartGDeltaMax = long.MinValue;
+            _provStartGDeltaSum = 0;
+        }
+
         private void StartRolling()
         {
             if (RefuseNewRunWhileHeld()) return; // also covers deferred starts
@@ -6836,8 +6965,8 @@ namespace Enf.OcsFFT.App.Views
             var runEnfDevice = _runDevice as Enf.OcsFFT.Transport.EnfDevice;
             string selectedStreamToken = runEnfDevice == null ? ""
                 : " · stream=" + runEnfDevice.SelectedStreamTransport.ToString().ToUpperInvariant();
-            Log.Info("Run start (rolling): "
-                + r282anCh.ToString(CultureInfo.InvariantCulture) + " ch" + ScopeTraceRunLabel()
+            Log.Info("Run start (rolling): build=" + Enf.OcsFFT.Core.BuildInfo.RuntimeId
+                + " " + r282anCh.ToString(CultureInfo.InvariantCulture) + " ch" + ScopeTraceRunLabel()
                 + selectedStreamToken
                 + " · dial " + FormatRate(SelectedSampleRate())
                 + " · grid " + FormatRate(_activeSampleRate)
@@ -6872,6 +7001,7 @@ namespace Enf.OcsFFT.App.Views
             _liveViewWidthSeconds = double.NaN;
             ReleasePageAnchor();   // R655 (F7): a fresh run is an escape
             ResetAcquisitionMeters();   // R663: a new run is a new experiment — the strip and the trend start clean
+            ResetDisplayProvenanceForRun();
             ResetFastMetricSnapshots();
 
             for (int ch = 0; ch < _measurements.Length; ch++)
@@ -7657,6 +7787,7 @@ namespace Enf.OcsFFT.App.Views
             // strip and the Vpp trend are the RUN's meters in this mode
             // too — they were built once per WINDOW and never reset.
             ResetAcquisitionMeters();
+            ResetDisplayProvenanceForRun();
             // R667: THE MASK RUN IS PER-RUN STATE TOO. Clear retired the
             // buffers and the trace statistics but left the mask policy's
             // verdict counts, its FAIL edge and the logged events on
@@ -7710,8 +7841,8 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_sources[r282anTC] != null) r282anTCh++;
             }
-            Log.Info("Run start (triggered): "
-                + r282anTCh.ToString(CultureInfo.InvariantCulture) + " ch" + ScopeTraceRunLabel()
+            Log.Info("Run start (triggered): build=" + Enf.OcsFFT.Core.BuildInfo.RuntimeId
+                + " " + r282anTCh.ToString(CultureInfo.InvariantCulture) + " ch" + ScopeTraceRunLabel()
                 + " · dial " + FormatRate(SelectedSampleRate())
                 + " · grid " + FormatRate(_activeSampleRate)
                 + _runAcqCensusToken
@@ -18058,6 +18189,7 @@ namespace Enf.OcsFFT.App.Views
                     }
 
                     slot.Session = session;
+                    slot.Provenance = builder.LastProvenance;
                     slot.ProcessingApproximate = builder.LastBuildRoute == Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.BuildRoute.ProcessedPyramid;
                     slot.AcquireMode = modeNow;
                     slot.DecimFactor = decimNow;
@@ -18385,6 +18517,10 @@ namespace Enf.OcsFFT.App.Views
                     _planarDirectLastLiveEdgeSec = slot.LiveEdgeSec;
                     _planarLastAppliedOwner = session;
                     _planarLastAppliedPublishedG = slot.PublishedG;
+                    var appliedProvenance = slot.Provenance;
+                    appliedProvenance.PersistenceActive = DisplayMode == 2;
+                    _lastAppliedProvenance = appliedProvenance;
+                    AccumulateFrameProvenance(appliedProvenance);
                     if (session.Trace != null)
                     {
                         session.Trace.Record(ScopeTraceSite.DisplayApplied,
@@ -22511,7 +22647,7 @@ namespace Enf.OcsFFT.App.Views
                     // may still advance concurrently; these are observations,
                     // not one atomic snapshot or proof of physical continuity.
                     var censusPlanar = _runPlanarShadow;
-                    string census = "census build=" + Enf.OcsFFT.Core.BuildInfo.Id
+                    string census = "census build=" + Enf.OcsFFT.Core.BuildInfo.RuntimeId
                         + " clk=" + (MonoClock.HighResolution
                             ? MonoClock.TickMs.ToString("G3", CultureInfo.InvariantCulture) + "ms"
                             : "LOW-RES " + MonoClock.TickMs.ToString("0.##", CultureInfo.InvariantCulture) + "ms")
@@ -22790,6 +22926,7 @@ namespace Enf.OcsFFT.App.Views
                         _censusByteBase = rxBytes;
                     }
                     Log.Info(census);
+                    EmitDisplayProvenanceLine();
                     // R752: the per-channel witness rides its OWN log line so
                     // the census line stays readable and the two are always
                     // one-to-one by timestamp. Silent when fewer than two
@@ -22807,7 +22944,7 @@ namespace Enf.OcsFFT.App.Views
                             // read as a mirror measurement. Name what it
                             // claimed: the mirror's held samples per channel.
                             + " held=" + MirrorHeldSummary()
-                            + " build=" + Enf.OcsFFT.Core.BuildInfo.Id);
+                            + " build=" + Enf.OcsFFT.Core.BuildInfo.RuntimeId);
                     }
                     _censusLines.Enqueue(census);   // R251i: the one-click record
                     if (_censusLines.Count > 64) _censusLines.Dequeue();

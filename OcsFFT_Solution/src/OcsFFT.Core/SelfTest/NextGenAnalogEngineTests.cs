@@ -364,7 +364,7 @@ namespace Enf.OcsFFT.Core
             ok = ok && !narrow.AppendFrameGroup(malformed) && narrow.PublishedG == 2;
             malformed.Int16ContainsSignedByteCodes = true;
             ok = ok && !narrow.AppendFrameGroup(malformed) && narrow.PublishedG == 2;
-            double raw;
+            double raw = 0.0;
             ok = ok && narrow.TryReadRawSample(0, 1, out raw) && raw == 3
                 && narrow.GetHardwareMap(0).MapValue(raw) == 387;
             var narrowSnapshot = narrow.CaptureSnapshot();
@@ -2391,13 +2391,13 @@ namespace Enf.OcsFFT.Core
                 ChannelLinearMap map0 = session.Store.GetHardwareMap(0);
                 for (int i = 0; i < a.Length; i++)
                 {
-                    double raw;
+                    double raw = 0.0;
                     ok = ok && session.Store.TryReadRawSample(0, i, out raw)
                         && Math.Abs(a[i] - map0.MapValue(raw)) < 1e-12;
                 }
                 for (int i = 0; i < b.Length; i++)
                 {
-                    double raw;
+                    double raw = 0.0;
                     ok = ok && session.Store.TryReadRawSample(0, 19L + i, out raw)
                         && Math.Abs(b[i] - map0.MapValue(raw)) < 1e-12;
                 }
