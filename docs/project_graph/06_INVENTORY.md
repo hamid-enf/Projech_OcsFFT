@@ -911,10 +911,11 @@ here it is not tracked by git.
 | OcsFFT.Licensing/LicenseManager.cs | 286 | DevLicenseProvider, FreeDefaultProvider, ILicenseProvider, LicenseInfo, LicenseManager |
 | OcsFFT.Licensing/LicensingSelfTest.cs | 198 | LicensingSelfTest |
 
-### OcsFFT.Transport (20 files, 22,813 lines)
+### OcsFFT.Transport (21 files, 22,838 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
+| OcsFFT.Transport/AcquisitionStopReason.cs | 25 | AcquisitionStopReason |
 | OcsFFT.Transport/EnfDevice.Decode.cs | 528 | EnfDecodeBatch, EnfDecodeCaps, EnfDecodeStats, EnfDevice |
 | OcsFFT.Transport/EnfDevice.EncoderSync.cs | 218 | EnfDevice |
 | OcsFFT.Transport/EnfDevice.Logic.cs | 1,715 | EnfDevice, EnfLogicCapture, EnfLogicEcho, LogicStopUnconfirmedException |

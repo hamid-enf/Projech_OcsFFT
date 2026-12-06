@@ -6,14 +6,14 @@
     {
       "id": "solution",
       "label": "Desktop solution (C# / WPF)",
-      "files": 965,
-      "text_files": 955,
-      "lines": 530984,
+      "files": 966,
+      "text_files": 956,
+      "lines": 531009,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "cs",
-          "files": 885
+          "files": 886
         },
         {
           "ext": "xaml",
@@ -242,14 +242,14 @@
     {
       "id": "root",
       "label": "Repository root",
-      "files": 52,
-      "text_files": 39,
-      "lines": 60834,
+      "files": 54,
+      "text_files": 41,
+      "lines": 61050,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "txt",
-          "files": 32
+          "files": 34
         },
         {
           "ext": "zip",
@@ -9026,8 +9026,8 @@
         ],
         "framework_references": [],
         "binary_references": [],
-        "cs_files": 20,
-        "cs_lines": 22813,
+        "cs_files": 21,
+        "cs_lines": 22838,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -9035,11 +9035,19 @@
         ],
         "public_type_counts": {
           "class": 52,
-          "enum": 1,
+          "enum": 2,
           "interface": 3,
           "struct": 2
         },
         "files": [
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Transport/AcquisitionStopReason.cs",
+            "lines": 25,
+            "namespace": "Enf.OcsFFT.Transport",
+            "public_types": [
+              "AcquisitionStopReason"
+            ]
+          },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.Decode.cs",
             "lines": 528,
@@ -12901,8 +12909,8 @@
         "id": "asm.OcsFFT.Transport",
         "kind": "assembly",
         "label": "OcsFFT.Transport",
-        "cs_files": 20,
-        "cs_lines": 22813,
+        "cs_files": 21,
+        "cs_lines": 22838,
         "lang_version": [
           "latest"
         ],
@@ -13200,9 +13208,9 @@
         "id": "sub.OcsFFT.Transport.root",
         "kind": "subsystem",
         "label": "OcsFFT.Transport / (root)",
-        "files": 20,
-        "lines": 22813,
-        "public_types": 62
+        "files": 21,
+        "lines": 22838,
+        "public_types": 63
       },
       {
         "id": "sub.OcsFFT.Charting.Views",
@@ -14227,9 +14235,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4236,
+    "tracked_files": 4239,
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "0148ef3f4025c89402d7407de44b5352b44cbbb92e22dba5cf55dd8c2dfe84b2"
+  "content_hash": "4f5c76e85ebc9dbc3f2f28a26c025ea86023a81d0a35e5dba9943dd9e3c66f2e"
 }

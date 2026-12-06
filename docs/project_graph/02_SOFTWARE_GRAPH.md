@@ -19,7 +19,7 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 | OcsFFT.Core | Library | net10.0 | latest | 667 | 300,782 | 0 | 2138 |
 | OcsFFT.Core.Tests | Exe | net10.0 | latest | 2 | 332 | 0 | 4 |
 | OcsFFT.Licensing | Library | net10.0 | latest | 4 | 825 | 0 | 12 |
-| OcsFFT.Transport | Library | net10.0 | latest | 20 | 22,813 | 0 | 58 |
+| OcsFFT.Transport | Library | net10.0 | latest | 21 | 22,838 | 0 | 59 |
 
 ## 2. Dependencies
 
@@ -164,7 +164,7 @@ One row per source folder, so a change can be located before it is made.
 
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
-| (root) | 20 | 22,813 | 62 |
+| (root) | 21 | 22,838 | 63 |
 
 ## 4. The twenty largest source files
 
