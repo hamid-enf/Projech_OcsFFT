@@ -16,7 +16,7 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 | OcsFFT.App.Planar.Tests | Exe | net10.0-windows | (default) | 2 | 3,294 | 0 | 2 |
 | OcsFFT.Charting | Library | net10.0-windows | latest | 18 | 6,316 | 2 | 22 |
 | OcsFFT.Charting.Native | Library | net10.0-windows | latest | 43 | 12,095 | 0 | 106 |
-| OcsFFT.Core | Library | net10.0 | latest | 667 | 300,782 | 0 | 2138 |
+| OcsFFT.Core | Library | net10.0 | latest | 667 | 300,784 | 0 | 2138 |
 | OcsFFT.Core.Tests | Exe | net10.0 | latest | 2 | 332 | 0 | 4 |
 | OcsFFT.Licensing | Library | net10.0 | latest | 4 | 825 | 0 | 12 |
 | OcsFFT.Transport | Library | net10.0 | latest | 21 | 22,838 | 0 | 59 |
@@ -141,7 +141,7 @@ One row per source folder, so a change can be located before it is made.
 | Power | 15 | 4,485 | 52 |
 | Rf | 40 | 19,585 | 230 |
 | Robotics | 22 | 9,550 | 136 |
-| SelfTest | 120 | 86,999 | 294 |
+| SelfTest | 120 | 87,001 | 294 |
 | Signals | 228 | 98,767 | 757 |
 | Storage | 3 | 1,456 | 6 |
 | Streams | 6 | 1,819 | 15 |
@@ -177,7 +177,7 @@ defects hid longest.
 | 48,921 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs | OcsFFT.Core |
 | 33,319 | OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | OcsFFT.App |
 | 12,808 | OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | OcsFFT.App |
-| 10,279 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | OcsFFT.Core |
+| 10,281 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | OcsFFT.Core |
 | 7,588 | OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | OcsFFT.App |
 | 6,987 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs | OcsFFT.Transport |
 | 6,008 | OcsFFT_Solution/src/OcsFFT.App/Controls/NativeScopeChart.cs | OcsFFT.App |
