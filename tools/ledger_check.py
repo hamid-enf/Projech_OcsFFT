@@ -17,9 +17,9 @@ red is to edit one number and forget the other. It printed
 nine rows apart and while the ledger's own definition of done counted a
 WITNESS as a ROW.
 
-WHAT IT DOES NOW. tools/ledger_rows.py parses the book's 162 rows and
-this check fails unless:
-  - the book still carries exactly 162 tracked rows,
+WHAT IT DOES NOW. tools/ledger_rows.py parses every tracked row in the
+book and this check fails unless:
+  - the book still carries exactly ledger_rows.TRACKED_ROWS tracked rows,
   - row ids are unique within their stream,
   - every stream's done/open/queued equals the book's own status cells,
   - every row the ledger calls closed is either confirmed by the book or

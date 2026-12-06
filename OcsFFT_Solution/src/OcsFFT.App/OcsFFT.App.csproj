@@ -19,7 +19,7 @@
     <Company>ENF</Company>
     <Product>ENF Instrument Studio</Product>
     <Copyright>Copyright © ENF 2026</Copyright>
-    <Version>0.1.682</Version>
+    <Version>0.1.700</Version>
     <AssemblyTitle>ENF Instrument Studio</AssemblyTitle>
     <Description>ENF Instrument Studio: serial acquisition, analog and mixed-signal oscilloscope, FFT and spectral analysis, waveform design, DSP and engineering laboratories.</Description>
     <ApplicationManifest>app.manifest</ApplicationManifest>

@@ -179,6 +179,7 @@ namespace Enf.OcsFFT.Core
             CheckGapSnapshotPublication();
             CheckScopeDataTrace();
             CheckMeasurementHonesty();
+            CheckRailCodeMetrics();
             CheckPlanarMeasurementBoundaries();
             CheckSynchronizedMeasurementWindows();
             CheckProcessedMeasurementAvailability();
@@ -202,7 +203,7 @@ namespace Enf.OcsFFT.Core
             for (int level = 0; level < SimdEnvelopePyramid.LevelCount; level++)
                 slots += store.GetPyramid(0).LevelCapacity(level);
             long pages = store.RetentionCapacitySamples / PlanarAcquisitionStore.PageSamples;
-            long expected = 2 * (store.RetentionCapacitySamples * 2 + slots * 33 + SimdEnvelopePyramid.L0Size * 2)
+            long expected = 2 * (store.RetentionCapacitySamples * 2 + slots * 37 + SimdEnvelopePyramid.L0Size * 2)
                 + pages * (8 + 2 * 8) + SimdEnvelopePyramid.L0Size;
             SelfTestHost.Check(small.CapacitySamples == store.RetentionCapacitySamples && small.EstimatedPayloadBytes == expected,
                 "planar retention estimate matches actual integer pyramid capacities");
@@ -238,12 +239,15 @@ namespace Enf.OcsFFT.Core
                 short min1, max1, min2, max2;
                 long sum1, sum2;
                 ulong sq1, sq2;
-                SimdEnvelopePyramid.FoldBlock64Int16Scalar(wide, out min1, out max1, out sum1, out sq1);
-                SimdEnvelopePyramid.FoldBlock64Int16Avx2(wide, out min2, out max2, out sum2, out sq2);
-                same = min1 == min2 && max1 == max2 && sum1 == sum2 && sq1 == sq2;
-                SimdEnvelopePyramid.FoldBlock64Int8Scalar(narrow, out min1, out max1, out sum1, out sq1);
-                SimdEnvelopePyramid.FoldBlock64Int8Avx2(narrow, out min2, out max2, out sum2, out sq2);
-                same = same && min1 == min2 && max1 == max2 && sum1 == sum2 && sq1 == sq2;
+                int rail1, rail2;
+                SimdEnvelopePyramid.FoldBlock64Int16Scalar(wide, short.MinValue, 32752,
+                    out min1, out max1, out sum1, out sq1, out rail1);
+                SimdEnvelopePyramid.FoldBlock64Int16Avx2(wide, short.MinValue, 32752,
+                    out min2, out max2, out sum2, out sq2, out rail2);
+                same = min1 == min2 && max1 == max2 && sum1 == sum2 && sq1 == sq2 && rail1 == rail2;
+                SimdEnvelopePyramid.FoldBlock64Int8Scalar(narrow, out min1, out max1, out sum1, out sq1, out rail1);
+                SimdEnvelopePyramid.FoldBlock64Int8Avx2(narrow, out min2, out max2, out sum2, out sq2, out rail2);
+                same = same && min1 == min2 && max1 == max2 && sum1 == sum2 && sq1 == sq2 && rail1 == rail2;
             }
             SelfTestHost.Check(same, "integer AVX2 envelopes match scalar, including full-scale negative codes");
         }
@@ -1659,6 +1663,229 @@ namespace Enf.OcsFFT.Core
             PlanarMeasurementSnapshot mixed = PlanarWindowMeasurements.MeasureWindow(mixedRate, 0, 0, 199, map, true);
             bw = bw && mixed.ConditionedWindowUnavailable && double.IsNaN(mixed.Rms);
             SelfTestHost.Check(bw, "BW-limited moments use conditioned samples or explicitly report unavailable long and mixed-rate windows");
+        }
+
+        private static void CheckRailCodeMetrics()
+        {
+            const int N = 192;
+            const int WindowStart = 5;
+            const int WindowEnd = 150;
+            const long ExpectedValid = WindowEnd - WindowStart + 1;
+            const double Fs = 1000.0;
+
+            sbyte[] signed8 = new sbyte[N];
+            signed8[10] = sbyte.MinValue;
+            signed8[70] = sbyte.MaxValue;
+            signed8[130] = sbyte.MinValue;
+            signed8[150] = sbyte.MaxValue;
+            signed8[11] = -127; // one code above the negative endpoint
+            signed8[71] = 126;  // one code below the positive endpoint
+            var i8Store = new PlanarAcquisitionStore(1, SampleCodeFormat.Int8, 65536, null);
+            bool ok = i8Store.AppendFrameGroup(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 0, SampleCount = N, SampleRateHz = Fs,
+                Format = SampleCodeFormat.Int8, IsRawAdcCodeData = true, ResolutionBits = 8,
+                Int8Planes = new sbyte[][] { signed8 }
+            });
+            PlanarMeasurementSnapshot i8 = PlanarWindowMeasurements.MeasureWindow(i8Store, 0,
+                WindowStart, WindowEnd, ChannelLinearMap.Identity(8), false);
+            ok = ok && i8.HasData && i8.ValidSamples == ExpectedValid
+                && i8.RailCodeStatsAvailable && i8.RailCodeHitCount == 4
+                && i8.RailCodeValidSamples == ExpectedValid
+                && i8.RailCodeSaturated && Math.Abs(i8.RailCodeHitFraction - 4.0 / ExpectedValid) < 1e-12;
+
+            // FmtPackedRaw is offset-binary on the wire, but the transport
+            // normalizes it to signed left-aligned I16 before the Store. For an
+            // 8-bit code its endpoints are -32768/+32512, not -128/+127.
+            short[] packed8Signed = new short[N];
+            packed8Signed[10] = short.MinValue;
+            packed8Signed[70] = 32512;
+            packed8Signed[130] = short.MinValue;
+            packed8Signed[150] = 32512;
+            packed8Signed[11] = -32512;
+            packed8Signed[71] = 32256;
+            var packed8Store = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            ok = packed8Store.AppendFrameGroup(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 0, SampleCount = N, SampleRateHz = Fs,
+                Format = SampleCodeFormat.Int16, IsRawAdcCodeData = true, ResolutionBits = 8,
+                Int16Planes = new short[][] { packed8Signed }
+            }) && ok;
+            PlanarMeasurementSnapshot packed8 = PlanarWindowMeasurements.MeasureWindow(packed8Store, 0,
+                WindowStart, WindowEnd, ChannelLinearMap.Identity(8), false);
+            ok = ok && packed8.HasData && packed8.ValidSamples == ExpectedValid
+                && packed8.RailCodeStatsAvailable && packed8.RailCodeValidSamples == ExpectedValid
+                && packed8.RailCodeHitCount == 4;
+
+            // The live compatibility path stores signed I8 codes left-aligned
+            // in Int16 pages. Provenance must survive that normalization, and
+            // only -128/+127 (stored as -32768/+32512) are endpoint hits.
+            short[] normalizedI8Codes = new short[] { -128, -127, 126, 127 };
+            var normalizedByteStore = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            bool normalizedAccepted = normalizedByteStore.AppendNormalizedByteFrame(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 0, SampleCount = normalizedI8Codes.Length, SampleRateHz = Fs,
+                Format = SampleCodeFormat.Int8, IsRawAdcCodeData = true, ResolutionBits = 8,
+                ChannelIds = new string[] { "CH1" },
+                LinearMaps = new ChannelLinearMap[] { ChannelLinearMap.Identity(8) },
+                Int16ContainsSignedByteCodes = true,
+                Int16Planes = new short[][] { normalizedI8Codes }
+            });
+            PlanarMeasurementSnapshot normalizedI8 = PlanarWindowMeasurements.MeasureWindow(
+                normalizedByteStore, 0, 0, normalizedI8Codes.Length - 1, ChannelLinearMap.Identity(8), false);
+            double normalizedLow, normalizedHigh;
+            bool normalizedCodesRead = normalizedByteStore.TryReadRawSample(0, 0, out normalizedLow)
+                && normalizedByteStore.TryReadRawSample(0, 3, out normalizedHigh);
+            ok = ok && normalizedAccepted && normalizedCodesRead && normalizedLow == short.MinValue
+                && normalizedHigh == 32512 && normalizedI8.RailCodeStatsAvailable
+                && normalizedI8.RailCodeHitCount == 2 && normalizedI8.RailCodeValidSamples == 4;
+
+            // Resolution 12 has positive endpoint 32752 in the signed left-
+            // aligned domain; nearby codes must not be reported as endpoint hits.
+            short[] packed12Signed = new short[N];
+            packed12Signed[10] = short.MinValue;
+            packed12Signed[70] = 32752;
+            packed12Signed[11] = -32752;
+            packed12Signed[71] = 32736;
+            var packed12Store = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            ok = packed12Store.AppendFrameGroup(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 0, SampleCount = N, SampleRateHz = Fs,
+                Format = SampleCodeFormat.Int16, IsRawAdcCodeData = true, ResolutionBits = 12,
+                Int16Planes = new short[][] { packed12Signed }
+            }) && ok;
+            PlanarMeasurementSnapshot packed12 = PlanarWindowMeasurements.MeasureWindow(packed12Store, 0,
+                WindowStart, WindowEnd, ChannelLinearMap.Identity(12), false);
+            ok = ok && packed12.HasData && packed12.ValidSamples == ExpectedValid
+                && packed12.RailCodeStatsAvailable && packed12.RailCodeValidSamples == ExpectedValid
+                && packed12.RailCodeHitCount == 2;
+
+            short[] aggregateLike = new short[N];
+            aggregateLike[10] = short.MinValue;
+            aggregateLike[70] = short.MaxValue;
+            var nonRawStore = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            ok = nonRawStore.AppendFrameGroup(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 0, SampleCount = N, SampleRateHz = Fs,
+                Format = SampleCodeFormat.Int16, ResolutionBits = 16,
+                Int16Planes = new short[][] { aggregateLike }
+            }) && ok;
+            PlanarMeasurementSnapshot nonRaw = PlanarWindowMeasurements.MeasureWindow(nonRawStore, 0,
+                WindowStart, WindowEnd, ChannelLinearMap.Identity(16), false);
+            ok = ok && nonRaw.HasData && !nonRaw.RailCodeStatsAvailable
+                && nonRaw.RailCodeHitCount == 0 && double.IsNaN(nonRaw.RailCodeHitFraction);
+
+            var unknownResolutionStore = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            ok = unknownResolutionStore.AppendFrameGroup(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 0, SampleCount = N, SampleRateHz = Fs,
+                Format = SampleCodeFormat.Int16, IsRawAdcCodeData = true, ResolutionBits = 9,
+                Int16Planes = new short[][] { aggregateLike }
+            }) && ok;
+            PlanarMeasurementSnapshot unknownResolution = PlanarWindowMeasurements.MeasureWindow(
+                unknownResolutionStore, 0, WindowStart, WindowEnd, ChannelLinearMap.Identity(9), false);
+            ok = ok && !unknownResolution.RailCodeStatsAvailable
+                && unknownResolution.RailCodeHitCount == 0;
+
+            var splitStore = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            short[] splitA = new short[30];
+            short[] splitB = new short[34];
+            splitA[3] = short.MinValue;
+            splitB[0] = short.MaxValue;
+            splitB[33] = short.MinValue;
+            bool splitAccepted = splitStore.AppendFrameGroup(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 0, SampleCount = splitA.Length, SampleRateHz = Fs,
+                Format = SampleCodeFormat.Int16, IsRawAdcCodeData = true, ResolutionBits = 16,
+                Int16Planes = new short[][] { splitA }
+            });
+            splitAccepted = splitStore.AppendFrameGroup(new PlanarFrameGroup
+            {
+                FirstSampleIndex = splitA.Length, SampleCount = splitB.Length, SampleRateHz = Fs,
+                Format = SampleCodeFormat.Int16, IsRawAdcCodeData = true, ResolutionBits = 16,
+                Int16Planes = new short[][] { splitB }
+            }) && splitAccepted;
+            PyramidAggregate splitBucket;
+            bool splitRead = splitStore.GetPyramid(0).TryReadBucket(0, 0, out splitBucket);
+            PlanarMeasurementSnapshot split = PlanarWindowMeasurements.MeasureWindow(splitStore, 0,
+                0, 63, ChannelLinearMap.Identity(16), false);
+            ok = ok && splitAccepted && splitRead && splitBucket.ValidCount == 64
+                && splitBucket.RailCodeStatsAvailable && splitBucket.RailCodeHitCount == 3
+                && split.RailCodeStatsAvailable && split.RailCodeValidSamples == 64
+                && split.RailCodeHitCount == 3;
+
+            var partialStore = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            short[] beforeGap = new short[100];
+            beforeGap[1] = short.MinValue;
+            beforeGap[70] = short.MaxValue;
+            bool partialAccepted = partialStore.AppendFrameGroup(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 0, SampleCount = beforeGap.Length, SampleRateHz = Fs,
+                Format = SampleCodeFormat.Int16, IsRawAdcCodeData = true, ResolutionBits = 16,
+                Int16Planes = new short[][] { beforeGap }
+            });
+            short[] afterGap = new short[128];
+            partialAccepted = partialStore.AppendFrameGroup(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 128, SampleCount = afterGap.Length, SampleRateHz = Fs,
+                Format = SampleCodeFormat.Int16, IsRawAdcCodeData = true, ResolutionBits = 16,
+                Int16Planes = new short[][] { afterGap }
+            }) && partialAccepted;
+            PyramidAggregate partialBucket, partialParent;
+            bool partialRead = partialStore.GetPyramid(0).TryReadBucket(0, 1, out partialBucket);
+            bool parentRead = partialStore.GetPyramid(0).TryReadBucket(1, 0, out partialParent);
+            ok = ok && partialAccepted && partialRead && parentRead
+                && partialBucket.HasGap && partialBucket.ValidCount == 36
+                && partialBucket.RailCodeStatsAvailable && partialBucket.RailCodeHitCount == 1
+                && partialParent.HasGap && partialParent.ValidCount == 228
+                && partialParent.RailCodeStatsAvailable && partialParent.RailCodeHitCount == 2;
+
+            var changedProfile = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            short[] oldProfile = new short[30];
+            oldProfile[5] = short.MinValue;
+            bool profileAccepted = changedProfile.AppendFrameGroup(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 0, SampleCount = oldProfile.Length, SampleRateHz = Fs,
+                Format = SampleCodeFormat.Int16, IsRawAdcCodeData = true, ResolutionBits = 16,
+                Int16Planes = new short[][] { oldProfile }
+            });
+            short[] newProfile = new short[34];
+            newProfile[0] = short.MinValue;
+            newProfile[33] = 32752;
+            profileAccepted = changedProfile.AppendFrameGroup(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 30, SampleCount = newProfile.Length, SampleRateHz = Fs,
+                Format = SampleCodeFormat.Int16, IsRawAdcCodeData = true, ResolutionBits = 12,
+                Int16Planes = new short[][] { newProfile }
+            }) && profileAccepted;
+            PlanarMeasurementSnapshot afterProfileChange = PlanarWindowMeasurements.MeasureWindow(
+                changedProfile, 0, 0, 63, ChannelLinearMap.Identity(12), false);
+            ok = ok && profileAccepted && changedProfile.FirstValidG == 30
+                && afterProfileChange.HasData && afterProfileChange.RawWindowSamples == 34
+                && afterProfileChange.RailCodeStatsAvailable && afterProfileChange.RailCodeValidSamples == 34
+                && afterProfileChange.RailCodeHitCount == 2;
+
+            var generic = new SimdEnvelopePyramid(SampleCodeFormat.Int16, SimdEnvelopePyramid.L0Size);
+            short[] genericCodes = new short[SimdEnvelopePyramid.L0Size];
+            genericCodes[0] = short.MinValue;
+            genericCodes[1] = short.MaxValue;
+            generic.IngestAlignedInt16Blocks(0, genericCodes, 0, 1);
+            PyramidAggregate genericBucket;
+            bool genericRead = generic.TryReadBucket(0, 0, out genericBucket);
+            var generic8 = new SimdEnvelopePyramid(SampleCodeFormat.Int8, SimdEnvelopePyramid.L0Size);
+            sbyte[] genericCodes8 = new sbyte[SimdEnvelopePyramid.L0Size];
+            genericCodes8[0] = sbyte.MinValue;
+            genericCodes8[1] = sbyte.MaxValue;
+            generic8.IngestAlignedInt8Blocks(0, genericCodes8, 0, 1);
+            PyramidAggregate genericBucket8;
+            bool generic8Read = generic8.TryReadBucket(0, 0, out genericBucket8);
+            ok = ok && genericRead && !genericBucket.RailCodeStatsAvailable
+                && genericBucket.RailCodeHitCount == 0
+                && generic8Read && !genericBucket8.RailCodeStatsAvailable
+                && genericBucket8.RailCodeHitCount == 0;
+
+            SelfTestHost.Check(ok,
+                "Fast Metrics rail-code counts are RAW-only and format/resolution-aware, survive split/partial/parent bucket ingest, retire changed profiles, and fail closed for provenance-free pyramid calls");
         }
 
         private static void CheckPlanarMeasurementBoundaries()

@@ -63,14 +63,18 @@
             </ComboBox>
         </Grid>
 
-        <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,10">
-            <Button Content="Plan sweep" Click="OnPlanSweep" Padding="10,5" Margin="0,0,6,0" />
-            <Button Content="Measure S11" Click="OnMeasureDut" Padding="10,5" Margin="0,0,6,0"
+        <WrapPanel Grid.Row="2" Margin="0,0,0,10">
+            <Button Content="Plan sweep" Click="OnPlanSweep" Padding="10,5" Margin="0,0,6,4" />
+            <Button Content="Measure S11" Click="OnMeasureDut" Padding="10,5" Margin="0,0,6,4"
                     ToolTip="Reflection through the series resistor. Corrected by the OSL calibration when one is solved." />
-            <Button Content="Measure S21" Click="OnMeasureS21" Padding="10,5" Margin="0,0,6,0"
-                    ToolTip="Insertion: DUT between the DAC and CH2. Needs a thru and isolation measurement to be corrected." />
-            <Button Content="Save .s2p…" Click="OnSaveS2p" Padding="10,5" Margin="0,0,6,0"
-                    ToolTip="Two-port file from an S11 run and an S21 run. S12 = S21 by assumption; S22 was not measured." />
+            <Button Content="Measure S21" Click="OnMeasureS21" Padding="10,5" Margin="0,0,6,4"
+                    ToolTip="Forward insertion: DUT between the DAC and CH2. Needs a thru and isolation measurement to be corrected." />
+            <Button Content="Measure S22 (reverse)" Click="OnMeasureS22" Padding="10,5" Margin="0,0,6,4"
+                    ToolTip="Reverse the DUT and terminate the opposite port in Z0. This is a separate reflection measurement, not inferred from S11." />
+            <Button Content="Measure S12 (reverse)" Click="OnMeasureS12" Padding="10,5" Margin="0,0,6,4"
+                    ToolTip="Physically reverse the DUT in the insertion path. This is a separate transmission measurement, not assumed equal to S21." />
+            <Button Content="Save .s2p…" Click="OnSaveS2p" Padding="10,5" Margin="0,0,6,4"
+                    ToolTip="With only forward runs, saves an explicitly partial file (S12 = S21 under a reciprocity assumption; S22 is unmeasured). After separate reverse S12 and S22 runs, saves all four measured parameters." />
             <Separator Width="1" Margin="6,0" />
             <ComboBox x:Name="CalStepCombo" SelectedIndex="0" Width="112" Margin="0,0,4,0">
                 <ComboBoxItem Content="1. OPEN" />
@@ -94,39 +98,43 @@
                 <ComboBoxItem Content="S21: PAD CHECK" />
             </ComboBox>
             <Button Content="Measure S21 standard" Click="OnMeasureTxStandard" Padding="10,5" Margin="0,0,6,0" />
-            <Button Content="Solve S21 cal" Click="OnSolveTxCal" Padding="10,5" />
-        </StackPanel>
+            <Button Content="Solve S21 cal" Click="OnSolveTxCal" Padding="10,5" Margin="0,0,6,4" />
+        </WrapPanel>
 
         <!-- ============================================================
-             12-term two-port: the solver requires six OSL standards, a
-             two-way thru with both port reflections, and isolation in both
-             directions. The current capture controls collect forward S21
-             only for thru/isolation; incomplete sets are refused by Core.
+             12-term two-port: six OSL standards, both thru reflections,
+             both thru transmission directions, and both isolation directions.
+             Reverse measurements require the operator to reverse the physical
+             setup; the board cannot switch port direction electronically.
              ============================================================ -->
-        <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,0,0,10">
-            <TextBlock Text="12-term:" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" />
-            <ComboBox x:Name="TwoPortStepCombo" SelectedIndex="0" Width="200" Margin="0,0,4,0">
-                <ComboBoxItem Content="1/6  OPEN at port 1" />
-                <ComboBoxItem Content="2/6  SHORT at port 1" />
-                <ComboBoxItem Content="3/6  LOAD at port 1" />
-                <ComboBoxItem Content="4/6  OPEN at port 2" />
-                <ComboBoxItem Content="5/6  SHORT at port 2" />
-                <ComboBoxItem Content="6/6  LOAD at port 2" />
-                <ComboBoxItem Content="7/9  THRU (forward S21 only)" />
-                <ComboBoxItem Content="8/9  ISOLATION (forward only)" />
+        <WrapPanel Grid.Row="3" Margin="0,0,0,10">
+            <TextBlock Text="12-term:" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,4" />
+            <ComboBox x:Name="TwoPortStepCombo" SelectedIndex="0" Width="278" Margin="0,0,4,4">
+                <ComboBoxItem Content="1/12  OPEN at port 1" />
+                <ComboBoxItem Content="2/12  SHORT at port 1" />
+                <ComboBoxItem Content="3/12  LOAD at port 1" />
+                <ComboBoxItem Content="4/12  OPEN at port 2" />
+                <ComboBoxItem Content="5/12  SHORT at port 2" />
+                <ComboBoxItem Content="6/12  LOAD at port 2" />
+                <ComboBoxItem Content="7/12  THRU reflection at port 1" />
+                <ComboBoxItem Content="8/12  THRU reflection at port 2" />
+                <ComboBoxItem Content="9/12  THRU S21 (port 1 to 2)" />
+                <ComboBoxItem Content="10/12 THRU S12 (port 2 to 1)" />
+                <ComboBoxItem Content="11/12 ISOLATION S21" />
+                <ComboBoxItem Content="12/12 ISOLATION S12" />
             </ComboBox>
             <Button Content="Measure standard" Click="OnTwoPortStandard" Padding="10,5" Margin="0,0,6,0" />
-            <Button Content="Solve 12-term" Click="OnSolveTwoPort" Padding="10,5" Margin="0,0,6,0"
-                    ToolTip="Asks for the thru transmission and solves only when both directions, both thru reflections, and isolation in both directions were measured." />
-            <Button Content="Correct + save .s2p…" Click="OnCorrectAndSaveTwoPort" Padding="10,5" Margin="0,0,6,0"
-                    ToolTip="Apply the solved box to the last measurement and write a file that carries its provenance." />
-            <Button Content="Reset 12-term" Click="OnResetTwoPortCal" Padding="8,5" Margin="0,0,6,0" />
-            <Separator Width="1" Margin="0,0,6,0" />
-            <Button Content="Load design…" Click="OnLoadModel" Padding="8,5" Margin="0,0,4,0"
+            <Button Content="Solve 12-term" Click="OnSolveTwoPort" Padding="10,5" Margin="0,0,6,4"
+                    ToolTip="Requires all 12 separately acquired observations. The known-thru model assumes reciprocal matched S11=S22=0, flat loss and pure delay; incomplete directions/reflections are refused." />
+            <Button Content="Correct + save .s2p…" Click="OnCorrectAndSaveTwoPort" Padding="10,5" Margin="0,0,6,4"
+                    ToolTip="Requires complete S11, S21, S12 and S22 DUT runs plus a solved calibration. Missing parameters are never written as zero." />
+            <Button Content="Reset 12-term" Click="OnResetTwoPortCal" Padding="8,5" Margin="0,0,6,4" />
+            <Separator Width="1" Margin="0,0,6,4" />
+            <Button Content="Load design…" Click="OnLoadModel" Padding="8,5" Margin="0,0,4,4"
                     ToolTip="A .s1p/.s2p exported from your simulation, to compare against what the board measured." />
-            <Button Content="Compare design" Click="OnCompareDesign" Padding="8,5"
+            <Button Content="Compare design" Click="OnCompareDesign" Padding="8,5" Margin="0,0,0,4"
                     ToolTip="Sample the model onto the measured grid and report where the design stops meeting -10 dB." />
-        </StackPanel>
+        </WrapPanel>
 
         <TextBox Grid.Row="4" x:Name="LogBox" IsReadOnly="True" AcceptsReturn="True"
                  FontFamily="Consolas" FontSize="11" VerticalScrollBarVisibility="Auto"

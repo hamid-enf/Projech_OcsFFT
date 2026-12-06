@@ -42,6 +42,20 @@ namespace Enf.OcsFFT.Core.Acquisition
         /// <summary>Raw positions in the retained measurement window, including gaps.</summary>
         public long RawWindowSamples;
         public long ValidSamples;
+        /// <summary>True when all valid raw input samples in this window are
+        /// integer ADC codes with a known wire/storage format and resolution.</summary>
+        public bool RailCodeStatsAvailable;
+        /// <summary>Valid raw samples equal to either digital ADC endpoint code.
+        /// This is not a measurement of analog clipping.</summary>
+        public long RailCodeHitCount;
+        /// <summary>Raw valid samples used as the rail fraction denominator;
+        /// this may differ from ValidSamples in processed acquisition modes.</summary>
+        public long RailCodeValidSamples;
+        /// <summary>RailCodeHitCount / RailCodeValidSamples, or NaN when unavailable.</summary>
+        public double RailCodeHitFraction;
+        /// <summary>True when at least one digital endpoint-code hit is present;
+        /// this is not evidence of analog clipping.</summary>
+        public bool RailCodeSaturated;
         public double SampleRateHz;
         public double Min;
         public double Max;
@@ -224,6 +238,12 @@ namespace Enf.OcsFFT.Core.Acquisition
             snap.RawWindowSamples = totalLen;
             GapLedgerSnapshot gaps = boundary.Gaps;
             PyramidAggregate agg = store.QueryExactRange(planeChannel, windowStartG, windowEndG, gaps);
+            snap.RailCodeStatsAvailable = agg.RailCodeStatsAvailable && agg.ValidCount > 0;
+            snap.RailCodeHitCount = snap.RailCodeStatsAvailable ? agg.RailCodeHitCount : 0L;
+            snap.RailCodeValidSamples = snap.RailCodeStatsAvailable ? agg.ValidCount : 0L;
+            snap.RailCodeHitFraction = snap.RailCodeStatsAvailable
+                ? agg.RailCodeHitCount / (double)agg.ValidCount : double.NaN;
+            snap.RailCodeSaturated = snap.RailCodeStatsAvailable && agg.RailCodeHitCount > 0;
             if (!agg.HasValid || agg.ValidCount <= 0)
             {
                 snap.HasDiscontinuity = agg.HasGap;
@@ -802,6 +822,11 @@ namespace Enf.OcsFFT.Core.Acquisition
             s.WindowStartG = -1L;
             s.WindowEndG = -1L;
             s.ValidSamples = 0L;
+            s.RailCodeStatsAvailable = false;
+            s.RailCodeHitCount = 0L;
+            s.RailCodeValidSamples = 0L;
+            s.RailCodeHitFraction = double.NaN;
+            s.RailCodeSaturated = false;
             s.SampleRateHz = 0.0;
             s.Min = 0.0;
             s.Max = 0.0;

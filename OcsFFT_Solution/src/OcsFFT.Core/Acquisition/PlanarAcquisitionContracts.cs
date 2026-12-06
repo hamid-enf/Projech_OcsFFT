@@ -271,6 +271,13 @@ namespace Enf.OcsFFT.Core.Acquisition
         public double SampleRateHz;
         public bool SampleIndexEstimated;
         public SampleCodeFormat Format;
+        /// <summary>True only when each stored value represents an unaggregated
+        /// ADC conversion. Packed offset-binary RAW has already been decoded to
+        /// the same signed, left-aligned code domain as I16 before delivery.</summary>
+        public bool IsRawAdcCodeData;
+        /// <summary>ADC resolution carried by the acquisition metadata. Required
+        /// with IsRawAdcCodeData for resolution-aware I16 rail-code statistics.</summary>
+        public int ResolutionBits;
         public string[] ChannelIds;
         public ChannelLinearMap[] LinearMaps;
         public sbyte[][] Int8Planes;

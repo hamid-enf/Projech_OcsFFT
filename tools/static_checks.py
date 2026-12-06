@@ -11977,7 +11977,7 @@ def _cs_private_member_names(direct):
         seg = direct[m.end():seg_end]
         paren = seg.find("(")
         if paren >= 0:
-            mm = re.search(r"([A-Za-z_]\w*)\s*$", seg[:paren])
+            mm = re.search(r"([A-Za-z_]\w*)\s*(?:<[^<>]*>)?\s*$", seg[:paren])
             if mm:
                 names.add(mm.group(1))
         else:
@@ -12002,7 +12002,7 @@ def _cs_declared_names(kind, direct):
     named |= set(re.findall(
         r"\b(?:public|internal|protected|private|static|readonly|const|"
         r"event|new|override|virtual|sealed|volatile|async)\b"
-        r"[^;{}()=]*?\b([A-Za-z_]\w*)\s*\(", direct))
+        r"[^;{}()=]*?\b([A-Za-z_]\w*)\s*(?:<[^<>]*>)?\s*\(", direct))
     # local functions and multi-line member declarations: a line that
     # starts with `Type name(`. The head word must not be a statement
     # keyword (a `return Foo();` line is a call, not a declaration).
@@ -16094,7 +16094,9 @@ def check_r22_lazy_scan_round():
         def code(body):
             return _scan_code(body)
         def has_call(body, method):
-            return bool(_re.search(r"(?<![\w])" + _re.escape(method) + r"\s*\(\s*\)\s*;", code(body)))
+            # Ownership/configuration calls may carry arguments;
+            # this guard checks the call chain, not one overload.
+            return bool(_re.search(r"(?<![\w])" + _re.escape(method) + r"\s*\([^;{}]*\)\s*;", code(body)))
         def require_call(signature, method):
             body = extract(scope, signature)
             if not has_call(body, method):
@@ -16104,7 +16106,7 @@ def check_r22_lazy_scan_round():
                 ("private void OnSingleCore(", "RetireLazyScan"),
                 ("private void StartLazyTriggerScan(", "RetireLazyScan"),
                 ("private void RetireFileViewJobs()", "RetireLazyScan"),
-                ("private void BeginLiveView()", "RetireFileViewJobs"),
+                ("private void BeginLiveView(bool configuredRun)", "RetireFileViewJobs"),
                 ("private void StartRolling()", "BeginLiveView"),
                 ("private void StartTriggered(bool single)", "BeginLiveView"),
                 ("private void OnGoSample(", "RetireFileViewJobs"),
@@ -23549,14 +23551,14 @@ def check_r671_lap_unwrap():
     The ADC write cursor is a value mod ENF_ADC_RING, so the difference
     between two readings can express at most ONE lap -- and when the
     reader lands on the same slot after N whole rings the delta reads
-    exactly 0. port_engine_status64 added that delta straight into the
-    absolute counter, so a poll slower than a ring period silently
-    under-counted W and under-reported the loss."""
+    exactly 0. The live entry point now delegates to a bounded helper;
+    that helper must recover whole laps from elapsed time and the DMA
+    transfer-complete lower bound, without inventing a partial ring."""
     problems = []
     port = read_text(os.path.join(FIRMWARE, "enf_stm32_port.c")).decode("utf-8")
-    m_def = re.search(r"static\s+uint64_t\s+port_engine_status64\s*\([^)]*\)\s*\{", port)
+    m_def = re.search(r"static\s+uint64_t\s+port_engine_status64_bounded\s*\([^)]*\)\s*\{", port)
     if not m_def:
-        return ["enf_stm32_port.c: port_engine_status64 definition is gone"]
+        return ["enf_stm32_port.c: port_engine_status64_bounded definition is gone"]
     idx = m_def.start()
     open_b = m_def.end() - 1
     depth, end_b = 0, len(port)
@@ -23569,6 +23571,9 @@ def check_r671_lap_unwrap():
                 end_b = k + 1
                 break
     body = port[idx:end_b]
+    wrapper = re.search(r"static\s+uint64_t\s+port_engine_status64\s*\([^)]*\)\s*\{([^}]*)\}", port)
+    if not wrapper or "port_engine_status64_bounded" not in wrapper.group(1):
+        problems.append("port_engine_status64 must delegate to the bounded lap-aware engine")
     if "laps" not in body or "ENF_ADC_RING" not in body:
         problems.append(
             "port_engine_status64 adds the raw cursor delta with no lap "
@@ -24314,7 +24319,7 @@ def check_phase1_3_native_perf_and_planar_unification():
     # Phase 2: off-UI triple-buffered worker + consolidated Normal housekeeping + off-UI Live FFT
     for tok in ("private sealed class PreparedPlanarFrame",
                 "SpawnPlanarFrameWorker()",
-                "PlanarFrameWorkerLoop(int myGen)",
+                "PlanarFrameWorkerLoop(int myGen, PlanarFrameExchange<PreparedPlanarFrame> exchange)",
                 "RefreshPlanarDirectDisplayParamsInPlace()",
                 "_uiHousekeepingTimer = new DispatcherTimer(DispatcherPriority.Normal)",
                 "OnUiHousekeepingTick("):

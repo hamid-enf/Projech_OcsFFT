@@ -14,6 +14,12 @@ namespace Enf.OcsFFT.Core.Acquisition
         public bool HasValid;
         public bool HasGap;
         public long ValidCount;
+        /// <summary>True only when every valid integer sample represented by
+        /// this aggregate has a known raw ADC code format/resolution.</summary>
+        public bool RailCodeStatsAvailable;
+        /// <summary>Number of valid samples exactly equal to either digital ADC
+        /// endpoint. This is a code-quality observation, not analog-clipping proof.</summary>
+        public long RailCodeHitCount;
         public double MinRaw;
         public double MaxRaw;
         public double SumRaw;
@@ -34,6 +40,11 @@ namespace Enf.OcsFFT.Core.Acquisition
 
         public void MergeSample(double v)
         {
+            MergeSample(v, false, false);
+        }
+
+        public void MergeSample(double v, bool railCodeStatsAvailable, bool isRailCodeHit)
+        {
             if (double.IsNaN(v) || double.IsInfinity(v))
             {
                 HasGap = true;
@@ -44,11 +55,22 @@ namespace Enf.OcsFFT.Core.Acquisition
                 HasValid = true;
                 MinRaw = v;
                 MaxRaw = v;
+                RailCodeStatsAvailable = railCodeStatsAvailable;
+                RailCodeHitCount = railCodeStatsAvailable && isRailCodeHit ? 1L : 0L;
             }
             else
             {
                 if (v < MinRaw) MinRaw = v;
                 if (v > MaxRaw) MaxRaw = v;
+                if (RailCodeStatsAvailable != railCodeStatsAvailable)
+                {
+                    RailCodeStatsAvailable = false;
+                    RailCodeHitCount = 0L;
+                }
+                else if (railCodeStatsAvailable && isRailCodeHit)
+                {
+                    RailCodeHitCount++;
+                }
             }
             ValidCount++;
             SumRaw += v;
@@ -70,11 +92,22 @@ namespace Enf.OcsFFT.Core.Acquisition
                 HasValid = true;
                 MinRaw = other.MinRaw;
                 MaxRaw = other.MaxRaw;
+                RailCodeStatsAvailable = other.RailCodeStatsAvailable;
+                RailCodeHitCount = other.RailCodeStatsAvailable ? other.RailCodeHitCount : 0L;
             }
             else
             {
                 if (other.MinRaw < MinRaw) MinRaw = other.MinRaw;
                 if (other.MaxRaw > MaxRaw) MaxRaw = other.MaxRaw;
+                if (!RailCodeStatsAvailable || !other.RailCodeStatsAvailable)
+                {
+                    RailCodeStatsAvailable = false;
+                    RailCodeHitCount = 0L;
+                }
+                else
+                {
+                    RailCodeHitCount += other.RailCodeHitCount;
+                }
             }
             ValidCount += other.ValidCount;
             SumRaw += other.SumRaw;
@@ -100,8 +133,11 @@ namespace Enf.OcsFFT.Core.Acquisition
         private readonly int[] _shifts;
         private readonly int[] _masks;
         private readonly long[][] _tags;
-        private readonly byte[][] _flags; // bit 0 = HasValid, bit 1 = HasGap
+        private readonly byte[][] _flags; // bit 0 = HasValid, bit 1 = HasGap, bit 2 = rail-code stats available
         private readonly int[][] _counts;
+        // One exact endpoint-hit counter per integer bucket. Float buckets do
+        // not carry ADC rail-code statistics.
+        private readonly int[][] _railCodeHitCounts;
 
         // Integer exact planes (used for Int8 and Int16)
         private readonly short[][] _minCode;
@@ -134,6 +170,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             _counts = new int[LevelCount][];
 
             bool isFloat = format == SampleCodeFormat.Float64;
+            _railCodeHitCounts = isFloat ? null : new int[LevelCount][];
             _minCode = isFloat ? null : new short[LevelCount][];
             _maxCode = isFloat ? null : new short[LevelCount][];
             _sumCode = isFloat ? null : new long[LevelCount][];
@@ -160,6 +197,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                 }
                 _flags[lv] = new byte[cap];
                 _counts[lv] = new int[cap];
+                if (!isFloat) _railCodeHitCounts[lv] = new int[cap];
                 if (isFloat)
                 {
                     _minF64[lv] = new double[cap];
@@ -229,17 +267,25 @@ namespace Enf.OcsFFT.Core.Acquisition
         /// </summary>
         public void IngestAlignedInt8Blocks(long alignedStartG, sbyte[] page, int pageOffset, int blockCount)
         {
+            // The generic pyramid API has no acquisition-format provenance.
+            // Callers must explicitly opt into counting known signed RAW I8 rails.
+            IngestAlignedInt8Blocks(alignedStartG, page, pageOffset, blockCount, false);
+        }
+
+        public void IngestAlignedInt8Blocks(long alignedStartG, sbyte[] page, int pageOffset, int blockCount,
+            bool railCodeStatsAvailable)
+        {
             if (blockCount <= 0) return;
             // R-8G-2: batched + parallel path for >1.6GB/s -> 6-8GB/s L2, >=3x on 4 cores, bit-exact
             // For large counts use parallel 4-way split; for medium counts use 8-block batched AVX2 with single horizontal per 8
             if (blockCount >= 64 && !_forceScalar && Avx2.IsSupported && Sse41.IsSupported)
             {
-                IngestAlignedInt8BlocksBatched(alignedStartG, page, pageOffset, blockCount);
+                IngestAlignedInt8BlocksBatched(alignedStartG, page, pageOffset, blockCount, railCodeStatsAvailable);
                 return;
             }
             if (blockCount >= 1024 && System.Environment.ProcessorCount >= 4)
             {
-                IngestAlignedInt8BlocksParallel(alignedStartG, page, pageOffset, blockCount);
+                IngestAlignedInt8BlocksParallel(alignedStartG, page, pageOffset, blockCount, railCodeStatsAvailable);
                 return;
             }
             long baseBucket = alignedStartG >> L0Shift;
@@ -263,13 +309,20 @@ namespace Enf.OcsFFT.Core.Acquisition
                 ulong sq = 0UL;
 
                 ReadOnlySpan<sbyte> span = new ReadOnlySpan<sbyte>(page, pageOffset + (b << L0Shift), L0Size);
+                int railHits = 0;
                 if (useAvx2)
                 {
-                    FoldBlock64Int8Avx2(span, out mn, out mx, out sm, out sq);
+                    if (railCodeStatsAvailable)
+                        FoldBlock64Int8Avx2(span, out mn, out mx, out sm, out sq, out railHits);
+                    else
+                        FoldBlock64Int8Avx2(span, out mn, out mx, out sm, out sq);
                 }
                 else
                 {
-                    FoldBlock64Int8Scalar(span, out mn, out mx, out sm, out sq);
+                    if (railCodeStatsAvailable)
+                        FoldBlock64Int8Scalar(span, out mn, out mx, out sm, out sq, out railHits);
+                    else
+                        FoldBlock64Int8Scalar(span, out mn, out mx, out sm, out sq);
                 }
 
                 min0[slot] = mn;
@@ -277,7 +330,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                 sum0[slot] = sm;
                 sq0[slot] = sq;
                 counts0[slot] = L0Size;
-                flags0[slot] = 1;
+                _railCodeHitCounts[0][slot] = railCodeStatsAvailable ? railHits : 0;
+                flags0[slot] = (byte)(1 | (railCodeStatsAvailable ? 4 : 0));
                 tags0[slot] = bIdx;
 
                 if ((bIdx & (Radix - 1)) == (Radix - 1))
@@ -287,7 +341,8 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
         }
 
-        private void IngestAlignedInt8BlocksBatched(long alignedStartG, sbyte[] page, int pageOffset, int blockCount)
+        private void IngestAlignedInt8BlocksBatched(long alignedStartG, sbyte[] page, int pageOffset, int blockCount,
+            bool railCodeStatsAvailable)
         {
             long baseBucket = alignedStartG >> L0Shift;
             int mask0 = _masks[0];
@@ -310,10 +365,15 @@ namespace Enf.OcsFFT.Core.Acquisition
                     long bIdx = bIdx0 + k;
                     int slot = (int)(bIdx & mask0);
                     ReadOnlySpan<sbyte> span = new ReadOnlySpan<sbyte>(page, pageOffset + ((b + k) << L0Shift), L0Size);
-                    short mn, mx; long sm; ulong sq;
-                    FoldBlock64Int8Avx2(span, out mn, out mx, out sm, out sq);
+                    short mn, mx; long sm; ulong sq; int railHits = 0;
+                    if (railCodeStatsAvailable)
+                        FoldBlock64Int8Avx2(span, out mn, out mx, out sm, out sq, out railHits);
+                    else
+                        FoldBlock64Int8Avx2(span, out mn, out mx, out sm, out sq);
                     min0[slot] = mn; max0[slot] = mx; sum0[slot] = sm; sq0[slot] = sq;
-                    counts0[slot] = L0Size; flags0[slot] = 1; tags0[slot] = bIdx;
+                    counts0[slot] = L0Size;
+                    _railCodeHitCounts[0][slot] = railCodeStatsAvailable ? railHits : 0;
+                    flags0[slot] = (byte)(1 | (railCodeStatsAvailable ? 4 : 0)); tags0[slot] = bIdx;
                 }
                 // Propagate parents for the 2 L1 buckets covered by 8 L0 blocks (radix 4)
                 for (int k = 0; k < 8; k++) if (((bIdx0 + k) & (Radix - 1)) == (Radix - 1)) PropagateIntegerParents(bIdx0 + k);
@@ -323,15 +383,21 @@ namespace Enf.OcsFFT.Core.Acquisition
                 long bIdx = baseBucket + b;
                 int slot = (int)(bIdx & mask0);
                 ReadOnlySpan<sbyte> span = new ReadOnlySpan<sbyte>(page, pageOffset + (b << L0Shift), L0Size);
-                short mn, mx; long sm; ulong sq;
-                FoldBlock64Int8Avx2(span, out mn, out mx, out sm, out sq);
+                short mn, mx; long sm; ulong sq; int railHits = 0;
+                if (railCodeStatsAvailable)
+                    FoldBlock64Int8Avx2(span, out mn, out mx, out sm, out sq, out railHits);
+                else
+                    FoldBlock64Int8Avx2(span, out mn, out mx, out sm, out sq);
                 min0[slot] = mn; max0[slot] = mx; sum0[slot] = sm; sq0[slot] = sq;
-                counts0[slot] = L0Size; flags0[slot] = 1; tags0[slot] = bIdx;
+                counts0[slot] = L0Size;
+                _railCodeHitCounts[0][slot] = railCodeStatsAvailable ? railHits : 0;
+                flags0[slot] = (byte)(1 | (railCodeStatsAvailable ? 4 : 0)); tags0[slot] = bIdx;
                 if ((bIdx & (Radix - 1)) == (Radix - 1)) PropagateIntegerParents(bIdx);
             }
         }
 
-        private void IngestAlignedInt8BlocksParallel(long alignedStartG, sbyte[] page, int pageOffset, int blockCount)
+        private void IngestAlignedInt8BlocksParallel(long alignedStartG, sbyte[] page, int pageOffset, int blockCount,
+            bool railCodeStatsAvailable)
         {
             // Parallel split across 4 cores, each core processes contiguous chunk; bit-exact because each bucket is independent
             int workers = Math.Min(4, System.Environment.ProcessorCount);
@@ -356,9 +422,15 @@ namespace Enf.OcsFFT.Core.Acquisition
                         ReadOnlySpan<sbyte> span = new ReadOnlySpan<sbyte>(page, off0 + (b << L0Shift), L0Size);
                         short mn, mx; long sm; ulong sq;
                         // Use scalar inside parallel to avoid AVX2 contention; still bit-exact
-                        FoldBlock64Int8Scalar(span, out mn, out mx, out sm, out sq);
+                        int railHits = 0;
+                        if (railCodeStatsAvailable)
+                            FoldBlock64Int8Scalar(span, out mn, out mx, out sm, out sq, out railHits);
+                        else
+                            FoldBlock64Int8Scalar(span, out mn, out mx, out sm, out sq);
                         _minCode[0][slot] = mn; _maxCode[0][slot] = mx; _sumCode[0][slot] = sm; _sumSqCode[0][slot] = sq;
-                        _counts[0][slot] = L0Size; _flags[0][slot] = 1; _tags[0][slot] = bIdx;
+                        _counts[0][slot] = L0Size;
+                        _railCodeHitCounts[0][slot] = railCodeStatsAvailable ? railHits : 0;
+                        _flags[0][slot] = (byte)(1 | (railCodeStatsAvailable ? 4 : 0)); _tags[0][slot] = bIdx;
                     }
                 });
             }
@@ -370,6 +442,17 @@ namespace Enf.OcsFFT.Core.Acquisition
 
         public void IngestAlignedInt16Blocks(long alignedStartG, short[] page, int pageOffset, int blockCount)
         {
+            // A generic I16 block does not prove an ADC width or resolution.
+            // Require explicit rail endpoints and provenance from raw callers.
+            IngestAlignedInt16Blocks(alignedStartG, page, pageOffset, blockCount,
+                short.MinValue, short.MaxValue, false);
+        }
+
+        public void IngestAlignedInt16Blocks(long alignedStartG, short[] page, int pageOffset, int blockCount,
+            short lowRailCode, short highRailCode, bool railCodeStatsAvailable)
+        {
+            if (railCodeStatsAvailable && lowRailCode >= highRailCode)
+                throw new ArgumentOutOfRangeException("highRailCode");
             if (blockCount <= 0) return;
             if (blockCount >= 64 && !_forceScalar && Avx2.IsSupported)
             {
@@ -384,10 +467,15 @@ namespace Enf.OcsFFT.Core.Acquisition
                     {
                         long bIdx = bIdx0 + k; int slot = (int)(bIdx & mask0);
                         ReadOnlySpan<short> span = new ReadOnlySpan<short>(page, pageOffset + ((b + k) << L0Shift), L0Size);
-                        short mn, mx; long sm; ulong sq;
-                        FoldBlock64Int16Avx2(span, out mn, out mx, out sm, out sq);
+                        short mn, mx; long sm; ulong sq; int railHits = 0;
+                        if (railCodeStatsAvailable)
+                            FoldBlock64Int16Avx2(span, lowRailCode, highRailCode, out mn, out mx, out sm, out sq, out railHits);
+                        else
+                            FoldBlock64Int16Avx2(span, out mn, out mx, out sm, out sq);
                         _minCode[0][slot]=mn; _maxCode[0][slot]=mx; _sumCode[0][slot]=sm; _sumSqCode[0][slot]=sq;
-                        _counts[0][slot]=L0Size; _flags[0][slot]=1; _tags[0][slot]=bIdx;
+                        _counts[0][slot]=L0Size;
+                        _railCodeHitCounts[0][slot] = railCodeStatsAvailable ? railHits : 0;
+                        _flags[0][slot]=(byte)(1 | (railCodeStatsAvailable ? 4 : 0)); _tags[0][slot]=bIdx;
                     }
                     for (int k=0;k<8;k++) if (((bIdx0+k)&(Radix-1))==(Radix-1)) PropagateIntegerParents(bIdx0+k);
                 }
@@ -395,10 +483,15 @@ namespace Enf.OcsFFT.Core.Acquisition
                 {
                     long bIdx = baseBucket + b; int slot=(int)(bIdx & mask0);
                     ReadOnlySpan<short> span = new ReadOnlySpan<short>(page, pageOffset + (b << L0Shift), L0Size);
-                    short mn,mx; long sm; ulong sq;
-                    FoldBlock64Int16Avx2(span, out mn, out mx, out sm, out sq);
+                    short mn,mx; long sm; ulong sq; int railHits = 0;
+                    if (railCodeStatsAvailable)
+                        FoldBlock64Int16Avx2(span, lowRailCode, highRailCode, out mn, out mx, out sm, out sq, out railHits);
+                    else
+                        FoldBlock64Int16Avx2(span, out mn, out mx, out sm, out sq);
                     _minCode[0][slot]=mn; _maxCode[0][slot]=mx; _sumCode[0][slot]=sm; _sumSqCode[0][slot]=sq;
-                    _counts[0][slot]=L0Size; _flags[0][slot]=1; _tags[0][slot]=bIdx;
+                    _counts[0][slot]=L0Size;
+                    _railCodeHitCounts[0][slot] = railCodeStatsAvailable ? railHits : 0;
+                    _flags[0][slot]=(byte)(1 | (railCodeStatsAvailable ? 4 : 0)); _tags[0][slot]=bIdx;
                     if ((bIdx & (Radix-1))==(Radix-1)) PropagateIntegerParents(bIdx);
                 }
                 return;
@@ -424,13 +517,20 @@ namespace Enf.OcsFFT.Core.Acquisition
                 ulong sq = 0UL;
 
                 ReadOnlySpan<short> span = new ReadOnlySpan<short>(page, pageOffset + (b << L0Shift), L0Size);
+                int railHits = 0;
                 if (useAvx2_2)
                 {
-                    FoldBlock64Int16Avx2(span, out mn, out mx, out sm, out sq);
+                    if (railCodeStatsAvailable)
+                        FoldBlock64Int16Avx2(span, lowRailCode, highRailCode, out mn, out mx, out sm, out sq, out railHits);
+                    else
+                        FoldBlock64Int16Avx2(span, out mn, out mx, out sm, out sq);
                 }
                 else
                 {
-                    FoldBlock64Int16Scalar(span, out mn, out mx, out sm, out sq);
+                    if (railCodeStatsAvailable)
+                        FoldBlock64Int16Scalar(span, lowRailCode, highRailCode, out mn, out mx, out sm, out sq, out railHits);
+                    else
+                        FoldBlock64Int16Scalar(span, out mn, out mx, out sm, out sq);
                 }
 
                 min0_2[slot] = mn;
@@ -438,7 +538,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                 sum0_2[slot] = sm;
                 sq0_2[slot] = sq;
                 counts0_2[slot] = L0Size;
-                flags0_2[slot] = 1;
+                _railCodeHitCounts[0][slot] = railCodeStatsAvailable ? railHits : 0;
+                flags0_2[slot] = (byte)(1 | (railCodeStatsAvailable ? 4 : 0));
                 tags0_2[slot] = bIdx;
 
                 if ((bIdx & (Radix - 1)) == (Radix - 1))
@@ -517,15 +618,36 @@ namespace Enf.OcsFFT.Core.Acquisition
             int validCount,
             bool hasGap)
         {
+            IngestPartialL0IntegerBucket(bucketIndex, minCode, maxCode, sumCode, sumSqCode,
+                validCount, hasGap, false, 0);
+        }
+
+        public void IngestPartialL0IntegerBucket(
+            long bucketIndex,
+            short minCode,
+            short maxCode,
+            long sumCode,
+            ulong sumSqCode,
+            int validCount,
+            bool hasGap,
+            bool railCodeStatsAvailable,
+            int railCodeHitCount)
+        {
+            if (validCount < 0 || validCount > L0Size || railCodeHitCount < 0
+                || (railCodeStatsAvailable && railCodeHitCount > validCount)
+                || (!railCodeStatsAvailable && railCodeHitCount != 0))
+                throw new ArgumentOutOfRangeException("railCodeHitCount");
             int slot = (int)(bucketIndex & _masks[0]);
             _minCode[0][slot] = minCode;
             _maxCode[0][slot] = maxCode;
             _sumCode[0][slot] = sumCode;
             _sumSqCode[0][slot] = sumSqCode;
             _counts[0][slot] = validCount;
+            _railCodeHitCounts[0][slot] = railCodeStatsAvailable ? railCodeHitCount : 0;
             byte fl = 0;
             if (validCount > 0) fl |= 1;
             if (hasGap) fl |= 2;
+            if (validCount > 0 && railCodeStatsAvailable) fl |= 4;
             _flags[0][slot] = fl;
             _tags[0][slot] = bucketIndex;
             PropagateIntegerParents(bucketIndex);
@@ -574,6 +696,8 @@ namespace Enf.OcsFFT.Core.Acquisition
             agg.HasValid = (fl & 1) != 0 && cnt > 0;
             agg.HasGap = (fl & 2) != 0;
             agg.ValidCount = cnt;
+            agg.RailCodeStatsAvailable = agg.HasValid && (fl & 4) != 0;
+            agg.RailCodeHitCount = agg.RailCodeStatsAvailable ? _railCodeHitCounts[level][slot] : 0L;
             if (agg.HasValid)
             {
                 if (_format == SampleCodeFormat.Float64)
@@ -649,6 +773,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                 long[] childTags = _tags[lv - 1];
                 byte[] childFlags = _flags[lv - 1];
                 int[] childCounts = _counts[lv - 1];
+                int[] childRailHits = _railCodeHitCounts[lv - 1];
                 short[] childMin = _minCode[lv - 1];
                 short[] childMax = _maxCode[lv - 1];
                 long[] childSum = _sumCode[lv - 1];
@@ -659,8 +784,10 @@ namespace Enf.OcsFFT.Core.Acquisition
                 long sm = 0L;
                 ulong sq = 0UL;
                 int totalValid = 0;
+                int totalRailHits = 0;
                 bool anyValid = false;
                 bool anyGap = false;
+                bool allRailStatsAvailable = true;
                 int presentChildren = 0;
 
                 for (int k = 0; k < Radix; k++)
@@ -677,6 +804,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                     if ((cf & 2) != 0) anyGap = true;
                     if ((cf & 1) != 0 && childCounts[cSlot] > 0)
                     {
+                        if ((cf & 4) != 0) totalRailHits += childRailHits[cSlot];
+                        else allRailStatsAvailable = false;
                         if (!anyValid)
                         {
                             anyValid = true;
@@ -705,9 +834,12 @@ namespace Enf.OcsFFT.Core.Acquisition
                 _sumCode[lv][pSlot] = sm;
                 _sumSqCode[lv][pSlot] = sq;
                 _counts[lv][pSlot] = totalValid;
+                bool railStatsAvailable = anyValid && allRailStatsAvailable;
+                _railCodeHitCounts[lv][pSlot] = railStatsAvailable ? totalRailHits : 0;
                 byte pf = 0;
                 if (anyValid) pf |= 1;
                 if (anyGap) pf |= 2;
+                if (railStatsAvailable) pf |= 4;
                 _flags[lv][pSlot] = pf;
                 _tags[lv][pSlot] = parentIdx;
 
@@ -842,6 +974,18 @@ namespace Enf.OcsFFT.Core.Acquisition
             sumSq = (ulong)(uint)HorizontalSumInt32(sq32);
         }
 
+        public static void FoldBlock64Int8Avx2(
+            ReadOnlySpan<sbyte> block64,
+            out short min,
+            out short max,
+            out long sum,
+            out ulong sumSq,
+            out int railCodeHitCount)
+        {
+            FoldBlock64Int8Avx2(block64, out min, out max, out sum, out sumSq);
+            railCodeHitCount = CountInt8RailCodeHits(block64);
+        }
+
         [MethodImpl(MethodImplOptions.AggressiveOptimization)]
         public static void FoldBlock64Int8Scalar(
             ReadOnlySpan<sbyte> block64,
@@ -866,6 +1010,18 @@ namespace Enf.OcsFFT.Core.Acquisition
             max = mx;
             sum = sm;
             sumSq = sq;
+        }
+
+        public static void FoldBlock64Int8Scalar(
+            ReadOnlySpan<sbyte> block64,
+            out short min,
+            out short max,
+            out long sum,
+            out ulong sumSq,
+            out int railCodeHitCount)
+        {
+            FoldBlock64Int8Scalar(block64, out min, out max, out sum, out sumSq);
+            railCodeHitCount = CountInt8RailCodeHits(block64);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization)]
@@ -920,6 +1076,21 @@ namespace Enf.OcsFFT.Core.Acquisition
             sumSq = u128.GetElement(0) + u128.GetElement(1);
         }
 
+        public static void FoldBlock64Int16Avx2(
+            ReadOnlySpan<short> block64,
+            short lowRailCode,
+            short highRailCode,
+            out short min,
+            out short max,
+            out long sum,
+            out ulong sumSq,
+            out int railCodeHitCount)
+        {
+            if (lowRailCode >= highRailCode) throw new ArgumentOutOfRangeException("highRailCode");
+            FoldBlock64Int16Avx2(block64, out min, out max, out sum, out sumSq);
+            railCodeHitCount = CountInt16RailCodeHits(block64, lowRailCode, highRailCode);
+        }
+
         [MethodImpl(MethodImplOptions.AggressiveOptimization)]
         public static void FoldBlock64Int16Scalar(
             ReadOnlySpan<short> block64,
@@ -945,6 +1116,43 @@ namespace Enf.OcsFFT.Core.Acquisition
             max = mx;
             sum = sm;
             sumSq = sq;
+        }
+
+        public static void FoldBlock64Int16Scalar(
+            ReadOnlySpan<short> block64,
+            short lowRailCode,
+            short highRailCode,
+            out short min,
+            out short max,
+            out long sum,
+            out ulong sumSq,
+            out int railCodeHitCount)
+        {
+            if (lowRailCode >= highRailCode) throw new ArgumentOutOfRangeException("highRailCode");
+            FoldBlock64Int16Scalar(block64, out min, out max, out sum, out sumSq);
+            railCodeHitCount = CountInt16RailCodeHits(block64, lowRailCode, highRailCode);
+        }
+
+        private static int CountInt8RailCodeHits(ReadOnlySpan<sbyte> block64)
+        {
+            int hits = 0;
+            for (int i = 0; i < L0Size; i++)
+            {
+                sbyte code = block64[i];
+                if (code == sbyte.MinValue || code == sbyte.MaxValue) hits++;
+            }
+            return hits;
+        }
+
+        private static int CountInt16RailCodeHits(ReadOnlySpan<short> block64, short lowRailCode, short highRailCode)
+        {
+            int hits = 0;
+            for (int i = 0; i < L0Size; i++)
+            {
+                short code = block64[i];
+                if (code == lowRailCode || code == highRailCode) hits++;
+            }
+            return hits;
         }
 
         private static int HorizontalSumInt32(Vector256<int> v)

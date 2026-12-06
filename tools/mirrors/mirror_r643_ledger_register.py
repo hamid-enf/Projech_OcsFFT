@@ -292,6 +292,42 @@ check("L15 the register pins no per-stream inventory: it counts sections "
       "no stream total appears in the parser"
       if not planted else "planted inventory literals: %s" % planted)
 
+# R700: activity that is not one of the owner's tracked requirements is
+# still retained, but an absent row must be explicitly disclosed rather
+# than silently ignored. Waivers are keyed by the full round/row/front
+# identity and are required to become stale if the log or book changes.
+OFF_BOOK = LED.get("off_book_rounds", [])
+BOOK_KEYS = {(r["front"], r["id"]) for r in ROWS}
+EXPECTED_OFF_BOOK = {
+    (rnd.get("round"), rnd.get("front"), rnd.get("row"))
+    for rnd in LED.get("rounds", [])
+    if (rnd.get("front"), rnd.get("row")) not in BOOK_KEYS
+}
+ACTUAL_OFF_BOOK = {
+    (entry.get("round"), entry.get("front"), entry.get("row"))
+    for entry in OFF_BOOK if isinstance(entry, dict)
+}
+ROUND_PROBLEMS = LR.round_reference_problems(ROWS, LED)
+check("L16 every activity round absent from the owner book is explicitly "
+      "classified; no tracked-row round is waived",
+      EXPECTED_OFF_BOOK == ACTUAL_OFF_BOOK and not ROUND_PROBLEMS,
+      "%d off-book entries, %d unmatched round references, %d problems"
+      % (len(ACTUAL_OFF_BOOK), len(EXPECTED_OFF_BOOK), len(ROUND_PROBLEMS)))
+
+probe_missing = json.loads(json.dumps(LED))
+probe_missing["off_book_rounds"].pop(0)
+missing_is_caught = bool(LR.round_reference_problems(ROWS, probe_missing))
+check("L17 removing an off-book declaration makes the missing row visible",
+      missing_is_caught,
+      "the round/reference audit fails when its explicit declaration is removed")
+
+probe_stale = json.loads(json.dumps(LED))
+probe_stale["off_book_rounds"][0]["round"] = "R999999"
+stale_is_caught = bool(LR.round_reference_problems(ROWS, probe_stale))
+check("L18 an exemption for a round that does not exist is rejected",
+      stale_is_caught,
+      "stale exceptions cannot accumulate after activity records move")
+
 print()
 print("=" * 70)
 if FAILED:

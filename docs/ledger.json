@@ -1,8 +1,8 @@
 {
-  "updated": "2026-11-28",
+  "updated": "2026-12-05",
   "commit": "R282.700",
   "rows_source": "docs/DEBUGS_V011_REFERENCE_2026-11-02.md",
-  "derivation": "DERIVED, never hand-written: tools/ledger_rows.py reads the 162 status cells out of rows_source and tools/ledger_check.py fails if these counts drift from them. Editing a number here without moving a row in the book is now a battery failure.",
+  "derivation": "DERIVED, never hand-written: tools/ledger_rows.py reads the status cells from rows_source and tools/ledger_check.py fails if counts drift. Activity rounds without an owner-book row must be explicitly classified in off_book_rounds and do not change progress counts.",
   "streams": [
     {
       "id": 1,
@@ -1954,12 +1954,122 @@
       "next": "user runs the 20-round 3 M test and sends the whole log. Then read highestSeen/streamLag in any abandonment to close the remaining question."
     }
   ],
+  "off_book_rounds": [
+    {
+      "round": "R683",
+      "row": "RF-SPEC",
+      "front": 1,
+      "reason": "This identifier is absent from the owner's tracked book. Keep this round in the activity history, but do not count it as a book status change. If the work belongs in that register, add an owner-approved row there first instead of inferring one from this narrative."
+    },
+    {
+      "round": "R684",
+      "row": "SCPI-CLIENT",
+      "front": 1,
+      "reason": "This identifier is absent from the owner's tracked book. Keep this round in the activity history, but do not count it as a book status change. If the work belongs in that register, add an owner-approved row there first instead of inferring one from this narrative."
+    },
+    {
+      "round": "R685",
+      "row": "VNA-SCPI",
+      "front": 1,
+      "reason": "This identifier is absent from the owner's tracked book. Keep this round in the activity history, but do not count it as a book status change. If the work belongs in that register, add an owner-approved row there first instead of inferring one from this narrative."
+    },
+    {
+      "round": "R686",
+      "row": "RF-AUDIT-52",
+      "front": 1,
+      "reason": "This identifier is absent from the owner's tracked book. Keep this round in the activity history, but do not count it as a book status change. If the work belongs in that register, add an owner-approved row there first instead of inferring one from this narrative."
+    },
+    {
+      "round": "R687",
+      "row": "RF-AUDIT-52-B",
+      "front": 1,
+      "reason": "This identifier is absent from the owner's tracked book. Keep this round in the activity history, but do not count it as a book status change. If the work belongs in that register, add an owner-approved row there first instead of inferring one from this narrative."
+    },
+    {
+      "round": "R688",
+      "row": "RF-AUDIT-52-C",
+      "front": 1,
+      "reason": "This identifier is absent from the owner's tracked book. Keep this round in the activity history, but do not count it as a book status change. If the work belongs in that register, add an owner-approved row there first instead of inferring one from this narrative."
+    },
+    {
+      "round": "R689",
+      "row": "RF-AUDIT-52-CLOSE",
+      "front": 1,
+      "reason": "This identifier is absent from the owner's tracked book. Keep this round in the activity history, but do not count it as a book status change. If the work belongs in that register, add an owner-approved row there first instead of inferring one from this narrative."
+    },
+    {
+      "round": "R690",
+      "row": "RF-VNA-DEPTH-B",
+      "front": 1,
+      "reason": "This identifier is absent from the owner's tracked book. Keep this round in the activity history, but do not count it as a book status change. If the work belongs in that register, add an owner-approved row there first instead of inferring one from this narrative."
+    },
+    {
+      "round": "R691",
+      "row": "LAB-JOURNEY-C",
+      "front": "Education",
+      "reason": "This identifier is absent from the owner's tracked book. Keep this round in the activity history, but do not count it as a book status change. If the work belongs in that register, add an owner-approved row there first instead of inferring one from this narrative."
+    },
+    {
+      "round": "R692",
+      "row": "LAB-EVIDENCE-C",
+      "front": "Education",
+      "reason": "This identifier is absent from the owner's tracked book. Keep this round in the activity history, but do not count it as a book status change. If the work belongs in that register, add an owner-approved row there first instead of inferring one from this narrative."
+    },
+    {
+      "round": "R693",
+      "row": "BUILD-GATE-FIRST",
+      "front": "Verification",
+      "reason": "This identifier is absent from the owner's tracked book. Keep this round in the activity history, but do not count it as a book status change. If the work belongs in that register, add an owner-approved row there first instead of inferring one from this narrative."
+    },
+    {
+      "round": "R694",
+      "row": "THE-SUITE-RAN",
+      "front": "Verification",
+      "reason": "This identifier is absent from the owner's tracked book. Keep this round in the activity history, but do not count it as a book status change. If the work belongs in that register, add an owner-approved row there first instead of inferring one from this narrative."
+    },
+    {
+      "round": "R695",
+      "row": "THE-PARTITION",
+      "front": "Verification",
+      "reason": "This identifier is absent from the owner's tracked book. Keep this round in the activity history, but do not count it as a book status change. If the work belongs in that register, add an owner-approved row there first instead of inferring one from this narrative."
+    },
+    {
+      "round": "R696",
+      "row": "GREEN-AND-THE-AUDIT-REVIEW",
+      "front": "Verification",
+      "reason": "This identifier is absent from the owner's tracked book. Keep this round in the activity history, but do not count it as a book status change. If the work belongs in that register, add an owner-approved row there first instead of inferring one from this narrative."
+    },
+    {
+      "round": "R697",
+      "row": "THE-PHASE-THRESHOLD",
+      "front": "Data engine",
+      "reason": "This identifier is absent from the owner's tracked book. Keep this round in the activity history, but do not count it as a book status change. If the work belongs in that register, add an owner-approved row there first instead of inferring one from this narrative."
+    },
+    {
+      "round": "R697b",
+      "row": "THE-GUARD-THAT-WAS-NEVER-RUN",
+      "front": "Verification",
+      "reason": "This identifier is absent from the owner's tracked book. Keep this round in the activity history, but do not count it as a book status change. If the work belongs in that register, add an owner-approved row there first instead of inferring one from this narrative."
+    },
+    {
+      "round": "R697c",
+      "row": "EVIDENCE-NOT-VERDICT",
+      "front": "Data engine",
+      "reason": "This identifier is absent from the owner's tracked book. Keep this round in the activity history, but do not count it as a book status change. If the work belongs in that register, add an owner-approved row there first instead of inferring one from this narrative."
+    },
+    {
+      "round": "R700",
+      "row": "THE-TEST-I-THREW-AWAY",
+      "front": "Verification",
+      "reason": "This identifier is absent from the owner's tracked book. Keep this round in the activity history, but do not count it as a book status change. If the work belongs in that register, add an owner-approved row there first instead of inferring one from this narrative."
+    }
+  ],
   "baseline_history": {
     "baseline_done": 25,
     "former_done_claim": 40,
     "note": "the previous ledger computed done = baseline_done(25) + len(closed)(15) = 40. That counted a WITNESS as a ROW. The book defines باز to include 'the implementation is partial, or an important condition of the request is still outstanding', so closing a witness does not close a row. Nine of the forty were not substantiated by the book; done is therefore 31, not 40. Nothing was deleted - all 15 witnesses are kept above and the 6 the book rejects are itemised in `disputed`. R646: the first movement since the register was built. Four rows were advanced to انجام‌شده in the book itself with a written justification -- MM-01, MM-06 (stream 2), A-PC-06, B-7 (stream 3) -- so the counted figure is now 35/94/33. L7 of the R643 mirror used to freeze done == 31 and would have forbidden exactly this; it now asserts the invariant (counted, not computed; lower than the former claim of 40; never below the 31 first measured) instead of the snapshot.",
     "measured_done_at_r643": 31
   },
-  "note": "done/open/queued are the book's own status cells, counted. To move this table, move a row in docs/DEBUGS_V011_REFERENCE_2026-11-02.md and say why.",
-  "rule": "Every round names a row of the book in `rounds` and says whether it closes it. `closes: true` is only legal when the book's own status cell for that row reads DONE, so a round cannot promote itself."
+  "note": "done/open/queued are the book's own status cells, counted. To move this table, move a row in docs/DEBUGS_V011_REFERENCE_2026-11-02.md and say why. Off-book activity rounds stay in the history but are not row-status changes.",
+  "rule": "Every owner-book round names a row in `rounds` and says whether it closes it. Scoped activity that is not one of those requirements must be listed in `off_book_rounds` with a reason. `closes: true` is only legal for an owner-book row whose own status cell reads DONE, so a round cannot promote itself."
 }

@@ -12,11 +12,11 @@ What proves this product works, and how to run each part.
 
 | Gate | Command | Size |
 |---|---|---|
-| Static battery | `python3 tools/static_checks.py` | 345 checks |
-| Mirror corpus | `python3 tools/mirrors/<name>.py` | 450 files |
+| Static battery | `python3 tools/static_checks.py` | 346 checks |
+| Mirror corpus | `python3 tools/mirrors/<name>.py` | 452 files |
 | Mirror census | `python3 tools/mirror_coverage.py` | runs the unwired ones too |
 | Mirror integrity | `python3 tools/mirror_integrity.py` | hunts checks that cannot fail |
-| Firmware batteries | `sh firmware/enf/tests/run.sh` | 7 files |
+| Firmware batteries | `sh firmware/enf/tests/run.sh` | 8 files |
 | In-product self-test | runs inside the built app | SelfTestCases.cs |
 
 > `tools/static_checks.py --help` **times out**. Import it instead:
@@ -24,9 +24,9 @@ What proves this product works, and how to run each part.
 
 ## 2. Mirror corpus
 
-- files on disk: **450**
+- files on disk: **452**
 - named somewhere in `tools/static_checks.py`: **157**
-- named by nothing in it: **293**
+- named by nothing in it: **295**
 
 That split is a **textual** measure taken by this generator. The
 authoritative one - wired / unwired / retired, and which of the wired
@@ -41,14 +41,15 @@ was written, and nothing ever says so. That is why the census exists.
 
 ## 3. In-product self-test
 
-- file: `OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs` (48,664 lines)
-- test classes: **169**, entry points (`Run()`): **165**, assertions (`Check(...)`): **3,206**
+- file: `OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs` (48,922 lines)
+- test classes: **169**, entry points (`Run()`): **165**, assertions (`Check(...)`): **3,217**
 
 This is the only gate that runs on the **real build**, with the real
 framework, against golden captures.
 
 ## 4. Firmware batteries
 
+- `firmware/enf/tests/repro_adc_delayed_tc.sh`
 - `firmware/enf/tests/run.sh`
 - `firmware/enf/tests/run_mdma_host.sh`
 - `firmware/enf/tests/stubs/stub_impl.c`
@@ -62,18 +63,21 @@ batteries themselves build with `-std=c99 -Wall -Wextra -Werror`.
 
 ## 5. Standalone probe projects
 
-63 C# probe projects live under `tools/`. They are built and run
+64 C# probe projects live under `tools/`. They are built and run
 individually, not by the battery.
 
 ## 6. Python tooling
 
-610 scripts outside `tools/mirrors/`:
+633 scripts outside `tools/mirrors/`:
 
+- `tools/bcl_usings_gate.py`
 - `tools/bench_triage.py`
 - `tools/build_brand_assets.py`
 - `tools/build_project_graph.py`
 - `tools/check_cs_guards.py`
+- `tools/check_type_references.py`
 - `tools/cs_definite_assignment.py`
+- `tools/cs_literal_terminators.py`
 - `tools/cs_member_model.py`
 - `tools/cs_namespace_root.py`
 - `tools/cs_type_exists.py`
@@ -83,6 +87,7 @@ individually, not by the battery.
 - `tools/device_defaults_check.py`
 - `tools/ffta_stack_budget.py`
 - `tools/firmware_host_battery.py`
+- `tools/gate_preflight.py`
 - `tools/generate_r701_frontend_schematics.py`
 - `tools/la_rate_evidence_gate.py`
 - `tools/ledger_check.py`
@@ -98,15 +103,11 @@ individually, not by the battery.
 - `tools/raw_adc_phase_probe.py`
 - `tools/render_ui_preview.py`
 - `tools/retired_static_checks.py`
+- `tools/run_core_suite_watchdog.py`
+- `tools/scope_architecture_anchor_report.py`
 - `tools/static_checks.py`
 - `tools/struct_scan.py`
 - `tools/test_instrument_studio_brand.py`
 - `tools/test_la_rate_evidence_gate.py`
 - `tools/test_native_mso_measurement_wiring.py`
-- `tools/test_r162a_math_receiver.py`
-- `tools/test_raw_adc_phase_probe.py`
-- `tools/test_type_using_safety.py`
-- `tools/test_verification_safety.py`
-- `tools/transport_integrity_smoke.py`
-- `tools/triage_log.py`
-- ... and 7 more
+- ... and 13 more

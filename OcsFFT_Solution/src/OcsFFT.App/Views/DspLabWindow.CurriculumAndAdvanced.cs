@@ -2905,9 +2905,9 @@ namespace Enf.OcsFFT.App.Views
                 DspPkgNBotChart.SetParametricData(0, idx, qmf.InputSignal);
                 DspPkgNBotChart.SetParametricData(1, idx, qmf.ReconstructedSignal);
                 DspPkgNReadoutBox.Text = qmf.Summary + "\r\n" + sst.Summary;
-                DspPkgNKpiBar.SetCard(0, "QMF SNR", qmf.ReconstructionSnrDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
-                DspPkgNKpiBar.SetCard(1, "SST RENYI", sst.SstRenyiEntropy.ToString("F2", CultureInfo.InvariantCulture) + " b", KpiStatusKind.Pass);
-                DspPkgNKpiBar.SetCard(2, "IEEE TSP", "[PASS] SST+QMF", KpiStatusKind.Pass);
+                DspPkgNKpiBar.SetCard(0, "QMF SNR", qmf.ReconstructionSnrDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Neutral);
+                DspPkgNKpiBar.SetCard(1, "SST RENYI", sst.SstRenyiEntropy.ToString("F2", CultureInfo.InvariantCulture) + " b", KpiStatusKind.Neutral);
+                DspPkgNKpiBar.SetCard(2, "SIGNAL/ALIAS", qmf.AliasCancellationDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Neutral);
             }
             else if (mode == 45) // X2 IEEE 754: Cycle-Accurate Sat vs Wrap + TPDF + STM32 MISRA-C
             {

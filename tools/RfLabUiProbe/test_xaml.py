@@ -14,6 +14,7 @@ CODE_PATHS = (
 WORKBENCH_PATH = ROOT / "OcsFFT_Solution/src/OcsFFT.Core/Workbench.cs"
 MAIN_XAML_PATH = ROOT / "OcsFFT_Solution/src/OcsFFT.App/MainWindow.xaml"
 VNA_XAML_PATH = ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/RfVnaWindow.xaml"
+VNA_CODE_PATH = ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/RfVnaWindow.xaml.cs"
 MAIN_CODE_PATH = ROOT / "OcsFFT_Solution/src/OcsFFT.App/MainWindow.xaml.cs"
 PALETTE_CODE_PATH = ROOT / "OcsFFT_Solution/src/OcsFFT.App/Dialogs/CommandPaletteDialog.xaml.cs"
 P = "{http://schemas.microsoft.com/winfx/2006/xaml/presentation}"
@@ -34,6 +35,7 @@ def main():
     palette_code = PALETTE_CODE_PATH.read_text(encoding="utf-8-sig")
     main_root = ET.parse(MAIN_XAML_PATH).getroot()
     vna_root = ET.parse(VNA_XAML_PATH).getroot()
+    vna_code = VNA_CODE_PATH.read_text(encoding="utf-8-sig")
 
     require('public const string RfLab = "rf-lab";' in workbench,
             "the existing RF Lab instrument ID must remain stable")
@@ -77,8 +79,26 @@ def main():
     require({"OnLoadTouchstone", "OnSaveTouchstone", "OnOpenRfVnaWindow"} <= rf_clicks,
             "RF Lab's existing Touchstone load/save and VNA shortcut inputs must remain available")
     vna_clicks = {node.attrib.get("Click") for node in vna_root.iter(f"{P}Button")}
-    require({"OnMeasureDut", "OnMeasureS21", "OnLoadModel", "OnSaveS1p", "OnSaveS2p"} <= vna_clicks,
-            "VNA board-measurement, model-import and Touchstone-save inputs must remain available")
+    require({"OnMeasureDut", "OnMeasureS21", "OnMeasureS12", "OnMeasureS22",
+             "OnTwoPortStandard", "OnSolveTwoPort", "OnLoadModel", "OnSaveS1p", "OnSaveS2p"} <= vna_clicks,
+            "VNA forward/reverse measurement, 12-term calibration, model-import and Touchstone-save inputs must remain available")
+    required_vna_handlers = {"OnMeasureS12", "OnMeasureS22", "OnTwoPortStandard", "OnSolveTwoPort"}
+    missing_vna_handlers = [name for name in required_vna_handlers
+                            if not re.search(r"\b(?:private|public|protected|internal)\s+(?:async\s+)?void\s+"
+                                             + re.escape(name) + r"\s*\(", vna_code)]
+    require(not missing_vna_handlers,
+            "VNA XAML actions must resolve to code-behind handlers: " + ", ".join(missing_vna_handlers))
+    two_port_combo = vna_root.find(f".//{P}ComboBox[@{X}Name='TwoPortStepCombo']")
+    two_port_steps = list(two_port_combo) if two_port_combo is not None else []
+    expected_two_port_steps = [
+        "1/12  OPEN at port 1", "2/12  SHORT at port 1", "3/12  LOAD at port 1",
+        "4/12  OPEN at port 2", "5/12  SHORT at port 2", "6/12  LOAD at port 2",
+        "7/12  THRU reflection at port 1", "8/12  THRU reflection at port 2",
+        "9/12  THRU S21 (port 1 to 2)", "10/12 THRU S12 (port 2 to 1)",
+        "11/12 ISOLATION S21", "12/12 ISOLATION S12",
+    ]
+    require([item.attrib.get("Content") for item in two_port_steps] == expected_two_port_steps,
+            "the 12-term workflow must expose all six OSL, two thru reflection, two thru transmission and two isolation directions")
     require("RF VNA Bench" in vna_root.attrib.get("Title", ""),
             "the second destination should identify itself as the independent RF VNA Bench")
 

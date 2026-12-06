@@ -1558,10 +1558,24 @@ namespace Enf.OcsFFT.Core
             ThreePhasePqAndEdfResult pq3 = DspPhaseX2Engine.RunEdfBciAndPowerQuality(2.5, 0.15);
             AnalogTwinX2Result sc = DspPhaseX2Engine.RunAnalogTwinX2(1000.0, 50000.0, 3.3);
             SelfTestHost.Check(mnaStep.VThevenin > 6.0 && alu.AluResult4Bit == 13 && alu.VerilogModule.Contains("ocsfft_alu_seg7")
-                && thm.ParsevalRelError < 1e-9 && thm.BiboStableOk && qmf.ReconstructionSnrDb > 18.0
+                && thm.ParsevalRelError < 1e-9 && thm.BiboStableOk && qmf.ReconstructionSnrDb > 180.0
                 && sst.SstRenyiEntropy <= sst.StftRenyiEntropy + 0.5 && fp.MisraCStm32Snippet.Contains("__SSAT")
                 && pq3.PositiveSeqV > 180.0 && sc.DualSlopeMeasuredV > 3.2 && sc.ThermalNoiseRmsUv > 0.0,
                 "Phase X2 [DSP IEEE/IEC]: Step MNA/Phasor, ALU+7Seg, Parseval, PR-QMF+SST, MISRA-C, 3-Ph PQ/EDF+ & Switched-Cap");
+
+            double maxQmfAlias = 0.0, maxQmfReconstructionError = 0.0;
+            for (int i = 0; i < qmf.AliasError.Length; i++)
+                if (Math.Abs(qmf.AliasError[i]) > maxQmfAlias) maxQmfAlias = Math.Abs(qmf.AliasError[i]);
+            for (int i = 0; i < qmf.ReconstructionError.Length; i++)
+                if (Math.Abs(qmf.ReconstructionError[i]) > maxQmfReconstructionError)
+                    maxQmfReconstructionError = Math.Abs(qmf.ReconstructionError[i]);
+            SelfTestHost.Check(qmf.AliasError.Length == 256 && qmf.ReconstructionError.Length == 256
+                && qmf.AliasCancellationDb >= 200.0 && qmf.ReconstructionSnrDb > 180.0
+                && maxQmfAlias < 1e-14 && maxQmfReconstructionError < 1e-10,
+                "Phase X2 PR-QMF: alias-branch rejection and finite-record reconstruction are independently bounded",
+                string.Format(CultureInfo.InvariantCulture,
+                    "S/A={0:F1} dB, recon SNR={1:F1} dB, max alias={2:E2}, max recon error={3:E2}",
+                    qmf.AliasCancellationDb, qmf.ReconstructionSnrDb, maxQmfAlias, maxQmfReconstructionError));
 
             // X3 RF: IEEE 287 Slotted Line, TIMS TP1..TP8, IEEE 145 Coupler/BPF DXF, ITU-R P.530 + G.652 NLSE, IEEE 686 Micro-Doppler/OTFS/.s4p, CISPR 32 LISN & Analog Twin
             SlottedLineResult slot = RfPhaseX3Engine.SimulateSlottedLine(2.4, 100.0, 25.0);

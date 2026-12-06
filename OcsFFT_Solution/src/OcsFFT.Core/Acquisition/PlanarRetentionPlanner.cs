@@ -64,9 +64,10 @@ namespace Enf.OcsFFT.Core.Acquisition
                 slots += count;
             }
             long bytesPerSample = (int)format;
-            // Tags (8), flags (1), counts (4) plus four moment planes:
-            // integer: min/max (2+2), sum/squares (8+8); float: 4*8.
-            long bytesPerBucket = format == SampleCodeFormat.Float64 ? 45 : 33;
+            // Tags (8), flags (1), counts (4), four moment planes, plus the
+            // integer-only raw ADC rail-hit counter (4): integer = 37 bytes;
+            // float = 45 bytes (four 8-byte moment planes, no rail counter).
+            long bytesPerBucket = format == SampleCodeFormat.Float64 ? 45 : 37;
             long pages = capacitySamples / PlanarAcquisitionStore.PageSamples;
             return channels * (capacitySamples * bytesPerSample + slots * bytesPerBucket
                 + SimdEnvelopePyramid.L0Size * bytesPerSample)

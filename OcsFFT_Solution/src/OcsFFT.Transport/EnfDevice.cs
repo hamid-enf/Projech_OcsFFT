@@ -5385,6 +5385,8 @@ namespace Enf.OcsFFT.Transport
                     planarGroup.SampleRateHz = frameSampleRateHz;
                     planarGroup.SampleCount = sampleCount;
                     planarGroup.Format = pending.RawI8 ? SampleCodeFormat.Int8 : SampleCodeFormat.Int16;
+                    planarGroup.IsRawAdcCodeData = pending.RawTransfer;
+                    planarGroup.ResolutionBits = pending.ResolutionBits;
                     planarGroup.Int16ContainsSignedByteCodes = pending.RawI8;
                     planarGroup.ChannelIds = chIds;
                     planarGroup.LinearMaps = maps;

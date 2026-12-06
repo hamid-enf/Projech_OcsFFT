@@ -576,16 +576,18 @@ namespace Enf.OcsFFT.Core.Rf
         /// Assemble a 2-port set from a reflection run AND a transmission run.
         ///
         /// THE HONEST PROBLEM: a 2-port Touchstone needs four S-parameters. This
-        /// hardware can measure S11 by the divider and S21 by insertion, but S22
-        /// and S12 would need the DUT turned around and a second reflection path
-        /// — and even then S22 needs a coupler. Writing 0 for the missing two
-        /// would be a lie the reader cannot detect, because 0 is a valid value
-        /// for a matched port.
+        /// helper accepts only a forward reflection run and an insertion run, so
+        /// it cannot provide S22 or an independent S12. The VNA window can acquire
+        /// those reverse parameters by a separate workflow: physically reverse the
+        /// DUT in the insertion path for S12, and reverse it in the divider path
+        /// with the far port terminated in Z0 for S22. They are deliberately not
+        /// inferred by this helper. Writing 0 for a missing parameter would be
+        /// a lie the reader cannot detect, because 0 is a valid matched-port value.
         ///
-        /// The resolution: a reciprocity assumption. Most passive networks are
-        /// reciprocal, so S12 = S21 is a defensible claim — but it IS an
-        /// assumption, so the caller must ask for it and the returned set's
-        /// Comment says so. S22 remains unmeasured and is stated as such.
+        /// The limited-helper resolution is an explicit reciprocity assumption.
+        /// Most passive networks are reciprocal, so S12 = S21 is a defensible
+        /// claim — but it IS an assumption, so the caller must ask for it and the
+        /// returned set's Comment says so. S22 remains unmeasured and is stated as such.
         /// </summary>
         public static SParameterSet AssembleTwoPort(VnaMeasurementResult reflection,
             VnaMeasurementResult transmission, double portImpedanceOhms,

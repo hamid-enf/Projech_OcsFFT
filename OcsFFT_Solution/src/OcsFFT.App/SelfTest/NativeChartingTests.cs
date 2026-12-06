@@ -102,6 +102,7 @@ namespace Enf.OcsFFT.App
             NativeHeatmapFacade();
             MeasuredAuditInputs();
             PlanarFastMetricsFeedContract();
+            PlanarRailCodeReadoutContract();
             PlanarFastMetricsProcessedAvailability();
             PlanarFrameExchangeOwnership();
             DirectDrainSourceIdentityContract();
@@ -4167,6 +4168,35 @@ namespace Enf.OcsFFT.App
             }
         }
 
+        private static void PlanarRailCodeReadoutContract()
+        {
+            var available = new Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot
+            {
+                RailCodeStatsAvailable = true,
+                RailCodeHitCount = 3,
+                RailCodeValidSamples = 24,
+                RailCodeHitFraction = 0.125,
+                RailCodeSaturated = true,
+                ValidSamples = 12,
+                ConditionedWindowUnavailable = true
+            };
+            string value = Enf.OcsFFT.App.Views.OscilloscopeWindow.FormatRailCodeMetric(available);
+            string tooltip = Enf.OcsFFT.App.Views.OscilloscopeWindow.RailCodeMetricToolTip(available);
+            var unavailable = new Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot
+            {
+                RailCodeStatsAvailable = false,
+                RailCodeHitCount = 0,
+                RailCodeHitFraction = double.NaN
+            };
+            string missingTooltip = Enf.OcsFFT.App.Views.OscilloscopeWindow.RailCodeMetricToolTip(unavailable);
+            CoreSelfTest.Check(value == "3 (12.50%)"
+                && tooltip.Contains("3 of 24 valid raw samples")
+                && tooltip.Contains("digital rail codes") && tooltip.Contains("not a measurement or proof of analog clipping")
+                && Enf.OcsFFT.App.Views.OscilloscopeWindow.FormatRailCodeMetric(unavailable) == "\u2014"
+                && missingTooltip.Contains("unknown, not zero"),
+                "RAW rail readout remains available when processed metrics are unavailable, fails closed when unknown, and does not call endpoint codes analog clipping");
+        }
+
         private static void PlanarFastMetricsFeedContract()
         {
             bool familyPolicy = Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarFastMetricsEligibleForWire(
@@ -4204,6 +4234,8 @@ namespace Enf.OcsFFT.App
                     SampleCount = N,
                     SampleRateHz = 100000.0,
                     Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16,
+                    IsRawAdcCodeData = true,
+                    ResolutionBits = 16,
                     ChannelIds = new[] { "CH1" },
                     Int16Planes = new[] { samples }
                 });
@@ -4218,6 +4250,8 @@ namespace Enf.OcsFFT.App
                 bool cachedOk = freshFeed.TryGetCached(0, out cached);
                 CoreSelfTest.Check(liveOk && cachedOk && snap.HasData && snap.ValidSamples == N
                     && cached.ValidSamples == snap.ValidSamples
+                    && snap.RailCodeStatsAvailable && snap.RailCodeHitCount == 0
+                    && cached.RailCodeStatsAvailable && cached.RailCodeHitCount == 0
                     && snap.FrequencyHz > 770.0 && snap.FrequencyHz < 790.0
                     && snap.RiseEdgeCount >= 30 && snap.FallEdgeCount >= 30,
                     "M4 FastMetrics feed computes live pyramid metrology + edge counts and preserves cached snapshot for stop/export");
@@ -4273,6 +4307,7 @@ namespace Enf.OcsFFT.App
                 {
                     FirstSampleIndex = 0, SampleCount = count, SampleRateHz = 3000000,
                     Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16,
+                    IsRawAdcCodeData = true, ResolutionBits = 16,
                     ChannelIds = new[] { "CH1" }, Int16Planes = new[] { samples }
                 });
                 bool ok = true;
@@ -4289,6 +4324,8 @@ namespace Enf.OcsFFT.App
                         && snap.UnavailableReason == Enf.OcsFFT.Core.Acquisition.PlanarMeasurementUnavailableReason.None
                         && snap.RawWindowSamples == count
                         && snap.ValidSamples == (mode == Enf.OcsFFT.Core.Signals.AcquireMode.HighRes ? count / 2 : count)
+                        && snap.RailCodeStatsAvailable && snap.RailCodeHitCount == 0
+                        && snap.RailCodeValidSamples == count
                         && !double.IsNaN(snap.Rms) && snap.Rms > 0;
                     feed.MarkStopped();
                 }
@@ -4305,9 +4342,13 @@ namespace Enf.OcsFFT.App
                 const double rate = 3000000.0;
                 var samples = new short[total];
                 for (int i = 0; i < total; i++) samples[i] = (short)((i % 100 == 0) ? 1000 : (i % 100 == 1 ? -500 : 0));
+                samples[0] = short.MinValue;
+                samples[1] = short.MaxValue;
+                samples[total - 1] = short.MinValue;
                 boundaryDev.Emit(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup {
                     FirstSampleIndex = 0, SampleCount = total, SampleRateHz = rate,
                     Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16,
+                    IsRawAdcCodeData = true, ResolutionBits = 16,
                     ChannelIds = new[] { "CH1" }, Int16Planes = new[] { samples } });
                 var channels = new[] { new Enf.OcsFFT.Core.Signals.ScopeChannel() };
                 var map = boundarySession.UpdateConditioningMap(0, channels[0]);
@@ -4325,7 +4366,10 @@ namespace Enf.OcsFFT.App
                     bool finished = System.Threading.SpinWait.SpinUntil(() => feed.CompletedCycles > 0, 5000);
                     bool got = feed.TryGetCached(0, out snap);
                     feed.MarkStopped();
-                    bool ok = finished && got && snap.HasData && snap.RawWindowSamples == length;
+                    long expectedRailHits = length == 150000 ? 1L : length == 196608 ? 2L : 3L;
+                    bool ok = finished && got && snap.HasData && snap.RawWindowSamples == length
+                        && snap.RailCodeStatsAvailable && snap.RailCodeValidSamples == length
+                        && snap.RailCodeHitCount == expectedRailHits;
                     if (length > 196608)
                         ok &= snap.ConditionedWindowUnavailable
                             && snap.UnavailableReason == Enf.OcsFFT.Core.Acquisition.PlanarMeasurementUnavailableReason.ProcessedWindowTooLarge

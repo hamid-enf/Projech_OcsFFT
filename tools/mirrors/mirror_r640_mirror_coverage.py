@@ -140,7 +140,8 @@ check("L2 every mirror sits in exactly one bucket: RUN, UNWIRED or RETIRED",
 
 check("L2b the census itself exits clean on this tree",
       CENSUS_RC == 0 and CENSUS.get("problems") == [],
-      "mirror_coverage.py exits %d with no recorded problem" % CENSUS_RC)
+      "mirror_coverage.py exit %d; problems=%r; wired_fail=%r"
+      % (CENSUS_RC, CENSUS.get("problems"), CENSUS.get("wired_fail")))
 
 # ---------------------------------------------------------------- L3
 # The buckets are MEASURED by execution, not declared.

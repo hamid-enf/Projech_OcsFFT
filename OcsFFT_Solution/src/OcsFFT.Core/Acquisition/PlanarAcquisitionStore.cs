@@ -55,6 +55,12 @@ namespace Enf.OcsFFT.Core.Acquisition
 
         private readonly SimdEnvelopePyramid[] _pyramids;
         private readonly ChannelLinearMap[] _hardwareMaps;
+        private readonly short[] _railLowCodeByChannel;
+        private readonly short[] _railHighCodeByChannel;
+        private readonly bool[] _railCodeStatsAvailableByChannel;
+        private readonly short[] _nextRailLowCodeByChannel;
+        private readonly short[] _nextRailHighCodeByChannel;
+        private readonly bool[] _nextRailCodeStatsAvailableByChannel;
         private readonly SharedTimeAxis _timeAxis;
         private readonly GapLedger _gapLedger;
 
@@ -132,6 +138,12 @@ namespace Enf.OcsFFT.Core.Acquisition
             _f64Pages = format == SampleCodeFormat.Float64 ? new double[channelCount][][] : null;
             _pyramids = new SimdEnvelopePyramid[channelCount];
             _hardwareMaps = new ChannelLinearMap[channelCount];
+            _railLowCodeByChannel = new short[channelCount];
+            _railHighCodeByChannel = new short[channelCount];
+            _railCodeStatsAvailableByChannel = new bool[channelCount];
+            _nextRailLowCodeByChannel = new short[channelCount];
+            _nextRailHighCodeByChannel = new short[channelCount];
+            _nextRailCodeStatsAvailableByChannel = new bool[channelCount];
 
             _l0ScratchI8 = format == SampleCodeFormat.Int8 ? new sbyte[channelCount][] : null;
             _l0ScratchI16 = format == SampleCodeFormat.Int16 ? new short[channelCount][] : null;
@@ -261,6 +273,12 @@ namespace Enf.OcsFFT.Core.Acquisition
                     _pyramids[ch].Reset();
                 }
                 Array.Clear(_l0ScratchValid, 0, _l0ScratchValid.Length);
+                Array.Clear(_railLowCodeByChannel, 0, _railLowCodeByChannel.Length);
+                Array.Clear(_railHighCodeByChannel, 0, _railHighCodeByChannel.Length);
+                Array.Clear(_railCodeStatsAvailableByChannel, 0, _railCodeStatsAvailableByChannel.Length);
+                Array.Clear(_nextRailLowCodeByChannel, 0, _nextRailLowCodeByChannel.Length);
+                Array.Clear(_nextRailHighCodeByChannel, 0, _nextRailHighCodeByChannel.Length);
+                Array.Clear(_nextRailCodeStatsAvailableByChannel, 0, _nextRailCodeStatsAvailableByChannel.Length);
                 _openL0BucketIndex = -1L;
                 _gapLedger.Reset();
                 if (resetTimeAxis)
@@ -614,25 +632,32 @@ namespace Enf.OcsFFT.Core.Acquisition
                         }
                     }
 
+                    bool railProfileChanged = PrepareNextRailCodeProfile(group);
+                    bool mapChanged = false;
                     if (group.LinearMaps != null)
                     {
                         int mapCount = Math.Min(_channelCount, group.LinearMaps.Length);
-                        bool changed = false;
                         for (int ch = 0; ch < mapCount; ch++)
                         {
                             ChannelLinearMap map = MapForStoredCodes(group, ch, group.LinearMaps[ch], normalizeByte);
-                            if (wasSeeded && !SameMap(_hardwareMaps[ch], map)) changed = true;
+                            if (wasSeeded && !SameMap(_hardwareMaps[ch], map)) mapChanged = true;
                             _hardwareMaps[ch] = map;
                         }
-                        if (changed)
-                        {
-                            // A single per-channel map cannot safely reinterpret older
-                            // codes. Retire the common prefix across every channel.
-                            Volatile.Write(ref _firstValidG, startG);
-                            _gapLedger.PruneBefore(startG);
-                            Interlocked.Increment(ref _calibrationTransitions);
-                        }
                     }
+                    if ((mapChanged || railProfileChanged) && wasSeeded)
+                    {
+                        // A map or raw-code interpretation transition cannot
+                        // share one truthful measurement provenance with older
+                        // retained data. Close a partial pyramid bucket before
+                        // changing its endpoint policy, then retire the prefix.
+                        if (railProfileChanged) FlushOpenL0WithTrailingGapLocked();
+                        Volatile.Write(ref _firstValidG, startG);
+                        _gapLedger.PruneBefore(startG);
+                        Interlocked.Increment(ref _calibrationTransitions);
+                    }
+                    Array.Copy(_nextRailLowCodeByChannel, _railLowCodeByChannel, _channelCount);
+                    Array.Copy(_nextRailHighCodeByChannel, _railHighCodeByChannel, _channelCount);
+                    Array.Copy(_nextRailCodeStatsAvailableByChannel, _railCodeStatsAvailableByChannel, _channelCount);
 
                     long endG = startG + n;
                     long newFirstValid = _firstValidG;
@@ -677,6 +702,65 @@ namespace Enf.OcsFFT.Core.Acquisition
             return a.Slope.Equals(b.Slope) && a.Intercept.Equals(b.Intercept)
                 && a.IsGnd == b.IsGnd && a.IsValid == b.IsValid
                 && a.ResolutionBits == b.ResolutionBits && string.Equals(a.Unit, b.Unit, StringComparison.Ordinal);
+        }
+
+        private bool PrepareNextRailCodeProfile(PlanarFrameGroup group)
+        {
+            bool changed = false;
+            for (int ch = 0; ch < _channelCount; ch++)
+            {
+                short low, high;
+                bool available = TryGetRailCodeBounds(group, out low, out high);
+                _nextRailLowCodeByChannel[ch] = low;
+                _nextRailHighCodeByChannel[ch] = high;
+                _nextRailCodeStatsAvailableByChannel[ch] = available;
+                if (available != _railCodeStatsAvailableByChannel[ch]
+                    || (available && (low != _railLowCodeByChannel[ch] || high != _railHighCodeByChannel[ch])))
+                    changed = true;
+            }
+            return changed;
+        }
+
+        private bool TryGetRailCodeBounds(PlanarFrameGroup group,
+            out short lowRailCode, out short highRailCode)
+        {
+            lowRailCode = highRailCode = 0;
+            if (group == null || !group.IsRawAdcCodeData) return false;
+
+            if (_format == SampleCodeFormat.Int8)
+            {
+                // The store contains signed-byte codes only. FmtI8's rails are
+                // -128/+127; they are not the same numeric values as normalized
+                // I16 or packed offset-binary RAW codes.
+                if ((group.Format != SampleCodeFormat.Int8 && !group.Int16ContainsSignedByteCodes)
+                    || group.ResolutionBits != 8) return false;
+                lowRailCode = sbyte.MinValue;
+                highRailCode = sbyte.MaxValue;
+                return true;
+            }
+
+            if (_format != SampleCodeFormat.Int16) return false;
+            if (group.Format == SampleCodeFormat.Int8)
+            {
+                if (group.ResolutionBits != 8) return false;
+            }
+            else if (group.Format != SampleCodeFormat.Int16 || group.Int16ContainsSignedByteCodes)
+            {
+                return false;
+            }
+
+            int bits = group.ResolutionBits;
+            if (bits != 8 && bits != 10 && bits != 12 && bits != 14 && bits != 16)
+                return false;
+
+            // Legacy I16 and decoded FmtPackedRaw are both stored as signed,
+            // left-aligned codes. Packed RAW's offset-binary wire value is
+            // normalized by the transport first, so the same endpoint equation
+            // is correct without confusing its wire representation with FmtI8.
+            int lowPaddingMask = (1 << (16 - bits)) - 1;
+            lowRailCode = short.MinValue;
+            highRailCode = (short)(short.MaxValue - lowPaddingMask);
+            return true;
         }
 
         private static ChannelLinearMap MapForStoredCodes(PlanarFrameGroup group, int channel, ChannelLinearMap map, bool normalizeByte)
@@ -1734,7 +1818,10 @@ namespace Enf.OcsFFT.Core.Acquisition
                         }
                         else
                         {
-                            agg.MergeSample(p[off + i]);
+                            short code = p[off + i];
+                            bool hit = _railCodeStatsAvailableByChannel[channel]
+                                && (code == _railLowCodeByChannel[channel] || code == _railHighCodeByChannel[channel]);
+                            agg.MergeSample(code, _railCodeStatsAvailableByChannel[channel], hit);
                         }
                     }
                 }
@@ -1749,7 +1836,10 @@ namespace Enf.OcsFFT.Core.Acquisition
                         }
                         else
                         {
-                            agg.MergeSample(p[off + i]);
+                            short code = p[off + i];
+                            bool hit = _railCodeStatsAvailableByChannel[channel]
+                                && (code == _railLowCodeByChannel[channel] || code == _railHighCodeByChannel[channel]);
+                            agg.MergeSample(code, _railCodeStatsAvailableByChannel[channel], hit);
                         }
                     }
                 }
@@ -1941,11 +2031,13 @@ namespace Enf.OcsFFT.Core.Acquisition
                 {
                     if (_format == SampleCodeFormat.Int8)
                     {
-                        _pyramids[ch].IngestAlignedInt8Blocks(g, _i8Pages[ch][pageSlot], pageOff + pos, fullBlocks);
+                        _pyramids[ch].IngestAlignedInt8Blocks(g, _i8Pages[ch][pageSlot], pageOff + pos, fullBlocks,
+                            _railCodeStatsAvailableByChannel[ch]);
                     }
                     else if (_format == SampleCodeFormat.Int16)
                     {
-                        _pyramids[ch].IngestAlignedInt16Blocks(g, _i16Pages[ch][pageSlot], pageOff + pos, fullBlocks);
+                        _pyramids[ch].IngestAlignedInt16Blocks(g, _i16Pages[ch][pageSlot], pageOff + pos, fullBlocks,
+                            _railLowCodeByChannel[ch], _railHighCodeByChannel[ch], _railCodeStatsAvailableByChannel[ch]);
                     }
                     else
                     {
@@ -2014,11 +2106,14 @@ namespace Enf.OcsFFT.Core.Acquisition
                 {
                     if (_format == SampleCodeFormat.Int8)
                     {
-                        _pyramids[ch].IngestAlignedInt8Blocks(bIdx << SimdEnvelopePyramid.L0Shift, _l0ScratchI8[ch], 0, 1);
+                        _pyramids[ch].IngestAlignedInt8Blocks(bIdx << SimdEnvelopePyramid.L0Shift,
+                            _l0ScratchI8[ch], 0, 1, _railCodeStatsAvailableByChannel[ch]);
                     }
                     else if (_format == SampleCodeFormat.Int16)
                     {
-                        _pyramids[ch].IngestAlignedInt16Blocks(bIdx << SimdEnvelopePyramid.L0Shift, _l0ScratchI16[ch], 0, 1);
+                        _pyramids[ch].IngestAlignedInt16Blocks(bIdx << SimdEnvelopePyramid.L0Shift,
+                            _l0ScratchI16[ch], 0, 1, _railLowCodeByChannel[ch], _railHighCodeByChannel[ch],
+                            _railCodeStatsAvailableByChannel[ch]);
                     }
                     else
                     {
@@ -2058,6 +2153,10 @@ namespace Enf.OcsFFT.Core.Acquisition
                         long sm = 0L;
                         ulong sq = 0UL;
                         int valid = 0;
+                        int railHits = 0;
+                        bool railStatsAvailable = _railCodeStatsAvailableByChannel[ch];
+                        short lowRailCode = _railLowCodeByChannel[ch];
+                        short highRailCode = _railHighCodeByChannel[ch];
                         bool gap = forceGapFlag;
                         for (int i = 0; i < SimdEnvelopePyramid.L0Size; i++)
                         {
@@ -2065,12 +2164,15 @@ namespace Enf.OcsFFT.Core.Acquisition
                             short s = _format == SampleCodeFormat.Int8 ? (short)_l0ScratchI8[ch][i] : _l0ScratchI16[ch][i];
                             if (s < mn) mn = s;
                             if (s > mx) mx = s;
+                            if (railStatsAvailable && (s == lowRailCode || s == highRailCode)) railHits++;
                             long lv = s;
                             sm += lv;
                             sq += (ulong)(lv * lv);
                             valid++;
                         }
-                        _pyramids[ch].IngestPartialL0IntegerBucket(bIdx, valid > 0 ? mn : (short)0, valid > 0 ? mx : (short)0, sm, sq, valid, gap);
+                        _pyramids[ch].IngestPartialL0IntegerBucket(bIdx,
+                            valid > 0 ? mn : (short)0, valid > 0 ? mx : (short)0,
+                            sm, sq, valid, gap, railStatsAvailable, railHits);
                     }
                 }
             }

@@ -23,7 +23,7 @@ Declared in `firmware/enf/enf.h`. Opcode order, which is also the order they wer
 | 0x11 | `ENF_CMD_START` |  |
 | 0x12 | `ENF_CMD_STOP` |  |
 | 0x13 | `ENF_CMD_SET_TRIGGER` |  |
-| 0x14 | `ENF_CMD_REPLAY_SETUP` | Optional RAW UDP recovery: setup [version=1] before START, then fetch [sid u8][dseq u32 LE] from the bounded datagram retention window. A cache miss i |
+| 0x14 | `ENF_CMD_REPLAY_SETUP` | Optional RAW ENFS packet replay: setup [version=1] before START, then fetch [sid u8][dseq u32 LE] from the bounded packet-retention window. The origin |
 | 0x15 | `ENF_CMD_SET_NET` |  |
 | 0x16 | `ENF_CMD_SET_FFT_CONFIG` | R280: the on-board FFT channel (his FFTA library). Legal while STREAMING - the analyzer's live config changes must reach the board without Stop/Run (h |
 | 0x17 | `ENF_CMD_SET_DAC` | ---- R282m: the AWG (his «هر دو دک» order) — SET_DAC 0x17 ------------ The HOST plans the integers (the C# Core DacClock: N points, PSC, ARR — the exa |
@@ -46,6 +46,7 @@ Declared in `firmware/enf/enf.h`. Opcode order, which is also the order they wer
 | 0x28 | `ENF_CMD_GET_PROFILE` | R682 (B28 / B30): GET_PROFILE — the board's OWN cycle table. Both rows stalled on the same thing: the only timing numbers anyone could produce were ho |
 | 0x29 | `ENF_CMD_DECODE_STATS` | -> [index u64][raw gap samples u32][pending frame drops u32] |
 | 0x2A | `ENF_CMD_REPLAY_GET` |  |
+| 0x2B | `ENF_CMD_SET_STREAM_TRANSPORT` | R817: SELECTABLE STREAM TRANSPORT (transport-neutral ENFS payloads). SET_STREAM_TRANSPORT [mode u8] returns the applied mode as TLV 0x07. Its response |
 
 ## 2. Profile slots
 
@@ -55,6 +56,9 @@ index is the ABI, the name is a comment.
 | Index | Name |
 |---:|---|
 | 0 | `ENF_PROF_ADC_DMA_ISR` |
+| 0 | `ENF_PROF_CAP_ADC_OVR_TIME` |
+| 0 | `ENF_PROF_CAP_DATA_TX_REFUSED_SITE` |
+| 0 | `ENF_PROF_CAP_LOSS_CURSOR_SCHEMA` |
 | 1 | `ENF_PROF_PACK` |
 | 1 | `ENF_PROF_WIRE_VER` |
 | 2 | `ENF_PROF_STREAM_SEND` |
@@ -87,7 +91,33 @@ index is the ABI, the name is a comment.
 | 27 | `ENF_PROF_MDMA_GUARD_TC` |
 | 28 | `ENF_PROF_MDMA_GUARD_MARGIN` |
 | 29 | `ENF_PROF_MDMA_GUARD_REARM` |
-| 30 | `ENF_PROF_SITES` |
+| 30 | `ENF_PROF_ADC_LOSS_W_SPREAD` |
+| 31 | `ENF_PROF_ADC_LOSS_NO_COMMON` |
+| 32 | `ENF_PROF_DATA_TX_REFUSED` |
+| 33 | `ENF_PROF_DIAGNOSTIC_CAPS` |
+| 34 | `ENF_PROF_ADC_TC_COVERED` |
+| 35 | `ENF_PROF_ADC_TC_EXTRA` |
+| 36 | `ENF_PROF_ADC_TIME_EXTRA` |
+| 37 | `ENF_PROF_REPLAY_UNAVAILABLE` |
+| 38 | `ENF_PROF_REPLAY_SID` |
+| 39 | `ENF_PROF_REPLAY_EMPTY` |
+| 40 | `ENF_PROF_REPLAY_SLOT_MISMATCH` |
+| 41 | `ENF_PROF_ADC_FREEZE_OFFSET_CH1` |
+| 42 | `ENF_PROF_ADC_FREEZE_OFFSET_CH2` |
+| 43 | `ENF_PROF_ADC_FREEZE_OFFSET_CH3` |
+| 44 | `ENF_PROF_ADC_TC_AT_FREEZE_CH1` |
+| 45 | `ENF_PROF_ADC_TC_AT_FREEZE_CH2` |
+| 46 | `ENF_PROF_ADC_TC_AT_FREEZE_CH3` |
+| 47 | `ENF_PROF_REPLAY_CAPACITY` |
+| 48 | `ENF_PROF_ADC_TIME_EXTRA_CH1` |
+| 49 | `ENF_PROF_ADC_TIME_EXTRA_CH2` |
+| 50 | `ENF_PROF_ADC_TIME_EXTRA_CH3` |
+| 51 | `ENF_PROF_DAC_UNDERRUN_CH1_MS` |
+| 52 | `ENF_PROF_DAC_UNDERRUN_CH2_MS` |
+| 53 | `ENF_PROF_ADC_OVR_CH1_MS` |
+| 54 | `ENF_PROF_ADC_OVR_CH2_MS` |
+| 55 | `ENF_PROF_ADC_OVR_CH3_MS` |
+| 56 | `ENF_PROF_SITES` |
 
 ## 3. Limits and thresholds, extracted from source
 
@@ -96,13 +126,13 @@ file named beside it every time this page is generated.
 
 | Constant | Value | Unit | Site | Governs |
 |---|---|---|---|---|
-| `ENF_MTU_PAYLOAD` | **1472** | bytes | `firmware/enf/enf.h:47` | UDP payload ceiling - one datagram, never fragmented |
-| `ENF_LOGIC_STREAM_MAX_PAIRS` | **340u** | pairs | `firmware/enf/enf.h:976` | LA stream slice, firmware side |
-| `ENF_LOGIC_BLOCK_MAX_PAIRS` | **240u** | pairs | `firmware/enf/enf.h:974` | LA block reply |
-| `ENF_LOGIC_STREAM_READ_MAX_PAIRS` | **236u** | pairs | `firmware/enf/enf.h:993` | LA stream read reply |
-| `ENF_LOGIC_BLOCK_SCAN_MAX` | **8192u** | samples | `firmware/enf/enf.h:1022` | bounded scan inside one block |
-| `ENF_LOGIC_POLL_MAX_BLOCKS` | **64u** | blocks | `firmware/enf/enf.h:1021` | poll-mode drain budget |
-| `LA_DIRECT_MAX_RATE` | **2000000u** | samples/second | `firmware/enf/enf_stm32_port.c:5061` | MODE SWITCH: at or below -> direct path; strictly above -> FIFO path + hold-back |
+| `ENF_MTU_PAYLOAD` | **1472** | bytes | `firmware/enf/enf.h:48` | UDP payload ceiling - one datagram, never fragmented |
+| `ENF_LOGIC_STREAM_MAX_PAIRS` | **340u** | pairs | `firmware/enf/enf.h:1043` | LA stream slice, firmware side |
+| `ENF_LOGIC_BLOCK_MAX_PAIRS` | **240u** | pairs | `firmware/enf/enf.h:1041` | LA block reply |
+| `ENF_LOGIC_STREAM_READ_MAX_PAIRS` | **236u** | pairs | `firmware/enf/enf.h:1061` | LA stream read reply |
+| `ENF_LOGIC_BLOCK_SCAN_MAX` | **8192u** | samples | `firmware/enf/enf.h:1090` | bounded scan inside one block |
+| `ENF_LOGIC_POLL_MAX_BLOCKS` | **64u** | blocks | `firmware/enf/enf.h:1089` | poll-mode drain budget |
+| `LA_DIRECT_MAX_RATE` | **2000000u** | samples/second | `firmware/enf/enf_stm32_port.c:5450` | MODE SWITCH: at or below -> direct path; strictly above -> FIFO path + hold-back |
 | `LogicLaws.MinRateHz` | **1000** | Hz | `OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicLaws.cs:20` | slowest legal LA rate |
 | `LogicLaws.StandardMinRateHz` | **10000** | Hz | `OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicLaws.cs:21` | slowest rate in standard mode |
 | `LogicLaws.MaxRateHz` | **40000000** | Hz | `OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicLaws.cs:22` | fastest LA rate in standard mode |
@@ -111,7 +141,7 @@ file named beside it every time this page is generated.
 | `LogicLaws.MaxDepth` | **262144** | samples | `OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicLaws.cs:28` | above this the acquisition switches to streaming |
 | `LogicLaws.GroupLanes` | **13** | lanes | `OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicLaws.cs:118` | lanes in one capture group |
 | `LogicLaws.StreamSliceMaxSamples` | **8192** | samples | `OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicLaws.cs:813` | host-side stream slice |
-| `AutoResumeMaxSamples` | **2000000** | samples | `OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:11153` | a COUNT of samples - NOT the firmware's 2 MS/s rate switch |
+| `AutoResumeMaxSamples` | **2000000** | samples | `OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:11136` | a COUNT of samples - NOT the firmware's 2 MS/s rate switch |
 | `LiveChartMaxTailSamples` | **1L << 20** | samples | `OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:512` | live chart tail window |
 | `LaSessionFile.MaxLaWords` | **50 * 1000 * 1000** | words | `OcsFFT_Solution/src/OcsFFT.Core/Capture/LaSessionFile.cs:73` | refusal ceiling for a session payload |
 | `LaSessionFile.MaxHeaderBytes` | **8L * 1024 * 1024** | bytes | `OcsFFT_Solution/src/OcsFFT.Core/Capture/LaSessionFile.cs:74` | refusal ceiling for a session header |

@@ -4691,7 +4691,8 @@
                                                 <ComboBoxItem Content="42. [X2 IEEE 141] Step-by-Step MNA, Thevenin/Norton, 2-Port &amp; Phasor" />
                                                 <ComboBoxItem Content="43. [X2 IEEE 1164] 4-Bit ALU, 7-Segment Decoder &amp; Johnson Counter (.vcd)" />
                                                 <ComboBoxItem Content="44. [X2 IEEE Core] Signal Theorems (Parseval, Causality, BIBO, Prewarp)" />
-                                                <ComboBoxItem Content="45. [X2 IEEE TSP] Multirate Polyphase PR-QMF &amp; Synchrosqueezing (SST)" />
+                                                <ComboBoxItem Content="45. [X2] 2-Ch db4 QMF + SST (offline demo; not an SDR Channelizer)"
+                                                                ToolTip="Finite synthetic-signal demo of a 2-channel db4 QMF and SST. It is not a stateful K-channel SDR/IF channelizer and does not claim live-block continuity or timestamp/group-delay handling." />
                                                 <ComboBoxItem Content="46. [X2 IEEE 754] Cycle-Accurate Sat/Wrap/TPDF &amp; STM32 MISRA-C" />
                                                 <ComboBoxItem Content="47. [X2 IEC 61000] 3-Phase PQ Unbalance/Pst, ISO 20816 &amp; EDF+ EEG ICA" />
                                                 <ComboBoxItem Content="48. [X2 Analog Twin] Switched-Cap Biquad vs IIR + Precision Rectifier" />

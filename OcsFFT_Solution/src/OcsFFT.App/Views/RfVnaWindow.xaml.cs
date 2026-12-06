@@ -23,6 +23,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -42,7 +43,10 @@ namespace Enf.OcsFFT.App.Views
         private RfVnaTransmissionCalibration _txCal = new RfVnaTransmissionCalibration();
         private VnaMeasurementResult _lastMeasurement;
         private VnaMeasurementResult _lastTransmission;
+        private VnaMeasurementResult _lastReverseReflection;
+        private VnaMeasurementResult _lastReverseTransmission;
         private SParameterSet _lastSet;
+        private bool _boardSweepInProgress;
 
         // The 12-term two-port path. Separate from _cal (one-port reflection)
         // and _txCal (transmission only) because a 12-term calibration answers
@@ -163,6 +167,34 @@ namespace Enf.OcsFFT.App.Views
             LogBox.ScrollToEnd();
         }
 
+        /// <summary>Run blocking board I/O away from WPF's dispatcher. All inputs
+        /// are captured before this call; callers resume on the UI thread after await.</summary>
+        private async Task<VnaBoardRunResult> RunBoardSweepAsync(
+            object sender, string label, Func<VnaBoardRunResult> capture)
+        {
+            if (_boardSweepInProgress)
+            {
+                Append("A board sweep is already running; " + label + " was not started.");
+                return null;
+            }
+
+            _boardSweepInProgress = true;
+            Button source = sender as Button;
+            if (source != null) source.IsEnabled = false;
+            if (StateText != null) StateText.Text = label + " — running; the window remains responsive.";
+            try
+            {
+                VnaBoardRunResult result = await Task.Run(capture);
+                return IsLoaded ? result : null;
+            }
+            finally
+            {
+                _boardSweepInProgress = false;
+                if (source != null) source.IsEnabled = true;
+                if (IsLoaded && StateText != null) UpdateState();
+            }
+        }
+
         // ---------------------------------------------------------------
         // plan
         // ---------------------------------------------------------------
@@ -197,12 +229,12 @@ namespace Enf.OcsFFT.App.Views
         // measurement
         // ---------------------------------------------------------------
 
-        private void OnMeasureDut(object sender, RoutedEventArgs e)
+        private async void OnMeasureDut(object sender, RoutedEventArgs e)
         {
-            TryMeasureDut(_cal.IsSolved);
+            await TryMeasureDutAsync(sender, _cal.IsSolved);
         }
 
-        private bool TryMeasureDut(bool applyCalibration)
+        private async Task<bool> TryMeasureDutAsync(object sender, bool applyCalibration)
         {
             try
             {
@@ -220,14 +252,17 @@ namespace Enf.OcsFFT.App.Views
                     return false;
                 }
 
-                // The board writes progress from the UI thread's dispatcher loop, so
-                // the sweep runs on a worker and reports back through BeginInvoke.
                 Append("--- measure --- starting " + plan.MeasurableCount + " point(s), R_ref = "
                     + rref.ToString("G4", CultureInfo.InvariantCulture) + " ohm, Z0 = "
                     + z0.ToString("G4", CultureInfo.InvariantCulture) + " ohm");
-                VnaBoardRunResult run = VnaBoardRunner.RunReflectionSweep(plan, rref, z0, 0.8,
-                    delegate(int i, int n, double hz) { });
+                VnaBoardRunResult run = await RunBoardSweepAsync(sender, "S11 sweep",
+                    delegate { return VnaBoardRunner.RunReflectionSweep(plan, rref, z0, 0.8,
+                        delegate(int i, int n, double hz) { }); });
+                if (run == null) return false;
                 _lastMeasurement = run.Measurement;
+                _lastTransmission = null;
+                _lastReverseReflection = null;
+                _lastReverseTransmission = null;
                 Append(run.Notes);
                 for (int i = 0; i < run.Measurement.Refusals.Count; i++)
                     Append("  refused: " + run.Measurement.Refusals[i]);
@@ -295,7 +330,7 @@ namespace Enf.OcsFFT.App.Views
             RedrawCharts();
         }
 
-        private void OnMeasureStandard(object sender, RoutedEventArgs e)
+        private async void OnMeasureStandard(object sender, RoutedEventArgs e)
         {
             try
             {
@@ -320,9 +355,16 @@ namespace Enf.OcsFFT.App.Views
                     Append("Nothing is measurable: " + plan.Summary);
                     return;
                 }
+
+                // The check standard has one known impedance for the whole sweep.
+                // Ask once, before touching the board; asking inside the point loop
+                // made a 21-point check require 21 independent answers.
+                System.Numerics.Complex checkGamma = isCheck ? AskCheckGamma(z0) : System.Numerics.Complex.Zero;
                 Append("--- standard: " + (isCheck ? "CHECK" : kind.ToString().ToUpperInvariant()) + " ---");
-                VnaBoardRunResult run = VnaBoardRunner.RunReflectionSweep(plan, rref, z0, 0.8,
-                    delegate(int i, int n, double hz) { });
+                VnaBoardRunResult run = await RunBoardSweepAsync(sender, "OSL standard",
+                    delegate { return VnaBoardRunner.RunReflectionSweep(plan, rref, z0, 0.8,
+                        delegate(int i, int n, double hz) { }); });
+                if (run == null) return;
 
                 // The Gamma each standard is believed to present. Ideal values are
                 // stated as an assumption, and the window says so out loud.
@@ -333,7 +375,7 @@ namespace Enf.OcsFFT.App.Views
                     if (p == null || p.Absent) continue;
                     System.Numerics.Complex assumed = IdealGamma(kind);
                     if (isCheck)
-                        _cal.AddCheckStandard(p.FreqHz, AskCheckGamma(z0), p.Value);
+                        _cal.AddCheckStandard(p.FreqHz, checkGamma, p.Value);
                     else
                         _cal.AddStandard(kind, p.FreqHz, assumed, p.Value, true);
                     measured++;
@@ -495,7 +537,7 @@ namespace Enf.OcsFFT.App.Views
         /// S21 is the raw ratio; when an isolation+thru calibration has been
         /// solved it is corrected and the correction is labelled certified or not.
         /// </summary>
-        private void OnMeasureS21(object sender, RoutedEventArgs e)
+        private async void OnMeasureS21(object sender, RoutedEventArgs e)
         {
             try
             {
@@ -510,9 +552,13 @@ namespace Enf.OcsFFT.App.Views
                 }
                 Append("--- measure S21 --- connect the DUT between the DAC output and CH2. "
                     + "For a calibrated S21 also measure the THRU and ISOLATION first.");
-                VnaBoardRunResult run = VnaBoardRunner.RunTransmissionSweep(plan, z0, 0.8,
-                    delegate(int i, int n, double hz) { });
+                VnaBoardRunResult run = await RunBoardSweepAsync(sender, "S21 sweep",
+                    delegate { return VnaBoardRunner.RunTransmissionSweep(plan, z0, 0.8,
+                        delegate(int i, int n, double hz) { }); });
+                if (run == null) return;
                 _lastTransmission = run.Measurement;
+                _lastReverseReflection = null;
+                _lastReverseTransmission = null;
                 Append(run.Notes);
                 for (int i = 0; i < run.Measurement.Refusals.Count; i++)
                     Append("  refused: " + run.Measurement.Refusals[i]);
@@ -552,6 +598,74 @@ namespace Enf.OcsFFT.App.Views
             catch (Exception ex) { Append("S21 measurement failed: " + ex.Message); }
         }
 
+        private async void OnMeasureS22(object sender, RoutedEventArgs e)
+        {
+            await MeasureReverseParameterAsync(sender, false);
+        }
+
+        private async void OnMeasureS12(object sender, RoutedEventArgs e)
+        {
+            await MeasureReverseParameterAsync(sender, true);
+        }
+
+        private async Task MeasureReverseParameterAsync(object sender, bool transmission)
+        {
+            string name = transmission ? "S12" : "S22";
+            try
+            {
+                double[] freqs = ReadFrequencies();
+                double z0 = Parse("Z0", Z0Box.Text, 0.0);
+                if (!(z0 > 0.0)) throw new InvalidOperationException("Z0 must be positive.");
+                double rref = 0.0;
+                if (!transmission)
+                {
+                    rref = Parse("R_ref", RrefBox.Text, 0.0);
+                    if (!(rref > 0.0)) throw new InvalidOperationException("R_ref must be positive for the reflection-divider path.");
+                }
+                VnaSweepPlan plan = BuildPlan(freqs);
+                if (plan.MeasurableCount == 0) { Append("Nothing is measurable: " + plan.Summary); return; }
+
+                Append("--- measure " + name + " --- physically reverse the DUT. "
+                    + (transmission
+                        ? "Place it in the insertion path between source and receiver; this independently acquires S12, not inferred from S21."
+                        : "Place it in the reflection-divider path and terminate the far, original port 1 in Z0; this independently acquires S22, not inferred from S11."));
+                VnaBoardRunResult run = await RunBoardSweepAsync(sender, name + " reverse sweep",
+                    delegate
+                    {
+                        return transmission
+                            ? VnaBoardRunner.RunTransmissionSweep(plan, z0, 0.8, delegate(int i, int n, double hz) { })
+                            : VnaBoardRunner.RunReflectionSweep(plan, rref, z0, 0.8, delegate(int i, int n, double hz) { });
+                    });
+                if (run == null) return;
+
+                if (transmission) _lastReverseTransmission = run.Measurement;
+                else _lastReverseReflection = run.Measurement;
+                VnaMeasuredPoint[] points = transmission ? run.Measurement.S21 : run.Measurement.S11;
+                Append(run.Notes);
+                for (int i = 0; i < run.Measurement.Refusals.Count; i++)
+                    Append("  refused: " + run.Measurement.Refusals[i]);
+                int measured = 0;
+                for (int i = 0; i < points.Length; i++)
+                {
+                    VnaMeasuredPoint p = points[i];
+                    if (p == null || p.Absent)
+                    {
+                        if (p != null) Append("  " + Hz(p.FreqHz) + " : absent — " + p.AbsentReason);
+                        continue;
+                    }
+                    Complex99 c = new Complex99(p.Value);
+                    double db = p.Value.Magnitude <= 1e-12 ? -240.0 : 20.0 * Math.Log10(p.Value.Magnitude);
+                    Append(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,12} : {1} = {2,7:F2} dB / {3,8:F2} deg   resid {4:G3} (raw)",
+                        Hz(p.FreqHz), name, db, c.PhaseDeg, p.FitResidual));
+                    measured++;
+                }
+                Append(measured + " reverse-direction point(s) retained for the four-parameter assembly.");
+                RedrawCharts();
+            }
+            catch (Exception ex) { Append(name + " measurement failed: " + ex.Message); }
+        }
+
         /// <summary>
         /// Measure one transmission standard: THRU, ISOLATION, or a known PAD.
         ///
@@ -559,7 +673,7 @@ namespace Enf.OcsFFT.App.Views
         /// not a perfect thru, and treating it as one folds its loss into the
         /// correction and makes every DUT look better than it is.
         /// </summary>
-        private void OnMeasureTxStandard(object sender, RoutedEventArgs e)
+        private async void OnMeasureTxStandard(object sender, RoutedEventArgs e)
         {
             try
             {
@@ -567,8 +681,31 @@ namespace Enf.OcsFFT.App.Views
                 double z0 = Parse("Z0", Z0Box.Text, 0.0);
                 if (!(z0 > 0.0)) throw new InvalidOperationException("Z0 must be positive.");
                 int step = TxStepCombo.SelectedIndex;
+                if (step < 0 || step > 2) throw new InvalidOperationException("Select THRU, ISOLATION or PAD CHECK first.");
                 VnaSweepPlan plan = BuildPlan(freqs);
                 if (plan.MeasurableCount == 0) { Append("Nothing is measurable: " + plan.Summary); return; }
+
+                double knownLossDb = 0.0;
+                double knownDelayNs = 0.0;
+                if (step != 1)
+                {
+                    string lossText = AskNumber(
+                        step == 0 ? "Known THRU insertion loss (dB). The model assumes flat loss across this sweep; cancel aborts."
+                            : "Known PAD insertion loss (dB). The model assumes flat loss across this sweep; cancel aborts.",
+                        step == 0 ? "0.2" : "10");
+                    if (lossText == null) return;
+                    knownLossDb = ParseRequiredFinite(step == 0 ? "thru insertion loss" : "pad attenuation", lossText);
+                    if (knownLossDb < 0.0 || knownLossDb > 120.0)
+                        throw new InvalidOperationException("Insertion loss must be between 0 and 120 dB; no absolute-value coercion is applied.");
+
+                    string delayText = AskNumber(
+                        "Known electrical delay (ns). Phase is modeled as -360°·f·delay; loss is flat and the path is assumed nondispersive. Cancel aborts.",
+                        "0");
+                    if (delayText == null) return;
+                    knownDelayNs = ParseRequiredFinite("electrical delay", delayText);
+                    if (Math.Abs(knownDelayNs) > 1000000.0)
+                        throw new InvalidOperationException("Electrical delay must be within ±1,000,000 ns for this sweep model.");
+                }
 
                 if (step == 1)
                 {
@@ -577,46 +714,33 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else
                 {
-                    Append("--- S21 " + (step == 0 ? "THRU" : "PAD CHECK") + " --- connect the standard between the DAC and CH2.");
+                    Append("--- S21 " + (step == 0 ? "THRU" : "PAD CHECK") + " --- connect the standard between the DAC and CH2. "
+                        + "Known transmission uses flat loss plus the stated nondispersive electrical delay.");
                 }
 
-                VnaBoardRunResult run = VnaBoardRunner.RunTransmissionSweep(plan, z0, 0.8,
-                    delegate(int i, int n, double hz) { });
+                VnaBoardRunResult run = await RunBoardSweepAsync(sender, "S21 standard",
+                    delegate { return VnaBoardRunner.RunTransmissionSweep(plan, z0, 0.8,
+                        delegate(int i, int n, double hz) { }); });
+                if (run == null) return;
+
                 int recorded = 0;
                 for (int i = 0; i < run.Measurement.S21.Length; i++)
                 {
                     VnaMeasuredPoint p = run.Measurement.S21[i];
                     if (p == null || p.Absent) continue;
                     if (step == 1) _txCal.AddIsolation(p.FreqHz, p.Value);
-                    else if (step == 0)
-                    {
-                        double ownDb = Parse("thru transmission", AskNumber(
-                            "The thru is a real cable, not an ideal wire.\n\n"
-                            + "What is its insertion loss in dB at this sweep? Enter 0 only if you truly have a "
-                            + "zero-length thru at the reference plane — otherwise that number will make every "
-                            + "DUT look better than it is.", "0.2"), 0.0);
-                        double ownPhase = Parse("thru phase", AskNumber(
-                            "And its electrical delay, in degrees at the CENTRE of the sweep? "
-                            + "Enter 0 if you do not know — the calibration will then inherit that as an error.",
-                            "0"), 0.0);
-                        System.Numerics.Complex own = System.Numerics.Complex.FromPolarCoordinates(
-                            Math.Pow(10.0, -Math.Abs(ownDb) / 20.0), ownPhase * Math.PI / 180.0);
-                        _txCal.AddThru(p.FreqHz, p.Value, own);
-                    }
                     else
                     {
-                        double padDb = Parse("pad attenuation", AskNumber(
-                            "What is the known attenuation of this pad, in dB?", "10"), 0.0);
-                        System.Numerics.Complex padTrue = System.Numerics.Complex.FromPolarCoordinates(
-                            Math.Pow(10.0, -Math.Abs(padDb) / 20.0), 0.0);
-                        _txCal.AddCheck(p.FreqHz, padTrue, p.Value);
+                        System.Numerics.Complex known = TransmissionFromLossAndDelay(
+                            p.FreqHz, knownLossDb, knownDelayNs);
+                        if (step == 0) _txCal.AddThru(p.FreqHz, p.Value, known);
+                        else _txCal.AddCheck(p.FreqHz, known, p.Value);
                     }
                     recorded++;
                 }
                 Append(recorded + " point(s) recorded.");
                 if (step == 0)
-                    Append("Thru recorded with the stated loss. Treating a thru as ideal is the classic way "
-                        + "to report a DUT ~0.3 dB better than it is.");
+                    Append("The THRU standard is modeled as flat insertion loss plus pure delay across the sweep; dispersion, ripple and mismatch are not covered.");
             }
             catch (Exception ex) { Append("Transmission standard failed: " + ex.Message); }
         }
@@ -637,43 +761,68 @@ namespace Enf.OcsFFT.App.Views
 
         private static readonly string[] TwoPortStepNames =
         {
-            "1/6  OPEN at port 1", "2/6  SHORT at port 1", "3/6  LOAD at port 1",
-            "4/6  OPEN at port 2", "5/6  SHORT at port 2", "6/6  LOAD at port 2",
-            "7/9  THRU (forward S21 only)", "8/9  ISOLATION (forward only)"
+            "1/12  OPEN at port 1", "2/12  SHORT at port 1", "3/12  LOAD at port 1",
+            "4/12  OPEN at port 2", "5/12  SHORT at port 2", "6/12  LOAD at port 2",
+            "7/12  THRU reflection at port 1", "8/12  THRU reflection at port 2",
+            "9/12  THRU S21 (port 1 to 2)", "10/12 THRU S12 (port 2 to 1)",
+            "11/12 ISOLATION S21", "12/12 ISOLATION S12"
         };
 
-        private void OnTwoPortStandard(object sender, RoutedEventArgs e)
+        private async void OnTwoPortStandard(object sender, RoutedEventArgs e)
         {
             try
             {
+                int step = TwoPortStepCombo.SelectedIndex;
+                if (step < 0 || step >= TwoPortStepNames.Length)
+                    throw new InvalidOperationException("Select one of the 12 named two-port standards first.");
+
                 double[] freqs = ReadFrequencies();
                 double z0 = Parse("Z0", Z0Box.Text, 0.0);
                 if (!(z0 > 0.0)) throw new InvalidOperationException("Z0 must be positive.");
+                double rref = 0.0;
+                bool isTransmission = step >= 8;
+                if (!isTransmission)
+                {
+                    rref = Parse("R_ref", RrefBox.Text, 0.0);
+                    if (!(rref > 0.0)) throw new InvalidOperationException("R_ref must be positive for reflection standards.");
+                }
                 VnaSweepPlan plan = BuildPlan(freqs);
                 if (plan.MeasurableCount == 0) { Append("Nothing is measurable: " + plan.Summary); return; }
 
-                int step = TwoPortStepCombo.SelectedIndex;
-                Append("--- 12-term step " + TwoPortStepNames[Math.Min(step, TwoPortStepNames.Length - 1)] + " ---");
+                Append("--- 12-term step " + TwoPortStepNames[step] + " ---");
+                if (step <= 5)
+                    Append("OSL true values are currently ideal (+1 OPEN, -1 SHORT, 0 LOAD). Real-standard fringing/inductance models are not entered by this UI, so their error remains in the calibration.");
                 if (step >= 3 && step <= 5)
-                    Append("The board has one reflection path. Reverse the DUT/setup so this capture is "
-                        + "measured at physical port 2; it will be stored as a port-2 OSL standard.");
-                if (step == 6)
-                    Append("Connect the THRU. This control measures forward S21 only; it does not acquire "
-                        + "reverse S12 or the two thru reflection measurements required by 12-term. The "
-                        + "solver will refuse the incomplete standard set rather than copy forward values.");
-                if (step == 7)
-                    Append("Remove the DUT and terminate both ports. This control measures forward isolation "
-                        + "only; it does not establish reverse isolation.");
+                    Append("Reverse the DUT/standard so the board's single reflection path sees physical port 2.");
+                else if (step == 6)
+                    Append("Install the known THRU from port 1 to port 2; terminate port 2 in Z0. This reads the thru reflection at port 1.");
+                else if (step == 7)
+                    Append("Reverse the known THRU and setup; terminate physical port 1 in Z0. This reads the thru reflection at port 2.");
+                else if (step == 8)
+                    Append("Connect the known THRU in the forward port-1-to-port-2 orientation.");
+                else if (step == 9)
+                    Append("Reverse the known THRU physically; this acquisition is stored as S12, not copied from S21.");
+                else if (step == 10)
+                    Append("Remove the DUT, terminate both ports, and measure forward leakage S21.");
+                else if (step == 11)
+                    Append("Reverse the source/receiver setup with both ports terminated; this is the independent reverse leakage S12.");
 
-                VnaBoardRunResult run = step >= 6
-                    ? VnaBoardRunner.RunTransmissionSweep(plan, z0, 0.8, delegate(int i, int n, double hz) { })
-                    : VnaBoardRunner.RunReflectionSweep(plan, Parse("R_ref", RrefBox.Text, 0.0), z0, 0.8,
-                        delegate(int i, int n, double hz) { });
+                VnaBoardRunResult run = await RunBoardSweepAsync(sender, "12-term standard",
+                    delegate
+                    {
+                        return isTransmission
+                            ? VnaBoardRunner.RunTransmissionSweep(plan, z0, 0.8, delegate(int i, int n, double hz) { })
+                            : VnaBoardRunner.RunReflectionSweep(plan, rref, z0, 0.8, delegate(int i, int n, double hz) { });
+                    });
+                if (run == null) return;
+                Append(run.Notes);
+                for (int i = 0; i < run.Measurement.Refusals.Count; i++)
+                    Append("  refused: " + run.Measurement.Refusals[i]);
 
-                // Reflection sweeps contain S11 only; insertion sweeps contain
-                // S21 only. Selecting the array by the step's actual acquisition
-                // path avoids discarding every standard by requiring both.
-                VnaMeasuredPoint[] capturedPoints = step >= 6
+                // Reflection sweeps carry S11; reversed DUT/fixture orientation
+                // defines the physical-port-2 observation. Transmission sweeps
+                // likewise store separately measured forward and reverse values.
+                VnaMeasuredPoint[] capturedPoints = isTransmission
                     ? run.Measurement.S21 : run.Measurement.S11;
                 int recorded = 0;
                 for (int i = 0; i < capturedPoints.Length; i++)
@@ -681,36 +830,24 @@ namespace Enf.OcsFFT.App.Views
                     VnaMeasuredPoint point = capturedPoints[i];
                     if (point == null || point.Absent) continue;
                     VnaTwoPortCalPoint pt = FindOrAddTwoPortPoint(point.FreqHz);
-                    if (step < 6)
+                    switch (step)
                     {
-                        // The board has one reflection path, so a "port 2" OSL
-                        // standard is measured with the DUT reversed.
-                        switch (step)
-                        {
-                            case 0: pt.MeasuredOpen = point.Value; pt.HasOpen = true; break;
-                            case 1: pt.MeasuredShort = point.Value; pt.HasShort = true; break;
-                            case 2: pt.MeasuredLoad = point.Value; pt.HasLoad = true; break;
-                            case 3: pt.MeasuredOpen2 = point.Value; pt.HasOpen2 = true; break;
-                            case 4: pt.MeasuredShort2 = point.Value; pt.HasShort2 = true; break;
-                            case 5: pt.MeasuredLoad2 = point.Value; pt.HasLoad2 = true; break;
-                        }
-                    }
-                    else if (step == 6)
-                    {
-                        // Only the forward transmission was captured. Do not
-                        // manufacture reverse transmission or thru reflections.
-                        pt.ThruMeasured21 = point.Value;
-                        pt.HasThru21 = true;
-                    }
-                    else
-                    {
-                        pt.Isolation21 = point.Value;
-                        pt.HasIsolation21 = true;
+                        case 0: pt.MeasuredOpen = point.Value; pt.HasOpen = true; break;
+                        case 1: pt.MeasuredShort = point.Value; pt.HasShort = true; break;
+                        case 2: pt.MeasuredLoad = point.Value; pt.HasLoad = true; break;
+                        case 3: pt.MeasuredOpen2 = point.Value; pt.HasOpen2 = true; break;
+                        case 4: pt.MeasuredShort2 = point.Value; pt.HasShort2 = true; break;
+                        case 5: pt.MeasuredLoad2 = point.Value; pt.HasLoad2 = true; break;
+                        case 6: pt.ThruMeasured11 = point.Value; pt.HasThruReflection11 = true; break;
+                        case 7: pt.ThruMeasured22 = point.Value; pt.HasThruReflection22 = true; break;
+                        case 8: pt.ThruMeasured21 = point.Value; pt.HasThru21 = true; break;
+                        case 9: pt.ThruMeasured12 = point.Value; pt.HasThru12 = true; break;
+                        case 10: pt.Isolation21 = point.Value; pt.HasIsolation21 = true; break;
+                        case 11: pt.Isolation12 = point.Value; pt.HasIsolation12 = true; break;
                     }
                     recorded++;
                 }
-                Append(recorded + " point(s) recorded for step " + (step + 1) + " of "
-                    + TwoPortStepNames.Length + ".");
+                Append(recorded + " point(s) recorded for " + TwoPortStepNames[step] + ".");
                 UpdateState();
             }
             catch (Exception ex) { Append("Two-port standard failed: " + ex.Message); }
@@ -744,23 +881,33 @@ namespace Enf.OcsFFT.App.Views
                         + "and isolation in both directions first.");
                     return;
                 }
-                string txt = AskNumber(
-                    "What does the THRU actually transmit?\n\n"
-                    + "Enter |S21| as a fraction of 1 (0.955 for a thru that loses 0.4 dB). This magnitude "
-                    + "is assigned to both directions under the reciprocal-thru assumption; it does not "
-                    + "replace measuring both directions and both thru reflections.\n"
-                    + "Cancel, or leave it at 1, and the solve will say in writing that it assumed an ideal thru.",
-                    "0.955");
-                double mag = 1.0;
-                if (txt != null) double.TryParse(txt, NumberStyles.Float, CultureInfo.InvariantCulture, out mag);
-                if (!(mag > 0.0 && mag <= 1.0)) mag = 1.0;
-                var thru = new System.Numerics.Complex(mag, 0.0);
+                string lossText = AskNumber(
+                    "Known THRU insertion loss (dB). The model assumes a reciprocal, matched THRU "
+                    + "(S11=S22=0) with flat loss across the sweep. Enter 0 only for a truly ideal, "
+                    + "zero-length thru; cancel aborts the solve.",
+                    "0.2");
+                if (lossText == null) return;
+                double thruLossDb = ParseRequiredFinite("thru insertion loss", lossText);
+                if (thruLossDb < 0.0 || thruLossDb > 120.0)
+                    throw new InvalidOperationException("Thru insertion loss must be between 0 and 120 dB.");
+
+                string delayText = AskNumber(
+                    "Known THRU electrical delay (ns). Phase is modeled as -360°·f·delay; "
+                    + "the model assumes a nondispersive thru. Cancel aborts the solve.",
+                    "0");
+                if (delayText == null) return;
+                double thruDelayNs = ParseRequiredFinite("thru electrical delay", delayText);
+                if (Math.Abs(thruDelayNs) > 1000000.0)
+                    throw new InvalidOperationException("Thru electrical delay must be within ±1,000,000 ns.");
 
                 for (int i = 0; i < _twoPortData.Count; i++)
                 {
+                    System.Numerics.Complex thru = TransmissionFromLossAndDelay(
+                        _twoPortData[i].FreqHz, thruLossDb, thruDelayNs);
                     _twoPortData[i].ThruTrue21 = thru;
                     _twoPortData[i].ThruTrue12 = thru;
                 }
+                Append("THRU model: reciprocal, matched (true S11=S22=0), flat insertion loss and nondispersive pure delay; mismatch, ripple and dispersion are not modeled.");
 
                 _twoPortCal = new RfVnaTwoPortCalibration();
                 VnaTwoPortSolveReport report = _twoPortCal.Solve(_twoPortData);
@@ -857,9 +1004,12 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 if (_modelSet == null) { Append("Load a simulated design first."); return; }
-                SParameterSet measured = BuildMeasuredTwoPort();
+                SParameterSet measured = BuildForwardComparisonSet();
                 if (measured == null) return;
 
+                // Design comparison uses only the actually measured forward S11/S21.
+                // The comparison-only set leaves reverse parameters empty and is
+                // never passed to export or calibration correction.
                 // Let the model be interpolated no further than a quarter of the
                 // measured spacing; a sparse model must not be read as a smooth one.
                 double spacing = measured.FreqHz.Length > 1
@@ -955,7 +1105,8 @@ namespace Enf.OcsFFT.App.Views
                     Append("Measure a two-port DUT first.");
                     return;
                 }
-                // Build a measured 2-port set from the last S11 and S21 runs.
+                // Build only from the four independently acquired DUT parameters;
+                // missing reverse measurements are refused instead of zero-filled.
                 SParameterSet measured = BuildMeasuredTwoPort();
                 if (measured == null) return;
 
@@ -991,66 +1142,143 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>
-        /// Combine the last reflection and transmission runs into one measured
-        /// two-port set. Refuses when the two runs do not cover the same grid:
-        /// pairing frequencies that were measured separately would invent a
-        /// network that was never measured.
+        /// Make a comparison-only set from forward S11/S21. The comparison uses
+        /// only those two fields; reverse fields remain defaulted and this object
+        /// must never be exported as a measured four-parameter Touchstone file.
         /// </summary>
-        private SParameterSet BuildMeasuredTwoPort()
+        private SParameterSet BuildForwardComparisonSet()
         {
             if (_lastMeasurement == null || _lastTransmission == null)
             {
-                Append("Need both an S11 run and an S21 run at the same frequencies.");
+                Append("Design comparison needs forward S11 and S21 runs. Measure both first.");
                 return null;
             }
-            var freqs = new System.Collections.Generic.List<double>();
+
+            var freqs = new List<double>();
+            var s11 = new List<System.Numerics.Complex>();
+            var s21 = new List<System.Numerics.Complex>();
+            int incomplete = 0;
             for (int i = 0; i < _lastMeasurement.S11.Length; i++)
             {
-                VnaMeasuredPoint p = _lastMeasurement.S11[i];
-                if (p != null && !p.Absent) freqs.Add(p.FreqHz);
+                VnaMeasuredPoint p11 = _lastMeasurement.S11[i];
+                if (p11 == null || p11.Absent) continue;
+                VnaMeasuredPoint p21 = FindMeasuredPoint(_lastTransmission.S21, p11.FreqHz);
+                if (p21 == null)
+                {
+                    incomplete++;
+                    continue;
+                }
+                freqs.Add(p11.FreqHz);
+                s11.Add(p11.Value);
+                s21.Add(p21.Value);
             }
-            if (freqs.Count == 0) { Append("The S11 run has no usable points."); return null; }
+            if (freqs.Count == 0)
+            {
+                Append("No frequency has both a usable forward S11 and S21 point on a matching grid.");
+                return null;
+            }
 
-            int n = freqs.Count;
+            double z0 = Parse("Z0", Z0Box.Text, 50.0);
             var set = new SParameterSet
             {
                 Ports = 2,
-                RefZ = new[] { Parse("Z0", Z0Box.Text, 50.0) },
+                RefZ = new[] { z0, z0 },
                 FreqHz = freqs.ToArray(),
-                S = new System.Numerics.Complex[n, 2, 2]
+                S = new System.Numerics.Complex[freqs.Count, 2, 2],
+                Comment = "Comparison-only forward measurement: S11 and S21 are measured; "
+                    + "S12/S22 are absent and must not be exported."
             };
-            int paired = 0;
-            for (int i = 0; i < n; i++)
+            for (int i = 0; i < freqs.Count; i++)
             {
-                double f = freqs[i];
-                for (int j = 0; j < _lastMeasurement.S11.Length; j++)
-                {
-                    VnaMeasuredPoint p11 = _lastMeasurement.S11[j];
-                    if (p11 == null || p11.Absent || Math.Abs(p11.FreqHz - f) > 1e-6 * f) continue;
-                    set.S[i, 0, 0] = p11.Value;
-                }
-                for (int j = 0; j < _lastTransmission.S21.Length; j++)
-                {
-                    VnaMeasuredPoint p21 = _lastTransmission.S21[j];
-                    if (p21 == null || p21.Absent || Math.Abs(p21.FreqHz - f) > 1e-6 * f) continue;
-                    set.S[i, 1, 0] = p21.Value;
-                    paired++;
-                }
-                // S12 and S22 were not measured. They are left at zero WITH a
-                // comment rather than filled in, and the file says so.
-                set.S[i, 0, 1] = System.Numerics.Complex.Zero;
-                set.S[i, 1, 1] = System.Numerics.Complex.Zero;
+                set.S[i, 0, 0] = s11[i];
+                set.S[i, 1, 0] = s21[i];
             }
-            set.Comment = "! Measured by ENF OcsFFT. S12 and S22 were NOT measured on this path "
-                + "and are written as zero; treat them as absent, not as a matched port.";
-            if (paired == 0) { Append("The S21 run shares no frequency with the S11 run."); return null; }
+            if (incomplete > 0)
+                Append(incomplete + " frequency point(s) omitted because forward S11 and S21 did not share a usable point.");
             return set;
+        }
+
+        /// <summary>
+        /// Combine four independent DUT measurements into a complete two-port
+        /// set. Missing parameters or frequency points are excluded, never filled
+        /// with zero (which is a valid matched-port measurement).
+        /// </summary>
+        private SParameterSet BuildMeasuredTwoPort()
+        {
+            if (_lastMeasurement == null || _lastTransmission == null
+                || _lastReverseReflection == null || _lastReverseTransmission == null)
+            {
+                Append("A calibrated .s2p needs separate S11, S21, reverse S12 and reverse S22 runs. "
+                    + "Capture all four; no unmeasured parameter will be replaced with zero.");
+                return null;
+            }
+
+            var freqs = new List<double>();
+            var complete = new List<System.Numerics.Complex[]>();
+            int incomplete = 0;
+            for (int i = 0; i < _lastMeasurement.S11.Length; i++)
+            {
+                VnaMeasuredPoint p11 = _lastMeasurement.S11[i];
+                if (p11 == null || p11.Absent) continue;
+                double f = p11.FreqHz;
+                VnaMeasuredPoint p21 = FindMeasuredPoint(_lastTransmission.S21, f);
+                VnaMeasuredPoint p12 = FindMeasuredPoint(_lastReverseTransmission.S21, f);
+                VnaMeasuredPoint p22 = FindMeasuredPoint(_lastReverseReflection.S11, f);
+                if (p21 == null || p12 == null || p22 == null)
+                {
+                    incomplete++;
+                    continue;
+                }
+                freqs.Add(f);
+                complete.Add(new[] { p11.Value, p12.Value, p21.Value, p22.Value });
+            }
+            if (freqs.Count == 0)
+            {
+                Append(incomplete == 0
+                    ? "The forward S11 run has no usable points."
+                    : "No frequency has all four measured S-parameters on a matching grid; nothing was exported.");
+                return null;
+            }
+
+            double z0 = Parse("Z0", Z0Box.Text, 50.0);
+            var set = new SParameterSet
+            {
+                Ports = 2,
+                RefZ = new[] { z0, z0 },
+                FreqHz = freqs.ToArray(),
+                S = new System.Numerics.Complex[freqs.Count, 2, 2]
+            };
+            for (int i = 0; i < freqs.Count; i++)
+            {
+                set.S[i, 0, 0] = complete[i][0]; // S11
+                set.S[i, 0, 1] = complete[i][1]; // S12, measured with DUT reversed
+                set.S[i, 1, 0] = complete[i][2]; // S21
+                set.S[i, 1, 1] = complete[i][3]; // S22, measured with DUT reversed
+            }
+            set.Comment = "Measured by ENF OcsFFT. S11/S21 and physically reversed S12/S22 "
+                + "were acquired separately; only complete frequency points are included.";
+            if (incomplete > 0)
+                Append(incomplete + " frequency point(s) omitted because one or more of S11/S21/S12/S22 were absent or off-grid.");
+            return set;
+        }
+
+        private static VnaMeasuredPoint FindMeasuredPoint(VnaMeasuredPoint[] points, double freqHz)
+        {
+            if (points == null) return null;
+            for (int i = 0; i < points.Length; i++)
+            {
+                VnaMeasuredPoint point = points[i];
+                if (point != null && !point.Absent
+                    && Math.Abs(point.FreqHz - freqHz) <= 1e-6 * Math.Max(1.0, freqHz))
+                    return point;
+            }
+            return null;
         }
 
         private string AskNumber(string prompt, string initial)
         {
             var dlg = new Enf.OcsFFT.App.Dialogs.InputDialog("Value", prompt, initial);
-            return dlg.ShowDialog() == true ? dlg.Value : initial;
+            return dlg.ShowDialog() == true ? dlg.Value : null;
         }
 
         private void OnSolveTxCal(object sender, RoutedEventArgs e)
@@ -1465,7 +1693,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnSaveS2p(object sender, RoutedEventArgs e)
         {
-            if (_lastSet == null || _lastSet.Ports != 2 || _lastMeasurement == null || _lastTransmission == null)
+            if (_lastMeasurement == null || _lastTransmission == null)
             {
                 Append("A 2-port file needs both an S11 run and an S21 run. Measure both first.");
                 return;
@@ -1473,9 +1701,20 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 string statement;
-                SParameterSet twoPort = RfVnaMeasurement.AssembleTwoPort(
-                    _lastMeasurement, _lastTransmission,
-                    Parse("Z0", Z0Box.Text, 50.0), true, out statement);
+                SParameterSet twoPort;
+                if (_lastReverseReflection != null || _lastReverseTransmission != null)
+                {
+                    twoPort = BuildMeasuredTwoPort();
+                    if (twoPort == null) return;
+                    statement = "Complete four-parameter assembly: S11, S21, reverse S12 and reverse S22 were measured separately. "
+                        + "Only frequency points present in all four runs are written.";
+                }
+                else
+                {
+                    twoPort = RfVnaMeasurement.AssembleTwoPort(
+                        _lastMeasurement, _lastTransmission,
+                        Parse("Z0", Z0Box.Text, 50.0), true, out statement);
+                }
                 var dlg = new SaveFileDialog
                 {
                     Filter = "Touchstone 2-port (*.s2p)|*.s2p",
@@ -1631,6 +1870,31 @@ namespace Enf.OcsFFT.App.Views
             if (double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out v)) return v;
             if (double.TryParse(t, NumberStyles.Float, CultureInfo.CurrentCulture, out v)) return v;
             throw new InvalidOperationException("The " + what + " value '" + t + "' is not a number.");
+        }
+
+        private static double ParseRequiredFinite(string what, string text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+                throw new InvalidOperationException("The " + what + " value is required; cancel the dialog to abort instead.");
+            double value = Parse(what, text, double.NaN);
+            if (double.IsNaN(value) || double.IsInfinity(value))
+                throw new InvalidOperationException("The " + what + " value must be finite.");
+            return value;
+        }
+
+        /// <summary>Flat insertion loss plus a nondispersive electrical delay model.</summary>
+        private static System.Numerics.Complex TransmissionFromLossAndDelay(
+            double freqHz, double insertionLossDb, double delayNs)
+        {
+            if (!(freqHz > 0.0) || double.IsNaN(freqHz) || double.IsInfinity(freqHz))
+                throw new InvalidOperationException("A known thru transmission needs a finite positive frequency.");
+            double magnitude = Math.Pow(10.0, -insertionLossDb / 20.0);
+            double phase = -2.0 * Math.PI * freqHz * delayNs * 1e-9;
+            phase = Math.IEEERemainder(phase, 2.0 * Math.PI);
+            if (!(magnitude > 0.0) || double.IsNaN(magnitude) || double.IsInfinity(magnitude)
+                || double.IsNaN(phase) || double.IsInfinity(phase))
+                throw new InvalidOperationException("The thru loss/delay does not produce a finite complex transmission.");
+            return System.Numerics.Complex.FromPolarCoordinates(magnitude, phase);
         }
 
         private static string Hz(double hz)

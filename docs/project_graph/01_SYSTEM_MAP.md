@@ -23,7 +23,7 @@ repository. Every number on this page is read out of the tree by
   [ FIRMWARE ]      14 .c / 3 .h (non-test), portable C99 core + STM32 port
       |
       v
-  [ WIRE ]          ENF-CTL: 31 commands over a 12-byte framed packet
+  [ WIRE ]          ENF-CTL: 32 commands over a 12-byte framed packet
       |             ENF-STREAM: UDP datagrams, payload ceiling in 04_
       v
   [ TRANSPORT ]     OcsFFT.Transport - serial and board transport components
@@ -35,7 +35,7 @@ repository. Every number on this page is read out of the tree by
   [ CHARTING ]      OcsFFT.Charting and native controls - display components
       |
       v
-  [ APP ]           OcsFFT.App - the WPF workbench, 53 views
+  [ APP ]           OcsFFT.App - the WPF workbench, 56 views
 ```
 
 This is an approximate structural map, not proof of runtime wiring or
@@ -46,17 +46,17 @@ PlanarAcquisitionStore; see [the acquisition handoff](../ACQUISITION_HANDOFF_FA.
 
 | Area | Tracked files | Lines | Largest extensions |
 |---|---:|---:|---|
-| Desktop solution (C# / WPF) | 900 | 497,380 | cs x823, xaml x55, csproj x8, enfcap x4 |
-| Embedded firmware (C99) | 52 | 39,721 | c x19, h x15, ld x7, md x4 |
+| Desktop solution (C# / WPF) | 965 | 529,962 | cs x885, xaml x58, csproj x8, enfcap x4 |
+| Embedded firmware (C99) | 54 | 41,619 | c x19, h x16, ld x7, md x4 |
 | FFTA DSP library (C99, first-party) | 141 | 27,449 | c x69, h x52, md x10, py x4 |
 | Bundled native libraries (CMSIS-DSP, CMSIS-Core, AcqKernel) | 754 | 361,785 | c x648, h x99, (none) x2, md x2 |
-| Verification tooling (Python + probes) | 1,730 | 354,360 | py x1060, cs x418, md x111, csproj x65 |
+| Verification tooling (Python + probes) | 1,757 | 358,336 | py x1085, cs x419, md x111, csproj x66 |
 | Python capture SDK | 5 | 1,544 | py x4, md x1 |
-| Engineering documentation | 457 | 119,573 | md x383, log x46, png x11, svg x5 |
+| Engineering documentation | 507 | 123,543 | md x427, log x46, png x11, enflab x6 |
 | Continuous integration | 1 | 326 | yml x1 |
-| Repository root | 51 | 62,267 | txt x32, zip x7, (none) x3, md x3 |
+| Repository root | 52 | 59,822 | txt x32, zip x7, md x4, (none) x3 |
 
-**Total tracked files: 4,091.**
+**Total tracked files: 4,236.**
 
 > Line counts exclude the 10 files this generator writes into
 > `docs/project_graph/`. A map that measures its own output never
@@ -84,10 +84,10 @@ to depend on, and the layer that may depend on nobody.
 
 | Gate | Size | What it proves |
 |---|---|---|
-| mirror corpus (`tools/mirrors/`) | 450 files, 157 named by the battery | one executable spec per shipped round |
-| static battery (`tools/static_checks.py`) | 345 checks | structural laws over the tree; runs the wired mirrors |
+| mirror corpus (`tools/mirrors/`) | 452 files, 157 named by the battery | one executable spec per shipped round |
+| static battery (`tools/static_checks.py`) | 346 checks | structural laws over the tree; runs the wired mirrors |
 | in-product self-test | SelfTestCases.cs | runs on the real build, against golden captures |
-| firmware batteries (`firmware/enf/tests/`) | 7 files | the C core compiled and run on the host |
+| firmware batteries (`firmware/enf/tests/`) | 8 files | the C core compiled and run on the host |
 
 ## 5. Reading order for a new agent
 

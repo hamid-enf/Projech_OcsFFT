@@ -61,8 +61,15 @@ namespace Enf.OcsFFT.Core.Signals
     {
         public double[] InputSignal = new double[0];
         public double[] ReconstructedSignal = new double[0];
+        /// <summary>Reconstructed signal minus the input aligned to the bank delay;
+        /// this includes amplitude/phase distortion as well as any alias residue.</summary>
+        public double[] ReconstructionError = new double[0];
+        /// <summary>The alias branch predicted by the two-channel analysis/synthesis
+        /// transfer identity. This is not the same as reconstruction error.</summary>
         public double[] AliasError = new double[0];
         public double ReconstructionSnrDb;
+        /// <summary>Signal-to-alias power ratio in dB over the scored interior. Values
+        /// at the numerical floor are capped at 300 dB, not reported as infinity.</summary>
         public double AliasCancellationDb;
         public string Summary = "";
     }
@@ -348,12 +355,21 @@ namespace Enf.OcsFFT.Core.Signals
             };
         }
 
-        // 4. IEEE TSP: Multirate Polyphase 2-Channel PR-QMF (Johnston / Vaidyanathan)
+        // 4. Two-channel orthogonal QMF analysis/synthesis (8-tap Daubechies db4)
+        //    The name is retained for the existing lab route; this is an offline
+        //    finite-record filter-bank demonstration, not a stateful SDR channelizer.
         public static MultiratePolyphaseQmfResult RunPolyphaseMultirateQmf(int nSamples)
         {
             nSamples = Math.Max(64, Math.Min(512, nSamples));
-            // Johnston 8A-tap QMF prototype h0 (symmetric, power-complementary)
-            double[] h0 = { 0.00938715, -0.07065183, 0.06942827, 0.48998080, 0.48998080, 0.06942827, -0.07065183, 0.00938715 };
+            // Daubechies db4 decomposition low-pass taps, in convolution order.
+            // Normalize to analysis energy 1/2; the synthesis bank carries 2x gain.
+            double[] h0 =
+            {
+                -0.010597401785069032, 0.0328830116668852,
+                 0.030841381835560764, -0.18703481171888114,
+                -0.02798376941698385, 0.6308807679298587,
+                 0.7148465705529157, 0.2303778133088965
+            };
             double norm = 0;
             for (int i = 0; i < h0.Length; i++) norm += h0[i] * h0[i];
             double scale = Math.Sqrt(0.5 / Math.Max(1e-12, norm));
@@ -363,9 +379,10 @@ namespace Enf.OcsFFT.Core.Signals
             double[] g1 = new double[h0.Length];
             for (int i = 0; i < h0.Length; i++)
             {
-                h1[i] = ((i % 2) == 0 ? 1.0 : -1.0) * h0[i];
-                g0[i] = 2.0 * h0[i];
-                g1[i] = -2.0 * h1[i];
+                // Orthogonal QMF high-pass: alternating, time-reversed low-pass.
+                h1[i] = ((i & 1) == 0 ? 1.0 : -1.0) * h0[h0.Length - 1 - i];
+                g0[i] = 2.0 * h0[h0.Length - 1 - i];
+                g1[i] = 2.0 * h1[h1.Length - 1 - i];
             }
 
             var x = new double[nSamples];
@@ -378,7 +395,7 @@ namespace Enf.OcsFFT.Core.Signals
             double[] u1 = Upsample2AndConvolve(y1, g1, nSamples);
 
             var recon = new double[nSamples];
-            var aliasErr = new double[nSamples];
+            var reconstructionError = new double[nSamples];
             int delay = h0.Length - 1;
             double sigE = 0, errE = 0;
             for (int i = 0; i < nSamples; i++)
@@ -387,22 +404,59 @@ namespace Enf.OcsFFT.Core.Signals
                 if (i >= delay + 4 && i < nSamples - 4)
                 {
                     double e = recon[i] - x[i - delay];
-                    aliasErr[i] = e;
+                    reconstructionError[i] = e;
                     sigE += x[i - delay] * x[i - delay];
                     errE += e * e;
                 }
             }
-            double snr = 10.0 * Math.Log10(Math.Max(1e-12, sigE) / Math.Max(1e-12, errE));
+
+            // For a critically sampled 2-channel bank, the output is
+            //   1/2 (G0(z)H0(z) + G1(z)H1(z)) X(z)
+            // + 1/2 (G0(z)H0(-z) + G1(z)H1(-z)) X(-z).
+            // X(-z) is (-1)^n x[n]. Compute the second branch from the actual
+            // analysis/synthesis taps; do not infer it from reconstruction SNR,
+            // which also includes passband magnitude/phase distortion.
+            var aliasFilter = new double[g0.Length + h0.Length - 1];
+            for (int gi = 0; gi < g0.Length; gi++)
+            {
+                for (int hi = 0; hi < h0.Length; hi++)
+                {
+                    double h0AtMinusZ = (hi & 1) == 0 ? h0[hi] : -h0[hi];
+                    double h1AtMinusZ = (hi & 1) == 0 ? h1[hi] : -h1[hi];
+                    aliasFilter[gi + hi] += 0.5 * (g0[gi] * h0AtMinusZ + g1[gi] * h1AtMinusZ);
+                }
+            }
+
+            var aliasSignal = new double[nSamples];
+            for (int i = 0; i < nSamples; i++)
+            {
+                double acc = 0.0;
+                for (int k = 0; k < aliasFilter.Length && k <= i; k++)
+                    acc += aliasFilter[k] * (((i - k) & 1) == 0 ? x[i - k] : -x[i - k]);
+                aliasSignal[i] = acc;
+            }
+
+            double aliasE = 0.0;
+            for (int i = delay + 4; i < nSamples - 4; i++)
+                aliasE += aliasSignal[i] * aliasSignal[i];
+
+            // A zero alias branch is limited by floating-point convolution
+            // roundoff. A relative 1e-30 power floor reports that limit as
+            // 300 dB rather than an infinite/NaN result.
+            double aliasFloor = Math.Max(1e-30, sigE * 1e-30);
+            double snr = 10.0 * Math.Log10(Math.Max(1e-30, sigE) / Math.Max(1e-30, errE));
+            double aliasCancellationDb = 10.0 * Math.Log10(Math.Max(1e-30, sigE) / Math.Max(aliasFloor, aliasE));
             return new MultiratePolyphaseQmfResult
             {
                 InputSignal = x,
                 ReconstructedSignal = recon,
-                AliasError = aliasErr,
+                ReconstructionError = reconstructionError,
+                AliasError = aliasSignal,
                 ReconstructionSnrDb = snr,
-                AliasCancellationDb = snr + 6.0,
+                AliasCancellationDb = aliasCancellationDb,
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "IEEE TSP Polyphase 2-Ch PR-QMF (Johnston 8-tap): Recon SNR={0:F2} dB | Alias Cancellation={1:F2} dB",
-                    snr, snr + 6.0)
+                    "Two-channel db4 orthogonal QMF (finite-record demo): Recon SNR={0:F2} dB | Signal/Alias={1:F2} dB",
+                    snr, aliasCancellationDb)
             };
         }
 

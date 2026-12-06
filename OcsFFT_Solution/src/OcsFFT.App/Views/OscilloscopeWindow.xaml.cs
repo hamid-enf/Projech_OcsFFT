@@ -59,7 +59,8 @@ namespace Enf.OcsFFT.App.Views
 {
     public partial class OscilloscopeWindow : Window
     {
-        private const int MetricCount = 8;
+        private const int MetricCount = 9;
+        private const int RailCodeMetricIndex = 8;
         private const long MaxWindowSamples = 2000000;
         // R280 (his «محدوده به 2ms و کمتر عمل نمی‌کند سلکتور time/div»): the
         // window is SAMPLE-FAITHFUL — as many samples as the s/div asks
@@ -87,7 +88,7 @@ namespace Enf.OcsFFT.App.Views
 
         private static readonly string[] MetricNames =
         {
-            "Samples", "Vpp", "Vmin", "Vmax", "Mean", "RMS", "Frequency", "Duty"
+            "Samples", "Vpp", "Vmin", "Vmax", "Mean", "RMS", "Frequency", "Duty", "RAW rail hits"
         };
 
         private static readonly double[] VdivValues =
@@ -2410,7 +2411,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ==================================================================
-        // Measurement grid (built in code: 8 metrics x 4 channels)
+        // Measurement grid (built in code: 9 metrics x 4 channels)
         // ==================================================================
         private void BuildMeasurementGrid()
         {
@@ -16164,6 +16165,31 @@ namespace Enf.OcsFFT.App.Views
                 ? "Data gap" : "Unavailable";
         }
 
+        internal static string FormatRailCodeMetric(Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot snapshot)
+        {
+            double fraction = snapshot.RailCodeHitFraction;
+            if (!snapshot.RailCodeStatsAvailable || snapshot.RailCodeHitCount < 0
+                || snapshot.RailCodeValidSamples <= 0 || snapshot.RailCodeHitCount > snapshot.RailCodeValidSamples
+                || double.IsNaN(fraction) || double.IsInfinity(fraction) || fraction < 0.0 || fraction > 1.0)
+                return "\u2014";
+            return snapshot.RailCodeHitCount.ToString("N0", CultureInfo.InvariantCulture)
+                + " (" + (fraction * 100.0).ToString("F2", CultureInfo.InvariantCulture) + "%)";
+        }
+
+        internal static string RailCodeMetricToolTip(Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot snapshot)
+        {
+            if (!snapshot.RailCodeStatsAvailable || snapshot.RailCodeHitCount < 0
+                || snapshot.RailCodeValidSamples <= 0 || snapshot.RailCodeHitCount > snapshot.RailCodeValidSamples
+                || double.IsNaN(snapshot.RailCodeHitFraction) || double.IsInfinity(snapshot.RailCodeHitFraction)
+                || snapshot.RailCodeHitFraction < 0.0 || snapshot.RailCodeHitFraction > 1.0)
+                return "RAW digital ADC endpoint-code statistics are unavailable for this window's source format or resolution. A dash is unknown, not zero. Endpoint-code hits do not prove analog clipping or input overrange.";
+            return "RAW digital ADC endpoint-code hits: "
+                + snapshot.RailCodeHitCount.ToString("N0", CultureInfo.InvariantCulture)
+                + " of " + snapshot.RailCodeValidSamples.ToString("N0", CultureInfo.InvariantCulture)
+                + " valid raw samples (" + (snapshot.RailCodeHitFraction * 100.0).ToString("F2", CultureInfo.InvariantCulture)
+                + "%). These are exact digital rail codes, not a measurement or proof of analog clipping.";
+        }
+
         private bool TryGetFastMetricSnapshot(int ch, out Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot snap)
         {
             snap = default(Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot);
@@ -23107,10 +23133,17 @@ namespace Enf.OcsFFT.App.Views
                         _cells[metric, ch].Text = metric == 0 && unavailable ? PlanarUnavailableStatus(fastSnap) : "\u2014";
                         _cells[metric, ch].ToolTip = reason;
                     }
+                    // Rail codes come directly from the raw retained window;
+                    // a processed-window refusal (for example an oversized
+                    // HighRes/Envelope request) does not invalidate them.
+                    _cells[RailCodeMetricIndex, ch].Text = fast ? FormatRailCodeMetric(fastSnap) : "\u2014";
+                    _cells[RailCodeMetricIndex, ch].ToolTip = fast
+                        ? RailCodeMetricToolTip(fastSnap)
+                        : "RAW digital ADC endpoint-code statistics are available only from the eligible raw Fast Metrics path. A dash is unknown, not zero; these code hits do not prove analog clipping.";
                     if (_quickChips != null) _quickChips[ch].Visibility = Visibility.Collapsed;
                     continue;
                 }
-                for (int metric = 0; metric < 6; metric++) _cells[metric, ch].ToolTip = null;
+                for (int metric = 0; metric < MetricCount; metric++) _cells[metric, ch].ToolTip = null;
                 // R75: the quick-measure chip (Vpp + frequency at a glance).
                 // R256: a HIDDEN channel still streams and still measures —
                 // its row said nothing before, and ENF read the numbers as
@@ -23164,6 +23197,10 @@ namespace Enf.OcsFFT.App.Views
                     // entirely - not shown as zero - until a COMPLETE
                     // 10%-90% transition has been timed.
                     + (fast ? TransitionSuffix(fastSnap) : TransitionSuffix(m));
+                _cells[RailCodeMetricIndex, ch].Text = fast ? FormatRailCodeMetric(fastSnap) : "\u2014";
+                _cells[RailCodeMetricIndex, ch].ToolTip = fast
+                    ? RailCodeMetricToolTip(fastSnap)
+                    : "RAW digital ADC endpoint-code statistics are available only from the eligible raw Fast Metrics path. A dash is unknown, not zero; these code hits do not prove analog clipping.";
                 if (_running && fast && !_triggerMode
                     && !double.IsNaN(vpp) && !double.IsInfinity(vpp)
                     && _acqStats != null && _trendRing != null

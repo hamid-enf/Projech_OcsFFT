@@ -817,9 +817,9 @@ namespace Enf.OcsFFT.Transport
                         var journal = new RawAdcJournal(path, "CH1", bits, codeBits, 1000000);
                         using (var pump = new RawAdcCapturePump(journal, 1024 * 1024))
                         {
-                            int rawSeen = 0, calibratedSeen = 0;
+                            int rawSeen = 0, calibratedSeen = 0, planarSeen = 0;
                             double[] analog8 = null;
-                            bool metadata = true, accepted = true;
+                            bool metadata = true, accepted = true, planarMetadata = true;
                             string observedMetadata = "no RAW event";
                             object sync = new object();
                             EventHandler<EnfRawAdcEventArgs> handler = delegate(object sender, EnfRawAdcEventArgs e)
@@ -844,6 +844,19 @@ namespace Enf.OcsFFT.Transport
                                 }
                             };
                             dev.RawAdcAvailable += handler;
+                            dev.PlanarDataAvailable += delegate(object sender, PlanarFrameEventArgs e)
+                            {
+                                var group = e.Group;
+                                lock (sync)
+                                {
+                                    planarSeen++;
+                                    planarMetadata &= group.IsRawAdcCodeData && group.ResolutionBits == bits
+                                        && group.Format == (bits == 8 ? SampleCodeFormat.Int8 : SampleCodeFormat.Int16)
+                                        && group.Int16ContainsSignedByteCodes == (bits == 8)
+                                        && group.SampleCount == 3 && group.ChannelIds != null
+                                        && group.ChannelIds.Length == 1 && group.ChannelIds[0] == "CH1";
+                                }
+                            };
                             dev.DataAvailable += delegate(object sender, DeviceDataEventArgs e)
                             {
                                 lock (sync)
@@ -864,8 +877,10 @@ namespace Enf.OcsFFT.Transport
                             // timestamp to pin the asserted verified flag.
                             fake.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, flags, 0),
                                 EnfTestBytes.U32(1000000), new byte[4], EnfProtocol.Chunk(0, data)));
-                            WaitFor(delegate { lock (sync) return rawSeen == 1 && calibratedSeen == 1; }, 5000);
+                            WaitFor(delegate { lock (sync) return rawSeen == 1 && calibratedSeen == 1 && planarSeen == 1; }, 5000);
                             dev.Stop();
+                            SelfTestHost.Check(planarSeen == 1 && planarMetadata,
+                                "RAW" + bits + ": planar producer marks ADC-code provenance, resolution and stored byte-code representation");
                             dev.RawAdcAvailable -= handler;
                             if (bits == 8)
                             {

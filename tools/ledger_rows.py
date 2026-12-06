@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""The register behind the 162-row table.
+"""The register behind the 163-row table.
 
 The owner's book is docs/DEBUGS_V011_REFERENCE_2026-11-02.md: three
 session sections, one table row per tracked item, each with an id, a
@@ -7,7 +7,7 @@ type, and a status cell. That book has always been the register. What
 was missing was anything that READ it -- docs/ledger.json carried three
 hand-maintained counts per stream, and tools/ledger_check.py compared
 those counts against themselves and against a summary string in the
-docs. The one file that contains all 162 statuses was opened only to
+docs. The one file that contains all tracked statuses was opened only to
 grep it for the total it was supposed to produce.
 
 So the table could not move. A number nobody derives is a number nobody
@@ -189,26 +189,92 @@ def problems():
             out.append("ledger calls %s closed but the book has no such row"
                        % entry["row"])
 
-    # The owner's rule, made mechanical: a round names a row, and may only
-    # claim a closure the book itself already records. For 56 rounds the
-    # rule was unfollowable because no list of rows was readable.
+    out.extend(round_reference_problems(rows, led))
+    return out
+
+
+def round_reference_problems(rows, led):
+    """Reconcile round references with the owner book.
+
+    The round log can also record scoped work that is not one of the
+    owner's tracked requirements. Such entries remain visible, but they
+    must be explicitly listed in ``off_book_rounds`` with the same
+    round/row/front identity and a reason; absence from the book is never
+    silently waived. Stale waivers and mismatched identities are errors.
+    """
+    out = []
     index = {(r["front"], r["id"]): r for r in rows}
-    for rnd in led.get("rounds", []):
-        key = (rnd.get("front"), rnd.get("row"))
-        row = index.get(key)
+    rounds = led.get("rounds", [])
+    rounds_by_key = {}
+    rounds_by_id = {}
+    for rnd in rounds:
+        rid = rnd.get("round")
+        if not rid:
+            out.append("a ledger round is missing its round id")
+            continue
+        key = (rid, rnd.get("front"), rnd.get("row"))
+        if key in rounds_by_key:
+            out.append("round record %s/%s/%s is duplicated in ledger.json"
+                       % key)
+        rounds_by_key[key] = rnd
+        rounds_by_id.setdefault(rid, []).append(rnd)
+
+    off_book = led.get("off_book_rounds", [])
+    off_book_by_key = {}
+    off_book_by_id = {}
+    for entry in off_book:
+        if not isinstance(entry, dict):
+            out.append("off_book_rounds entries must be objects")
+            continue
+        rid = entry.get("round")
+        if not rid:
+            out.append("an off-book round entry is missing its round id")
+            continue
+        key = (rid, entry.get("front"), entry.get("row"))
+        if key in off_book_by_key:
+            out.append("off-book round record %s/%s/%s is duplicated"
+                       % key)
+        off_book_by_key[key] = entry
+        off_book_by_id.setdefault(rid, []).append(entry)
+        reason = entry.get("reason", "")
+        if not isinstance(reason, str) or len(reason.strip()) < 60:
+            out.append("off-book round %s needs a reason of at least 60 "
+                       "characters" % rid)
+
+    for rnd in rounds:
+        rid = rnd.get("round")
+        if not rid:
+            continue
+        row_id = rnd.get("row")
+        front = rnd.get("front")
+        key = (rid, front, row_id)
+        row = index.get((front, row_id))
+        waiver = off_book_by_key.get(key)
         if row is None:
-            out.append("round %s names row %s in stream %s, which the book "
-                       "does not have" % (rnd.get("round"), rnd.get("row"),
-                                          rnd.get("front")))
+            if waiver is None:
+                if off_book_by_id.get(rid):
+                    out.append("off-book round %s does not match its recorded "
+                               "row/front identity" % rid)
+                else:
+                    out.append("round %s names row %s in stream %s, which the book "
+                               "does not have" % (rid, row_id, front))
+            continue
+        if off_book_by_id.get(rid):
+            out.append("off-book round %s now matches a book row; remove the "
+                       "stale or mismatched waiver" % rid)
             continue
         if rnd.get("closes") and row["status"] != DONE:
             out.append("round %s claims to close %s, but the book still says "
                        "%s - a round may not promote its own row"
-                       % (rnd.get("round"), row["id"], row["status"]))
+                       % (rid, row["id"], row["status"]))
         if not rnd.get("closes") and len(rnd.get("why_not_closed", "")) < 40:
             out.append("round %s names %s without closing it and must say "
-                       "why in why_not_closed" % (rnd.get("round"),
-                                                  rnd.get("row")))
+                       "why in why_not_closed" % (rid, row_id))
+
+    for key in off_book_by_key:
+        if key not in rounds_by_key:
+            out.append("off-book round record %s/%s/%s is not present in rounds"
+                       % key)
     return out
 
 
