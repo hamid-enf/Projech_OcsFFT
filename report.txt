@@ -1,482 +1,1494 @@
-گزارش کامل در فایل زیر قرار گرفت:
-
-audit_work/FULL_SCOPE_ENGINE_REPORT_FA.md
-سه سهم موتور در stage مشخص parse_frame + emit_frame
-
-مخرج مشترک چهار STOP profile در Report3 برابر 43,614.7ms است:
-سهم	زمان	درصد
-موتور قدیم	0.0ms	0.0000%
-Planar/جدید	26,640.0ms	61.0803%
-مشترک/ترکیبی	16,974.7ms	38.9197%
-
-فرمول و جزئیات در گزارش آمده است. این ارقام سهم کل runtime یا کل پروژه نیستند؛ فقط همین stage اندازه‌گیری‌شده‌اند. صفر بودن مسیر قدیم در این stage نیز اجرای fallbackهای دیگر برنامه را رد نمی‌کند.
-عدد گمشدهٔ حدود ۳٪
-
-این عدد سهم موتور قدیمی نیست؛ نسبت wire unaccounted / sent است:
-Run	نسبت
-۱	0.000000%
-۲	3.035435%
-۳	0.932392%
-۴	3.256706%
-مجموع چهار Run	2.637279%
+OcsFFT — دستور اجرای دقیق
+باگ‌ها، علت، و کد اصلاحی خط‌به‌خط
 
-در مجموع: sent = 404,227,569، transport_emitted = 393,566,961 و wire_unaccounted = 10,660,608. مقدار qdrop و rxerr در هر چهار Run صفر است؛ بنابراین qdrop علت این ۳٪ نیست، ولی این محاسبه packet capture فیزیکی یا اثبات محل دقیق drop نیست. تطبیق NIC discard با dseq نیز در evidence جداگانه ثبت شده و علت ریشه‌ای هنوز اثبات‌نشده است.
-گراف‌ها و دیباگ
+این سند برای ایجنتی نوشته شده که روی همین نسخهٔ موجود پروژه کار می‌کند. هیچ کار مدیریت نسخه لازم نیست: فقط همین فایل‌ها را در همین جای فعلی‌شان ویرایش کن، build بگیر، تست کن، و گزارش بده.
 
-    گراف موتور قدیم
-    گراف موتور جدید/Planar
-    گراف ترکیبی و مرزهای runtime
+ساختار هر Task یکسان است:
 
-نسخه‌های Mermaid و DOT و دفتر کامل node/edge با file:line نیز تولید شده‌اند. سهم nodeهای curated graph، جدا از runtime: قدیم 11.4286%، Planar 42.8571%، مشترک/ترکیبی 45.7143%. این نسبتِ تعداد node است، نه درصد runtime.
+مشکل → شواهد → فایل و محل دقیق → کد قبل → کد بعد → تست پذیرش → اگر نخواند چه کن
 
-شواهد دیباگ و بازتولید:
+۰. سه قانون که در تمام Taskها برقرار است
 
-    audit_work/engine_debug/report3_metrics.json
-    audit_work/engine_debug/report3_runs.csv
-    audit_work/engine_debug/host_time_budget.csv
-    audit_work/report3/arithmetic_checks.txt — 43/43 PASS
-    audit_work/report3/nic_correlation.txt
-    audit_work/engine_debug/source_anchor_checks.json — 37/37 anchor معتبر
-    بازتولید: python3 audit_work/build_full_report.py
+قانون ۱: اگر کد با توصیف این سند نخواند، متوقف شو
 
-هیچ فایل tracked محصول تغییر نکرده است. پوشش ثبت‌شدهٔ ledger فعلاً 7,516 از 164,166 خط، یعنی 4.5783% است؛ بنابراین این گزارش، گزارش کامل این مرحله است، نه گواهی پایان ممیزی خط‌به‌خط کل پروژه. build/WPF، self-test جدید، benchmark و آزمایش برد نیز در این مرحله اجرا نشده‌اند.
-3m 5s | 1 hour ago
-2:39 PM
+این سند بر اساس خواندن مستقیم سورس نوشته شده، ولی ممکن است نام یک متغیر یا امضای یک متد کمی متفاوت باشد. در آن صورت:
 
-فایل گزارش دیباگ تو توی همین چت بهم بده. خب فایل گزارش یک پارچه تو توی چت همینجا بهم بده.
-Explored1 read
-ReadFULL_SCOPE_ENGINE_REPORT_FA.md
-گزارش کامل این مرحله: موتور قدیم، موتور Planar، سه درصد و دیباگ
+• اگر تفاوت فقط در نام است (مثلاً agg به‌جای aggregate)، معادلش را به‌کار ببر و ادامه بده.
+• اگر تفاوت در معنا است (مثلاً مقدار در فضای ولت است نه کد)، کار را متوقف کن و در گزارش بنویس چه دیدی. حدس نزن.
 
-مخزن: hamid-enf/Projech_OcsFFT
-HEAD: 59006180c8129173f76c23b621267b5f562d152d
-شاخه: arena/8150d8fd-projech-ocsfft
-Report3.txt: 653 خط، SHA-256 5951bf4178f39ff6089986b2fa471476e91f26b766f03672056100b474447c37
-ماهیت: گزارش کاملِ یافته‌ها و artifactهای این مرحله؛ ممیزی خط‌به‌خط کامل اعلام نمی‌شود.
-اصلاح کد محصول: انجام نشده؛ build/WPF/bench/برد در این مرحله اجرا نشده است.
-۰. جواب مستقیم و اصلاح دو نقیصهٔ گزارش قبلی
+قانون ۲: هر عددی که گزارش می‌کنی باید از جایی آمده باشد
 
-حق با کاربر است: فایل گزارش یک‌جا و سه سهم قدیم / Planar / مشترک را روشن تحویل نداده بودم. این فایل و گراف‌های پیوست آن نقیصه را جبران می‌کنند.
-سه درصدِ قابل اندازه‌گیری در یک stage مشخص
+[x] بدون شاهد پذیرفته نیست. شاهد یعنی: یک خط لاگ واقعی، یک خروجی تست، یا یک عدد اندازه‌گیری‌شده. اگر اندازه نگرفتی، بنویس اندازه نگرفتم.
 
-این سه‌تایی مربوط به زمانِ اندازه‌گیری‌شدهٔ parse_frame + emit_frame در چهار STOP profile فعلیِ Report3 است؛ نه کل CPU اسیلوسکوپ و نه درصد مهاجرت پروژه. صفر بودن سهم قدیم فقط در همین stage است و اجرای fallbackهای UI/drain را رد نمی‌کند:
-سهم	صورت (ms)	مخرج (ms)	درصد
-موتور قدیم	0.0	43614.7	0.0000%
-موتور Planar/جدید	26640.0	43614.7	61.0803%
-مشترک/ترکیبی	16974.7	43614.7	38.9197%
-جمع	43614.7	—	100%
+قانون ۳: ممنوعه‌های مطلق
 
-فرمول دقیق:
+ممنوعه	دلیل
+تغییر ریاضیات محور X در NativeScopeChart.cs	هنوز ثابت نشده مشکل آنجاست. Task 9 این را تعیین می‌کند
+تغییر فرمول OutputBudget یا ثابت‌های MaxWindowsPerTick / MaxRateBudgetPerChannel / ضریب 0.04	در Task 7 فقط شمارنده اضافه می‌شود
+تغییر MaxWindowSamples، retention cap، نردبان s/div	ریسک regression بالا، این دور خارج از دامنه
+تغییر signature متدهای public موجود	فقط overload جدید اضافه کن
+NaN کردن متریک‌های clipped	عدد باید بماند، فقط هشدار بگیرد
+تغییر منطق ADC، TIM6، MDMA، DMA، cache در فیرمور	Task 4 فقط یک شمارندهٔ خواندنی اضافه می‌کند و هیچ مسیر داده‌ای را لمس نمی‌کند
+rename، refactor، تمیزکاری، فرمت‌بندی مجدد	نویز، تشخیص را سخت می‌کند
 
-text
+۱. فهرست باگ‌ها و وضعیتشان
 
-legacy  = conversion + data_callback
-planar  = planar_callback
-shared  = parse_frame + emit_frame - planar - legacy - raw_callback
-موخرج   = parse_frame + emit_frame
+باگ	سطح	اثبات شده با	Task
+B1	لاگ نمی‌گوید از کدام باینری آمده	P1	BuildInfo.cs فقط Tag/Id دستی دارد	Task 2
+B2	هیچ داده‌ای دربارهٔ پنجرهٔ هر فریم نمایش ثبت نمی‌شود	P0	هیچ winStartG در لاگ نیست؛ علت لرزش X قابل تشخیص نیست	Task 3
+B3	توقف acquisition بدون دلیل قابل تشخیص	P0	enf_ctl.c::stop_session: freeze fault → eos_pending=0 و BUSY بدون EOS	Task 4، Task 5
+B4	بریدگی (clipping) تشخیص داده نمی‌شود	P0	CH3 در لاگ‌های 401/403/404/406 کد -128 و -32768 دارد	Task 6، Task 7
+B5	بودجهٔ Persistence بی‌صدا بریده می‌شود	P1	OutputBudget در نرخ بالای ۱٬۶۳۸٬۴۰۰ S/s روی 65536 اشباع است	Task 8
+B6	مسیر رد کردن batch اندازه‌گیری تست نشده	P1	TryMeasurePlanes اضافه شده ولی تست منفی ندارد	Task 9
+B7	منشأ لرزش محور X و اختلاف فاز نامعلوم	P0	هیچ آزمایش کنترل‌شده‌ای گرفته نشده	Task 10
 
-emit_frame callbackهای planar/legacy/raw را در بر می‌گیرد؛ بنابراین این childها دوباره به مخرج اضافه نشده‌اند. gate_wait=250.8ms انتظار قفل است و چون CPU اثبات‌شده نیست از مخرج خارج شده است. frame_output نیز stage صف جداگانه‌ای است و با این مخرج قاطی نشده است. این تفکیک از timerهای تودرتو و residual ساخته شده، نه از تقسیم خطوط کد.
-همان «۳٪» گمشده
+۲. ترتیب اجرا
 
-عدد حدود ۳٪ در Report3 سهم موتور قدیمی نیست؛ نسبت نمونه‌های wire unaccounted به sent در دو run پرنرخ است. ارقام دقیق چهار run:
-Run	mode	sent	transport emitted	wire unaccounted	transport/sent	unaccounted/sent	qdrop	rxerr
-1	rolling	7,453,616	7,453,616	0	100.000000%	0.000000%	0	0
-2	rolling	310,664,353	301,234,337	9,430,016	96.964565%	3.035435%	0	0
-3	triggered	67,707,907	67,076,604	631,303	99.067608%	0.932392%	0	0
-4	rolling	18,401,693	17,802,404	599,289	96.743294%	3.256706%	0	0
-جمع/نسبت تجمیعی	—	404,227,569	393,566,961	10,660,608	97.362721%	2.637279%	0	0
+Task 1   build و تست پایه
+   ↓
+Task 2   شناسهٔ build یکتا
+   ↓
+Task 3   provenance فریم نمایش
+   ↓
+Task 4   فیرمور: شمارندهٔ علت توقف
+   ↓
+Task 5   هاست: تفکیک علت توقف
+   ↓
+Task 6   هسته: تشخیص rail hit
+   ↓
+Task 7   UI: نمایش clipping
+   ↓
+Task 8   شمارندهٔ بودجهٔ Persistence
+   ↓
+Task 9   تست‌های regression
+   ↓
+Task 10  آزمون طلایی سخت‌افزار
 
-بنابراین:
+اگر Task 1 شکست خورد، هیچ Task دیگری را شروع نکن.
 
-    ۳.۰۳۵۴۳۵٪ در run دوم و ۳.۲۵۶۷۰۶٪ در run چهارم است؛ run سوم ۰.۹۳۲۳۹۲٪ و run اول ۰٪ است.
-    روی مجموع چهار run، 2.637279% از sent به transport emitted نسبت داده نشده و 97.362721% رسیده است.
-    این unaccounted یک برآورد wire از produced - dropped - transport_emitted است، نه capture فیزیکی و نه اثبات محل drop. با این حال qdrop=0 و rxerr=0 فقط صف user-space و خطاهای socket را تبرئه می‌کند؛ سلامت NIC/OS/شبکه را ثابت نمی‌کند.
-    تحلیل NIC قبلی نشان می‌دهد دلتاهای dseq با NIC discarded در run ۱ و ۳ و ۴ دقیقاً هم‌خوان‌اند؛ run ۲ در دو بازه ناهم‌خوانی دارد ولی مجموع اختلاف‌ها یکسان است. جزئیات در audit_work/report3/nic_correlation.txt و محاسبهٔ مجدد در audit_work/report3/arithmetic_checks.txt است. علت ریشه‌ای هنوز unproven است.
+اگر فلش کردن فیرمور ممکن نیست، Task 4 را SKIPPED بزن و مستقیم به Task 5 برو. Task 5 بدون Task 4 هم کار می‌کند، فقط دقتش کمتر است.
 
-سهم callbackها، فقط به‌عنوان شاهد مکمل
-callback در چهار host profile	تعداد	درصد از 1,604,961 callback
-legacy data_callback	0	0.0000%
-planar planar_callback	1,604,961	100.0000%
-raw archive (مشترک/اختیاری)	0	0.0000%
+Task 1 — Build و تست پایه
 
-این جدول تعداد callback است، نه زمان و نه نمونه؛ فقط نشان می‌دهد در این لاگ مسیر legacy DataAvailable صدا زده نشده است. در همان چهار run، planar accepted all-channel samples برابر 1,180,700,883 و سه‌برابر transport emitted برابر 1,180,700,883 است؛ نسبت مرز handoff = 100.000000%. این نسبت تحویل همهٔ نمونه‌ها به consumerهای downstream یا losslessness فیزیکی را ثابت نمی‌کند.
-۱. سه گراف موتور
+مشکل
 
-گراف‌ها به سه صورت SVG، Mermaid و DOT تولید شده‌اند. روی node/edge در SVG، note و file:line به‌صورت tooltip هست. یال‌خط‌چین یعنی historical/absent یا fallback؛ وجودش به معنی اجرا در Report3 نیست.
-۱.۱ موتور قدیم
+وضعیت build فعلی تأیید نشده است. تا وقتی ندانیم پروژه کامپایل می‌شود و self-test چه می‌گوید، هیچ تغییری قابل اعتماد نیست.
 
-Legacy engine
+قدم ۱.۱ — بررسی SDK
 
-    مبدأ: audit_work/graph/legacy_engine.mmd و audit_work/graph/legacy_engine.dot
-    DeviceStreamSource و StreamPump/PumpedSampleSource در tree فعلی وجود ندارند و به‌عنوان historical/absent علامت خورده‌اند. مسیر قدیمیِ واقعیِ فعلی، fallbackهای ProcessAcquiredChunk و TriggeredAcquisition و شاخهٔ non-planar Generate() است. این دو کلاس حذف‌شده را به HEAD نسبت نمی‌دهم.
+پروژهٔ Core روی net10.0 است. اجرا کن:
 
-۱.۲ موتور جدید/Planar
+dotnet --list-sdks
 
-Planar engine
+باید یک SDK با نسخهٔ 10.x ببینی. اگر نیست، نصب کن. نسخهٔ بالاتر را معادل فرض نکن.
 
-    مبدأ: audit_work/graph/planar_engine.mmd و audit_work/graph/planar_engine.dot
-    planar ingest، store، gap، pyramid، synchronized rolling، direct display، measurement، trigger و tapها با شرط‌هایشان ثبت شده‌اند. DSP، publication، chart، tap hub و recorder مشترک/ترکیبی‌اند؛ بنابراین «Planar تا آخرین consumer = ۱۰۰٪ کد جدید» نیست.
+قدم ۱.۲ — Build
 
-۱.۳ گراف ترکیبی و عبور از مرزها
+dotnet restore OcsFFT_Solution/OcsFFT.sln
+dotnet build OcsFFT_Solution/OcsFFT.sln -c Debug -v minimal
+dotnet build OcsFFT_Solution/OcsFFT.sln -c Release -v minimal
 
-Combined engine
+خروجی هر دو را ذخیره کن. اگر error داد، اول همان را رفع کن. محتمل‌ترین علت: جایی هنوز امضای قدیمی MeasurePlane را صدا می‌زند در حالی که TryMeasurePlanes جایگزینش شده. دنبال این کدهای خطا بگرد:
 
-    مبدأ: audit_work/graph/combined_engine.mmd و audit_work/graph/combined_engine.dot
-    مرز مهم: PlanarRollingProcessor -> PublishProcessedAcquisition؛ از اینجا به بعد ScopeAcquisition، measurement و consumerهای مشترک استفاده می‌شوند. در trigger نیز planar scan می‌تواند با IStreamTrigger مشترک کار کند. fallback trigger در OscilloscopeWindow.xaml.cs:8563 و :8600 دیده می‌شود.
+CS1501   تعداد آرگومان اشتباه
+CS7036   آرگومان اجباری داده نشده
+CS0117   عضو وجود ندارد
+CS0535   اینترفیس پیاده‌سازی نشده
 
-درصد ترکیب nodeهای همین گراف — فقط برای خود گراف
-قدیم	Planar	مشترک/ترکیبی
-4 / 35 = 11.4286%	15 / 35 = 42.8571%	16 / 35 = 45.7143%
+قدم ۱.۳ — Self-test
 
-این فقط نسبت تعداد nodeهای curated graph است و دو node تاریخی/حذف‌شده از مخرج خارج‌اند. granularity گراف را تغییر بدهی عدد عوض می‌شود؛ آن را به‌عنوان درصد runtime یا مهاجرت معرفی نمی‌کنم. artifact اصلی audit_work/graph/engine_nodes.csv، audit_work/graph/engine_edges.csv و audit_work/graph/engine_graph.json است.
-۲. یافته‌های فنی
+dotnet run --project OcsFFT_Solution/tests/OcsFFT.Core.Tests -c Debug
+dotnet run --project OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests -c Debug
 
-    Planar واقعی است، اما end-to-end exclusive نیست. PlanarLiveSession مستقیم PlanarDataAvailable را مصرف می‌کند و store صفحات planar دارد. تبدیل legacy فقط وقتی handlers.Length != 0 باشد انجام می‌شود؛ raw_callback_n=0، conversion_n=0 و data_callback_n=0 در هر چهار profile با همین شرط سازگار است.
+خروجی کامل را ذخیره کن با نام‌های selftest_core_before.txt و selftest_app_before.txt.
 
-    مسیر planar به DSP مشترک می‌رسد. PlanarRollingProcessor و سپس PublishProcessedAcquisition در OscilloscopeWindow.xaml.cs:14478-14500 دیده می‌شود. بنابراین planar input با shared processing ترکیب می‌شود. ProcessAcquiredChunk مسیر planar rolling نیست (:16762-16955).
+اگر مسیر پروژه‌های تست فرق دارد، مسیر واقعی را پیدا کن و در گزارش بنویس.
 
-    trigger هم ترکیبی است. edge-fast و advanced planar در :8556 و :8591 انتخاب می‌شوند؛ در صورت handled نبودن، TriggeredAcquisition در :8563 و :8600 صدا زده می‌شود. advanced planar از IStreamTrigger مشترک استفاده می‌کند.
+قدم ۱.۴ — بررسی‌های ایستا
 
-    SIMD واقعی است ولی ادعای native یکدست درست نیست. SimdEnvelopePyramid.cs:235-433 مسیر AVX2 و scalar fallback دارد؛ exact query در PlanarAcquisitionStore.cs:1220-1319 از pyramid و fragmentهای scalar استفاده می‌کند. renderer/consumerها هنوز buffer و copy خودشان را دارند.
+python tools/static_checks.py
+python tools/verify_checkout.py
+python tools/ledger_check.py
 
-    سه درصد host، نه بودجهٔ کل scope/FFT. در این Report3 مرحلهٔ FFT جداگانه در host profile وجود ندارد؛ نمی‌شود از این داده «scope = X ms و FFT = Y ms» استخراج کرد. metricsMs و davg و census نیز مخرج یکسان ندارند.
+اگر اجرا نشدند، علت را بنویس ولی کار را متوقف نکن.
+
+تست پذیرش Task 1
 
-    effective rate هنوز یک مرجع زمانی واحد نیست. SampleRateHz، RawRateHz، EffectiveSampleRateHz، timestamp estimate و rate plan نقش‌های متفاوت دارند. بدون run/generation instrumentation نمی‌توان اختلاف نرخ را به یک درصد ثابت تبدیل کرد.
+• Debug build با صفر error
+• Release build با صفر error
+• Core self-test اجرا شده، عدد Passed و Failed ثبت شده
+• App planar tests اجرا شده، نتیجه ثبت شده
+• اگر چیزی fail است، متن دقیق خطا در گزارش آمده
+
+اگر نخواند
+
+اگر بعد از رفع خطاها هم build نمی‌شود، همین‌جا بایست. گزارش بده و هیچ Task دیگری را شروع نکن.
+
+Task 2 — شناسهٔ build یکتا در لاگ
+
+مشکل (B1)
+
+BuildInfo.cs فقط یک Tag و Id دستی دارد. لاگ‌ها چیزی مثل R282.700 چاپ می‌کنند. وقتی لاگ جدیدی می‌رسد، هیچ راهی نیست بفهمیم این لاگ از کدام نسخهٔ باینری است. در بررسی لاگ 403–406 دقیقاً همین مشکل باعث شد نتوانیم بگوییم اصلاح measurement در آن باینری بوده یا نه.
 
-    trigger accounting یک finding باز است، نه bug اثبات‌شده. در run triggered، 61,804,128 نمونه در AC re-arm feed شده‌اند بدون capture و 5,498,896 grid position در gap recovery skip شده‌اند. این شمارنده‌ها با «loss» یا «defect» یکی نیستند؛ code path در ledger ثبت شده و hardware/timing root cause ثابت نشده است.
+راه حل
 
-    هیچ bug اثبات‌شده‌ای در این گزارش ثبت نمی‌کنم. 170 بازه observation و 283 بازه no-finding داریم؛ observation به معنی defect confirmed نیست. پوشش کامل هم نشده، پس «نبود bug» نیز ادعا نمی‌شود.
+یک شناسهٔ یکتا در زمان build در assembly جاسازی کن که در runtime قابل خواندن باشد.
 
-۳. وضعیت packet loss و UDP
+فایل ۱: OcsFFT_Solution/src/OcsFFT.Core/OcsFFT.Core.csproj
+
+داخل تگ <Project>، در کنار PropertyGroupهای موجود، این target را اضافه کن:
 
-    در چهار run: sent=404,227,569، transport_emitted=393,566,961، wire_unaccounted=10,660,608.
-    جمع UDP: rx=1,606,367، queued=1,606,367، dispatched=1,606,367، qdrop=0، rxerr=0.
-    receive buffer خوانده‌شده: [33554432] بایت؛ ظرفیت صف 4096 و بیشینه qhigh در runها 155 datagram است.
-    بنابراین qdrop در این لاگ علت ۳٪ نیست. اما چون NIC discard با wire gapها هم‌بسته است، باقی‌ماندهٔ مسیر NIC/driver/OS/شبکه هنوز باز است. UAC یک فرضیهٔ عمومی است و بدون شاهد run نباید علت اعلام شود.
+<Target Name="StampBuildIdentity" BeforeTargets="GenerateAssemblyInfo">
+  <!-- Try source revision first. Never fail the build if the tool is absent. -->
+  <Exec Command="git rev-parse --short=12 HEAD"
+        ConsoleToMSBuild="true"
+        IgnoreExitCode="true"
+        StandardOutputImportance="low"
+        ContinueOnError="true">
+    <Output TaskParameter="ConsoleOutput" PropertyName="_RevRaw" />
+  </Exec>
 
-۴. دیباگ و artifactها
-Artifact	محتوا
-audit_work/FULL_SCOPE_ENGINE_REPORT_FA.md	همین گزارش
-audit_work/graph/legacy_engine.svg/.mmd/.dot	گراف قدیم + fallbackها
-audit_work/graph/planar_engine.svg/.mmd/.dot	گراف Planar
-audit_work/graph/combined_engine.svg/.mmd/.dot	گراف ترکیبی
-audit_work/graph/engine_graph.json	همهٔ node/edge/شرط/منبع/وضعیت
-audit_work/graph/engine_nodes.csv	node ledger با path:line
-audit_work/graph/engine_edges.csv	edge ledger با call site و شرط
-audit_work/engine_debug/report3_metrics.json	همهٔ صورت/مخرج/درصدها
-audit_work/engine_debug/report3_runs.csv	چهار run و شمارنده‌های خام/مشتق
-audit_work/engine_debug/host_time_budget.csv	سه سهم زمانی و فرمول
-audit_work/engine_debug/source_anchor_checks.json	صحت‌سنجی file:line گره‌ها
-audit_work/report3/arithmetic_checks.txt	۴۳/۴۳ کنترل حسابی PASS
-audit_work/report3/nic_correlation.txt	تطبیق dseq و NIC discard
-audit_work/line_coverage/audit_ledger.csv	دفتر gapless خطوط و شواهد خواندن
-audit_work/evidence/line_reads.jsonl	۲۵ شاهد خواندن واقعی با hash
-audit_work/static_checks.log	کنترل‌های استاتیک قبلی
+  <PropertyGroup>
+    <_Rev Condition="'$(_RevRaw)' != ''">$([System.String]::Copy('$(_RevRaw)').Trim())</_Rev>
+    <_Stamp>$([System.DateTime]::UtcNow.ToString('yyyyMMddHHmmss'))</_Stamp>
+    <BuildStampId Condition="'$(_Rev)' != ''">$(_Rev)</BuildStampId>
+    <BuildStampId Condition="'$(BuildStampId)' == ''">t$(_Stamp)</BuildStampId>
+  </PropertyGroup>
 
-اسکریپت بازتولید این خروجی: python3 audit_work/build_full_report.py
-parser قبلی Report3: python3 audit_work/parse_report3.py
-راستی‌آزمایی حسابی: python3 audit_work/verify_report3.py
-۵. حدود پوشش و کار باقی‌مانده
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>BuildStampId</_Parameter1>
+      <_Parameter2>$(BuildStampId)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+</Target>
 
-    graph syntax closure: 207 فایل؛ candidate ledger شامل 236 فایل و 164,166 خط است.
-    خواندن ثبت‌شده: 7,516 خط از 164,166 = 4.5783%؛ خوانده‌نشده: 156,650 خط.
-    بنابراین این فایل «گزارش کامل این مرحله» است، نه گواهی ممیزی کامل ۵۰k+ خط. تا تسویهٔ ledger نباید ادعای پوشش کامل یا نبود باگ کرد.
-    25 evidence entry برای 11 فایل ثبت شده و 225 فایل هیچ evidence خواندن ثبت‌شده‌ای ندارند؛ پوشش کامل هر 236 فایل هنوز بسته نشده است. source anchorهای گراف به‌صورت خودکار validate شده‌اند ولی runtime همهٔ شرط‌ها اجرا نشده است.
-    build ویندوز/WPF، self-test جدید، benchmark، NIC counter take، برد و firmware flash در این مرحله انجام نشده‌اند. Report3 متعلق به build tag R282.682 است و SHA باینری آن مستقل از checkout اثبات نشده است.
-    برای سه درصد کل runtime باید در هر stage شمارنده‌های هم‌واحد run/generation برای legacy/planar/shared/unknown ثبت شوند؛ سپس ماتریس rolling/trigger/AUTO/segmented، RAW/non-RAW، منابع، recorder، display، fault و stop/restart روی Windows/board اجرا شود. میانگین‌گیری از درصد این گزارش جای آن آزمایش را نمی‌گیرد.
+نکتهٔ مهم: ContinueOnError="true" و IgnoreExitCode="true" را حذف نکن. اگر حذف کنی و ابزار در محیط build نباشد، کل build می‌شکند. در آن حالت fallback یک مهر زمانی UTC است که باز هم هر build را یکتا می‌کند.
 
-۶. وضعیت checkout
+فایل ۲: OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs
 
-وضعیت ابتدای این مرحله:
+بالای فایل، اگر نیست، اضافه کن:
 
-text
+using System.Reflection;
 
-?? audit_work/
+داخل کلاس BuildInfo، این دو عضو را اضافه کن. هیچ عضو موجودی را حذف یا تغییر نده:
 
-هیچ فایل tracked محصول ویرایش نشده است. خروجی‌ها فقط زیر audit_work/ هستند. HEAD ابتدا و در ساخت این گزارش: 59006180c8129173f76c23b621267b5f562d152d.
+private static string _stampId;
 
+/// <summary>
+/// Unique identifier of the binary, stamped at compile time.
+/// Returns "unstamped" when the attribute is missing.
+/// This property must never throw: fault handlers log it.
+/// </summary>
+public static string StampId
+{
+    get
+    {
+        if (_stampId != null)
+        {
+            return _stampId;
+        }
 
+        string value = "unstamped";
+        try
+        {
+            object[] attrs = typeof(BuildInfo).Assembly
+                .GetCustomAttributes(typeof(AssemblyMetadataAttribute), false);
 
+            for (int i = 0; i < attrs.Length; i++)
+            {
+                AssemblyMetadataAttribute meta = attrs[i] as AssemblyMetadataAttribute;
+                if (meta != null
+                    && string.Equals(meta.Key, "BuildStampId", System.StringComparison.Ordinal)
+                    && !string.IsNullOrWhiteSpace(meta.Value))
+                {
+                    value = meta.Value.Trim();
+                    break;
+                }
+            }
+        }
+        catch
+        {
+            value = "unstamped";
+        }
 
+        _stampId = value;
+        return value;
+    }
+}
 
+/// <summary>
+/// Build identity for every runtime log line: "R282.700+abcdef123456".
+/// </summary>
+public static string RuntimeId
+{
+    get { return Id + "+" + StampId; }
+}
 
+اگر نام property موجود Id نیست، همان نام واقعی را در RuntimeId به‌کار ببر و در گزارش بنویس چه نامی بود.
 
+فایل ۳: نقاط لاگ در App
 
-# Independent audit — planar advanced trigger & acquisition/UDP path
+در OcsFFT_Solution/src/OcsFFT.App/ دنبال این رشته‌ها بگرد:
 
-Date: 2026-12-03
-Branch: `arena/b3c1ff39-projech-ocsfft` @ `59006180` (clean working tree; no code was modified)
-Evidence base: source only, plus `Report3.txt` (a live-session log, 653 lines) used strictly as behavioural evidence.
-Deliverable type: **findings only**. No fix was applied.
+build=
+BuildInfo.Id
+BuildInfo.Tag
+Run start
 
----
+هر جا که build= در یک خط لاگ ساخته می‌شود، مقدار را به BuildInfo.RuntimeId تغییر بده.
 
-## 0. Verification limits (read this before the findings)
+مثال تغییر:
 
-* **Nothing was compiled or executed.** This sandbox has no .NET SDK (`dotnet: command not found`)
-  and cannot reach NuGet, so `OcsFFT_Solution` (net48/WPF) cannot be built here, and no test was run.
-* Every finding below is therefore **static**: it is argued from a specific code path and the
-  invariants that path is documented to uphold. Where a claim depends on runtime values
-  (rates, gap frequency, ordering of appends) that dependency is stated explicitly.
-* Four executable assertions from `tests/OcsFFT.Core.Tests/PlanarRearmApiContract.cs`
-  were evaluated **by hand** against the implementation and all four hold
-  (`Add(6,3,2)==3`, `OutputBudget(3e6,3)==65536`, `RawReadLimit(...)==65536`,
-  `MustDrainBeforeDiscontinuity(1,false,600,600)==true`, and the three monitor `Observe`
-  expectations). They are not evidence of a defect, but they do mean the contract file is
-  consistent with the code as read.
+// قبل
+Log(string.Format("Run start (rolling): build={0} rate={1} ...", BuildInfo.Id, rateHz));
 
----
+// بعد
+Log(string.Format("Run start (rolling): build={0} rate={1} ...", BuildInfo.RuntimeId, rateHz));
 
-## 1. Coverage ledger
+حداقل این خطوط باید شناسهٔ جدید بگیرند:
 
-Scope as agreed: the planar advanced trigger and the acquisition/UDP path.
-Read: **4 841 lines line-by-line (≈15 %)**; the remaining ≈27 600 in-scope lines are declared
-uncovered in §1.3 and no conclusion is drawn about them.
+Run start
+channels ch1 ...
 
-In-scope source volume: **≈32 400 lines** (`OcsFFT.Core/Acquisition/*.cs` = 12 277;
-`OcsFFT.Transport/*.cs` = 20 154; planar glue inside `OscilloscopeWindow.xaml.cs`, 32 474 total).
+و دو خط جدیدی که در Task 3 و Task 5 اضافه می‌شوند.
 
-### 1.1 Read in full, line by line (2 813 lines)
+تست پذیرش Task 2
 
-| File | Lines |
-|---|---|
-| `Core/Acquisition/PlanarAdvancedTriggerRunner.cs` | 463 |
-| `Core/Acquisition/PlanarAdvancedTriggerScanner.cs` | 238 |
-| `Core/Acquisition/PlanarChannelStreamSource.cs` | 340 |
-| `Core/Acquisition/PlanarLiveSession.cs` | 573 |
-| `Core/Acquisition/GapLedger.cs` | 283 |
-| `Core/Acquisition/PlanarSynchronizedReader.cs` | 318 |
-| `Core/Acquisition/PlanarPersistenceBudget.cs` | 51 |
-| `Core/Acquisition/PlanarOutputRateEstimate.cs` | 49 |
-| `Core/Acquisition/PlanarIngressProgressMonitor.cs` | 44 |
-| `Core/Acquisition/PlanarConsumerProgressMonitor.cs` | 41 |
-| `Core/Signals/AdvancedTrigger.cs` (stream-trigger contract + AC wrappers) | 413 |
+• Debug و Release build موفق
+• اجرای برنامه و بررسی لاگ: خط Run start شامل build=R282.700+ به‌علاوهٔ یک شناسهٔ غیرخالی است
+• شناسه در دو build پشت سر هم یکسان می‌ماند اگر کد عوض نشده باشد (در حالت git) یا متفاوت است (در حالت fallback زمانی) — هر کدام بود، بنویس کدام
+• هیچ تست موجودی نشکسته
 
-### 1.2 Read in part (2 028 of 42 204 lines)
+اگر نخواند
 
-| File | Ranges read | Lines |
-|---|---|---|
-| `Core/Acquisition/PlanarAcquisitionStore.cs` (2 969) | 300–470, 495–660, 1097–1215, 2262–2565 | 760 |
-| `Core/Acquisition/PlanarAcquisitionContracts.cs` (302) | 1–160 | 160 |
-| `App/Views/OscilloscopeWindow.xaml.cs` (32 474) | 6060–6090, 8380–8930, 8993–9140, 23960–24115 | 886 |
-| `Transport/EnfDevice.cs` (6 459) | 860–930, 4180–4330 | 222 |
+اگر MSBuild روی AssemblyAttribute خطا داد، روش جایگزین: یک فایل BuildStamp.g.cs تولید کن با یک const string و همان را بخوان. خروجی نهایی باید یکسان باشد: BuildInfo.RuntimeId در runtime یک شناسهٔ یکتا بدهد.
 
-### 1.3 **Not** covered (no claim is made about these)
+Task 3 — ثبت provenance هر فریم نمایش
 
-`PlanarAcquisitionStore.cs` (2 209 lines: append/pyramid/page-write internals, `TryScanEdgeTriggerWindow`,
-`FoldDisplayBuckets`, `QueryExactRange`, pyramid audit), `PlanarDisplayFrameBuilder.cs` (1 101),
-`PlanarConditioningTracker.cs` (836), `PlanarWindowMeasurements.cs` (792),
-`PlanarFftTap.cs` / `PlanarStftTap.cs` / `SimdEnvelopePyramid.cs` (2 074),
-`PlanarRollingProcessor.cs`, `ScopeDataTrace.cs`, `SyntheticCounterDevice.cs`,
-`Transport/EnfDevice.cs` (6 237 unread lines, incl. the receive/dispatch loop, `ContinuityGapAxis`,
-ordering ledger), `EnfDevice.ReliableUdp.cs` (351), `EnfProtocol.cs` (3 017), all
-`EnfDeviceSelfTest.cs` / `EnfProtocolSelfTest.cs` (5 800), and the remaining ~31 600 lines
-of `OscilloscopeWindow.xaml.cs`.
+مشکل (B2)
 
-**Consequence:** this report can support "defect present" claims only for the covered regions.
-It cannot support "no defect elsewhere", and it says nothing about the RF/DSP/UI-render paths.
+تو می‌گویی موج روی محور X می‌لرزد و در Persistence چند سینوسی روی هم می‌افتد. ولی هیچ داده‌ای نداریم که بگوید هر فریم نمایش از کدام بازهٔ نمونهٔ سراسری ساخته شده. بدون این، هر اصلاحی برای محور X حدس است.
 
----
+توجه مهم: در لاگ‌های 401 و 403–406 هر چهار Run بدون trigger بوده‌اند (TriggerRun=0, TriggerConfig=0, TriggerFastPath=0). در نمایش free-run، حرکت موج روی محور X رفتار طبیعی است، نه باگ. این Task داده‌ای می‌دهد که این دو را از هم جدا کنیم.
 
-## 2. Findings
+راه حل
 
-### PG-1 — `PlanarChannelStreamSource` can latch permanently "unverified", and its reset/epoch contract is inert (High)
+برای هر فریم نمایش، بازهٔ واقعی‌اش را ثبت کن و هر ثانیه یک خط خلاصه بنویس. هیچ پیکسلی نباید تغییر کند.
 
-**Where**
-* `Core/Acquisition/PlanarChannelStreamSource.cs:36` — `_acknowledgedRateTransitions` is initialised to `0`,
-  never seeded from the store at construction (`:43-65`).
-* `:324-332` — `Reset()` is the **only** writer of `_acknowledgedRateTransitions` (`:330`) and the
-  **only** incrementer of `_wireEpoch` (`:329`).
-* `:184-208` — `WireIndexVerified` / `WireIndexApproximatelyVerified` both require
-  `Store.RateTransitionsAccepted == _acknowledgedRateTransitions`;
-  `IndexIntegrityAnomaly` (`:151-163`) requires the opposite for its rate term.
-* `Core/Acquisition/PlanarAdvancedTriggerRunner.cs:451-460` and `:86-89`, `:193` — every capture,
-  every step, every re-arm requires `WireIndexApproximatelyVerified` and an unchanged `WireEpoch`.
+فایل ۱: OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarDisplayFrameBuilder.cs
 
-**Mechanism**
-A solution-wide search finds **no production caller of `PlanarChannelStreamSource.Reset()`**
-(`ISampleSource.Reset()` call sites resolve to decimators, averagers, envelopes, `FilteredSource`,
-`TriggeredAcquisition`'s own wrapper — never to a planar source). Therefore:
+اگر این فایل نیست یا نامش فرق دارد، با جست‌وجوی این‌ها پیدایش کن:
 
-1. `_acknowledgedRateTransitions` stays `0` for the life of the source object. The store increments
-   `RateTransitionsAccepted` on a first-seed rate mismatch (`PlanarAcquisitionStore.cs:548`) and on any
-   later frame whose rate differs from the current epoch (`:568-577`). After the first such increment,
-   `WireIndexApproximatelyVerified` is `false` **for the remaining lifetime of those sources**, and
-   `PlanarAdvancedTriggerRunner.Capture` throws
-   `"Planar trigger source index, rate, reset epoch, clock or ingress is no longer valid."`
-   every iteration — a live planar triggered run cannot recover without a new session.
-2. `_wireEpoch` never advances, so the epoch equality checks in the runner (`:87-89`, `:193-195`) and in
-   `PlanarSynchronizedReader` (`:71-73`, `:93`) can never fail. The protection they are documented to
-   provide — "channels from different epochs cannot share an absolute sample origin" — is decorative,
-   even though `Reset()` (`:328`) is precisely the operation that jumps a cursor to `PublishedG`.
-3. `ObservedRateChanges` (`:142-149`) is therefore a lifetime-since-construction count, and the app's
-   Reference-A direct path is gated the same way: `OscilloscopeWindow.xaml.cs:5230` and `:5292` require
-   `RateTransitionsAccepted == 0` outright. So the app agrees with (1) — one accepted transition
-   disqualifies the direct planar paths — but neither side offers a way back to a verified state.
+DisplayBuilt
+DisplayApplied
+WindowStartG
+PlanarDisplayFrame
 
-**Consequence** — a rate change that the store *accepts* (not rejects) is a one-way door: the session
-survives, ingestion continues, the display keeps working, but the planar trigger path refuses forever and
-the honest failure surfaces only as a repeated one-line hint per iteration.
+در ابتدای فایل، بیرون از کلاس اصلی، این struct را اضافه کن:
 
-**How to confirm (needs a runnable build)**
-Unit-level: construct a store + session, append one frame at fs, append a second frame at 2·fs so that
-`RateTransitionsAccepted == 1`, create sources, and assert `WireIndexApproximatelyVerified` is `true`.
-It will be `false`. Then call `Reset()` and watch it become `true` — demonstrating that the predicate is
-gated on a method no caller invokes.
+/// <summary>
+/// Diagnostic-only record of which global sample range produced a display
+/// frame. Nothing in the render path may read this struct to make a
+/// decision; adding or removing a field must not change a single pixel.
+/// </summary>
+public struct DisplayFrameProvenance
+{
+    public long FrameId;
+    public long Generation;
+    public long SnapshotFirstValidG;
+    public long SnapshotPublishedG;
+    public long WindowStartG;
+    public long WindowEndG;
+    public int WindowSamples;
+    public double SampleRateHz;
+    public int PlaneCount;
+    public byte Route;
+    public bool PersistenceActive;
+}
 
-**Fix direction (not applied)** — acknowledge at construction
-(`_acknowledgedRateTransitions = session.Store.RateTransitionsAccepted`), acknowledge per accepted seam
-in `ApplySynchronizedRead`/`GenerateIntoRateSegment` when the returned epoch's rate matches, or make the
-UI's rate-change path call `Reset()` explicitly. Separately, decide whether `WireEpoch` should be bumped
-by `SyncCursorTo` jumps (`:210-216`) or removed from the contract.
+معنی Route:
 
----
+0   = DirectPlanarRaw
+1   = ProcessedPlanar
+2   = MirrorFallback
+3   = Legacy
+255 = Unknown
 
-### PG-2 — Wire holes crossed during the *trigger search* are skipped without any counter (Medium-High)
+داخل کلاس builder، یک شمارنده اضافه کن:
 
-**Where**
-* `Core/Acquisition/PlanarAcquisitionStore.cs:2512-2523` — a read whose cursor lands on a hole advances
-  the cursor past it, reports `gapSamplesSkipped`/`gapEventsSkipped`, and returns the post-gap segment
-  with `wireStart` = post-gap position.
-* `Core/Acquisition/PlanarAdvancedTriggerScanner.cs:179-186` — on `gaps > 0` the scanner restores
-  `_cursor = wireStart` (post-gap) and throws; the skipped count is copied only into
-  `DiagnosticLastSkipped` (`:171`).
-* `Core/Acquisition/PlanarAdvancedTriggerRunner.cs:189-196` — the `finally` commits **every** source
-  cursor to `scanner.CursorG` (the post-gap position), i.e. the hole is irrevocably behind the frontier.
-* `App/Views/OscilloscopeWindow.xaml.cs:8666-8687` — the capture-time `WireCaptureDiscontinuityException`
-  is caught, logged as `"Triggered candidate rejected: …"`, and `continue`d. **No counter is touched.**
-  (Contrast `:8853-8886`, where the re-arm-time hole *is* counted via
-  `_planarTriggerGapRecoveryPositions` / `_planarTriggerGapRecoveries`.)
-
-**Mechanism** — a gap encountered while searching produces two distinct outcomes that are accounted
-differently: the *re-arm* variant is counted, the *search* variant is only logged and is additionally
-discarded because the runner then commits the post-gap frontier. The per-generation diagnostic line
-(`FormatPlanarTriggerDiagnostics`) is emitted once per generation, so later search holes are not even
-visible there.
-
-**Consequence** — the Stop summary ("`Planar trigger gap recovery at Stop … N recovery interval(s); M grid
-positions skipped`") is a lower bound that silently excludes search-phase holes, and the accompanying
-claim "Events may be missed" cannot be quantified for them. In `Report3.txt` the summary reports
-32 intervals / 5 498 896 positions while 118 `wire gap burst` warnings occurred in the same 103 s;
-there is no way from the counters to say how many of those bursts hit the search path
-(notably, `"Triggered candidate rejected"` appears **0** times in that log, so the search path was not
-exercised there — the risk is latent, not observed).
-
-**How to confirm** — append frames with a deliberate hole, arm a trigger whose condition only becomes
-true after the hole, and observe that the runner returns a capture (or not) while no trigger counter
-changes although `TryCopySynchronizedContiguousSegment` reported `gapSamplesSkipped > 0`.
-
-**Fix direction** — carry the skipped count out of the scanner on the exception (or into diagnostics that
-the UI aggregates) and add it to the same counters the re-arm path uses.
-
----
-
-### PG-3 — The AUTO fit probe ignores the synchronized reader's gap contract (Medium)
-
-**Where**
-* `Core/Acquisition/PlanarSynchronizedReader.cs:5-6` and `:38` — the type's documented contract:
-  "A gap or overflow before the block is reported separately" and
-  "**Gap/overflow metadata must be handled before using the returned samples.**"
-* `App/Views/OscilloscopeWindow.xaml.cs:6072-6089` — `TryReadPlanarFitProbe` checks `block.Overflowed`
-  and `block.Estimated`, but **never** `block.SkippedSamples`, `block.SkippedGapEvents` or
-  `block.GapAfter`; it then hands `block.Planes[...]` to the trigger-parameter fit (`:8636`, `:8651`).
-* The sibling paths do check them: `:6144` (`PlanarSynchronizedBlock` consumer) and the trigger runner
-  (`PlanarAdvancedTriggerScanner.cs:179`) both treat `SkippedSamples > 0` as a discontinuity.
-
-**Mechanism** — `Read`/`ReadContiguous` can legitimately return a short block that *starts after* a hole
-(`SkippedSamples > 0`, `StartG` beyond the hole) or *ends at* a hole (`GapAfter == true`). The fit probe
-accepts such a block as contiguous history.
-
-**Consequence** — trigger auto-fit statistics may be computed from a record whose first sample is
-discontinuous with everything before it, on exactly the bench where holes occur roughly once per second
-(`Report3.txt`: 118 bursts / 103 s). The magnitude is not a data-integrity failure of the capture
-(the samples themselves are real), but the fitted thresholds then describe a different record than the
-one the user believes is being fitted, and `FitTriggerParametersForFamilyCore` may lock in
-`_userEditedTrigFamily[fitType]` (`:8654`) on that basis.
-
-**How to confirm** — inject a gap immediately before the probe window and assert the probe returns
-`false` (it currently returns `true`).
-
-**Fix direction** — apply the same three-way test used at `:6144` before returning the block.
-
----
-
-### PG-4 — A rate seam is detected with exact double equality, against a 1e-9 policy everywhere else (Low-Medium)
-
-**Where** `Core/Acquisition/PlanarAcquisitionStore.cs:541` — `if (segment.SecondsPerSample != dx)`
-where `dx = 1.0 / group.SampleRateHz` (`:517`).
-
-**Mechanism** — every consumer validates rates with a relative tolerance
-(`PlanarAdvancedTriggerRunner.cs:459`, `PlanarAdvancedTriggerScanner.cs:148`,
-`PlanarAdvancedTriggerRunner.cs:282,331`, `PlanarSynchronizedReader.cs:97,264`), but the *producer* of
-"is this a new epoch?" uses bit-exact comparison. A device that reports the same nominal rate through a
-different computation (or a timestamp-derived estimate) produces a 1-ulp difference, which the store
-turns into a genuine epoch break: `TimeAxis.Break`, `RateTransitionsAccepted++`, a gap-free range split in
-two, `PlanarCaptureWindowStatus.RateBoundary` from the capture-window copies (`:2353`, `:2293`), and — via
-PG-1 — a permanently unverified source set.
-
-**Consequence** — a numerically insignificant rate jitter is amplified into a visible discontinuity plus a
-fatal trigger state. Since `Report3.txt` shows an exactly stable `rateHz=3000000`, this is **not observed
-in that run**; it is a fragility, not a demonstrated failure.
-
-**Fix direction** — compare with the same relative tolerance the consumers use (and re-derive `dx` from the
-stored epoch value, not from the incoming rate).
-
----
-
-## 3. Checked and found sound (so these are *not* reported as bugs)
-
-Recorded because the opposite is easy to assume from the failure symptoms:
-
-1. **Gap-ledger saturation** — `PlanarAcquisitionStore.cs:590-607` retires the readable prefix
-   (`_firstValidG = oldestGapEnd`, then `PruneBefore`) *before* recording a 16 385th interval, so
-   `GapLedger.RecordGap`'s `RemoveAt(0)` (`GapLedger.cs:220-223`) can never drop a hole whose samples are
-   still addressable. The "silently stale page bytes presented as valid" failure mode I looked for first
-   does not exist.
-2. **Chunked capture copy** — `TryCopyPlanarCaptureWindowChunked` (`:2319-2387`) rechecks fault, generation
-   and retention under the lock for *every* chunk and once after the last, and validates the gap interval
-   against the frozen boundary before copying; the frozen boundary cannot gain a gap inside the range
-   because appends only extend `PublishedG`.
-3. **Continuity accounting in the synchronized read** — the gap-skip order
-   (`FirstEndingAfter` → skip while `StartG <= cursor` → `segEnd = min(published, nextGapStart, nextRateBreak)`)
-   never returns a segment that crosses a hole, and `holeCapped` is set only when the *next* grid position
-   is a hole (`:2546-2547`), which is what the persistence reader relies on to rewind its cursor
-   (`OscilloscopeWindow.xaml.cs:24086-24088`).
-4. **Budgets** — `PlanarPersistenceBudget` and `PlanarOutputRateEstimate` match their contract-test
-   assertions exactly, including the carry/remainder arithmetic.
-5. **`-1` cursor semantics** — `PlanarAdvancedTriggerRunner.cs:96-99` deliberately preserves `-1` so the
-   store reports a missed prefix; the store resolves `-1` to `retainedFirst` and only raises `overflowed`
-   when data was actually evicted (`:2496-2510`).
-6. **Snapshot tokens** — `PlanarStoreSnapshot.HasSameStoreGeneration` is used consistently by all three
-   re-arm entry points, and each of them re-validates calibration/rate counters *after* the range check.
-
----
-
-## 4. What `Report3.txt` establishes (and what it does not)
-
-* The 599 289 missing samples are **wire-side**: the UDP lifetime line reports `qdrop=0 dg / 0 B`,
-  `oversize=0`, `rxerr=0`, `qdepth=0`, so the application's receive queue dropped nothing; the datagrams
-  never arrived (or were rejected before the queue). 2 443 `dseq` gaps over 103 s, 0 ambiguous sequences,
-  0 garbage, 0 overflow events.
-* The four UI-freeze episodes (206–313 ms) overlap the ARB/DAC command traffic at 12:19:19–12:19:53, not
-  the 12:20+ streaming phase, so **the log does not show the UI freezing because of the acquisitions
-  audited here** — that correlation is still open and lives in the unread UI/render region.
-* 86 `FastMetrics unavailable … DiscontinuousWindow` lines are *by design* honest refusals
-  (`PlanarFastMetricsFeed.cs:181-199` logs only on reason change); they are a symptom of the wire holes,
-  not an independent defect.
-* The planar trigger in that run used the AC-monitored path with `startCursor=-1`: the very first capture
-  after arming searched the retained backlog and fired at grid 159 while the tail was at 148 855
-  (`diag … examined=160 … lastPublished=149110`). That is ~50 ms of stale history presented as a live
-  triggered window. The code intends this (no data skipped to align), but nothing in the UI marks the
-  window as historical. **Recorded as an observation, not a finding**, because the intent is explicit in
-  `PlanarAdvancedTriggerRunner.cs:96-99`.
-
----
-
-## 5. Suggested next step
-
-The three findings that can be settled cheaply *with* a build are PG-1 (two-frame rate test, ~15 lines of
-test), PG-3 (gap-injection test on the probe) and PG-2 (counter assertion). All three are expressible in
-`tests/OcsFFT.Core.Tests` against `PlanarAcquisitionStore`/`PlanarLiveSession`/`PlanarSynchronizedReader`
-without a device. PG-1 is the one I would fix first: it converts a recoverable rate transition into a
-terminal state for the trigger path.
+private static long _frameIdCounter;
+
+/// <summary>Reset at every acquisition START.</summary>
+public static void ResetFrameCounter()
+{
+    System.Threading.Interlocked.Exchange(ref _frameIdCounter, 0L);
+}
+
+public static long NextFrameId()
+{
+    return System.Threading.Interlocked.Increment(ref _frameIdCounter);
+}
+
+در متدی که فریم نمایش را می‌سازد، بعد از اینکه windowStartG و windowEndG نهایی شدند و قبل از return، این بلوک را اضافه کن:
+
+DisplayFrameProvenance prov;
+prov.FrameId = NextFrameId();
+prov.Generation = snapshot.Generation;
+prov.SnapshotFirstValidG = snapshot.FirstValidG;
+prov.SnapshotPublishedG = snapshot.PublishedG;
+prov.WindowStartG = windowStartG;
+prov.WindowEndG = windowEndG;
+prov.WindowSamples = windowSamples;
+prov.SampleRateHz = resolvedRateHz;
+prov.PlaneCount = planeCount;
+prov.Route = routeCode;
+prov.PersistenceActive = persistenceActive;
+
+LastProvenance = prov;
+
+و یک property برای خواندن:
+
+/// <summary>Most recent frame provenance. Diagnostics only.</summary>
+public static DisplayFrameProvenance LastProvenance;
+
+اگر یکی از فیلدها در دسترس نیست:
+
+فیلد	مقدار جایگزین	باید در گزارش بیاید؟
+Generation	-1	بله
+Route	255	بله
+PlaneCount	-1	بله
+WindowStartG	قابل جایگزینی نیست	اگر نبود، Task را PARTIAL بزن
+WindowEndG	قابل جایگزینی نیست	اگر نبود، Task را PARTIAL بزن
+SampleRateHz	قابل جایگزینی نیست	اگر نبود، Task را PARTIAL بزن
+
+عدد جعلی نگذار. 0 به‌جای مقدار ناموجود یعنی داده را خراب کرده‌ای.
+
+فایل ۲: OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs
+
+در کلاس (یا در partial مربوط به logging)، این فیلدها را اضافه کن:
+
+private long _provPrevStartG = long.MinValue;
+private long _provSecFrames;
+private long _provRouteChanges;
+private long _provGenChanges;
+private long _provStartGDeltaMin = long.MaxValue;
+private long _provStartGDeltaMax = long.MinValue;
+private long _provStartGDeltaSum;
+private byte _provPrevRoute = 255;
+private long _provPrevGeneration = long.MinValue;
+
+یک متد برای جمع‌آوری آمار:
+
+/// <summary>
+/// Accumulates one display frame into the one-second provenance window.
+/// Pure bookkeeping: must not touch any rendering state.
+/// </summary>
+private void AccumulateFrameProvenance(DisplayFrameProvenance p)
+{
+    _provSecFrames++;
+
+    if (_provPrevStartG != long.MinValue)
+    {
+        long delta = p.WindowStartG - _provPrevStartG;
+        if (delta < _provStartGDeltaMin) _provStartGDeltaMin = delta;
+        if (delta > _provStartGDeltaMax) _provStartGDeltaMax = delta;
+        _provStartGDeltaSum += delta;
+    }
+    _provPrevStartG = p.WindowStartG;
+
+    if (_provPrevRoute != 255 && p.Route != _provPrevRoute) _provRouteChanges++;
+    _provPrevRoute = p.Route;
+
+    if (_provPrevGeneration != long.MinValue && p.Generation != _provPrevGeneration) _provGenChanges++;
+    _provPrevGeneration = p.Generation;
+}
+
+این متد را دقیقاً جایی صدا بزن که فریم ساخته‌شده پذیرفته و اعمال می‌شود (همان‌جا که شمارندهٔ DisplayApplied افزایش می‌یابد).
+
+حالا متد چاپ، که باید روی همان تایمر ۱ ثانیه‌ای census اجرا شود:
+
+/// <summary>
+/// Emits one DISPLAY_PROV line per second. Never emits per frame:
+/// at 60 fps that would add 60 lines/s and distort the log.
+/// </summary>
+private void EmitDisplayProvenanceLine()
+{
+    DisplayFrameProvenance p = PlanarDisplayFrameBuilder.LastProvenance;
+
+    long frames = _provSecFrames;
+    string deltaMin = frames > 1 ? _provStartGDeltaMin.ToString() : "n/a";
+    string deltaMax = frames > 1 ? _provStartGDeltaMax.ToString() : "n/a";
+    string deltaMean = frames > 1
+        ? (_provStartGDeltaSum / (frames - 1)).ToString()
+        : "n/a";
+
+    string modPeriod = "n/a";
+    double freq = GetLastValidFrequencyHz();   // see note below
+    if (freq > 0.0 && p.SampleRateHz > 0.0)
+    {
+        long periodSamples = (long)System.Math.Round(p.SampleRateHz / freq);
+        if (periodSamples > 0)
+        {
+            long m = p.WindowStartG % periodSamples;
+            if (m < 0) m += periodSamples;
+            modPeriod = m.ToString() + "/" + periodSamples.ToString();
+        }
+    }
+
+    Log(string.Format(
+        "DISPLAY_PROV v=1 build={0} frame={1} gen={2} firstValidG={3} publishedG={4} "
+      + "winStartG={5} winEndG={6} winSamples={7} fs={8} route={9} persist={10} "
+      + "secFrames={11} routeChanges={12} genChanges={13} "
+      + "startGDeltaMin={14} startGDeltaMax={15} startGDeltaMean={16} startGModPeriod={17}",
+        BuildInfo.RuntimeId,
+        p.FrameId, p.Generation, p.SnapshotFirstValidG, p.SnapshotPublishedG,
+        p.WindowStartG, p.WindowEndG, p.WindowSamples,
+        p.SampleRateHz.ToString("F0"),
+        p.Route, p.PersistenceActive ? 1 : 0,
+        frames, _provRouteChanges, _provGenChanges,
+        deltaMin, deltaMax, deltaMean, modPeriod));
+
+    _provSecFrames = 0;
+    _provRouteChanges = 0;
+    _provGenChanges = 0;
+    _provStartGDeltaMin = long.MaxValue;
+    _provStartGDeltaMax = long.MinValue;
+    _provStartGDeltaSum = 0;
+}
+
+دربارهٔ GetLastValidFrequencyHz(): فرکانس اندازه‌گیری‌شدهٔ کانال ۱ را از همان cache متریک‌هایی بگیر که UI استفاده می‌کند. اگر معتبر نیست، 0 برگردان تا modPeriod مقدار n/a بگیرد.
+
+در شروع هر Run، این‌ها را ریست کن:
+
+PlanarDisplayFrameBuilder.ResetFrameCounter();
+_provPrevStartG = long.MinValue;
+_provPrevRoute = 255;
+_provPrevGeneration = long.MinValue;
+_provSecFrames = 0;
+_provRouteChanges = 0;
+_provGenChanges = 0;
+_provStartGDeltaMin = long.MaxValue;
+_provStartGDeltaMax = long.MinValue;
+_provStartGDeltaSum = 0;
+
+چرا startGModPeriod مهم‌ترین عدد این Task است
+
+برای سیگنال ۱۰۰ kHz با نرخ ۳ MS/s، هر دوره دقیقاً ۳۰ نمونه است:
+
+3,000,000 / 100,000 = 30
+
+اگر startGModPeriod در هر فریم یک مقدار تصادفی بین ۰ تا ۲۹ باشد، یعنی نمایش free-run است و موج طبیعتاً حرکت می‌کند. اگر بین دو یا سه مقدار ثابت بپرد (مثلاً ۰، ۱۰، ۲۰)، دقیقاً همان «سه سینوسی» است که می‌بینی و منشأش free-run است، نه از دست رفتن داده در سخت‌افزار.
+
+تست پذیرش Task 3
+
+• Run ۳۰ ثانیه‌ای بگیر → تقریباً ۳۰ خط DISPLAY_PROV (با خطای ±۲)
+• winStartG در خطوط متوالی تغییر می‌کند و روی یک عدد ثابت گیر نکرده
+• fs برابر ۳۰۰۰۰۰۰ است، نه ۰
+• با Persistence روشن persist=1 و با خاموش persist=0
+• تست بی‌اثر بودن: همین Run را یک بار با این تغییر و یک بار بدون آن بگیر و این چهار عدد census را مقایسه کن: fps, DisplayBuilt, DisplayApplied, alloc KB/s. اگر fps بیش از ۵٪ افت کرد، لاگ‌نویسی را سبک‌تر کن
+
+Task 4 — فیرمور: شمارندهٔ علت توقف
+
+مشکل (B3، سمت سخت‌افزار)
+
+در firmware/enf/enf_ctl.c، تابع stop_session چند مسیر خروج دارد و فقط یکی‌شان EOS می‌فرستد:
+
+مسیر	رفتار فعلی	چیزی که هاست می‌بیند
+توقف عادی	EOS با FINALS64 و diagnostics	قابل تشخیص
+freeze fault	engine_freeze_fault=1، streaming=0، eos_pending=0، پاسخ BUSY	توقف بی‌دلیل
+tail drain refusal	پاسخ BUSY با بدنهٔ 'D','R','N'	توقف بی‌دلیل
+
+مسیر دوم بدترین است: برد متوقف می‌شود، هیچ EOS نمی‌فرستد، و هاست نمی‌داند آخرین نمونهٔ معتبر کجاست.
+
+راه حل
+
+یک شمارندهٔ هشت‌بیتی در فیرمور که آخرین علت توقف را نگه دارد، و آن را به بستهٔ diagnostics اضافه کن. هیچ مسیر دادهٔ ADC، DMA، تایمر یا کش لمس نمی‌شود.
+
+هشدار سازگاری
+
+بستهٔ HARDWARE_DIAGNOSTICS فعلاً نسخهٔ ۱ و ۵۰ بایت است. اگر بایت اضافه کنی و هاست را هم‌زمان عوض نکنی، parser هاست می‌شکند.
+
+قانون اجباری: نسخه را به ۲ ببر، بایت‌ها را به انتها اضافه کن، و parser هاست را طوری بنویس که هم نسخهٔ ۱ و هم ۲ را بخواند. هیچ فیلد موجودی را جابه‌جا یا حذف نکن.
+
+فایل ۱: firmware/enf/enf_internal.h
+
+کنار بقیهٔ enumهای داخلی، این را اضافه کن:
+
+/* Reason the most recent streaming session ended.
+ * Diagnostic only: no control path reads this value. */
+typedef enum {
+    ENF_STOP_REASON_NONE          = 0,  /* never started, or still running */
+    ENF_STOP_REASON_HOST_REQUEST  = 1,  /* normal STOP, EOS sent          */
+    ENF_STOP_REASON_CAPACITY      = 2,  /* retention capacity reached     */
+    ENF_STOP_REASON_FREEZE_FAULT  = 3,  /* freeze failed, NO EOS was sent */
+    ENF_STOP_REASON_TX_REFUSED    = 4,  /* tail drain refused (DRN)       */
+    ENF_STOP_REASON_LINK_LOST     = 5   /* transport went away            */
+} enf_stop_reason_t;
+
+در همان هدر، کنار بقیهٔ متغیرهای وضعیت ماژول، اعلان کن:
+
+extern volatile uint8_t  g_enf_last_stop_reason;
+extern volatile uint32_t g_enf_stop_reason_counts[6];
+
+فایل ۲: firmware/enf/enf_ctl.c
+
+نزدیک بقیهٔ متغیرهای سراسری ماژول، تعریف کن:
+
+volatile uint8_t  g_enf_last_stop_reason = ENF_STOP_REASON_NONE;
+volatile uint32_t g_enf_stop_reason_counts[6] = {0};
+
+/* Records why the session ended. Call exactly once per stop path.
+ * Must never block, never printf, never touch the ADC or DMA. */
+static void enf_note_stop_reason(uint8_t reason)
+{
+    if (reason < 6u) {
+        g_enf_stop_reason_counts[reason]++;
+    }
+    g_enf_last_stop_reason = reason;
+}
+
+حالا داخل stop_session، در هر مسیر خروج، دقیقاً یک فراخوانی اضافه کن.
+
+مسیر freeze fault — جایی که engine_freeze_fault ست می‌شود و eos_pending صفر می‌شود:
+
+/* قبل */
+engine_freeze_fault = 1;
+streaming = 0;
+eos_pending = 0;
+return ENF_CTL_STATUS_BUSY;
+
+/* بعد */
+engine_freeze_fault = 1;
+streaming = 0;
+eos_pending = 0;
+enf_note_stop_reason(ENF_STOP_REASON_FREEZE_FAULT);
+return ENF_CTL_STATUS_BUSY;
+
+مسیر tail drain refusal — جایی که بدنهٔ 'D','R','N' ساخته می‌شود:
+
+/* قبل */
+resp[0] = 'D'; resp[1] = 'R'; resp[2] = 'N';
+return ENF_CTL_STATUS_BUSY;
+
+/* بعد */
+resp[0] = 'D'; resp[1] = 'R'; resp[2] = 'N';
+enf_note_stop_reason(ENF_STOP_REASON_TX_REFUSED);
+return ENF_CTL_STATUS_BUSY;
+
+مسیر توقف عادی — جایی که EOS صف می‌شود و OK برمی‌گردد:
+
+/* قبل */
+eos_pending = 1;
+streaming = 0;
+return ENF_CTL_STATUS_OK;
+
+/* بعد */
+eos_pending = 1;
+streaming = 0;
+enf_note_stop_reason(ENF_STOP_REASON_HOST_REQUEST);
+return ENF_CTL_STATUS_OK;
+
+نام‌های دقیق متغیرها ممکن است فرق کند. قاعده این است: هر return از stop_session باید دقیقاً قبل از خودش یک enf_note_stop_reason(...) داشته باشد. اگر مسیری پیدا کردی که در این سند نیست، آن را هم علامت بزن و در گزارش بنویس چه بود.
+
+فایل ۳: firmware/enf/enf_device.c
+
+در جایی که capacity stop تشخیص داده می‌شود (همان‌جا که adc_capacity_stopped ست می‌شود و رویداد ENF_EV_CAPACITY_STOP تولید می‌شود):
+
+/* قبل */
+adc_capacity_stopped = 1;
+enf_emit_event(ENF_EV_CAPACITY_STOP, ...);
+
+/* بعد */
+adc_capacity_stopped = 1;
+enf_note_stop_reason_public(ENF_STOP_REASON_CAPACITY);
+enf_emit_event(ENF_EV_CAPACITY_STOP, ...);
+
+چون enf_note_stop_reason در enf_ctl.c با static تعریف شده، یک wrapper غیر-static در enf_ctl.c اضافه کن و در enf_internal.h اعلانش کن:
+
+/* in enf_ctl.c */
+void enf_note_stop_reason_public(uint8_t reason)
+{
+    enf_note_stop_reason(reason);
+}
+
+/* in enf_internal.h */
+void enf_note_stop_reason_public(uint8_t reason);
+
+فایل ۴: firmware/enf/enf_stream.c — افزودن به diagnostics
+
+جایی که بستهٔ HARDWARE_DIAGNOSTICS ساخته می‌شود:
+
+/* قبل */
+buf[0] = 1;                       /* version */
+/* ... 49 more bytes ... */
+len = 50;
+
+/* بعد */
+buf[0] = 2;                       /* version 2: adds stop-reason tail */
+/* ... the same 49 bytes, untouched, in the same order ... */
+
+/* v2 tail, appended after the v1 payload */
+buf[50] = (uint8_t)g_enf_last_stop_reason;
+buf[51] = (uint8_t)(g_enf_stop_reason_counts[ENF_STOP_REASON_FREEZE_FAULT] & 0xFFu);
+buf[52] = (uint8_t)(g_enf_stop_reason_counts[ENF_STOP_REASON_TX_REFUSED]  & 0xFFu);
+buf[53] = (uint8_t)(g_enf_stop_reason_counts[ENF_STOP_REASON_CAPACITY]    & 0xFFu);
+len = 54;
+
+پیش از این تغییر، این دو را بررسی کن:
+
+1. بافر مقصد جا دارد؟ اگر آرایه uint8_t buf[50] ثابت است، اندازه‌اش را به 64 ببر، نه دقیقاً 54. حاشیه بگذار.
+2. جایی طول را ثابت 50 فرض کرده؟ دنبال عدد 50 در همان فایل و در enf_device.c بگرد. هر جا به‌عنوان طول diagnostics استفاده شده، از len استفاده کن نه عدد ثابت.
+
+اگر بافر ثابت است و نمی‌توانی بزرگش کنی بدون ریسک، این فایل را دست نزن و فقط متغیرها را اضافه کن (فایل‌های ۱ تا ۳). در آن صورت مقدار از طریق دیباگر قابل خواندن است و Task 5 به fallback زمان‌سنجی تکیه می‌کند.
+
+تست پذیرش Task 4
+
+• فیرمور کامپایل می‌شود، بدون warning جدید
+• با توقف عادی، g_enf_last_stop_reason == 1
+• اگر diagnostics نسخهٔ ۲ شد، هاست قدیمی هم هنوز بدون کرش وصل می‌شود (طول بزرگ‌تر را نادیده بگیرد)
+• هیچ تغییری در نرخ نمونه‌برداری، در produced/sent، یا در poll_gap_max_us دیده نمی‌شود
+• printf جدیدی اضافه نشده (در حین streaming ممنوع است)
+
+اگر نخواند
+
+اگر فلش کردن ممکن نیست یا ریسکش را نمی‌پذیری، این Task را SKIPPED بزن. Task 5 بدون آن هم کار می‌کند، با دقت کمتر.
+
+Task 5 — هاست: تفکیک علت توقف
+
+مشکل (B3، سمت نرم‌افزار)
+
+هاست الان نمی‌تواند بگوید Run چرا تمام شد. کاربر فقط می‌بیند که گرفتن داده ایستاد.
+
+فایل ۱: OcsFFT_Solution/src/OcsFFT.Transport/ — enum جدید
+
+یک فایل جدید بساز یا در فایل موجود اضافه کن:
+
+/// <summary>
+/// Why an acquisition run ended. Used for the UI message and the RUN_END
+/// log line. Unknown means the host could not classify it; that is a
+/// diagnostic gap, not a safe default.
+/// </summary>
+public enum AcquisitionStopReason
+{
+    Unknown = 0,
+    UserRequested = 1,
+    DeviceCapacityStop = 2,
+    DeviceFreezeFault = 3,
+    DeviceTxRefused = 4,
+    HostWatchdog = 5,
+    TransportLost = 6,
+    DeviceHardwareFault = 7
+}
+
+فایل ۲: OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs
+
+ثابت زمان انتظار را به‌صورت صریح تعریف کن، نه عدد پخش‌شده:
+
+/// <summary>
+/// How long to wait for EOS after STOP before declaring a freeze fault.
+/// The device finishes a normal freeze in well under this budget; a
+/// longer silence means the freeze path failed and no EOS is coming.
+/// </summary>
+private const int StopEosTimeoutMs = 2000;
+
+تشخیص DRN در مسیر پاسخ CTL:
+
+/// <summary>
+/// True when the device answered BUSY with the three-byte "DRN" body,
+/// meaning it still holds a buffered tail and refused to discard it.
+/// </summary>
+private static bool IsTailDrainRefusal(byte status, byte[] body, int bodyLength)
+{
+    return status == EnfProtocol.StatusBusy
+        && body != null
+        && bodyLength >= 3
+        && body[0] == (byte)'D'
+        && body[1] == (byte)'R'
+        && body[2] == (byte)'N';
+}
+
+منطق تصمیم بعد از ارسال STOP:
+
+/// <summary>
+/// Classifies how the session ended. Order matters: a hardware fault
+/// outranks a capacity stop, because the capacity flag can be set on a
+/// run that also lost samples in hardware.
+/// </summary>
+private AcquisitionStopReason ClassifyStop(
+    bool userInitiated,
+    byte stopStatus,
+    byte[] stopBody,
+    int stopBodyLength,
+    bool eosReceived,
+    bool capacityEventSeen,
+    uint[] adcOvr,
+    uint[] adcDmaError,
+    bool transportAlive,
+    byte firmwareStopReason)   // 0 when Task 4 was skipped
+{
+    if (!transportAlive)
+    {
+        return AcquisitionStopReason.TransportLost;
+    }
+
+    if (HasNonZero(adcOvr) || HasNonZero(adcDmaError))
+    {
+        return AcquisitionStopReason.DeviceHardwareFault;
+    }
+
+    // Firmware told us directly (Task 4 present).
+    switch (firmwareStopReason)
+    {
+        case 2: return AcquisitionStopReason.DeviceCapacityStop;
+        case 3: return AcquisitionStopReason.DeviceFreezeFault;
+        case 4: return AcquisitionStopReason.DeviceTxRefused;
+    }
+
+    if (IsTailDrainRefusal(stopStatus, stopBody, stopBodyLength))
+    {
+        return AcquisitionStopReason.DeviceTxRefused;
+    }
+
+    if (capacityEventSeen)
+    {
+        return AcquisitionStopReason.DeviceCapacityStop;
+    }
+
+    if (stopStatus == EnfProtocol.StatusBusy && !eosReceived)
+    {
+        return AcquisitionStopReason.DeviceFreezeFault;
+    }
+
+    if (userInitiated && eosReceived)
+    {
+        return AcquisitionStopReason.UserRequested;
+    }
+
+    return AcquisitionStopReason.Unknown;
+}
+
+private static bool HasNonZero(uint[] values)
+{
+    if (values == null) return false;
+    for (int i = 0; i < values.Length; i++)
+    {
+        if (values[i] != 0u) return true;
+    }
+    return false;
+}
+
+parser سازگار با هر دو نسخهٔ diagnostics:
+
+/// <summary>
+/// Reads the firmware stop reason from HARDWARE_DIAGNOSTICS.
+/// Version 1 has no such field and yields 0; version 2 appends it at
+/// byte 50. Never assume a fixed length: the device may grow the block.
+/// </summary>
+private static byte ReadFirmwareStopReason(byte[] diag, int length)
+{
+    if (diag == null || length < 1) return 0;
+    byte version = diag[0];
+    if (version < 2) return 0;
+    if (length < 51) return 0;
+    return diag[50];
+}
+
+فایل ۳: OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs
+
+خط پایان Run:
+
+/// <summary>
+/// One line per run, always emitted, even on a fault path. Fields the
+/// host could not read are printed as "unknown", never as 0.
+/// </summary>
+private void EmitRunEndLine(
+    AcquisitionStopReason reason,
+    long durationMs,
+    ulong? produced, ulong? sent, ulong? dropped, ulong? dmaOverruns,
+    uint[] adcOvr, uint[] adcDmaErr,
+    uint? pollGapMaxUs, uint? stageHighWater,
+    bool eosReceived, bool capacityFlag)
+{
+    Log(string.Format(
+        "RUN_END v=1 build={0} reason={1} durationMs={2} "
+      + "produced={3} sent={4} dropped={5} dmaOverruns={6} "
+      + "adcOvr={7} adcDmaErr={8} pollGapMaxUs={9} stageHighWater={10} "
+      + "eosReceived={11} capacityFlag={12}",
+        BuildInfo.RuntimeId,
+        reason,
+        durationMs,
+        Opt(produced), Opt(sent), Opt(dropped), Opt(dmaOverruns),
+        Triple(adcOvr), Triple(adcDmaErr),
+        Opt(pollGapMaxUs), Opt(stageHighWater),
+        eosReceived ? 1 : 0, capacityFlag ? 1 : 0));
+}
+
+private static string Opt(ulong? v) { return v.HasValue ? v.Value.ToString() : "unknown"; }
+private static string Opt(uint? v)  { return v.HasValue ? v.Value.ToString() : "unknown"; }
+
+private static string Triple(uint[] v)
+{
+    if (v == null || v.Length < 3) return "unknown";
+    return v[0] + "," + v[1] + "," + v[2];
+}
+
+این متد باید در بلوک finally مسیر پایان Run صدا زده شود تا حتی در استثنا هم چاپ شود.
+
+پیام‌های UI
+
+این رشته‌ها را عیناً به‌کار ببر:
+
+Acquisition stopped by user.
+Acquisition stopped by device: retention capacity reached. The host could not drain fast enough.
+Acquisition stopped: device freeze failed; the final sample position is unknown. Data after the last confirmed sample is not trustworthy.
+Acquisition paused: the device refused to release the buffered tail. Some captured samples have not been delivered.
+Acquisition stopped: the device reported an ADC overrun or a DMA error. Samples were lost in hardware.
+Acquisition stopped by host watchdog.
+Acquisition stopped: transport connection lost.
+
+برای Unknown:
+
+Acquisition stopped for an unclassified reason. Please attach the log to a bug report.
+
+تست پذیرش Task 5
+
+• STOP دستی → reason=UserRequested و eosReceived=1
+• تست منفی اجباری: کابل شبکه را وسط Run بکش → reason=TransportLost، برنامه کرش نکند، RUN_END چاپ شود
+• خط RUN_END در پایان هر Run هست، حتی وقتی خطا رخ داده
+• هیچ فیلدی 0 جعلی ندارد؛ ناموجودها unknown هستند
+• اگر Task 4 اجرا شده: فیلد نسخهٔ ۲ درست خوانده می‌شود
+• اگر Task 4 اجرا نشده: برنامه با diagnostics نسخهٔ ۱ هم بدون خطا کار می‌کند
+
+Task 6 — هسته: تشخیص rail hit
+
+مشکل (B4)
+
+در لاگ‌های 401، 403، 404 و 406، کانال ۳ دنباله‌های بلند از کد دقیقاً -128 دارد که به -32768 و 0.000000 V نگاشته می‌شود. یعنی سیگنال بریده شده. نرم‌افزار همچنان Vpp = 2.86 V و Duty = 51.320% را مثل دادهٔ سالم نشان می‌دهد. هر دو از دادهٔ بریده محاسبه شده‌اند و بی‌معنی‌اند.
+
+دانش حیاتی: ریل بالا در حالت normalized برابر ۳۲۵۱۲ است، نه ۳۲۷۶۷
+
+حالت	ریل پایین	ریل بالا
+Int8 خام	−128	+127
+Int16 خام	−32768	+32767
+Int8 نرمال‌شده در Int16	−32768	+32512
+Float64	ندارد	ندارد
+
+دلیل: در حالت نرمال‌شده کد ۸ بیتی چپ‌چین می‌شود، یعنی code8 × 256. پس بیشینهٔ ممکن 127 × 256 = 32512 است. در لاگ هم دیده می‌شود: کد ۷۲ به 18432 نگاشته شده که دقیقاً 72 × 256 است.
+
+اگر ۳۲۷۶۷ بگذاری، بریدگی مثبت هرگز تشخیص داده نمی‌شود. این مهم‌ترین نکتهٔ کل این Task است.
+
+فایل ۱: OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs
+
+داخل کلاس، این سه property و یک setter داخلی را اضافه کن:
+
+/// <summary>
+/// The lowest and highest code this store's front-end can physically
+/// produce. A sample sitting exactly on a rail is saturated, not
+/// measured, so every amplitude-derived metric over it is invalid.
+/// HasCodeRails is false for floating-point stores, which have no rails.
+/// </summary>
+public bool HasCodeRails { get; private set; }
+public double CodeRailLow { get; private set; }
+public double CodeRailHigh { get; private set; }
+
+internal void SetCodeRails(bool hasRails, double low, double high)
+{
+    HasCodeRails = hasRails;
+    CodeRailLow = low;
+    CodeRailHigh = high;
+}
+
+در سازندهٔ store، بعد از اینکه format ذخیره شد:
+
+if (format == SampleCodeFormat.Int8)
+{
+    SetCodeRails(true, -128.0, 127.0);
+}
+else if (format == SampleCodeFormat.Int16)
+{
+    SetCodeRails(true, -32768.0, 32767.0);
+}
+else
+{
+    SetCodeRails(false, 0.0, 0.0);
+}
+
+اگر نام enum یا مقادیرش فرق دارد، نام واقعی را به‌کار ببر.
+
+فایل ۲: OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarLiveSession.cs
+
+در سازنده، بلافاصله بعد از ساخته شدن _store:
+
+// Int8 codes are left-aligned into Int16 when width normalization is on:
+// stored = code8 * 256. The positive rail is therefore 127*256 = 32512,
+// not 32767. Using 32767 here silently disables positive clip detection.
+if (_normalizeIntegerWidth)
+{
+    _store.SetCodeRails(true, -32768.0, 32512.0);
+}
+
+ترتیب مهم است: این خط باید بعد از new PlanarAcquisitionStore(...) باشد، وگرنه سازنده مقدارش را بازنویسی می‌کند.
+
+فایل ۳: OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarWindowMeasurements.cs
+
+در تعریف PlanarMeasurementSnapshot، این سه فیلد را به انتهای struct اضافه کن. هیچ فیلد موجودی را جابه‌جا یا حذف نکن:
+
+/// <summary>
+/// At least one raw code in the measured window sits exactly on the
+/// acquisition front-end's lower or upper rail. Amplitude, mean, RMS,
+/// duty and every spectral metric derived from this window are not
+/// trustworthy. This is not a gap and not a transport fault, and it
+/// does not by itself prove an analog root cause.
+/// </summary>
+public bool RailHitLow;
+public bool RailHitHigh;
+public bool IsClipped;
+
+قدم بحرانی: ابتدا فضای agg.Min و agg.Max را تأیید کن
+
+در MeasureWindowAtBoundary، مقدار agg از store.QueryExactRange(...) می‌آید. قبل از نوشتن هر کدی، این را تعیین کن:
+
+سؤال: agg.Min و agg.Max در فضای کد خام هستند یا بعد از اعمال displayMap در فضای ولت؟
+
+راه تشخیص: دنبال خطی بگرد که displayMap یا scale/offset روی agg.Min اعمال می‌شود. اگر این اعمال بعد از گرفتن agg است، پس agg در فضای کد است.
+
+حالت الف: agg در فضای کد است (محتمل‌ترین)
+
+بعد از گرفتن agg و تأیید agg.HasValid، و قبل از اعمال displayMap:
+
+if (store.HasCodeRails)
+{
+    // Codes are integral; half a code is an exact-enough margin and
+    // protects against a float round-trip landing a hair off the rail.
+    const double RailEpsilon = 0.5;
+
+    snap.RailHitLow  = agg.Min <= store.CodeRailLow  + RailEpsilon;
+    snap.RailHitHigh = agg.Max >= store.CodeRailHigh - RailEpsilon;
+    snap.IsClipped   = snap.RailHitLow || snap.RailHitHigh;
+}
+
+حالت ب: agg در فضای ولت است
+
+ریل‌ها را هم با همان نگاشت ببر و بعد مقایسه کن:
+
+if (store.HasCodeRails)
+{
+    double railLowMapped  = displayMap.Apply(store.CodeRailLow);
+    double railHighMapped = displayMap.Apply(store.CodeRailHigh);
+
+    // The map may invert; normalize before comparing.
+    double lo = System.Math.Min(railLowMapped, railHighMapped);
+    double hi = System.Math.Max(railLowMapped, railHighMapped);
+    double eps = System.Math.Abs(hi - lo) * 1e-6;
+
+    snap.RailHitLow  = snap.Min <= lo + eps;
+    snap.RailHitHigh = snap.Max >= hi - eps;
+    snap.IsClipped   = snap.RailHitLow || snap.RailHitHigh;
+}
+
+اگر بعد از بررسی هنوز مطمئن نیستی کدام حالت است، متوقف شو و گزارش بده. اشتباه در این نقطه یعنی تشخیص همیشه true یا همیشه false می‌شود، که از نبودنش بدتر است.
+
+فایل ۳ (ادامه): ForCompleteWindow()
+
+این متد وقتی پنجره کامل نیست، مقادیر را NaN می‌کند. سه فیلد ریل نباید پاک شوند، چون بریدگی یک واقعیت فیزیکی پنجره است و حتی در snapshot ناقص هم معتبر است.
+
+بررسی کن که اگر متد به شکل result = this کار می‌کند، فیلدها خودبه‌خود منتقل می‌شوند. اگر struct را فیلدبه‌فیلد می‌سازد، این سه خط را اضافه کن:
+
+result.RailHitLow  = this.RailHitLow;
+result.RailHitHigh = this.RailHitHigh;
+result.IsClipped   = this.IsClipped;
+
+تست پذیرش Task 6
+
+این شش تست واحد را بنویس:
+
+ورودی	انتظار
+۱	store نرمال‌شده، نمونه‌ها شامل -32768	RailHitLow=true, IsClipped=true
+۲	store نرمال‌شده، نمونه‌ها شامل 32512	RailHitHigh=true, IsClipped=true
+۳	store نرمال‌شده، همهٔ نمونه‌ها در [-30000, 30000]	هر سه false
+۴	store خام Int16، نمونه شامل 32767	RailHitHigh=true
+۵	store خام Int16، نمونه شامل 32512	RailHitHigh=false
+۶	store Float64، هر مقداری	هر سه false، چون HasCodeRails=false
+
+تست‌های ۴ و ۵ با هم ثابت می‌کنند ریل‌ها واقعاً به حالت وابسته‌اند و عدد ثابت کد نشده.
+
+روی سخت‌افزار:
+
+• با همان ورودی قبلی که CH3 را به کف می‌برد → IsClipped=true برای CH3
+• CH1 و CH2 در همان Run → IsClipped=false
+
+Task 7 — UI: نمایش بریدگی
+
+وابستگی
+
+بعد از Task 6 اجرا شود.
+
+مشکل
+
+کاربر هیچ نشانه‌ای نمی‌بیند که عددهای یک کانال از دادهٔ بریده آمده‌اند.
+
+فایل ۱: OcsFFT_Solution/src/OcsFFT.App/Views/PlanarFastMetricsFeed.cs
+
+IsClipped را از snapshot به مدل نمایش متریک‌ها منتقل کن. جایی که مقادیر متریک به UI پاس می‌شوند، این فیلد را هم پاس بده. هیچ متریکی را NaN نکن.
+
+فایل ۲: OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml و .xaml.cs
+
+نشان کانال
+
+کنار نام هر کانال، وقتی IsClipped == true:
+
+متن: CLIP
+رنگ: کهربایی هشدار
+tooltip: Signal is clipped at the input range. Amplitude, mean, RMS and duty are not trustworthy. Reduce the input level, or switch this channel to DC coupling with a proper bias.
+
+علامت‌گذاری متریک‌ها
+
+جدول متریک‌ها این هشت ستون را دارد: Samples, Vpp, Vmin, Vmax, Mean, RMS, Frequency, Duty.
+
+متریک	علامت ! بگیرد؟	دلیل
+Samples	خیر	تعداد نمونه مستقل از بریدگی است
+Vpp	بله	مستقیماً از دامنهٔ بریده می‌آید
+Vmin	بله	روی ریل گیر کرده
+Vmax	بله	روی ریل گیر کرده
+Mean	بله	بریدگی نامتقارن میانگین را جابه‌جا می‌کند
+RMS	بله	از دامنهٔ بریده محاسبه می‌شود
+Frequency	خیر	به بریدگی دامنه حساس نیست
+Duty	بله	آستانهٔ عبور با بریدگی جابه‌جا می‌شود
+
+دلیل استثنای Frequency: در لاگ Run 401، کانال ۳ با وجود بریدگی کامل، فرکانس ۲۰۰۰۰ Hz را درست گزارش کرد. علامت زدنش کاربر را بی‌جهت نگران می‌کند.
+
+لاگ census
+
+به خط census این فیلد را اضافه کن:
+
+clip=0/0/1
+
+ترتیب: CH1/CH2/CH3. اگر تعداد کانال بیشتر است، همان تعداد با / جدا کن.
+
+فایل ۳: مصرف‌کننده‌های طیفی
+
+اگر FFT Analyzer، Welch PSD، Spectrogram یا THD مستقیماً به همین snapshot دسترسی دارند، بالای نمودارشان یک نوار هشدار بگذار:
+
+Input window is clipped. The harmonics shown may be an artifact of clipping, not of the signal.
+
+نتیجه را حذف یا NaN نکن. بریدگی هارمونیک می‌سازد و کاربر باید خودِ آن را ببیند؛ فقط باید بداند مصنوعی است.
+
+اگر اتصال این مسیرها پیچیده است، این قسمت را انجام نده و در گزارش بنویس:
+
+spectral clipping warning not wired
+
+کد نیمه‌کاره بدتر از نبودش است.
+
+تست پذیرش Task 7
+
+• با CH3 بریده: فقط CH3 نشان CLIP بگیرد
+• با کم کردن دامنهٔ ورودی تا رفع بریدگی: نشان ظرف حداکثر یک ثانیه ناپدید شود
+• Frequency هرگز ! نگیرد
+• Samples هرگز ! نگیرد
+• census شامل clip= باشد
+• هیچ استثنا در thread رابط کاربری
+• هیچ متریکی NaN نشده باشد
+
+Task 8 — شمارندهٔ بریدگی بودجهٔ Persistence
+
+مشکل (B5)
+
+در PlanarPersistenceBudget.OutputBudget:
+
+double rateBudget = Math.Min(MaxRateBudgetPerChannel, outputRateHz * 0.04);
+
+با MaxRateBudgetPerChannel = 65536:
+
+نرخ ۱٬۶۳۸٬۴۰۰ S/s  →  1,638,400 × 0.04 = 65,536   ← دقیقاً روی سقف
+نرخ ۳٬۰۰۰٬۰۰۰ S/s  →  3,000,000 × 0.04 = 120,000  →  min = 65,536
+
+یعنی از ۱.۶۴ MS/s به بالا، بودجه ثابت می‌ماند و با نرخ رشد نمی‌کند. علاوه بر این، MaxWindowsPerTick = 256 هم کار را می‌برد. هیچ‌کدام از این‌ها شمارش نمی‌شوند، پس نمی‌دانیم چقدر کار دور ریخته می‌شود.
+
+قانون این Task
+
+فرمول را عوض نکن. هیچ ثابتی را عوض نکن. فقط بشمار.
+
+اول باید بدانیم چقدر بریده می‌شود، بعد تصمیم بگیریم آیا اصلاً باید عوض شود.
+
+فایل: OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarPersistenceBudget.cs
+
+بالای فایل اضافه کن اگر نیست:
+
+using System.Threading;
+
+داخل کلاس، شمارنده‌ها:
+
+private static long _budgetSaturatedTicks;
+private static long _windowCapHitTicks;
+private static long _carryCapHitTicks;
+private static long _truncatedOutputSamples;
+
+/// <summary>Times the per-channel rate budget hit its ceiling.</summary>
+public static long BudgetSaturatedTicks { get { return Volatile.Read(ref _budgetSaturatedTicks); } }
+
+/// <summary>Times MaxWindowsPerTick actually reduced the window count.</summary>
+public static long WindowCapHitTicks { get { return Volatile.Read(ref _windowCapHitTicks); } }
+
+/// <summary>Times carry capacity, not paint capacity, was the limit.</summary>
+public static long CarryCapHitTicks { get { return Volatile.Read(ref _carryCapHitTicks); } }
+
+/// <summary>Total samples the output budget prevented from being read.</summary>
+public static long TruncatedOutputSamples { get { return Volatile.Read(ref _truncatedOutputSamples); } }
+
+/// <summary>Call once at acquisition START so counters are per-run.</summary>
+public static void ResetCounters()
+{
+    Interlocked.Exchange(ref _budgetSaturatedTicks, 0L);
+    Interlocked.Exchange(ref _windowCapHitTicks, 0L);
+    Interlocked.Exchange(ref _carryCapHitTicks, 0L);
+    Interlocked.Exchange(ref _truncatedOutputSamples, 0L);
+}
+
+تغییر در OutputBudget
+
+/* قبل */
+double rateBudget = Math.Min(MaxRateBudgetPerChannel, outputRateHz * 0.04);
+return Math.Max(baseBudget, (int)Math.Max(1.0, rateBudget));
+
+/* بعد — مقدار بازگشتی دقیقاً همان است */
+double uncappedRateBudget = outputRateHz * 0.04;
+if (uncappedRateBudget >= MaxRateBudgetPerChannel)
+{
+    Interlocked.Increment(ref _budgetSaturatedTicks);
+}
+double rateBudget = Math.Min(MaxRateBudgetPerChannel, uncappedRateBudget);
+return Math.Max(baseBudget, (int)Math.Max(1.0, rateBudget));
+
+تغییر در RawReadLimit
+
+/* قبل */
+long windows = Math.Min((long)MaxWindowsPerTick,
+                        Math.Max(1L, (long)outputBudget / windowSamples));
+
+/* بعد */
+long uncappedWindows = Math.Max(1L, (long)outputBudget / windowSamples);
+if (uncappedWindows > MaxWindowsPerTick)
+{
+    Interlocked.Increment(ref _windowCapHitTicks);
+}
+long windows = Math.Min((long)MaxWindowsPerTick, uncappedWindows);
+
+برای تشخیص اینکه کدام سقف واقعاً برید:
+
+long carryRoom = (long)carryCapacity - carrySamples;
+long paintRoom = Math.Max(0L, (long)paintCapacity + windowSamples - 1L - carrySamples);
+
+if (carryRoom < paintRoom)
+{
+    Interlocked.Increment(ref _carryCapHitTicks);
+}
+
+long room = Math.Min(carryRoom, paintRoom);
+
+long roomBeforeOutputLimit = room;
+long outputRoom = Math.Max(0L, (long)outputBudget - alreadyFedOutput);
+room = Math.Min(room, outputRoom);
+
+long truncated = roomBeforeOutputLimit - room;
+if (truncated > 0L)
+{
+    Interlocked.Add(ref _truncatedOutputSamples, truncated);
+}
+
+اگر ساختار واقعی کد با این دقیقاً یکی نیست، اصل را حفظ کن: هر شمارنده فقط وقتی بالا برود که سقف واقعاً مقدار را کم کرده باشد، نه هر بار که Math.Min صدا زده می‌شود.
+
+ریست در شروع Run
+
+در مسیر START:
+
+PlanarPersistenceBudget.ResetCounters();
+
+افزودن به census
+
+persistBudget=sat:<n>,winCap:<n>,carryCap:<n>,trunc:<n>
+
+تست پذیرش Task 8
+
+تست‌های واحد که ثابت می‌کنند رفتار عوض نشده:
+
+OutputBudget(3_000_000, 3)  باید دقیقاً 65536 بدهد
+OutputBudget(1_638_400, 3)  باید دقیقاً 65536 بدهد
+OutputBudget(100_000, 3)    باید همان مقدار قبل از تغییر را بدهد
+OutputBudget(0, 3)          باید baseBudget بدهد
+OutputBudget(-1, 3)         باید baseBudget بدهد
+
+روی سخت‌افزار:
+
+• Run ۳۰ ثانیه‌ای با Persistence روشن در ۳ MS/s → sat عدد بزرگی باشد
+• همان Run با Persistence خاموش → مقایسه کن و هر دو عدد را گزارش کن
+• تصویر Persistence هیچ تفاوت دیداری نداشته باشد
+
+Task 9 — تست‌های regression برای batch اندازه‌گیری
+
+مشکل (B6)
+
+متد TryMeasurePlanes که اضافه شده، همهٔ planeها را روی یک بازهٔ [startG, endG] مشترک می‌خواند و اگر وسط کار retention یا calibration یا rate عوض شد، کل batch را رد می‌کند. این طراحی درست است و در لاگ 403 هم اثرش دیده می‌شود: هر سه plane بازهٔ یکسان 5,313,913..5,463,912 دارند، در حالی که در Run 401 اختلافشان ۴٬۳۹۸ نمونه بود.
+
+ولی مسیر رد شدن هرگز تست نشده. تست فعلی فقط مسیر موفق را با دو کانال چک می‌کند.
+
+سیم‌های تست که از قبل وجود دارند
+
+در PlanarLiveSession:
+
+internal Action<int> TestAfterMeasurementPlane;
+
+در PlanarWindowMeasurements:
+
+internal static bool TryMeasureWindowCore(..., Action beforeFinalValidation, out ...)
+
+از این دو استفاده کن. کد production را برای تست عوض نکن.
+
+تست ۱: MeasurementBatchSharesOneWindowAcrossAllPlanes
+
+آماده‌سازی:
+  session با سه plane
+  دادهٔ کافی inject کن تا پنجره قابل اندازه‌گیری شود
+
+اجرا:
+  صد بار پشت سر هم TryMeasurePlanes را صدا بزن
+
+بررسی در هر تکرار:
+  Plane0.WindowStartG == Plane1.WindowStartG == Plane2.WindowStartG
+  Plane0.WindowEndG   == Plane1.WindowEndG   == Plane2.WindowEndG
+  Plane0.RawWindowSamples == Plane1.RawWindowSamples == Plane2.RawWindowSamples
+
+این تست دقیقاً همان باگی را قفل می‌کند که در Run 401 دیده شد.
+
+سه plane لازم است، نه دو. باگ اصلی سه‌کاناله بود و با دو کانال ممکن است پنهان بماند.
+
+تست ۲: MeasurementBatchRejectsWhenStoreChangesAfterPlane0
+
+آماده‌سازی:
+  session با سه plane، دادهٔ کافی
+  session.TestAfterMeasurementPlane = plane => { if (plane == 0) ForceStoreReset(); };
+
+اجرا:
+  TryMeasurePlanes
+
+بررسی:
+  هیچ‌کدام از سه snapshot نباید HasData == true داشته باشد
+  هر سه باید UnavailableReason == SnapshotChanged بگیرند
+
+تست ۳: MeasurementBatchRejectsWhenStoreChangesAfterPlane1
+
+مثل تست ۲، ولی تزریق بعد از plane == 1.
+
+هدف: plane 0 که قبلاً با موفقیت خوانده شده بود هم نباید منتشر شود. نتیجهٔ نیمه‌منتشر بدترین حالت است: یک کانال عدد می‌دهد و دو کانال خالی‌اند.
+
+تست ۴: MeasurementBatchRejectsWhenStoreChangesAfterLastPlane
+
+تزریق بعد از plane == 2، یعنی بعد از آخرین plane.
+
+هدف: ثابت کند بررسی نهایی IsConditioningRangeCurrent بعد از خواندن همهٔ planeهاست، نه بعد از هر کدام. اگر بررسی زودتر انجام شود، تغییری که بعد از آخرین plane رخ دهد از قلم می‌افتد.
+
+تست ۵: کنترل منفی — این مرحله را حذف نکن
+
+بدون این مرحله، نمی‌دانی تست‌هایت واقعاً چیزی را می‌گیرند یا الکی سبز می‌شوند.
+
+قدم ۱: در TryMeasurePlanes، بررسی نهایی IsConditioningRangeCurrent را موقتاً غیرفعال کن
+قدم ۲: چهار تست بالا را اجرا کن
+قدم ۳: حداقل سه تا از چهار تست باید قرمز شوند
+قدم ۴: غیرفعال‌سازی را برگردان و دوباره اجرا کن تا همه سبز شوند
+قدم ۵: نتیجهٔ این آزمایش را در گزارش بنویس
+
+اگر در قدم ۳ همهٔ تست‌ها سبز ماندند، تست‌هایت بی‌ارزشند و باید بازنویسی شوند.
+
+تغییر موقت قدم ۱ نباید در نسخهٔ نهایی باقی بماند.
+
+تست پذیرش Task 9
+
+• هر پنج مورد بالا انجام شده
+• چهار تست اصلی سبز
+• کنترل منفی واقعاً قرمز شده و نتیجه‌اش گزارش شده
+• هیچ کد production تغییر نکرده، مگر InternalsVisibleTo اگر لازم بود
+• خروجی کامل اجرای تست‌ها ضمیمه است
+
+Task 10 — آزمون طلایی سخت‌افزار
+
+مشکل (B7)
+
+این تنها کاری است که مشخص می‌کند لرزش محور X و اختلاف فاز از سخت‌افزار می‌آید یا از لایهٔ نمایش. هیچ اصلاحی برای محور X نباید قبل از این انجام شود.
+
+پیش‌نیاز
+
+Task 2، 3 و 5 باید تمام شده باشند، چون لاگ این آزمون باید build=، DISPLAY_PROV و RUN_END داشته باشد.
+
+آماده‌سازی سخت‌افزاری
+
+مهم‌ترین قانون این آزمون
+
+از دو خروجی مستقل سیگنال‌ژنراتور استفاده نکن.
+
+دو خروجی مستقل خودشان می‌توانند اختلاف فاز و رفتار reset متفاوت داشته باشند. در آن صورت هر اختلاف فازی که ببینی ممکن است از ژنراتور باشد نه از دستگاه، و کل آزمون بی‌معنی می‌شود.
+
+یک خروجی واحد را با splitter مقاومتی یا BNC T به CH1 و CH2 بده. کابل‌ها هم‌طول باشند.
+
+تنظیمات
+
+پارامتر	مقدار
+منبع	یک خروجی، split به CH1 و CH2
+کوپلینگ CH1 و CH2	AC، همان شرایط قبلی
+کوپلینگ CH3	DC با بایاس مناسب، یا تضعیف‌کننده تا بریدگی قطع شود
+پراب	1X روی هر سه
+نرخ نمونه‌برداری	۳ MS/s
+رزولوشن	۸ بیت
+Scope logger	روشن، حالت raw
+
+ماتریس آزمایش
+
+ID	فرکانس	حالت	Persistence	مدت	تکرار
+G-01	1 kHz	Rolling	خاموش	۶۰s	۱
+G-02	100 kHz	Rolling	خاموش	۶۰s	۱
+G-03	100 kHz	Rolling	روشن	۶۰s	۱
+G-04	100 kHz	Edge Trigger روی CH1، لبهٔ بالارونده	خاموش	۶۰s	۱
+G-05	100 kHz	Edge Trigger روی CH1	روشن	۶۰s	۱
+G-06	500 kHz	Rolling	خاموش	۶۰s	۱
+G-07	100 kHz	Rolling	خاموش	۳۰s	۵۰ بار START/STOP
+
+G-04 و G-05 حیاتی‌ترین‌اند. دلیل: همهٔ لاگ‌های قبلی بدون trigger بوده‌اند. در نمایش free-run، حرکت موج روی محور X رفتار طبیعی است. فقط در حالت Triggered است که موج باید قفل بماند. اگر در G-04 هم موج حرکت کند، آن یک باگ واقعی است.
+
+دادهٔ لازم برای هر Run
+
+۱. لاگ کامل از خط Run start تا خط RUN_END
+۲. همهٔ خطوط DISPLAY_PROV
+۳. خروجی raw logger برای CH1 و CH2
+۴. تنظیمات UI: نرخ، رزولوشن، کوپلینگ، trigger، persistence
+
+تحلیل ۱: فاز در دادهٔ خام
+
+از خروجی raw logger، برای CH1 و CH2، نقطهٔ عبور از صفر در لبهٔ بالارونده را با درون‌یابی خطی بین دو نمونهٔ مجاور پیدا کن.
+
+این کار را در سه نقطه از هر Run انجام بده: ابتدا، وسط، انتها.
+
+phaseOffsetSamples = crossingCH2 - crossingCH1
+phaseOffsetSeconds = phaseOffsetSamples / sampleRateHz
+phaseOffsetDegrees = 360 × phaseOffsetSamples / periodSamples
+
+برای ۱۰۰ kHz در ۳ MS/s:
+
+periodSamples = 3,000,000 / 100,000 = 30
+
+تحلیل ۲: پایداری پنجرهٔ نمایش
+
+از خطوط DISPLAY_PROV این‌ها را استخراج کن:
+
+startGDeltaMin, startGDeltaMax, startGDeltaMean
+startGModPeriod
+routeChanges
+genChanges
+
+اگر نمایش پایدار باشد، startGDelta باید تقریباً برابر fs / فریم‌بر‌ثانیه باشد و نوسان کمی داشته باشد.
+
+جدول تصمیم
+
+این جدول دقیقاً تعیین می‌کند راند بعد چه کاری انجام شود:
+
+مشاهده	نتیجه‌گیری	کار بعدی
+فاز در raw logger ثابت، در نمایش متغیر	باگ در لایهٔ نمایش است	فیرمور را دست نزن. روی epoch، snapshot مشترک و fallback مسیر planar/mirror کار کن
+فاز در raw logger هم متغیر	باگ قبل از نمایش است	سراغ فیرمور برو: cache رینگ ADC، ترتیب arm و TIM6، شمارش lap
+G-04 (با trigger) موج ثابت، G-02 (بدون trigger) متحرک	باگی در کار نیست، رفتار طبیعی free-run	فقط UX: در Rolling + Persistence هشدار نشان بده
+G-04 (با trigger) هم موج متحرک	باگ واقعی در هم‌ترازی trigger	روی windowStartG مشترک در مسیر trigger کار کن
+startGModPeriod بین ۲ یا ۳ مقدار ثابت می‌پرد	علامت «چند سینوسی» از free-run است	UX، نه باگ
+offset در G-07 بین STARTها عوض می‌شود ولی داخل هر Run ثابت می‌ماند	ترتیب شروع سخت‌افزار یا reset ژنراتور	instrumentation روی GPIO در راند بعد
+offset وسط یک Run جهش می‌کند	شمارش lap یا cache یا gap پنهان	فیرمور، اولویت بالا
+
+تست پذیرش Task 10
+
+• هر هفت Run گرفته شده و لاگ کامل ضمیمه است
+• برای G-07، جدول ۵۰ ردیفی از اختلاف فاز CH1 و CH2 ارائه شده
+• فاز با عدد گزارش شده، نه توصیف کیفی مثل «تقریباً ثابت»
+• جدول تصمیم پر شده و نتیجه مشخص است
+• اگر آزمایشی را نتوانستی بگیری، بنویس نتوانستم. هیچ عددی را تخمین نزن و هیچ جدولی را از خودت نساز
+
+۳. قالب گزارشی که باید تحویل بدهی
+
+برای هر Task:
+
+## Task n: <عنوان>
+وضعیت: DONE | PARTIAL | BLOCKED | SKIPPED
+
+فایل‌های تغییر یافته:
+  - <مسیر کامل> (<چه چیزی عوض شد، در یک خط>)
+
+چه کردم:
+  <توضیح واقعی، نه بازگویی دستور>
+
+تست‌های پذیرش:
+  [x] <معیار> — شاهد: <عدد واقعی، خط لاگ، یا خروجی تست>
+  [ ] <معیار> — چرا نشد: <دلیل>
+
+چیزی که نتوانستم تأیید کنم:
+  <صریح بنویس>
+
+انحراف از دستور:
+  <اگر کاری را متفاوت انجام دادی، اینجا با دلیل بنویس>
+
+فایل‌هایی که باید ضمیمه شوند
+
+build_debug_before.txt
+build_release_before.txt
+selftest_core_before.txt
+selftest_app_before.txt
+
+build_debug_after.txt
+build_release_after.txt
+selftest_core_after.txt
+selftest_app_after.txt
+
+لاگ‌های سخت‌افزاری Task 10، اگر گرفته شد
+
+اجرای نهایی بعد از همهٔ Taskها
+
+dotnet build OcsFFT_Solution/OcsFFT.sln -c Debug -v minimal
+dotnet build OcsFFT_Solution/OcsFFT.sln -c Release -v minimal
+dotnet run --project OcsFFT_Solution/tests/OcsFFT.Core.Tests -c Debug
+dotnet run --project OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests -c Debug
+
+۴. معیارهای رد کل راند
+
+اگر هر کدام از این‌ها رخ داد، راند را موفق اعلام نکن:
+
+شرط رد	توضیح
+build بعد از تغییرات شکست می‌خورد	حتی اگر کد منطقی به نظر برسد، پذیرفته نیست
+لاگ runtime هنوز شناسهٔ یکتا ندارد	Task 2 شکست خورده
+DISPLAY_PROV مقدار winStartG ثابت یا صفر دارد	Task 3 بی‌ارزش است
+RUN_END در مسیر خطا چاپ نمی‌شود	Task 5 ناقص است
+بریدگی روی 32512 در حالت normalized تشخیص داده نمی‌شود	Task 6 غلط پیاده شده
+متریک‌ها در حالت clipped به NaN تبدیل شده‌اند	خلاف دستور Task 7
+فرمول OutputBudget تغییر کرده	خارج از دامنهٔ Task 8
+تست‌های batch بدون کنترل منفی هستند	Task 9 ناکافی است
+Task 10 با دو خروجی مستقل ژنراتور انجام شده	آزمایش بی‌اعتبار است
+تغییری در مسیر دادهٔ ADC یا تایمر فیرمور داده شده	خلاف ممنوعه‌های مطلق
+
+۵. کارهایی که این راند عمداً انجام نمی‌شوند
+
+کار	دلیل
+اصلاح «باگ محور X»	هنوز ثابت نشده باگ است؛ ممکن است رفتار طبیعی free-run باشد. Task 10 تعیین می‌کند
+افزودن reset اجباری Persistence یا PersistenceKey	تا وقتی ندانیم epoch می‌لرزد یا نه، تغییر رفتار بدون دلیل است
+یکپارچه کردن سقف‌های پنجره (2M / 4.19M / 67M)	ناهماهنگی واقعی است ولی P1 است و ریسک regression بالا دارد
+تغییر منطق ADC، TIM6، MDMA یا cache در فیرمور	تا Task 10 نگوید فاز در دادهٔ خام هم می‌پرد، دلیلی ندارد
+کاهش allocation ۱۶ MB/s و رفع freeze نیم‌ثانیه‌ای UI	بهینه‌سازی بدون پروفایل حدس است؛ راند بعد با پروفایل واقعی
+تغییر فرمول بودجهٔ Persistence	اول Task 8 بشمارد، بعد تصمیم بگیریم
+تغییر decoderهای Logic Analyzer یا RF	به مسئلهٔ اسکوپ آنالوگ ربطی ندارد
+
+۶. خلاصهٔ یک‌صفحه‌ای برای ایجنت
+
+اگر فقط یک صفحه می‌خوانی، این را اجرا کن:
+
+1. اول build و self-test را بگیر و خروجی را ذخیره کن. بدون build سبز هیچ کاری نکن.
+2. یک شناسهٔ یکتای build در BuildInfo.RuntimeId بساز و در همهٔ خطوط build= لاگ به‌کار ببر.
+3. برای هر فریم نمایش بازهٔ winStartG..winEndG را ثبت کن و هر ثانیه یک خط DISPLAY_PROV بنویس؛ startGModPeriod مهم‌ترین عدد آن است.
+4. در فیرمور فقط یک شمارندهٔ علت توقف اضافه کن و به انتهای diagnostics نسخهٔ ۲ بچسبان؛ به مسیر دادهٔ ADC دست نزن.
+5. در هاست علت توقف را با AcquisitionStopReason تفکیک کن و همیشه RUN_END چاپ کن، حتی در خطا.
+6. در هستهٔ measurement، rail hit را روی کد خام تشخیص بده؛ ریل بالای حالت normalized دقیقاً 32512 است.
+7. در UI برای کانال بریده فقط نشان CLIP و علامت ! بده؛ Frequency و Samples را علامت نزن و هیچ عددی را NaN نکن.
+8. بودجهٔ Persistence را فقط بشمار؛ فرمول و ثابت‌ها دست‌نخورده بمانند.
+9. چهار تست regression برای batch اندازه‌گیری با سه plane بنویس و با کنترل منفی ثابت کن واقعاً چیزی را می‌گیرند.
+10. آزمون طلایی را با یک خروجی واحدِ split‌شده بگیر؛ G-04 با trigger تعیین‌کننده است.
+11. هر چیزی را که نتوانستی ثابت کنی، نتوانستم تأیید کنم بنویس. عدد نساز.
