@@ -24,11 +24,15 @@ namespace Enf.OcsFFT.Core.Rf
         }
     }
 
+    /// <summary>A frequency sweep of S-parameters. The matrix is indexed as
+    /// <c>S[frequencyIndex, portIndex, portIndex]</c> and has dimensions
+    /// <c>[FreqHz.Length, Ports, Ports]</c>.</summary>
     public sealed class SParameterSet
     {
         public int Ports;
         public double[] RefZ = { 50.0 };
         public double[] FreqHz = new double[0];
+        /// <summary>S[frequencyIndex, rowPortIndex, columnPortIndex].</summary>
         public Complex[,,] S = new Complex[0, 0, 0];
         public string Comment = "";
     }

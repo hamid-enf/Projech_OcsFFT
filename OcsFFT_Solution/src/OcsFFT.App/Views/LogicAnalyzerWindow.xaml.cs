@@ -7413,10 +7413,9 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>R603: one planner window as a capture of its own. The
-        /// seams are re-derived through the SAME law the planner used, so a
-        /// slice can never disagree with the plan that produced it. An
-        /// explicit empty seam array is the honest statement "this slice is
-        /// contiguous" — null would mean "fall back to uniform seams".</summary>
+        /// shared Core slicer keeps samples, seam-local gap lengths and both
+        /// sample-axis origins aligned; this wrapper only supplies the
+        /// already-paid-for reusable word buffer.</summary>
         private static LogicCapture SliceCapture(LogicCapture source, long start, long end,
             SliceBuffers buffers, int[] absoluteSeams)
         {
@@ -7426,32 +7425,8 @@ namespace Enf.OcsFFT.App.Views
             long length = end - start;
             if (length < 2L) return null;
             if (start == 0L && length == source.SampleCount) return source;
-            // R699 (M5): the window's samples go into a buffer this pass has
-            // already paid for. Take() returns an array of EXACTLY this
-            // length, so Words.Length still equals SampleCount and nothing
-            // downstream can observe the reuse. A null cache means "allocate",
-            // which keeps every other caller and the tests unchanged.
-            uint[] words = buffers != null
-                ? buffers.Take((int)length)
-                : new uint[length];
-            Array.Copy(source.Words, (int)start, words, 0, (int)length);
-            // The record's seam index is built ONCE per decode pass. Walk
-            // only seams inside this window: scanning every seam of an 8M
-            // live record for every 1M window grows quadratically.
-            var local = new List<int>();
-            if (absoluteSeams != null && absoluteSeams.Length > 0)
-            {
-                int first = Array.BinarySearch(absoluteSeams, (int)Math.Min(int.MaxValue, start + 1));
-                if (first < 0) first = ~first;
-                for (int i = first; i < absoluteSeams.Length && absoluteSeams[i] < end; i++)
-                    local.Add((int)(absoluteSeams[i] - start));
-            }
-            return new LogicCapture(words, source.SampleRateHz, source.LaneCount)
-            {
-                SegmentLength = 0,
-                SegmentOffset = 0,
-                SegmentStarts = local.ToArray()
-            };
+            uint[] words = buffers != null ? buffers.Take((int)length) : null;
+            return LogicCaptureSlicer.Slice(source, start, end, absoluteSeams, words);
         }
 
         /// <summary>R603 — THE FIX. Decode a capture of any depth as the
@@ -11382,10 +11357,10 @@ namespace Enf.OcsFFT.App.Views
             if (guess.Protocol == "UART" && guess.Suggested.TryGetValue("lane", out lane) && lane is int)
             {
                 MapDemoPin(UartDecoder.RxPin, (int)lane);
-                object baud;
-                if (guess.Suggested.TryGetValue("baud", out baud) && baud is long)
+                long suggestedBaud;
+                if (ProtocolAutoDetect.TryGetSuggestedBaud(guess, out suggestedBaud))
                 {
-                    BaudBox.Text = ((long)baud).ToString(CultureInfo.InvariantCulture);
+                    BaudBox.Text = suggestedBaud.ToString(CultureInfo.InvariantCulture);
                 }
             }
             else if (guess.Protocol == "I2C")

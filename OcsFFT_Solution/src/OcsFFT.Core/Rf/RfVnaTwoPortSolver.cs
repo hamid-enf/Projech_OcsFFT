@@ -33,9 +33,10 @@
 //
 // The solver refuses rather than guesses:
 //   - a port without all three standards;
-//   - a thru measured in only one direction (the other direction's load
-//     match is then unknowable, and assuming it equals the forward one
-//     would hide a real asymmetry);
+//   - a thru measured in only one direction, or without both measured
+//     thru reflections (the load-match terms would otherwise be invented);
+//   - isolation measured in only one direction (the reverse leakage is
+//     not assumed to be zero or equal to the forward leakage);
 //   - an ideal-thru assumption made silently — the caller must say what
 //     the thru is.
 // =====================================================================
@@ -80,7 +81,12 @@ namespace Enf.OcsFFT.Core.Rf
         public Complex Isolation12 = Complex.Zero;
 
         public bool HasOpen, HasShort, HasLoad, HasOpen2, HasShort2, HasLoad2;
-        public bool HasThru21, HasThru12, HasIsolation;
+        public bool HasThru21, HasThru12;
+        /// <summary>True only when the reflection of the thru was measured at that port.</summary>
+        public bool HasThruReflection11, HasThruReflection22;
+        /// <summary>Legacy aggregate flag means both isolation directions were measured;
+        /// the directional flags allow the UI to preserve a partial measurement honestly.</summary>
+        public bool HasIsolation, HasIsolation21, HasIsolation12;
     }
 
     /// <summary>What a 12-term solve produced, and what it could not.</summary>
@@ -211,6 +217,10 @@ namespace Enf.OcsFFT.Core.Rf
                     + "the other direction's load match unknowable)";
             if (p.ThruTrue21.Magnitude < 1e-12 || p.ThruTrue12.Magnitude < 1e-12)
                 return "the stated thru transmission is zero, so it cannot define tracking";
+            if (!p.HasThruReflection11 || !p.HasThruReflection22)
+                return "needs the thru reflections measured at both ports; they determine the load-match terms";
+            if (!(p.HasIsolation || p.HasIsolation21) || !(p.HasIsolation || p.HasIsolation12))
+                return "needs isolation measured in both directions; an unmeasured leakage term is not assumed zero";
             return null;
         }
 
@@ -244,13 +254,14 @@ namespace Enf.OcsFFT.Core.Rf
             Complex b21 = p.ThruMeasured21 - p.Isolation21;
             Complex b12 = p.ThruMeasured12 - p.Isolation12;
 
-            // Port 1 driven: m21 = eXf + eTf*S21/(1 - eLf*S21), with S21 the thru.
-            // Port 2 driven gives the mirror equation for eLr / eTr.
+            // Port 1 driven: subtract measured eXf first, then solve the thru
+            // transmission tracking together with the thru reflection. Port 2
+            // is the mirror direction for eLr / eTr.
             Complex eLf, eTf, eLr, eTr;
-            if (!SolveThruDirection(p.ThruMeasured21, p.ThruMeasured11, p.ThruTrue21,
+            if (!SolveThruDirection(b21, p.ThruMeasured11, p.ThruTrue21,
                     p1.Directivity, p1.Tracking, p1.SourceMatch, out eLf, out eTf, out problem))
                 return false;
-            if (!SolveThruDirection(p.ThruMeasured12, p.ThruMeasured22, p.ThruTrue12,
+            if (!SolveThruDirection(b12, p.ThruMeasured22, p.ThruTrue12,
                     p2.Directivity, p2.Tracking, p2.SourceMatch, out eLr, out eTr, out problem))
                 return false;
 
@@ -289,13 +300,13 @@ namespace Enf.OcsFFT.Core.Rf
         /// reflection the thru produces. For a thru (S11 = S22 = 0, S21 = S12 = T)
         /// the existing model gives exactly
         ///
-        ///     dFwd = 1 + eLf*T^2
-        ///     m11  = eDf + eRf * eLf*T^2 / (1 + eLf*T^2)
+        ///     dFwd = 1 - eSf*eLf*T^2
+        ///     m11  = eDf + eRf * eLf*T^2 / (1 - eSf*eLf*T^2)
         ///
         /// so with n11 = (m11 - eDf)/eRf,
         ///
-        ///     eLf = n11 / (T^2 * (1 - n11))
-        ///     eTf = (m21 - eXf) / (T * (1 - n11))
+        ///     eLf = n11 / (T^2 * (1 + eSf*n11))
+        ///     eTf = b21 / (T * (1 + eSf*n11)), where b21 = m21 - eXf
         ///
         /// Two equations, two unknowns, no assumption that either port is
         /// matched. This was wrong in the first draft of this file: the load
@@ -304,7 +315,7 @@ namespace Enf.OcsFFT.Core.Rf
         /// measured it 8e-2 off.
         /// </summary>
         private static bool SolveThruDirection(
-            Complex measuredThru21, Complex measuredThru11, Complex thruTrue,
+            Complex thruTransmissionWithoutIsolation, Complex measuredThru11, Complex thruTrue,
             Complex eD, Complex eR, Complex sourceMatch,
             out Complex loadMatch, out Complex tracking, out string problem)
         {
@@ -328,7 +339,7 @@ namespace Enf.OcsFFT.Core.Rf
             //     n11  = (m11 - eD)/eR = eL*T^2 / (1 - eS*eL*T^2)
             // which inverts to
             //     eL = n11 / (T^2 * (1 + eS*n11))
-            //     eT = m21 / (T * (1 + eS*n11))
+            //     eT = b21 / (T * (1 + eS*n11)), with b21 = m21 - isolation
             // The (1 + eS*n11) factor is the one that is easy to lose: omitting it
             // put the load match 4.9e-3 off in a test with a known box, and a
             // wrong version of this line was shipped once already.
@@ -342,7 +353,7 @@ namespace Enf.OcsFFT.Core.Rf
             }
 
             loadMatch = n11 / (thruTrue * thruTrue * k);
-            tracking = measuredThru21 / (thruTrue * k);
+            tracking = thruTransmissionWithoutIsolation / (thruTrue * k);
 
             if (tracking.Magnitude < 1e-15)
             {

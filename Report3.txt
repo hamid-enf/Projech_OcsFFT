@@ -1,7 +1,9 @@
 # گزارش ممیزی و دیباگ — پنجرهٔ Logic Analyzer (کل ناحیهٔ دیجیتال)
 
-**نقش:** دیباگر ممیز ارشد · **قانون:** هیچ خطی تغییر داده نشد؛ فقط گزارش.
-**شاخه:** `arena/c5e69165-projech-ocsfft` · **پایه:** `fb9cc62`
+**نقش:** ممیزی کد و اصلاح گزارش/fixtureها · **وضعیت:** ادامهٔ بازبینی در شاخهٔ فعال.
+**شاخهٔ فعال:** `arena/b93e0672-projech-ocsfft` · **پایهٔ شاخه:** `a3c733329278e30637325550ff1c1104279abe3b`
+**HEAD ثبت‌شده هنگام این بازبینی:** `81cb488dfca7646ae211363db9ae64b114f87f05` · **تاریخ:** 2026-12-05 (UTC)
+**وضعیت:** گزارش و چند fixture/مسیر کد در درخت کاری بازبینی شده‌اند؛ build یا self-test C# اجرا نشده است.
 
 ---
 
@@ -16,584 +18,223 @@
 | اتصال به پنجره (`DecodePlanned`, `SliceCapture`, `InvokeDecoder`, `BuildPanelConfig`, `HarvestEditor`, `ApplyProtocolGuess`, `DeclareBitCellCoverage` + `DecodeEvents`) | ۲ | ~۱٬۲۰۰ | خط‌به‌خط |
 | اندازه‌گیری/لِین (`LaneMeasurements`, `LaneStats`, `SetupHoldTrigger`) | ۳ | ۱٬۴۰۰ | خط‌به‌خط |
 
-**ابزار:** این سندباکس نه `dotnet` دارد نه دسترسی به `nuget.org`، پس **کامپایل ممکن نبود**. برای اینکه هیچ ادعایی «از خواندن تنها» نیامده باشد، برای هر فرضیهٔ عددی یک **آینهٔ پایتونِ خط‌به‌خط** از منطق C# نوشتم و روی ورودی ساخته‌شده اجرا کردم (همان روشی که دورهای قبلی ممیزی این ریپو در `docs/logic_audit/` استفاده کرده‌اند). هر یافتهٔ زیر با اجرای واقعی پشتیبانی می‌شود؛ خروجی‌ها داخل متن نقل شده‌اند.
+**ابزار و حدّ تأیید:** در این محیط `dotnet`/کامپایلر C# موجود نیست؛ بنابراین build و self-testهای C# اجرا نشده‌اند. هر مدل Python که در نسخه‌های قبلی گزارش ساخته شده، مستقل از برنامهٔ C# است و اجرای آن را تأیید نمی‌کند؛ خروجی آن مدل‌ها در این گزارش شاهد اجرای کد اصلی محسوب نمی‌شود. fixtureهای C# که در درخت کاری دیده/افزوده شده‌اند فقط انتظارهای نوشته‌شده در سورس آزمون‌اند و تا اجرای runner، نتیجهٔ pass/fail آن‌ها نامعلوم است.
 
-> **تفکیک صادقانه:** این گزارش ادعا نمی‌کند «همه‌چیز» پوشش داده شد. بخش‌های ۵ و ۶ صریحاً می‌گویند چه چیزهایی **بازبینی و سالم** یافت شد (تا ایجنت آن‌ها را دست نزند)، و بخش ۷ می‌گوید چه لایه‌ای خارج از دسترس این سندباکس ماند.
+> **تفکیک شواهد:** در ادامه، «ثابت از سورس» یعنی استنتاج ایستا از کد؛ «fixture موجود/افزوده» یعنی assertion C# در مخزن وجود دارد، نه اینکه اجرا شده باشد؛ و «مدل مستقل» هرگز تأیید C# معرفی نمی‌شود.
+
 
 ---
 
-## ۱. `I2cBytes.Extract` — قانون «SCL متوقف شده» در نرخ‌های نمونه‌برداری واقعی، هر تغییر داده را START/STOP می‌خواند
+## ۱. `I2cBytes.Extract` — ادعای شکست گستردهٔ edge-race از آینهٔ Python تأیید نمی‌شود
 
 **فایل:** `OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/I2cBytes.cs`
-**خطوط:** ۱۰۶ (`highRun`)، ۱۳۴–۱۳۵ (`lastHighLen`)، ۱۷۶ (`margin`)، ۱۷۷–۱۸۷ (`sclPaused`)
-**اثر:** هم `I2cDecoder` و هم `SmbusDecoder` (چون هر دو از همین تابع تغذیه می‌شوند).
+**وضعیت:** ادعای قبلی دربارهٔ «۰ بایت در نرخ‌های واقعی» پس گرفته می‌شود؛ آزمون موجود فقط یک شکل دقیق را pin می‌کند.
 
-### خود باگ
-کد ادعا می‌کند (کامنت R662) که یک «شرط» (START/STOP) باید حداقل نیم‌فازِ آخرین فازِ بالای کامل‌شده داخل فاز بالای فعلی باشد:
+در `SelfTestCases.cs`، داخل `I2cTests.Run`، fixture با `spp = 3` و بایت `0x0F` ساخته می‌شود. گذار SDA در یک بیتِ دارای تغییر، یک نمونه پس از مشاهدهٔ لبهٔ بالاروندهٔ SCL تثبیت می‌شود؛ انتظار fixture دقیقاً `START`, `0x07 R · ACK`, `STOP` است. این fixture برای همان race مفید است، اما نه تأخیرهای ۲ تا ۴ نمونه را پوشش می‌دهد و نه همهٔ نرخ‌های نمونه‌برداری را.
 
-```csharp
-int margin = Math.Max(2, lastHighLen / 2);
-...
-sclPaused = highRun - 1 >= margin || clockStopsCached;
-```
+نسخهٔ قبلی گزارش جدولی از `lag=0..4` از یک پیاده‌سازی مستقل Python نقل می‌کرد و آن را شاهد رفتار C# می‌گرفت. این استنتاج معتبر نیست: مدل Python اجرای `I2cBytes.Extract` نیست. در این نوبت هیچ self-test اجرا نشده و از سورس به‌تنهایی نمی‌توان نتیجهٔ «همهٔ تغییرها START/STOP می‌شوند» را اعلام کرد.
 
-دو نقص عددی در همین سه خط:
+**نتیجهٔ ممیزی:** با شواهد فعلی باگ گستردهٔ ادعاشده ثابت نیست. fixture C# موجود انتظار یک race مشخص را ثبت می‌کند؛ برای نتیجه‌گیری دربارهٔ حساسیت‌های دیگر باید fixtureهای اضافی در خود C# نوشته و runner اجرا شود.
 
-1. `lastHighLen` فقط در **لبهٔ نزولی** SCL به‌روز می‌شود (`highRun` آن لحظه). یعنی مقدار آن **عرض کل فاز بالا** است، نه «نیم‌فاز». ولی `margin` آن را نصف می‌کند و بعد با `highRun - 1` مقایسه می‌کند که آن هم در **همان فاز بالا** شمارش می‌شود. نتیجه: در `k` نمونه بر فاز بالا، شرط به `k-1 >= floor(k/2)` تبدیل می‌شود.
-2. `lastHighLen` در آغاز کپچر **صفر** است (فاز بالای اول هنوز کامل نشده). پس برای اولین بایتِ هر کپچر `margin = 2` و شرط به `k >= 3` سقوط می‌کند — یعنی هر تغییر SDA که ۳ نمونه یا بیشتر پس از لبهٔ بالا رخ دهد، START یا STOP خوانده می‌شود.
+## ۲. `SliceCapture` — متادیتای گپ و مبدأ محور در پنجرهٔ دیکود منتقل نمی‌شد
 
-### اندازه‌گیری (آینهٔ پایتون، `hi=lo=عرض فاز`)
-یک تراکنش استاندارد I2C (START + `0xA0`+ACK + `0x2A`+ACK + STOP) ساختم و «تأخیر نشست» (`lag`) یعنی تعداد نمونه‌هایی که SDA پس از لبهٔ بالای SCL تغییر می‌کند را از ۰ تا ۴ چرخاندم:
+**فایل‌ها:** `OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs`، اکنون با helper مشترک در `OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicCaptureSlicer.cs`
+**وضعیت:** حذف متادیتا در پیاده‌سازی قبلی از سورس تأیید شد؛ در درخت کاری این دور مسیر به helper مشترک وصل و fixture افزوده شده است. نتیجهٔ آزمون C# نامعلوم است.
 
-```
-lag=0: hi=4:OK  hi=6:OK  hi=8:OK  hi=10:OK         (بدون تأخیر: سالم)
-lag=1: hi=4:OK  hi=6:OK  hi=8:OK  hi=10:OK
-lag=2: hi=3:SRPSPSPSPSP  hi=4:SRPSPSPSPSP          <- ۰ بایت، همه شرط
-lag=3: hi=4:SRPSPSPSPSP  hi=6:SRPSPSPSPSP          <- ۰ بایت
-lag=4: hi=4:SBBP         hi=6:SRPSPSPSPSP          <- ۰ بایت
-```
+پیاده‌سازی قبلی اسلایس، `SegmentStarts` محلی را نگه می‌داشت اما `SegmentGapSamples`, `StartSampleIndex` و `ElapsedStartSampleIndex` را روی `LogicCapture` تازه نمی‌نوشت. بنابراین API محور capture روی slice دیگر همان اطلاعات ورودی را نمی‌دید؛ به‌ویژه گپی که پیش از ابتدای پنجره افتاده بود نمی‌توانست فقط با seamهای محلی بازسازی شود. این اثباتِ حذف متادیتا است، نه اثبات اینکه تمام decoder-row timestamps در همهٔ مسیرها غلط بوده‌اند.
 
-یعنی به‌ازای هر بیت، به‌جای یک بایت، یک جفت START/STOP تولید می‌شود (`S R P S P S P ...`) و **جدول دیکود کاملاً خالی از بایت می‌ماند**. این همان الگویی است که کامنت R662 ادعا می‌کند رفع شده؛ رفع فقط برای حالتی کار می‌کند که تأخیر نشست `<= 1` نمونه باشد، که در نرخ‌های واقعی ۵۰–۱۰۰ MS/s روی I2C استاندارد (۱۰۰–۴۰۰ kHz) هرگز برقرار نیست.
+در درخت کاری، `SliceCapture` اکنون از `LogicCaptureSlicer.Slice` استفاده می‌کند. helper:
 
-### راه‌حل دقیق
-مقیاس باید از **نیم‌فاز واقعی** بیاید، نه از فاز کاملِ نصف‌شده:
+- gapها را فقط وقتی فهرست منبع با seamهای مطلق هم‌تراز است، به seamهای داخل پنجره نگاشت می‌کند؛
+- `StartSampleIndex` و مبدأ elapsed را نسبت به ابتدای slice جابه‌جا می‌کند و gapهای شناخته‌شدهٔ پیش از slice را در elapsed origin می‌آورد؛
+- اگر gap پیشین نامعلوم باشد، `ElapsedStartSampleIndex` را `LogicGap.Unknown` نگه می‌دارد تا slice زمان دقیقِ ساختگی نسازد.
 
-```csharp
-// در لحظهٔ لبهٔ نزولی، highRun عرض کل فاز بالاست
-if (sclNow == 0 && sclBefore == 1) lastHighLen = highRun;   // بدون تغییر
-...
-// margin باید نیم‌فاز باشد = آخرین فاز کامل / 2 ، و مقایسه باید با
-// «نمونه‌های سپری‌شده از شروع فاز بالا» باشد، نه با highRun-1 که
-// خودش شامل نمونهٔ جاری است.
-int halfPhase = Math.Max(2, (lastHighLen + 1) / 2);
-int elapsedInHigh = highRun - 1;      // نمونه‌های قبل از i در همین فاز
-sclPaused = elapsedInHigh >= halfPhase || clockStopsCached;
-```
+در `GapAxisTests.Run` fixture تازه‌ای، یک gap اندازه‌گیری‌شدهٔ پیش از پنجره را در elapsed origin می‌آورد، دو seam/gap داخلی را به index محلی نگاشت می‌کند و timestamp نمونه‌های متناظر در capture و slice را مقایسه می‌کند. fixture دوم gap نامعلومِ پیش از پنجره را بررسی می‌کند. این‌ها assertionهای C# هستند؛ build/self-test اجرا نشده است.
 
-و برای اولین فاز هر segment (`lastHighLen == 0`)، به‌جای `margin = 2` باید از **عرض فاز پایینِ قبلی** یا از یک تخمین `segmentEnd - i` استفاده شود؛ وگرنه همان شبه‌شرط باقی می‌ماند. حداقلِ درست: وقتی `lastHighLen == 0` است، شرط را فقط با `clockStopsCached` بپذیر (یعنی «فاز بالا تا انتهای segment ادامه دارد») و در غیر این صورت `false`.
-
-**تست پیشنهادی (قبل از اصلاح باید شکست بخورد):** همان مولد آینه با `lag = 2..4` و `hi = lo = 4..10`؛ انتظار `rows == ['0xA0','0x2A']` — کد فعلی ۰ بایت می‌دهد.
-
----
-
-## ۲. `SliceCapture` — متادیتای گپ (`SegmentGapSamples`) و مبدأ محور (`StartSampleIndex`/`ElapsedStartSampleIndex`) در هر پنجرهٔ دیکود گم می‌شود
-
-**فایل:** `OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs`
-**خطوط:** ۷۴۲۰ (تعریف)، ۷۴۴۹–۷۴۵۴ (ساخت `LogicCapture` نهایی)
-
-### خود باگ
-```csharp
-return new LogicCapture(words, source.SampleRateHz, source.LaneCount)
-{
-    SegmentLength = 0,
-    SegmentOffset = 0,
-    SegmentStarts = local.ToArray()
-};
-```
-سه فیلد کپی می‌شوند و **سه فیلد کلیدی کپی نمی‌شوند**:
-
-| فیلد | در `LogicCapture` | در اسلایس | پیامد |
-|---|---|---|---|
-| `SegmentStarts` | ✔ | ✔ | درست |
-| `SegmentGapSamples` | `long[]` | **گم** (`null`) | `LogicGap.Aligned` همیشه false ⇒ هر مصرف‌کننده «گپ نامعلوم» می‌بیند |
-| `StartSampleIndex` | `long` | **گم** (۰) | `AxisStartSampleIndex` صفر می‌شود |
-| `ElapsedStartSampleIndex` | `long?` | **گم** (`null`) | محور elapsed به retained برمی‌گردد |
-
-`LogicCapture` سه API عمومی دارد که مستقیماً به این فیلدها تکیه می‌کنند:
-`SampleIndexToTimeSeconds` (خط ۹۹–۱۰۶)، `ElapsedSecondsBetween` (خط ۵۲۵–۵۴۲)، و `AxisStartSampleIndex` (خط ۷۳–۷۶). هیچ‌کدام در مسیر دیکود پنجره‌ای استفاده نمی‌شوند، ولی:
-
-* `AllAnnotations`/`AllRows` مسیر اسلایس را می‌روند، پس هر مصرف‌کنندهٔ آیندهٔ `ElapsedSecondsBetween` روی نتیجهٔ دیکود پنجره‌ای، NaN می‌گیرد — حتی وقتی گپ **اندازه‌گیری شده** بود.
-* این نقضِ همان قراردادی است که خودِ `LogicGap` (R647/B05) برایش نوشته شده: «یک لیست که طولش با تعداد seam نمی‌خواند، کلاً نادیده گرفته می‌شود» — این‌جا لیست کلاً حذف می‌شود، که بدترین حالت است.
-
-### اندازه‌گیری
-`SegmentStarts` روی اسلایس درست ساخته می‌شود (`local.ToArray()`)، پس بستهٔ seam درست است. اما `LogicGap.Aligned(seams, SegmentGapSamples)` با `SegmentGapSamples == null` در `LogicGap` همیشه `false` برمی‌گرداند ⇒ `gaps = null` ⇒ `AxisIndex` مسیر «retained» را می‌رود. یعنی دیکود پنجره‌ای **همیشه** زمانِ retained را می‌بیند، در حالی که دیکود تک‌پنجره‌ای (unplanned) زمانِ elapsed را می‌بیند. **یک کپچر، دو محور زمانی متفاوت، بسته به عمق آن** — دقیقاً همان دسته تناقضی که `docs/logic_audit/L2-plumbing.md` یافتهٔ A را برایش ثبت کرده.
-
-### راه‌حل دقیق
-در `SliceCapture`، `SegmentGapSamples` اسلایس باید **زیرمجموعهٔ همان seamها** باشد که `local` را می‌سازد، و مبدأ باید جابه‌جا شود:
-
-```csharp
-var local = new List<int>();
-var localGaps = new List<long>();
-if (absoluteSeams != null && absoluteSeams.Length > 0)
-{
-    int first = Array.BinarySearch(absoluteSeams, (int)Math.Min(int.MaxValue, start + 1));
-    if (first < 0) first = ~first;
-    bool aligned = LogicGap.Aligned(absoluteSeams, source.SegmentGapSamples);
-    for (int i = first; i < absoluteSeams.Length && absoluteSeams[i] < end; i++)
-    {
-        local.Add((int)(absoluteSeams[i] - start));
-        localGaps.Add(aligned ? source.SegmentGapSamples[i] : LogicGap.Unknown);
-    }
-}
-long axisStart = source.ElapsedStartSampleIndex.HasValue
-    ? (source.ElapsedStartSampleIndex.Value == LogicGap.Unknown
-        ? LogicGap.Unknown
-        : source.ElapsedStartSampleIndex.Value + start)
-    : source.StartSampleIndex + start;
-return new LogicCapture(words, source.SampleRateHz, source.LaneCount)
-{
-    SegmentLength = 0,
-    SegmentOffset = 0,
-    SegmentStarts = local.ToArray(),
-    SegmentGapSamples = localGaps.Count > 0 ? localGaps.ToArray() : null,
-    StartSampleIndex = source.StartSampleIndex + start,
-    ElapsedStartSampleIndex = axisStart
-};
-```
-
-**تست پیشنهادی:** یک کپچر با دو گپ اندازه‌گیری‌شده، `plan` دو پنجره‌ای؛ برای هر ردیف نتیجه، `ElapsedSecondsBetween(slice, a, b, seams, gaps)` باید با مقدار روی کپچر اصلی **دقیقاً** برابر باشد.
-
----
-
-## ۳. `DecodeEvents.EndIsExclusive` — دو kind تازه هنوز از لیست غایب‌اند (همان دستهٔ باگ R748 که فقط نصفه رفع شد)
+## ۳. `DecodeEvents.EndIsExclusive` — هر دو kind در کد فعلی half-open هستند
 
 **فایل:** `OcsFFT_Solution/src/OcsFFT.Core/Capture/DecodeEvents.cs`
-**خط:** ۱۲۷–۱۴۰
+**وضعیت:** ادعای قبلیِ «دو kind غایب‌اند» برای درخت کاری فعلی درست نیست.
 
-### خود باگ
-قرارداد پایان ردیف در یک زنجیرهٔ شرطی ۲۰تایی تعیین می‌شود. دو kind که دیکودرها **واقعاً تولید می‌کنند** در این فهرست نیستند:
+در زنجیرهٔ `EndIsExclusive`، `jtag-resync` حاضر است و `smbus-unrecognized` نیز در تغییرات جاری به فهرست افزوده شده است. fixture موجود در `SelfTestCases.cs`، ردیف‌های `smbus-unrecognized` را از `DecodeEvents.FromDecoderResult` تا decoded interval gate دنبال می‌کند و انتظار پایان half-open دارد. برای `jtag-resync` در جست‌وجوی انجام‌شده fixture مستقیم پیدا نشد؛ در اینجا فقط حضور و فرمول از سورس بررسی شده است.
 
-| kind | سازنده | پایان واقعی | نوع |
-|---|---|---|---|
-| `smbus-unrecognized` | `SmbusDecoder.AppendTransaction` خط ۴۴۶–۴۴۷ | `StopSample + 1` / `LastSample` | شمارش (انحصاری) ⇒ **غایب** |
-| `jtag-resync` | `JtagDecoder` (`"jtag-resync"`) | `(edge + 1) / fs` | شمارش (انحصاری) ⇒ **غایب، برخلاف `jtag-dr` و `jtag-ir` که حاضرند** |
+نتیجه: اشکال یک‌نمونه‌ای که گزارش قبلی برای هر دو kind اعلام می‌کرد، دیگر یافتهٔ جاری نیست. آزمون SMBus نیز اجرا نشده؛ دربارهٔ JTAG فقط بررسی ایستا انجام شده است.
 
-`smbus` و `smbus-empty` حاضرند، ولی `smbus-unrecognized` که **همان تابع و همان بازهٔ پایان** را دارد، غایب است. `jtag-reset` حاضر است ولی `jtag-resync` که در همان فایل و با همان `+1` ساخته می‌شود، غایب است. این دقیقاً «فهرستی که بیشترش درست است» است — همان درسی که در `docs/logic_audit/L4-capture.md` ثبت شده.
-
-### هزینهٔ عددی
-روی ردیف SMBus ناشناخته در نمونهٔ ۱۰۰۰..۱۱۰۰ با `fs = 1 MHz`:
-* غایب (کد فعلی): `EndExclusiveSample = 1101`
-* حاضر (اصلاح): `1100`
-
-یک نمونه ادعای اضافه در **هر** ردیف `smbus-unrecognized` و هر `jtag-resync` ⇒ جستجوی «آیا چیزی این نمونه را می‌پوشاند؟» روی اولین نمونهٔ بی‌کار بعد از خطا پاسخ «بله» می‌دهد.
-
-### راه‌حل دقیق
-دو شرط به زنجیره اضافه شود، کنار هم‌نوع‌هایشان:
-```csharp
-|| row.Kind == "smbus-unrecognized"     // beside "smbus"/"smbus-empty"
-|| row.Kind == "jtag-resync"            // beside "jtag-reset"
-```
-(و برای کامل‌شدن، `"repeat"` که در `NecIrDecoder` با همان `Start + Length` ساخته می‌شود هم بررسی شود — من فقط دو موردی را که **قطعاً** هم‌خانوادهٔ حاضر دارند و غایب‌اند تأیید کردم.)
-
-**تست پیشنهادی:** همان تست سه‌طرفهٔ L4 — هر دو kind جدید باید انحصاری باشند، و `ps2-desync`/`note`/`activity` باید **شامل** بمانند.
-
----
-
-## ۴. `ProtocolAutoDetect.Detect` — تشخیص I2C یک ماتریس O(n²) روی همهٔ جفت‌ها است و «claimed» را نادیده می‌گیرد
+## ۴. `ProtocolAutoDetect.Detect` — ادعای «۲۴۰ اسکن کامل و دو حدس برای هر جفت» دقیق نبود
 
 **فایل:** `OcsFFT_Solution/src/OcsFFT.Core/Signals/ProtocolAutoDetect.cs`
-**خطوط:** ۹۱–۱۰۷ (حلقهٔ I2C)، ۱۱۴–۱۲۴ (حلقهٔ SPI/UART)
 
-### خود باگ
-```csharp
-for (int scl = 0; scl < lanes; scl++)
-    for (int sda = 0; sda < lanes; sda++)
-    {
-        if (scl == sda) continue;
-        ProtocolGuess i2c = ScoreI2c(capture, scl, sda, edges[scl], edges[sda]);
-        ...
-    }
-```
-دو مشکل:
+برای `n` lane، حلقهٔ I2C حداکثر `n × (n−1)` زوج جهت‌دار را به `ScoreI2c` می‌دهد؛ برای ۱۶ lane سقف ۲۴۰ فراخوانی candidate است. اما `ScoreI2c` پیش از محاسبهٔ آمار lane چند gate دارد؛ بنابراین ۲۴۰ فراخوانی `ScoreI2c` به معنی ۲۴۰ اسکن کامل `LogicAnalyzer.Statistics` نیست. همچنین آستانه‌های SCL/SDA جهت‌دارند، پس فراخوانی برای هر دو ترتیب یک جفت، اثبات نمی‌کند هر دو guess تولید می‌شوند.
 
-1. **ماتریس جهت‌دار:** `ScoreI2c` نامتقارن نیست ولی برای هر جفت **دو بار** صدا زده می‌شود؛ اگر `(D2,D3)` I2C تشخیص داده شود، `(D3,D2)` هم یک guess **دیگر** تولید می‌کند (چون `highFraction` و نسبت لبه‌ها ممکن است هر دو رد شوند، ولی در باس سالم هر دو قبول می‌شوند). نتیجه: هر تراکنش I2C روی یک جفت، **دو** ردیف guess با نقش‌های SCL/SDA جابه‌جا در فهرست نشان می‌دهد و `ApplyProtocolGuess` فقط اولی را اعمال می‌کند.
-2. **`claimed` بی‌اثر:** PWM لِین‌ها را claim می‌کند (خط ۸۸–۹۲)، ولی حلقهٔ I2C و SPI **قبل از** بررسی `claimed` اجرا می‌شوند و آن را نمی‌خوانند — فقط حلقهٔ UART (خط ۱۲۶) می‌خواند. یعنی یک لِین PWM (که طبق قرارداد فایل باید claim شده باشد) می‌تواند SCL یک guess I2C شود.
+حلقه‌های I2C و SPI نیز `claimed` را مثل UART مصرف نمی‌کنند. این مشاهدهٔ سورس به‌تنهایی ثابت نمی‌کند که یک lane ادعای ناسازگار تولید می‌کند؛ رفتار تعارض به scoreها و داده بستگی دارد و در این بازبینی اندازه‌گیری نشده است. fixture auto-detect فعلی یک جهت I2C روی D2/D3 را انتظار می‌کشد، اما یکتایی همهٔ حدس‌ها یا هزینهٔ واقعی برای کپچر بزرگ را pin نمی‌کند.
 
-### اندازه‌گیری
-با `lanes = 16`: حلقهٔ I2C دقیقاً ۲۴۰ فراخوانی `ScoreI2c` می‌کند (هر کدام یک `LogicAnalyzer.Statistics` کامل روی لِین SCL = اسکن ۵M نمونه). یعنی تشخیص خودکار روی یک کپچر ۵M×۱۶، **۲۴۰ اسکن کامل** انجام می‌دهد — همان کلاسی که کامنت R688 در `LogicAnalyzer.Edges` تلاش کرده بود برای یک لِین حل کند.
+**نتیجه:** ادعاهای قبلیِ «۲۴۰ اسکن ۵M نمونه‌ای» و «همیشه دو حدس I2C» پس گرفته می‌شوند. تعداد candidateها یک سقف حلقه‌ای است؛ هزینه و تعداد guessهای نهایی باید با fixture/اجرای C# اندازه‌گیری شوند.
 
-### راه‌حل دقیق
-```csharp
-for (int scl = 0; scl < lanes; scl++)
-{
-    if (claimed[scl]) continue;
-    for (int sda = scl + 1; sda < lanes; sda++)      // j > i : هر جفت یک بار
-    {
-        if (claimed[sda]) continue;
-        ProtocolGuess i2c = ScoreI2c(capture, scl, sda, edges[scl], edges[sda]);
-        ...
-    }
-}
-```
-و در حلقهٔ SPI هم `if (claimed[clk]) continue;` اضافه شود.
+## ۵. `BitGuideCoverage` — جدول نوعِ شواهد را می‌گوید، نه تضمین سلول برای هر نتیجه
 
-**تست پیشنهادی:** یک کپچر I2C سالم روی D2/D3 ⇒ دقیقاً **یک** guess با `Protocol == "I2C"`؛ و یک کپچر با PWM روی D0 و I2C روی D2/D3 ⇒ guess I2C نباید D0 را به‌عنوان SCL داشته باشد.
+**فایل‌ها:** `OcsFFT_Solution/src/OcsFFT.Core/Signals/BitGuideCoverage.cs` و دیکودرهای متناظر
+**وضعیت:** ادعای باگ DMX در گزارش قبلی نادرست بود؛ یک نکتهٔ UX دربارهٔ جملهٔ coverage هنوز قابل بحث است، نه باگ ثابت‌شده.
 
----
+جدول برای هر دیکودر می‌گوید اگر سلول bit تولید شود، مرزهای آن از clock مشاهده‌شده می‌آیند (`Measured`)، از نرخ پیکربندی‌شده مشتق می‌شوند (`Derived`) یا اصلاً رسم نمی‌شوند (`None`). این دسته‌بندی به‌خودی‌خود تعداد سلول‌های یک نتیجه/پنجره را تضمین نمی‌کند.
 
-## ۵. `BitGuideCoverage` — ادعاهای «MEASURED» با رفتار واقعی دیکودرها نمی‌خوانند
+- `DmxDecoder` برای بایت‌های نگه‌داشته‌شده سلول 8N2 می‌سازد. در مسیر `keep == 0` هیچ بایت نگه‌داشته‌شده‌ای وجود ندارد؛ بنابراین «هیچ سلولی» در آن نتیجه تناقضی با ادعای «برای هر بایت نگه‌داشته‌شده» نیست و به‌تنهایی باگ پوشش محسوب نمی‌شود.
+- `PS/2` در حالت `alignmentUncertain` می‌تواند سلول‌ها را حذف کند؛ این یک شرطِ عدم‌قطعیتِ نتیجه است و طبقه‌بندی ثابت دیکودر را به‌تنهایی باطل نمی‌کند.
+- `1-Wire` در جدول `None` است؛ دیکودر سلول bit نمی‌سازد چون در این مدل مرز clock سلولی وجود ندارد. دلیل متنی را می‌توان برای وضوح بهتر بازنویسی کرد، ولی در این ممیزی باگ عددی پیدا نشد.
 
-**فایل:** `OcsFFT_Solution/src/OcsFFT.Core/Signals/BitGuideCoverage.cs` خط ۱۲۳ و ۱۴۲
-**ناسازگاری با:** `OneWireDecoder.cs` (هیچ `BitAnnotations`/`TryAdd` ندارد)، `DmxDecoder.cs` خط ۳۰۵–۳۱۵ (از `UartBytes.AddBitAnnotations` استفاده می‌کند ⇒ **DERIVED**، نه Derived-in-table؟)
+`BitGuideCoverage.Declare` متن ثابتی بر اساس جدول می‌افزاید و سلول‌های همان نتیجه را نمی‌شمارد. اگر محصول بخواهد صریحاً «این پنجره سلولی نساخت» را گزارش کند، این یک بهبود UX/قرارداد جداگانه است؛ شواهد حاضر آن را باگ خروجی ثابت نمی‌کند.
 
-### خود باگ
-۱. **1-Wire:** جدول می‌گوید `None` و دلیلش را «bit IS the low duration — the row already spans exactly the measured pulse» می‌نویسد. با این حال `OneWireDecoder` **هیچ** فراخوانی `ObservedClockBitGuide.TryAdd` یا `BitAnnotations` ندارد (grep صفر نتیجه می‌دهد). پس ادعا درست است ولی **دلیل** گمراه‌کننده است: دیکودر هیچ سلولی نمی‌سازد چون هیچ ساعت روی سیم نیست، نه چون «ردیف همان پالس است». این خودش باگ نیست، ولی **باگ واقعی این است که `DmxDecoder` هیچ سلولی برای بایت‌های `SC` نمی‌سازد**: ویرایش جدید `cells` را فقط از بایت‌های **kept** می‌سازد (خط ۳۰۵: `for (int k = 0; k < keep; k++) cells.Add(...)`)، پس اگر `keep == 0` (یعنی `byteValues.Count == 0`، مسیر `failedSlot == 0`) هیچ سلولی تولید نمی‌شود — در حالی که جدول ادعا می‌کند «هر بایتِ نگه‌داشته‌شده ۸N۲ است». این باگ **صفر سلول** نیست، بلکه **ناسازگاری جدول با مسیر خطا** است که در دور بعدی ممیزی به‌عنوان «پوشش» گزارش می‌شود.
-
-۲. **`PS/2` با `zIndex` صفر:** جدول می‌گوید `PS/2` Measured است با دلیل «ten data/parity/stop cells per word; start is not drawn»، ولی `Ps2Decoder` در مسیر `alignmentUncertain` همهٔ ۱۰ سلول را رد می‌کند (`omittedGuides += 10`) — یعنی روی یک کپچر با گپ، PS/2 هم **صفر** سلول دارد و جدول همچنان MEASURED می‌گوید. تفکیک «Measured» از «Derived» باید **به‌ازای هر نتیجه** محاسبه شود، نه یک ثابت سراسری.
-
-### راه‌حل دقیق
-`BitGuideCoverage.Declare` باید بعد از دیکود بررسی کند که آیا `result.BitAnnotations.Count > 0` هست یا نه، و در غیر این صورت جمله را به «این پنجره سلولی تولید نکرد — دلیل: …» تغییر دهد، نه اینکه همیشه MEASURED بچسباند. حداقل:
-```csharp
-if (entry.Evidence == EnfBitCellEvidence.Measured && result.BitAnnotations.Count == 0)
-{
-    result.Warnings.Add(DeclarationPrefix + "no cell was produced for this window; "
-        + "the decoder's cell boundaries were not both observed in one segment "
-        + "(or the display cap was reached).");
-    return;
-}
-```
-
----
-
-## ۶. `LinDecoder` — `length auto` با بایت اضافی، هم بایت اضافی و هم `AddBitAnnotations` را با طول کامل می‌فرستد
+## ۶. `LinDecoder` — ادعای هم‌پوشانی «extra» و سلول‌های بایت رد می‌شود
 
 **فایل:** `OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/LinDecoder.cs`
-**خطوط:** ۳۷۶–۳۸۲، ۳۹۶–۳۹۸، ۴۵۳–۴۶۱
+**وضعیت:** تحلیل قبلی، بازهٔ ردیف `extra-bytes` را با بایت‌های مصرف‌شده اشتباه گرفته بود؛ باگ ادعاشده از کد فعلی نتیجه نمی‌شود.
 
-### خود باگ
-```csharp
-int frameLength = frameBytes.Count - 3;
-if (frameLength > 8) frameLength = 8;      // ← clamp
-...
-int used = need;                            // = 3 + 8 = 11 در بدترین حالت
-UartBytes.AddBitAnnotationsAtSamplesPerBit(capture, rx.Value,
-    samplesPerBit, 8, 1, "none", frameBytes.GetRange(0, used), result);   // ← 11 بایت
-int extra = frameBytes.Count - need;        // ← بایت‌های واقعاً اضافی
-```
-روی یک فریم با ۲۰ بایت در پنجره (مثلاً کپچری که دو فریم را بدون BREAK جدا نشده گرفته)، `frameLength = 8`، `used = 11`، و `AddBitAnnotations` برای ۱۱ بایت سلول می‌سازد. ولی ردیف `extra-bytes` (خط ۴۵۳) بازهٔ `endSeconds..extraEnd` را پوشش می‌دهد که **از بایت ۱۲ تا ۲۰** است. یعنی ۹ بایتِ باقیمانده **نه ردیف دارند نه سلول**، و بایت‌های ۴..۱۱ **هم سلول دارند هم بخشی از `extra` هستند** — یک ناسازگاری در «کدام بایت مال این فریم است».
+در حالت طول خودکار، `frameLength` از تعداد بایت‌های پنجره مشتق و به ۸ محدود می‌شود؛ `need = 3 + frameLength` و `used = need`. سلول‌های bit فقط برای `frameBytes.GetRange(0, used)` تولید می‌شوند. سپس `extra = frameBytes.Count - need` شمرده می‌شود و اگر مثبت باشد، ردیف خطا از `endSeconds` ــ پایان آخرین بایت مصرف‌شده ــ تا پایان آخرین بایت باقی‌مانده امتداد می‌یابد. بنابراین بازهٔ ردیف extra پس از بایت‌های مصرف‌شده است؛ سلول‌ها و extra روی یک بازه هم‌پوشانی ندارند. extraها در یک هشدار تجمیعی نمایش داده می‌شوند و سلول bit ندارند؛ کد هر extra را ردیف جدا نمی‌سازد.
 
-اضافه‌تر: `AddBitAnnotationsAtSamplesPerBit` خودش **بدون** بررسی `CountsSample` همهٔ ۱۱ بایت را اضافه می‌کند؛ پس در پنجرهٔ دیکود با guard، همان ۱۱ سلول در هر دو پنجره ساخته می‌شوند و در `DecodePlanned` فیلتر ownership فقط بر اساس `startSample` انجام می‌شود — که درست است، ولی `frameBytes.GetRange(0, used)` بایت‌های متعلق به **پنجرهٔ بعدی** را هم می‌گیرد.
+همچنین اینکه `AddBitAnnotationsAtSamplesPerBit` خودش `CountsSample` را صدا نمی‌زند به‌تنهایی دوباره‌شماری ایجاد نمی‌کند: در `DecodePlanned`، ردیف‌ها، annotationها و bit guideها با مالکیت sample شروع فیلتر می‌شوند؛ پیکربندی decoder نیز بازهٔ شمارش warningها را جداگانه محدود می‌کند.
 
-### راه‌حل دقیق
-```csharp
-int used = need;
-UartBytes.AddBitAnnotationsAtSamplesPerBit(capture, rx.Value,
-    samplesPerBit, 8, 1, "none",
-    frameBytes.GetRange(0, Math.Min(used, frameBytes.Count)), result);
-```
-و برای بایت‌های `extra`، یا سلول تولید نشود و در ردیف `extra` صریحاً «بدون سلول» اعلام شود، یا `frameLength` از `frameBytes.Count - 3` **بدون clamp** گرفته شود و `if (frameLength > 8)` به یک ردیف خطای مستقل (`LIN frame exceeds 8 data bytes`) تبدیل شود.
+**نتیجه:** توصیهٔ قبلی برای تغییر frame length یا ساختن خطای `exceeds 8 data bytes` از مثالِ بیست‌بایتی به‌تنهایی توجیه نمی‌شود. اگر محصول نیاز دارد برای هر بایت خارج از frame سلول/ردیف مستقل بسازد، آن درخواست UX/قرارداد جداگانه است؛ در این دور باگ متداخل‌بودن سلول‌ها ثابت نشد.
 
-**تست پیشنهادی:** فریمی با ۲۰ بایت؛ انتظار: ردیف خطای «exceeds 8 data bytes» + دقیقاً ۱۱ سلول (نه ۲۰، نه ۹) + ردیف `extra` که بازه‌اش با سلول‌ها هم‌پوشانی نداشته باشد.
-
----
-
-## ۷. `DmxDecoder` — زمان‌بندی اسلات با `Math.Round(11 * spb)` هم‌پوشان و بدون بررسی مرز segment
+## ۷. `DmxDecoder` — ادعای انباشت ۲۰۰ نمونه‌ای از گردکردن slot duration stale است
 
 **فایل:** `OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/DmxDecoder.cs`
-**خطوط:** ۱۹۰–۱۹۵ (stop bits)، ۲۰۳ (`endSample`)، ۲۰۵–۲۱۰ (پیشروی `j2`)
+**وضعیت:** توضیح قبلی دربارهٔ انباشت خطا بازپس گرفته می‌شود؛ درخت کاری فعلی fixtureهای کسری و seam دارد، اما اجرا نشده‌اند.
 
-### خود باگ
-```csharp
-int endSample = runs[j].Start + (int)Math.Round(11 * spb);
-int j2 = j;
-while (j2 < runs.Count && runs[j2].Start + runs[j2].Length <= endSample) j2++;
-j = j2;
-```
-`11 * spb` **گرد** می‌شود در حالی که اسلات واقعی ۱۱ بیت است (۱ start + ۸ data + ۲ stop) و `spb` خودش اعشاری است. در `fs = 2 MHz / 250 kHz = 8 spb` عدد دقیقاً ۸۸ است؛ ولی در `fs = 2.5 MHz` عدد `110` است و در `fs = 3 MHz` عدد `132` — و در نرخ‌های غیرصحیح مثل `fs = 5 MHz / 250 kHz = 20` باز هم صحیح. مشکل وقتی است که **`spb` غیرصحیح** باشد: `fs = 2.1 MHz ⇒ spb = 8.4 ⇒ 11*8.4 = 92.4 ⇒ Round = 92`، در حالی که ۱۱ بیت واقعی `92.4` نمونه است ⇒ **۰.۴ نمونه کوتاه‌تر**. برای اسلاتِ بعدی که `Start = prev + slotLen` است، این خطا **انباشته** می‌شود: پس از ۵۱۲ اسلات، ۲۰۰ نمونه انحراف. اگر اسلات‌ها طول متفاوت داشته باشند (که در DMX نیست، ولی در بازپخش با jitter هست)، `j2` ممکن است یک اسلات را **کاملاً بپرد** یا دو بار بخواند.
+در حلقه، هر slot از `runs[j].Start` بعدی ــ یعنی start edge مشاهده‌شده ــ آغاز می‌شود؛ کد از `start قبلی + round(11×spb)` برای ساخت start بعدی استفاده نمی‌کند. مقدار گرد‌شدهٔ `endSample` برای جلو بردن run index است و در نسخهٔ فعلی به `frameSegmentEnd` نیز محدود می‌شود. پس محاسبهٔ «۰٫۴ نمونه کوتاه‌تر × ۵۱۲» در گزارش قبلی، الگوریتم پیشروی واقعی را توصیف نمی‌کرد.
 
-اضافه‌تر: `endSample` هرگز با `segmentEnd` مقایسه نمی‌شود؛ فقط `SampleBit` آن را می‌بیند (خط ۳۸۷: `if (centre < 0 || centre >= segmentEnd)`. ولی `j2` روی `runs` کار می‌کند که خودش در seam شکسته شده، پس `runs[j2].Start + runs[j2].Length` می‌تواند از `segmentEnd` **عبور** کند. در آن حالت `endSample` از مرز segment جلوتر می‌رود و `j2` تا اسلات بعدی (که در segment بعدی است) جلو می‌رود و **کل یک segment رد می‌شود**.
+در تغییرات جاری `SelfTestCases.cs` fixture با `fs = 2.1 MHz`, `baud = 250 kbaud` (`spb = 8.4`) و ۵۱۲ slot، به‌علاوهٔ fixtureهای seam در میان slot و مرز بایت، اضافه شده است. این fixtureها start آخر/بازیابی پس از seam را از waveform ساخته‌شده انتظار می‌کشند؛ تا اجرای C# فقط انتظارهای نوشته‌شده‌اند، نه نتیجهٔ تأییدشده.
 
-### راه‌حل دقیق
-```csharp
-int slotEnd = runs[j].Start + (int)Math.Ceiling(11 * spb);   // ceil، نه round
-if (slotEnd > segmentEndOfRuns) slotEnd = segmentEndOfRuns;  // هرگز از segment جلو نزند
-int j2 = j;
-while (j2 < runs.Count && runs[j2].Start + runs[j2].Length <= slotEnd) j2++;
-```
-و انباشت خطا با نگه‌داشتن `frameStart` و محاسبهٔ `endSample = frameStart + (slotIndex+1) * 11.0 * spb` (به‌جای `runs[j].Start + 11*spb` در هر اسلات) حذف شود.
+**نتیجه:** یافتهٔ قبلیِ «۲۰۰ نمونه drift انباشته» و پیشنهاد تغییرش به `Ceiling`/محاسبهٔ مبتنی بر slot index از شواهد فعلی پشتیبانی نمی‌شوند. موارد کسری/seam را می‌توان با همین C# fixtureها در محیط دارای SDK اجرا و ارزیابی کرد.
 
-**تست پیشنهادی:** `fs = 2.1 MHz`، ۵۱۲ اسلات ⇒ اسلات ۵۱۲ باید در `frameStart + 512*92.4` باشد، نه `frameStart + 512*92`؛ اختلاف ۲۰۰ نمونه باید دیده شود.
-
----
-
-## ۸. `SmbusDecoder` — PEC از «آخرین بایت آخرین segment» برداشته می‌شود، ولی `payload` هرگز برای `Block Write` با PEC اصلاح نمی‌شود
+## ۸. `SmbusDecoder` — `Send Byte` همراه PEC به `Quick Command` تبدیل نمی‌شود
 
 **فایل:** `OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/SmbusDecoder.cs`
-**خطوط:** ۲۴۳–۲۶۰ (peel PEC)، ۳۳۴–۳۴۴ (Block Write)
+**وضعیت:** ادعای قبلی از شمارش payload اشتباه نتیجه گرفته بود؛ fixture هدفمند اکنون در درخت کاری هست.
 
-### خود باگ
-```csharp
-if (pecOn && payload >= 1 && lastSegment.Data.Count >= 2)
-    pecByte = lastSegment.Data[lastSegment.Data.Count - 1];
-...
-List<int> data = new List<int>(transaction.Segments[si].Data);
-if (si == transaction.Segments.Count - 1 && pecByte != null)
-    data.RemoveAt(data.Count - 1);
-views.Add(data);
-```
-PEC فقط از **آخرین** segment حذف می‌شود. برای یک `Block Read` (Segment[0] = write addr+cmd، Segment[1] = read addr+count+data+PEC) این درست است. ولی برای `Host Notify` که یک segment است با ۳ بایت (device addr, data lo, data hi) + PEC، `payload == 3`، `pecByte` برداشته می‌شود و `data` به ۳ بایت کاهش می‌یابد ⇒ `Word(payloadBytes, 1)` روی دو بایت آخر کار می‌کند — درست.
+`payload` مجموع بایت‌های پس از address در segmentهاست و PEC انتهایی نیز تا زمان peel در همین مقدار شمرده می‌شود. در `Send Byte + PEC` یک data byte به‌اضافهٔ PEC وجود دارد، پس پیش از peel مقدار payload برابر ۲ است؛ کد PEC را جدا می‌کند و یک data byte باقی می‌ماند. شاخهٔ `Quick Command` فقط وقتی `payloadBytes.Count == 0` است انتخاب می‌شود.
 
-اما برای **`Send Byte` با PEC** (`payload == 1`): `lastSegment.Data.Count == 2` ⇒ شرط PEC برقرار، PEC حذف می‌شود، `payloadBytes.Count == 0` ⇒ شاخهٔ `Quick Command` گرفته می‌شود **به‌جای** `Send Byte`. یعنی یک `Send Byte` با PEC به‌عنوان `Quick Command` گزارش می‌شود. PEC هرگز نباید a message با حداقل یک data byte را به Quick Command تبدیل کند — Quick Command **هیچ** data byte ندارد.
+در `SelfTestCases.cs` fixture جاری CRC را برای `0xA0, 0x2A` می‌سازد و انتظار `Send Byte 0x50 = 0x2A · PEC ok` دارد. این fixture C# اجرا نشده است.
 
-### راه‌حل دقیق
-شاخهٔ Quick Command باید قبل از peel PEC بر اساس `Data.Count` تصمیم بگیرد، یا شرط `pecByte` باید `payload >= 2` باشد (چون `Send Byte` = ۱ datum + ۱ PEC = payload ۲، و `Quick Command` = ۰ datum + ۰ PEC). حداقل:
-```csharp
-// Quick Command has NO data byte; a PEC byte must never manufacture one.
-bool quick = transaction.Segments.Count == 1
-    && transaction.Segments[0].Data.Count == 1
-    && !(pecOn && payload >= 1);
-```
-یا بهتر: PEC فقط وقتی برداشته شود که `payload >= 2` (یعنی حداقل یک data byte **پس از** برداشتن PEC باقی بماند).
+**نتیجه:** محاسبهٔ گزارش قبلی که payload را پس از peel یک می‌گرفت، با کد هم‌خوان نبود؛ باگ ادعاشده پس گرفته می‌شود.
 
-**تست پیشنهادی:** `Send Byte` با PEC ⇒ ردیف باید `Send Byte` باشد، نه `Quick Command`.
-
----
-
-## ۹. `NecIrDecoder` — مسیر «repeat» فقط وقتی `afterShort` است و `afterShort` شامل بررسی `seam` نیست
+## ۹. `NecIrDecoder` — guardهای repeat با طول space، burst و seam سازگارند
 
 **فایل:** `OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/NecIrDecoder.cs`
-**خطوط:** ۱۶۵–۱۸۳
+**وضعیت:** ادعای قبلیِ false repeat نادرست بود؛ شرط `afterShort` فقط پیش‌فیلتر است.
 
-### خود باگ
-```csharp
-bool afterShort = !space.SeamEnded && i + 2 < runs.Count && runs[i + 2].Level == 0
-    && Micros(runs[i + 2].Length, fs) < leaderLo;
-...
-if (repeatSpace && afterShort && !space.SeamEnded
-    && !runs[i + 2].SeamEnded)
-```
-`afterShort` از `space.SeamEnded` استفاده می‌کند ولی `runs[i + 2].SeamEnded` را **قبل از** محاسبهٔ `repeatSpace` چک نمی‌کند (در شرط `if` چک می‌شود، که خوب است). مشکل جای دیگری است: `afterShort` شرط `Micros(runs[i + 2].Length, fs) < leaderLo` را می‌گذارند، ولی `runs[i+2]` می‌تواند **پالس ۵۶۰µs خودِ repeat** باشد (که از `leaderLo` کوچک‌تر است) — یعنی `afterShort` برای **هر** سیگنال با space بلند و سپس پالس کوتاه true می‌شود. سپس `repeatSpace` هم اگر space در بازهٔ `rspaceLo..RspaceUs*(1+tol)` باشد true می‌شود. نتیجه: **هر** leader + space بلند + پالس کوتاه (حتی اگر repeat واقعی نباشد) به‌عنوان `nec-repeat` گزارش می‌شود.
+مسیر repeat علاوه بر leader بازه‌ای، `spaceMicros` را در بازهٔ `rspaceLo..RspaceUs*(1+tol)` می‌خواهد و پالس بعدی را جداگانه با `burstLo..burstHi` اعتبارسنجی می‌کند. پس صرفِ leader + یک فاصلهٔ بلند + هر پالس کوتاه برای ساخت `nec-repeat` کافی نیست. همچنین leader، space و tail که با seam قطع شده‌اند رد می‌شوند؛ کد در صورت space نامعتبر می‌تواند ردیف خطا بسازد.
 
-این رفتار در واقع مطابق تعریف NEC است (repeat = 9ms leader + 2.25ms space + 560µs burst)، ولی مسیر **`afterShort`** بیش از حد باز است: یک `leader + space > leaderHi + 560µs burst` هم می‌تواند به‌عنوان repeat رد شود. تفکیک باید بر اساس `spaceMicros` در بازهٔ `rspaceLo..rspaceHi` باشد، نه `>= rspaceLo` (که خط ۱۶۷ نوشته) و با `RspaceUs * (1 + tol)` به‌عنوان سقف (که هست)، ولی شرط `afterShort` در خط ۱۶۹ **دوباره** `repeatSpace` را چک می‌کند بدون اینکه مطمئن شود `space` در باند بالایی هم هست — که هست. پس این مورد **سالم** است و فقط به‌عنوان «بازبینی شد» ثبت می‌شود.
+**نتیجه:** برای نمونهٔ مطرح‌شده، یک repeat فقط وقتی پذیرفته می‌شود که زمان‌بندی متعارف 9 ms / 2.25 ms / 560 μs (با tolerance تنظیم‌شده) و شرط‌های seam برقرار باشند. از این بخش باگ گزارش‌شده ثابت نمی‌شود؛ self-test اجرا نشده است.
 
-**راه‌حل دقیق:** مورد ۹ نیاز به اصلاح ندارد. (این را صریح ثبت می‌کنم تا ایجنت دست نزند.)
-
----
-
-## ۱۰. `Ps2Decoder` — پریتی `ones % 2 == 0 ? 1 : 0` برای PS/2 استاندارد **معکوس** است
+## ۱۰. `Ps2Decoder` — فرمول parity با استاندارد PS/2 (odd parity) سازگار است
 
 **فایل:** `OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/Ps2Decoder.cs`
 **خط:** ۲۱۵
 
-### خود باگ
+### بررسی ایستای فرمول
 ```csharp
 int wantParity = ones % 2 == 0 ? 1 : 0;
 ```
-PS/2 (و IBM PC AT keyboard) از **پریتی فرد (odd)** استفاده می‌کند: بیت پریتی باید طوری باشد که تعداد کل ۱ها (data + parity) **فرد** شود. اگر `ones` زوج باشد، پریتی باید ۱ باشد تا فرد شود؛ اگر `ones` فرد باشد، پریتی باید ۰ باشد. این دقیقاً همان فرمول است — پس **سالم** است. مورد ۱۰ به‌عنوان «بازبینی شد» ثبت می‌شود.
+PS/2 (و IBM PC AT keyboard) از **پریتی فرد (odd)** استفاده می‌کند: بیت پریتی باید طوری باشد که تعداد کل ۱ها (data + parity) **فرد** شود. اگر `ones` زوج باشد، پریتی باید ۱ باشد تا فرد شود؛ اگر `ones` فرد باشد، پریتی باید ۰ باشد. این دقیقاً همان فرمول است؛ از این بخش باگ parity نتیجه نمی‌شود. بررسی ایستا انجام شد و self-test اجرا نشده است.
 
 ---
 
-## ۱۱. `DecodeTrigger.FindFirst` — I2C address comparison برای آدرس‌های ≥ 0x10 نادرست است
+## ۱۱. `DecodeTrigger.FindFirst` — فیلتر آدرس I2C مطابق قالب ردیف است
 
 **فایل:** `OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/DecodeTrigger.cs`
-**خطوط:** ۱۲۶–۱۳۳ (`formatted`)، ۱۴۲–۱۴۶
 
-### خود باگ
-```csharp
-formatted = "0x" + target.ToString("X2", ...);   // "0x50"
-...
-if (target >= 0 && !row.Text.StartsWith(formatted, StringComparison.Ordinal))
-    continue;
-```
-`I2cDecoder` ردیف آدرس را به‌صورت `"0x" + (item.Value >> 1).ToString("X2") + " R/W"` می‌سازد. برای آدرس `0x50`، `item.Value = 0xA0`، `>> 1 = 0x50`، `X2 = "50"` ⇒ `"0x50 W"` ⇒ `StartsWith("0x50")` درست است.
+`ParseValue` آدرس I2C را به ۷ بیت محدود می‌کند و qualifier اختیاری `W` یا `R` را می‌پذیرد. مقایسه با `StartsWith` روی `"0x" + address.ToString("X2")` انجام می‌شود؛ وقتی qualifier داده شده، همان ` W`/` R` هم به prefix افزوده می‌شود. بنابراین `0x50` بی‌qualifier هر دو جهت همان آدرس را می‌گیرد و `0x50 W` فقط ردیفی را می‌گیرد که با `0x50 W` شروع می‌شود. قالب ردیف I2C فعلی همین prefix را دارد.
 
-اما برای آدرس `0x05`: `item.Value = 0x0A`، `>> 1 = 0x05`، `X2 = "05"` ⇒ `"0x05 W"`. `target = 5`، `formatted = "0x05"` ⇒ درست.
+**نتیجه:** ادعای خطای آدرس‌های بزرگ‌تر از `0x0F` درست نیست؛ `X2` دقیقاً برای نمایش دو رقم hex است و مقایسهٔ qualifier از اشتباه‌گرفتن read/write جلوگیری می‌کند. پیشنهاد پارس بر اساس `Kind` می‌تواند قرارداد مقاوم‌تری برای تغییرات آینده باشد، اما با شواهد فعلی باگ نیست. آزمون C# اجرا نشده است.
 
-پس **سالم** است — فقط برای آدرس‌های `≥ 0x10` که `X2` دو رقم می‌دهد، `StartsWith` روی `"0x50"` با `"0x50 W"` تطبیق می‌کند. ولی یک تلهٔ واقعی هست: **`target` می‌تواند `0x50` باشد و ردیف `0x50 W` و ردیف `0x50 R` هر دو تطبیق کنند**، و `FindFirst` فقط `fromSample` را چک می‌کند. اگر کاربر `"0x50 W"` بخواد، `qualifier = "W"` و `formatted = "0x50 W"` — که با `"0x50 W"` تطبیق می‌کند ولی با `"0x50 R"` نه. پس کد **درست** است.
-
-**مورد ۱۱ سالم است.** فقط یک **نقص طراحی** باقی می‌ماند: `row.Text.StartsWith` برای ردیف‌هایی مثل `"0x50 W · ACK"` درست کار می‌کند، ولی اگر `I2cDecoder` روزی قالب `"0x50W"` بدهد، این مقایسه بی‌صدا شکست می‌خورد. **توصیه:** از `Kind == "i2c-addr"` + پارس دقیق‌تر استفاده شود، نه `StartsWith` روی متن.
-
----
-
-## ۱۲. `BuildPanelConfig` — `StopBitsCombo.SelectedIndex + 1` با ایندکس `-1` منفی می‌شود
+## ۱۲. `BuildPanelConfig` — `SelectedIndex == -1` فقط حالت فرضی است، نه مسیر باگِ بازتولیدشده
 
 **فایل:** `OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs`
-**خطوط:** ۹۶۶۰–۹۶۶۴، ۹۶۹۲–۹۶۹۶
 
-### خود باگ
-```csharp
-config.SetOption(UartDecoder.StopBitsOption,
-    (StopBitsCombo.SelectedIndex + 1).ToString(CultureInfo.InvariantCulture));
-```
-اگر `StopBitsCombo.SelectedIndex == -1` (حالت «هیچ‌چیز انتخاب نشده»، که در WPF قبل از مقداردهی اولیه یا بعد از `Items.Clear()` رخ می‌دهد)، رشتهٔ `"0"` تولید می‌شود. `UartDecoder` آن را با `stopBits < 1` رد می‌کند و `result.Error` می‌دهد ⇒ **دیکود کل پنجره با خطای «stop bits must be 1..2» شکست می‌خورد** بدون اینکه کاربر چیزی تغییر داده باشد.
+در `BuildPanelConfig`, `SelectedIndex + 1` برای stop bits (و `+5` برای data bits) اگر index واقعاً `-1` باشد مقدار نامعتبر می‌سازد. اما XAML برای هر دو ComboBox مقدار پیش‌فرض دارد؛ handlerهای موجود آیتم‌های آن‌ها را پاک نمی‌کنند؛ و `ApplyOptionsToPanels` فقط مقدارهای ذخیره‌شدهٔ معتبر را به index می‌برد، در غیر این صورت مقدار قبلیِ معتبر باقی می‌ماند. در مسیر UI بررسی‌شده موردی که آن‌ها را به `-1` ببرد پیدا نشد.
 
-همین الگو در `DataBitsCombo` (خط ۹۶۵۹: `SelectedIndex + 5` ⇒ `4`، رد می‌شود) و `ParityCombo` (خط ۹۶۶۳: `Math.Max(0, ...)` ⇒ امن).
+**نتیجه:** باگِ «دیکود معمولی با ۸N1 شکست می‌خورد» از این کد اثبات نمی‌شود؛ این یک hardening guard احتمالی برای حالت UI معیوب است، نه یافتهٔ confirmed. تغییر دادن قرارداد پیش‌فرض یا نسبت‌دادن آن به رفتار عادی کاربر موجه نیست؛ build و WPF اجرا نشده‌اند.
 
-### راه‌حل دقیق
-```csharp
-int stopBitsIndex = StopBitsCombo.SelectedIndex;
-config.SetOption(UartDecoder.StopBitsOption,
-    (stopBitsIndex < 0 ? 1 : stopBitsIndex + 1).ToString(...));
-int dataBitsIndex = DataBitsCombo.SelectedIndex;
-config.SetOption(UartDecoder.DataBitsOption,
-    (dataBitsIndex < 0 ? 8 : dataBitsIndex + 5).ToString(...));
-```
-
-**تست پیشنهادی:** `StopBitsCombo.SelectedIndex = -1` ⇒ دیکود باید با پیش‌فرض ۸N1 کار کند، نه Error.
-
----
-
-## ۱۳. `HarvestEditor` — ترتیب `MapPin` بعد از `BuildPanelConfig`، دیفالت‌های اجباری را **همیشه** بازنویسی می‌کند
+## ۱۳. `HarvestEditor` / `ApplyProtocolGuess` — ادعای از دست‌رفتن نقشهٔ pin با مسیر جاری سازگار نیست
 
 **فایل:** `OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs`
-**خطوط:** ۹۶۰۵–۹۶۲۳ (`HarvestEditorByIndex`)، ۹۶۳۱–۹۶۴۷ (`BuildPanelConfig`)
 
-### خود باگ
-```csharp
-inst.Config = BuildPanelConfig(decoderIndex);      // defaults را می‌گذارد
-foreach (KeyValuePair<string, ComboBox> kv in _pinMapCombos)
-{
-    int lane = kv.Value.SelectedIndex - 1;          // 0 = "—"
-    if (lane >= 0 && lane < ChannelCatalog.DigitalInputCount)
-        inst.Config.MapPin(kv.Key, lane);
-    else
-        inst.Config.UnmapPin(kv.Key);               // ← هر چیزی که -1 باشد حذف می‌شود
-}
-```
-کامنت D-1 می‌گوید «"—" (unmapped) removes a default the builder set». این رفتار برای **پین‌های اختیاری** درست است، ولی `BuildPanelConfig` پین‌های **اجباری** را با `lane + offset` مقدار می‌دهد. اگر کمبوی آن پین روی `-1` باشد (مثلاً کاربر روی «—» کلیک کرده)، پین اجباری **حذف** می‌شود و دیکودر `Error = "... needs the 'rx' pin mapped"` می‌دهد. این درست است — ولی مشکل این است که `MapDemoPin`/`ApplyProtocolGuess` (خط ۱۱۳۸۲–۱۱۴۲۰) **بعد از** `HarvestEditor` صدا زده می‌شود و `RebuildPinMap` را صدا می‌زند، پس مقدار `_pinMapCombos` با `SelectedIndex = -1` بازسازی می‌شود و تنظیمات قبلی کاربر (که روی پین‌های دیگر بود) از دست می‌رود.
+`RebuildPinMap` کمبوها را برای نوع decoder جاری دوباره می‌سازد، اما اگر `inst.Config` برای یک role نگاشت داشته باشد، مقدار `stored` را به `SelectedIndex` برمی‌گرداند؛ roleهای required که هنوز نگاشت ندارند از lane marker و offsetهای متوالی default می‌گیرند و optionalها با «—» شروع می‌شوند. `HarvestEditorByIndex` سپس نقشهٔ صریح کمبوها را در config می‌نویسد.
 
-### راه‌حل دقیق
-`RebuildPinMap` باید `SelectedIndex` را از `inst.Config.PinMap` **قبل از** پاک کردن کمبوها بخواند و بعد از بازسازی دوباره اعمال کند، یا `ApplyProtocolGuess` باید `BuildPanelConfig` را دوباره صدا بزند. حداقل مسیر امن:
-```csharp
-private void RebuildPinMap()
-{
-    var previous = new Dictionary<string, int>();
-    foreach (var kv in _pinMapCombos) previous[kv.Key] = kv.Value.SelectedIndex;
-    ... // rebuild combos
-    foreach (var kv in _pinMapCombos)
-        if (previous.TryGetValue(kv.Key, out int idx)) kv.Value.SelectedIndex = idx;
-}
-```
+`ApplyProtocolGuess` بعد از انتخاب decoder، `RebuildPinMap` را صدا می‌زند، نقش‌های حاضر در guess را با `MapDemoPin` صریحاً روی lane تشخیص‌داده‌شده می‌گذارد و در پایان `HarvestEditor` می‌کند. بنابراین اجرای `RebuildPinMap` پس از انتخاب guess به‌خودی‌خود `SelectedIndex = -1` نمی‌سازد و نگاشت‌های ذخیره‌شده نیز هنگام rebuild بازیابی می‌شوند. `MapDemoPin` بدنه‌اش lane را به `SelectedIndex = lane + 1` تبدیل می‌کند.
 
----
+**نتیجه:** ادعای قبلی که مسیر auto-detect همهٔ pinها را پاک یا تنظیمات دیگر کاربر را حتماً از بین می‌برد، با ترتیب فراخوانی جاری پشتیبانی نمی‌شود. نگاشت نقش‌های داخل guess عمداً جایگزین می‌شود؛ این رفتار preset است. هیچ WPF interaction یا self-test مستقیمی برای این مسیر در این نوبت اجرا نشده است.
 
-## ۱۴. `LaneMeasurements.MeasureStreaming` — `DutyCyclePercent` می‌تواند **منفی** شود
+## ۱۴. `LaneMeasurements.MeasureStreaming` — شاهدی برای duty منفی پیدا نشد
 
 **فایل:** `OcsFFT_Solution/src/OcsFFT.Core/Signals/LaneMeasurements.cs`
-**خطوط:** ۲۲۶–۲۳۶ (محاسبهٔ `highSamples`)، ۳۳۵–۳۴۸ (کسر run بازشونده)
 
-### خود باگ
-```csharp
-highSamples += widthSamples;        // فقط برای پالس‌های high که «بسته» شده‌اند
-...
-if (lastHighStart == lastRising)
-    highSamples -= lastHighWidth;   // ← تفریق run بازشونده
-long spanSamples = lastRising - firstRising;
-report.DutyCyclePercent = 100.0 * highSamples / spanSamples;
-```
-اگر **اولین** لبه‌ای که در بازه دیده می‌شود یک high باشد و آخرین لبه هم `lastRising` باشد، `highSamples` می‌تواند `0` شود (چون `lastHighWidth` کل highSamples را مصرف می‌کند)، ولی اگر `firstRising` بعد از یک high باشد که **قبل از** `firstRising` شروع شده، `highSamples` فقط شامل high‌های کامل داخل بازه است. حالت مرزی: `lastHighStart == lastRising` **و** `highSamples == 0` (اگر تنها high همان run بازشونده باشد) ⇒ `highSamples -= lastHighWidth` منفی می‌شود ⇒ `DutyCyclePercent` **منفی**. این حالت با یک کپچر که با یک high کوتاه شروع می‌شود و فقط یک rising دارد **قابل ساخت است**.
+کد duty را فقط وقتی محاسبه می‌کند که `RisingCount >= 2` و `lastRising > firstRising` باشد؛ با کمتر از دو rising، خروجی `NaN` است. بنابراین fixture یک-rising در گزارش قبلی اصلاً به شاخهٔ duty نمی‌رسد. در شاخهٔ قابل‌محاسبه، `highSamples` به‌روزرسانی می‌شود وقتی high pulse بسته می‌شود و اگر high pulse نهایی از بازهٔ `[firstRising,lastRising)` بیرون باشد، همان عرضِ قبلاً جمع‌شده کسر می‌شود.
 
-### راه‌حل دقیق
-```csharp
-if (lastHighStart == lastRising && lastHighWidth <= highSamples)
-    highSamples -= lastHighWidth;
-```
-یا بهتر: `highSamples = Math.Max(0, highSamples - lastHighWidth);`
+از این مسیر، ادعای «در کپچر دو-rising مقدار منفی ساخته می‌شود» نتیجه نمی‌شود؛ نمونهٔ پیشنهادی گزارش قبلی نیز این را اثبات نمی‌کرد. در این بازبینی باگ duty-cycle منفی تأیید نشد؛ تست عددی C# اجرا نشده است.
 
-**تست پیشنهادی:** کپچر `[1,1,0,1,1,1,0,0]` با `firstRising = 3`, `lastRising = 3` ⇒ `RisingCount = 1` ⇒ شاخهٔ `>= 2` رد می‌شود؛ ولی `[0,1,1,0,1,0]` با دو rising و یک high بازشونده ⇒ `highSamples` باید دقیقاً `1` باشد (نه منفی).
-
----
-
-## ۱۵. `DeepDecodePlanner.PlanAll` — seam در **مرز** پنجره می‌تواند یک پنجرهٔ صفر-عرض بسازد که `Owns()` روی آن هیچ‌چیز نمی‌گیرد
+## ۱۵. `DeepDecodePlanner.PlanAll` — اندازهٔ stride در گزارش قبلی غلط محاسبه شده بود
 
 **فایل:** `OcsFFT_Solution/src/OcsFFT.Core/Signals/DeepDecodePlanner.cs`
-**خطوط:** ۳۵۶–۳۹۲ (`PlanAll`)، ۱۱۶–۱۱۹ (`Owns`)
 
-### خود باگ
-```csharp
-long ownedStart = segStart;
-while (ownedStart < segEnd)
-{
-    long ownedEnd = ownedStart + stride;
-    if (ownedEnd > segEnd) ownedEnd = segEnd;
-    ...
-}
-```
-اگر `segEnd - segStart` **کمتر از** `stride` باشد (یعنی یک segment کوتاه بین دو seam)، یک پنجره با `OwnedLength < stride` ساخته می‌شود. این خوب است. ولی اگر `seam` **بعد از** `segStart` و **قبل از** `stride` باشد و seam دیگری هم بلافاصله بعدش، دو پنجره با `OwnedLength` کوچک ساخته می‌شوند؛ هر کدام `LeadIn`/`LeadOut` برابر `g = ClampGuard(...)` دارند که ممکن است **بزرگ‌تر از** `OwnedLength` باشد، و در نتیجه پنجرهٔ دوم `start = ownedStart - g` را به `segStart` clamp می‌کند و **هیچ نمونه‌ای برای دیکود کردن** باقی نمی‌ماند (`start == end == segStart`). در `DecodePlanned`، `SliceCapture` برای `length < 2` مقدار `null` برمی‌گرداند و پنجره **بی‌صدا رد می‌شود** (`if (slice == null) continue;`) — بدون هیچ ردی در `omittedRows` یا هشدار. و چون `OwnedLength > 0` است (خط ۷۵۳۶ `if (win.OwnedLength <= 0L) continue;` آن را رد نمی‌کند)، آن ناحیه از کپچر **هرگز دیکود نمی‌شود و هیچ‌کس نمی‌گوید**.
+`ClampGuard(131072, 65536)` برابر `65535` است، نه `65536`; بنابراین stride برابر `131072 − 2×65535 = 2` است. برای `total = 200000`, `seams = [65000,65100]`, طول سه segment به‌ترتیب 65000، 100 و 134900 است. با stride 2، شمار پنجره‌ها به‌ترتیب 32500، 50 و 67450 می‌شود؛ مجموع 100000 پنجره با ownership مثبت، نه 65000 پنجرهٔ یک‌نمونه‌ای و نه پنجرهٔ صفرعرض. ادعای قبلی که stride صفر می‌شد، حدِ `ClampGuard` را نادیده گرفته بود.
 
-### اندازه‌گیری
-با `total = 200_000`, `maxWindow = 131_072`, `guard = 65_536`, `seams = [65_000, 65_100]`:
-* segment اول: `0..65_000`؛ `stride = 131_072 - 131_072 = 0` ⇒ `stride` به ۱ می‌رسد (خط ۳۶۳ `if (stride < 1) stride = 1;`) ⇒ ۶۵٬۰۰۰ پنجرهٔ یک‌نمونه‌ای! این **فاجعه‌بار** است: روی یک کپچر با `guard >= maxWindow/2`، برنامه‌ریز به‌جای یک پنجره، **یک پنجره به‌ازای هر نمونه** می‌سازد.
+این ورودی همچنان از نظر تعداد پنجره‌ها پرهزینه است و در صورت درخواست guard نزدیک نصف budget می‌تواند کارایی نامناسبی داشته باشد؛ اما مثال گزارش قبلی hole در ownership یا stride یک را نشان نمی‌دهد. `DeepDecodeTests.Run` در درخت کاری اکنون fixture دقیق همین ورودی را دارد و stride، سه شمار segment، ownership دو‌نمونه‌ای و پیوستگی tile را pin می‌کند. این آزمون اجرا نشده است.
 
-### راه‌حل دقیق
-```csharp
-long g = ClampGuard(maxWindow, guard);
-stride = maxWindow - 2 * g;
-if (stride < 1)
-{
-    // guard را کوچک کن تا حداقل یک نمونهٔ مالکیت باقی بماند
-    g = Math.Max(0, (maxWindow - 1) / 2);
-    stride = Math.Max(1, maxWindow - 2 * g);
-}
-```
-و در `DecodePlanned`، هر `slice == null` باید شمارش و گزارش شود، نه `continue` بی‌صدا.
+**مرز ادعا:** این fixture فقط مثال بالا را تعیین می‌کند. مسیر جداگانهٔ `SliceCapture` برای sliceهای کوتاه‌تر از دو نمونه `null` می‌دهد؛ آیا segment یک‌نمونه‌ای باید هشدار جدا داشته باشد هنوز در این بازبینی بررسی نشده و باگ این مثال محسوب نمی‌شود.
 
-**تست پیشنهادی:** `PlanAll(200_000, 131_072, 65_536, new long[]{65_000,65_100}, out stride)` ⇒ `windows.Count` باید کمتر از ۱۰ باشد، نه ۶۵٬۰۰۰.
+## ۱۶. موارد بازبینی‌شده و وضعیت شواهد
 
----
+جدول زیر خلاصهٔ بررسی سورس است؛ عبارت‌های آن نتیجهٔ اجرای C# نیستند. هر fixture که صرفاً در فایل آزمون وجود دارد تا زمان اجرای runner، pass/fail نامعلوم دارد.
 
-## ۱۶. گزارش «سالم» — چه چیزهایی بازبینی شد و **باگ نداشت** (ایجنت دست نزند)
-
-| واحد | چه چیزی سنجیده شد | نتیجه |
+| واحد | بازبینی در این دور | وضعیت شواهد |
 |---|---|---|
-| `SpiDecoder.DecodeLane` | هر ۴ مد CPOL/CPHA × دو ترتیب بیت × عرض ۸/۱۶/۲۴/۳۲ | **۰ خطا** — آینهٔ پایتون برای ۳۲ ترکیب مقدار درست داد |
-| `SpiDecoder.EstimateSamplesPerClock` | هیستوگرام ۵٪ + سقف ۴۰۹۶ + شمارش `overCap` | منطق درست؛ فقط مقدار `periodCount < 4` بازگشتی صفر است که درست است |
-| `UartBytes.SampleBit` | رأی سه‌نمونه‌ای و tie-break به مرکز | درست؛ `centre ± d` به `segmentStart/segmentEnd` محدود است |
-| `UartBytes.ExtractCore` | `idleRun` و `ObservedIdleBefore` | درست؛ `idleRun = -1` به‌درستی نامعلوم را از صفر جدا می‌کند |
-| `Lin.ProtectedId`/`Checksum` | بیت‌های P0/P1 و end-around carry | درست؛ `0xFF..0x00` با CRC کلاسیک `0x00` می‌دهد |
-| `LinSyncBaud.Measure` | ۵ لبهٔ نزولی، jitter ≤ 25٪، snap به نرخ استاندارد | درست؛ `QuantisationGuardSamples` به کف ۲.۰ clamp می‌شود |
-| `CanWire.Crc15` | poly 0x4599، init 0، anchor `0x059E` | درست |
-| `CanWireDecoder.Destuffer` | بیت stuff در run شمرده می‌شود (R76) | درست؛ `Run = 1` بعد از stuff |
-| `JtagDecoder` | جدول ۱۶حالته `Next`، resync ۵×TMS=1، `MaxShiftBits` | جدول درست است؛ `Hex` با nibble از wrap بیت ۶۴ جلوگیری می‌کند |
-| `I2sDecoder` | تأخیر یک‌ساعتی Philips، معکوس WS در left-justified | درست؛ `bitPos` و `CloseWord` منطقی‌اند |
-| `ManchesterDecoder` | IEEE 802.3 = ۰ افت، ۱ خیز؛ Thomas معکوس | درست (اصلاح R661 واقعی است) |
-| `LogicFilter.Apply` | فیلتر عرض-حداقل بدون بایاس زمانی | درست؛ run از `pendingStart` بازنویسی می‌شود |
-| `LogicFilter.BuildSeamIndexArray` | `segmentStarts` صریح، sort/dedup، `segmentLength` | درست؛ سرریز `int` با کامنت مستند شده |
-| `LogicTrigger.Find`/`FindLast` | ماسک‌های چهارگانه، seam، `from == 0` | درست؛ `MatchesCompiled` با `hasPrev` |
-| `LogicTriggeredCollector.Append` | `_preRing`، `_autoRing`، `interrupted` | درست؛ `Complete` قبل از هر نوشتن بررسی می‌شود |
-| `SetupHoldTrigger` | مرزهای `(c-setup, c]` و `(c, c+hold]` | درست؛ `snap` روی نمونهٔ صحیح |
-| `LaneMeasurements.MeasureEdgeList` vs `MeasureStreaming` | Welford | هم‌ارز؛ `Std` برای مقدار ثابت صفر می‌دهد |
-| `DecoderDisplayOrder.SortChronologically` | `Array.Sort` پایدار با tie-break `a.CompareTo(b)` | درست |
-| `SeamSafeRows` | `SpansSeam` با مرز باز، `DropRows` از انتها | درست |
-| `ProtocolMatcher` | `HasDiscontinuity` و `FrameGroup` | درست؛ `EndIsExclusive` رعایت می‌شود |
-| `DecoderRoundTrip` | UART/SPI/I2C build→decode | درست (فقط برای سه باس) |
+| `I2cTests` edge-race | fixture `spp=3`, settle یک‌نمونه‌ای، انتظار START / `0x07 R · ACK` / STOP | در سورس موجود؛ اجرا نشده |
+| `LogicCaptureSlicer` | انتقال seam/gap و originهای retained/elapsed | helper و دو fixture در درخت کاری؛ اجرا نشده |
+| `DeepDecodePlanner.PlanAll` | مورد guard-max با ۳ seam-segment | fixture دقیق در `DeepDecodeTests`؛ اجرا نشده |
+| `ProtocolAutoDetect` → UART panel baud | پیشنهاد `double` به baud صحیح | helper مشترک + fixture در auto-detect tests؛ اجرا نشده |
+| `DmxDecoder` fractional/seam | 8.4 samples/bit، 512 slot و seam recovery | fixtureها موجود در درخت کاری؛ اجرا نشده |
+| SMBus `Send Byte + PEC` | PEC peel و data-byte preservation | fixture موجود در درخت کاری؛ اجرا نشده |
+| `DecodeEvents` | `jtag-resync` و `smbus-unrecognized` half-open | سورس شامل هر دو؛ fixture gate برای SMBus موجود، JTAG مستقیم پیدا نشد |
+| `LaneMeasurements.MeasureStreaming` | guardهای rising و کسر high run | مسیر سورس خوانده شد؛ ادعای duty منفی ثابت نشد |
+| RF VNA V-01…V-07 | وضعیت جاری در بخش RF به‌روزرسانی شد | source/tests بررسی شدند؛ هیچ C# self-test اجرا نشد |
 
----
+## ۱۷. آنچه خارج از دسترس این سندباکس ماند
 
-## ۱۷. آنچه **خارج از دسترس** این سندباکس ماند
+* **کامپایل و اجرای C#:** `dotnet`/کامپایلر C# در محیط نیست؛ build و self-test اجرا نشده‌اند. مدل‌های Python از نسخه‌های قبلی گزارش، مدل مستقل‌اند و اجرای C# یا pass شدن آزمون‌ها را اثبات نمی‌کنند.
+* **رندر WPF و مسیرهای UI تعاملی:** `LogicAnalyzerWindow.xaml` و chartهای native فقط از نظر مسیر داده/سورس بررسی شدند؛ رندر واقعی و انتخاب‌های تعاملی مشاهده نشد.
+* **سمت firmware:** `firmware/` در این دور بررسی نشد.
+* **`Mso*`, `LogicEdgePyramid`, `LogicRateOffer`, `LogicSpikeCensus`, `HardwareDecode`, `DecoderFleet`:** بررسی کامل این بخش‌ها خارج از دامنهٔ همین نوبت بود.
+* **سخت‌افزار RF/VNA:** آزمون واقعی برد، مسیرهای کابل/تقسیم‌کننده و کالیبراسیون روی سخت‌افزار انجام نشد.
 
-* **کامپایل و اجرای C#:** نه `dotnet` بود نه دسترسی به `nuget.org`؛ همهٔ یافته‌ها با آینهٔ پایتون + خواندن خط‌به‌خط تأیید شدند، نه با اجرای کد اصلی.
-* **رندر WPF و مسیرهای UI تعاملی:** `LogicAnalyzerWindow.xaml` (۱۳۱۰ خط) و
-  `NativeLogicAnalyzerChart` / `NativeDigitalLaneChart` فقط از نظر منطق داده بازبینی شدند، نه رندر واقعی. باگ‌های چیدمان/فراخوانی رویداد ممکن است باقی بمانند.
-* **سمت فریم‌ور (firmware):** `firmware/` شامل موتور `enf_logic.c` است که ادعا می‌شود همان قوانین را دارد؛ **در این ممیزی بازبینی نشد**.
-* **`Mso*` (۸ فایل، ۵٬۴۰۰ خط)** و `LogicEdgePyramid`, `LogicRateOffer`, `LogicSpikeCensus`, `HardwareDecode`, `DecoderFleet` فقط سطحی دیده شدند — این‌ها بخش «MSO/ذخیره‌سازی» هستند نه «پنجرهٔ لاجیک آنالایزر» به معنای دقیق، و اگر لازم است دور جداگانه‌ای می‌خواهند.
+## ۱۸. وضعیت موارد بازبینی‌شده در این نوبت
 
----
+| مورد | نتیجهٔ فعلی در شاخه/درخت کاری | پیگیری لازم |
+|---|---|---|
+| I2C edge-race | ادعای گستردهٔ Python پس گرفته؛ یک fixture C# مشخص موجود است | اجرای fixture و گسترش فقط در صورت نیاز به raceهای دیگر |
+| `SliceCapture` | helper برای انتقال gap/origin افزوده و به App وصل شده | اجرای `GapAxisTests`؛ بررسی segmentهای بسیار کوتاه جداگانه |
+| `PlanAll` | مثال گزارش قبلی 100000 پنجرهٔ دو‌نمونه‌ای می‌سازد، نه zero-width | اجرای fixture؛ ارزیابی کارایی guard حداکثری به‌عنوان موضوع جدا |
+| UART baud suggestion | mismatch `double`/`long` در مسیر اعمال شناسایی و bridge اصلاح شده | اجرای fixture؛ UI/WPF هنوز در این محیط مشاهده نشده |
+| I2C / ProtocolAutoDetect | اعداد عملکردی/تعداد guess قبلی بیش‌ازحد قطعی بودند | در صورت نیاز، fixture اختصاصی برای چند ترتیب lane و هزینهٔ کپچر بزرگ |
+| DMX / SMBus / duty | یافته‌های قبلیِ انباشت DMX، Send Byte+PEC و duty منفی پس گرفته شدند | fixtureهای موجود اجرا شوند؛ فعلاً pass اعلام نمی‌شود |
+| RF VNA V-01…V-04, V-06…V-07 | ادعاهای قدیمی رفع/منسوخ یا نیازمند wording دقیق‌ترند | وضعیت‌ها در VNA summary و V-01…V-07 آمده است |
+| RF VNA V-05 | wizard استانداردها هنوز همهٔ جهت‌ها/بازتاب THRU/ایزولاسیون لازم solver را جمع نمی‌کند؛ solver رد صادقانه می‌کند | تکمیل مسیر acquisition یا تعریف یک روش کالیبراسیون قابل‌دسترس |
 
-## ۱۸. جدول اولویت برای ایجنت
-
-| # | فایل:خط | شدت | چرا اول |
-|---|---|---|---|
-| ۱ | `LogicAnalyzerWindow.xaml.cs:7449` | **بحرانی** | هر دیکود پنجره‌ای محور زمانی گپ را از دست می‌دهد |
-| ۲ | `I2cBytes.cs:176-187` | **بحرانی** | I2C/SMBus در نرخ‌های واقعی ۰ بایت می‌دهد |
-| ۳ | `DeepDecodePlanner.cs:363` | **بالا** | با `guard ≥ maxWindow/2` انفجار پنجره |
-| ۴ | `DecodeEvents.cs:127` | **بالا** | دو kind با یک نمونه ادعای اضافه |
-| ۵ | `DmxDecoder.cs:203-210` | **بالا** | انباشت خطای اسلات در نرخ غیرصحیح |
-| ۶ | `SmbusDecoder.cs:250` | **متوسط** | `Send Byte` + PEC ⇒ `Quick Command` |
-| ۷ | `LinDecoder.cs:396` | **متوسط** | سلول برای بایت‌های متعلق به پنجرهٔ بعد |
-| ۸ | `ProtocolAutoDetect.cs:91-107` | **متوسط** | ۲۴۰ اسکن + guess تکراری |
-| ۹ | `LogicAnalyzerWindow.xaml.cs:9663` | **متوسط** | `-1` ⇒ Error در کل دیکود |
-| ۱۰ | `LogicAnalyzerWindow.xaml.cs:9605-9623` | **متوسط** | از دست رفتن پین‌مپ کاربر |
-| ۱۱ | `LaneMeasurements.cs:344` | **کم** | duty منفی در حالت مرزی |
-| ۱۲ | `BitGuideCoverage.cs:123` | **کم** | ادعای MEASURED بدون سلول |
-
----
-
-**پایان گزارش.** هیچ فایلی تغییر داده نشد؛ این سند تنها خروجی است.
-
+**پایان بخش Logic Analyzer.** این گزارش در شاخهٔ فعال به‌روز شده؛ fixtureها و تغییرات سورس در درخت کاری هستند و در این محیط اجرا نشده‌اند.
 
 # گزارش حسابرسی فنی — RF Lab و RF VNA Bench
 
 **مخزن:** `hamid-enf/Projech_OcsFFT`
-**شاخه‌ی مبنا:** `fb9cc62`
+**شاخهٔ فعال:** `arena/b93e0672-projech-ocsfft`
+**پایهٔ شاخه:** `a3c733329278e30637325550ff1c1104279abe3b`
+**HEAD ثبت‌شده:** `81cb488dfca7646ae211363db9ae64b114f87f05`
 **دامنه‌ی بررسی:** فقط دو پنجره و کل زیردرخت‌شان
 - `OcsFFT_Solution/src/OcsFFT.App/Views/RfLabWindow.xaml` + `.xaml.cs` + `.Advanced.cs`
 - `OcsFFT_Solution/src/OcsFFT.App/Views/RfVnaWindow.xaml` + `.xaml.cs`
 - تمام `OcsFFT_Solution/src/OcsFFT.Core/Rf/*.cs` که این دو پنجره صدا می‌زنند (۴۱ فایل، ۱۹٬۵۶۰ خط)
 - `OcsFFT_Solution/src/OcsFFT.App/Services/VnaBoardRunner.cs` و `OcsFFT.Core/Automation/Vna*.cs` (مسیر سخت‌افزار پنجره‌ی VNA)
 
-**حجم دامنه:** ≈ ۲۸٬۲۰۰ خط (۸٬۶۵۸ خط رابط کاربری + ۱۹٬۵۶۰ خط موتور).
-**نتیجه:** ۲۹ یافته‌ی شماره‌گذاری‌شده — ۲ Critical، ۷ High، ۱۳ Medium، ۷ Low.
+**حجم دامنهٔ گزارش اولیه:** ≈ ۲۸٬۲۰۰ خط (۸٬۶۵۸ خط رابط کاربری + ۱۹٬۵۶۰ خط موتور).
+**وضعیت این به‌روزرسانی:** فهرست ۲۹تایی و شدت‌هایش از گزارش قدیمی باقی مانده‌اند؛ در این نوبت فقط V-01…V-07 با سورس/تغییرات جاری تطبیق داده شدند. این متن شمارش یا شدت جاری همهٔ ۲۹ مورد را ادعا نمی‌کند.
 
 ---
 
@@ -608,9 +249,9 @@ if (stride < 1)
 | `numeric` | با بازپیاده‌سازی در Python/NumPy عددی بررسی شده؛ اسکریپت در پیوست ب. |
 
 **آنچه انجام نشد و ادعا نمی‌شود:**
-در این محیط .NET SDK، Mono یا کامپایلر C# موجود نیست (`dotnet`/`mono`/`mcs`/`csc` غایب‌اند) و WPF روی Linux اجرا نمی‌شود. بنابراین **هیچ تست واحدی اجرا نشده** و **هیچ رفتار بصری‌ای مشاهده نشده**. هر چه درباره‌ی «چه اتفاقی در زمان اجرا می‌افتد» گفته شده، از روی کد استنتاج شده است. مواردی که برای اثبات قطعی نیاز به اجرا دارند در «بخش د» جدا فهرست شده‌اند و عمداً به‌عنوان باگ شماره‌گذاری نشده‌اند.
+در این محیط .NET SDK یا کامپایلر C# موجود نیست (`dotnet`/`mono`/`mcs`/`csc` غایب‌اند) و WPF روی Linux اجرا نمی‌شود. بنابراین **هیچ build یا self-test C# اجرا نشده** و **هیچ رفتار بصری‌ای مشاهده نشده**. مدل‌های مستقل Python/NumPy که در نسخهٔ قبلی برای محاسبات ساخته شده‌اند، اجرای سورس C# نیستند و پاس‌شدن آزمون C# را اثبات نمی‌کنند. یافته‌های به‌روزرسانی‌شده در V-01…V-07 بر سورس جاری و fixtureهای نوشته‌شده تکیه دارند؛ fixtureهای اجرا‌نشده را صریحاً اجراشده معرفی نمی‌کنیم.
 
-**قاعده‌ی خط‌شماره‌ها:** همه‌ی شماره‌ها نسبت به فایل‌های همین شاخه (`fb9cc62`) است. اگر ایجنت اصلاح‌کننده جایی را قبل از محل باگ تغییر دهد، شماره‌ها جابه‌جا می‌شوند؛ لذا هر یافته علاوه بر شماره، **متن لنگر** (anchor) هم دارد تا با `grep` پیدا شود.
+**قاعدهٔ خط‌شماره‌ها:** شماره‌های V-08…V-17 و L-01…L-12 از گزارش قدیمی به‌جامانده‌اند و در این نوبت همگی به‌روز نشدند؛ برای آن موارد لنگر را مبنا بگیرید و خط را در سورس فعلی دوباره پیدا کنید. برای V-01…V-07، وضعیت و لنگرهای زیر با درخت کاری فعلی تطبیق داده شده‌اند.
 
 **مقیاس شدت:**
 - **Critical** — مسیر اصلی محصول خراب است (کرش، یا خروجی‌ای که کاربر آن را «اندازه‌گیری» می‌پندارد و نیست).
@@ -624,15 +265,15 @@ if (stride < 1)
 
 ### پنجره‌ی RF VNA Bench
 
-| # | شدت | یک‌خطی | محل |
+| # | وضعیت/شدت | یک‌خطی جاری | محل/لنگر |
 |---|---|---|---|
-| V-01 | Critical | استانداردهای بازتابی (OPEN/SHORT/LOAD) هرگز ثبت نمی‌شوند | `RfVnaWindow.xaml.cs:671` |
-| V-02 | Critical | اندیس‌گذاری جابه‌جاشده‌ی `S[0,0,i]` → `IndexOutOfRangeException` در گیت زمانی | `RfVnaTimeGating.cs:198` + `RfVnaWindow.xaml.cs:1139` |
-| V-03 | High | تست واحد همان شکل غلط آرایه را می‌سازد و V-02 را پنهان می‌کند | `SelfTest/RfVnaTimeGatingTests.cs:36` |
-| V-04 | High | حل THRU، ایزولاسیون را از معادله حذف نمی‌کند | `RfVnaTwoPortSolver.cs:352` |
-| V-05 | High | S22/S12 استاندارد THRU از S11/S21 کپی می‌شود، خلاف پیامی که چاپ می‌شود | `RfVnaWindow.xaml.cs:696` |
-| V-06 | High | نتیجه‌ی «کالیبره» فقط در لاگ می‌ماند؛ نمودار و خروجی همچنان خام‌اند | `RfVnaWindow.xaml.cs:265` |
-| V-07 | High | `.s2p` با `S12=S22=0` بدون افشا ذخیره می‌شود | `RfVnaWindow.xaml.cs:1460` + `RfVnaMeasurement.cs:131` |
+| V-01 | بسته‌شدهٔ کدی؛ test اجرا نشده | مسیر استاندارد بازتابی اکنون از آرایهٔ S11 ثبت می‌کند | `capturedPoints = step >= 6 ? ...` |
+| V-02 | بسته‌شدهٔ کدی؛ test اجرا نشده | گیت و strongest scan از `S[frequency,port,port]` می‌خوانند | `set.S[i, 0, 0]` |
+| V-03 | بسته‌شدهٔ fixture؛ test اجرا نشده | gating fixture اکنون frequency-major است و transposed shape را رد می‌کند | `S = new Complex[n, 1, 1]` |
+| V-04 | اصلاح‌شده در solver؛ test اجرا نشده | انتقالِ بدون isolation حل نمی‌شود؛ مقدار اندازه‌گیری‌شده از thru کم می‌شود | `b21`, `b12`, `MissingStandard` |
+| V-05 | محدودیت جاری (High) | UI فقط بخشی از standards را می‌گیرد؛ solver مجموعهٔ ناقص را رد می‌کند | `OnTwoPortStandard`, `HasThruReflection11` |
+| V-06 | ادعای قدیمی پس گرفته/دقیق شد | نمودار می‌تواند کالیبره باشد؛ gating و مسیر `.s2p` خام جدا می‌مانند | `RebuildTraces`, `OnGateTimeDomain` |
+| V-07 | ادعای قدیمی پس گرفته | `.s2p` فرض reciprocity و نبود S22 را در comment/statement افشا می‌کند | `AssembleTwoPort(..., true, ...)` |
 | V-08 | Medium | تلورانس اعمال کالیبراسیون = ۰٫۲۵ × فرکانس مطلق | `RfVnaWindow.xaml.cs:282`, `:958` |
 | V-09 | Medium | دیالوگ مودال داخل حلقه‌ی فرکانس (۴ محل) | `RfVnaWindow.xaml.cs:335,593,598,608` |
 | V-10 | Medium | جاروب همگام روی UI thread با delegate پیشرفت خالی | `RfVnaWindow.xaml.cs:229,325,514,584,666` |
@@ -667,322 +308,55 @@ if (stride < 1)
 
 پنجره‌ی VNA یک مسیر اندازه‌گیری واقعی است: DAC به‌عنوان منبع، دو ADC، یک مقاومت سری به‌جای کوپلر، و کالیبراسیون OSL/12-ترم. به همین دلیل خطاهایی که در پنجره‌ی شبیه‌سازی «فقط عدد غلط» هستند، اینجا «داده‌ی اندازه‌گیری جعلی» می‌سازند و شدت بالاتری می‌گیرند.
 
-### V-01 — استانداردهای بازتابی هرگز ثبت نمی‌شوند
+### V-01 — اصلاح شده: استانداردهای بازتابی از مسیر S11 ثبت می‌شوند
 
-- **شدت:** Critical
-- **محل:** `src/OcsFFT.App/Views/RfVnaWindow.xaml.cs:671`
-- **لنگر:** `for (int i = 0; i < run.Measurement.S11.Length && i < run.Measurement.S21.Length; i++)`
-- **کلاس:** مسیر اصلی خراب / داده‌ی گم‌شده
+در `OnTwoPortStandard`، مسیر acquisition اکنون بر اساس نوع جاروب انتخاب می‌شود: برای گام‌های بازتابی `capturedPoints` برابر `run.Measurement.S11` و برای گام‌های transmission برابر `S21` است. بنابراین شرط قدیمیِ هم‌زمان `S11` و `S21` دیگر همهٔ standards بازتابی را حذف نمی‌کند.
 
-**باگ.**
-`OnTwoPortStandard` برای گام‌های ۰ تا ۵ (OPEN/SHORT/LOAD در پورت ۱ و ۲) جاروب بازتابی اجرا می‌کند:
-
-```csharp
-VnaBoardRunResult run = step >= 6
-    ? VnaBoardRunner.RunTransmissionSweep(...)
-    : VnaBoardRunner.RunReflectionSweep(...);
-```
-
-اما حلقه‌ی ثبت استانداردها هم‌زمان به `S11` و `S21` شرط می‌گذارد. در یک جاروب بازتابی، `S21` یک آرایه‌ی خالی است (`RfVnaMeasurement` برای مسیر بازتاب هیچ `S21` پر نمی‌کند و `RunReflectionSweep` هم `S21` را نمی‌سازد)، پس `run.Measurement.S21.Length == 0` و **بدنه‌ی حلقه هیچ‌وقت اجرا نمی‌شود**. `recorded` صفر می‌ماند، `_twoPortData` خالی می‌ماند و `_twoPortCal.Solve()` با پیام «Nothing to solve» برمی‌گردد. یعنی روی سخت‌افزار واقعی، کالیبراسیون ۱۲-ترمی **هرگز** قابل حل نیست، در حالی که رابط کاربری شش گام استاندارد را با موفقیت انجام‌شده نشان می‌دهد.
-
-**اثبات:** `static`. شرط `i < 0` برای هر `i ≥ 0` غلط است؛ هیچ شاخه‌ای `S21` را در مسیر بازتابی پر نمی‌کند (در `VnaBoardRunner.RunReflectionSweep` و `RfVnaMeasurement` بررسی شد).
-
-**اصلاح دقیق:**
-
-```csharp
-// گام‌های ۰..۵ فقط بازتاب می‌خوانند؛ گام‌های ۶..۷ فقط عبور.
-int n = step >= 6
-    ? Math.Min(run.Measurement.S11.Length, run.Measurement.S21.Length)
-    : run.Measurement.S11.Length;
-
-for (int i = 0; i < n; i++)
-{
-    VnaMeasuredPoint p11 = run.Measurement.S11[i];
-    VnaMeasuredPoint p21 = (step >= 6 && i < run.Measurement.S21.Length)
-        ? run.Measurement.S21[i] : null;
-    ...
-}
-```
-
-و در پیام پایانی، اگر `recorded == 0`، خطای صریح چاپ شود به‌جای پیام موفقیت:
-
-```csharp
-if (recorded == 0)
-{
-    Append("No standard was recorded at this step. Nothing was stored.");
-    return;
-}
-```
+`SelfTestCases.cs` نیز assertionی دارد که `RfVnaMeasurement.Assembly` در reflection فقط S11 و در insertion فقط S21 می‌سازد. این fixture یک self-test C# است و در این محیط اجرا نشده؛ مسیر UI هم با WPF اجرا نشد. یافتهٔ Critical قبلی برای سورس فعلی بسته است، نه اینکه از اجرای واقعی UI تأیید شده باشد.
 
 ---
 
-### V-02 — اندیس‌گذاری جابه‌جاشده‌ی آرایه‌ی S در گیت زمانی
+### V-02 — اصلاح شده: ماتریس S به شکل frequency-major خوانده می‌شود
 
-- **شدت:** Critical
-- **محل:** `src/OcsFFT.Core/Rf/RfVnaTimeGating.cs:198,199,205,206` و `src/OcsFFT.App/Views/RfVnaWindow.xaml.cs:1139`
-- **لنگر:** `set.S[0, 0, i]` و `_lastSet.S[0, 0, i]`
-- **کلاس:** کرش (`IndexOutOfRangeException`)
-
-**باگ.**
-قرارداد آرایه در کل `Core/Rf` این است: `S[freqIndex, toPort, fromPort]` (مثلاً `RfVnaMeasurement.cs:140` می‌نویسد `set.S[k, 0, 0] = S11[i].Value`). ولی سه محل آرایه را وارونه ایندکس می‌کنند:
-
-```csharp
-re[i]     = set.S[0, 0, i].Real;          // RfVnaTimeGating.cs:198
-im[i]     = set.S[0, 0, i].Imaginary;     // :199
-re[nFft-i] = set.S[0, 0, i].Real;         // :205
-im[nFft-i] = -set.S[0, 0, i].Imaginary;   // :206
-```
-
-```csharp
-if (_lastSet.S[0, 0, i].Magnitude > strongest) strongest = _lastSet.S[0, 0, i].Magnitude;   // RfVnaWindow.xaml.cs:1139
-```
-
-در این عبارات `i` روی محور سوم (پورت «from»، طول ۱ یا ۲) می‌افتد و محور اول (فرکانس) روی ۰ ثابت می‌ماند. نتیجه:
-- در پنجره: حلقه از `i = 0` تا `FreqHz.Length - 1` می‌رود؛ برای هر جاروبی با بیش از دو نقطه، در `i = 2` استثنا پرتاب می‌شود و دکمه‌ی «Gate time domain» همیشه کرش می‌کند.
-- در Core: `Gate` یا استثنا می‌دهد یا (با آرایه‌های کوچک) مقدارِ نقطه‌ی فرکانس صفر را تکرار می‌کند.
-
-**اثبات:** `static`. `SParameterSet.S` در `RfVnaMeasurement.ToSParameterSet` با `new Complex[n, Ports, Ports]` ساخته می‌شود و در همه‌ی مصرف‌کننده‌های سالم با `S[k, to, from]` خوانده می‌شود.
-
-**اصلاح دقیق:**
-
-```csharp
-re[i]      = set.S[i, 0, 0].Real;
-im[i]      = set.S[i, 0, 0].Imaginary;
-re[nFft-i] = set.S[i, 0, 0].Real;
-im[nFft-i] = -set.S[i, 0, 0].Imaginary;
-```
-
-```csharp
-double mag = _lastSet.S[i, 0, 0].Magnitude;
-if (mag > strongest) strongest = mag;
-```
-
-**توجه برای ایجنت:** پس از اصلاح، تست V-03 باید هم‌زمان اصلاح شود، وگرنه کد درست در تست می‌شکند.
+قرارداد جاری `SParameterSet.S` برابر `[frequencyIndex, rowPort, columnPort]` است. `RfVnaTimeGating` و strongest-reflection scan در `RfVnaWindow` اکنون از `S[i, 0, 0]` استفاده می‌کنند و `Gate` ابعاد ماتریس را پیشاپیش اعتبارسنجی می‌کند؛ شکل transposed به `VnaGatingException` می‌رسد، نه index نامعتبر.
 
 ---
 
-### V-03 — تست واحد شکل غلط آرایه را می‌سازد و V-02 را پنهان می‌کند
+### V-03 — اصلاح شده: fixture gating شکل production را می‌سازد
 
-- **شدت:** High
-- **محل:** `src/OcsFFT.Core/SelfTest/RfVnaTimeGatingTests.cs:36` و `:42`
-- **لنگر:** `S = new Complex[1, 1, n]` / `set.S[0, 0, i] = ...`
-- **کلاس:** تست نادرست (false negative)
-
-**باگ.**
-هلپر تست، آرایه را `[1, 1, n]` می‌سازد و داده را در `S[0,0,i]` می‌نویسد. این همان ایندکس‌گذاری غلط V-02 است؛ به همین دلیل تست «سبز» است در حالی که کد تولیدی با آرایه‌ی واقعی `[n, ports, ports]` کرش می‌کند. تست، باگ را تثبیت کرده است، نه اینکه آن را بگیرد.
-
-**اصلاح دقیق:**
-
-```csharp
-var set = new SParameterSet
-{
-    Ports = 1,
-    RefZ = new[] { 50.0 },
-    FreqHz = new double[n],
-    S = new Complex[n, 1, 1]          // [freq, to, from] — همان قرارداد تولید
-};
-for (int i = 0; i < n; i++)
-{
-    double f = i * df;
-    set.FreqHz[i] = f;
-    set.S[i, 0, 0] = g1 * Complex.Exp(new Complex(0.0, -2.0 * Math.PI * f * t1))
-                   + g2 * Complex.Exp(new Complex(0.0, -2.0 * Math.PI * f * t2));
-}
-```
-
-همین الگو در `RfTouchstoneAuditTests.cs:293` (`new Complex[1,1,1]`) هم هست؛ آن یکی به‌خاطر طول ۱ بی‌ضرر است ولی برای یکدستی بهتر است اصلاح شود.
+`RfVnaTimeGatingTests` اکنون `Complex[n,1,1]` را می‌سازد و مقدارها را با `[i,0,0]` می‌نویسد. fixture جداگانه‌ای نیز shape قدیمی `[1,1,n]` را به Gate می‌دهد و انتظار refusal صریح دارد. false negative سابق در سورس آزمون جاری دیده نمی‌شود؛ آزمون اجرا نشده است.
 
 ---
 
-### V-04 — حل استاندارد THRU، ایزولاسیون را حذف نمی‌کند
+### V-04 — اصلاح شده در solver: isolation از انتقال thru کم می‌شود
 
-- **شدت:** High
-- **محل:** `src/OcsFFT.Core/Rf/RfVnaTwoPortSolver.cs:352`
-- **لنگر:** `tracking = measuredThru21 / (thruTrue * k);`
-- **کلاس:** عدد غلط سیستماتیک در همه‌ی S21 کالیبره‌شده
+`RfVnaTwoPortSolver` مقدارهای `b21 = ThruMeasured21 − Isolation21` و `b12 = ThruMeasured12 − Isolation12` را به حل tracking می‌دهد. همچنین `MissingStandard` وجود بازتاب thru در هر دو port و isolation در هر دو جهت را الزام می‌کند. fixture جاری `RfVnaTwoPortTests` با isolationهای forward/reverse نامتقارن حل را می‌سنجد و جهت ناقص را رد می‌کند؛ self-test اجرا نشده، پس نتیجهٔ عددی C# را تأییدشده نمی‌نامیم.
 
-**باگ.**
-مدل مستقیم ۱۲-ترمی که همین مخزن در `RfVnaErrorModel.ForwardTwelveTerm` استفاده می‌کند، ایزولاسیون را **جمعی** اضافه می‌کند:
-
-```
-m21 = eXf + eTf · (بقیه‌ی جمله‌ها)
-```
-
-پس وارون آن باید `eXf` را کم کند. اما `SolveThruDirection` فقط `thruTrue` و `k = 1 + eS·n11` را در مخرج دارد و `Isolation21` را (که همان تابع، چند خط بعد در `IsolationF = p.Isolation21` استفاده می‌کند) به‌کل نادیده می‌گیرد. همچنین `p.Isolation21` می‌تواند هنوز اندازه‌گیری نشده باشد (گام ۷ اختیاری است) و کد در آن حالت هم بدون هشدار حل می‌کند.
-
-**اثبات:** `numeric` — پیوست ب، اسکریپت `t2p.py`. با یک جعبه‌خطای معلوم و ایزولاسیون‌های −۴۰/−۶۰/−۱۲۰ dB، خطای نهایی پارامترهای S تصحیح‌شده به‌ترتیب ۱٫۰۵e−۲، ۱٫۰۵e−۳، ۱٫۰۵e−۶ شد؛ یعنی خطا مستقیماً با نسبت `|eXf|/|T·k|` مقیاس می‌گیرد و در ایزولاسیون واقعیِ یک برد (که اغلب بدتر از −۴۰ dB است) عدد اندازه‌گیری‌شده بی‌سروصدا غلط است.
-
-**اصلاح دقیق:** امضای تابع و هر دو فراخوان (`:250` و `:253`) باید ایزولاسیون را حمل کنند:
-
-```csharp
-private static bool SolveThruDirection(
-    Complex measuredThru21, Complex measuredThru11, Complex thruTrue,
-    Complex eD, Complex eR, Complex sourceMatch, Complex isolation,
-    out Complex loadMatch, out Complex tracking, out string problem)
-{
-    ...
-    Complex n11 = (measuredThru11 - eD) / eR;
-    Complex k = Complex.One + sourceMatch * n11;
-    ...
-    loadMatch = n11 / (thruTrue * thruTrue * k);          // بدون تغییر: از بازتاب می‌آید
-    tracking  = (measuredThru21 - isolation) / (thruTrue * k);
-    ...
-}
-```
-
-و در فراخوان‌ها:
-
-```csharp
-if (!SolveThruDirection(p.ThruMeasured21, p.ThruMeasured11, p.ThruTrue21,
-        p1.Directivity, p1.Tracking, p1.SourceMatch, p.Isolation21,
-        out eLf, out eTf, out problem)) return false;
-
-if (!SolveThruDirection(p.ThruMeasured12, p.ThruMeasured22, p.ThruTrue12,
-        p2.Directivity, p2.Tracking, p2.SourceMatch, p.Isolation12,
-        out eLr, out eTr, out problem)) return false;
-```
-
-همچنین اگر `p.HasIsolation` غلط است، در `problem` بنویسید که حل بدون ایزولاسیون انجام شده و `IsolationF/R` را صفر نگذارید بلکه مقدار «نامعلوم» را در گزارش اعلام کنید.
+این اصلاح، کامل‌بودن مسیر اندازه‌گیری UI را حل نمی‌کند؛ محدودیت جاری در V-05 توضیح داده شده است.
 
 ---
 
-### V-05 — تقارن THRU به‌زور فرض می‌شود، اما پنجره خلافش را چاپ می‌کند
+### V-05 — wizard standards مجموعهٔ کامل solver را هنوز فراهم نمی‌کند
 
-- **شدت:** High
-- **محل:** `src/OcsFFT.App/Views/RfVnaWindow.xaml.cs:696` و `:697`؛ پیام متناقض در `:658`
-- **لنگر:** `pt.ThruMeasured22 = p11.Value;` و `pt.ThruMeasured12 = p21.Value;`
-- **کلاس:** فرض پنهان + گزارش نادرست
+ادعای قبلی که UI مقادیر THRU اندازه‌گیری‌نشده را از S11/S21 کپی و به‌عنوان measured معرفی می‌کرد، با کد جاری هم‌خوان نیست. اکنون گام THRU فقط `ThruMeasured21`/`HasThru21` را می‌نویسد؛ گام isolation فقط `Isolation21` را ثبت می‌کند. هیچ کپی forward-to-reverse انجام نمی‌شود.
 
-**باگ.**
-هنگام اندازه‌گیری THRU، برد یک مسیر بازتابی بیشتر ندارد؛ پس S22 و S12 استاندارد THRU اندازه‌گیری نمی‌شوند. کد آن‌ها را از S11 و S21 کپی می‌کند:
-
-```csharp
-pt.ThruMeasured21 = p21.Value;
-pt.ThruMeasured11 = p11.Value;
-pt.HasThru21 = true;
-pt.ThruMeasured22 = p11.Value;   // ← اندازه‌گیری نشده
-pt.ThruMeasured12 = p21.Value;   // ← اندازه‌گیری نشده
-pt.HasThru12 = true;             // ← ادعای اندازه‌گیری
-```
-
-اما چند خط بالاتر، هنگام ورود به گام ۶، این پیام چاپ می‌شود:
-
-> «a one-way thru leaves the other port's load match unknowable, and the solver refuses it rather than assuming the board is symmetric.»
-
-یعنی به کاربر گفته می‌شود «حل‌کننده تقارن را فرض نمی‌کند»، در حالی که همین کد تقارن را فرض می‌کند و `HasThru12` را هم `true` می‌گذارد تا شرط رد شدن هیچ‌وقت فعال نشود. نتیجه: `LoadMatchR` و `TransTrackingR` از داده‌ای ساخته می‌شوند که وجود ندارد، و مسیر معکوس ۱۲-ترم با اطمینان کامل گزارش می‌شود.
-
-**اثبات:** `static`.
-
-**اصلاح دقیق — دو راه، یکی انتخاب شود:**
-
-۱) اگر فرض تقارن پذیرفته است (عملی برای یک برد دو-پورت متقارن)، **پیام عوض شود** و در گزارش حل هم بیاید:
-
-```csharp
-pt.ThruMeasured22 = p11.Value;
-pt.ThruMeasured12 = p21.Value;
-pt.HasThru12 = true;
-pt.SymmetryAssumed = true;      // فیلد جدید در VnaTwoPortCalPoint
-```
-و متن گام ۶:
-```csharp
-Append("Connect the THRU. This board has ONE reflection path, so S22/S12 of the thru "
-     + "cannot be measured; the solver will ASSUME the thru is symmetric and will mark "
-     + "the reverse terms as assumed, not measured.");
-```
-
-۲) اگر فرض تقارن پذیرفته نیست، دو خط کپی حذف شوند (`HasThru12` ست نشود) و حل معکوس با همان `problem` که الان نوشته شده رد شود — یعنی پیام فعلی راست شود.
-
-هر کدام انتخاب شد، `RfVnaTwoPortCorrection.Provenance` باید بگوید کدام حالت است؛ الان در حالت (۱) می‌نویسد «S12 and S21 were corrected independently; nothing was assumed reciprocal» که با فرض تقارن در تناقض است.
+در عوض، solver هر دو جهت transmission، دو بازتاب THRU (`HasThruReflection11/22`) و isolation هر دو جهت را لازم می‌داند. در مسیر `RfVnaWindow` که بازبینی شد، گام‌های جاری این بازتاب‌های THRU یا reverse fields را پر نمی‌کنند؛ بنابراین wizard فعلی به‌تنهایی مجموعه‌ای کامل برای حل 12-term نمی‌سازد و solver صادقانه آن را رد می‌کند. این محدودیت واقعی‌تر از یافتهٔ قبلی است: لازم است workflow/acquisition برای داده‌های لازم تکمیل شود یا روش کالیبراسیون دیگری ارائه شود. هیچ سخت‌افزار یا UI تعاملی اجرا نشده است.
 
 ---
 
-### V-06 — نتیجه‌ی کالیبره فقط در لاگ می‌ماند
+### V-06 — ادعای «همه‌جا خام» نادرست بود؛ مسیرها جدا هستند
 
-- **شدت:** High
-- **محل:** `src/OcsFFT.App/Views/RfVnaWindow.xaml.cs:265-296` (`ApplyCalibrationToLast`)؛ تنها انتساب `_lastSet` در `:255`
-- **لنگر:** `VnaCalPoint pt = _cal.ApplyAt(p.FreqHz, p.Value, 0.25 * p.FreqHz, out cal);`
-- **کلاس:** داده‌ی ناهمخوان بین لاگ و بقیه‌ی پنجره
+`RebuildTraces` از `_lastMeasurement` و `_cal`/`_txCal` به `RfChartGeometry` می‌دهد؛ بنابراین نمودارها می‌توانند trace خام و trace اصلاح‌شده را با وضعیتشان رسم کنند. مقدارهای اصلاح‌شده در لاگ نیز چاپ می‌شوند. اما `_lastSet` خام باقی می‌ماند و مسیرهایی مانند time gating به آن تکیه دارند؛ ذخیرهٔ measurement `.s2p` خام و `OnCorrectAndSaveTwoPort` مسیر جداگانهٔ 12-term corrected است.
 
-**باگ.**
-`ApplyCalibrationToLast` مقدار کالیبره را محاسبه می‌کند، در لاگ چاپ می‌کند (`S11 = … RL … dB`) و بعد `RedrawCharts()` را صدا می‌زند — ولی هیچ‌جا آن مقدار را ذخیره نمی‌کند. `_lastSet` فقط در خط ۲۵۵ و فقط از داده‌ی خام پر می‌شود. پس بعد از فشردن دکمه‌ی کالیبراسیون:
-
-| مصرف‌کننده | داده‌ای که می‌بیند |
-|---|---|
-| لاگ متنی | کالیبره |
-| نمودار اسمیت / نمودار فرکانسی (`RebuildTraces` → `_lastMeasurement`) | خام |
-| `OnSaveS2p` (خط ۱۴۴۶) | خام |
-| گیت زمانی (خط ۱۱۶۷/۱۱۷۷) | خام |
-| `OnSaveEvidence` | خام |
-
-کاربر یک عدد RL کالیبره در لاگ می‌بیند، همان لحظه منحنی خام را روی چارت می‌بیند، و فایلی که ذخیره می‌کند خام است. این بدترین حالت برای یک ابزار اندازه‌گیری است: دو عدد متناقض، هر دو با ظاهر معتبر.
-
-**اثبات:** `static` — `grep -n "_lastSet" RfVnaWindow.xaml.cs` تنها یک انتساب (۲۵۵) و بقیه خواندن نشان می‌دهد.
-
-**اصلاح دقیق:** یک فیلد جدا برای نتیجه‌ی کالیبره و یک نمایش صریح از اینکه چارت کدام را نشان می‌دهد:
-
-```csharp
-private SParameterSet _lastSetRaw;      // جایگزین _lastSet
-private SParameterSet _lastSetCal;      // نتیجه‌ی آخرین اعمال کالیبراسیون، یا null
-
-// در ApplyCalibrationToLast، بعد از حلقه:
-var calSet = new SParameterSet
-{
-    Ports = _lastSetRaw.Ports,
-    RefZ  = (double[])_lastSetRaw.RefZ.Clone(),
-    FreqHz = (double[])_lastSetRaw.FreqHz.Clone(),
-    S = new Complex[_lastSetRaw.FreqHz.Length, _lastSetRaw.Ports, _lastSetRaw.Ports]
-};
-for (int i = 0; i < calSet.FreqHz.Length; i++)
-    for (int to = 0; to < calSet.Ports; to++)
-        for (int from = 0; from < calSet.Ports; from++)
-            calSet.S[i, to, from] = ...;      // مقدار کالیبره در [i,0,0]؛ بقیه کپی خام
-calSet.Comment = "! S11 corrected with the solved OSL terms; " + applied + " point(s).";
-_lastSetCal = calSet;
-_lastSet = calSet;                            // و همه‌ی مصرف‌کننده‌ها فقط از _lastSet بخوانند
-RedrawCharts();
-```
-
-و در `ChartTitle` بنویسید کدام داده رسم شده (`raw` یا `calibrated`)، تا هرگز دو منبع در یک نما مخلوط نشوند.
+پس گزارهٔ قبلی که «نمودارها و تمام خروجی‌ها همچنان خام‌اند» بیش‌ازحد کلی است. تفکیک raw/calibrated بین chart, gate, raw export و corrected export باید برای نیاز محصول روشن بماند، ولی شواهد آن یافتهٔ یکپارچهٔ قبلی را ثابت نمی‌کنند.
 
 ---
 
-### V-07 — فایل `.s2p` با S12/S22 صفر و بدون افشا ذخیره می‌شود
+### V-07 — فرض `.s2p` افشا می‌شود؛ S22 اندازه‌گیری‌شده ادعا نمی‌شود
 
-- **شدت:** High
-- **محل:** `src/OcsFFT.App/Views/RfVnaWindow.xaml.cs:1460-1470`؛ سازنده‌ی مجموعه در `src/OcsFFT.Core/Rf/RfVnaMeasurement.cs:131-145`
-- **لنگر:** `if (_lastSet == null || _lastSet.Ports != 2 || ...)`
-- **کلاس:** تولید داده‌ی جعلی با ظاهر داده‌ی اندازه‌گیری‌شده
+`OnSaveS2p` اکنون `RfVnaMeasurement.AssembleTwoPort(..., true, out statement)` را صدا می‌زند. `true` صریحاً اجازه می‌دهد `S12 = S21` تحت فرض reciprocity ساخته شود؛ comment و `statement` می‌گویند S12 اندازه‌گیری نشده و S22 نیز اندازه‌گیری نشده و صفر ذخیره‌شده را نباید matched port تفسیر کرد.
 
-**باگ.**
-`ToSParameterSet` وقتی `S21` وجود دارد، `Ports = 2` می‌گذارد و آرایه‌ی `[n,2,2]` می‌سازد، ولی فقط `S[k,0,0]` و (اگر آن ایندکس موجود باشد) `S[k,1,0]` را پر می‌کند. `S12` و `S22` صفرِ پیش‌فرض `Complex.Zero` می‌مانند، یعنی در فایل Touchstone به‌صورت `0 0` نوشته می‌شوند: **ایزولاسیون بی‌نهایت و پورت کاملاً تطبیق‌شده** — دو عددی که هرگز اندازه‌گیری نشده‌اند و از نظر معنایی «بهترین حالت ممکن» را ادعا می‌کنند.
-
-مسیر درست (`BuildMeasuredTwoPort`، خط ۱۰۳۳) این کار را با کامنت افشاگر انجام می‌دهد:
-
-```
-set.Comment = "! … S12 and S22 were NOT measured on this path and are written as zero; treat them as absent …"
-```
-
-اما `OnSaveS2p` از `_lastSet` استفاده می‌کند که `Comment` آن فقط `Coverage` است و **هیچ اشاره‌ای به صفرِ S12/S22 ندارد**. (بررسی شد: `Coverage` در `RfVnaMeasurement.cs:520` فقط S11/S21 و تعداد نقاط رد‌شده را می‌گوید.)
-
-**اثبات:** `static`.
-
-**اصلاح دقیق:** مسیر ذخیره باید یا از `BuildMeasuredTwoPort` رد شود، یا خودش افشا کند:
-
-```csharp
-private void OnSaveS2p(object sender, RoutedEventArgs e)
-{
-    if (_lastSet == null || _lastSet.Ports != 2 || _lastMeasurement == null || _lastTransmission == null)
-    { Append("A 2-port file needs both an S11 run and an S21 run. Measure both first."); return; }
-
-    SParameterSet toWrite = BuildMeasuredTwoPort();   // این تابع S12/S22 را صفر می‌گذارد و افشا می‌کند
-    if (toWrite == null) return;
-    ...
-    string text = TouchstoneParser.Write(toWrite, TouchstoneParser.TouchstoneFileOptions.ForVnaInterchange());
-```
-
-اگر کاربر واقعاً داده‌ی ۱-پورتی می‌خواهد، `.s1p` باید پیشنهاد شود (دکمه‌ی `OnSaveS1p` موجود است) — نه `.s2p` با دو ستون ساختگی.
-
----
+پس ادعای قبلیِ «S12/S22 صفر و بدون افشا» منسوخ است. فایل همچنان شامل صفر برای پارامتری اندازه‌گیری‌نشده است، اما فرض و نبود داده در خروجی توضیح داده می‌شود؛ اگر قرارداد interchange محصول نیازمند نمایش absent به‌جای صفر باشد، آن تصمیم جداگانه است.
 
 ### V-08 — تلورانس تطبیق فرکانسی کالیبراسیون با فرکانس مطلق مقیاس می‌گیرد
 
@@ -1752,9 +1126,9 @@ double noiseStd = Math.Pow(10.0, -snrDb / 20.0) / Math.Sqrt(2.0);
 
 ---
 
-## بخش ج — چیزهایی که بررسی شد و **درست** است (تغییر ندهید)
+## بخش ج — یادداشت‌های تاریخیِ ریاضی/قرارداد (در این دور بازتأیید نشدند)
 
-این بخش به‌اندازه‌ی بخش‌های قبل مهم است: ایجنت اصلاح‌کننده نباید کد سالم را «اصلاح» کند.
+این جدول از نسخهٔ قبلی گزارش به‌جا مانده است؛ ادعاهای `analytic`/`numeric` آن در این نوبت دوباره محاسبه یا با build آزموده نشده‌اند. آن‌ها را فقط به‌عنوان سابقهٔ ممیزی بخوانید، نه گواهی سلامت جاری و نه دستور قطعی برای دست‌نزدن به کد.
 
 | مورد | حکم | شاهد |
 |---|---|---|
@@ -1783,7 +1157,7 @@ double noiseStd = Math.Pow(10.0, -snrDb / 20.0) / Math.Sqrt(2.0);
 
 ## بخش د — مواردی که برای اثبات به اجرا/سخت‌افزار نیاز دارند (شماره‌گذاری نشدند)
 
-این‌ها «مشکوک» هستند، نه «اثبات‌شده». عمداً باگ شماره‌گذاری نشده‌اند تا گزارش، ادعای اضافی نداشته باشد. ایجنت اصلاح‌کننده باید اول این‌ها را با یک تست اجرا تأیید کند.
+این موارد هم از فهرست تاریخی گزارش‌اند و در این نوبت دوباره اعتبارسنجی نشده‌اند؛ برای اقدام باید ابتدا در سورس شاخهٔ فعال بازبینی و سپس با تست/سخت‌افزار مناسب تأیید شوند.
 
 1. **مدل تقسیم‌کننده‌ی بازتاب (D1).** `S11` از `H = CH2/CH1` و `Z = R_ref·H/(1−H)` محاسبه می‌شود. اگر امپدانس خروجی DAC (`R_out`) صفر نباشد، رابطه‌ی درست `Z = (R_ref+R_out)·H/(1−H) − R_out` است و خطای سیستماتیک در همه‌ی |Γ| ظاهر می‌شود. مقدار `R_out` در کد جایی کالیبره نمی‌شود. تأیید: با دو بار مقاومت مرجع مختلف (مثلاً ۱ kΩ و ۱۰ kΩ) و یک بار معلوم، پایداری |Γ| بررسی شود.
 2. **`SignalLabDacPlanner.DefaultTimclkHz` (D2).** `OnSendRfDac` نرخ تایمر را از یک ثابت می‌گیرد، نه از کلاک واقعی برد؛ `clk.Fs` ممکن است با سخت‌افزار نخواند. تأیید: `echo.Psc/Arr` را با فرکانس اندازه‌گیری‌شده روی پین مقایسه کنید.
@@ -1818,17 +1192,15 @@ double noiseStd = Math.Pow(10.0, -snrDb / 20.0) / Math.Sqrt(2.0);
 
 ترتیب بر اساس «چه چیزی مانع دیدن بقیه است»:
 
-1. **V-02 + V-03** (کرش گیت + تست) — تا پنجره دیگر کرش نکند و تست‌ها واقعی شوند.
-2. **V-01** — بدون آن، کالیبراسیون ۱۲-ترمی هرگز حل نمی‌شود و بقیه‌ی مسیر VNA قابل آزمون نیست.
-3. **V-04 + V-05** — درستی عددی حل ۱۲-ترمی و صداقت گزارش.
-4. **V-06 + V-07** — یکدستی «کالیبره» در کل پنجره و فایل خروجی.
-5. **V-08 … V-14** — کیفیت مسیر کالیبراسیون/جاروب.
+1. **V-05** — تکمیل acquisition لازم برای solver 12-term یا تعریف یک مسیر پشتیبانی‌شده؛ اکنون solver دادهٔ ناقص را رد می‌کند.
+2. **V-08 … V-14** — موارد قدیمیِ کالیبراسیون/جاروب را در سورس جاری دوباره پیدا و با fixture C# اجرا کنید.
+3. **V-06/V-07** — فقط اگر UX نیاز دارد raw/corrected را در همهٔ خروجی‌ها یکسان کند؛ یافته‌های قدیمی به شکل قبلی معتبر نیستند.
 6. **L-02 + L-03 + L-04** — ورودی/برچسب تب ۸ (بیشترین تماس کاربر).
 7. **L-01 + L-05 + L-06 + L-12** — درستی سیگنال و محورها.
 8. **L-07 … L-11، V-15 … V-17** — صداقت گزارش و پاکیزگی.
 
 **وابستگی‌های مهم:**
-- V-06 و V-07 هر دو به تعریف «کدام مجموعه کالیبره است» وابسته‌اند؛ با هم اصلاح شوند وگرنه دوباره واگرا می‌شوند.
+- V-06 و V-07 مسیرهای جدا دارند: نمودار می‌تواند از `_lastMeasurement` کالیبره شود؛ export خام و corrected نیز دکمه/مسیر جدا دارند. پیش از یکی‌کردن‌شان، قرارداد UX و provenance را صریح کنید.
 - L-02 و L-03 به یک نقشه‌ی «ماژول → برچسب → بازه → واحد» نیاز دارند که بهتر است یک‌بار و در یک ساختار داده نوشته شود، نه در ۷۲ شاخه `if`.
 - L-12 هر تستی را که به «SNR ورودی» وابسته است تغییر می‌دهد؛ اول تست‌ها را دوباره کالیبره کنید.
 
@@ -1836,9 +1208,9 @@ double noiseStd = Math.Pow(10.0, -snrDb / 20.0) / Math.Sqrt(2.0);
 
 ## پیوست الف — قراردادها
 
-- **آرایه‌ی S:** `S[freqIndex, toPort, fromPort]` در همه‌ی `Core/Rf`. (نقض: V-02)
+- **آرایه‌ی S:** `S[freqIndex, toPort, fromPort]` در `Core/Rf`. شکل transposedِ گزارش قدیمی V-02 در کد/fixture جاری اصلاح شده است.
 - **مدل بازتاب ۱-پورت:** `m = e00 + T·Γ/(1 − e11·Γ)`؛ معکوس `Γ = (m − e00)/(T + e11(m − e00))`. (در `RfVnaErrorModel`, `Deembedding`, `RfAdvancedLabEngine` یکسان است.)
-- **مدل عبور با ایزولاسیون:** `m21 = eXf + eTf·(…)` ⇒ وارون باید `eXf` را کم کند. (نقض: V-04)
+- **مدل عبور با ایزولاسیون:** `m21 = eXf + eTf·(…)` ⇒ وارون باید `eXf` را کم کند؛ solver جاری `Isolation21/12` را از دو مسیر transmission کم می‌کند، اما acquisition completeness در V-05 باز است.
 - **گیت زمانی:** ورودی باید جاروب یکنواخت با ≥ ۸ نقطه باشد؛ `df` ثابت. (درست اعتبارسنجی می‌شود.)
 - **Touchstone:** واحد فرکانس در خط گزینه، ترتیب ستون‌ها برای `.s2p` = `S11 S21 S12 S22`. (درست.)
 - **واحد زاویه در اسمیت/فاز:** درجه؛ در مثلثات، تبدیل به رادیان در محل. (درست.)
@@ -1846,7 +1218,7 @@ double noiseStd = Math.Pow(10.0, -snrDb / 20.0) / Math.Sqrt(2.0);
 
 ## پیوست ب — اسکریپت‌های بازپیاده‌سازی عددی
 
-این‌ها در محیط حسابرسی اجرا شدند (Python 3 + NumPy) و در مخزن نیستند؛ برای بازتولید، همان‌جا بازسازی شوند.
+این‌ها از نسخهٔ قبلی گزارش‌اند؛ مدل‌های مستقل Python/NumPy بودند، فایلشان در مخزن نیست و اجرای C# را اثبات نمی‌کنند. در این نوبت خروجی آن‌ها به‌عنوان شاهد رفتار کد استفاده نشده است.
 
 **۱) `t12.py` — درستی چرخه‌ی ۱۲-ترم:**
 ```python
@@ -1854,7 +1226,7 @@ double noiseStd = Math.Pow(10.0, -snrDb / 20.0) / Math.Sqrt(2.0);
 # نتیجه: max|S_in − S_out| ≈ 2.5e-16  ⇒ Forward/Apply معکوس دقیق یکدیگرند
 ```
 
-**۲) `t2p.py` — اثبات V-04 با ایزولاسیون معلوم:**
+**۲) `t2p.py` — مدل مستقلِ جبری با ایزولاسیون معلوم (نه اجرای C#):**
 ```python
 # جعبه‌ی خطا: eD, eS, eL, eT معلوم؛ T = 0.955
 # ایزولاسیون: -40 dB, -60 dB, -120 dB
@@ -1864,7 +1236,7 @@ double noiseStd = Math.Pow(10.0, -snrDb / 20.0) / Math.Sqrt(2.0);
 
 ---
 
-**پایان گزارش.**
+**پایان گزارش.** وضعیت شاخه/پایه و سطح شواهد در ابتدای هر بخش آمده است؛ self-testهای C# این نوبت اجرا نشده‌اند.
 
 
 

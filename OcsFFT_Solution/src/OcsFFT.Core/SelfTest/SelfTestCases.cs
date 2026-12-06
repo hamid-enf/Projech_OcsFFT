@@ -22152,13 +22152,25 @@ namespace Enf.OcsFFT.Core
 
             List<ProtocolGuess> uartGuesses = ProtocolAutoDetect.Detect(logic);
             ProtocolGuess uartGuess = uartGuesses.Count > 0 ? uartGuesses[0] : null;
+            long appliedBaud;
+            bool baudCanReachPanel = ProtocolAutoDetect.TryGetSuggestedBaud(uartGuess, out appliedBaud);
             SelfTestHost.Check(uartGuess != null && uartGuess.Protocol == "UART"
                 && (int)uartGuess.Suggested["lane"] == 0
                 && Near((double)uartGuess.Suggested["baud"], 100000.0)
                 && (long)uartGuess.Suggested["standard-baud"] == 100000
-                && uartGuess.Confidence >= 0.9,
-                "auto-detect: the UART lane is recognised (baud 100000 exact, standard 100000)",
-                uartGuess == null ? "no guesses" : uartGuess.Summary);
+                && uartGuess.Confidence >= 0.9
+                && baudCanReachPanel && appliedBaud == 100000,
+                "auto-detect: the UART double estimate converts to the whole-number baud the editor can apply (100000)",
+                uartGuess == null ? "no guesses" : uartGuess.Summary
+                    + "; panel baud=" + appliedBaud.ToString(CultureInfo.InvariantCulture));
+
+            var fractionalUartGuess = new ProtocolGuess { Protocol = "UART" };
+            fractionalUartGuess.Suggested["baud"] = 19200.6;
+            long roundedBaud;
+            SelfTestHost.Check(ProtocolAutoDetect.TryGetSuggestedBaud(fractionalUartGuess, out roundedBaud)
+                && roundedBaud == 19201,
+                "auto-detect: a fractional UART estimate is rounded to the nearest whole baud accepted by UartDecoder",
+                roundedBaud.ToString(CultureInfo.InvariantCulture));
 
             LogicCapture pwmLogic = new LogicCapture(BuildPwmWords(100, 25, 10, 1), 1000000.0, 4);
             ProtocolGuess pwmGuess = null;
@@ -30294,6 +30306,17 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && readWord.Rows[0].Text == "Read Word 0x50 cmd 0x07 = 0x0242 (578) \u00b7 PEC ok",
                 "smbus write/read: Write Byte + PEC ok; Read Word is LITTLE-ENDIAN (42 02 -> 0x0242) and the PEC spans the repeated start (both address bytes in the message)",
                 writeByte.Error ?? readWord.Error);
+            int sendBytePec = SmbusDecoder.Crc8(new[] { 0xA0, 0x2A });
+            DecoderResult sendByteWithPec = smbus.Decode(
+                new LogicCapture(I2cWire(new int[][][]
+                    { new[] { new[] { 0x50, 0, 0x2A, sendBytePec } } }), fs, lanes),
+                SmbusConfig(true));
+            SelfTestHost.Check(sendByteWithPec.Error == null
+                && sendByteWithPec.Rows.Count == 1
+                && sendByteWithPec.Rows[0].Text == "Send Byte 0x50 = 0x2A · PEC ok",
+                "LA audit: Send Byte with a trailing PEC remains Send Byte after PEC peeling",
+                sendByteWithPec.Error ?? (sendByteWithPec.Rows.Count == 0
+                    ? "no decoded row" : sendByteWithPec.Rows[0].Text));
             uint[] smbusGapWire = I2cWire(new int[][][]
                 { new[] { new[] { 0x50, 0, 0x01, 0x2A, wbPec } } });
             var smbusGapCapture = new LogicCapture(smbusGapWire, fs, lanes)
@@ -30346,10 +30369,12 @@ VAL_ 300 Bbb 0 ""x"" ;
             DecoderResult emptyRead = smbus.Decode(new LogicCapture(I2cWire(
                 new int[][][] { new[] { new[] { 0x50, 0, 0x07 }, new[] { 0x50, 1 } } }), fs, lanes),
                 SmbusConfig(true));
+            List<CaptureEvent> emptyReadEvents = DecodeEvents.FromDecoderResult("SMBus", emptyRead);
             SelfTestHost.Check(emptyRead.Error == null && emptyRead.Rows.Count == 1
                 && !emptyRead.Rows[0].Text.Contains("PEC")
-                && emptyRead.Rows[0].Kind == "smbus-unrecognized",
-                "v14 SMBus repeated START with empty final segment cannot peel its address as PEC");
+                && emptyRead.Rows[0].Kind == "smbus-unrecognized"
+                && emptyReadEvents.Count == 1 && emptyReadEvents[0].EndIsExclusive,
+                "v14 SMBus repeated START with empty final segment cannot peel its address as PEC; its unrecognized transaction end stays half-open when indexed");
             uint[] nackWire = (uint[])smbusGapWire.Clone();
             I2cItem firstAddress = completeItems.Find(item => item.Kind == I2cItem.KindByte && item.IsAddress);
             int ackSample = (int)firstAddress.EndSample - 1;
@@ -31780,6 +31805,34 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && overUniverse.Warnings.Exists(w => w.Contains("3 slot(s) beyond")),
                 "v14 old LA-15: DMX counts every extra slot, not just slot 513");
 
+            // Fractional samples/bit do not accumulate slot-start drift:
+            // every start is still an observed falling edge in the run list.
+            const double fractionalDmxFs = 2100000.0;
+            const double fractionalDmxBaud = 250000.0;
+            double fractionalDmxSpb = fractionalDmxFs / fractionalDmxBaud;
+            var fractionalDmxSlots = new int[512];
+            for (int k = 0; k < fractionalDmxSlots.Length; k++)
+                fractionalDmxSlots[k] = (k * 37) & 0xFF;
+            uint[] fractionalDmxWords = BuildFractionalDmxWords(0x00,
+                fractionalDmxSlots, fractionalDmxFs, fractionalDmxBaud);
+            DecoderResult fractionalDmx = dmx.Decode(
+                new LogicCapture(fractionalDmxWords, fractionalDmxFs, lanes),
+                DmxConfig("250000"));
+            int fractionalByteStart = 420 + 210 + 25;
+            int expectedLastSlotStart = fractionalByteStart
+                + (int)Math.Round(512 * 11.0 * fractionalDmxSpb);
+            SelfTestHost.Check(fractionalDmx.Error == null && fractionalDmx.Rows.Count == 513
+                && fractionalDmx.Rows[0].Text == "SC 0x00 \u00b7 512 slots"
+                && fractionalDmx.Rows[512].Text == "slot 512 = "
+                    + fractionalDmxSlots[511].ToString(CultureInfo.InvariantCulture)
+                && Math.Abs(fractionalDmx.Rows[512].StartSeconds
+                    - expectedLastSlotStart / fractionalDmxFs) < 1e-12,
+                "LA audit: 8.4 samples/bit across a 512-slot DMX universe keeps starts on observed edges; rounded slot durations do not accumulate 200 samples of start drift",
+                fractionalDmx.Error ?? ("rows=" + fractionalDmx.Rows.Count
+                    + (fractionalDmx.Rows.Count > 512
+                        ? ", last=" + fractionalDmx.Rows[512].StartSeconds.ToString("R", CultureInfo.InvariantCulture)
+                        : "")));
+
             // =============================================================
             // R747 (LA logic audit L3): the R713 ownership guard, applied
             // to the one decoder that used it without ever joining it.
@@ -31863,6 +31916,60 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && cut.Rows[1].Text == "slot 1 = 9",
                 "dmx: a capture cut mid-slot never invents the slot",
                 cut.Error ?? ("" + cut.Rows.Count));
+
+            // A seam abandons the current frame. The decoder must continue
+            // scanning after that gap and recover only at a fresh BREAK/MAB;
+            // otherwise it either stops decoding the capture or assigns the
+            // post-gap suffix to a slot number from the pre-gap frame.
+            var beforeGap = new List<int[]>();
+            AppendDmxFrame(beforeGap, 0x00, new[] { 0x11, 0x22 });
+            int beforeGapSamples = DmxWords(beforeGap).Length;
+            var afterGap = new List<int[]>();
+            AppendDmxFrame(afterGap, 0x00, new[] { 0x33 });
+            beforeGap.AddRange(afterGap);
+            uint[] gapRecoveryWords = DmxWords(beforeGap);
+            int gapInsideSlot = 200 + 100 + 12 + 44 + 15;
+            var gapRecoveryCapture = new LogicCapture(gapRecoveryWords, fs, lanes)
+                { SegmentStarts = new[] { gapInsideSlot } };
+            DecoderResult gapRecovery = dmx.Decode(gapRecoveryCapture, DmxConfig("250000"));
+            int secondBreakStart = beforeGapSamples + 200;
+            bool recoveredFrame = gapRecovery.Rows.Exists(delegate(DecoderRow row)
+            {
+                return row.Kind == "dmx-frame" && row.Text == "SC 0x00 \u00b7 1 slots"
+                    && Math.Abs(row.StartSeconds - secondBreakStart / fs) < 1e-12;
+            });
+            bool noArtifactCrossesGap = true;
+            int[] dmxSeams = SeamRuns.SeamsOf(gapRecoveryCapture);
+            foreach (DecoderRow row in gapRecovery.Rows)
+                if (SeamSafeRows.SpansSeam(row.StartSeconds, row.EndSeconds, dmxSeams, fs))
+                    noArtifactCrossesGap = false;
+            foreach (DecoderAnnotation annotation in gapRecovery.Annotations)
+                if (SeamSafeRows.SpansSeam(annotation.StartSeconds, annotation.EndSeconds, dmxSeams, fs))
+                    noArtifactCrossesGap = false;
+            foreach (DecoderAnnotation bitCell in gapRecovery.BitAnnotations)
+                if (SeamSafeRows.SpansSeam(bitCell.StartSeconds, bitCell.EndSeconds, dmxSeams, fs))
+                    noArtifactCrossesGap = false;
+            SelfTestHost.Check(gapRecovery.Error == null && recoveredFrame && noArtifactCrossesGap,
+                "R651 DMX regression: a mid-slot seam abandons the frame, resumes after the gap, and decodes the next complete BREAK/MAB frame",
+                gapRecovery.Error ?? ("rows=" + gapRecovery.Rows.Count
+                    + ", recovered=" + recoveredFrame + ", cross-gap=" + !noArtifactCrossesGap));
+
+            int gapBetweenSlots = 200 + 100 + 12 + 44 + 44;
+            var betweenSlotsCapture = new LogicCapture(gapRecoveryWords, fs, lanes)
+                { SegmentStarts = new[] { gapBetweenSlots } };
+            DecoderResult betweenSlots = dmx.Decode(betweenSlotsCapture, DmxConfig("250000"));
+            bool falselyContinued = betweenSlots.Rows.Exists(delegate(DecoderRow row)
+                { return row.Kind == "dmx-slot" && row.Text == "slot 2 = 34"; });
+            bool recoveredAfterBoundary = betweenSlots.Rows.Exists(delegate(DecoderRow row)
+            {
+                return row.Kind == "dmx-frame" && row.Text == "SC 0x00 \u00b7 1 slots"
+                    && Math.Abs(row.StartSeconds - secondBreakStart / fs) < 1e-12;
+            });
+            SelfTestHost.Check(betweenSlots.Error == null && !falselyContinued
+                && recoveredAfterBoundary,
+                "R651 DMX regression: a byte-boundary seam cannot attach post-gap data to the old frame's slot count",
+                betweenSlots.Error ?? ("continued=" + falselyContinued
+                    + ", recovered=" + recoveredAfterBoundary));
 
             var shortMab = new List<int[]>();
             shortMab.Add(new[] { 1, 200 });
@@ -32106,6 +32213,44 @@ VAL_ 300 Bbb 0 ""x"" ;
                 {
                     if (segs[i][0] != 0) words[index] = 1;
                     index++;
+                }
+            }
+            return words;
+        }
+
+        private static uint[] BuildFractionalDmxWords(int startCode, int[] slots,
+            double sampleRateHz, double baud)
+        {
+            double spb = sampleRateHz / baud;
+            int idleSamples = (int)Math.Round(200.0 * sampleRateHz / 1e6);
+            int breakSamples = (int)Math.Round(100.0 * sampleRateHz / 1e6);
+            int mabSamples = (int)Math.Round(12.0 * sampleRateHz / 1e6);
+            double firstByteStart = idleSamples + breakSamples + mabSamples;
+            int byteCount = (slots == null ? 0 : slots.Length) + 1;
+            int sampleCount = (int)Math.Ceiling(firstByteStart + byteCount * 11.0 * spb + 100.0);
+            var words = new uint[sampleCount];
+            for (int sample = 0; sample < words.Length; sample++) words[sample] = 1u;
+            for (int sample = idleSamples; sample < idleSamples + breakSamples; sample++)
+                words[sample] &= ~1u;
+
+            for (int byteIndex = 0; byteIndex < byteCount; byteIndex++)
+            {
+                int value = byteIndex == 0 ? startCode : slots[byteIndex - 1];
+                for (int bitIndex = 0; bitIndex < 11; bitIndex++)
+                {
+                    int bit = bitIndex == 0 ? 0
+                        : (bitIndex <= 8 ? (value >> (bitIndex - 1)) & 1 : 1);
+                    double bitStart = firstByteStart
+                        + (byteIndex * 11 + bitIndex) * spb;
+                    double bitEnd = bitStart + spb;
+                    int first = (int)Math.Round(bitStart);
+                    int end = (int)Math.Round(bitEnd);
+                    if (end <= first) end = first + 1;
+                    for (int sample = first; sample < end && sample < words.Length; sample++)
+                    {
+                        if (bit == 0) words[sample] &= ~1u;
+                        else words[sample] |= 1u;
+                    }
                 }
             }
             return words;
@@ -46558,6 +46703,26 @@ steps:
                     && !boundaryEvents[2].EndIsExclusive
                     && rowGate.Complete && rowGate.EndExclusiveSample == 14,
                     "v14 decoder-row UART half-open end reaches gate; SPI edge end remains inclusive");
+                var smbusUnknownRows = new DecoderResult();
+                smbusUnknownRows.Rows.Add(new DecoderRow(.010, .011,
+                    "smbus-unrecognized", "0x48", 0));
+                smbusUnknownRows.Rows.Add(new DecoderRow(.013, .014,
+                    "smbus-unrecognized", "0x69", 0));
+                List<CaptureEvent> smbusUnknownEvents = DecodeEvents.FromDecoderResult(
+                    "SMBus", smbusUnknownRows);
+                var smbusUnknownGate = new DecodedIntervalGate(ProtocolPattern.Text("H"),
+                    ProtocolPattern.Text("i"), 1000.0);
+                if (smbusUnknownEvents.Count == 2)
+                {
+                    smbusUnknownGate.Feed(smbusUnknownEvents[0]);
+                    smbusUnknownGate.Feed(smbusUnknownEvents[1]);
+                }
+                SelfTestHost.Check(smbusUnknownEvents.Count == 2
+                    && smbusUnknownEvents[0].EndIsExclusive
+                    && smbusUnknownEvents[1].EndIsExclusive
+                    && smbusUnknownGate.Complete
+                    && smbusUnknownGate.EndExclusiveSample == 14,
+                    "LA audit: unrecognized SMBus transactions keep their half-open end through decoded gating");
                 var extraBoundaries = new DecoderResult();
                 extraBoundaries.Rows.Add(new DecoderRow(.010, .014, "dmx-slot", "slot 1 = 7", 2));
                 extraBoundaries.Rows.Add(new DecoderRow(.010, .014, "byte", "0x07", 3));

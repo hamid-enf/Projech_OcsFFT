@@ -98,10 +98,10 @@
         </StackPanel>
 
         <!-- ============================================================
-             12-term two-port: six OSL standards, a two-way thru, then a
-             solve that can correct all four S-parameters. This is the path
-             a measured DUT file has to go through; the S21-only tracking
-             above cannot correct S11, S12 or S22.
+             12-term two-port: the solver requires six OSL standards, a
+             two-way thru with both port reflections, and isolation in both
+             directions. The current capture controls collect forward S21
+             only for thru/isolation; incomplete sets are refused by Core.
              ============================================================ -->
         <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,0,0,10">
             <TextBlock Text="12-term:" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" />
@@ -112,12 +112,12 @@
                 <ComboBoxItem Content="4/6  OPEN at port 2" />
                 <ComboBoxItem Content="5/6  SHORT at port 2" />
                 <ComboBoxItem Content="6/6  LOAD at port 2" />
-                <ComboBoxItem Content="7/9  THRU (both directions)" />
-                <ComboBoxItem Content="8/9  ISOLATION (ports terminated)" />
+                <ComboBoxItem Content="7/9  THRU (forward S21 only)" />
+                <ComboBoxItem Content="8/9  ISOLATION (forward only)" />
             </ComboBox>
             <Button Content="Measure standard" Click="OnTwoPortStandard" Padding="10,5" Margin="0,0,6,0" />
             <Button Content="Solve 12-term" Click="OnSolveTwoPort" Padding="10,5" Margin="0,0,6,0"
-                    ToolTip="Asks what the thru really transmits, then solves all twelve error terms." />
+                    ToolTip="Asks for the thru transmission and solves only when both directions, both thru reflections, and isolation in both directions were measured." />
             <Button Content="Correct + save .s2p…" Click="OnCorrectAndSaveTwoPort" Padding="10,5" Margin="0,0,6,0"
                     ToolTip="Apply the solved box to the last measurement and write a file that carries its provenance." />
             <Button Content="Reset 12-term" Click="OnResetTwoPortCal" Padding="8,5" Margin="0,0,6,0" />

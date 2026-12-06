@@ -639,7 +639,7 @@ namespace Enf.OcsFFT.App.Views
         {
             "1/6  OPEN at port 1", "2/6  SHORT at port 1", "3/6  LOAD at port 1",
             "4/6  OPEN at port 2", "5/6  SHORT at port 2", "6/6  LOAD at port 2",
-            "7/9  THRU (both directions)", "8/9  ISOLATION (ports terminated)"
+            "7/9  THRU (forward S21 only)", "8/9  ISOLATION (forward only)"
         };
 
         private void OnTwoPortStandard(object sender, RoutedEventArgs e)
@@ -654,55 +654,58 @@ namespace Enf.OcsFFT.App.Views
 
                 int step = TwoPortStepCombo.SelectedIndex;
                 Append("--- 12-term step " + TwoPortStepNames[Math.Min(step, TwoPortStepNames.Length - 1)] + " ---");
+                if (step >= 3 && step <= 5)
+                    Append("The board has one reflection path. Reverse the DUT/setup so this capture is "
+                        + "measured at physical port 2; it will be stored as a port-2 OSL standard.");
                 if (step == 6)
-                    Append("Connect the THRU. It must be measured in BOTH directions: a one-way thru "
-                        + "leaves the other port's load match unknowable, and the solver refuses it rather "
-                        + "than assuming the board is symmetric.");
+                    Append("Connect the THRU. This control measures forward S21 only; it does not acquire "
+                        + "reverse S12 or the two thru reflection measurements required by 12-term. The "
+                        + "solver will refuse the incomplete standard set rather than copy forward values.");
                 if (step == 7)
-                    Append("Remove the DUT and terminate both ports. This measures the leakage the "
-                        + "correction subtracts; without it, isolation stays in every S21.");
+                    Append("Remove the DUT and terminate both ports. This control measures forward isolation "
+                        + "only; it does not establish reverse isolation.");
 
                 VnaBoardRunResult run = step >= 6
                     ? VnaBoardRunner.RunTransmissionSweep(plan, z0, 0.8, delegate(int i, int n, double hz) { })
                     : VnaBoardRunner.RunReflectionSweep(plan, Parse("R_ref", RrefBox.Text, 0.0), z0, 0.8,
                         delegate(int i, int n, double hz) { });
 
+                // Reflection sweeps contain S11 only; insertion sweeps contain
+                // S21 only. Selecting the array by the step's actual acquisition
+                // path avoids discarding every standard by requiring both.
+                VnaMeasuredPoint[] capturedPoints = step >= 6
+                    ? run.Measurement.S21 : run.Measurement.S11;
                 int recorded = 0;
-                for (int i = 0; i < run.Measurement.S11.Length && i < run.Measurement.S21.Length; i++)
+                for (int i = 0; i < capturedPoints.Length; i++)
                 {
-                    VnaMeasuredPoint p11 = run.Measurement.S11[i];
-                    VnaMeasuredPoint p21 = i < run.Measurement.S21.Length ? run.Measurement.S21[i] : null;
-                    if (p11 == null || p11.Absent) continue;
-                    VnaTwoPortCalPoint pt = FindOrAddTwoPortPoint(p11.FreqHz);
-                    switch (step)
+                    VnaMeasuredPoint point = capturedPoints[i];
+                    if (point == null || point.Absent) continue;
+                    VnaTwoPortCalPoint pt = FindOrAddTwoPortPoint(point.FreqHz);
+                    if (step < 6)
                     {
-                        case 0: pt.MeasuredOpen = p11.Value; pt.HasOpen = true; break;
-                        case 1: pt.MeasuredShort = p11.Value; pt.HasShort = true; break;
-                        case 2: pt.MeasuredLoad = p11.Value; pt.HasLoad = true; break;
-                        case 3: pt.MeasuredOpen2 = p11.Value; pt.HasOpen2 = true; break;
-                        case 4: pt.MeasuredShort2 = p11.Value; pt.HasShort2 = true; break;
-                        case 5: pt.MeasuredLoad2 = p11.Value; pt.HasLoad2 = true; break;
+                        // The board has one reflection path, so a "port 2" OSL
+                        // standard is measured with the DUT reversed.
+                        switch (step)
+                        {
+                            case 0: pt.MeasuredOpen = point.Value; pt.HasOpen = true; break;
+                            case 1: pt.MeasuredShort = point.Value; pt.HasShort = true; break;
+                            case 2: pt.MeasuredLoad = point.Value; pt.HasLoad = true; break;
+                            case 3: pt.MeasuredOpen2 = point.Value; pt.HasOpen2 = true; break;
+                            case 4: pt.MeasuredShort2 = point.Value; pt.HasShort2 = true; break;
+                            case 5: pt.MeasuredLoad2 = point.Value; pt.HasLoad2 = true; break;
+                        }
                     }
-                    // The board has one reflection path, so a "port 2" standard is
-                    // physically the same channel read with the DUT reversed. The
-                    // window says so rather than pretending there are two ports.
-                    if (step >= 6 && p21 != null && !p21.Absent)
+                    else if (step == 6)
                     {
-                        if (step == 6)
-                        {
-                            pt.ThruMeasured21 = p21.Value;
-                            pt.ThruMeasured11 = p11.Value;
-                            pt.HasThru21 = true;
-                            pt.ThruMeasured22 = p11.Value;
-                            pt.ThruMeasured12 = p21.Value;
-                            pt.HasThru12 = true;
-                        }
-                        else
-                        {
-                            pt.Isolation21 = p21.Value;
-                            pt.Isolation12 = p21.Value;
-                            pt.HasIsolation = true;
-                        }
+                        // Only the forward transmission was captured. Do not
+                        // manufacture reverse transmission or thru reflections.
+                        pt.ThruMeasured21 = point.Value;
+                        pt.HasThru21 = true;
+                    }
+                    else
+                    {
+                        pt.Isolation21 = point.Value;
+                        pt.HasIsolation21 = true;
                     }
                     recorded++;
                 }
@@ -737,12 +740,15 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_twoPortData.Count == 0)
                 {
-                    Append("Nothing to solve: measure the six OSL standards and a thru first.");
+                    Append("Nothing to solve: measure the six OSL standards, both thru directions and reflections, "
+                        + "and isolation in both directions first.");
                     return;
                 }
                 string txt = AskNumber(
                     "What does the THRU actually transmit?\n\n"
-                    + "Enter |S21| as a fraction of 1 (0.955 for a thru that loses 0.4 dB).\n"
+                    + "Enter |S21| as a fraction of 1 (0.955 for a thru that loses 0.4 dB). This magnitude "
+                    + "is assigned to both directions under the reciprocal-thru assumption; it does not "
+                    + "replace measuring both directions and both thru reflections.\n"
                     + "Cancel, or leave it at 1, and the solve will say in writing that it assumed an ideal thru.",
                     "0.955");
                 double mag = 1.0;
@@ -1136,7 +1142,7 @@ namespace Enf.OcsFFT.App.Views
             // else would hide the only discontinuity that is easy to see.
             double strongest = 0.0;
             for (int i = 0; i < _lastSet.FreqHz.Length; i++)
-                if (_lastSet.S[0, 0, i].Magnitude > strongest) strongest = _lastSet.S[0, 0, i].Magnitude;
+                if (_lastSet.S[i, 0, 0].Magnitude > strongest) strongest = _lastSet.S[i, 0, 0].Magnitude;
             if (!(strongest > 0.0))
             {
                 Append("Gate: S11 is identically zero -- there is nothing to isolate.");

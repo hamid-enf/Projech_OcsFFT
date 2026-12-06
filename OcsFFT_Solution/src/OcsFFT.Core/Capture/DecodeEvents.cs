@@ -136,6 +136,7 @@ namespace Enf.OcsFFT.Core.Capture
                         || row.Kind == "jtag-reset" || row.Kind == "jtag-resync"
                         || row.Kind == "dmx-frame" || row.Kind == "dmx-slot"
                         || row.Kind == "smbus" || row.Kind == "smbus-empty"
+                        || row.Kind == "smbus-unrecognized"
                         || row.Kind == "nec-frame" || row.Kind == "nec-repeat"
                         || (source == "1-Wire" && (row.Kind == "reset" || row.Kind == "byte")),
                     // Scope the actually observed CS assertion to this caller's

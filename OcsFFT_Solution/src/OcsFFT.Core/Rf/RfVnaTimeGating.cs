@@ -157,6 +157,14 @@ namespace Enf.OcsFFT.Core.Rf
                     + "supposed to remove. Use a raised-cosine edge.");
 
             int n = set.FreqHz.Length;
+            if (set.Ports < 1 || set.S == null
+                || set.S.GetLength(0) != n
+                || set.S.GetLength(1) < set.Ports
+                || set.S.GetLength(2) < set.Ports)
+                throw new VnaGatingException(
+                    "The S-parameter matrix must use [frequency, port, port] layout "
+                    + "with one port matrix for every frequency point.");
+
             double df = set.FreqHz[1] - set.FreqHz[0];
             for (int i = 2; i < n; i++)
             {
@@ -195,15 +203,15 @@ namespace Enf.OcsFFT.Core.Rf
             var im = new double[nFft];
             for (int i = 0; i < n; i++)
             {
-                re[i] = set.S[0, 0, i].Real;
-                im[i] = set.S[0, 0, i].Imaginary;
+                re[i] = set.S[i, 0, 0].Real;
+                im[i] = set.S[i, 0, 0].Imaginary;
             }
             // Hermitian completion: the padding region carries the conjugate
             // image so the impulse response comes back real.
             for (int i = 1; i < n; i++)
             {
-                re[nFft - i] = set.S[0, 0, i].Real;
-                im[nFft - i] = -set.S[0, 0, i].Imaginary;
+                re[nFft - i] = set.S[i, 0, 0].Real;
+                im[nFft - i] = -set.S[i, 0, 0].Imaginary;
             }
 
             FftEngine.Inverse(re, im);

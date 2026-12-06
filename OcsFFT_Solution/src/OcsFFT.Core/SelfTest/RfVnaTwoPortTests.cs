@@ -38,9 +38,11 @@ namespace Enf.OcsFFT.Core
                 DirectivityF = new Complex(0.030, -0.020), SourceMatchF = new Complex(0.080, 0.050),
                 TrackingF = new Complex(0.920, -0.100), LoadMatchF = new Complex(0.060, -0.030),
                 TransTrackingF = new Complex(0.880, -0.150),
+                IsolationF = new Complex(0.003, -0.0015),
                 DirectivityR = new Complex(0.025, 0.018), SourceMatchR = new Complex(0.090, -0.040),
                 TrackingR = new Complex(0.910, 0.120), LoadMatchR = new Complex(0.055, 0.025),
-                TransTrackingR = new Complex(0.870, 0.140)
+                TransTrackingR = new Complex(0.870, 0.140),
+                IsolationR = new Complex(-0.002, 0.001)
             };
             Complex thru = new Complex(0.94, -0.15);   // a real thru: lossy and with phase
 
@@ -66,7 +68,9 @@ namespace Enf.OcsFFT.Core
                 MeasuredOpen2 = mO2, MeasuredShort2 = mS2, MeasuredLoad2 = mL2,
                 ThruMeasured11 = m11, ThruMeasured21 = m21,
                 ThruMeasured12 = m12, ThruMeasured22 = m22,
-                ThruTrue21 = thru, ThruTrue12 = thru
+                ThruTrue21 = thru, ThruTrue12 = thru,
+                Isolation21 = truth.IsolationF, Isolation12 = truth.IsolationR,
+                HasThruReflection11 = true, HasThruReflection22 = true
             };
 
             var cal = new RfVnaTwoPortCalibration();
@@ -84,8 +88,9 @@ namespace Enf.OcsFFT.Core
                     && (t.SourceMatchF - truth.SourceMatchF).Magnitude < 1e-12
                     && (t.TrackingF - truth.TrackingF).Magnitude < 1e-12
                     && (t.LoadMatchF - truth.LoadMatchF).Magnitude < 1e-12
-                    && (t.TransTrackingF - truth.TransTrackingF).Magnitude < 1e-12,
-                    "RF-T1: all five forward terms recovered from measured standards",
+                    && (t.TransTrackingF - truth.TransTrackingF).Magnitude < 1e-12
+                    && (t.IsolationF - truth.IsolationF).Magnitude < 1e-12,
+                    "RF-T1: all six forward terms recovered, including measured isolation",
                     "eLf error " + (t.LoadMatchF - truth.LoadMatchF).Magnitude.ToString("E2"));
 
                 SelfTestHost.Check(
@@ -93,8 +98,9 @@ namespace Enf.OcsFFT.Core
                     && (t.SourceMatchR - truth.SourceMatchR).Magnitude < 1e-12
                     && (t.TrackingR - truth.TrackingR).Magnitude < 1e-12
                     && (t.LoadMatchR - truth.LoadMatchR).Magnitude < 1e-12
-                    && (t.TransTrackingR - truth.TransTrackingR).Magnitude < 1e-12,
-                    "RF-T1: all five reverse terms recovered on an ASYMMETRIC board",
+                    && (t.TransTrackingR - truth.TransTrackingR).Magnitude < 1e-12
+                    && (t.IsolationR - truth.IsolationR).Magnitude < 1e-12,
+                    "RF-T1: all six reverse terms recovered on an ASYMMETRIC board",
                     "eRr error " + (t.TrackingR - truth.TrackingR).Magnitude.ToString("E2"));
 
                 // The test that catches a wrong closed form.
@@ -144,18 +150,42 @@ namespace Enf.OcsFFT.Core
                 "RF-T2: a thru measured in one direction only is refused",
                 r3.Skipped.Count > 0 ? r3.Skipped[0] : "(nothing skipped)");
 
+            bool hadThru11 = point.HasThruReflection11;
+            point.HasThruReflection11 = false;
+            VnaTwoPortSolveReport missingThruReflection = new RfVnaTwoPortCalibration().Solve(new[] { point });
+            point.HasThruReflection11 = hadThru11;
+            SelfTestHost.Check(missingThruReflection.SolvedPoints == 0
+                && missingThruReflection.Skipped.Count == 1
+                && missingThruReflection.Skipped[0].IndexOf("thru reflections", StringComparison.Ordinal) >= 0,
+                "RF-T2: a two-way transmission without measured thru reflections cannot invent load match");
+
+            bool hadIsolation = point.HasIsolation;
+            point.HasIsolation = false;
+            point.HasIsolation21 = true;
+            point.HasIsolation12 = false;
+            VnaTwoPortSolveReport missingReverseIsolation = new RfVnaTwoPortCalibration().Solve(new[] { point });
+            point.HasIsolation = hadIsolation;
+            point.HasIsolation21 = false;
+            point.HasIsolation12 = false;
+            SelfTestHost.Check(missingReverseIsolation.SolvedPoints == 0
+                && missingReverseIsolation.Skipped.Count == 1
+                && missingReverseIsolation.Skipped[0].IndexOf("isolation measured in both directions", StringComparison.Ordinal) >= 0,
+                "RF-T2: one isolation direction cannot silently stand in for the reverse leakage");
+
             // ---- An ideal thru is a stated assumption, never a silent one.
             var ideal = new VnaTwoPortCalPoint
             {
                 FreqHz = 1e6,
                 HasOpen = true, HasShort = true, HasLoad = true,
                 HasOpen2 = true, HasShort2 = true, HasLoad2 = true,
-                HasThru21 = true, HasThru12 = true,
+                HasThru21 = true, HasThru12 = true, HasIsolation = true,
+                HasThruReflection11 = true, HasThruReflection22 = true,
                 MeasuredOpen = mO1, MeasuredShort = mS1, MeasuredLoad = mL1,
                 MeasuredOpen2 = mO2, MeasuredShort2 = mS2, MeasuredLoad2 = mL2,
                 ThruMeasured11 = m11, ThruMeasured21 = m21,
                 ThruMeasured12 = m12, ThruMeasured22 = m22,
-                ThruTrue21 = Complex.One, ThruTrue12 = Complex.One
+                ThruTrue21 = Complex.One, ThruTrue12 = Complex.One,
+                Isolation21 = truth.IsolationF, Isolation12 = truth.IsolationR
             };
             VnaTwoPortSolveReport r4 = new RfVnaTwoPortCalibration().Solve(new[] { ideal });
             SelfTestHost.Check(r4.AssumedIdealThru && r4.Warnings.Count > 0,
@@ -216,11 +246,13 @@ namespace Enf.OcsFFT.Core
                     HasOpen = true, HasShort = true, HasLoad = true,
                     HasOpen2 = true, HasShort2 = true, HasLoad2 = true,
                     HasThru21 = true, HasThru12 = true, HasIsolation = true,
+                    HasThruReflection11 = true, HasThruReflection22 = true,
                     MeasuredOpen = mO1, MeasuredShort = mS1, MeasuredLoad = mL1,
                     MeasuredOpen2 = mO2, MeasuredShort2 = mS2, MeasuredLoad2 = mL2,
                     ThruMeasured11 = m11, ThruMeasured21 = m21,
                     ThruMeasured12 = m12, ThruMeasured22 = m22,
-                    ThruTrue21 = thru, ThruTrue12 = thru
+                    ThruTrue21 = thru, ThruTrue12 = thru,
+                    Isolation21 = truth.IsolationF, Isolation12 = truth.IsolationR
                 });
             }
             sparse.Solve(sparsePoints);

@@ -137,6 +137,15 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             int i = 0;
             while (i < runs.Count)
             {
+                // The first run in a resumed segment has no observed leading
+                // transition. It may be a tail cut from the previous frame,
+                // so it cannot establish a BREAK.
+                if (i > 0 && runs[i - 1].SeamEnded
+                    && runs[i - 1].Start + runs[i - 1].Length == runs[i].Start)
+                {
+                    i++;
+                    continue;
+                }
                 // R651 (A-PC-09): a low run that ENDS AT A SEAM was never
                 // seen to end, so its length is a lower bound. Accepting
                 // it as a BREAK would let missing time forge the start of
@@ -159,13 +168,19 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     continue;
                 }
                 int frameStart = runs[i].Start;
+                // A frame cannot be continued through a discontinuity. Keep
+                // each transaction inside the segment containing its BREAK;
+                // after the gap the scanner must find a fresh BREAK/MAB.
+                int frameSegmentEnd = SeamRuns.SegmentEndAfter(
+                    captureSeams, frameStart, words.Length);
                 // walk the bytes from the first falling edge after the MAB
                 int j = i + 2;
                 var byteValues = new List<int[]>();   // { value, startSample }
                 int failedSlot = -1;
                 int failStart = 0, failLength = 0;
                 bool cut = false;
-                while (j < runs.Count)
+                bool nextBreakFound = false;
+                while (j < runs.Count && runs[j].Start < frameSegmentEnd)
                 {
                     if (runs[j].Level == 1)
                     {
@@ -174,21 +189,24 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     }
                     if (runs[j].Length >= breakSamples)
                     {
-                        break;   // the next BREAK ends the frame
+                        // A low run that ends at a seam is only a lower
+                        // bound, not a verified BREAK. Resync in the next
+                        // segment instead of using the missing time.
+                        if (!runs[j].SeamEnded) nextBreakFound = true;
+                        break;
                     }
                     int data = 0;
                     bool bad = false;
                     for (int k = 0; k < 8; k++)
                     {
                         int? bit = SampleBit(words, dmx.Value, runs[j], k, spb,
-                            SeamRuns.SegmentEndAfter(captureSeams, runs[j].Start, words.Length));
+                            frameSegmentEnd);
                         if (bit == null) { cut = true; break; }
                         data |= bit.Value << k;
                     }
                     if (cut) break;
-                    int slotEnd = SeamRuns.SegmentEndAfter(captureSeams, runs[j].Start, words.Length);
-                    int? stop1 = SampleBit(words, dmx.Value, runs[j], 8, spb, slotEnd);
-                    int? stop2 = SampleBit(words, dmx.Value, runs[j], 9, spb, slotEnd);
+                    int? stop1 = SampleBit(words, dmx.Value, runs[j], 8, spb, frameSegmentEnd);
+                    int? stop2 = SampleBit(words, dmx.Value, runs[j], 9, spb, frameSegmentEnd);
                     if (stop1 == null || stop2 == null) { cut = true; break; }
                     if (stop1.Value != 1 || stop2.Value != 1)
                     {
@@ -198,8 +216,18 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         bad = true;
                     }
                     if (bad) break;
+                    double exactSlotEnd = runs[j].Start + 11.0 * spb;
+                    if (exactSlotEnd > frameSegmentEnd)
+                    {
+                        // The centres happened to be observable, but the
+                        // complete 8N2 cell was not. Do not retain a byte
+                        // whose time span reaches into the gap.
+                        cut = true;
+                        break;
+                    }
                     byteValues.Add(new[] { data, runs[j].Start });
                     int endSample = runs[j].Start + (int)Math.Round(11 * spb);
+                    if (endSample > frameSegmentEnd) endSample = frameSegmentEnd;
                     int j2 = j;
                     while (j2 < runs.Count && runs[j2].Start + runs[j2].Length <= endSample)
                     {
@@ -224,7 +252,31 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         result.Rows.Add(new DecoderRow(failStart / fs,
                             (failStart + failLength) / fs, "dmx-error", "SC: stop bit low"));
                     // No verified start code means there is no DMX frame.
-                    i += 2;
+                    if (nextBreakFound)
+                    {
+                        i = j;
+                        continue;
+                    }
+                    if (cut)
+                    {
+                        if (frameSegmentEnd < words.Length)
+                        {
+                            i = FirstRunAtOrAfter(runs, frameSegmentEnd);
+                            continue;
+                        }
+                        break;
+                    }
+                    if (failedSlot >= 0)
+                    {
+                        i = j;
+                        continue;
+                    }
+                    if (frameSegmentEnd < words.Length)
+                    {
+                        i = FirstRunAtOrAfter(runs, frameSegmentEnd);
+                        continue;
+                    }
+                    i = j;
                     continue;
                 }
                 int keep = Math.Min(byteValues.Count, MaxSlots + 1);
@@ -276,9 +328,31 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         (st513 + (int)Math.Round(11 * spb)) / fs, "dmx-error",
                         "slot 513 \u2014 the DMX universe is 512"));
                 }
+                if (nextBreakFound)
+                {
+                    i = j;
+                    continue;
+                }
                 if (cut)
                 {
+                    if (frameSegmentEnd < words.Length)
+                    {
+                        // The outer scan skips the first run at the seam and
+                        // resumes at the next observed transition.
+                        i = FirstRunAtOrAfter(runs, frameSegmentEnd);
+                        continue;
+                    }
                     break;
+                }
+                if (failedSlot >= 0)
+                {
+                    i = j;
+                    continue;
+                }
+                if (frameSegmentEnd < words.Length)
+                {
+                    i = FirstRunAtOrAfter(runs, frameSegmentEnd);
+                    continue;
                 }
                 i = j;
             }
@@ -312,6 +386,18 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 return null;
             }
             return (int)((words[centre] >> lane) & 1);
+        }
+
+        private static int FirstRunAtOrAfter(List<DmxRun> runs, int sample)
+        {
+            int lo = 0, hi = runs.Count;
+            while (lo < hi)
+            {
+                int mid = lo + (hi - lo) / 2;
+                if (runs[mid].Start < sample) lo = mid + 1;
+                else hi = mid;
+            }
+            return lo;
         }
 
         private static List<DmxRun> BuildRuns(LogicCapture capture, int lane)

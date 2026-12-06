@@ -117,6 +117,37 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(strideG3 == 8 && JoinAll(g3) == "W(0,8|0,8) W(8,16|8,16) W(16,20|16,20)",
                 "R603 G3: guard 0 gives stride = budget and zero overlap", JoinAll(g3));
 
+            // The former audit claimed this guard shape produced zero stride,
+            // one-sample windows and dropped ownership. ClampGuard actually
+            // leaves a two-sample stride; this exact seam fixture pins its
+            // large (but non-zero and gap-free) plan rather than a model.
+            long edgeGuardStride;
+            List<DecodeWindow> edgeGuard = DeepDecodePlanner.PlanAll(200000,
+                131072, 65536, new long[] { 65000, 65100 }, out edgeGuardStride);
+            int[] edgeGuardSegments = new int[3];
+            bool edgeGuardTiles = edgeGuardStride == 2 && edgeGuard.Count == 100000;
+            for (int i = 0; i < edgeGuard.Count; i++)
+            {
+                DecodeWindow w = edgeGuard[i];
+                if (w.OwnedStart < 65000) edgeGuardSegments[0]++;
+                else if (w.OwnedStart < 65100) edgeGuardSegments[1]++;
+                else edgeGuardSegments[2]++;
+                if (w.OwnedLength != 2 || !w.Owns(w.OwnedStart)
+                    || w.Owns(w.OwnedEnd)) edgeGuardTiles = false;
+                if (i > 0 && edgeGuard[i - 1].OwnedEnd != w.OwnedStart)
+                    edgeGuardTiles = false;
+            }
+            SelfTestHost.Check(edgeGuardTiles
+                && edgeGuardSegments[0] == 32500
+                && edgeGuardSegments[1] == 50
+                && edgeGuardSegments[2] == 67450,
+                "R603 audit regression: guard 65,536 clamps to 65,535 (stride 2), producing 32,500 / 50 / 67,450 positive-width windows that tile all three seam-separated segments",
+                edgeGuardStride.ToString(CultureInfo.InvariantCulture) + " stride, "
+                    + edgeGuard.Count.ToString(CultureInfo.InvariantCulture) + " windows; segments "
+                    + edgeGuardSegments[0].ToString(CultureInfo.InvariantCulture) + "/"
+                    + edgeGuardSegments[1].ToString(CultureInfo.InvariantCulture) + "/"
+                    + edgeGuardSegments[2].ToString(CultureInfo.InvariantCulture));
+
             DeepDecodePlan g4 = DeepDecodePlanner.Build(10000000, 1 << 16, 4096, null,
                 DecodeScope.WholeRecord, DeepDecodePlanner.DefaultMaxWindows, 0, 0);
             SelfTestHost.Check(g4.Stride == 57344 && g4.TotalWindows == 175,

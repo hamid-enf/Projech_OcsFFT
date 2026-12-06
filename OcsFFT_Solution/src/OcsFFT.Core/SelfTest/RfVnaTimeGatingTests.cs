@@ -33,13 +33,13 @@ namespace Enf.OcsFFT.Core
                 Ports = 1,
                 RefZ = new[] { 50.0 },
                 FreqHz = new double[n],
-                S = new Complex[1, 1, n]
+                S = new Complex[n, 1, 1]
             };
             for (int i = 0; i < n; i++)
             {
                 double f = i * df;
                 set.FreqHz[i] = f;
-                set.S[0, 0, i] = g1 * Complex.Exp(new Complex(0.0, -2.0 * Math.PI * f * t1))
+                set.S[i, 0, 0] = g1 * Complex.Exp(new Complex(0.0, -2.0 * Math.PI * f * t1))
                                + g2 * Complex.Exp(new Complex(0.0, -2.0 * Math.PI * f * t2));
             }
             return set;
@@ -52,6 +52,31 @@ namespace Enf.OcsFFT.Core
             const int N = 256;
             const double DF = 10e6;          // 10 MHz -> 100 ns record, 2.56 GHz bandwidth
             double record = 1.0 / DF;
+
+            // SParameterSet is frequency-major: [frequency, port, port].
+            // Keeping the synthetic data in that production layout prevents
+            // the test from hiding a transposed-index bug in the gate.
+            SParameterSet standardLayout = TwoReflectors(0.5, 3e-9, 0.35, 25e-9, N, DF);
+            C(standardLayout.S.GetLength(0) == N
+                && standardLayout.S.GetLength(1) == 1
+                && standardLayout.S.GetLength(2) == 1,
+                "gating: test fixture uses the production [frequency, port, port] S-parameter layout");
+
+            // The old test layout [port, port, frequency] must be refused
+            // explicitly, not allowed to fail later with an index exception.
+            SParameterSet transposed = TwoReflectors(0.5, 3e-9, 0.35, 25e-9, N, DF);
+            transposed.S = new Complex[1, 1, N];
+            bool refusedLayout = false;
+            try
+            {
+                RfVnaTimeGating.Gate(transposed, new VnaGateRequest
+                {
+                    CenterSeconds = 3e-9, SpanSeconds = 0.5e-9, TransitionSeconds = 1.5e-9
+                });
+            }
+            catch (VnaGatingException) { refusedLayout = true; }
+            C(refusedLayout,
+                "gating: the legacy [port, port, frequency] layout is refused with a gating error");
 
             // ---------- the central claim: a gate isolates one reflector ------
             {
@@ -191,8 +216,8 @@ namespace Enf.OcsFFT.Core
 
                 double originalPeak = 0.0;
                 for (int i = 0; i < N; i++)
-                    if (passivePair.S[0, 0, i].Magnitude > originalPeak)
-                        originalPeak = passivePair.S[0, 0, i].Magnitude;
+                    if (passivePair.S[i, 0, 0].Magnitude > originalPeak)
+                        originalPeak = passivePair.S[i, 0, 0].Magnitude;
                 C(originalPeak < 1.0,
                     "gating: the test's starting device is genuinely PASSIVE before any gate",
                     originalPeak.ToString("F4"));

@@ -556,6 +556,11 @@ namespace Enf.OcsFFT.Core
                 new[] { Capture(f, fs, n, 1.0, 0.0, 0.5, 0.0, 1.65, 21) }, 100.0, null, 50.0, new[] { f });
             var txRun = RfVnaMeasurement.Assembly(null, 0.0,
                 new[] { Capture(f, fs, n, 1.0, 0.0, 0.5, -Math.PI / 4.0, 0.0, 22) }, 50.0, new[] { f });
+            SelfTestHost.Check(reflRun.S11.Length == 1 && reflRun.S21.Length == 0
+                && txRun.S11.Length == 0 && txRun.S21.Length == 1,
+                "RF-V9: each acquisition path leaves its unmeasured parameter array empty",
+                "reflection S11/S21=" + reflRun.S11.Length + "/" + reflRun.S21.Length
+                    + "; insertion S11/S21=" + txRun.S11.Length + "/" + txRun.S21.Length);
 
             bool refusedNoReciprocity = false;
             try

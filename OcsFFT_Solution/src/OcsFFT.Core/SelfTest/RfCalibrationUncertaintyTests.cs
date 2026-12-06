@@ -37,7 +37,8 @@ namespace Enf.OcsFFT.Core
                     ThruMeasured11 = Complex.FromPolarCoordinates(0.01, 0.2),
                     ThruMeasured12 = Complex.FromPolarCoordinates(0.98, -0.03),
                     ThruMeasured22 = Complex.FromPolarCoordinates(0.01, 0.2),
-                    HasThru21 = true, HasThru12 = true
+                    HasThru21 = true, HasThru12 = true, HasIsolation = true,
+                    HasThruReflection11 = true, HasThruReflection22 = true
                 };
 
                 data.Add(p);

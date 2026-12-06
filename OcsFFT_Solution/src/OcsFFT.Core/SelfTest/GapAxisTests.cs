@@ -76,6 +76,62 @@ namespace Enf.OcsFFT.Core
         {
             SelfTestHost.Section("R647 gap length and the elapsed axis (B05)");
 
+            // A decode-window slice is still part of the same acquisition.
+            // The gaps before its first sample move into the elapsed origin;
+            // the gaps inside it stay aligned with its local seam indices.
+            var sliceWords = new uint[100];
+            for (int i = 0; i < sliceWords.Length; i++) sliceWords[i] = (uint)i;
+            var sourceWithGaps = new LogicCapture(sliceWords, Fs, 1)
+            {
+                SegmentStarts = new[] { 20, 60, 80 },
+                SegmentGapSamples = new long[] { 1200, 777, 50 },
+                StartSampleIndex = 4000,
+                ElapsedStartSampleIndex = 10000
+            };
+            int[] sourceSeams = LogicFilter.BuildSeamIndexArray(
+                sourceWithGaps.SampleCount, sourceWithGaps.SegmentLength,
+                sourceWithGaps.SegmentOffset, sourceWithGaps.SegmentStarts);
+            LogicCapture measuredSlice = LogicCaptureSlicer.Slice(sourceWithGaps,
+                30, 90, sourceSeams, new uint[60]);
+            SelfTestHost.Check(measuredSlice != null
+                && measuredSlice.Words.Length == 60 && measuredSlice.Words[0] == 30
+                && measuredSlice.Words[59] == 89
+                && measuredSlice.SegmentLength == 0 && measuredSlice.SegmentOffset == 0
+                && measuredSlice.SegmentStarts.Length == 2
+                && measuredSlice.SegmentStarts[0] == 30 && measuredSlice.SegmentStarts[1] == 50
+                && measuredSlice.SegmentGapSamples != null
+                && measuredSlice.SegmentGapSamples.Length == 2
+                && measuredSlice.SegmentGapSamples[0] == 777
+                && measuredSlice.SegmentGapSamples[1] == 50
+                && measuredSlice.StartSampleIndex == 4030
+                && measuredSlice.ElapsedStartSampleIndex == 11230
+                && measuredSlice.SampleIndexToTimeSeconds(5)
+                    == sourceWithGaps.SampleIndexToTimeSeconds(35)
+                && measuredSlice.SampleIndexToTimeSeconds(55)
+                    == sourceWithGaps.SampleIndexToTimeSeconds(85),
+                "R647 slice fixture: a measured gap before the window moves into its elapsed origin, while internal seams/gaps and both origins transfer; matching samples retain the same elapsed timestamps");
+
+            var sourceWithUnknownPast = new LogicCapture(sliceWords, Fs, 1)
+            {
+                SegmentStarts = new[] { 20, 60 },
+                SegmentGapSamples = new long[] { LogicGap.Unknown, 777 },
+                StartSampleIndex = 4000
+            };
+            int[] unknownSourceSeams = LogicFilter.BuildSeamIndexArray(
+                sourceWithUnknownPast.SampleCount, sourceWithUnknownPast.SegmentLength,
+                sourceWithUnknownPast.SegmentOffset, sourceWithUnknownPast.SegmentStarts);
+            LogicCapture retainedSlice = LogicCaptureSlicer.Slice(sourceWithUnknownPast,
+                30, 70, unknownSourceSeams, new uint[40]);
+            SelfTestHost.Check(retainedSlice != null
+                && retainedSlice.SegmentStarts.Length == 1 && retainedSlice.SegmentStarts[0] == 30
+                && retainedSlice.SegmentGapSamples != null
+                && retainedSlice.SegmentGapSamples.Length == 1
+                && retainedSlice.SegmentGapSamples[0] == 777
+                && retainedSlice.ElapsedStartSampleIndex == LogicGap.Unknown
+                && !LogicGap.AxisIsElapsed(retainedSlice.AxisStartSampleIndex,
+                    retainedSlice.SegmentStarts, retainedSlice.SegmentGapSamples),
+                "R647 slice fixture: an unknown gap before the window survives as an unknown elapsed origin instead of becoming a false exact timestamp");
+
             // =========================================================
             // 1. THE ARITHMETIC
             // =========================================================

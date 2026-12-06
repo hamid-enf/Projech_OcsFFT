@@ -1914,7 +1914,13 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvHeatmap.Visibility = Visibility.Visible;
                 RfAdvHeatmap.SetAxisTitles("Cross-Range X (m)", "Down-Range Y (m)");
                 RfAdvHeatmap.SetColorRange(-35.0, 5.0);
-                RfAdvHeatmap.SetSignedData(res.SarBackprojDb, -6.0, 6.0, -6.0, 6.0);
+                // SetSignedData takes the first cell center and the sample
+                // spacing. SAR's 24 sample centers span -6..+6 inclusive.
+                int sarRows = res.SarBackprojDb.GetLength(0);
+                int sarCols = res.SarBackprojDb.GetLength(1);
+                double sarDx = sarCols > 1 ? 12.0 / (sarCols - 1) : 1.0;
+                double sarDy = sarRows > 1 ? 12.0 / (sarRows - 1) : 1.0;
+                RfAdvHeatmap.SetSignedData(res.SarBackprojDb, -6.0, sarDx, -6.0, sarDy);
                 RfAdvHeatmap.FitToHome();
                 RfAdvBotTitle.Text = "PA PSD LINEARIZATION: ■ Raw PA  ■ MP-DPD  ■ Generalized MP (GMP) DPD";
                 RfAdvBotChart.SetAxisStyle("Freq Offset (MHz)", "PSD (dBc)", AxisTickStyle.Plain, AxisTickStyle.Plain);
@@ -2028,7 +2034,12 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvHeatmap.Visibility = Visibility.Visible;
                 RfAdvHeatmap.SetAxisTitles("Time (ms)", "Doppler Shift (Hz)");
                 RfAdvHeatmap.SetColorRange(0.0, 2.0);
-                RfAdvHeatmap.SetSignedData(res.MicroDopplerSpec, 0.0, res.TimeMs[res.TimeMs.Length - 1], res.DopplerHz[0], res.DopplerHz[res.DopplerHz.Length - 1]);
+                // The matrix is [Doppler row, time column]; pass each axis'
+                // first sample center and spacing, not its last sample value.
+                double timeStepMs = res.TimeMs.Length > 1 ? res.TimeMs[1] - res.TimeMs[0] : 1.0;
+                double dopplerStepHz = res.DopplerHz.Length > 1 ? res.DopplerHz[1] - res.DopplerHz[0] : 1.0;
+                RfAdvHeatmap.SetSignedData(res.MicroDopplerSpec,
+                    res.TimeMs[0], timeStepMs, res.DopplerHz[0], dopplerStepHz);
                 RfAdvHeatmap.FitToHome();
                 RfAdvBotTitle.Text = "HIGH-DOPPLER MOBILITY BER: ■ OFDM (ICI Floor)  ■ OTFS (Delay-Doppler)";
                 RfAdvBotChart.SetAxisStyle("SNR (dB)", "BER", AxisTickStyle.Plain, AxisTickStyle.Plain);

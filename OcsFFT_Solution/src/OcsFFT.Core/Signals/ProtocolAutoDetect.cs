@@ -139,6 +139,34 @@ namespace Enf.OcsFFT.Core.Signals
             return guesses;
         }
 
+        /// <summary>Convert the measured UART baud suggestion to the positive
+        /// whole-number rate accepted by UartDecoder. ScoreUart stores its
+        /// estimate as a double; callers must not assume it is already a long.</summary>
+        public static bool TryGetSuggestedBaud(ProtocolGuess guess, out long baud)
+        {
+            baud = 0L;
+            if (guess == null || guess.Protocol != "UART" || guess.Suggested == null)
+                return false;
+            object value;
+            if (!guess.Suggested.TryGetValue("baud", out value) || value == null)
+                return false;
+
+            double candidate;
+            if (value is double) candidate = (double)value;
+            else if (value is float) candidate = (float)value;
+            else if (value is long) candidate = (long)value;
+            else if (value is int) candidate = (int)value;
+            else return false;
+
+            if (double.IsNaN(candidate) || double.IsInfinity(candidate)
+                || candidate <= 0.0 || candidate >= (double)long.MaxValue)
+                return false;
+            double rounded = Math.Round(candidate, MidpointRounding.AwayFromZero);
+            if (rounded < 1.0 || rounded >= (double)long.MaxValue) return false;
+            baud = (long)rounded;
+            return true;
+        }
+
         // ------------------------------------------------------------------
         // PWM: periodic rising-to-rising periods, stable duty.
         // ------------------------------------------------------------------
