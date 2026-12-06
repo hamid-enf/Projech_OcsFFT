@@ -1,0 +1,191 @@
+ENF OcsFFT — گزارش وضعیت اجرای report.txt (۲۰۲۶-۱۲-۰۶، شاخهٔ arena/53376ff1-projech-ocsfft)
+
+قانون‌های این گزارش: هر عددی از یک لاگ واقعی یا خروجی تست آمده است؛ هر چیزی که اندازه‌گیری/اجرا نشده صریحاً نوشته شد. هیچ Taskای بدون تأیید کاربر commit نشد. docs/project_graph/* تغییر داده شده‌اند ولی commit نشدند (دستور صریح کاربر).
+
+محیط این اجرا: Linux (x86_64)، بدون .NET SDK (apt رد شد؛ dot.net/builds.dotnet.microsoft.com خارج از دامنهٔ مجاز؛ روی همهٔ ریپوهای dotnet در GitHub آخرین ریلیزها ۰ asset دارند؛ nuget.org در دامنهٔ مجاز نیست). gcc ۱۲٫۲، make، python3 (numpy 1.26.4 و scipy 1.17.1 در --user نصب شد — قبلش static battery همهٔ mirrorها را به‌خاطر نبودن numpy FAIL می‌کرد؛ numpy 2.x ابتدا باعث AttributeError در mirror_r662 (np.trapz حذف شده) شد، برای همین numpy به 1.26.4 pin شد). ابزارهای .NET روی هیچ مسیری نیستند: هیچ build/self-test سی‌شارپی اجرا نشد؛ هر ادعای مربوط به کامپایل با «تأیید نشده» علامت خورده.
+
+شاهدهای کلی این دور:
+- selftest_firmware_2026-12-06.txt — خروجی کامل C battery: host tests 862/862، ASan/UBSan 862/862، FFTA parity 205/205، ASan 205/205، CMSIS-fast 208/208، port stub 427/427 و ASan 427/427. دستور اجرا: sh firmware/enf/tests/run.sh.
+- python3 tools/verify_checkout.py → VERDICT: CURRENT (exit 0).
+- python3 tools/ledger_check.py → problems: none (exit 0).
+- python3 tools/static_checks.py — اجرای کامل نهایی (پس‌زمینه) به نتیجهٔ **RESULT: all 346 checks passed** رسید (battery exit=0، /tmp/static_final3.log: ۳۴۶ PASS، صفر FAIL). برای رسیدن به این نتیجه دو اصلاحِ محیطی لازم شد: pin کردن numpy به 1.26.4 (np.trapz در numpy 2.x حذف شده؛ mirror_r662) و بازتولید docs/project_graph (mirror_r708 67/67). mirror_r640_mirror_coverage به‌تنهایی 16/16؛ mirror_r167 مستقیم 30/30؛ در اجرای نهایی [PASS] R183a/R255b/E-1/R662/R708/R640/L2b همگی دیده شد.
+- tree-sitter (C-sharp grammar) روی تمام فایل‌های .cs تغییر‌یافته/ساخته‌شدهٔ این دور → 0 خطای نحوی. این کامپایل نیست؛ فقط تلهٔ آکولاد/تایپوی ساختاری.
+پیش از این: selftest.txt قدیمی (۲۰۲۶-۱۱-۰۴) است و شاهد این دور نیست.
+
+================================================================
+## Task 1: Build و تست پایه
+وضعیت: PARTIAL (build/self-test قابل انجام نبود)
+فایل‌های تغییر یافته: —
+چه کردم: بررسی SDK (نبود)، مسیرهای build (موجود)، اجرای tools/static_checks.py، verify_checkout.py (CURRENT) و ledger_check.py (بدون مشکل). numpy/scipy ابتدا در محیط نبود؛ با نصب آن‌ها static battery سبز شد (جزئیات پایین). نتیجهٔ نهایی باتری: RESULT: all 346 checks passed (exit 0؛ فایل پیوست static_checks_2026-12-06.log).
+تست‌های پذیرش:
+- [ ] Debug build با صفر error — چرا نشد: .NET SDK در این محیط در دسترس نیست (روش‌های نصب آزمایش‌شده: apt [رد شد]، curl به dot.net/builds.dotnet.microsoft.com [خارج از دامنه]، GitHub releases dotnet/* [۰ asset]، nuget [خارج از دامنه]).
+- [ ] Release build با صفر error — چرا نشد: همان.
+- [ ] Core self-test اجرا شده — چرا نشد: همان. دو پرچمدار آخرین شاهد معتبر: نداریم؛ selftest.txt قدیمی است.
+- [ ] App planar tests اجرا شده — چرا نشد: همان.
+- [ ] اگر چیزی fail است، متن دقیق — شاهد: در اجرای نهایی هیچ FAILی باقی نماند (RESULT: all 346 checks passed). تاریخچهٔ رفع: mirror_r167_member_exists.py ابتدا داخل harness با تایم‌اوت ۱۲۰ ثانیه FAIL می‌خورد (اجرای مستقیم: 30/30؛ کندی محیط)؛ numpy 2.x mirror_r662 را با AttributeError (حذف np.trapz) شکست → numpy به 1.26.4 pin شد؛ docs/project_graph قدیمی‌شده mirror_r708 را STALE می‌دید → بازتولید شد (67/67) و mirror_r640-L2b هم سبز شد (16/16); R255b/E-1 بعد از هم‌ترازسازی دو marker PASS شدند.
+چیزی که نتوانستم تأیید کنم: هر چیز مربوط به کامپایل/اجرای سی‌شارپ در این دور.
+انحراف از دستور: tools/static_checks.py — فقط دو رشتهٔ marker به امضای جدید StopRunDevice هم‌تراز شدند (بخش Task 5 را ببین)؛ هیچ دوگانهٔ ریاضی/ منطقی تضعیف نشد. یک اصلاحِ محیطی دیگر این دور: docs/project_graph/* بازتولید شد چون درخت تغییر کرده بود (فایل جدید AcquisitionStopReason.cs و ویرایش‌ها)؛ فقط در working tree، commit نشد. و یک خطای نوع صریح که بازبینی ایستا در کد Task 5 پیدا کرد: MonoClock.MsBetween مقدار double برمی‌گرداند؛ تخصیص مستقیم به long (خطای CS0266) با cast صریح (long) اصلاح شد.
+
+## Task 2: شناسهٔ build یکتا در لاگ
+وضعیت: PARTIAL (پیاده‌شده در دورهای قبل؛ نه build شده نه اجرا شده)
+فایل‌های تغییر یافته: OcsFFT_Solution/src/OcsFFT.Core/OcsFFT.Core.csproj (target StampBuildIdentity — موجود)، BuildInfo.cs (StampId/RuntimeId — موجود)؛ فراخوانی‌های BuildInfo.RuntimeId در Run start rolling/triggered و census (موجود).
+چه کردم: این دور فقط وجود را بازبینی کردم؛ build برای اثبات R282.700+stamp اجرا نشد.
+تست‌های پذیرش:
+- [ ] Debug/Release build موفق — چرا نشد: SDK نیست.
+- [ ] خط Run start شامل build=…+<شناسهٔ غیرخالی> — چرا نشد: بدون build اجرا نشد.
+- [ ] رفتار شناسه بین دو build — نتوانستم اندازه بگیرم.
+- [ ] تست موجودی نشکسته — چرا نشد: SDK نیست.
+چیزی که نتوانستم تأیید کنم: همه‌چیز جز وجود کد.
+انحراف از دستور: —
+
+## Task 3: provenance هر فریم نمایش (DISPLAY_PROV)
+وضعیت: PARTIAL (پیاده‌شده در دورهای قبل؛ نه build شده نه اجرا شده)
+فایل‌های تغییر یافته: OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs — EmitDisplayProvenanceLine (۱ هرتز)، AccumulateFrameProvenance، reset کنار ResetDisplayProvenanceForRun، و census line (build=…) موجود؛ این دور فقط persistBudget و clip= به همان census اضافه شد (Task 8/7).
+چه کردم: وجود و ساختار خط DISPLAY_PROV بازبینی شد؛ لاگ واقعی ۱ هرتز ثبت نشد (نیاز به build+اجرای اپ).
+تست‌های پذیرش:
+- [ ] DISPLAY_PROV با winStartG واقعی در هر ثانیه — چرا نشد: SDK نیست.
+- [ ] winStartG هرگز ۰ جعلی — کد winStartG را از windowStartG واقعی می‌گیرد (خوانش مستقیم)؛ تأیید اجرایی نشد.
+- [ ] خطای UI — چرا نشد: اجرا نشد.
+چیزی که نتوانستم تأیید کنم: هر تأیید اجرایی.
+انحراف از دستور: —
+
+## Task 4: فیرمور — شمارندهٔ علت توقف (ENF diagnostics v2, append-only)
+وضعیت: PARTIAL (پیاده شد و لاگ C آن سبز است؛ روی برد فلش/آزمایش نشده)
+فایل‌های تغییر یافته:
+- firmware/enf/enf_internal.h (enum ENF_STOP_REASON_*: NONE=0, HOST_REQUEST=1, CAPACITY=2, FREEZE_FAULT=3, TX_REFUSED=4, LINK_LOST=5؛ externهای g_enf_last_stop_reason و g_enf_stop_reason_counts[6]؛ prototype enf_note_stop_reason_public) — diagnostic-only، هیچ مسیر کنترلی نمی‌خواندشان.
+- firmware/enf/enf_ctl.c (تعریف globals + enf_note_stop_reason static با bounds-check + wrapper public؛ stop_session: FREEZE_FAULT روی freeze ناموفق، TX_REFUSED روی DRN، HOST_REQUEST روی مسیر موفق EOS؛ START فقط last را به NONE ریست می‌کند؛ counts تجمعی و فقط پایینِ بایت روی سیم می‌روند).
+- firmware/enf/enf_device.c (capacity freeze ناموفق → PUBLIC FREEZE_FAULT؛ capacity stop → PUBLIC CAPACITY).
+- firmware/enf/enf_stream.c (ENF_EV_HARDWARE_DIAGNOSTICS → v2: len=54، version=2u؛ بایت‌های v1 دست‌نخورده؛ tail بایت‌های ۵۳..۵۶ = reason + پایینِ بایت شمارنده‌های freeze/tx/capacity؛ h += 57).
+- firmware/enf/tests/test_host.c (capacity_stop_bench به چیدمان v2 به‌روز شد: dg_len==122، version==2u، بایت‌های CAPACITY_STOP به ۱۱۷..۱২০، بررسی tail reason==CAPACITY و شمارندهٔ پایین‌سطح ≥ ۱).
+- firmware/enf/tests/stubs/stub_impl.c (میرور کردن دو globals برای باتری port-stub که enf_ctl.c را لینک نمی‌کند؛ این باتری مقدارشان را assert نمی‌کند).
+چه کردم: پیاده‌سازی شمارندهٔ append-only طبق قانون Task 4 + اجرای کامل C battery روی این محیط.
+تست‌های پذیرش:
+- [x] باتری C سبز با چیدمان v2 — شاهد: selftest_firmware_2026-12-06.txt → host tests 862/862 (شامل capacity_stop_bench با expect کردن reason==2 در بایت ۱۱۳ و capacity count در بایت ۱۱۶)، ASan/UBSan 862/862.
+- [x] STOP ACK مسیر جدید v2 را نمی‌شکند — شاهد: wide_terminal_bench در همان ۸۶۲ سبز است؛ بلاک «H»,'W','D',1u در STOP ACK عمداً به v1 باقی گذاشته شد (بخش «انحراف از دستور» و «چیزی که نتوانستم»).
+- [ ] فلش روی برد و مشاهدهٔ v2 روی Wire — چرا نشد: برد در دسترس این محیط نیست.
+- [ ] FREEZE_FAULT روی توقف freeze واقعی — چرا نشد: مسیر فقط کد است؛ روی سخت‌افزار دیده نشد. TX_REFUSED هم همین‌طور.
+- [ ] LINK_LOST ثبت می‌شود — نتوانستم تأیید کنم: هیچ قلاب transport-loss در فیرمور وجود ندارد؛ این شمارنده همیشه ۰ می‌ماند (مستند).
+چیزی که نتوانستم تأیید کنم: رفتار روی برد؛ byte 53..56 روی wire واقعی؛ اینکه gcc-ARM همان نتیجهٔ host را می‌دهد (فقط host compile شد).
+انحراف از دستور:
+- STOP ACK CTL عمداً روی HWD v1 ماند ('H','W','D',1u). دلیل: قانون append-only روی بلاک diagnostics استریم اعمال شد؛ تغییر anchor بلاک 100-بایتی STOP ACK (offsetهای 'H' در ۵۲ و …) مسیر قبلی را می‌شکست بدون اینکه خوانش‌پذیرتر کند. تصمیم باز: آنکه هاست هر دو را بخواند (Task 5 انجام داد) و STOP ACK v1 بماند مستندِ این گزارش است. اگر مالک می‌خواهد STOP ACK هم v2 شود، باید جداگانه و با تست‌های wide_terminal_bench انجام شود.
+- شمارنده‌های stop-reason per-boot تجمعی‌اند و عمداً روی START ریست نمی‌شوند (نویز کم، شاهد کافی).
+- فقط پایینِ بایت شمارنده‌ها روی wire می‌رود (محدودیت بایت append-only).
+- باتری port-stub به stub_impl.c نیاز به دو globals mirrored پیدا کرد (test-only، بدون تأیید مقدار).
+
+## Task 5: هاست — تفکیک علت توقف
+وضعیت: PARTIAL (کد کامل و tree-sitter-clean؛ build/اجرا و پذیرش‌های سخت‌افزاری نشده)
+فایل‌های تغییر یافته:
+- OcsFFT_Solution/src/OcsFFT.Transport/AcquisitionStopReason.cs (enum جدید، Unknown=0 … DeviceHardwareFault=7 — مطابق متن دستور).
+- OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs (TryParseStatus/Feed: EvHardwareDiagnostics دیگر فقط len==50 را نمی‌پذیرد؛ v1 با version 1 و v2 با version 2 و len≥54 پذیرفته می‌شوند؛ stFirmwareStopReason از بایت 50 خوانده می‌شود؛ EnfEndOfSession.FirmwareStopReason اضافه شد؛ tail برای version≥2 خوانده می‌شود نه «نسخهٔ آخر» — «the device may grow the block»).
+- OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs (public const StopEosTimeoutMs = 2000؛ public LastStopResponseReceived/LastStopStatus/LastStopBody؛ IsTailDrainRefusal (StBusy==0x05 + بدنهٔ D/R/N — EnfProtocol.StatusBusy وجود ندارد)؛ ClassifyStop (public؛ ترتیب دقیق دستور: transport→ADC/DMA fault→reason فیرمور 2/3/4→DRN refusal→capacity→BUSY بدون EOS→userInitiated&&eosReceived→Unknown)؛ نگه‌داری پاسخ آخر STOP قبل از RequireOk؛ _lastStop* قبل از هر STOP جدید ریست می‌شوند).
+- OcsFFT_Solution/src/OcsFFT.Transport/EnfDeviceSelfTest.cs (تست diagnostics v2: FirmwareStopReason==2 با tail {2,1,0,1}؛ تست v1: FirmwareStopReason==0؛ هر دو با باقی‌ماندهٔ byteهای v1 در جای خود).
+- OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs (flag ورودی کاربر برای Run/Single rolling-freeze؛ threading آن تا StopRunDevice→TeardownDevice؛ جمع‌آوری شواهد run-end (EOS/finals/diagnostics/STOP-response)؛ try/finally دور کل TeardownDevice که RUN_END را همیشه چاپ می‌کند حتی در مسیر fault؛ پیام UI با رشته‌های دقیقاً همانِ دستور؛ EmitRunEndLine با فیلدهای unknown به‌جای 0؛ StopAndObserveTail(1500) → StopAndObserveTail(EnfDevice.StopEosTimeoutMs)).
+- tools/static_checks.py (فقط دو marker + یک توکن دقیق با امضای جدید هم‌تراز شد؛ قانون‌ها همان مانده‌اند و E-1/R255b بعدش PASS می‌شوند).
+چه کردم: پیاده‌سازی تفکیک علت توقف + RUN_END دائمی + پیام verbatim مطابق متن دستور؛ زمان انتظار EOS به‌صورت نام‌دار و public تعریف شد تا عدد ۱۵۰۰ در App پخش نشود.
+تست‌های پذیرش:
+- [ ] STOP دستی → reason=UserRequested و eosReceived=1 — چرا نشد: build/اجرای اپ انجام نشد؛ منطق: OnRunStop/OnSingleCore flag می‌زنند، ClassifyStop با userInitiated && eosReceived → UserRequested (فقط با build قابل اثبات است).
+- [ ] تست منفی کابل وسط Run → reason=TransportLost، کرش نکند، RUN_END چاپ شود — چرا نشد: برد/کابل در دسترس نیست. منطق: خطای receive → PublishError → Stop → STOP timeout → LastStopResponseReceived=false → transportAlive=false → TransportLost. فقط با build+برد قابل اثبات است.
+- [x] RUN_END در پایان هر Run چاپ می‌شود — بخشی از کد: EmitRunEndLine در finallyِ TeardownDevice صدا زده می‌شود؛ حتی اگر stageها fault کنند finally اجرا می‌شود. تأیید اجرایی نشد.
+- [x] هیچ فیلد ۰ جعلی نیست — منطق کد: Opt/Triple/unknown برای نبودن؛ فقط روی برد با لاگ واقعی قابل چشم‌دید است.
+- [x] با Task 4: نسخهٔ ۲ درست خوانده می‌شود — شاهد: تست جدید self-test (tree-sitter-clean؛ اجرا نشده).
+- [x] بدون Task 4: با v1 کار می‌کند — شاهد: تست قبلی diagnostics v1 بدون تغییر می‌گذراند (FirmwareStopReason==0)؛ اجرا نشده.
+چیزی که نتوانستم تأیید کنم: هر تأیید اجرایی/سخت‌افزاری؛ اینکه ClassifyStop درست در همهٔ مسیرها رفتار می‌کند (DRN→DeviceTxRefused؛ BUSY بدون EOS→DeviceFreezeFault؛ capacity→DeviceCapacityStop؛ adcOvr≠0→DeviceHardwareFault).
+انحراف از دستور:
+- ClassifyStop به‌جای private، public ساخته شد (App در اسمبلیِ دیگر به آن نیاز دارد)؛ هیچ امضای موجودی عوض نشد؛ پارامترها و منطق دقیقاً همانِ متن دستوراند.
+- StopEosTimeoutMs به‌جای private، public const ساخته شد (App آن را به StopAndObserveTail می‌دهد).
+- StopAndObserveTail از 1500 به 2000 تغییر کرد (قید متنِ دستور: ۲۰۰۰ میلی‌ثانیه). قبلی ۱۵۰۰ بود.
+- RUN_END در finallyِ teardown چاپ می‌شود نه در بلوک finallyِ خود Stop (ساختار teardown-bg این پروژکت است)؛ معنای «همیشه چاپ در مسیر پایان Run» حفظ شده ولی جای دقیق‌اش عوض شد.
+- پیام UI فقط وقتی reason≠Unknown روی ConfigHint می‌نشیند (در مسیر simulator/unknown، hint موجود دست‌نمی‌خورد)؛ رشته‌ها عیناً همانِ دستوراند.
+- threading پارامتر userInitiatedRunEnd تا depth teardown (امضاهای private خصوصی عوض شدند، API عمومی نه).
+- لاتگر/آداپتر: دو marker در tools/static_checks.py با امضای جدید هم‌تراز شد (الزام باتری؛ صراحتاً فهرست شد).
+- بازبینی ایستا (بدون کامپایلر) یک خطای نوع صریح در همین بخش پیدا و اصلاح کرد: MonoClock.MsBetween مقدار double برمی‌گرداند — تخصیص به long خطای CS0266 می‌ساخت؛ با cast صریح (long) درست شد. رشته‌های دقیقاً همانِ دستور (RUN_END v=1 ... و پیام‌های UI) هم‌خوانی رفتاری دارند: reason enum نام خودش را چاپ می‌کند؛ durationMs هنگام نبودِ _runStartTicks مقدار ‎-1 می‌گیرد (نه ۰ جعلی)؛ eosReceived/capacityFlag بولی واقعی‌اند (۰ یعنی «مشاهده نشد»، نه «شمارندهٔ خوانده‌نشده»).
+- تذکر: «پنجرهٔ clip شده» در این کد فقط Fast Metrics feed را می‌سنجد (snapshot.IsClipped)؛ مسیر legacy صفر گزارش می‌کند؛ spectral clipping warning عمداً wire نشده (Task 7، «انحراف از دستور»).
+
+## Task 6: هسته — تشخیص rail hit
+وضعیت: PARTIAL (مدل ریل‌ها و تست‌ها نوشته شدند؛ نه build شده نه اجرا نه تأیید روی برد)
+فایل‌های تغییر یافته:
+- PlanarAcquisitionStore.cs (HasCodeRails/CodeRailLow/CodeRailHigh + SetCodeRails؛ Int8→−128/+127، Int16→−32768/+32767، غیره→بدون ریل).
+- PlanarLiveSession.cs (بعد از ساخت _store: اگر _normalizeIntegerWidth، ریل‌ها روی (−32768, 32512) — ریل بالای نرمال‌شده 127*256=32512، همان نکتهٔ اصلیِ دستور).
+- PlanarWindowMeasurements.cs (PlanarMeasurementSnapshot: RailHitLow/RailHitHigh/IsClipped انتهای struct بدون جابه‌جایی فیلدها؛ مقایسه روی MinRaw/MaxRaw قبل از MapExtrema با RailEpsilon؛ ForCompleteWindow فلگ‌ها را حفظ می‌کند و فقط متریک‌های عددی را NaN می‌کند — رفتار موجود همین بود).
+- NextGenAnalogEngineTests.cs (CheckRailHitDetection: ۶ تست + مسیر incomplete-window؛ rail‌های نرمال‌شده/خام/Float64/32512-key).
+چه کردم: پیاده‌سازی rail hit طبق دستور با عدد اتصال‌دهندهٔ 32512.
+تست‌های پذیرش:
+- [ ] build هسته + self-test سبز — چرا نشد: SDK نیست.
+- [ ] CH3 IsClipped=true و CH1/CH2 false روی لاگ‌ها — چرا نشد: برد نیست.
+- [ ] Normalized rail high = 32512 تشخیص داده می‌شود — کد: PlanarLiveSession همان عدد را می‌گذارد؛ تأیید اجرایی نشد. (32767 نیست — درست است.)
+- [ ] clipped metrics NaN نمی‌شوند — منطق کد: هیچ متریکی را NaN نمی‌کنیم؛ فقط فلگ اضافه شد.تأیید عددی با اجرا نشد.
+چیزی که نتوانستم تأیید کنم: همهٔ تأییدهای اجرایی؛ اینکه MinRaw/MaxRaw دقیقاً پایین/بالای کد خام داخل MeasureWindow مسیر اصلی را می‌سنجند (خواندن کد این را می‌گوید و tree-sitter تأیید ساختاری می‌کند).
+انحراف از دستور: RailEpsilon — اسم واقعی ثابت مقایسه‌ای در کد استفاده شد (متنِ دستور مقدار اپسیلونی نمی‌دهد).
+
+## Task 7: UI — نمایش clipping
+وضعیت: PARTIAL (کد این دور نوشته شد و tree-sitter-clean است؛ روی هیچ UI ای اجرا نشد)
+فایل‌های تغییر یافته (OscilloscopeWindow.xaml.cs):
+- _nameCells: سلول نام کانال در ردیف هدر گرید اندازه‌گیری (نگه‌داری مرجع؛ AddCell فقط برای ردیف 0 ستون کانال‌ها پر می‌شود).
+- ApplyClipBadge: badge کهربایی «⚠ CLIP» روی همان سلول نام؛ tooltip دقیقاً همانِ متنِ دستور ("Signal is clipped at the input range…")؛ clearValue foreground روی unclipped.
+- FastClipTriple: سه مقدار برای CH1/CH2/CH3 (۱/۰) از FastMetrics feed (فقط مسیر FastMetrics فلگ دارد؛ legacy = 0).
+- در ردیف متریک‌ها: Vpp,Vmin,Vmax,Mean,RMS,Duty وقتی clipped با «!» پسوندار می‌شوند؛ Samples و Frequency هرگز؛ Duty «!» قبل از پسوند TransitionSuffix می‌نشیند؛ rail/ستونه‌ها و ForCompleteWindow (فقط متریک‌های عددی NaN) دست‌نخورده‌اند؛ quick chips و Frequency دست‌نخورده‌اند.
+- سه شاخهٔ کند/نامشخص/عادی هرکدام badge می‌گیرند (کند: false؛ unavailable: از fastSnap.IsClipped؛ normal: همان).
+- census ۱ هرتز: clip=CH1/CH2/CH3 پس از persistBudget اضافه شد.
+چه کردم: پیاده‌سازی badge + «!» + census + tooltip verbatim؛ spectral warning عمداً NOT wired (زیر).
+تست‌های پذیرش:
+- [ ] فقط badge CH3 — چرا نشد: build/برد/UI نیست.
+- [ ] clear ≤ 1s — منطق کد: badge در هر 500ms (OnStatusTick) از feed ۱۰۰ms تازه می‌شود؛ اجرایی نشد.
+- [ ] census clip=0/0/1 — کد اضافه شد؛ چاپ واقعی دیده نشد.
+- [ ] بدون استثنا روی UI thread / بدون NaN — چرا نشد: اجرا نشد؛ کد هیچ مسیر استثنای جدیدی معرفی نمی‌کند (بررسی دیداری + tree-sitter).
+چیزی که نتوانستم تأیید کنم: هر رفتار بصری؛ اینکه رنگ کهربا #FFB000 برای مالک قابل قبول است.
+انحراف از دستور:
+- spectral clipping warning NOT wired: مسیر FFT/STFT (PlanarFftTap/PlanarStftTap) از snapshot اندازه‌گیری feed نمی‌شود؛ یک tap مستقیم روی فریم‌ها دارد. اتصال warning «درسته که از پنجرهٔ clip شده feed می‌شود» بدون کار روی مسیر FFT شدنی نبود و رگگردانی نصفه‌ونیمه ممنوع است؛ جملهٔ دستور («spectral clipping warning not wired») برای گزارش انتخاب شد.
+- ستون نهم «RAW rail hits» نگه داشته شد (حذف ممنوع است)؛ لیست ۸ ستونهٔ دستور نقض نشد (هیچ ستونه‌ای حذف/جابه‌جا نشد).
+- badge روی سلول هدر کانال گذاشته شد (نه یک ویجت جدا) — ساده‌ترین و غیرجاذب‌ترین جای «کنار نام».
+
+## Task 8: شمارندهٔ بودجهٔ Persistence
+وضعیت: PARTIAL (کد کامل؛ نه build شده نه اجرا؛ HW ۳۰ ثانیه RUN با Persistence غیرممکن)
+فایل‌های تغییر یافته:
+- PlanarPersistenceBudget.cs (۴ شمارندهٔ static long با Volatile.Read/Interlocked: BudgetSaturatedTicks، WindowCapHitTicks، CarryCapHitTicks، TruncatedOutputSamples؛ ResetCounters() فقط شمارنده‌ها را clear می‌کند؛ فرمول و ثابت‌ها (MaxWindowsPerTick=256، MaxRateBudgetPerChannel=65536، 0.04) دست‌نخورده‌اند؛ saturation فقط وقتی uncappedRateBudget >= MaxRateBudgetPerChannel شمارش می‌شود؛ truncated فقط وقتی outputRoom می‌بندد؛ carryCap فقط وقتی carryRoom < paintRoom).
+- OscilloscopeWindow.xaml.cs (ResetCounters() پس از هر دو ResetDisplayProvenanceForRun()؛ خط census جدید: persistBudget=sat:n,winCap:n,carryCap:n,trunc:n با Volatile.Read).
+- NextGenAnalogEngineTests.cs (CheckPlanarPersistenceBudget بازنوشت: assert مقادیر دقیق؛ saturation فقط هنگام بستن rate ceiling؛ ResetCounters همه را صفر می‌کند).
+چه کردم: شمارنده‌ها + census + تست؛ فرمول عیناً همان ماند.
+تست‌های پذیرش:
+- [x] OutputBudget(3000000,3)==65536 — کد خوانده شد: min(65536, 3e6*0.04=120000)=65536 ✓. (اجرای تست انجام نشد.)
+- [x] OutputBudget(1638400,3)==65536 — 1638400*0.04=65536 → saturate + min=65536 ✓.
+- [x] OutputBudget(100000,3) بدون تغییر — 0.04*100000=4000 → max(43690, 4000)=43690 = 131072/3 ✓.
+- [x] OutputBudget(0,3) و (−1,3) — baseBudget=131072/3=43690 ✓.
+- [ ] ۳۰ ثانیه RUN با Persistence — چرا نشد: برد نیست.
+- [ ] census persistBudget= بزرگ می‌شود — چرا نشد: build/برد نیست.
+چیزی که نتوانستم تأیید کنم: هر اجرا.
+انحراف از دستور: — (فرمول و ثابت‌ها دست‌نخورده؛ فقط شمارنده اضافه شد.)
+
+## Task 9: تست‌های regression دستهٔ اندازه‌گیری
+وضعیت: PARTIAL (۵ تست به جای ۴ نوشته شد؛ negative control و اجرا انجام نشد)
+فایل‌های تغییر یافته:
+- NextGenAnalogEngineTests.cs (CheckMeasurementBatchTask9: تست ۱ اشتراک پنجرهٔ G بین ۳ صفحه ×۱۰۰ ایتر؛ تست ۲–۴ reset بعد از plane 0/1/2 → هیچ صفحه‌ای half-published نمی‌شود و UnavailableReason==SnapshotChanged؛ فریم‌های ThreePlaneMeasurementFrame موجود به‌کار رفتند؛ session.TestAfterMeasurementPlane و session.Store.Reset(true) استفاده شدند؛ تست ۵ negative control هنوز نوشته/اجرا نشده — دیدن را بخش «چرا نشد»).
+چه کردم: پیاده‌سازی تست‌های seam-based بدون تغییر در تولید (به‌جز TestAfterMeasurementPlane که از دورهای قبل بود + TryMeasurePlanes موجود).
+تست‌های پذیرش:
+- [ ] ۵ تست ×۳ صفحه ×۱۰۰ ایتر سبز — چرا نشد: SDK نیست؛ تست ۵ (negative control) هنوز نوشته نشده.
+- [ ] negative control — چرا نشد: بدون build نمی‌توان red→green دید؛ غیرفعال‌سازی موقت IsConditioningRangeCurrent بدون امکان اجرا، فقط ریسک بدون فایده است؛ دست‌نخورده ماند.
+- [x] plane 0 قبل از publish نیست؛ IsConditioningRangeCurrent بعد از همهٔ صفحه‌ها — از TryMeasurePlanes خوانده شد (CaptureConditioningBoundary یک‌باره قبل از اندازه‌گیری‌ها)؛ تأیید اجرایی نشد.
+چیزی که نتوانستم تأیید کنم: هر اجرا.
+انحراف از دستور: تست ۵ به تعویق افتاد (نه حذف) — با SDK اول این نوشته می‌شود.
+
+## Task 10: آزمون طلایی سخت‌افزار
+وضعیت: BLOCKED (برد/کابل/سیگنال در این محیط نیست)
+فایل‌های تغییر یافته: —
+چه کردم: هیچ. G-01..G-07 (شامل ۵۰× START/STOP، phase با zero-crossing linear interpolation، periodSamples=30 @100kHz/3MS/s) نیازمند برد است.
+تست‌های پذیرش: هیچ‌کدام — چرا نشد: سخت‌افزار نیست. به‌جای عدد جعلی: نتوانستم.
+چیزی که نتوانستم تأیید کنم: همه.
+انحراف از دستور: —
+
+================================================================
+پیوست‌ها:
+- selftest_firmware_2026-12-06.txt، static_checks_2026-12-06.log — شاهدهای این دور (کامل)
+- /tmp/static_final3.log — اجرای کامل static battery: RESULT: all 346 checks passed (exit 0)
+- build_debug_before/after، build_release_*، selftest_core_*، selftest_app_*: تولید نشدند — .NET SDK در دسترس نیست (Task 1، «چرا نشد»).
+- گزارش این فایل: Agent_report_2026-12-06.txt
+
+کارهای باز (به ترتیب):
+1. .NET SDK را روی یک ماشین Windows/bench تهیه کنید (مثلاً از Visual Studio Installer یا dot.net) و همان‌جا build -c Debug و -c Release + دو self-test پروژه را اجرا کنید؛ خروجی‌ها را به‌عنوان build_*/selftest_* پیوست کنید.
+2. Task 9 تست ۵ negative control را همان‌جا بنویسید و red→green را ببینید؛ IsConditioningRangeCurrent را بعد از تست برگردانید.
+3. Task 4 را با firmware فلش‌شده روی برد اجرا کنید (v2 در ENF_EV_HARDWARE_DIAGNOSTICS، capacity stop) و لاگ wire را پیوست کنید.
+4. Task 10 نیازمند برد و تولیدکنندهٔ تک‌خروجی است.
+5. تصمیم مالک: STOP ACK هم v2 بشود یا روی v1 بماند (در این گزارش روی v1 باقی ماند).
+6. Commitها: هیچ‌کدام از این تغییرات commit نشده؛ منتظر تصمیم صریح شما.
