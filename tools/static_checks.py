@@ -10,6 +10,7 @@
 # Every check must pass before a commit is pushed. The checks encode the
 # real build/run traps this project has hit (see docs/SESSION_LOG.md).
 # =====================================================================
+import glob
 import hashlib
 import json
 import os
@@ -1164,8 +1165,8 @@ XAML_READ_MEMBERS = ("ActualWidth", "ActualHeight", "CaptureMouse",
 # names (framework types used statically + the repo's own static classes)
 READ_SIDE_STATICS = {"Canvas", "Panel", "Grid", "Keyboard", "Mouse",
                      "Cursors", "Brushes", "Colors", "FontWeights",
-                     "ChartingBoot", "ScopeDiag", "ScriptHost", "Formats",
-                     "VisualStyle", "EnfProtocol", "SelfTest", "Task",
+                     "ChartingBoot", "ScopeDiag", "ScopeTapHub", "ScriptHost", "Formats",
+                     "VisualStyle", "EnfProtocol", "DspLabBridge", "SelfTest", "Task",
                      "String", "Convert"}
 
 
@@ -24494,6 +24495,167 @@ def __getattr__(name):
             return _wrap_retired_reexport(name)
         return val
     raise AttributeError("module %r has no attribute %r" % (__name__, name))
+
+
+def check_dsp_lab_domain_split():
+    """The two DSP destinations stay distinct while mixed workflows stay shared."""
+    problems = []
+    app_root = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.App")
+    core_root = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core")
+    xaml_path = os.path.join(app_root, "Views", "DspLabWindow.xaml")
+    code_path = os.path.join(app_root, "Views", "DspLabWindow.xaml.cs")
+    advanced_path = os.path.join(app_root, "Views", "DspLabWindow.CurriculumAndAdvanced.cs")
+    audio_path = os.path.join(app_root, "Views", "DspLabWindow.AudioLab.cs")
+    complete_path = os.path.join(app_root, "Views", "DspLabWindow.CompleteLab.cs")
+    main_path = os.path.join(app_root, "MainWindow.xaml.cs")
+    menu_path = os.path.join(app_root, "MainWindow.xaml")
+    palette_path = os.path.join(app_root, "Dialogs", "CommandPaletteDialog.xaml.cs")
+    workbench_path = os.path.join(core_root, "Workbench.cs")
+    self_test_path = os.path.join(core_root, "SelfTest", "SelfTestCases.cs")
+
+    try:
+        tree = ET.parse(xaml_path)
+        root = tree.getroot()
+    except Exception as ex:
+        return ["DSP domain XAML must stay well-formed: %r" % (ex,)]
+
+    pns = "{http://schemas.microsoft.com/winfx/2006/xaml/presentation}"
+    xns = "{http://schemas.microsoft.com/winfx/2006/xaml}"
+    allowed = {"Analog", "Digital", "Both"}
+    named = {}
+    for element in root.iter():
+        name = element.attrib.get(xns + "Name")
+        if name:
+            if name in named:
+                problems.append("DSP domain XAML has duplicate x:Name %r" % name)
+            named[name] = element
+
+    main_tabs = named.get("MainTabs")
+    if main_tabs is None or main_tabs.tag != pns + "TabControl":
+        problems.append("DspLabWindow.xaml must retain the named MainTabs TabControl")
+    else:
+        root_domains = {"CircuitTabItem": "Analog", "ActiveTabItem": "Analog",
+                        "ControlTabItem": "Both", "FilterTabItem": "Digital",
+                        "VfyTabItem": "Digital", "FpgaTabItem": "Digital",
+                        "MixedTabItem": "Both", "SbxTabItem": "Digital",
+                        "AudioTabItem": "Both", "IeeeTabItem": "Both",
+                        "CurriculumAdvTabItem": "Both"}
+        for name, expected in root_domains.items():
+            item = named.get(name)
+            if item is None or item.tag != pns + "TabItem" or item.attrib.get("Tag") != expected:
+                problems.append("%s must remain a %s main workspace" % (name, expected))
+        for item in list(main_tabs):
+            if item.tag == pns + "TabItem" and item.attrib.get("Tag") not in allowed:
+                problems.append("every main DSP workspace needs an explicit Analog/Digital/Both domain tag")
+                break
+
+    nested_expectations = {
+        "AudioSubTabs": {"9A.": "Both", "9B.": "Analog", "9E.": "Digital"},
+        "IeeeSubTabs": {"10A.": "Both", "10B.": "Digital"},
+        "DspAdvSubTabs": {"11A.": "Both", "11C.": "Digital"},
+    }
+    for name, expected_headers in nested_expectations.items():
+        tabs = named.get(name)
+        if tabs is None or tabs.tag != pns + "TabControl":
+            problems.append("DSP nested workspace %s must remain in the XAML" % name)
+            continue
+        items = [item for item in list(tabs) if item.tag == pns + "TabItem"]
+        for item in items:
+            if item.attrib.get("Tag") not in allowed:
+                problems.append("%s child tabs need explicit Analog/Digital/Both tags" % name)
+                break
+        for prefix, expected in expected_headers.items():
+            if not any(item.attrib.get("Header", "").startswith(prefix)
+                       and item.attrib.get("Tag") == expected for item in items):
+                problems.append("%s must expose %s as a %s workflow" % (name, prefix, expected))
+
+    quick = named.get("DspQuickStudioPanel")
+    if quick is None:
+        problems.append("the DSP Quick Studio panel must stay available")
+    else:
+        for item in list(quick):
+            if item.tag == pns + "Button" and item.attrib.get("Tag") not in allowed:
+                problems.append("every Quick Studio action must be tagged for its lab domain")
+                break
+    if "AudioIoBridgeHintText" not in named or "CtrlHilGroup" not in named \
+            or "CtrlHilDigitalBridgeGroup" not in named:
+        problems.append("the shared audio bridge and analog-only control-HIL group/bridge must be named")
+    presets = named.get("LabPresetCombo")
+    if presets is None:
+        problems.append("the guided lab presets must remain available")
+    else:
+        preset_items = [item for item in list(presets) if item.tag == pns + "ComboBoxItem"]
+        for item in preset_items[1:]:
+            if item.attrib.get("Tag") not in allowed:
+                problems.append("each guided preset must be tagged for its Analog/Digital/Both domain")
+                break
+
+    code = read_text(code_path).decode("utf-8-sig", errors="replace")
+    advanced = read_text(advanced_path).decode("utf-8-sig", errors="replace")
+    audio = read_text(audio_path).decode("utf-8-sig", errors="replace")
+    complete = read_text(complete_path).decode("utf-8-sig", errors="replace")
+    main = read_text(main_path).decode("utf-8-sig", errors="replace")
+    menu = read_text(menu_path).decode("utf-8-sig", errors="replace")
+    palette = read_text(palette_path).decode("utf-8-sig", errors="replace")
+    workbench = read_text(workbench_path).decode("utf-8-sig", errors="replace")
+    self_test = read_text(self_test_path).decode("utf-8-sig", errors="replace")
+
+    for token in ("enum DspLabDomain", "ApplyLabDomain()", "ApplyDomainTabVisibility(",
+                  "SearchTextMatches(", "FindVisibleQuickAction(", "SelectLabTabByQuery(",
+                  "ResolveDomainForLegacyQuery(", "OnRequestAnalogLab(", "OnRequestDigitalLab(",
+                  "AcquireGatewayHardwareTap(", "ReleaseGatewayHardwareTap(",
+                  "TryAcquireSharedSpeakerOutput("):
+        if token not in code:
+            problems.append("DspLabWindow.xaml.cs is missing domain/bridge implementation %r" % token)
+    hook_body = advanced.split("private void HookLiveHardwareTapToGateway()", 1)
+    hook_body = hook_body[1].split("private void OnDspAdvSubTabChanged", 1)[0] if len(hook_body) > 1 else ""
+    if "AcquireGatewayHardwareTap();" not in hook_body:
+        problems.append("both DSP windows must register the shared live-hardware-tap provider")
+    if "parent.Visibility != Visibility.Visible" not in code or "parent.Visibility != Visibility.Visible" not in advanced:
+        problems.append("search and deep-link routing must not select nested tabs under a hidden parent lab")
+    if "EnsureAnalogHardwareAccess(\"Microphone recording\")" not in audio:
+        problems.append("physical microphone capture must use the Analog Lab shared path")
+    for token in ("TryAcquireSharedDspDacLease(dacCh, _sweepDacLease",
+                  "SendSharedDspDacWaveform(board, dacCh, _sweepDacLease",
+                  "StopSharedDspDacOutput(board, dacCh, _sweepDacLease",
+                  "Cancel Swept-Sine", "TryAcquireSharedDspDacLease(reqDacCh, _controlHilDacLease",
+                  "SendSharedDspDacWaveform(board, dacCh, _controlHilDacLease",
+                  "StopSharedDspDacOutput(board, dacCh, _controlHilDacLease",
+                  "Retry DAC STOP", "STOP recovery"):
+        if token not in complete and token not in code:
+            problems.append("shared DAC arbitration/recovery is missing %r" % token)
+    for partial in glob.glob(os.path.join(app_root, "Views", "DspLabWindow*.cs")):
+        if os.path.basename(partial) == "DspLabWindow.xaml.cs":
+            continue
+        body = read_text(partial).decode("utf-8-sig", errors="replace")
+        if re.search(r"\.\s*SetDac(?:Waveform|Stop)\s*\(", body):
+            problems.append("DSP partial %s bypasses the shared DAC command gate"
+                            % os.path.relpath(partial, ROOT))
+            break
+
+    for token in ('DspAnalogLab = "dsp-analog"', 'DspDigitalLab = "dsp-digital"',
+                  "new Instrument(DspAnalogLab,", "new Instrument(DspDigitalLab,",
+                  "id == DspLab || id == FilterDesigner || id == AudioAnalyzer",
+                  "return DspDigitalLab;"):
+        if token not in workbench:
+            problems.append("Workbench.cs is missing DSP registry/legacy route %r" % token)
+    for token in ("DspLabDomain.Analog", "DspLabDomain.Digital",
+                  "ResolveDomainForLegacyQuery(query)", "OpenAnalogLabRequested", "OpenDigitalLabRequested",
+                  "OnDspAnalogLab(", "OnDspDigitalLab("):
+        if token not in main:
+            problems.append("MainWindow routing is missing %r" % token)
+    if 'ActionKey = "dsp-analog"' not in palette or 'ActionKey = "dsp-digital"' not in palette:
+        problems.append("the command palette must offer both DSP destinations")
+    if "Click=\"OnDspAnalogLab\"" not in menu or "Click=\"OnDspDigitalLab\"" not in menu:
+        problems.append("the main menu must expose separate Analog and Digital DSP entries")
+    if "CheckEqual(28, WorkbenchInstruments.All.Length" not in self_test:
+        problems.append("the instrument catalogue self-test must count both DSP entries")
+
+    return problems
+
+
+CHECKS.append(("DSP Analog/Digital separation, shared bridges, legacy routes and catalogue pins",
+               check_dsp_lab_domain_split))
 
 
 def main():

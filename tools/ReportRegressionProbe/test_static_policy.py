@@ -114,7 +114,7 @@ class StaticPolicy(unittest.TestCase):
         directory.mkdir(parents=True)
         (directory / 'Preview.xaml').write_text(
             '<Window x:Class="Example.Preview" xmlns:x="urn:x"><Button Click="OnClick"/></Window>')
-        (directory / 'Preview.xaml.cs').write_text('class Preview { ' + method + ' }')
+        (directory / 'Preview.xaml.cs').write_text('partial class Preview { ' + method + ' }')
 
     def test_wired_handler_is_accepted_by_both_scanners(self):
         self.write_handler_fixture('private void OnClick(object sender, EventArgs e) { }')
@@ -125,6 +125,33 @@ class StaticPolicy(unittest.TestCase):
         self.write_handler_fixture('private void SomethingElse(object sender, EventArgs e) { }')
         self.assertTrue(CHECKS.check_handlers())
         self.assertTrue(CHECKS.check_xaml_handlers_resolve())
+
+    def test_handler_in_wpf_partial_is_accepted(self):
+        self.write_handler_fixture('private void SomethingElse(object sender, EventArgs e) { }')
+        partial = self.tree / 'OcsFFT_Solution' / 'src' / 'Preview.Handlers.cs'
+        partial.write_text('partial class Preview { private void OnClick(object sender, EventArgs e) { } }')
+        self.assertEqual([], CHECKS.check_handlers())
+        self.assertEqual([], CHECKS.check_xaml_handlers_resolve())
+
+    def test_xaml_names_are_checked_across_partials(self):
+        directory = self.tree / 'OcsFFT_Solution' / 'src'
+        directory.mkdir(parents=True)
+        (directory / 'Preview.xaml').write_text(
+            '<Window x:Class="Example.Preview" xmlns:x="urn:x">'
+            '<TextBlock x:Name="StatusText"/></Window>')
+        (directory / 'Preview.xaml.cs').write_text('partial class Preview { }')
+        (directory / 'Preview.Status.cs').write_text(
+            'partial class Preview { void UpdateStatus() { StatusText.Text = "ready"; } }')
+        self.assertEqual([], CHECKS.check_xaml_codebehind_names())
+
+    def test_static_bridge_events_are_not_treated_as_xaml_names(self):
+        directory = self.tree / 'OcsFFT_Solution' / 'src'
+        directory.mkdir(parents=True)
+        (directory / 'Preview.xaml').write_text(
+            '<Window x:Class="Example.Preview" xmlns:x="urn:x"/>')
+        (directory / 'Preview.xaml.cs').write_text(
+            'partial class Preview { void Subscribe() { DspLabBridge.StimulusPublished += OnChanged; } }')
+        self.assertEqual([], CHECKS.check_xaml_codebehind_names())
 
 
 if __name__ == '__main__':

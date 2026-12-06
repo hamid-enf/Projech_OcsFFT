@@ -125,6 +125,43 @@ def check_clr_namespace():
     return problems
 
 
+def _xaml_codebehind_paths(path, xaml_text):
+    """Return the paired code-behind and partials for the x:Class in XAML.
+
+    WPF's generated partial type can have handlers in sibling files such as
+    DspLabWindow.AudioLab.cs. Looking only at ``path + '.cs'`` makes those
+    real handlers look unresolved and makes the paired-name check blind to
+    controls referenced by other partials.
+    """
+    direct = path + ".cs"
+    class_match = re.search(r'\bx:Class="([^"]+)"', xaml_text or "")
+    class_name = class_match.group(1).split(".")[-1] if class_match else None
+    prefix = os.path.splitext(os.path.basename(path))[0] + "."
+    directory = os.path.dirname(path)
+    candidates = []
+    if os.path.isfile(direct):
+        candidates.append(direct)
+    try:
+        for name in os.listdir(directory):
+            if name.startswith(prefix) and name.endswith(".cs"):
+                candidate = os.path.join(directory, name)
+                if os.path.isfile(candidate) and candidate not in candidates:
+                    candidates.append(candidate)
+    except OSError:
+        pass
+
+    if class_name is None:
+        return [candidate for candidate in candidates if candidate == direct]
+
+    partial_decl = re.compile(r"\bpartial\s+class\s+" + re.escape(class_name) + r"\b")
+    result = []
+    for candidate in candidates:
+        code = read_text(candidate).decode("utf-8-sig", errors="replace")
+        if candidate == direct or partial_decl.search(code):
+            result.append(candidate)
+    return result
+
+
 def check_handlers():
     problems = []
     for path in list(iter_files("OcsFFT_Solution", {".xaml"})):
@@ -135,15 +172,16 @@ def check_handlers():
                 handlers.add((attr, match.group(1)))
         if not handlers:
             continue
-        behind = path + ".cs"
-        if not os.path.exists(behind):
+        sources = _xaml_codebehind_paths(path, text)
+        if not sources:
             problems.append("missing code-behind: " + os.path.relpath(path, ROOT))
             continue
-        code = read_text(behind).decode("utf-8-sig")
+        code = "\n".join(read_text(source).decode("utf-8-sig", errors="replace")
+                           for source in sources)
         for attr, name in sorted(handlers):
             if not re.search(r"void\s+%s\s*\(\s*object\s+sender" % name, code):
                 problems.append("%s=\"%s\" has no matching handler in %s"
-                                % (attr, name, os.path.relpath(behind, ROOT)))
+                                % (attr, name, os.path.relpath(path, ROOT)))
     return problems
 
 
@@ -378,10 +416,11 @@ def check_xaml_handlers_resolve():
         text = read_text(path).decode("utf-8-sig")
         if "x:Class=\"" not in text:
             continue
-        cs_path = path + ".cs"
-        if not os.path.exists(cs_path):
+        sources = _xaml_codebehind_paths(path, text)
+        if not sources:
             continue
-        cs_code = read_text(cs_path).decode("utf-8-sig")
+        cs_code = "\n".join(read_text(source).decode("utf-8-sig", errors="replace")
+                               for source in sources)
         rel = os.path.relpath(path, ROOT)
         for attr in XAML_EVENT_ATTRIBUTES:
             for handler in set(re.findall(r"(?<![\w-])" + attr + r'=\"(\w+)\"', text)):
@@ -429,13 +468,14 @@ def check_xaml_codebehind_names():
     # (preceded by a dot) and known framework statics are exempt.
     problems = []
     for path in iter_files("OcsFFT_Solution", {".xaml"}):
-        cs_path = path + ".cs"
-        if not os.path.exists(cs_path):
-            continue
         xtext = read_text(path).decode("utf-8-sig")
         if 'x:Class="' not in xtext:
             continue
-        ctext = read_text(cs_path).decode("utf-8-sig")
+        sources = _xaml_codebehind_paths(path, xtext)
+        if not sources:
+            continue
+        ctext = "\n".join(read_text(source).decode("utf-8-sig", errors="replace")
+                             for source in sources)
         names = set(re.findall(r'x:Name="(\w+)"', xtext))
         declared = set(re.findall(
             r"\b(?:var|[\w.]+(?:<[^>]*>)?)\s+([A-Z]\w*)\s*[=;]", ctext))
@@ -458,7 +498,7 @@ def check_xaml_codebehind_names():
                                 % (rel, ident, m.group(2)))
         for m in re.finditer(r"(?<![\w.])([A-Z]\w*)\.(\w+)\s*\+=", ctext):
             ident = m.group(1)
-            if ident in XAML_FRAMEWORK_STATICS:
+            if ident in XAML_FRAMEWORK_STATICS or ident in READ_SIDE_STATICS:
                 continue
             if ident not in names and ident not in declared:
                 problems.append("%s: '%s.%s +=' targets no x:Name in the paired "

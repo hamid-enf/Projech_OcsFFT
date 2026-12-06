@@ -3,7 +3,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls"
-        Title="ENF Analog + Digital DSP &amp; Audio Lab — Circuits · Control · Filters · Vivado · FPGA · Mixed-Signal · Audio/Acoustics"
+        Title="ENF DSP Labs — Analog &amp; Digital Signal Processing"
         Width="1420" Height="930" MinWidth="1080" MinHeight="720"
         WindowStartupLocation="CenterOwner"
         Style="{DynamicResource WindowStyle}"
@@ -125,8 +125,11 @@
                                    Foreground="{DynamicResource Brush.Accent}" />
                     </Border>
                     <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="ANALOG + DIGITAL DSP LAB" FontSize="13.5" FontWeight="Bold"
-                                   Foreground="{DynamicResource Brush.Accent}" Margin="0,0,12,0" VerticalAlignment="Center" />
+                        <TextBlock x:Name="LabTitleText" Text="DSP DIGITAL LAB" FontSize="15" FontWeight="Bold"
+                                   Foreground="{DynamicResource Brush.Accent}" Margin="0,0,10,0" VerticalAlignment="Center" />
+                        <TextBlock x:Name="LabScopeText" Text="Discrete-time algorithms · filters · transforms · FPGA"
+                                   FontSize="11.5" Foreground="{DynamicResource Brush.TextDim}"
+                                   VerticalAlignment="Center" Margin="0,0,14,0" />
                         <TextBlock x:Name="HwStatusText" Text="Board: Offline  |  Scope Tap: Idle"
                                    FontSize="11" FontFamily="Consolas"
                                    Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" Margin="0,0,12,0" />
@@ -136,6 +139,20 @@
                     </WrapPanel>
                 </DockPanel>
                 <WrapPanel Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="OpenAnalogLabBtn" Content="Analog" Click="OnRequestAnalogLab"
+                            Padding="9,4" Margin="0,2,4,2" FontSize="11.5"
+                            ToolTip="Open the sibling Analog DSP Lab" />
+                    <Button x:Name="OpenDigitalLabBtn" Content="Digital" Click="OnRequestDigitalLab"
+                            Padding="9,4" Margin="0,2,10,2" FontSize="11.5"
+                            ToolTip="Open the sibling Digital DSP Lab" />
+                    <TextBox x:Name="DspModuleSearchBox" Width="210" Height="29" Margin="0,2,4,2"
+                             ToolTip="Search visible workspace names; press Enter to jump"
+                             KeyDown="OnDspModuleSearchKeyDown" TextChanged="OnDspModuleSearchTextChanged" />
+                    <Button Content="Go" Click="OnDspModuleSearchGo" Padding="10,4" Margin="0,2,10,2"
+                            FontSize="11.5" ToolTip="Jump to the matching workspace" />
+                    <TextBlock x:Name="DspSearchResultText" Text="Search this lab…" FontSize="10.5"
+                               Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center"
+                               Margin="0,2,12,2" />
                     <ToggleButton x:Name="ToggleParamsDockBtn" Content="◀ Parameters" IsChecked="True"
                                   Click="OnToggleParamsDock" Padding="8,4" Margin="0,2,5,2" FontSize="11.5"
                                   ToolTip="Collapse or expand the left parameter control panel across all tabs" />
@@ -147,18 +164,18 @@
                     <ComboBox x:Name="LabPresetCombo" Width="210" SelectedIndex="0" Margin="0,2,8,2"
                               SelectionChanged="OnLabPresetChanged">
                         <ComboBoxItem Content="Select Guided Lab Preset…" />
-                        <ComboBoxItem Content="1. RC Low-Pass τ &amp; Bode Lab" />
-                        <ComboBoxItem Content="2. Underdamped RLC Ringing Lab" />
-                        <ComboBoxItem Content="3. Op-Amp Sallen-Key GBWP/Slew" />
-                        <ComboBoxItem Content="4. PID Control (Continuous vs ZOH)" />
-                        <ComboBoxItem Content="5. Nyquist Aliasing (fs=10k, f=6.5k)" />
-                        <ComboBoxItem Content="6. CIC Decimator + Comp FIR" />
-                        <ComboBoxItem Content="7. DDS Phase-Truncation SFDR" />
-                        <ComboBoxItem Content="8. IIR Q12 DF-I vs DF-II Overflow" />
-                        <ComboBoxItem Content="9. Audio: Analog IMD &amp; RIAA Phono" />
-                        <ComboBoxItem Content="10. Audio: TPDF Dither &amp; Farina ESS" />
-                        <ComboBoxItem Content="11. IEEE 1241/1057: Non-Coherent ADC &amp; SineFit" />
-                        <ComboBoxItem Content="12. IEEE Spectral: MUSIC Super-Res &amp; CWT" />
+                        <ComboBoxItem Content="1. RC Low-Pass τ &amp; Bode Lab" Tag="Analog" />
+                        <ComboBoxItem Content="2. Underdamped RLC Ringing Lab" Tag="Analog" />
+                        <ComboBoxItem Content="3. Op-Amp Sallen-Key GBWP/Slew" Tag="Analog" />
+                        <ComboBoxItem Content="4. PID Control (Continuous vs ZOH)" Tag="Both" />
+                        <ComboBoxItem Content="5. Nyquist Aliasing (fs=10k, f=6.5k)" Tag="Both" />
+                        <ComboBoxItem Content="6. CIC Decimator + Comp FIR" Tag="Digital" />
+                        <ComboBoxItem Content="7. DDS Phase-Truncation SFDR" Tag="Digital" />
+                        <ComboBoxItem Content="8. IIR Q12 DF-I vs DF-II Overflow" Tag="Digital" />
+                        <ComboBoxItem Content="9. Audio: Analog IMD &amp; RIAA Phono" Tag="Analog" />
+                        <ComboBoxItem Content="10. Audio: TPDF Dither &amp; Farina ESS" Tag="Digital" />
+                        <ComboBoxItem Content="11. IEEE 1241/1057: Non-Coherent ADC &amp; SineFit" Tag="Both" />
+                        <ComboBoxItem Content="12. IEEE Spectral: MUSIC Super-Res &amp; CWT" Tag="Digital" />
                     </ComboBox>
                     <Button x:Name="PullSignalLabBtn" Content="Pull Signal Lab" Click="OnPullFromSignalLab"
                             Padding="8,4" Margin="0,2,5,2" FontSize="11.5" />
@@ -180,24 +197,24 @@
                             Padding="9,4" Margin="0,2,0,2" FontSize="11.5"
                             Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                 </WrapPanel>
-                <WrapPanel Grid.Row="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,5,0,0">
+                <WrapPanel x:Name="DspQuickStudioPanel" Grid.Row="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,5,0,0">
                     <TextBlock Text="Quick Studio:" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Accent}"
                                VerticalAlignment="Center" Margin="0,2,8,2" />
-                    <Button Content="🔌 Breadboard &amp; SPICE" Click="OnQuickOpenBreadboardDsp" Padding="8,3" Margin="0,2,5,2" FontSize="11"
+                    <Button Content="🔌 Breadboard &amp; SPICE" Tag="Analog" Click="OnQuickOpenBreadboardDsp" Padding="8,3" Margin="0,2,5,2" FontSize="11"
                             Background="{DynamicResource Brush.AccentSoft}" BorderBrush="{DynamicResource Brush.Accent}" FontWeight="SemiBold" />
-                    <Button Content="🎯 Pole-Zero Drag" Click="OnQuickOpenPoleZeroDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
-                    <Button Content="🔀 K-Map &amp; Verilog FSM" Click="OnQuickOpenKMapFsmDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
-                    <Button Content="📐 Block Diagram" Click="OnQuickOpenBlockDiagDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
-                    <Button Content="📡 DTFT &amp; Sinc" Click="OnQuickOpenDtftSincDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
-                    <Button Content="🎙 2D Audio GCC-PHAT" Click="OnQuickOpenGccPhatDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
-                    <Button Content="⚡ IEC 61000 PQ" Click="OnQuickOpenIecPqDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
-                    <Button Content="🔬 Step MNA/Phasor" Click="OnQuickOpenStepMnaDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
-                    <Button Content="🎛 ALU &amp; 7-Seg" Click="OnQuickOpenLogicAluDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
-                    <Button Content="🌊 Multirate SST" Click="OnQuickOpenMultirateDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
-                    <Button Content="📚 Course Tree" Click="OnQuickCourseTreeDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
-                    <Button Content="🌐 EN/FA" Click="OnToggleGlobalLangDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
-                    <Button Content="🎓 Batch Grader" Click="OnQuickBatchGradeDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
-                    <Button Content="📋 All 48 Modules" Click="OnQuickOpenCatalogDsp" Padding="7,3" Margin="0,2,0,2" FontSize="11" />
+                    <Button Content="🎯 Pole-Zero Drag" Tag="Digital" Click="OnQuickOpenPoleZeroDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🔀 K-Map &amp; Verilog FSM" Tag="Digital" Click="OnQuickOpenKMapFsmDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="📐 Block Diagram" Tag="Digital" Click="OnQuickOpenBlockDiagDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="📡 DTFT &amp; Sinc" Tag="Digital" Click="OnQuickOpenDtftSincDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🎙 2D Audio GCC-PHAT" Tag="Digital" Click="OnQuickOpenGccPhatDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="⚡ IEC 61000 PQ" Tag="Both" Click="OnQuickOpenIecPqDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🔬 Step MNA/Phasor" Tag="Analog" Click="OnQuickOpenStepMnaDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🎛 ALU &amp; 7-Seg" Tag="Digital" Click="OnQuickOpenLogicAluDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🌊 Multirate SST" Tag="Digital" Click="OnQuickOpenMultirateDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="📚 Course Tree" Tag="Both" Click="OnQuickCourseTreeDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🌐 EN/FA" Tag="Both" Click="OnToggleGlobalLangDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🎓 Batch Grader" Tag="Both" Click="OnQuickBatchGradeDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="📋 All 48 Modules" Tag="Both" Click="OnQuickOpenCatalogDsp" Padding="7,3" Margin="0,2,0,2" FontSize="11" />
                 </WrapPanel>
             </Grid>
         </Border>
@@ -230,14 +247,14 @@
                 <ColumnDefinition x:Name="SchematicDockCol" Width="305" />
             </Grid.ColumnDefinitions>
 
-            <!-- ======================== MAIN 10-TAB WORKBENCH ======================== -->
+            <!-- ======================== DOMAIN-FILTERED DSP WORKBENCH ======================== -->
             <TabControl x:Name="MainTabs" Grid.Column="0" Style="{StaticResource ModernDspTabControlStyle}"
                         SelectionChanged="OnMainTabSelectionChanged">
 
             <!-- ============================================================ -->
             <!-- TAB 1: PASSIVE ANALOG CIRCUITS (RC / RL / RLC — SIM + HIL)   -->
             <!-- ============================================================ -->
-            <TabItem x:Name="CircuitTabItem" Header="1. Passive Analog &amp; HIL">
+            <TabItem x:Name="CircuitTabItem" Header="1. Passive Analog &amp; HIL" Tag="Analog">
                 <Grid Margin="6">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="385" />
@@ -334,7 +351,7 @@
                                         <Button Content="Simulate Circuit" Click="OnRunCircuitSim" Padding="10,5"
                                                 Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" Margin="0,0,6,4" />
                                         <Button Content="Auto Freq (5τ)" Click="OnCircuitAutoFreq" Padding="8,5" Margin="0,0,6,4" />
-                                        <Button Content="🔌 Interactive Breadboard" Click="OnQuickOpenBreadboardDsp" Padding="8,5" Margin="0,0,6,4"
+                                        <Button Content="🔌 Interactive Breadboard" Tag="Analog" Click="OnQuickOpenBreadboardDsp" Padding="8,5" Margin="0,0,6,4"
                                                 Background="{DynamicResource Brush.AccentSoft}" BorderBrush="{DynamicResource Brush.Accent}" FontWeight="SemiBold" />
                                         <Button Content="Δ-Y · ABCD · ESL/ESR (Y1)" Click="OnRunTab1Y1Std" Padding="8,5" Margin="0,0,6,4" />
                                         <Button Content="Mutual-L · Sens · .cir (Z1)" Click="OnRunTab1Z1Research" Padding="8,5" Margin="0,0,0,4" />
@@ -500,7 +517,7 @@
             <!-- ============================================================ -->
             <!-- TAB 2: ACTIVE ANALOG (OP-AMP), DIODE I-V & PWM-DAC LAB       -->
             <!-- ============================================================ -->
-            <TabItem x:Name="ActiveTabItem" Header="2. Active Analog · I-V · PWM">
+            <TabItem x:Name="ActiveTabItem" Header="2. Active Analog · I-V · PWM" Tag="Analog">
                 <Grid Margin="6">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="385" />
@@ -825,7 +842,7 @@
             <!-- ============================================================ -->
             <!-- TAB 3: CONTROL SYSTEMS LAB (BODE · NYQUIST · ROOT LOCUS · ZOH)-->
             <!-- ============================================================ -->
-            <TabItem x:Name="ControlTabItem" Header="3. Control Systems (s / z)">
+            <TabItem x:Name="ControlTabItem" Header="3. Control Systems (s / z)" Tag="Both">
                 <Grid Margin="6">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="385" />
@@ -978,7 +995,7 @@
                                          VerticalScrollBarVisibility="Auto" BorderThickness="0" />
                             </GroupBox>
 
-                            <GroupBox Header="HARDWARE-IN-THE-LOOP STM32 PID (SCOPE + DAC)">
+                            <GroupBox x:Name="CtrlHilGroup" Header="HARDWARE-IN-THE-LOOP STM32 PID (SCOPE + DAC)">
                                 <StackPanel>
                                     <Grid>
                                         <Grid.ColumnDefinitions>
@@ -1026,6 +1043,17 @@
                                     </WrapPanel>
                                     <TextBlock x:Name="CtrlHilStatusText" Text="HIL PID: Idle (connect DAC→Plant→Scope CH)"
                                                FontSize="10.5" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </GroupBox>
+
+                            <GroupBox x:Name="CtrlHilDigitalBridgeGroup"
+                                      Header="SHARED PHYSICAL CONTROL-HIL BRIDGE" Visibility="Collapsed">
+                                <StackPanel>
+                                    <TextBlock Text="Continuous/discrete control algorithms are shared here. The live STM32 scope/DAC loop is hosted by DSP Analog Lab so both destinations use one physical-I/O workflow and state."
+                                               TextWrapping="Wrap" Margin="0,0,0,7" />
+                                    <Button Content="Open DSP Analog Lab · Control HIL"
+                                            Click="OnRequestAnalogLab" Padding="9,5"
+                                            HorizontalAlignment="Left" />
                                 </StackPanel>
                             </GroupBox>
                         </StackPanel>
@@ -1141,7 +1169,7 @@
             <!-- ============================================================ -->
             <!-- TAB 4: FILTER DESIGN, SPEC MASK, IIR DF-I/II & VIVADO EXPORT -->
             <!-- ============================================================ -->
-            <TabItem x:Name="FilterTabItem" Header="4. Filter Design &amp; Vivado TB">
+            <TabItem x:Name="FilterTabItem" Header="4. Filter Design &amp; Vivado TB" Tag="Digital">
                 <Grid Margin="6">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="405" />
@@ -1414,7 +1442,7 @@
             <!-- ============================================================ -->
             <!-- TAB 5: VIVADO VERIFICATION + ERROR HISTOGRAM                 -->
             <!-- ============================================================ -->
-            <TabItem x:Name="VfyTabItem" Header="5. Vivado Verify &amp; Error Hist">
+            <TabItem x:Name="VfyTabItem" Header="5. Vivado Verify &amp; Error Hist" Tag="Digital">
                 <Grid Margin="6">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="405" />
@@ -1605,7 +1633,7 @@
             <!-- ============================================================ -->
             <!-- TAB 6: FPGA IP CORES (XFFT · CIC+COMP · HALFBAND · DDS · CORDIC) -->
             <!-- ============================================================ -->
-            <TabItem x:Name="FpgaTabItem" Header="6. FPGA IPs (CIC · DDS · CORDIC · XFFT)">
+            <TabItem x:Name="FpgaTabItem" Header="6. FPGA IPs (CIC · DDS · CORDIC · XFFT)" Tag="Digital">
                 <TabControl x:Name="FpgaSubTabs" Margin="4" Background="{DynamicResource Brush.Background}" SelectionChanged="OnFpgaSubTabChanged">
 
                     <!-- Sub-Tab 6A: XFFT (all existing controls intact) -->
@@ -2213,7 +2241,7 @@
             <!-- ============================================================ -->
             <!-- TAB 7: MIXED-SIGNAL LAB (SAMPLING · ALIASING · ADC · ZOH)    -->
             <!-- ============================================================ -->
-            <TabItem x:Name="MixedTabItem" Header="7. Mixed-Signal (Aliasing &amp; ZOH)">
+            <TabItem x:Name="MixedTabItem" Header="7. Mixed-Signal (Aliasing &amp; ZOH)" Tag="Both">
                 <Grid Margin="6">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="385" />
@@ -2347,7 +2375,7 @@
             <!-- ============================================================ -->
             <!-- TAB 8: DSP PIPELINE SANDBOX + STFT WATERFALL HEATMAP         -->
             <!-- ============================================================ -->
-            <TabItem x:Name="SbxTabItem" Header="8. DSP Sandbox &amp; STFT Waterfall">
+            <TabItem x:Name="SbxTabItem" Header="8. DSP Sandbox &amp; STFT Waterfall" Tag="Digital">
                 <Grid Margin="6">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="405" />
@@ -2531,7 +2559,7 @@
             <!-- ================================================================== -->
             <!-- TAB 9: UNIFIED ANALOG + DIGITAL AUDIO & ACOUSTICS LAB              -->
             <!-- ================================================================== -->
-            <TabItem x:Name="AudioTabItem" Header="9. Audio &amp; Acoustic Lab">
+            <TabItem x:Name="AudioTabItem" Header="9. Audio &amp; Acoustic Lab" Tag="Both">
                 <TabControl x:Name="AudioSubTabs" Margin="4" Background="{DynamicResource Brush.Background}"
                             BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" SelectionChanged="OnAudioSubTabChanged">
                     <TabControl.Resources>
@@ -2569,7 +2597,7 @@
                     </TabControl.Resources>
 
                     <!-- ============ 9A: OCTAVE, LUFS, WAV, SCOPE, MIC & DAC I/O ============ -->
-                    <TabItem Header="9A. Octave · LUFS · Scope/Mic/WAV · DAC Out">
+                    <TabItem Header="9A. Octave · LUFS · Scope/Mic/WAV · DAC Out" Tag="Both">
                         <Grid Margin="6">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="385" MinWidth="0" />
@@ -2577,6 +2605,10 @@
                             </Grid.ColumnDefinitions>
                             <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
                                 <StackPanel>
+                                    <TextBlock x:Name="AudioIoBridgeHintText"
+                                               Text="Microphone capture is hosted by Analog Lab; speaker playback and board-DAC output use the shared I/O path across both labs."
+                                               Visibility="Collapsed" TextWrapping="Wrap" Margin="0,0,0,7"
+                                               Foreground="{DynamicResource Brush.Warning}" FontSize="11" />
                                     <GroupBox Header="Audio Inputs (Synth · File · Scope CH · Live Mic)">
                                         <StackPanel>
                                             <TextBlock Text="Signal Source:" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
@@ -2684,7 +2716,7 @@
                                                 <Button x:Name="AudPlayBtn" Content="Play Speaker" Click="OnPlayAudioBuffer" Padding="8,5" Margin="0,0,5,4" />
                                                 <Button x:Name="AudStopPlayBtn" Content="Stop Speaker" Click="OnStopAudioPlayback" Padding="7,5" Margin="0,0,5,4" />
                                                 <Button x:Name="AudSendDacBtn" Content="Send to Board DAC" Click="OnSendAudioToDac" Padding="8,5" Margin="0,0,5,4" />
-                                                <Button Content="Stop DAC" Click="OnStopAudioDac" Padding="7,5" Margin="0,0,0,4" />
+                                                <Button x:Name="AudStopDacBtn" Content="Stop DAC" Click="OnStopAudioDac" Padding="7,5" Margin="0,0,0,4" />
                                             </WrapPanel>
                                             <TextBlock x:Name="AudSrcStatusText" Text="Source: Synthetic 1 kHz + Harmonics"
                                                        FontSize="10.5" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" TextWrapping="Wrap" Margin="0,2,0,0" />
@@ -2748,7 +2780,7 @@
                     </TabItem>
 
                     <!-- ============ 9B: ANALOG AUDIO (THD, IMD, RIAA, LR4/EQ) ============ -->
-                    <TabItem Header="9B. Analog (THD · IMD · RIAA · LR4/EQ)">
+                    <TabItem Header="9B. Analog (THD · IMD · RIAA · LR4/EQ)" Tag="Analog">
                         <Grid Margin="6">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="360" MinWidth="315" />
@@ -2893,7 +2925,7 @@
                     </TabItem>
 
                     <!-- ============ 9C: ROOM ACOUSTICS, STI & FARINA ESS ============ -->
-                    <TabItem Header="9C. Room (RT60/STI) · Farina ESS">
+                    <TabItem Header="9C. Room (RT60/STI) · Farina ESS" Tag="Analog">
                         <Grid Margin="6">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="360" MinWidth="315" />
@@ -3012,7 +3044,7 @@
                     </TabItem>
 
                     <!-- ============ 9D: SPEAKER DRIVER (T/S) & RUB/BUZZ QC ============ -->
-                    <TabItem Header="9D. Speaker (Thiele-Small · Rub/Buzz)">
+                    <TabItem Header="9D. Speaker (Thiele-Small · Rub/Buzz)" Tag="Analog">
                         <Grid Margin="6">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="360" MinWidth="315" />
@@ -3131,7 +3163,7 @@
                     </TabItem>
 
                     <!-- ============ 9E: DIGITAL AUDIO (DITHER, COMPRESSOR, STEREO) ============ -->
-                    <TabItem Header="9E. Digital (Dither · Compressor · Stereo)">
+                    <TabItem Header="9E. Digital (Dither · Compressor · Stereo)" Tag="Digital">
                         <Grid Margin="6">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="360" MinWidth="315" />
@@ -3252,7 +3284,7 @@
                     </TabItem>
 
                     <!-- ============ 9F: DIGITAL SIGNAL MIXER & DSP FX BUS ============ -->
-                    <TabItem Header="9F. Digital Signal Mixer &amp; FX Bus">
+                    <TabItem Header="9F. Digital Signal Mixer &amp; FX Bus" Tag="Digital">
                         <Grid Margin="6">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="410" MinWidth="0" />
@@ -3464,7 +3496,7 @@
                                                 <Button Content="Apply -> Main Audio" Click="OnApplyMixerToMainBuffer" Padding="8,5" Margin="0,0,5,4" />
                                                 <Button Content="Play Mix" Click="OnPlayMixedAudio" Padding="8,5" Margin="0,0,5,4" />
                                                 <Button Content="Save Mix WAV" Click="OnSaveMixedWav" Padding="8,5" Margin="0,0,5,4" />
-                                                <Button Content="Mix -> Board DAC" Click="OnSendMixToDac" Padding="8,5" Margin="0,0,0,4" />
+                                                <Button x:Name="MixToDacBtn" Content="Mix -> Board DAC" Click="OnSendMixToDac" Padding="8,5" Margin="0,0,0,4" />
                                             </WrapPanel>
                                         </StackPanel>
                                     </GroupBox>
@@ -3516,7 +3548,7 @@
                     </TabItem>
 
                     <!-- ============ 9G: ACTIVE NOISE CANCELLATION (ANC) & CUSTOM FILTER LAB ============ -->
-                    <TabItem Header="9G. Active Noise Cancellation (ANC) &amp; Filter Lab">
+                    <TabItem Header="9G. Active Noise Cancellation (ANC) &amp; Filter Lab" Tag="Digital">
                         <Grid Margin="6">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="385" MinWidth="0" />
@@ -3597,8 +3629,8 @@
                                             <WrapPanel>
                                                 <Button Content="Run ANC + Filter" Click="OnRunAncLab" Padding="10,5"
                                                         Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" Margin="0,0,4,4" />
-                                                <Button Content="Play Noisy" Click="OnAudAncPlayNoisy" Padding="8,5" Margin="0,0,4,4" />
-                                                <Button Content="Play Cleaned" Click="OnAudAncPlayCleaned" Padding="8,5"
+                                                <Button x:Name="AudAncPlayNoisyBtn" Content="Play Noisy" Click="OnAudAncPlayNoisy" Padding="8,5" Margin="0,0,4,4" />
+                                                <Button x:Name="AudAncPlayCleanedBtn" Content="Play Cleaned" Click="OnAudAncPlayCleaned" Padding="8,5"
                                                         Background="#1B5E20" Foreground="White" FontWeight="SemiBold" Margin="0,0,4,4" />
                                                 <Button Content="Apply -&gt; 9A" Click="OnAudAncApplyToMain" Padding="8,5" Margin="0,0,4,4" />
                                                 <Button Content="Save Cleaned WAV" Click="OnAudAncSaveWav" Padding="8,5" Margin="0,0,0,4" />
@@ -3664,10 +3696,10 @@
             <!-- ============================================================ -->
             <!-- TAB 10: IEEE STANDARDS & STATISTICAL SPECTRAL LAB            -->
             <!-- ============================================================ -->
-            <TabItem x:Name="IeeeTabItem" Header="10. IEEE Standards &amp; Spectral Lab">
+            <TabItem x:Name="IeeeTabItem" Header="10. IEEE Standards &amp; Spectral Lab" Tag="Both">
                 <TabControl x:Name="IeeeSubTabs" Margin="4" TabStripPlacement="Top" SelectionChanged="OnIeeeSubTabChanged">
                     <!-- 10A: IEEE 1241 / 1658 / 1057 -->
-                    <TabItem Header="10A. IEEE 1241 · 1057 · 1658 (ADC/DAC)">
+                    <TabItem Header="10A. IEEE 1241 · 1057 · 1658 (ADC/DAC)" Tag="Both">
                         <Grid Margin="4">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="345" />
@@ -3771,7 +3803,7 @@
                     </TabItem>
 
                     <!-- 10B: IEEE 754 Arithmetic vs Fixed-Point -->
-                    <TabItem Header="10B. IEEE 754 (FP16/BF16/FP32) vs Q1.15">
+                    <TabItem Header="10B. IEEE 754 (FP16/BF16/FP32) vs Q1.15" Tag="Digital">
                         <Grid Margin="4">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="345" />
@@ -3850,7 +3882,7 @@
                     </TabItem>
 
                     <!-- 10C: IEEE Statistical Spectral Estimation -->
-                    <TabItem Header="10C. Welch · Multitaper · Burg AR · MUSIC">
+                    <TabItem Header="10C. Welch · Multitaper · Burg AR · MUSIC" Tag="Digital">
                         <Grid Margin="4">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="345" />
@@ -3941,7 +3973,7 @@
                     </TabItem>
 
                     <!-- 10D: CWT · DWT · Hilbert · Cepstrum · Coherence -->
-                    <TabItem Header="10D. CWT · DWT · Hilbert · Cepstrum · Coherence">
+                    <TabItem Header="10D. CWT · DWT · Hilbert · Cepstrum · Coherence" Tag="Digital">
                         <Grid Margin="4">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="345" />
@@ -4030,7 +4062,7 @@
                     </TabItem>
 
                     <!-- 10E: IEEE 181 Pulse · Eye Diagram · Jitter · RLS/Kalman -->
-                    <TabItem Header="10E. IEEE 181 Pulse · Eye · Jitter · RLS/Kalman">
+                    <TabItem Header="10E. IEEE 181 Pulse · Eye · Jitter · RLS/Kalman" Tag="Digital">
                         <Grid Margin="4">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="345" />
@@ -4126,10 +4158,10 @@
             </TabItem>
 
             <!-- TAB 11: SIGNALS & SYSTEMS, MODERN CONTROL, PHD DSP, MONTE CARLO & GUIDED LAB GRADER -->
-            <TabItem x:Name="CurriculumAdvTabItem" Header="11. Signals · Modern Control · Guided Lab">
+            <TabItem x:Name="CurriculumAdvTabItem" Header="11. Signals · Modern Control · Guided Lab" Tag="Both">
                 <TabControl x:Name="DspAdvSubTabs" SelectionChanged="OnDspAdvSubTabChanged" Margin="2">
                     <!-- 11A: SIGNALS & SYSTEMS (CONVOLUTION, FOURIER GIBBS, S/Z POLE-ZERO, LTI) -->
-                    <TabItem Header="11A. Signals &amp; Systems (Conv · Fourier · s/z · LTI)">
+                    <TabItem Header="11A. Signals &amp; Systems (Conv · Fourier · s/z · LTI)" Tag="Both">
                         <Grid Margin="6">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="340" />
@@ -4266,7 +4298,7 @@
                     </TabItem>
 
                     <!-- 11B: MODERN CONTROL (LQR/OBSERVER, SMC vs MPC), FAULT INJECTION, MONTE CARLO, SIGMA-DELTA, FPGA TCL -->
-                    <TabItem Header="11B. LQR/MPC · Faults · Monte Carlo · ΣΔ/SAR · FPGA">
+                    <TabItem Header="11B. LQR/MPC · Faults · Monte Carlo · ΣΔ/SAR · FPGA" Tag="Both">
                         <Grid Margin="6">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="350" />
@@ -4390,7 +4422,7 @@
                     </TabItem>
 
                     <!-- 11C: PHD DSP & SPATIAL AUDIO (OMP COMPRESSED SENSING, BISPECTRUM, IMAGE-SOURCE RIR, MVDR MIC, AEC) -->
-                    <TabItem Header="11C. PhD DSP &amp; Spatial Audio (OMP · Bispectrum · RIR · MVDR · AEC)">
+                    <TabItem Header="11C. PhD DSP &amp; Spatial Audio (OMP · Bispectrum · RIR · MVDR · AEC)" Tag="Digital">
                         <Grid Margin="6">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="340" />
@@ -4476,7 +4508,7 @@
                     </TabItem>
 
                     <!-- 11D: UNIFIED GUIDED LAB CURRICULUM, AUTO-GRADER & MARKDOWN REPORT GENERATOR -->
-                    <TabItem Header="11D. Unified Guided Lab &amp; IEEE Auto-Grader">
+                    <TabItem Header="11D. Unified Guided Lab &amp; IEEE Auto-Grader" Tag="Both">
                         <Grid Margin="6">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="430" />
@@ -4568,7 +4600,7 @@
                     </TabItem>
 
                     <!-- 11E: PACKAGE N — K-12 BREADBOARD, 74XX LOGIC, 3-DOMAIN SIGNALS, ELECTRONICS 1-3, WVD/EMD, ECG & VERILOG RTL -->
-                    <TabItem Header="11E. K-12 · Electronics · Verilog RTL · WVD">
+                    <TabItem Header="11E. K-12 · Electronics · Verilog RTL · WVD" Tag="Both">
                         <Grid Margin="6">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="360" />
@@ -4686,7 +4718,7 @@
                                                 <Button Content="Undo BB" Click="OnUndoBreadboardDsp" Padding="7,5" Margin="0,0,4,4" />
                                                 <Button Content="Reset BB" Click="OnResetBreadboardDsp" Padding="7,5" Margin="0,0,4,4" />
                                                 <Button Content="Notebook Diff" Click="OnCompareLabRunsDsp" Padding="7,5" Margin="0,0,4,4" />
-                                                <Button Content="Course &amp; Vault" Click="OnQuickCourseTreeDsp" Padding="7,5" Margin="0,0,4,4" />
+                                                <Button Content="Course &amp; Vault" Tag="Both" Click="OnQuickCourseTreeDsp" Padding="7,5" Margin="0,0,4,4" />
                                                 <Button Content="Save Full v2" Click="OnSaveFullWorkspaceDsp" Padding="7,5" Margin="0,0,4,4" />
                                                 <Button Content="Load Full v2" Click="OnLoadFullWorkspaceDsp" Padding="7,5" Margin="0,0,4,4" />
                                                 <Button Content="Batch Grade" Click="OnOfflineBatchGradeDsp" Padding="7,5" Margin="0,0,4,4" />

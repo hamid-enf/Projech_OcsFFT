@@ -29,7 +29,9 @@ namespace Enf.OcsFFT.App.Dialogs
 
         private void SeedCatalog()
         {
-            _allItems.Add(new PaletteItem { Tag = "DSP · K-12..PhD", Title = "DSP Lab (Circuits, SPICE, NE555, GUM, CISPR32, Control, IEEE 1241)", ActionKey = "dsp" });
+            _allItems.Add(new PaletteItem { Tag = "DSP · Analog", Title = "DSP Analog Lab — circuits, active devices, control, HIL & mixed-signal", ActionKey = "dsp-analog" });
+            _allItems.Add(new PaletteItem { Tag = "DSP · Digital", Title = "DSP Digital Lab — filters, FFT/STFT, audio DSP, spectral analysis & FPGA", ActionKey = "dsp-digital" });
+            _allItems.Add(new PaletteItem { Tag = "DSP · Legacy", Title = "DSP Lab shortcut — routes legacy module links by topic", ActionKey = "dsp" });
             _allItems.Add(new PaletteItem { Tag = "DSP · K-12", Title = "11E. K-12 Resistor Breadboard, 74xx Logic, Electronics, WVD/EMD & Verilog RTL", ActionKey = "dsp:11E" });
             _allItems.Add(new PaletteItem { Tag = "DSP · B.Sc.", Title = "11A. Signals & Systems (Convolution, Fourier Gibbs, s/z Pole-Zero, LTI)", ActionKey = "dsp:11A" });
             _allItems.Add(new PaletteItem { Tag = "DSP · Control", Title = "11B. Modern Control (CARE LQR, SMC/MPC, SPICE, Monte Carlo, Vivado Tcl)", ActionKey = "dsp:11B" });

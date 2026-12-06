@@ -49,45 +49,42 @@ namespace Enf.OcsFFT.App.Views
 
         private void HookLiveHardwareTapToGateway()
         {
-            OnlineLabGatewayEngine.LiveHardwareTapProvider = delegate
-            {
-                ScopeTapRunHeader hdr = ScopeTapHub.Current;
-                if (hdr == null || !hdr.Running || hdr.Channels == 0
-                    || hdr.SampleRateHz <= 0.0 || ScopeTapHub.Channels.Length == 0)
-                    return null;
-                double[] copy;
-                if (!TrySnapshotDspScopeChannel(hdr, 0, 1024, out copy)) return null;
-                OnlineLabGatewayEngine.LiveHardwareTapSource = string.Format(CultureInfo.InvariantCulture,
-                    "ScopeTapHub CH1 ({0:F0} Hz)", hdr.SampleRateHz);
-                return copy;
-            };
+            // Both domain windows share one read-only ScopeTapHub subscription
+            // and one provider; closing either sibling cannot tear down the
+            // other's live gateway input.
+            AcquireGatewayHardwareTap();
         }
 
         public void SelectLabTabByQuery(string query)
         {
             if (string.IsNullOrWhiteSpace(query) || MainTabs == null) return;
-            for (int i = 0; i < MainTabs.Items.Count; i++)
+
+            int rootIndex = FindVisibleTabIndex(MainTabs, query);
+            if (rootIndex >= 0)
             {
-                var ti = MainTabs.Items[i] as TabItem;
-                if (ti != null && Convert.ToString(ti.Header, CultureInfo.InvariantCulture).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    MainTabs.SelectedIndex = i;
-                    return;
-                }
+                MainTabs.SelectedIndex = rootIndex;
+                UpdateWorkspaceSearchHint();
+                return;
             }
-            if (DspAdvSubTabs != null)
+
+            TabControl[] nested = { FpgaSubTabs, AudioSubTabs, IeeeSubTabs, DspAdvSubTabs };
+            int[] parentIndex = { 5, 8, 9, 10 };
+            for (int n = 0; n < nested.Length; n++)
             {
-                for (int j = 0; j < DspAdvSubTabs.Items.Count; j++)
-                {
-                    var sti = DspAdvSubTabs.Items[j] as TabItem;
-                    if (sti != null && Convert.ToString(sti.Header, CultureInfo.InvariantCulture).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        MainTabs.SelectedIndex = MainTabs.Items.Count - 1;
-                        DspAdvSubTabs.SelectedIndex = j;
-                        return;
-                    }
-                }
+                var parent = MainTabs.Items[parentIndex[n]] as TabItem;
+                if (parent == null || parent.Visibility != Visibility.Visible) continue;
+                int subIndex = FindVisibleTabIndex(nested[n], query);
+                if (subIndex < 0) continue;
+                MainTabs.SelectedIndex = parentIndex[n];
+                nested[n].SelectedIndex = subIndex;
+                UpdateWorkspaceSearchHint();
+                return;
             }
+
+            Button quickAction = FindVisibleQuickAction(query);
+            if (quickAction != null)
+                quickAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, quickAction));
+            UpdateWorkspaceSearchHint();
         }
 
         private void InitializeDspAdvLabCharts()

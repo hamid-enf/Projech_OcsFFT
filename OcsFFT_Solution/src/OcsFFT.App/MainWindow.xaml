@@ -100,7 +100,8 @@
                 <MenuItem Header="STFT _Spectrogram — time·frequency…" Click="OnSpectrogram" />
                 <MenuItem Header="E_ye &amp; Jitter — NRZ eye · TIE…" Click="OnEyeJitter" />
                 <MenuItem Header="FRA / _Bode — gain · phase…" Click="OnFraBode" />
-                <MenuItem Header="_DSP Lab — RC/RL/RLC HIL · filter design · Vivado verify…" Click="OnDspLab" />
+                <MenuItem Header="DSP _Analog Lab — circuits · control · HIL · mixed-signal…" Click="OnDspAnalogLab" />
+                <MenuItem Header="DSP _Digital Lab — filters · FFT/STFT · audio DSP · FPGA…" Click="OnDspDigitalLab" />
                 <MenuItem Header="_RF Lab — Smith · Matching · S-Params · Link · Array · MUSIC/Radar/DPD…" Click="OnRfLab" />
                 <MenuItem Header="RF _VNA Bench — board S11/S21 · calibration · Touchstone…" Click="OnRfVna" />
                 <MenuItem Header="Parts _Vault — electronics inventory · resistor bands · BOM…" Click="OnPartsVault" />

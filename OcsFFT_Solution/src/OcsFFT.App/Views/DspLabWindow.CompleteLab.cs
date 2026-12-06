@@ -1,8 +1,8 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / DspLabWindow.CompleteLab.cs
 // ---------------------------------------------------------------------
-// Partial extension of DspLabWindow turning DSP Lab into a full
-// Analog + Digital + Control + Mixed-Signal + FPGA IP Laboratory:
+// Shared Analog/Control/Mixed-Signal implementation plus retained Digital/FPGA
+// workspaces, filtered into the two domain-specific DSP Lab windows:
 //   - Tab 1 upgrades: Live SVG-style Canvas Schematic, R/L/C sliders,
 //     Swept-Sine Hardware Lock-In Bode, Nyquist/Nichols, Cursors, Ghost
 //   - Tab 2: Active Analog (Op-Amp GBWP/Slew/Clip), Diode/Zener I-V,
@@ -78,7 +78,7 @@ namespace Enf.OcsFFT.App.Views
         private PidController _ctrlHilPid;
         private bool _ctrlHilRunning;
         private volatile bool _ctrlHilDacBusy;
-        private int _ctrlHilActiveDacCh;
+        private int _ctrlHilActiveDacCh = -1;
         private int _ctrlHilLastSentCode = -1;
         private long _ctrlHilDacGen;
         private readonly object _ctrlHilGate = new object();
@@ -100,15 +100,12 @@ namespace Enf.OcsFFT.App.Views
             Interlocked.Increment(ref _pwmCmdGen);
             int pwmCh = _activePwmOutput;
             _activePwmOutput = -1;
-            int sweepCh = _sweptSineActiveDacCh;
-            _sweptSineActiveDacCh = -1;
             EnfDevice board = BoardSession.Device;
-            if (board != null && (pwmCh >= 0 || sweepCh >= 0))
+            if (board != null && pwmCh >= 0)
             {
                 ThreadPool.QueueUserWorkItem(delegate
                 {
-                    if (pwmCh >= 0) { lock (_pwmGate) { try { board.SetPwmStop(pwmCh); } catch { } } }
-                    if (sweepCh >= 0) { try { board.SetDacStop(sweepCh); } catch { } }
+                    lock (_pwmGate) { try { board.SetPwmStop(pwmCh); } catch { } }
                 });
             }
         }
@@ -909,7 +906,39 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunHardwareSweptSine(object sender, RoutedEventArgs e)
         {
-            if (_sweptSineBusy || _lastCircuitSpec == null) return;
+            if (_sweptSineBusy)
+            {
+                _sweptSineCancelRequested = true;
+                HilSweptSineBtn.IsEnabled = false;
+                HilSweptSineBtn.Content = "Stopping…";
+                HilStatusText.Text = "Swept-Sine cancellation requested; the current point will finish before the DAC STOP.";
+                return;
+            }
+            if (_sweptSineActiveDacCh >= 0)
+            {
+                EnfDevice recoveryBoard = BoardSession.Device;
+                if (recoveryBoard == null)
+                {
+                    HilStatusText.Text = "Swept-Sine DAC state is unknown; reconnect the board before retrying STOP.";
+                    return;
+                }
+                int recoveryCh = _sweptSineActiveDacCh;
+                HilSweptSineBtn.IsEnabled = false;
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    string stopResult;
+                    bool stopped = StopSharedDspDacOutput(recoveryBoard, recoveryCh, _sweepDacLease, out stopResult);
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (stopped) _sweptSineActiveDacCh = -1;
+                        HilSweptSineBtn.Content = stopped ? "Swept-Sine Bode (HW)" : "Retry DAC STOP";
+                        HilSweptSineBtn.IsEnabled = true;
+                        HilStatusText.Text = stopResult;
+                    }));
+                });
+                return;
+            }
+            if (!EnsureAnalogHardwareAccess("Hardware swept-sine HIL") || _lastCircuitSpec == null) return;
             EnfDevice board = BoardSession.Device;
             if (board == null)
             {
@@ -921,6 +950,11 @@ namespace Enf.OcsFFT.App.Views
             double.TryParse(HilVrefBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out vref);
             if (vref < 0.5) vref = 3.3;
             int dacCh = HilDacPinCombo != null ? HilDacPinCombo.SelectedIndex : 0;
+            if (dacCh < 0 || dacCh > 1)
+            {
+                HilStatusText.Text = "Swept-Sine refused: select DAC1 or DAC2.";
+                return;
+            }
             int vinCh = HilVinChCombo != null ? HilVinChCombo.SelectedIndex : 0;
             int voutCh = HilScopeChCombo != null ? HilScopeChCombo.SelectedIndex : 1;
             ScopeTapRunHeader initialHdr = ScopeTapHub.Current;
@@ -933,19 +967,27 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            string leaseRefusal;
+            if (!TryAcquireSharedDspDacLease(dacCh, _sweepDacLease, "Hardware swept-sine HIL", out leaseRefusal))
+            {
+                HilStatusText.Text = leaseRefusal;
+                return;
+            }
             bool usePlanarSweep = ScopeTapHub.IsPlanarFftActiveFor(initialHdr);
             if (!usePlanarSweep) EnsureScopeTapSubscribed();
 
             _sweptSineBusy = true;
             _sweptSineCancelRequested = false;
             _sweptSineActiveDacCh = dacCh;
-            HilSweptSineBtn.IsEnabled = false;
-            HilStatusText.Text = "Running 12-point hardware Swept-Sine Lock-In Bode…";
+            HilSweptSineBtn.Content = "Cancel Swept-Sine";
+            HilSweptSineBtn.IsEnabled = true;
+            HilStatusText.Text = "Running 12-point hardware Swept-Sine Lock-In Bode… click again to cancel.";
 
             ThreadPool.QueueUserWorkItem(delegate
             {
                 var pts = new List<SweptSinePoint>();
                 int rejected = 0;
+                bool commandAttempted = false;
                 string statusMsg = "Swept-Sine stopped before measurement.";
                 try
                 {
@@ -997,8 +1039,9 @@ namespace Enf.OcsFFT.App.Views
                         long endBeforeIn = stepPlanar ? endBeforePlanar : ScopeTapHub.Channels[vinCh].Written;
                         long endBeforeOut = stepPlanar ? endBeforePlanar : ScopeTapHub.Channels[voutCh].Written;
 
-                        EnfDacEcho echo = board.SetDacWaveform(dacCh, plan.Codes,
-                            plan.ClockPlan.Psc, plan.ClockPlan.Arr, plan.TargetLoopHz);
+                        commandAttempted = true;
+                        EnfDacEcho echo = SendSharedDspDacWaveform(board, dacCh, _sweepDacLease,
+                            plan.Codes, plan.ClockPlan.Psc, plan.ClockPlan.Arr, plan.TargetLoopHz);
                         if (!echo.Running || echo.Received != plan.Codes.Length
                             || echo.Points != plan.Codes.Length || echo.Psc != plan.ClockPlan.Psc
                             || echo.Arr != plan.ClockPlan.Arr)
@@ -1079,14 +1122,35 @@ namespace Enf.OcsFFT.App.Views
                 }
                 finally
                 {
-                    try { board.SetDacStop(dacCh); } catch { }
-                    _sweptSineActiveDacCh = -1;
+                    bool stopped = false;
+                    string stopResult = null;
+                    if (commandAttempted)
+                    {
+                        try
+                        {
+                            stopped = StopSharedDspDacOutput(board, dacCh, _sweepDacLease, out stopResult);
+                        }
+                        catch (Exception ex)
+                        {
+                            stopResult = "DAC" + (dacCh + 1) + " STOP failed; output state UNKNOWN: " + ex.Message;
+                        }
+                    }
+                    else
+                    {
+                        ReleaseSharedDspDacLeaseIfIdle(dacCh, _sweepDacLease);
+                        stopped = true;
+                        stopResult = "No DAC waveform was uploaded; STOP was not needed.";
+                    }
+                    _sweptSineActiveDacCh = stopped ? -1 : dacCh;
+                    if (!string.IsNullOrWhiteSpace(stopResult)) statusMsg += " | " + stopResult;
                 }
 
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     _sweptSineBusy = false;
                     ReleaseScopeTapSubscriptionIfUnused();
+                    HilSweptSineBtn.Content = _sweptSineActiveDacCh >= 0
+                        ? "Retry DAC STOP" : "Swept-Sine Bode (HW)";
                     HilSweptSineBtn.IsEnabled = true;
                     // No-reference bins are not zero-gain DUT measurements.
                     int skipped = pts.RemoveAll(p => double.IsNaN(p.MagDb)
@@ -1779,11 +1843,12 @@ namespace Enf.OcsFFT.App.Views
         // ---- Hardware-In-The-Loop STM32 PID (Scope -> PidController -> DAC) ----
         private void OnToggleControlHilPid(object sender, RoutedEventArgs e)
         {
-            if (_ctrlHilRunning)
+            if (_ctrlHilRunning || _ctrlHilActiveDacCh >= 0)
             {
                 StopControlHilPid();
                 return;
             }
+            if (!EnsureAnalogHardwareAccess("Control HIL PID")) return;
             EnfDevice board = BoardSession.Device;
             ScopeTapRunHeader hdr = ScopeTapHub.Current;
             if (board == null || hdr == null || hdr.RunId <= 0 || hdr.SampleRateHz <= 0.0)
@@ -1824,6 +1889,12 @@ namespace Enf.OcsFFT.App.Views
             if (!string.IsNullOrEmpty(clk.Refusal))
             {
                 if (CtrlHilStatusText != null) CtrlHilStatusText.Text = "HIL PID DAC clock refused: " + clk.Refusal;
+                return;
+            }
+            string leaseRefusal;
+            if (!TryAcquireSharedDspDacLease(reqDacCh, _controlHilDacLease, "Control HIL PID", out leaseRefusal))
+            {
+                if (CtrlHilStatusText != null) CtrlHilStatusText.Text = leaseRefusal;
                 return;
             }
 
@@ -1984,8 +2055,9 @@ namespace Enf.OcsFFT.App.Views
                         {
                             try
                             {
-                                EnfDacEcho echo = board.SetDacWaveform(dacCh, codes, clk.Psc, clk.Arr, 1000.0);
-                                ok = echo.Received == echo.Points;
+                                EnfDacEcho echo = SendSharedDspDacWaveform(board, dacCh, _controlHilDacLease,
+                                    codes, clk.Psc, clk.Arr, 1000.0);
+                                ok = echo.Running && echo.Received == codes.Length && echo.Points == codes.Length;
                                 if (ok) _ctrlHilLastSentCode = code;
                                 ackText = ok
                                     ? string.Format(CultureInfo.InvariantCulture,
@@ -2040,24 +2112,50 @@ namespace Enf.OcsFFT.App.Views
             if (_ctrlHilTimer != null) _ctrlHilTimer.Stop();
             EnfDevice board = BoardSession.Device;
             int dacCh = _ctrlHilActiveDacCh;
-            if (board != null)
+            if (CtrlHilToggleBtn != null)
+            {
+                CtrlHilToggleBtn.Content = dacCh >= 0 ? "Stopping HIL PID…" : "Start HIL PID";
+                CtrlHilToggleBtn.IsEnabled = dacCh < 0;
+            }
+            if (board != null && dacCh >= 0)
             {
                 ThreadPool.QueueUserWorkItem(delegate
                 {
                     string msg;
-                    lock (_ctrlHilGate)
+                    bool stopped = false;
+                    try
                     {
-                        try { board.SetDacStop(dacCh); msg = "HIL PID: DAC" + (dacCh + 1) + " STOP ACK (pin voltage not measured)."; }
-                        catch (Exception ex) { msg = "HIL PID: Stop FAILED (DAC state UNKNOWN): " + ex.Message; }
+                        lock (_ctrlHilGate)
+                            stopped = StopSharedDspDacOutput(board, dacCh, _controlHilDacLease, out msg);
+                    }
+                    catch (Exception ex)
+                    {
+                        msg = "HIL PID: STOP failed; DAC state UNKNOWN: " + ex.Message;
                     }
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
+                        if (stopped) _ctrlHilActiveDacCh = -1;
+                        if (CtrlHilToggleBtn != null)
+                        {
+                            CtrlHilToggleBtn.Content = stopped ? "Start HIL PID" : "Retry DAC STOP";
+                            CtrlHilToggleBtn.IsEnabled = true;
+                        }
                         if (CtrlHilStatusText != null) CtrlHilStatusText.Text = msg;
                     }));
                 });
             }
-            if (CtrlHilToggleBtn != null) CtrlHilToggleBtn.Content = "Start HIL PID";
-            if (CtrlHilStatusText != null && board == null) CtrlHilStatusText.Text = "HIL PID: Stopped.";
+            else
+            {
+                if (CtrlHilToggleBtn != null)
+                {
+                    CtrlHilToggleBtn.Content = dacCh >= 0 ? "Retry DAC STOP" : "Start HIL PID";
+                    CtrlHilToggleBtn.IsEnabled = true;
+                }
+                if (CtrlHilStatusText != null)
+                    CtrlHilStatusText.Text = dacCh >= 0
+                        ? "HIL PID stopped; DAC connection is unavailable and output state remains UNKNOWN. Reconnect, then retry STOP."
+                        : "HIL PID: Stopped.";
+            }
         }
 
         // ==================================================================
@@ -2725,6 +2823,10 @@ namespace Enf.OcsFFT.App.Views
             if (!IsLoaded || LabPresetCombo == null) return;
             int idx = LabPresetCombo.SelectedIndex;
             if (idx <= 0) return;
+
+            ComboBoxItem selectedPreset = LabPresetCombo.SelectedItem as ComboBoxItem;
+            if (selectedPreset == null || !IsDomainVisible(Convert.ToString(selectedPreset.Tag, CultureInfo.InvariantCulture)))
+                return;
 
             _suppressUiSync = true;
             try

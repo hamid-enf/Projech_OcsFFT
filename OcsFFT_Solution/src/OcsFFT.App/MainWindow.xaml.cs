@@ -1323,8 +1323,13 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.EyeJitterWindow();
                 case WorkbenchInstruments.FraBode:
                     return new Enf.OcsFFT.App.Views.FraAnalyzerWindow();
+                case WorkbenchInstruments.DspAnalogLab:
+                    return CreateDspLabWindow(profile, Enf.OcsFFT.App.Views.DspLabDomain.Analog);
+                case WorkbenchInstruments.DspDigitalLab:
                 case WorkbenchInstruments.DspLab:
-                    return new Enf.OcsFFT.App.Views.DspLabWindow(profile);
+                case WorkbenchInstruments.FilterDesigner:
+                case WorkbenchInstruments.AudioAnalyzer:
+                    return CreateDspLabWindow(profile, Enf.OcsFFT.App.Views.DspLabDomain.Digital);
                 case WorkbenchInstruments.RfLab:
                 {
                     var lab = new Enf.OcsFFT.App.Views.RfLabWindow();
@@ -1362,8 +1367,6 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.CanAnalyzerWindow();
                 case WorkbenchInstruments.LabPlayer:
                     return new Enf.OcsFFT.App.Views.LabPlayerWindow();
-                case WorkbenchInstruments.AudioAnalyzer:
-                    return new Enf.OcsFFT.App.Views.DspLabWindow(profile);
                 case WorkbenchInstruments.RoboticsLab:
                     return new Enf.OcsFFT.App.Views.RoboticsLabWindow();
                 case WorkbenchInstruments.NativeChartLab:
@@ -1371,6 +1374,15 @@ namespace Enf.OcsFFT.App
                 default:
                     return null;   // the console lives in this window
             }
+        }
+
+        private Enf.OcsFFT.App.Views.DspLabWindow CreateDspLabWindow(
+            PerformanceProfile profile, Enf.OcsFFT.App.Views.DspLabDomain domain)
+        {
+            var lab = new Enf.OcsFFT.App.Views.DspLabWindow(profile, domain);
+            lab.OpenAnalogLabRequested += delegate { ShowInstrument(WorkbenchInstruments.DspAnalogLab); };
+            lab.OpenDigitalLabRequested += delegate { ShowInstrument(WorkbenchInstruments.DspDigitalLab); };
+            return lab;
         }
 
         private void OnWorkbenchBusyChanged(object sender, BusyChangedEventArgs e)
@@ -1703,9 +1715,21 @@ namespace Enf.OcsFFT.App
             ShowInstrument(WorkbenchInstruments.FraBode);
         }
 
+        private void OnDspAnalogLab(object sender, RoutedEventArgs e)
+        {
+            ShowInstrument(WorkbenchInstruments.DspAnalogLab);
+        }
+
+        private void OnDspDigitalLab(object sender, RoutedEventArgs e)
+        {
+            ShowInstrument(WorkbenchInstruments.DspDigitalLab);
+        }
+
+        // Legacy callers of the combined DSP Lab land in the digital lab;
+        // topic-specific dsp:* palette links use a domain-aware resolver.
         private void OnDspLab(object sender, RoutedEventArgs e)
         {
-            ShowInstrument(WorkbenchInstruments.DspLab);
+            ShowInstrument(WorkbenchInstruments.DspDigitalLab);
         }
 
         private void OnRfLab(object sender, RoutedEventArgs e)
@@ -1948,12 +1972,36 @@ namespace Enf.OcsFFT.App
             var dlg = new Dialogs.CommandPaletteDialog { Owner = this };
             if (dlg.ShowDialog() != true || string.IsNullOrEmpty(dlg.SelectedActionKey)) return;
             string k = dlg.SelectedActionKey;
-            if (k == "dsp" || k.StartsWith("dsp:", StringComparison.Ordinal))
+            if (k == WorkbenchInstruments.DspAnalogLab || k.StartsWith(WorkbenchInstruments.DspAnalogLab + ":", StringComparison.Ordinal))
             {
-                ShowInstrument(WorkbenchInstruments.DspLab);
+                ShowInstrument(WorkbenchInstruments.DspAnalogLab);
                 Window win;
-                if (k.Length > 4 && _instrumentWindows.TryGetValue(WorkbenchInstruments.DspLab, out win) && win is Views.DspLabWindow)
-                    ((Views.DspLabWindow)win).SelectLabTabByQuery(k.Substring(4));
+                if (k.Length > WorkbenchInstruments.DspAnalogLab.Length + 1
+                    && _instrumentWindows.TryGetValue(WorkbenchInstruments.DspAnalogLab, out win) && win is Views.DspLabWindow)
+                    ((Views.DspLabWindow)win).SelectLabTabByQuery(k.Substring(WorkbenchInstruments.DspAnalogLab.Length + 1));
+            }
+            else if (k == WorkbenchInstruments.DspDigitalLab || k.StartsWith(WorkbenchInstruments.DspDigitalLab + ":", StringComparison.Ordinal))
+            {
+                ShowInstrument(WorkbenchInstruments.DspDigitalLab);
+                Window win;
+                if (k.Length > WorkbenchInstruments.DspDigitalLab.Length + 1
+                    && _instrumentWindows.TryGetValue(WorkbenchInstruments.DspDigitalLab, out win) && win is Views.DspLabWindow)
+                    ((Views.DspLabWindow)win).SelectLabTabByQuery(k.Substring(WorkbenchInstruments.DspDigitalLab.Length + 1));
+            }
+            else if (k == "dsp" || k.StartsWith("dsp:", StringComparison.Ordinal))
+            {
+                string query = k.Length > 4 ? k.Substring(4) : "";
+                Views.DspLabDomain domain = Views.DspLabWindow.ResolveDomainForLegacyQuery(query);
+                string target = domain == Views.DspLabDomain.Analog
+                    ? WorkbenchInstruments.DspAnalogLab : WorkbenchInstruments.DspDigitalLab;
+                ShowInstrument(target);
+                Window win;
+                if (query.Length > 0 && _instrumentWindows.TryGetValue(target, out win) && win is Views.DspLabWindow)
+                    ((Views.DspLabWindow)win).SelectLabTabByQuery(query);
+            }
+            else if (k == WorkbenchInstruments.RfVna || k == WorkbenchInstruments.RfVnaAlias)
+            {
+                ShowInstrument(WorkbenchInstruments.RfVna);
             }
             else if (k == WorkbenchInstruments.RfVna || k == WorkbenchInstruments.RfVnaAlias)
             {

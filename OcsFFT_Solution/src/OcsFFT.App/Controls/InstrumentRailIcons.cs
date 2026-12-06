@@ -74,7 +74,7 @@ namespace Enf.OcsFFT.App.Controls
                 case WorkbenchInstruments.MixedSignal:
                 case WorkbenchInstruments.FftAnalyzer:
                 case WorkbenchInstruments.Spectrogram:
-                case WorkbenchInstruments.DspLab:
+                case WorkbenchInstruments.DspDigitalLab:
                 case WorkbenchInstruments.Scalogram:
                 case WorkbenchInstruments.Correlation: return "Brush.Wire";
                 case WorkbenchInstruments.MeasurementSuite:
@@ -86,6 +86,7 @@ namespace Enf.OcsFFT.App.Controls
                 case WorkbenchInstruments.Motor:
                 case WorkbenchInstruments.RoboticsLab: return "Brush.Warning";
                 case WorkbenchInstruments.FraBode:
+                case WorkbenchInstruments.DspAnalogLab:
                 case WorkbenchInstruments.RfLab:
                 case WorkbenchInstruments.RfVna:
                 case WorkbenchInstruments.Impedance:
@@ -126,8 +127,11 @@ namespace Enf.OcsFFT.App.Controls
                     return "M 2,12 C 7,4 17,4 22,12 C 17,20 7,20 2,12 M 6,12 C 9,8 15,8 18,12 C 15,16 9,16 6,12";
                 case WorkbenchInstruments.FraBode:
                     return "M 3,19 L 21,19 M 4,16 L 8,14 12,10 16,7 21,6 M 5,12 L 8,9 12,12 16,15 20,15";
+                case WorkbenchInstruments.DspAnalogLab:
+                    return "M 4,4 L 12,12 4,20 Z M 12,12 L 21,12 M 7,9 L 9,9 M 7,15 L 9,15 M 2,9 L 4,9 M 2,15 L 4,15";
+                case WorkbenchInstruments.DspDigitalLab:
                 case WorkbenchInstruments.DspLab:
-                    return "M 7,3 L 17,3 17,21 7,21 Z M 3,6 L 7,6 M 3,12 L 7,12 M 3,18 L 7,18 M 17,6 L 21,6 M 17,12 L 21,12 M 17,18 L 21,18 M 10,12 L 12,8 14,16";
+                    return "M 2,16 L 5,16 5,7 9,7 9,16 13,16 13,7 17,7 17,16 22,16";
                 case WorkbenchInstruments.RfLab:
                     return "M 12,20 L 12,7 M 7,20 L 17,20 M 10,7 L 12,4 14,7 M 7,8 C 3,11 3,15 7,18 M 17,8 C 21,11 21,15 17,18 M 5,5 C 0,9 0,17 5,20 M 19,5 C 24,9 24,17 19,20";
                 case WorkbenchInstruments.RfVna:

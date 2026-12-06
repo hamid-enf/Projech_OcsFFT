@@ -1,22 +1,15 @@
 // =====================================================================
 // ENF OcsFFT — App / Views / DspLabWindow.xaml.cs
 // ---------------------------------------------------------------------
-// Unified 5-tab DSP Lab workbench:
-//   Tab 1: Analog Circuits (RC / RL / RLC) — simulation + 1/2-Ch HIL
-//          driving STM32H743 PA4/PA5 DAC, live Scope overlay, Measured
-//          Hardware Bode (H(f)=Syx/Sxx + coherence), Phase Portrait,
-//          and inverse R/L/C component tolerance fitting.
-//   Tab 2: Filter Design (Windowed FIR, Kaiser, Equiripple PM, IIR SOS,
-//          RBJ Biquad, Custom b/a) + Spec Auto-Order + Bit-Growth &
-//          Pole Stability + Audio Preview + Vivado .coe & .v TB Export.
-//   Tab 3: Vivado Filter Verification — multi-format import, latency
-//          auto-align, Black-Box Transfer H(f) deconvolution, FPGA Fault
-//          Classifier (Saturation / Wrap / Signed-Mismatch), A/B History.
-//   Tab 4: FFT / IFFT & Vivado XFFT — Forward/Inverse verification,
-//          bit-reverse & 1/N auto-scale, SCALE_SCH Stage Simulator &
-//          Optimizer, XFFT .v Testbench Generator, Goertzel & Scalloping.
-//   Tab 5: End-to-End DSP Sandbox Pipeline — Source -> Noise/Jitter ->
-//          ADC Q -> Active Filter -> Out Q -> FFT + SINAD/ENOB/SFDR.
+// Domain-filtered DSP Lab workbench. Both destinations share this implementation,
+// while XAML Tag="Analog"/"Digital"/"Both" keeps the main and nested workspaces
+// discoverable in the right lab without dropping the existing simulations:
+//   Analog: passive/active circuits, continuous-time and hybrid control, HIL,
+//           mixed-signal aliasing/ZOH, acoustics, and the ADC/DAC bridge.
+//   Digital: filter design/verification, FPGA IPs, FFT/STFT, spectral DSP,
+//            digital audio, and algorithmic workspaces.
+//   Shared: audio I/O, ADC/DAC and control bridge workflows, standards, and
+//           guided learning. Legacy dsp:<topic> links route by topic.
 // =====================================================================
 
 using System;
@@ -46,9 +39,44 @@ using IOPath = System.IO.Path;
 
 namespace Enf.OcsFFT.App.Views
 {
+    public enum DspLabDomain
+    {
+        Analog,
+        Digital
+    }
+
     public partial class DspLabWindow : Window
     {
+        private static readonly object GatewayHardwareTapGate = new object();
+        private static readonly object SharedSpeakerOutputGate = new object();
+        private static readonly object SharedDspDacLeaseGate = new object();
+        private static readonly object SharedDspDacCommandGate = new object();
+        private static DspLabWindow _sharedSpeakerOutputOwner;
+        private static int _gatewayHardwareTapUsers;
+        private static ScopeTapHub.Tap _sharedGatewayHardwareTap;
+        private static Func<double[]> _previousGatewayHardwareTapProvider;
+        private static string _previousGatewayHardwareTapSource;
+        private static readonly Func<double[]> SharedGatewayHardwareTapProvider = CaptureGatewayHardwareTap;
+        private static readonly SharedDspDacLease[] SharedDspDacLeases = new SharedDspDacLease[2];
+        private static int _sharedDspDacActiveMask;
+
+        private sealed class SharedDspDacLease
+        {
+            public DspLabWindow Window;
+            public object Token;
+            public string Purpose;
+        }
+
         private readonly PerformanceProfile _profile;
+        private readonly DspLabDomain _domain;
+        private readonly object _circuitDacLease = new object();
+        private readonly object _sweepDacLease = new object();
+        private readonly object _controlHilDacLease = new object();
+        private readonly object _audioDacLease = new object();
+        private bool _hasGatewayHardwareTapLease;
+        private volatile bool _dspLabClosing;
+        public event EventHandler OpenAnalogLabRequested;
+        public event EventHandler OpenDigitalLabRequested;
         private readonly DispatcherTimer _hwTimer;
 
         // ---- Tab 1 state (RC / RL / RLC) ----
@@ -129,17 +157,26 @@ namespace Enf.OcsFFT.App.Views
         private readonly NativeLinePlot ModCtrlTopChart = new NativeLinePlot();
 
         public DspLabWindow(PerformanceProfile profile = null)
+            : this(profile, DspLabDomain.Digital)
+        {
+        }
+
+        public DspLabWindow(PerformanceProfile profile, DspLabDomain domain)
         {
             _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced, HardwareCapabilities.Detect());
+            _domain = domain;
             InitializeComponent();
+            ApplyLabDomain();
 
-            // Initialize only Tab 1 (Passive Analog) charts at startup;
-            // Tabs 2..11 (including Audio, IEEE, and Advanced DSP charts) initialize on first visit.
-            EnsureTabChartsInitialized(0);
+            int firstTab = FirstVisibleMainTab();
+            if (firstTab < 0) firstTab = _domain == DspLabDomain.Analog ? 0 : 3;
+            MainTabs.SelectedIndex = firstTab;
+            EnsureTabChartsInitialized(firstTab);
 
             // Route mouse-wheel smoothly across read-only metric TextBoxes so
             // left-hand control ScrollViewers never lock up while scrolling.
             MainTabs.AddHandler(UIElement.PreviewMouseWheelEvent, new MouseWheelEventHandler(OnWorkbenchPreviewMouseWheel), true);
+            PreviewKeyDown += OnDspWindowPreviewKeyDown;
 
             DspLabBridge.StimulusPublished += OnBridgeStimulusPublished;
             DspLabStimulusPayload existing = DspLabBridge.LatestStimulus;
@@ -155,9 +192,11 @@ namespace Enf.OcsFFT.App.Views
 
             Closed += delegate
             {
+                _dspLabClosing = true;
                 StopControlHilPid();
                 StopHardwareSweepAndPwmOnClose();
                 StopAudioLabResources();
+                StopAllSharedDspDacOutputsOnClose();
                 StopCurriculumTimers();
                 _hwTimer.Stop();
                 if (_scopeTap != null)
@@ -165,20 +204,671 @@ namespace Enf.OcsFFT.App.Views
                     _scopeTap.Dispose();
                     _scopeTap = null;
                 }
-                if (_tabChartsInitialized[10])
-                {
-                    OnlineLabGatewayEngine.LiveHardwareTapProvider = null;
-                }
+                ReleaseGatewayHardwareTap();
                 DspLabBridge.StimulusPublished -= OnBridgeStimulusPublished;
             };
 
-            // Fast startup: initialize only the active Tab 1 immediately;
-            // Tabs 2..10 and heavy sweeps (Audio Stepped/RubBuzz, IEEE CWT/MUSIC)
-            // initialize lazily on first visit.
-            RunCircuitSimulation();
-            DrawCircuitSchematic();
-            _tabInitialized[0] = true;
-            AnnounceSim("Tab 1 (Passive Analog) ready");
+            if (firstTab == 0)
+            {
+                RunCircuitSimulation();
+                DrawCircuitSchematic();
+                _tabInitialized[0] = true;
+                AnnounceSim("Analog Lab ready · continuous-time circuits and HIL");
+            }
+            else if (firstTab == 3)
+            {
+                RunFilterDesign();
+                _tabInitialized[3] = true;
+                AnnounceSim("Digital Lab ready · filter design and FPGA verification");
+            }
+            UpdateWorkspaceSearchHint();
+        }
+
+        private void ApplyLabDomain()
+        {
+            bool analog = _domain == DspLabDomain.Analog;
+            Title = analog
+                ? "DSP Analog Lab — Circuits, Control & Mixed-Signal"
+                : "DSP Digital Lab — Filters, Transforms & FPGA";
+            if (LabTitleText != null)
+                LabTitleText.Text = analog ? "DSP ANALOG LAB" : "DSP DIGITAL LAB";
+            if (LabScopeText != null)
+                LabScopeText.Text = analog
+                    ? "Continuous-time circuits · control · HIL · ADC/DAC bridge · acoustics"
+                    : "Discrete-time algorithms · filters · FFT/STFT · spectral DSP · FPGA";
+            if (GlobalHintText != null)
+                GlobalHintText.Text = analog
+                    ? "Analog Lab — Passive/active circuits · continuous/discrete control · HIL · mixed-signal and ADC/DAC bridge · acoustic measurement."
+                    : "Digital Lab — Filter design · Vivado verification · FPGA/DSP algorithms · FFT/STFT · spectral and digital-audio processing. Mic recording is routed through the shared Analog Lab path; speaker/DAC I/O remains shared.";
+            if (AudioIoBridgeHintText != null)
+                AudioIoBridgeHintText.Visibility = analog ? Visibility.Collapsed : Visibility.Visible;
+            if (CtrlHilGroup != null)
+                CtrlHilGroup.Visibility = analog ? Visibility.Visible : Visibility.Collapsed;
+            if (CtrlHilDigitalBridgeGroup != null)
+                CtrlHilDigitalBridgeGroup.Visibility = analog ? Visibility.Collapsed : Visibility.Visible;
+            if (AudMicBtn != null) AudMicBtn.IsEnabled = analog && !_audMicBusy;
+            if (AudMicStopBtn != null) AudMicStopBtn.IsEnabled = analog && _audMicBusy;
+            if (AudPlayBtn != null) AudPlayBtn.IsEnabled = !_audioPlaying;
+            if (AudStopPlayBtn != null) AudStopPlayBtn.IsEnabled = _audioPlaying;
+            if (AudSendDacBtn != null) AudSendDacBtn.IsEnabled = !_audDacBusy;
+            if (OpenAnalogLabBtn != null)
+            {
+                OpenAnalogLabBtn.IsEnabled = !analog;
+                OpenAnalogLabBtn.Content = analog ? "● Analog" : "Analog";
+            }
+            if (OpenDigitalLabBtn != null)
+            {
+                OpenDigitalLabBtn.IsEnabled = analog;
+                OpenDigitalLabBtn.Content = analog ? "Digital" : "● Digital";
+            }
+
+            ApplyDomainTabVisibility(MainTabs);
+            ApplyDomainTabVisibility(AudioSubTabs);
+            ApplyDomainTabVisibility(IeeeSubTabs);
+            ApplyDomainTabVisibility(DspAdvSubTabs);
+            ApplyDomainPresetVisibility();
+
+            if (DspQuickStudioPanel != null)
+            {
+                foreach (UIElement child in DspQuickStudioPanel.Children)
+                {
+                    var item = child as FrameworkElement;
+                    if (item == null || item.Tag == null) continue;
+                    item.Visibility = IsDomainVisible(Convert.ToString(item.Tag, CultureInfo.InvariantCulture))
+                        ? Visibility.Visible : Visibility.Collapsed;
+                }
+            }
+
+            _schematicDockExpanded = analog;
+            if (ToggleSchematicDockBtn != null)
+            {
+                ToggleSchematicDockBtn.Visibility = analog ? Visibility.Visible : Visibility.Collapsed;
+                ToggleSchematicDockBtn.IsChecked = analog;
+            }
+            if (!analog) SetSchematicDockVisible(false);
+        }
+
+        private void ApplyDomainPresetVisibility()
+        {
+            if (LabPresetCombo == null) return;
+            int selected = LabPresetCombo.SelectedIndex;
+            int firstVisible = -1;
+            bool selectedVisible = false;
+            for (int i = 0; i < LabPresetCombo.Items.Count; i++)
+            {
+                var item = LabPresetCombo.Items[i] as ComboBoxItem;
+                if (item == null) continue;
+                bool visible = IsDomainVisible(Convert.ToString(item.Tag, CultureInfo.InvariantCulture));
+                item.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+                if (visible && firstVisible < 0) firstVisible = i;
+                if (i == selected && visible) selectedVisible = true;
+            }
+            if (!selectedVisible && firstVisible >= 0) LabPresetCombo.SelectedIndex = firstVisible;
+        }
+
+        private bool IsDomainVisible(string tag)
+        {
+            if (string.IsNullOrWhiteSpace(tag) || string.Equals(tag, "Both", StringComparison.OrdinalIgnoreCase))
+                return true;
+            return (_domain == DspLabDomain.Analog && string.Equals(tag, "Analog", StringComparison.OrdinalIgnoreCase))
+                || (_domain == DspLabDomain.Digital && string.Equals(tag, "Digital", StringComparison.OrdinalIgnoreCase));
+        }
+
+        private void ApplyDomainTabVisibility(TabControl tabs)
+        {
+            if (tabs == null) return;
+            int firstVisible = -1;
+            bool selectedVisible = false;
+            int selected = tabs.SelectedIndex;
+            for (int i = 0; i < tabs.Items.Count; i++)
+            {
+                var item = tabs.Items[i] as TabItem;
+                if (item == null) continue;
+                bool visible = IsDomainVisible(Convert.ToString(item.Tag, CultureInfo.InvariantCulture));
+                item.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+                if (visible && firstVisible < 0) firstVisible = i;
+                if (i == selected && visible) selectedVisible = true;
+            }
+            if (!selectedVisible && firstVisible >= 0) tabs.SelectedIndex = firstVisible;
+        }
+
+        private int FirstVisibleMainTab()
+        {
+            if (MainTabs == null) return -1;
+            for (int i = 0; i < MainTabs.Items.Count; i++)
+            {
+                var item = MainTabs.Items[i] as TabItem;
+                if (item != null && item.Visibility == Visibility.Visible) return i;
+            }
+            return -1;
+        }
+
+        private static string NormalizeDspSearchText(string value)
+        {
+            var normalized = new StringBuilder();
+            bool pendingSpace = false;
+            string text = value ?? "";
+            for (int i = 0; i < text.Length; i++)
+            {
+                char c = text[i];
+                if (char.IsLetterOrDigit(c))
+                {
+                    if (pendingSpace && normalized.Length > 0) normalized.Append(' ');
+                    normalized.Append(char.ToUpperInvariant(c));
+                    pendingSpace = false;
+                }
+                else pendingSpace = true;
+            }
+            return normalized.ToString();
+        }
+
+        private static bool SearchTextMatches(string text, string query)
+        {
+            if (text == null || string.IsNullOrWhiteSpace(query)) return false;
+            if (text.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            string normalizedQuery = NormalizeDspSearchText(query);
+            return normalizedQuery.Length > 0
+                && NormalizeDspSearchText(text).IndexOf(normalizedQuery, StringComparison.Ordinal) >= 0;
+        }
+
+        private static int FindVisibleTabIndex(TabControl tabs, string query)
+        {
+            if (tabs == null || string.IsNullOrWhiteSpace(query)) return -1;
+            for (int i = 0; i < tabs.Items.Count; i++)
+            {
+                var item = tabs.Items[i] as TabItem;
+                if (item == null || item.Visibility != Visibility.Visible) continue;
+                string header = Convert.ToString(item.Header, CultureInfo.InvariantCulture);
+                if (SearchTextMatches(header, query)) return i;
+            }
+            return -1;
+        }
+
+        private Button FindVisibleQuickAction(string query)
+        {
+            if (DspQuickStudioPanel == null || string.IsNullOrWhiteSpace(query)) return null;
+            foreach (UIElement child in DspQuickStudioPanel.Children)
+            {
+                var button = child as Button;
+                if (button == null || button.Visibility != Visibility.Visible || !button.IsEnabled) continue;
+                string label = Convert.ToString(button.Content, CultureInfo.InvariantCulture);
+                if (SearchTextMatches(label, query)) return button;
+            }
+            return null;
+        }
+
+        private string FindWorkspaceHeader(string query)
+        {
+            int rootIndex = FindVisibleTabIndex(MainTabs, query);
+            if (rootIndex >= 0)
+                return Convert.ToString(((TabItem)MainTabs.Items[rootIndex]).Header, CultureInfo.InvariantCulture);
+
+            TabControl[] nested = { FpgaSubTabs, AudioSubTabs, IeeeSubTabs, DspAdvSubTabs };
+            int[] parentIndex = { 5, 8, 9, 10 };
+            for (int n = 0; n < nested.Length; n++)
+            {
+                var parent = MainTabs.Items[parentIndex[n]] as TabItem;
+                if (parent == null || parent.Visibility != Visibility.Visible) continue;
+                int index = FindVisibleTabIndex(nested[n], query);
+                if (index >= 0)
+                    return Convert.ToString(((TabItem)nested[n].Items[index]).Header, CultureInfo.InvariantCulture);
+            }
+            Button quickAction = FindVisibleQuickAction(query);
+            return quickAction == null
+                ? null : Convert.ToString(quickAction.Content, CultureInfo.InvariantCulture);
+        }
+
+        private void UpdateWorkspaceSearchHint()
+        {
+            if (DspSearchResultText == null) return;
+            string query = DspModuleSearchBox == null ? "" : DspModuleSearchBox.Text.Trim();
+            if (query.Length == 0)
+            {
+                int index = MainTabs == null ? -1 : MainTabs.SelectedIndex;
+                string active = index >= 0 && index < MainTabs.Items.Count
+                    ? Convert.ToString(((TabItem)MainTabs.Items[index]).Header, CultureInfo.InvariantCulture) : "";
+                DspSearchResultText.Text = string.IsNullOrEmpty(active) ? "Search visible workspaces…" : "Now: " + active;
+                return;
+            }
+            string match = FindWorkspaceHeader(query);
+            DspSearchResultText.Text = match == null ? "No workspace match" : "Jump to: " + match;
+        }
+
+        private void OnDspModuleSearchTextChanged(object sender, TextChangedEventArgs e)
+        {
+            UpdateWorkspaceSearchHint();
+        }
+
+        private void OnDspModuleSearchGo(object sender, RoutedEventArgs e)
+        {
+            if (DspModuleSearchBox != null)
+                SelectLabTabByQuery(DspModuleSearchBox.Text);
+            UpdateWorkspaceSearchHint();
+        }
+
+        private void OnDspModuleSearchKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter)
+            {
+                OnDspModuleSearchGo(sender, e);
+                e.Handled = true;
+            }
+        }
+
+        private void OnDspWindowPreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if ((Keyboard.Modifiers & ModifierKeys.Control) != 0 && e.Key == Key.F)
+            {
+                if (DspModuleSearchBox != null)
+                {
+                    DspModuleSearchBox.Focus();
+                    DspModuleSearchBox.SelectAll();
+                }
+                e.Handled = true;
+            }
+        }
+
+        private void OnRequestAnalogLab(object sender, RoutedEventArgs e)
+        {
+            EventHandler handler = OpenAnalogLabRequested;
+            if (handler != null) handler(this, EventArgs.Empty);
+        }
+
+        private void OnRequestDigitalLab(object sender, RoutedEventArgs e)
+        {
+            EventHandler handler = OpenDigitalLabRequested;
+            if (handler != null) handler(this, EventArgs.Empty);
+        }
+
+        private bool EnsureAnalogHardwareAccess(string operation)
+        {
+            if (_domain == DspLabDomain.Analog) return true;
+            string message = operation + " uses the shared physical I/O path in DSP Analog Lab. Open Analog Lab to run this hardware action.";
+            if (GlobalHintText != null) GlobalHintText.Text = message;
+            if (AudSrcStatusText != null) AudSrcStatusText.Text = message;
+            if (CtrlHilStatusText != null) CtrlHilStatusText.Text = message;
+            return false;
+        }
+
+        public static DspLabDomain ResolveDomainForLegacyQuery(string query)
+        {
+            string q = (query ?? "").Trim();
+            if (q.Length == 0) return DspLabDomain.Digital;
+
+            if (q.StartsWith("1.", StringComparison.OrdinalIgnoreCase)
+                || q.StartsWith("2.", StringComparison.OrdinalIgnoreCase)
+                || q.StartsWith("3.", StringComparison.OrdinalIgnoreCase)
+                || q.StartsWith("7.", StringComparison.OrdinalIgnoreCase)
+                || q.StartsWith("9A", StringComparison.OrdinalIgnoreCase)
+                || q.StartsWith("9B", StringComparison.OrdinalIgnoreCase)
+                || q.StartsWith("9C", StringComparison.OrdinalIgnoreCase)
+                || q.StartsWith("9D", StringComparison.OrdinalIgnoreCase)
+                || q.StartsWith("10A", StringComparison.OrdinalIgnoreCase))
+                return DspLabDomain.Analog;
+
+            string normalized = NormalizeDspSearchText(q);
+            string padded = " " + normalized + " ";
+            string[] analogTerms = { "ANALOG", "CIRCUIT", "SPICE", "RC", "RL", "RLC",
+                "OP AMP", "BREADBOARD", "MNA", "PHASOR", "MIXED SIGNAL", "MIXEDSIGNAL",
+                "ALIASING", "ZOH", "ADC", "DAC", "IEEE 1241", "PASSIVE", "I V",
+                "PWM", "HIL", "PID", "CONTROL", "CONTINUOUS", "RIAA", "THD", "IMD",
+                "SPEAKER", "ACOUSTIC", "ROOM", "FARINA ESS", "OCTAVE", "LUFS", "MIC", "WAV", "AUDIO I O" };
+            for (int i = 0; i < analogTerms.Length; i++)
+            {
+                string term = " " + NormalizeDspSearchText(analogTerms[i]) + " ";
+                if (padded.IndexOf(term, StringComparison.Ordinal) >= 0)
+                    return DspLabDomain.Analog;
+            }
+
+            return DspLabDomain.Digital;
+        }
+
+        private bool TryAcquireSharedSpeakerOutput()
+        {
+            lock (SharedSpeakerOutputGate)
+            {
+                if (_sharedSpeakerOutputOwner != null && !object.ReferenceEquals(_sharedSpeakerOutputOwner, this))
+                    return false;
+                _sharedSpeakerOutputOwner = this;
+                return true;
+            }
+        }
+
+        private void ReleaseSharedSpeakerOutput()
+        {
+            lock (SharedSpeakerOutputGate)
+            {
+                if (object.ReferenceEquals(_sharedSpeakerOutputOwner, this))
+                    _sharedSpeakerOutputOwner = null;
+            }
+        }
+
+        private static string DspDacLabLabel(DspLabWindow window)
+        {
+            if (window == null) return "another DSP Lab";
+            return window._domain == DspLabDomain.Analog ? "DSP Analog Lab" : "DSP Digital Lab";
+        }
+
+        private bool TryAcquireSharedDspDacLease(int channel, object token, string purpose, out string refusal)
+        {
+            refusal = null;
+            if (channel < 0 || channel > 1)
+            {
+                refusal = "Board DAC channel must be 1 or 2.";
+                return false;
+            }
+            if (_dspLabClosing)
+            {
+                refusal = "This DSP Lab is closing; no new DAC output can start.";
+                return false;
+            }
+
+            int bit = 1 << channel;
+            lock (SharedDspDacLeaseGate)
+            {
+                SharedDspDacLease lease = SharedDspDacLeases[channel];
+                if (lease != null && object.ReferenceEquals(lease.Window, this)
+                    && object.ReferenceEquals(lease.Token, token))
+                {
+                    if (string.Equals(lease.Purpose, "STOP recovery", StringComparison.Ordinal))
+                    {
+                        refusal = "DAC" + (channel + 1) + " STOP is unconfirmed; retry STOP before sending another waveform.";
+                        return false;
+                    }
+                    lease.Purpose = purpose;
+                    return true;
+                }
+
+                if (lease != null && lease.Window._dspLabClosing
+                    && (_sharedDspDacActiveMask & bit) == 0)
+                {
+                    SharedDspDacLeases[channel] = null;
+                    lease = null;
+                }
+
+                if (lease != null)
+                {
+                    if (object.ReferenceEquals(lease.Window, this))
+                        refusal = "DAC" + (channel + 1) + " is already assigned to " + lease.Purpose
+                            + " in this lab. Stop that output path first.";
+                    else if (lease.Window._dspLabClosing)
+                        refusal = "DAC" + (channel + 1) + " has active/unknown output from a closing "
+                            + DspDacLabLabel(lease.Window) + ". Press Stop to recover it before sending again.";
+                    else
+                        refusal = "DAC" + (channel + 1) + " is in use by " + lease.Purpose + " in "
+                            + DspDacLabLabel(lease.Window) + ". Stop it there before using this shared output.";
+                    return false;
+                }
+
+                if ((_sharedDspDacActiveMask & bit) != 0)
+                {
+                    refusal = "DAC" + (channel + 1) + " output state is unknown; send STOP before reusing it.";
+                    return false;
+                }
+
+                SharedDspDacLeases[channel] = new SharedDspDacLease
+                {
+                    Window = this,
+                    Token = token,
+                    Purpose = purpose ?? "DSP DAC output"
+                };
+                return true;
+            }
+        }
+
+        private void ReleaseSharedDspDacLeaseIfIdle(int channel, object token)
+        {
+            if (channel < 0 || channel > 1) return;
+            int bit = 1 << channel;
+            lock (SharedDspDacLeaseGate)
+            {
+                SharedDspDacLease lease = SharedDspDacLeases[channel];
+                if (lease != null && object.ReferenceEquals(lease.Window, this)
+                    && object.ReferenceEquals(lease.Token, token)
+                    && (_sharedDspDacActiveMask & bit) == 0)
+                    SharedDspDacLeases[channel] = null;
+            }
+        }
+
+        private EnfDacEcho SendSharedDspDacWaveform(EnfDevice board, int channel, object token,
+            ushort[] codes, int psc, int arr, double targetLoopHz)
+        {
+            if (board == null) throw new InvalidOperationException("Board session is not open.");
+            if (channel < 0 || channel > 1) throw new ArgumentOutOfRangeException("channel");
+            int bit = 1 << channel;
+            lock (SharedDspDacCommandGate)
+            {
+                lock (SharedDspDacLeaseGate)
+                {
+                    SharedDspDacLease lease = SharedDspDacLeases[channel];
+                    if (_dspLabClosing || lease == null
+                        || !object.ReferenceEquals(lease.Window, this)
+                        || !object.ReferenceEquals(lease.Token, token))
+                        throw new InvalidOperationException("Shared Board DAC lease expired before upload; no waveform was sent.");
+                    // From this point a transport exception or an incomplete
+                    // firmware echo leaves the physical output state unknown.
+                    _sharedDspDacActiveMask |= bit;
+                }
+                return board.SetDacWaveform(channel, codes, psc, arr, targetLoopHz);
+            }
+        }
+
+        private bool StopSharedDspDacOutput(EnfDevice board, int channel, object token, out string result)
+        {
+            result = null;
+            if (board == null)
+            {
+                result = "Board not connected; DAC state is unchanged/unknown.";
+                return false;
+            }
+            if (channel < 0 || channel > 1)
+            {
+                result = "Board DAC channel must be 1 or 2.";
+                return false;
+            }
+
+            int bit = 1 << channel;
+            lock (SharedDspDacCommandGate)
+            {
+                lock (SharedDspDacLeaseGate)
+                {
+                    SharedDspDacLease lease = SharedDspDacLeases[channel];
+                    if (lease != null && !object.ReferenceEquals(lease.Window, this)
+                        && !lease.Window._dspLabClosing)
+                    {
+                        result = "DAC" + (channel + 1) + " belongs to " + DspDacLabLabel(lease.Window)
+                            + " (" + lease.Purpose + "); stop it from that active lab.";
+                        return false;
+                    }
+                    if (lease != null && object.ReferenceEquals(lease.Window, this)
+                        && !object.ReferenceEquals(lease.Token, token) && !_dspLabClosing)
+                    {
+                        result = "DAC" + (channel + 1) + " belongs to " + lease.Purpose
+                            + "; stop it through that workflow.";
+                        return false;
+                    }
+                    if (_dspLabClosing && lease == null && (_sharedDspDacActiveMask & bit) == 0)
+                        return true;
+
+                    // A closed sibling's unknown output is recoverable here;
+                    // a failed recovery stays leased to this Stop action.
+                    SharedDspDacLeases[channel] = new SharedDspDacLease
+                    {
+                        Window = this,
+                        Token = token,
+                        Purpose = "STOP recovery"
+                    };
+                }
+
+                try
+                {
+                    board.SetDacStop(channel);
+                }
+                catch (Exception ex)
+                {
+                    lock (SharedDspDacLeaseGate)
+                    {
+                        _sharedDspDacActiveMask |= bit;
+                        SharedDspDacLeases[channel] = new SharedDspDacLease
+                        {
+                            Window = this,
+                            Token = token,
+                            Purpose = "STOP recovery"
+                        };
+                    }
+                    result = "DAC" + (channel + 1) + " STOP failed; output state UNKNOWN: " + ex.Message;
+                    return false;
+                }
+
+                lock (SharedDspDacLeaseGate)
+                {
+                    _sharedDspDacActiveMask &= ~bit;
+                    SharedDspDacLeases[channel] = null;
+                }
+                result = "DAC" + (channel + 1) + " STOP ACK (pin voltage not measured).";
+                return true;
+            }
+        }
+
+        private int SharedDspDacStopMask(int requestedMask)
+        {
+            lock (SharedDspDacLeaseGate)
+            {
+                int recoveryMask = 0;
+                for (int channel = 0; channel < SharedDspDacLeases.Length; channel++)
+                {
+                    int bit = 1 << channel;
+                    SharedDspDacLease lease = SharedDspDacLeases[channel];
+                    if ((_sharedDspDacActiveMask & bit) != 0 && lease != null
+                        && !object.ReferenceEquals(lease.Window, this) && lease.Window._dspLabClosing)
+                        recoveryMask |= bit;
+                }
+                return recoveryMask != 0 ? recoveryMask : requestedMask;
+            }
+        }
+
+        private void StopAllSharedDspDacOutputsOnClose()
+        {
+            EnfDevice board = BoardSession.Device;
+            if (board == null) return;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                lock (SharedDspDacCommandGate)
+                {
+                    for (int channel = 0; channel < SharedDspDacLeases.Length; channel++)
+                    {
+                        int bit = 1 << channel;
+                        lock (SharedDspDacLeaseGate)
+                        {
+                            SharedDspDacLease lease = SharedDspDacLeases[channel];
+                            if (lease == null || !object.ReferenceEquals(lease.Window, this)) continue;
+                            if ((_sharedDspDacActiveMask & bit) == 0)
+                            {
+                                SharedDspDacLeases[channel] = null;
+                                continue;
+                            }
+                        }
+
+                        try
+                        {
+                            board.SetDacStop(channel);
+                            lock (SharedDspDacLeaseGate)
+                            {
+                                _sharedDspDacActiveMask &= ~bit;
+                                SharedDspDacLeases[channel] = null;
+                            }
+                        }
+                        catch
+                        {
+                            // Preserve a closed-owner lease so a later DSP
+                            // window must explicitly recover the unknown DAC.
+                        }
+                    }
+                }
+            });
+        }
+
+        private void AcquireGatewayHardwareTap()
+        {
+            if (_hasGatewayHardwareTapLease) return;
+            lock (GatewayHardwareTapGate)
+            {
+                if (_hasGatewayHardwareTapLease) return;
+                if (_gatewayHardwareTapUsers == 0)
+                {
+                    _previousGatewayHardwareTapProvider = OnlineLabGatewayEngine.LiveHardwareTapProvider;
+                    _previousGatewayHardwareTapSource = OnlineLabGatewayEngine.LiveHardwareTapSource;
+                    _sharedGatewayHardwareTap = ScopeTapHub.Subscribe();
+                }
+                _gatewayHardwareTapUsers++;
+                _hasGatewayHardwareTapLease = true;
+                OnlineLabGatewayEngine.LiveHardwareTapProvider = SharedGatewayHardwareTapProvider;
+            }
+        }
+
+        private void ReleaseGatewayHardwareTap()
+        {
+            if (!_hasGatewayHardwareTapLease) return;
+            ScopeTapHub.Tap release = null;
+            lock (GatewayHardwareTapGate)
+            {
+                if (!_hasGatewayHardwareTapLease) return;
+                _hasGatewayHardwareTapLease = false;
+                if (_gatewayHardwareTapUsers > 0) _gatewayHardwareTapUsers--;
+                if (_gatewayHardwareTapUsers == 0)
+                {
+                    if (object.ReferenceEquals(OnlineLabGatewayEngine.LiveHardwareTapProvider, SharedGatewayHardwareTapProvider))
+                    {
+                        OnlineLabGatewayEngine.LiveHardwareTapProvider = _previousGatewayHardwareTapProvider;
+                        if (_previousGatewayHardwareTapSource != null)
+                            OnlineLabGatewayEngine.LiveHardwareTapSource = _previousGatewayHardwareTapSource;
+                    }
+                    release = _sharedGatewayHardwareTap;
+                    _sharedGatewayHardwareTap = null;
+                    _previousGatewayHardwareTapProvider = null;
+                    _previousGatewayHardwareTapSource = null;
+                }
+            }
+            if (release != null) release.Dispose();
+        }
+
+        private static double[] CaptureGatewayHardwareTap()
+        {
+            ScopeTapRunHeader hdr = ScopeTapHub.Current;
+            if (hdr == null || !hdr.Running || hdr.Channels == 0
+                || hdr.SampleRateHz <= 0.0 || ScopeTapHub.Channels.Length == 0)
+                return null;
+
+            double[] samples = null;
+            if (ScopeTapHub.IsPlanarFftActiveFor(hdr))
+            {
+                double[][] planarSlots;
+                double planarFs;
+                long planarEnd;
+                string planarRefusal;
+                if (ScopeTapHub.TrySnapshotPlanarMso(hdr, 1024,
+                    out planarSlots, out planarFs, out planarEnd, out planarRefusal)
+                    && planarSlots != null && planarSlots.Length > 0
+                    && planarSlots[0] != null && planarSlots[0].Length >= 4
+                    && object.ReferenceEquals(hdr, ScopeTapHub.Current))
+                    samples = planarSlots[0];
+            }
+            else
+            {
+                double[] buffer = new double[1024];
+                long end;
+                int got = ScopeTapHub.Channels[0].SnapshotLatestForMeasurement(buffer, hdr, out end);
+                if (got >= 4 && end > 0 && object.ReferenceEquals(hdr, ScopeTapHub.Current))
+                {
+                    samples = new double[got];
+                    Array.Copy(buffer, samples, got);
+                }
+            }
+
+            if (samples != null)
+                OnlineLabGatewayEngine.LiveHardwareTapSource = string.Format(CultureInfo.InvariantCulture,
+                    "ScopeTapHub CH1 ({0:F0} Hz)", hdr.SampleRateHz);
+            return samples;
         }
 
         private void EnsureScopeTapSubscribed()
@@ -347,9 +1037,12 @@ namespace Enf.OcsFFT.App.Views
         private void OnMainTabSelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (!IsLoaded || MainTabs == null || e.Source != MainTabs) return;
-            int idx = MainTabs.SelectedIndex;
-            if (idx < 0 || idx >= _tabInitialized.Length) return;
+            InitializeMainTabContents(MainTabs.SelectedIndex);
+        }
 
+        private void InitializeMainTabContents(int idx)
+        {
+            if (MainTabs == null || idx < 0 || idx >= _tabInitialized.Length) return;
             EnsureTabChartsInitialized(idx);
 
             if (!_tabInitialized[idx])
@@ -373,6 +1066,7 @@ namespace Enf.OcsFFT.App.Views
 
             if (idx == 0 || idx == 1 || idx == 2) DrawCircuitSchematic();
             ApplyParamsCollapseToCurrentVisuals();
+            UpdateWorkspaceSearchHint();
         }
 
         private void OnFpgaSubTabChanged(object sender, SelectionChangedEventArgs e)
@@ -1054,7 +1748,13 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnHilSendDac(object sender, RoutedEventArgs e)
         {
+            if (!EnsureAnalogHardwareAccess("Circuit HIL DAC output")) return;
             if (_hilDacBusy) return;
+            if (_sweptSineBusy)
+            {
+                HilStatusText.Text = "Swept-Sine owns the shared DAC; cancel or wait for it to finish before sending a circuit stimulus.";
+                return;
+            }
             CircuitSpec spec;
             if (!TryReadCircuitSpec(out spec)) return;
 
@@ -1101,6 +1801,11 @@ namespace Enf.OcsFFT.App.Views
             }
 
             int dacCh = HilDacPinCombo != null ? HilDacPinCombo.SelectedIndex : 0;
+            if (dacCh < 0 || dacCh > 1)
+            {
+                HilStatusText.Text = "DAC output refused: select DAC1 or DAC2.";
+                return;
+            }
             CalTable activeCal = BoardSession.ActiveCalibration;
             SignalLabDacPlan plan = SignalLabDacPlanner.PlanWithMath(
                 recipe,
@@ -1118,6 +1823,12 @@ namespace Enf.OcsFFT.App.Views
                 HilStatusText.Text = "DAC plan refused: " + plan.Refusal;
                 return;
             }
+            string leaseRefusal;
+            if (!TryAcquireSharedDspDacLease(dacCh, _circuitDacLease, "Circuit HIL", out leaseRefusal))
+            {
+                HilStatusText.Text = leaseRefusal;
+                return;
+            }
 
             var app = Application.Current as App;
             EnfBoardSettings link = app != null && app.Config != null ? app.Config.EnfBoard : new EnfBoardSettings();
@@ -1130,6 +1841,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 string verdict = "DAC upload cancelled.";
                 bool ok = false;
+                bool commandAttempted = false;
                 try
                 {
                     EnfDevice board = BoardSession.Device ?? BoardSession.EnsureOpen(link);
@@ -1143,7 +1855,9 @@ namespace Enf.OcsFFT.App.Views
                     }
                     else
                     {
-                        EnfDacEcho echo = board.SetDacWaveform(dacCh, plan.Codes, plan.ClockPlan.Psc, plan.ClockPlan.Arr, plan.TargetLoopHz);
+                        commandAttempted = true;
+                        EnfDacEcho echo = SendSharedDspDacWaveform(board, dacCh, _circuitDacLease,
+                            plan.Codes, plan.ClockPlan.Psc, plan.ClockPlan.Arr, plan.TargetLoopHz);
                         ok = echo.Received == echo.Points && echo.Running;
                         verdict = ok
                             ? "DAC" + (dacCh + 1) + " firmware RUNNING ACK @ "
@@ -1159,16 +1873,16 @@ namespace Enf.OcsFFT.App.Views
                 {
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
+                        if (!commandAttempted)
+                            ReleaseSharedDspDacLeaseIfIdle(dacCh, _circuitDacLease);
                         if (Interlocked.CompareExchange(ref _hilDacCmdGen, 0, 0) == cmdGen)
                         {
                             _hilDacBusy = false;
                             HilSendDacBtn.IsEnabled = true;
                             HilStatusText.Text = verdict;
+                            if (commandAttempted) _hilActiveDacMask |= 1 << dacCh;
                             if (ok)
-                            {
-                                _hilActiveDacMask |= 1 << dacCh;
                                 ScopeTapHub.ReportAwgLive(dacCh, plan.ClockPlan.Fout, plan.ClockPlan.Path == "exact");
-                            }
                         }
                     }));
                 }
@@ -1177,39 +1891,48 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnHilStopDac(object sender, RoutedEventArgs e)
         {
+            if (_sweptSineBusy)
+            {
+                _sweptSineCancelRequested = true;
+                HilStatusText.Text = "Swept-Sine cancellation requested; its worker will stop the shared DAC after the current point.";
+                return;
+            }
             EnfDevice board = BoardSession.Device;
-            if (board == null) { HilStatusText.Text = "Board not connected."; return; }
+            if (board == null) { HilStatusText.Text = "Board not connected; DAC state is unchanged/unknown."; return; }
             if (_hilDacBusy)
             {
                 HilStatusText.Text = "DAC command in flight; wait for its ACK before stopping (STOP must not be overtaken by upload).";
                 return;
             }
             int selected = HilDacPinCombo != null ? HilDacPinCombo.SelectedIndex : 0;
+            if (selected < 0 || selected > 1) selected = 0;
             int mask = _hilActiveDacMask != 0 ? _hilActiveDacMask : 1 << selected;
+            mask = SharedDspDacStopMask(mask);
             int cmdGen = Interlocked.Increment(ref _hilDacCmdGen);
             _hilDacBusy = true;
             HilSendDacBtn.IsEnabled = false;
             ThreadPool.QueueUserWorkItem(delegate
             {
-                string msg;
+                string[] results = new string[2];
                 int stopped = 0;
-                try
+                for (int ch = 0; ch < 2; ch++)
                 {
-                    for (int ch = 0; ch < 2; ch++)
-                    {
-                        if ((mask & (1 << ch)) == 0) continue;
-                        board.SetDacStop(ch);
-                        stopped |= 1 << ch;
-                    }
-                    msg = "STOP ACK for " + (mask == 3 ? "PA4 + PA5" : mask == 1 ? "PA4" : "PA5")
-                        + " (pin voltage not measured).";
+                    int bit = 1 << ch;
+                    if ((mask & bit) == 0) continue;
+                    string result;
+                    if (StopSharedDspDacOutput(board, ch, _circuitDacLease, out result))
+                        stopped |= bit;
+                    results[ch] = result;
                 }
-                catch (Exception ex) { msg = "DAC stop failed: " + ex.Message; }
+                string msg = results[0] != null && results[1] != null
+                    ? results[0] + " " + results[1]
+                    : results[0] ?? results[1] ?? "No DAC output selected for STOP.";
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     if (Interlocked.CompareExchange(ref _hilDacCmdGen, 0, 0) == cmdGen)
                     {
                         _hilActiveDacMask &= ~stopped;
+                        _hilActiveDacMask |= mask & ~stopped;
                         _hilDacBusy = false;
                         HilSendDacBtn.IsEnabled = true;
                         HilStatusText.Text = msg;
@@ -1384,7 +2107,15 @@ namespace Enf.OcsFFT.App.Views
             else if (_fltCustomB != null && _fltCustomA != null) filtered = RationalFilter.Apply(raw, _fltCustomB, _fltCustomA);
             else filtered = (double[])raw.Clone();
 
+            if (!TryAcquireSharedSpeakerOutput())
+            {
+                GlobalHintText.Text = "Speaker output is busy in the sibling DSP Lab; wait for playback to finish.";
+                return;
+            }
             _audioPlaying = true;
+            _audPlayStopRequested = false;
+            if (AudPlayBtn != null) AudPlayBtn.IsEnabled = false;
+            if (AudStopPlayBtn != null) AudStopPlayBtn.IsEnabled = true;
             GlobalHintText.Text = "Playing 1.2s stereo chirp audition (Left = Raw Sweep, Right = Active Filtered Output)…";
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -1402,15 +2133,25 @@ namespace Enf.OcsFFT.App.Views
                         {
                             engine.WriteChunk(raw, filtered);
                             engine.Flush();
-                            Thread.Sleep(1350);
-                            msg = "Audio preview finished (Left=Raw, Right=Filtered).";
+                            int waitMs = 0;
+                            while (waitMs < 1350 && !_audPlayStopRequested)
+                            {
+                                Thread.Sleep(50);
+                                waitMs += 50;
+                            }
+                            msg = _audPlayStopRequested
+                                ? "Audio preview stopped."
+                                : "Audio preview finished (Left=Raw, Right=Filtered).";
                         }
                     }
                 }
                 catch (Exception ex) { msg = "Audio preview failed: " + ex.Message; }
+                finally { ReleaseSharedSpeakerOutput(); }
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     _audioPlaying = false;
+                    if (AudPlayBtn != null) AudPlayBtn.IsEnabled = true;
+                    if (AudStopPlayBtn != null) AudStopPlayBtn.IsEnabled = false;
                     GlobalHintText.Text = msg;
                 }));
             });

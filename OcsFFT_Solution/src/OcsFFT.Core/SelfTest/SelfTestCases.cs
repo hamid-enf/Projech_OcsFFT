@@ -8786,7 +8786,9 @@ namespace Enf.OcsFFT.Core
             // someone will wire back up by accident.
             // Power Profiler, AC Power, Polyphase and Motor now share one
             // Aetherion rail/menu entry; their legacy IDs remain redirects.
-            SelfTestHost.CheckEqual(26, WorkbenchInstruments.All.Length, "instrument catalogue has 26 entries including the unified Aetherion laboratory");
+            // DSP Lab is split into two visible destinations, while the old
+            // combined/filter/audio IDs continue resolving to Digital Lab.
+            SelfTestHost.CheckEqual(28, WorkbenchInstruments.All.Length, "instrument catalogue has 28 entries including the unified Aetherion and split DSP laboratories");
             var ids = new HashSet<string>();
             bool unique = true, labeled = true, consoleFirst = WorkbenchInstruments.All[0].Id == WorkbenchInstruments.Console;
             foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
@@ -8800,6 +8802,14 @@ namespace Enf.OcsFFT.Core
                 && WorkbenchInstruments.IsKnown(WorkbenchInstruments.Motor)
                 && !WorkbenchInstruments.IsKnown("nonexistent"),
                 "IsKnown accepts active instruments and their aliases, rejects unknown ids");
+            SelfTestHost.Check(WorkbenchInstruments.IsKnown(WorkbenchInstruments.DspAnalogLab)
+                && WorkbenchInstruments.IsKnown(WorkbenchInstruments.DspDigitalLab)
+                && WorkbenchInstruments.LabelOf(WorkbenchInstruments.DspAnalogLab) == "DSP Analog Lab"
+                && WorkbenchInstruments.LabelOf(WorkbenchInstruments.DspDigitalLab) == "DSP Digital Lab"
+                && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.DspLab) == WorkbenchInstruments.DspDigitalLab
+                && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.FilterDesigner) == WorkbenchInstruments.DspDigitalLab
+                && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.AudioAnalyzer) == WorkbenchInstruments.DspDigitalLab,
+                "DSP Analog and Digital are independent catalog entries; legacy DSP/filter/audio IDs resolve to Digital");
             SelfTestHost.Check(WorkbenchInstruments.LabelOf(WorkbenchInstruments.Oscilloscope) == "Oscilloscope CH1..CH2"
                 && WorkbenchInstruments.LabelOf("nonexistent") == null,
                 "LabelOf resolves labels, null on unknown");

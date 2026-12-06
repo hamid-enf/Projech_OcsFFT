@@ -110,7 +110,8 @@ namespace Enf.OcsFFT.App.Views
                     {
                         lock (_audDacGate)
                         {
-                            try { board.SetDacStop(chToStop); } catch { }
+                            string stopResult;
+                            StopSharedDspDacOutput(board, chToStop, _audioDacLease, out stopResult);
                         }
                     });
                 }
@@ -568,6 +569,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnCaptureAudioMic(object sender, RoutedEventArgs e)
         {
+            if (!EnsureAnalogHardwareAccess("Microphone recording")) return;
             if (_audMicBusy) return;
             double durSec = ReadRequestedMicDurationSeconds();
             int fs = 48000;
@@ -740,8 +742,15 @@ namespace Enf.OcsFFT.App.Views
                 lVolts[i] = left[i] * commonGain * 5.0;
                 rVolts[i] = (right != null && i < right.Length) ? (right[i] * commonGain * 5.0) : lVolts[i];
             }
+            if (!TryAcquireSharedSpeakerOutput())
+            {
+                GlobalHintText.Text = "Speaker output is busy in the sibling DSP Lab; wait for playback to finish.";
+                return;
+            }
             _audioPlaying = true;
             _audPlayStopRequested = false;
+            if (AudPlayBtn != null) AudPlayBtn.IsEnabled = false;
+            if (AudStopPlayBtn != null) AudStopPlayBtn.IsEnabled = true;
             GlobalHintText.Text = string.Format(CultureInfo.InvariantCulture,
                 "Playing {0} ({1:F2} s @ {2:F0} Hz) via PC speaker…", label, n / fs, fs);
 
@@ -779,9 +788,12 @@ namespace Enf.OcsFFT.App.Views
                     }
                 }
                 catch (Exception ex) { msg = "Playback failed: " + ex.Message; }
+                finally { ReleaseSharedSpeakerOutput(); }
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     _audioPlaying = false;
+                    if (AudPlayBtn != null) AudPlayBtn.IsEnabled = _domain == DspLabDomain.Analog;
+                    if (AudStopPlayBtn != null) AudStopPlayBtn.IsEnabled = false;
                     GlobalHintText.Text = msg;
                 }));
             });
@@ -798,27 +810,31 @@ namespace Enf.OcsFFT.App.Views
             long stopGen = Interlocked.Increment(ref _audDacGeneration);
             EnfDevice board = BoardSession.Device;
             int selCh = AudDacPinCombo != null ? AudDacPinCombo.SelectedIndex : 0;
+            if (selCh < 0 || selCh > 1) selCh = 0;
             int activeCh = _audDacActiveCh;
             _audDacActiveCh = -1;
             if (board == null)
             {
-                GlobalHintText.Text = "Board not connected — DAC stop recorded (generation #" + stopGen + ").";
+                GlobalHintText.Text = "Board not connected — DAC stop recorded (generation #" + stopGen + "); output state remains unknown.";
                 return;
             }
+            int mask = 1 << selCh;
+            if (activeCh >= 0 && activeCh <= 1) mask |= 1 << activeCh;
+            mask = SharedDspDacStopMask(mask);
             ThreadPool.QueueUserWorkItem(delegate
             {
-                string msg;
+                string[] results = new string[2];
                 lock (_audDacGate)
                 {
-                    try
+                    for (int ch = 0; ch < 2; ch++)
                     {
-                        if (activeCh >= 0 && activeCh != selCh)
-                            board.SetDacStop(activeCh);
-                        board.SetDacStop(selCh);
-                        msg = "Audio DAC" + (selCh + 1) + " confirmed STOPPED.";
+                        if ((mask & (1 << ch)) == 0) continue;
+                        StopSharedDspDacOutput(board, ch, _audioDacLease, out results[ch]);
                     }
-                    catch (Exception ex) { msg = "DAC stop failed (output state UNKNOWN): " + ex.Message; }
                 }
+                string msg = results[0] != null && results[1] != null
+                    ? results[0] + " " + results[1]
+                    : results[0] ?? results[1] ?? "No audio DAC output selected for STOP.";
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     GlobalHintText.Text = msg;
@@ -847,6 +863,11 @@ namespace Enf.OcsFFT.App.Views
             }
 
             int dacCh = AudDacPinCombo != null ? AudDacPinCombo.SelectedIndex : 0;
+            if (dacCh < 0 || dacCh > 1)
+            {
+                GlobalHintText.Text = "Board DAC refused: select DAC1 or DAC2.";
+                return;
+            }
             int pts = Math.Min(4096, samples.Length);
             double stride = (double)samples.Length / pts;
             var voltsTable = new double[pts];
@@ -877,6 +898,12 @@ namespace Enf.OcsFFT.App.Views
                     "Warning: {0}/{1} DAC samples clip against [0, {2:F2} V]. Reduce scale before precision measurement.",
                     clipped, pts, vref);
             }
+            string leaseRefusal;
+            if (!TryAcquireSharedDspDacLease(dacCh, _audioDacLease, "Audio / mixer DAC", out leaseRefusal))
+            {
+                GlobalHintText.Text = leaseRefusal;
+                return;
+            }
 
             long myGen = Interlocked.Increment(ref _audDacGeneration);
             var app = Application.Current as App;
@@ -889,6 +916,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 string verdict;
                 bool ok = false;
+                bool commandAttempted = false;
                 lock (_audDacGate)
                 {
                     if (Interlocked.Read(ref _audDacGeneration) != myGen)
@@ -908,9 +936,11 @@ namespace Enf.OcsFFT.App.Views
                             }
                             else
                             {
-                                EnfDacEcho echo = board.SetDacWaveform(dacCh, codes, clkPlan.Psc, clkPlan.Arr, targetLoopHz);
+                                commandAttempted = true;
+                                _audDacActiveCh = dacCh;
+                                EnfDacEcho echo = SendSharedDspDacWaveform(board, dacCh, _audioDacLease,
+                                    codes, clkPlan.Psc, clkPlan.Arr, targetLoopHz);
                                 ok = echo.Received == echo.Points;
-                                if (ok) _audDacActiveCh = dacCh;
                                 verdict = ok
                                     ? ("Audio -> DAC" + (dacCh + 1) + (dacCh == 0 ? " (PA4)" : " (PA5)")
                                         + " ACTIVE (" + pts + " pts @ " + FormatSiValue(clkPlan.Fout, "Hz") + " loop, clipped=" + clipped + ")")
@@ -925,6 +955,9 @@ namespace Enf.OcsFFT.App.Views
                 }
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
+                    if (!commandAttempted)
+                        ReleaseSharedDspDacLeaseIfIdle(dacCh, _audioDacLease);
+                    if (commandAttempted) _audDacActiveCh = dacCh;
                     _audDacBusy = false;
                     if (AudSendDacBtn != null) AudSendDacBtn.IsEnabled = true;
                     if (AudSrcStatusText != null) AudSrcStatusText.Text = verdict;

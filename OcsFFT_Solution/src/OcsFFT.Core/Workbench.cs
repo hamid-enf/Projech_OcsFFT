@@ -73,10 +73,14 @@ namespace Enf.OcsFFT.Core
         /// <summary>Full 2D/3D/AR-VR Robotics Lab (6-DOF D-H, Yoshikawa, 360-deg LiDAR, ISO/TS 15066, Pure-Pursuit &amp; PID).</summary>
         public const string RoboticsLab = "robotics-lab";
         public const string NativeChartLab = "native-chart-lab";
-        /// <summary>R193 (A6) retired into DspLab; kept as alias so saved workspaces redirect cleanly.</summary>
+        /// <summary>R193 (A6) retired into DSP Digital Lab; kept as an alias for saved workspaces.</summary>
         public const string FilterDesigner = "filter-designer";
-        /// <summary>DSP Lab: RC/RL/RLC simulation &amp; HIL, full Filter Designer &amp; Vivado COE/XFFT verification.</summary>
+        /// <summary>Retired combined DSP Lab ID; legacy launches route to the Digital DSP Lab.</summary>
         public const string DspLab = "dsp-lab";
+        /// <summary>Continuous-time circuits, active analog, HIL, instrumentation and mixed-signal bridge lab.</summary>
+        public const string DspAnalogLab = "dsp-analog";
+        /// <summary>Discrete-time signal processing, filters, spectral analysis, audio DSP and FPGA lab.</summary>
+        public const string DspDigitalLab = "dsp-digital";
         /// <summary>RF design, simulation and guided-learning workbench.</summary>
         public const string RfLab = "rf-lab";
         /// <summary>Independent board-backed VNA measurement, calibration and Touchstone workbench.</summary>
@@ -135,7 +139,8 @@ namespace Enf.OcsFFT.Core
             new Instrument(Spectrogram, "STFT Spectrogram"),
             new Instrument(EyeJitter, "Eye & Jitter"),
             new Instrument(FraBode, "FRA / Bode"),
-            new Instrument(DspLab, "DSP Lab"),
+            new Instrument(DspAnalogLab, "DSP Analog Lab"),
+            new Instrument(DspDigitalLab, "DSP Digital Lab"),
             new Instrument(RfLab, "RF Lab"),
             new Instrument(RfVna, "RF VNA Bench — Measurement"),
             new Instrument(PartsVault, "Parts Vault — Inventory"),
@@ -171,8 +176,7 @@ namespace Enf.OcsFFT.Core
             if (id == RfLabAlias) return RfLab;
             if (id == RfVnaAlias) return RfVna;
             if (id == PatternOut) return DigitalScope;
-            if (id == FilterDesigner) return DspLab;
-            if (id == AudioAnalyzer) return DspLab;
+            if (id == DspLab || id == FilterDesigner || id == AudioAnalyzer) return DspDigitalLab;
             if (id == PowerProfiler || id == AcPower || id == PolyPhase || id == Motor) return Aetherion;
             return id;
         }
@@ -190,7 +194,8 @@ namespace Enf.OcsFFT.Core
                 case ArbEditor:
                 case SignalLab:
                 case MixedSignal:
-                case DspLab:
+                case DspAnalogLab:
+                case DspDigitalLab:
                 case RfLab:
                 case RfVna:
                     return WorkbenchInstrumentTier.HardwareBoard;
