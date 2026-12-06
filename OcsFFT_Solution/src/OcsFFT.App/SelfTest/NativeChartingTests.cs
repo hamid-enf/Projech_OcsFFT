@@ -4222,6 +4222,41 @@ namespace Enf.OcsFFT.App
                     && snap.RiseEdgeCount >= 30 && snap.FallEdgeCount >= 30,
                     "M4 FastMetrics feed computes live pyramid metrology + edge counts and preserves cached snapshot for stop/export");
             }
+
+            var multiDevice = new TestPlanarFeedDevice();
+            using (var multiSession = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(
+                multiDevice, Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16,
+                new[] { 0, 1 }, 65536, null, new[] { "CH1", "CH2" }))
+            {
+                const int count = 4096;
+                var firstPlane = new short[count];
+                var secondPlane = new short[count];
+                for (int i = 0; i < count; i++)
+                {
+                    firstPlane[i] = (short)(i % 100 < 50 ? -1000 : 1000);
+                    secondPlane[i] = (short)(i % 100 < 50 ? 1000 : -1000);
+                }
+                multiDevice.Emit(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = count, SampleRateHz = 100000.0,
+                    Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16,
+                    ChannelIds = new[] { "CH1", "CH2" }, Int16Planes = new[] { firstPlane, secondPlane }
+                });
+                var multiFeed = new Enf.OcsFFT.App.Views.PlanarFastMetricsFeed(multiSession,
+                    new[] { new Enf.OcsFFT.Core.Signals.ScopeChannel(), new Enf.OcsFFT.Core.Signals.ScopeChannel() },
+                    2, () => 0.05);
+                Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot ignored, firstSnap, secondSnap;
+                multiFeed.TryGet(0, out ignored);
+                bool completed = System.Threading.SpinWait.SpinUntil(() => multiFeed.CompletedCycles > 0, 2000);
+                bool firstCached = multiFeed.TryGetCached(0, out firstSnap);
+                bool secondCached = multiFeed.TryGetCached(1, out secondSnap);
+                multiFeed.MarkStopped();
+                CoreSelfTest.Check(completed && firstCached && secondCached
+                    && firstSnap.WindowStartG == secondSnap.WindowStartG
+                    && firstSnap.WindowEndG == secondSnap.WindowEndG
+                    && firstSnap.RawWindowSamples == secondSnap.RawWindowSamples,
+                    "FastMetrics publishes all channel readouts from one common G window");
+            }
         }
 
         private static void PlanarFastMetricsProcessedAvailability()

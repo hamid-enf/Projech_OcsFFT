@@ -1,7 +1,7 @@
 // =====================================================================
 // ENF OcsFFT — App / Views / PlanarFastMetricsFeed.cs
 // Phase 2 & 3: Off-UI background pyramid metrology feed over
-// PlanarLiveSession.MeasurePlane (10 Hz single-flight worker).
+// PlanarLiveSession.TryMeasurePlanes (10 Hz single-flight worker).
 // UI / render / census callers read an immutable cached snapshot in O(1)
 // with zero UI-thread MeasurePlane blocking or allocation.
 // =====================================================================
@@ -16,8 +16,8 @@ using Enf.OcsFFT.Core.Signals;
 namespace Enf.OcsFFT.App.Views
 {
     /// <summary>
-    /// Non-blocking snapshot cache over <see cref="PlanarLiveSession.MeasurePlane"/>.
-    /// Recomputations execute on a background ThreadPool worker at up to 10 Hz
+    /// Non-blocking snapshot cache over <see cref="PlanarLiveSession.TryMeasurePlanes"/>.
+    /// Recomputations use one shared store boundary and execute on a background ThreadPool worker at up to 10 Hz
     /// and publish atomically for UI readouts and census lines.
     /// </summary>
     internal sealed class PlanarFastMetricsFeed
@@ -32,6 +32,7 @@ namespace Enf.OcsFFT.App.Views
 
         private readonly PlanarLiveSession _session;
         private readonly ScopeChannel[] _channels;
+        private readonly int[] _workerPlanes;
         private readonly Func<double> _windowSeconds;
         private readonly PlanarMeasurementSnapshot[] _workerScratch;
         private readonly PlanarMeasurementUnavailableReason[] _lastUnavailable;
@@ -60,6 +61,9 @@ namespace Enf.OcsFFT.App.Views
                 throw new ArgumentOutOfRangeException("channelCount");
             _session = session;
             _channels = channels;
+            _workerPlanes = new int[channelCount];
+            for (int ch = 0; ch < channelCount; ch++)
+                _workerPlanes[ch] = _session.GetPlaneForScopeChannel(ch);
             _workerScratch = new PlanarMeasurementSnapshot[channelCount];
             _lastUnavailable = new PlanarMeasurementUnavailableReason[channelCount];
             _publishedCache = new PlanarMeasurementSnapshot[channelCount];
@@ -165,61 +169,64 @@ namespace Enf.OcsFFT.App.Views
             int observedDecim = _decimFactor;
             int observedAverage = _avgCount;
             int n = _workerScratch.Length;
+            if (Volatile.Read(ref _stopped) != 0) return;
+            try
+            {
+                // One session call captures the store/clock boundary once and
+                // measures every plane against the same inclusive G range.
+                _session.TryMeasurePlanes(_workerPlanes, _channels, n, windowSeconds,
+                    observedMode, observedDecim, observedAverage, _workerScratch);
+            }
+            catch (Exception ex)
+            {
+                for (int ch = 0; ch < n; ch++)
+                    _workerScratch[ch] = default(PlanarMeasurementSnapshot);
+                if (Interlocked.Exchange(ref _warnedError, 1) == 0)
+                    Log.Warn("FastMetrics feed: multi-plane measurement refused (" + ex.GetType().Name + ": " + ex.Message
+                        + ") — measurement cells read as not-observed until the store stabilises.");
+            }
+
             for (int ch = 0; ch < n; ch++)
             {
                 if (Volatile.Read(ref _stopped) != 0) return;
                 ScopeChannel scope = _channels[ch];
-                if (scope == null) { _workerScratch[ch] = default(PlanarMeasurementSnapshot); continue; }
-                int plane = _session.GetPlaneForScopeChannel(ch);
-                if (plane < 0) { _workerScratch[ch] = default(PlanarMeasurementSnapshot); continue; }
-                try
+                if (scope == null || _workerPlanes[ch] < 0) continue;
+                var measured = _workerScratch[ch];
+                var reason = measured.UnavailableReason;
+                // An empty/unseeded snapshot is not evidence that a
+                // formerly unavailable measurement has recovered.
+                if (reason != _lastUnavailable[ch]
+                    && (reason != PlanarMeasurementUnavailableReason.None || measured.HasData))
                 {
-                    _workerScratch[ch] = _session.MeasurePlane(
-                        plane, windowSeconds, scope, observedMode, observedDecim, observedAverage).ForCompleteWindow();
-                    var measured = _workerScratch[ch];
-                    var reason = measured.UnavailableReason;
-                    // An empty/unseeded snapshot is not evidence that a
-                    // formerly unavailable measurement has recovered.
-                    if (reason != _lastUnavailable[ch]
-                        && (reason != PlanarMeasurementUnavailableReason.None || measured.HasData))
+                    var previousReason = _lastUnavailable[ch];
+                    _lastUnavailable[ch] = reason;
+                    if (reason != PlanarMeasurementUnavailableReason.None)
                     {
-                        var previousReason = _lastUnavailable[ch];
-                        _lastUnavailable[ch] = reason;
-                        if (reason != PlanarMeasurementUnavailableReason.None)
+                        try
                         {
-                            try
-                            {
-                                Log.Warn("FastMetrics unavailable CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
-                                    + " reason=" + reason.ToString()
-                                    + " rawWindow=" + measured.RawWindowSamples.ToString(CultureInfo.InvariantCulture)
-                                    + " requestedSeconds=" + windowSeconds.ToString("R", CultureInfo.InvariantCulture)
-                                    + " mode=" + observedMode.ToString()
-                                    + " decim=" + observedDecim.ToString(CultureInfo.InvariantCulture)
-                                    + " average=" + observedAverage.ToString(CultureInfo.InvariantCulture)
-                                    + " bw=" + scope.BwLimit.ToString()
-                                    + " (observed configuration; not a continuity guarantee)");
-                            }
-                            catch { /* Telemetry must not invalidate a measured snapshot. */ }
+                            Log.Warn("FastMetrics unavailable CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                                + " reason=" + reason.ToString()
+                                + " rawWindow=" + measured.RawWindowSamples.ToString(CultureInfo.InvariantCulture)
+                                + " requestedSeconds=" + windowSeconds.ToString("R", CultureInfo.InvariantCulture)
+                                + " mode=" + observedMode.ToString()
+                                + " decim=" + observedDecim.ToString(CultureInfo.InvariantCulture)
+                                + " average=" + observedAverage.ToString(CultureInfo.InvariantCulture)
+                                + " bw=" + scope.BwLimit.ToString()
+                                + " (observed configuration; not a continuity guarantee)");
                         }
-                        else if (previousReason != PlanarMeasurementUnavailableReason.None && measured.HasData)
-                        {
-                            try
-                            {
-                                Log.Info("FastMetrics available CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
-                                    + " after=" + previousReason.ToString()
-                                    + " rawWindow=" + measured.RawWindowSamples.ToString(CultureInfo.InvariantCulture)
-                                    + " (complete-window measurement, not a continuity guarantee)");
-                            }
-                            catch { /* Telemetry must not invalidate a measured snapshot. */ }
-                        }
+                        catch { /* Telemetry must not invalidate a measured snapshot. */ }
                     }
-                }
-                catch (Exception ex)
-                {
-                    _workerScratch[ch] = default(PlanarMeasurementSnapshot);
-                    if (Interlocked.Exchange(ref _warnedError, 1) == 0)
-                        Log.Warn("FastMetrics feed: MeasurePlane refused (" + ex.GetType().Name + ": " + ex.Message
-                            + ") — measurement cells read as not-observed until the store stabilises.");
+                    else if (previousReason != PlanarMeasurementUnavailableReason.None && measured.HasData)
+                    {
+                        try
+                        {
+                            Log.Info("FastMetrics available CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                                + " after=" + previousReason.ToString()
+                                + " rawWindow=" + measured.RawWindowSamples.ToString(CultureInfo.InvariantCulture)
+                                + " (complete-window measurement, not a continuity guarantee)");
+                        }
+                        catch { /* Telemetry must not invalidate a measured snapshot. */ }
+                    }
                 }
             }
             if (Volatile.Read(ref _stopped) != 0) return;

@@ -34,6 +34,11 @@ namespace Enf.OcsFFT.Core.Acquisition
         /// cannot be measured. Numeric measurements are NaN in that case.</summary>
         public bool ConditionedWindowUnavailable;
         public PlanarMeasurementUnavailableReason UnavailableReason;
+        /// <summary>Inclusive global-index range measured from the shared planar timeline.
+        /// Check HasData or ConditionedWindowUnavailable before treating it as provenance;
+        /// a default-initialized snapshot has no valid range.</summary>
+        public long WindowStartG;
+        public long WindowEndG;
         /// <summary>Raw positions in the retained measurement window, including gaps.</summary>
         public long RawWindowSamples;
         public long ValidSamples;
@@ -129,11 +134,8 @@ namespace Enf.OcsFFT.Core.Acquisition
             // Previously this became an indistinguishable empty snapshot:
             // the UI cleared a row but logged no reason. Do not retain stale
             // numeric values or call a snapshot race a physical data gap.
-            result = CreateEmpty();
-            result.ConditionedWindowUnavailable = true;
-            result.UnavailableReason = PlanarMeasurementUnavailableReason.SnapshotChanged;
-            result.Min = result.Max = result.Vpp = result.Mean = result.Rms = result.AcRms = double.NaN;
-            return result;
+            return CreateUnavailableSnapshot(PlanarMeasurementUnavailableReason.SnapshotChanged,
+                windowStartG, windowEndG);
         }
 
         /// <summary>
@@ -207,6 +209,8 @@ namespace Enf.OcsFFT.Core.Acquisition
             {
                 return snap;
             }
+            snap.WindowStartG = windowStartG;
+            snap.WindowEndG = windowEndG;
 
             TimeAxisBreak endingSegment;
             if (!boundary.TimeAxis.TryGetSegmentAt(windowEndG, out endingSegment)) return snap;
@@ -777,11 +781,26 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
         }
 
-        private static PlanarMeasurementSnapshot CreateEmpty()
+        internal static PlanarMeasurementSnapshot CreateUnavailableSnapshot(
+            PlanarMeasurementUnavailableReason reason, long windowStartG, long windowEndG)
+        {
+            PlanarMeasurementSnapshot s = CreateEmpty();
+            s.ConditionedWindowUnavailable = true;
+            s.UnavailableReason = reason;
+            s.WindowStartG = windowStartG;
+            s.WindowEndG = windowEndG;
+            s.RawWindowSamples = windowEndG >= windowStartG ? windowEndG - windowStartG + 1L : 0L;
+            s.Min = s.Max = s.Vpp = s.Mean = s.Rms = s.AcRms = double.NaN;
+            return s;
+        }
+
+        internal static PlanarMeasurementSnapshot CreateEmpty()
         {
             PlanarMeasurementSnapshot s = new PlanarMeasurementSnapshot();
             s.HasData = false;
             s.HasDiscontinuity = false;
+            s.WindowStartG = -1L;
+            s.WindowEndG = -1L;
             s.ValidSamples = 0L;
             s.SampleRateHz = 0.0;
             s.Min = 0.0;

@@ -1,2026 +1,218 @@
-دیباگ کامل زنجیرهٔ OcsFFT — نسخهٔ نهایی
+ممیزی فنی OcsFFT — تفکیک واقعیت‌های سورس، excerptهای Run 401 و نیازهای اعتبارسنجی سخت‌افزار
 
-مبنا: شاخهٔ arena/b93e0672-projech-ocsfft، HEAD 5229aaf.
-فایل‌های خوانده‌شده در این دور: enf_device.c (کامل)، enf_stream.c (کامل)، enf_config.c (کامل)، enf.h (کامل)، enf_internal.h (کامل)، enf_stm32_port.c (۷٬۳۴۸ خط — ۱۴ قطعه، پوشش ~۸۵٪)، enf_stm32_port.h، enf_ctl.c، firmware/enf/README.md، docs/HW_PROTOCOLS.md، docs/project_graph/01_SYSTEM_MAP.md تا 06_INVENTORY.md، docs/GAPS_AND_DEBT.md، docs/ACQUISITION_HANDOFF_FA.md، docs/PLANAR_ARCHITECTURE_AUDIT_FA.md، PlanarAcquisitionStore.cs، PlanarChannelStreamSource.cs، PlanarSynchronizedReader.cs، PlanarRollingProcessor.cs، PlanarDisplayFrameBuilder.cs، PlanarLiveSession.cs، PlanarPersistenceBudget.cs، PlanarAdvancedTriggerRunner.cs، EnfDevice.cs، EnfDevice.Decode.cs، EnfPackedAdc.cs، EnfProtocol.cs، لاگ Run 401 (ocsfft-2026-12-06.log).
+هدف این نسخه
+این گزارش وضعیت فعلی شواهد را برای مسیرهای انتخاب‌شدهٔ firmware، transport، acquisition و oscilloscope جمع‌بندی می‌کند. هدف آن نسبت‌دادن علت ریشه‌ای به Run 401 نیست؛ هدف، جداکردن رفتار قابل مشاهده در سورس از نقل‌قول‌های مستقل‌تأییدنشده و از مواردی است که فقط با build/پیکربندی یا اندازه‌گیری روی برد قابل تعیین‌اند.
 
-خلاصهٔ اجرایی
+فایل اصلی Run که نسخه‌های قبلی با نام `ocsfft-2026-12-06.log` به آن ارجاع داده‌اند در workspace نیست. بنابراین هیچ عدد یا رخداد Run 401 که فقط از متن قبلی گزارش نقل شده، در این نسخه مشاهدهٔ مستقل یا دادهٔ تأییدشده محسوب نمی‌شود.
 
-عنوان	لایه	سطح	وضعیت تأیید
-F1	اختلاف فاز تصادفی بین کانال‌ها — ریشه: MDMA alignment offset و lap-count racy	فیرمور	P0	تأیید از کد
-F2	Capacity-stop در ۱۳۰–۲۶۰ ثانیه — رفتار عمدی، ولی UI کاربر را آگاه نمی‌کند	فیرمور + host	P0	تأیید از کد
-F3	لنگر محور X در رندر زنده به زمان دیوار گره خورده، نه به G	host — نمایش	P0	تأیید از لاگ
-F4	Snapshot اتمیک per-pass در مسیر زنده وجود ندارد	host — store	P0	تأیید از کد
-F5	Poll loop سریع‌تر از ring-period نیست — lap رویت‌نشده ممکن است	فیرمور	P0	تأیید از کد
-F6	Persistence budget نرخ‌محور است، نه زمان‌محور	host — نمایش	P1	تأیید از کد
-F7	سه سقف پنجره در سه لایه، بدون اجرای یکپارچه	host	P1	تأیید از کد
-F8	Fallback path ProcessAcquiredChunk هنوز فعال؛ trigger پیشرفته روی مسیر جدید نیست	host	P1	تأیید از سند
-F9	DAC DMA و ADC DMA هر دو HIGH priority روی AHB	فیرمور	P2	تأیید از کد
-F10	adc_direct_time_safe با ۲µs slack — محافظ محافظه‌کارانه، نه اثبات	فیرمور	P2	تأیید از کد
-✓1	Multi-channel با تایمر مستقل صریحاً رد می‌شود — TIM6 مشترک الزامی است	فیرمور	سالم	تأیید از کد
-✓2	نرخ تحقق‌یافتهٔ واقعی در echo برمی‌گردد، نه نرخ درخواستی	فیرمور	سالم	تأیید از کد
-✓3	ساعت µs از SYSCLK >> D1CPRE می‌آید، نه SystemCoreClock (باگ ۲×‌شدن برطرف شده)	فیرمور	سالم	تأیید از کد
-✓4	تبدیل ۸ بیتی offset-binary → I8 درست است	فیرمور	سالم	تأیید از کد
-✓5	داده‌های خام در لاگ: GapObserved=0, UdpLoss=0, RejectIds=0	transport	سالم	تأیید از لاگ
-✗1	محل دقیق شروع TIM6 مشترک بعد از arm کردن هر سه ADC تأیید نشد	فیرمور	باز	نخوانده
-✗2	آستانهٔ دقیق capacity-stop (فیلد adc_stage_w... truncate شد)	فیرمور	باز	نخوانده
-✗3	متغیر لنگر X در NativeScopeChart / OscilloscopeWindow.RunDrainTick با خط کد تأیید نشد	host	باز	نخوانده
+در سورس فعلی شاخه، تغییرهای batch measurement در `PlanarLiveSession.cs`, `PlanarWindowMeasurements.cs` و `PlanarFastMetricsFeed.cs` و regression fixtureها در `NextGenAnalogEngineTests.cs` و `NativeChartingTests.cs` حضور دارند. آزمون‌های .NET هنوز نتیجهٔ تأییدشده ندارند؛ وضعیت آزمون در پایان گزارش آمده است.
 
-۱. سخت‌افزار و درخت ساعت
+۱. قرارداد شواهد و دامنه
 
-۱.۱ پارت و پریفرال‌ها
+سه سطح شواهد در این متن جدا نگه داشته شده‌اند:
 
-STM32H743IITx — ۲۶ پریفرال، ۷۸ پین. داده‌های زیر مستقیماً از .ioc استخراج شده‌اند [9].
+برچسب | معنی
+سورس | رفتار یا نمادی که در فایل‌های مشخص‌شدهٔ درخت فعلی بررسی شده است. این به‌تنهایی اجرای همان مسیر یا تنظیم روی برد را ثابت نمی‌کند.
+Run excerpt | متنی که گزارش قبلی به Run 401 نسبت داده است. چون فایل خام و metadata آن در workspace نیست، اصالت، کامل‌بودن، بازهٔ زمانی و نسخهٔ تولیدکنندهٔ آن مستقل بررسی نشده‌اند.
+سخت‌افزار | پیکربندی تولیدی/flash‌شده، callbackهای واقعی، timing و سیگنال فیزیکی؛ در این بازبینی اندازه‌گیری نشده است.
 
-دامنه	فرکانس	اهمیت در این پروژه
-CpuClock (Cortex-M7)	480 MHz	هستهٔ اصلی
-AXI / D1 bus matrix	240 MHz	SDRAM, MDMA
-AHB12	240 MHz	DMA1/DMA2 — ADC و DAC
-AHB4	240 MHz	ADC3 (CH3: PF7)
-APB1	120 MHz	TIM6 (محرک ADC)
-Tim2Output (APB1 × 2)	240 MHz	ARR محاسباتی برای TIM6
-APB2	120 MHz	USART1 (command plane)
-ADC async clock	≈36 MHz	ADC_CLOCK_ASYNC_DIV1 از PLL2
+این ممیزی محدود به مسیرها و فایل‌های یادشده در بخش منابع است؛ ممیزی خط‌به‌خط کل repository یا همهٔ consumerهای UI و measurement نیست.
 
-نکتهٔ حیاتی برای نرخ نمونه: ADC از ساعت async 36 MHz تغذیه می‌کند، نه از AHB. بنابراین نرخ نمونه از نردبان ARR جدول TIM6 نمی‌آید، بلکه از ADC_kernel / (sample_time + resolution_cycles) می‌آید. برای ۸ بیت با sample_time = 8.5 cycle: تبدیل = 8.5 + 8.5 = 17 سیکل ADC → 36MHz / 17 ≈ 2.12 MS/s فیزیکی. TIM6 با ARR=N نرخ نمونه را به APB1_TIM / (N+1) = 240MHz / (N+1) تعریف می‌کند. فیرمور این را resolve می‌کند و نرخ واقعی (240e6 / (N+1)) در echo برمی‌گردد.
+۲. خلاصهٔ اجرایی
 
-نرخ درخواستی ۳ MS/s: N = 240e6/3e6 - 1 = 79. نرخ echo: دقیقاً ۳٬۰۰۰٬۰۰۰ Hz. در لاگ، device واقعاً cap ≈ 12.28 MS/s برای سه کانال (یعنی ۴.۰۹ MS/s هر کانال) نشان می‌دهد — با N = round(240e6/4.09e6) - 1 = 57 همخوان است. یعنی نرخ سخت‌افزاری ۴.۰۹ MS/s است، نه ۳.۰۰ MS/s. اگر host ۳.۰۰ را مبنای محور X بگیرد و سخت‌افزار ۴.۰۹ ارائه دهد، دریفت زمانی تجمعی ایجاد می‌شود. در لاگ، pull = 2.95–3.26 MS/s و cap = 12.28 MS/s / 3ch = 4.09 MS/s این تفاوت را نشان می‌دهند [لاگ].
+موضوع | نتیجهٔ قابل پشتیبانی | آنچه هنوز نتیجه نمی‌شود
+نرخ و `cap` | `cap` در firmware ظرفیت/حد است و در شرط توقف ظرفیت استفاده می‌شود؛ نرخ حل‌شده مسیر جداگانه دارد. | مقدار نرخ یا `cap` واقعی Run 401؛ مقدار `3.00 MS/s` فقط excerpt قدیمی و مستقل‌تأییدنشده است.
+Batch measurement | Fast Metrics فعلی یک فراخوانی batch با boundary و بازهٔ G مشترک دارد؛ نتایج پس از خواندن از نظر پایداری boundary بررسی می‌شوند. | اجرای موفق regression tests یا استفادهٔ همهٔ ابزارها از این API.
+نمایش مستقیم planar | `PlanarDisplayFrameBuilder` در مسیر بررسی‌شده از snapshot/time-axis مشترک برای ساخت frame استفاده می‌کند. | سلامت همهٔ routeها، callerها یا علت حرکت محور X در Run 401.
+Clipping | اگر مقدار `-128` در excerpt واقعی و قالب `FmtI8` باشد، lower-rail code hit است. | clipping آنالوگ، مقدار ولتاژ واقعی یا علت bias.
+Cache | کد ADC شامل MPU probe و مسیر invalidate هم‌تراز است؛ IOC نیز D2 Region را تعریف می‌کند. | پیکربندی واقعاً تولیدشده/flash‌شده و coherency روی برد.
+MDMA/TC | کد staging، guard و مسیر fallback دارد و از شمارندهٔ TC در محاسبات استفاده می‌کند. callback تولیدی TC در tracked tree بررسی‌شده پیدا نشد. | فعال‌بودن TC callback یا رفتار واقعی DMA/MDMA در برد.
+EOS/UI | firmware رویدادهای EOS/finals/diagnostics و capacity-stop را دارد؛ host آن‌ها را decode می‌کند و مسیر capacity-stop را به UI می‌رساند. | وقوع EOS یا capacity-stop در Run 401 و نحوهٔ نمایش جداگانهٔ freeze fault/TX refusal.
+علت X/phase/stop | در این دور تعیین یا رتبه‌بندی نشده است. | نسبت‌دادن قطعی به timebase، epoch، persistence، transport، firmware یا سخت‌افزار.
 
-۲. موتور ADC — شروع، زمان‌بندی، هم‌زمانی
+۳. نرخ نمونه‌برداری، `cap` و مقادیر Run
 
-۲.۱ ساختار هر Engine
+۳.۱ واقعیت‌های سورس
 
-هر کانال یک enf_engine_t دارد:
+در مسیر ظرفیت `firmware/enf/enf_device.c` شرط فعلی با `cap >= 4096` و backlog شرطی بر پایهٔ `produced - pack_pos >= 3 * (cap / 4)` بررسی می‌شود. این محل کاربرد `cap` را به‌عنوان ظرفیت/حد نشان می‌دهد، نه نرخ نمونه‌برداری. firmware نرخ timer حل‌شده را جداگانه در مسیر پیکربندی/echo منتقل می‌کند. [S1]
 
-typedef struct {
-    ADC_HandleTypeDef hadc;
-    DMA_HandleTypeDef hdma;
-    TIM_HandleTypeDef htim;      /* فقط در حالت INDEPENDENT */
-    uint64_t w;                  /* cursor مطلق نمونه‌ها از START */
-    uint32_t prev_pos;           /* موقعیت ring در آخرین poll */
-    uint8_t  running;
-    uint32_t rate_hz;            /* نرخ solved */
-    uint64_t last_us;            /* زمان آخرین نمونه‌برداری prev_pos */
-    uint64_t stage_valid_from;   /* اولین نمونهٔ contiguous در staging */
-} enf_engine_t;
+عبارت زیر یک محاسبهٔ حسابی است، نه مشاهدهٔ برد: `240 MHz / 80 = 3.000 MS/s`. این تقسیم به‌تنهایی ثابت نمی‌کند clock واقعی، divisor واقعی یا نرخ Run 401 همین بوده‌اند.
 
-سه موتور در آرایهٔ enf_eng[3] هستند. Cursor مشترک W = min(W_i) است [48].
+۳.۲ نقل‌قول‌های نرخ در گزارش قدیمی
 
-۲.۲ تضمین هم‌زمانی
+نسخهٔ قبلی گزارش `request/grid/pull = 3.00 M` و مقادیری برای `cap` و تنظیم ADC را به Run 401 نسبت داده بود. چون فایل خام در دسترس نیست، این‌ها فقط نقل‌قول مشروط‌اند. `3.00 MS/s` در این گزارش نرخ تأییدشدهٔ Run نیست.
 
-اصلاح ادعای قبلی: در گزارش قبلی گفتم «ENF_ADC_PACING_INDEPENDENT می‌تواند فاز تصادفی بسازد». این اشتباه بود. کد صریحاً multi-channel با تایمر مستقل را رد می‌کند [68]:
+تفسیر قبلی `cap` به‌عنوان نرخ و محاسبهٔ `4.09 MS/s` از تقسیم آن بر سه پس گرفته می‌شود. `cap / 3` نرخ هر کانال را به دست نمی‌دهد. هر ادعای drift محور X که بر آن محاسبه متکی بود نیز مبنای قابل اتکایی ندارد و پس گرفته می‌شود.
 
-if (adc_shared_tim6 == 0u && (adc_ch_mask & (uint8_t)(adc_ch_mask - 1u)) != 0u) {
-    ENF_DIAG("DBG adc: pacing mismatch — mask 0x%02X with Independent timers; start will refuse (R185)\n", ...);
-}
+رشتهٔ قدیمی `adc=8b/1.5c/RAW` نیز بدون فایل اصلی Run تأیید مستقل ندارد و نباید با تنظیم IOC یا وضعیت واقعی ADC روی برد یکی گرفته شود.
 
-این دیاگنوستیک قبل از arm کردن engines است و START را رد می‌کند. بنابراین برای سه کانال، TIM6 مشترک الزامی است. TIM6 با TRGO=UPDATE تنظیم می‌شود و ADC هر سه کانال را با همان لبه trigger می‌کند [70].
+۳.۳ timing نرم‌افزاری در برابر timing فیزیکی
 
-ولی اختلاف فاز هنوز ممکن است از این مکانیسم‌ها بیاید:
+در port بررسی‌شده، ساعت µs از DWT cycle counter ساخته می‌شود و divisor از clock configuration decode می‌شود؛ header مسیر مورد انتظار و پرهیز از استفادهٔ مستقیم از `SystemCoreClock`/`HAL_RCC_GetHCLKFreq()` را توضیح می‌دهد. این یک واقعیت طراحی در سورس است، نه اندازه‌گیری خطای ساعت روی برد یا Run 401. [S4]
 
-مکانیسم واقعی اختلاف فاز — F1:
+۴. ADC، DMA، MDMA و cache
 
-الف) MDMA staging alignment: هر کانال یک stage_valid_from دارد. تابع adc_stage_mdma_start یک prefix محاسبه می‌کند [37]:
+۴.۱ pacing و ترتیب start
 
-prefix = (ENF_ADC_STAGE_MDMA_ALIGN_SAMPLES
-          - ((uint32_t)w_from & (ENF_ADC_STAGE_MDMA_ALIGN_SAMPLES - 1u)))
-         & (ENF_ADC_STAGE_MDMA_ALIGN_SAMPLES - 1u);
+کد firmware چندکاناله با pacing مستقل را رد می‌کند و مسیر shared از TIM6 استفاده می‌کند. در مسیر start بررسی‌شده، ADCهای فعال arm می‌شوند و سپس TIM6 شروع می‌شود. این ترتیب با فرضیهٔ «TIM6 در همان مسیر پیش از آماده‌شدن کانال آخر start می‌شود» سازگار نیست؛ اما زمان skew/aperture واقعی ADCها را روی برد اندازه نمی‌گیرد. [S4]
 
-یعنی اولین داده‌ای که وارد staging می‌شود برای هر کانال در یک alignment مختلف شروع می‌شود، متناسب با w_from آن کانال در لحظهٔ staging. اگر w_from برای سه کانال دقیقاً یکسان نباشد (که در عمل بعید است که باشد، چون MDMA برای هر کانال جداگانه trigger می‌شود)، هر کانال از یک نقطهٔ grid مختلف stage_valid_from می‌گیرد. Host فقط داده از max(stage_valid_from) به بالا را معتبر می‌داند — اما اگر این مقدار برای کانال‌ها متفاوت باشد، کانالی که stage_valid_from بالاتری دارد انتهای یک buffer پر جلوتر شروع می‌کند — که از نظر فیزیکی یعنی نمونه‌های اول آن کانال دور انداخته شده‌اند. این اختلاف فاز بین کانال‌ها می‌سازد.
+این یافته را نباید به نتیجهٔ «اختلاف فاز روی سخت‌افزار ناممکن است» تعمیم داد. منبع ورودی، front-end، aperture، build تولیدی، تنظیم واقعی و مسیرهای دیگری که بررسی نشده‌اند همچنان می‌توانند برای آزمون لازم باشند.
 
-ب) Lap counting racy (مستقیماً مرتبط): هر poll، برای هر کانال جداگانه NDTR خوانده می‌شود [45]:
+۴.۲ lap accounting و DMA TC
 
-/* poll slower than a ring period and whole laps vanish with no trace at all
-   (worst case: the cursor lands on the same slot and the delta reads exactly 0
-   after N full rings). */
+کد cursor برای ring فقط اختلاف NDTR را نمی‌گیرد: از elapsed time و solved rate برای برآورد lapهای کامل استفاده می‌کند و `adc_tc_laps` را نیز به‌عنوان ورودی/حد پایین در محاسبات می‌خواند. بنابراین توصیف قدیمی «هر poll طولانی‌تر از یک دور ring حتماً یک lap را بی‌صدا از دست می‌دهد» برای الگوریتم سورس فعلی کامل نیست. [S4]
 
-رینگ ۱۶٬۳۸۴ نمونه. در ۴ MS/s هر کانال: ring period = 16384/4e6 ≈ 4.1 ms. اگر poll بیش از ۴.۱ ms تأخیر داشته باشد، یک lap رویت نمی‌شود. هر lap رویت‌نشده = ۱۶٬۳۸۴ نمونه ≈ ۴۱ ms در ۴ MS/s. اما این برای همهٔ کانال‌ها یکسان است — پس اختلاف بین کانال‌ها نمی‌سازد. ولی اگر poll برای کانال i در لحظهٔ t₁ و برای کانال j در لحظهٔ t₂ باشد و در این بین یک DMA TC interrupt آمده باشد که فقط برای یکی از کانال‌ها lap را تثبیت کرده، آنگاه W_i ≠ W_j می‌شود.
+تابع `ENF_STM32_OnAdcDmaTc` و شمارندهٔ TC در port وجود دارند، اما در فایل‌های tracked بررسی‌شده callback تولیدی از نوع HAL که آن را از پایان انتقال ADC صدا بزند پیدا نشد؛ callهای یافت‌شده در تست‌ها هستند. این نتیجه محدود به درخت بررسی‌شده است: نه ثابت می‌کند callback در build/پروژهٔ تولیدی وجود ندارد و نه ثابت می‌کند روی برد TC شمرده می‌شود. برای تعیین آن، پروژهٔ Cube تولیدی و اتصال IRQ/callback باید بررسی شود. [S4]
 
-ج) Sequential arm با DMA: HAL_ADC_Start_DMA برای ch0، ch1، ch2 به ترتیب فراخوانی می‌شود [67]. اگر TIM6 بین arm ch0 و arm ch2 یک TRGO داشته باشد، ch0 یک نمونه قبل از ch2 نمونه می‌گیرد. این ثابت است (یک نمونه)، نه رندوم — مگر اینکه TIM6 قبل از arm ch0 شروع شده باشد.
+غیرفعال‌بودن FIFO در تنظیم DMA به‌تنهایی اثبات نمی‌کند هر stall کوتاه‌تر یا بلندتر از یک آستانهٔ زمانی حتماً نمونه‌ای را از دست می‌دهد. تشخیص overrun یا loss نیازمند diagnostics و آزمون واقعی مسیر ADC/DMA است.
 
-د) اثبات رندوم بودن: توصیف شما («بعضی اوقات هست، بعضی اوقات نیست، بعضی اوقات وسط ران ظاهر می‌شود») بیشتر با مکانیسم ب و ج همخوان است تا با الف. یعنی یک lap رویت‌نشده برای یک کانال در حین ران می‌تواند ناگهان offset را وارد کند.
+۴.۳ MDMA staging و direct-read
 
-اصلاح پیشنهادی F1:
-• در port_engine_status64_bounded: دو NDTR از کانال‌های مختلف را در کمترین فاصلهٔ ممکن بخوان (با DSB بین‌شان)، نه در یک حلقهٔ for جداگانه که بین هر خواندن کد اجرا می‌کند.
-• DMA TC interrupt را برای هر سه کانال فعال کن. الان adc_tc_laps[] وجود دارد [65] ولی فقط در PROF build استفاده می‌شود. این counter باید در تمام buildها برای lap counting استفاده شود، نه فقط برای profiling.
-• محل دقیق شروع TIM6 مشترک بعد از arm هر سه ADC را تأیید کن (من این را ندیدم — ضعف گزارش من است).
+در مسیر بررسی‌شده، MDMA برای کپی از ring به staging به‌کار می‌رود؛ cursor پس از completion منتشر می‌شود. مسیرهای late/failure نامعتبرکردن محدوده و fallback به CPU copy دارند. خواندن مستقیم D2 نیز guardهایی برای فاصله از DMA/NDTR/TC و `adc_direct_time_safe` دارد. این ساختار با ادعای قطعی «timeout به‌خودی‌خود staging ناقص را می‌خواند» پشتیبانی نمی‌شود. [S4]
 
-۳. DMA و MDMA Staging
+این توصیف فقط رفتار سورس را می‌دهد. latency، callback، bus contention و long-run روی برد از تست host/fake-HAL قابل اثبات نیستند. `__DMB()` به‌تنهایی cache coherency را ثابت نمی‌کند.
 
-۳.۱ DMA circular — رینگ ۱۶٬۳۸۴ نمونه
+۴.۴ cache رینگ ADC
 
-هر کانال یک رینگ ENF_ADC_RING = 16384 نیم‌کلمه (۳۲ KB) در SRAM D2 دارد. آدرس‌ها ثابت و compile-time هستند [48]:
+در `enf_stm32_port.c` تابع `adc_d2_mpu_probe()` ناحیهٔ MPU مؤثر را برای ringها بررسی می‌کند. اگر non-cacheable بودن ناحیه تأیید نشود، کد invalidate را با مرز cache line هم‌تراز می‌کند؛ مسیر مربوطه برای span یا ring کامل وجود دارد. بنابراین ادعای قدیمی «برای ADC ring هیچ cache handling در سورس دیده نشد» نادرست است. [S4]
 
-#define ENF_ADC_RING_PTR1 ((volatile uint16_t *)0x3000C000u)
-#define ENF_ADC_RING_PTR2 ((volatile uint16_t *)0x30014000u)
-#define ENF_ADC_RING_PTR3 ((volatile uint16_t *)0x3001C000u)
+`firmware/cube/projeh_ocs_fft.ioc` برای D2 یک MPU Region تعریف می‌کند؛ این فایل و probe کد، تنظیم مورد انتظار را نشان می‌دهند، نه اینکه generated project یا تنظیم flashشده روی برد همان باشد. وضعیت واقعی MPU و coherency باید روی build/برد تولیدی بررسی شود. [S5]
 
-سه رینگ با فاصلهٔ ۳۲ KB از هم — هیچ overlap ندارند. درست.
+۵. Transport، sample index و توقف firmware
 
-FIFO غیرفعال (کامیت ۲۷ نوامبر): e->hdma.Init.FIFOMode = DMA_FIFOMODE_DISABLE. در direct mode، تحمل IRQ latency برابر یک پریود نمونه است: در ۴ MS/s هر ۲۵۰ ns باید DMA خدمت‌دهی شود. هر stall سیستمی بالای این مقدار یک نمونه را از دست می‌دهد. GapObserved=0 در لاگ ۵۳ ثانیه‌ای نشان می‌دهد در این مدت اتفاق نیفتاده — ولی در ران‌های طولانی‌تر این ریسک وجود دارد.
+۵.۱ sample index در پروتکل
 
-۳.۲ MDMA Staging — نگرانی واقعی
+در firmware پرچم DATA با مقدار `0x0020` و sample index تولید می‌شود و host فیلد را decode می‌کند. این رفتار کد است؛ فایل Run 401 موجود نیست تا معلوم شود دیتاگرام‌های آن Run همین flag/نسخه را حمل کرده‌اند یا نه. نقل‌قول `wire=LEGACY` در متن قدیمی نیز به‌تنهایی اجرای یک مسیر خاص را ثابت نمی‌کند. [S3][S6]
 
-MDMA staging یک بافر میانی است که از رینگ DMA به staging buffer منتقل می‌شود تا port_engine_sample_raw_block بتواند بدون race با DMA بخواند. adc_stage_mdma_start با alignment ماسک کار می‌کند. Timeout آن adc_stage_mdma_wait_all(timeout_us) است [37].
+وجود sample index و decode آن، به‌تنهایی تضمین نمی‌کند در هر Run دادهٔ کانال‌ها از نظر فیزیکی هم‌فاز بوده یا همهٔ packetها سالم رسیده‌اند. بنابراین ادعای قبلی «شمارنده‌های نقل‌شده loss در transport را رد می‌کنند» پس گرفته می‌شود.
 
-مشکل: اگر MDMA transfer بیش از timeout طول بکشد، تابع return -1 یا -2 می‌دهد. -2 یعنی حداقل یک MDMA channel هنوز از رینگ ADC می‌خواند. در این حالت فیرمور باید از داده مستقیم رینگ استفاده کند (adc_direct_time_safe). اگر این fallback غلط کار کند، داده‌ای که MDMA هنوز می‌نویسد توسط port_engine_sample_raw_block مستقیم خوانده می‌شود — race condition.
+۵.۲ capacity-stop و `cap`
 
-نکته مثبت: __DMB() قبل از خواندن رینگ وجود دارد [72]. این data memory barrier هم‌زمانی processor با DMA را تضمین نمی‌کند (Cortex-M7 DMA از AHB می‌نویسد نه از cache hierarchy) — ولی برای cache coherency کافی نیست. برای D-cache coherency روی H7، SCB_InvalidateDCache_by_Addr یا non-cacheable memory لازم است. رینگ‌ها در SRAM D2 هستند — SRAM D2 در H7 بر روی AHB bus S است که توسط CPU دسترسی دارد. اگر SRAM D2 non-cacheable نباشد، باید cache invalidate بشود. در enf_stm32_port.c برای LA buffer این کار انجام شده (la_dcache_invalidate_span) ولی برای ADC ring ندیدم. اگر ADC ring در cacheable region باشد، CPU ممکن است stale data از cache بخواند.
+شرط capacity-stop کد فعلی در بخش ۳ آمده است. در مسیر موفق freeze، firmware می‌تواند drain را تکمیل و EOS نهایی با `ENF_EV_CAPACITY_STOP`/وضعیت ظرفیت ارسال کند. اگر freeze شکست بخورد یا cursor برگشتی از `produced` عقب‌تر باشد، مسیر fault، EOS عادی را حذف می‌کند. این‌ها branchهای سورس‌اند؛ وقوع هریک در Run 401 تأیید نشده است. [S1][S2][S3]
 
-۴. ENF_Poll و مدیریت ظرفیت
+۵.۳ EOS، finals و UI
 
-۴.۱ جریان ENF_Poll
+firmware داده‌های EOS/finals و hardware diagnostics را پشتیبانی می‌کند. host فعلی blockهای EOS، wide finals و hardware diagnostics را decode/اعتبارسنجی می‌کند؛ `CapacityStopped` نیز به مسیر خطا/پیام `OscilloscopeWindow` می‌رسد. پس پیشنهاد قدیمی «ابتدا host را طوری تغییر بده که EOS را decode کند یا capacity-stop را به UI برساند» برای سورس فعلی منسوخ است. [S3][S6][S7]
 
-۱۳. اصلاح صداقت و دامنهٔ واقعی بررسی این دور
+دو حالت را از هم جدا نگه دار:
 
-بعد از ادامهٔ بررسی، باید یک اصلاح مهم بدهم: من هنوز نمی‌توانم با صداقت بگویم «هیچ خطی از دست نرفت». فایل‌های اصلی بزرگ‌اند و بعضی raw pageها در محیط خواندن من کوتاه/بریده برمی‌گردند. برای مثال:
+حالت | آنچه سورس بررسی‌شده نشان می‌دهد | محدودیت شواهد
+Capacity-stop عادی | flag/رویداد firmware و decode و مسیر پیام host/UI وجود دارند. | وقوع و counters پایانی Run 401 نامعلوم است.
+Freeze fault | firmware می‌تواند BUSY برگرداند و EOS عادی ندهد. | نمایش یک reason صریح و قابل‌فهم برای این مسیر در UI در این ممیزی اثبات نشده است.
+TX/drain refusal | شاخهٔ BUSY/`DRN` در firmware وجود دارد. | recovery واقعی روی سخت‌افزار و پیام مناسب UI بررسی نشده است.
+STOP عادی | finals/ACK در قراردادهای مربوطه قابل decode هستند. | رویداد Run خاص بدون log اصلی قابل تعیین نیست.
 
-• OscilloscopeWindow.xaml.cs در GitHub حدود ۳۲٬۹۱۵ خط / ۱.۷۹ MB نشان داده می‌شود [73]، در inventory هم همین فایل حدود ۳۱٬۸۵۲ خط ثبت شده [67].
-• NativeScopeChart.cs حدود ۶٬۰۰۸ خط / ۲۷۹ KB است [72].
-• enf_stm32_port.c حدود ۷٬۳۴۸ خط / ۳۱۰ KB است [71].
-• کل OcsFFT.App طبق inventory حدود ۱۵۳٬۰۳۱ خط و کل OcsFFT.Core بسیار بزرگ‌تر است [67].
+Diagnostics نیز محدود تفسیر می‌شوند: OVR latch یک مشاهدهٔ flag است، نه شمارش دقیق تبدیل‌های ازدست‌رفته؛ gap طولانی poll به‌تنهایی وقوع lap loss را ثابت نمی‌کند؛ صفر بودن یک counter در excerpt ناموجود، سلامت کل مسیر را ثابت نمی‌کند.
 
-پس «ممیزی کامل هیچ خط جا نماند» با ابزار فعلی فقط اگر ریپو را به صورت zip آپلود کنی یا فایل‌های بزرگ را مستقیم بدهی قابل انجام است. با لینک GitHub عمومی، من توانستم مسیرهای اصلی، فایل‌های بزرگ کلیدی، inventory، headerها، اسناد، و بخش‌های مهم firmware/host را بخوانم؛ اما نه به شکل اثبات‌پذیر خط‌به‌خط برای کل ۴۰۰k+ خط پروژه.
+۶. Host، نمایش، محور X و persistence
 
-این مهم است چون تو دقیقاً دنبال اطمینان هستی، نه حدس. بنابراین از این‌جا به بعد هر یافته را سه‌دسته می‌کنم:
+۶.۱ محدودهٔ یافتهٔ display
 
-سطح	معنی
-تأییدشده	از کد/لاگ/سند مستقیم دیده شده
-محتمل قوی	چند شاهد دارد ولی خط نهایی اجرای bug هنوز دیده نشده
-باز	باید با فایل کامل، لاگ کامل یا تست سخت‌افزار تأیید شود
+`PlanarDisplayFrameBuilder` در مسیر direct-planar بررسی‌شده snapshot/time-axis مشترک می‌گیرد و frame را بر مبنای همان boundary می‌سازد. این با ادعای قدیمی «direct-planar اصلاً snapshot مشترک per-pass ندارد» ناسازگار است؛ آن ادعا پس گرفته می‌شود. این نتیجه به همهٔ rendererها، legacy/mirror routeها یا تمام callerهای پروژه تعمیم داده نمی‌شود. [S8]
 
-۱۴. اصلاح مهم دربارهٔ NativeScopeChart و محور X
+`NativeScopeChart` مدل epoch دارد؛ وجود `MirrorEpoch` یا guardهای route، به‌تنهایی سلامت همهٔ routeها یا علت حرکت X در Run 401 را ثابت نمی‌کند. [S9]
 
-در گزارش قبل، NativeScopeChart را بخشی از مظنون اصلی محور X گرفتم. ادامهٔ خواندن باعث اصلاح این برداشت شد.
+نسخهٔ قبلی گزارش، هم گفت timebase علت X نیست و هم display/epoch را علت اصلی دانست. هر دو گزاره از شواهد موجود بیش از حد قطعی‌اند و پس گرفته می‌شوند. فایل Run 401 موجود نیست و هیچ آزمون هم‌زمان logger/display یا اندازه‌گیری برد در این دور انجام نشده است. علت X تعیین نشده و هیچ مظنونی رتبه‌بندی نمی‌شود.
 
-NativeScopeChart.cs در header خودش صریحاً می‌گوید که کنترل دارای این قابلیت‌هاست:
+۶.۲ مقایسهٔ logger و display
 
-• zero X-array allocation در مسیر uniform Y-T
-• RenderStreamWindow
-• mirror ring
-• full mirror ring + wire-clock epoch model
-• cursors, guides, mask regions, zoom و vertical pan [70]
+مسیر logger و مسیر نمایش API/cursor یکسانی ندارند. صرف اینکه هر دو به Store متصل‌اند، هم‌ترازی دقیق آن‌ها در یک Run را اثبات نمی‌کند؛ و excerptهای قدیمی‌شان نیز بدون raw log قابل بازبینی نیستند. مقایسهٔ معتبر باید در یک اجرا frame/run id، route، generation، `StartG/EndG`, resolved rate، epoch و وضعیت gap را برای logger و display کنار هم ثبت کند. [S8][S9]
 
-داخل کد هم struct زیر وجود دارد:
+حرکت trace در Rolling/Free-run، counters صفر، `BuildRawPoints=58`، `DisplaySinc` یا `ChartMin == ChartMax` که در نسخهٔ قبلی آمده‌اند، همگی نقل‌قول‌های مشروط‌اند، نه یافتهٔ بازتولیدشده. از آن‌ها نتیجه نمی‌گیرم که X سالم است یا خراب، و نه اینکه timebase یا display علت قطعی است.
 
-private struct MirrorEpoch
-{
-    public long Start;
-    public double X0;
-    public double Dx;
-    public double GroupCentre;
-}
+۶.۳ persistence و سقف‌ها
 
-این یعنی چارت از نظر طراحی، abstraction درست را دارد: یک epoch با Start، مبدأ X و فاصلهٔ نمونه‌ها. پس مشکل «الزاماً خود چارت» نیست. مشکل محتمل‌تر این است که:
+`PlanarPersistenceBudget` دارای محدودیت‌های per-tick و rate-derived است؛ rate budget از سقف ثابت و `outputRateHz * 0.04` محاسبه می‌شود و elapsed واقعی هر UI tick نیست. در مسیرهای App بررسی‌شده، حذف/overwrite بعضی windowها یا carry شمارش و `ShowPersistenceIncomplete()`/warning دارد. این رفتار می‌تواند persistence/render را ناقص کند؛ به‌تنهایی acquisition loss را ثابت نمی‌کند. [S10][S11]
 
-1. caller در OscilloscopeWindow یا PlanarDisplayFrameBuilder epoch را با ورودی ناپایدار می‌سازد؛ یا
-2. StartG/wireStart به epoch تبدیل نمی‌شود و به‌جایش زمان wall/pull استفاده می‌شود؛ یا
-3. epoch درست است، ولی در حالت persistence یا rolling direct planar با fallback mirror مخلوط می‌شود؛ یا
-4. هنگام تغییر نرخ/پنجره، epoch جدید بدون flush کردن persistence وارد همان accumulator می‌شود.
+وجود چند سقف برای window، mirror و render buffer به‌تنهایی bug یا علت X را ثابت نمی‌کند. باید در هر route بررسی شود که درخواست خارج از retention به‌صورت unavailable/rejected گزارش می‌شود و frame ناقص به‌عنوان کامل publish نمی‌شود. پوشش همهٔ transitionها در این ممیزی کامل نیست.
 
-پس اصلاح دقیق‌تر F3 این است:
+۶.۴ trigger و Rolling
 
-F3 اصلاح‌شده: محور X احتمالاً به‌خاطر ساخت یا تغذیهٔ epoch در مسیر caller می‌لرزد، نه به‌خاطر نبود توانایی در NativeScopeChart. خود NativeScopeChart مدل epoch دارد؛ باید بررسی شود چه مقدارهایی به RenderStreamWindow، SetLineData یا مسیر rolling envelope داده می‌شود.
+در سورس مسیرهای planar و fallback برای بعضی triggerها وجود دارند؛ وجود مسیر در کد اثبات نمی‌کند Run 401 از آن عبور کرده یا همهٔ حالت‌ها آزموده شده‌اند. شمارنده‌های trigger صفر و `Run start (rolling)` در متن قبلی به log نسبت داده شده‌اند اما فایل خام موجود نیست. بنابراین از آن‌ها دربارهٔ کل Run یا رفتار نسخهٔ فعلی نتیجه نمی‌گیرم. [S9]
 
-تست قاطع برای جدا کردن چارت از caller
+برای تشخیص X/phase باید حداقل این موارد در همان run ثبت شوند: SID/run id، acquisition/display/processing route، frame id، `StartG/EndG`, generation، resolved rate، epoch، `X0/Dx`، triggerG و gap/retention status. سپس دادهٔ raw logger با display مقایسه شود. این طرح آزمون است، نه نتیجهٔ قبلی.
 
-سه خروجی را در همان tick لاگ کن:
+۷. Measurement چندکاناله در سورس فعلی
 
-frameId
-block.StartG / wireStart
-block.SampleRateHz
-chartEpoch.Start
-chartEpoch.X0
-chartEpoch.Dx
-displayLeft/displayRight
+۷.۱ excerpt تاریخی و حد استنتاج
 
-اگر block.StartG یکنواخت و درست است ولی chartEpoch.X0 جلو/عقب می‌رود، مشکل در تبدیل block → chart است.
+گزارش قبلی از `MeasurePlane0/1/2` پنجره‌هایی با طول نقل‌شدهٔ 150,000 نمونه و Gهای آغاز متفاوت نقل کرده بود. اگر ارقام excerpt اصیل و هم‌دوره باشند، آن ردیف‌ها پنجره‌های جداگانه را توصیف می‌کنند؛ اما فایل خام و revision تولیدکننده در دسترس نیست. بنابراین نمی‌توان آن‌ها را به رفتار batch فعلی نسبت داد یا به‌عنوان measurement تأییدشدهٔ Run 401 استفاده کرد. [R1]
 
-اگر خود block.StartG یا wireStart جلو/عقب می‌رود، مشکل قبل از چارت است: store، synchronized reader یا firmware cursor.
+۷.۲ پیاده‌سازی Fast Metrics فعلی
 
-۱۵. یافتهٔ خیلی مهم: مسیر logger از cursor درست استفاده می‌کند
+`PlanarLiveSession.TryMeasurePlanes` در working tree فعلی یک conditioning/store boundary می‌گیرد، sample rate و محدودهٔ داده را از همان boundary می‌خواند و یک بازهٔ inclusive مشترک `[startG,endG]` برای planeهای درخواست‌شده محاسبه می‌کند. هر plane معتبر با همان بازه سنجیده می‌شود و پس از خواندن، اعتبار boundary/range دوباره بررسی می‌شود. اگر boundary تغییر کند یا read قابل اتکا نباشد، batch رد می‌شود و نتایج معتبرِ هم‌زمان به‌جای ترکیب windowهای مختلف منتشر نمی‌شوند. [S12][S13]
 
-OscilloscopeWindow.ScopeLogger.cs یک سرنخ قوی می‌دهد. در مسیر logging مستقیم planar، کد این کار را می‌کند:
+اگر conditioning map یک plane نامعتبر باشد، آن plane می‌تواند unavailable بماند؛ این وضعیت با جابه‌جاکردن پنجرهٔ planeهای معتبر حل نمی‌شود. `PlanarFastMetricsFeed` یک فراخوانی batch انجام می‌دهد و cache نتیجه‌ها را برای مصرف UI منتشر می‌کند؛ recompute در worker پس‌زمینه انجام می‌شود. [S14]
 
-var snap = _runPlanarShadow.Store.CaptureSnapshot();
-ResetDirectPlanarScopeLogger(snap.IsSeeded ? snap.PublishedG : -1L);
+نتیجهٔ محدود: گزارهٔ قبلی «Fast Metrics فعلی برای هر channel جداگانه پنجره می‌گیرد و Gها ناهم‌ترازند» با سورس فعلی سازگار نیست. اصلاح batch در سورس حضور دارد؛ این هنوز pass شدن tests، parity عددی، استفادهٔ تمام consumerها یا نتیجهٔ Run 401 را ثابت نمی‌کند.
 
-و بعد برای هر کانال:
+۷.۳ regression tests و سایر consumerها
 
-int got = session.Store.TryCopyNextContiguousCalibratedSegment(
-    plane,
-    ref _planarLogCursorG[ch],
-    _planarLogRawScratch,
-    maxAlignedChunk,
-    out wireStart,
-    out gapRawSkipped,
-    out gapEventsSkipped,
-    out overflowed,
-    out holeCapped,
-    out rateCapped,
-    out rawRateHz,
-    out estimated,
-    out publishedGOut,
-    out bufferedRemaining);
+در `NextGenAnalogEngineTests.cs` و `NativeChartingTests.cs` regression fixtureهای مربوط به تغییر boundary/اندازه‌گیری و charting تغییر کرده‌اند. این‌ها test source هستند، نه نتیجهٔ اجرا. .NET build/tests در این دور هنوز تأیید نشده‌اند.
 
-این خیلی مهم است [69]. یعنی مسیر logger دقیقاً همان چیزی را استفاده می‌کند که برای نمایش هم باید استفاده شود:
+این ممیزی استفادهٔ تمام consumerهای measurement از `TryMeasurePlanes` را بررسی نکرده است. سایر callerهای `MeasurePlane`، phase/window measurementهای مستقل و ابزارهایی مانند FFT/PSD/trigger باید جداگانه inventory و آزموده شوند. نتیجهٔ Fast Metrics به کل App تعمیم داده نمی‌شود. [S15]
 
-• cursor مستقل per channel: _planarLogCursorG[ch]
-• wireStart
-• rawRateHz
-• publishedGOut
-• gap counters
-• overflow flags
+۸. clipping و rail-code quality
 
-پس یک تست طلایی داریم:
+در مسیر `FmtI8`، byte به `sbyte` تفسیر می‌شود؛ `-128` و `+127` endpointهای کد signed هستند. در مسیر `FmtPackedRaw` قالب offset-binary است؛ تفسیر یک قالب را نباید به دیگری تعمیم داد. [S6]
 
-تست طلایی: Logger در برابر Display
+نسخهٔ قبلی گزارش از excerptی شامل `-128`های پیاپی در CH3 نقل کرده بود. اگر excerpt درست و قالب واقعاً `FmtI8` باشد، این lower-rail code hit است. این به‌تنهایی ثابت نمی‌کند ورودی آنالوگ از محدوده خارج شده، front-end clipping کرده یا ولتاژ واقعی صفر بوده است. برای آن به سیگنال ورودی، بایاس/مقیاس front-end، کالیبراسیون و اندازه‌گیری برد نیاز است. [R1]
 
-همان Run سه‌کاناله ۳ MS/s را بگیر:
+در مسیر live measurement بررسی‌شده، `PyramidAggregate` حداقل/حداکثر، شمارش و moments را نگه می‌دارد؛ snapshot/readout Fast Metrics rail-hit counter یا quality flag مانند `ClippedFraction`/`RailSaturated` ندارد. `BuildCurrentScopeState` نیز rail hit را از live sampleها محاسبه نمی‌کند؛ مقادیر synthetic/test را نباید با live measurement اشتباه گرفت. پس شکاف کدی در تشخیص rail وجود دارد، اما clipping آنالوگ در Run 401 ثابت نشده است. [S13][S14][S16]
 
-• CH1 و CH2: سینوسی ۱۰۰ kHz هم‌فاز
-• CH3: PWM یا ۲۰ kHz
-• Persistence روشن و خاموش، دو Run جدا
-• Scope logger روشن با raw/wave برای CH1 و CH2
-• بعد از Run، از لاگ native یا export خروجی، phase CH1/CH2 را offline اندازه بگیر
+اقدام پیشنهادی: rail code را بر اساس format و resolution بشمار، آن را از clipping آنالوگ جدا نگه دار، quality flag را به measurement snapshot/UI اضافه کن و با ورودی کنترل‌شده اعتبارسنجی کن.
 
-نتیجه‌ها:
+۹. مواردی که از شواهد فعلی نمی‌توان گفت
 
-نتیجه	تفسیر
-Display فاز می‌پرد، logger فاز ثابت است	firmware/store سالم؛ باگ در مسیر display/epoch/persistence است
-Display و logger هر دو فاز می‌پرند	باگ قبل از logger است: firmware cursor، DMA، store یا decoder
-فقط Persistence خراب است، display عادی و logger سالم	accumulator persistence یا flush/generation مشکل دارد
-logger gap/overflow نشان می‌دهد	مشکل throughput/retention واقعی است، نه فقط رندر
+• نمی‌توان گفت Run 401 واقعاً روی 3.00 MS/s بوده، به capacity threshold رسیده، EOS گرفته یا در چه زمانی متوقف شده است.
+• نمی‌توان از counters نقل‌شدهٔ صفر نتیجه گرفت transport loss، ADC overrun، gap، cache یا phase سالم بوده است.
+• نمی‌توان rail-code hit را معادل analog clipping گرفت.
+• نمی‌توان از وجود guard یا تست host نتیجه گرفت DMA/MDMA/cache روی برد درست کار کرده است.
+• نمی‌توان نتیجه گرفت TC callback در firmware تولیدی وجود دارد یا روی برد واقعاً فراخوانی می‌شود.
+• نمی‌توان نتیجه گرفت همهٔ display/measurement/trigger consumers از snapshot و batch مشترک استفاده می‌کنند.
+• نمی‌توان `timebase`، `MirrorEpoch`، persistence، transport یا firmware را root cause حرکت X/اختلاف فاز نامید.
+• نمی‌توان نتیجهٔ این بررسی هدفمند را به ممیزی کامل کل repository یا گواهی سلامت محصول تعمیم داد.
 
-این تست به‌جای بحث حدسی سخت‌افزار/نرم‌افزار، مرز را دقیق می‌کشد.
+۱۰. آزمون‌های انجام‌شده و محدودیت اعتبار
 
-۱۶. فریم‌ور: چیزهایی که حالا با اطمینان بیشتری می‌دانیم
+طبق نتایج ثبت‌شده از دورهای قبلی، آزمون‌های firmware در host/fake-HAL چنین گزارش شده‌اند: MDMA 113/113؛ host و ASan/UBSan هرکدام 862/862؛ FFTA 205/205 در هر دو مسیر؛ CMSIS fast 208/208؛ port stub 427/427. این اعداد آزمون برد نیستند و در همین ادامه دوباره اجرا نشده‌اند.
 
-از header و بخش‌های خوانده‌شدهٔ enf_stm32_port.c این موارد مستقیم دیده شد:
+.NET SDK در این محیط در دسترس نیست؛ بنابراین build و regression tests مربوط به تغییرهای batch measurement و charting اجرا نشده‌اند. آزمون روی برد، دریافت Run log اصلی، بررسی build/پیکربندی Cube تولیدی و اندازه‌گیری timing هم انجام نشده‌اند.
 
-۱۶.۱ معماری planeها درست تفکیک شده
+۱۱. گام‌های بعدی برای تعیین علت با evidence
 
-فایل port می‌گوید:
+۱. فایل خام Run 401 را همراه با metadata/SID/revision بازیابی کن؛ اگر در دسترس نیست، Run تازه‌ای از START تا EOS/STOP ذخیره کن. excerptهای فعلی را فقط با همان فایل و نسخهٔ تولیدکننده بازبینی کن.
+۲. .NET build و regression tests تغییرهای `TryMeasurePlanes` و charting را اجرا و نتیجه را ثبت کن. در صورت شکست، report و code را بر اساس خطای واقعی به‌روزرسانی کن.
+۳. روی build/برد واقعی وضعیت MPU، اتصال DMA TC، TIM6/ADC start و callbackها، MDMA completion/fallback و diagnostics را مشاهده کن.
+۴. یک منبع واحد را با splitter به CH1/CH2 بده؛ raw logger و display را در یک run با `StartG/EndG`, rate, generation, route و epoch ثبت و مقایسه کن. Rolling و Edge Trigger را جدا آزمایش کن.
+۵. مسیرهای capacity-stop، freeze fault و TX refusal را جداگانه تحریک/آزمون کن و بررسی کن event/finals و UI reason هرکدام چه هستند.
+۶. rail counter و quality flag را format-aware اضافه و با ورودی کنترل‌شده بررسی کن؛ rail hit و analog clipping باید دو وضعیت مستقل بمانند.
+۷. سایر consumerهای measurement را جداگانه شناسایی کن؛ استفاده از batch در Fast Metrics دلیلی برای پوشش خودکار آن‌ها نیست.
 
-• UART1 فقط command plane است، RX-only از PC به برد.
-• stream plane به صورت UDP پیش‌فرض یا TCP، فقط device → host است.
-• command bytes از stream نمی‌آیند و application payload از command plane نمی‌آید [71].
+معیارهای پیشنهادی برای آزمون X/phase: در frameهای هم‌زمان، range و نرخ مشترک ثبت شود؛ دادهٔ raw از یک ورودی مشترک برای CH1/CH2 مقایسه گردد؛ هر gap، rate boundary یا route switch صریح ثبت شود. تا انجام این آزمون، علت ریشه‌ای تعیین نشده است.
 
-این طراحی سالم است. یعنی احتمال اینکه command/debug متن با دادهٔ sample قاطی شود پایین است.
+۱۲. منابع کد بررسی‌شده
 
-۱۶.۲ ساعت µs قبلاً یک باگ ۲× داشته و اصلاح شده
+[S1] `firmware/enf/enf_device.c` — مسیر capacity-stop و `cap`.
+[S2] `firmware/enf/enf_ctl.c` — توقف، freeze fault و مسیرهای BUSY.
+[S3] `firmware/enf/enf_stream.c` — DATA sample-index flag، EOS/finals و capacity event.
+[S4] `firmware/enf/enf_stm32_port.c` و `firmware/enf/enf_stm32_port.h` — DWT/timebase، ADC/DMA، MDMA، TC hook و cache probe/invalidate.
+[S5] `firmware/cube/projeh_ocs_fft.ioc` — تعریف MPU/ناحیهٔ D2 در IOC.
+[S6] `OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs`, `EnfDevice.cs` و `EnfDevice.Decode.cs` — decode پروتکل، sample index، EOS/diagnostics و قالب‌های داده.
+[S7] `OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs` — مسیرهای پیام و وضعیت UI.
+[S8] `OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarDisplayFrameBuilder.cs` و `PlanarAcquisitionStore.cs` — snapshot/time-axis نمایش direct-planar.
+[S9] `OcsFFT_Solution/src/OcsFFT.App/Controls/NativeScopeChart.cs` و `OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs` — epoch، chart و مسیرهای نمایش/trigger.
+[S10] `OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarPersistenceBudget.cs` — محدودیت‌های budget.
+[S11] `OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs` — شمارش dropped/overwritten persistence و هشدار.
+[S12] `OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarLiveSession.cs` — `TryMeasurePlanes` و boundary مشترک.
+[S13] `OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarWindowMeasurements.cs` — اندازه‌گیری در boundary و اعتبارسنجی range.
+[S14] `OcsFFT_Solution/src/OcsFFT.App/Views/PlanarFastMetricsFeed.cs` — batch worker و cache نتایج.
+[S15] `OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs` و `OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs` — regression test source.
+[S16] `OcsFFT_Solution/src/OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs` — ساخت live scope state؛ مقادیر synthetic/test جدا از rail count زنده.
+[R1] ارجاع گزارش قبلی به excerptهای Run 401؛ فایل خام با نام `ocsfft-2026-12-06.log` در workspace موجود نیست و هیچ‌یک از اعداد این دسته مستقلاً تأیید نشده‌اند.
 
-در header فریم‌ور نوشته شده clock µs با DWT cycle counter ساخته می‌شود و divisor از SYSCLK >> D1CPRE decode می‌شود؛ صریحاً می‌گوید نباید از SystemCoreClock یا HAL_RCC_GetHCLKFreq() استفاده شود چون روی H7 مقدار bus clock را می‌دهد و قبلاً µs clock دقیقاً ۲× wall clock شده بود [71].
+جمع‌بندی نهایی
 
-این یعنی:
+سورس بررسی‌شده از تفکیک `cap` و نرخ حل‌شده، مسیر EOS/capacity در firmware و host، cache handling برای ADC، guardهای MDMA/direct، snapshot مشترک direct-planar و batch مشترک Fast Metrics پشتیبانی می‌کند. همان سورس نشان می‌دهد Fast Metrics برای rail hit quality flag زنده ندارد. این‌ها واقعیت‌های مسیرهای مشخص کد هستند، نه نتیجهٔ فیزیکی Run 401.
 
-• اگر در لاگ فعلی هنوز زمان‌ها عجیب‌اند، ریشه احتمالاً جای دیگری است.
-• ولی باید بررسی شود تمام محاسبات rate/timeout در فایل‌های دیگر هم از همین port_now_us استفاده می‌کنند، نه دوباره HAL_RCC_GetHCLKFreq().
-
-۱۶.۳ UART DMA cache invalidate رعایت شده
-
-کد توضیح می‌دهد ring UART در AXI SRAM cacheable است و بدون invalidate، CPU stale cache می‌خواند. برای UART RX، invalidate فقط وقتی DMA counter حرکت کرده انجام می‌شود [71]. این نشان می‌دهد نویسندهٔ firmware از cache coherency آگاه بوده.
-
-اما این به‌طور خودکار ADC ring را سالم نمی‌کند. باید مشخص شود ADC ringها:
-
-• در MPU non-cacheable هستند؛ یا
-• قبل از CPU read، D-cache invalidate می‌شوند؛ یا
-• اصلاً CPU از staging/MDMA buffer non-cacheable می‌خواند.
-
-تا وقتی این سه‌گانه برای ADC قطعی نشود، cache coherency ADC یک ریسک باز P0/P1 باقی می‌ماند.
-
-۱۶.۴ diagnostic UART هنگام stream خاموش می‌شود
-
-کد توضیح می‌دهد printf() در firmware blocking است و diagnostic line می‌تواند ۱۰ تا ۲۱ ms CPU را نگه دارد. برای raw logic در ۵ MS/s و ۱۰ MS/s همین به‌تنهایی می‌توانسته ring را overrun کند، بنابراین هنگام stream suppressed شده [71].
-
-این سالم است و احتمال «debug print باعث فازپریدن ADC» را کم می‌کند. ولی اگر هنوز جایی در مسیر ADC printf یا ENF_DIAG فعال باشد، همان خطر دوباره برمی‌گردد.
-
-۱۷. Transport host: lockstep بودن multi-channel تأیید می‌شود
-
-EnfDevice.cs در header خودش می‌گوید:
-
-• P1 سه‌کاناله است.
-• mask از channel selection ساخته می‌شود.
-• هر data datagram به یک multi-channel DeviceFrame lockstep تبدیل می‌شود.
-• P1 single-channel law retired شده [65].
-
-این نکته برای بحث اختلاف فاز مهم است. اگر datagram واقعاً به یک frame lockstep تبدیل می‌شود، host transport نباید خودش بین CH1 و CH2 فاز بسازد، مگر در decode یا append per-plane. پس مسیرهای مظنون برای اختلاف فاز محدودتر می‌شوند:
-
-1. firmware پیش از packetization؛
-2. decode per-channel در EnfPackedAdc;
-3. append per-plane در PlanarAcquisitionStore;
-4. display/epoch که کانال‌ها را از publication pointهای متفاوت می‌کشد.
-
-لاگ تو هم نشان می‌داد GapObserved=0، UdpLossLifetime=0 و RejectIds=0، پس transport packet loss علت اصلی Run 401 نبود.
-
-۱۸. Time/div و Auto timebase: بخش سالم‌تر از چیزی است که اول فکر می‌کردم
-
-در OscilloscopeWindow.xaml.cs موارد زیر مستقیم دیده شد:
-
-• MaxWindowSamples = 2_000_000
-• MinWindowSamples = 2
-• ladder از ۱۰۰ ns/div تا ۱ s/div
-• پله‌های ۲/۵/۱۰ s/div عمداً حذف شده‌اند چون پنجره‌های ۲۰ تا ۱۰۰ ثانیه از mirror ring حدود ۴.۱۹ M فراتر می‌رفتند
-• Auto time/div با target = 3000 sample، healthy band = 2000 تا 50000 sample کار می‌کند [68]
-
-این منطق، از نظر timebase UI، قابل دفاع است. پس اگر time/div پایین‌تر از ۲ ms قبلاً کار نمی‌کرده، آن باگ واقعاً با حذف floor 256 sample حل شده است. خطای فعلی تو که real-time جلو/عقب می‌رود، از slider ladder نمی‌آید.
-
-اما همچنان یک ریسک باقی است: MaxWindowSamples = 2M در UI، mirror ring چند میلیون، و retention store ده‌ها میلیون نمونه، سه سقف مستقل هستند. این باعث bug نمی‌شود تا وقتی همهٔ مسیرها قبل از cap شدن یکسان رفتار کنند؛ ولی اگر rolling display یک سقف را بزند و logger سقف دیگر را، خروجی‌ها diverge می‌شوند.
-
-۱۹. بازنگری ریشهٔ اختلاف فاز CH1/CH2
-
-با اصلاح گزارش قبلی، اکنون احتمال‌ها این‌طور رتبه‌بندی می‌شوند:
-
-احتمال ۱ — فاز فقط در display است، نه در داده
-
-اگر در logger یا capture offline فاز ثابت باشد، ریشه نرم‌افزاری است. محتمل‌ترین نقطه:
-
-• frame display از publication pointهای مختلف ساخته می‌شود؛
-• یا یک کانال از planar مستقیم و کانال دیگر از mirror fallback می‌آید؛
-• یا persistence/generation هنگام تغییر display window پاک نمی‌شود.
-
-این با توصیف «با Hold همه‌چیز خوب می‌شود» سازگار است.
-
-احتمال ۲ — فاز در firmware cursor/ADC ring وارد می‌شود
-
-اگر logger هم فازپریدن را نشان دهد، ریشه قبل از display است. مکان‌های محتمل:
-
-• شروع نشدن هم‌زمان واقعی هر سه ADC بعد از arm؛
-• NDTR/lap counting جداگانه برای کانال‌ها؛
-• cache coherency روی ADC ring/staging؛
-• MDMA alignment متفاوت بین کانال‌ها؛
-• ADC overrun یا DMA FIFO/direct-mode latency.
-
-در این حالت باید با GPIO instrumentation firmware کار کرد: یک pin هنگام start TIM6، یک pin هنگام ADC DMA HT/TC هر کانال، و یک pin هنگام packetization. بدون این instrument، فاز سخت‌افزاری را از روی UI نمی‌شود قطعی کرد.
-
-احتمال ۳ — منبع سیگنال یا front-end
-
-چون CH1 و CH2 هر دو ۱۰۰ kHz هم‌فاز‌اند، اگر فاز رندوم بین startها عوض می‌شود، front-end passive بعید است. front-end می‌تواند delay ثابت بدهد، نه delay رندوم. اگر coupling یا impedance تغییر کند، amplitude/offset هم باید تغییر کند. پس front-end در رتبهٔ پایین‌تر است.
-
-۲۰. Capacity-stop: الان دقیق‌تر چه می‌دانیم
-
-اتو-استاپ ۱۳۰/۲۶۰ ثانیه را هنوز «رفتار محافظتی firmware» می‌دانم، ولی باید یک اصلاح اضافه کنم:
-
-در لاگ Run 401 که در پیام اول بود، Run تا پایان capacity-stop کامل دیده نمی‌شود. بنابراین برای همان Run خاص نمی‌شود گفت capacity-stop رخ داده. اما در کد enf_device.c مکانیزم early end وجود دارد و کامنتش هم می‌گوید این کار عمداً انجام می‌شود تا capture continuous جعلی ساخته نشود [1].
-
-مسیر درست diagnosis:
-
-1. در host، EOS/event را طوری لاگ کن که شامل reason باشد:
-   • manual stop
-   • capacity stop
-   • hardware fault
-   • replay exhausted
-   • command stop
-2. روی UI همان reason را نشان بده.
-3. در firmware، high-water backlog، produced، pack_pos و capacity را داخل EOS stats بفرست.
-4. در host census، برای هر ثانیه این‌ها را چاپ کن:
-   • producedG
-   • packedG
-   • publishedG
-   • displayG
-   • packLagSamples
-   • displayLagSamples
-
-اگر در Runهای ۱۳۰/۲۶۰ ثانیه‌ای packLagSamples خطی رشد کند، اتو-استاپ سمت firmware کاملاً منطقی است. اگر packLagSamples ثابت بماند ولی UI stop کند، باگ host stop-state است.
-
-۲۱. Triggerها: وضعیت واقعی و ریسک‌ها
-
-تا این مرحله، triggerها را نمی‌توانم «کامل سالم» اعلام کنم. چیزی که از اسناد و ساختار معلوم است:
-
-• OscilloscopeWindow در header خودش می‌گوید Rolling و Triggered هر دو باید از stream واقعی window بسازند و trigger sample center شود [68].
-• EdgeTrigger / TriggeredAcquisition مسیر قدیمی دارند.
-• مسیر planar جدید برای rolling قوی‌تر است.
-• Advanced trigger runner وجود دارد، ولی اتصال کامل آن به live path در همهٔ modeها تأیید نشده.
-
-ریسک اصلی triggerها با مشکل فعلی مشترک است: آیا همهٔ کانال‌ها با یک absolute sample index بریده می‌شوند؟
-
-قانون درست trigger multi-channel:
-
-triggerG = absolute sample index on trigger source
-windowStartG = triggerG - preSamples
-for each channel:
-    copy [windowStartG, windowStartG + windowSamples)
-
-اگر برای هر کانال جداگانه «نزدیک‌ترین available» گرفته شود، فاز بین کانال‌ها خراب می‌شود. اگر trigger source تنها کانالی باشد که gap ندارد و کانال دیگر gap دارد، باید hole/gap نشان داده شود، نه اینکه window را shift کنند.
-
-تست trigger لازم
-
-• CH1 و CH2 هم‌فاز ۱۰۰ kHz
-• Trigger روی CH1 rising edge
-• Window کوتاه: مثلاً ۲۰ µs/div
-• ۱۰۰ capture پشت سر هم
-• offset قلهٔ CH2 نسبت به CH1 را بسنج
-
-نتیجهٔ سالم: offset تقریباً ثابت و زیر یک نمونه jitter.
-
-اگر offset بین captureها چند sample تغییر کند، trigger window alignment مشکل دارد، حتی اگر rolling سالم شود.
-
-۲۲. Persistence: اصلاح دقیق‌تر
-
-Persistence دو مشکل جدا دارد:
-
-۲۲.۱ Persistence باگ را بزرگ می‌کند، نه لزوماً خودش باگ است
-
-اگر X anchor بلرزد، persistence آن را جمع می‌کند و صفحه رنگی می‌شود. این باگ اصلی display/epoch است.
-
-۲۲.۲ Persistence باید روی epoch/rate/generation حساس باشد
-
-حتی اگر anchor اصلاح شود، persistence باید در این رخدادها reset یا segment شود:
-
-• sample rate تغییر کرد
-• displayEpochG تغییر کرد
-• time/div تغییر کرد
-• channel enable/mapping تغییر کرد
-• coupling/probe/front-end map تغییر کرد
-• gap بزرگ وارد شد
-• source از planar direct به mirror fallback رفت یا برعکس
-
-اگر persistence accumulator با epoch جدید پاک نشود، تصویر قدیمی با محور جدید مخلوط می‌شود و کاربر فکر می‌کند داده real-time می‌لرزد.
-
-پیشنهاد عملی:
-
-PersistenceKey =
-    runGeneration,
-    sampleRateHz,
-    displayEpochG,
-    windowSamples,
-    channelMask,
-    frontEndGeneration,
-    sourceRoute
-
-هر وقت این key عوض شد، persistence buffer باید clear شود.
-
-۲۳. مسیرهای آنالوگ دیگر که به اسیلوسکوپ وابسته‌اند
-
-طبق inventory، ابزارهای زیر در App وجود دارند و بخشی از آن‌ها یا از scope tap/live FFT/session استفاده می‌کنند:
-
-• FFT Analyzer
-• Measurement Suite
-• Eye/Jitter
-• ERES
-• Spectrogram
-• Welch PSD
-• Power Analyzer / Power Profiler
-• Mixed Signal
-• DSP Lab bridges
-• Scope logger و raw archive [67]
-
-اگر زنجیرهٔ اصلی اسیلوسکوپ G/rate/epoch/gap را اشتباه مدیریت کند، همهٔ این‌ها ممکن است خروجی ظاهراً درست ولی زمانی غلط بدهند. بنابراین معیار فاز/زمان فقط برای chart نیست؛ باید به عنوان invariant مشترک کل پروژه enforce شود.
-
-invariant پیشنهادی
-
-هر data block که از acquisition بیرون می‌آید باید این metadata را داشته باشد:
-
-StartG
-Count
-SampleRateHzResolved
-Generation
-ChannelPlane
-GapLedgerVersion
-FrontEndMapGeneration
-SourceRoute
-
-و هر مصرف‌کننده باید اجازه نداشته باشد فقط double[] samples بگیرد بدون metadata. اگر جایی هنوز فقط array می‌گیرد، آن مسیر legacy است و برای اندازه‌گیری دقیق phase/time نباید trusted باشد.
-
-۲۴. چک‌لیست hardening برای firmware
-
-برای اینکه مطمئن شویم مشکل سمت سخت‌افزار نیست، این چک‌لیست باید بسته شود:
-
-مورد	وضعیت فعلی	تست/اصلاح
-شروع TIM6 بعد از arm هر سه ADC	باز	در کد محل HAL_TIM_Base_Start را با log/GPIO ثابت کن
-ADC ring cache coherency	باز	MPU dump یا invalidate قبل از CPU read
-DMA TC lap counter برای هر سه ADC	باز	counter always-on، نه فقط profiling
-ADC overrun flag	باید در EOS بیاید	OVR را بخوان و شمارنده کن
-MDMA timeout	باید در stats بیاید	تعداد fallback direct و timeout را report کن
-produced/pack_pos/capacity high water	ناقص	در EOS و ۱Hz stats چاپ شود
-GPIO timing pins	ندارد	TIM6 start، DMA HT/TC ch1/2/3، packetize begin/end
-rate echo	ظاهراً هست	host حتماً resolved rate را محور کند، نه requested rate
-diagnostic printf هنگام stream	ظاهراً suppressed	assert کن هیچ printf در ADC fast path نیست
-
-۲۵. چک‌لیست hardening برای host/display
-
-مورد	وضعیت فعلی	اصلاح
-axis epoch از G	محتمل ناقص	displayEpochG و StartG را مبنای chart کن
-per-pass snapshot	ناقص/محتمل	یک snapshot شامل PublishedG/rate/generation
-persistence reset key	ناقص	key کامل بخش ۲۲
-logger vs display parity	موجود، تست نشده	تست طلایی بخش ۱۵
-EOS reason در UI	ناقص	capacity-stop را واضح نشان بده
-fallback legacy path	هنوز هست	route را در لاگ هر فریم چاپ کن
-trigger window alignment	باز	windowStartG مشترک همهٔ کانال‌ها
-scope consumers metadata	باز	هیچ مصرف‌کننده‌ای بدون StartG/rate کار نکند
-
-۲۶. نتیجهٔ فعلی، بعد از اصلاح گزارش
-
-اگر بخواهم الان با صداقت رتبه‌بندی کنم:
-
-با احتمال بالا نرم‌افزاری / display-side
-
-• لرزش محور X در حالت real-time
-• رنگی شدن صفحه در persistence
-• بدتر شدن با sample-rate بالا
-• درست شدن با Hold
-
-دلیل: داده در لاگ gap/loss ندارد، transport lockstep است، chart مدل epoch دارد، logger مسیر درست cursor/rate دارد، و symptom دقیقاً با ناپایداری epoch/persistence می‌خواند.
-
-ممکن است firmware/hardware باشد
-
-• اختلاف فاز رندوم CH1/CH2 اگر در logger هم دیده شود
-• stop خودکار ۱۳۰/۲۶۰ ثانیه اگر backlog واقعاً رشد کند
-• jump ناگهانی فاز وسط Run
-
-دلیل: این‌ها می‌توانند از ADC cursor/lap/cache/MDMA بیایند. هنوز کامل بسته نشده‌اند.
-
-کم‌احتمال‌تر
-
-• خرابی فرمول time/div ladder
-• خرابی تبدیل ۸-bit signed
-• packet loss UDP در Run 401
-• command/debug plane mixing
-
-دلیل: شواهد مستقیم علیه این‌ها داریم.
-
-۲۷. ترتیب بعدی که واقعاً باید انجام شود
-
-۱. اول تست logger vs display را بگیر. این مرز سخت‌افزار/نرم‌افزار را مشخص می‌کند.
-۲. در display، StartG, wireStart, chartEpoch.Start, X0, Dx را لاگ کن.
-۳. EOS reason و backlog counters را کامل کن تا stop ۱۳۰/۲۶۰ ثانیه دیگر مبهم نباشد.
-۴. GPIO instrumentation روی firmware اضافه کن برای start TIM6 و DMA HT/TC هر کانال.
-۵. اگر logger سالم بود، firmware را فعلاً دست نزن؛ برو مستقیم سراغ epoch/persistence/snapshot در host.
-۶. اگر logger هم فازپرید، firmware را اولویت بده: cache coherency ADC ring، DMA lap counter، MDMA fallback، TIM6 start order.
-
-۲۸. فایل‌هایی که برای ممیزی خط‌به‌خط واقعی لازم است
-
-برای اینکه نسخهٔ بعدی گزارش واقعاً «هیچ خطی جا نماند» باشد، این‌ها را به صورت zip یا مستقیم آپلود کن:
-
-1. کل firmware/enf/
-2. کل OcsFFT_Solution/src/OcsFFT.App/Controls/NativeScopeChart.cs
-3. OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs
-4. OscilloscopeWindow.LiveFft.cs
-5. OscilloscopeWindow.ScopeLogger.cs
-6. کل OcsFFT_Solution/src/OcsFFT.Core/Acquisition
-7. کل OcsFFT_Solution/src/OcsFFT.Core/Streams
-8. کل OcsFFT_Solution/src/OcsFFT.Core/Signals
-9. کل OcsFFT_Solution/src/OcsFFT.Transport
-10. یک لاگ کامل Run که واقعاً بعد از ۱۳۰ ثانیه stop شده، از Run start تا EOS/stop
-
-با GitHub public می‌شود مسیر را تحلیل کرد، ولی برای تعهد «هیچ خط از دست نرود» باید فایل‌ها کامل و local-readable باشند.
-
-pull=3.00M/3.00M/3.00MS/s
-Text
-Copy
-
-یعنی هر سه کانال دقیقاً روی ۳.۰۰ MS/s. هیچ نوسانی ثبت نشده. جدول قبلی من تولید خودم بود، نه داده. این جدی‌ترین خطای گزارش‌های قبلی است و کل «اثبات عددی باگ لنگر» روی آن بنا شده بود. آن اثبات دیگر معتبر نیست.
-۲.۲ ادعای «نرخ واقعی سخت‌افزار ۴.۰۹ MS/s است» غلط بود
-
-گفته بودم cap ≈ 12.28 MS/s را بر ۳ تقسیم کنیم و نرخ هر کانال ۴.۰۹ MS/s می‌شود و این با ۳.۰۰ درخواستی اختلاف دارد. این اشتباه است به دو دلیل:
-
-    مقدار واقعی در لاگ cap=11740kS/s است، نه ۱۲.۲۸ M.
-    cap ظرفیت مسیر است، نه نرخ تحقق‌یافته. نرخ تحقق‌یافته همان pull و grid است که هر دو ۳.۰۰ M هستند.
-
-ضمناً ۳ MS/s از ۲۴۰ MHz دقیقاً قابل تولید است (240e6 / 80 = 3.000e6), پس در این پیکربندی اصلاً خطای نردبان تایمر وجود ندارد. کل بحث «دریفت نرخ تحقق‌یافته» برای این تست بی‌موضوع است. اثبات‌شده.
-۲.۳ ادعای «ENF_ADC_PACING_INDEPENDENT علت اختلاف فاز است» پس گرفته می‌شود
-
-این را در گزارش دوم گفتم و در گزارش سوم خودم تصحیح کردم. تأیید نهایی: فیرمور برای چندکاناله، تایمر مستقل را رد می‌کند و TIM6 مشترک الزامی است. تأییدشده (کد).
-۲.۴ عدد sample time اشتباه نقل شده بود
-
-گفتم ۸.۵ سیکل. خط شروع ران در لاگ می‌گوید:
-
-adc=8b/1.5c/RAW
-Text
-Copy
-
-یعنی ۱.۵ سیکل sample time با رزولوشن ۸ بیت. اثبات‌شده. این عدد برای محاسبهٔ سقف نرخ ADC مهم است و قبلاً غلط حساب شده بود.
-۲.۵ ادعای «tapSpread=0.000 ms و verdict=aligned» منبع ندارد
-
-این دو رشته در لاگ ارائه‌شده نیستند. نتیجه‌گیری «host sync سالم است، پس فاز قطعاً از فیرمور می‌آید» بر پایهٔ آن‌ها بی‌اعتبار است و پس گرفته می‌شود.
-۲.۶ عبارت دقیق شرط capacity-stop تأیید نشده
-
-در گزارش دوم یک قطعه کد با شرط produced - pack_pos >= 3 * (cap / 4) نقل کردم. در بازخوانی، آن عبارت را در فایل پیدا نکردم. چیزی که قطعاً تأیید شد این است که پرچم adc_capacity_stopped و رویداد ENF_EV_CAPACITY_STOP واقعاً وجود دارند و در EOS فرستاده می‌شوند [61]. خودِ آستانه باز است.
-۲.۷ حجم پروژه
-
-اصلاح قبلی سر جایش است: پروژه بسیار بزرگ‌تر از ۱۵۰٬۰۰۰ خطی است که فرض کرده بودی. ولی عدد دقیق کل را هم نمی‌توانم با اطمینان بدهم، چون شمارش‌های inventory که قبلاً نقل کردم را در این دور دوباره تأیید نکردم. باز.
-۳. نقشهٔ کامل زنجیره (تأییدشده)
-Text
-Copy
-[سخت‌افزار]
-  STM32H743IITx
-  ADC1/2/3 ──► DMA circular (رینگ per-channel در SRAM D2)
-                 │
-                 ├─ TIM6 مشترک: TRGO = منبع trigger هر سه ADC
-                 └─ MDMA (اختیاری): رینگ ──► staging buffer
-
-[فیرمور — C99 قابل حمل]
-  ENF_Poll()
-    ├─ command plane: UART1 RX (فقط دریافت) ──► ENF_CtlParse ──► ENF_CtlDispatch
-    ├─ session service: engine_status64 ──► produced
-    ├─ ENF_StreamDataBatch(pack_pos, n) ──► بسته‌بندی ENFS
-    └─ STATS هر ~۱۰۰ms / EOS در پایان
-
-[سیم]
-  UDP (پیش‌فرض) :50001 ──► PC :50000
-  ENFS v1: "ENFS" VER SID FLAGS DSEQ [tstamp] [sidx] + chunks
-
-[Host — OcsFFT.Transport]
-  EnfUdpStreamServer ──► EnfProtocol.Parse ──► EnfDevice
-     ├─ CH ≤ 0xFB : EnfPackedAdc.Decode ──► DeviceFrame چندکاناله lockstep
-     ├─ 0xFD CTL_RESPONSE   ├─ 0xFE STATS
-     ├─ 0xFF EOS            └─ 0xFC EVENT (FINALS64 / HW_DIAG / CAPACITY_STOP)
-
-[Host — OcsFFT.Core]
-  PlanarLiveSession ──► PlanarAcquisitionStore
-      (صفحات planar ۶۵۵۳۶ نمونه‌ای، هرم SIMD، G/FirstValidG/PublishedG/GapLedger مشترک)
-          │
-          ├─[مسیر A: direct planar]──► PlanarDisplayFrameBuilder ──► NativeScopeChart
-          ├─[مسیر B: synchronized ]──► PlanarSynchronizedReader ──► PlanarRollingProcessor ──► …
-          ├─[مسیر C: measurement  ]──► پنجره‌های اندازه‌گیری per-plane
-          └─[مسیر D: logger       ]──► TryCopyNextContiguousCalibratedSegment
-
-نکتهٔ ساختاری مهم (اثبات‌شده از لاگ): در Run 401 مسیر A فعال بود و مسیرهای B و C هم‌زمان اجرا می‌شدند، ولی با کرسرهای مستقل:
-code
-Copy
-
-SyncRead=0            ← PlanarSynchronizedReader اصلاً اجرا نشد
-RollingProcessed=0    ← PlanarRollingProcessor اصلاً اجرا نشد
-BuildRawPoints=58     ← نمایش مستقیماً از نمونه‌های خام ساخته شد
-MeasureWindow=9       ← مسیر اندازه‌گیری ۹ بار اجرا شد
-
-و خط هشدار:
-code
-Copy
-
-[WARN] Direct planar chart active (display path only; other consumers have separate eligibility).
-
-یعنی نمایش و اندازه‌گیری دو مسیر جدا با دو کرسر جدا دارند. این دقیقاً جایی است که یافتهٔ بخش ۷.۲ از آن بیرون می‌آید.
-۴. لایهٔ سخت‌افزار
-۴.۱ آنچه در این Run واقعاً اعمال شده بود (اثبات‌شده)
-
-از خطوط شروع ران:
-code
-Copy
-
-Run start (rolling): 3 ch trace_id=401 · stream=UDP · dial 3.00 M · grid 3.00 M
-adc=8b/1.5c/RAW wire=LEGACY · win 100 µs · mirror 1.00 MS/ch
-fifo 8.39 Mpts fixed · budget 144000/tick
-
-CH1/CH2/CH3 FE=applied · AC · 1X · unit=V
-Calibrated (SiliconVrefInt, Vref=3.3015 V, ADC trims=0, DAC trims=0)
-
-پارامتر	مقدار
-کانال‌ها	۳
-نرخ درخواستی و تحقق‌یافته	هر دو ۳.۰۰ MS/s
-رزولوشن	۸ بیت، sample time ۱.۵ سیکل، انتقال RAW
-کوپلینگ	AC روی هر سه کانال
-پراب	1X روی هر سه کانال
-مرجع ولتاژ	۳.۳۰۱۵ V از SiliconVrefInt
-تریم ADC و DAC	صفر
-پنجرهٔ نمایش	۱۰۰ µs
-آینه	۱.۰۰ MS/ch
-FIFO نمایش	۸.۳۹ Mpts
-Copy table
-Copy for Sheets
-
-ADC trims=0 و DAC trims=0 یعنی هیچ کالیبراسیون نقطه‌ای کاربر اعمال نشده و فقط مرجع سیلیکونی استفاده می‌شود. برای اندازه‌گیری دامنه، این سقف دقت را به دقت خود VREFINT محدود می‌کند. برای مسئلهٔ فاز و زمان بی‌اثر است. اثبات‌شده.
-۴.۲ زنجیرهٔ کالیبراسیون درست است (اثبات‌شده)
-
-از probeهای لاگ، ضریب تبدیل:
-code
-Copy
-
-MapSlope     = 5.0377523460746167e-05
-MapIntercept = 1.6507706887617304
-
-بررسی عددی:
-
-    3.3015 / 65536 = 5.03772e-05 ✓ دقیقاً برابر MapSlope
-    3.3015 / 2 = 1.65075 ✓ دقیقاً برابر MapIntercept
-
-و راستی‌آزمایی روی دادهٔ واقعی CH1:
-کمیت	مقدار لاگ
-IngressCode	72
-StoredCode	18432 = 72 × 256
-محاسبه	18432 × 5.03775e-5 + 1.65077 = 2.5793
-HardwareVolts لاگ	2.5793292011902036 ✓
-Copy table
-Copy for Sheets
-
-زنجیرهٔ code8 → code16 → volts بدون خطا کار می‌کند. اثبات‌شده. این یکی از معدود بخش‌هایی است که می‌توانم با قطعیت کامل سالم اعلام کنم.
-۴.۳ یافتهٔ جدید — کانال ۳ در ورودی کلیپ شده است (اثبات‌شده، P0 برای اعتبار داده)
-
-این را هیچ‌کدام از گزارش‌های قبلی ندیده بودند و مستقیماً روی هر اندازه‌گیری‌ای که از CH3 می‌گیری اثر دارد.
-
-سری نمونه‌های خام CH3 در لاگ:
-code
-Copy
-
-IngressSeries,2,0..40  = -128  (۴۱ نمونهٔ پشت سر هم)
-IngressSeries,2,41..47 = 92, 94, 93, 94, 94, 93, 94
-
-و تبدیل ولتاژش:
-code
-Copy
-
-IngressCode 2,0   = -128 → StoredCode -32768 → HardwareVolts 0.000000
-IngressCode 2,126 = -128 → StoredCode -32768 → HardwareVolts 0.000000
-IngressCode 2,253 =   90 → StoredCode  23040 → HardwareVolts 2.811469
-
--128 کف مطلق کدِ ۸ بیتی علامت‌دار است و به 0.000 V سخت‌افزاری نگاشته می‌شود. چهل‌ویک نمونهٔ پیاپی دقیقاً روی کف نشستن، شکل موج نیست؛ اشباع است.
-
-چرا: سیگنال PWM را روی ورودی با کوپلینگ AC و پراب 1X داده‌ای. ADC داخلی H7 تک‌قطبی ۰ تا ۳.۳ V است. کوپلینگ AC مؤلفهٔ DC را حذف می‌کند، پس موج حول صفر می‌نشیند و نیم‌سیکل پایین زیر زمین می‌رود و روی صفر بریده می‌شود.
-
-پیامد عملی:
-کمیت CH3 در لاگ	اعتبار
-فرکانس ۲۰۰۰۰ Hz	معتبر (گذر از آستانه حفظ می‌شود)
-Vpp ۲.۸۶ V	بی‌اعتبار (دامنهٔ واقعی بزرگ‌تر است)
-Duty ۵۱.۳۲۰٪	بی‌اعتبار (نسبت با بریدگی عوض می‌شود)
-هر FFT یا THD روی CH3	بی‌اعتبار (بریدگی هارمونیک می‌سازد)
-Copy table
-Copy for Sheets
-
-اصلاح: یا کوپلینگ CH3 را به DC ببر و ورودی را به میانهٔ بازه بایاس کن، یا تضعیف‌کننده بگذار. و مستقل از آن، نرم‌افزار باید اشباع را تشخیص بدهد و علامت بزند: هر پنجره‌ای که در آن بیش از مثلاً ۰.۱٪ نمونه‌ها دقیقاً روی -128 یا +127 هستند باید با نشان «CLIPPED» کنار اعداد اندازه‌گیری ظاهر شود. یک اسکوپ نباید عدد duty از دادهٔ بریده بدهد.
-۴.۴ درخت ساعت و نرخ (تأییدشده)
-
-ساعت µs فیرمور از شمارندهٔ DWT ساخته می‌شود و مقسوم‌علیه آن یک بار از SYSCLK >> D1CPRE دیکد می‌شود. سرآیند enf_stm32_port.c صریحاً هشدار می‌دهد نباید از SystemCoreClock یا HAL_RCC_GetHCLKFreq() استفاده شود، چون روی H7 این‌ها ساعت باس را می‌دهند و استفاده از آن‌ها باعث شده بود ساعت µs دقیقاً ۲.۰۰ برابر زمان واقعی بشمارد (اندازه‌گیری میز کار ۲۰۲۶/۰۹/۲۹) [64]. این باگ اصلاح شده است. تأییدشده (کد).
-
-ریسک باقی‌مانده: باید مطمئن شوی هیچ فایل دیگری در مسیر ADC دوباره مستقیم HAL_RCC_GetHCLKFreq() را صدا نمی‌زند. یک grep کافی است. باز.
-۴.۵ وضعیت cache برای بافرهای DMA
-
-برای UART، کد صریح و درست است: رینگ در AXI SRAM و cacheable است، و بدون invalidate کردن، CPU خطوط کهنهٔ cache را می‌خواند و هیچ فرمانی دیده نمی‌شود. راه‌حلشان invalidate مشروط است که فقط وقتی شمارندهٔ DMA حرکت کرده اجرا می‌شود، و قانون کلی را هم نوشته‌اند: «هر بافری که DMA در آن می‌نویسد یا باید قبل از خواندن CPU invalidate شود یا در ناحیهٔ non-cacheable زندگی کند» [64]. تأییدشده (کد).
-
-برای رینگ‌های ADC، معادل این تضمین را ندیدم. رینگ‌های ADC در SRAM D2 هستند. سه حالت ممکن است: non-cacheable از طریق MPU، یا invalidate قبل از خواندن، یا خواندن از بافر staging که MDMA پر کرده. تا وقتی یکی از این سه برای ADC قطعی نشود، این یک ریسک باز با اولویت بالا است، چون دقیقاً همان نوع خرابی را می‌سازد که تو توصیف می‌کنی: دادهٔ گاه‌به‌گاه کهنه، بدون هیچ خطای شمارشی.
-
-تست قاطع: دامپ پیکربندی MPU را در boot چاپ کن و ناحیهٔ 0x3000C000 تا 0x30020000 را بررسی کن.
-۵. لایهٔ فیرمور
-۵.۱ قوانین پیکربندی درست‌اند (تأییدشده)
-
-سرآیند enf_config.c چهار قانون را تعریف می‌کند و کد آن‌ها را پیاده کرده است [2]:
-قانون	معنی	ارزیابی
-config-first	تا یک SET کامیت نشده، START رد می‌شود	درست
-echo = حقیقت resolved	نرخ واقعی از نردبان تایمر برمی‌گردد، نه عدد درخواستی	درست و مهم
-TLV ناشناخته رد نمی‌شود، نادیده گرفته می‌شود	سازگاری رو به جلو	درست
-اتمیک بودن	هر خطایی پیکربندی را دست‌نخورده می‌گذارد	درست
-Copy table
-Copy for Sheets
-
-قانون دوم همان چیزی است که در گزارش قبلی به‌عنوان «باید اضافه شود» پیشنهاد کرده بودم. از قبل وجود دارد. مسئولیت می‌افتد روی host: باید نرخ echo را مبنا بگیرد، نه نرخ درخواستی. در Run 401 این موضوع بی‌اثر بود چون هر دو ۳.۰۰ M بودند.
-۵.۲ مسیر Stop — دو راه خروج، یکی‌شان بی‌صدا (تأییدشده، P0)
-
-این یافتهٔ جدید و مهم این دور است. تابع stop_session در enf_ctl.c [62]:
-c
-Copy
-
-if (dev->port->engine_freeze64(dev->port->ctx, dev->pack_pos, &w, &lost) != 0 ||
-    w < dev->produced) {
-    dev->engine_freeze_fault = 1u;
-    dev->streaming = 0u;
-    dev->packed_raw = 0u;
-    dev->eos_pending = 0u;      /* ← هیچ EOS فرستاده نمی‌شود */
-    dev->cache_valid = 0u;
-    return ENF_ST_BUSY;
-}
-
-معنایش: اگر freeze سخت‌افزار شکست بخورد یا مکان‌نمای برگشتی عقب‌تر از produced باشد، فیرمور عمداً eos_pending را صفر می‌کند. منطقش درست است (وضعیت سخت‌افزار نامعلوم است، پس finals جعلی گزارش نکن). ولی نتیجه‌اش این است که host هیچ EOS نمی‌گیرد و فقط یک پاسخ BUSY روی مسیر کنترل می‌بیند.
-
-یک راه خروج سوم هم هست: وقتی TX امتناع می‌کند، کد با بدنهٔ 'D','R','N' و وضعیت BUSY برمی‌گردد و SID را زنده نگه می‌دارد [62].
-
-ارتباطش با مسئلهٔ تو: توصیف «اتوماتیک استاپ می‌شود» با هر سه مسیر سازگار است:
-مسیر	رویداد روی سیم	آنچه کاربر می‌بیند
-capacity-stop عادی	EOS + ENF_EV_CAPACITY_STOP	توقف، اگر UI پیام بدهد قابل فهم
-freeze fault	هیچ‌چیز	توقف کاملاً بی‌دلیل
-TX refusal	پاسخ BUSY با بدنهٔ DRN	بسته به UI، احتمالاً بی‌دلیل
-Copy table
-Copy for Sheets
-
-تا وقتی UI این سه را از هم تفکیک نکند، نمی‌شود گفت اتو-استاپ تو کدام است. این اولین چیزی است که باید instrument شود.
-۵.۳ بازچینش گرید بعد از افت رینگ (تأییدشده)
-c
-Copy
-
-if (k > 1u && dev->pack_pos < dev->produced) {
-    uint32_t rem = (uint32_t)(dev->pack_pos % k);
-    if (rem != 0u) {
-        uint32_t skip = (uint32_t)k - rem;
-        ...
-        dev->pack_pos += skip;
-        dev->dropped += skip;
-    }
-}
-
-وقتی نمونه‌هایی در رینگ از دست می‌روند، مکان‌نما به مرز بعدی گرید k هم‌تراز می‌شود و نمونه‌های پرش‌خورده به‌عنوان dropped ثبت می‌شوند [62]. این کار درست است و از لغزش فاز در حالت‌های تجمعی جلوگیری می‌کند.
-
-ولی توجه کن: برای transfer == ENF_TM_RAW مقدار k برابر ۱ گرفته می‌شود، پس این بازچینش در حالت RAW اصلاً اجرا نمی‌شود. Run تو RAW بود. یعنی در حالت RAW، محافظ هم‌ترازی گرید وجود ندارد و هم‌ترازی صرفاً به درستی حسابداری lost متکی است. تأییدشده (کد).
-۵.۴ تله‌متری EOS کامل است — و تو از آن استفاده نمی‌کنی (اثبات‌شده، مهم‌ترین نکتهٔ عملی)
-
-این بزرگ‌ترین فرصت از دست رفتهٔ فعلی است. تابع ENF_EmitEndOfSession سه رویداد را در همان یک بستهٔ ENFS و با همان SID می‌فرستد [61]:
-
-۱. EOS کلاسیک: produced و sent به‌صورت ۳۲ بیتی.
-
-۲. رویداد ENF_EV_FINALS64: چهار شمارندهٔ ۶۴ بیتی:
-
-    produced
-    sent
-    dropped
-    dma_overruns
-
-۳. رویداد ENF_EV_HARDWARE_DIAGNOSTICS (نسخهٔ ۱، ۵۰ بایت):
-میدان	اندازه	معنی
-adc_ovr[3]	۳ × u32	پرچم‌های overrun هر سه ADC
-adc_dma_error[3]	۳ × u32	خطای DMA هر سه کانال
-dac_underrun[2]	۲ × u32	underrun خروجی DAC
-dac_rearm[2]	۲ × u32	تعداد rearm اجباری DAC
-adc_poll_gap_max_us	u32	بزرگ‌ترین فاصلهٔ بین دو Poll برحسب میکروثانیه
-adc_stage_high_water	u32	بیشترین اشغال بافر staging
-Copy table
-Copy for Sheets
-
-۴. رویداد ENF_EV_CAPACITY_STOP فقط اگر adc_capacity_stopped ست شده باشد.
-
-خود کد در کامنتش محدودیت را هم صادقانه نوشته: مقادیر ADC OVR قفل‌های چسبندهٔ مشاهده‌شده در Poll هستند، نه تعداد دقیق تبدیل‌های از دست رفته [61].
-
-چرا این حیاتی است: دو عدد adc_poll_gap_max_us و adc_stage_high_water به‌تنهایی سؤال «سخت‌افزار یا نرم‌افزار؟» را جواب می‌دهند:
-مشاهده	نتیجه
-adc_ovr غیرصفر	ADC واقعاً نمونه از دست داده — سخت‌افزار/فیرمور
-adc_poll_gap_max_us بزرگ‌تر از دورهٔ رینگ	Poll کند بوده — lap رویت‌نشده ممکن است
-adc_stage_high_water نزدیک ظرفیت	backlog واقعی — capacity-stop توجیه‌شده
-همه نزدیک صفر ولی تصویر خراب	قطعاً مشکل سمت host است
-Copy table
-Copy for Sheets
-
-این داده روی سیم هست. تو فقط آن را نمی‌خوانی یا لاگ نمی‌کنی. هیچ‌کدام از این مقادیر در لاگی که فرستادی ظاهر نشده، چون لاگ به EOS نرسیده بود.
-
-این تنها کاری است که بیشترین اطلاعات را با کمترین زحمت به تو می‌دهد.
-۵.۵ Replay در SDRAM (تأییدشده)
-
-بانک replay در ناحیهٔ ENF_SECTION_SDRAM است که NOLOAD است، پس تگ‌ها باید صریحاً قبل از اولین arm مقداردهی شوند — و ENF_ReplayPrepare دقیقاً همین کار را می‌کند. replay_epoch در هر START افزایش می‌یابد تا اسلات‌های قدیمی در دورهٔ جدید معتبر نشوند، و حتی wrap شدن ۶۴ بیتی هم مدیریت شده [61]. در enf_tx ترتیب نوشتن درست است: اول len = 0، بعد کپی، بعد len واقعی.
-
-در لاگ: DeviceReplay=1,0,20,20,0 و UdpLossLifetime=0. یعنی replay مسلح بود ولی هیچ بسته‌ای لازم نشد. اثبات‌شده.
-۵.۶ محافظ دیاگنوستیک — مثال خوبی از مهندسی درست (تأییدشده)
-
-کد محاسبه کرده که printf در فیرمور بلاک‌کننده است: در ۱۱۵۲۰۰ باود هر کاراکتر ۸۶.۸ µs، و یک خط دیاگنوستیک ۱۱۵ تا ۲۴۰ کاراکتری یعنی ۱۰ تا ۲۱ میلی‌ثانیه توقف کامل ENF_Poll. بودجهٔ رینگ منطقی ۶۵۵۳۶ نمونه‌ای: ۳۲.۶ ms در ۲ MS/s، ۱۳.۱ ms در ۵ MS/s، ۶.۵ ms در ۱۰ MS/s. نتیجه: از ۵ MS/s به بالا، همین یک خط دیاگنوستیک به‌تنهایی هر ثانیه رینگ را سرریز می‌کرد [64].
-
-مهم‌تر اینکه نویسنده بعداً فهمیده محافظ را فقط روی یک نقطه از بیست‌وسه نقطه گذاشته بوده و جملهٔ خودش این است: «محافظی که روی یکی از بیست‌وسه نقطه نصب شود محافظ نیست؛ یک مثال است.» حالا یک predicate واحد به نام diag_stream_live() همهٔ دیاگنوستیک‌های زمان اجرا را گیت می‌کند و تعداد موارد سرکوب‌شده در diag_suppressed شمرده می‌شود [64].
-
-این کیفیت کد بالایی است. تأییدشده (کد). توصیه: مقدار diag_suppressed را هم در لاگ host نشان بده.
-۶. لایهٔ سیم
-۶.۱ ساختار بسته (تأییدشده)
-c
-Copy
-
-out[0..3] = 'E','N','F','S'
-out[4](https://raw.githubusercontent.com/hamid-enf/Projech_OcsFFT/arena/b93e0672-projech-ocsfft/firmware/enf/enf.h)    = ENF_PROTO_VER
-out[5](https://raw.githubusercontent.com/hamid-enf/Projech_OcsFFT/arena/b93e0672-projech-ocsfft/OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarRollingProcessor.cs)    = sid
-out[6..7] = flags (u16 LE)
-out[8..11]= dseq (u32 LE)
-if (flags & 0x0001) → tstamp u64 LE
-if (flags & 0x0020) → sidx   u64 LE
-
-۶.۲ یافتهٔ کلیدی — پروتکل از قبل یک شاخص نمونهٔ مطلق دارد
-
-پرچم 0x0020 یک میدان sidx ۶۴ بیتی به سرآیند اضافه می‌کند [61]. این دقیقاً همان لنگر قطعی است که در گزارش‌های قبلی پیشنهاد کرده بودم host بسازد. از قبل در پروتکل تعریف شده است.
-
-سه سؤال باز که باید جواب بدهی:
-
-    آیا ENF_StreamDataBatch پرچم 0x0020 را روی بسته‌های داده ست می‌کند؟
-    اگر بله، آیا EnfDevice سمت host آن را می‌خواند؟
-    اگر هر دو بله، آیا مسیر نمایش از آن استفاده می‌کند یا دوباره خودش ایندکس می‌سازد؟
-
-اگر جواب سؤال ۳ منفی باشد، راه‌حل باگ محور X تقریباً رایگان است: عدد قطعی از قبل در هر دیتاگرام هست.
-۶.۳ تفکیک plane درست است (تأییدشده)
-
-UART فقط command plane و فقط دریافت؛ UDP/TCP فقط device→host و هیچ دادهٔ کاربردی از host نمی‌پذیرد [64][4]. احتمال مخلوط شدن بایت‌های دیباگ با دادهٔ نمونه عملاً صفر است. این یکی از فرضیه‌های محتمل را حذف می‌کند.
-۶.۴ همهٔ کانال‌ها در یک دیتاگرام (تأییدشده)
-
-کامنت enf_stream.c: «metadata و بایت‌ها هرگز به‌صورت مستقل per-channel ایندکس نمی‌شوند: یک دیتاگرام شامل گرید مشترک همهٔ کانال‌های فعال است» [61]. یعنی skew بین کانال‌ها در لایهٔ ترابرد ساختاراً ممکن نیست. هر اختلاف فازی یا قبل از بسته‌بندی است (فیرمور) یا بعد از decode (host).
-۶.۵ ناسازگاری تله‌متری: برچسب wire=LEGACY (P2)
-
-خط شروع ران می‌گوید wire=LEGACY، ولی تمام شمارنده‌های Legacy صفر مانده‌اند:
-code
-Copy
-
-LegacyChunk=0  LegacyConfig=0  LegacySeam=0  LegacyOutput=0
-LegacyPlane0..15 = همه صفر
-pathLife=legacy:0
-
-یا برچسب غلط است یا شمارنده‌ها وصل نیستند. مورد مشابه: census می‌گوید sinc=0 ولی probe می‌گوید DisplaySinc,0,0,1. اثبات‌شده. این‌ها به‌خودی‌خود باگ عملکردی نیستند، ولی چون کل استراتژی دیباگ تو بر پایهٔ همین لاگ است، تله‌متری ناسازگار مستقیماً تو را گمراه می‌کند. باید تمیز شوند.
-۷. لایهٔ Host
-۷.۱ قراردادهای Store (تأییدشده)
-
-PlanarAcquisitionStore چهار ثابت معماری را صریح نوشته [8]:
-
-    همهٔ کانال‌های همگام یک G، یک FirstValidG، یک PublishedG، یک SharedTimeAxis و یک GapLedger دارند. و جملهٔ کلیدی: «رندرکننده‌ها همچنان باید در هر پاس یک snapshot مشترک بگیرند تا کانال‌ها را در نقاط انتشار متفاوت رسم نکنند.»
-    نمونه‌ها در صفحات فشردهٔ planar می‌مانند، PageSamples = 65536 با شیفت ۱۶ و ماسک 0xFFFF تا تقسیم ۶۴ بیتی لازم نشود.
-    PublishedG روی هر فریم الحاق‌شده به‌صورت اتمیک جلو می‌رود، حتی برای یک فریم تک‌نمونه‌ای در ۱ Hz.
-    وضعیت‌های خروجی شمارش‌شده: Success، WaitingForData، Evicted، Gap، RateBoundary، InvalidData، StoreFaulted، GenerationChanged.
-
-ثابت ۳ یعنی PublishedG می‌تواند بین دو خواندن داخل یک پاس رندر تغییر کند. ثابت ۱ همین را پیش‌بینی کرده و راه‌حلش را هم گفته. سؤال این است که آیا مسیر زنده واقعاً snapshot مشترک می‌گیرد.
-۷.۲ یافتهٔ قطعی — پنجره‌های اندازه‌گیری سه کانال هم‌زمان نیستند (اثبات‌شده، P0)
-
-این مهم‌ترین یافتهٔ عددی این دور است.
-
-از SCOPE_TRACE در elapsed_ms=999:
-code
-Copy
-
-MeasurePlane0 = 3,297,1944066,2094065,1
-MeasurePlane1 = 3,295,1948464,2098463,1
-MeasurePlane2 = 3,294,1952156,2102155,1
-MeasureResult = 9,294,2,150000,1
-
-تفسیر: هر plane یک پنجرهٔ اندازه‌گیری دارد با شاخص شروع و پایان مطلق. طول هر سه دقیقاً ۱۵۰٬۰۰۰ نمونه است (2094065 - 1944066 + 1 = 150000) که با MeasureResult همخوان است.
-کانال	شروع پنجره (G)	پایان پنجره (G)
-Plane 0 (CH1)	1,944,066	2,094,065
-Plane 1 (CH2)	1,948,464	2,098,463
-Plane 2 (CH3)	1,952,156	2,102,155
-Copy table
-Copy for Sheets
-
-اختلاف‌ها:
-جفت	اختلاف نمونه	اختلاف زمانی در ۳ MS/s
-CH1 → CH2	۴٬۳۹۸	۱.۴۶۶ ms
-CH2 → CH3	۳٬۶۹۲	۱.۲۳۱ ms
-CH1 → CH3	۸٬۰۹۰	۲.۶۹۷ ms
-Copy table
-Copy for Sheets
-
-این مستقیماً ثابت ۱ را نقض می‌کند. سه کانال از سه نقطهٔ انتشار متفاوت خوانده می‌شوند.
-
-پیامد برای مسئلهٔ فاز تو: برای سیگنال ۱۰۰ kHz با دورهٔ ۱۰ µs، اختلاف ۱.۴۶۶ ms معادل ۱۴۶.۶ دورهٔ کامل است. یعنی هر رابطهٔ فازی که از پنجره‌های اندازه‌گیری استخراج شود کاملاً تصادفی است. دقت کن که مقادیر اندازه‌گیری‌شده در همان census:
-code
-Copy
-
-meas = 2.04V/-0.000/0.704/100001Hz/50.591% ,
-       2.08V/ 0.000/0.710/100000Hz/50.373% ,
-       2.86V/ 0.000/1.401/ 20000Hz/51.320%
-
-فرکانس‌ها درست‌اند (۱۰۰۰۰۱ و ۱۰۰۰۰۰ و ۲۰۰۰۰ Hz) چون فرکانس به مبدأ پنجره حساس نیست. ولی هر کمیت وابسته به فاز بین کانال‌ها بی‌معنی است.
-
-چرا این مستقیماً علامت تصویری تو نیست: در همان لاگ، زمان‌های نمایش هر سه کانال یکسان‌اند:
-code
-Copy
-
-DisplayTime,0,0 = 0.035435
-DisplayTime,1,0 = 0.035435
-DisplayTime,2,0 = 0.035435
-
-پس در آن لحظه مسیر نمایش هم‌تراز بود. یعنی باگ هم‌ترازی در مسیر اندازه‌گیری اثبات شده، در مسیر نمایش نه.
-
-ولی الگو هشداردهنده است: هر سه کرسر با گام‌های متفاوت جلو می‌روند. اگر مسیر نمایش هم در شرایط فشار (نرخ بالا، Persistence روشن) به همین رفتار بیفتد، دقیقاً همان «اختلاف فاز تصادفی که گاهی هست و گاهی نیست» را می‌سازد.
-
-اصلاح: مسیر اندازه‌گیری باید windowStartG مشترک بگیرد:
-Text
-Copy
-snapshot   = store.CaptureSnapshot()
-startG     = snapshot.PublishedG - windowSamples
-برای هر کانال: دقیقاً [startG, startG + windowSamples) را بخوان
-اگر کانالی آن بازه را ندارد → پنجره را رها کن، نه اینکه جابه‌جایش کنی
-۷.۳ مسیر نمایش و خطر اختلاط دو منبع (تأییدشده، فرضیهٔ اصلی برای لرزش X)
-
-NativeScopeChart یک مدل epoch دارد [63]:
-csharp
-Copy
-
-private struct MirrorEpoch
-{
-    public long   Start;
-    public double X0;
-    public double Dx;
-    public double GroupCentre;
-}
-
-با کامنت: «هندسهٔ اکتساب برای این epoch ثابت است؛ برخلاف deskew اپراتور نباید نمونه‌های قدیمی‌تر را با یک ویرایش جابه‌جا کند.»
-
-یعنی خود چارت abstraction درست را دارد. این تصحیح نسبت به گزارش اول من است که چارت را مظنون اصلی گرفته بود.
-
-ولی در همان کلاس، حالت RollingEnvelope دو پرچم دارد که مستقیماً به مسئلهٔ تو مربوط‌اند:
-csharp
-Copy
-
-// A planar frame must never be replaced by a mirror fallback while
-// the viewport is between refreshes.
-public bool BucketDirectPlanar;
-public bool DirectPlanarPoints;
-
-وجود این محافظ یعنی اختلاط مسیر planar مستقیم با mirror fallback یک خطر واقعی و مشاهده‌شده بوده است. دو مسیر با دو مدل مبدأ X. اگر فریم‌ها بین این دو برگردند، تصویر افقی می‌پرد.
-
-ظرفیت‌های mirror هم بزرگ‌اند:
-csharp
-Copy
-
-public const int StreamMirrorCapacity  = 131072;
-public const int MirrorMaxCapacity     = 8 * 1024 * 1024;
-public const int RenderFifoMaxCapacity = 8 * 1024 * 1024;
-
-که با fifo 8.39 Mpts در خط شروع ران همخوان است (8 × 1024² = 8,388,608).
-۷.۴ آنچه لاگ دربارهٔ سلامت مسیر نمایش می‌گوید (اثبات‌شده)
-
-در همان ۱ ثانیه، تمام شمارنده‌های ناهنجاری نمایش صفرند:
-code
-Copy
-
-DisplayRejected        = 0
-DisplayNoSlot          = 0
-DisplaySlotRejected    = 0
-DisplayAxisUnseeded    = 0
-DisplayClockRejected   = 0
-DisplayBuildUnavailable= 0
-DisplayMathUnavailable = 0
-DisplayWorkerException = 0
-
-و در census:
-code
-Copy
-
-xdrift=0ms  xs=0ms  cov=100/100/100%  mir=100%
-
-و سلامت ingest:
-code
-Copy
-
-GapObserved=0  RejectIds=0  RejectClock=0  RejectOrder=0
-RejectStoreFault=0  RejectAppend=0  IngestException=0
-UdpLossLifetime=0  DeviceParserGaps=0
-
-نتیجهٔ صادقانه: در این ۱.۲ ثانیه، سیستم کاملاً سالم بود. لاگ ارائه‌شده علامت مورد شکایت تو را در خود ندارد. به همین دلیل نمی‌توانم باگ محور X را با این لاگ اثبات کنم، و ادعای قبلی‌ام مبنی بر اثبات آن را پس می‌گیرم.
-۷.۵ directSkips نگران‌کننده نیست
-code
-Copy
-
-pathLife = legacy:0, directSkips:10878, trgFastHandled:0, ...
-planarNow = frames:14804, rejected:0, faults:0, storeFault:0, estimated:0
-direct=on(declines=0)
-
-عدد ۱۰٬۸۷۸ در نگاه اول بزرگ است، ولی FrameIn در همان ثانیه ۱۲٬۱۳۳ و DisplayBuilt فقط ۵۸ است. یعنی نمایش طبیعتاً اکثر فریم‌ها را رسم نمی‌کند (۵۸ فریم در ثانیه از ۱۲٬۱۳۳). directSkips به‌احتمال زیاد همان فریم‌های رسم‌نشده است، نه خطا. مهم‌تر: declines=0 و rejected=0. این را به‌عنوان مشکل علامت نمی‌زنم. (در گزارش‌های قبلی تمایل داشتم چنین اعدادی را آلارم کنم؛ اینجا شواهد خلافش را می‌گویند.)
-۷.۶ مسیر rolling در این Run اصلاً اجرا نشد (اثبات‌شده)
-code
-Copy
-
-SyncRead = 0           RollingProcessed = 0
-BuildRawPoints = 58    BuildProcessedPoints = 0
-BuildProcessedBuckets = 0   BuildProcessedPyramid = 0
-
-یعنی PlanarSynchronizedReader و PlanarRollingProcessor هیچ‌کدام فراخوانی نشدند و نمایش مستقیماً از نمونه‌های خام ساخته شد.
-
-چرا مهم است: شرطی‌سازی کانال (کوپلینگ AC، پراب، invert) در این مسیر از طریق نگاشت نمایش اعمال می‌شود، نه از طریق ChannelFrontEndState پردازشگر rolling. probeهای لاگ این را تأیید می‌کنند:
-code
-Copy
-
-FrontEndCoupling,0..2 = 1        (AC)
-FrontEndProbe,0..2    = 1        (1X)
-FrontEndScale,0..2    = 1
-FrontEndInvert,0..2   = 0
-DisplayMapIntercept,0 = 0.008020748293800173
-DisplayMapIntercept,1 = 0.013445505833539206
-DisplayMapIntercept,2 = 0.192649774588215
-
-سه intercept متفاوت برای سه کانال، چون حذف DC در AC برای هر کانال مقدار متفاوتی می‌دهد. برای CH3 مقدار ۰.۱۹۳ V است که منطقی است چون موجش بریده شده (بخش ۴.۳) و برآورد DC کج شده.
-
-ریسک معماری: دو پیاده‌سازی موازی برای شرطی‌سازی کانال وجود دارد. اگر نمایش از یکی و اندازه‌گیری از دیگری استفاده کند، دو عدد متفاوت به کاربر نشان داده می‌شود و هیچ‌کدام اشتباه به نظر نمی‌رسند. تست لازم: یک سیگنال DC دقیق معلوم بده و عدد روی چارت را با عدد پنل اندازه‌گیری مقایسه کن.
-۷.۷ آرایه‌های قرضی در pipeline (تأییدشده، تلهٔ آینده)
-
-PlanarProcessedBlock صریح هشدار می‌دهد [5]: «آرایه‌ها قرضی‌اند: Sample ممکن است با ورودی alias شود، و حالت‌های decimation و streaming ممکن است آرایه‌های خروجی را در فراخوانی بعدی دوباره استفاده کنند. مصرف‌کننده‌هایی که داده را نگه می‌دارند باید قبل از بازگرداندن کنترل آن را کپی کنند.»
-
-PlanarSynchronizedBlock هم متد CopyOwned() دارد [7].
-
-در Run فعلی چون این مسیر اجرا نشد، خطری نداشت. ولی به‌محض اینکه حالت‌های decimation یا PeakDetect یا Envelope را روشن کنی، هر مصرف‌کننده‌ای که فراموش کند کپی بگیرد، داده‌اش زیر پایش عوض می‌شود. این دقیقاً شکل باگی است که به‌صورت «گاهی درست، گاهی غلط» ظاهر می‌شود.
-۷.۸ بودجهٔ Persistence — کد کامل خوانده شد (تأییدشده، P1)
-
-فایل PlanarPersistenceBudget.cs کامل بررسی شد [10]:
-csharp
-Copy
-
-public const int MaxWindowsPerTick = 256;
-public const int MaxRateBudgetPerChannel = 65536;
-
-public static int OutputBudget(double outputRateHz, int sourceCount)
-{
-    int baseBudget = Math.Max(1, 131072 / Math.Max(1, sourceCount));
-    if (!(outputRateHz > 0.0) || double.IsInfinity(outputRateHz)) return baseBudget;
-    double rateBudget = Math.Min(MaxRateBudgetPerChannel, outputRateHz * 0.04);
-    return Math.Max(baseBudget, (int)Math.Max(1.0, rateBudget));
-}
-
-سه مشاهده:
-
-الف) ضریب 0.04 یک فرض پنهان دربارهٔ آهنگ UI است. معنایش «۴۰ میلی‌ثانیه کار در هر tick» است، ولی هیچ‌جا به آهنگ واقعی tick گره نخورده. اگر UI با ۶۴ fps کار کند، هر tick حدود ۱۵.۶ ms است، نه ۴۰ ms. یعنی بودجه حدود ۲.۵ برابر بزرگ‌تر از زمان واقعی موجود است.
-
-ب) در ۳ MS/s بودجه همیشه به سقف می‌خورد: min(65536, 3e6 × 0.04) = min(65536, 120000) = 65536. یعنی در تمام نرخ‌های بالای ۱.۶۴ MS/s بودجه ثابت و اشباع است و دیگر با نرخ تغییر نمی‌کند. این تصحیحی بر گزارش قبلی من است که گفته بودم بودجه خطی با نرخ رشد می‌کند — رشدش تا ۱.۶۴ MS/s خطی است و بعد از آن ثابت.
-
-ج) کوتاه‌شدگی بی‌صدا است. وقتی MaxWindowsPerTick = 256 یا سقف ۶۵٬۵۳۶ فعال می‌شود، کار اضافه بدون هیچ شمارنده‌ای دور ریخته می‌شود. خود کلاس صادقانه می‌گوید «برآورد از دست رفتن اکتساب نیست»، ولی هیچ‌جا به کاربر گفته نمی‌شود.
-
-د) این کلاس هیچ مفهومی از epoch، generation یا نرخ ندارد. یعنی مسئولیت ریست کردن انباشتگر Persistence جای دیگری است. آن جا را پیدا نکردم. باز.
-۷.۹ سقف‌های ناهماهنگ پنجره (تأییدشده، P1)
-csharp
-Copy
-
-// OscilloscopeWindow.xaml.cs
-private const long MaxWindowSamples = 2000000;
-private const long MinWindowSamples = 2;
-
-و در کامنت خود فایل، دلیل حذف پله‌های بزرگ نردبان [65]:
-
-    هر مرگ در ۱۰۰ kS/s هنگام حرکت سریع نردبان در پله‌های بزرگ رخ می‌داد، جایی که پنجره (۲۰ تا ۱۰۰ ثانیه = ۲ تا ۱۰ M نمونه) از رینگ آینهٔ ۴.۱۹ M فراتر می‌رفت.
-
-پس چهار سقف مستقل داریم:
-لایه	مقدار	واحد
-OscilloscopeWindow.MaxWindowSamples	۲٬۰۰۰٬۰۰۰	نمونه
-رینگ آینهٔ تاریخی	۴٬۱۹۴٬۳۰۴	نمونه
-NativeScopeChart.MirrorMaxCapacity	۸٬۳۸۸٬۶۰۸	نمونه
-RenderFifoMaxCapacity	۸٬۳۸۸٬۶۰۸	نمونه
-Copy table
-Copy for Sheets
-
-هیچ‌کدام به دیگری گره نخورده و هیچ assert ی بررسی نمی‌کند کوچک‌ترین کدام است. خود تیم اعتراف کرده که «مرگ در پله‌های بزرگ» از همین ناحیه می‌آمده و راه‌حلشان حذف پله‌ها بوده، نه یکپارچه کردن سقف‌ها. یعنی علت ریشه‌ای هنوز سر جایش است.
-۷.۱۰ نردبان timebase سالم است (تأییدشده)
-
-منطق AutoSdivIndexForRate خوانده شد [65]: هدف ۳۰۰۰ نمونه، باند سالم ۲۰۰۰ تا ۵۰۰۰۰، امتیازدهی لگاریتمی، جریمهٔ دوبرابر برای خروج از باند، شکستن تساوی به نفع پنجرهٔ کوچک‌تر. منطق درست است.
-
-و MinWindowSamples = 2 با کامنت مفصل: کف قبلی ۲۵۶ نمونه خودش دیوار ۲ ms بوده و در ۱۰ kS/s همهٔ پله‌ها از ۱ µs تا ۲ ms را روی یک پنجرهٔ یکسان پین می‌کرده. حالا ۲ ms/div در ۱۰۰ kS/s دقیقاً ۲۰۰ نمونه می‌شود.
-
-نتیجه: انتخاب time/div و فرمول تعداد نمونه در پنجره، مظنون اصلی لرزش X نیستند. [65]
-۸. تفسیر درست مشکل محور X و Persistence
-۸.۱ Run ثبت‌شده در حالت Rolling و بدون Trigger بوده است
-
-این مهم‌ترین نکته برای تفسیر علامتی است که تو توصیف کردی.
-
-خط شروع:
-Text
-Copy
-Run start (rolling)
-
-و همهٔ شمارنده‌های trigger در همان لاگ صفرند:
-Text
-Copy
-TriggerRun=0
-TriggerConfig=0
-TriggerFastPath=0
-TriggerFallbackPath=0
-TriggerOutcome=0
-TriggerLoopFault=0
-AdvancedStart=0
-AdvancedCapture=0
-AdvancedCancel=0
-SegmentCaptured=0
-
-یعنی در Run 401 هیچ triggerی فعال نبوده است.
-
-در یک نمایش Rolling یا Free-run، موج به یک لبهٔ مشخص قفل نمی‌شود. هر refresh جدید از انتهای جدید Store پنجره می‌گیرد. اگر شروع پنجره نسبت به دورهٔ سیگنال تغییر کند، موج در محور X حرکت می‌کند. Hold آخرین پنجره را ثابت می‌کند، بنابراین حرکت فوراً متوقف می‌شود.
-
-پس الگوی «در Real-time حرکت می‌کند، با Hold درست می‌شود» به‌تنهایی اثبات باگ نیست. این رفتار می‌تواند نتیجهٔ طبیعی نمایش Free-run بدون trigger باشد.
-۸.۲ چرا در Persistence کل صفحه رنگی می‌شود
-
-برای CH1 و CH2:
-
-    نرخ نمونه: ۳ MS/s
-    فرکانس سیگنال: تقریباً ۱۰۰ kHz
-    تعداد نمونه در هر دوره: 3,000,000 / 100,000 = 30
-    پنجرهٔ نمایش: ۳۰۱ نمونه، تقریباً ۱۰ دوره
-
-هر frame نمایش حدود ۱۶ تا ۱۷ میلی‌ثانیه بعد از frame قبلی ساخته می‌شود. اگر فاصلهٔ واقعی refresh دقیقاً مضرب ۳۰ نمونه نباشد، پنجرهٔ بعدی از فاز متفاوتی شروع می‌شود.
-
-حتی یک نمونه اختلاف در شروع frame برای سیگنال ۱۰۰ kHz:
-Text
-Copy
-360° / 30 = 12°
-
-جابجایی فاز می‌سازد. Persistence این frameهای مختلف را روی هم نگه می‌دارد و به‌تدریج تمام مسیرهای ممکن موج را رنگ می‌کند.
-
-نتیجهٔ فعلی: قبل از تغییر کد، همین آزمایش باید در حالت Edge Trigger انجام شود. اگر در Triggered mode موج پایدار بماند، رفتار Rolling ایراد نیست. اگر با trigger معتبر باز هم حرکت کند، باگ واقعی در هم‌ترازی trigger، Store یا chart وجود دارد.
-۸.۳ «سه سینوسی روی هم» نیز می‌تواند از Free-run بیاید
-
-اگر refresh در عمل بین سه remainder مختلف نسبت به دورهٔ ۳۰ نمونه‌ای حرکت کند، Persistence یا نگه‌داری چند frame می‌تواند سه موقعیت پایدار ظاهری بسازد.
-
-مثلاً اگر start indexهای متوالی نسبت به ۳۰ این الگو را داشته باشند:
-Text
-Copy
-G mod 30 = 0, 10, 20, 0, 10, 20, ...
-
-سه موج با فاصلهٔ فاز ۱۲۰ درجه دیده می‌شود، بدون اینکه سه سیگنال واقعی وجود داشته باشد.
-
-این فرضیه با این موارد سازگار است:
-
-    فقط در Real-time دیده می‌شود
-    با Hold از بین می‌رود
-    در Persistence برجسته‌تر است
-    با sample-rate و zoom تغییر می‌کند
-    Run در حالت Rolling و بدون trigger بوده است
-
-اما تا زمانی که DisplayStartG mod samplesPerPeriod در چندصد frame ثبت نشود، فرضیه است، نه نتیجهٔ قطعی.
-۸.۴ معیار تشخیص باگ واقعی محور X
-
-چهار تست زیر حالت طبیعی Free-run را از باگ جدا می‌کنند:
-تست	نتیجهٔ سالم	نتیجهٔ معیوب
-Rolling، بدون trigger	موج می‌تواند حرکت کند	به‌خودی‌خود معیار خرابی نیست
-Edge Trigger روی CH1	CH1 باید ثابت بماند	حرکت CH1 یعنی trigger/window alignment خراب است
-Edge Trigger روی CH1، مشاهدهٔ CH2	اختلاف CH1/CH2 باید ثابت بماند	اختلاف متغیر یعنی هم‌ترازی چندکاناله خراب است
-Hold	تصویر باید ثابت بماند	تغییر بعد از Hold یعنی race روی آرایهٔ قرضی یا render state
-Copy table
-Copy for Sheets
-۹. Triggerها
-۹.۱ معماری اعلام‌شده
-
-سرآیند OscilloscopeWindow.xaml.cs می‌گوید حالت Triggered باید یک پنجرهٔ مشترک از stream واقعی ببرد که روی absolute sample index مشترک هم‌تراز و روی trigger sample مرکز شده باشد [65].
-
-قانون درست این است:
-Text
-Copy
-triggerG = absolute sample index of accepted trigger
-windowStartG = triggerG - preTriggerSamples
-
-برای همهٔ کانال‌ها:
-copy [windowStartG, windowStartG + windowSamples)
-
-هیچ کانالی نباید windowStartG خودش را داشته باشد. اگر یک کانال در آن بازه gap دارد، نتیجه باید Gap یا Capture Failed باشد؛ نباید پنجرهٔ آن کانال برای پیدا کردن دادهٔ موجود جابه‌جا شود.
-۹.۲ چیزی که این لاگ ثابت می‌کند
-
-هیچ مسیر trigger در Run 401 اجرا نشده است. بنابراین از این لاگ نمی‌توان دربارهٔ سلامت موارد زیر حکم داد:
-
-    Edge trigger
-    Auto trigger
-    Normal trigger
-    Single-shot
-    Holdoff
-    Pre-trigger
-    Advanced waveform trigger
-    Segmented capture
-    Trigger fallback
-
-هر ادعای قبلی من دربارهٔ سالم یا خراب بودن triggerها بر اساس این لاگ، بیش از حد قطعی بوده است.
-۹.۳ آزمون پذیرش Edge Trigger
-پارامتر	مقدار پیشنهادی
-ورودی	یک منبع ۱۰۰ kHz که با splitter به CH1 و CH2 وصل شده
-نرخ	۳ MS/s
-Trigger source	CH1
-نوع	Rising edge
-Level	وسط دامنه
-Holdoff	صفر، سپس ۱۰ µs و ۱۰۰ µs
-پنجره	۱۰۰ µs
-تعداد capture	۱۰۰۰
-Copy table
-Copy for Sheets
-
-برای هر capture ثبت شود:
-Text
-Copy
-captureId
-triggerG
-windowStartG
-CH1 firstG
-CH2 firstG
-CH3 firstG
-trigger crossing sub-sample estimate
-generation
-sampleRateHz
-gap status
-fallback route
-
-معیار قبولی:
-
-    CH1 firstG == CH2 firstG == CH3 firstG
-    تغییر triggerG mod 30 برای ورودی سنکرون، حداکثر یک نمونه
-    اختلاف فاز CH1 و CH2 در تمام captureها ثابت و انحراف معیار آن کمتر از ۰.۲ نمونه
-    هیچ fallback بدون ثبت route رخ ندهد
-
-۹.۴ Advanced Trigger و fallback
-
-کلاس‌ها و primitiveهای advanced trigger در پروژه وجود دارند، ولی Run 401 آن‌ها را اجرا نکرد. وضعیت اتصال کامل آن‌ها به مسیر planar جدید از داده‌های فعلی قابل اثبات نیست.
-
-هر fallback از مسیر planar به مسیر قدیمی باید در نتیجهٔ trigger ثبت شود. صرف وجود شمارنده‌های زیر کافی نیست؛ UI و لاگ باید دلیل fallback را هم بگویند:
-Text
-Copy
-TriggerFastPath
-TriggerFallbackPath
-TriggerOutcome
-AdvancedCancel
-AdvancedException
-
-پیشنهاد reason code:
-Text
-Copy
-PlanarSuccess
-NotPlanarSource
-GapInWindow
-GenerationChanged
-RateBoundary
-SnapshotEvicted
-UnsupportedTriggerKind
-LegacyFallbackSuccess
-LegacyFallbackFailure
-۱۰. اختلاف فاز CH1 و CH2
-۱۰.۱ در همین Run یک اختلاف کوچک در دادهٔ ورودی دیده می‌شود
-
-نمونه‌های raw ابتدای CH1 و CH2:
-Text
-Copy
-CH1: 72, 53, 40, 25, 8, -7, -22, -40, ...
-CH2: 71, 59, 46, 33, 17, 0, -14, -34, ...
-
-تخمین zero-crossing نزولی:
-Text
-Copy
-CH1: بین نمونه‌های 4 و 5 ≈ 4.53
-CH2: نمونهٔ 5 ≈ 5.00
-
-تخمین zero-crossing صعودی:
-Text
-Copy
-CH1: بین 19 و 20 ≈ 19.61
-CH2: بین 20 و 21 ≈ 20.20
-
-در این frame، CH2 حدود ۰.۵ نمونه عقب‌تر از CH1 است:
-Text
-Copy
-0.5 / 3,000,000 ≈ 167 ns
-167 ns / 10 µs × 360° ≈ 6°
-
-این اختلاف در WireCodeSeries و IngressSeries هر دو دیده می‌شود و WireMismatches=0 است. بنابراین host decoder این اختلاف را نساخته؛ همان چیزی را decode کرده که روی سیم بوده است.
-
-اما این هنوز باگ برد را اثبات نمی‌کند، چون:
-
-    معلوم نیست دو سیگنال ورودی واقعاً از یک منبع و splitter گرفته شده باشند.
-    دو خروجی مستقل generator می‌توانند skew یا phase-reset متفاوت داشته باشند.
-    مسیر آنالوگ CH1 و CH2 می‌تواند delay ثابت متفاوت داشته باشد.
-    ADCهای مستقل با trigger مشترک می‌توانند aperture skew ثابت داشته باشند.
-
-چیزی که این Run ثابت نمی‌کند: رندوم بودن اختلاف در STARTهای مختلف. برای آن باید چند Run مقایسه شود.
-۱۰.۲ تست قطعی تفکیک منبع از برد
-
-دو خروجی مستقل generator استفاده نشود. یک خروجی واحد را با splitter مقاومتی یا BNC T به CH1 و CH2 بده.
-
-سه فرکانس:
-فرکانس	نمونه در دوره در ۳ MS/s	کاربرد
-1 kHz	۳۰۰۰	بررسی drift بلندمدت
-100 kHz	۳۰	بررسی skew زیرنمونه‌ای
-500 kHz	۶	حساسیت بالا به aperture skew
-Copy table
-Copy for Sheets
-
-برای هر فرکانس:
-
-    ۵۰ بار START/STOP
-    هر Run حداقل ۳۰ ثانیه
-    phase از raw logger، نه از پیکسل chart
-    phase در ابتدای Run، ۱۵ ثانیه و ۳۰ ثانیه
-
-تفسیر:
-مشاهده	منشأ محتمل
-offset ثابت در همهٔ Runها و متناسب با فرکانس	delay ثابت front-end یا aperture skew
-offset در هر START عوض می‌شود ولی داخل Run ثابت است	start sequencing یا generator reset
-offset وسط Run جهش می‌کند	lap accounting، gap پنهان، cursor یا cache
-raw logger ثابت، chart متغیر	display/trigger/persistence
-raw logger و chart هر دو متغیر	firmware، transport یا Store
-Copy table
-Copy for Sheets
-۱۰.۳ TIM6 مشترک
-
-ادعای قبلی دربارهٔ independent pacing پس گرفته شد. کد برای چند کانال، pacing مستقل را رد می‌کند و TIM6 مشترک را می‌خواهد. این طراحی درست است.
-
-اما باید چهار ترتیب دقیق در enf_stm32_port.c تأیید شوند:
-
-    TIM6 متوقف و counter صفر شود.
-    DMA هر سه ADC arm شود.
-    پرچم‌های pending ADC/DMA پاک شوند.
-    TIM6 فقط بعد از آماده شدن هر سه ADC شروع شود.
-
-اگر TIM6 قبل از arm کامل هر سه کانال شروع شود، یک کانال ممکن است اولین trigger را بگیرد و کانال دیگر از trigger بعدی آغاز کند. این اختلاف معمولاً یک نمونه است و می‌تواند با زمان‌بندی START تغییر کند.
-۱۰.۴ GPIO instrumentation
-
-برای اثبات سخت‌افزاری، چهار GPIO موقت اضافه شود:
-GPIO	رویداد
-P0	بلافاصله قبل از start TIM6
-P1	اولین DMA HT/TC کانال ۱
-P2	اولین DMA HT/TC کانال ۲
-P3	اولین DMA HT/TC کانال ۳
-Copy table
-Copy for Sheets
-
-این چهار خط با یک logic analyzer خارجی ثبت شوند. معیار قبولی:
-
-    ترتیب START در هر Run یکسان باشد.
-    فاصلهٔ اولین event کانال‌ها ثابت باشد.
-    هیچ کانالی یک دوره جلو یا عقب نیفتد.
-    هنگام جهش فاز روی UI، GPIOها و raw logger بررسی شوند.
-
-۱۱. اتو-استاپ در ۱۳۰ تا ۲۶۰ ثانیه
-۱۱.۱ این لاگ اتو-استاپ را ثبت نکرده است
-
-فایل موجود فقط حدود ۱.۲ ثانیه از Run را دارد و هیچ EOS یا ENF_EV_CAPACITY_STOP در آن نیست. بنابراین نمی‌شود گفت Run ثبت‌شده با capacity-stop تمام شده است.
-۱۱.۲ ظرفیت و backlog در فیرمور واقعاً مدیریت می‌شوند
-
-فیرمور این اجزا را دارد:
-
-    adc_capacity_stopped
-    adc_stage_high_water
-    adc_poll_gap_max_us
-    ENF_EV_CAPACITY_STOP
-    FINALS64
-    سخت‌افزار diagnostics
-    freeze قبل از drain نهایی
-    رفتار جداگانه برای TX refusal [61][62]
-
-پس اتو-استاپ محافظتی یک قابلیت واقعی است، نه حدس.
-۱۱.۳ سه مسیر توقف باید از هم تفکیک شوند
-مسیر	شاهد لازم
-Capacity stop	رویداد ENF_EV_CAPACITY_STOP در همان EOS
-Freeze fault	پاسخ BUSY، engine_freeze_fault=1 و بدون EOS
-TX/drain refusal	وضعیت BUSY با بدنهٔ DRN
-Stop دستی	command stop موفق، EOS بدون capacity flag
-Stop از Host	state transition یا watchdog در App
-خطای سخت‌افزار	adc_ovr یا adc_dma_error غیرصفر
-Copy table
-Copy for Sheets
-
-UI فعلی باید reason نهایی را به‌صورت متن دقیق نشان دهد:
-Text
-Copy
-Acquisition stopped by device: retention capacity reached.
-Acquisition stopped: ADC freeze failed; final sample position is unknown.
-Acquisition paused: network drain was refused; buffered tail remains.
-Acquisition stopped by user.
-Acquisition stopped by host safety watchdog.
-۱۱.۴ چرا عدد ۱۳۰ یا ۲۶۰ ثانیه می‌تواند تغییر کند
-
-بدون EOS نمی‌توان علت قطعی داد، ولی اگر capacity-stop باشد، زمان توقف تقریباً از این رابطه می‌آید:
-Text
-Copy
-Tstop ≈ usableRetentionSamples / averageBacklogGrowthSamplesPerSecond
-
-پس دو برابر شدن زمان از ۱۳۰ به ۲۶۰ ثانیه می‌تواند ناشی از نصف شدن رشد backlog باشد. عوامل محتمل:
-
-    Persistence روشن یا خاموش
-    logger روشن یا خاموش
-    فشار GC
-    نرخ refresh
-    مصرف‌کننده‌های اندازه‌گیری
-    replay یا retry
-    تأخیر TX
-    تفاوت source count
-    مسیر مستقیم یا fallback
-
-این‌ها فرضیه‌اند. با دو شمارندهٔ adc_stage_high_water و adc_poll_gap_max_us و مقدار produced-sent در هر ثانیه، دیگر نیازی به حدس نیست.
-۱۱.۵ تله‌متری لازم در هر ثانیه
-Text
-Copy
-sessionSid
-produced64
-sent64
-dropped64
-dmaOverruns64
-packPos
-packLag = produced - packPos
-adcStageHighWater
-adcPollGapMaxUs
-txRefusedCount
-txRefusedWindowCount
-publishedG
-displayRightG
-displayLag = publishedG - displayRightG
-managedMemory
-gen0/gen1/gen2
-renderRoute
-
-سه نمودار کافی است:
-
-    packLag در برابر زمان
-    displayLag در برابر زمان
-    adcStageHighWater در برابر زمان
-
-تفسیر:
-
-    packLag خطی رشد کند: host/network به نرخ تولید نمی‌رسد.
-    packLag ثابت و displayLag رشد کند: acquisition سالم، نمایش عقب می‌ماند.
-    هر دو ثابت ولی stop رخ دهد: state-machine یا freeze fault.
-    adcPollGapMaxUs جهش کند: stall فیرمور.
-    adc_dma_error یا adc_ovr بالا برود: سخت‌افزار/DMA.
-
-۱۲. Rolling و مسیر Direct Planar
-۱۲.۱ وضعیت Run 401
-
-با وجود نام rolling، پردازشگر PlanarRollingProcessor اجرا نشده و chart از BuildRawPoints استفاده کرده است. در این معماری، Rolling نام رفتار UI است، نه الزاماً نام کلاس پردازشی فعال.
-
-این تمایز باید در لاگ شفاف شود:
-Text
-Copy
-AcquisitionMode = Rolling
-DisplayRoute = DirectPlanarRawPoints
-ProcessingRoute = Bypassed
-TriggerRoute = None
-PersistenceRoute = Off/On
-
-استفاده از یک واژهٔ rolling برای چند مفهوم متفاوت، دیباگ را سخت می‌کند.
-۱۲.۲ snapshot مشترک نمایش
-
-برای Run 401:
-Text
-Copy
-BuildRawPoints = range 2939864..2940165, count 301
-DisplayAppliedRange = range 2939864..2940165, count 301
-DisplayCount هر سه کانال = 301
-DisplayLeft/Right هر سه کانال یکسان
-
-پس frame نمونه‌برداری‌شده در لاگ از یک بازهٔ مشترک برای هر سه کانال استفاده کرده است. این frame خاص سالم است.
-
-اما یک frame سالم، نبود race در frameهای دیگر را ثابت نمی‌کند. PlanarAcquisitionStore خودش الزام snapshot مشترک را نوشته و PublishedG روی هر append تغییر می‌کند [8].
-
-معیار پیاده‌سازی:
-csharp
-Copy
-
-var snap = store.CaptureSnapshot();
-
-BuildFrame(
-    firstValidG: snap.FirstValidG,
-    publishedG: snap.PublishedG,
-    generation: snap.Generation,
-    timeAxis: snap.SharedTimeAxis);
-
-if (store.Generation != snap.Generation)
-    rejectFrame(GenerationChanged);
-
-همهٔ کانال‌ها باید از همین snapshot استفاده کنند.
-۱۲.۳ frame sequencing پیشنهادی
-
-هر frame نمایش یک شناسه و fingerprint داشته باشد:
-Text
-Copy
-DisplayFrameId
-Generation
-StartG
-EndG
-SampleRateHz
-Route
-EpochId
-ChannelMask
-WindowSamples
-GapLedgerVersion
-PersistenceKey
-
-اگر یکی از این‌ها وسط ساخت frame تغییر کرد، frame نباید publish شود.
-۱۳. Persistence
-۱۳.۱ کلید اعتبار Persistence
-
-Persistence نباید صرفاً یک bitmap تجمعی باشد. اعتبار محتوا باید با یک کلید مشخص شود:
-Text
-Copy
-PersistenceKey =
-    RunGeneration
-    SampleRateHz
-    DisplayEpochId
-    WindowSamples
-    TimeDiv
-    ChannelMask
-    FrontEndGeneration
-    DisplayRoute
-    TriggerMode
-    TriggerSource
-    TriggerSlope
-    TriggerLevelGeneration
-
-هر تغییر در کلید باید buffer را clear کند.
-۱۳.۲ رخدادهایی که باید Persistence را فوراً پاک کنند
-
-    START جدید
-    تغییر نرخ نمونه
-    تغییر time/div
-    تغییر حالت Rolling/Triggered
-    تغییر trigger source یا slope
-    تغییر مستقیم planar به mirror fallback
-    تغییر coupling، probe، invert یا calibration map
-    generation change
-    gap یا eviction بزرگ
-    تغییر channel mask
-    تغییر deskew کانال
-    تغییر XY/YT
-    انتخاب capture یا replay متفاوت
-
-۱۳.۳ رفتار مورد انتظار در Rolling
-
-در Rolling بدون trigger، Persistence روی یک سینوسی آزاد الزاماً trace باریک تولید نمی‌کند. اگر محصول می‌خواهد رفتار یک اسکوپ رومیزی را تقلید کند، باید یکی از این دو سیاست را صریح انتخاب کند:
-
-    Physical rolling persistence: تمام frameهای آزاد انباشته شوند؛ صفحه می‌تواند پر شود.
-    Phase-coherent persistence: فقط frameهای trigger-aligned انباشته شوند؛ بدون trigger، Persistence غیرفعال یا با هشدار نمایش داده شود.
-
-پیشنهاد بهتر برای کاربر:
-Text
-Copy
-Persistence requires a stable trigger for phase-coherent display.
-Current mode is Rolling/Free-run; traces may fill the screen.
-
-این هشدار جلوی تفسیر یک رفتار طبیعی به‌عنوان خرابی را می‌گیرد.
-۱۳.۴ شمارنده‌های لازم
-Text
-Copy
-PersistenceFramesAccepted
-PersistenceFramesRejectedEpoch
-PersistenceFramesRejectedGeneration
-PersistenceFramesRejectedGap
-PersistenceFramesTruncatedBudget
-PersistenceResets
-PersistenceRouteChanges
-
-در حال حاضر محدود شدن به MaxWindowsPerTick و MaxRateBudgetPerChannel بی‌صدا است [10].
-۱۴. Measurement Engine
-۱۴.۱ نقص قطعی هم‌ترازی
-
-همان‌طور که در بخش ۷.۲ نشان داده شد، سه کانال در بازه‌های متفاوت اندازه‌گیری شدند. این برای اندازه‌گیری‌های مستقل مانند Vpp و frequency ممکن است قابل تحمل باشد، ولی برای هر اندازه‌گیری بین‌کاناله غیرقابل قبول است:
-
-    phase difference
-    propagation delay
-    gain/phase response
-    Bode
-    cross-correlation
-    power محاسبه‌شده از V و I دو کانال
-    transfer function
-    coherence
-
-این نقص باید قبل از اعتماد به ابزارهای آنالوگ وابسته به اسیلوسکوپ اصلاح شود.
-۱۴.۲ API پیشنهادی
-
-به‌جای API per-plane:
-csharp
-Copy
-
-ReadMeasurementWindow(int plane, int count)
-
-یک API چندکانالهٔ اتمیک لازم است:
-csharp
-Copy
-
-PlanarMeasurementWindow CaptureMeasurementWindow(
-    PlanarStoreSnapshot snapshot,
-    long startG,
-    int count,
-    int[] planes);
-
-خروجی:
-Text
-Copy
-Status
-StartG
-Count
-SampleRateHz
-Generation
-GapStatus
-double[][] Planes
-
-یا همهٔ کانال‌ها موفق می‌شوند، یا هیچ‌کدام publish نمی‌شوند.
-۱۴.۳ علامت Clipping در measurement
-
-هر نتیجه باید quality flags داشته باشد:
-Text
-Copy
-ClippedLow
-ClippedHigh
-GapPresent
-EstimatedTiming
-RateBoundary
-InsufficientCycles
-InsufficientSamples
-NonCoherentWindow
-ChannelMisalignment
-
-در Run 401، CH3 باید حداقل ClippedLow=true می‌گرفت و Vpp/RMS/Duty با علامت هشدار نمایش داده می‌شدند.
-۱۵. Chart و نگاشت Y
-۱۵.۱ رابطهٔ DisplayPoint و ChartMin/Max
-
-در probe:
-Text
-Copy
-DisplayVdiv CH1 = 0.5
-DisplayPoint CH1 = -0.8039000996
-ChartMin CH1 = -1.6078001991
-
-و:
-Text
-Copy
-DisplayPoint × 2 = ChartMin
-
-چون V/div برابر ۰.۵ است، تبدیل از ولتاژ نمایش به division برابر تقسیم بر ۰.۵ است. همین رابطه برای CH2 و CH3 برقرار است.
-
-پس ضریب دو در probe خطای دامنه نیست؛ یکی ولتاژ و دیگری مختصات division chart است. اثبات‌شده.
-۱۵.۲ ChartFlags و نقاط direct
-
-ChartMin == ChartMax در نمونه‌های probe شده، یعنی در مسیر RawPoints هر bucket تنها یک نقطه داشته و envelope min/max نشده است. این با BuildRawPoints=58 سازگار است.
-۱۵.۳ تناقض Sinc
-
-probe می‌گوید:
-Text
-Copy
-DisplaySinc = 1
-
-ولی census:
-Text
-Copy
-sinc=0
-
-سه احتمال:
-
-    یکی تنظیم UI و دیگری مسیر واقعاً اعمال‌شده است.
-    یکی مقدار قدیمی است.
-    شمارندهٔ census به direct planar متصل نیست.
-
-این P2 است، ولی باید اصلاح شود چون کاربر ممکن است Sinc را روشن ببیند در حالی که مسیر direct آن را اعمال نمی‌کند.
-۱۶. حافظه، GC و کارایی
-
-در census یک‌ثانیه‌ای:
-Text
-Copy
-fps=64
-g50=16ms
-g95=30ms
-g99=42ms
-davg=2.8ms
-dmax=5.7ms
-buildMs=0.8ms
-compLag=4.6ms
-metricsMs=3.9ms
-alloc=16344KB/s
-mem=477/248MB
-gen0=2/s
-gen1=2/s
-gen2=0/s
-۱۶.۱ وضعیت کلی
-
-    ۶۴ fps مناسب است.
-    build حدود ۰.۸ ms سریع است.
-    Gen2 صفر است، پس در این یک ثانیه فشار LOH/Full GC دیده نشده.
-    ولی allocation حدود ۱۶ MB/s بالاست.
-    g99=42ms یعنی برخی فاصله‌های frame حدود ۲.۵ برابر median هستند.
-
-برای Free-run، همین تغییر فاصلهٔ frame فاز شروع نمایش را عوض می‌کند. برای Triggered mode نباید اثر داشته باشد چون triggerG باید مبدأ را ثابت کند.
-۱۶.۲ هدف کارایی
-شاخص	فعلی	هدف
-allocation در Run پایدار	۱۶ MB/s	کمتر از ۲ MB/s
-Gen2	۰/s	۰/s
-display build	۰.۸ ms	کمتر از ۲ ms
-g99	۴۲ ms	کمتر از ۲۵ ms
-display rejection	۰	۰
-store fault	۰	۰
-Copy table
-Copy for Sheets
-
-آرایه‌های borrowed و scratch reusable در معماری وجود دارند [5][7][63]، بنابراین رسیدن به allocation پایین‌تر باید ممکن باشد.
-۱۷. ریسک‌های فیرمور که هنوز بازند
-ریسک	سطح	وضعیت
-cache coherency رینگ ADC	P0/P1	باز
-ترتیب arm سه ADC و start TIM6	P0	باز
-lap counting در فاصلهٔ Poll طولانی	P0	EOS diagnostics آماده است، تست نشده
-MDMA timeout/fallback	P1	باز
-ADC OVR و DMA error در Run بلند	P0	در EOS موجود، لاگ نشده
-threshold دقیق capacity-stop	P1	باز
-TX refusal و recovery	P1	کد مسیر دارد، تست نشده
-diagnostics بلاک‌کننده	حل‌شده تا حد خوانده‌شده	guard مرکزی وجود دارد
-CRC سخت‌افزاری	خوب	self-check و fallback دارد [64]
-replay epoch و stale slot	خوب	مدیریت شده [61]
-config apply اتمیک	خوب	تأییدشده [2]
-Copy table
-Copy for Sheets
-۱۸. ریسک‌های Host که هنوز بازند
-ریسک	سطح	وضعیت
-measurement window per-channel ناهماهنگ	P0، اثبات‌شده	باید اصلاح شود
-Persistence بدون کلید epoch/generation	P0/P1	محل reset کامل پیدا نشد
-Rolling free-run با Persistence بدون هشدار	P1 UX/diagnostic	رفتار مبهم
-direct planar ↔ mirror fallback	P0	محافظی در chart هست، کل caller بررسی نشده
-snapshot مشترک per-pass	P0	الزام معماری وجود دارد، اجرای همهٔ callerها تأیید نشده
-trigger alignment	P0	در لاگ اجرا نشده
-borrowed arrays retained	P1	قرارداد وجود دارد، همهٔ مصرف‌کنندگان ممیزی نشده‌اند
-EOS reason در UI	P0 diagnostic	تأیید نشده
-clipping indicator	P0 measurement integrity	وجود ندارد یا در لاگ دیده نشد
-سقف‌های پنجرهٔ ناهمگون	P1	تأییدشده
-تناقض telemetry	P2	wire, sinc و مسیرها
-Copy table
-Copy for Sheets
-۱۹. برنامهٔ اصلاح به ترتیب اولویت
-فاز ۱ — فقط instrumentation، بدون تغییر رفتار
-شماره	کار	خروجی
-۱	decode و ثبت کامل EOS events	علت واقعی هر stop
-۲	لاگ StartG/EndG/Epoch/Route برای هر display frame	مرز باگ محور X
-۳	لاگ window مشترک measurement	اثبات رفع P0
-۴	ثبت G mod periodSamples در تست سینوسی	تفکیک Free-run از bug
-۵	clipping flags	اعتبار نتایج
-۶	GPIO instrumentation روی TIM6 و DMA	اثبات شروع هم‌زمان ADC
-Copy table
-Copy for Sheets
-
-این فاز نباید هیچ الگوریتمی را تغییر دهد. اول باید رفتار فعلی قابل مشاهده شود.
-فاز ۲ — اصلاح P0های اثبات‌شده
-
-    Measurement window مشترک برای همهٔ کانال‌ها
-    نمایش reason دقیق stop
-    Clipping detection و بی‌اعتبار کردن اندازه‌گیری‌های دامنه/duty/FFT روی دادهٔ کلیپ‌شده
-    assert هم‌ترازی frame:
-
-csharp
-Copy
-
-Debug.Assert(allPlanesStartGEqual);
-Debug.Assert(allPlanesCountEqual);
-Debug.Assert(allPlanesGenerationEqual);
-
-فاز ۳ — اصلاح نمایش، فقط اگر تست Triggered شکست خورد
-
-    snapshot مشترک در آغاز Build
-    chart epoch فقط از StartG + resolved rate
-    جلوگیری از اختلاط direct planar و mirror fallback در یک viewport
-    PersistenceKey و reset اجباری
-    ثبت fallback reason
-
-فاز ۴ — hardening فیرمور، فقط اگر raw logger فازپریدن را نشان داد
-
-    تأیید MPU/cache برای رینگ ADC
-    شروع TIM6 بعد از arm هر سه ADC
-    شمارش lap با DMA HT/TC
-    ثبت MDMA timeout و fallback
-    تست long-run با ADC OVR/DMA error
-    آزمون TX refusal و drain retry
-
-فاز ۵ — یکپارچه‌سازی ظرفیت‌ها و کارایی
-
-    کلاس واحد AcquisitionLimits
-    حذف اعداد مستقل ۲M/۴M/۸M
-    بودجهٔ Persistence مبتنی بر زمان واقعی frame
-    شمارندهٔ truncation
-    کاهش allocation به کمتر از ۲ MB/s
-
-۲۰. ماتریس تست کامل
-۲۰.۱ تست پایهٔ سخت‌افزار
-ID	تست	مدت	معیار قبولی
-HW-01	یک DC دقیق روی هر کانال	۶۰s	خطای کد و ولتاژ در محدودهٔ کالیبراسیون
-HW-02	یک منبع سینوسی split به CH1/CH2	۵۰ START	skew ثابت، انحراف کمتر از ۰.۲ نمونه
-HW-03	PWM بایاس‌شده بدون clipping	۶۰s	هیچ کد ±rail
-HW-04	۳ch × ۳MS/s × ۸bit	۱۰min	ADC OVR=0، DMA error=0
-HW-05	GPIO TIM6/DMA	۵۰ START	شروع همهٔ کانال‌ها پایدار
-HW-06	MPU/cache dump	boot	ناحیهٔ ADC یا non-cacheable یا invalidate صریح
-Copy table
-Copy for Sheets
-۲۰.۲ تست Transport
-
-| ID | تست | معیار قبولی | |---|---| | TR-01 | ۱۰ دقیقه UDP بدون packet injection | UdpLoss=0 | | TR-02 | حذف مصنوعی یک datagram | replay موفق یا gap صریح | | TR-03 | replay خارج از window | unavailable صریح، بدون دادهٔ جعلی | | TR-04 | SID جدید بعد از START | هیچ slot قدیمی پذیرفته نشود | | TR-05 | CRC خراب | packet رد شود، session ادامه یابد |
-۲۰.۳ تست Store
-
-| ID | تست | معیار قبولی | |---|---| | ST-01 | append هم‌زمان و display snapshot | frame ترکیبی ساخته نشود | | ST-02 | generation change وسط Build | GenerationChanged | | ST-03 | eviction | Evicted، نه دادهٔ جابه‌جا | | ST-04 | gap | خط شکسته یا frame reject | | ST-05 | rate boundary | epoch جدید، persistence reset | | ST-06 | سه کانال | StartG و Count کاملاً یکسان |
-۲۰.۴ تست Rolling و محور X
-ID	حالت	انتظار
-X-01	Rolling بدون trigger	حرکت مجاز و مستند
-X-02	Rolling + Persistence	هشدار phase incoherent
-X-03	Edge Trigger	trace پایدار
-X-04	Hold	هیچ state یا array بعداً تغییر نکند
-X-05	تغییر time/div	epoch جدید و persistence clear
-X-06	تغییر sample rate	rate boundary صریح
-X-07	direct→fallback	frame reject یا transition اتمیک
-Copy table
-Copy for Sheets
-۲۰.۵ تست Trigger
-ID	حالت	معیار
-TG-01	Rising edge	triggerG پایدار
-TG-02	Falling edge	triggerG پایدار
-TG-03	Auto	timeout و free-run مستند
-TG-04	Normal	بدون trigger، frame جدید publish نشود
-TG-05	Single	دقیقاً یک capture
-TG-06	Holdoff	فاصلهٔ triggerها رعایت شود
-TG-07	Multi-channel	windowStartG مشترک
-TG-08	Gap نزدیک trigger	capture رد یا gap صریح
-TG-09	Advanced trigger	route و outcome ثبت شود
-TG-10	Legacy fallback	دلیل fallback و parity بررسی شود
-Copy table
-Copy for Sheets
-۲۰.۶ تست Persistence
-ID	تست	معیار
-PS-01	trigger پایدار ۶۰s	trace باریک بماند
-PS-02	تغییر time/div	buffer پاک شود
-PS-03	تغییر channel mask	buffer پاک شود
-PS-04	gap	frame ناقص انباشته نشود
-PS-05	نرخ 100k/1M/3M	truncation شمرده شود
-PS-06	budget saturation	UI responsive و counter غیرصفر
-Copy table
-Copy for Sheets
-۲۰.۷ تست Long-run و Stop
-ID	حالت	مدت	معیار
-LR-01	۳ch × ۳MS/s، Persistence off	۱۵min	بدون stop یا reason دقیق
-LR-02	همان، Persistence on	۱۵min	مقایسهٔ backlog
-LR-03	logger on	۱۵min	backlog کنترل‌شده
-LR-04	CPU stress	۱۵min	gap/reject صریح، نه جابه‌جایی خاموش
-LR-05	manual stop	هر بار	EOS کامل
-LR-06	capacity stop اجباری	تا توقف	event و UI message
-LR-07	TX refusal	اجباری	DRN و recovery
-LR-08	freeze fault simulation	اجباری	no-EOS state صریح در UI
-Copy table
-Copy for Sheets
-۲۱. معیار پذیرش قبل از ورود به فاز بعدی محصول
-
-قلب اسیلوسکوپ زمانی آماده است که تمام موارد زیر برقرار باشند:
-زمان و هم‌ترازی
-
-    همهٔ کانال‌های یک frame، StartG و Count یکسان داشته باشند.
-    همهٔ اندازه‌گیری‌های بین‌کاناله از یک snapshot مشترک ساخته شوند.
-    Triggered mode در ۱۰۰۰ capture، jitter بیش از یک نمونه نداشته باشد.
-    Hold هیچ آرایهٔ borrowed یا state متغیری را نگه ندارد.
-
-سلامت داده
-
-    هیچ clipping بدون هشدار نمایش داده نشود.
-    gap، eviction، rate boundary و generation change هرگز به شکل موج پیوستهٔ جعلی تبدیل نشوند.
-    WireMismatches=0 و decoder parity در همهٔ فرمت‌ها برقرار باشد.
-    ADC OVR و DMA errors در تست ۱۰ دقیقه‌ای صفر باشند.
-
-پایداری
-
-    ۳ch × ۳MS/s × ۸bit برای ۱۵ دقیقه بدون توقف مبهم اجرا شود.
-    هر توقف reason دقیق و شمارندهٔ finals داشته باشد.
-    allocation پایدار کمتر از ۲ MB/s باشد.
-    Gen2 در Run عادی صفر بماند.
-    هیچ fallback بدون reason code وجود نداشته باشد.
-
-نمایش
-
-    Rolling بدون trigger به‌عنوان free-run مستند شود.
-    Persistence phase-coherent فقط با trigger معتبر انجام شود یا هشدار بدهد.
-    تغییر epoch/rate/timebase موجب clear شدن Persistence شود.
-    direct planar و mirror fallback در یک frame یا viewport مخلوط نشوند.
-
-۲۲. جمع‌بندی نهایی یافته‌ها
-P0های اثبات‌شده
-
-    Measurement windows سه کانال هم‌تراز نیستند. اختلاف CH1 و CH2 در Run 401 برابر ۴٬۳۹۸ نمونه یا ۱.۴۶۶ ms است.
-    CH3 به کف ADC کلیپ شده است. Vpp، duty و FFT آن بدون علامت هشدار قابل اعتماد نیست.
-    فیرمور می‌تواند در freeze fault بدون EOS خارج شود. اگر UI پاسخ BUSY را درست مدیریت نکند، توقف برای کاربر بی‌دلیل دیده می‌شود.
-    علت دقیق توقف در EOS از قبل روی سیم موجود است، ولی لاگ ارائه‌شده آن را ثبت نکرده است.
-
-P1های تأییدشده
-
-    بودجهٔ Persistence در ۳ MS/s روی سقف ۶۵٬۵۳۶ قفل می‌شود و truncation را گزارش نمی‌کند.
-    چند سقف مستقل برای window/mirror/FIFO وجود دارد.
-    دو مسیر موازی direct planar و پردازش rolling وجود دارند و Run 401 فقط direct planar را اجرا کرده است.
-    قرارداد آرایه‌های borrowed در pipeline وجود دارد و همهٔ مصرف‌کنندگان باید ممیزی شوند.
-    telemetry در wire=LEGACY و sinc ناسازگار است.
-
-چیزهایی که هنوز باگ بودنشان اثبات نشده
-
-    حرکت X در Rolling بدون trigger
-    پر شدن Persistence در Free-run
-    اختلاف فاز رندوم بین STARTها
-    capacity-stop در Run ۱۳۰/۲۶۰ ثانیه
-    cache incoherency ADC
-    ترتیب غلط start TIM6
-    خرابی Edge Trigger یا Advanced Trigger
-
-بخش‌هایی که در Run 401 سالم بودند
-
-    نرخ درخواست و grid هر دو ۳.۰۰ MS/s
-    UDP loss صفر
-    parser gap صفر
-    ingest exception صفر
-    Store fault صفر
-    display rejection صفر
-    common display range در frame نمونه‌برداری‌شده
-    تبدیل ۸bit به ۱۶bit و ولتاژ
-    wire decode parity (WireMismatches=0)
-    chart build حدود ۰.۸ ms
-    Gen2 صفر
-    ۱۰۰٪ coverage هر سه کانال
-
-۲۳. محدودیت ممیزی
-
-این گزارش «ممیزی کامل خط‌به‌خط تمام پروژه» نیست و چنین ادعایی نمی‌کند.
-
-    فایل‌های بزرگ از raw GitHub به‌صورت محدود خوانده شدند؛ OscilloscopeWindow.xaml.cs و NativeScopeChart.cs کامل خط‌به‌خط ممیزی نشدند.
-    enf_stm32_port.c فقط در بخش‌های قابل دریافت مستقیم بررسی شد.
-    کد build یا اجرا نشد.
-    تست سخت‌افزاری انجام نشد.
-    لاگ فقط ۱.۲ ثانیه از یک Run را پوشش می‌دهد.
-    هیچ لاگ واقعی ۱۳۰ یا ۲۶۰ ثانیه‌ای با EOS در اختیار این گزارش نبود.
-    Advanced trigger، segmented capture و fallback در Run 401 اجرا نشدند.
-    برخی نتیجه‌های قبلی مبتنی بر داده‌های نادرست بودند و در بخش ۲ صریحاً پس گرفته شدند.
-
-بنابراین سطح فعلی گزارش ممیزی هدفمند مسیر اصلی با چند یافتهٔ قطعی است، نه گواهی سلامت کل ۴۰۰هزار خط پروژه.
-۲۴. منابع
-
-[1] firmware/enf/enf_device.c
-[2] firmware/enf/enf_config.c
-[3] firmware/enf/enf_internal.h
-[4] firmware/enf/enf.h
-[5] OcsFFT.Core/Acquisition/PlanarRollingProcessor.cs
-[6] OcsFFT.Core/Acquisition/PlanarDisplayFrameBuilder.cs
-[7] OcsFFT.Core/Acquisition/PlanarSynchronizedReader.cs
-[8] OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs
-[9] OcsFFT.Core/Acquisition/PlanarChannelStreamSource.cs
-[10] OcsFFT.Core/Acquisition/PlanarPersistenceBudget.cs
-[61] firmware/enf/enf_stream.c
-[62] firmware/enf/enf_ctl.c
-[63] OcsFFT.App/Controls/NativeScopeChart.cs
-[64] firmware/enf/enf_stm32_port.c
-[65] OcsFFT.App/Views/OscilloscopeWindow.xaml.cs
-[66] درخت عمومی firmware/ در شاخهٔ مورد بررسی
-[67] لاگ ocsfft-2026-12-06.log، Run trace_id=401
-۲۵. گام‌های بعدی
-
-    اول Host را طوری تغییر بده که تمام رویدادهای EOS را decode و لاگ کند. بدون این، اتو-استاپ قابل تشخیص نیست.
-    Measurement window را بین همهٔ کانال‌ها مشترک کن. این یک P0 اثبات‌شده است.
-    برای CH3 clipping detection اضافه کن و تا آن زمان تست PWM را با DC coupling یا بایاس مناسب تکرار کن.
-    تست Rolling و Triggered را جدا اجرا کن. تنها اگر Edge Trigger هم حرکت کند، محور X را باگ اعلام کن.
-    یک سیگنال واحد را split کن و به CH1/CH2 بده. دو خروجی مستقل generator برای تشخیص skew برد کافی نیست.
-    لاگ ۱۵ دقیقه‌ای کامل از START تا EOS بگیر که شامل FINALS64، HARDWARE_DIAGNOSTICS و CAPACITY_STOP باشد.
-    اگر raw logger فاز ثابت ولی chart متغیر بود، firmware را دست نزن. تمرکز باید روی snapshot، epoch، fallback و Persistence در Host باشد.
-    اگر raw logger هم جهش فاز داشت، بررسی cache رینگ ADC، ترتیب TIM6 و DMA lap accounting را در اولویت قرار بده.
-
-
-
-
-
+Run 401، علت حرکت X/اختلاف فاز، وقوع clipping آنالوگ، رخداد capacity-stop، اتصال TC روی برد و صحت build تولیدی بدون log/پیکربندی/اندازه‌گیری لازم تعیین نمی‌شوند. هیچ root cause و هیچ پوشش کامل repository ادعا نمی‌شود.

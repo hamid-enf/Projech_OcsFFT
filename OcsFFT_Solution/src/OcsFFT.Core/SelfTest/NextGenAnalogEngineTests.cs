@@ -180,6 +180,7 @@ namespace Enf.OcsFFT.Core
             CheckScopeDataTrace();
             CheckMeasurementHonesty();
             CheckPlanarMeasurementBoundaries();
+            CheckSynchronizedMeasurementWindows();
             CheckProcessedMeasurementAvailability();
             CheckRawDiagnosticGapLedger();
             CheckPlanarMeasurementTimingFreshness();
@@ -1744,6 +1745,81 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(outerSnap.FrequencyHz - 10.0) < 0.001
                 && Math.Abs(innerSnap.FrequencyHz - 10.0) < 0.001,
                 "planar measurement boundary rejects foreign, out-of-range, evicted, reset and faulted views, including reset and re-entrant read during validation");
+        }
+
+        private static PlanarFrameGroup TwoPlaneMeasurementFrame(long start, int count, double rate)
+        {
+            var first = new short[count];
+            var second = new short[count];
+            for (int i = 0; i < count; i++)
+            {
+                short value = ((start + i) % 10L) < 5L ? (short)-1000 : (short)1000;
+                first[i] = value;
+                second[i] = (short)-value;
+            }
+            return new PlanarFrameGroup
+            {
+                FirstSampleIndex = start,
+                SampleCount = count,
+                SampleRateHz = rate,
+                Format = SampleCodeFormat.Int16,
+                ChannelIds = new[] { "CH1", "CH2" },
+                Int16Planes = new[] { first, second }
+            };
+        }
+
+        private static void CheckSynchronizedMeasurementWindows()
+        {
+            // Characterize the old one-plane API: ingress after CH1 moves the
+            // independently selected CH2 tail. The batch below must freeze G first.
+            bool perPlaneMismatch = false;
+            var independentDevice = new FrameTestDevice();
+            using (var independent = new PlanarLiveSession(independentDevice, SampleCodeFormat.Int16,
+                new[] { 0, 1 }, 65536, null, new[] { "CH1", "CH2" }))
+            {
+                independentDevice.Emit(TwoPlaneMeasurementFrame(0, 100, 1000.0));
+                bool appended = false;
+                independent.TestAfterMeasurementPlane = delegate(int plane)
+                {
+                    if (plane == 0 && !appended)
+                    {
+                        appended = true;
+                        independentDevice.Emit(TwoPlaneMeasurementFrame(100, 50, 1000.0));
+                    }
+                };
+                var first = independent.MeasurePlane(0, 0.05, new ScopeChannel());
+                var second = independent.MeasurePlane(1, 0.05, new ScopeChannel());
+                independent.TestAfterMeasurementPlane = null;
+                perPlaneMismatch = appended && first.WindowStartG == 50 && first.WindowEndG == 99
+                    && second.WindowStartG == 100 && second.WindowEndG == 149;
+            }
+
+            var synchronizedDevice = new FrameTestDevice();
+            using (var synchronized = new PlanarLiveSession(synchronizedDevice, SampleCodeFormat.Int16,
+                new[] { 0, 1 }, 65536, null, new[] { "CH1", "CH2" }))
+            {
+                synchronizedDevice.Emit(TwoPlaneMeasurementFrame(0, 100, 1000.0));
+                bool appended = false;
+                synchronized.TestAfterMeasurementPlane = delegate(int plane)
+                {
+                    if (plane == 0 && !appended)
+                    {
+                        appended = true;
+                        synchronizedDevice.Emit(TwoPlaneMeasurementFrame(100, 50, 1000.0));
+                    }
+                };
+                var results = new PlanarMeasurementSnapshot[2];
+                bool measured = synchronized.TryMeasurePlanes(new[] { 0, 1 },
+                    new[] { new ScopeChannel(), new ScopeChannel() }, 2, 0.05,
+                    AcquireMode.Sample, 1, 1, results);
+                synchronized.TestAfterMeasurementPlane = null;
+                SelfTestHost.Check(perPlaneMismatch && appended && measured
+                    && results[0].HasData && results[1].HasData
+                    && results[0].WindowStartG == 50 && results[0].WindowEndG == 99
+                    && results[1].WindowStartG == results[0].WindowStartG
+                    && results[1].WindowEndG == results[0].WindowEndG,
+                    "fast multi-channel measurements share one retained G window despite samples arriving between planes");
+            }
         }
 
         private static void CheckRawDiagnosticGapLedger()

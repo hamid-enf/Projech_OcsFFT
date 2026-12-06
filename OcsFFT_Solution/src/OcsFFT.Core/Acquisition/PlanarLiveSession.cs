@@ -23,6 +23,8 @@ namespace Enf.OcsFFT.Core.Acquisition
         private readonly int[] _planeByScopeChannel;
         private readonly PlanarConditioningTracker[] _conditioning;
         private readonly PlanarMeasurementSnapshot[] _latestMeasurements;
+        // Deterministic regression seam for ingress between successive plane reads.
+        internal Action<int> TestAfterMeasurementPlane;
         private readonly object _ingestGate = new object();
         private readonly object _detachGate = new object();
         private readonly object _frameWaitGate = new object();
@@ -302,7 +304,128 @@ namespace Enf.OcsFFT.Core.Acquisition
                 _trace.Record((ScopeDataTraceSite)((int)ScopeDataTraceSite.MeasurePlane0 + planeIndex), startG, endG, status);
             }
             _latestMeasurements[planeIndex] = snap;
+            Action<int> measurementHook = TestAfterMeasurementPlane;
+            if (measurementHook != null) measurementHook(planeIndex);
             return snap;
+        }
+
+        /// <summary>
+        /// Measure several planes against one captured publication, calibration and rate boundary.
+        /// Successful channel results carry the same inclusive G range. Returns false when no
+        /// common window can be retained; a reset, calibration/rate transition, write fault, or
+        /// eviction refuses the whole batch instead of publishing results from different live heads.
+        /// A plane with an invalid conditioning map remains individually unavailable.
+        /// </summary>
+        public bool TryMeasurePlanes(int[] planeIndices, ScopeChannel[] scopeChannels, int count,
+            double measurementWindowSeconds, AcquireMode acquireMode, int decimFactor, int avgCount,
+            PlanarMeasurementSnapshot[] results)
+        {
+            if (planeIndices == null) throw new ArgumentNullException("planeIndices");
+            if (scopeChannels == null) throw new ArgumentNullException("scopeChannels");
+            if (results == null) throw new ArgumentNullException("results");
+            if (count < 1 || count > planeIndices.Length || count > scopeChannels.Length || count > results.Length)
+                throw new ArgumentOutOfRangeException("count");
+
+            int boundaryPlane = -1;
+            for (int i = 0; i < count; i++)
+            {
+                int plane = planeIndices[i];
+                if (plane < -1 || plane >= PlaneCount)
+                    throw new ArgumentOutOfRangeException("planeIndices");
+                results[i] = PlanarWindowMeasurements.CreateEmpty();
+                if (boundaryPlane < 0 && plane >= 0) boundaryPlane = plane;
+            }
+            if (boundaryPlane < 0) return false;
+
+            ChannelLinearMap ignoredMap;
+            long calibration, rateTransitions;
+            PlanarStoreSnapshot boundary = _store.CaptureConditioningBoundary(boundaryPlane,
+                out ignoredMap, out calibration, out rateTransitions);
+            double sampleRateHz = boundary.SampleRateHz;
+            long firstValid = boundary.FirstValidG;
+            long published = boundary.PublishedG;
+            if (!boundary.IsSeeded || published <= firstValid || !(sampleRateHz > 0.0)
+                || double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz))
+                return false;
+
+            long available = published - firstValid;
+            double requested = measurementWindowSeconds * sampleRateHz;
+            long windowSamples = !(measurementWindowSeconds > 0.0) || double.IsNaN(requested)
+                || double.IsInfinity(requested) || requested >= available
+                ? available : (long)Math.Max(1.0, Math.Ceiling(requested));
+            long endG = published - 1L;
+            long startG = endG - windowSamples + 1L;
+            if (startG < firstValid) startG = firstValid;
+
+            bool allRead = true;
+            for (int i = 0; i < count; i++)
+            {
+                int plane = planeIndices[i];
+                ScopeChannel scope = scopeChannels[i];
+                if (plane < 0 || scope == null) continue;
+                if (_trace != null) _trace.Record(ScopeDataTraceSite.MeasureWindow, plane, startG, endG);
+
+                ChannelLinearMap map = _conditioning[plane].UpdateAndGetDisplayMapAtBoundary(
+                    _store, plane, scope, boundary, calibration, rateTransitions,
+                    boundary.PublishedG, sampleRateHz);
+                if (!map.IsValid)
+                {
+                    var unavailableMap = PlanarWindowMeasurements.CreateEmpty();
+                    unavailableMap.WindowStartG = startG;
+                    unavailableMap.WindowEndG = endG;
+                    unavailableMap.RawWindowSamples = endG - startG + 1L;
+                    results[i] = unavailableMap;
+                }
+                else
+                {
+                    bool bwLimit = scope.BwLimit;
+                    PlanarMeasurementSnapshot measured;
+                    if (!PlanarWindowMeasurements.TryMeasureWindow(_store, boundary, plane,
+                        startG, endG, map, bwLimit, acquireMode, decimFactor, avgCount, out measured))
+                    {
+                        allRead = false;
+                        break;
+                    }
+                    results[i] = measured.ForCompleteWindow();
+                }
+
+                Action<int> measurementHook = TestAfterMeasurementPlane;
+                if (measurementHook != null) measurementHook(plane);
+            }
+
+            if (!allRead || !_store.IsConditioningRangeCurrent(boundary, calibration, rateTransitions, startG, endG))
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    int plane = planeIndices[i];
+                    if (plane < 0 || scopeChannels[i] == null) continue;
+                    results[i] = PlanarWindowMeasurements.CreateUnavailableSnapshot(
+                        PlanarMeasurementUnavailableReason.SnapshotChanged, startG, endG);
+                    results[i].SampleRateHz = PlanarConditioningTracker.EffectiveProcessedRateHz(
+                        sampleRateHz, acquireMode, decimFactor > 1 ? decimFactor : 1);
+                }
+                allRead = false;
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                int plane = planeIndices[i];
+                if (plane < 0 || scopeChannels[i] == null) continue;
+                _latestMeasurements[plane] = results[i];
+                if (_trace != null)
+                {
+                    PlanarMeasurementSnapshot snap = results[i];
+                    long flags = (snap.HasData ? 1L : 0L) | (snap.HasDiscontinuity ? 2L : 0L)
+                        | (snap.ConditionedWindowUnavailable ? 4L : 0L);
+                    long status = (long)snap.UnavailableReason * 8L + flags;
+                    _trace.Record(ScopeDataTraceSite.MeasureResult, plane, snap.ValidSamples, status);
+                    _trace.Record(ScopeDataTraceSite.MeasureConfig, (long)acquireMode, decimFactor,
+                        (long)avgCount * 2L + (scopeChannels[i].BwLimit ? 1L : 0L));
+                    _trace.Record((ScopeDataTraceSite)((int)ScopeDataTraceSite.MeasurePlane0 + plane),
+                        snap.WindowStartG, snap.WindowEndG, status);
+                }
+            }
+            return allRead;
         }
 
         /// <summary>
