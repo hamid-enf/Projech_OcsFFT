@@ -1734,8 +1734,9 @@ namespace Enf.OcsFFT.Core
             PlanarMeasurementSnapshot normalizedI8 = PlanarWindowMeasurements.MeasureWindow(
                 normalizedByteStore, 0, 0, normalizedI8Codes.Length - 1, ChannelLinearMap.Identity(8), false);
             double normalizedLow, normalizedHigh;
-            bool normalizedCodesRead = normalizedByteStore.TryReadRawSample(0, 0, out normalizedLow)
-                && normalizedByteStore.TryReadRawSample(0, 3, out normalizedHigh);
+            bool normalizedLowRead = normalizedByteStore.TryReadRawSample(0, 0, out normalizedLow);
+            bool normalizedHighRead = normalizedByteStore.TryReadRawSample(0, 3, out normalizedHigh);
+            bool normalizedCodesRead = normalizedLowRead && normalizedHighRead;
             ok = ok && normalizedAccepted && normalizedCodesRead && normalizedLow == short.MinValue
                 && normalizedHigh == 32512 && normalizedI8.RailCodeStatsAvailable
                 && normalizedI8.RailCodeHitCount == 2 && normalizedI8.RailCodeValidSamples == 4;
