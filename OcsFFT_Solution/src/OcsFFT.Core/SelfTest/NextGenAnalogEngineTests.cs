@@ -2102,16 +2102,18 @@ namespace Enf.OcsFFT.Core
             bool ok = true;
 
             // Test 1 (Task 6): normalized store, samples include -32768 -> RailHitLow.
+            // MeasurePlane measures the trailing 50 ms window only, so the rail
+            // sample must sit at the newest edge of the capture, not at index 10.
             sbyte[] withMin = new sbyte[N];
             for (int i = 0; i < N; i++) withMin[i] = (sbyte)((i % 201) - 100);
-            withMin[10] = sbyte.MinValue;
+            withMin[N - 1] = sbyte.MinValue;
             bool minHasRails = RailHitForNormalizedCodes(withMin, out bool low1, out bool high1, out bool clip1, out bool data1);
             ok = minHasRails && data1 && low1 && !high1 && clip1 && ok;
 
             // Test 2 (Task 6): normalized store, samples include +32512 (127<<8) -> RailHitHigh.
             sbyte[] withMax = new sbyte[N];
             for (int i = 0; i < N; i++) withMax[i] = (sbyte)((i % 201) - 100);
-            withMax[70] = sbyte.MaxValue;
+            withMax[N - 1] = sbyte.MaxValue;
             bool maxHasRails = RailHitForNormalizedCodes(withMax, out bool low2, out bool high2, out bool clip2, out bool data2);
             ok = maxHasRails && data2 && !low2 && high2 && clip2 && ok;
 
