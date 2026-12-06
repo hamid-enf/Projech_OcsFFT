@@ -109,7 +109,7 @@
 
     <DockPanel Margin="10">
         <!-- ======================== TOP STATUS, PRESETS & BRIDGE BAR ======================== -->
-        <Border DockPanel.Dock="Top" Padding="10,7" Margin="0,0,0,8"
+        <Border x:Name="DspTopDock" DockPanel.Dock="Top" Padding="10,7" Margin="0,0,0,8"
                 Background="{DynamicResource Brush.Surface}"
                 BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="6">
             <Grid>
@@ -124,6 +124,10 @@
                         <TextBlock x:Name="SimStatusBadgeText" Text="Ready" FontSize="11" FontFamily="Consolas"
                                    Foreground="{DynamicResource Brush.Accent}" />
                     </Border>
+                    <ToggleButton x:Name="ToggleTopDockBtn" DockPanel.Dock="Right" Content="Hide top ▲"
+                                  IsChecked="True" Click="OnToggleTopDock" Padding="8,4" Margin="7,0,0,0"
+                                  FontSize="10.5" VerticalAlignment="Center"
+                                  ToolTip="Collapse the top controls; a compact handle will remain to restore them" />
                     <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock x:Name="LabTitleText" Text="DSP DIGITAL LAB" FontSize="15" FontWeight="Bold"
                                    Foreground="{DynamicResource Brush.Accent}" Margin="0,0,10,0" VerticalAlignment="Center" />
@@ -218,6 +222,24 @@
                 </WrapPanel>
             </Grid>
         </Border>
+        <Border x:Name="TopDockRestoreHandle" DockPanel.Dock="Top" Visibility="Collapsed"
+                Padding="5,3" Margin="0,0,0,6"
+                Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
+                BorderThickness="1" CornerRadius="5">
+            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="RestoreTopDockBtn" Content="Show DSP toolbar ▲" Click="OnExpandTopDock"
+                        Padding="8,3" Margin="0,0,6,0" FontSize="10.5"
+                        ToolTip="Restore the top controls and workspace shortcuts" />
+                <ToggleButton x:Name="GripToggleParamsDockBtn" Content="Show parameters ▶" IsChecked="True"
+                              Click="OnToggleParamsDock" Padding="8,3" Margin="0,0,6,0" FontSize="10.5"
+                              ToolTip="Show or hide the left parameter dock" />
+                <ToggleButton x:Name="GripToggleSchematicDockBtn" Content="Show right dock ▶" IsChecked="False"
+                              Click="OnToggleSchematicDock" Padding="8,3" Margin="0,0,6,0" FontSize="10.5"
+                              ToolTip="Show or hide the right workspace dock" />
+                <TextBlock Text="Compact workspace controls" FontSize="10.5"
+                           Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
+            </WrapPanel>
+        </Border>
 
         <!-- ======================== BOTTOM HINT BAR & CONTEXTUAL EN/FA THEORY DRAWER ======================== -->
         <Border x:Name="DspTheoryDrawer" DockPanel.Dock="Bottom" Visibility="Collapsed" Padding="10,8" Margin="0,6,0,0"
@@ -235,7 +257,7 @@
                 Background="{DynamicResource Brush.Surface}"
                 BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4">
             <TextBlock x:Name="GlobalHintText"
-                       Text="Ready — Fast Lazy Tab Init · Collapsible Parameter &amp; Schematic Docks · Analog/Control/Filter/Vivado/FPGA/Mixed-Signal · Audio I/O + Digital Mixer · IEEE Lab."
+                       Text="Ready — Fast Lazy Tab Init · Collapsible Top, Left &amp; Right Docks · Analog/Control/Filter/Vivado/FPGA/Mixed-Signal · Audio I/O + Digital Mixer · IEEE Lab."
                        FontSize="11.5" Foreground="{DynamicResource Brush.TextDim}" TextWrapping="Wrap" />
         </Border>
 
@@ -4782,7 +4804,7 @@
                         <Button DockPanel.Dock="Right" Content="✕" Click="OnCloseSchematicDock" Padding="6,2" FontSize="11"
                                 Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Brush.TextDim}"
                                 ToolTip="Collapse Schematic Dock" />
-                        <TextBlock Text="CIRCUIT SCHEMATIC &amp; MODEL" FontWeight="Bold" FontSize="11.5"
+                        <TextBlock x:Name="RightDockTitleText" Text="CIRCUIT SCHEMATIC &amp; MODEL" FontWeight="Bold" FontSize="11.5"
                                    Foreground="{DynamicResource Brush.Accent}" VerticalAlignment="Center" />
                     </DockPanel>
                     <Border DockPanel.Dock="Bottom" Background="{DynamicResource Brush.SurfaceAlt}"
@@ -4793,7 +4815,47 @@
                     </Border>
                     <Border Background="{DynamicResource Brush.Background}"
                             BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="4">
-                        <Canvas x:Name="CircuitSchematicCanvas" ClipToBounds="True" />
+                        <Grid>
+                            <Canvas x:Name="CircuitSchematicCanvas" ClipToBounds="True" />
+                            <ScrollViewer x:Name="DigitalRightDockContent" Visibility="Collapsed"
+                                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <StackPanel Margin="8">
+                                    <TextBlock Text="DIGITAL SIGNAL PATH" FontSize="13" FontWeight="Bold"
+                                               Foreground="{DynamicResource Brush.Accent}" Margin="0,0,0,8" />
+                                    <TextBlock Text="Explore discrete-time workflows without leaving the active tab:"
+                                               TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}" Margin="0,0,0,10" />
+                                    <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
+                                            BorderThickness="1" CornerRadius="4" Padding="8" Margin="0,0,0,8">
+                                        <StackPanel>
+                                            <TextBlock Text="PROCESSING" FontWeight="SemiBold" FontSize="10.5"
+                                                       Foreground="{DynamicResource Brush.Accent}" Margin="0,0,0,4" />
+                                            <TextBlock Text="Sample → quantize → filter / transform → inspect → export"
+                                                       TextWrapping="Wrap" FontSize="11" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
+                                            BorderThickness="1" CornerRadius="4" Padding="8" Margin="0,0,0,8">
+                                        <StackPanel>
+                                            <TextBlock Text="WORKSPACES" FontWeight="SemiBold" FontSize="10.5"
+                                                       Foreground="{DynamicResource Brush.Accent}" Margin="0,0,0,4" />
+                                            <TextBlock Text="Filters · FPGA/XFFT · FFT/STFT · multirate · spectral estimation · digital audio"
+                                                       TextWrapping="Wrap" FontSize="11" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
+                                            BorderThickness="1" CornerRadius="4" Padding="8" Margin="0,0,0,10">
+                                        <StackPanel>
+                                            <TextBlock Text="SHARED PHYSICAL I/O" FontWeight="SemiBold" FontSize="10.5"
+                                                       Foreground="{DynamicResource Brush.Accent}" Margin="0,0,0,4" />
+                                            <TextBlock Text="ADC/DAC, microphone capture and Control HIL are shared bridge workflows. Open Analog Lab for physical controls; DAC ownership is coordinated between both labs."
+                                                       TextWrapping="Wrap" FontSize="11" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Button Content="Open DSP Analog Lab" Click="OnRequestAnalogLab"
+                                            HorizontalAlignment="Stretch" Padding="8,5" FontSize="11" />
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Grid>
                     </Border>
                 </DockPanel>
             </Border>

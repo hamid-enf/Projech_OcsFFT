@@ -143,6 +143,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly bool[] _audSubInitialized = new bool[7];
         private readonly bool[] _ieeeSubInitialized = new bool[5];
         private readonly bool[] _dspAdvSubInitialized = new bool[5];
+        private bool _topDockExpanded = true;
         private bool _paramsDockExpanded = true;
         private bool _schematicDockExpanded = true;
 
@@ -280,12 +281,23 @@ namespace Enf.OcsFFT.App.Views
             }
 
             _schematicDockExpanded = analog;
+            if (RightDockTitleText != null)
+                RightDockTitleText.Text = analog ? "CIRCUIT SCHEMATIC & MODEL" : "DIGITAL LAB COMPANION";
+            if (SchematicFormulaText != null)
+                SchematicFormulaText.Text = analog
+                    ? "H(s) = 1 / (1 + RCs)"
+                    : "x[n] → H(z) → y[n] · FFT/STFT · FPGA";
+            if (CircuitSchematicCanvas != null)
+                CircuitSchematicCanvas.Visibility = analog ? Visibility.Visible : Visibility.Collapsed;
+            if (DigitalRightDockContent != null)
+                DigitalRightDockContent.Visibility = analog ? Visibility.Collapsed : Visibility.Visible;
             if (ToggleSchematicDockBtn != null)
-            {
-                ToggleSchematicDockBtn.Visibility = analog ? Visibility.Visible : Visibility.Collapsed;
-                ToggleSchematicDockBtn.IsChecked = analog;
-            }
-            if (!analog) SetSchematicDockVisible(false);
+                ToggleSchematicDockBtn.Visibility = Visibility.Visible;
+            if (GripToggleSchematicDockBtn != null)
+                GripToggleSchematicDockBtn.Visibility = Visibility.Visible;
+            SetParamsDockVisible(_paramsDockExpanded);
+            SetTopDockVisible(true);
+            SetSchematicDockVisible(analog, false);
         }
 
         private void ApplyDomainPresetVisibility()
@@ -1137,12 +1149,51 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        // ---- Collapsible Left Parameter Panel + Right Schematic Dock ----
+        // ---- Collapsible top, left parameter and right companion docks ----
+        private void OnToggleTopDock(object sender, RoutedEventArgs e)
+        {
+            ToggleButton source = sender as ToggleButton;
+            SetTopDockVisible(source == null ? !_topDockExpanded : source.IsChecked == true);
+        }
+
+        private void OnExpandTopDock(object sender, RoutedEventArgs e)
+        {
+            SetTopDockVisible(true);
+        }
+
+        private void SetTopDockVisible(bool visible)
+        {
+            _topDockExpanded = visible;
+            if (DspTopDock != null)
+                DspTopDock.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            if (TopDockRestoreHandle != null)
+                TopDockRestoreHandle.Visibility = visible ? Visibility.Collapsed : Visibility.Visible;
+            if (ToggleTopDockBtn != null)
+            {
+                ToggleTopDockBtn.IsChecked = visible;
+                ToggleTopDockBtn.Content = visible ? "Hide top ▲" : "Show top ▼";
+            }
+        }
+
         private void OnToggleParamsDock(object sender, RoutedEventArgs e)
         {
-            _paramsDockExpanded = ToggleParamsDockBtn != null && ToggleParamsDockBtn.IsChecked == true;
+            ToggleButton source = sender as ToggleButton;
+            SetParamsDockVisible(source == null ? !_paramsDockExpanded : source.IsChecked == true);
+        }
+
+        private void SetParamsDockVisible(bool expanded)
+        {
+            _paramsDockExpanded = expanded;
             if (ToggleParamsDockBtn != null)
-                ToggleParamsDockBtn.Content = _paramsDockExpanded ? "◀ Parameters" : "Parameters ▶";
+            {
+                ToggleParamsDockBtn.IsChecked = expanded;
+                ToggleParamsDockBtn.Content = expanded ? "◀ Parameters" : "Parameters ▶";
+            }
+            if (GripToggleParamsDockBtn != null)
+            {
+                GripToggleParamsDockBtn.IsChecked = expanded;
+                GripToggleParamsDockBtn.Content = expanded ? "Hide parameters ◀" : "Show parameters ▶";
+            }
             ApplyParamsCollapseToCurrentVisuals();
         }
 
@@ -1193,26 +1244,43 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnToggleSchematicDock(object sender, RoutedEventArgs e)
         {
-            _schematicDockExpanded = ToggleSchematicDockBtn != null && ToggleSchematicDockBtn.IsChecked == true;
-            SetSchematicDockVisible(_schematicDockExpanded);
+            ToggleButton source = sender as ToggleButton;
+            SetSchematicDockVisible(source == null ? !_schematicDockExpanded : source.IsChecked == true);
         }
 
         private void OnCloseSchematicDock(object sender, RoutedEventArgs e)
         {
-            _schematicDockExpanded = false;
-            if (ToggleSchematicDockBtn != null) ToggleSchematicDockBtn.IsChecked = false;
             SetSchematicDockVisible(false);
         }
 
-        private void SetSchematicDockVisible(bool visible)
+        private void SetSchematicDockVisible(bool visible, bool redraw = true)
         {
+            _schematicDockExpanded = visible;
             if (RightSchematicDock != null)
                 RightSchematicDock.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
             if (SchematicDockSplitter != null)
                 SchematicDockSplitter.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
             if (SchematicDockCol != null)
                 SchematicDockCol.Width = visible ? new GridLength(305.0) : new GridLength(0.0);
-            if (visible) DrawCircuitSchematic();
+
+            string showText = _domain == DspLabDomain.Analog ? "Show schematic ▶" : "Show digital guide ▶";
+            string hideText = _domain == DspLabDomain.Analog ? "Hide schematic ◀" : "Hide digital guide ◀";
+            if (ToggleSchematicDockBtn != null)
+            {
+                ToggleSchematicDockBtn.IsChecked = visible;
+                ToggleSchematicDockBtn.Content = visible ? hideText : showText;
+                ToggleSchematicDockBtn.ToolTip = visible
+                    ? "Collapse the right workspace dock" : "Expand the right workspace dock";
+            }
+            if (GripToggleSchematicDockBtn != null)
+            {
+                GripToggleSchematicDockBtn.IsChecked = visible;
+                GripToggleSchematicDockBtn.Content = visible ? hideText : showText;
+                GripToggleSchematicDockBtn.ToolTip = visible
+                    ? "Collapse the right workspace dock" : "Expand the right workspace dock";
+            }
+            if (visible && redraw && _domain == DspLabDomain.Analog)
+                DrawCircuitSchematic();
         }
 
         private void EnsureTabChartsInitialized(int idx)

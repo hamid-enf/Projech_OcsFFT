@@ -232,7 +232,7 @@ internal static partial class Program
             && !WorkbenchInstruments.IsSimulationOnly(WorkbenchInstruments.NativeChartLab), "lab is visible and not a real instrument");
         Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.DevelopmentLab) == 2
             && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.SimulationDemo) == 4
-            && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.HardwareBoard) == 9, "existing tier counts match catalogue");
+            && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.HardwareBoard) == 11, "existing tier counts match catalogue after DSP lab split");
     }
 
     private static void DocumentTests()

@@ -46295,28 +46295,30 @@ steps:
                     "48 MS/s ceiling: 10/20/50 M are host depths; finite board DMA remains 65,504; deep Stop opt-in");
 
                 // ---- R175 / R176 / R177: Honest Workbench provenance & simulation quarantine
-                SelfTestHost.Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.HardwareBoard) == 9
+                SelfTestHost.Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.HardwareBoard) == 11
                     && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.LiveTapOrSerial) == 6
                     && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.FileAnalysis) == 5
                     && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.SimulationDemo) == 4
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.LogicAnalyzer) == "HW"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.SignalLab) == "HW"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.MixedSignal) == "HW"
+                    && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.DspAnalogLab) == "HW"
+                    && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.DspDigitalLab) == "HW"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.DspLab) == "HW"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.MeasurementSuite) == "LIVE"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.Aetherion) == "LIVE"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.PartsVault) == "FILE"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.FraBode) == "SIM"
                     && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.PatternOut) == WorkbenchInstruments.DigitalScope
-                    && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.FilterDesigner) == WorkbenchInstruments.DspLab
-                    && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.AudioAnalyzer) == WorkbenchInstruments.DspLab
+                    && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.FilterDesigner) == WorkbenchInstruments.DspDigitalLab
+                    && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.AudioAnalyzer) == WorkbenchInstruments.DspDigitalLab
                     && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.PowerProfiler) == WorkbenchInstruments.Aetherion
                     && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.AcPower) == WorkbenchInstruments.Aetherion
                     && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.PolyPhase) == WorkbenchInstruments.Aetherion
                     && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.Motor) == WorkbenchInstruments.Aetherion
                     && WorkbenchInstruments.IsKnown(WorkbenchInstruments.PowerProfiler)
                     && WorkbenchInstruments.LabelOf(WorkbenchInstruments.Motor) == "Aetherion — Power & Motion Lab",
-                    "R175: Honest Workbench classifies rail instruments (9 HW + 6 LIVE + 5 FILE + 4 SIM + 2 LAB); retired power IDs remain aliases");
+                    "R175: Honest Workbench classifies rail instruments (11 HW + 6 LIVE + 5 FILE + 4 SIM + 2 LAB); retired power IDs remain aliases");
                 // R675 retired one SIM instrument (6 -> 5). This assertion
                 // was the THIRD place that count was pinned and the only one
                 // the R675 sweep missed: it names no instrument at all, it

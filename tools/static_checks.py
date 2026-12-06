@@ -24577,6 +24577,20 @@ def check_dsp_lab_domain_split():
             if item.tag == pns + "Button" and item.attrib.get("Tag") not in allowed:
                 problems.append("every Quick Studio action must be tagged for its lab domain")
                 break
+    for name in ("DspTopDock", "TopDockRestoreHandle", "ToggleTopDockBtn",
+                 "GripToggleParamsDockBtn", "GripToggleSchematicDockBtn",
+                 "DigitalRightDockContent", "RightDockTitleText"):
+        if name not in named:
+            problems.append("collapsible top/left/right DSP docks are missing %s" % name)
+    top_dock = named.get("DspTopDock")
+    restore_handle = named.get("TopDockRestoreHandle")
+    top_toggle = named.get("ToggleTopDockBtn")
+    if top_dock is not None and top_dock.attrib.get("Visibility", "Visible") != "Visible":
+        problems.append("the DSP top controls must be visible by default")
+    if restore_handle is not None and restore_handle.attrib.get("Visibility") != "Collapsed":
+        problems.append("the compact top-dock restore handle should appear only after collapsing the top controls")
+    if top_toggle is None or top_toggle.attrib.get("IsChecked") != "True":
+        problems.append("the top dock needs a checked-by-default collapse toggle")
     if "AudioIoBridgeHintText" not in named or "CtrlHilGroup" not in named \
             or "CtrlHilDigitalBridgeGroup" not in named:
         problems.append("the shared audio bridge and analog-only control-HIL group/bridge must be named")
@@ -24603,6 +24617,9 @@ def check_dsp_lab_domain_split():
     for token in ("enum DspLabDomain", "ApplyLabDomain()", "ApplyDomainTabVisibility(",
                   "SearchTextMatches(", "FindVisibleQuickAction(", "SelectLabTabByQuery(",
                   "ResolveDomainForLegacyQuery(", "OnRequestAnalogLab(", "OnRequestDigitalLab(",
+                  "OnToggleTopDock(", "OnExpandTopDock(", "SetTopDockVisible(",
+                  "SetParamsDockVisible(", "SetSchematicDockVisible(", "OnToggleSchematicDock(",
+                  "GripToggleParamsDockBtn", "GripToggleSchematicDockBtn", "DigitalRightDockContent",
                   "AcquireGatewayHardwareTap(", "ReleaseGatewayHardwareTap(",
                   "TryAcquireSharedSpeakerOutput("):
         if token not in code:
@@ -24650,6 +24667,14 @@ def check_dsp_lab_domain_split():
         problems.append("the main menu must expose separate Analog and Digital DSP entries")
     if "CheckEqual(28, WorkbenchInstruments.All.Length" not in self_test:
         problems.append("the instrument catalogue self-test must count both DSP entries")
+    if "CountInTier(WorkbenchInstrumentTier.HardwareBoard) == 11" not in self_test:
+        problems.append("the R175 tier pin must include both hardware-connected DSP labs")
+    for token in ("BadgeOf(WorkbenchInstruments.DspAnalogLab) == \"HW\"",
+                  "BadgeOf(WorkbenchInstruments.DspDigitalLab) == \"HW\"",
+                  "ResolveActiveId(WorkbenchInstruments.FilterDesigner) == WorkbenchInstruments.DspDigitalLab",
+                  "ResolveActiveId(WorkbenchInstruments.AudioAnalyzer) == WorkbenchInstruments.DspDigitalLab"):
+        if token not in self_test:
+            problems.append("R175 DSP tier/legacy pin is missing %r" % token)
 
     return problems
 
