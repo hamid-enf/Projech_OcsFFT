@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (129 files, 161,062 lines)
+### OcsFFT.App (129 files, 161,429 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -118,7 +118,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/OscilloscopeWindow.QuickPhase.cs | 556 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.RawArchive.cs | 339 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.ScopeLogger.cs | 814 | OscilloscopeWindow |
-| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 32,952 | AveragingDecimator, OscilloscopeWindow, PlanarRecordEvidence |
+| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 33,319 | AveragingDecimator, OscilloscopeWindow, PlanarRecordEvidence |
 | OcsFFT.App/Views/PartsVaultWindow.xaml.cs | 733 | PartsVaultWindow |
 | OcsFFT.App/Views/PatternOutWindow.xaml.cs | 431 | PatternOutWindow |
 | OcsFFT.App/Views/PlanarFastMetricsFeed.cs | 254 | PlanarFastMetricsFeed |
@@ -223,7 +223,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (667 files, 300,313 lines)
+### OcsFFT.Core (667 files, 300,782 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -231,25 +231,25 @@ here it is not tracked by git.
 | OcsFFT.Core/Acquisition/FastWindowMetrics.cs | 110 | FastWindowMetrics |
 | OcsFFT.Core/Acquisition/GapLedger.cs | 283 | GapInterval, GapLedger, GapLedgerSnapshot |
 | OcsFFT.Core/Acquisition/PlanarAcquisitionContracts.cs | 309 | ChannelLinearMap, IPlanarAcquisitionDevice, PlanarFrameEventArgs, PlanarFrameGroup, PlanarStoreSnapshot, SampleCodeFormat |
-| OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs | 3,076 | PlanarAcquisitionStore, PlanarCaptureWindowStatus, PyramidCompletenessReport, PyramidLevelHealth |
+| OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs | 3,104 | PlanarAcquisitionStore, PlanarCaptureWindowStatus, PyramidCompletenessReport, PyramidLevelHealth |
 | OcsFFT.Core/Acquisition/PlanarAdvancedTriggerRunner.cs | 463 | PlanarAdvancedTriggerDiagnostics, PlanarAdvancedTriggerRunner |
 | OcsFFT.Core/Acquisition/PlanarAdvancedTriggerScanner.cs | 238 | PlanarAdvancedTriggerCapture, PlanarAdvancedTriggerScanner, PlanarAdvancedTriggerStep |
 | OcsFFT.Core/Acquisition/PlanarChannelStreamSource.cs | 340 | PlanarChannelStreamSource |
 | OcsFFT.Core/Acquisition/PlanarConditioningTracker.cs | 836 | PlanarConditioningTracker |
 | OcsFFT.Core/Acquisition/PlanarConsumerProgressMonitor.cs | 41 | PlanarConsumerProgressMonitor |
-| OcsFFT.Core/Acquisition/PlanarDisplayFrameBuilder.cs | 1,101 | BuildRoute, FrameMode, PlanarDisplayFrameBuilder |
+| OcsFFT.Core/Acquisition/PlanarDisplayFrameBuilder.cs | 1,194 | BuildRoute, DisplayFrameProvenance, FrameMode, PlanarDisplayFrameBuilder |
 | OcsFFT.Core/Acquisition/PlanarFftTap.cs | 697 | PlanarFftSnapshotInfo, PlanarFftTap |
 | OcsFFT.Core/Acquisition/PlanarIngressProgressMonitor.cs | 44 | PlanarIngressProgressMonitor |
 | OcsFFT.Core/Acquisition/PlanarLiveReadOnlyTap.cs | 315 | PlanarLiveReadBlock, PlanarLiveReadOnlyReader, PlanarLiveReadOnlyTap, PlanarLiveReadStatus |
-| OcsFFT.Core/Acquisition/PlanarLiveSession.cs | 770 | PlanarLiveSession |
+| OcsFFT.Core/Acquisition/PlanarLiveSession.cs | 779 | PlanarLiveSession |
 | OcsFFT.Core/Acquisition/PlanarOutputRateEstimate.cs | 49 | PlanarOutputRateEstimate |
-| OcsFFT.Core/Acquisition/PlanarPersistenceBudget.cs | 51 | PlanarPersistenceBudget |
+| OcsFFT.Core/Acquisition/PlanarPersistenceBudget.cs | 102 | PlanarPersistenceBudget |
 | OcsFFT.Core/Acquisition/PlanarRawMetricsDiagnostic.cs | 58 | PlanarRawMetricsDiagnostic |
 | OcsFFT.Core/Acquisition/PlanarRetentionPlanner.cs | 84 | PlanarRetentionPlan, PlanarRetentionPlanner |
 | OcsFFT.Core/Acquisition/PlanarRollingProcessor.cs | 225 | PlanarProcessedBlock, PlanarRollingProcessor |
 | OcsFFT.Core/Acquisition/PlanarStftTap.cs | 689 | PlanarStftChannelEpoch, PlanarStftHeadInfo, PlanarStftReadResult, PlanarStftTap |
 | OcsFFT.Core/Acquisition/PlanarSynchronizedReader.cs | 318 | PlanarSynchronizedBlock, PlanarSynchronizedReader |
-| OcsFFT.Core/Acquisition/PlanarWindowMeasurements.cs | 847 | PlanarMeasurementSnapshot, PlanarMeasurementUnavailableReason, PlanarWindowMeasurements |
+| OcsFFT.Core/Acquisition/PlanarWindowMeasurements.cs | 870 | PlanarMeasurementSnapshot, PlanarMeasurementUnavailableReason, PlanarWindowMeasurements |
 | OcsFFT.Core/Acquisition/ScopeDataTrace.cs | 377 | IScopeDataTraceIngress, IScopeDataTraceSource, ScopeDataTrace, ScopeDataTraceSite, ScopeTraceValueStage |
 | OcsFFT.Core/Acquisition/SimdEnvelopePyramid.cs | 1,176 | PyramidAggregate, SimdEnvelopePyramid |
 | OcsFFT.Core/Acquisition/SyntheticCounterDevice.cs | 659 | SyntheticCounterDevice, SyntheticWaveformKind |
@@ -299,7 +299,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Automation/VnaSweepRunner.cs | 511 | VnaSweepRequest, VnaSweepResult, VnaSweepRunner |
 | OcsFFT.Core/Automation/YamlScalar.cs | 37 | YamlScalar |
 | OcsFFT.Core/Automation/YamlSubset.cs | 437 | YamlSubset |
-| OcsFFT.Core/BuildInfo.cs | 80 | BuildInfo |
+| OcsFFT.Core/BuildInfo.cs | 126 | BuildInfo |
 | OcsFFT.Core/Calibration/HardwareCalibration.cs | 748 | AdcChannelCal, CalTable, CalibrationSourceKind, DacChannelCal, EnfCalFile |
 | OcsFFT.Core/Can/CanDatabase.cs | 389 | CanDatabase, CanMessage, CanMultiplexRole, CanSignal |
 | OcsFFT.Core/Can/CanDecoder.cs | 156 | CanDecodedSignal, CanDecoder |
@@ -581,7 +581,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/MsoSidebandIntegrityTests.cs | 69 | MsoSidebandIntegrityTests |
 | OcsFFT.Core/SelfTest/MsoTapIntegrityTests.cs | 95 | MsoTapIntegrityTests |
 | OcsFFT.Core/SelfTest/MsoTimebaseIntegrityTests.cs | 384 | MsoTimebaseIntegrityTests |
-| OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | 10,060 | NextGenAnalogEngineTests |
+| OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | 10,279 | NextGenAnalogEngineTests |
 | OcsFFT.Core/SelfTest/NoiseFilterBatteryTests.cs | 152 | NoiseFilterBatteryTests |
 | OcsFFT.Core/SelfTest/NumericGuardContractTests.cs | 83 | NumericGuardContractTests |
 | OcsFFT.Core/SelfTest/PartsVaultTests.cs | 125 | PartsVaultTests |
@@ -911,7 +911,7 @@ here it is not tracked by git.
 | OcsFFT.Licensing/LicenseManager.cs | 286 | DevLicenseProvider, FreeDefaultProvider, ILicenseProvider, LicenseInfo, LicenseManager |
 | OcsFFT.Licensing/LicensingSelfTest.cs | 198 | LicensingSelfTest |
 
-### OcsFFT.Transport (20 files, 22,651 lines)
+### OcsFFT.Transport (20 files, 22,813 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -919,11 +919,11 @@ here it is not tracked by git.
 | OcsFFT.Transport/EnfDevice.EncoderSync.cs | 218 | EnfDevice |
 | OcsFFT.Transport/EnfDevice.Logic.cs | 1,715 | EnfDevice, EnfLogicCapture, EnfLogicEcho, LogicStopUnconfirmedException |
 | OcsFFT.Transport/EnfDevice.ReliableUdp.cs | 513 | EnfDevice, UdpReplayPolicy |
-| OcsFFT.Transport/EnfDevice.cs | 6,871 | EnfDevice, EnfDeviceOptions, EnfFaultCounters, EnfFftResultsEventArgs, EnfPackedWireObservation, EnfRawAdcEventArgs, ... |
-| OcsFFT.Transport/EnfDeviceSelfTest.cs | 5,727 | DirectDatagramSource, EnfDeviceSelfTest, EnfTestBytes, FakeEnfBoard |
+| OcsFFT.Transport/EnfDevice.cs | 6,987 | EnfDevice, EnfDeviceOptions, EnfFaultCounters, EnfFftResultsEventArgs, EnfPackedWireObservation, EnfRawAdcEventArgs, ... |
+| OcsFFT.Transport/EnfDeviceSelfTest.cs | 5,750 | DirectDatagramSource, EnfDeviceSelfTest, EnfTestBytes, FakeEnfBoard |
 | OcsFFT.Transport/EnfDualDatagramSource.cs | 197 | EnfDualDatagramSource |
 | OcsFFT.Transport/EnfPackedAdc.cs | 63 | EnfPackedAdc |
-| OcsFFT.Transport/EnfProtocol.cs | 3,182 | EnfAcqConfig, EnfCtlResponse, EnfDacEcho, EnfDacWave, EnfDatagramInfo, EnfEncoderCaps, ... |
+| OcsFFT.Transport/EnfProtocol.cs | 3,205 | EnfAcqConfig, EnfCtlResponse, EnfDacEcho, EnfDacWave, EnfDatagramInfo, EnfEncoderCaps, ... |
 | OcsFFT.Transport/EnfProtocolSelfTest.cs | 1,122 | EnfProtocolSelfTest |
 | OcsFFT.Transport/ITransport.cs | 64 | ITransport |
 | OcsFFT.Transport/LogicTriggerTransportTests.cs | 455 | LogicTriggerTransportTests |
@@ -943,12 +943,12 @@ here it is not tracked by git.
 | firmware/enf/enf.h | header | 2,668 | 2 | enf.h — the ENF acquisition library for STM32H743 (P0: the wire protocols). |
 | firmware/enf/enf_config.c | translation unit | 424 | 12 | enf_config.c — the effective-config model: defaults, atomic apply with |
 | firmware/enf/enf_crc.c | translation unit | 69 | 3 | enf_crc.c — CRC-16/MODBUS (poly 0x8005 reflected 0xA001, init 0xFFFF, |
-| firmware/enf/enf_ctl.c | translation unit | 1,945 | 16 | enf_ctl.c — the ENF-CTL v1.1 command plane: the buffer-scan parser and |
+| firmware/enf/enf_ctl.c | translation unit | 1,972 | 18 | enf_ctl.c — the ENF-CTL v1.1 command plane: the buffer-scan parser and |
 | firmware/enf/enf_dac.c | translation unit | 376 | 4 | enf_dac.c — R282m: the AWG command core (the portable half of his |
-| firmware/enf/enf_device.c | translation unit | 405 | 8 | enf_device.c — ENF_Init + ENF_Poll: the main-loop heartbeat. |
+| firmware/enf/enf_device.c | translation unit | 413 | 8 | enf_device.c — ENF_Init + ENF_Poll: the main-loop heartbeat. |
 | firmware/enf/enf_fft.c | translation unit | 166 | 5 | enf_fft.c — R280: the on-board FFT channel's PROTOCOL layer. |
 | firmware/enf/enf_fft_engine.c | translation unit | 285 | 2 | enf_fft_engine.c — R280: the on-board FFT COMPUTE (the FFTA glue). |
-| firmware/enf/enf_internal.h | header | 155 | 1 | enf_internal.h — shared internals of the ENF library (not for users). |
+| firmware/enf/enf_internal.h | header | 173 | 1 | enf_internal.h — shared internals of the ENF library (not for users). |
 | firmware/enf/enf_logic.c | translation unit | 1,193 | 34 | enf_logic.c — the LOGIC CAPTURE engine's portable half (R160). |
 | firmware/enf/enf_logic_decode.c | translation unit | 1,986 | 41 | enf_logic_decode.c — R604: the decoders that run ON THE BOARD. |
 | firmware/enf/enf_pack.c | translation unit | 96 | 5 | enf_pack.c — window wire sizes + the P0 pattern source. |
@@ -956,7 +956,7 @@ here it is not tracked by git.
 | firmware/enf/enf_pwm.c | translation unit | 690 | 8 | enf_pwm.c — R148: the PWM-output command core (the portable half of |
 | firmware/enf/enf_stm32_port.c | translation unit | 7,348 | 171 | enf_stm32_port.c — STM32H743 (EWB-STM32H743-NANO FULL V6.0) + lwIP adapter. |
 | firmware/enf/enf_stm32_port.h | header | 86 | 0 | enf_stm32_port.h — the STM32H743 + lwIP adapter for the ENF library. |
-| firmware/enf/enf_stream.c | translation unit | 895 | 38 | enf_stream.c — the transport-neutral ENF-STREAM v1.3 encoder (device -> host, |
+| firmware/enf/enf_stream.c | translation unit | 905 | 38 | enf_stream.c — the transport-neutral ENF-STREAM v1.3 encoder (device -> host, |
 | firmware/enf/tests/enf_decode_goldens.h | header (test) | 99 | 0 | enf_decode_goldens.h - GENERATED by |
 | firmware/enf/tests/enf_goldens.h | header (test) | 101 | 0 | enf_goldens.h — GENERATED by tools/mirrors/mirror_hw_proto.py |
 | firmware/enf/tests/stubs/lwip.h | header (test) | 19 | 0 | lwip.h — HOST-TEST STUB for Cube's LWIP/App/lwip.h. |
@@ -969,11 +969,11 @@ here it is not tracked by git.
 | firmware/enf/tests/stubs/lwip/udp.h | header (test) | 20 | 0 | lwip/udp.h — HOST-TEST STUB (lwIP 2.1 shapes). |
 | firmware/enf/tests/stubs/mdma.h | header (test) | 49 | 0 | Host-only MDMA HAL model. Numeric values need only be distinct in this |
 | firmware/enf/tests/stubs/stm32h7xx_hal.h | header (test) | 657 | 1 | stm32h7xx_hal.h — HOST-TEST STUB, not the real HAL. |
-| firmware/enf/tests/stubs/stub_impl.c | translation unit (test) | 1,032 | 68 | stub_impl.c — the fake HAL/lwIP behaviours for the host adapter test. |
+| firmware/enf/tests/stubs/stub_impl.c | translation unit (test) | 1,040 | 68 | stub_impl.c — the fake HAL/lwIP behaviours for the host adapter test. |
 | firmware/enf/tests/stubs/test_port_stub.c | translation unit (test) | 4,239 | 5 | test_port_stub.c — the HOST smoke tests for the STM32 adapter |
 | firmware/enf/tests/stubs/usart.h | header (test) | 12 | 0 | usart.h — HOST-TEST STUB for Cube's Core/Inc/usart.h. |
 | firmware/enf/tests/test_ffta_parity.c | translation unit (test) | 1,778 | 48 | test_ffta_parity.c — R280: the hardware-FFT parity battery. |
-| firmware/enf/tests/test_host.c | translation unit (test) | 11,169 | 137 | test_host.c — the host-side C unit tests for firmware/enf (P0). |
+| firmware/enf/tests/test_host.c | translation unit (test) | 11,171 | 137 | test_host.c — the host-side C unit tests for firmware/enf (P0). |
 | firmware/enf/tests/test_mdma_host.c | translation unit (test) | 605 | 16 | Compile the ACTUAL STM32 adapter with a fake MDMA HAL. No STM32 timing, |
 
 ## 3. Libraries

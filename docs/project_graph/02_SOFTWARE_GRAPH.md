@@ -12,14 +12,14 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 
 | Assembly | Output | Targets | Lang | C# files | C# lines | XAML | Public types |
 |---|---|---|---|---:|---:|---:|---:|
-| OcsFFT.App | WinExe | net10.0-windows | latest | 129 | 161,062 | 56 | 153 |
+| OcsFFT.App | WinExe | net10.0-windows | latest | 129 | 161,429 | 56 | 153 |
 | OcsFFT.App.Planar.Tests | Exe | net10.0-windows | (default) | 2 | 3,294 | 0 | 2 |
 | OcsFFT.Charting | Library | net10.0-windows | latest | 18 | 6,316 | 2 | 22 |
 | OcsFFT.Charting.Native | Library | net10.0-windows | latest | 43 | 12,095 | 0 | 106 |
-| OcsFFT.Core | Library | net10.0 | latest | 667 | 300,313 | 0 | 2137 |
+| OcsFFT.Core | Library | net10.0 | latest | 667 | 300,782 | 0 | 2138 |
 | OcsFFT.Core.Tests | Exe | net10.0 | latest | 2 | 332 | 0 | 4 |
 | OcsFFT.Licensing | Library | net10.0 | latest | 4 | 825 | 0 | 12 |
-| OcsFFT.Transport | Library | net10.0 | latest | 20 | 22,651 | 0 | 58 |
+| OcsFFT.Transport | Library | net10.0 | latest | 20 | 22,813 | 0 | 58 |
 
 ## 2. Dependencies
 
@@ -93,7 +93,7 @@ One row per source folder, so a change can be located before it is made.
 | Robotics | 2 | 863 | 3 |
 | SelfTest | 1 | 5,552 | 1 |
 | Services | 13 | 5,470 | 32 |
-| Views | 78 | 128,954 | 90 |
+| Views | 78 | 129,321 | 90 |
 
 ### OcsFFT.App.Planar.Tests
 
@@ -118,8 +118,8 @@ One row per source folder, so a change can be located before it is made.
 
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
-| (root) | 27 | 6,407 | 87 |
-| Acquisition | 26 | 13,292 | 59 |
+| (root) | 27 | 6,453 | 87 |
+| Acquisition | 26 | 13,496 | 60 |
 | Analytics | 6 | 1,337 | 13 |
 | Assistant | 4 | 1,149 | 23 |
 | Audio | 14 | 7,452 | 55 |
@@ -141,7 +141,7 @@ One row per source folder, so a change can be located before it is made.
 | Power | 15 | 4,485 | 52 |
 | Rf | 40 | 19,585 | 230 |
 | Robotics | 22 | 9,550 | 136 |
-| SelfTest | 120 | 86,780 | 294 |
+| SelfTest | 120 | 86,999 | 294 |
 | Signals | 228 | 98,767 | 757 |
 | Storage | 3 | 1,456 | 6 |
 | Streams | 6 | 1,819 | 15 |
@@ -164,7 +164,7 @@ One row per source folder, so a change can be located before it is made.
 
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
-| (root) | 20 | 22,651 | 62 |
+| (root) | 20 | 22,813 | 62 |
 
 ## 4. The twenty largest source files
 
@@ -175,13 +175,13 @@ defects hid longest.
 | Lines | File | Assembly |
 |---:|---|---|
 | 48,921 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs | OcsFFT.Core |
-| 32,952 | OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | OcsFFT.App |
+| 33,319 | OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | OcsFFT.App |
 | 12,808 | OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | OcsFFT.App |
-| 10,060 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | OcsFFT.Core |
+| 10,279 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | OcsFFT.Core |
 | 7,588 | OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | OcsFFT.App |
-| 6,871 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs | OcsFFT.Transport |
+| 6,987 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs | OcsFFT.Transport |
 | 6,008 | OcsFFT_Solution/src/OcsFFT.App/Controls/NativeScopeChart.cs | OcsFFT.App |
-| 5,727 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDeviceSelfTest.cs | OcsFFT.Transport |
+| 5,750 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDeviceSelfTest.cs | OcsFFT.Transport |
 | 5,552 | OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs | OcsFFT.App |
 | 5,276 | OcsFFT_Solution/src/OcsFFT.App/Views/SignalLabWindow.xaml.cs | OcsFFT.App |
 | 4,425 | OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.CurriculumAndAdvanced.cs | OcsFFT.App |

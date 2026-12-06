@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 965,
       "text_files": 955,
-      "lines": 529962,
+      "lines": 530984,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -42,7 +42,7 @@
       "label": "Embedded firmware (C99)",
       "files": 54,
       "text_files": 51,
-      "lines": 41619,
+      "lines": 41692,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -244,7 +244,7 @@
       "label": "Repository root",
       "files": 52,
       "text_files": 39,
-      "lines": 59822,
+      "lines": 60834,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 129,
-        "cs_lines": 161062,
+        "cs_lines": 161429,
         "xaml_files": 56,
         "xaml_lines": 22635,
         "namespaces": [
@@ -1194,7 +1194,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 32952,
+            "lines": 33319,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "AveragingDecimator",
@@ -2065,7 +2065,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 667,
-        "cs_lines": 300313,
+        "cs_lines": 300782,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2103,7 +2103,7 @@
           "class": 1879,
           "enum": 189,
           "interface": 25,
-          "struct": 44
+          "struct": 45
         },
         "files": [
           {
@@ -2147,7 +2147,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs",
-            "lines": 3076,
+            "lines": 3104,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarAcquisitionStore",
@@ -2201,10 +2201,11 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarDisplayFrameBuilder.cs",
-            "lines": 1101,
+            "lines": 1194,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "BuildRoute",
+              "DisplayFrameProvenance",
               "FrameMode",
               "PlanarDisplayFrameBuilder"
             ]
@@ -2239,7 +2240,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarLiveSession.cs",
-            "lines": 770,
+            "lines": 779,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarLiveSession"
@@ -2255,7 +2256,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarPersistenceBudget.cs",
-            "lines": 51,
+            "lines": 102,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarPersistenceBudget"
@@ -2309,7 +2310,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarWindowMeasurements.cs",
-            "lines": 847,
+            "lines": 870,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarMeasurementSnapshot",
@@ -2825,7 +2826,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs",
-            "lines": 80,
+            "lines": 126,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "BuildInfo"
@@ -5666,7 +5667,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs",
-            "lines": 10060,
+            "lines": 10279,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "NextGenAnalogEngineTests"
@@ -9026,7 +9027,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 20,
-        "cs_lines": 22651,
+        "cs_lines": 22813,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -9080,7 +9081,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs",
-            "lines": 6871,
+            "lines": 6987,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "EnfDevice",
@@ -9098,7 +9099,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfDeviceSelfTest.cs",
-            "lines": 5727,
+            "lines": 5750,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "DirectDatagramSource",
@@ -9125,7 +9126,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs",
-            "lines": 3182,
+            "lines": 3205,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "EnfAcqConfig",
@@ -10397,10 +10398,10 @@
       },
       {
         "path": "firmware/enf/enf_ctl.c",
-        "lines": 1945,
+        "lines": 1972,
         "kind": "translation unit",
         "is_test": false,
-        "functions": 16,
+        "functions": 18,
         "summary": "enf_ctl.c — the ENF-CTL v1.1 command plane: the buffer-scan parser and"
       },
       {
@@ -10413,7 +10414,7 @@
       },
       {
         "path": "firmware/enf/enf_device.c",
-        "lines": 405,
+        "lines": 413,
         "kind": "translation unit",
         "is_test": false,
         "functions": 8,
@@ -10437,7 +10438,7 @@
       },
       {
         "path": "firmware/enf/enf_internal.h",
-        "lines": 155,
+        "lines": 173,
         "kind": "header",
         "is_test": false,
         "functions": 1,
@@ -10501,7 +10502,7 @@
       },
       {
         "path": "firmware/enf/enf_stream.c",
-        "lines": 895,
+        "lines": 905,
         "kind": "translation unit",
         "is_test": false,
         "functions": 38,
@@ -10605,7 +10606,7 @@
       },
       {
         "path": "firmware/enf/tests/stubs/stub_impl.c",
-        "lines": 1032,
+        "lines": 1040,
         "kind": "translation unit",
         "is_test": true,
         "functions": 68,
@@ -10637,7 +10638,7 @@
       },
       {
         "path": "firmware/enf/tests/test_host.c",
-        "lines": 11169,
+        "lines": 11171,
         "kind": "translation unit",
         "is_test": true,
         "functions": 137,
@@ -12521,8 +12522,8 @@
         "id": "fw.enf_ctl_c",
         "kind": "firmware_unit",
         "label": "enf_ctl.c",
-        "functions": 16,
-        "lines": 1945,
+        "functions": 18,
+        "lines": 1972,
         "path": "firmware/enf/enf_ctl.c"
       },
       {
@@ -12538,7 +12539,7 @@
         "kind": "firmware_unit",
         "label": "enf_device.c",
         "functions": 8,
-        "lines": 405,
+        "lines": 413,
         "path": "firmware/enf/enf_device.c"
       },
       {
@@ -12562,7 +12563,7 @@
         "kind": "firmware_unit",
         "label": "enf_internal.h",
         "functions": 1,
-        "lines": 155,
+        "lines": 173,
         "path": "firmware/enf/enf_internal.h"
       },
       {
@@ -12626,7 +12627,7 @@
         "kind": "firmware_unit",
         "label": "enf_stream.c",
         "functions": 38,
-        "lines": 895,
+        "lines": 905,
         "path": "firmware/enf/enf_stream.c"
       },
       {
@@ -12826,7 +12827,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 129,
-        "cs_lines": 161062,
+        "cs_lines": 161429,
         "lang_version": [
           "latest"
         ],
@@ -12871,7 +12872,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 667,
-        "cs_lines": 300313,
+        "cs_lines": 300782,
         "lang_version": [
           "latest"
         ],
@@ -12901,7 +12902,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Transport",
         "cs_files": 20,
-        "cs_lines": 22651,
+        "cs_lines": 22813,
         "lang_version": [
           "latest"
         ],
@@ -12944,7 +12945,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / (root)",
         "files": 27,
-        "lines": 6407,
+        "lines": 6453,
         "public_types": 87
       },
       {
@@ -12952,8 +12953,8 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Acquisition",
         "files": 26,
-        "lines": 13292,
-        "public_types": 59
+        "lines": 13496,
+        "public_types": 60
       },
       {
         "id": "sub.OcsFFT.Core.Analytics",
@@ -13104,7 +13105,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 120,
-        "lines": 86780,
+        "lines": 86999,
         "public_types": 294
       },
       {
@@ -13192,7 +13193,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 78,
-        "lines": 128954,
+        "lines": 129321,
         "public_types": 90
       },
       {
@@ -13200,7 +13201,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Transport / (root)",
         "files": 20,
-        "lines": 22651,
+        "lines": 22813,
         "public_types": 62
       },
       {
@@ -14230,5 +14231,5 @@
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "93d216f38b6dbe6d362f56effe929ef20539596206ac1743a0001b85deac1f2a"
+  "content_hash": "0148ef3f4025c89402d7407de44b5352b44cbbb92e22dba5cf55dd8c2dfe84b2"
 }
