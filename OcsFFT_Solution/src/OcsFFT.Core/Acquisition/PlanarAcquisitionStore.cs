@@ -173,6 +173,18 @@ namespace Enf.OcsFFT.Core.Acquisition
 
             _timeAxis = sharedTimeAxis ?? new SharedTimeAxis();
             _gapLedger = new GapLedger();
+            if (format == SampleCodeFormat.Int8)
+            {
+                SetCodeRails(true, -128.0, 127.0);
+            }
+            else if (format == SampleCodeFormat.Int16)
+            {
+                SetCodeRails(true, -32768.0, 32767.0);
+            }
+            else
+            {
+                SetCodeRails(false, 0.0, 0.0);
+            }
         }
 
         public int ChannelCount { get { return _channelCount; } }
@@ -201,6 +213,22 @@ namespace Enf.OcsFFT.Core.Acquisition
         public Exception LastWriteFault { get { return Volatile.Read(ref _writeFault); } }
         public double SampleRateHz { get { return Volatile.Read(ref _sampleRateHz); } }
         public bool IsSeeded { get { return Volatile.Read(ref _seeded); } }
+        /// <summary>
+        /// The lowest and highest code this store's front-end can physically
+        /// produce. A sample sitting exactly on a rail is saturated, not
+        /// measured, so every amplitude-derived metric over it is invalid.
+        /// HasCodeRails is false for floating-point stores, which have no rails.
+        /// </summary>
+        public bool HasCodeRails { get; private set; }
+        public double CodeRailLow { get; private set; }
+        public double CodeRailHigh { get; private set; }
+
+        internal void SetCodeRails(bool hasRails, double low, double high)
+        {
+            HasCodeRails = hasRails;
+            CodeRailLow = low;
+            CodeRailHigh = high;
+        }
 
         /// <summary>Direct access is intended for diagnostics only; callers
         /// must not read mutable pyramid arrays concurrently with ingestion.

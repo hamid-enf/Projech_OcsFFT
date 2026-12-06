@@ -812,6 +812,10 @@ namespace Enf.OcsFFT.Transport
         public uint[] AdcOvrLatchObservations, AdcDmaErrorCodes;
         public uint[] DacUnderrunRecoveries, DacRearmFailures;
         public uint AdcPollGapMaxUs, AdcStageHighWater;
+        /// <summary>Firmware HARDWARE_DIAGNOSTICS v2 stop reason (byte 50 of
+        /// the block): 0 = unknown/v1 firmware, 1 host-request, 2 capacity,
+        /// 3 freeze fault, 4 TX refused, 5 link lost.</summary>
+        public byte FirmwareStopReason;
     }
 
     /// <summary>GPT-F01 (the external audit's sample-axis item): the
@@ -1272,6 +1276,8 @@ namespace Enf.OcsFFT.Transport
             EnfEndOfSession stEos = null;
             bool stWideFinals = false, stCapacityStop = false;
             bool stHardwareDiagnostics = false;
+            int stDiagnosticsVersion = 0;
+            byte stFirmwareStopReason = 0;
             ulong stProduced64 = 0, stSent64 = 0, stDropped64 = 0, stDma64 = 0;
             uint[] stAdcOvr = null, stAdcDmaErrors = null;
             uint[] stDacUnderruns = null, stDacRearmFailures = null;
@@ -1518,8 +1524,24 @@ namespace Enf.OcsFFT.Transport
                     }
                     else if (ev == EnfProtocol.EvHardwareDiagnostics)
                     {
-                        if (len != 50 || dgram[off + 1] != 1 || sid == 0 || stHardwareDiagnostics)
+                        // Append-only firmware layout: v1 is 50 bytes; v2
+                        // (54 bytes) appends a stop-reason tail at payload
+                        // offset 50..53: the stop reason (0/1..5) plus the
+                        // low bytes of the FREEZE_FAULT, TX_REFUSED and
+                        // CAPACITY counts. v1 bytes never move. A block
+                        // shorter than its version allows is malformed.
+                        if (len < 50 || sid == 0 || stHardwareDiagnostics)
                         { malformed = true; break; }
+                        stDiagnosticsVersion = dgram[off + 1];
+                        if (stDiagnosticsVersion < 1
+                            || (stDiagnosticsVersion == 1 && len < 50)
+                            || (stDiagnosticsVersion >= 2 && len < 54))
+                        { malformed = true; break; }
+                        // Append-only law: v1 fields never move. Version 2
+                        // appended the stop-reason tail at byte 50; future
+                        // versions may grow the block further, so the tail is
+                        // read at its fixed v2 offset, never assumed last.
+                        stFirmwareStopReason = stDiagnosticsVersion >= 2 ? dgram[off + 50] : (byte)0;
                         stAdcOvr = new uint[3];
                         stAdcDmaErrors = new uint[3];
                         stDacUnderruns = new uint[2];
@@ -1580,6 +1602,7 @@ namespace Enf.OcsFFT.Transport
                     stEos.DacRearmFailures = stDacRearmFailures;
                     stEos.AdcPollGapMaxUs = stAdcPollGapMaxUs;
                     stEos.AdcStageHighWater = stAdcStageHighWater;
+                    stEos.FirmwareStopReason = stFirmwareStopReason;
                 }
             }
             if (stCapacityStop)

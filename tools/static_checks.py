@@ -7097,14 +7097,14 @@ def check_e1_teardown_lifecycle():
                         "OscilloscopeWindow.xaml.cs")
     scope = read_text(path).decode("utf-8-sig", errors="replace")
 
-    stop_run = scope.split("private string StopRunDevice()")[1].split("\n        private ")[0]
+    stop_run = scope.split("private string StopRunDevice(bool userInitiatedRunEnd = false)")[1].split("\n        private ")[0]
     teardown = scope.split("private void TeardownDevice(")[1].split("\n        private ")[0]
     close_rec = scope.split("private void CloseRunPlanarRecorder(")[1].split("\n        private ")[0]
 
     # (1) F-01 / Phase 3 — freeze PlanarLiveSession + PlanarChannelStreamSource[] on UI, dispose off UI
     for tok in ("var planarSources = _runPlanarSources.ToArray();",
                 "_runPlanarSources.Clear();",
-                "TeardownDevice(device, previous, stopTask, planarSources, rawArchive, planarShadow, drainExit, teardownGeneration, recordStartIncomplete, planarRecorder);"):
+                "TeardownDevice(device, previous, stopTask, planarSources, rawArchive, planarShadow, drainExit, teardownGeneration, recordStartIncomplete, planarRecorder, userInitiatedRunEnd);"):
         if tok not in stop_run:
             problems.append("the teardown freeze lost a pin (missing %r)" % tok)
     if ".Dispose();" in stop_run:
@@ -7124,7 +7124,7 @@ def check_e1_teardown_lifecycle():
     i_resources = teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("resources"')
     device_stage = teardown[i_device:i_planar] if 0 <= i_device < i_planar else ""
     resources = teardown[i_resources:] if i_resources >= 0 else ""
-    if not ("StopAndObserveTail(1500, out deviceStopConfirmed)" in device_stage
+    if not ("StopAndObserveTail(Enf.OcsFFT.Transport.EnfDevice.StopEosTimeoutMs, out deviceStopConfirmed)" in device_stage
             and 0 <= i_drain < i_device < i_planar < i_resources
             and 0 <= resources.find("CloseRunPlanarRecorder(")
                 < resources.find("RetireLosslessLeg();")):
@@ -13093,7 +13093,7 @@ def check_r255b_stop_path():
     code = read_text(window_cs).decode("utf-8-sig", errors="replace")
     if "private void TeardownDevice(" not in code:
         problems.append("OscilloscopeWindow.xaml.cs lost TeardownDevice — the device teardown is back on the UI thread")
-    if "Task.Run(delegate" not in code.split("private string StopRunDevice()")[1].split("\n        private")[0]:
+    if "Task.Run(delegate" not in code.split("private string StopRunDevice(bool userInitiatedRunEnd = false)")[1].split("\n        private")[0]:
         problems.append("StopRunDevice no longer hands the teardown to a background task")
     stop_body = code.split("private void Stop(string reason)")[1].split("\n        private")[0]
     if re.search(r"task\.Wait\(", stop_body):

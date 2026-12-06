@@ -1124,12 +1124,31 @@ namespace Enf.OcsFFT.Transport
         {
             get { lock (_gate) return _parsedEndOfSession; }
         }
+        /// <summary>How long to wait for EOS after STOP before declaring a
+        /// freeze fault. The device finishes a normal freeze in well under
+        /// this budget; a longer silence means the freeze path failed and
+        /// no EOS is coming.</summary>
+        public const int StopEosTimeoutMs = 2000;
+        /// <summary>True when the device answered the last STOP with any
+        /// CTL frame (OK, BUSY or DRN). False means the wire never answered
+        /// (timeout / disconnected).</summary>
+        public bool LastStopResponseReceived { get { lock (_gate) return _lastStopResponseReceived; } }
+        /// <summary>The status byte of the last STOP CTL response (0 when none).</summary>
+        public byte LastStopStatus { get { lock (_gate) return _lastStopStatus; } }
+        /// <summary>The body of the last STOP CTL response (null when none).</summary>
+        public byte[] LastStopBody { get { lock (_gate) return _lastStopBody; } }
         // START has no known SID until its stream control response is parsed.
         // Retain bounded, owned ENFS packet copies until then and during ordered
         // replay. The shadow parser forwards control responses immediately;
         // all other effects occur exactly once on the normal replay path.
         private const int StartupPacketLimit = 4096;
         private const int StartupByteLimit = 4 * 1024 * 1024;
+        // Task 5 (B3): the last STOP CTL response, kept so the host can
+        // classify how the run ended (a BUSY/DRN answer proves the wire
+        // answered; no answer at all is the transport-loss case).
+        private bool _lastStopResponseReceived;
+        private byte _lastStopStatus;
+        private byte[] _lastStopBody;
         private readonly Queue<byte[]> _startupPackets = new Queue<byte[]>();
         private EnfStreamParser _startupControlParser;
         private volatile bool _startupBuffering;
@@ -3237,6 +3256,88 @@ namespace Enf.OcsFFT.Transport
             return StopCore(true, timeoutMs, out stopAcknowledged);
         }
 
+        /// <summary>
+        /// True when the device answered BUSY with the three-byte "DRN" body,
+        /// meaning it still holds a buffered tail and refused to discard it.
+        /// </summary>
+        private static bool IsTailDrainRefusal(byte status, byte[] body, int bodyLength)
+        {
+            return status == EnfProtocol.StBusy
+                && body != null
+                && bodyLength >= 3
+                && body[0] == (byte)'D'
+                && body[1] == (byte)'R'
+                && body[2] == (byte)'N';
+        }
+
+        private static bool HasNonZero(uint[] values)
+        {
+            if (values == null) return false;
+            for (int i = 0; i < values.Length; i++)
+            {
+                if (values[i] != 0u) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Classifies how the session ended. Order matters: a hardware fault
+        /// outranks a capacity stop, because the capacity flag can be set on a
+        /// run that also lost samples in hardware.
+        /// </summary>
+        public AcquisitionStopReason ClassifyStop(
+            bool userInitiated,
+            byte stopStatus,
+            byte[] stopBody,
+            int stopBodyLength,
+            bool eosReceived,
+            bool capacityEventSeen,
+            uint[] adcOvr,
+            uint[] adcDmaError,
+            bool transportAlive,
+            byte firmwareStopReason)   // 0 when Task 4 firmware was not flashed
+        {
+            if (!transportAlive)
+            {
+                return AcquisitionStopReason.TransportLost;
+            }
+
+            if (HasNonZero(adcOvr) || HasNonZero(adcDmaError))
+            {
+                return AcquisitionStopReason.DeviceHardwareFault;
+            }
+
+            // Firmware told us directly (Task 4 present).
+            switch (firmwareStopReason)
+            {
+                case 2: return AcquisitionStopReason.DeviceCapacityStop;
+                case 3: return AcquisitionStopReason.DeviceFreezeFault;
+                case 4: return AcquisitionStopReason.DeviceTxRefused;
+            }
+
+            if (IsTailDrainRefusal(stopStatus, stopBody, stopBodyLength))
+            {
+                return AcquisitionStopReason.DeviceTxRefused;
+            }
+
+            if (capacityEventSeen)
+            {
+                return AcquisitionStopReason.DeviceCapacityStop;
+            }
+
+            if (stopStatus == EnfProtocol.StBusy && !eosReceived)
+            {
+                return AcquisitionStopReason.DeviceFreezeFault;
+            }
+
+            if (userInitiated && eosReceived)
+            {
+                return AcquisitionStopReason.UserRequested;
+            }
+
+            return AcquisitionStopReason.Unknown;
+        }
+
         private bool StopCore(bool observeTail, int timeoutMs, out bool stopAcknowledged)
         {
             stopAcknowledged = false;
@@ -3269,6 +3370,15 @@ namespace Enf.OcsFFT.Transport
                 EnfCtlResponse response;
                 try
                 {
+                    // The last STOP CTL response is kept for the stop-reason
+                    // classifier (Task 5): a BUSY/DRN answer proves the wire
+                    // answered, a timeout proves nothing answered.
+                    lock (_gate)
+                    {
+                        _lastStopResponseReceived = false;
+                        _lastStopStatus = 0;
+                        _lastStopBody = null;
+                    }
                     response = SendCommand(EnfProtocol.CmdStop, null,
                         _options.CommandTimeoutMs, _options.StopRetries);
                     // Only the new DRN response proves that the ADC is
@@ -3285,6 +3395,12 @@ namespace Enf.OcsFFT.Transport
                         Thread.Sleep(10);
                         response = SendCommand(EnfProtocol.CmdStop, null,
                             _options.CommandTimeoutMs, _options.StopRetries);
+                    }
+                    lock (_gate)
+                    {
+                        _lastStopResponseReceived = response != null;
+                        _lastStopStatus = response == null ? (byte)0 : response.Status;
+                        _lastStopBody = response == null ? null : response.Body;
                     }
                     // A response is not an acknowledgement unless its
                     // status is OK. A refusal leaves physical STOP unknown,

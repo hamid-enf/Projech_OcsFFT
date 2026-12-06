@@ -180,8 +180,10 @@ namespace Enf.OcsFFT.Core
             CheckScopeDataTrace();
             CheckMeasurementHonesty();
             CheckRailCodeMetrics();
+            CheckRailHitDetection();
             CheckPlanarMeasurementBoundaries();
             CheckSynchronizedMeasurementWindows();
+            CheckMeasurementBatchTask9();
             CheckProcessedMeasurementAvailability();
             CheckRawDiagnosticGapLedger();
             CheckPlanarMeasurementTimingFreshness();
@@ -2050,6 +2052,201 @@ namespace Enf.OcsFFT.Core
             }
         }
 
+        private static PlanarFrameGroup ThreePlaneMeasurementFrame(long start, int count, double rate)
+        {
+            var first = new short[count];
+            var second = new short[count];
+            var third = new short[count];
+            for (int i = 0; i < count; i++)
+            {
+                long t = start + i;
+                first[i] = ((t % 10) < 5) ? (short)-1000 : (short)1000;
+                second[i] = ((t % 14) < 7) ? (short)-1500 : (short)1500;
+                third[i] = ((t % 20) < 10) ? (short)-500 : (short)500;
+            }
+            return new PlanarFrameGroup
+            {
+                FirstSampleIndex = start,
+                SampleCount = count,
+                SampleRateHz = rate,
+                Format = SampleCodeFormat.Int16,
+                ChannelIds = new[] { "CH1", "CH2", "CH3" },
+                Int16Planes = new[] { first, second, third }
+            };
+        }
+
+        private static bool RailHitForNormalizedCodes(sbyte[] codes, out bool low, out bool high, out bool clipped, out bool hasData)
+        {
+            var device = new FrameTestDevice();
+            using (var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new int[] { 0 }, 65536, null,
+                new string[] { "CH1" }, true))
+            {
+                device.Emit(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = codes.Length, SampleRateHz = 1000.0,
+                    Format = SampleCodeFormat.Int8, IsRawAdcCodeData = true, ResolutionBits = 8,
+                    ChannelIds = new string[] { "CH1" },
+                    LinearMaps = new ChannelLinearMap[] { ChannelLinearMap.Identity(8) },
+                    Int8Planes = new sbyte[][] { codes }
+                });
+                PlanarMeasurementSnapshot snap = session.MeasurePlane(0, 0.05, new ScopeChannel());
+                low = snap.RailHitLow; high = snap.RailHitHigh; clipped = snap.IsClipped; hasData = snap.HasData;
+                return session.Store.HasCodeRails;
+            }
+        }
+
+        private static void CheckRailHitDetection()
+        {
+            const int N = 300;
+            const double Fs = 1000.0;
+            bool ok = true;
+
+            // Test 1 (Task 6): normalized store, samples include -32768 -> RailHitLow.
+            sbyte[] withMin = new sbyte[N];
+            for (int i = 0; i < N; i++) withMin[i] = (sbyte)((i % 201) - 100);
+            withMin[10] = sbyte.MinValue;
+            bool minHasRails = RailHitForNormalizedCodes(withMin, out bool low1, out bool high1, out bool clip1, out bool data1);
+            ok = minHasRails && data1 && low1 && !high1 && clip1 && ok;
+
+            // Test 2 (Task 6): normalized store, samples include +32512 (127<<8) -> RailHitHigh.
+            sbyte[] withMax = new sbyte[N];
+            for (int i = 0; i < N; i++) withMax[i] = (sbyte)((i % 201) - 100);
+            withMax[70] = sbyte.MaxValue;
+            bool maxHasRails = RailHitForNormalizedCodes(withMax, out bool low2, out bool high2, out bool clip2, out bool data2);
+            ok = maxHasRails && data2 && !low2 && high2 && clip2 && ok;
+
+            // Test 3 (Task 6): normalized store, every stored code strictly inside the rails.
+            sbyte[] clean = new sbyte[N];
+            for (int i = 0; i < N; i++) clean[i] = (sbyte)((i % 201) - 100);
+            bool cleanHasRails = RailHitForNormalizedCodes(clean, out bool low3, out bool high3, out bool clip3, out bool data3);
+            ok = cleanHasRails && data3 && !low3 && !high3 && !clip3 && ok;
+
+            // Test 4 (Task 6): raw Int16 store, sample exactly 32767 -> RailHitHigh.
+            short[] rawMax = new short[N];
+            for (int i = 0; i < N; i++) rawMax[i] = (short)((i % 200) - 100);
+            rawMax[10] = short.MaxValue;
+            var rawMaxStore = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            ok = rawMaxStore.AppendFrameGroup(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 0, SampleCount = N, SampleRateHz = Fs,
+                Format = SampleCodeFormat.Int16, Int16Planes = new short[][] { rawMax }
+            }) && ok;
+            PlanarMeasurementSnapshot rawMaxSnap = PlanarWindowMeasurements.MeasureWindow(rawMaxStore, 0, 0, N - 1, ChannelLinearMap.Identity(16), false);
+            ok = rawMaxStore.HasCodeRails && rawMaxStore.CodeRailHigh == 32767.0
+                && rawMaxSnap.HasData && !rawMaxSnap.RailHitLow && rawMaxSnap.RailHitHigh && rawMaxSnap.IsClipped && ok;
+
+            // Test 5 (Task 6): raw Int16 store, 32512 is NOT the rail (32767 is) -> no hit.
+            short[] packedMid = new short[N];
+            for (int i = 0; i < N; i++) packedMid[i] = (short)((i % 200) - 100);
+            packedMid[10] = 32512;
+            var packedMidStore = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            ok = packedMidStore.AppendFrameGroup(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 0, SampleCount = N, SampleRateHz = Fs,
+                Format = SampleCodeFormat.Int16, Int16Planes = new short[][] { packedMid }
+            }) && ok;
+            PlanarMeasurementSnapshot packedMidSnap = PlanarWindowMeasurements.MeasureWindow(packedMidStore, 0, 0, N - 1, ChannelLinearMap.Identity(16), false);
+            ok = packedMidStore.HasCodeRails && !packedMidSnap.RailHitHigh && !packedMidSnap.IsClipped
+                && !packedMidSnap.RailHitLow && ok;
+
+            // Test 6 (Task 6): Float64 store has no rails at any magnitude -> all false.
+            double[] floatData = new double[N];
+            for (int i = 0; i < N; i++) floatData[i] = (i % 2 == 0) ? -1.0e300 : 1.0e300;
+            var floatStore = new PlanarAcquisitionStore(1, SampleCodeFormat.Float64, 65536, null);
+            ok = floatStore.AppendFrameGroup(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 0, SampleCount = N, SampleRateHz = Fs,
+                Format = SampleCodeFormat.Float64, Float64Planes = new double[][] { floatData }
+            }) && ok;
+            PlanarMeasurementSnapshot floatSnap = PlanarWindowMeasurements.MeasureWindow(floatStore, 0, 0, N - 1, ChannelLinearMap.Identity(16), false);
+            ok = !floatStore.HasCodeRails && floatSnap.HasData
+                && !floatSnap.RailHitLow && !floatSnap.RailHitHigh && !floatSnap.IsClipped && ok;
+
+            // The incomplete-window path must not clear the rail facts (physical facts of the window).
+            var discontinuous = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            short[] clippedGap = new short[100];
+            for (int i = 0; i < 100; i++) clippedGap[i] = (short)((i % 200) - 100);
+            clippedGap[10] = short.MaxValue;
+            discontinuous.AppendFrameGroup(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 0, SampleCount = 100, SampleRateHz = Fs,
+                Format = SampleCodeFormat.Int16, Int16Planes = new short[][] { clippedGap }
+            });
+            discontinuous.AppendFrameGroup(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 150, SampleCount = 150, SampleRateHz = Fs,
+                Format = SampleCodeFormat.Int16, Int16Planes = new short[][] { new short[150] }
+            });
+            PlanarMeasurementSnapshot incomplete = PlanarWindowMeasurements.MeasureWindow(discontinuous, 0, 0, N - 1, ChannelLinearMap.Identity(16), false)
+                .ForCompleteWindow();
+            ok = incomplete.ConditionedWindowUnavailable && incomplete.RailHitHigh && incomplete.IsClipped && ok;
+
+            SelfTestHost.Check(ok, "rail-hit detection: normalized Int8-in-Int16 rails (-32768/+32512), raw Int16 rails (+/-32767), Float64 has none (Task 6)");
+        }
+
+        private static void CheckMeasurementBatchTask9()
+        {
+            const double Fs = 1000.0;
+            var scopes = new[] { new ScopeChannel(), new ScopeChannel(), new ScopeChannel() };
+            var planeIds = new[] { 0, 1, 2 };
+
+            // Task 9 / Test 1: 100 consecutive batches; every plane sees one identical G window.
+            bool sharedWindow = true, allHaveData = true;
+            var sharingDevice = new FrameTestDevice();
+            using (var sharing = new PlanarLiveSession(sharingDevice, SampleCodeFormat.Int16,
+                planeIds, 65536, null, new[] { "CH1", "CH2", "CH3" }))
+            {
+                sharingDevice.Emit(ThreePlaneMeasurementFrame(0, 300, Fs));
+                for (int iter = 0; iter < 100 && sharedWindow && allHaveData; iter++)
+                {
+                    var results = new PlanarMeasurementSnapshot[3];
+                    bool measured = sharing.TryMeasurePlanes(planeIds, scopes, 3, 0.05,
+                        AcquireMode.Sample, 1, 1, results);
+                    if (!measured) sharedWindow = false;
+                    if (results[0].WindowStartG != results[1].WindowStartG
+                        || results[1].WindowStartG != results[2].WindowStartG) sharedWindow = false;
+                    if (results[0].WindowEndG != results[1].WindowEndG
+                        || results[1].WindowEndG != results[2].WindowEndG) sharedWindow = false;
+                    if (results[0].RawWindowSamples != results[1].RawWindowSamples
+                        || results[1].RawWindowSamples != results[2].RawWindowSamples) sharedWindow = false;
+                    if (!results[0].HasData || !results[1].HasData || !results[2].HasData) allHaveData = false;
+                }
+            }
+            SelfTestHost.Check(sharedWindow && allHaveData,
+                "measurement batch shares one retained G window across all three planes (100 iterations, Task 9 test 1)");
+
+            // Task 9 / Tests 2-4: store reset injected after plane 0, plane 1, plane 2.
+            for (int poisonPlane = 0; poisonPlane <= 2; poisonPlane++)
+            {
+                var device = new FrameTestDevice();
+                using (var session = new PlanarLiveSession(device, SampleCodeFormat.Int16,
+                    planeIds, 65536, null, new[] { "CH1", "CH2", "CH3" }))
+                {
+                    device.Emit(ThreePlaneMeasurementFrame(0, 300, Fs));
+                    int injectAt = poisonPlane;
+                    session.TestAfterMeasurementPlane = delegate(int plane)
+                    {
+                        if (plane == injectAt) session.Store.Reset(true);
+                    };
+                    var results = new PlanarMeasurementSnapshot[3];
+                    bool measured = session.TryMeasurePlanes(planeIds, scopes, 3, 0.05,
+                        AcquireMode.Sample, 1, 1, results);
+                    session.TestAfterMeasurementPlane = null;
+                    bool noneHaveData = true, allSnapshotChanged = true;
+                    for (int i = 0; i < 3; i++)
+                    {
+                        if (results[i].HasData) noneHaveData = false;
+                        if (results[i].UnavailableReason != PlanarMeasurementUnavailableReason.SnapshotChanged)
+                            allSnapshotChanged = false;
+                    }
+                    SelfTestHost.Check(!measured && noneHaveData && allSnapshotChanged,
+                        "measurement batch rejects every plane when the store resets after plane "
+                        + injectAt.ToString(CultureInfo.InvariantCulture)
+                        + " (no half-published batch, Task 9 test " + (injectAt + 2).ToString(CultureInfo.InvariantCulture) + ")");
+                }
+            }
+        }
+
         private static void CheckRawDiagnosticGapLedger()
         {
             var clean = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
@@ -3202,10 +3399,31 @@ namespace Enf.OcsFFT.Core
 
         private static void CheckPlanarPersistenceBudget()
         {
+            // Task 8: the formula itself is unchanged; the counters only observe it.
+            PlanarPersistenceBudget.ResetCounters();
             int budget = PlanarPersistenceBudget.OutputBudget(3000000, 3);
             SelfTestHost.Check(budget == 65536
+                && PlanarPersistenceBudget.OutputBudget(1638400, 3) == 65536
+                && PlanarPersistenceBudget.OutputBudget(100000, 3) == 131072 / 3
+                && PlanarPersistenceBudget.OutputBudget(0, 3) == 131072 / 3
+                && PlanarPersistenceBudget.OutputBudget(-1, 3) == 131072 / 3
                 && PlanarPersistenceBudget.OutputBudget(10000, 3) == 131072 / 3,
-                "persistence budget uses per-channel rate and bounds UI work");
+                "persistence budget behavior is unchanged (Task 8: exact ceiling values)");
+            // Task 8: the saturation counter ticks exactly when the rate ceiling binds.
+            PlanarPersistenceBudget.ResetCounters();
+            int saturated = PlanarPersistenceBudget.OutputBudget(3000000, 3);
+            long satTicks = PlanarPersistenceBudget.BudgetSaturatedTicks;
+            int baseOnly = PlanarPersistenceBudget.OutputBudget(100000, 3);
+            long baseTicks = PlanarPersistenceBudget.BudgetSaturatedTicks;
+            SelfTestHost.Check(saturated == 65536 && satTicks == 1 && baseOnly == 131072 / 3 && baseTicks == 1,
+                "persistence budget saturation counter increments only when the rate ceiling binds (Task 8)");
+            // Task 8: ResetCounters clears all four counters for a per-run budget.
+            PlanarPersistenceBudget.ResetCounters();
+            SelfTestHost.Check(PlanarPersistenceBudget.BudgetSaturatedTicks == 0
+                && PlanarPersistenceBudget.WindowCapHitTicks == 0
+                && PlanarPersistenceBudget.CarryCapHitTicks == 0
+                && PlanarPersistenceBudget.TruncatedOutputSamples == 0,
+                "persistence budget counters reset per run (Task 8)");
             bool ok = true;
             AcquireMode[] modes = { AcquireMode.Sample, AcquireMode.PeakDetect,
                 AcquireMode.Envelope, AcquireMode.HighRes, AcquireMode.Average };

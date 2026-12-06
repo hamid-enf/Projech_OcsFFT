@@ -106,6 +106,15 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
 
             _store = new PlanarAcquisitionStore(planeCount, format, retentionSamplesPerChannel, sharedTimeAxis);
+            // Int8 codes are left-aligned into Int16 when width normalization is on:
+            // stored = code8 * 256. The positive rail is therefore 127*256 = 32512,
+            // not 32767. Using 32767 here silently disables positive clip detection.
+            // This must run after the store constructor so it overrides the
+            // store's Int16 rails with the normalized Int8-in-Int16 rails.
+            if (_normalizeIntegerWidth)
+            {
+                _store.SetCodeRails(true, -32768.0, 32512.0);
+            }
             _conditioning = new PlanarConditioningTracker[planeCount];
             _latestMeasurements = new PlanarMeasurementSnapshot[planeCount];
             for (int p = 0; p < planeCount; p++)
