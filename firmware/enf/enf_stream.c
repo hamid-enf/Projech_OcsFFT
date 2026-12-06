@@ -302,16 +302,26 @@ int ENF_EmitEndOfSession(ENF_Device *dev)
         dev->port->engine_hardware_diagnostics(dev->port->ctx, adc_ovr,
             adc_dma_error, dac_underrun, dac_rearm);
         dev->dg[h] = ENF_CH_EVENT;
-        wr16(dev->dg + h + 1, 50u);
+        wr16(dev->dg + h + 1, 54u);
         dev->dg[h + 3] = ENF_EV_HARDWARE_DIAGNOSTICS;
-        dev->dg[h + 4] = 1u;
+        /* v2: appends the stop-reason tail after the v1 payload. The v1
+         * bytes are untouched and in the same order; only the version
+         * byte and the trailing four bytes are new. Hosts that read only
+         * v1 can ignore the extra bytes. */
+        dev->dg[h + 4] = 2u;
         for (i = 0; i < 3; i++) wr32(dev->dg + h + 5u + (uint16_t)(i * 4), adc_ovr[i]);
         for (i = 0; i < 3; i++) wr32(dev->dg + h + 17u + (uint16_t)(i * 4), adc_dma_error[i]);
         for (i = 0; i < 2; i++) wr32(dev->dg + h + 29u + (uint16_t)(i * 4), dac_underrun[i]);
         for (i = 0; i < 2; i++) wr32(dev->dg + h + 37u + (uint16_t)(i * 4), dac_rearm[i]);
         wr32(dev->dg + h + 45, dev->adc_poll_gap_max_us);
         wr32(dev->dg + h + 49, dev->adc_stage_high_water);
-        h = (uint16_t)(h + 53u);
+        /* v2 tail: why the session ended (last reason + per-boot low-byte
+         * counts of the three fault-ish classes). */
+        dev->dg[h + 53] = (uint8_t)g_enf_last_stop_reason;
+        dev->dg[h + 54] = (uint8_t)(g_enf_stop_reason_counts[ENF_STOP_REASON_FREEZE_FAULT] & 0xFFu);
+        dev->dg[h + 55] = (uint8_t)(g_enf_stop_reason_counts[ENF_STOP_REASON_TX_REFUSED]  & 0xFFu);
+        dev->dg[h + 56] = (uint8_t)(g_enf_stop_reason_counts[ENF_STOP_REASON_CAPACITY]    & 0xFFu);
+        h = (uint16_t)(h + 57u);
     }
     if (dev->adc_capacity_stopped) {
         dev->dg[h] = ENF_CH_EVENT;

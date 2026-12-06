@@ -4976,11 +4976,11 @@ static void capacity_stop_bench(void)
     dev.adc_stage_high_water = 0x12345678u;
     for (i = 0; i < 12 && dev.streaming; i++) ENF_Poll(&dev);
     for (i = 0; i < dg_count; i++) {
-        if (dg_len[i] == 118u && dg_store[i][5] == dev.sid
+        if (dg_len[i] == 122u && dg_store[i][5] == dev.sid
             && dg_store[i][60] == ENF_CH_EVENT
-            && dg_store[i][61] == 50u && dg_store[i][62] == 0u
+            && dg_store[i][61] == 54u && dg_store[i][62] == 0u
             && dg_store[i][63] == ENF_EV_HARDWARE_DIAGNOSTICS
-            && dg_store[i][64] == 1u
+            && dg_store[i][64] == 2u
             && dg_store[i][65] == 3u && dg_store[i][69] == 5u
             && dg_store[i][73] == 7u
             && dg_store[i][77] == 0x10u && dg_store[i][81] == 0x20u
@@ -4989,8 +4989,10 @@ static void capacity_stop_bench(void)
             && dg_store[i][97] == 17u && dg_store[i][101] == 19u
             && dg_store[i][105] == 0xD2u && dg_store[i][106] == 0x04u
             && dg_store[i][109] == 0x78u && dg_store[i][110] == 0x56u
-            && dg_store[i][113] == ENF_CH_EVENT
-            && dg_store[i][116] == ENF_EV_CAPACITY_STOP) found = 1;
+            && dg_store[i][113] == (uint8_t)ENF_STOP_REASON_CAPACITY
+            && dg_store[i][116] >= 1u
+            && dg_store[i][117] == ENF_CH_EVENT
+            && dg_store[i][120] == ENF_EV_CAPACITY_STOP) found = 1;
     }
     check("retention stop drains all 6500 grids with no invented drop, announces early EOS",
           dev.streaming == 0u && dev.sent == 6500u && dev.dropped == 0u

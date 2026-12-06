@@ -10,6 +10,27 @@
 
 #include "enf_internal.h"
 
+/* R-new (B3, HW): the most recent session stop's reason, for diagnostics
+ * only. No control path reads these. Diagnostic counters are per-boot
+ * and deliberately NOT reset by START except g_enf_last_stop_reason. */
+volatile uint8_t  g_enf_last_stop_reason = ENF_STOP_REASON_NONE;
+volatile uint32_t g_enf_stop_reason_counts[6] = { 0u, 0u, 0u, 0u, 0u, 0u };
+
+/* Records why the session ended. Call exactly once per stop path.
+ * Must never block, never printf, never touch the ADC or DMA. */
+static void enf_note_stop_reason(uint8_t reason)
+{
+    if (reason < 6u) {
+        g_enf_stop_reason_counts[reason]++;
+    }
+    g_enf_last_stop_reason = reason;
+}
+
+void enf_note_stop_reason_public(uint8_t reason)
+{
+    enf_note_stop_reason(reason);
+}
+
 /* Finish only produced, complete windows; the residual incomplete window
  * cannot be represented by the selected transfer family. Book it once as
  * dropped before the STOP/MAXPERF finals; do not fabricate a padded window.
@@ -45,6 +66,7 @@ static uint8_t stop_session(ENF_Device *dev)
             dev->packed_raw = 0u;
             dev->eos_pending = 0u;
             dev->cache_valid = 0u;
+            enf_note_stop_reason(ENF_STOP_REASON_FREEZE_FAULT);
             return ENF_ST_BUSY;
         }
         common = w > dev->pack_pos ? w - dev->pack_pos : 0u;
@@ -82,6 +104,7 @@ static uint8_t stop_session(ENF_Device *dev)
             if (dev->produced - dev->pack_pos >= k) {
                 dev->resp_body[0] = 'D'; dev->resp_body[1] = 'R'; dev->resp_body[2] = 'N';
                 dev->resp_body_len = 3u;
+                enf_note_stop_reason(ENF_STOP_REASON_TX_REFUSED);
                 return ENF_ST_BUSY;
             }
             dev->dropped += dev->produced - dev->pack_pos;
@@ -97,6 +120,7 @@ static uint8_t stop_session(ENF_Device *dev)
     dev->packed_raw = 0u;
     dev->eos_pending = 1u;
     dev->cache_valid = 0u;
+    enf_note_stop_reason(ENF_STOP_REASON_HOST_REQUEST);
     return ENF_ST_OK;
 }
 
@@ -805,6 +829,9 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         }
         dev->packed_raw = wants_packed;  /* never sticky across STARTs */
         dev->adc_capacity_stopped = 0u;
+        /* Task 4: a fresh run's diagnostics must not inherit the previous
+         * run's reason. The counters stay cumulative per boot. */
+        g_enf_last_stop_reason = ENF_STOP_REASON_NONE;
         if (dev->replay_enabled) ENF_ReplayReset();
         dev->streaming = 1;
         dev->sid = (dev->sid < 255) ? (uint8_t)(dev->sid + 1) : 1;
