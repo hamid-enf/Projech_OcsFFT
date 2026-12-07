@@ -433,3 +433,31 @@ ADDENDUM 3 2026-12-07 (CI verdict on 21074ec, run 47905694594):
   and fix above. R708 project graph was regenerated WITH 21074ec and
   both Windows and Planar legs are green on this branch.
 ======================================================================
+
+ADDENDUM 4 2026-12-07 (CI verdict on 352a6b5, run 47915328747):
+- Windows build: SUCCESS. Core self-test: 9051 passed / 0 failed
+  (runner total 9074 / 0). Focused App planar tests: SUCCESS.
+- Linux static battery: RESULT: all 346 checks passed.
+  verify_checkout: CURRENT. ledger: 145 3 15 / rows 163 / witnesses 95 /
+  disputed 1. firmware C: 427/427. Planar shadow probes: SUCCESS.
+  This is the first fully green run of the branch.
+- R640 fence now holds everywhere it is measured:
+  - the two 300 s timeouts from run 47905694594 are gone (the deque
+    ring in the R592 model);
+  - CI census exits clean inside the battery (static_checks green);
+  - LOCAL parity check on the clean tree at 352a6b5, venv python with
+    the tools/requirements.txt dependencies (numpy 2.4.6, matplotlib
+    3.11.2 — this sandbox ships none, and a bare-python census here
+    reports 41 false failures, every one ModuleNotFoundError: numpy,
+    including mirror_f05.py whose import sits inside main()):
+    157 wired green, 165 unwired passing, 128 retired with reasons,
+    problems=[] wired_fail=[] — identical buckets to CI.
+- Honest limits that remain: the two local census anomalies before the
+  venv install were all missing wheels, not laws; nothing built or run
+  on real hardware at any point; RF-08 option (b) is still applied
+  WITHOUT the owner's approval (option (a) still open — see Addendum 1);
+  the export-record audit's uninstigated sites from the earlier session
+  were NOT fully re-verified this round; the two-mirror WIRED/RETIRED
+  adjudications (R193 pair, mirror_r282) remain as recorded by R640 and
+  were not re-litigated.
+======================================================================

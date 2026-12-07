@@ -244,7 +244,7 @@
       "label": "Repository root",
       "files": 55,
       "text_files": 42,
-      "lines": 60808,
+      "lines": 60836,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -14243,5 +14243,5 @@
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "6c5311709a20af404fb2e123f8a6bf3fe73a587f7d0f9f9c3f579e0bd6acc4c4"
+  "content_hash": "1dec038d2b1adc44ad3fb4fef1f322d6206ec27411abb755b99c0579af3f1b9d"
 }
