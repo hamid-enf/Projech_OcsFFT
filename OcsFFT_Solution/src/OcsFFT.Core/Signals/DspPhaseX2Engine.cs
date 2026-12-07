@@ -382,8 +382,15 @@ namespace Enf.OcsFFT.Core.Signals
                 // Orthogonal QMF high-pass: alternating, time-reversed low-pass.
                 h1[i] = ((i & 1) == 0 ? 1.0 : -1.0) * h0[h0.Length - 1 - i];
                 g0[i] = 2.0 * h0[h0.Length - 1 - i];
-                g1[i] = 2.0 * h1[h1.Length - 1 - i];
             }
+            // g1 is time-reversed h1, so it can only be built once h1 is
+            // complete. Forming it in the loop above silently read the
+            // not-yet-written h1 tail: elements i < n/2 stayed zero (zero-
+            // initialized array), which half-muted the high-pass synthesis
+            // branch and broke perfect reconstruction (self-test 2 failures,
+            // recon SNR ~ 21.7 dB instead of > 180 dB).
+            for (int i = 0; i < h1.Length; i++)
+                g1[i] = 2.0 * h1[h1.Length - 1 - i];
 
             var x = new double[nSamples];
             for (int i = 0; i < nSamples; i++)
