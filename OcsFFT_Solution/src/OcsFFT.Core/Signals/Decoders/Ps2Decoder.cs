@@ -207,15 +207,6 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 else
                 {
                     stopBit = bit;
-                    // F-27: pending resync edges are chronologically BEFORE
-                    // this frame; flush the desync summary now so it does not
-                    // land in the table AFTER the byte it predates.
-                    if (skippedCount > 0)
-                    {
-                        AddSkipped(result, firstSkipped, lastSkipped, skippedCount, fs);
-                        firstSkipped = lastSkipped = -1;
-                        skippedCount = 0;
-                    }
                     int ones = 0;
                     for (int b = 0; b < 8; b++)
                     {

@@ -15,14 +15,33 @@ namespace Enf.OcsFFT.Core.Capture
             public string Source;
             public string Frame;
             public int Lane;
+            public double LastFeedSeconds;
             public readonly List<CaptureEvent> Events = new List<CaptureEvent>();
         }
 
         private readonly DecodedGateCondition _start;
         private readonly DecodedGateCondition _end;
         private readonly double _rate;
+        // F-29 keyed the scratch runs by (lane, source, frame group) so an
+        // interleaved A/B/A stream keeps every group's partial sequence.
+        // v14 bounds the same state from the other side: 100k distinct
+        // single-byte CS frames must not grow the map without limit. Both
+        // laws hold when the per-frame map is BOUNDED (LRU eviction) and
+        // "active stream" counts DISTINCT (lane, source) streams, not
+        // frame contexts — one SPI bus, one active stream, many frames.
+        private const int MaxFrameContexts = 8;
         private readonly Dictionary<string, Run> _runs = new Dictionary<string, Run>();
-        public int ActiveStreamCount { get { return _runs.Count; } }
+        public int ActiveStreamCount
+        {
+            get
+            {
+                var streams = new HashSet<string>(StringComparer.Ordinal);
+                foreach (Run run in _runs.Values)
+                    streams.Add(run.Lane.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        + ":" + run.Source);
+                return streams.Count;
+            }
+        }
         private readonly int _keep;
 
         public ProtocolMatch StartMatch { get; private set; }
@@ -80,6 +99,26 @@ namespace Enf.OcsFFT.Core.Capture
             {
                 run = new Run { Source = entry.Source, Lane = entry.Lane, Frame = entry.FrameGroup };
                 _runs[key] = run; // a closed CS frame cannot reappear chronologically
+            }
+            run.LastFeedSeconds = entry.TimeSeconds;
+            while (_runs.Count > MaxFrameContexts)
+            {
+                // Evict the stalest frame context (the one furthest from a
+                // possible future match in a chronological feed). Eviction
+                // fails closed: a match for that frame is lost, never faked.
+                string oldestKey = null;
+                double oldestFeed = double.MaxValue;
+                foreach (KeyValuePair<string, Run> candidate in _runs)
+                {
+                    if (string.Equals(candidate.Key, key, StringComparison.Ordinal)) continue;
+                    if (candidate.Value.LastFeedSeconds < oldestFeed)
+                    {
+                        oldestFeed = candidate.Value.LastFeedSeconds;
+                        oldestKey = candidate.Key;
+                    }
+                }
+                if (oldestKey == null) break;   // only the fresh entry remains
+                _runs.Remove(oldestKey);
             }
             run.Events.Add(entry);
             if (run.Events.Count > _keep) run.Events.RemoveAt(0);
