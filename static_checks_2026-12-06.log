@@ -392,3 +392,44 @@ ADDENDUM 2 2026-12-06 (CI verdict on 19f6fe6, run 47886747280):
 - project_graph regenerated and committed WITH the fix (the mirror requires
   graph == tree).
 ======================================================================
+
+ADDENDUM 3 2026-12-07 (CI verdict on 21074ec, run 47905694594):
+- Windows build: SUCCESS. Focused App planar tests: SUCCESS.
+- Linux static battery: RESULT: 1 of 346 checks FAILED — the single
+  failure was R640 (the mirror-coverage fence) again, but for a new and
+  mechanical reason, NOT a law regression:
+    L2b census exit 1; problems=[
+      mirror_r592_lowrate_frequency.py is run by nobody and FAILS
+        (timed out after 300 s),
+      mirror_r651_c37_stale.py is NAMED by static_checks.py and FAILS
+        (timed out after 300 s)]; wired_fail=['mirror_r651_c37_stale.py']
+    L3: 129 of the 293 unrun mirrors fail; the record names the same 128
+    L4: mirror_r592_lowrate_frequency among the unwired, not passing
+- Root cause: the O(window)-per-sample ring in the shared model
+  (Running._record_push in mirror_r592_lowrate_frequency.py): once the
+  record window filled, EVERY sample triggered del record[0:1], an
+  O(rec_window) pointer move. The 1 MS/s cases feed 6-8M samples into
+  10k-40k-sample windows — orders of magnitude beyond the census's 300 s
+  budget, so the mirror died on TIME before reaching its laws. Not a
+  failing assertion, not a wrong law, not a stale pin.
+- Fix: collections.deque(maxlen=rec_window) ring in that file only —
+  same samples kept, same order, same min/max/len/truthiness readers,
+  O(1) per sample. No law, threshold, expectation or TIMEOUT was
+  changed; the fence stays honest. mirror_r629_c37_frequency_cell.py and
+  mirror_r651_c37_stale.py both EXEC the r592 model, so they inherit the
+  speed-up. The battery already ran mirror_r651_c37_stale.py to PASS
+  (no subprocess timeout there); only the census's budget failed it.
+- Measured after the fix (exit 0, no assertion/law/threshold touched):
+    mirror_r592_lowrate_frequency.py   9.5 s   all invariants hold
+    mirror_r651_c37_stale.py          22.4 s   all laws hold
+    mirror_r629_c37_frequency_cell.py  2.8 s   13/13 laws hold
+- LOCAL full census (tools/mirror_coverage.py on this 2-core box) was
+  still running at the time of writing; CI is the authoritative gate and
+  re-executes every mirror with the same 300 s budget. If CI names any
+  other mirror, it will be adjudicated the same way — measured, not
+  assumed. Prior rounds: run 47886747280 (19f6fe6) red 4/346 →
+  run 47901087746 (3ad4112) Windows green / Linux 2/346 (R708 graph,
+  fixed in 21074ec) → this run (21074ec): 1/346, both timeouts, cause
+  and fix above. R708 project graph was regenerated WITH 21074ec and
+  both Windows and Planar legs are green on this branch.
+======================================================================

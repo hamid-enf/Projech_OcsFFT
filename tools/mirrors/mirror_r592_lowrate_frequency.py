@@ -52,6 +52,7 @@
 
 import math
 import sys
+from collections import deque
 
 FAILURES = []
 ADAPT_CADENCE = 1024
@@ -82,7 +83,12 @@ class Running(object):
         self.samples_since_up = 0
         self.abs_index = 0
         self.adapt_fed = 0
-        self.record = []                  # the last rec_window samples
+        self.record = deque(maxlen=self.rec_window if self.rec_window > 0 else None)
+        # the last rec_window samples; a deque, so the ring is O(1) per
+        # sample -- the list+front-delete this replaced was O(window) per
+        # sample, which measured >300 s for the 1 MS/s cases and made the
+        # R640 census report a TIMEOUT, not a law failure. Same samples
+        # kept, same order, same min/max/len/truthiness readers.
         self.rebuilds = 0
         self.last_sample = None
 
@@ -90,9 +96,7 @@ class Running(object):
     def _record_push(self, s):
         if self.rec_window <= 0:
             return
-        self.record.append(s)
-        if len(self.record) > self.rec_window:
-            del self.record[0:len(self.record) - self.rec_window]
+        self.record.append(s)   # deque(maxlen=rec_window) evicts the oldest
 
     # -- R276 ------------------------------------------------------------
     def _rebuild(self, rmin, rmax):
