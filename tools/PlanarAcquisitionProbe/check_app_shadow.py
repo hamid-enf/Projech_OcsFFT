@@ -24,7 +24,7 @@ def main():
     source = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs").read_text(encoding="utf-8-sig")
     build = extract_method(source, "private bool TryBuildSources(out string error, bool forTriggered)")
     rollback = extract_method(source, "private void QueueFailedStartPlanarRetirement(")
-    stop = extract_method(source, "private string StopRunDevice()")
+    stop = extract_method(source, "private string StopRunDevice(")
     teardown = extract_method(source, "private void TeardownDevice(")
     status = extract_method(source, "private void UpdatePlanarRunWarning()")
 
@@ -78,7 +78,7 @@ def main():
         teardown,
         'TeardownChain.Stage("drain"',
         'TeardownChain.Stage("device"',
-        "StopAndObserveTail(1500, out deviceStopConfirmed)",
+        "StopAndObserveTail(Enf.OcsFFT.Transport.EnfDevice.StopEosTimeoutMs, out deviceStopConfirmed)",
         'TeardownChain.Stage("planar"',
         "planarShadow.Dispose();",
         "planarDrain.Wait(2000)",
