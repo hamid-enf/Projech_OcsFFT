@@ -237,7 +237,7 @@ namespace Enf.OcsFFT.Core.Rf
             uncalibratedPoints = 0;
             var rawF = new List<double>(); var rawV = new List<Complex>();
             var calF = new List<double>(); var calV = new List<Complex>();
-            bool padChecked = cal != null && cal.CheckCount > 0;
+            bool? padChecked = cal != null ? cal.LastCheckCertified : null;
 
             if (points != null)
                 for (int i = 0; i < points.Length; i++)
@@ -248,7 +248,9 @@ namespace Enf.OcsFFT.Core.Rf
                     if (!includeCalibrated || cal == null || !cal.IsSolved) continue;
                     try
                     {
-                        Complex c = VnaErrorModel.ApplyTransmissionForward(cal.TermsAt(p.FreqHz), p.Value);
+                        VnaTwoPortErrorTerms txTerms = cal.TermsAt(p.FreqHz, 0.25 * p.FreqHz);
+                        if (txTerms == null) { uncalibratedPoints++; continue; }
+                        Complex c = VnaErrorModel.ApplyTransmissionForward(txTerms, p.Value);
                         calF.Add(p.FreqHz); calV.Add(c);
                     }
                     catch { uncalibratedPoints++; }
@@ -264,7 +266,9 @@ namespace Enf.OcsFFT.Core.Rf
             if (calF.Count > 0)
                 traces.Add(new RfTrace
                 {
-                    Label = padChecked ? "S21 calibrated (pad-checked)" : "S21 calibrated (NOT certified)",
+                    Label = padChecked == true ? "S21 calibrated (pad-checked)"
+                          : padChecked == false ? "S21 calibrated (PAD CHECK FAILED)"
+                          : "S21 calibrated (NOT certified)",
                     Kind = RfTraceKind.CalTransmission,
                     FreqHz = calF.ToArray(), Values = calV.ToArray()
                 });

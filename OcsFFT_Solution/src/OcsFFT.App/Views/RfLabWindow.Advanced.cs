@@ -151,6 +151,7 @@ namespace Enf.OcsFFT.App.Views
             RfAdvTopChart.ClearAll();
             RfAdvTopChart.SetParametricData(0, xs, ys);
             RfAdvTopChart.ZoomExtents();
+            RecordRfExportData(xs, ys, "Time (us)", "CH1 (real, raw)", "live ScopeTapHub capture (real CH1, NOT I/Q)", fs);
             // This button streams ONE scope channel. It is not an I/Q measurement: without
             // that statement a single real waveform is easily misread as complex baseband.
             RfAdvReadoutBox.Text = string.Format(CultureInfo.InvariantCulture,
@@ -204,8 +205,32 @@ namespace Enf.OcsFFT.App.Views
         private string _loadedS2pText;
         private bool[,] _customFdtdPec;
         private int _fdtdBarrierStage;
-        private double[] _lastRfX = { 0.0, 1.0 };
-        private double[] _lastRfY = { 0.0, 0.0 };
+        // RF-07 (the RF audit): the export record is a real run's trace or
+        // NOTHING — never the {0,0} placeholder this used to start with, which
+        // passed every "is there data?" length check while holding no data.
+        private double[] _lastRfX;
+        private double[] _lastRfY;
+        private bool _hasCurrentExportData;
+        private long _rfExportGeneration;
+        /// <summary>Capture rate of the exported trace when it is time-domain,
+        /// NaN when it is not (sweeps, Smith contours...). The DSP Lab bridge
+        /// has no sweep axis, so a NaN means the published payload carries an
+        /// ASSUMED rate, stated as such in the readout.</summary>
+        private double _lastRfFs = double.NaN;
+
+        /// <summary>Forget the exportable trace: the current charts are about
+        /// to be cleared, so the trace that export used to see belongs to a
+        /// run that is about to be replaced. Export refuses until a run
+        /// re-arms the record with its own arrays.</summary>
+        private void InvalidateRfExportData(string why)
+        {
+            _hasCurrentExportData = false;
+            _lastRfX = null;
+            _lastRfY = null;
+            _lastRfFs = double.NaN;
+            _rfExportGeneration++;
+            _lastRfSource = why;
+        }
 
         // RF-70, done properly this time. The exports used to always say
         // "Freq / Offset / Angle" against "Magnitude / dB", whatever the arrays
@@ -220,14 +245,23 @@ namespace Enf.OcsFFT.App.Views
         private string _lastRfSource = "no sweep has run yet";
 
         /// <summary>Record the pair an export would use, with the labels and the
-        /// name of the mode that produced it.</summary>
+        /// name of the mode that produced it. This is the ONLY assignment that
+        /// may re-arm export.</summary>
         private void RecordRfExportData(double[] x, double[] y, string xLabel, string yLabel, string source)
+        {
+            RecordRfExportData(x, y, xLabel, yLabel, source, double.NaN);
+        }
+
+        private void RecordRfExportData(double[] x, double[] y, string xLabel, string yLabel, string source, double sampleRateHz)
         {
             _lastRfX = x;
             _lastRfY = y;
             _lastRfXLabel = xLabel ?? "X";
             _lastRfYLabel = yLabel ?? "Y";
             _lastRfSource = source ?? "";
+            _lastRfFs = sampleRateHz;
+            _rfExportGeneration++;
+            _hasCurrentExportData = x != null && y != null && y.Length >= 2;
         }
 
         private void OnRfSmithTuneChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -300,6 +334,13 @@ namespace Enf.OcsFFT.App.Views
         // FIX RF-70: HTML+SVG now snapshots current mode data at export time, not last 51-70
         private void OnExportHtmlReportRf(object sender, RoutedEventArgs e)
         {
+            if (!_hasCurrentExportData)
+            {
+                if (RfAdvReadoutBox != null)
+                    RfAdvReadoutBox.Text = "Nothing to export: " + _lastRfSource
+                        + ". The report needs the trace from the mode that produced it; run a mode that draws a sweep first.";
+                return;
+            }
             string html = PhaseV1OfflineAndSpiceEngine.BuildSelfContainedHtmlSvgReport(
                 "ENF Instrument Studio RF & Microwave Report", "IEEE Std 287 / IEEE 145 / IEEE 802.11 / CISPR 32",
                 RfAdvReadoutBox != null ? RfAdvReadoutBox.Text : "", _lastRfX, _lastRfY, _lastRfXLabel, _lastRfYLabel);
@@ -349,25 +390,49 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvReadoutBox.Text = g.StandardRef + "\r\n\r\n[EN] " + g.EnglishText + "\r\n\r\n[FA] " + g.PersianText;
         }
 
-        private void OnSendToFftRf(object sender, RoutedEventArgs e)
+        /// <summary>The sample rate stamped on an RF Lab trace pushed into the
+        /// DSP Lab bridge. The bridge has no notion of an RF sweep; this rate is
+        /// an assumption the receiver is told about in the readout, not a
+        /// measurement.</summary>
+        private const double RfExportBridgeSampleRateHz = 48000.0;
+
+        private void OnSendToDspLabRf(object sender, RoutedEventArgs e)
         {
             // RF-70: an export with nothing behind it used to publish the
             // placeholder {0,0} and say so in the same breath, so the FFT window
             // opened on a flat line that looked like data. There is now one
             // honest refusal and the reason carries the source label.
+            // RF-07: the gate is the run record, not the array's length — a
+            // stale or placeholder array cannot produce a believable flat line.
             double[] y = _lastRfY;
-            if (y == null || y.Length < 2)
+            if (!_hasCurrentExportData || y == null || y.Length < 2)
             {
                 if (RfAdvReadoutBox != null)
                     RfAdvReadoutBox.Text = "Nothing to publish: " + _lastRfSource
-                        + ". Run a mode first -- the FFT gets that mode's trace, not an empty one.";
+                        + " (run #" + _rfExportGeneration.ToString(CultureInfo.InvariantCulture)
+                        + "). Run a mode first -- the payload gets that mode's trace, not an empty one.";
                 return;
             }
-            Services.DspLabBridge.PublishStimulus(y, null, 48000.0, "RF Lab: " + _lastRfSource);
-            Services.DspLabBridge.RequestOpenInstrument("fft");
+            // RF-08 (the L5/RF audit): this used to publish into the DSP Lab
+            // bridge and open the FFT Analyzer — two windows with no door
+            // between them, so the FFT came up empty and the payload sat in
+            // the DSP Lab inbox. The bridge is consumed ONLY by DSP Lab
+            // (OnBridgeStimulusPublished). The payload now goes to the
+            // consumer that exists, and the readout states exactly what the
+            // receiving end can and cannot know: the bridge carries no RF
+            // units and no sweep axis, so the trace is raw samples at an
+            // ASSUMED 48 kHz, not a calibrated RF picture.
+            bool realRate = _lastRfFs > 0.0 && !double.IsNaN(_lastRfFs) && !double.IsInfinity(_lastRfFs);
+            double fsToPublish = realRate ? _lastRfFs : RfExportBridgeSampleRateHz;
+            Services.DspLabBridge.PublishStimulus(y, null, fsToPublish, "RF Lab: " + _lastRfSource);
+            Services.DspLabBridge.RequestOpenInstrument(Enf.OcsFFT.Core.WorkbenchInstruments.DspDigitalLab);
             if (RfAdvReadoutBox != null)
                 RfAdvReadoutBox.Text = "Published " + y.Length + " samples from " + _lastRfSource
-                    + " (" + _lastRfYLabel + " vs " + _lastRfXLabel + ") to FFT Spectrum Analyzer.";
+                    + " (" + _lastRfYLabel + " vs " + _lastRfXLabel + ") to the DSP Lab bridge at "
+                    + fsToPublish.ToString("0.###", CultureInfo.InvariantCulture) + " Hz"
+                    + (realRate ? " (the capture rate)." : " (an ASSUMED rate - this trace is not time-domain; the bridge carries no units or sweep axis).")
+                    + " The receiving end sees raw samples, not a calibrated RF measurement."
+                    + " Modes whose trace is not time-like (frequency sweeps, Smith contours) do not become FFT data there; use the exported trace file for that.";
         }
 
         private void OnOpenS2pOrCf32Rf(object sender, RoutedEventArgs e)
@@ -383,6 +448,7 @@ namespace Enf.OcsFFT.App.Views
             if (RfAdv3dScene != null) RfAdv3dScene.Visibility = Visibility.Collapsed;
             RfAdvTopChart.ClearAll();
             RfAdvBotChart.ClearAll();
+            InvalidateRfExportData("no trace loaded yet");
 
             if (ext == ".s2p")
             {
@@ -404,6 +470,7 @@ namespace Enf.OcsFFT.App.Views
                 ParsedCf32Result iq = OfflineDiskAndFormatsEngine.ReadCf32IqInterleaved(File.ReadAllBytes(dlg.FileName));
                 RfAdvTopChart.SetParametricData(0, iq.SampleIndex, iq.I);
                 RfAdvBotChart.SetParametricData(1, iq.SampleIndex, iq.MagDb);
+                RecordRfExportData(iq.SampleIndex, iq.I, "Sample index", "I (raw)", "loaded .cf32");
                 RfAdvReadoutBox.Text = iq.Summary;
             }
             RfAdvTopChart.ZoomExtents();
@@ -520,6 +587,7 @@ namespace Enf.OcsFFT.App.Views
             RfAdvTopChart.ClearAll();
             RfAdvTopChart.SetParametricData(0, ds.AxisX, ds.ValuesY);
             RfAdvTopChart.ZoomExtents();
+            RecordRfExportData(ds.AxisX, ds.ValuesY, "Axis (dataset-specific)", "Value (dataset-specific)", "offline dataset: " + ds.Title);
             RfAdvReadoutBox.Text = ds.Title + " [" + ds.StandardRef + "]\r\n" + ds.Summary + "\r\n" + ds.TextPayload;
         }
 
@@ -538,6 +606,7 @@ namespace Enf.OcsFFT.App.Views
             RfAdvTopChart.SetParametricData(0, xs, bus.DspSamples);
             RfAdvTopChart.SetParametricData(1, xs, bus.RfDemodSamples);
             RfAdvTopChart.ZoomExtents();
+            RecordRfExportData(xs, bus.DspSamples, "Sample index", "DspSamples (unified 3-domain)", "DSP bus pull (unified 3-domain)");
             RfAdvReadoutBox.Text = bus.UnifiedReport;
         }
 
@@ -846,6 +915,7 @@ namespace Enf.OcsFFT.App.Views
             }
             RfAdvTopChart.ClearAll();
             RfAdvBotChart.ClearAll();
+            InvalidateRfExportData("mode " + (mode + 1) + " has no exportable trace yet");
 
             if (mode == 0) // Interactive Smith Ladder
             {

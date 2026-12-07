@@ -136,6 +136,20 @@ namespace Enf.OcsFFT.Core.Rf
     /// The open/short/load session. One instance per sweep; it accumulates
     /// standard measurements across frequencies and solves per point.
     /// </summary>
+    /// <summary>Same-frequency rule shared by both calibration classes in this
+    /// file: relative agreement to 1e-9 of the larger magnitude. One rule, one
+    /// implementation — a re-measured standard and the frequency index must
+    /// agree on which pairs are "the same point", or a re-check could land
+    /// beside its own stale reading.</summary>
+    internal static class RfFrequencyMatch
+    {
+        public static bool Same(double a, double b)
+        {
+            double scale = Math.Max(Math.Abs(a), Math.Abs(b));
+            return scale <= 0.0 || Math.Abs(a - b) <= 1e-9 * scale;
+        }
+    }
+
     public sealed class RfVnaCalibrationSession
     {
         private readonly Dictionary<VnaCalStandard, List<VnaMeasuredStandard>> _standards
@@ -242,6 +256,12 @@ namespace Enf.OcsFFT.Core.Rf
         {
             if (!(freqHz > 0.0) || double.IsNaN(freqHz) || double.IsInfinity(freqHz))
                 throw new ArgumentException("The frequency must be positive and finite.");
+            // RF-02 (the RF audit): re-measuring a check REPLACES the earlier
+            // reading at the same frequency — keeping both let the older one
+            // win silently (the nearest-match scan kept the first-best), so a
+            // bad-then-good re-check stayed invisible.
+            for (int i = _checks.Count - 1; i >= 0; i--)
+                if (RfFrequencyMatch.Same(_checks[i].FreqHz, freqHz)) _checks.RemoveAt(i);
             _checks.Add(new VnaMeasuredStandard
             {
                 Kind = VnaCalStandard.None,
@@ -249,6 +269,11 @@ namespace Enf.OcsFFT.Core.Rf
                 AssumedGamma = assumedGamma,
                 Measured = measured
             });
+            // RF-02: a new check invalidates the previous solve's verdicts —
+            // the stored points were judged WITHOUT this reflector. Force a
+            // re-solve so the verdict can never look current while it is stale.
+            _points = new List<VnaCalPoint>();
+            _solved = false;
         }
 
         public int CheckStandardCount { get { return _checks.Count; } }
@@ -339,7 +364,7 @@ namespace Enf.OcsFFT.Core.Rf
                     report.Skipped.Add(FormatHz(f) + " Hz: a standard is missing at this frequency");
                     continue;
                 }
-                if (!SameFrequency(o.FreqHz, f) || !SameFrequency(s.FreqHz, f) || !SameFrequency(l.FreqHz, f))
+                if (!RfFrequencyMatch.Same(o.FreqHz, f) || !RfFrequencyMatch.Same(s.FreqHz, f) || !RfFrequencyMatch.Same(l.FreqHz, f))
                 {
                     report.Skipped.Add(FormatHz(f) + " Hz: the standards were measured at different frequencies");
                     continue;
@@ -358,7 +383,7 @@ namespace Enf.OcsFFT.Core.Rf
                     string plausible = VnaErrorModel.PlausibilityProblem(terms);
                     double checkResidual = double.NaN;
                     VnaMeasuredStandard check = FindNearestCheck(f);
-                    if (check != null && SameFrequency(check.FreqHz, f))
+                    if (check != null && RfFrequencyMatch.Same(check.FreqHz, f))
                         checkResidual = VnaErrorModel.CheckStandardResidual(terms, check.AssumedGamma, check.Measured);
 
                     bool hasCheck = !double.IsNaN(checkResidual);
@@ -462,6 +487,20 @@ namespace Enf.OcsFFT.Core.Rf
                     "The nearest calibrated frequency is {0:G6} Hz away from {1:G6} Hz, which exceeds the "
                     + "{2:G6} Hz limit. Measure the standards at this frequency, or raise the limit knowingly.",
                     bestD, freqHz, maxDistanceHz));
+            // RF-01 (the RF audit): a point can carry terms the plausibility
+            // gate refused — physically impossible error coefficients fitted
+            // to three standards (the fit always succeeds; the numbers are
+            // the lie). Applying those prints numbers that look calibrated
+            // and are not. Note the distinction: a plausible point whose
+            // CHECK standard missed is returned and labelled FAILED by the
+            // callers — that is a certification verdict, not an impossible
+            // box, and erasing it from the drawing would hide the failure
+            // the labels exist to show.
+            if (best.PlausibilityProblem != null && best.PlausibilityProblem.Length > 0)
+                throw new VnaCalibrationException(string.Format(CultureInfo.InvariantCulture,
+                    "The calibration at {0:G6} Hz fitted physically impossible terms: {1} "
+                    + "Measure the standards again and re-solve before correcting with this box.",
+                    best.FreqHz, best.PlausibilityProblem));
             calibrated = VnaErrorModel.ApplyOnePort(best.Terms, measuredDut);
             return best;
         }
@@ -492,11 +531,6 @@ namespace Enf.OcsFFT.Core.Rf
             return best;
         }
 
-        private static bool SameFrequency(double a, double b)
-        {
-            double scale = Math.Max(Math.Abs(a), Math.Abs(b));
-            return scale <= 0.0 || Math.Abs(a - b) <= 1e-9 * scale;
-        }
 
         private static string FormatHz(double hz)
         {
@@ -538,6 +572,14 @@ namespace Enf.OcsFFT.Core.Rf
         /// <summary>Residual above which the attenuation check fails.</summary>
         public double AcceptableResidual = 0.02;
 
+        /// <summary>The verdict of the LAST Solve on the check standards:
+        /// true = every measured check passed, false = at least one failed,
+        /// null = no check has been measured, or the registered data changed
+        /// since the last solve (the verdict is stale until re-solved).
+        /// The UI/labels read THIS — never the bare CheckCount, which says a
+        /// pad exists, not that the correction predicts it.</summary>
+        public bool? LastCheckCertified { get; private set; }
+
         public bool IsSolved { get { return _solved; } }
         public int PointCount { get { return _freqs.Count; } }
         public int CheckCount { get { return _checkFreq.Count; } }
@@ -557,6 +599,7 @@ namespace Enf.OcsFFT.Core.Rf
             }
             else _iso[i] = measured21;
             _solved = false;
+            LastCheckCertified = null;
         }
 
         /// <summary>Record the thru measurement, and what that thru really is.</summary>
@@ -576,14 +619,28 @@ namespace Enf.OcsFFT.Core.Rf
                 _thruTrue[i] = thruTrueTransmission;
             }
             _solved = false;
+            LastCheckCertified = null;
         }
 
         /// <summary>Record a known attenuator or thru measured but not used in the solve.</summary>
         public void AddCheck(double freqHz, Complex trueTransmission, Complex measured21)
         {
+            // RF-03 (the RF audit): re-measuring a check REPLACES the earlier
+            // reading at the same frequency — the old reading must not survive
+            // invisibly and win the nearest-match race.
+            for (int i = _checkFreq.Count - 1; i >= 0; i--)
+                if (RfFrequencyMatch.Same(_checkFreq[i], freqHz))
+                {
+                    _checkFreq.RemoveAt(i);
+                    _checkTrue.RemoveAt(i);
+                    _checkMeasured.RemoveAt(i);
+                }
             _checkFreq.Add(freqHz);
             _checkTrue.Add(trueTransmission);
             _checkMeasured.Add(measured21);
+            // RF-03: the verdict from any previous solve did not see THIS pad,
+            // so it is stale until Solve runs again.
+            LastCheckCertified = null;
         }
 
         public void Reset()
@@ -592,6 +649,7 @@ namespace Enf.OcsFFT.Core.Rf
             _checkFreq.Clear(); _checkTrue.Clear(); _checkMeasured.Clear();
             _terms = new List<VnaTwoPortErrorTerms>();
             _solved = false;
+            LastCheckCertified = null;
         }
 
         /// <summary>Solve tracking at every frequency that has both isolation and thru.</summary>
@@ -621,10 +679,13 @@ namespace Enf.OcsFFT.Core.Rf
             int checks = 0;
             for (int i = 0; i < _checkFreq.Count; i++)
             {
-                VnaTwoPortErrorTerms t = TermsAt(_checkFreq[i]);
+                // RF-03: a check only certifies the frequency it was measured
+                // at — pulling the nearest term from another frequency and
+                // calling the result "checked" was the reported bug.
+                VnaTwoPortErrorTerms t = TermAtExactFrequency(_checkFreq[i]);
                 if (t == null)
                 {
-                    report.Skipped.Add(FormatHz(_checkFreq[i]) + " Hz: check standard has no cal point");
+                    report.Skipped.Add(FormatHz(_checkFreq[i]) + " Hz: check standard has no cal point at this frequency");
                     continue;
                 }
                 Complex corrected = VnaErrorModel.ApplyTransmissionForward(t, _checkMeasured[i]);
@@ -639,6 +700,8 @@ namespace Enf.OcsFFT.Core.Rf
             report.WorstCheckResidual = worst;
             report.CheckCount = checks;
             report.IsCertified = checks > 0 && worst <= AcceptableResidual;
+            // Persist the verdict for the labels (see LastCheckCertified).
+            LastCheckCertified = checks > 0 ? report.IsCertified : (bool?)null;
             report.Summary = string.Format(CultureInfo.InvariantCulture,
                 "{0} frequency point(s) calibrated; {1} check point(s), worst miss {2:G3} (limit {3:G3}). {4}",
                 _terms.Count, checks, worst, AcceptableResidual,
@@ -655,7 +718,18 @@ namespace Enf.OcsFFT.Core.Rf
         /// <summary>Correct a measured S21 at, or near, a calibrated frequency.</summary>
         public VnaTwoPortErrorTerms TermsAt(double freqHz)
         {
+            return TermsAt(freqHz, double.MaxValue);
+        }
+
+        /// <summary>Correct a measured S21, refusing frequencies further than
+        /// <paramref name="maxDistanceHz"/> from the nearest calibrated point —
+        /// the same rule the reflection path enforces. The unbounded overload
+        /// above exists for diagnostic dumps and stays unbounded.</summary>
+        public VnaTwoPortErrorTerms TermsAt(double freqHz, double maxDistanceHz)
+        {
             if (_terms.Count == 0) return null;
+            if (!(maxDistanceHz >= 0.0) || double.IsNaN(maxDistanceHz))
+                throw new ArgumentOutOfRangeException("maxDistanceHz", "The maximum distance must be a non-negative number (or infinity).");
             // _terms follows _freqs order but only for solved points; rebuild by
             // looking up the nearest solved frequency.
             VnaTwoPortErrorTerms best = null;
@@ -669,8 +743,27 @@ namespace Enf.OcsFFT.Core.Rf
                 if (d < bestD) { bestD = d; best = _terms[k]; }
                 k++;
             }
+            if (best == null) return null;
+            if (bestD > maxDistanceHz) return null;
             return best;
         }
+
+        /// <summary>The term solved at exactly this frequency (same relative
+        /// tolerance as the standards index), or null — the check standard may
+        /// only certify the frequency it was measured at.</summary>
+        private VnaTwoPortErrorTerms TermAtExactFrequency(double freqHz)
+        {
+            int k = 0;
+            for (int i = 0; i < _freqs.Count; i++)
+            {
+                if (_thru[i] == Complex.Zero || _thruTrue[i].Magnitude < 1e-12) continue;
+                if (k >= _terms.Count) break;
+                if (RfFrequencyMatch.Same(_freqs[i], freqHz)) return _terms[k];
+                k++;
+            }
+            return null;
+        }
+
 
         private int IndexOf(double freqHz)
         {

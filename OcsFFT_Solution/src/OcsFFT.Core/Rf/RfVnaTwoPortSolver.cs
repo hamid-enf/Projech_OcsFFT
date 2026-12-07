@@ -397,6 +397,26 @@ namespace Enf.OcsFFT.Core.Rf
             }
         }
 
+        /// <summary>The solved point at exactly this frequency (same relative
+        /// tolerance the rest of the two-port code uses), or null. Certification
+        /// and diagnostics need the per-point verdict; the terms themselves
+        /// stay behind ApplyAt.</summary>
+        public VnaTwoPortSolvedPoint SolvedPointAt(double freqHz)
+        {
+            for (int i = 0; i < _points.Count; i++)
+                if (SameFrequency(_points[i].FreqHz, freqHz)) return _points[i];
+            return null;
+        }
+
+        // Same-frequency rule, identical to RfFrequencyMatch in
+        // RfVnaCalibrationSession.cs (same 1e-9 relative agreement) — kept
+        // file-local because the two files are separate compilation units.
+        private static bool SameFrequency(double a, double b)
+        {
+            double scale = Math.Max(Math.Abs(a), Math.Abs(b));
+            return scale <= 0.0 || Math.Abs(a - b) <= 1e-9 * scale;
+        }
+
         /// <summary>
         /// Correct one measured DUT quadruple at, or near, a calibrated
         /// frequency. Never interpolates beyond the stated distance: a point

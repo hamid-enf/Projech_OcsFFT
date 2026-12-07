@@ -23,8 +23,11 @@
 //     the frame with a LOUD error row and the scan resyncs at the
 //     next leader — never a silent drop;
 //   * a capture cut mid-frame never invents the partial frame;
-//   * the tolerance is a percent in (0, 50] — past 50 the 0-space
-//     and 1-space windows overlap;
+//   * the tolerance is a percent in (0, 33] — past 33% the 1-space
+//     and repeat-space windows overlap too much to stay honest; the
+//     0-space and 1-space windows overlap at 50.2%, and the (narrower)
+//     1-space and repeat-space windows begin overlapping at 14.3%
+//     (the repeat window is Rs*(1±tol), already symmetric in code).
 //   * the ~addr/~cmd inverses are VALIDATED, not assumed: a mismatch
 //     flags the row (extended NEC addressing) instead of failing it.
 //
@@ -304,7 +307,17 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     }
                     else
                     {
-                        i = j;          // capture ended mid-frame: no row
+                        // A capture cut mid-frame was previously a SILENT
+                        // drop (no row at all) — the one place this decoder
+                        // said nothing. Emit an Incomplete (amber) row, as
+                        // CAN/DMX/Modbus and this decoder's own gap-cut path
+                        // already do: missing data, not a wire verdict.
+                        int anchor = j < runs.Count ? j : runs.Count - 1;
+                        if (anchor >= 0)
+                            AddError(result, runs, anchor,
+                                "frame cut at the capture end (" + bits + " of 32 bits observed)",
+                                fs, true);
+                        i = runs.Count;   // nothing left to decode anyway
                     }
                     continue;
                 }

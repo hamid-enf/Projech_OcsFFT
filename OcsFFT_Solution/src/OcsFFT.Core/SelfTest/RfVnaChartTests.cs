@@ -115,6 +115,21 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(tc != null && tc.Label.IndexOf("NOT certified", StringComparison.Ordinal) >= 0,
                 "RF-C3: an S21 correction with no pad check is labelled NOT certified", tc == null ? "none" : tc.Label);
 
+            // A check standard that MISSES must flip the transmission label to
+            // PAD CHECK FAILED — the CheckCount alone says a pad exists, not
+            // that the correction predicts it (the RF-03 mislabel).
+            var txFailed = new RfVnaTransmissionCalibration();
+            txFailed.AddIsolation(1000.0, new Complex(1e-5, 0));
+            txFailed.AddThru(1000.0, new Complex(0.9, 0), Complex.One);
+            txFailed.AddCheck(1000.0,
+                Complex.FromPolarCoordinates(0.3162, 0.0),
+                Complex.FromPolarCoordinates(0.4, 0.0));
+            txFailed.Solve();
+            List<RfTrace> txf = RfChartGeometry.BuildTransmissionTraces(txPoints, txFailed, true, true, out gaps);
+            RfTrace tcf = txf.Find(t => t.Kind == RfTraceKind.CalTransmission);
+            SelfTestHost.Check(tcf != null && tcf.Label.IndexOf("FAILED", StringComparison.Ordinal) >= 0,
+                "RF-C3: an S21 correction whose pad check fails is labelled FAILED, never 'pad-checked'", tcf == null ? "none" : tcf.Label);
+
             // ---- a cancelled point is never drawn
             var withAbsent = new[]
             {

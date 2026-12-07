@@ -128,6 +128,8 @@
 
 ## Current card — بررسی اختیاری ظاهر، بدون برد و بدون تکرار
 
+**کارت تازهٔ ۲۰۲۶-۱۲-۰۶ — برد RF (فقط اگر برد و build تازه دارید، اختیاری):** در پنجرهٔ VNA مسیر ۱۲-ترمی را اجرا کنید: دوازده استاندارد را اندازه بگیرید، «Solve 12-term» را بزنید (انتظار: پیام «NOT certified yet»)، سپس دکمهٔ تازهٔ **«Certify 12-term…»** را بزنید با دانستن اینکه پد استاندارد به‌جای DUT نصب است. انتظار: چهار مرحله (S11، S21، برگردان فیزیکی، S12/S22) اجرا می‌شوند؛ log برای هر فرکانس «passed» یا «FAILED» می‌نویسد و در پایان یکی از دو خط می‌آید: «12-term calibration CERTIFIED» یا «NOT certified». بدون این مرحله، «Correct + save .s2p…» با کالیبراسیون «NOT certified» اجرا می‌شود و فقط error bar را گزارش می‌کند. این تست اثبات دقت کالیبراسیون نیست؛ فقط اینکه دکمهٔ تازه کار می‌کند و صادقانه گزارش می‌دهد. ساخت/اجرا روی WPF در این محیط انجام نشده است.
+
 **R282.510 — فقط اگر فرصت و build تازه دارید، بدون برد:** در Signal Lab نوع Sweep را انتخاب کنید؛ گزینهٔ `Start sweep at phase 0` را روشن کنید، `Save state…` بزنید و همان فایل را با `Recall state…` باز کنید. انتظار: گزینه روشن بماند؛ state قدیمیِ فاقد این کلید حالت خاموش/legacy دارد. در بخش Tones روی Shape و Duty مکث کنید: tooltip باید نبود anti-alias و DC ناشی از duty نامتقارن را توضیح دهد. این فقط تست UI است، نه دقت DAC یا پذیرش دستگاه؛ تست‌های قبلی را تکرار نکنید. [شرح](THREE_SESSION_PROGRESS_R510_2026-11-03.md).
 
 **R282.509:** تست تازه از شما لازم نیست؛ مرز نزدیک `Int64.MaxValue` در مدل مصنوعی تزریق شده و درخواست آزمون چندساله یا دستکاری برد نمی‌شود. اگر روزی پیام `sample index exhausted` دیدید، انتظار توقف خطادار و گزارش فریم کنارگذاشته‌شده است، نه ادامهٔ ظاهراً بی‌اتلاف. Windows/برد و تخلیهٔ STOP تأیید نشده‌اند. [شرح](THREE_SESSION_PROGRESS_R509_2026-11-03.md).
@@ -3382,10 +3384,10 @@ An ESP32 transmitter ships at `firmware/esp32-dashboard-demo` (Arduino, no senso
 | # | Action | Expected |
 |---|--------|----------|
 | 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1812/0**" (27 new checks: the CRC anchor 0x4B37 / sum-8 0xDD / XOR-8 0x31, the empty-payload identities, formats + AppendTo, the UART trigger pins 30/130/any/holdoff/no-match, the I2C pins 16/W/R/kind-filter/no-match/error=null, 5 honest refusals, and the arming composition 80/30) |
-| 2 | Main window (terminal) → type `MEAS?` → Checksum = **CRC-16** → Send | The sent line becomes `MEAS? F631` (the checksum over the payload, appended before the terminator) |
+| 2 | Main window (terminal) → type `MEAS?` → Checksum = **CRC-16** → Send | The sent line becomes `MEAS? 31F6` (the checksum over the payload, appended before the terminator — the CRC-16 is rendered low byte first, in wire order, so what you see is exactly the byte stream that goes out) |
 | 3 | Checksum = **XOR-8** → Send `123456789` | The line becomes `123456789 31` |
 | 4 | Checksum = **None** → Send | The text passes through unchanged (the pre-R161 behavior) |
-| 5 | HEX mode on → type `01 03` → Checksum = **CRC-16** → Send | The checksum rides as BYTES (binary framing): `01 03 xxxx` — the hex parser appends the checksum bytes to the wire payload |
+| 5 | HEX mode on → type `01 03` → Checksum = **CRC-16** → Send | The checksum rides as BYTES (binary framing), low byte first: `01 03 ...` with the two CRC bytes in wire order (e.g. `01 03 C5 CD` for CRC 0xCDC5) — the hex parser appends the checksum bytes to the wire payload |
 
 ## Previous card — R160 (E4.7 pulse + the arb library)
 

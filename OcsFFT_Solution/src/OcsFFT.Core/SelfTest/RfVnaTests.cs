@@ -534,6 +534,39 @@ namespace Enf.OcsFFT.Core
                 "RF-V8: a pad that misses by 0.04 fails the check and the correction is not certified",
                 txBadReport.WorstCheckResidual.ToString("F4"));
 
+            // A check at a frequency the calibration never solved is NOT a check:
+            // the old code silently pulled the NEAREST term and called the pad
+            // "checked" — the exact mislabel RF-03 fixed.
+            var txOffGrid = new RfVnaTransmissionCalibration();
+            txOffGrid.AddIsolation(1e6, txIso);
+            txOffGrid.AddThru(1e6, mThru, thruOwn);
+            txOffGrid.AddCheck(7e6, padTrue, txIso + txTracking * padTrue);
+            VnaTransmissionSolveReport txOffGridReport = txOffGrid.Solve();
+            SelfTestHost.Check(!txOffGridReport.IsCertified && txOffGridReport.CheckCount == 0
+                && txOffGridReport.Skipped.Count >= 1,
+                "RF-V8: a pad measured at an unsolved frequency is skipped, not waved through",
+                txOffGridReport.Skipped.Count > 0 ? txOffGridReport.Skipped[0] : "(none)");
+
+            // Re-measuring a pad REPLACES the earlier reading (the stale one
+            // must not survive invisibly and win the nearest-match race), and
+            // registering new check data invalidates the stored verdict.
+            var txRecheck = new RfVnaTransmissionCalibration();
+            txRecheck.AddIsolation(1e6, txIso);
+            txRecheck.AddThru(1e6, mThru, thruOwn);
+            txRecheck.AddCheck(1e6, padTrue,
+                txIso + txTracking * Complex.FromPolarCoordinates(0.36, -5.0 * Math.PI / 180.0));
+            txRecheck.Solve();
+            bool staleBefore = txRecheck.LastCheckCertified == false;
+            txRecheck.AddCheck(1e6, padTrue, txIso + txTracking * padTrue);
+            bool nulledAfterAdd = txRecheck.LastCheckCertified == null;
+            VnaTransmissionSolveReport txRecheckReport = txRecheck.Solve();
+            SelfTestHost.Check(staleBefore && nulledAfterAdd
+                && txRecheck.LastCheckCertified == true && txRecheckReport.CheckCount == 1,
+                "RF-V8: a re-measured pad replaces the old reading; the verdict stays null until re-solved, then certifies",
+                "stale=" + staleBefore + " nulled=" + nulledAfterAdd
+                    + " certified=" + (txRecheck.LastCheckCertified.HasValue ? txRecheck.LastCheckCertified.ToString() : "null")
+                    + " checks=" + txRecheckReport.CheckCount);
+
             var txNoThru = new RfVnaTransmissionCalibration();
             txNoThru.AddIsolation(1e6, txIso);
             VnaTransmissionSolveReport txNoThruReport = txNoThru.Solve();

@@ -308,7 +308,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 }
                 else
                 {
-                    JudgeRtu(clean, i, j, fs, lane, kind, result);
+                    JudgeRtu(clean, i, j, fs, lane, kind, result, badStopCount);
                 }
                 i = j + 1;
             }
@@ -326,7 +326,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         }
 
         private static void JudgeRtu(List<UartByte> items, int from, int to,
-            double fs, int lane, string kind, DecoderResult result)
+            double fs, int lane, string kind, DecoderResult result, int badStopCount)
         {
             int count = to - from + 1;
             double startSeconds = items[from].StartSample / fs;
@@ -384,12 +384,22 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             int got = items[to - 1].Value | (items[to].Value << 8);   // little-endian
             if (want == got)
             {
+                // A shortened frame whose CRC matches its own remainder proves
+                // nothing about the wire: same words, same CRC. The row must not
+                // read as a verified protocol exchange when stop-low bytes were
+                // dropped from the calculation — Incomplete (amber), not Fault.
+                bool stopShort = badStopCount > 0;
                 result.Rows.Add(new DecoderRow(startSeconds, endSeconds,
-                    badParityCount > 0 ? "error" : kind,
-                    head + "CRC OK" + (badParityCount > 0
+                    kind,
+                    head + (stopShort
+                        ? "CRC OK — frame incomplete (low-stop bytes excluded); CRC of a shortened frame is not a wire verdict"
+                        : "CRC OK")
+                    + (badParityCount > 0
                         ? " · UART parity error (CRC does not certify parity)" : ""), lane)
-                    { Diagnostic = badParityCount > 0
-                        ? DecoderRowDiagnostic.Fault : DecoderRowDiagnostic.Unspecified });
+                    { Diagnostic = stopShort
+                        ? DecoderRowDiagnostic.Incomplete
+                        : (badParityCount > 0
+                            ? DecoderRowDiagnostic.Fault : DecoderRowDiagnostic.Unspecified) });
                 result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane,
                     badParityCount > 0 ? "ERR" : addr.ToString("X2", CultureInfo.InvariantCulture)
                         + " " + function.ToString("X2", CultureInfo.InvariantCulture)));

@@ -347,3 +347,23 @@
 
 RESULT: all 346 checks passed
 battery exit=0
+
+======================================================================
+ADDENDUM 2026-12-06 (later session, same date) — RF-01..RF-08 audit fixes
+This round's changes are NOT covered by the 346-check battery above; the
+battery was not re-run for these files. What was done instead:
+- syntax parse of every touched .cs with tree-sitter (C# grammar): 0 errors;
+- every new identifier checked against its definition by reading (no compiler
+  available; WPF and App cannot be built here at all);
+- the behavioral changes are pinned by NEW self-test assertions awaiting the
+  owner's build/run: RF-C3 "PAD CHECK FAILED" transmission-label pin,
+  RF-V8 off-grid-pad skip pin, RF-V8 re-measured-pad replacement/verdict
+  invalidation pin.
+Honest limits: no build, no self-test run, no bench verification this round.
+The 346-check battery may or may not still pass on these files; CI decides.
+Files: LogicAnalyzer*, CommandChecksum, ModbusDecoder, NecIrDecoder,
+LogicDecodeScheduler, SelfTestCases, LogicAnalyzerWindow (prior L5 work),
+plus this RF round: RfChartGeometry, RfVnaCalibrationSession,
+RfVnaTwoPortSolver, RfVnaWindow.xaml(.cs), RfLabWindow.Advanced.cs,
+RfLabWindow.xaml, VnaBoardRunner, RfVnaChartTests, RfVnaTests.
+======================================================================

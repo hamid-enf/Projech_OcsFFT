@@ -577,12 +577,24 @@ namespace Enf.OcsFFT.App.Views
                     {
                         try
                         {
-                            System.Numerics.Complex corrected =
-                                VnaErrorModel.ApplyTransmissionForward(_txCal.TermsAt(p.FreqHz), p.Value);
-                            double cdb = corrected.Magnitude <= 1e-12 ? -240.0 : 20.0 * Math.Log10(corrected.Magnitude);
-                            extra = string.Format(CultureInfo.InvariantCulture,
-                                "   corrected {0,7:F2} dB ({1})", cdb,
-                                _txCal.CheckCount > 0 ? "checked against a known pad" : "NOT certified: no pad check");
+                            VnaTwoPortErrorTerms txTerms = _txCal.TermsAt(p.FreqHz, 0.25 * p.FreqHz);
+                            if (txTerms == null)
+                            {
+                                extra = "   correction refused: no calibrated terms within 25% of this frequency";
+                            }
+                            else
+                            {
+                                System.Numerics.Complex corrected =
+                                    VnaErrorModel.ApplyTransmissionForward(txTerms, p.Value);
+                                double cdb = corrected.Magnitude <= 1e-12 ? -240.0 : 20.0 * Math.Log10(corrected.Magnitude);
+                                string padText = _txCal.LastCheckCertified == true
+                                    ? "checked against a known pad"
+                                    : (_txCal.LastCheckCertified == false
+                                        ? "pad check FAILED — do not quote"
+                                        : "NOT certified: no pad check");
+                                extra = string.Format(CultureInfo.InvariantCulture,
+                                    "   corrected {0,7:F2} dB ({1})", cdb, padText);
+                            }
                         }
                         catch (Exception ex) { extra = "   correction refused: " + ex.Message; }
                     }
@@ -848,9 +860,27 @@ namespace Enf.OcsFFT.App.Views
                     recorded++;
                 }
                 Append(recorded + " point(s) recorded for " + TwoPortStepNames[step] + ".");
+                if (recorded > 0) InvalidateTwoPortSolve();
                 UpdateState();
             }
             catch (Exception ex) { Append("Two-port standard failed: " + ex.Message); }
+        }
+
+        /// <summary>RF-04 (the RF audit): ANY new standard data invalidates
+        /// the solved two-port calibration. The solved box describes the data
+        /// it was built from; applying it to a mutated set prints numbers that
+        /// look calibrated and are not. The save path refuses until a re-solve
+        /// — the badge in the status line downgrades too, because IsSolved is
+        /// false on the fresh calibration.</summary>
+        private void InvalidateTwoPortSolve()
+        {
+            bool hadSolved = _twoPortCal != null && _twoPortCal.IsSolved;
+            _twoPortCal = new RfVnaTwoPortCalibration();
+            if (hadSolved)
+            {
+                Append("12-term calibration invalidated by new standard data — re-solve before correcting or saving.");
+                RedrawCharts();
+            }
         }
 
         private VnaTwoPortCalPoint FindOrAddTwoPortPoint(double freqHz)
@@ -922,6 +952,113 @@ namespace Enf.OcsFFT.App.Views
                 RedrawCharts();
             }
             catch (Exception ex) { Append("12-term solve failed: " + ex.Message); }
+        }
+
+        /// <summary>RF-06 (the RF audit): the missing 12-term CHECK workflow.
+        /// A 12-term box cannot test itself — the only evidence a correction is
+        /// right is a reflector/attenuator it never saw. The operator installs
+        /// the KNOWN PAD in place of the DUT; this runs the four DUT legs
+        /// against the pad model and records a check per frequency. The stored
+        /// DUT runs are NOT touched. Every grid point must carry a passing
+        /// check before the box may be called certified.</summary>
+        private async void OnCertifyTwoPort(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (_twoPortCal == null || !_twoPortCal.IsSolved)
+                {
+                    Append("Solve the 12-term calibration first — the check certifies a solved box; it cannot rescue an unsolved one.");
+                    return;
+                }
+                double[] freqs = ReadFrequencies();
+                double z0 = Parse("Z0", Z0Box.Text, 0.0);
+                if (!(z0 > 0.0)) throw new InvalidOperationException("Z0 must be positive.");
+                double rref = Parse("R_ref", RrefBox.Text, 0.0);
+                if (!(rref > 0.0)) throw new InvalidOperationException("R_ref must be positive for reflection standards.");
+                VnaSweepPlan plan = BuildPlan(freqs);
+                if (plan.MeasurableCount == 0) { Append("Nothing is measurable: " + plan.Summary); return; }
+
+                string lossText = AskNumber(
+                    "Known PAD insertion loss (dB) for the check standard. The model assumes a matched, reciprocal pad with flat loss across the sweep; cancel aborts.",
+                    "10");
+                if (lossText == null) return;
+                double padLossDb = ParseRequiredFinite("pad attenuation", lossText);
+                if (padLossDb < 0.0 || padLossDb > 120.0)
+                    throw new InvalidOperationException("Pad attenuation must be between 0 and 120 dB; no absolute-value coercion is applied.");
+                string delayText = AskNumber(
+                    "Known PAD electrical delay (ns). Phase is modeled as -360°·f·delay; loss is flat and the path nondispersive. Cancel aborts.",
+                    "0");
+                if (delayText == null) return;
+                double padDelayNs = ParseRequiredFinite("pad electrical delay", delayText);
+                if (Math.Abs(padDelayNs) > 1000000.0)
+                    throw new InvalidOperationException("Pad electrical delay must be within ±1,000,000 ns.");
+
+                Append("--- 12-term PAD CHECK --- install the KNOWN PAD in place of the DUT and leave it connected; "
+                    + "the four DUT runs already stored are not touched.");
+                Append("--- leg 1/4: S11 (port 1, forward) ---");
+                VnaBoardRunResult legS11 = await RunBoardSweepAsync(sender, "certify S11",
+                    delegate { return VnaBoardRunner.RunReflectionSweep(plan, rref, z0, 0.8,
+                        delegate(int i, int n, double hz) { }); });
+                Append("--- leg 2/4: S21 (port 1 to 2, forward) ---");
+                VnaBoardRunResult legS21 = await RunBoardSweepAsync(sender, "certify S21",
+                    delegate { return VnaBoardRunner.RunTransmissionSweep(plan, z0, 0.8,
+                        delegate(int i, int n, double hz) { }); });
+                Append("--- legs 3-4/4: physically REVERSE the pad; the board cannot switch port direction electronically ---");
+                Append("--- leg 3/4: S12 (port 2 to 1, reverse) ---");
+                VnaBoardRunResult legS12 = await RunBoardSweepAsync(sender, "certify S12",
+                    delegate { return VnaBoardRunner.RunTransmissionSweep(plan, z0, 0.8,
+                        delegate(int i, int n, double hz) { }); });
+                Append("--- leg 4/4: S22 (port 2, reverse) ---");
+                VnaBoardRunResult legS22 = await RunBoardSweepAsync(sender, "certify S22",
+                    delegate { return VnaBoardRunner.RunReflectionSweep(plan, rref, z0, 0.8,
+                        delegate(int i, int n, double hz) { }); });
+                if (legS11 == null || legS21 == null || legS12 == null || legS22 == null) return;
+
+                int passed = 0, failed = 0, incomplete = 0;
+                for (int i = 0; i < legS11.Measurement.S11.Length; i++)
+                {
+                    VnaMeasuredPoint p11 = legS11.Measurement.S11[i];
+                    if (p11 == null || p11.Absent) continue;
+                    double f = p11.FreqHz;
+                    VnaMeasuredPoint p21 = FindMeasuredPoint(legS21.Measurement.S21, f);
+                    VnaMeasuredPoint p12 = FindMeasuredPoint(legS12.Measurement.S21, f);
+                    VnaMeasuredPoint p22 = FindMeasuredPoint(legS22.Measurement.S11, f);
+                    if (p21 == null || p12 == null || p22 == null) { incomplete++; continue; }
+                    System.Numerics.Complex pad = TransmissionFromLossAndDelay(f, padLossDb, padDelayNs);
+                    System.Numerics.Complex zero = System.Numerics.Complex.Zero;
+                    try
+                    {
+                        _twoPortCal.AddCheck(f, zero, pad, pad, zero,
+                            p11.Value, p21.Value, p12.Value, p22.Value);
+                        VnaTwoPortSolvedPoint pt = _twoPortCal.SolvedPointAt(f);
+                        if (pt != null && pt.HasCheckStandard && pt.IsAcceptable)
+                        {
+                            passed++;
+                        }
+                        else
+                        {
+                            failed++;
+                            Append(string.Format(CultureInfo.InvariantCulture,
+                                "  FAILED {0,12}: check missed by {1:G3} (limit {2:G3})",
+                                Hz(f), pt != null ? pt.CheckResidual : double.NaN,
+                                _twoPortCal.AcceptableCheckResidual));
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        failed++;
+                        Append("  " + Hz(f) + ": check refused: " + ex.Message);
+                    }
+                }
+                if (incomplete > 0) Append(incomplete + " frequency point(s) skipped: one of the four legs was absent or off-grid.");
+                Append(string.Format(CultureInfo.InvariantCulture,
+                    "12-term check: {0} point(s) passed, {1} failed.", passed, failed));
+                Append(_twoPortCal.IsCertified
+                    ? "12-term calibration CERTIFIED — every grid point carries a passing check standard."
+                    : "12-term calibration NOT certified — a check is missing or failed; do not quote the corrected numbers as certified.");
+                UpdateState();
+            }
+            catch (Exception ex) { Append("12-term certify failed: " + ex.Message); }
         }
 
         /// <summary>

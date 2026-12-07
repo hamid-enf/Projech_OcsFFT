@@ -27798,10 +27798,18 @@ VAL_ 300 Bbb 0 ""x"" ;
                 "checksum: the empty payload's honest identities (sum 0, xor 0, CRC 0xFFFF - the init survives)");
             SelfTestHost.Check(CommandChecksum.ChecksumHex(meas, CommandChecksumKind.Sum8) == "65"
                 && CommandChecksum.ChecksumHex(meas, CommandChecksumKind.Xor8) == "25"
-                && CommandChecksum.ChecksumHex(meas, CommandChecksumKind.Crc16) == "F631",
-                "checksum: formats - sum/xor as 2 uppercase hex digits, CRC-16 as 4");
+                && CommandChecksum.ChecksumHex(meas, CommandChecksumKind.Crc16) == "31F6",
+                "checksum: formats - sum/xor as 2 uppercase hex digits, CRC-16 as 4 (low byte first, wire order)");
+            SelfTestHost.Check(CommandChecksum.ChecksumBytes(meas, CommandChecksumKind.Crc16).Length == 2
+                && CommandChecksum.ChecksumBytes(meas, CommandChecksumKind.Crc16)[0] == 0x31
+                && CommandChecksum.ChecksumBytes(meas, CommandChecksumKind.Crc16)[1] == 0xF6
+                && CommandChecksum.ChecksumBytes(std, CommandChecksumKind.Crc16)[0] == 0x37
+                && CommandChecksum.ChecksumBytes(std, CommandChecksumKind.Crc16)[1] == 0x4B
+                && CommandChecksum.ChecksumBytes(meas, CommandChecksumKind.Sum8).Length == 1
+                && CommandChecksum.ChecksumBytes(meas, CommandChecksumKind.None).Length == 0,
+                "checksum: ChecksumBytes - wire order (CRC low byte first), Sum8/Xor8 one byte, None empty");
             SelfTestHost.Check(CommandChecksum.AppendTo("MEAS?", meas, CommandChecksumKind.Xor8) == "MEAS? 25"
-                && CommandChecksum.AppendTo("MEAS?", meas, CommandChecksumKind.Crc16) == "MEAS? F631"
+                && CommandChecksum.AppendTo("MEAS?", meas, CommandChecksumKind.Crc16) == "MEAS? 31F6"
                 && CommandChecksum.AppendTo("MEAS?", meas, CommandChecksumKind.None) == "MEAS?",
                 "checksum: AppendTo - text + ' ' + hex; None returns the text unchanged");
             SelfTestHost.CheckThrows<ArgumentException>(delegate

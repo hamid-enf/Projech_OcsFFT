@@ -98,45 +98,50 @@ namespace Enf.OcsFFT.App.Services
                 // sequentially carries a fixed skew that looks like a real delay.
                 board.IndependentAdcTimers = false;
 
-                int measurable = plan.MeasurableCount;
-                // A single stream configuration covers the whole sweep: the plan
-                // chose rates per point, and reconfiguring mid-sweep would restart
-                // the link for every point.
-                double runRate = 0.0;
-                for (int i = 0; i < plan.Points.Count; i++)
-                    if (plan.Points[i].IsMeasurable) { runRate = plan.Points[i].SampleRateHz; break; }
-                if (runRate <= 0.0)
+                // RF-05 (the L5/RF audit): the plan chose a sample rate per
+                // point; the whole sweep must not ride the first point's rate
+                // while later points plan a higher one (they would alias), and
+                // no reciprocal demotion is safe. Group the measurable points
+                // by rate and reconfigure once per group.
+                List<KeyValuePair<double, List<VnaSweepPoint>>> rateGroups =
+                    GroupMeasurableByRate(plan);
+                if (rateGroups.Count == 0)
                     throw new InvalidOperationException(
                         "No planned point is measurable on this device: " + plan.Summary);
 
-                var req = new AcquisitionRequest
+                var usedRates = new List<double>();
+                int done = 0;
+                foreach (KeyValuePair<double, List<VnaSweepPoint>> group in rateGroups)
                 {
-                    SampleRateHz = runRate,
-                    ResolutionBits = 16,
-                    SampleTimeCyclesX10 = 85
-                };
-                req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
-                req.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
-                board.Configure(req, EnfProtocol.TmRaw, 1);
-                double actualFs = board.EffectiveSampleRateHz > 0.0 ? board.EffectiveSampleRateHz : runRate;
+                    double runRate = group.Key;
+                    var req = new AcquisitionRequest
+                    {
+                        SampleRateHz = runRate,
+                        ResolutionBits = 16,
+                        SampleTimeCyclesX10 = 85
+                    };
+                    req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                    req.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
+                    board.Configure(req, EnfProtocol.TmRaw, 1);
+                    double actualFs = board.EffectiveSampleRateHz > 0.0 ? board.EffectiveSampleRateHz : runRate;
+                    if (!usedRates.Contains(actualFs)) usedRates.Add(actualFs);
 
-                session = new PlanarLiveSession(board, SampleCodeFormat.Int16, new int[] { 0, 1 },
-                    262144L, null, new string[] { "CH1", "CH2" }, true);
-                tap1 = new PlanarChannelStreamSource(session, board, 0, "CH1", actualFs);
-                tap2 = new PlanarChannelStreamSource(session, board, 1, "CH2", actualFs);
-                board.Start();
-                startedStream = true;
+                    session = new PlanarLiveSession(board, SampleCodeFormat.Int16, new int[] { 0, 1 },
+                        262144L, null, new string[] { "CH1", "CH2" }, true);
+                    tap1 = new PlanarChannelStreamSource(session, board, 0, "CH1", actualFs);
+                    tap2 = new PlanarChannelStreamSource(session, board, 1, "CH2", actualFs);
+                    board.Start();
+                    startedStream = true;
 
                 var scratch = new double[16384];
-                for (int i = 0; i < plan.Points.Count; i++)
+                foreach (VnaSweepPoint pt in group.Value)
                 {
-                    VnaSweepPoint pt = plan.Points[i];
-                    if (!pt.IsMeasurable) continue;      // already recorded in plan.Refusals
-                    if (onProgress != null) onProgress(i + 1, plan.Points.Count, pt.FreqHz);
+                    done++;
+                    if (onProgress != null) onProgress(done, plan.Points.Count, pt.FreqHz);
 
                     int samples = pt.SamplesPerCapture;
-                    // The plan's rate may differ per point; this run uses one rate,
-                    // so recompute how many cycles that actually gives and say so.
+                    // Per-point guard: the plan picked this point for this rate;
+                    // refuse loudly if the record cannot hold 2 cycles of the DUT.
                     double cyclesHere = samples * pt.FreqHz / actualFs;
                     if (cyclesHere < 2.0)
                     {
@@ -216,18 +221,26 @@ namespace Enf.OcsFFT.App.Services
                     captures.Add(first);
                 }
 
+                board.Stop();
+                startedStream = false;
+                try { session.Dispose(); } catch (Exception) { }
+                session = null; tap1 = null; tap2 = null;
+                }
+
+                double maxFs = 0.0;
+                foreach (double r in usedRates) if (r > maxFs) maxFs = r;
                 var result = RfVnaMeasurement.Assembly(captures, referenceResistorOhms, null,
                     portImpedanceOhms, Frequencies(plan));
                 return new VnaBoardRunResult
                 {
                     Measurement = result,
                     Plan = plan,
-                    ActualSampleRateHz = actualFs,
+                    ActualSampleRateHz = maxFs,
                     WasCalibrated = cal.IsCalibrated,
                     CapturesTaken = taken,
                     Notes = string.Format(CultureInfo.InvariantCulture,
-                        "{0} reflection point(s) from {1} capture(s) at {2:G6} S/s; {3}",
-                        captures.Count, taken, actualFs,
+                        "{0} reflection point(s) from {1} capture(s) at {2} S/s; {3}",
+                        captures.Count, taken, RatesText(usedRates),
                         result.Coverage)
                 };
             }
@@ -282,36 +295,42 @@ namespace Enf.OcsFFT.App.Services
             try
             {
                 board.IndependentAdcTimers = false;
-                double runRate = 0.0;
-                for (int i = 0; i < plan.Points.Count; i++)
-                    if (plan.Points[i].IsMeasurable) { runRate = plan.Points[i].SampleRateHz; break; }
-                if (runRate <= 0.0)
+                // RF-05: group measurable points by their planned rate; one
+                // stream configuration per group (see RunReflectionSweep).
+                List<KeyValuePair<double, List<VnaSweepPoint>>> rateGroups =
+                    GroupMeasurableByRate(plan);
+                if (rateGroups.Count == 0)
                     throw new InvalidOperationException("No planned point is measurable on this device: " + plan.Summary);
 
-                var req = new AcquisitionRequest
+                var usedRates = new List<double>();
+                int done = 0;
+                foreach (KeyValuePair<double, List<VnaSweepPoint>> group in rateGroups)
                 {
-                    SampleRateHz = runRate,
-                    ResolutionBits = 16,
-                    SampleTimeCyclesX10 = 85
-                };
-                req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
-                req.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
-                board.Configure(req, EnfProtocol.TmRaw, 1);
-                double actualFs = board.EffectiveSampleRateHz > 0.0 ? board.EffectiveSampleRateHz : runRate;
+                    double runRate = group.Key;
+                    var req = new AcquisitionRequest
+                    {
+                        SampleRateHz = runRate,
+                        ResolutionBits = 16,
+                        SampleTimeCyclesX10 = 85
+                    };
+                    req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                    req.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
+                    board.Configure(req, EnfProtocol.TmRaw, 1);
+                    double actualFs = board.EffectiveSampleRateHz > 0.0 ? board.EffectiveSampleRateHz : runRate;
+                    if (!usedRates.Contains(actualFs)) usedRates.Add(actualFs);
 
-                session = new PlanarLiveSession(board, SampleCodeFormat.Int16, new int[] { 0, 1 },
-                    262144L, null, new string[] { "CH1", "CH2" }, true);
-                tap1 = new PlanarChannelStreamSource(session, board, 0, "CH1", actualFs);
-                tap2 = new PlanarChannelStreamSource(session, board, 1, "CH2", actualFs);
-                board.Start();
-                startedStream = true;
+                    session = new PlanarLiveSession(board, SampleCodeFormat.Int16, new int[] { 0, 1 },
+                        262144L, null, new string[] { "CH1", "CH2" }, true);
+                    tap1 = new PlanarChannelStreamSource(session, board, 0, "CH1", actualFs);
+                    tap2 = new PlanarChannelStreamSource(session, board, 1, "CH2", actualFs);
+                    board.Start();
+                    startedStream = true;
 
                 var scratch = new double[16384];
-                for (int i = 0; i < plan.Points.Count; i++)
+                foreach (VnaSweepPoint pt in group.Value)
                 {
-                    VnaSweepPoint pt = plan.Points[i];
-                    if (!pt.IsMeasurable) continue;
-                    if (onProgress != null) onProgress(i + 1, plan.Points.Count, pt.FreqHz);
+                    done++;
+                    if (onProgress != null) onProgress(done, plan.Points.Count, pt.FreqHz);
 
                     double cyclesHere = pt.SamplesPerCapture * pt.FreqHz / actualFs;
                     if (cyclesHere < 2.0)
@@ -377,19 +396,27 @@ namespace Enf.OcsFFT.App.Services
                     captures.Add(first);
                 }
 
+                board.Stop();
+                startedStream = false;
+                try { session.Dispose(); } catch (Exception) { }
+                session = null; tap1 = null; tap2 = null;
+                }
+
+                double maxFs = 0.0;
+                foreach (double r in usedRates) if (r > maxFs) maxFs = r;
                 var result = RfVnaMeasurement.Assembly(null, 0.0, captures, portImpedanceOhms, Frequencies(plan));
                 return new VnaBoardRunResult
                 {
                     Measurement = result,
                     Plan = plan,
-                    ActualSampleRateHz = actualFs,
+                    ActualSampleRateHz = maxFs,
                     WasCalibrated = cal.IsCalibrated,
                     CapturesTaken = taken,
                     Notes = string.Format(CultureInfo.InvariantCulture,
-                        "{0} transmission point(s) from {1} capture(s) at {2:G6} S/s. S21 is measured; "
+                        "{0} transmission point(s) from {1} capture(s) at {2} S/s. S21 is measured; "
                         + "S11 and S22 are NOT measurable on this path (no coupler), so a 2-port file "
                         + "written from this run carries no port match.",
-                        captures.Count, taken, actualFs)
+                        captures.Count, taken, RatesText(usedRates))
                 };
             }
             finally
@@ -430,6 +457,46 @@ namespace Enf.OcsFFT.App.Services
                 tap2.GenerateInto(scratch, chunk);
                 flush -= chunk;
             }
+        }
+
+        /// <summary>Group the measurable points of a plan by their planned
+        /// sample rate (ascending). The VNA runner configures the stream once
+        /// per group; points that need a higher rate never ride the first
+        /// point's rate (they alias), and points that need a lower one keep
+        /// their planned rate and its coherence.</summary>
+        private static List<KeyValuePair<double, List<VnaSweepPoint>>> GroupMeasurableByRate(VnaSweepPlan plan)
+        {
+            var groups = new List<KeyValuePair<double, List<VnaSweepPoint>>>();
+            for (int i = 0; i < plan.Points.Count; i++)
+            {
+                VnaSweepPoint p = plan.Points[i];
+                if (!p.IsMeasurable) continue;          // already recorded in plan.Refusals
+                double rate = p.SampleRateHz;
+                int found = -1;
+                for (int g = 0; g < groups.Count; g++)
+                    if (groups[g].Key == rate) { found = g; break; }
+                if (found < 0)
+                {
+                    groups.Add(new KeyValuePair<double, List<VnaSweepPoint>>(rate, new List<VnaSweepPoint> { p }));
+                }
+                else
+                {
+                    groups[found].Value.Add(p);
+                }
+            }
+            groups.Sort(delegate(KeyValuePair<double, List<VnaSweepPoint>> a,
+                                 KeyValuePair<double, List<VnaSweepPoint>> b)
+            { return a.Key.CompareTo(b.Key); });
+            return groups;
+        }
+
+        private static string RatesText(List<double> rates)
+        {
+            if (rates == null || rates.Count == 0) return "unknown";
+            var parts = new List<string>(rates.Count);
+            for (int i = 0; i < rates.Count; i++)
+                parts.Add(rates[i].ToString("G6", CultureInfo.InvariantCulture));
+            return string.Join(", ", parts);
         }
 
         private static double[] Frequencies(VnaSweepPlan plan)

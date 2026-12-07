@@ -1425,7 +1425,8 @@
                                                     <Button Content="Export KiCad" Click="OnExportKicadRf" Padding="8,6" Margin="0,0,5,4" />
                                                     <Button Content="Export Gerber" Click="OnExportGerberRf" Padding="6,5" Margin="0,0,4,4" />
                                                     <Button Content="Guide FA/EN" Click="OnShowBilingualGuideRf" Padding="6,5" Margin="0,0,4,4" />
-                                                    <Button Content="Open in FFT" Click="OnSendToFftRf" Padding="6,5" Margin="0,0,4,4" />
+                                                    <Button Content="Send to DSP Lab" Click="OnSendToDspLabRf" Padding="6,5" Margin="0,0,4,4"
+                                                            ToolTip="Pushes the current trace into the DSP Lab bridge (its only consumer). Trace publishes at the capture rate when one exists; otherwise an assumed 48 kHz. The bridge carries no RF units; the FFT window never received this payload." />
                                                     <Button Content="HTML+SVG Report" Click="OnExportHtmlReportRf" Padding="6,5" Margin="0,0,0,4" />
                                                 </WrapPanel>
                                             </Expander>

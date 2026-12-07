@@ -126,6 +126,8 @@
             <Button Content="Measure standard" Click="OnTwoPortStandard" Padding="10,5" Margin="0,0,6,0" />
             <Button Content="Solve 12-term" Click="OnSolveTwoPort" Padding="10,5" Margin="0,0,6,4"
                     ToolTip="Requires all 12 separately acquired observations. The known-thru model assumes reciprocal matched S11=S22=0, flat loss and pure delay; incomplete directions/reflections are refused." />
+            <Button Content="Certify 12-term…" Click="OnCertifyTwoPort" Padding="10,5" Margin="0,0,6,4"
+                    ToolTip="Runs the four DUT legs against a KNOWN PAD you install in place of the DUT. A 12-term box cannot test itself: every grid point must carry a passing check before the box may be called certified." />
             <Button Content="Correct + save .s2p…" Click="OnCorrectAndSaveTwoPort" Padding="10,5" Margin="0,0,6,4"
                     ToolTip="Requires complete S11, S21, S12 and S22 DUT runs plus a solved calibration. Missing parameters are never written as zero." />
             <Button Content="Reset 12-term" Click="OnResetTwoPortCal" Padding="8,5" Margin="0,0,6,4" />

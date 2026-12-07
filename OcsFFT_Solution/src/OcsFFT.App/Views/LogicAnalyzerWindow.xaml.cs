@@ -489,6 +489,26 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         private int _decodeWindowSamples = DeepDecodePlanner.DefaultWindowSamples;
         private int _decodeGuardSamples = DeepDecodePlanner.DefaultGuardSamples;
+
+        /// <summary>R680/§2.9 (the L5 audit): the decode window geometry was
+        /// fixed at construction, so a still-growing record had to allocate a
+        /// fresh LOH array for its remainder window on every pass and the
+        /// only knobs were private. Settable here, clamped at the engine's
+        /// own sanity bounds: window 2^12..2^24, guard 0..2^22, and the
+        /// window at least 4x the guard (a guard bigger than a quarter of
+        /// the window would make the ownership tiling degenerate).
+        /// Returns false and changes nothing when the pair is refused.</summary>
+        internal bool ConfigureDecodeGeometry(int windowSamples, int guardSamples)
+        {
+            const int MinWindow = 1 << 12, MaxWindow = 1 << 24;
+            const int MaxGuard = 1 << 22;
+            if (windowSamples < MinWindow || windowSamples > MaxWindow) return false;
+            if (guardSamples < 0 || guardSamples > MaxGuard) return false;
+            if (windowSamples < 4L * guardSamples) return false;
+            _decodeWindowSamples = windowSamples;
+            _decodeGuardSamples = guardSamples;
+            return true;
+        }
         private DeepDecodePlan _lastDecodePlan;
         private int _lastDecodeWindowsRun;
         private int _lastDecodeGuardFrames;
@@ -1102,6 +1122,7 @@ namespace Enf.OcsFFT.App.Views
                 // does not exist on this side would be theatre.
                 LogicEdgeFifo fifo = _decodeScheduler.Fifo;
                 fifo.Clear();
+                fifo.ResetDrops();   // per-record accounting: this record only
                 // R695b (LA storage audit M1): offer EVERY edge. The `break`
                 // that used to sit here left DroppedEdges at 1 no matter how
                 // much was refused -- a 5 M-sample record at 90 % density has
@@ -1306,7 +1327,14 @@ namespace Enf.OcsFFT.App.Views
                 if (_analyzerClosed) return;
                 if (generation != _navCensusGenerationR705m) return;
                 if (RecordNav == null || words == null || words.Length == 0) return;
-                if (!object.ReferenceEquals(words, _lastNavWordsR705m)) return;
+                if (!object.ReferenceEquals(words, _lastNavWordsR705m))
+                {
+                    // The audit (L5 §2.6): this used to return with no trace,
+                    // so the census could go missing with no explanation.
+                    if (RecordNavHeader != null)
+                        RecordNavHeader.Text = headerPrefix + " · census skipped: record replaced";
+                    return;
+                }
 
                 string census = BuildEdgeStoreCensusR682d(words);
 
@@ -1317,7 +1345,18 @@ namespace Enf.OcsFFT.App.Views
                 uint allLanes = ChannelCatalog.DigitalInputCount >= 32
                     ? uint.MaxValue
                     : ((1u << ChannelCatalog.DigitalInputCount) - 1u);
-                if (_rawSegmentStarts == null && _rawSegmentLength == 0
+                // "Single segment" means NO SEAMS anywhere in the record —
+                // an EMPTY segmentStarts array suppresses the derived chunk
+                // seams by contract (BuildSeamIndexArray returns nothing),
+                // while a NULL starts with segmentLength > 1 derives them.
+                // The old gate demanded _rawSegmentStarts == null &&
+                // _rawSegmentLength == 0, which never holds for a frozen
+                // live record (StopLive sets _rawSegmentLength = _liveChunk),
+                // so the pyramid was built, never consumed, and the bars
+                // always stayed on the per-sample fold.
+                int seamCount = LogicFilter.BuildSeamIndexArray(
+                    words.Length, _rawSegmentLength, _rawSegmentOffset, _rawSegmentStarts).Length;
+                if (seamCount == 0
                     && (laneMask & allLanes) == allLanes
                     && _edgePyramid.Samples == words.Length)
                 {
@@ -1644,7 +1683,11 @@ namespace Enf.OcsFFT.App.Views
             // R180 / R182: 1-pass seam-aware bitwise XOR across all 16 lanes without per-tick allocation.
             LogicFilter.EdgesOfAll(
                 words, ChannelCatalog.DigitalInputCount, segLen, segOff, segStarts, _edgeCountScratch);
-            _lastLaneEdgeCounts = _edgeCountScratch;
+            // R180-fix: the live-tail quality snapshot reuses this scratch for its
+            // own 4096-sample count, so storing the shared array here made the
+            // "store vs tail" cross-check compare the store against itself.
+            // Publish a copy instead — 16 ints, once per publish, never per tick.
+            _lastLaneEdgeCounts = (int[])_edgeCountScratch.Clone();
             for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
             {
                 if (_laneEdgeText[lane] == null) continue;
@@ -8502,9 +8545,13 @@ namespace Enf.OcsFFT.App.Views
         private string DescribeDecodeSlotsR682e()
         {
             LogicEdgeFifo fifo = _decodeScheduler.Fifo;
-            string text = " \u00b7 slots "
-                + _decodeScheduler.ActiveSlots.ToString(CultureInfo.InvariantCulture)
-                + "/" + LogicDecodeScheduler.MaxSlots.ToString(CultureInfo.InvariantCulture);
+            // No board slot is installed by this host: the executed decode
+            // path is host-side, and the admission question above is a
+            // budget estimate (TryAdmit ran on a throwaway scheduler).
+            // Reporting "slots 0/4" read like a live board occupancy and
+            // the question is never asked against this scheduler for real,
+            // so say that plainly instead.
+            string text = " \u00b7 no board decode slot installed (budget estimate only)";
             if (fifo.AcceptedEdges > 0 || fifo.DroppedEdges > 0)
             {
                 text += " \u00b7 edge fifo peak "
@@ -8514,7 +8561,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     text += " \u00b7 DROPPED "
                         + fifo.DroppedEdges.ToString("N0", CultureInfo.InvariantCulture)
-                        + " edges";
+                        + " edges since this record";
                 }
             }
             return text;
@@ -8665,6 +8712,15 @@ namespace Enf.OcsFFT.App.Views
             public int Allocated;
             public int Reused;
 
+            // EXACT-LENGTH MATCH IS LOAD-BEARING: LogicCaptureSlicer.Slice
+            // refuses a destination array whose Length differs from the
+            // requested sample count, and LogicCapture.SampleCount is
+            // Words.Length, so an oversized reused buffer cannot stand in
+            // for a window. The growing live remainder therefore allocates
+            // once per decode pass by contract; the fixed 1M+2g window
+            // slices (the bulk of the work) are reused. Rounding the cached
+            // capacity would require a LogicCapture that knows an explicit
+            // sample count — a Core change, not an optimisation.
             public uint[] Take(int length)
             {
                 if (_recent != null && _recent.Length == length)
