@@ -1314,6 +1314,35 @@
                                    Foreground="{DynamicResource Brush.TextDim}" />
                     </StackPanel>
                 </GroupBox>
+
+                <!-- Data loss policy. OFF by default: the run never stops
+                     because data was lost — rejecting frames is a counted
+                     event, not a stop reason. Opt-in stop either on the
+                     first loss event or after a loss budget. -->
+                <GroupBox Header="DATA LOSS">
+                    <StackPanel>
+                        <CheckBox x:Name="StopOnDataLossCheck" Content="Stop the run when data is lost"
+                                  IsChecked="False"
+                                  Checked="OnStopOnDataLossChanged" Unchecked="OnStopOnDataLossChanged"
+                                  ToolTip="Off by default — recommended for long-term tests: the board drops what it cannot deliver, the host rejects what it cannot place, losses are counted and shown below, and the acquisition keeps running. Enable to stop the run instead. (A store fault still always stops the run — a poisoned store cannot be trusted. The firmware retention-capacity freeze is a separate, physical boundary and is unaffected by this switch.)" />
+                        <WrapPanel Margin="0,5,0,0">
+                            <TextBlock Text="Stop after" VerticalAlignment="Center" />
+                            <TextBox x:Name="DataLossBudgetBox" Width="52" Margin="6,0,4,0"
+                                     VerticalAlignment="Center" IsEnabled="False" Text=""
+                                     LostFocus="OnDataLossBudgetChanged" KeyDown="OnDataLossBudgetKey"
+                                     ToolTip="Number of loss events (rejected frames + ingest faults — the same events that stopped the run before) before the run stops. Empty = stop at the first loss event. Wire gaps (missing samples) are counted and shown below, but never count toward this budget." />
+                            <TextBlock Text="loss event(s)" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                        </WrapPanel>
+                        <TextBlock x:Name="DataLossStatusText" Text="losses this run: 0"
+                                   FontFamily="Consolas" FontSize="10.5" TextWrapping="Wrap"
+                                   Margin="0,4,0,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <TextBlock Text="Losses are never hidden: every rejected frame, store fault, wire gap and UDP overflow is accounted for above and in the run summary. With this switch off the run simply continues — for a silent, gap-free record use the lossless capture above."
+                                   FontSize="10" TextWrapping="Wrap" Margin="0,3,0,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                    </StackPanel>
+                </GroupBox>
                             </StackPanel>
                         </ScrollViewer>
                         <ScrollViewer x:Name="TriggerTab" VerticalScrollBarVisibility="Auto"

@@ -14896,14 +14896,30 @@ namespace Enf.OcsFFT.App.Views
             long rejected = ingress.RejectedFrames;
             long faults = ingress.FaultCount;
             bool storeFaulted = ingress.Store.IsFaulted;
-            if (!PlanarIngressIncomplete(rejected, faults, storeFaulted)) return false;
+            bool lossStopWanted = Volatile.Read(ref _dataLossStopEnabled) != 0;
+            long lossBudget = Volatile.Read(ref _dataLossStopBudget);
+            if (lossBudget < 1) lossBudget = 1;
+            long lossEvents = rejected + faults;   // the same events the pre-policy stop used
+            // R115: a store fault means the store is poisoned — that always
+            // stops the run, even with the loss-stop switch off. Data loss
+            // alone does NOT stop the run unless the operator opted in.
+            bool stop = storeFaulted
+                || (lossStopWanted && lossEvents >= lossBudget);
+            if (!stop) return false;
             DisablePlanarTapsForProducer(producer);
             if (Interlocked.Exchange(ref _planarFaultStopGeneration, myGen) != myGen)
             {
-                string why = "Planar rolling acquisition stopped: ingress incomplete (rejected="
-                    + rejected.ToString(CultureInfo.InvariantCulture) + ", faults="
-                    + faults.ToString(CultureInfo.InvariantCulture) + ", storeFaulted="
-                    + storeFaulted.ToString() + "). Restart acquisition; data may be missing.";
+                string why = storeFaulted
+                    ? "Planar rolling acquisition stopped: the store faulted (rejected="
+                        + rejected.ToString(CultureInfo.InvariantCulture) + ", faults="
+                        + faults.ToString(CultureInfo.InvariantCulture)
+                        + "). Restart acquisition; data may be missing."
+                    : "Planar rolling acquisition stopped: loss budget reached ("
+                        + lossEvents.ToString(CultureInfo.InvariantCulture)
+                        + " loss event(s) >= budget " + lossBudget.ToString(CultureInfo.InvariantCulture)
+                        + " — rejected=" + rejected.ToString(CultureInfo.InvariantCulture)
+                        + ", faults=" + faults.ToString(CultureInfo.InvariantCulture)
+                        + "). Restart acquisition; data may be missing.";
                 Log.Warn(why);
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
@@ -20312,6 +20328,7 @@ namespace Enf.OcsFFT.App.Views
         {
             UpdatePlanarIngressProgress();
             UpdatePlanarChartProgress();
+            PaintDataLossStatus();   // the DATA LOSS box (always on, footer-independent)
             TickQuickPhase(); // independent of the optional footer/status formatter
             if (TriggerBlindWarning != null)
             {
@@ -23416,6 +23433,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void UpdateStatusInner()
         {
+            PaintDataLossStatus();   // the DATA LOSS box rides the same UI cadence
             if (!_uiReady || StatusText == null || _measurements == null || _cells == null || _chanCfg == null)
             {
                 return;
@@ -32573,7 +32591,97 @@ namespace Enf.OcsFFT.App.Views
             PaintLosslessStatus();
         }
 
+        private void OnStopOnDataLossChanged(object sender, RoutedEventArgs e)
+        {
+            bool on = StopOnDataLossCheck != null && StopOnDataLossCheck.IsChecked == true;
+            Volatile.Write(ref _dataLossStopEnabled, on ? 1 : 0);
+            if (DataLossBudgetBox != null) DataLossBudgetBox.IsEnabled = on;
+            Log.Info("Data loss policy -> " + (on ? "stop on loss armed" : "continue on loss (default)")
+                + (on ? " (budget " + Volatile.Read(ref _dataLossStopBudget).ToString(CultureInfo.InvariantCulture)
+                    + " loss event(s))" : ""));
+            PaintDataLossStatus();
+        }
+
+        private void OnDataLossBudgetChanged(object sender, RoutedEventArgs e)
+        {
+            ApplyDataLossBudgetFromUi();
+            PaintDataLossStatus();
+        }
+
+        private void OnDataLossBudgetKey(object sender, KeyEventArgs e)
+        {
+            if (e != null && e.Key == Key.Enter)
+            {
+                ApplyDataLossBudgetFromUi();
+                PaintDataLossStatus();
+                e.Handled = true;
+            }
+        }
+
+        private void ApplyDataLossBudgetFromUi()
+        {
+            string text = DataLossBudgetBox == null ? string.Empty : (DataLossBudgetBox.Text ?? string.Empty).Trim();
+            int budget = 1;   // empty = stop at the first loss event
+            if (text.Length != 0)
+            {
+                int parsed;
+                if (int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed) && parsed >= 1)
+                {
+                    budget = parsed;
+                }
+                else if (DataLossBudgetBox != null)
+                {
+                    // Repair-not-reject: invalid text means "stop at the first loss".
+                    DataLossBudgetBox.Text = string.Empty;
+                }
+            }
+            Volatile.Write(ref _dataLossStopBudget, budget);
+        }
+
+        private void PaintDataLossStatus()
+        {
+            if (DataLossStatusText == null) return;
+            var planar = _runPlanarShadow;
+            var device = _runDevice as Enf.OcsFFT.Transport.EnfDevice;
+            if (planar != null)
+            {
+                long rejected = planar.RejectedFrames;
+                long faults = planar.FaultCount;
+                long gapEvents = 0, missing = 0;
+                if (planar.Store != null && planar.Store.Gaps != null)
+                {
+                    gapEvents = planar.Store.Gaps.TotalGapEvents;
+                    missing = planar.Store.Gaps.TotalMissingSamples;
+                }
+                long dseqGaps = device != null ? device.DseqGaps : 0L;
+                long qdrop = device != null ? device.QueueDroppedDatagrams : 0L;
+                long overflow = device != null ? device.OverflowEvents : 0L;
+                _dataLossLastText =
+                    "losses this run: rejected " + rejected.ToString(CultureInfo.InvariantCulture)
+                    + " · faults " + faults.ToString(CultureInfo.InvariantCulture)
+                    + " · wire gaps " + gapEvents.ToString(CultureInfo.InvariantCulture)
+                    + " (" + missing.ToString("#,0", CultureInfo.InvariantCulture) + " samples)"
+                    + " · dseq " + dseqGaps.ToString(CultureInfo.InvariantCulture)
+                    + " · queue-dropped " + qdrop.ToString(CultureInfo.InvariantCulture)
+                    + " · board-overflow " + overflow.ToString(CultureInfo.InvariantCulture);
+                DataLossStatusText.Text = _dataLossLastText;
+            }
+            else if (_dataLossLastText != null && _dataLossLastText.Length != 0)
+            {
+                // Keep the last run's accounting on screen after the run ends.
+                DataLossStatusText.Text = _dataLossLastText + "  (last run)";
+            }
+        }
+
         private bool _minMaxEnabled = true;
+
+        // Data loss policy (the DATA LOSS box in the channel dock). Session-only,
+        // like the rest of that panel: default OFF — the run never stops because
+        // data was lost; losses are counted and shown. When enabled, the run stops
+        // once (rejected + faults) reaches the configured budget (empty = first loss).
+        private int _dataLossStopEnabled;        // 0/1, read via Volatile from the drain thread
+        private int _dataLossStopBudget = 1;     // >= 1 loss event(s); read via Volatile
+        private string _dataLossLastText;        // last painted line, kept for "last run" display after stop
 
         private void ApplyMinMaxToCharts()
         {
