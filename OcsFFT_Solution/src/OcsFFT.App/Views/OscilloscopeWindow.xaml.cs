@@ -32654,7 +32654,7 @@ namespace Enf.OcsFFT.App.Views
                     missing = planar.Store.Gaps.TotalMissingSamples;
                 }
                 long dseqGaps = device != null ? device.DseqGaps : 0L;
-                long qdrop = device != null ? device.QueueDroppedDatagrams : 0L;
+                long qdrop = device != null ? device.DispatchQueueDroppedDatagrams : 0L;
                 long overflow = device != null ? device.OverflowEvents : 0L;
                 _dataLossLastText =
                     "losses this run: rejected " + rejected.ToString(CultureInfo.InvariantCulture)

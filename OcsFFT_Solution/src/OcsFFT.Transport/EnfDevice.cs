@@ -1741,6 +1741,19 @@ namespace Enf.OcsFFT.Transport
             get { var d = GetUdpIngressSource(); return d == null ? 0 : d.DiagnosticHandlerFaults; }
         }
 
+        /// <summary>Board datagrams the host's bounded dispatch queue refused
+        /// (queue full / shutdown / oversize). Zero for non-UDP sources.</summary>
+        public long DispatchQueueDroppedDatagrams
+        {
+            get { var d = GetUdpIngressSource(); return d == null ? 0 : d.QueueDroppedDatagrams; }
+        }
+
+        /// <summary>Bytes of board datagrams the bounded dispatch queue refused.</summary>
+        public long DispatchQueueDroppedBytes
+        {
+            get { var d = GetUdpIngressSource(); return d == null ? 0 : d.QueueDroppedBytes; }
+        }
+
         /// <summary>R613: the UDP receive buffer the OS actually granted,
         /// in bytes. 0 = not started or not a UDP source, -1 = the read-back
         /// itself failed. We ASK for 16 MiB; Windows caps SO_RCVBUF at the
