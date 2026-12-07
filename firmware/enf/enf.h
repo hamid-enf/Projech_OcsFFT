@@ -1461,8 +1461,13 @@ typedef struct {
     uint16_t rx_value;
     uint64_t rx_start;
     uint32_t cell_q16;       /* R605: the RESOLVED bit cell, 16.16 */
-    uint32_t rx_at_q16;      /* R605: the exact walk, in 16.16 samples */
-    uint32_t rx_next_q16;
+    /* R656 bug fix (F-04): the walk is cumulative and unbounded within a
+     * frame, so it must be 64-bit. At 48 MS/s / 4800 baud the cell is
+     * 655,360,000 q16 units; after ten bits the walk passes 6.5e9 and a
+     * uint32 wrapped mid-byte, producing corrupt bytes with no error
+     * flag. 64-bit carries the common 48M/4800 and 10M/1200 cases. */
+    uint64_t rx_at_q16;      /* R605: the exact walk, in 16.16 samples */
+    uint64_t rx_next_q16;
     /* R656 - the UART vote. The PC has majority-voted every UART bit
      * since R105 (floor(spb/4) samples either side of the centre); the
      * board read ONE sample. Measured on the same waveform through
@@ -1495,6 +1500,8 @@ typedef struct {
     uint8_t  locked;         /* MANCHESTER: the mid-bit lock      */
     uint8_t  header;         /* NEC: the AGC lead-in was just seen*/
     uint8_t  after_reset;    /* 1-WIRE: the presence window       */
+    uint64_t reset_at;       /* F-19: when the reset pulse's rising edge was */
+    uint64_t high_run;       /* F-19: samples the bus has sat HIGH since   */
     uint8_t  chan;           /* I2S: the channel being shifted    */
     uint8_t  pend_flags;     /* PS/2: the parity verdict          */
     uint16_t shift_b;        /* the second direction (TDO)        */
@@ -1502,6 +1509,7 @@ typedef struct {
     uint16_t last_word;      /* R660: for the edge census         */
     uint8_t  seen_word;      /* R660: last_word is meaningful     */
     uint64_t idle_from;      /* R660: when this slot last moved   */
+    uint16_t lane_mask;      /* F-17: the lane mask from configure */
     uint64_t mid_at;         /* MANCHESTER: the last MID-BIT only */
     /* R662 (B-3) - I2C: THE CLOCK TELLS YOU WHAT A CONDITION IS.
      * START/STOP is "SDA moved while the clock was PAUSED". The engine

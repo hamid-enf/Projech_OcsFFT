@@ -1558,7 +1558,12 @@ namespace Enf.OcsFFT.Transport
                 StopLogic(); // retry only after confirmed disarm
                 ArmLogic();
             }
-            if (settle > 0) SettleSleep(Math.Min(settle, 30000), abort);
+            // F-43: never silently truncate below the caller's own ceiling.
+            // LogicLaws.SettleMsFor already bounds settle to 60 s; clamping
+            // to 30 s here cut a legitimate 50-60 s fill in half, guaranteeing
+            // an empty first pull at extreme depths. 60 s keeps a bound while
+            // agreeing with the producer's ceiling.
+            if (settle > 0) SettleSleep(Math.Min(settle, 60000), abort);
             StopLogic();
             if (abort != null && abort()) return new ushort[0];
             var words = new ushort[depth];

@@ -906,6 +906,7 @@ namespace Enf.OcsFFT.App.Views
         private double _lastTimeBoxFraction = StreamDrain.BaseTimeBoxFraction;
         private readonly RunningMeasurements[] _measurements = new RunningMeasurements[ChannelCatalog.AnalogInputCount];
         private readonly TextBlock[,] _cells = new TextBlock[MetricCount, ChannelCatalog.AnalogInputCount];
+        private readonly TextBlock[] _nameCells = new TextBlock[ChannelCatalog.AnalogInputCount];   // Task 7: the per-channel header cells the CLIP badge reuses
 
         // R282at (part A — agent 1 F-14): the run flags are read on
         // every drain tick; post-move the worker must OBSERVE Stop —
@@ -1198,6 +1199,7 @@ namespace Enf.OcsFFT.App.Views
         // monotonic, sub-microsecond, and the same clock the renderer
         // already uses for the sub-tick advance.
         private long _runStartTicks;    // R251f: the flow census t=0 (MonoClock)
+        private bool _stopUserRequested;   // Task 5: set only by the explicit UI Run/Single stop paths
         /// <summary>R251i: the last ~64 census lines (one per second of a
         /// rolling run) — Tools > Copy performance census puts them on the
         /// clipboard. A report that carries its own build id can never
@@ -1973,6 +1975,7 @@ namespace Enf.OcsFFT.App.Views
         private bool _optionsDragActive;
         private Point _optionsDragStart;
         private static readonly SolidColorBrush TabAccentBrush = MakeAccentBrush();
+        private static readonly SolidColorBrush ClipBadgeBrush = MakeSolidFrozenBrush(255, 176, 0);   // Task 7: amber CLIP badge
 
         private static SolidColorBrush MakeAccentBrush()
         {
@@ -2473,6 +2476,48 @@ namespace Enf.OcsFFT.App.Views
             {
                 _cells[row - 1, column - 1] = cell;
             }
+            if (row == 0 && !mono && column >= 1 && column - 1 < _nameCells.Length)
+                _nameCells[column - 1] = cell;
+        }
+
+        private static SolidColorBrush MakeSolidFrozenBrush(byte r, byte g, byte b)
+        {
+            var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+            brush.Freeze();
+            return brush;
+        }
+
+        /// <summary>Task 7 (B4): the per-channel clipping badge. Physical fact
+        /// of the measured window — not a gap, not a transport fault. The
+        /// amber badge is added to the channel's name cell; clearing happens
+        /// on the next refresh tick after the window stops clipping.</summary>
+        private void ApplyClipBadge(int ch, bool clipped)
+        {
+            TextBlock cell = _nameCells != null && ch >= 0 && ch < _nameCells.Length ? _nameCells[ch] : null;
+            if (cell == null) return;
+            string baseName = ChannelCatalog.AnalogInputName(ch);
+            cell.Text = clipped ? baseName + "  \u26a0 CLIP" : baseName;
+            if (clipped)
+            {
+                cell.Foreground = ClipBadgeBrush;
+                cell.ToolTip = "Signal is clipped at the input range. Amplitude, mean, RMS and duty are not trustworthy. Reduce the input level, or switch this channel to DC coupling with a proper bias.";
+            }
+            else
+            {
+                cell.ClearValue(TextBlock.ForegroundProperty);
+                cell.ToolTip = null;
+            }
+        }
+
+        /// <summary>Task 7 (B4): census fragment clip=CH1/CH2/CH3 (1 = the last
+        /// Fast Metrics snapshot for that channel was clipped). Only the Fast
+        /// Metrics path carries the flag; the legacy meter reports 0.</summary>
+        private string FastClipTriple()
+        {
+            Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot snap;
+            return (TryGetFastMetricSnapshot(0, out snap) && snap.IsClipped ? "1" : "0")
+                + "/" + (TryGetFastMetricSnapshot(1, out snap) && snap.IsClipped ? "1" : "0")
+                + "/" + (TryGetFastMetricSnapshot(2, out snap) && snap.IsClipped ? "1" : "0");
         }
 
         // ==================================================================
@@ -6445,6 +6490,7 @@ namespace Enf.OcsFFT.App.Views
             if (_running)
             {
                 _autoPausedByMaxPerf = false;
+                _stopUserRequested = true;
                 Stop("Stopped.");
                 return;
             }
@@ -6531,6 +6577,7 @@ namespace Enf.OcsFFT.App.Views
                 if (_running)
                 {
                     SingleStep("rolling: freezing the live window (Stop)");
+                    _stopUserRequested = true;
                     Stop("Single (rolling): the window is frozen — Run resumes the stream.");
                     SingleStep("rolling: frozen");
                 }
@@ -7002,6 +7049,7 @@ namespace Enf.OcsFFT.App.Views
             ReleasePageAnchor();   // R655 (F7): a fresh run is an escape
             ResetAcquisitionMeters();   // R663: a new run is a new experiment — the strip and the trend start clean
             ResetDisplayProvenanceForRun();
+            Enf.OcsFFT.Core.Acquisition.PlanarPersistenceBudget.ResetCounters();   // Task 8: per-run persistence-budget counters
             ResetFastMetricSnapshots();
 
             for (int ch = 0; ch < _measurements.Length; ch++)
@@ -7788,6 +7836,7 @@ namespace Enf.OcsFFT.App.Views
             // too — they were built once per WINDOW and never reset.
             ResetAcquisitionMeters();
             ResetDisplayProvenanceForRun();
+            Enf.OcsFFT.Core.Acquisition.PlanarPersistenceBudget.ResetCounters();   // Task 8: per-run persistence-budget counters
             // R667: THE MASK RUN IS PER-RUN STATE TOO. Clear retired the
             // buffers and the trace statistics but left the mask policy's
             // verdict counts, its FAIL edge and the logged events on
@@ -13271,7 +13320,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>Close the run's device border and detach planar subscribers off the UI thread.</summary>
-        private string StopRunDevice()
+        private string StopRunDevice(bool userInitiatedRunEnd = false)
         {
             System.Threading.Interlocked.Increment(ref _drainGeneration);
             if (!_triggerMode && ScopeTapHub.HasSubscribers
@@ -13333,7 +13382,7 @@ namespace Enf.OcsFFT.App.Views
             int teardownGeneration = Volatile.Read(ref _boardFaultGeneration);
             _deviceTeardown = Task.Run(delegate
             {
-                TeardownDevice(device, previous, stopTask, planarSources, rawArchive, planarShadow, drainExit, teardownGeneration, recordStartIncomplete, planarRecorder);
+                TeardownDevice(device, previous, stopTask, planarSources, rawArchive, planarShadow, drainExit, teardownGeneration, recordStartIncomplete, planarRecorder, userInitiatedRunEnd);
             });
             RegisterDeviceTeardown(_deviceTeardown);
             return "";
@@ -13406,8 +13455,18 @@ namespace Enf.OcsFFT.App.Views
             ScopeRawArchive rawArchive,
             Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planarShadow,
             Task drainExit, int teardownGeneration, bool recordStartIncomplete,
-            Enf.OcsFFT.Core.Storage.DeepRecordStream planarRecorder)
+            Enf.OcsFFT.Core.Storage.DeepRecordStream planarRecorder,
+            bool userInitiatedRunEnd)
         {
+            // Task 5 (B3): run-end evidence collected on the teardown path and
+            // emitted as RUN_END from the finally, even if a stage faults.
+            Enf.OcsFFT.Transport.AcquisitionStopReason runEndReason = Enf.OcsFFT.Transport.AcquisitionStopReason.Unknown;
+            bool runEndEosReceived = false, runEndCapacityFlag = false;
+            ulong? runEndProduced = null, runEndSent = null, runEndDropped = null, runEndDmaOverruns = null;
+            uint[] runEndAdcOvr = null, runEndAdcDmaErr = null;
+            uint? runEndPollGapMaxUs = null, runEndStageHighWater = null;
+            try
+            {
             Thread drainThread = _drainWorker;
             bool deviceStopConfirmed = device == null;
             bool tailMarkerRequired = device is Enf.OcsFFT.Transport.EnfDevice;
@@ -13445,7 +13504,7 @@ namespace Enf.OcsFFT.App.Views
                             {
                                 if (device is Enf.OcsFFT.Transport.EnfDevice)
                                     tailMarkerObserved = ((Enf.OcsFFT.Transport.EnfDevice)device)
-                                        .StopAndObserveTail(1500, out deviceStopConfirmed);
+                                        .StopAndObserveTail(Enf.OcsFFT.Transport.EnfDevice.StopEosTimeoutMs, out deviceStopConfirmed);
                                 else
                                 {
                                     device.Stop();
@@ -13487,6 +13546,66 @@ namespace Enf.OcsFFT.App.Views
                                 var boardEos = enfBoard.LastEndOfSession;
                                 bool capacityStopped = boardEos != null && boardEos.CapacityStopped;
                                 bool boardLossOrOverflow = BoardReportedLossOrOverflow(enfBoard.LastFinals, enfOverflowEvents);
+                                // Task 5 (B3): collect the run-end evidence for RUN_END.
+                                runEndEosReceived = tailMarkerObserved;
+                                runEndCapacityFlag = capacityStopped;
+                                {
+                                    Enf.OcsFFT.Transport.EnfSessionFinals lastFinals = enfBoard.LastFinals;
+                                    uint[] adcOvr = boardEos != null && boardEos.AdcOvrLatchObservations != null
+                                        ? boardEos.AdcOvrLatchObservations
+                                        : lastFinals.AdcOvrLatchObservations;
+                                    uint[] adcDmaErr = boardEos != null && boardEos.AdcDmaErrorCodes != null
+                                        ? boardEos.AdcDmaErrorCodes
+                                        : lastFinals.AdcDmaErrorCodes;
+                                    bool wideEos = boardEos != null && boardEos.WideValid;
+                                    bool wideFinals = !wideEos && lastFinals.Valid && lastFinals.WideValid;
+                                    if (wideEos)
+                                    {
+                                        runEndProduced = boardEos.Produced64;
+                                        runEndSent = boardEos.Sent64;
+                                        runEndDropped = boardEos.Dropped64;
+                                        runEndDmaOverruns = boardEos.DmaOverruns64;
+                                        runEndAdcOvr = adcOvr;
+                                        runEndAdcDmaErr = adcDmaErr;
+                                        runEndPollGapMaxUs = boardEos.AdcPollGapMaxUs;
+                                        runEndStageHighWater = boardEos.AdcStageHighWater;
+                                    }
+                                    else if (wideFinals)
+                                    {
+                                        runEndProduced = lastFinals.Produced64;
+                                        runEndSent = lastFinals.Sent64;
+                                        runEndDropped = lastFinals.Dropped64;
+                                        runEndDmaOverruns = lastFinals.DmaOverruns64;
+                                        runEndAdcOvr = adcOvr;
+                                        runEndAdcDmaErr = adcDmaErr;
+                                        runEndPollGapMaxUs = lastFinals.AdcPollGapMaxUs;
+                                        runEndStageHighWater = lastFinals.AdcStageHighWater;
+                                    }
+                                    else if (lastFinals.Valid)
+                                    {
+                                        runEndProduced = lastFinals.Produced;
+                                        runEndSent = lastFinals.Sent;
+                                        runEndDropped = lastFinals.Dropped;
+                                        runEndPollGapMaxUs = lastFinals.AdcPollGapMaxUs;
+                                        runEndAdcOvr = adcOvr;
+                                        runEndAdcDmaErr = adcDmaErr;
+                                        runEndStageHighWater = lastFinals.AdcStageHighWater;
+                                    }
+                                    bool transportAlive = stopFailure == null || enfBoard.LastStopResponseReceived;
+                                    byte firmwareReason = boardEos == null ? (byte)0 : boardEos.FirmwareStopReason;
+                                    byte[] stopBody = enfBoard.LastStopBody;
+                                    runEndReason = enfBoard.ClassifyStop(
+                                        userInitiatedRunEnd,
+                                        enfBoard.LastStopStatus,
+                                        stopBody,
+                                        stopBody == null ? 0 : stopBody.Length,
+                                        tailMarkerObserved,
+                                        capacityStopped,
+                                        adcOvr,
+                                        adcDmaErr,
+                                        transportAlive,
+                                        firmwareReason);
+                                }
                                 Log.Info("ENF board finals — produced "
                                     + enfBoard.LastFinals.Produced.ToString(CultureInfo.InvariantCulture)
                                     + ", sent " + enfBoard.LastFinals.Sent.ToString(CultureInfo.InvariantCulture)
@@ -13724,6 +13843,102 @@ namespace Enf.OcsFFT.App.Views
                 {
                     break;
                 }
+            }
+            }
+            finally
+            {
+                // Task 5 (B3): RUN_END is emitted on every run end, even on a
+                // fault path; fields the host cannot read are "unknown".
+                long runEndDurationMs = _runStartTicks > 0
+                    ? (long)MonoClock.MsBetween(_runStartTicks, MonoClock.Ticks)
+                    : -1L;
+                try
+                {
+                    EmitRunEndLine(runEndReason, runEndDurationMs,
+                        runEndProduced, runEndSent, runEndDropped, runEndDmaOverruns,
+                        runEndAdcOvr, runEndAdcDmaErr,
+                        runEndPollGapMaxUs, runEndStageHighWater,
+                        runEndEosReceived, runEndCapacityFlag);
+                }
+                catch (Exception runEndEx)
+                {
+                    Log.Error("RUN_END line could not be emitted.", runEndEx);
+                }
+                if (runEndReason != Enf.OcsFFT.Transport.AcquisitionStopReason.Unknown)
+                {
+                    string stopMessage = StopReasonUiMessage(runEndReason);
+                    try
+                    {
+                        Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            if (ConfigHint != null) ConfigHint.Text = stopMessage;
+                        }));
+                    }
+                    catch (Exception hintEx) { Log.Error("Could not post the stop-reason message.", hintEx); }
+                }
+            }
+        }
+
+        /// <summary>
+        /// One line per run, always emitted, even on a fault path. Fields the
+        /// host could not read are printed as "unknown", never as 0.
+        /// </summary>
+        private void EmitRunEndLine(
+            Enf.OcsFFT.Transport.AcquisitionStopReason reason,
+            long durationMs,
+            ulong? produced, ulong? sent, ulong? dropped, ulong? dmaOverruns,
+            uint[] adcOvr, uint[] adcDmaErr,
+            uint? pollGapMaxUs, uint? stageHighWater,
+            bool eosReceived, bool capacityFlag)
+        {
+            Log.Info(string.Format(
+                System.Globalization.CultureInfo.InvariantCulture,
+                "RUN_END v=1 build={0} reason={1} durationMs={2} "
+              + "produced={3} sent={4} dropped={5} dmaOverruns={6} "
+              + "adcOvr={7} adcDmaErr={8} pollGapMaxUs={9} stageHighWater={10} "
+              + "eosReceived={11} capacityFlag={12}",
+                Enf.OcsFFT.Core.BuildInfo.RuntimeId,
+                reason,
+                durationMs,
+                Opt(produced), Opt(sent), Opt(dropped), Opt(dmaOverruns),
+                Triple(adcOvr), Triple(adcDmaErr),
+                Opt(pollGapMaxUs), Opt(stageHighWater),
+                eosReceived ? 1 : 0, capacityFlag ? 1 : 0));
+        }
+
+        private static string Opt(ulong? v) { return v.HasValue ? v.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "unknown"; }
+        private static string Opt(uint? v)  { return v.HasValue ? v.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "unknown"; }
+
+        private static string Triple(uint[] v)
+        {
+            if (v == null || v.Length < 3) return "unknown";
+            return v[0].ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + "," + v[1].ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + "," + v[2].ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>Exactly the user-facing stop-reason strings from the
+        /// task specification; do not paraphrase.</summary>
+        private static string StopReasonUiMessage(Enf.OcsFFT.Transport.AcquisitionStopReason reason)
+        {
+            switch (reason)
+            {
+                case Enf.OcsFFT.Transport.AcquisitionStopReason.UserRequested:
+                    return "Acquisition stopped by user.";
+                case Enf.OcsFFT.Transport.AcquisitionStopReason.DeviceCapacityStop:
+                    return "Acquisition stopped by device: retention capacity reached. The host could not drain fast enough.";
+                case Enf.OcsFFT.Transport.AcquisitionStopReason.DeviceFreezeFault:
+                    return "Acquisition stopped: device freeze failed; the final sample position is unknown. Data after the last confirmed sample is not trustworthy.";
+                case Enf.OcsFFT.Transport.AcquisitionStopReason.DeviceTxRefused:
+                    return "Acquisition paused: the device refused to release the buffered tail. Some captured samples have not been delivered.";
+                case Enf.OcsFFT.Transport.AcquisitionStopReason.DeviceHardwareFault:
+                    return "Acquisition stopped: the device reported an ADC overrun or a DMA error. Samples were lost in hardware.";
+                case Enf.OcsFFT.Transport.AcquisitionStopReason.HostWatchdog:
+                    return "Acquisition stopped by host watchdog.";
+                case Enf.OcsFFT.Transport.AcquisitionStopReason.TransportLost:
+                    return "Acquisition stopped: transport connection lost.";
+                default:
+                    return "Acquisition stopped for an unclassified reason. Please attach the log to a bug report.";
             }
         }
 
@@ -14068,6 +14283,8 @@ namespace Enf.OcsFFT.App.Views
 
         private void Stop(string reason)
         {
+            bool runStopUserInitiated = _stopUserRequested;
+            _stopUserRequested = false;
             var stopSession = _runPlanarShadow;
             var stopTrace = stopSession == null ? null : stopSession.Trace;
             bool wasRunningAtStop = _running;
@@ -14151,7 +14368,7 @@ namespace Enf.OcsFFT.App.Views
             _triggerTask = null;
             _idleZeroChannelRun = false;
             _running = false;
-            string deviceAccounting = StopRunDevice();   // R115: the border closes with the run
+            string deviceAccounting = StopRunDevice(runStopUserInitiated);   // R115: the border closes with the run
             // ScopeDiag's optional ring may not be armed. Log the actual
             // cause, including manual stops, after signalling retirement.
             try
@@ -22895,6 +23112,14 @@ namespace Enf.OcsFFT.App.Views
                         // the window the mirror holds (the census names the
                         // shortfall when the memory ceiling bites)
                         + " mir=" + RollingRetentionFillPercent().ToString(CultureInfo.InvariantCulture) + "%"
+                        // Task 8 (B5): how often the persistence budget's ceilings
+                        // actually bound the paint path. The formula is unchanged;
+                        // this only names how often it saturated.
+                        + " persistBudget=sat:" + Enf.OcsFFT.Core.Acquisition.PlanarPersistenceBudget.BudgetSaturatedTicks.ToString(CultureInfo.InvariantCulture)
+                        + ",winCap:" + Enf.OcsFFT.Core.Acquisition.PlanarPersistenceBudget.WindowCapHitTicks.ToString(CultureInfo.InvariantCulture)
+                        + ",carryCap:" + Enf.OcsFFT.Core.Acquisition.PlanarPersistenceBudget.CarryCapHitTicks.ToString(CultureInfo.InvariantCulture)
+                        + ",trunc:" + Enf.OcsFFT.Core.Acquisition.PlanarPersistenceBudget.TruncatedOutputSamples.ToString(CultureInfo.InvariantCulture)
+                        + " clip=" + FastClipTriple()
                         + BuildCensusXy()   // R282at-B54: the pair's own heartbeat (the frozen-ser=400 witness)
                         + BuildCensusPhosphor()   // R282at-B54: the phosphor's own heartbeat (the faint-ghost witness)
                         + " gen0=" + _gc0Rate.ToString("0", CultureInfo.InvariantCulture)
@@ -23237,6 +23462,7 @@ namespace Enf.OcsFFT.App.Views
                         _cells[metric, ch].Text = "\u2014";
                         _cells[metric, ch].ToolTip = "No new acquisition frames; live measurement is stale.";
                     }
+                    ApplyClipBadge(ch, false);
                     if (_quickChips != null) _quickChips[ch].Visibility = Visibility.Collapsed;
                     continue;
                 }
@@ -23277,10 +23503,13 @@ namespace Enf.OcsFFT.App.Views
                     _cells[RailCodeMetricIndex, ch].ToolTip = fast
                         ? RailCodeMetricToolTip(fastSnap)
                         : "RAW digital ADC endpoint-code statistics are available only from the eligible raw Fast Metrics path. A dash is unknown, not zero; these code hits do not prove analog clipping.";
+                    ApplyClipBadge(ch, fast && fastSnap.IsClipped);
                     if (_quickChips != null) _quickChips[ch].Visibility = Visibility.Collapsed;
                     continue;
                 }
                 for (int metric = 0; metric < MetricCount; metric++) _cells[metric, ch].ToolTip = null;
+                bool clipped = fast && fastSnap.IsClipped;
+                ApplyClipBadge(ch, clipped);
                 // R75: the quick-measure chip (Vpp + frequency at a glance).
                 // R256: a HIDDEN channel still streams and still measures —
                 // its row said nothing before, and ENF read the numbers as
@@ -23311,11 +23540,11 @@ namespace Enf.OcsFFT.App.Views
                 }
 
                 _cells[0, ch].Text = (fast ? fastSnap.ValidSamples : m.Count).ToString("N0", CultureInfo.InvariantCulture);
-                _cells[1, ch].Text = FormatValue(vpp, DisplayDataUnit(ch));
-                _cells[2, ch].Text = FormatValue(fast ? fastSnap.Min : m.Min, DisplayDataUnit(ch));
-                _cells[3, ch].Text = FormatValue(fast ? fastSnap.Max : m.Max, DisplayDataUnit(ch));
-                _cells[4, ch].Text = FormatValue(fast ? fastSnap.Mean : m.Mean, DisplayDataUnit(ch));
-                _cells[5, ch].Text = FormatValue(fast ? fastSnap.Rms : m.Rms, DisplayDataUnit(ch));
+                _cells[1, ch].Text = FormatValue(vpp, DisplayDataUnit(ch)) + (clipped ? "!" : "");
+                _cells[2, ch].Text = FormatValue(fast ? fastSnap.Min : m.Min, DisplayDataUnit(ch)) + (clipped ? "!" : "");
+                _cells[3, ch].Text = FormatValue(fast ? fastSnap.Max : m.Max, DisplayDataUnit(ch)) + (clipped ? "!" : "");
+                _cells[4, ch].Text = FormatValue(fast ? fastSnap.Mean : m.Mean, DisplayDataUnit(ch)) + (clipped ? "!" : "");
+                _cells[5, ch].Text = FormatValue(fast ? fastSnap.Rms : m.Rms, DisplayDataUnit(ch)) + (clipped ? "!" : "");
                 _cells[6, ch].Text = FormatMeasuredFrequency(measuredHz)
                     + (fftHz > 0
                         ? " \u00b7 FFT live " + FormatFrequency(fftHz)
@@ -23325,6 +23554,7 @@ namespace Enf.OcsFFT.App.Views
                 _cells[7, ch].Text = (fast
                         ? FormatMeasuredDuty(fastSnap.DutyCyclePercent, measuredHz)
                         : FormatMeasuredDuty(m, measuredHz))
+                    + (clipped ? "!" : "")
                     // R667 (MM-09): the edge, beside the duty that depends
                     // on it. The row has asked for rise/fall for ten
                     // rounds; the instrument had period and duty and no

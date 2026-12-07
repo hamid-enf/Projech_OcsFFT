@@ -66,9 +66,17 @@ namespace Enf.OcsFFT.Core.Capture
             // An uncertain bit, a CRC/form error or a framing/parity error is
             // not a verified value even if its diagnostic contains 0xNN.
             string label = entry.Label.Trim();
+            // F-09: the diagnostic words must match as WORDS, not as
+            // substrings of hex payloads ("0x0BAD", "0xBADF00D") or of
+            // ordinary prose. "error"/"uncertain:" keep the substring test
+            // (they cannot appear inside a hex token boundary-safe value),
+            // "bad" is matched on a word boundary only, and the PS/2
+            // diagnostics ("parity!", "stop!") are honoured explicitly.
             if (label.IndexOf("uncertain:", StringComparison.OrdinalIgnoreCase) >= 0
                 || label.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0
-                || label.IndexOf("bad", StringComparison.OrdinalIgnoreCase) >= 0
+                || ContainsWord(label, "bad")
+                || label.IndexOf("parity!", StringComparison.OrdinalIgnoreCase) >= 0
+                || label.IndexOf("stop!", StringComparison.OrdinalIgnoreCase) >= 0
                 || label.IndexOf("NO ACK", StringComparison.OrdinalIgnoreCase) >= 0)
                 return false;
             // Only an explicit leading numeric token qualifies. Never pick
@@ -99,6 +107,26 @@ namespace Enf.OcsFFT.Core.Capture
                 && (decimalEnd == label.Length || !char.IsLetterOrDigit(label[decimalEnd]))
                 && ulong.TryParse(label.Substring(0, decimalEnd),
                     NumberStyles.None, CultureInfo.InvariantCulture, out value);
+        }
+
+        /// <summary>F-09: whole-word, case-insensitive scan. A word is a
+        /// maximal run of letters/digits; hex payloads (0x0BAD, 0xBADF00D)
+        /// and words like "degraded" do not count as the word "bad".</summary>
+        internal static bool ContainsWord(string text, string word)
+        {
+            int i = 0;
+            int n = text.Length, w = word.Length;
+            while (i <= n - w)
+            {
+                if (string.Compare(text, i, word, 0, w, StringComparison.OrdinalIgnoreCase) == 0)
+                {
+                    bool leftOk = i == 0 || !char.IsLetterOrDigit(text[i - 1]);
+                    bool rightOk = i + w == n || !char.IsLetterOrDigit(text[i + w]);
+                    if (leftOk && rightOk) return true;
+                }
+                i++;
+            }
+            return false;
         }
     }
 }

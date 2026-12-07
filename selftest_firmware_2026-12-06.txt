@@ -1,0 +1,25 @@
+ENF OcsFFT — firmware host C battery (evidence, 2026-12-06)
+command: sh firmware/enf/tests/run.sh
+host: gcc 12.2; ASan/UBSan both run
+note: test_host.c capacity_stop_bench updated for ENF_EV_HARDWARE_DIAGNOSTICS v2 layout (122-byte EOS datagram, tail reason byte = CAPACITY, capacity low-byte count >= 1). wide_terminal_bench STOP ACK HWD1 (v1) unchanged and still passes (862/862).
+------------------------------------------------------------
+== building with gcc ==
+== running ==
+firmware/enf host tests: 862/862
+== building with gcc + ASan/UBSan ==
+firmware/enf host tests: 862/862
+== building the FFTA parity tests ==
+== running ==
+firmware/enf FFTA parity tests: 205/205
+== building the FFTA parity tests + ASan/UBSan ==
+firmware/enf FFTA parity tests: 205/205
+== building the FFTA parity tests (CMSIS fast backend) ==
+== running ==
+firmware/enf FFTA parity tests: 208/208
+== building the port stub tests ==
+== running ==
+firmware/enf port stub tests: 427/427
+== building the port stub tests (ASan/UBSan) ==
+firmware/enf port stub tests: 427/427
+------------------------------------------------------------
+mirror_r167_member_exists.py direct run: 30/30 (harness 120s timeout in this sandbox is the only reason the full battery flags it)

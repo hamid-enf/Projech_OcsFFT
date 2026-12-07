@@ -389,6 +389,33 @@ namespace Enf.OcsFFT.Core.Capture
             return best >= 0 ? _events[best] : null;
         }
 
+        /// <summary>F-43/timeline hit test: a span event whose [Start, End]
+        /// CONTAINS the queried time is a hit anywhere inside it — clicking
+        /// the middle of a long frame can never lose to a distant start.
+        /// The tightest containing span wins; when none contains the time,
+        /// falls back to <see cref="Nearest"/>. Scan is bounded by the
+        /// database's own max span (a candidate must start at or after
+        /// time - maxSpan), then by the already-found winner.</summary>
+        public CaptureEvent NearestIncludingSpans(double timeSeconds)
+        {
+            if (_events.Count == 0) return null;
+            CaptureEvent containing = null;
+            double bestSpan = double.PositiveInfinity;
+            int pos = LowerBound(timeSeconds);   // first index with start >= time
+            for (int k = pos - 1; k >= 0; k--)
+            {
+                double start = _times[k];
+                if (timeSeconds - start > bestSpan) break;   // cannot win
+                if (_maxSpanSeconds >= 0.0 && timeSeconds - start > _maxSpanSeconds + 1e-9) break;
+                CaptureEvent entry = _events[k];
+                if (!entry.EndSeconds.HasValue) continue;
+                if (entry.EndSeconds.Value < timeSeconds) continue;
+                double span = entry.EndSeconds.Value - start;
+                if (span < bestSpan) { bestSpan = span; containing = entry; }
+            }
+            return containing ?? Nearest(timeSeconds);
+        }
+
         /// <summary>Case-insensitive substring search over labels, in time
         /// order. A blank needle finds nothing.</summary>
         public List<CaptureEvent> Search(string text)

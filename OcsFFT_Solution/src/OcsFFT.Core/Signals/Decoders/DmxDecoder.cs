@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / Decoders / DmxDecoder.cs
 // ---------------------------------------------------------------------
 // R189 (the decoder exotic tail, wave 2): DMX512 — the lighting
@@ -161,7 +161,28 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     break;   // the break itself is cut - nothing follows
                 }
                 DmxRun mab = runs[i + 1];
-                if (mab.SeamEnded || mab.Level != 1 || mab.Length < mabSamples)
+                if (mab.SeamEnded)
+                {
+                    // F-24: the MAB was cut by a capture discontinuity, so
+                    // its true length is unknowable. "MAB too short" would
+                    // fabricate a verdict from missing time - this is a
+                    // discontinuity, and the row says so (Incomplete).
+                    DecoderRow cutRow = new DecoderRow(runs[i + 1].Start / fs,
+                        (runs[i + 1].Start + runs[i + 1].Length) / fs,
+                        "dmx-error",
+                        "MAB ended at a capture discontinuity - the MAB length is unknown, "
+                        + "not short")
+                    { Diagnostic = DecoderRowDiagnostic.Incomplete };
+                    result.Rows.Add(cutRow);
+                    // The frame lives inside the segment containing its
+                    // BREAK; resume after the cut so the next segment can
+                    // start fresh on a new BREAK.
+                    int cutEnd = SeamRuns.SegmentEndAfter(captureSeams, runs[i].Start,
+                        words.Length);
+                    i = FirstRunAtOrAfter(runs, cutEnd);
+                    continue;
+                }
+                if (mab.Level != 1 || mab.Length < mabSamples)
                 {
                     AddRow(result.Rows, runs[i], "MAB too short", fs);
                     i += 2;
@@ -194,6 +215,23 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         // segment instead of using the missing time.
                         if (!runs[j].SeamEnded) nextBreakFound = true;
                         break;
+                    }
+                    // F-24: a slot opens with ONE start bit (low). The
+                    // dominant run must span at least half a bit cell, and
+                    // the centre of the cell must read low - otherwise this
+                    // is a sub-bit glitch, not a start bit. A 1-sample
+                    // glitch at spb = 4 used to become "SC 0xFF · 0 slots".
+                    if ((double)runs[j].Length * 2.0 < spb)
+                    {
+                        j++;
+                        continue;
+                    }
+                    int startCentre = (int)Math.Round(runs[j].Start + 0.5 * spb);
+                    if (startCentre < 0 || startCentre >= frameSegmentEnd
+                        || ((words[startCentre] >> dmx.Value) & 1) != 0)
+                    {
+                        j++;
+                        continue;
                     }
                     int data = 0;
                     bool bad = false;

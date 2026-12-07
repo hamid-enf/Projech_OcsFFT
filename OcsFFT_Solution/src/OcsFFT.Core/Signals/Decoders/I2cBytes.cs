@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / Decoders / I2cBytes.cs
 // ---------------------------------------------------------------------------
 // R177 (decoder wave 2): the SHARED I2C transaction engine — the UartBytes
@@ -124,7 +124,14 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     bitCount = 0;
                     value = 0;
                     lastHighLen = 0;   // R662: a new segment, a new clock
-                    highRun = 0;
+                    // F-23: treat the post-seam position like the capture
+                    // start - seed highRun from the first sample of this
+                    // segment (capture-start does the same at i == 1). A
+                    // blanket 0 kills the compressed-START detection right
+                    // after the seam: the SDA change lands on a high run the
+                    // scanner never saw start, and lastHighLen == 0 fails the
+                    // half-phase test, so the START is invisible forever.
+                    highRun = capture.Level(scl, segmentStart) == 1 ? 1 : 0;
                     clockStopThrough = -1;
                     i = segmentStart + 1;
                     continue;

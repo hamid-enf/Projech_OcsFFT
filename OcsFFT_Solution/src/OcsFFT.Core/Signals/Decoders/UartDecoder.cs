@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / Decoders / UartDecoder.cs
 // ---------------------------------------------------------------------------
 // Stage 6.2: the UART protocol decoder — the first real protocol decoder
@@ -182,8 +182,14 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     // the old shape reported it as "0x00 — framing error".
                     // A GENUINE framing error keeps its text (nonzero
                     // data, or a parity 1 with the low stop).
+                    // F-22: BREAK means ALL of it low - data, parity (when
+                    // present) and EVERY stop bit. The old test only looked
+                    // at data and parity, so an 8N2 frame with stop1=1 /
+                    // stop2=0 was reported as a deliberate BREAK when it is
+                    // a plain framing error.
                     bool isBreak = item.Value == 0
-                        && (item.ParityBit < 0 || item.ParityBit == 0);
+                        && (item.ParityBit < 0 || item.ParityBit == 0)
+                        && item.AllStopsLow;
                     if (isBreak)
                     {
                         result.Rows.Add(new DecoderRow(startSeconds, endSeconds, kind, "BREAK", lane));

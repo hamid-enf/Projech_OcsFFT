@@ -70,6 +70,11 @@ void ENF_DecodeNotifyGap(ENF_DecodeCtx *ctx, uint32_t dropped_samples)
         return;
     }
     ctx->index += (uint64_t)dropped_samples;
+    /* ctx->dropped counts CUMULATIVE GAP SAMPLES (not frames) — the pinned
+     * FW-04/FW-11 contract. The frame-drop census lives at the command
+     * layer (dev->decode_dropped); the raw-gap census here is exposed
+     * separately as dev->decode_gap_samples and DECODE_STATS. The two
+     * units never share one counter at any layer. */
     ctx->dropped += dropped_samples;
     ctx->overrun_pending = 1u;
     ctx->have_last = 0u;
@@ -77,6 +82,15 @@ void ENF_DecodeNotifyGap(ENF_DecodeCtx *ctx, uint32_t dropped_samples)
         ENF_DecodeConfig saved_cfg = ctx->slots[i].cfg;
         memset(&ctx->slots[i], 0, sizeof(ctx->slots[i]));
         ctx->slots[i].cfg = saved_cfg;
+        /* Re-arm the DERIVED state (active, cell_q16, vote_span) for slots
+         * that were decoding. A bare memset leaves cell_q16 == 0, and the
+         * NEC (and UART) walkers then divide by a zero cell (SIGFPE) or go
+         * silent until the host reconfigures — both silent failures, both
+         * worse than the gap itself. Configure re-validates the saved
+         * config, so a slot that is no longer legal fails closed instead. */
+        if (saved_cfg.proto != ENF_DEC_PROTO_NONE) {
+            (void)ENF_DecodeConfigure(ctx, &saved_cfg);
+        }
     }
 }
 
@@ -96,7 +110,10 @@ uint8_t ENF_DecodeConfigure(ENF_DecodeCtx *ctx, const ENF_DecodeConfig *cfg)
         if (cfg->bits == 0u || cfg->bits > 16u) {
             return ENF_ST_PARAM;
         }
-        if (cfg->data_lane >= 16u) {
+        /* PARALLEL has no data lane — it latches a bus from base_lane +
+         * lanes. Requiring the unused field (default -1/0xFF) refused
+         * every legal parallel configuration. */
+        if (cfg->proto != ENF_DEC_PROTO_PARALLEL && cfg->data_lane >= 16u) {
             return ENF_ST_PARAM;
         }
     }
@@ -168,8 +185,9 @@ uint8_t ENF_DecodeConfigure(ENF_DecodeCtx *ctx, const ENF_DecodeConfig *cfg)
         /* These three have no clock line at all, so the configured cell
          * IS their clock. Under three samples a cell there is nothing
          * to recover and the host is told to raise the rate. */
-        uint32_t cell = cfg->cell_q16 != 0u ? cfg->cell_q16
-                                            : (cfg->samples_per_bit * ENF_DEC_Q16);
+        uint64_t cell64 = cfg->cell_q16 != 0u ? (uint64_t)cfg->cell_q16
+            : (uint64_t)cfg->samples_per_bit * ENF_DEC_Q16;
+        uint32_t cell = (uint32_t)(cell64 > 0xFFFFFFFFull ? 0xFFFFFFFFu : cell64);
         if (cell < ENF_DEC_CELL_MIN_Q16) {
             return ENF_ST_PARAM;
         }
@@ -179,8 +197,9 @@ uint8_t ENF_DecodeConfigure(ENF_DecodeCtx *ctx, const ENF_DecodeConfig *cfg)
          * meaningfully inside its own cell. Below that the host must
          * raise the capture rate, and is told so instead of being given
          * confident nonsense. */
-        uint32_t cell = cfg->cell_q16 != 0u ? cfg->cell_q16
-                                            : (cfg->samples_per_bit * ENF_DEC_Q16);
+        uint64_t cell64 = cfg->cell_q16 != 0u ? (uint64_t)cfg->cell_q16
+            : (uint64_t)cfg->samples_per_bit * ENF_DEC_Q16;
+        uint32_t cell = (uint32_t)(cell64 > 0xFFFFFFFFull ? 0xFFFFFFFFu : cell64);
         if (cell < ENF_DEC_CELL_MIN_Q16) {
             return ENF_ST_PARAM;
         }
@@ -189,12 +208,56 @@ uint8_t ENF_DecodeConfigure(ENF_DecodeCtx *ctx, const ENF_DecodeConfig *cfg)
     memset(s, 0, sizeof(*s));
     s->cfg = *cfg;
     s->cfg.slot = cfg->slot;
+    /* F-17: cache the slot's lane mask at configure time, so the tally can
+     * compare only the lanes this slot watches. The tally used to test the
+     * whole 16-bit word, which let unrelated lane noise reset the idle
+     * clock and mask a slot that had actually stopped moving. */
+    {
+        uint16_t m = 0u;
+        uint8_t p2;
+        for (p2 = 0u; p2 < cfg->bits; p2++) m |= (uint16_t)(1u << ((cfg->data_lane + p2) & 0x0Fu));
+        if (cfg->proto == ENF_DEC_PROTO_UART || cfg->proto == ENF_DEC_PROTO_MANCHESTER
+            || cfg->proto == ENF_DEC_PROTO_ONEWIRE || cfg->proto == ENF_DEC_PROTO_NEC) {
+            m = (uint16_t)(1u << (cfg->data_lane & 0x0Fu));
+        } else if (cfg->proto == ENF_DEC_PROTO_PS2
+                   || cfg->proto == ENF_DEC_PROTO_I2C) {
+            m = (uint16_t)(1u << (cfg->clk_lane & 0x0Fu))
+              | (uint16_t)(1u << (cfg->data_lane & 0x0Fu));
+        } else if (cfg->proto == ENF_DEC_PROTO_I2S) {
+            m = (uint16_t)(1u << (cfg->clk_lane & 0x0Fu))
+              | (uint16_t)(1u << (cfg->data_lane & 0x0Fu))
+              | (uint16_t)(1u << (cfg->ws_lane & 0x0Fu));
+        } else if (cfg->proto == ENF_DEC_PROTO_JTAG) {
+            m = (uint16_t)(1u << (cfg->clk_lane & 0x0Fu))
+              | (uint16_t)(1u << (cfg->data_lane & 0x0Fu));
+            if (cfg->tdo_lane != LANE_NONE) m |= (uint16_t)(1u << (cfg->tdo_lane & 0x0Fu));
+            if (cfg->tms_lane != LANE_NONE) m |= (uint16_t)(1u << (cfg->tms_lane & 0x0Fu));
+        } else if (cfg->proto == ENF_DEC_PROTO_SPI) {
+            m = (uint16_t)(1u << (cfg->clk_lane & 0x0Fu)) | (uint16_t)(1u << (cfg->data_lane & 0x0Fu));
+            if (cfg->miso_lane != LANE_NONE) m |= (uint16_t)(1u << (cfg->miso_lane & 0x0Fu));
+            if (cfg->cs_lane != LANE_NONE) m |= (uint16_t)(1u << (cfg->cs_lane & 0x0Fu));
+        } else if (cfg->proto == ENF_DEC_PROTO_PARALLEL) {
+            uint8_t l;
+            m = (uint16_t)(1u << (cfg->clk_lane & 0x0Fu));
+            for (l = 0u; l < cfg->lanes && (uint16_t)(cfg->base_lane + l) < 16u; l++)
+                m |= (uint16_t)(1u << ((cfg->base_lane + l) & 0x0Fu));
+        }
+        s->lane_mask = m;
+    }
     /* R605 - resolve the bit cell ONCE, here, so no engine ever has to
      * ask which of the two fields the host filled in. A zero Q16 cell
      * means "take the whole-sample field", which is what every R604
      * configuration still says, so they all keep meaning what they meant. */
-    s->cell_q16 = cfg->cell_q16 != 0u ? cfg->cell_q16
-                                      : (cfg->samples_per_bit * ENF_DEC_Q16);
+    /* Resolve the cell in 64-bit: samples_per_bit can be as large as
+     * ~65535 and the q16 product is ~4.29e9 — at the uint32 edge. Compute
+     * wide and clamp instead of wrapping to 0 (which would enable the
+     * decoder on a zero cell and SIGFPE inside the UART/NEC walkers). */
+    if (cfg->cell_q16 != 0u) {
+        s->cell_q16 = cfg->cell_q16;
+    } else {
+        uint64_t cell = (uint64_t)cfg->samples_per_bit * ENF_DEC_Q16;
+        s->cell_q16 = (uint32_t)(cell > 0xFFFFFFFFull ? 0xFFFFFFFFu : cell);
+    }
     /* R656 - resolve the vote span ONCE, here, for the one family whose
      * PC twin votes. The clocked engines (SPI, I2C, PS/2, I2S, JTAG,
      * parallel) sample on an OBSERVED edge and their PC twins do not
@@ -482,7 +545,8 @@ static uint8_t uart_feed_step(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s,
          * answer the moment anything lands on the odd sample. The board
          * now rounds, like the PC, so the instant itself matches before
          * any vote is counted. */
-        uint32_t centre = (s->rx_next_q16 + (ENF_DEC_Q16 / 2u)) / ENF_DEC_Q16;
+        uint64_t centre64 = (s->rx_next_q16 + (ENF_DEC_Q16 / 2u)) / ENF_DEC_Q16;
+        uint32_t centre = (uint32_t)centre64;
         uint32_t span = (uint32_t)s->vote_span;
 
         if (span == 0u) {
@@ -532,7 +596,7 @@ static uint8_t uart_feed_step(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s,
          * than the same byte read without a vote, and the wire would
          * show the window instead of the signal. */
         uint64_t centre = s->rx_start
-            + (uint64_t)((s->rx_next_q16 + (ENF_DEC_Q16 / 2u)) / ENF_DEC_Q16);
+            + (s->rx_next_q16 + (ENF_DEC_Q16 / 2u)) / ENF_DEC_Q16;
         uint64_t span = (centre >= s->rx_start ? centre - s->rx_start : 0u) + 1u;
         if (centre > ctx->index) {
             span = ctx->index - s->rx_start + 1u;
@@ -1035,6 +1099,22 @@ static uint8_t ow_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
         s->p_a = v; s->have_prev = 1u;
         return 0u;
     }
+    /* F-19: the presence window after a reset is finite. Track how long
+     * the bus has sat HIGH since the reset ended; if that exceeds about
+     * a quarter of the reset threshold without the slave pulling the
+     * line low, the slave is absent - so the next long low (the master's
+     * write-0) must NOT be published as PRESENCE. Measured on HIGH time
+     * only (not wall-clock from the reset), so a slave answering late
+     * but within its spec still gets through. ctx->step_run carries the
+     * run length, so the check is exact on the run fast path too. */
+    if (s->after_reset && v) {
+        s->high_run += ctx->step_run;
+        if ((uint64_t)s->high_run * ENF_DEC_Q16 >= (uint64_t)c->reset_q16 / 4u) {
+            s->after_reset = 0u;
+        }
+    } else if (!v) {
+        s->high_run = 0u;
+    }
     if (s->p_a && !v) {
         s->edge_at = ctx->index;
         s->p_a = v;
@@ -1048,6 +1128,8 @@ static uint8_t ow_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
     s->p_a = v;
     if (low * ENF_DEC_Q16 >= (uint64_t)c->reset_q16) {
         frame_out(out, s->edge_at, low, c->slot, ENF_DEC_KIND_RESET, 0u, 0u);
+        s->reset_at = ctx->index;
+        s->high_run = 0u;
         s->after_reset = 1u; s->bit_count = 0u; s->shift_mosi = 0u;
         return 1u;
     }
@@ -1174,6 +1256,7 @@ static void slot_abandon(ENF_DecodeSlot *s)
     s->locked = 0u;
     s->header = 0u;
     s->after_reset = 0u;
+    s->reset_at = 0u;
     s->i2s_skip = 0u;
     s->i2s_armed = 0u;
     s->pend_flags = 0u;
@@ -1225,7 +1308,7 @@ static void decode_tally(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint8_t idx,
 {
     ENF_DecodeSlotStats *st = &ctx->stats[idx];
     uint8_t k;
-    if (s->seen_word == 0u || s->last_word != word) {
+    if (s->seen_word == 0u || ((uint16_t)(s->last_word ^ word) & s->lane_mask) != 0u) {
         st->edges++;
         /* R660 (B26): an edge is activity. Without this the timeout
          * would fire in the middle of a perfectly healthy slow frame,
@@ -1334,6 +1417,40 @@ ENF_DECODE_HOT uint8_t ENF_DecodeFeedRun(ENF_DecodeCtx *ctx, uint16_t word, uint
         return 0u;
     }
     ctx->step_run = run;
+    /* R656/F-16/F-19 - the run fast path must not defer a time-based
+     * verdict. A run that starts while a slot is mid-frame AND has an
+     * idle timeout set would check the timeout only at the two run
+     * boundaries, while ENF_DecodeFeed would check it before every
+     * sample - so the fast path could publish a frame the slow path
+     * abandons (byte-different output from the same waveform). The same
+     * applies to a 1-Wire slot waiting in its post-reset presence
+     * window: the line sitting HIGH across a long run must close the
+     * window mid-run. Take the slow path for the whole run when either
+     * case exists; the contract is restored by construction, not by
+     * duplicating the timeout logic. */
+    {
+        uint8_t i2;
+        for (i2 = 0u; i2 < ENF_DEC_SLOTS; i2++) {
+            ENF_DecodeSlot *q = &ctx->slots[i2];
+            uint8_t timed = q->active
+                && ((q->cfg.idle_q16 != 0u && slot_mid_frame(q))
+                    || (q->cfg.proto == ENF_DEC_PROTO_ONEWIRE && q->after_reset
+                        && (q->p_a != 0u)));
+            if (timed) {
+                uint32_t k;
+                for (k = 0u; k < run; k++) {
+                    if (out != NULL) {
+                        if (n >= cap) break;
+                        n = (uint8_t)(n + ENF_DecodeFeed(ctx, word, out + n,
+                                                         (uint8_t)(cap - n)));
+                    } else {
+                        (void)ENF_DecodeFeed(ctx, word, NULL, 0u);
+                    }
+                }
+                return n;
+            }
+        }
+    }
     for (i = 0u; i < ENF_DEC_SLOTS; i++) {
         ENF_DecodeSlot *s = &ctx->slots[i];
         ENF_DecodeFrame scratch[2];

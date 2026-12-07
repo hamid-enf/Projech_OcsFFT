@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT - Core / Signals / Decoders / LinDecoder.cs
 // ---------------------------------------------------------------------------
 // R155c (Epoch 4.7): the LIN decoder - the wave-1 remainder. LIN frames
@@ -205,15 +205,35 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             // recessive), so 10 separates them with the widest margin
             // available and tolerates a configured rate up to ~10% off.
             double assumedSamplesPerBit = fs / baud;
+            // R656: a mis-typed rate (operator says 9600, bus runs at
+            // 19200) must not silence the whole decode. The candidate scan
+            // therefore floors at the FASTEST standard rate, exactly as the
+            // baud-auto scan does: a real break at any standard rate is a
+            // dominant run longer than 10 bit times at 20000 baud. Wrong
+            // candidates are validated and rejected by the sync-field
+            // measurement itself, so this can only surface MORE work, never
+            // a wrong rate.
             List<long> dominant = FindDominantRuns(capture, rx.Value, seams,
-                10.0 * (baudAuto ? fs / 20000.0 : assumedSamplesPerBit));
+                10.0 * (baudAuto ? fs / 20000.0
+                    : Math.Min(assumedSamplesPerBit, fs / 20000.0)));
             LinSyncBaud.Measurement measured = null;
             string baudNote = string.Empty;
             foreach (long runEnd in dominant)
             {
                 int segStart, segEnd;
+                // F-03: a run can END exactly at the capture end (or past it).
+                // SegmentBoundsAt throws ArgumentOutOfRangeException there,
+                // which took down the whole decode instead of skipping one
+                // mis-anchored measurement. A run that ends at EOF cannot
+                // carry a measurable sync field, so it is dropped.
+                if (runEnd <= 0 || runEnd >= capture.SampleCount) break;
                 LogicFilter.SegmentBoundsAt(capture.SampleCount, (int)runEnd, seams,
                     out segStart, out segEnd);
+                // F-18: a run that STRADDLES the segment boundary carries
+                // edges from two disjoint capture windows; measuring the sync
+                // field across them mixes two buses. The measurement is only
+                // meaningful inside one segment.
+                if (runEnd >= segEnd) continue;
                 LinSyncBaud.Measurement m = LinSyncBaud.Measure(capture, rx.Value,
                     runEnd, segEnd);
                 if (!m.Ok) continue;
@@ -338,6 +358,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             for (int b = 0; b < breaks.Count; b++)
             {
                 int segmentStart, segmentEnd;
+                if (breaks[b] < 0 || breaks[b] >= capture.SampleCount) break;
                 LogicFilter.SegmentBoundsAt(capture.SampleCount, (int)breaks[b], seams,
                     out segmentStart, out segmentEnd);
                 long nextBreak = b + 1 < breaks.Count ? breaks[b + 1] : long.MaxValue;
@@ -460,6 +481,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         rx.Value, "ERR"));
                 }
             }
+            // F-18: rows restored to the rx lane, like every sibling decoder.
+            result.AssignUnknownRowLanes(config.LaneOf(RxPin));
             return result;
         }
 

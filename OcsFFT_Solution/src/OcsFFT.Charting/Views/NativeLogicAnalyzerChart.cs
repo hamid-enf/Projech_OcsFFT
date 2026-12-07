@@ -51,6 +51,10 @@ namespace Enf.OcsFFT.Charting.Views
         private static readonly Pen[] LanePens = MakeLanePens();
         private static readonly Brush[] LaneHigh = MakeLaneShades(105);
         private static readonly Brush[] LaneLow = MakeLaneShades(42);
+        // F-32: a bucket with a seam and no observed edge must be painted
+        // as UNKNOWN, never as a solid FirstLevel (that was inventing a
+        // level across a discontinuity). Mirrors NativeLogicDensityWindow.SeamUnknown.
+        private static readonly Brush SeamUnknown = BrushOf(108, 87, 63);
         private static readonly Brush Error = BrushOf(224, 83, 79);
         private static readonly Brush Grid = BrushOf(52, 63, 80);
         private static readonly Brush MarkerA = BrushOf(249, 184, 62);
@@ -182,7 +186,8 @@ namespace Enf.OcsFFT.Charting.Views
         }
         private void InvalidateProjection()
         { _generation++; _projectionDirty = true; _exact = null; _density = null;
-          _frozenView = null; _collapsedDensityCached = null; InvalidateScene(); }
+          _frozenView = null; _frozenGapTimes = null;
+          _collapsedDensityCached = null; InvalidateScene(); }
         private int[] Rows()
         {
             var result = new List<int>();
@@ -789,6 +794,7 @@ namespace Enf.OcsFFT.Charting.Views
                         double z = X(_t0 + bin.After / _rate);
                         if (z <= a) z = a + 1;
                         Brush brush = bin.EdgesForLane(lane) != 0 ? LaneBrushes[lane]
+                            : bin.SeamCount != 0 ? SeamUnknown
                             : (bin.FirstLevel & (1u << lane)) != 0 ? LaneHigh[lane] : LaneLow[lane];
                         if (hasRun && ReferenceEquals(runBrush, brush) && a <= runEnd + 0.5)
                         {
@@ -1318,5 +1324,20 @@ namespace Enf.OcsFFT.Charting.Views
         protected override void OnMouseRightButtonUp(MouseButtonEventArgs e)
         { base.OnMouseRightButtonUp(e); if (_dragKind!=6) return;
           _dragKind=0; ReleaseMouseCapture(); e.Handled=true; }
+        // F-43 (drag state): capture can vanish without a button-up (Alt-Tab,
+        // another window grabbing the mouse, WPF capture theft). A stale
+        // _dragKind would keep the chart believing a drag is in flight.
+        protected override void OnLostMouseCapture(MouseEventArgs e)
+        {
+            base.OnLostMouseCapture(e);
+            if (_dragKind == 0) return;
+            bool wasRegion = _dragKind >= 2 && _dragKind <= 4;
+            _dragKind = 0; _dragIndex = -1;
+            if (wasRegion)
+            {
+                Action handler = MeasureRegionChanged;
+                if (handler != null) handler();
+            }
+        }
     }
 }

@@ -1870,6 +1870,22 @@ namespace Enf.OcsFFT.Charting.Native
             InvalidateVisual(); NotifyViewportChanged();
         }
 
+        /// <summary>F-43 (insets): map a surface-relative x to stream time,
+        /// honouring the engine's plot insets (left rail gutter removed but
+        /// the 12 px left inset + axis-gutter extra + 12 px right inset stay,
+        /// or whatever the chrome branch computes) — the renderer's own
+        /// rectangle, never a second formula written to agree with it.</summary>
+        public bool TryTimeAt(double x, out double seconds)
+        {
+            seconds = double.NaN;
+            Rect plot = PlotRect();
+            if (plot.IsEmpty || plot.Width <= 0.0 || !_view.IsValid || _view.XSpan <= 0.0) return false;
+            double local = x - plot.Left;
+            if (local < 0.0 || local > plot.Width) return false;
+            seconds = _view.XMin + local / plot.Width * _view.XSpan;
+            return true;
+        }
+
         public bool TryGetPointerTime(out double x)
         {
             x = double.NaN;

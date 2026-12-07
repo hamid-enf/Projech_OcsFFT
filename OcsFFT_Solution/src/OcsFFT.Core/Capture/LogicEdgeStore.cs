@@ -371,6 +371,16 @@ namespace Enf.OcsFFT.Core.Capture
 
         // ---- reading -------------------------------------------------------
 
+        /// <summary>Walk measured edges in sample order, AND the seam base
+        /// words, so a consumer that paints level runs can restart its word
+        /// at every segment boundary. Seam entries carry ChangedMask == 0 and
+        /// Word == the base word of the following segment; they are NOT
+        /// counted as edges anywhere. ReadEdges() remains the edge-only view.</summary>
+        public IEnumerable<LogicEdge> ReadEdgesIncludingSeams()
+        {
+            return ReadTransitions();
+        }
+
         /// <summary>Walk measured edges in sample order. DMA seam base
         /// states are NOT edges and are not yielded; use Reconstruct when
         /// exact words across discontinuities are required.</summary>

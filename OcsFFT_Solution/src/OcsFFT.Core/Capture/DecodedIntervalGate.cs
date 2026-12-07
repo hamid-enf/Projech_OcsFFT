@@ -1,4 +1,4 @@
-﻿// Host-side LA display/record interval decision. Not a hardware trigger.
+// Host-side LA display/record interval decision. Not a hardware trigger.
 using System;
 using System.Collections.Generic;
 
@@ -65,8 +65,16 @@ namespace Enf.OcsFFT.Core.Capture
         public bool Feed(CaptureEvent entry)
         {
             if (Complete || entry == null || entry.Kind != DecodeEvents.Kind) return false;
+            // F-29: the key must carry the frame group, not just lane:source.
+            // Two interleaved FrameGroups on the same lane (two devices, one
+            // decoder stream) previously wiped each other's partial matches
+            // on EVERY event - run.Frame != entry.FrameGroup replaced the
+            // stored Run, so an interleaved A/B/A stream never accumulated
+            // the bytes its start pattern needed. Keying by all three keeps
+            // each group's sequence independent; a closed CS frame cannot
+            // reappear chronologically within its own key.
             string key = entry.Lane.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                + ":" + entry.Source;
+                + ":" + entry.Source + ":" + (entry.FrameGroup ?? string.Empty);
             Run run;
             if (!_runs.TryGetValue(key, out run) || run.Frame != entry.FrameGroup)
             {

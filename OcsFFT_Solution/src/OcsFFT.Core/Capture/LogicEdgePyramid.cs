@@ -288,10 +288,34 @@ namespace Enf.OcsFFT.Core.Capture
             // Level 0: walk the edges once. Between two edges the word is
             // CONSTANT, so a run paints the same high/low bits into every
             // bucket it covers without being visited sample by sample.
+            // F-08: the walk INCLUDES the seam base words (ChangedMask == 0).
+            // A seam starts a fresh segment whose base word is unrelated to
+            // the word in flight; skipping it painted every post-seam bucket
+            // up to the next edge with the pre-seam level (and vice versa).
+            // Seam entries repaint the running word only - they paint no
+            // bucket and count as no edge.
             uint word = store.FirstWord;
             long cursor = 0;
-            foreach (LogicEdge edge in store.ReadEdges())
+            foreach (LogicEdge edge in store.ReadEdgesIncludingSeams())
             {
+                if (edge.ChangedMask == 0u && edge.Word != word)
+                {
+                    // A seam: close the run at the boundary, then adopt the
+                    // next segment's base word. No bucket is painted for the
+                    // boundary itself and no edge is counted.
+                    if (withMasks) PaintRun(cursor, edge.Sample, word, baseBuckets);
+                    word = edge.Word;
+                    cursor = edge.Sample;
+                    continue;
+                }
+                if (edge.ChangedMask == 0u)
+                {
+                    // A seam whose base word equals the running word: still
+                    // closes the run so nothing straddles the boundary.
+                    if (withMasks) PaintRun(cursor, edge.Sample, word, baseBuckets);
+                    cursor = edge.Sample;
+                    continue;
+                }
                 if (withMasks) PaintRun(cursor, edge.Sample, word, baseBuckets);
                 int b = (int)(edge.Sample / BaseBucketSamples);
                 if (b >= baseBuckets) b = baseBuckets - 1;

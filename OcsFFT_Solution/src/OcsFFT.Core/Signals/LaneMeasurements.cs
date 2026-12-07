@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT - Core / Signals / LaneMeasurements.cs
 // ---------------------------------------------------------------------------
 // R154 (Epoch 4.7): the DIGITAL MEASUREMENT PANEL core (the L4 gap from
@@ -533,7 +533,10 @@ namespace Enf.OcsFFT.Core.Signals
             int i0 = Math.Max(0, Math.Min(n - 1, firstSample));
             int i1 = Math.Max(i0, Math.Min(n - 1, lastSample));
             var report = new LaneMeasurementReport();
-            if (i1 - i0 < 2)
+            // F-35: a 2-sample range ([0, 1]) can hold one edge and a duty
+            // cycle. Rejecting it (i1 - i0 < 2) threw away a valid measurement;
+            // only a single-sample range measures nothing.
+            if (i1 - i0 < 1)
             {
                 report.FrequencyHz = double.NaN;
                 report.HighMinSeconds = report.HighMaxSeconds = report.HighMeanSeconds = report.HighStdSeconds = double.NaN;

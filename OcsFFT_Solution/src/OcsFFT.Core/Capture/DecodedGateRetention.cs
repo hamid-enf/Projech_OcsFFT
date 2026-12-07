@@ -41,6 +41,25 @@ namespace Enf.OcsFFT.Core.Capture
             return Math.Max(ScanGuardSamples(sampleRateHz), (int)needed);
         }
 
+        /// <summary>Context for a fixed-length, time-domain frame — DMX
+        /// (break+MAB+513 slots at 250 kbaud), NEC IR (worst-case all-'1'
+        /// frame) and 1-Wire (reset + presence + a full READ ROM
+        /// transaction) have no configurable baud; the guard must carry
+        /// one complete frame whatever the capture rate. Refuses above the
+        /// same 4,194,304-sample budget as every other certified guard.</summary>
+        public static int ScanTimeGuard(int sampleRateHz, double micros)
+        {
+            if (sampleRateHz <= 0 || micros <= 0.0) throw new ArgumentOutOfRangeException("micros");
+            double needed = Math.Ceiling(micros * sampleRateHz / 1e6) + 2.0;
+            const int maxGuard = 4194304; // at most 16 MiB on each side
+            if (needed > maxGuard)
+                throw new InvalidOperationException("The decoded frame requires "
+                    + needed.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)
+                    + " context samples, above the 4,194,304-sample scan guard. "
+                    + "This rate/frame configuration cannot be certified by the decoded gate.");
+            return Math.Max(ScanGuardSamples(sampleRateHz), (int)needed);
+        }
+
         /// <summary>Only Record promises a complete start-to-end raw interval.
         /// Display-only may continue as the ring rotates older samples away.</summary>
         public static bool RecordLost(bool record, long start, long oldest, long newest, long maximum)

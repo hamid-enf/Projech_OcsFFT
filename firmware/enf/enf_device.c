@@ -243,6 +243,10 @@ void ENF_Poll(ENF_Device *dev)
 #if !defined(ENF_PROF_DISABLE)
                         profile_poll_end(dev, profile_poll, profile_start);
 #endif
+                        /* Task 4: same freeze-path failure class as
+                         * stop_session's FREEZE_FAULT, at capacity-detection
+                         * time. Marked and documented in the task report. */
+                        enf_note_stop_reason_public(ENF_STOP_REASON_FREEZE_FAULT);
                         return; /* physical state unknown: STOP must retry */
                     }
                     live_common = frozen > dev->pack_pos ? frozen - dev->pack_pos : 0u;
@@ -258,6 +262,10 @@ void ENF_Poll(ENF_Device *dev)
                     }
                     dev->produced = frozen;
                     dev->adc_capacity_stopped = 1u;
+                    /* Task 4 (B3): the retention-capacity stop is a real
+                     * physical acquisition boundary — record it so the
+                     * terminal diagnostics can name it. */
+                    enf_note_stop_reason_public(ENF_STOP_REASON_CAPACITY);
                 }
             }
             if (dev->produced > dev->pack_pos) {

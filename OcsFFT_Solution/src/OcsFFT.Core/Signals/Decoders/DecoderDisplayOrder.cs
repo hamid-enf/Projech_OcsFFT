@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // Display ordering for multi-lane decoder results. A decoder may append
 // all MOSI rows before all MISO rows; insertion order is not time order.
 // =====================================================================
@@ -26,16 +26,22 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         {
             if (result == null) return false;
             count = Math.Max(0, count);
-            bool clipped = Trim(result.Rows, count);
-            clipped = Trim(result.Annotations, count) || clipped;
+            bool rowsTrimmed = Trim(result.Rows, count);
+            bool clipped = Trim(result.Annotations, count) || rowsTrimmed;
             // Bit cells outnumber words (up to 32 per word). Keep guides
             // aligned with the retained row timeline, not merely the last
             // count cells, while imposing a separate finite memory budget.
-            if (result.Rows.Count > 0)
+            // F-15: ONLY when rows were actually trimmed. When nothing was
+            // dropped, a bit cell that starts before the first row (e.g. b7
+            // of the word that opens the record) is legitimate and dropping
+            // it produced a false "clipped" verdict on every live pass. And
+            // the predicate is EndSeconds <= firstRow: a straddling cell is
+            // still visible on the retained part of the timeline.
+            if (rowsTrimmed && result.Rows.Count > 0)
             {
                 double firstRow = result.Rows[0].StartSeconds;
                 int before = result.BitAnnotations.Count;
-                result.BitAnnotations.RemoveAll(a => a.StartSeconds < firstRow);
+                result.BitAnnotations.RemoveAll(a => a.EndSeconds <= firstRow);
                 clipped = clipped || result.BitAnnotations.Count != before;
             }
             int guideCap = count > int.MaxValue / 32 ? int.MaxValue : count * 32;

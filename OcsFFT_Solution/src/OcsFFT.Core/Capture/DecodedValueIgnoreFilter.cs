@@ -114,24 +114,41 @@ namespace Enf.OcsFFT.Core.Capture
 
         private static bool Intersects(DecoderAnnotation a, RowIndex index)
         {
+            bool point = a.EndSeconds <= a.StartSeconds;
             int lo = 0, hi = index.Rows.Count;
             while (lo < hi)
             {
                 int mid = lo + ((hi - lo) >> 1);
-                if (index.MaxEnd[mid] <= a.StartSeconds) lo = mid + 1;
+                // F-30: a zero-length row at exactly the point's t has
+                // MaxEnd == t and MUST stay in the scan for point annotations;
+                // for spans, endpoint sharing still means no ownership.
+                bool skip = point
+                    ? index.MaxEnd[mid] < a.StartSeconds
+                    : index.MaxEnd[mid] <= a.StartSeconds;
+                if (skip) lo = mid + 1;
                 else hi = mid;
             }
-            bool point = a.EndSeconds <= a.StartSeconds;
-            for (int i = lo; i < index.Rows.Count
-                && index.Rows[i].StartSeconds < (point ? a.StartSeconds + 1e-15 : a.EndSeconds); i++)
+            // F-30: point comparisons only - NO fixed epsilon. At t >= 16 s
+            // the double ulp exceeds 1e-15, so the old "a.StartSeconds + 1e-15"
+            // bound equalled a.StartSeconds and a point annotation landing on
+            // a row boundary was never suppressed; a zero-length ignored row
+            // at exactly t left its annotation behind (EndSeconds > a.Start
+            // false for an empty row). A point is owned by a row that starts
+            // at or before it and ends at or after it; a span is owned as
+            // before (half-open).
+            for (int i = lo; i < index.Rows.Count; i++)
             {
                 DecoderRow row = index.Rows[i];
-                // Half-open intervals: sharing an endpoint does not own the
-                // adjacent word's bit cell. Point labels belong to the row
-                // beginning at that point, or containing it.
-                if (point ? row.StartSeconds <= a.StartSeconds && row.EndSeconds > a.StartSeconds
-                    : row.EndSeconds > a.StartSeconds)
-                    return true;
+                if (point)
+                {
+                    if (row.StartSeconds > a.StartSeconds) break;
+                    if (row.EndSeconds >= a.StartSeconds) return true;
+                }
+                else
+                {
+                    if (row.StartSeconds >= a.EndSeconds) break;
+                    if (row.EndSeconds > a.StartSeconds) return true;
+                }
             }
             return false;
         }

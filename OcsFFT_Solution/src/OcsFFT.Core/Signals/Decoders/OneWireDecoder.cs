@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT - Core / Signals / Decoders / OneWireDecoder.cs
 // ---------------------------------------------------------------------------
 // R155c (Epoch 4.7): the 1-Wire decoder - the wave-1 remainder. 1-Wire is
@@ -203,7 +203,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             }
             var consumed = new HashSet<int>();
             int bitCount = 0, current = 0;
-            int bytesSinceReset = 0;
+            // F-26: -1 means "no reset observed yet". Init 0 used to make
+            // the FIRST byte of any aligned segment a ROM command - a
+            // phantom "read ROM" (0x33) with no reset anywhere on the wire.
+            // Command names are published only for bytes that FOLLOW an
+            // observed reset.
+            int bytesSinceReset = -1;
             long byteStart = 0, lastBitEnd = 0;
             for (int r = 0; r < runs.Count; r++)
             {
@@ -293,7 +298,11 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     int value = current & 0xFF;
                     // A ROM opcode is only a command immediately after Reset;
                     // subsequent payload bytes may coincidentally equal 0x33.
-                    string command = bytesSinceReset++ == 0 ? OneWire.CommandName(value) : null;
+                    string command = bytesSinceReset == 0 ? OneWire.CommandName(value) : null;
+                    // F-26: bytes before the first reset are not commands,
+                    // but they still consume the stream position once a reset
+                    // has aligned it (bytesSinceReset >= 0 afterwards).
+                    if (bytesSinceReset >= 0) bytesSinceReset++;
                     string text = command != null
                         ? "0x" + value.ToString("X2", CultureInfo.InvariantCulture) + " '" + command + "'"
                         : "0x" + value.ToString("X2", CultureInfo.InvariantCulture);

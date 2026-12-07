@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / Decoders / SpiDecoder.cs
 // ---------------------------------------------------------------------------
 // Stage 6.4: the SPI protocol decoder over the 6.1 extension point — the
@@ -663,9 +663,14 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     launchStart = -1;
                     transactionStart = null; // never carry a CS identity over a gap
                     // Neither the count nor its owner may cross the seam.
+                    // F-38: carries the lane and direction so the MOSI and
+                    // MISO decodes of the same transaction do not collapse
+                    // into one anonymous warning identity (the merge used to
+                    // see two identical "SPI: N word(s)..." entries).
                     if (transactionWords > 0 && result.CountsSample(
                             transactionStartSample >= 0 ? transactionStartSample : i - 1))
-                        result.AddCountedWarning("SPI: ", transactionWords,
+                        result.AddCountedWarning("SPI D" + lane.ToString(CultureInfo.InvariantCulture)
+                            + " (" + kind + "): ", transactionWords,
                             " word(s) in a CS transaction interrupted by a DMA gap; its full length is unknown.");
                     transactionWords = 0;
                     transactionStartSample = -1;

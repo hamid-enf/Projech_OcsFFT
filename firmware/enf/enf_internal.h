@@ -13,6 +13,24 @@
 extern "C" {
 #endif
 
+/* Reason the most recent streaming session ended.
+ * Diagnostic only: no control path reads this value. */
+typedef enum {
+    ENF_STOP_REASON_NONE          = 0,  /* never started, or still running */
+    ENF_STOP_REASON_HOST_REQUEST  = 1,  /* normal STOP, EOS sent          */
+    ENF_STOP_REASON_CAPACITY      = 2,  /* retention capacity reached     */
+    ENF_STOP_REASON_FREEZE_FAULT  = 3,  /* freeze failed, NO EOS was sent */
+    ENF_STOP_REASON_TX_REFUSED    = 4,  /* tail drain refused (DRN)       */
+    ENF_STOP_REASON_LINK_LOST     = 5   /* transport went away            */
+} enf_stop_reason_t;
+
+extern volatile uint8_t  g_enf_last_stop_reason;
+extern volatile uint32_t g_enf_stop_reason_counts[6];
+
+/* Non-static wrapper (static helpers stay file-local) so the capacity
+ * path in enf_device.c can record its reason. */
+void enf_note_stop_reason_public(uint8_t reason);
+
 /* ---- enf_crc.c --------------------------------------------------------- */
 
 uint16_t ENF_Crc16(const uint8_t *p, size_t n);

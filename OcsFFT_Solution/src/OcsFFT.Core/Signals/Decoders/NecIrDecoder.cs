@@ -106,9 +106,13 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             double tolerancePercent;
             if (!double.TryParse(config.Option(ToleranceOption, "25"),
                 NumberStyles.Float, CultureInfo.InvariantCulture, out tolerancePercent)
-                || double.IsNaN(tolerancePercent) || tolerancePercent <= 0 || tolerancePercent > 50)
+                || double.IsNaN(tolerancePercent) || tolerancePercent <= 0 || tolerancePercent > 33)
             {
-                result.Error = "The tolerance must be a percent in (0, 50].";
+                // F-25: above 33% the tolerance windows overlap - a one
+                // space (1690 us) stops being distinguishable from the
+                // repeat space (2250 us) and from a zero space at the wide
+                // end, so readings become ambiguous without saying so.
+                result.Error = "The tolerance must be a percent in (0, 33].";
                 return result;
             }
             string activeLevelText = config.Option(ActiveLevelOption, "low");
@@ -140,6 +144,15 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             int rspaceSamples = (int)Math.Round(RspaceUs * fs / 1e6);
 
             var runs = BuildRuns(capture, ir.Value, activeLevel);
+            // F-25: a run whose Start is exactly a seam position is the
+            // first run of a resumed segment - its leading edge was never
+            // observed (the pulse began on the far side of the gap). It can
+            // time nothing, so it is skipped as a frame anchor exactly like
+            // a seam-cut run. Without this, a seam-cut burst anchored a
+            // spurious nec-repeat with no start edge observed anywhere.
+            var seamStarts = new HashSet<int>(LogicFilter.BuildSeamIndexArray(
+                capture.SampleCount, capture.SegmentLength,
+                capture.SegmentOffset, capture.SegmentStarts));
             int i = 0;
             while (i < runs.Count)
             {
@@ -149,6 +162,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 // which starts the new segment, instead of timing a pulse
                 // across missing time.
                 if (runs[i].SeamEnded
+                    || seamStarts.Contains(runs[i].Start)
                     || runs[i].Level != 0
                     || !(Micros(runs[i].Length, fs) >= leaderLo && Micros(runs[i].Length, fs) <= leaderHi))
                 {
@@ -190,7 +204,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 }
                 if (space.SeamEnded)
                 {
-                    AddError(result, runs, i + 1, "cut at a capture gap", fs);
+                    AddError(result, runs, i + 1, "cut at a capture gap", fs, true);
                     i += 2;
                     continue;
                 }
@@ -284,7 +298,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 {
                     if (failure != "cut")
                     {
-                        AddError(result, runs, offender, failure, fs);
+                        AddError(result, runs, offender, failure, fs,
+                        failure == "cut at a capture gap");
                         i = offender;   // resync: the scan continues from here
                     }
                     else
@@ -357,11 +372,17 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         }
 
         private static void AddError(DecoderResult result, List<NecRun> runs,
-            int runIndex, string text, double fs)
+            int runIndex, string text, double fs, bool incomplete = false)
         {
+            // F-25: a frame cut by a capture discontinuity is INCOMPLETE,
+            // not a failed decode - the bus may have been perfect. It carries
+            // the Incomplete diagnostic so gates and frozen guides treat it
+            // as missing data, not as a wire fault.
             NecRun run = runs[runIndex];
             result.Rows.Add(new DecoderRow(run.Start / fs,
-                (run.Start + run.Length) / fs, "nec-error", text));
+                (run.Start + run.Length) / fs, "nec-error", text)
+            { Diagnostic = incomplete
+                ? DecoderRowDiagnostic.Incomplete : DecoderRowDiagnostic.Unspecified });
         }
 
         private static double Micros(int lengthSamples, double fs)

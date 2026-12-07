@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / Decoders / DecodeTrigger.cs
 // ---------------------------------------------------------------------------
 // R161 (Epoch 4.7, gap L3): TRIGGER-ON-DECODE — the decoded frame arms
@@ -159,25 +159,31 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             }
         }
 
-        private static int ParseHex(string text, int max, string what)
+        private static int ParseHex(string text, uint max, string what)
         {
             string hex = text;
             if (hex.Length > 2 && hex[0] == '0' && (hex[1] == 'x' || hex[1] == 'X'))
             {
                 hex = hex.Substring(2);
             }
-            if (hex.Length == 0)
+            if (hex.Length == 0 || hex.Length > 16)
                 throw new FormatException("'" + text + "' is not " + what + ".");
             foreach (char c in hex)
             {
                 if (!Uri.IsHexDigit(c))
                     throw new FormatException("'" + text + "' is not " + what + " (bad hex digit '" + c + "').");
             }
-            int parsed = Convert.ToInt32(hex, 16);
+            // F-21: Convert.ToInt32(hex, 16) wraps 0x80000000..0xFFFFFFFF to
+            // negative ints (the trigger value silently became "any") and
+            // THREW OverflowException at 0x100000000. Parse wide, range-check,
+            // then narrow.
+            ulong parsed;
+            if (!ulong.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out parsed))
+                throw new FormatException("'" + text + "' is not " + what + ".");
             if (parsed > max)
                 throw new ArgumentOutOfRangeException("value",
                     "The trigger value is " + what + " - it must be 0.." + max.ToString("X2", CultureInfo.InvariantCulture) + ".");
-            return parsed;
+            return (int)parsed;
         }
     }
 }

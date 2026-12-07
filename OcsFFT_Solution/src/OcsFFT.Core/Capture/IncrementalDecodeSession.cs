@@ -1,4 +1,4 @@
-﻿// ENF Instrument Studio — R681 (B06): the incremental background decoder and its
+// ENF Instrument Studio — R681 (B06): the incremental background decoder and its
 // low-lock snapshot.
 // ---------------------------------------------------------------------------
 // THE TWO FAILURES THIS REPLACES.
@@ -178,7 +178,15 @@ namespace Enf.OcsFFT.Core.Capture
             if (samples < 0) throw new ArgumentOutOfRangeException("samples");
             lock (_writeGate)
             {
-                if (samples > _streamSamples) _streamSamples = samples;
+                if (samples > _streamSamples)
+                {
+                    _streamSamples = samples;
+                    // F-37: republish so the snapshot readers hold (and its
+                    // Complete/Coverage) reflect the growth. A snapshot frozen
+                    // at 100/100 said "Complete" for a 200-sample stream
+                    // until the next Extend happened to run.
+                    Publish();
+                }
             }
         }
 

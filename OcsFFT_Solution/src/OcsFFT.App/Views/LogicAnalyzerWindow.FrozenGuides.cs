@@ -131,6 +131,7 @@ namespace Enf.OcsFFT.App.Views
                 || text.Contains("bad pec") || text.Contains("pec bad")
                 || text.Contains("checksum bad") || text.Contains("crc bad")
                 || text.Contains("bad parity") || text.Contains("no ack")
+                || text.Contains("parity!") || text.Contains("stop!")
                 || text.StartsWith("err ", StringComparison.Ordinal);
         }
 

@@ -530,12 +530,24 @@ namespace Enf.OcsFFT.Core.Signals
             long span = b - a;
             if (seams != null && seams.Length > 0)
             {
-                if (!Enf.OcsFFT.Core.Capture.LogicGap.Aligned(seams, gaps)) return double.NaN;
+                // F-34: the gap information is required only when a seam
+                // actually falls inside (a, b]. When none does, an unknown
+                // holes array says nothing about this interval and must not
+                // poison an otherwise exact subtraction.
+                bool anyInRange = false;
                 for (int i = 0; i < seams.Length; i++)
+                    if (seams[i] > a && seams[i] <= b) { anyInRange = true; break; }
+                if (anyInRange)
                 {
-                    if (seams[i] <= a || seams[i] > b) continue;   // the hole is outside (a, b]
-                    if (!Enf.OcsFFT.Core.Capture.LogicGap.IsKnown(gaps[i])) return double.NaN;
-                    span += gaps[i];
+                    if (gaps == null || gaps.Length != seams.Length
+                        || !Enf.OcsFFT.Core.Capture.LogicGap.Aligned(seams, gaps))
+                        return double.NaN;
+                    for (int i = 0; i < seams.Length; i++)
+                    {
+                        if (seams[i] <= a || seams[i] > b) continue;   // the hole is outside (a, b]
+                        if (!Enf.OcsFFT.Core.Capture.LogicGap.IsKnown(gaps[i])) return double.NaN;
+                        span += gaps[i];
+                    }
                 }
             }
             return span / capture.SampleRateHz;

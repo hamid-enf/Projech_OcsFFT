@@ -225,6 +225,20 @@ namespace Enf.OcsFFT.Charting.Views
             }
         }
 
+        // F-43: a span event matches the probe ANYWHERE inside its
+        // [Start, End]; a point event keeps the 12 px start tolerance.
+        private bool ProbeMatches(CaptureEvent entry, double x)
+        {
+            double span = _prepared.ToSeconds - _prepared.FromSeconds;
+            if (span <= 0.0) return false;
+            double eventX = (entry.TimeSeconds - _prepared.FromSeconds)
+                            / span * _prepared.WidthPx;
+            if (Math.Abs(eventX - x) <= HoverTolerancePx) return true;
+            if (!entry.EndSeconds.HasValue) return false;
+            double probeT = _prepared.FromSeconds + x / _prepared.WidthPx * span;
+            return probeT >= entry.TimeSeconds && probeT <= entry.EndSeconds.Value;
+        }
+
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
@@ -241,9 +255,7 @@ namespace Enf.OcsFFT.Charting.Views
             string tooltip = null;
             if (entry != null)
             {
-                double eventX = (entry.TimeSeconds - _prepared.FromSeconds)
-                                / (_prepared.ToSeconds - _prepared.FromSeconds) * _prepared.WidthPx;
-                if (Math.Abs(eventX - x) <= HoverTolerancePx)
+                if (ProbeMatches(entry, x))
                 {
                     tooltip = entry.Kind
                         + (string.IsNullOrEmpty(entry.Source) ? "" : " · " + entry.Source)
@@ -273,9 +285,7 @@ namespace Enf.OcsFFT.Charting.Views
             double x = e.GetPosition(this).X;
             CaptureEvent entry = TimelineModel.HitTest(_database, _prepared, x);
             if (entry == null) return;
-            double eventX = (entry.TimeSeconds - _prepared.FromSeconds)
-                            / (_prepared.ToSeconds - _prepared.FromSeconds) * _prepared.WidthPx;
-            if (Math.Abs(eventX - x) <= HoverTolerancePx)
+            if (ProbeMatches(entry, x))
             {
                 Action<CaptureEvent> handler = EventClicked;
                 if (handler != null) handler(entry);

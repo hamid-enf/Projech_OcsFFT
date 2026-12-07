@@ -203,7 +203,7 @@ namespace Enf.OcsFFT.Core.Capture
             if (database == null) throw new ArgumentNullException("database");
             if (prepared == null) throw new ArgumentNullException("prepared");
             if (xPx < 0.0 || xPx > prepared.WidthPx) return null;
-            return database.Nearest(TimeAt(prepared, xPx));
+            return database.NearestIncludingSpans(TimeAt(prepared, xPx));
         }
 
         private static double Clamp(double value, double minimum, double maximum)

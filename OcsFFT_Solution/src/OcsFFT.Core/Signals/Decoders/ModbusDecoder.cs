@@ -276,6 +276,9 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             while (i < clean.Count)
             {
                 int segmentStart, segmentEnd;
+                // F-03: a start at/past EOF cannot bound a segment; skip
+                // rather than let SegmentBoundsAt take the whole decode down.
+                if (clean[i].StartSample < 0 || clean[i].StartSample >= capture.SampleCount) { i++; continue; }
                 LogicFilter.SegmentBoundsAt(capture.SampleCount, (int)clean[i].StartSample,
                     seams, out segmentStart, out segmentEnd);
                 int j = i;
@@ -328,12 +331,22 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             int count = to - from + 1;
             double startSeconds = items[from].StartSample / fs;
             double endSeconds = items[to].EndSample / fs;
-            int badParityCount = 0;
+            int badParityCount = 0;        // frame-wide: drives the row label
+            int ownedBadParityCount = 0;   // this window owns: drives the counted warning
             for (int k = from; k <= to; k++)
-                if (items[k].ParityBit != items[k].WantParity
-                    && result.CountsSample(items[k].StartSample)) badParityCount++;
-            if (badParityCount > 0)
-                result.AddCountedWarning("Modbus RTU: ", badParityCount,
+                if (items[k].ParityBit != items[k].WantParity)
+                {
+                    // F-07: the LABEL must see every parity-bad byte in the
+                    // frame, not only the ones this window owns; otherwise a
+                    // byte owned by a sibling window left this window's row
+                    // reading "rtu CRC OK" with no parity fault flagged. The
+                    // ownership filter stays on the WARNING so overlapping
+                    // windows do not count the same byte three times.
+                    badParityCount++;
+                    if (result.CountsSample(items[k].StartSample)) ownedBadParityCount++;
+                }
+            if (ownedBadParityCount > 0)
+                result.AddCountedWarning("Modbus RTU: ", ownedBadParityCount,
                     " UART byte(s) had a parity error; CRC checks data bits only.");
             // R282a (the external audit's F-02): this guard used to sit
             // BELOW the items[from + 1] read — a stray SINGLE byte (its
@@ -510,6 +523,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 if (!items[i].StopHigh) { i++; continue; }
                 int startIdx = i;
                 int segmentStart, segmentEnd;
+                // F-03: EOF guard, same reason as above.
+                if (items[i].StartSample < 0 || items[i].StartSample >= capture.SampleCount) { i++; continue; }
                 LogicFilter.SegmentBoundsAt(capture.SampleCount, (int)items[i].StartSample,
                     seams, out segmentStart, out segmentEnd);
                 int j = i + 1;

@@ -249,7 +249,11 @@ namespace Enf.OcsFFT.Core.Signals
                     + " decoder slots; slot " + Slot + " does not exist";
             if (Bits < 1 || Bits > 16)
                 return "a word is 1..16 bits wide; " + Bits + " cannot be shifted";
-            if (DataLane < 0 || DataLane >= boardLanes)
+            // PARALLEL has no data lane - it latches a bus from BaseLane +
+            // Lanes. Requiring an unused -1/0xFF field refused every legal
+            // parallel configuration, mirroring the firmware's F-20 fix.
+            if (Protocol != HwProtocol.Parallel
+                && (DataLane < 0 || DataLane >= boardLanes))
                 return "the data lane must be D0..D" + (boardLanes - 1)
                     + "; D" + DataLane + " is not a lane this board samples";
             if (Protocol == HwProtocol.Spi)
@@ -972,8 +976,11 @@ namespace Enf.OcsFFT.Core.Signals
         public static int LaneBits(int laneMask)
         {
             int n = 0;
-            int m = laneMask;
-            while (m != 0) { n += (m & 1); m >>= 1; }
+            // F-10: signed >> sign-extends forever on a negative mask (-1 is
+            // the ALL-LANES wildcard), so the old loop never terminated.
+            // Widen once and mask to 16 wires.
+            uint m = ((uint)laneMask) & 0xFFFFu;
+            while (m != 0) { n += (int)(m & 1u); m >>= 1; }
             return n;
         }
 

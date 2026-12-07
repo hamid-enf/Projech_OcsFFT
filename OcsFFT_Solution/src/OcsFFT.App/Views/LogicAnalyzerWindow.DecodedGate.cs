@@ -238,6 +238,43 @@ namespace Enf.OcsFFT.App.Views
         {
             int guard = DecodedGateRetention.ScanGuardSamples(rate);
             if (job == null || job.Config == null) return guard;
+
+            // F-43 (DMX/NEC/1-Wire): no configurable baud — guard must carry
+            // one whole worst-case frame whatever the capture rate.
+            if (job.Decoder is DmxDecoder)
+                return DecodedGateRetention.ScanTimeGuard(rate, 23000.0);
+            if (job.Decoder is NecIrDecoder)
+                return DecodedGateRetention.ScanTimeGuard(rate, 87000.0);
+            if (job.Decoder is OneWireDecoder)
+                return DecodedGateRetention.ScanTimeGuard(rate, 10000.0);
+
+            // F-43 (CAN): 29-bit/extended + 8 data bytes + stuffing is
+            // bounded well under 180 bit-times at the configured bitrate.
+            if (job.Decoder is CanWireDecoder)
+            {
+                long canBaud;
+                if (!long.TryParse(job.Config.Option("bitrate", "125000"), NumberStyles.Integer,
+                        CultureInfo.InvariantCulture, out canBaud) || canBaud <= 0)
+                    return guard; // the decoder itself will give the precise invalid-option error
+                return DecodedGateRetention.ScanFrameGuard(rate, canBaud, 17, 10);
+            }
+
+            // F-43 (LIN): the "auto" default falls back to the same 9600 the
+            // decoder falls back to; 12 bytes covers sync..checksum with
+            // framing margin (break included in the byte budget).
+            if (job.Decoder is LinDecoder)
+            {
+                string baudText = job.Config.Option(LinDecoder.BaudOption, LinDecoder.BaudAuto).Trim();
+                long linBaud;
+                if (string.Equals(baudText, LinDecoder.BaudAuto, StringComparison.OrdinalIgnoreCase)
+                    || baudText.Length == 0)
+                    linBaud = LinDecoder.BaudFallback;
+                else if (!long.TryParse(baudText, NumberStyles.Integer, CultureInfo.InvariantCulture, out linBaud)
+                    || linBaud <= 0)
+                    return guard; // the decoder itself will give the precise invalid-option error
+                return DecodedGateRetention.ScanFrameGuard(rate, linBaud, 12, 10);
+            }
+
             int bytes = job.Decoder is ModbusRtuDecoder ? 256
                 : job.Decoder is ModbusAsciiDecoder ? 515
                 : job.Decoder is UartDecoder ? 1 : 0;
@@ -269,7 +306,14 @@ namespace Enf.OcsFFT.App.Views
                 if (!_gateTask.IsCompleted) return;
                 Task<GateScanBatch> done = _gateTask;
                 _gateTask = null;
-                try { ApplyGateBatch(done.GetAwaiter().GetResult()); }
+                try
+                {
+                    if (done.IsFaulted || done.IsCanceled)
+                        throw done.Exception != null && done.Exception.InnerException != null
+                            ? done.Exception.InnerException
+                            : new InvalidOperationException("Decoder scan failed.");
+                    ApplyGateBatch(done.Result);   // already completed — never blocks the UI thread
+                }
                 catch (Exception ex) { FailDecodedGate("Decoder scan failed: " + ex.Message); }
                 if (!_liveRunning || _gateFailure != null) return;
                 if (_gate != null && _gate.Complete) { StopLive(true); return; }
@@ -699,9 +743,13 @@ namespace Enf.OcsFFT.App.Views
                     words = _liveRecord.SliceAbsolute(from, end, owned + guard * 2,
                         out seams, out gaps);
                 }
-                GateScanBatch batch = Task.Run(() => DecodeGateBatch(words, seams, from,
+                // F-43: DecodeGateBatch ran on this thread's behalf through a
+                // nested Task.Run whose result was consumed synchronously — the
+                // UI thread blocked either way, so the hop added nothing but a
+                // sync-over-async. Same pass, same thread, no Task at all.
+                GateScanBatch batch = DecodeGateBatch(words, seams, from,
                     _gateNext, through, _gateRate, _liveLaneExtent,
-                    _gateFilters, _gateJobs)).GetAwaiter().GetResult();
+                    _gateFilters, _gateJobs);
                 ApplyGateBatch(batch);
                 if (_gateFailure != null) break;
             }
@@ -718,7 +766,14 @@ namespace Enf.OcsFFT.App.Views
             {
                 try
                 {
-                    if (pending.Wait(10000)) ApplyGateBatch(pending.GetAwaiter().GetResult());
+                    if (pending.Wait(10000))
+                    {
+                        if (pending.IsFaulted || pending.IsCanceled)
+                            throw pending.Exception != null && pending.Exception.InnerException != null
+                                ? pending.Exception.InnerException
+                                : new InvalidOperationException("Decoder scan failed.");
+                        ApplyGateBatch(pending.Result);
+                    }
                     else _gateFailure = "The pending decoder pass did not finish before Stop.";
                 }
                 catch (Exception ex) { _gateFailure = ex.Message; }

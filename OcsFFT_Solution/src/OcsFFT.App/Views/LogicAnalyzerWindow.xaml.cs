@@ -1933,8 +1933,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (DecodePanel != null && DecodePanel.Visibility != Visibility.Visible)
             {
-                DecodePanel.Visibility = Visibility.Visible;
-                UpdateDecodePanelToggle();
+                SetDecodePanelOpen(true);   // F-41: panel AND column, never visibility alone
             }
             ApplyDockWorkspaceMode(1);
         }
@@ -2651,7 +2650,10 @@ namespace Enf.OcsFFT.App.Views
         // restore the checked state if the board cannot confirm release.
         private bool TryLeaveMaxPerfForNormalRate(double wanted)
         {
-            if (!IsMaxPerfActive() || wanted < 20000000 || wanted > LogicLaws.MaxRateHz)
+            // F-13: release Max-Perf for ANY in-band normal rate, not only
+            // those >= 20 MS/s - at 1..20 MS/s the ADC/DAC/PWM must not stay
+            // quiesced for a mode the capture does not use.
+            if (!IsMaxPerfActive() || wanted < LogicLaws.MinRateHz || wanted > LogicLaws.MaxRateHz)
                 return true;
             MaxPerfCheck.IsChecked = false;
             SyncQuickBarControls();
@@ -2871,7 +2873,12 @@ namespace Enf.OcsFFT.App.Views
             string text = RateBox.Text != null ? RateBox.Text.Trim() : "";
             if (text.Length == 0) return;
             double wanted;
-            if (!double.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out wanted))
+            // F-12: the box echoes program-generated text with thousands
+            // separators ("1,000,000"); NumberStyles.Integer rejected them
+            // and the rate silently went stale. Accept the separators.
+            if (!double.TryParse(text,
+                    NumberStyles.Integer | NumberStyles.AllowThousands,
+                    CultureInfo.InvariantCulture, out wanted))
             {
                 return;   // not a number yet — the user is still typing
             }
@@ -3319,17 +3326,22 @@ namespace Enf.OcsFFT.App.Views
             }
             if (e.Key == Key.Space)
             {
+                // F-39: the action writes its own outcome into HintText
+                // (captured…, error…, summary…). Only write the key echo
+                // when it said nothing, or the echo wipes the error/summary.
+                string before = HintText.Text;
                 OnCapture(CaptureButton, new RoutedEventArgs());
                 e.Handled = true;
-                HintText.Text = "Space — Capture.";
+                if (HintText.Text == before) HintText.Text = "Space — Capture.";
             }
             else if (e.Key == Key.D)
             {
                 if (DecodeButton.IsEnabled)
                 {
+                    string before = HintText.Text;
                     OnDecode(DecodeButton, new RoutedEventArgs());
                     e.Handled = true;
-                    HintText.Text = "D — Decode.";
+                    if (HintText.Text == before) HintText.Text = "D — Decode.";
                 }
             }
             else if (e.Key == Key.F)
@@ -4073,10 +4085,12 @@ namespace Enf.OcsFFT.App.Views
                     // sources are not serial streams; this one exercises the
                     // dual view end-to-end. Selecting it pre-sets the decoder.
                     words = BuildUartDemo(depth, Fs);
-                    sourceName = "UART demo — 'ENF' on D0 · 'OCS' on D1, 100 kbaud 8N1";
+                    int uartDemoBaud = (int)Math.Round(Fs / Math.Max(10.0, Fs / 100000.0));
+                    sourceName = "UART demo — 'ENF' on D0 · 'OCS' on D1, "
+                        + FormatRate(uartDemoBaud) + " 8N1";
                     DecoderCombo.SelectedIndex = 1;
                     LaneCombo.SelectedIndex = 0;   // rx = D0 (the required-pin default anchor)
-                    BaudBox.Text = "100000";
+                    BaudBox.Text = uartDemoBaud.ToString(CultureInfo.InvariantCulture);
                     MapDemoPin(UartDecoder.TxPin, 1);   // D-1: optional pins start unmapped — the demo sets its wiring
                     break;
                 case 5:
@@ -4114,15 +4128,17 @@ namespace Enf.OcsFFT.App.Views
                     BaudBox.Text = "100000";
                     break;
                 case 8:
-                    // R155c demo: a REAL LIN frame at the classic rate -
+                    // R155c demo: a REAL LIN frame -
                     // break (13 bit times) + sync 0x55 + PID 0x50 (id
-                    // 0x10) + 2 data bytes + the classic checksum, all
-                    // at 19200 baud on D0.
+                    // 0x10) + 2 data bytes + the classic checksum, on D0.
+                    // The rate scales with Fs (never below 10 samples/bit);
+                    // the baud box is set to the rate actually built.
                     words = BuildLinDemo(depth, Fs);
-                    sourceName = "LIN demo \u2014 frame id 0x10, 19200 baud on D0";
+                    int linDemoBaud = (int)Math.Round(Fs / Math.Max(10.0, Fs / 19200.0));
+                    sourceName = "LIN demo — frame id 0x10, " + FormatRate(linDemoBaud) + " on D0";
                     DecoderCombo.SelectedIndex = 7;
                     LaneCombo.SelectedIndex = 0;
-                    BaudBox.Text = "19200";
+                    BaudBox.Text = linDemoBaud.ToString(CultureInfo.InvariantCulture);
                     break;
                 case 9:
                     // R155c demo: a REAL 1-Wire transaction - reset +
@@ -4376,6 +4392,14 @@ namespace Enf.OcsFFT.App.Views
                 _displayIgnore = DecodedValueIgnoreFilter.Parse(null);
                 _displayGateFromSeconds = _displayGateToSeconds = null;
             }
+            if (!preserveGateDisplay)
+            {
+                // F-31: a fresh publication never inherits the decoded-gate
+                // overlay from a previous gated capture/session. The chart is
+                //cleared here; callers that genuinely want the overlay (the
+                //finite/Live gate paths) set it right after this returns.
+                LaneChart.SetDecodedGateOverlay(null, null, 0, null);
+            }
             // Re-reading the same raw array retains opaque loaded metadata;
             // a genuinely new capture starts a fresh session configuration.
             if (!_restoringSession && !object.ReferenceEquals(words, _rawWords))
@@ -4542,6 +4566,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (Enf.OcsFFT.App.Services.BoardSession.UsableDevice != null)
             {
+                NoteBoardForDecodeCaps();   // F-33
                 RefreshBoardState();
                 string mpReadyNote = "";
                 if (IsMaxPerfActive() && !Enf.OcsFFT.App.Services.BoardSession.UsableDevice.IsLogicMaxPerfActive)
@@ -4593,6 +4618,7 @@ namespace Enf.OcsFFT.App.Views
                     BoardButton.IsEnabled = true;
                     if (failure == null)
                     {
+                        NoteBoardForDecodeCaps();   // F-33
                         RefreshBoardState();
                         if (IsMaxPerfActive())
                         {
@@ -4998,6 +5024,27 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        // F-02: a seam that opened with NO hole events (the first burst of a
+        // run, or a burst boundary with nothing measured) must stay Unknown
+        // -- 0 would assert "zero samples lost", which nobody observed.
+        private static long PendingGapForWrite(long known, bool unknown)
+        {
+            return unknown || known <= 0 ? LogicGap.Unknown : known;
+        }
+
+        // F-33: the decode-caps answer belongs to the board that gave it.
+        // A reconnect very often builds a NEW device object, so the cached
+        // caps/_decodeCapsFor must not outlive the swap; do it explicitly at
+        // the connect site instead of relying on the 1 Hz monitor tick.
+        private void NoteBoardForDecodeCaps()
+        {
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
+            if (object.ReferenceEquals(board, _displayedBoard)) return;
+            _displayedBoard = board;
+            _boardDecodeCaps = null;
+            _decodeCapsFor = null;
+        }
+
         /// <summary>The worker: continuous circular-DMA stream on R185+ firmware
         /// (falls back cleanly to burst capture on older flash). Nothing here touches the UI.</summary>
         private void LiveLoop()
@@ -5039,7 +5086,14 @@ namespace Enf.OcsFFT.App.Views
                     // code refuses on purpose -- and every one of those
                     // counts used to be added into a total and then
                     // forgotten. It travels with the seam now.
-                    long pendingGapSamples = LogicGap.Unknown;
+                    // F-02: two facts, two fields. The known sample count of
+                    // the pending hole and the FACT that an unmeasured hole
+                    // happened. One long cannot hold both, and -1 (Unknown)
+                    // standing for "nothing pending yet" is what made a known
+                    // gap overwrite the unknown one and fabricate a precise
+                    // elapsed axis in CSV/VCD/markers.
+                    long pendingGapSamples = 0;
+                    bool pendingGapUnknown = false;
                     try
                     {
                         if (pushActive)
@@ -5083,7 +5137,7 @@ namespace Enf.OcsFFT.App.Views
                                         if (dropped == 0)
                                         {
                                             System.Threading.Interlocked.Increment(ref _livePushGapEvents);
-                                            pendingGapSamples = LogicGap.Unknown;
+                                            pendingGapUnknown = true;   // F-02
                                         }
                                     }
                                     if (dropped > 0)
@@ -5172,8 +5226,11 @@ namespace Enf.OcsFFT.App.Views
                                         // report loss that did not happen.
                                         firstSlice = true;   // THIS slice opens the new burst
                                         long holeNow = (long)dropped;
-                                        pendingGapSamples = pendingGapSamples == LogicGap.Unknown
-                                            ? holeNow : pendingGapSamples + holeNow;
+                                        // F-02: fold a KNOWN hole into the
+                                        // known accumulator; once an unknown
+                                        // hole is pending the seam stays
+                                        // Unknown whatever later pieces arrive.
+                                        pendingGapSamples += holeNow;
                                         // fall through: the normal write below stores the
                                         // slice with isSeam = true and the hole attached
                                     }
@@ -5205,8 +5262,10 @@ namespace Enf.OcsFFT.App.Views
                                     if (_liveIngest != null)
                                     {
                                         long refusedNow = _liveIngest.WriteU16(span, span.Length,
-                                            isSeam, isSeam ? pendingGapSamples : LogicGap.Unknown);
-                                        if (isSeam) pendingGapSamples = LogicGap.Unknown;
+                                            isSeam,
+                                            isSeam ? PendingGapForWrite(pendingGapSamples, pendingGapUnknown)
+                                                : LogicGap.Unknown);
+                                        if (isSeam) { pendingGapSamples = 0; pendingGapUnknown = false; }
                                         if (refusedNow > 0)
                                             NoteLiveIngestRefusal(refusedNow);
                                     }
@@ -5273,8 +5332,9 @@ namespace Enf.OcsFFT.App.Views
                                             // measurement of this hole. Adding it to a running
                                             // total and forgetting which seam it belonged to
                                             // was the reason no gap length was ever known.
-                                            pendingGapSamples = pendingGapSamples == LogicGap.Unknown
-                                                ? (long)dropped : pendingGapSamples + dropped;
+                                            // F-02: fold into the known accumulator only;
+                                            // never into the unknown flag.
+                                            pendingGapSamples += (long)dropped;
                                         }
                                         break;
                                     }
@@ -5287,9 +5347,8 @@ namespace Enf.OcsFFT.App.Views
                                         // R667 (B05): this slice opens a seam BECAUSE of
                                         // `dropped`, and `dropped` is its length. The two
                                         // facts were written one line apart and only the
-                                        // first of them travelled.
-                                        pendingGapSamples = pendingGapSamples == LogicGap.Unknown
-                                            ? (long)dropped : pendingGapSamples + dropped;
+                                        // first of them travelled. F-02: known accumulator.
+                                        pendingGapSamples += (long)dropped;
                                     }
                                     // R588: same lock-free hand-off as the push leg.
                                     if (actualRate > 0)
@@ -5314,8 +5373,10 @@ namespace Enf.OcsFFT.App.Views
                                     if (_liveIngest != null)
                                     {
                                         long refusedNow = _liveIngest.WriteU16(span, span.Length,
-                                            isSeam, isSeam ? pendingGapSamples : LogicGap.Unknown);
-                                        if (isSeam) pendingGapSamples = LogicGap.Unknown;
+                                            isSeam,
+                                            isSeam ? PendingGapForWrite(pendingGapSamples, pendingGapUnknown)
+                                                : LogicGap.Unknown);
+                                        if (isSeam) { pendingGapSamples = 0; pendingGapUnknown = false; }
                                         if (refusedNow > 0)
                                             NoteLiveIngestRefusal(refusedNow);
                                     }
@@ -6894,7 +6955,9 @@ namespace Enf.OcsFFT.App.Views
             }
             int i0 = Math.Max(0, (int)Math.Ceiling((a2 - t0) / dt));
             int i1 = Math.Min(source.SampleCount - 1, (int)Math.Floor((b2 - t0) / dt));
-            if (i1 - i0 < 2) { card.Stats.Text = "region too small (two samples at least)"; return; }
+            // F-35: keep the card's gate aligned with MeasureRange - a
+            // 2-sample range holds one edge and a duty cycle.
+            if (i1 - i0 < 1) { card.Stats.Text = "region too small (one sample at least)"; return; }
 
             LaneMeasurementReport r = LaneMeasurements.MeasureRange(source, lane, i0, i1);
             card.Stats.Text =
@@ -6962,7 +7025,10 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (LaneChart.TimeMarkerPosition(0) == null || LaneChart.TimeMarkerPosition(1) == null)
                 {
-                    double span = (_capture.SampleCount - 1) / Fs;
+                    // F-14/F-40: markers span the CAPTURE's axis, not the
+                    // rate box's current value (they may differ now).
+                    double axisRate = _capture.SampleRateHz > 0.0 ? _capture.SampleRateHz : Fs;
+                    double span = (_capture.SampleCount - 1) / axisRate;
                     PlaceMarkersInView(span);   // D-5: born INSIDE the visible window
                 }
             }
@@ -7075,14 +7141,19 @@ namespace Enf.OcsFFT.App.Views
             EdgeList edges = LaneEdges(lane);
             double? ta = LaneChart.TimeMarkerPosition(0);
             double? tb = LaneChart.TimeMarkerPosition(1);
+            // F-14: marker positions are time on the CAPTURE's axis; the
+            // window's UI Fs can differ (it reflects the box, not a capture
+            // made at another rate). Sample index must come from the
+            // capture's own rate.
+            double captureFs = (_capture.SampleRateHz > 0) ? _capture.SampleRateHz : Fs;
 
             string aText = "—", bText = "—", deltaText = "—", rateText = "—";
             if (ta != null && tb != null)
             {
-                long a = LogicAnalyzer.SnapToEdge(edges, (long)Math.Round(ta.Value * Fs));
-                long b = LogicAnalyzer.SnapToEdge(edges, (long)Math.Round(tb.Value * Fs));
-                aText = a < 0 ? "no edges" : FormatSeconds(a / Fs) + " (edge " + a + ")";
-                bText = b < 0 ? "no edges" : FormatSeconds(b / Fs) + " (edge " + b + ")";
+                long a = LogicAnalyzer.SnapToEdge(edges, (long)Math.Round(ta.Value * captureFs));
+                long b = LogicAnalyzer.SnapToEdge(edges, (long)Math.Round(tb.Value * captureFs));
+                aText = a < 0 ? "no edges" : FormatSeconds(a / captureFs) + " (edge " + a + ")";
+                bText = b < 0 ? "no edges" : FormatSeconds(b / captureFs) + " (edge " + b + ")";
                 if (a >= 0 && b >= 0 && b != a)
                 {
                     // R669 (A-PC-02): measure across the seams, not
@@ -7904,17 +7975,23 @@ namespace Enf.OcsFFT.App.Views
                 // R610: the OTHER kind of loss, named as the different thing
                 // it is. Rotation means the window scrolled; a push gap means
                 // the link could not keep up and the stream has a hole in it.
-                long gapSamples = System.Threading.Interlocked.Read(ref _livePushGapSamples);
-                long gapEvents = System.Threading.Interlocked.Read(ref _livePushGapEvents);
-                long pollOverruns = System.Threading.Interlocked.Read(ref _liveStreamOverruns);
-                if (gapEvents > 0L || pollOverruns > 0L)
+                // F-40: name the counters for what they count. The board's
+                // own dropped-sample total (both legs) is ONE figure; the
+                // push leg's event tally is a subset detail, never a second
+                // loss. The old text printed the same total twice under two
+                // names ("link overrun" / "poll overrun").
+                long pushGapSamples = System.Threading.Interlocked.Read(ref _livePushGapSamples);
+                long pushGapEvents = System.Threading.Interlocked.Read(ref _livePushGapEvents);
+                long boardDropped = System.Threading.Interlocked.Read(ref _liveStreamOverruns);
+                if (boardDropped > 0L || pushGapEvents > 0L)
                 {
-                    text += " \u00b7 (!) " + gapEvents.ToString("N0", CultureInfo.InvariantCulture)
-                        + " link overrun(s), "
-                        + pollOverruns.ToString("N0", CultureInfo.InvariantCulture)
-                        + " poll overrun(s), "
-                        + Math.Max(gapSamples, pollOverruns).ToString("N0", CultureInfo.InvariantCulture)
-                        + " samples lost \u2014 seams marked, no decoder reads across them;"
+                    text += " \u00b7 (!) " + boardDropped.ToString("N0", CultureInfo.InvariantCulture)
+                        + " sample(s) lost per the board's own dropped-sample counter"
+                        + (pushGapEvents > 0L
+                            ? " (push leg saw " + pushGapEvents.ToString("N0", CultureInfo.InvariantCulture)
+                                + " gap event(s), " + pushGapSamples.ToString("N0", CultureInfo.InvariantCulture) + " sample(s))"
+                            : string.Empty)
+                        + " \u2014 seams marked, no decoder reads across them;"
                         + " lower the sample rate or fewer lanes to stop the link losing data";
                 }
             }
@@ -10765,6 +10842,9 @@ namespace Enf.OcsFFT.App.Views
                 ++_finiteGateScanGeneration;
                 if (_finiteGateScanCancellation != null) _finiteGateScanCancellation.Cancel();
                 _finiteGateArmed = false;
+                // F-31: a half-armed overlay must not outlive the session
+                // that put it up — disarm before the capture is torn down.
+                if (LaneChart != null) LaneChart.SetDecodedGateOverlay(null, null, 0, null);
             }
             if (_autoDecodeTimer != null) _autoDecodeTimer.Stop();
             _liveRecord = null;
@@ -11787,8 +11867,10 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>
         /// The UART demo stream: one text per lane, idle-high padding to the
         /// selected depth. Frames are start bit + 8 LSB-first data bits +
-        /// stop bit at 100 kbaud (exactly 10 samples per bit at 1 MS/s) —
-        /// the same shape the self-test builder produces.
+        /// stop bit at spb = max(10, Fs/100k) — the classic 100 kbaud at
+        /// >= 1 MS/s, otherwise Fs/10; never zero samples per bit (a
+        /// 100 kbaud demo at Fs below 100 kHz would not fit the capture
+        /// at all) — the same shape the self-test builder produces.
         /// </summary>
         private static uint[] BuildUartDemo(int depth, double rateHz)
         {
@@ -11814,8 +11896,7 @@ namespace Enf.OcsFFT.App.Views
             }
             bits.Add(1);
             bits.Add(1);
-            double spb = rateHz / 100000.0;
-            int total = Math.Max(depth, (int)Math.Floor(bits.Count * spb));
+            double spb = Math.Max(10.0, rateHz / 100000.0);   // F-42: never <10 samples per bit; classic 100 kbaud above 1 MS/s
             var words = new uint[total];
             for (int s = 0; s < total; s++)
             {
@@ -12478,14 +12559,17 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>
-        /// The LIN demo stream (R155c): one frame at the classic 19200
-        /// baud - a 13-bit-time break, the delimiter, sync 0x55, PID
-        /// 0x50 (id 0x10), 2 data bytes and the classic checksum
-        /// (computed with Lin.Checksum, never hand-written).
+        /// The LIN demo stream (R155c): one frame - a 13-bit-time break,
+        /// the delimiter, sync 0x55, PID 0x50 (id 0x10), 2 data bytes and
+        /// the classic checksum (computed with Lin.Checksum, never
+        /// hand-written). spb = max(10, Fs/19200): classic 19200 baud at
+        /// >= 192 kHz, otherwise Fs/10 — never zero samples per bit (at
+        /// Fs < 19200 the unscaled floor floored to ZERO and silently
+        /// lost the whole frame).
         /// </summary>
         private static uint[] BuildLinDemo(int depth, double rateHz)
         {
-            double spb = rateHz / 19200.0;
+            double spb = Math.Max(10.0, rateHz / 19200.0);   // F-42: never <10 samples per bit; classic 19200 above 192 kHz
             var levels = new List<int>();
             for (int i = 0; i < 100; i++) levels.Add(1);
             int breakSamples = (int)Math.Floor(13 * spb);
@@ -12723,10 +12807,13 @@ namespace Enf.OcsFFT.App.Views
         // the tables hide behind the top-right toggle, collapsed by default;
         // the splitter sizes the pane when it is open (the content scrolls
         // inside — the built-up panels never push the chart off screen).
-        private void OnToggleDecodePanel(object sender, RoutedEventArgs e)
+        // F-41: opening the panel means opening the COLUMN too — a panel
+        // made visible inside a zero-width column with MinWidth 0 and a
+        // collapsed splitter is physically on screen but shows nothing. Every
+        // path that "opens" the decode panel goes through this one place.
+        private void SetDecodePanelOpen(bool open)
         {
             if (DecodePanel == null) return;
-            bool open = DecodePanel.Visibility != Visibility.Visible;
             // R171.1 (his verdict: «پنل رو که می‌بندم، چارت کشیده نمی‌شه»): the
             // column kept its dock width while the panel was collapsed, so the
             // chart never took the space. The width is now REMEMBERED and the
@@ -12749,6 +12836,12 @@ namespace Enf.OcsFFT.App.Views
                     : new GridLength(0);
             }
             UpdateDecodePanelToggle();
+        }
+
+        private void OnToggleDecodePanel(object sender, RoutedEventArgs e)
+        {
+            if (DecodePanel == null) return;
+            SetDecodePanelOpen(DecodePanel.Visibility != Visibility.Visible);
         }
 
         /// <summary>R171.1 (his order: «این دو بخش پایین رو هم آپشنال کن … تو هر
@@ -12800,7 +12893,7 @@ namespace Enf.OcsFFT.App.Views
                 LogicBoardAc1.Mode = Enf.OcsFFT.App.Controls.DigitalGateMode.MooreFsm101;
                 LogicBoardAc1.InvalidateVisual();
             }
-            if (DecodePanel != null) DecodePanel.Visibility = Visibility.Visible;
+            SetDecodePanelOpen(true);   // F-41: panel AND column, never visibility alone
             if (MeasureStatus != null) MeasureStatus.Text = string.Format(CultureInfo.InvariantCulture, "I2C 10k tr={0:F0}ns | UART err={1:F1}%", res.I2c10kRiseNs, res.UartBaudErrorPct);
             if (HintText != null) HintText.Text = res.Summary;
         }

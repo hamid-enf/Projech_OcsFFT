@@ -66,13 +66,16 @@ namespace Enf.OcsFFT.App.Views
                     overview.Show();
                     return;
                 }
-                string description = "filtered record indices "
-                    + snapshot.FirstSampleIndex.ToString(CultureInfo.InvariantCulture) + "–"
+                // F-11: keep the description under the window's 200-char
+                // contract for EVERY capture depth - the old, more verbose
+                // wording crossed the cap on deep records and the window
+                // refused to open for perfectly valid captures.
+                string description = "idx "
+                    + snapshot.FirstSampleIndex.ToString(CultureInfo.InvariantCulture) + "\u2013"
                     + (snapshot.FirstSampleIndex + snapshot.SampleCount - 1).ToString(CultureInfo.InvariantCulture)
                     + " of " + _capture.SampleCount.ToString(CultureInfo.InvariantCulture)
                     + " · " + snapshot.Document.SeriesAt(0).Trace.Count.ToString(CultureInfo.InvariantCulture)
-                    + " retained points (every selected edge/seam retained or refused)"
-                    + " · record-index grid; inter-burst time and continuity unknown; no auto-refresh";
+                    + " points · time unknown";
                 var preview = new NativeDigitalPreviewWindow(snapshot, "LOGIC ANALYZER FILTERED CAPTURE", description);
                 preview.Owner = this;
                 preview.Show();

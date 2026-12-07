@@ -1030,3 +1030,11 @@ void stub_eth_complete_all_tx(void)
         heth.Init.TxDesc[i].DESC3 &= ~ETH_DMATXNDESCRF_OWN;
     }
 }
+
+/* The stub battery does not link enf_ctl.c (the ENF command plane), where
+ * the stop-reason counters live. Mirror the definitions here so
+ * enf_stream.c can reference them; this battery never asserts their
+ * values (the host C battery does). */
+#include "../enf_internal.h"
+volatile uint8_t  g_enf_last_stop_reason;
+volatile uint32_t g_enf_stop_reason_counts[6];

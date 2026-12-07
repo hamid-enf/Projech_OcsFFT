@@ -620,6 +620,8 @@ namespace Enf.OcsFFT.Core.Capture
             // used to satisfy Text Start/End through their 0xNN prose.
             // Keep these rows visible as barriers, not successful matches.
             if (label.IndexOf("parity error", StringComparison.OrdinalIgnoreCase) >= 0
+                || label.IndexOf("parity!", StringComparison.OrdinalIgnoreCase) >= 0
+                || label.IndexOf("stop!", StringComparison.OrdinalIgnoreCase) >= 0
                 || label.IndexOf("non-hex byte", StringComparison.OrdinalIgnoreCase) >= 0
                 || label.IndexOf("framing error", StringComparison.OrdinalIgnoreCase) >= 0
                 || label.IndexOf("[uncertain:", StringComparison.OrdinalIgnoreCase) >= 0)

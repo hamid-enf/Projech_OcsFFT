@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / Decoders / CanWireDecoder.cs
 // ---------------------------------------------------------------------------
 // R156 (E4.7): CAN FROM LANES — the CAN pack's missing bridge. The pack
@@ -447,8 +447,18 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 }
                 if (ackSlot != 0)
                 {
-                    return Error(head + "CRC OK \u00b7 NO ACK",
-                        bits, start, destuffer, sofSample, fs);
+                    // F-06: the frame was consumed end-to-end (SOF..EOF all
+                    // read, CRC verified). Resync() from here would land on
+                    // the FIRST >=7-recessive run beyond this point - the
+                    // EOF of the NEXT frame - swallowing that frame whole.
+                    // Resume right after EOF, exactly as the ACKed path does.
+                    var noAck = new ParseOutcome();
+                    noAck.Kind = "error";
+                    noAck.Text = head + "CRC OK \u00b7 NO ACK";
+                    noAck.ErrorPosition = -1;
+                    noAck.NextIndex = destuffer.Index;
+                    FillSpan(noAck, bits, start, destuffer, sofSample, fs);
+                    return noAck;
                 }
                 var ok = new ParseOutcome();
                 ok.Kind = "can";

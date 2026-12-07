@@ -1037,6 +1037,29 @@ namespace Enf.OcsFFT.Transport
                     && parser.EndOfSession.AdcPollGapMaxUs == 1234u
                     && parser.EndOfSession.AdcStageHighWater == 5678u,
                     "EOS: versioned ADC/DMA/DAC hardware diagnostics decode transactionally");
+                byte[] hardwareDiagnosticsV2 = EnfTestBytes.Concat(
+                    new byte[] { EnfProtocol.EvHardwareDiagnostics, 2 },
+                    EnfTestBytes.U32(3u), EnfTestBytes.U32(5u), EnfTestBytes.U32(7u),
+                    EnfTestBytes.U32(0x10u), EnfTestBytes.U32(0x20u), EnfTestBytes.U32(0x30u),
+                    EnfTestBytes.U32(11u), EnfTestBytes.U32(13u),
+                    EnfTestBytes.U32(17u), EnfTestBytes.U32(19u),
+                    EnfTestBytes.U32(1234u), EnfTestBytes.U32(5678u),
+                    new byte[] { 2, 1, 0, 1 });
+                byte[] withV2 = EnfTestBytes.Concat(marker,
+                    EnfProtocol.Chunk(EnfProtocol.ChEvent, hardwareDiagnosticsV2));
+                parser.Reset();
+                SelfTestHost.Check(parser.Feed(withV2)
+                    && parser.EndOfSession != null
+                    && parser.EndOfSession.HardwareDiagnosticsValid
+                    && parser.EndOfSession.AdcOvrLatchObservations[0] == 3u
+                    && parser.EndOfSession.AdcStageHighWater == 5678u
+                    && parser.EndOfSession.FirmwareStopReason == 2,
+                    "EOS: HARDWARE_DIAGNOSTICS v2 decodes the appended stop reason and leaves the v1 bytes in place");
+                parser.Reset();
+                SelfTestHost.Check(parser.Feed(withHardwareDiagnostics)
+                    && parser.EndOfSession != null
+                    && parser.EndOfSession.FirmwareStopReason == 0,
+                    "EOS: HARDWARE_DIAGNOSTICS v1 reports FirmwareStopReason 0 (absent, never a fabricated 1)");
                 byte[] corrupted = (byte[])marker.Clone();
                 corrupted[corrupted.Length - 32] ^= 1; // contradict EOS produced low word
                 parser.Reset();

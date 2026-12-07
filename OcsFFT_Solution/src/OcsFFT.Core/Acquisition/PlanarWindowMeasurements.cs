@@ -70,6 +70,16 @@ namespace Enf.OcsFFT.Core.Acquisition
         public double FallTimeSeconds; // 90%-10%, NaN when unavailable
         public int RiseEdgeCount;      // count of complete 10%-90% rising transitions
         public int FallEdgeCount;      // count of complete 90%-10% falling transitions
+        /// <summary>
+        /// At least one raw code in the measured window sits exactly on the
+        /// acquisition front-end's lower or upper rail. Amplitude, mean, RMS,
+        /// duty and every spectral metric derived from this window are not
+        /// trustworthy. This is not a gap and not a transport fault, and it
+        /// does not by itself prove an analog root cause.
+        /// </summary>
+        public bool RailHitLow;
+        public bool RailHitHigh;
+        public bool IsClipped;
 
         /// <summary>Fail closed for consumers that promise a complete-window
         /// measurement. The original snapshot remains available to callers
@@ -253,6 +263,19 @@ namespace Enf.OcsFFT.Core.Acquisition
             snap.HasData = true;
             snap.HasDiscontinuity = agg.HasGap;
             snap.ValidSamples = agg.ValidCount;
+            // agg is in raw stored-code space (pyramid buckets ingest the
+            // stored Int16/Int8/Float64 codes directly; displayMap is only
+            // applied below). Codes are integral; half a code is an
+            // exact-enough margin and protects against a float round-trip
+            // landing a hair off the rail.
+            if (store.HasCodeRails)
+            {
+                const double RailEpsilon = 0.5;
+
+                snap.RailHitLow = agg.MinRaw <= store.CodeRailLow + RailEpsilon;
+                snap.RailHitHigh = agg.MaxRaw >= store.CodeRailHigh - RailEpsilon;
+                snap.IsClipped = snap.RailHitLow || snap.RailHitHigh;
+            }
             if (displayMap.IsGnd) return snap;
             bool applyBw = bwLimitEnabled && fs >= 2.0 * Enf.OcsFFT.Core.Signals.ScopeChannel.BwLimitHz;
             bool needSliceProcessing = acquireMode != AcquireMode.Sample || d > 1;

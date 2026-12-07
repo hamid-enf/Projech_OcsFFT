@@ -41,18 +41,23 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         public readonly double EndSample;
         /// <summary>True when every stop-bit centre sampled high.</summary>
         public readonly bool StopHigh;
+        /// <summary>F-22: true only when EVERY stop-bit centre sampled low.
+        /// BREAK is "all data low, parity low (when present), every stop low";
+        /// a stop1=1/stop2=0 pattern is a framing error, never a BREAK.</summary>
+        public readonly bool AllStopsLow;
         /// <summary>The sampled parity bit (-1 when no parity was configured).</summary>
         public readonly int ParityBit;
         /// <summary>The parity bit the config wants (-1 when none).</summary>
         public readonly int WantParity;
 
         public UartByte(int value, long startSample, double endSample,
-            bool stopHigh, int parityBit, int wantParity)
+            bool stopHigh, int parityBit, int wantParity, bool allStopsLow = false)
         {
             Value = value;
             StartSample = startSample;
             EndSample = endSample;
             StopHigh = stopHigh;
+            AllStopsLow = allStopsLow;
             ParityBit = parityBit;
             WantParity = wantParity;
         }
@@ -370,12 +375,15 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
 
                 double baseOffset = 1.5 + dataBits + (hasParity ? 1 : 0);
                 bool stopHigh = true;
+                bool allStopsLow = true;
                 bool stopComplete = true;
                 for (int j = 0; j < stopBits; j++)
                 {
                     long sidx = (long)Math.Floor(start + (baseOffset + j) * spb + 0.5);
                     if (sidx >= segmentEnd) { stopComplete = false; break; }
-                    if (SampleBit(capture, lane, sidx, voteD, segmentStart, segmentEnd) != 1) stopHigh = false;
+                    int sbit = SampleBit(capture, lane, sidx, voteD, segmentStart, segmentEnd);
+                    if (sbit != 1) stopHigh = false;
+                    if (sbit == 1) allStopsLow = false;
                 }
                 if (!stopComplete)
                 {
@@ -404,17 +412,24 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     want = parity == "even" ? ones % 2 : 1 - ones % 2;
                 }
                 items.Add(new UartByte(value, start, frameEnd, stopHigh,
-                    parityBit, want));
+                    parityBit, want, allStopsLow));
                 if (stopHigh) waitingForIdle = false;
 
                 long resume;
                 if (stopHigh)
                 {
-                    // Search after the observed last stop centre, not after
-                    // the nominal bit end: a slightly fast sender can put
-                    // the next start before that end.
-                    resume = (long)Math.Ceiling(start +
-                        (baseOffset + stopBits - 1) * spb + 0.5) + 1;
+                    // F-05: search from the observed last stop centre + 1,
+                    // and NEVER later than that. The old code jumped a full
+                    // sample PAST Ceil(...) which, at fractional cells like
+                    // spb ~= 2.2, skipped the first sample of a back-to-back
+                    // start bit; the 1 -> 0 transition was never seen and
+                    // every following frame decoded misaligned (the tail
+                    // byte surfacing as a confident phantom). A start can
+                    // legitimately land on any sample after the stop
+                    // centre, so nothing may be skipped.
+                    long stopCenterLast = (long)Math.Floor(start +
+                        (baseOffset + stopBits - 1) * spb + 0.5);
+                    resume = stopCenterLast + 1;
                 }
                 else
                 {

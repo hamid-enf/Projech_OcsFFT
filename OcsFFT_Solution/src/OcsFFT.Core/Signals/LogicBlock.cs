@@ -480,7 +480,10 @@ namespace Enf.OcsFFT.Core.Signals
 
         public static uint PackPullConfig(IReadOnlyList<LogicPullMode> modes)
         {
-            if (modes == null) return 0u;
+            // F-33: a null mode list used to fall back to 0u (every lane
+            // Floating) with no error, indistinguishable from "the user
+            // chose Floating everywhere". Refuse instead.
+            if (modes == null) throw new ArgumentNullException("modes");
             uint packed = 0u;
             int n = Math.Min(16, modes.Count);
             for (int lane = 0; lane < n; lane++)

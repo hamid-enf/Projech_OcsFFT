@@ -256,6 +256,7 @@ namespace Enf.OcsFFT.Core.Signals
         private readonly SetupHoldTrigger _engine;
         private readonly long _holdoffSamples;
         private long _holdoffUntil = -1;
+        private long _lastFeedIndex = -1;   // F-36: detect a non-monotone stream
         private double _data;
         private bool _hasData;
 
@@ -297,6 +298,12 @@ namespace Enf.OcsFFT.Core.Signals
                 throw new InvalidOperationException("Setup & hold requires fresh data before each clock sample.");
             }
             _hasData = false;
+            // F-36: a non-monotone index means a NEW stream (a fresh capture
+            // fed without Reset()). The engine re-seeds itself on that
+            // condition; the wrapper must not hold the previous capture's
+            // holdoff over the new one.
+            if (_lastFeedIndex >= 0 && index <= _lastFeedIndex) _holdoffUntil = -1;
+            _lastFeedIndex = index;
             long hit = _engine.Feed(index, clock, _data);
             if (hit < 0) return -1;
             if (_holdoffSamples > 0)
@@ -312,6 +319,7 @@ namespace Enf.OcsFFT.Core.Signals
         {
             _hasData = false;
             _holdoffUntil = -1;
+            _lastFeedIndex = -1;
             _engine.Reset();
         }
     }

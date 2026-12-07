@@ -662,6 +662,15 @@ namespace Enf.OcsFFT.Charting.Views
             e.Handled = true;
         }
 
+        // F-43 (drag state): capture can vanish without a button-up (Alt-Tab,
+        // another window, WPF capture theft). A stale slot would keep the
+        // chart dragging that marker ghost-style on the next mouse move.
+        protected override void OnLostMouseCapture(MouseEventArgs e)
+        {
+            base.OnLostMouseCapture(e);
+            if (_draggingSlot >= 0) _draggingSlot = -1;
+        }
+
         /// <summary>Which marker is under this x, or -1. Public so the
         /// behaviour is testable without synthesising a mouse.</summary>
         public int HitTestMarker(double x, out double seconds)
@@ -689,17 +698,20 @@ namespace Enf.OcsFFT.Charting.Views
         }
 
         /// <summary>The time under a control-relative x, or false when
-        /// the pointer is over the rail or the view is degenerate.</summary>
+        /// the pointer is over the rail or the view is degenerate.
+        /// F-43 (insets): the plot inside the surface does not span the
+        /// whole surface — it carries the engine's left inset (+ axis
+        /// gutter extra) and right inset — so the mapping defers to the
+        /// surface's own rectangle instead of assuming x maps edge to
+        /// edge. HitTestMarker inherits the same fix.</summary>
         public bool TryTimeAt(double x, out double seconds)
         {
             seconds = 0.0;
-            double plotWidth = ActualWidth - LaneRailWidth;
-            NativeViewport view = _surface.Viewport;
-            if (plotWidth <= 0.0 || view.XSpan <= 0.0) return false;
+            if (_surface == null) return false;
             double local = x - LaneRailWidth;
-            if (local < 0.0 || local > plotWidth) return false;
-            seconds = view.XMin + local / plotWidth * view.XSpan;
-            return true;
+            NativeViewport view = _surface.Viewport;
+            if (local < 0.0 || view.XSpan <= 0.0) return false;
+            return _surface.TryTimeAt(local, out seconds);
         }
 
         /// <summary>Report a marker drag: move it and tell the host.</summary>
