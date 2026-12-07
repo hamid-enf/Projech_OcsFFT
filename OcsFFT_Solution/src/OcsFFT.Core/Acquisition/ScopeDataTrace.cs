@@ -351,9 +351,9 @@ namespace Enf.OcsFFT.Core.Acquisition
                 {
                     try { if (_source != null) _source.SampleScopeDataTrace(this); }
                     catch (Exception) { Record(ScopeDataTraceSite.DeviceSampleException, 0, 0, 0); }
-                    Log.Info(Snapshot("periodic"));
+                    Log.Debug(Snapshot("periodic"));   // 1 Hz — Deep level only
                     string events = DrainEvents();
-                    if (events != null) Log.Info(events);
+                    if (events != null) Log.Debug(events);
                 }
             }
             catch (Exception) { /* telemetry cannot take down acquisition */ }

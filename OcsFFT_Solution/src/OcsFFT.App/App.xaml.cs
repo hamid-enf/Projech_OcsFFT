@@ -131,6 +131,10 @@ namespace Enf.OcsFFT.App
 
             ConfigLoadResult loaded = store.Load();
             Config = loaded.Config;
+            // Software log verbosity from config.json (default standard).
+            // Firmware (board-side) logging is not filtered by this setting.
+            Enf.OcsFFT.Core.Log.SetVerbosity(Enf.OcsFFT.Core.LogVerbosityExtensions.Coerce(
+                Config.Logging.Level, Enf.OcsFFT.Core.LogVerbosity.Standard));
             if (Config.Performance.SoftwareRender)
             {
                 System.Windows.Media.RenderOptions.ProcessRenderMode =

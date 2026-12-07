@@ -99,7 +99,7 @@ Path: `OcsFFT_Solution/src/OcsFFT.Core/`
 | `HostIdentity.cs` | 77 | `HostIdentity` — OS, framework (`.NET 4.7.2` vs `.NET 10`), x86/x64 process bitness & machine fingerprint |
 | `Json.cs` | 430 | `Json`, `JsonDict` — dependency-free deterministic JSON serializer/parser (`net472` & `net10` safe) |
 | `LockMeter.cs` | 147 | `LockMeter` — contention & hold-time profiler for stream locks |
-| `Logging.cs` | 130 | `Log`, `LogLevel` — rolling file logger (`ocsfft-YYYY-MM-DD.log`, 5 MB x 5 files) |
+| `Logging.cs` | 205 | `Log`, `LogLevel`, `LogVerbosity` — rolling file logger with a software verbosity profile (`basic`/`standard`/`deep`, default `standard`; `deep` re-enables the per-second census / `DISPLAY_PROV` / `SCOPE_TRACE` `Debug` lines); one file per day, a week retained |
 | `NumericGuard.cs` | 61 | `NumericGuard` — NaN/Infinity clamping & safe array verification |
 | `Performance.cs` | 241 | `ProcessMemory`, `HardwareCapabilities`, `PerformanceProfile` — RAM/CPU tier detection & memory telemetry |
 | `Profile.cs` | 316 | `Profile`, `ProfileManager` — named workspace/serial profile CRUD |

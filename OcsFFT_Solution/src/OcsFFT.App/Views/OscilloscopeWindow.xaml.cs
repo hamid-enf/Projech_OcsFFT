@@ -6921,7 +6921,10 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
 
-            Log.Info(string.Format(CultureInfo.InvariantCulture,
+            // Task 3 / deep diagnostics: the DISPLAY_PROV line rides the
+            // per-second census cadence — Deep log level only (the default
+            // Standard level suppresses it to keep the shared log small).
+            Log.Debug(string.Format(CultureInfo.InvariantCulture,
                 "DISPLAY_PROV v=1 build={0} frame={1} gen={2} firstValidG={3} publishedG={4} "
               + "winStartG={5} winEndG={6} winSamples={7} fs={8} planes={9} route={10} persist={11} "
               + "secFrames={12} routeChanges={13} genChanges={14} "
@@ -23168,7 +23171,7 @@ namespace Enf.OcsFFT.App.Views
                         _censusDgramBase = rxDg;
                         _censusByteBase = rxBytes;
                     }
-                    Log.Info(census);
+                    Log.Debug(census);   // per-second — Deep level only
                     EmitDisplayProvenanceLine();
                     // R752: the per-channel witness rides its OWN log line so
                     // the census line stays readable and the two are always

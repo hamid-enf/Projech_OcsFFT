@@ -11,11 +11,11 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (129 files, 161,603 lines)
+### OcsFFT.App (129 files, 161,656 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
-| OcsFFT.App/App.xaml.cs | 459 | App |
+| OcsFFT.App/App.xaml.cs | 463 | App |
 | OcsFFT.App/Controls/DetachableHost.xaml.cs | 237 | DetachableHost |
 | OcsFFT.App/Controls/EngineeringNumericInput.cs | 127 | EngineeringNumericInput |
 | OcsFFT.App/Controls/InstrumentRailIcons.cs | 176 | InstrumentRailIcons |
@@ -46,7 +46,7 @@ here it is not tracked by git.
 | OcsFFT.App/Dialogs/ProfileDialog.xaml.cs | 193 | ProfileDialog, ProfileRow |
 | OcsFFT.App/Dialogs/RfMeasurementInputDialog.xaml.cs | 118 | RfMeasurementInputDialog |
 | OcsFFT.App/Dialogs/SelfTestWindow.xaml.cs | 246 | SelfTestWindow |
-| OcsFFT.App/Dialogs/SettingsDialog.xaml.cs | 216 | SettingsDialog |
+| OcsFFT.App/Dialogs/SettingsDialog.xaml.cs | 262 | SettingsDialog |
 | OcsFFT.App/LanguageHelper.cs | 46 | LanguageHelper |
 | OcsFFT.App/Loc.cs | 30 | Loc |
 | OcsFFT.App/MainWindow.xaml.cs | 2,034 | MainWindow |
@@ -118,7 +118,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/OscilloscopeWindow.QuickPhase.cs | 556 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.RawArchive.cs | 339 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.ScopeLogger.cs | 814 | OscilloscopeWindow |
-| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 33,337 | AveragingDecimator, OscilloscopeWindow, PlanarRecordEvidence |
+| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 33,340 | AveragingDecimator, OscilloscopeWindow, PlanarRecordEvidence |
 | OcsFFT.App/Views/PartsVaultWindow.xaml.cs | 733 | PartsVaultWindow |
 | OcsFFT.App/Views/PatternOutWindow.xaml.cs | 431 | PatternOutWindow |
 | OcsFFT.App/Views/PlanarFastMetricsFeed.cs | 254 | PlanarFastMetricsFeed |
@@ -223,7 +223,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (667 files, 301,167 lines)
+### OcsFFT.Core (667 files, 301,281 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -429,7 +429,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Inventory/PartsVaultEngine.cs | 1,604 | BomCheckReport, BomLineStatus, CategorySpecProfile, EngineeringValueParser, InventoryMovement, InventoryPartItem, ... |
 | OcsFFT.Core/Json.cs | 448 | Json, JsonDict |
 | OcsFFT.Core/LockMeter.cs | 147 | LockMeter, LockMeterReport |
-| OcsFFT.Core/Logging.cs | 130 | Log, LogLevel |
+| OcsFFT.Core/Logging.cs | 205 | Log, LogLevel, LogVerbosity, LogVerbosityExtensions |
 | OcsFFT.Core/Motion/MotorMath.cs | 308 | DcLaw, MotorKind, ServoLaw, StepperLaw, StepperMode, StepperWiring |
 | OcsFFT.Core/Motion/MotorPlanner.cs | 458 | MotorAllocation, MotorPin, MotorPlanner, MotorSlot |
 | OcsFFT.Core/Motion/MotorWire.cs | 339 | MotorWire, MotorWireAction |
@@ -640,7 +640,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/WelchPsdTests.cs | 268 | WelchPsdTests |
 | OcsFFT.Core/SelfTest/ZoneTriggerSafetyTests.cs | 190 | ZoneTriggerSafetyTests |
 | OcsFFT.Core/SerialTap.cs | 248 | SerialLineTap, SerialTapMode, SerialTapSource |
-| OcsFFT.Core/Settings.cs | 562 | AppConfig, AppearanceSettings, CommandSettings, EnfBoardSettings, EnfDataTransport, LicenseSettings, ... |
+| OcsFFT.Core/Settings.cs | 601 | AppConfig, AppearanceSettings, CommandSettings, EnfBoardSettings, EnfDataTransport, LicenseSettings, ... |
 | OcsFFT.Core/Signals/AcquisitionProvenance.cs | 471 | AcquisitionProvenance, SampleRepresentation, SpectrumEligibility, SpectrumEligibilityVerdict, WireFamily |
 | OcsFFT.Core/Signals/AdvancedTrigger.cs | 413 | AcCoupledPairedStreamTrigger, AcCoupledStreamTrigger, EdgeStreamTrigger, IStreamTrigger, PulseCondition, RuntDirection, ... |
 | OcsFFT.Core/Signals/AnalogActiveLabEngine.cs | 1,131 | ActiveCircuitConfig, ActiveCircuitResult, ActiveCircuitTopology, AnalogActiveLabEngine, ImpedanceAnalyzerResult, NetworkPolarResult, ... |

@@ -200,6 +200,33 @@
                 </ScrollViewer>
             </TabItem>
 
+            <!-- ===================== Logging ===================== -->
+            <TabItem Header="Logging">
+                <StackPanel Margin="2">
+                    <GroupBox Header="LOG VERBOSITY (SOFTWARE)">
+                        <StackPanel>
+                            <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,10"
+                                       Foreground="{DynamicResource Brush.TextDim}"
+                                       Text="How much detail the software writes to the rolling log file (ocsfft-YYYY-MM-DD.log, seven days retained). Firmware (board-side) diagnostics are not affected by this setting." />
+                            <RadioButton x:Name="LogBasic" GroupName="LogLevel" Margin="0,0,0,6" Checked="OnLogLevelChanged"
+                                         Content="Basic — errors and warnings only" />
+                            <RadioButton x:Name="LogStandard" GroupName="LogLevel" Margin="0,0,0,6" Checked="OnLogLevelChanged"
+                                         Content="Standard — normal operation (default)" />
+                            <RadioButton x:Name="LogDeep" GroupName="LogLevel" Margin="0,0,0,10" Checked="OnLogLevelChanged"
+                                         Content="Deep — per-second census, DISPLAY_PROV, SCOPE_TRACE (largest file)" />
+                            <Border Background="{DynamicResource Brush.SurfaceAlt}"
+                                    BorderBrush="{DynamicResource Brush.Border}"
+                                    BorderThickness="1" CornerRadius="4" Padding="10,7">
+                                <TextBlock x:Name="LogDescription" TextWrapping="Wrap" FontSize="11.5" />
+                            </Border>
+                            <TextBlock TextWrapping="Wrap" Margin="0,10,0,0" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}"
+                                       Text="Applies immediately — no restart needed. Basic is the smallest file and shows where an error first appeared; Standard keeps run start/end with the stop reason, connections and one-shot events; Deep additionally writes the high-rate per-second diagnostics intended for bench captures. Default: Standard." />
+                        </StackPanel>
+                    </GroupBox>
+                </StackPanel>
+            </TabItem>
+
             <!-- ===================== Licensing ===================== -->
             <TabItem Header="Licensing">
                 <StackPanel Margin="2">

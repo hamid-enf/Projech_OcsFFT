@@ -1,7 +1,7 @@
 // =====================================================================
 // ENF OcsFFT — App / Dialogs / SettingsDialog.xaml.cs
 // ---------------------------------------------------------------------------
-// Tabbed settings: ENF Board · Terminal · Commands · Appearance · Performance · Licensing.
+// Tabbed settings: ENF Board · Terminal · Commands · Appearance · Performance · Logging · Licensing.
 // Ported from serial_console/ui/dialogs/settings_dialog.py and extended with
 // the ENF performance-profile foundation.
 // =====================================================================
@@ -98,6 +98,11 @@ namespace Enf.OcsFFT.App.Dialogs
             DevUnlockCheck.IsChecked = config.License.DevUnlockAll;
             EditionInfo.Text = LicenseManager.Describe();
 
+            // ---- Logging ----
+            SelectLogRadio(Enf.OcsFFT.Core.LogVerbosityExtensions.Coerce(
+                config.Logging.Level, Enf.OcsFFT.Core.LogVerbosity.Standard));
+            UpdateLogDescription();
+
             _suppress = false;
         }
 
@@ -128,6 +133,44 @@ namespace Enf.OcsFFT.App.Dialogs
                 ? "Auto → " + PerformanceProfile.ResolveAuto(_hardware) + " on this machine"
                 : tier.ToString();
             PerfDescription.Text = "Effective profile: " + source + "\n" + profile.Describe();
+        }
+
+        // ------------------------------------------------------------------
+        private void SelectLogRadio(Enf.OcsFFT.Core.LogVerbosity verbosity)
+        {
+            LogBasic.IsChecked = verbosity == Enf.OcsFFT.Core.LogVerbosity.Basic;
+            LogStandard.IsChecked = verbosity == Enf.OcsFFT.Core.LogVerbosity.Standard;
+            LogDeep.IsChecked = verbosity == Enf.OcsFFT.Core.LogVerbosity.Deep;
+        }
+
+        private Enf.OcsFFT.Core.LogVerbosity SelectedLogLevel()
+        {
+            if (LogBasic.IsChecked == true) return Enf.OcsFFT.Core.LogVerbosity.Basic;
+            if (LogDeep.IsChecked == true) return Enf.OcsFFT.Core.LogVerbosity.Deep;
+            return Enf.OcsFFT.Core.LogVerbosity.Standard;
+        }
+
+        private void UpdateLogDescription()
+        {
+            Enf.OcsFFT.Core.LogVerbosity level = SelectedLogLevel();
+            if (level == Enf.OcsFFT.Core.LogVerbosity.Basic)
+            {
+                LogDescription.Text = "Basic — errors and warnings only. The smallest file: the error line and its warnings show where things first went wrong. Best for sharing the log when you only need to know where it broke.";
+            }
+            else if (level == Enf.OcsFFT.Core.LogVerbosity.Deep)
+            {
+                LogDescription.Text = "Deep — Standard plus high-rate diagnostics: the per-second census, DISPLAY_PROV (frame provenance) and SCOPE_TRACE periodic dumps. Intended for bench captures — writes a large file.";
+            }
+            else
+            {
+                LogDescription.Text = "Standard (default) — Basic plus normal lifecycle: app start/exit, connections, run start/end with the stop reason, and one-shot events. No per-second lines — the log stays small and readable.";
+            }
+        }
+
+        private void OnLogLevelChanged(object sender, RoutedEventArgs e)
+        {
+            if (_suppress) return;
+            UpdateLogDescription();
         }
 
         private void OnPerfChanged(object sender, RoutedEventArgs e)
@@ -174,6 +217,9 @@ namespace Enf.OcsFFT.App.Dialogs
                 : FrameCapCombo.SelectedIndex == 2 ? 30
                 : FrameCapCombo.SelectedIndex == 3 ? 20 : 0;
             Enf.OcsFFT.Charting.Native.NativeRenderPolicy.MaxFps = _config.Performance.RenderMaxFps;
+
+            _config.Logging.Level = Enf.OcsFFT.Core.LogVerbosityExtensions.ConfigValue(SelectedLogLevel());
+            Enf.OcsFFT.Core.Log.SetVerbosity(SelectedLogLevel());
 
             bool devUnlockChanged = DevUnlockCheck.IsChecked != _config.License.DevUnlockAll;
             _config.License.DevUnlockAll = DevUnlockCheck.IsChecked == true;

@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 966,
       "text_files": 956,
-      "lines": 531632,
+      "lines": 531826,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,9 +306,9 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 129,
-        "cs_lines": 161603,
+        "cs_lines": 161656,
         "xaml_files": 56,
-        "xaml_lines": 22635,
+        "xaml_lines": 22662,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -325,7 +325,7 @@
         "files": [
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/App.xaml.cs",
-            "lines": 459,
+            "lines": 463,
             "namespace": "Enf.OcsFFT.App",
             "public_types": [
               "App"
@@ -588,7 +588,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Dialogs/SettingsDialog.xaml.cs",
-            "lines": 216,
+            "lines": 262,
             "namespace": "Enf.OcsFFT.App.Dialogs",
             "public_types": [
               "SettingsDialog"
@@ -1194,7 +1194,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 33337,
+            "lines": 33340,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "AveragingDecimator",
@@ -2065,7 +2065,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 667,
-        "cs_lines": 301167,
+        "cs_lines": 301281,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2100,8 +2100,8 @@
           "Enf.OcsFFT.Core.Units"
         ],
         "public_type_counts": {
-          "class": 1879,
-          "enum": 189,
+          "class": 1881,
+          "enum": 190,
           "interface": 25,
           "struct": 45
         },
@@ -4080,11 +4080,13 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Logging.cs",
-            "lines": 130,
+            "lines": 205,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "Log",
-              "LogLevel"
+              "LogLevel",
+              "LogVerbosity",
+              "LogVerbosityExtensions"
             ]
           },
           {
@@ -6315,7 +6317,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Settings.cs",
-            "lines": 562,
+            "lines": 601,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "AppConfig",
@@ -6324,6 +6326,7 @@
               "EnfBoardSettings",
               "EnfDataTransport",
               "LicenseSettings",
+              "LoggingSettings",
               "PerformanceSettings",
               "SerialSettings",
               "SettingsClamp",
@@ -12835,7 +12838,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 129,
-        "cs_lines": 161603,
+        "cs_lines": 161656,
         "lang_version": [
           "latest"
         ],
@@ -12880,7 +12883,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 667,
-        "cs_lines": 301167,
+        "cs_lines": 301281,
         "lang_version": [
           "latest"
         ],
@@ -12953,8 +12956,8 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / (root)",
         "files": 27,
-        "lines": 6453,
-        "public_types": 87
+        "lines": 6567,
+        "public_types": 90
       },
       {
         "id": "sub.OcsFFT.Core.Acquisition",
@@ -13161,7 +13164,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / (root)",
         "files": 4,
-        "lines": 2569,
+        "lines": 2573,
         "public_types": 4
       },
       {
@@ -13177,7 +13180,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Dialogs",
         "files": 9,
-        "lines": 1190,
+        "lines": 1236,
         "public_types": 11
       },
       {
@@ -13201,7 +13204,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 78,
-        "lines": 129495,
+        "lines": 129498,
         "public_types": 90
       },
       {
@@ -14239,5 +14242,5 @@
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "255dcf82ed03434b10ef99a67cec3f67c824acc9c90d6db1668de0604d040517"
+  "content_hash": "55958acd723624e4ad43a26da9369a87f5d2ddaf5e5fa667b3b7a1909bfbcdd9"
 }

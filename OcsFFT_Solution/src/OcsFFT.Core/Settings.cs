@@ -361,6 +361,42 @@ namespace Enf.OcsFFT.Core
     /// to the board's fixed listener. Config-first: the JSON file is the editor, and
     /// every value repairs instead of rejecting — the same law as every
     /// other section. Defaults = the proven bench wiring.</summary>
+    /// <summary>Software log verbosity. Firmware (board-side) logging is
+    /// independent of this setting and is not filtered.</summary>
+    public sealed class LoggingSettings
+    {
+        /// <summary>basic | standard | deep. Standard is the default:
+        /// run lifecycle, connections and one-shot events; deep adds the
+        /// per-second census, DISPLAY_PROV and SCOPE_TRACE diagnostics.</summary>
+        public string Level = "standard";
+
+        public LoggingSettings Clone()
+        {
+            return (LoggingSettings)MemberwiseClone();
+        }
+
+        public Dictionary<string, object> ToDict()
+        {
+            return new Dictionary<string, object>
+            {
+                { "level", LogVerbosityExtensions.ConfigValue(
+                    LogVerbosityExtensions.Coerce(Level, LogVerbosity.Standard)) }
+            };
+        }
+
+        public static LoggingSettings FromDict(object raw)
+        {
+            var l = new LoggingSettings();
+            var dict = raw as IDictionary<string, object>;
+            if (dict == null) return l;
+
+            // Repair-not-reject: unknown values fall back to standard.
+            LogVerbosity parsed = LogVerbosityExtensions.Coerce(Dicts.AsString(dict, "level", "standard"), LogVerbosity.Standard);
+            l.Level = LogVerbosityExtensions.ConfigValue(parsed);
+            return l;
+        }
+    }
+
     public sealed class EnfBoardSettings
     {
         public string Port = "COM5";
@@ -472,6 +508,7 @@ namespace Enf.OcsFFT.Core
         public PerformanceSettings Performance = new PerformanceSettings();
         public LicenseSettings License = new LicenseSettings();
         public EnfBoardSettings EnfBoard = new EnfBoardSettings();
+        public LoggingSettings Logging = new LoggingSettings();
         public List<Profile> Profiles = new List<Profile>();
         public string ActiveProfileId = "";
 
@@ -498,6 +535,7 @@ namespace Enf.OcsFFT.Core
                 { "performance", Performance.ToDict() },
                 { "license", License.ToDict() },
                 { "enf_board", EnfBoard.ToDict() },
+                { "logging", Logging.ToDict() },
                 { "profiles", profiles },
                 { "active_profile_id", ActiveProfileId ?? "" }
             };
@@ -516,6 +554,7 @@ namespace Enf.OcsFFT.Core
             config.Performance = PerformanceSettings.FromDict(Dicts.Get(dict, "performance"));
             config.License = LicenseSettings.FromDict(Dicts.Get(dict, "license"));
             config.EnfBoard = EnfBoardSettings.FromDict(Dicts.Get(dict, "enf_board"));
+            config.Logging = LoggingSettings.FromDict(Dicts.Get(dict, "logging"));
 
             var profiles = new List<Profile>();
             object rawProfiles = Dicts.Get(dict, "profiles");

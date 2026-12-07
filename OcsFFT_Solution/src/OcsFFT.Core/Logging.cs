@@ -10,6 +10,7 @@ using System;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading;
 
 namespace Enf.OcsFFT.Core
 {
@@ -21,12 +22,72 @@ namespace Enf.OcsFFT.Core
         Error
     }
 
+    /// <summary>Software log verbosity profile. Firmware (board-side) logging
+    /// is NOT affected by this setting.</summary>
+    public enum LogVerbosity
+    {
+        /// <summary>Errors and warnings only — the smallest file. Enough to
+        /// see where an error first appeared.</summary>
+        Basic = 0,
+        /// <summary>Normal operation: Info + Warn + Error (lifecycle,
+        /// connections, run start/end, one-shot events). The default.</summary>
+        Standard = 1,
+        /// <summary>Standard plus Debug-level high-rate diagnostics (the
+        /// per-second census, DISPLAY_PROV, SCOPE_TRACE periodic dumps and
+        /// other high-frequency witnesses). For bench captures only.</summary>
+        Deep = 2
+    }
+
+    public static class LogVerbosityExtensions
+    {
+        /// <summary>Canonical config.json token for a profile.</summary>
+        public static string ConfigValue(this LogVerbosity value)
+        {
+            switch (value)
+            {
+                case LogVerbosity.Basic: return "basic";
+                case LogVerbosity.Deep: return "deep";
+                default: return "standard";
+            }
+        }
+
+        /// <summary>Repair-not-reject: unknown values fall back to the default (Standard).</summary>
+        public static LogVerbosity Coerce(string value, LogVerbosity fallback)
+        {
+            string v = (value ?? string.Empty).Trim().ToLowerInvariant();
+            switch (v)
+            {
+                case "basic": return LogVerbosity.Basic;
+                case "standard": return LogVerbosity.Standard;
+                case "deep": return LogVerbosity.Deep;
+                default: return fallback;
+            }
+        }
+    }
+
     public static class Log
     {
         private static readonly object Gate = new object();
         private static string _dir;
         private static string _currentFile;
         private static bool _consoleEcho;
+        private static int _verbosity = (int)LogVerbosity.Standard;
+
+        /// <summary>Current software verbosity profile. Deep enables Debug
+        /// lines; Standard (default) keeps Info/Warn/Error; Basic keeps
+        /// Warn/Error only. Firmware logs are unaffected.</summary>
+        public static LogVerbosity Verbosity { get { return (LogVerbosity)Volatile.Read(ref _verbosity); } }
+
+        /// <summary>Apply a verbosity profile immediately — no restart required.</summary>
+        public static void SetVerbosity(LogVerbosity verbosity)
+        {
+            int v = (int)verbosity;
+            if (v < (int)LogVerbosity.Basic || v > (int)LogVerbosity.Deep)
+            {
+                v = (int)LogVerbosity.Standard;
+            }
+            Interlocked.Exchange(ref _verbosity, v);
+        }
 
         public static void Init(string logDir, bool consoleEcho = false)
         {
@@ -51,6 +112,7 @@ namespace Enf.OcsFFT.Core
         {
             try
             {
+                if (!ShouldWrite(level)) return;
                 string line = DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) +
                               " [" + LevelName(level) + "] " + message;
                 if (ex != null)
@@ -73,6 +135,19 @@ namespace Enf.OcsFFT.Core
             catch (Exception)
             {
                 // Logging must never take the application down.
+            }
+        }
+
+        private static bool ShouldWrite(LogLevel level)
+        {
+            switch (Verbosity)
+            {
+                case LogVerbosity.Deep:
+                    return true;
+                case LogVerbosity.Standard:
+                    return level != LogLevel.Debug;
+                default: // Basic — errors and warnings only
+                    return level == LogLevel.Warn || level == LogLevel.Error;
             }
         }
 
