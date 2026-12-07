@@ -13460,6 +13460,19 @@ namespace Enf.OcsFFT.App.Views
         {
             // Task 5 (B3): run-end evidence collected on the teardown path and
             // emitted as RUN_END from the finally, even if a stage faults.
+            // A chain that owns NO evidence-capable state (no device, no
+            // planar shadow/sources, no raw archive, no recorder — e.g. a
+            // start-of-run pass over an already-retired session) still runs
+            // its drain/trigger/previous waits to serialize teardowns, but
+            // must NOT print RUN_END: it can only produce a stale
+            // "reason=Unknown produced=unknown" line (and a durationMs from
+            // the previous run's start ticks) — observed after every real
+            // stop in the field log.
+            bool runEndSuppressed = device == null
+                && (planarSources == null || planarSources.Length == 0)
+                && planarShadow == null
+                && rawArchive == null
+                && planarRecorder == null;
             Enf.OcsFFT.Transport.AcquisitionStopReason runEndReason = Enf.OcsFFT.Transport.AcquisitionStopReason.Unknown;
             bool runEndEosReceived = false, runEndCapacityFlag = false;
             ulong? runEndProduced = null, runEndSent = null, runEndDropped = null, runEndDmaOverruns = null;
@@ -13848,23 +13861,28 @@ namespace Enf.OcsFFT.App.Views
             finally
             {
                 // Task 5 (B3): RUN_END is emitted on every run end, even on a
-                // fault path; fields the host cannot read are "unknown".
+                // fault path; fields the host cannot read are "unknown". A
+                // chain that owns no evidence-capable state prints nothing —
+                // it is teardown hygiene, not a run end (see the guard above).
                 long runEndDurationMs = _runStartTicks > 0
                     ? (long)MonoClock.MsBetween(_runStartTicks, MonoClock.Ticks)
                     : -1L;
                 try
                 {
-                    EmitRunEndLine(runEndReason, runEndDurationMs,
-                        runEndProduced, runEndSent, runEndDropped, runEndDmaOverruns,
-                        runEndAdcOvr, runEndAdcDmaErr,
-                        runEndPollGapMaxUs, runEndStageHighWater,
-                        runEndEosReceived, runEndCapacityFlag);
+                    if (!runEndSuppressed)
+                    {
+                        EmitRunEndLine(runEndReason, runEndDurationMs,
+                            runEndProduced, runEndSent, runEndDropped, runEndDmaOverruns,
+                            runEndAdcOvr, runEndAdcDmaErr,
+                            runEndPollGapMaxUs, runEndStageHighWater,
+                            runEndEosReceived, runEndCapacityFlag);
+                    }
                 }
                 catch (Exception runEndEx)
                 {
                     Log.Error("RUN_END line could not be emitted.", runEndEx);
                 }
-                if (runEndReason != Enf.OcsFFT.Transport.AcquisitionStopReason.Unknown)
+                if (!runEndSuppressed && runEndReason != Enf.OcsFFT.Transport.AcquisitionStopReason.Unknown)
                 {
                     string stopMessage = StopReasonUiMessage(runEndReason);
                     try
