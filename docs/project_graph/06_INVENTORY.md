@@ -223,7 +223,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (667 files, 301,160 lines)
+### OcsFFT.Core (667 files, 301,167 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -721,7 +721,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/DspPhaseU2Engine.cs | 312 | AdcCalibrationIeee1241Result, DcDcConverterResult, DcDcConverterTopology, DspPhaseU2Engine, Image2dMoireFilterResult, NyquistAndBacklashResult |
 | OcsFFT.Core/Signals/DspPhaseV2Engine.cs | 494 | BearingAndPowerQualityResult, ConvolutionAndFourierResult, DspPhaseV2Engine, LmsSystemIdAndScBiquadResult, MultiStageTempSweepResult, PelgromMismatchResult, ... |
 | OcsFFT.Core/Signals/DspPhaseW2Engine.cs | 909 | Acoustic2dAndSstResult, BlockDiagramSimResult, BreadboardComponentNode, CustomSchematicMnaResult, DspPhaseW2Engine, DtftAndSincResult, ... |
-| OcsFFT.Core/Signals/DspPhaseX2Engine.cs | 755 | AnalogTwinX2Result, DigitalLogicSuiteResult, DspPhaseX2Engine, FixedPointCycleAuditResult, MultiratePolyphaseQmfResult, SignalTheoremsResult, ... |
+| OcsFFT.Core/Signals/DspPhaseX2Engine.cs | 762 | AnalogTwinX2Result, DigitalLogicSuiteResult, DspPhaseX2Engine, FixedPointCycleAuditResult, MultiratePolyphaseQmfResult, SignalTheoremsResult, ... |
 | OcsFFT.Core/Signals/DspPhaseY1SubLabsEngine.cs | 531 | ActiveQPointAndOpAmpResult, AnalogSallenKeyFilterResult, ControlRouthNyquistResult, DspPhaseY1SubLabsEngine, FpgaVcdAndResourceResult, Ieee1241AdcAuditResult, ... |
 | OcsFFT.Core/Signals/DspPhaseZ1ResearchEngine.cs | 670 | BiomedDrLAndBearingOrderResult, DigitalSiProtocolAndTiAdcResult, DspPhaseZ1ResearchEngine, NonlinearControlAndSmithPredResult, SemiconductorCurveAndSvpwmResult, SosQuantAndSignalsRocResult, ... |
 | OcsFFT.Core/Signals/DspStandardClosureEngine.cs | 568 | BreadboardSafetyResult, ControlRouthAckermannResult, DigitalLogicTrainerResult, DspStandardClosureEngine, Electronics123BenchResult, EquirippleAndFixedIirResult, ... |

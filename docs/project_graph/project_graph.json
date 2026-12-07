@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 966,
       "text_files": 956,
-      "lines": 531625,
+      "lines": 531632,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -230,7 +230,7 @@
       "label": "Continuous integration",
       "files": 1,
       "text_files": 1,
-      "lines": 326,
+      "lines": 336,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -2065,7 +2065,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 667,
-        "cs_lines": 301160,
+        "cs_lines": 301167,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -7186,7 +7186,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/DspPhaseX2Engine.cs",
-            "lines": 755,
+            "lines": 762,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "AnalogTwinX2Result",
@@ -12880,7 +12880,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 667,
-        "cs_lines": 301160,
+        "cs_lines": 301167,
         "lang_version": [
           "latest"
         ],
@@ -13121,7 +13121,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Signals",
         "files": 228,
-        "lines": 98961,
+        "lines": 98968,
         "public_types": 757
       },
       {
@@ -14239,5 +14239,5 @@
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "400b9b2f6e47dc6ca61b4f5829a37bb4ddda10dd363573b9a65384f1d59dc5b4"
+  "content_hash": "be5fb550ae1db1e8bb8a137630437c9069fb1f0936f815598b91087ce781b586"
 }

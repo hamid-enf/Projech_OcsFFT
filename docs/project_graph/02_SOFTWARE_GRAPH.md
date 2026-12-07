@@ -16,7 +16,7 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 | OcsFFT.App.Planar.Tests | Exe | net10.0-windows | (default) | 2 | 3,294 | 0 | 2 |
 | OcsFFT.Charting | Library | net10.0-windows | latest | 18 | 6,359 | 2 | 22 |
 | OcsFFT.Charting.Native | Library | net10.0-windows | latest | 43 | 12,111 | 0 | 106 |
-| OcsFFT.Core | Library | net10.0 | latest | 667 | 301,160 | 0 | 2138 |
+| OcsFFT.Core | Library | net10.0 | latest | 667 | 301,167 | 0 | 2138 |
 | OcsFFT.Core.Tests | Exe | net10.0 | latest | 2 | 332 | 0 | 4 |
 | OcsFFT.Licensing | Library | net10.0 | latest | 4 | 825 | 0 | 12 |
 | OcsFFT.Transport | Library | net10.0 | latest | 21 | 22,843 | 0 | 59 |
@@ -142,7 +142,7 @@ One row per source folder, so a change can be located before it is made.
 | Rf | 40 | 19,585 | 230 |
 | Robotics | 22 | 9,550 | 136 |
 | SelfTest | 120 | 87,001 | 294 |
-| Signals | 228 | 98,961 | 757 |
+| Signals | 228 | 98,968 | 757 |
 | Storage | 3 | 1,456 | 6 |
 | Streams | 6 | 1,819 | 15 |
 | Ui | 6 | 935 | 11 |
