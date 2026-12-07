@@ -7030,6 +7030,20 @@ namespace Enf.OcsFFT.App.Views
                 + (_decimFactor > 1
                     ? " · decim " + _decimFactor.ToString(CultureInfo.InvariantCulture)
                     : ""));
+            // The DATA LOSS policy in effect for this run, named in the
+            // log so the run's stop behavior is reconstructable from the
+            // log alone (the dock box is session-only UI state — without
+            // this line, a build's stop-on-loss behavior is invisible in
+            // the log). One line, printed once per rolling start.
+            Log.Info("Data loss policy (this run): stop-on-loss="
+                + (Volatile.Read(ref _dataLossStopEnabled) != 0 ? "ON" : "OFF")
+                + " · budget="
+                + (Volatile.Read(ref _dataLossStopEnabled) != 0
+                    ? (Volatile.Read(ref _dataLossStopBudget) == 1
+                        ? "first loss"
+                        : Volatile.Read(ref _dataLossStopBudget).ToString(CultureInfo.InvariantCulture) + " loss event(s)")
+                    : "n/a")
+                + " · budget counts rejected+faults (wire gaps shown, never budgeted) · store fault always stops");
             for (int feCh = 0; feCh < _sources.Length && feCh < _chanCfg.Length; feCh++)
             {
                 if (_sources[feCh] != null)
