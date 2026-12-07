@@ -54,9 +54,9 @@ PlanarAcquisitionStore; see [the acquisition handoff](../ACQUISITION_HANDOFF_FA.
 | Python capture SDK | 5 | 1,544 | py x4, md x1 |
 | Engineering documentation | 507 | 123,543 | md x427, log x46, png x11, enflab x6 |
 | Continuous integration | 1 | 336 | yml x1 |
-| Repository root | 54 | 61,050 | txt x34, zip x7, md x4, (none) x3 |
+| Repository root | 55 | 61,399 | txt x34, zip x7, md x4, (none) x3 |
 
-**Total tracked files: 4,239.**
+**Total tracked files: 4,240.**
 
 > Line counts exclude the 10 files this generator writes into
 > `docs/project_graph/`. A map that measures its own output never
