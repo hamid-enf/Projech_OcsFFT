@@ -22,7 +22,8 @@
 //     space, a bad leader space, a missing trailing burst) aborts
 //     the frame with a LOUD error row and the scan resyncs at the
 //     next leader — never a silent drop;
-//   * a capture cut mid-frame never invents the partial frame;
+//   * a capture cut mid-frame never invents the partial frame — it is
+//     reported as Incomplete (amber, missing data), never as a good frame;
 //   * the tolerance is a percent in (0, 33] — past 33% the 1-space
 //     and repeat-space windows overlap too much to stay honest; the
 //     0-space and 1-space windows overlap at 50.2%, and the (narrower)

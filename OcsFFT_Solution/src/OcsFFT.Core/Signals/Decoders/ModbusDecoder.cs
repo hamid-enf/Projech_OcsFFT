@@ -390,7 +390,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 // dropped from the calculation — Incomplete (amber), not Fault.
                 bool stopShort = badStopCount > 0;
                 result.Rows.Add(new DecoderRow(startSeconds, endSeconds,
-                    kind,
+                    (stopShort || badParityCount > 0) ? "error" : kind,
                     head + (stopShort
                         ? "CRC OK — frame incomplete (low-stop bytes excluded); CRC of a shortened frame is not a wire verdict"
                         : "CRC OK")

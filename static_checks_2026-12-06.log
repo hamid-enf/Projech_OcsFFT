@@ -367,3 +367,28 @@ plus this RF round: RfChartGeometry, RfVnaCalibrationSession,
 RfVnaTwoPortSolver, RfVnaWindow.xaml(.cs), RfLabWindow.Advanced.cs,
 RfLabWindow.xaml, VnaBoardRunner, RfVnaChartTests, RfVnaTests.
 ======================================================================
+
+ADDENDUM 2 2026-12-06 (CI verdict on 19f6fe6, run 47886747280):
+- Windows build: SUCCESS (the whole solution, App included) — the L5/RF
+  code compiles.
+- Focused App planar tests: SUCCESS.
+- Core self-test: 3 FAILED of 9048 (all three were this round's own
+  contract changes, fixed in the follow-up commit):
+    D1 flipped-parity RTU — Kind "error" restored (diagnostic stays Fault)
+    nec capture-cut-mid-frame — pin rewritten: Incomplete, never silent,
+        never a good frame
+    '*IDN?' CRC-16 send pin — wire order low byte first ('1E3F')
+- Linux static battery: 4 FAILED (RESULT: 4 of 346), all this round's:
+    R681 "_dropped = 0" — ResetDrops() REMOVED from Core (the mirror pins
+        that nothing assigns zero to the drop counter); per-record accounting
+        is now an App-side baseline delta (_recordDropsBaseR2_8)
+    R708 project graph stale — graph REGENERATED (tools/build_project_graph.py)
+    R640 (L2b) — consequence of the two above
+- Local re-checks after the fix: mirror_r681_edge_engine 168/168,
+  mirror_r708_project_graph 67/67. The full static battery was NOT re-run
+  locally (mirror_r640 coverage fails spuriously here for missing local
+  deps and is env-sensitive; CI is authoritative). CI re-verifies the rest.
+- NecIrDecoder header comment aligned with the Incomplete behaviour.
+- project_graph regenerated and committed WITH the fix (the mirror requires
+  graph == tree).
+======================================================================

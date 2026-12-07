@@ -29958,8 +29958,8 @@ VAL_ 300 Bbb 0 ""x"" ;
             var crc = TestSequence.Load("name: w\nsteps:\n  - send: {text: *IDN?, checksum: crc16, terminator: crlf}\n");
             var crcWire = new CaptureWire();
             crc.Run(crcWire);
-            SelfTestHost.Check(crcWire.Sent.Count == 1 && crcWire.Sent[0] == "*IDN? 3F1E\r\n",
-                "send payload: '*IDN?' + crc16 (CRC-16/MODBUS - ONE engine with the RTU decoder) + crlf -> '*IDN? 3F1E\\r\\n'");
+            SelfTestHost.Check(crcWire.Sent.Count == 1 && crcWire.Sent[0] == "*IDN? 1E3F\r\n",
+                "send payload: '*IDN?' + crc16 (CRC-16/MODBUS - ONE engine with the RTU decoder) + crlf -> '*IDN? 1E3F\\r\\n' (wire order, low byte first)");
 
             var plain = TestSequence.Load("name: w\nsteps:\n  - send: {text: MEAS:VOLT:DC? CH1, terminator: none}\n");
             var plainWire = new CaptureWire();
@@ -31451,8 +31451,9 @@ VAL_ 300 Bbb 0 ""x"" ;
             uint[] cut = new uint[30000];
             Array.Copy(full, cut, cut.Length);
             DecoderResult cutResult = nec.Decode(new LogicCapture(cut, fs, lanes), NecConfig("25"));
-            SelfTestHost.Check(cutResult.Error == null && cutResult.Rows.Count == 0,
-                "nec: a capture cut mid-frame NEVER invents the partial frame",
+            SelfTestHost.Check(cutResult.Error == null && cutResult.Rows.Count == 1
+                && cutResult.Rows[0].Diagnostic == DecoderRowDiagnostic.Incomplete,
+                "nec: a capture cut mid-frame is reported Incomplete, never silently dropped, never a good frame",
                 cutResult.Error ?? ("" + cutResult.Rows.Count));
 
             var wide = new List<int[]>();

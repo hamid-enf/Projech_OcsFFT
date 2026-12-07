@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (129 files, 161,778 lines)
+### OcsFFT.App (129 files, 162,119 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -64,7 +64,7 @@ here it is not tracked by git.
 | OcsFFT.App/Services/SerialService.cs | 441 | ConnectionState, SerialService |
 | OcsFFT.App/Services/SerialTapHub.cs | 65 | SerialTapHub |
 | OcsFFT.App/Services/SerialWorker.cs | 310 | SerialWorker, WorkerEvent, WorkerEventType |
-| OcsFFT.App/Services/VnaBoardRunner.cs | 468 | VnaBoardRunResult, VnaBoardRunner |
+| OcsFFT.App/Services/VnaBoardRunner.cs | 535 | VnaBoardRunResult, VnaBoardRunner |
 | OcsFFT.App/Services/XmodemTransfer.cs | 102 | XmodemWire |
 | OcsFFT.App/Views/AcPowerAnalyzerView.xaml.cs | 1,043 | AcPowerAnalyzerView |
 | OcsFFT.App/Views/ApproximateRecordPreviewWindow.cs | 137 | ApproximateRecordPreviewWindow |
@@ -102,7 +102,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/LogicAnalyzerWindow.DecodedGate.cs | 915 | LogicAnalyzerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.FrozenGuides.cs | 301 | LogicAnalyzerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.NativePreview.cs | 92 | LogicAnalyzerWindow |
-| OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | 12,901 | DecodeRowItem, LogicAnalyzerWindow |
+| OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | 12,968 | DecodeRowItem, LogicAnalyzerWindow |
 | OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs | 2,684 | MeasurementSuiteWindow |
 | OcsFFT.App/Views/MixedSignalWindow.NativeTime.cs | 100 | MixedSignalWindow |
 | OcsFFT.App/Views/MixedSignalWindow.xaml.cs | 4,257 | MixedSignalWindow |
@@ -127,9 +127,9 @@ here it is not tracked by git.
 | OcsFFT.App/Views/PowerLabWaveformPlot.cs | 131 | PowerLabWaveformPlot |
 | OcsFFT.App/Views/PowerLaboratoryWindow.xaml.cs | 507 | PowerLaboratoryWindow |
 | OcsFFT.App/Views/PowerProfilerView.xaml.cs | 913 | PowerProfilerView |
-| OcsFFT.App/Views/RfLabWindow.Advanced.cs | 3,311 | RfLabWindow |
+| OcsFFT.App/Views/RfLabWindow.Advanced.cs | 3,381 | RfLabWindow |
 | OcsFFT.App/Views/RfLabWindow.xaml.cs | 1,803 | RfLabWindow |
-| OcsFFT.App/Views/RfVnaWindow.xaml.cs | 1,920 | RfVnaWindow |
+| OcsFFT.App/Views/RfVnaWindow.xaml.cs | 2,057 | RfVnaWindow |
 | OcsFFT.App/Views/RoboticsLabWindow.Advanced.cs | 2,338 | RoboticsLabWindow |
 | OcsFFT.App/Views/RoboticsLabWindow.xaml.cs | 1,164 | RoboticsLabWindow |
 | OcsFFT.App/Views/ScalogramWindow.xaml.cs | 383 | ScalogramWindow |
@@ -223,7 +223,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (667 files, 301,281 lines)
+### OcsFFT.Core (667 files, 301,503 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -460,7 +460,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Rf/RfAdvancedLabEngine.cs | 1,660 | BerSweepResult, CoherentDoaResult, FmcwRadarResult, LnaCirclePoint, LnaDesignResult, MemoryPolyDpdResult, ... |
 | OcsFFT.Core/Rf/RfAnalogEquivalentsEngine.cs | 430 | EndToEndRfChainResult, FractionalNPllResult, PatchYagiSwrResult, RfAnalogEquivalentsEngine, RfMixerSpurResult, RfPaClassKind, ... |
 | OcsFFT.Core/Rf/RfCalibrationUncertainty.cs | 230 | RfCalibrationUncertainty, VnaCalibrationBudget |
-| OcsFFT.Core/Rf/RfChartGeometry.cs | 274 | RfChartGeometry, RfTrace, RfTraceKind, SmithMap, SmithPoint |
+| OcsFFT.Core/Rf/RfChartGeometry.cs | 278 | RfChartGeometry, RfTrace, RfTraceKind, SmithMap, SmithPoint |
 | OcsFFT.Core/Rf/RfDeepFrontierAndAnalogEngine.cs | 474 | CoupledMicrostripFilterResult, FmThresholdResult, LnaCirclesResult, OfdmChannelEstResult, RfDeepFrontierAndAnalogEngine, RisIsacResult, ... |
 | OcsFFT.Core/Rf/RfFrontierEngine.cs | 411 | AnalogModPllResult, Nr5GAlamoutiResult, PmlFdtdAndMomResult, RfFrontierEngine, TouchstoneTrlResult |
 | OcsFFT.Core/Rf/RfGapClosureEngine.cs | 474 | CodedOfdmSyncResult, FdtdAndSatelliteResult, MicrostripAndKurodaResult, RfGapClosureEngine, SoltAndMixedModeResult |
@@ -483,7 +483,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Rf/RfPhaseY2SubLabsEngine.cs | 418 | BeamSquintAndCouplingResult, IsacAndOsCfarResult, LineCodeAndAnalogDemodResult, LnaStabilityAndTdrBounceResult, MultiSectionFiniteQMatchResult, RfPhaseY2SubLabsEngine, ... |
 | OcsFFT.Core/Rf/RfPhaseZ2ResearchEngine.cs | 503 | AntennaRadomeMimoAndFfeResult, DoubleStubBodeFanoAndSmdResult, LnaNoiseGainVna12AndDohertyResult, PropagationLeoFecAndSuperhetResult, RfPhaseZ2ResearchEngine, SarRcmcTrackEwAndRadiatedEmcResult |
 | OcsFFT.Core/Rf/RfStandardClosureEngine.cs | 371 | ArrayCouplingAndHybridBfResult, CircularWgAndSkinDepthResult, CoaxAndStandingWaveResult, JakesWaterFillScFdmaResult, LoadPullAndColpittsResult, RfStandardClosureEngine, ... |
-| OcsFFT.Core/Rf/RfVnaCalibrationSession.cs | 715 | RfVnaCalibrationSession, RfVnaTransmissionCalibration, VnaCalPoint, VnaCalStandard, VnaCalState, VnaMeasuredStandard, ... |
+| OcsFFT.Core/Rf/RfVnaCalibrationSession.cs | 808 | RfFrequencyMatch, RfVnaCalibrationSession, RfVnaTransmissionCalibration, VnaCalPoint, VnaCalStandard, VnaCalState, ... |
 | OcsFFT.Core/Rf/RfVnaDesignComparison.cs | 401 | RfVnaDesignComparison, VnaComparisonMetric, VnaComparisonPoint, VnaComparisonReport, VnaComplianceBand |
 | OcsFFT.Core/Rf/RfVnaErrorModel.cs | 495 | VnaCalibrationException, VnaErrorModel, VnaOnePortErrorTerms, VnaStandard, VnaTwoPortErrorTerms |
 | OcsFFT.Core/Rf/RfVnaMeasurement.cs | 673 | RfVnaMeasurement, VnaAveraging, VnaMeasuredPoint, VnaMeasurementPath, VnaMeasurementResult, VnaRawCapture, ... |
@@ -493,7 +493,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Rf/RfVnaTimeGating.cs | 383 | RfVnaTimeGating, VnaGateRequest, VnaGateResult, VnaGateShape, VnaGatingException |
 | OcsFFT.Core/Rf/RfVnaTrlCalibration.cs | 559 | RfVnaTrlCalibration, TrlCalibrationException, TrlLineStandard, TrlMeasurementSet, TrlSolveResult |
 | OcsFFT.Core/Rf/RfVnaTwoPortCorrection.cs | 156 | RfVnaTwoPortCorrection, VnaTwoPortCorrectionReport |
-| OcsFFT.Core/Rf/RfVnaTwoPortSolver.cs | 468 | RfVnaTwoPortCalibration, VnaTwoPortCalPoint, VnaTwoPortSolveReport, VnaTwoPortSolvedPoint |
+| OcsFFT.Core/Rf/RfVnaTwoPortSolver.cs | 488 | RfVnaTwoPortCalibration, VnaTwoPortCalPoint, VnaTwoPortSolveReport, VnaTwoPortSolvedPoint |
 | OcsFFT.Core/Rf/SpectrumMetrics.cs | 161 | ObwResult, SpectrumMetrics |
 | OcsFFT.Core/Rf/TouchstoneFile.cs | 901 | SParameterSet, TouchstoneDataFormat, TouchstoneFileOptions, TouchstoneFreqUnit, TouchstoneParseException, TouchstoneParser, ... |
 | OcsFFT.Core/Robotics/KinematicsEngine.cs | 332 | DhLink, IkResult2Link, JointPair2Link, KinematicsEngine2Link, NLinkKinematics, Point2D |
@@ -605,12 +605,12 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/RfLabCurriculumTests.cs | 169 | RfLabCurriculumTests |
 | OcsFFT.Core/SelfTest/RfTouchstoneAuditTests.cs | 392 | RfTouchstoneAuditTests |
 | OcsFFT.Core/SelfTest/RfUncertaintyTests.cs | 135 | RfUncertaintyTests |
-| OcsFFT.Core/SelfTest/RfVnaChartTests.cs | 165 | RfVnaChartTests |
+| OcsFFT.Core/SelfTest/RfVnaChartTests.cs | 180 | RfVnaChartTests |
 | OcsFFT.Core/SelfTest/RfVnaDesignCompareTests.cs | 129 | RfVnaDesignCompareTests |
 | OcsFFT.Core/SelfTest/RfVnaEndToEndTests.cs | 153 | RfVnaEndToEndTests |
 | OcsFFT.Core/SelfTest/RfVnaProfileTests.cs | 138 | RfVnaProfileTests |
 | OcsFFT.Core/SelfTest/RfVnaSweepAxisTests.cs | 186 | RfVnaSweepAxisTests |
-| OcsFFT.Core/SelfTest/RfVnaTests.cs | 598 | RfVnaTests |
+| OcsFFT.Core/SelfTest/RfVnaTests.cs | 631 | RfVnaTests |
 | OcsFFT.Core/SelfTest/RfVnaTimeGatingTests.cs | 376 | RfVnaTimeGatingTests |
 | OcsFFT.Core/SelfTest/RfVnaTrlTests.cs | 346 | RfVnaTrlTests |
 | OcsFFT.Core/SelfTest/RfVnaTwoPortTests.cs | 286 | RfVnaTwoPortTests |
@@ -621,7 +621,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/SeamGridBatteryTests.cs | 106 | SeamGridBatteryTests |
 | OcsFFT.Core/SelfTest/SeamRunsTests.cs | 107 | SeamRunsTests |
 | OcsFFT.Core/SelfTest/SeamSafeRowsTests.cs | 130 | SeamSafeRowsTests |
-| OcsFFT.Core/SelfTest/SelfTestCases.cs | 48,921 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AgentV14NewLogicTests, AggregatorTests, AppendPointCapTests, ... |
+| OcsFFT.Core/SelfTest/SelfTestCases.cs | 48,930 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AgentV14NewLogicTests, AggregatorTests, AppendPointCapTests, ... |
 | OcsFFT.Core/SelfTest/SelfTestHost.cs | 832 | SelfTestHost, SelfTestResult, TestSectionMapTests |
 | OcsFFT.Core/SelfTest/SequencerIsolatedTests.cs | 61 | SequencerIsolatedSuite, SequencerIsolatedTests |
 | OcsFFT.Core/SelfTest/SequencerProMarketTests.cs | 94 | SequencerProMarketTests |
@@ -669,7 +669,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/DecoderFleet.cs | 452 | BitCell, DecodeBudget, DecoderFleet, HwDecodeTier, HwDecoderEntry, HwProtocols |
 | OcsFFT.Core/Signals/Decoders/CanFdWireDecoder.cs | 804 | CanFdWire, CanFdWireDecoder |
 | OcsFFT.Core/Signals/Decoders/CanWireDecoder.cs | 516 | CanWire, CanWireDecoder |
-| OcsFFT.Core/Signals/Decoders/CommandChecksum.cs | 104 | CommandChecksum, CommandChecksumKind |
+| OcsFFT.Core/Signals/Decoders/CommandChecksum.cs | 128 | CommandChecksum, CommandChecksumKind |
 | OcsFFT.Core/Signals/Decoders/DecodeTrigger.cs | 189 | DecodeTrigger, DecodeTriggerMatch, DecodeTriggerProtocol |
 | OcsFFT.Core/Signals/Decoders/DecoderDisplayOrder.cs | 79 | DecoderDisplayOrder |
 | OcsFFT.Core/Signals/Decoders/DecoderRoundTrip.cs | 205 | DecoderRoundTrip, RoundTripVerdict |
@@ -682,8 +682,8 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/Decoders/LinDecoder.cs | 595 | Lin, LinDecoder |
 | OcsFFT.Core/Signals/Decoders/LinSyncBaud.cs | 296 | LinSyncBaud, Measurement |
 | OcsFFT.Core/Signals/Decoders/ManchesterDecoder.cs | 312 | ManchesterDecoder |
-| OcsFFT.Core/Signals/Decoders/ModbusDecoder.cs | 689 | Modbus, ModbusAsciiDecoder, ModbusRtuDecoder |
-| OcsFFT.Core/Signals/Decoders/NecIrDecoder.cs | 404 | NecIrDecoder |
+| OcsFFT.Core/Signals/Decoders/ModbusDecoder.cs | 699 | Modbus, ModbusAsciiDecoder, ModbusRtuDecoder |
+| OcsFFT.Core/Signals/Decoders/NecIrDecoder.cs | 418 | NecIrDecoder |
 | OcsFFT.Core/Signals/Decoders/ObservedClockBitGuide.cs | 66 | ObservedClockBitGuide |
 | OcsFFT.Core/Signals/Decoders/OneWireDecoder.cs | 317 | OneWire, OneWireDecoder |
 | OcsFFT.Core/Signals/Decoders/ParallelBusDecoder.cs | 351 | ParallelBusDecoder |

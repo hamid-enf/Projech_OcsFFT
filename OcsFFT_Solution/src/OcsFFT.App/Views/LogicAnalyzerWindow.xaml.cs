@@ -489,6 +489,10 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         private int _decodeWindowSamples = DeepDecodePlanner.DefaultWindowSamples;
         private int _decodeGuardSamples = DeepDecodePlanner.DefaultGuardSamples;
+        /// <summary>§2.8: baseline of the FIFO's monotonic drop counter taken
+        /// when this record's decode pass starts; the published line reports
+        /// DroppedEdges minus this, never the counter itself and never zero.</summary>
+        private long _recordDropsBaseR2_8;
 
         /// <summary>R680/§2.9 (the L5 audit): the decode window geometry was
         /// fixed at construction, so a still-growing record had to allocate a
@@ -1122,7 +1126,11 @@ namespace Enf.OcsFFT.App.Views
                 // does not exist on this side would be theatre.
                 LogicEdgeFifo fifo = _decodeScheduler.Fifo;
                 fifo.Clear();
-                fifo.ResetDrops();   // per-record accounting: this record only
+                // §2.8 per-record accounting WITHOUT zeroing anything: the
+                // mirror pins that nothing assigns zero to the drop counter
+                // (a loss that disappears did not happen), so the published
+                // record reports the delta from this baseline instead.
+                _recordDropsBaseR2_8 = fifo.DroppedEdges;
                 // R695b (LA storage audit M1): offer EVERY edge. The `break`
                 // that used to sit here left DroppedEdges at 1 no matter how
                 // much was refused -- a 5 M-sample record at 90 % density has
@@ -8552,15 +8560,18 @@ namespace Enf.OcsFFT.App.Views
             // the question is never asked against this scheduler for real,
             // so say that plainly instead.
             string text = " \u00b7 no board decode slot installed (budget estimate only)";
+            long recordDrops = fifo.DroppedEdges >= _recordDropsBaseR2_8
+                ? fifo.DroppedEdges - _recordDropsBaseR2_8
+                : fifo.DroppedEdges;
             if (fifo.AcceptedEdges > 0 || fifo.DroppedEdges > 0)
             {
                 text += " \u00b7 edge fifo peak "
                     + fifo.PeakCount.ToString("N0", CultureInfo.InvariantCulture)
                     + "/" + fifo.Capacity.ToString("N0", CultureInfo.InvariantCulture);
-                if (fifo.DroppedEdges > 0)
+                if (recordDrops > 0)
                 {
                     text += " \u00b7 DROPPED "
-                        + fifo.DroppedEdges.ToString("N0", CultureInfo.InvariantCulture)
+                        + recordDrops.ToString("N0", CultureInfo.InvariantCulture)
                         + " edges since this record";
                 }
             }

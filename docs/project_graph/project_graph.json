@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 966,
       "text_files": 956,
-      "lines": 531990,
+      "lines": 532556,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 507,
       "text_files": 486,
-      "lines": 123543,
+      "lines": 123545,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -244,7 +244,7 @@
       "label": "Repository root",
       "files": 55,
       "text_files": 42,
-      "lines": 61399,
+      "lines": 60742,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,9 +306,9 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 129,
-        "cs_lines": 161778,
+        "cs_lines": 162119,
         "xaml_files": 56,
-        "xaml_lines": 22691,
+        "xaml_lines": 22694,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -751,7 +751,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Services/VnaBoardRunner.cs",
-            "lines": 468,
+            "lines": 535,
             "namespace": "Enf.OcsFFT.App.Services",
             "public_types": [
               "VnaBoardRunResult",
@@ -1063,7 +1063,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
-            "lines": 12901,
+            "lines": 12968,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "DecodeRowItem",
@@ -1268,7 +1268,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/RfLabWindow.Advanced.cs",
-            "lines": 3311,
+            "lines": 3381,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "RfLabWindow"
@@ -1284,7 +1284,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/RfVnaWindow.xaml.cs",
-            "lines": 1920,
+            "lines": 2057,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "RfVnaWindow"
@@ -2065,7 +2065,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 667,
-        "cs_lines": 301281,
+        "cs_lines": 301503,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2100,7 +2100,7 @@
           "Enf.OcsFFT.Core.Units"
         ],
         "public_type_counts": {
-          "class": 1881,
+          "class": 1882,
           "enum": 190,
           "interface": 25,
           "struct": 45
@@ -4424,7 +4424,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/RfChartGeometry.cs",
-            "lines": 274,
+            "lines": 278,
             "namespace": "Enf.OcsFFT.Core.Rf",
             "public_types": [
               "RfChartGeometry",
@@ -4721,9 +4721,10 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/RfVnaCalibrationSession.cs",
-            "lines": 715,
+            "lines": 808,
             "namespace": "Enf.OcsFFT.Core.Rf",
             "public_types": [
+              "RfFrequencyMatch",
               "RfVnaCalibrationSession",
               "RfVnaTransmissionCalibration",
               "VnaCalPoint",
@@ -4840,7 +4841,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/RfVnaTwoPortSolver.cs",
-            "lines": 468,
+            "lines": 488,
             "namespace": "Enf.OcsFFT.Core.Rf",
             "public_types": [
               "RfVnaTwoPortCalibration",
@@ -5861,7 +5862,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/RfVnaChartTests.cs",
-            "lines": 165,
+            "lines": 180,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "RfVnaChartTests"
@@ -5901,7 +5902,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/RfVnaTests.cs",
-            "lines": 598,
+            "lines": 631,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "RfVnaTests"
@@ -5989,7 +5990,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-            "lines": 48921,
+            "lines": 48930,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "AccuracyTests",
@@ -6635,7 +6636,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/CommandChecksum.cs",
-            "lines": 104,
+            "lines": 128,
             "namespace": "Enf.OcsFFT.Core.Signals.Decoders",
             "public_types": [
               "CommandChecksum",
@@ -6757,7 +6758,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/ModbusDecoder.cs",
-            "lines": 689,
+            "lines": 699,
             "namespace": "Enf.OcsFFT.Core.Signals.Decoders",
             "public_types": [
               "Modbus",
@@ -6767,7 +6768,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/NecIrDecoder.cs",
-            "lines": 404,
+            "lines": 418,
             "namespace": "Enf.OcsFFT.Core.Signals.Decoders",
             "public_types": [
               "NecIrDecoder"
@@ -11239,7 +11240,7 @@
       "label": "AutoResumeMaxSamples",
       "value": "2000000",
       "unit": "samples",
-      "site": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:11216",
+      "site": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:11283",
       "status": "ok",
       "governs": "a COUNT of samples - NOT the firmware's 2 MS/s rate switch"
     },
@@ -11247,7 +11248,7 @@
       "label": "LiveChartMaxTailSamples",
       "value": "1L << 20",
       "unit": "samples",
-      "site": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:512",
+      "site": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:536",
       "status": "ok",
       "governs": "live chart tail window"
     },
@@ -11386,10 +11387,10 @@
     "mirrors_named_by_nothing": 295,
     "wiring_measure": "textual reference from tools/static_checks.py; the authoritative wired/unwired/retired split comes from running tools/mirror_coverage.py",
     "self_test_file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-    "self_test_lines": 48922,
+    "self_test_lines": 48931,
     "self_test_classes": 169,
     "self_test_entry_points": 165,
-    "self_test_assertions": 3217,
+    "self_test_assertions": 3218,
     "firmware_batteries": [
       "firmware/enf/tests/repro_adc_delayed_tc.sh",
       "firmware/enf/tests/run.sh",
@@ -12838,7 +12839,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 129,
-        "cs_lines": 161778,
+        "cs_lines": 162119,
         "lang_version": [
           "latest"
         ],
@@ -12883,7 +12884,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 667,
-        "cs_lines": 301281,
+        "cs_lines": 301503,
         "lang_version": [
           "latest"
         ],
@@ -13100,8 +13101,8 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Rf",
         "files": 40,
-        "lines": 19585,
-        "public_types": 230
+        "lines": 19702,
+        "public_types": 231
       },
       {
         "id": "sub.OcsFFT.Core.Robotics",
@@ -13116,7 +13117,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 120,
-        "lines": 87001,
+        "lines": 87058,
         "public_types": 294
       },
       {
@@ -13124,7 +13125,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Signals",
         "files": 228,
-        "lines": 98968,
+        "lines": 99016,
         "public_types": 757
       },
       {
@@ -13196,7 +13197,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Services",
         "files": 13,
-        "lines": 5470,
+        "lines": 5537,
         "public_types": 32
       },
       {
@@ -13204,7 +13205,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 78,
-        "lines": 129620,
+        "lines": 129894,
         "public_types": 90
       },
       {
@@ -14242,5 +14243,5 @@
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "52809aaa99065fc11d443760547d5ad9dfe4ad1ee574290b42598c3ce56eaa73"
+  "content_hash": "61868a3c0d9da2e2999b42be4698613db985ae00524b10572a38cd97c9fb4aa2"
 }

@@ -187,21 +187,6 @@ namespace Enf.OcsFFT.Core.Capture
             _head = 0;
             _count = 0;
         }
-
-        /// <summary>Reset the per-record counters this FIFO reports:
-        /// <see cref="AcceptedEdges"/>, <see cref="DroppedEdges"/> and
-        /// <see cref="PeakCount"/>. Where <see cref="Clear"/> forgets the
-        /// queued edges but keeps the loss history (mid-record use), this
-        /// forgets the loss history too — call it exactly once per
-        /// published record, before the record's edges are offered, so the
-        /// numbers printed for that record are about that record and not
-        /// about every record since the window opened.</summary>
-        public void ResetDrops()
-        {
-            _accepted = 0;
-            _dropped = 0;
-            _peak = 0;
-        }
     }
 
     /// <summary>R681 (B-2) — one decode slot's state in the product's
