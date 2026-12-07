@@ -309,9 +309,11 @@ namespace Enf.OcsFFT.App.Views
                 try
                 {
                     if (done.IsFaulted || done.IsCanceled)
-                        throw done.Exception != null && done.Exception.InnerException != null
-                            ? done.Exception.InnerException
-                            : new InvalidOperationException("Decoder scan failed.");
+                    {
+                        Exception inner = null;
+                        if (done.Exception != null) inner = done.Exception.InnerException;
+                        throw inner ?? new InvalidOperationException("Decoder scan failed.");
+                    }
                     ApplyGateBatch(done.Result);   // already completed — never blocks the UI thread
                 }
                 catch (Exception ex) { FailDecodedGate("Decoder scan failed: " + ex.Message); }
@@ -769,9 +771,11 @@ namespace Enf.OcsFFT.App.Views
                     if (pending.Wait(10000))
                     {
                         if (pending.IsFaulted || pending.IsCanceled)
-                            throw pending.Exception != null && pending.Exception.InnerException != null
-                                ? pending.Exception.InnerException
-                                : new InvalidOperationException("Decoder scan failed.");
+                        {
+                            Exception inner = null;
+                            if (pending.Exception != null) inner = pending.Exception.InnerException;
+                            throw inner ?? new InvalidOperationException("Decoder scan failed.");
+                        }
                         ApplyGateBatch(pending.Result);
                     }
                     else _gateFailure = "The pending decoder pass did not finish before Stop.";

@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 966,
       "text_files": 956,
-      "lines": 531011,
+      "lines": 531625,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -42,7 +42,7 @@
       "label": "Embedded firmware (C99)",
       "files": 54,
       "text_files": 51,
-      "lines": 41692,
+      "lines": 41817,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1757,
       "text_files": 1756,
-      "lines": 358336,
+      "lines": 358360,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 129,
-        "cs_lines": 161429,
+        "cs_lines": 161603,
         "xaml_files": 56,
         "xaml_lines": 22635,
         "namespaces": [
@@ -1039,7 +1039,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.DecodedGate.cs",
-            "lines": 856,
+            "lines": 915,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "LogicAnalyzerWindow"
@@ -1047,7 +1047,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.FrozenGuides.cs",
-            "lines": 300,
+            "lines": 301,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "LogicAnalyzerWindow"
@@ -1055,7 +1055,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.NativePreview.cs",
-            "lines": 89,
+            "lines": 92,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "LogicAnalyzerWindow"
@@ -1063,7 +1063,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
-            "lines": 12808,
+            "lines": 12901,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "DecodeRowItem",
@@ -1194,7 +1194,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 33319,
+            "lines": 33337,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "AveragingDecimator",
@@ -1425,7 +1425,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 43,
-        "cs_lines": 12095,
+        "cs_lines": 12111,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -1477,7 +1477,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeChartSurface.cs",
-            "lines": 4177,
+            "lines": 4193,
             "namespace": "Enf.OcsFFT.Charting.Native",
             "public_types": [
               "NativeChartSurface"
@@ -1870,7 +1870,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 18,
-        "cs_lines": 6316,
+        "cs_lines": 6359,
         "xaml_files": 2,
         "xaml_lines": 109,
         "namespaces": [
@@ -1953,7 +1953,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Charting/Views/NativeDigitalLaneChart.cs",
-            "lines": 1077,
+            "lines": 1089,
             "namespace": "Enf.OcsFFT.Charting.Views",
             "public_types": [
               "NativeDigitalLaneChart"
@@ -1986,7 +1986,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Charting/Views/NativeLogicAnalyzerChart.cs",
-            "lines": 1322,
+            "lines": 1343,
             "namespace": "Enf.OcsFFT.Charting.Views",
             "public_types": [
               "DecodedSkipRegion",
@@ -2019,7 +2019,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Charting/Views/TimelineStrip.cs",
-            "lines": 299,
+            "lines": 309,
             "namespace": "Enf.OcsFFT.Charting.Views",
             "public_types": [
               "TimelineStrip"
@@ -2065,7 +2065,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 667,
-        "cs_lines": 300784,
+        "cs_lines": 301160,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2986,7 +2986,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Capture/DecodedGateCondition.cs",
-            "lines": 104,
+            "lines": 132,
             "namespace": "Enf.OcsFFT.Core.Capture",
             "public_types": [
               "DecodedGateCondition"
@@ -3002,7 +3002,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Capture/DecodedGateRetention.cs",
-            "lines": 67,
+            "lines": 86,
             "namespace": "Enf.OcsFFT.Core.Capture",
             "public_types": [
               "DecodedGateRetention"
@@ -3010,7 +3010,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Capture/DecodedIntervalGate.cs",
-            "lines": 122,
+            "lines": 169,
             "namespace": "Enf.OcsFFT.Core.Capture",
             "public_types": [
               "DecodedIntervalGate"
@@ -3018,7 +3018,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Capture/DecodedValueIgnoreFilter.cs",
-            "lines": 149,
+            "lines": 166,
             "namespace": "Enf.OcsFFT.Core.Capture",
             "public_types": [
               "DecodedValueIgnoreFilter"
@@ -3042,7 +3042,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Capture/EventDatabase.cs",
-            "lines": 521,
+            "lines": 548,
             "namespace": "Enf.OcsFFT.Core.Capture",
             "public_types": [
               "EventDatabase"
@@ -3059,7 +3059,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Capture/IncrementalDecodeSession.cs",
-            "lines": 307,
+            "lines": 315,
             "namespace": "Enf.OcsFFT.Core.Capture",
             "public_types": [
               "DecodeSnapshot",
@@ -3122,7 +3122,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Capture/LogicEdgePyramid.cs",
-            "lines": 607,
+            "lines": 631,
             "namespace": "Enf.OcsFFT.Core.Capture",
             "public_types": [
               "LaneColumn",
@@ -3131,7 +3131,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Capture/LogicEdgeStore.cs",
-            "lines": 478,
+            "lines": 488,
             "namespace": "Enf.OcsFFT.Core.Capture",
             "public_types": [
               "LogicEdge",
@@ -3156,7 +3156,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Capture/ProtocolMatcher.cs",
-            "lines": 672,
+            "lines": 674,
             "namespace": "Enf.OcsFFT.Core.Capture",
             "public_types": [
               "InvalidHexPrefixException",
@@ -6623,7 +6623,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/CanWireDecoder.cs",
-            "lines": 506,
+            "lines": 516,
             "namespace": "Enf.OcsFFT.Core.Signals.Decoders",
             "public_types": [
               "CanWire",
@@ -6641,7 +6641,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/DecodeTrigger.cs",
-            "lines": 183,
+            "lines": 189,
             "namespace": "Enf.OcsFFT.Core.Signals.Decoders",
             "public_types": [
               "DecodeTrigger",
@@ -6651,7 +6651,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/DecoderDisplayOrder.cs",
-            "lines": 73,
+            "lines": 79,
             "namespace": "Enf.OcsFFT.Core.Signals.Decoders",
             "public_types": [
               "DecoderDisplayOrder"
@@ -6668,7 +6668,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/DmxDecoder.cs",
-            "lines": 445,
+            "lines": 483,
             "namespace": "Enf.OcsFFT.Core.Signals.Decoders",
             "public_types": [
               "DmxDecoder"
@@ -6676,7 +6676,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/I2cBytes.cs",
-            "lines": 341,
+            "lines": 348,
             "namespace": "Enf.OcsFFT.Core.Signals.Decoders",
             "public_types": [
               "I2cBytes",
@@ -6728,7 +6728,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/LinDecoder.cs",
-            "lines": 572,
+            "lines": 595,
             "namespace": "Enf.OcsFFT.Core.Signals.Decoders",
             "public_types": [
               "Lin",
@@ -6754,7 +6754,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/ModbusDecoder.cs",
-            "lines": 674,
+            "lines": 689,
             "namespace": "Enf.OcsFFT.Core.Signals.Decoders",
             "public_types": [
               "Modbus",
@@ -6764,7 +6764,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/NecIrDecoder.cs",
-            "lines": 383,
+            "lines": 404,
             "namespace": "Enf.OcsFFT.Core.Signals.Decoders",
             "public_types": [
               "NecIrDecoder"
@@ -6780,7 +6780,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/OneWireDecoder.cs",
-            "lines": 308,
+            "lines": 317,
             "namespace": "Enf.OcsFFT.Core.Signals.Decoders",
             "public_types": [
               "OneWire",
@@ -6839,7 +6839,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/SpiDecoder.cs",
-            "lines": 1038,
+            "lines": 1043,
             "namespace": "Enf.OcsFFT.Core.Signals.Decoders",
             "public_types": [
               "SpiDecoder"
@@ -6847,7 +6847,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/UartBytes.cs",
-            "lines": 599,
+            "lines": 614,
             "namespace": "Enf.OcsFFT.Core.Signals.Decoders",
             "public_types": [
               "UartByte",
@@ -6857,7 +6857,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/UartDecoder.cs",
-            "lines": 202,
+            "lines": 208,
             "namespace": "Enf.OcsFFT.Core.Signals.Decoders",
             "public_types": [
               "UartDecoder"
@@ -7376,7 +7376,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/HardwareDecode.cs",
-            "lines": 1041,
+            "lines": 1048,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "DigitalWireBudget",
@@ -7559,7 +7559,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/LaneMeasurements.cs",
-            "lines": 839,
+            "lines": 842,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "LaneMeasurementReport",
@@ -7610,7 +7610,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicAnalyzer.cs",
-            "lines": 544,
+            "lines": 556,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "EdgeList",
@@ -7621,7 +7621,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicBlock.cs",
-            "lines": 559,
+            "lines": 562,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "LogicBlock",
@@ -8373,7 +8373,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/SetupHoldTrigger.cs",
-            "lines": 318,
+            "lines": 326,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "IPairedStreamTrigger",
@@ -9027,7 +9027,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 21,
-        "cs_lines": 22838,
+        "cs_lines": 22843,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -9069,7 +9069,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.Logic.cs",
-            "lines": 1715,
+            "lines": 1720,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "EnfDevice",
@@ -10382,7 +10382,7 @@
     "units": [
       {
         "path": "firmware/enf/enf.h",
-        "lines": 2668,
+        "lines": 2676,
         "kind": "header",
         "is_test": false,
         "functions": 2,
@@ -10462,7 +10462,7 @@
       },
       {
         "path": "firmware/enf/enf_logic_decode.c",
-        "lines": 1986,
+        "lines": 2103,
         "kind": "translation unit",
         "is_test": false,
         "functions": 41,
@@ -11236,7 +11236,7 @@
       "label": "AutoResumeMaxSamples",
       "value": "2000000",
       "unit": "samples",
-      "site": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:11136",
+      "site": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:11216",
       "status": "ok",
       "governs": "a COUNT of samples - NOT the firmware's 2 MS/s rate switch"
     },
@@ -12507,7 +12507,7 @@
         "kind": "firmware_unit",
         "label": "enf.h",
         "functions": 2,
-        "lines": 2668,
+        "lines": 2676,
         "path": "firmware/enf/enf.h"
       },
       {
@@ -12587,7 +12587,7 @@
         "kind": "firmware_unit",
         "label": "enf_logic_decode.c",
         "functions": 41,
-        "lines": 1986,
+        "lines": 2103,
         "path": "firmware/enf/enf_logic_decode.c"
       },
       {
@@ -12835,7 +12835,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 129,
-        "cs_lines": 161429,
+        "cs_lines": 161603,
         "lang_version": [
           "latest"
         ],
@@ -12850,7 +12850,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Charting.Native",
         "cs_files": 43,
-        "cs_lines": 12095,
+        "cs_lines": 12111,
         "lang_version": [
           "latest"
         ],
@@ -12865,7 +12865,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Charting",
         "cs_files": 18,
-        "cs_lines": 6316,
+        "cs_lines": 6359,
         "lang_version": [
           "latest"
         ],
@@ -12880,7 +12880,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 667,
-        "cs_lines": 300784,
+        "cs_lines": 301160,
         "lang_version": [
           "latest"
         ],
@@ -12910,7 +12910,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Transport",
         "cs_files": 21,
-        "cs_lines": 22838,
+        "cs_lines": 22843,
         "lang_version": [
           "latest"
         ],
@@ -13009,7 +13009,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Capture",
         "files": 52,
-        "lines": 17293,
+        "lines": 17475,
         "public_types": 107
       },
       {
@@ -13121,7 +13121,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Signals",
         "files": 228,
-        "lines": 98767,
+        "lines": 98961,
         "public_types": 757
       },
       {
@@ -13201,7 +13201,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 78,
-        "lines": 129321,
+        "lines": 129495,
         "public_types": 90
       },
       {
@@ -13209,7 +13209,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Transport / (root)",
         "files": 21,
-        "lines": 22838,
+        "lines": 22843,
         "public_types": 63
       },
       {
@@ -13217,7 +13217,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Charting / Views",
         "files": 17,
-        "lines": 6072,
+        "lines": 6115,
         "public_types": 22
       },
       {
@@ -13225,7 +13225,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Charting.Native / (root)",
         "files": 43,
-        "lines": 12095,
+        "lines": 12111,
         "public_types": 106
       },
       {
@@ -14239,5 +14239,5 @@
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "4f3a66effa30da7608877e09ecdb856b3a75eed36e5ea9a00dffc0e96a69d08c"
+  "content_hash": "400b9b2f6e47dc6ca61b4f5829a37bb4ddda10dd363573b9a65384f1d59dc5b4"
 }

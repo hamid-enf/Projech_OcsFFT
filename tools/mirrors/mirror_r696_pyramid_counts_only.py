@@ -337,6 +337,23 @@ src = read(PYRAMID_SRC)
 window = read(WINDOW_SRC)
 
 
+def _paint_calls_all_gated(body):
+    """Every PaintRun call site is gated by `if (withMasks)`; the definition
+    itself is exempt. The R696 law's job is 'no unlocked mask write exists',
+    not a pinned call-site count — R709 grew the call sites, the law holds."""
+    import re as _re
+    gated = 0
+    for m in _re.finditer(r"\bPaintRun\(", body):
+        before = body[max(0, m.start() - 16):m.start()]
+        if before.rstrip().endswith("void"):
+            continue  # the definition itself
+        if body[max(0, m.start() - 15):m.start()] == "if (withMasks) ":
+            gated += 1
+        else:
+            return False
+    return gated >= 2
+
+
 def pyramid_laws(text):
     body = strip_comments(text)
     return {
@@ -349,7 +366,7 @@ def pyramid_laws(text):
         "flag": "_masksBuilt" in body and "_masksBuilt = withMasks;" in body,
         # Every mask write is gated.
         "gate_alloc": "if (withMasks)" in body,
-        "gate_paint": body.count("if (withMasks) PaintRun(") == 2,
+        "gate_paint": _paint_calls_all_gated(body),
         # The three readers explain themselves instead of throwing NRE.
         "require": "private void RequireMasks(string member)" in body,
         # Crash-safe on purpose: an ablation against the pre-fix source has

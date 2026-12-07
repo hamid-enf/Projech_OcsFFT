@@ -257,7 +257,7 @@ internal static class ScopeRollingWindowIntegration
             };
             emit(0, x, y); emit(n + 5, new short[] { 10, 10, 10, 10 }, new short[] { 999, 999, 999, 999 });
             bool fault = (bool)typeof(OscilloscopeWindow).GetMethod("RunSegmentedCapture", PrivateInstance)
-                .Invoke(window, new object[] { 1, null });
+                .Invoke(window, new object[] { 1, null, null });
             var entries = Get<HistoryStore>(window, "_history").Entries();
             bool values = entries.Count == (gap ? 1 : 3);
             if (values && !gap)
@@ -319,7 +319,7 @@ internal static class ScopeRollingWindowIntegration
             Get<ScopeChannel[]>(window, "_chanCfg")[0].Configure(1, ChannelCoupling.DC, false, false, 1, 0);
             var source = new FiniteSegmentSource(); Get<ISampleSource[]>(window, "_sources")[0] = source;
             bool fault = (bool)typeof(OscilloscopeWindow).GetMethod("RunSegmentedCapture", PrivateInstance)
-                .Invoke(window, new object[] { 1, null });
+                .Invoke(window, new object[] { 1, null, null });
             var entries = Get<HistoryStore>(window, "_history").Entries();
             ok = !fault && source.SamplesEmitted == 64 && entries.Count == 1
                 && entries[0].Channels.Length == 1 && entries[0].Channels[0].Length == 2
@@ -1927,7 +1927,7 @@ internal static class ScopeRollingWindowIntegration
                     SampleRateHz = 1000, Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH3" },
                     LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
                     Int16Planes = new[] { x, y } });
-                sweep.Invoke(window, null);
+                sweep.Invoke(window, new object[] { null });
                 var current = Get<double[][]>(window, "_deepWindow");
                 values &= current[0] != null && current[2] != null && current[0].Length == size && current[2].Length == size;
                 if (current[0] != null && current[2] != null && current[0].Length == size && current[2].Length == size)
@@ -2015,7 +2015,7 @@ internal static class ScopeRollingWindowIntegration
                     LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
                     Int16Planes = new[] { x, y } });
             };
-            emit(0, 6, 1); sweep.Invoke(window, null);
+            emit(0, 6, 1); sweep.Invoke(window, new object[] { null });
             emit(6, 3, 20); emit(9, 6, 100);
             var probe = typeof(OscilloscopeWindow).GetMethod("TryReadPlanarFitProbe", BindingFlags.Static | BindingFlags.NonPublic);
             object[] args = { sources, session, 2, 3, 1000.0, null };
@@ -2023,7 +2023,7 @@ internal static class ScopeRollingWindowIntegration
             var samples = (double[])args[5];
             bool probeOk = used && samples != null && samples.Length == 3 && samples[0] == 120 && samples[2] == 120
                 && a.EmitWireIndex == 9 && b.EmitWireIndex == 9;
-            sweep.Invoke(window, null);
+            sweep.Invoke(window, new object[] { null });
             object[] snap = { 0, null, null };
             bool captured = (bool)typeof(OscilloscopeWindow).GetMethod("TrySnapshotDeep", PrivateInstance).Invoke(window, snap);
             var data = (double[])snap[1]; var seams = (int[])snap[2];
@@ -2083,7 +2083,7 @@ internal static class ScopeRollingWindowIntegration
                     Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH3" },
                     LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
                     Int16Planes = new[] { x, y } });
-                sweep.Invoke(window, null);
+                sweep.Invoke(window, new object[] { null });
             };
             emit(0, new short[] { 1, 2 });
             bool empty = Get<double[][]>(window, "_deepWindow")[0] == null;
@@ -2164,7 +2164,7 @@ internal static class ScopeRollingWindowIntegration
                     Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH3" },
                     LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
                     Int16Planes = new[] { x, y } });
-                sweep.Invoke(window, null);
+                sweep.Invoke(window, new object[] { null });
             };
             emit(0, new short[] { 1, 2, 3 });
             var saved = Get<double[][]>(window, "_deepWindow")[0];
@@ -2233,7 +2233,7 @@ internal static class ScopeRollingWindowIntegration
                     Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH3" },
                     LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
                     Int16Planes = new[] { x, y } });
-                sweep.Invoke(window, null);
+                sweep.Invoke(window, new object[] { null });
             };
             emit(0, new short[] { 1, 3, 5 });
             int nextStart = gap ? 6 : 3;
@@ -2288,9 +2288,9 @@ internal static class ScopeRollingWindowIntegration
             Get<ScopeChannel[]>(window, "_chanCfg")[0].Configure(1, ChannelCoupling.DC, false, false, 1, 0);
             var source = new PlainSource(); Get<ISampleSource[]>(window, "_sources")[0] = source;
             var sweep = typeof(OscilloscopeWindow).GetMethod("AutoSweep", PrivateInstance);
-            sweep.Invoke(window, null);
+            sweep.Invoke(window, new object[] { null });
             var saved = Get<double[][]>(window, "_deepWindow")[0];
-            sweep.Invoke(window, null);
+            sweep.Invoke(window, new object[] { null });
             var current = Get<double[][]>(window, "_deepWindow")[0];
             var deep = Get<ScopeAcquisition.DeepRing[]>(window, "_deepBuffer")[0].ToArray();
             bool values = saved != null && saved.Length == 21 && saved[0] == 1 && saved[20] == 61
@@ -2338,9 +2338,9 @@ internal static class ScopeRollingWindowIntegration
             Set(window, "_runDevice", device); Set(window, "_runPlanarShadow", session);
             Set(window, "_runPlanarLive", true); Set(window, "_runPlanarSourcesFrozen", new[] { a, b });
             var sweep = typeof(OscilloscopeWindow).GetMethod("AutoSweep", PrivateInstance);
-            sweep.Invoke(window, null); // warm the dry path
+            sweep.Invoke(window, new object[] { null }); // warm the dry path
             long dryStart = GC.GetAllocatedBytesForCurrentThread();
-            for (int k = 0; k < sweeps; k++) sweep.Invoke(window, null);
+            for (int k = 0; k < sweeps; k++) sweep.Invoke(window, new object[] { null });
             long dryBytes = GC.GetAllocatedBytesForCurrentThread() - dryStart;
             long shortBytes = 0; bool values = true; double[] first = null;
             for (int k = 0; k < sweeps; k++)
@@ -2351,7 +2351,7 @@ internal static class ScopeRollingWindowIntegration
                     Int16Planes = new[] { new short[] { (short)k, (short)(k + 1), (short)(k + 2) },
                         new short[] { (short)(100 + k), (short)(101 + k), (short)(102 + k) } } });
                 long begin = GC.GetAllocatedBytesForCurrentThread();
-                sweep.Invoke(window, null);
+                sweep.Invoke(window, new object[] { null });
                 shortBytes += GC.GetAllocatedBytesForCurrentThread() - begin;
                 var windows = Get<double[][]>(window, "_deepWindow");
                 values &= windows[0] != null && windows[0].Length == 3 && windows[0][0] == k
@@ -2401,7 +2401,7 @@ internal static class ScopeRollingWindowIntegration
             var source = new PlainSource(); var sources = Get<ISampleSource[]>(window, "_sources"); sources[0] = source;
             Set(window, "_preSamples", 128); Set(window, "_postSamples", 128);
             var sweep = typeof(OscilloscopeWindow).GetMethod("AutoSweep", PrivateInstance);
-            sweep.Invoke(window, null); // 64 input samples populate mode state.
+            sweep.Invoke(window, new object[] { null }); // 64 input samples populate mode state.
             // Seed the odd pair and D=3 carry as a short, final sweep would.
             Get<ScopeAcquisition.StreamPairs[]>(window, "_streamPairs")[0].Process(new[] { 777.0 }, mode);
             var decimators = (Array)typeof(OscilloscopeWindow).GetField("_decimators", PrivateInstance).GetValue(window);
@@ -2413,7 +2413,7 @@ internal static class ScopeRollingWindowIntegration
             var complete = (double[])process.Invoke(decimator, new object[] { new[] { 9.0 }, 3 });
             bool decimatorReset = partial.Length == 0 && complete.Length == 1 && complete[0] == 6;
             typeof(OscilloscopeWindow).GetMethod("ResetDisplayBuffers", PrivateInstance).Invoke(window, null);
-            sweep.Invoke(window, null);
+            sweep.Invoke(window, new object[] { null });
             var current = Get<double[][]>(window, "_deepWindow")[0];
             int length = mode == AcquireMode.HighRes ? 32 : 64;
             double first = mode == AcquireMode.HighRes ? 0.5 : 0.0;
@@ -2462,7 +2462,7 @@ internal static class ScopeRollingWindowIntegration
             Set(window, "_runDevice", device); Set(window, "_runPlanarShadow", session); Set(window, "_runPlanarLive", true);
             long beforeA = a.EmitWireIndex, beforeB = b.EmitWireIndex;
             bool refused = false;
-            try { typeof(OscilloscopeWindow).GetMethod("AutoSweep", PrivateInstance).Invoke(window, null); }
+            try { typeof(OscilloscopeWindow).GetMethod("AutoSweep", PrivateInstance).Invoke(window, new object[] { null }); }
             catch (TargetInvocationException ex) { refused = ex.InnerException is InvalidOperationException; }
             var deep = Get<ScopeAcquisition.DeepRing[]>(window, "_deepBuffer");
             ok = refused && a.EmitWireIndex == beforeA && b.EmitWireIndex == beforeB && plain.SamplesEmitted == 0

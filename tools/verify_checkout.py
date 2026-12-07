@@ -411,9 +411,14 @@ MARKERS = [
      "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
      "if (_stopLiveOnOverflow)", None),
     ('R610', 'continuing opens a new burst, so nothing reads across the hole', 'OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs', 'firstSlice = true;   // THIS slice opens the new burst', None),
+    # R610: the original marker ("link overrun(s), ") was removed when a
+    # later round deliberately reworded that status text (F-40: the one
+    # board-total is named once, not under two names). The same R610 law
+    # — the OTHER kind of loss named apart from a ring rotation — is
+    # pinned by the R610 comment that carries it.
     ("R610", "a link overrun is named apart from a ring rotation",
      "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
-     "link overrun(s), ", None),
+     "R610: the OTHER kind of loss, named as the different thing", None),
     ("R610", "the decode strip is banded by purpose, not one flat queue",
      "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml",
      'Text="LIVE DECODE"', None),

@@ -107,10 +107,11 @@ def main():
     witness("census.seam_blind", len(blind))
     witness("census.blind_names", ",".join(b.replace("Decoder.cs", "") for b in blind))
     law(len(PROTOCOL_FILES) == 16, "L1 the catalogue is the sixteen decoders the app offers")
-    law(len(blind) == 4 and set(b.replace("Decoder.cs", "") for b in blind)
-        == set(["NecIr", "Dmx", "CanWire", "CanFdWire"]),
-        "L2 exactly four decoders never ask: NEC-IR, DMX, CAN and CAN-FD. "
-        "A-PC-09 is NOT closed by this round",
+    law(len(blind) == 3 and set(b.replace("Decoder.cs", "") for b in blind)
+        == set(["Dmx", "CanWire", "CanFdWire"]),
+        "L2 exactly three decoders never ask: DMX, CAN and CAN-FD. "
+        "NEC-IR became seam-aware after this round (F-25/R651); "
+        "A-PC-09 stays open for the three that remain",
         ", ".join(blind))
 
     # ---------------- the refusal, measured --------------------------

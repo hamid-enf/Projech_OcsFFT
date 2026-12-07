@@ -113,9 +113,10 @@ def bessel_j(k, b, m=20000):
     reference the FM generator is checked against is a textbook series,
     not another copy of the generator."""
     t = np.linspace(0.0, math.pi, m)
-    # np.trapz is available in the repository's pinned NumPy 1.24.4;
-    # np.trapezoid was only added in NumPy 2.0.
-    return float(np.trapz(np.cos(k * t - b * np.sin(t)), t) / math.pi)
+    # np.trapz was removed in NumPy 2.0 in favour of np.trapezoid;
+    # support both so the mirror runs on whichever the CI image carries.
+    _trapz = getattr(np, "trapezoid", None) or np.trapz
+    return float(_trapz(np.cos(k * t - b * np.sin(t)), t) / math.pi)
 
 # ---- L0 --------------------------------------------------------------
 check("L0 THE FM LAW ABOVE IS THE SHIPPED ONE: instantaneous frequency = "
