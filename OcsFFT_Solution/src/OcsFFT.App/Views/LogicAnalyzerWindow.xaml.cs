@@ -11897,8 +11897,8 @@ namespace Enf.OcsFFT.App.Views
             bits.Add(1);
             bits.Add(1);
             double spb = Math.Max(10.0, rateHz / 100000.0);   // F-42: never <10 samples per bit; classic 100 kbaud above 1 MS/s
-            var words = new uint[total];
-            for (int s = 0; s < total; s++)
+            var words = new uint[depth];
+            for (int s = 0; s < depth; s++)
             {
                 int bit = (int)Math.Floor(s / spb);
                 if (bit >= bits.Count || bits[bit] == 1) words[s] = 1u << lane;
