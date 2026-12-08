@@ -1811,3 +1811,23 @@ build break paste).
    fault — NOT disk-full); degrade-not-stop is the desired middle default;
    Stop Authority Refactor parked for later; hang watchdog to be built as
    safe as possible.
+Addendum 25 — 2026-12-09 (his rebuild after e3396d2: SAME CS0103 x2 at
+EnfDevice.cs 752/853).
+
+ROOT CAUSE (second layer; the first fix was on the wrong axis): the two
+call sites live inside `public sealed class UdpDatagramSource : IEnfDatagramSource,
+IEnfDatagramDiagnostics` (line 103), NOT inside partial class EnfDevice.
+The fold therefore left the definition OUT OF SCOPE — static members of
+EnfDevice are not visible unqualified inside UdpDatagramSource. The first
+round never checked the ENCLOSING CLASS; acknowledged process failure.
+
+FIX: the P/Invoke (avrt.dll AvSetMmThreadCharacteristics) and
+TryRegisterProAudioThread() are now members of UdpDatagramSource itself —
+the class that owns ReceiveLoop/DispatchLoop. Method is private static
+there. EnfDevice no longer carries the block. tree_sitter: 0 ERROR nodes;
+occurrences: 1 definition + 2 call sites.
+
+LAW STRENGTHENED: in any wiring task, verify the ENCLOSING CLASS and
+visibility, not just file inclusion. Never claim "build fixed" off
+tree_sitter alone — his Release build is the only verdict. Two unbuilt
+rounds in a row broke his build on this same call-site visibility question.
