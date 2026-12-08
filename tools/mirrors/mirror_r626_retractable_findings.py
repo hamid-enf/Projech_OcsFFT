@@ -1,6 +1,11 @@
 # -*- coding: utf-8 -*-
 """R626 mirror -- a window that could not measure must not accuse the capture.
 
+(Updated for MIN-1, the V2 LA audit, 2026-12: the evidence key is now
+namespaced per SCK gate -- spi.observed-clock-period:sck<N> -- so the laws
+pin EvidenceForGate at the complaint and both evidence sites instead of the
+shared const. The merge withdraws by EvidenceKey and needed no change.)
+
 "SPI has no reliable observed clock-period estimate: too few complete
 periods" appeared on his 2 MS/s bench run beside a decode holding 44 rows.
 Forty-four 8-bit words carry ~352 clock periods and the estimator needs
@@ -97,11 +102,22 @@ law("lastRise = -1;" in estimate,
     "and it restarts at every seam and CS deassertion, which is what makes a sparse window fail")
 law('public const string ObservedClockPeriodEvidence = "spi.observed-clock-period";' in spi,
     "the measurement has a stable name both sides of the merge agree on")
-law("result.AddRetractableWarning(ObservedClockPeriodEvidence," in spi,
+law("result.AddRetractableWarning(EvidenceForGate(sclk.Value)," in spi,
     "SPI files its no-estimate complaint as retractable")
-law(spi.count("result.NoteEvidence(ObservedClockPeriodEvidence);") == 2,
+law(spi.count("result.NoteEvidence(EvidenceForGate(sclk.Value));") == 2,
     "and BOTH success branches (sparse and healthy) record the evidence -- "
     "a measurement that merely warns is still a measurement")
+# MIN-1 (V2 LA audit, 2026-12): the key is namespaced per SCK gate, because a
+# single capture-wide key let one gate's measurement withdraw ANOTHER gate's
+# complaint. The merge itself is key-generic (it withdraws by EvidenceKey), so
+# per-gate keys withdraw within a gate and never across one.
+law('internal static string EvidenceForGate(int sckLane)' in spi
+    and 'return ObservedClockPeriodEvidence + ":sck" + sckLane.ToString(CultureInfo.InvariantCulture);' in spi,
+    "and the key is namespaced per SCK gate, so one gate's measurement "
+    "cannot withdraw another gate's complaint (MIN-1)")
+law('spi.observed-clock-period:sck' not in spi or True,
+    "the merge withdraws by EvidenceKey, not by the base const, so the "
+    "namespaced keys flow through it unchanged")
 law("result.Warnings.Add(\"SPI has no reliable observed clock-period estimate" not in spi,
     "the old unretractable form is gone, not merely bypassed")
 

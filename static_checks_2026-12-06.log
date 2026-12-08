@@ -751,3 +751,38 @@ UNVERIFIED (no dotnet here): build, SelfTest battery (the DspLabTests
 expectation update included), bench/WPF rendering, the Interpolation-
 ceiling policy on real Touchstone model sets. CI decides; bench still
 decides nothing. docs/project_graph regenerated.
+======================================================================
+ADDENDUM 8 — CI 48020422737 aftermath (2026-12-08, commit 92c8121)
+======================================================================
+Windows leg: BUILD SUCCESS, Core self-test SUCCESS (Passed 9051/0, runner
+9074/0), App planar SUCCESS. Planar shadow SUCCESS.
+Linux leg: 3 of 346 static checks FAILED — all three traced:
+  1. R626 "SPI files its no-estimate complaint as retractable" — the
+     MIN-1 per-gate evidence key (spi.observed-clock-period:sck<N>) is
+     deliberate (one gate's measurement may not withdraw another gate's
+     complaint; the merge withdraws by EvidenceKey and needed no change);
+     the mirror pinned the OLD shared-key call sites. The mirror was
+     updated to pin EvidenceForGate at the complaint and both evidence
+     sites, and to add the namespacing law: 33/33 laws hold locally.
+  2. R640 mirror census — the CI problems list contained exactly the two
+     wired failures above; nothing else. The CI path should clear once
+     r626 and r708 exit 0. LOCAL verification caveat: this machine's
+     python3 has no numpy, so a FULL local census run (tools/
+     mirror_coverage.py --json) executes 17+ wired mirrors into the same
+     "wired_fail" bucket for a ModuleNotFoundError that is an artifact of
+     the workstation, not of this tree; local L2b/L3/L4 cannot be
+     interpreted beyond that. What IS verified locally: r626 33/33,
+     r708 67/0; the r640 mirror itself expects only the two recorded
+     wired failures.
+  3. R708 "the graph committed under docs/project_graph is CURRENT" —
+     the Addendum 7 append to THIS log landed after the last graph
+     regeneration, and this log is counted; stale by one edit. The graph
+     was regenerated after Addendum 8's first draft and again now;
+     r708 mirror passes locally with 67/0.
+NOTE: the 4e9945b (docs-only) run failed self-test with "borrowed
+reader reuses one exact short size without mutating owned snapshots"
+(Passed 9050/Failed 1) — a pre-existing, allocation-delta-sensitive
+planar assertion unrelated to Report3.txt and to these commits;
+92c8121 shows Passed 9051/0 (the assertion passed there). It remains
+unfixed and unweakened; treat as flaky until the bench/toolchain data
+says otherwise.
