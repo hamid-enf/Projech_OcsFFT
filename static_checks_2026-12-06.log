@@ -1752,3 +1752,62 @@ STORE HARD INVARIANT — clarified (his question):
   badge + persistent stale banner, run never closed. An opt-in
   "stop run after N s of total silence" is offered but NOT implemented
   (awaiting his explicit ask).
+Addendum 24 — 2026-12-08 (his Farsi message: the reorder-window question,
+the parked Stop-Authority refactor, the hang watchdog directive, plus his
+build break paste).
+
+1) HIS BUILD BROKE — CS0103 x2 (EnfDevice.cs 752/853: 'TryRegisterProAudioThread'
+   does not exist in the current context), build R282.700 at
+   D:\Projech_OcsFFT\git4. The MMCSS definition lived in the brand-new file
+   EnfDevice.Mmcss.cs, which his environment did not compile (local checkout
+   quirk — the file was correct in HEAD). FIX: the whole MMCSS block was
+   folded INTO EnfDevice.cs (identical namespace/class); EnfDevice.Mmcss.cs
+   DELETED. NEW LAW for unbuilt rounds: NO new files — everything lands in
+   existing files. tree_sitter: 0 ERROR nodes in EnfDevice.cs /
+   UiFreezeWatchdog.cs / App.xaml.cs (not a compiler).
+
+2) HANG WATCHDOG v1 SHIPPED (his explicit ask, "best possible, safe, fused
+   ideas"): detection WITHOUT authority, inside existing files only.
+   * Two outside-judged probes: UI heartbeat (the same 40 ms dispatcher
+     tick that feeds UiFreezeWatchdog) + a thread-pool round-trip probe
+     (no-op work item every 250 ms; stale after 10 s).
+   * Verdict ladder with transition-only events + hysteresis: Healthy /
+     UiStalled (UI stale, pool fresh — render/chart wedge, data may flow) /
+     PoolStalled (pool stale, UI fresh — CPU convoy) /
+     ProcessWide (both stale — deadlock/native wedge).
+   * Logs HANG_UI_STALLED / HANG_POOL_STALLED / HANG_PROCESS_WIDE /
+     HANG_RECOVERED + FlightRecorder "hang.<verdict>".
+   * HARD RULES: no verdict stops an acquisition, closes a window, posts to
+     the UI or exits the process. ProcessWide exit-escalation is
+     deliberately NOT implemented (commercial product decision).
+   * HONEST LIMITS: no managed stack capture; a deadlocked UI cannot run
+     its own recovery; NO self-test yet (gate = his bench); pool probe can
+     only flag a genuinely starved pool (which IS the signal).
+
+3) REORDER-WINDOW deep dive (his ask: "can't you fix even this?"):
+   mechanism verified CORRECT in source (EnfDevice.ReliableUdp.cs). The
+   reorder buffer holds up to RepairWindow (8192; 65536 + 256 MiB byte
+   budget in d3c5b59) of out-of-order dseqs ahead of the frontier; one
+   packet past the window or over the byte budget ABANDONS the unrecoverable
+   frontier (axis=estimated, ledger advanced to highestSeen+1, held suffix
+   flushed in order) and re-arms. His 12-07 stop (trace 410) and 12-08
+   stops (SID 1/SID 2) are BOTH the wire-loss class — already
+   ContinueDegraded (+DEGRADED badge) in every build since 1ea2117; HEAD
+   cannot stop the run by those paths. The cause is contiguous mega-holes
+   (board halted behind JTAG / link burst): the host cannot manufacture
+   dseqs the board never emitted. run 3 of the 12-08 log also shows
+   dropped=234159 dmaOverruns=234159 == board-side ADC-DMA loss.
+   Reorder window "fix" levers remaining: none host-side beyond HEAD;
+   link/firmware/JTAG workflow only. NO code change made.
+
+4) docs/TASK_LEDGER.md now carries T-244..T-249 (the "one place to
+   remember", his ask): T-244 Stop Authority Refactor — PARKED;
+   T-245 Hang Watchdog v1 — active (this round); T-246 CS0103 post-mortem
+   (new-file law); T-247 reorder-window analysis (closed); T-248 dmaOverruns
+   (firmware, parked); T-249 his pending product decisions (opt-in silence
+   stop; Stop Authority scope; ProcessWide exit-escalation; §16/§17).
+
+5) Confirmed by him: STORE HARD INVARIANT kept (in-memory store append
+   fault — NOT disk-full); degrade-not-stop is the desired middle default;
+   Stop Authority Refactor parked for later; hang watchdog to be built as
+   safe as possible.

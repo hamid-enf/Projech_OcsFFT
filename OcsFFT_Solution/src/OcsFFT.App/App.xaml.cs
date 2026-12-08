@@ -25,8 +25,13 @@ namespace Enf.OcsFFT.App
         // via a dispatcher timer; a thread-pool timer checks from OUTSIDE —
         // a frozen UI cannot detect its own freeze.
         private readonly UiFreezeWatchdog _freezeWatchdog = new UiFreezeWatchdog(200.0); // R-8G-6: 200ms threshold per report
+        // R283-hang: the process-wide hang watchdog — judges the UI
+        // heartbeat and a thread-pool round trip from outside both;
+        // diagnostics only, never stops anything (his 2026-12-08 directive).
+        private readonly Enf.OcsFFT.Core.HangWatchdog _hangWatchdog = new Enf.OcsFFT.Core.HangWatchdog();
         private System.Windows.Threading.DispatcherTimer _uiHeartbeatTimer;
         private System.Threading.Timer _freezeMonitorTimer;
+        private System.Threading.Timer _hangMonitorTimer;
 
         public App()
         {
@@ -127,6 +132,7 @@ namespace Enf.OcsFFT.App
             // observed promptly without phase-locking against the heartbeat).
             _freezeWatchdog.FrozenStarted += OnUiFreezeStarted;
             _freezeWatchdog.FrozenEnded += OnUiFreezeEnded;
+            _hangWatchdog.VerdictChanged += OnHangVerdictChanged;
             // R282at-B5 (agent 3 F-14): the heartbeat rode the DEFAULT
             // priority (Background — the same class the starved data tick
             // documented), so a busy-but-healthy 57 fps UI starved the
@@ -143,6 +149,8 @@ namespace Enf.OcsFFT.App
             _uiHeartbeatTimer.Start();
             _freezeMonitorTimer = new System.Threading.Timer(
                 delegate(object state) { _freezeWatchdog.Check(); }, null, 100, 100);
+            _hangMonitorTimer = new System.Threading.Timer(
+                delegate(object state) { _hangWatchdog.Check(); }, null, 1000, 1000);
 
             var store = new ConfigStore();
             Store = store;
@@ -316,6 +324,11 @@ namespace Enf.OcsFFT.App
                 _freezeMonitorTimer.Dispose();
                 _freezeMonitorTimer = null;
             }
+            if (_hangMonitorTimer != null)
+            {
+                _hangMonitorTimer.Dispose();
+                _hangMonitorTimer = null;
+            }
             if (_uiHeartbeatTimer != null)
             {
                 _uiHeartbeatTimer.Stop();
@@ -467,10 +480,29 @@ namespace Enf.OcsFFT.App
         private void OnUiHeartbeatTick(object sender, EventArgs e)
         {
             _freezeWatchdog.Heartbeat();
+            _hangWatchdog.UiHeartbeat();
             // R282at-B9: the dispatcher's own liveness rides the trail —
             // a "freeze" with beats missing but frames flowing names the
             // dispatcher-priority class, not a block.
             Enf.OcsFFT.Core.UiStallTrail.Mark("beat");
+        }
+
+        private void OnHangVerdictChanged(object sender, Enf.OcsFFT.Core.HangVerdictEventArgs e)
+        {
+            string reason;
+            switch (e.Verdict)
+            {
+                case Enf.OcsFFT.Core.HangVerdict.UiStalled: reason = "HANG_UI_STALLED"; break;
+                case Enf.OcsFFT.Core.HangVerdict.PoolStalled: reason = "HANG_POOL_STALLED"; break;
+                case Enf.OcsFFT.Core.HangVerdict.ProcessWide: reason = "HANG_PROCESS_WIDE"; break;
+                default: reason = "HANG_RECOVERED"; break;
+            }
+            string inv = System.Globalization.CultureInfo.InvariantCulture;
+            Log.Warn(reason + " — ui_stale_ms=" + e.UiStaleMs.ToString("F0", inv)
+                + " pool_stale_ms=" + e.PoolStaleMs.ToString("F0", inv)
+                + ". Detection only — the acquisition is NOT stopped.");
+            Enf.OcsFFT.Core.Diagnostics.FlightRecorder.Mark("hang." + e.Verdict.ToString().ToLowerInvariant(),
+                (long)e.UiStaleMs, (long)e.PoolStaleMs);
         }
 
         private void OnUiFreezeStarted(object sender, UiFreezeEventArgs e)

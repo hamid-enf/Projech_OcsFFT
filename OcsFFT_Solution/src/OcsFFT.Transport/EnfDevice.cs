@@ -989,6 +989,33 @@ namespace Enf.OcsFFT.Transport
 
     public sealed partial class EnfDevice : IAcquisitionDevice, IDeviceChannelClockDomains, IPlanarAcquisitionDevice, IScopeDataTraceSource, IScopeDataTraceIngress
     {
+        // R282-priority: Windows Multimedia Class Scheduler registration
+        // for the UDP receive/dispatch threads. "Pro Audio" is the
+        // documented class for time-critical capture pipelines; it gives
+        // the calling thread priority over ordinary applications in the
+        // same base band, without elevated rights. Failure is silent by
+        // design — scheduling must never break the transport.
+        // NOTE: this lives INSIDE EnfDevice.cs (not a separate partial
+        // file) so a checkout that fails to compile a brand-new file
+        // cannot strand the two call sites with CS0103.
+        [System.Runtime.InteropServices.DllImport("avrt.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, ExactSpelling = true)]
+        private static extern uint AvSetMmThreadCharacteristics(string taskName, ref uint taskIndex);
+
+        /// <summary>Best-effort MMCSS registration; call at thread start.
+        /// Returns true when the thread was registered as Pro Audio.</summary>
+        internal static bool TryRegisterProAudioThread()
+        {
+            try
+            {
+                uint taskIndex = 0;
+                uint handle = AvSetMmThreadCharacteristics("Pro Audio", ref taskIndex);
+                return handle != 0;
+            }
+            catch
+            {
+                return false;   // avrt.dll unavailable or registration refused — never fatal
+            }
+        }
         private readonly ITransport _command;
         private readonly IEnfDatagramSource _stream;
         private readonly EnfDeviceOptions _options;
