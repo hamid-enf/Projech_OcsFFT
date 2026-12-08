@@ -364,6 +364,16 @@ namespace Enf.OcsFFT.App.Views
             new Enf.OcsFFT.Core.Acquisition.PlanarIngressProgressMonitor();
         private Enf.OcsFFT.Core.Acquisition.PlanarLiveSession _planarProgressOwner;
         private bool _planarIngressStalled;
+        // Zero-frame wedge escalation: 10 s without ONE ingested frame in
+        // a rolling run is an unrecoverable transport from the host's side
+        // (bench 2026-12-08, run 5: ingress froze at 15:25:05 with
+        // produced=1.63e9 vs sent=7.00e8 and dma_overrun=9.28e8; the run
+        // sat stale for 5+ minutes until a manual stop). The 3 s banner
+        // already warns; at 10 s the run stops honestly through the
+        // standard stop path — RUN_END userInitiated=0 with a
+        // machine-parseable reason. Trigger mode keeps its own deadline
+        // logic and is excluded.
+        private const double PlanarIngressDeadStopSeconds = 10.0;
         private bool _stoppedAfterPlanarIngressStall;
         private readonly Enf.OcsFFT.Core.Acquisition.PlanarConsumerProgressMonitor _planarChartProgress =
             new Enf.OcsFFT.Core.Acquisition.PlanarConsumerProgressMonitor();
@@ -16622,7 +16632,8 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_fastMetricsFeed.TryGet(ch, out snap))
                 {
-                    snap = snap.ForCompleteWindow();
+                    // Provenance rides on HasDiscontinuity (gap-aware stats
+                    // over the valid samples); do not blank here.
                     _stoppedFastMetrics[ch] = snap;
                     _hasStoppedFastMetrics = true;
                     return true;
@@ -16648,7 +16659,6 @@ namespace Enf.OcsFFT.App.Views
                 Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot snap;
                 if (_fastMetricsFeed.TryGet(ch, out snap) || _fastMetricsFeed.TryGetCached(ch, out snap))
                 {
-                    snap = snap.ForCompleteWindow();
                     _stoppedFastMetrics[ch] = snap;
                     _hasStoppedFastMetrics = true;
                 }
@@ -20352,6 +20362,24 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (!stalled && wasStalled && sameRun)
                 Log.Info("Planar ingress resumed: newly ingested frames observed; continuity is not implied.");
+            // Wedge escalation (never a wire hole): zero newly ingested
+            // frames for PlanarIngressDeadStopSeconds in a rolling run is
+            // not a transient loss the state machine can ride out — the
+            // board is not delivering at all (produced >> sent,
+            // dma_overrun growing). Waiting longer cannot recover it and
+            // holding the run open only hides the fact. Stop honestly
+            // through the standard stop path; the retained-trace banner
+            // then reports "Run stopped after acquisition stalled".
+            if (stalled && sameRun && _running && !_triggerMode
+                && age >= PlanarIngressDeadStopSeconds)
+            {
+                string deadReason = "Planar ingress wedged — no new acquisition frames for "
+                    + age.ToString("F1", CultureInfo.InvariantCulture)
+                    + " s; transport not recoverable from the host; stopped by the ingress watchdog.";
+                Log.Warn("RUN_TRANSITION build=" + Enf.OcsFFT.Core.BuildInfo.RuntimeId
+                    + " reason=PlanarIngressDeadStop keptRunning=0 userInitiated=0 detail=" + deadReason);
+                Stop(deadReason);
+            }
         }
 
         private void UpdatePlanarChartProgress()
@@ -23581,6 +23609,22 @@ namespace Enf.OcsFFT.App.Views
                     NoteFreshHeldFastSnap(ch, fastSnap);
                 string staleRefusal = fast && fastSnap.ConditionedWindowUnavailable
                     ? fastSnap.UnavailableReason.ToString() : null;
+                // Gap-aware live read: the trailing window crossed an
+                // acquisition gap. Amplitude statistics cover the valid
+                // samples (gap buckets excluded); frequency/duty are timed on
+                // the contiguous tail after the last gap only. Shown live
+                // but dimmed with a provenance tooltip — never as a
+                // complete-window read, never a fabricated zero.
+                bool metricPartial = fast && fastSnap.HasDiscontinuity
+                    && !fastSnap.ConditionedWindowUnavailable;
+                string partialTip = metricPartial
+                    ? "status=PartialWindowCoverage valid="
+                        + fastSnap.ValidSamples.ToString("N0", CultureInfo.InvariantCulture)
+                        + "/" + fastSnap.RawWindowSamples.ToString("N0", CultureInfo.InvariantCulture)
+                        + " (" + (fastSnap.RawWindowSamples > 0
+                            ? (100.0 * fastSnap.ValidSamples / fastSnap.RawWindowSamples).ToString("0.###", CultureInfo.InvariantCulture)
+                            : "0") + "%): gap samples excluded; frequency/duty time only the contiguous tail after the last gap. Live, not complete-window. See FastMetrics diagnostics in the log."
+                    : null;
                 bool metricStale = false;
                 if (fast && fastSnap.ConditionedWindowUnavailable && IsFastMetricsReadoutOwned()
                     && TryGetFreshHeldFastSnap(ch, out Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot heldSnap))
@@ -23635,6 +23679,11 @@ namespace Enf.OcsFFT.App.Views
                     for (int cell = 0; cell < MetricCount; cell++)
                         _cells[cell, ch].ToolTip = heldStaleTip;
                 }
+                else if (metricPartial)
+                {
+                    for (int cell = 0; cell < MetricCount; cell++)
+                        _cells[cell, ch].ToolTip = partialTip;
+                }
                 // R75: the quick-measure chip (Vpp + frequency at a glance).
                 // R256: a HIDDEN channel still streams and still measures —
                 // its row said nothing before, and ENF read the numbers as
@@ -23650,7 +23699,7 @@ namespace Enf.OcsFFT.App.Views
                 if (_quickChips != null)
                 {
                     _quickChips[ch].Visibility = Visibility.Visible;
-                    _quickChips[ch].Opacity = (hidden || metricStale) ? 0.45 : 1.0;
+                    _quickChips[ch].Opacity = (hidden || metricStale || metricPartial) ? 0.45 : 1.0;
                     _quickChipText[ch].Text = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
                         + (hidden ? " (hidden \u2014 still streaming)" : "")
                         + "  Vpp " + FormatValue(vpp, DisplayDataUnit(ch))
@@ -23661,7 +23710,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 for (int metric = 0; metric < MetricCount; metric++)
                 {
-                    _cells[metric, ch].Opacity = (hidden || metricStale) ? 0.45 : 1.0;
+                    _cells[metric, ch].Opacity = (hidden || metricStale || metricPartial) ? 0.45 : 1.0;
                 }
 
                 _cells[0, ch].Text = (fast ? fastSnap.ValidSamples : m.Count).ToString("N0", CultureInfo.InvariantCulture);
@@ -23703,7 +23752,7 @@ namespace Enf.OcsFFT.App.Views
                 _cells[RailCodeMetricIndex, ch].ToolTip = fast
                     ? RailCodeMetricToolTip(fastSnap)
                     : "RAW digital ADC endpoint-code statistics are available only from the eligible raw Fast Metrics path. A dash is unknown, not zero; these code hits do not prove analog clipping.";
-                if (_running && fast && !metricStale && !_triggerMode
+                if (_running && fast && !metricStale && !metricPartial && !_triggerMode
                     && !double.IsNaN(vpp) && !double.IsInfinity(vpp)
                     && _acqStats != null && _trendRing != null
                     && ch < _acqStats.Length && ch < _trendRing.Length

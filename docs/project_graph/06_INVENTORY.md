@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (129 files, 162,401 lines)
+### OcsFFT.App (129 files, 162,450 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -118,7 +118,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/OscilloscopeWindow.QuickPhase.cs | 556 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.RawArchive.cs | 364 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.ScopeLogger.cs | 814 | OscilloscopeWindow |
-| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 33,581 | AveragingDecimator, OscilloscopeWindow, PlanarRecordEvidence |
+| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 33,630 | AveragingDecimator, OscilloscopeWindow, PlanarRecordEvidence |
 | OcsFFT.App/Views/PartsVaultWindow.xaml.cs | 733 | PartsVaultWindow |
 | OcsFFT.App/Views/PatternOutWindow.xaml.cs | 431 | PatternOutWindow |
 | OcsFFT.App/Views/PlanarFastMetricsFeed.cs | 254 | PlanarFastMetricsFeed |
@@ -223,7 +223,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (667 files, 301,700 lines)
+### OcsFFT.Core (668 files, 301,862 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -241,9 +241,10 @@ here it is not tracked by git.
 | OcsFFT.Core/Acquisition/PlanarFftTap.cs | 697 | PlanarFftSnapshotInfo, PlanarFftTap |
 | OcsFFT.Core/Acquisition/PlanarIngressProgressMonitor.cs | 44 | PlanarIngressProgressMonitor |
 | OcsFFT.Core/Acquisition/PlanarLiveReadOnlyTap.cs | 315 | PlanarLiveReadBlock, PlanarLiveReadOnlyReader, PlanarLiveReadOnlyTap, PlanarLiveReadStatus |
-| OcsFFT.Core/Acquisition/PlanarLiveSession.cs | 779 | PlanarLiveSession |
+| OcsFFT.Core/Acquisition/PlanarLiveSession.cs | 787 | PlanarLiveSession |
 | OcsFFT.Core/Acquisition/PlanarOutputRateEstimate.cs | 49 | PlanarOutputRateEstimate |
 | OcsFFT.Core/Acquisition/PlanarPersistenceBudget.cs | 102 | PlanarPersistenceBudget |
+| OcsFFT.Core/Acquisition/PlanarRailSurvey.cs | 154 | PlanarRailSurvey, PlanarRailSurveyResult |
 | OcsFFT.Core/Acquisition/PlanarRawMetricsDiagnostic.cs | 70 | PlanarRawMetricsDiagnostic |
 | OcsFFT.Core/Acquisition/PlanarRetentionPlanner.cs | 84 | PlanarRetentionPlan, PlanarRetentionPlanner |
 | OcsFFT.Core/Acquisition/PlanarRollingProcessor.cs | 225 | PlanarProcessedBlock, PlanarRollingProcessor |

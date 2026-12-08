@@ -1043,3 +1043,93 @@ FIX (code, tree-sitter parse only — NOT built, NOT bench-verified):
   segment-aware metrology for discontinuous windows, GS/s architecture.
 NOT BUILT / NOT BENCH-VERIFIED: all of the above (tree-sitter parse only).
 ======================================================================
+
+Addendum 13 — 2026-12-08, bench runs 1..5 of the R282.700 build (eaf1c9d), report.txt:
+his machine built and ran; findings verified against the 1,384-line report.txt:
+
+Bug #2 (metrics still jump) — root cause NARROWED, not the feed:
+  * Run 5 wire accounting: 0 dseq gaps, 0 garbage, 1 overflow event,
+    7 missing/ch in the whole 563 s run. The ONLY gap ever observed
+    (GapObserved=1 @ 700157729..700157736) sits exactly at the tail
+    where ingress froze at 15:25:05.
+  * The live FastMetrics gate blanked gap-crossing windows: TryMeasurePlanes
+    called ForCompleteWindow() at publish, the App read path blanked again,
+    and the cells dashed on every wire hole. The pyramid statistics
+    themselves (Min/Max/Mean/Rms/AcRms over gap-excluded valid samples;
+    freq/duty on the contiguous tail after the last gap) were computed and
+    then thrown away. Run 4 shows the pattern behind the 10..15 s cadence:
+    wire gap bursts every few seconds, all hitting the same 50 ms window.
+  * FIX (this round): PlanarLiveSession.TryMeasurePlanes publishes the
+    gap-aware snapshot with HasDiscontinuity=true (no blanking); the App
+    read path and CaptureStoppedFastMetrics no longer call ForCompleteWindow;
+    the cells render the values dimmed (0.45) with
+    status=PartialWindowCoverage valid=... tooltip instead of dashes;
+    trend ring excludes partial snapshots. True unavailability (rate
+    transition, warmup, oversized processed window) still fail-closes.
+  * NOT VERIFIED: build + bench. The perceived mid-run "jumps" of value
+    (not dashes) cannot be reconstructed from the log; if they persist
+    after this fix, the remaining suspects are signal drift and
+    AC-coupling settling, not the measurement gate.
+
+Bug #3 (CH3 clipped, now WITH the DC bench run 5) — VERDICT: not a host bug:
+  * Run 5 FE line: CH3 FE=applied · DC (a numeric passthrough — the volts
+    ARE the pin volts) · Vref=3.2970 V. No host math can manufacture the
+    rail codes under DC.
+  * ProbeContext (stop, id=5): CH3 (plane idx 2) MapSlope=5.0309315632867935E-05
+    (= Vref/65536), MapIntercept=1.6485356546578165 (= Vref/2).
+    Volts = (stored + 32768) * slope. stored = -32768 => EXACTLY 0.0000 V.
+    CH3's "rail" byte 0x80 left-aligns to stored -32768 = 0.000 V pin:
+    the unipolar (0 V low) signal's zero half-cycle lands on the signed
+    minimum code, which the rail-hit counter counts as a LOW rail hit.
+    railLo ~44..48% == the low half of duty ~52..55%: arithmetic identities,
+    not overrange readings. (Under offset-binary RAW, raw 0x0000 == 0 V,
+    and decoded signed left-aligned that is -32768 by construction.)
+  * CH1/CH2 (railLo=0, freq=100 kHz, duty~50%) sit above 0 V at their low
+    level (different source/offset) - consistent.
+  * CH3 stays anomalous in firmware counters ONLY when the wedge occurs
+    (run 5: ADC_FREEZE_OFFSET_CH2/CH3=60209317 grid samples behind,
+    ADC_LOSS_CURSOR_SPREAD max=60209325, dma_overrun=928286249). This is
+    the wedge signature, not clipping.
+  * DISCRIMINATOR (still owed on hardware): DMM at the CH3 node. If the
+    low level is ~0.000 V, NOTHING IS CLIPPING and the AC-coupled unipolar
+    waveform's zero half cycling through stored -32768 is by construction;
+    if the node goes below 0 V, or the source low is meant to be >0 V, the
+    CH3 analog path/node is at fault (hardware). Digital codes cannot
+    distinguish "pin at 0.000 V" from "pin clamped below 0 V" - only the
+    DMM can. No software verdict will be printed either way.
+
+NEW BUG (this round's headline): 233 s zero-frame wedge, never auto-recovers:
+  * Timeline: last published frame 15:25:05.270 (x=233.386 s); FastMetrics
+    refused 15:25:05.268 (single 7-sample tail gap entered the window);
+    "Planar ingress stalled" 15:25:08.374; verdict=stale-ingress for the
+    remaining ~5 min; user stopped manually at 15:30:34.
+  * Board finals: produced=1628444214 sent=700157965 dropped=928286249
+    dma_overrun=928286249 poll_gap_max_us=110; wire: 0 dseq gaps, 0
+    garbage, 1 overflow; replay requests=1648 holesFilled=1648 failures=0
+    (the wire answered what was asked whenever it was asked - the board
+    simply stopped producing/streaming at 233.4 s).
+    233.386 s * 3e6 = 700157970 ~ sent=700157965: EVERYTHING after 233.4 s
+    was dropped board-side as dma_overrun. The host was at full rate until
+    the wedge instant and then received nothing for 5+ minutes while the
+    scope displayed a frozen trace with an "unknown" banner.
+  * RUN_TRANSITION never fired; RUN_END only at manual stop (userInitiated=1).
+  * FIX (this round): UpdatePlanarIngressProgress escalates the existing
+    3 s stale banner to a hard stop at PlanarIngressDeadStopSeconds=10.0 s
+    after the last ingested frame, rolling mode only (trigger mode excluded,
+    it owns its deadline). Reason: "Planar ingress wedged", RUN_TRANSITION
+    reason=PlanarIngressDeadStop keptRunning=0, then the standard stop
+    path (RUN_END userInitiated=0); the stopped-state banner already says
+    "Run stopped after acquisition stalled". This closes the zombie-run
+    failure mode; it does NOT fix the board wedge itself (a firmware-side
+    DMA-overrun storm, mode=1 MDMA_CFG=0) which remains open for the
+    hardware/firmware track.
+  * NOT VERIFIED: build + bench.
+
+Bug #1 status: CONFIRMED ON BENCH (run 4): WireLossContinuation keptRunning=1
+at 15:19:46 (RAW UDP packet 394015 SID 7 unavailable, replay failures=1);
+the run continued ~55 s past it until a manual stop. No auto-stop on wire
+loss observed in any of the five runs.
+
+Remaining open (this report): CH3 DMM discriminator; board wedge root cause
+(firmware); 2-line census note (metrics mid-run values are not in the log -
+add per-second FastMetrics value logging if the user wants jump forensics).

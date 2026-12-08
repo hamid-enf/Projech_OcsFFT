@@ -395,7 +395,15 @@ namespace Enf.OcsFFT.Core.Acquisition
                         allRead = false;
                         break;
                     }
-                    results[i] = measured.ForCompleteWindow();
+                    // Provenance rides on HasDiscontinuity: amplitude
+                    // stats cover the gap-excluded valid samples and
+                    // frequency/duty time only the contiguous tail after
+                    // the last gap. Blanking the whole window is what
+                    // blinked the row on every wire hole; publish the
+                    // honest gap-aware snapshot instead. True unavailability
+                    // (rate transition, warmup, oversized processed window)
+                    // still fail-closes unchanged.
+                    results[i] = measured;
                 }
 
                 Action<int> measurementHook = TestAfterMeasurementPlane;
