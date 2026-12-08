@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 975,
       "text_files": 965,
-      "lines": 535384,
+      "lines": 536368,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -42,7 +42,7 @@
       "label": "Embedded firmware (C99)",
       "files": 54,
       "text_files": 51,
-      "lines": 41817,
+      "lines": 41828,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1757,
       "text_files": 1756,
-      "lines": 358383,
+      "lines": 358483,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 507,
       "text_files": 486,
-      "lines": 123545,
+      "lines": 123562,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -244,7 +244,7 @@
       "label": "Repository root",
       "files": 55,
       "text_files": 42,
-      "lines": 65271,
+      "lines": 63201,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 129,
-        "cs_lines": 162950,
+        "cs_lines": 163226,
         "xaml_files": 56,
         "xaml_lines": 22697,
         "namespaces": [
@@ -325,7 +325,7 @@
         "files": [
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/App.xaml.cs",
-            "lines": 489,
+            "lines": 521,
             "namespace": "Enf.OcsFFT.App",
             "public_types": [
               "App"
@@ -1194,7 +1194,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 34063,
+            "lines": 34217,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "AveragingDecimator",
@@ -1220,7 +1220,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/PlanarFastMetricsFeed.cs",
-            "lines": 280,
+            "lines": 370,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "PlanarFastMetricsFeed"
@@ -2065,7 +2065,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 672,
-        "cs_lines": 302507,
+        "cs_lines": 302876,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2100,8 +2100,8 @@
           "Enf.OcsFFT.Core.Units"
         ],
         "public_type_counts": {
-          "class": 1888,
-          "enum": 192,
+          "class": 1890,
+          "enum": 193,
           "interface": 25,
           "struct": 49
         },
@@ -2167,7 +2167,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs",
-            "lines": 3119,
+            "lines": 3130,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarAcquisitionStore",
@@ -2205,7 +2205,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarConditioningTracker.cs",
-            "lines": 836,
+            "lines": 845,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarConditioningTracker"
@@ -2260,7 +2260,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarLiveSession.cs",
-            "lines": 787,
+            "lines": 789,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarLiveSession"
@@ -2293,7 +2293,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarRawMetricsDiagnostic.cs",
-            "lines": 70,
+            "lines": 105,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarRawMetricsDiagnostic"
@@ -2339,7 +2339,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarWindowMeasurements.cs",
-            "lines": 870,
+            "lines": 895,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarMeasurementSnapshot",
@@ -2358,7 +2358,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/ScopeDataTrace.cs",
-            "lines": 377,
+            "lines": 378,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "IScopeDataTraceIngress",
@@ -2370,7 +2370,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/SimdEnvelopePyramid.cs",
-            "lines": 1176,
+            "lines": 1228,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PyramidAggregate",
@@ -5717,7 +5717,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs",
-            "lines": 10281,
+            "lines": 10366,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "NextGenAnalogEngineTests"
@@ -8901,9 +8901,12 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/UiFreezeWatchdog.cs",
-            "lines": 123,
+            "lines": 272,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
+              "HangVerdict",
+              "HangVerdictEventArgs",
+              "HangWatchdog",
               "UiFreezeEventArgs",
               "UiFreezeWatchdog"
             ]
@@ -9078,7 +9081,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 25,
-        "cs_lines": 23840,
+        "cs_lines": 24179,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -9087,7 +9090,7 @@
         "public_type_counts": {
           "class": 55,
           "enum": 3,
-          "interface": 3,
+          "interface": 4,
           "struct": 5
         },
         "files": [
@@ -9140,7 +9143,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs",
-            "lines": 7091,
+            "lines": 7233,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "EnfDevice",
@@ -9153,12 +9156,13 @@
               "EnfSessionFinalsCheck",
               "IEnfDatagramDiagnostics",
               "IEnfDatagramSource",
+              "IEnfRunIngressDiagnostics",
               "UdpDatagramSource"
             ]
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfDeviceSelfTest.cs",
-            "lines": 5808,
+            "lines": 5843,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "DirectDatagramSource",
@@ -9296,7 +9300,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/TcpStreamSource.cs",
-            "lines": 521,
+            "lines": 683,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "EnfTcpRecordDecoder",
@@ -10580,7 +10584,7 @@
       },
       {
         "path": "firmware/enf/enf_stm32_port.c",
-        "lines": 7348,
+        "lines": 7359,
         "kind": "translation unit",
         "is_test": false,
         "functions": 171,
@@ -11250,7 +11254,7 @@
       "label": "LA_DIRECT_MAX_RATE",
       "value": "2000000u",
       "unit": "samples/second",
-      "site": "firmware/enf/enf_stm32_port.c:5450",
+      "site": "firmware/enf/enf_stm32_port.c:5461",
       "status": "ok",
       "governs": "MODE SWITCH: at or below -> direct path; strictly above -> FIFO path + hold-back"
     },
@@ -11464,7 +11468,7 @@
   "verification": {
     "mirror_files": 452,
     "static_checks_file": "tools/static_checks.py",
-    "static_check_functions": 346,
+    "static_check_functions": 347,
     "mirrors_named_by_battery": 157,
     "mirrors_named_by_nothing": 295,
     "wiring_measure": "textual reference from tools/static_checks.py; the authoritative wired/unwired/retired split comes from running tools/mirror_coverage.py",
@@ -12705,7 +12709,7 @@
         "kind": "firmware_unit",
         "label": "enf_stm32_port.c",
         "functions": 171,
-        "lines": 7348,
+        "lines": 7359,
         "path": "firmware/enf/enf_stm32_port.c"
       },
       {
@@ -12921,7 +12925,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 129,
-        "cs_lines": 162950,
+        "cs_lines": 163226,
         "lang_version": [
           "latest"
         ],
@@ -12966,7 +12970,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 672,
-        "cs_lines": 302507,
+        "cs_lines": 302876,
         "lang_version": [
           "latest"
         ],
@@ -12996,7 +13000,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Transport",
         "cs_files": 25,
-        "cs_lines": 23840,
+        "cs_lines": 24179,
         "lang_version": [
           "latest"
         ],
@@ -13039,15 +13043,15 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / (root)",
         "files": 27,
-        "lines": 6567,
-        "public_types": 90
+        "lines": 6716,
+        "public_types": 93
       },
       {
         "id": "sub.OcsFFT.Core.Acquisition",
         "kind": "subsystem",
         "label": "OcsFFT.Core / Acquisition",
         "files": 31,
-        "lines": 14315,
+        "lines": 14450,
         "public_types": 72
       },
       {
@@ -13199,7 +13203,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 120,
-        "lines": 87059,
+        "lines": 87144,
         "public_types": 294
       },
       {
@@ -13247,7 +13251,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / (root)",
         "files": 4,
-        "lines": 2599,
+        "lines": 2631,
         "public_types": 4
       },
       {
@@ -13287,7 +13291,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 78,
-        "lines": 130684,
+        "lines": 130928,
         "public_types": 90
       },
       {
@@ -13295,8 +13299,8 @@
         "kind": "subsystem",
         "label": "OcsFFT.Transport / (root)",
         "files": 25,
-        "lines": 23840,
-        "public_types": 70
+        "lines": 24179,
+        "public_types": 71
       },
       {
         "id": "sub.OcsFFT.Charting.Views",
@@ -13347,7 +13351,7 @@
         "id": "gate.static_battery",
         "kind": "gate",
         "label": "static battery",
-        "checks": 346,
+        "checks": 347,
         "path": "tools/static_checks.py"
       },
       {
@@ -14325,5 +14329,5 @@
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "ea09a75dd895677d0a4a03516803481c4c5164ed9e8df78692509c7d5ce3907c"
+  "content_hash": "a10867e048d847416777180a23ad8f5fd686db50b44e74b1346361283f7fecd9"
 }

@@ -11,11 +11,11 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (129 files, 162,950 lines)
+### OcsFFT.App (129 files, 163,226 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
-| OcsFFT.App/App.xaml.cs | 489 | App |
+| OcsFFT.App/App.xaml.cs | 521 | App |
 | OcsFFT.App/Controls/DetachableHost.xaml.cs | 237 | DetachableHost |
 | OcsFFT.App/Controls/EngineeringNumericInput.cs | 127 | EngineeringNumericInput |
 | OcsFFT.App/Controls/InstrumentRailIcons.cs | 176 | InstrumentRailIcons |
@@ -118,10 +118,10 @@ here it is not tracked by git.
 | OcsFFT.App/Views/OscilloscopeWindow.QuickPhase.cs | 556 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.RawArchive.cs | 364 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.ScopeLogger.cs | 814 | OscilloscopeWindow |
-| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 34,063 | AveragingDecimator, OscilloscopeWindow, PlanarRecordEvidence |
+| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 34,217 | AveragingDecimator, OscilloscopeWindow, PlanarRecordEvidence |
 | OcsFFT.App/Views/PartsVaultWindow.xaml.cs | 733 | PartsVaultWindow |
 | OcsFFT.App/Views/PatternOutWindow.xaml.cs | 431 | PatternOutWindow |
-| OcsFFT.App/Views/PlanarFastMetricsFeed.cs | 280 | PlanarFastMetricsFeed |
+| OcsFFT.App/Views/PlanarFastMetricsFeed.cs | 370 | PlanarFastMetricsFeed |
 | OcsFFT.App/Views/PlanarFrameExchange.cs | 92 | PlanarFrameExchange |
 | OcsFFT.App/Views/PolyPhaseAnalyzerView.xaml.cs | 582 | PolyPhaseAnalyzerView |
 | OcsFFT.App/Views/PowerLabWaveformPlot.cs | 131 | PowerLabWaveformPlot |
@@ -223,7 +223,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (672 files, 302,507 lines)
+### OcsFFT.Core (672 files, 302,876 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -233,29 +233,29 @@ here it is not tracked by git.
 | OcsFFT.Core/Acquisition/GapLedger.cs | 283 | GapInterval, GapLedger, GapLedgerSnapshot |
 | OcsFFT.Core/Acquisition/MetricPresentation.cs | 174 | ChannelValueStatus, MetricPresentation |
 | OcsFFT.Core/Acquisition/PlanarAcquisitionContracts.cs | 309 | ChannelLinearMap, IPlanarAcquisitionDevice, PlanarFrameEventArgs, PlanarFrameGroup, PlanarStoreSnapshot, SampleCodeFormat |
-| OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs | 3,119 | PlanarAcquisitionStore, PlanarCaptureWindowStatus, PyramidCompletenessReport, PyramidLevelHealth |
+| OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs | 3,130 | PlanarAcquisitionStore, PlanarCaptureWindowStatus, PyramidCompletenessReport, PyramidLevelHealth |
 | OcsFFT.Core/Acquisition/PlanarAdvancedTriggerRunner.cs | 463 | PlanarAdvancedTriggerDiagnostics, PlanarAdvancedTriggerRunner |
 | OcsFFT.Core/Acquisition/PlanarAdvancedTriggerScanner.cs | 238 | PlanarAdvancedTriggerCapture, PlanarAdvancedTriggerScanner, PlanarAdvancedTriggerStep |
 | OcsFFT.Core/Acquisition/PlanarChannelStreamSource.cs | 340 | PlanarChannelStreamSource |
-| OcsFFT.Core/Acquisition/PlanarConditioningTracker.cs | 836 | PlanarConditioningTracker |
+| OcsFFT.Core/Acquisition/PlanarConditioningTracker.cs | 845 | PlanarConditioningTracker |
 | OcsFFT.Core/Acquisition/PlanarConsumerProgressMonitor.cs | 41 | PlanarConsumerProgressMonitor |
 | OcsFFT.Core/Acquisition/PlanarDisplayFrameBuilder.cs | 1,194 | BuildRoute, DisplayFrameProvenance, FrameMode, PlanarDisplayFrameBuilder |
 | OcsFFT.Core/Acquisition/PlanarFftTap.cs | 697 | PlanarFftSnapshotInfo, PlanarFftTap |
 | OcsFFT.Core/Acquisition/PlanarIngressProgressMonitor.cs | 44 | PlanarIngressProgressMonitor |
 | OcsFFT.Core/Acquisition/PlanarLiveReadOnlyTap.cs | 315 | PlanarLiveReadBlock, PlanarLiveReadOnlyReader, PlanarLiveReadOnlyTap, PlanarLiveReadStatus |
-| OcsFFT.Core/Acquisition/PlanarLiveSession.cs | 787 | PlanarLiveSession |
+| OcsFFT.Core/Acquisition/PlanarLiveSession.cs | 789 | PlanarLiveSession |
 | OcsFFT.Core/Acquisition/PlanarOutputRateEstimate.cs | 49 | PlanarOutputRateEstimate |
 | OcsFFT.Core/Acquisition/PlanarPersistenceBudget.cs | 102 | PlanarPersistenceBudget |
 | OcsFFT.Core/Acquisition/PlanarRailSurvey.cs | 154 | PlanarRailSurvey, PlanarRailSurveyResult |
-| OcsFFT.Core/Acquisition/PlanarRawMetricsDiagnostic.cs | 70 | PlanarRawMetricsDiagnostic |
+| OcsFFT.Core/Acquisition/PlanarRawMetricsDiagnostic.cs | 105 | PlanarRawMetricsDiagnostic |
 | OcsFFT.Core/Acquisition/PlanarRetentionPlanner.cs | 84 | PlanarRetentionPlan, PlanarRetentionPlanner |
 | OcsFFT.Core/Acquisition/PlanarRollingProcessor.cs | 225 | PlanarProcessedBlock, PlanarRollingProcessor |
 | OcsFFT.Core/Acquisition/PlanarStftTap.cs | 689 | PlanarStftChannelEpoch, PlanarStftHeadInfo, PlanarStftReadResult, PlanarStftTap |
 | OcsFFT.Core/Acquisition/PlanarSynchronizedReader.cs | 318 | PlanarSynchronizedBlock, PlanarSynchronizedReader |
-| OcsFFT.Core/Acquisition/PlanarWindowMeasurements.cs | 870 | PlanarMeasurementSnapshot, PlanarMeasurementUnavailableReason, PlanarWindowMeasurements |
+| OcsFFT.Core/Acquisition/PlanarWindowMeasurements.cs | 895 | PlanarMeasurementSnapshot, PlanarMeasurementUnavailableReason, PlanarWindowMeasurements |
 | OcsFFT.Core/Acquisition/PlaneBundleSnapshot.cs | 131 | PlaneBundleChannel, PlaneBundleSnapshot |
-| OcsFFT.Core/Acquisition/ScopeDataTrace.cs | 377 | IScopeDataTraceIngress, IScopeDataTraceSource, ScopeDataTrace, ScopeDataTraceSite, ScopeTraceValueStage |
-| OcsFFT.Core/Acquisition/SimdEnvelopePyramid.cs | 1,176 | PyramidAggregate, SimdEnvelopePyramid |
+| OcsFFT.Core/Acquisition/ScopeDataTrace.cs | 378 | IScopeDataTraceIngress, IScopeDataTraceSource, ScopeDataTrace, ScopeDataTraceSite, ScopeTraceValueStage |
+| OcsFFT.Core/Acquisition/SimdEnvelopePyramid.cs | 1,228 | PyramidAggregate, SimdEnvelopePyramid |
 | OcsFFT.Core/Acquisition/SlidingWindowStats.cs | 164 | SlidingWindowSnapshot, SlidingWindowStats |
 | OcsFFT.Core/Acquisition/SyntheticCounterDevice.cs | 659 | SyntheticCounterDevice, SyntheticWaveformKind |
 | OcsFFT.Core/Analytics/AnalyticsModels.cs | 178 | AnalyticsHelpers, Diagnosis, IFaultModel, ModelCard, ModelMismatchException |
@@ -586,7 +586,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/MsoSidebandIntegrityTests.cs | 69 | MsoSidebandIntegrityTests |
 | OcsFFT.Core/SelfTest/MsoTapIntegrityTests.cs | 95 | MsoTapIntegrityTests |
 | OcsFFT.Core/SelfTest/MsoTimebaseIntegrityTests.cs | 384 | MsoTimebaseIntegrityTests |
-| OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | 10,281 | NextGenAnalogEngineTests |
+| OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | 10,366 | NextGenAnalogEngineTests |
 | OcsFFT.Core/SelfTest/NoiseFilterBatteryTests.cs | 152 | NoiseFilterBatteryTests |
 | OcsFFT.Core/SelfTest/NumericGuardContractTests.cs | 83 | NumericGuardContractTests |
 | OcsFFT.Core/SelfTest/PartsVaultTests.cs | 125 | PartsVaultTests |
@@ -892,7 +892,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Ui/NavigationModel.cs | 308 | NavigationModel |
 | OcsFFT.Core/Ui/ScreenMath.cs | 103 | ScreenMath, ScreenRect |
 | OcsFFT.Core/Ui/ZoomMath.cs | 36 | ZoomMath |
-| OcsFFT.Core/UiFreezeWatchdog.cs | 123 | UiFreezeEventArgs, UiFreezeWatchdog |
+| OcsFFT.Core/UiFreezeWatchdog.cs | 272 | HangVerdict, HangVerdictEventArgs, HangWatchdog, UiFreezeEventArgs, UiFreezeWatchdog |
 | OcsFFT.Core/UiStallTrail.cs | 84 | UiStallTrail |
 | OcsFFT.Core/Units/ChannelQuantity.cs | 226 | ChannelQuantity, QuantityKind, ShuntWizardAssessment |
 | OcsFFT.Core/Units/ChannelUnits.cs | 48 | ChannelUnits |
@@ -916,7 +916,7 @@ here it is not tracked by git.
 | OcsFFT.Licensing/LicenseManager.cs | 286 | DevLicenseProvider, FreeDefaultProvider, ILicenseProvider, LicenseInfo, LicenseManager |
 | OcsFFT.Licensing/LicensingSelfTest.cs | 198 | LicensingSelfTest |
 
-### OcsFFT.Transport (25 files, 23,840 lines)
+### OcsFFT.Transport (25 files, 24,179 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -925,8 +925,8 @@ here it is not tracked by git.
 | OcsFFT.Transport/EnfDevice.EncoderSync.cs | 218 | EnfDevice |
 | OcsFFT.Transport/EnfDevice.Logic.cs | 1,720 | EnfDevice, EnfLogicCapture, EnfLogicEcho, LogicStopUnconfirmedException |
 | OcsFFT.Transport/EnfDevice.ReliableUdp.cs | 566 | EnfDevice, UdpReplayPolicy |
-| OcsFFT.Transport/EnfDevice.cs | 7,091 | EnfDevice, EnfDeviceOptions, EnfFaultCounters, EnfFftResultsEventArgs, EnfPackedWireObservation, EnfRawAdcEventArgs, ... |
-| OcsFFT.Transport/EnfDeviceSelfTest.cs | 5,808 | DirectDatagramSource, EnfDeviceSelfTest, EnfTestBytes, FakeEnfBoard |
+| OcsFFT.Transport/EnfDevice.cs | 7,233 | EnfDevice, EnfDeviceOptions, EnfFaultCounters, EnfFftResultsEventArgs, EnfPackedWireObservation, EnfRawAdcEventArgs, ... |
+| OcsFFT.Transport/EnfDeviceSelfTest.cs | 5,843 | DirectDatagramSource, EnfDeviceSelfTest, EnfTestBytes, FakeEnfBoard |
 | OcsFFT.Transport/EnfDualDatagramSource.cs | 197 | EnfDualDatagramSource |
 | OcsFFT.Transport/EnfPackedAdc.cs | 63 | EnfPackedAdc |
 | OcsFFT.Transport/EnfProtocol.cs | 3,205 | EnfAcqConfig, EnfCtlResponse, EnfDacEcho, EnfDacWave, EnfDatagramInfo, EnfEncoderCaps, ... |
@@ -940,7 +940,7 @@ here it is not tracked by git.
 | OcsFFT.Transport/PortEnumerator.cs | 158 | PortEnumerator, PortInfo |
 | OcsFFT.Transport/RunEndFacts.cs | 139 | RunEndFacts |
 | OcsFFT.Transport/SerialPortTransport.cs | 245 | SerialPortTransport |
-| OcsFFT.Transport/TcpStreamSource.cs | 521 | EnfTcpRecordDecoder, EnfTcpRecordFraming, TcpStreamSource |
+| OcsFFT.Transport/TcpStreamSource.cs | 683 | EnfTcpRecordDecoder, EnfTcpRecordFraming, TcpStreamSource |
 | OcsFFT.Transport/WireDevice.cs | 321 | WireDevice |
 | OcsFFT.Transport/WireProtocol.cs | 92 | WireProtocol |
 | OcsFFT.Transport/WireSelfTest.cs | 425 | WireSelfTest |
@@ -964,7 +964,7 @@ here it is not tracked by git.
 | firmware/enf/enf_pack.c | translation unit | 96 | 5 | enf_pack.c — window wire sizes + the P0 pattern source. |
 | firmware/enf/enf_prof.c | translation unit | 200 | 5 | enf_prof.c — R682 (B28 / B30): the board's OWN cycle table. |
 | firmware/enf/enf_pwm.c | translation unit | 690 | 8 | enf_pwm.c — R148: the PWM-output command core (the portable half of |
-| firmware/enf/enf_stm32_port.c | translation unit | 7,348 | 171 | enf_stm32_port.c — STM32H743 (EWB-STM32H743-NANO FULL V6.0) + lwIP adapter. |
+| firmware/enf/enf_stm32_port.c | translation unit | 7,359 | 171 | enf_stm32_port.c — STM32H743 (EWB-STM32H743-NANO FULL V6.0) + lwIP adapter. |
 | firmware/enf/enf_stm32_port.h | header | 86 | 0 | enf_stm32_port.h — the STM32H743 + lwIP adapter for the ENF library. |
 | firmware/enf/enf_stream.c | translation unit | 905 | 38 | enf_stream.c — the transport-neutral ENF-STREAM v1.3 encoder (device -> host, |
 | firmware/enf/tests/enf_decode_goldens.h | header (test) | 99 | 0 | enf_decode_goldens.h - GENERATED by |
