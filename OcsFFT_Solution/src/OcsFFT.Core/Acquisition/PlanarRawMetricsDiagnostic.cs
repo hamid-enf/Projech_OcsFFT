@@ -30,7 +30,12 @@ namespace Enf.OcsFFT.Core.Acquisition
                 {
                     text.Append(" unavailable(discontinuous) n=")
                         .Append(m.ValidSamples.ToString(CultureInfo.InvariantCulture))
-                        .Append(" gap=yes; ");
+                        .Append(" gap=yes");
+                    if (m.RailCodeStatsAvailable)
+                        text.Append(" railHits=").Append(m.RailCodeHitCount.ToString(CultureInfo.InvariantCulture))
+                            .Append("/").Append(m.RailCodeValidSamples.ToString(CultureInfo.InvariantCulture))
+                            .Append(" (").Append((m.RailCodeHitFraction * 100.0).ToString("0.###", CultureInfo.InvariantCulture)).Append("%)");
+                    text.Append("; ");
                     continue;
                 }
                 if (!m.HasData)
@@ -44,6 +49,12 @@ namespace Enf.OcsFFT.Core.Acquisition
                     .Append(" vpp=").Append(m.Vpp.ToString("R", CultureInfo.InvariantCulture))
                     .Append(" mean=").Append(m.Mean.ToString("R", CultureInfo.InvariantCulture))
                     .Append(" rms=").Append(m.Rms.ToString("R", CultureInfo.InvariantCulture));
+                if (m.RailCodeStatsAvailable)
+                    text.Append(" railHits=").Append(m.RailCodeHitCount.ToString(CultureInfo.InvariantCulture))
+                        .Append("/").Append(m.RailCodeValidSamples.ToString(CultureInfo.InvariantCulture))
+                        .Append(" (").Append((m.RailCodeHitFraction * 100.0).ToString("0.###", CultureInfo.InvariantCulture)).Append("%)")
+                        .Append(m.RailHitLow ? " railLo" : "")
+                        .Append(m.RailHitHigh ? " railHi" : "");
                 if (m.FrequencyHz > 0.0)
                     text.Append(" freq=").Append(m.FrequencyHz.ToString("0.###", CultureInfo.InvariantCulture)).Append("Hz");
                 if (m.DutyCyclePercent > 0.0)

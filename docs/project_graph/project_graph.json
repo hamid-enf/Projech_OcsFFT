@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 966,
       "text_files": 956,
-      "lines": 533059,
+      "lines": 533070,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -2065,7 +2065,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 667,
-        "cs_lines": 301688,
+        "cs_lines": 301699,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2264,7 +2264,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarRawMetricsDiagnostic.cs",
-            "lines": 58,
+            "lines": 69,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarRawMetricsDiagnostic"
@@ -12884,7 +12884,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 667,
-        "cs_lines": 301688,
+        "cs_lines": 301699,
         "lang_version": [
           "latest"
         ],
@@ -12965,7 +12965,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Acquisition",
         "files": 26,
-        "lines": 13496,
+        "lines": 13507,
         "public_types": 60
       },
       {
@@ -14243,5 +14243,5 @@
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "0d171809a89976968ef5a5e36a2b9ecfd623a197c15eb3edd5c8ff3c4646e5f8"
+  "content_hash": "5be4d0c483a3488cb2f956540433bdb4381a82cb09e01ac4b68c5f4b6a5d4fa1"
 }

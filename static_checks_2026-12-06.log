@@ -943,3 +943,15 @@ OPEN / NOT DONE:
     10 marked (and d3c5b59 ran on his machine and reproduced exactly
     the behavior documented above).
 ======================================================================
+======================================================================
+ADDENDUM 11b — rail-hit telemetry in the FastMetrics drain report
+======================================================================
+PlanarRawMetricsDiagnostic.Format now prints railHits=<count>/<valid>
+(<pct>%) and railLo/railHi on clean windows, and railHits=... on
+discontinuous windows (previously these branches printed nothing about
+the rails). Purpose: on the next bench run the CH3 evidence will be a
+NUMBER in the log instead of min=-32768 alone — rail occupancy is
+not proof of analog clipping (front-end/probe/source must be
+discriminated by the C-01..C-04 DC bench; NO cause claimed).
+Diagnostic-only; no behavior change; tree-sitter parse clean; NOT built.
+======================================================================

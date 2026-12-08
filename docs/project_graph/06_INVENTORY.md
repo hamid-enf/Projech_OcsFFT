@@ -223,7 +223,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (667 files, 301,688 lines)
+### OcsFFT.Core (667 files, 301,699 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -244,7 +244,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Acquisition/PlanarLiveSession.cs | 779 | PlanarLiveSession |
 | OcsFFT.Core/Acquisition/PlanarOutputRateEstimate.cs | 49 | PlanarOutputRateEstimate |
 | OcsFFT.Core/Acquisition/PlanarPersistenceBudget.cs | 102 | PlanarPersistenceBudget |
-| OcsFFT.Core/Acquisition/PlanarRawMetricsDiagnostic.cs | 58 | PlanarRawMetricsDiagnostic |
+| OcsFFT.Core/Acquisition/PlanarRawMetricsDiagnostic.cs | 69 | PlanarRawMetricsDiagnostic |
 | OcsFFT.Core/Acquisition/PlanarRetentionPlanner.cs | 84 | PlanarRetentionPlan, PlanarRetentionPlanner |
 | OcsFFT.Core/Acquisition/PlanarRollingProcessor.cs | 225 | PlanarProcessedBlock, PlanarRollingProcessor |
 | OcsFFT.Core/Acquisition/PlanarStftTap.cs | 689 | PlanarStftChannelEpoch, PlanarStftHeadInfo, PlanarStftReadResult, PlanarStftTap |
