@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 975,
       "text_files": 965,
-      "lines": 535129,
+      "lines": 535205,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -244,7 +244,7 @@
       "label": "Repository root",
       "files": 55,
       "text_files": 42,
-      "lines": 63282,
+      "lines": 63342,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -9078,7 +9078,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 25,
-        "cs_lines": 23762,
+        "cs_lines": 23838,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -9131,7 +9131,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.ReliableUdp.cs",
-            "lines": 548,
+            "lines": 566,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "EnfDevice",
@@ -9158,7 +9158,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfDeviceSelfTest.cs",
-            "lines": 5750,
+            "lines": 5808,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "DirectDatagramSource",
@@ -12996,7 +12996,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Transport",
         "cs_files": 25,
-        "cs_lines": 23762,
+        "cs_lines": 23838,
         "lang_version": [
           "latest"
         ],
@@ -13295,7 +13295,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Transport / (root)",
         "files": 25,
-        "lines": 23762,
+        "lines": 23838,
         "public_types": 70
       },
       {
@@ -14325,5 +14325,5 @@
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "5ba9e3c8612f20582fbe2a8764608c4d7742e01d208c80aac9256c37eb6f1a6e"
+  "content_hash": "b6e06e720d6773d0f71cd0c27a32aad15f9bd6be4c81f4238ba80f0e86343bad"
 }

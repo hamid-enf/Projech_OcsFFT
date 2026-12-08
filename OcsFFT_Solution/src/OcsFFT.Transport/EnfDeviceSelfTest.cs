@@ -1416,6 +1416,64 @@ namespace Enf.OcsFFT.Transport
                     + " failures=" + dev.ReplayFailures + " detail=" + dev.ReplayFailureDetail);
                 dev.Stop();
             }
+            // GPT-R283: one abandoned hole must not freeze the replay worker
+            // for the rest of the session. His 2026-12-06 bench (build
+            // e3d5353) lost dseq 330204 board-side, the worker abandoned it —
+            // and the software then never repaired anything again: gaps grew
+            // ~200/s for 84 s with replayReq frozen at 5397. A LATER shallow
+            // hole must be requested and served from the board's replay
+            // cache; the abandoned hole itself is never re-requested.
+            var freezeBoard = new FakeEnfBoard { DropReplay = true };
+            using (var dev = new EnfDevice(freezeBoard, freezeBoard.Source, null))
+            {
+                dev.Open();
+                var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 16 };
+                req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                dev.Configure(req, EnfProtocol.TmRaw, 1);
+                int frames = 0;
+                dev.PlanarDataAvailable += delegate { frames++; };
+                dev.Start();
+                // The first transmission of dseq 1 and dseq 3 is "lost on the
+                // wire"; the board's cache keeps both (RetainForReplay runs
+                // before the swallow), a replay of either is delivered.
+                var swallow = new System.Collections.Generic.HashSet<uint> { 1u, 3u };
+                freezeBoard.DatagramSender = delegate(byte[] dgram, byte transport)
+                {
+                    if (dgram.Length >= 12 && dgram[5] == 1
+                        && swallow.Remove(EnfProtocol.ReadU32(dgram, 8)))
+                        return; // lost on the wire, never reached the host
+                    freezeBoard.Source.Raise(dgram);
+                };
+                Func<uint, byte[]> packet = delegate(uint seq)
+                {
+                    return EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, 1, seq),
+                        EnfTestBytes.U32(1000000u + seq), new byte[4],
+                        EnfProtocol.Chunk(0, I16Data((short)(seq % 30000))));
+                };
+                freezeBoard.PushData(packet(0));
+                freezeBoard.PushData(packet(1)); // swallowed; dseq 2 arrives after it
+                freezeBoard.PushData(packet(2)); // held; deep hole at 1
+                // The repair worker abandons dseq 1 after three failed
+                // attempts (DropReplay: StOk but never the datagram).
+                WaitFor(delegate { return dev.ReplayFailures == 1; }, 10000);
+                bool abandoned = dev.ReplayFailures == 1 && dev.WireAxisEstimated
+                    && dev.DseqGaps == 1;
+                // A LATER shallow hole must still be repairable: the board now
+                // replays from its cache.
+                freezeBoard.DropReplay = false;
+                freezeBoard.PushData(packet(3)); // swallowed on FIRST transmit only; cached
+                freezeBoard.PushData(packet(4)); // held; shallow hole at 3
+                WaitFor(delegate { return frames >= 4; }, 10000);
+                bool reAsked = dev.ReplayRequests > 3; // the first abandon consumed exactly 3
+                bool filled = frames == 4 && dev.DseqGaps == 1
+                    && dev.ReplayFailures == 1; // the filled hole must NOT add a failure or a gap
+                SelfTestHost.Check(abandoned && reAsked && filled,
+                    "an abandoned hole re-arms the replay path instead of freezing it for the session",
+                    "abandoned=" + abandoned + " failures=" + dev.ReplayFailures
+                    + " gaps=" + dev.DseqGaps + " requests=" + dev.ReplayRequests
+                    + " frames=" + frames + " axisEstimated=" + dev.WireAxisEstimated);
+                dev.Stop();
+            }
             // Exceeding the new bound must still fail honestly; the extra
             // host cushion must never manufacture or hide an evicted hole.
             var limitBoard = new FakeEnfBoard { DropReplay = true };

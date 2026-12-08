@@ -487,9 +487,27 @@ namespace Enf.OcsFFT.Transport
                             ? (long)(_repairDiagLastCommandTicks * (1000.0 / System.Diagnostics.Stopwatch.Frequency)) : -1);
                     _repairFailureDetail = failureDetail;
                 }
-                _repairActive = false;
+                // GPT-R283 (his bench 2026-12-06, build e3d5353, log
+                // ocsfft-2026-12-4.log): an abandoned hole is lost for good,
+                // but the stream BEHIND it must stay repairable. Freezing
+                // the worker here stranded every later shallow hole for the
+                // rest of the session (gaps 8226 -> 25155 dseq positions over
+                // 84 s, replayReq frozen at 5397 — none of them ever
+                // requested). Re-arm at the frontier: the abandoned dseq and
+                // everything before it are behind us and are never
+                // re-requested; only NEW holes ahead of the frontier are
+                // reordered and replayed. A position that was never
+                // received and never held simply does not exist as far as
+                // the frontier is concerned. The axis stays estimated and
+                // the run stays degraded either way; the wire-loss notice
+                // above still classifies this as ContinueDegraded.
+                uint first = _repairNext; // the abandoned frontier — every held key is >= it
+                unchecked
+                {
+                    _repairNext = _repairHighestSeen + 1u;
+                }
+                _repairActive = true;
                 var order = new List<uint>(_repairPending.Keys);
-                uint first = _repairNext;
                 order.Sort(delegate(uint a, uint b)
                 { return (a - first).CompareTo(b - first); });
                 foreach (uint seq in order)

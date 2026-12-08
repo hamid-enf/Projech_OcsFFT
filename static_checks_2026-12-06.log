@@ -1400,3 +1400,63 @@ OPEN (his decisions):
     A-5 line at teardown end) — leave or consolidate.
   * The link/NIC loss itself — outside host software; needs cable/port/
     NIC-counter evidence on the bench.
+
+Addendum 19 — 2026-12-06 (his bench, same run ocsfft-2026-12-4.log): the
+metrics jump has a SOFTWARE root cause beyond partial-window metrology —
+the replay worker froze permanently after ONE abandon. Root-caused in
+code, fixed, pinned by a new self-test. NOT BUILT HERE (no dotnet SDK in
+this sandbox); his machine is the gate.
+
+ROOT CAUSE (EnfDevice.ReliableUdp.cs, AbandonRecovery):
+  after a replay failure it set _repairActive=false for the rest of the
+  session. From then on OnOrderedSessionDatagram takes the fast path
+  (no reorder buffer, no repair requests, direct to the parser). In the
+  16:36:30 bench incident that meant 84 s of shallow holes — every one
+  of them reorderable/replayable — were delivered straight into the
+  parser in arrival order with NO repair ever attempted
+  (telemetry: wire=gaps grew ~200-260/s while replayReq stayed pinned
+  at 5397 and replayFail stayed 1). The GapLedger then cut every 50 ms
+  FastMetrics window with a fresh hole ~every 0.28 s, so freq/duty/Vpp
+  re-measured on a changing contiguous tail each tick = the jumps, on
+  top of the dimming (PartialWindowCoverage) he already sees.
+
+FIX (GPT-R283):
+  AbandonRecovery no longer freezes the session. The abandoned dseq is
+  lost permanently (it stays marked: axis estimated, failure counted,
+  DEGRADED notice published, wire-loss continuation classification
+  unchanged). _repairNext is re-armed to _repairHighestSeen+1 — past
+  every dseq ever observed — and _repairActive stays true; new holes
+  ahead of the frontier hold, request replay, commit in order, exactly
+  as before the first abandon. The abandoned dseq is behind the
+  frontier and is never re-requested. Positions never received/never
+  held are simply not in the frontier's existence. The flush's sort
+  origin (first = the abandoned frontier) is preserved explicitly.
+  NOTE: repeated unrecoverable holes each count as a replay failure
+  (replayFailures in RUN_END can now grow past 1 — honest accounting);
+  a repeated deep hole re-abandons after 3 attempts without stopping
+  the run (wire-loss notice -> ContinueDegraded, unchanged).
+
+SELF-TEST (EnfDeviceSelfTest.cs, inserted before the host-window
+  bound test): fake board, ReplaySupported, DatagramSender hook loses
+  dseq 1 and 3 on FIRST transmission only (the board's replay cache
+  keeps both). DropReplay=true -> push 0,1(lost),2 -> the worker
+  abandons dseq 1 (3 attempts, StOk-but-no-reemit). Then DropReplay=
+  false, push 4 (dseq 3 stays lost) -> the test REQUIRES:
+  ReplayRequests > 3 (a new request was made for dseq 3),
+  frames == 4 in commit order 0,2,3,4, DseqGaps == 1 (only the
+  abandoned dseq-1 hole), ReplayFailures == 1 (the filled hole adds
+  nothing). Pre-fix this test fails on reAsked (ReplayRequests stays 3)
+  and filled (DseqGaps == 3). NOT COMPILED: no SDK in this sandbox —
+  build + self-test run is his.
+
+Honest limits of the fix (unchanged or unverified):
+  * Deep holes still abandon after 3 attempts and stay marked holes —
+    unavoidable; shallow repair is what re-arms.
+  * The ~1.8%/s link loss itself is NOT fixed (cable/port/NIC/switch
+    class); the fix stops SOFTWARE from converting survivable loss
+    into permanent holes.
+  * Metrics will steady when windows stop crossing holes; the residual
+    wobble on windows that still cross a real hole is honest
+    partial-window metrology (PartialWindowCoverage), by design.
+  * Duplicate RUN_END line (compact in Stop() + full A-5 at teardown)
+    is still open — his call, tooling-dependent.
