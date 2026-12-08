@@ -497,8 +497,8 @@ namespace Enf.OcsFFT.App
                 case Enf.OcsFFT.Core.HangVerdict.ProcessWide: reason = "HANG_PROCESS_WIDE"; break;
                 default: reason = "HANG_RECOVERED"; break;
             }
-            string inv = System.Globalization.CultureInfo.InvariantCulture;
-            Log.Warn(reason + " — ui_stale_ms=" + e.UiStaleMs.ToString("F0", inv)
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            Log.Warn(reason + " - ui_stale_ms=" + e.UiStaleMs.ToString("F0", inv)
                 + " pool_stale_ms=" + e.PoolStaleMs.ToString("F0", inv)
                 + ". Detection only — the acquisition is NOT stopped.");
             Enf.OcsFFT.Core.Diagnostics.FlightRecorder.Mark("hang." + e.Verdict.ToString().ToLowerInvariant(),

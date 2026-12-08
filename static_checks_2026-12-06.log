@@ -1831,3 +1831,16 @@ LAW STRENGTHENED: in any wiring task, verify the ENCLOSING CLASS and
 visibility, not just file inclusion. Never claim "build fixed" off
 tree_sitter alone — his Release build is the only verdict. Two unbuilt
 rounds in a row broke his build on this same call-site visibility question.
+Addendum 26 — 2026-12-09 (his rebuild after b348e2d: Transport/Core/Charting
+/Core.Tests ALL GREEN; only [App] failed with 3 errors in App.xaml.cs 500-502).
+
+ROOT CAUSE: my OnHangVerdictChanged wrote `string inv = CultureInfo.InvariantCulture`
+(CS0029) and passed the string to ToString("F0", provider) (CS1503 x2).
+FIX: `var inv = ...`. tree_sitter: 0 ERROR nodes; no other sites changed.
+
+PROCESS NOTE — third unbuilt-round break, all three introduced by ME
+(new file not seen by his checkout; definition out-of-scope for the
+enclosing class; now a plain type mismatch). The common thread: I never
+got a compiler verdict here. Discipline going forward: after ANY edit,
+grep the enclosing class + re-read the exact patch hunk for type/scope
+correctness before committing; treat his Release build as the only gate.
