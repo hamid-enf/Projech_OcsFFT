@@ -1283,3 +1283,26 @@ his machine is the gate for these fixes. Error classes to note: two were
 cross-assembly visibility, one was a wrong receiver type, one volatile/ref
 clash — all three root-caused to the same class of mistake (TELEM/RUN_END
 written against assumed member surfaces, never compiled).
+
+Addendum 17 — 2026-12-06 (same session): his Release build of 883f3f2 SUCCEEDED
+(all projects). His core self-test: Passed 9444 / Failed 3:
+  * R13B1 (byte budget): the in-flight head's bytes are held until the callback
+    completes (see UdpDatagramSource; _dispatchQueuedBytes includes the
+    in-flight head slot). The original 16 B budget therefore dropped TWO
+    packets during the blocked consumer — the test expectation, not the
+    product, was wrong. Recalibrated to 24 B: seq1 fits (16 B), seq2 lands
+    exactly on the 24 B ceiling (fits), seq3 drops (over-ceiling).
+    byteBudgetDrops=1, queued=3 pinned.
+  * The two NativeChartingTests FastMetrics gap tests pinned the PRE-fe362ae
+    contract ("discontinuous window => ConditionedWindowUnavailable +
+    NaN + reason=DiscontinuousWindow"). fe362ae deliberately publishes the
+    gap-aware snapshot (HasDiscontinuity=true, finite gap-excluded moments,
+    Dimmed with coverage provenance). The tests were rewritten to pin the NEW
+    contract, including MetricPresentation.Partial (status=PartialWindowCoverage,
+    dimmed, coverage in (0,1)). True unavailability fail-close is unchanged
+    and still pinned by the (untouched) oversized-window test. These two
+    failures predate this remediation round (introduced by fe362ae).
+  * PlanarUnavailableStatus (internal helper, only remaining caller was the
+    rewritten test) removed — its stale verdict string contradicts the
+    partial-window contract.
+NOT VERIFIED: build + self-test rerun (his machine is the verifier).

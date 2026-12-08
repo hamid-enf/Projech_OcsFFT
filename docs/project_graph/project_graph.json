@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 975,
       "text_files": 965,
-      "lines": 535114,
+      "lines": 535129,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -244,7 +244,7 @@
       "label": "Repository root",
       "files": 55,
       "text_files": 42,
-      "lines": 63165,
+      "lines": 63188,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 129,
-        "cs_lines": 162764,
+        "cs_lines": 162773,
         "xaml_files": 56,
         "xaml_lines": 22697,
         "namespaces": [
@@ -637,7 +637,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
-            "lines": 5552,
+            "lines": 5567,
             "namespace": "Enf.OcsFFT.App",
             "public_types": [
               "NativeChartingTests"
@@ -1194,7 +1194,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 33912,
+            "lines": 33906,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "AveragingDecimator",
@@ -9078,7 +9078,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 25,
-        "cs_lines": 23756,
+        "cs_lines": 23762,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -9220,7 +9220,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfReportRemediationSelfTest.cs",
-            "lines": 370,
+            "lines": 376,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "EnfReportRemediationSelfTest"
@@ -12921,7 +12921,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 129,
-        "cs_lines": 162764,
+        "cs_lines": 162773,
         "lang_version": [
           "latest"
         ],
@@ -12996,7 +12996,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Transport",
         "cs_files": 25,
-        "cs_lines": 23756,
+        "cs_lines": 23762,
         "lang_version": [
           "latest"
         ],
@@ -13287,7 +13287,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 78,
-        "lines": 130533,
+        "lines": 130527,
         "public_types": 90
       },
       {
@@ -13295,7 +13295,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Transport / (root)",
         "files": 25,
-        "lines": 23756,
+        "lines": 23762,
         "public_types": 70
       },
       {
@@ -14325,5 +14325,5 @@
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "ffc13385edb925e7feed07bf7e35ceaaab5112adab1374c02c264a2c6b9aad11"
+  "content_hash": "cf538d31dc8c4c0fa3fa0d7f424de2a25d4e5702e5922523aa3d91b4470a90ee"
 }

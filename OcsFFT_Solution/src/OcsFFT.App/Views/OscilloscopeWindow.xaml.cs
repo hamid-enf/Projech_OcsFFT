@@ -16706,12 +16706,6 @@ namespace Enf.OcsFFT.App.Views
             return IsFastMetricsReadoutActive() || (!_running && !_triggerMode && _stoppedFastMetricsOwned);
         }
 
-        internal static string PlanarUnavailableStatus(Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot snapshot)
-        {
-            return snapshot.UnavailableReason == Enf.OcsFFT.Core.Acquisition.PlanarMeasurementUnavailableReason.DiscontinuousWindow
-                ? "Data gap" : "Unavailable";
-        }
-
         internal static string FormatRailCodeMetric(Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot snapshot)
         {
             double fraction = snapshot.RailCodeHitFraction;

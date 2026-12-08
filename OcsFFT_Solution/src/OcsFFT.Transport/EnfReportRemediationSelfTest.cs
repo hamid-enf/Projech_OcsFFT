@@ -252,11 +252,15 @@ namespace Enf.OcsFFT.Transport
         {
             // B1: the byte budget drops (and counts) a packet that would
             // exceed the ring's byte ceiling — distinct from the slot count.
+            // The in-flight head byte is held until its callback completes
+            // (see UdpDatagramSource: _dispatchQueuedBytes is released after
+            // the handlers run), so with seq0 in flight an 8-byte budget of
+            // 16 would drop TWO packets; 24 exercises the exact ceiling.
             int byteBudgetPort = ReserveUdpLoopbackPort();
             var byteSeen = new List<int>();
             using (var firstCallback = new ManualResetEvent(false))
             using (var releaseCallback = new ManualResetEvent(false))
-            using (var source = new UdpDatagramSource(byteBudgetPort, "127.0.0.1", 8, 16))
+            using (var source = new UdpDatagramSource(byteBudgetPort, "127.0.0.1", 8, 24))
             {
                 source.DatagramReceived += delegate(byte[] packet, int length)
                 {
@@ -274,15 +278,17 @@ namespace Enf.OcsFFT.Transport
                     var target = new IPEndPoint(IPAddress.Loopback, byteBudgetPort);
                     sender.Send(UdpSequencePayload(0), 8, target);
                     bool consumerBlocked = firstCallback.WaitOne(2000);
-                    sender.Send(UdpSequencePayload(1), 8, target);   // 8 B pending — fits
-                    sender.Send(UdpSequencePayload(2), 8, target);   // 16 B pending — exactly at the ceiling, fits
-                    sender.Send(UdpSequencePayload(3), 8, target);   // would exceed 16 B — byte-budget drop
+                    // seq0 (8 B) is in flight and NOT released yet: pending bytes
+                    // start at 8 for the purposes of the budget check.
+                    sender.Send(UdpSequencePayload(1), 8, target);   // 16 B pending — fits
+                    sender.Send(UdpSequencePayload(2), 8, target);   // 24 B pending — exactly at the ceiling, fits
+                    sender.Send(UdpSequencePayload(3), 8, target);   // would exceed 24 B — byte-budget drop
                     Thread.Sleep(150);
                     releaseCallback.Set();
                     source.Stop();
                     SelfTestHost.Check(consumerBlocked
                         && source.DispatchByteBudgetDrops == 1
-                        && source.DispatchQueueBudgetBytes == 16
+                        && source.DispatchQueueBudgetBytes == 24
                         && source.QueuedDatagrams == 3
                         && source.QueueDroppedDatagrams == 1
                         && source.MaxDispatchWaitMilliseconds == 0,

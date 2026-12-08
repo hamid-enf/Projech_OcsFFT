@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (129 files, 162,764 lines)
+### OcsFFT.App (129 files, 162,773 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -52,7 +52,7 @@ here it is not tracked by git.
 | OcsFFT.App/MainWindow.xaml.cs | 2,034 | MainWindow |
 | OcsFFT.App/Robotics/RoboticsMesh3DBuilder.cs | 394 | RoboticsMesh3DBuilder |
 | OcsFFT.App/Robotics/WpfRobotRenderers.cs | 469 | CanvasRobot2DRenderer, Viewport3DRobotRenderer |
-| OcsFFT.App/SelfTest/NativeChartingTests.cs | 5,552 | NativeChartingTests |
+| OcsFFT.App/SelfTest/NativeChartingTests.cs | 5,567 | NativeChartingTests |
 | OcsFFT.App/Services/BoardSession.cs | 550 | BoardSession |
 | OcsFFT.App/Services/DspLabBridge.cs | 122 | DspLabBridge, DspLabStimulusPayload, FftWaveHandoffPayload |
 | OcsFFT.App/Services/FirewallGate.cs | 252 | FirewallGate |
@@ -118,7 +118,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/OscilloscopeWindow.QuickPhase.cs | 556 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.RawArchive.cs | 364 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.ScopeLogger.cs | 814 | OscilloscopeWindow |
-| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 33,912 | AveragingDecimator, OscilloscopeWindow, PlanarRecordEvidence |
+| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 33,906 | AveragingDecimator, OscilloscopeWindow, PlanarRecordEvidence |
 | OcsFFT.App/Views/PartsVaultWindow.xaml.cs | 733 | PartsVaultWindow |
 | OcsFFT.App/Views/PatternOutWindow.xaml.cs | 431 | PatternOutWindow |
 | OcsFFT.App/Views/PlanarFastMetricsFeed.cs | 280 | PlanarFastMetricsFeed |
@@ -916,7 +916,7 @@ here it is not tracked by git.
 | OcsFFT.Licensing/LicenseManager.cs | 286 | DevLicenseProvider, FreeDefaultProvider, ILicenseProvider, LicenseInfo, LicenseManager |
 | OcsFFT.Licensing/LicensingSelfTest.cs | 198 | LicensingSelfTest |
 
-### OcsFFT.Transport (25 files, 23,756 lines)
+### OcsFFT.Transport (25 files, 23,762 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -931,7 +931,7 @@ here it is not tracked by git.
 | OcsFFT.Transport/EnfPackedAdc.cs | 63 | EnfPackedAdc |
 | OcsFFT.Transport/EnfProtocol.cs | 3,205 | EnfAcqConfig, EnfCtlResponse, EnfDacEcho, EnfDacWave, EnfDatagramInfo, EnfEncoderCaps, ... |
 | OcsFFT.Transport/EnfProtocolSelfTest.cs | 1,122 | EnfProtocolSelfTest |
-| OcsFFT.Transport/EnfReportRemediationSelfTest.cs | 370 | EnfReportRemediationSelfTest |
+| OcsFFT.Transport/EnfReportRemediationSelfTest.cs | 376 | EnfReportRemediationSelfTest |
 | OcsFFT.Transport/EnfRunContinuationPolicy.cs | 133 | EnfRunContinuationPolicy, RunContinuationAction, RunContinuationDecision, RunContinuationFacts |
 | OcsFFT.Transport/ITransport.cs | 64 | ITransport |
 | OcsFFT.Transport/IngressLossCounters.cs | 134 | IngressLossReport |

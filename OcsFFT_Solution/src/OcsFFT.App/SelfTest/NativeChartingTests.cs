@@ -4420,22 +4420,37 @@ namespace Enf.OcsFFT.App
                 Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot snap;
                 feed.TryGet(0, out snap);
                 bool finished = System.Threading.SpinWait.SpinUntil(() => feed.CompletedCycles > 0, 5000);
-                bool refused = finished && feed.TryGetCached(0, out snap) && snap.HasData && snap.HasDiscontinuity
-                    && snap.ConditionedWindowUnavailable && double.IsNaN(snap.Mean)
-                    && snap.UnavailableReason == Enf.OcsFFT.Core.Acquisition.PlanarMeasurementUnavailableReason.DiscontinuousWindow;
+                // The bug-#2 fix (fe362ae) publishes the gap-aware snapshot:
+                // amplitude statistics cover the valid samples, frequency/duty
+                // time only the contiguous tail after the last gap, and the
+                // window is NOT failed closed. True unavailability (rate
+                // transition, oversized processed window, snapshot change)
+                // still fail-closes; a crossed wire hole does not.
+                bool accepted = finished && feed.TryGetCached(0, out snap) && snap.HasData && snap.HasDiscontinuity
+                    && !snap.ConditionedWindowUnavailable
+                    && snap.UnavailableReason == Enf.OcsFFT.Core.Acquisition.PlanarMeasurementUnavailableReason.None
+                    && !double.IsNaN(snap.Mean) && !double.IsNaN(snap.Vpp)
+                    && snap.ValidSamples > 0 && snap.ValidSamples < snap.RawWindowSamples;
                 feed.MarkStopped();
                 Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot stopped;
-                refused &= feed.TryGetCached(0, out stopped) && stopped.ConditionedWindowUnavailable
-                    && stopped.HasDiscontinuity && double.IsNaN(stopped.Vpp)
-                    && Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarUnavailableStatus(stopped) == "Data gap";
-                CoreSelfTest.Check(refused, "FastMetrics live and stopped cache refuse discontinuous complete-window metrology and label the gap");
+                accepted &= feed.TryGetCached(0, out stopped) && stopped.HasDiscontinuity
+                    && !stopped.ConditionedWindowUnavailable && !double.IsNaN(stopped.Vpp);
+                // The panel labels this window through the partial presentation
+                // (dimmed, coverage shown) — never as a refusal or an invention.
+                var partial = Enf.OcsFFT.Core.Acquisition.MetricPresentation.Partial(in stopped);
+                accepted &= partial.Status == Enf.OcsFFT.Core.Acquisition.ChannelValueStatus.PartialWindowCoverage
+                    && partial.Dimmed && partial.CoverageFraction > 0.0 && partial.CoverageFraction < 1.0
+                    && partial.PartialTooltip.Contains("status=PartialWindowCoverage");
+                CoreSelfTest.Check(accepted, "FastMetrics live and stopped cache publish the gap-aware partial measurement dimmed with coverage provenance");
                 var resumed = new Enf.OcsFFT.App.Views.PlanarFastMetricsFeed(gapSession,
                     new[] { new Enf.OcsFFT.Core.Signals.ScopeChannel() }, 1, () => 0.05);
                 resumed.RequestRefresh();
                 bool firstReady = System.Threading.SpinWait.SpinUntil(() => resumed.CompletedCycles >= 1, 5000);
                 Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot before, after;
-                bool beforeGap = resumed.TryGetCached(0, out before) && before.ConditionedWindowUnavailable
-                    && before.UnavailableReason == Enf.OcsFFT.Core.Acquisition.PlanarMeasurementUnavailableReason.DiscontinuousWindow;
+                bool beforeGap = resumed.TryGetCached(0, out before) && before.HasDiscontinuity
+                    && !before.ConditionedWindowUnavailable
+                    && before.UnavailableReason == Enf.OcsFFT.Core.Acquisition.PlanarMeasurementUnavailableReason.None
+                    && !double.IsNaN(before.Mean);
                 var clean = new short[6000];
                 for (int i = 0; i < clean.Length; i++) clean[i] = (short)(i % 100 < 50 ? -1000 : 1000);
                 gapDev.Emit(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup {
