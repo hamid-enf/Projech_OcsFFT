@@ -56,6 +56,9 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             if (decoder == null) throw new ArgumentNullException("decoder");
             var hit = new ProtocolHit();
             DecoderResult result = decoder.Decode(capture, config ?? new DecoderConfig());
+            // MIN-7 (V2 LA audit): subtractive seam law at the trigger
+            // boundary as well — never match on a row stitched across a gap.
+            SeamSafeRows.Enforce(capture, result);
             if (result.Error != null) return hit;
             string needle = (filter ?? "").Trim();
             DecoderRow best = null;
@@ -88,6 +91,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             if (decoder == null) throw new ArgumentNullException("decoder");
             var hits = new List<ProtocolHit>();
             DecoderResult result = decoder.Decode(capture, config ?? new DecoderConfig());
+            // MIN-7 (V2 LA audit): same subtractive seam law as First().
+            SeamSafeRows.Enforce(capture, result);
             if (result.Error != null) return hits;
             string needle = (filter ?? "").Trim();
             foreach (DecoderRow row in result.Rows)

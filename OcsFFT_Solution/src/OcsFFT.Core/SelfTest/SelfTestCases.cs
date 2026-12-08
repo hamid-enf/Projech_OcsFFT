@@ -13500,12 +13500,12 @@ namespace Enf.OcsFFT.Core
                     var r626BusyCap = new LogicCapture(r626Busy8, Fs, 10);
                     DecoderResult r626BusyRes = spi.Decode(r626BusyCap, seamConfig);
                     bool r626Measured = r626BusyRes.MeasurementEvidence.Contains(
-                        SpiDecoder.ObservedClockPeriodEvidence);
+                        SpiDecoder.EvidenceForGate(0));
                     bool r626Complained = false;
                     for (int ri = 0; ri < r626BusyRes.RetractableWarnings.Count; ri++)
                     {
                         if (r626BusyRes.RetractableWarnings[ri].EvidenceKey
-                            == SpiDecoder.ObservedClockPeriodEvidence) r626Complained = true;
+                            == SpiDecoder.EvidenceForGate(0)) r626Complained = true;
                     }
                     SelfTestHost.Check(r626Measured != r626Complained,
                         "R626: SPI either measures the clock period or files a retractable complaint -- never both, never neither",

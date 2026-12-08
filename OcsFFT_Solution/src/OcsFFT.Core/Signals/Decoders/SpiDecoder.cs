@@ -267,14 +267,14 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 // finding is therefore retractable: if any sibling window DID
                 // measure the clock, the capture has an estimate and this
                 // sentence must not be shown as if it described the whole.
-                result.AddRetractableWarning(ObservedClockPeriodEvidence,
+                result.AddRetractableWarning(EvidenceForGate(sclk.Value),
                     "SPI has no reliable observed clock-period estimate: too few complete periods. "
                     + "Phase-coherent sampling can hide transitions; unobserved edges and capture quality cannot be verified. "
                     + "Check the planned output rate and the LA rate independently.");
             }
             else if (samplesPerClock < 8.0)
             {
-                result.NoteEvidence(ObservedClockPeriodEvidence);
+                result.NoteEvidence(EvidenceForGate(sclk.Value));
                 // Estimate only from the shortest *observed* full period; a
                 // missing/aliased edge, glitch, or actual device limit cannot
                 // be recovered from this capture. Divide first so very large
@@ -316,7 +316,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             }
             else
             {
-                result.NoteEvidence(ObservedClockPeriodEvidence);
+                result.NoteEvidence(EvidenceForGate(sclk.Value));
             }
 
             if (mosi != null)
@@ -368,6 +368,21 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         /// a window that failed to make it can have its complaint withdrawn by a
         /// window that succeeded.</summary>
         public const string ObservedClockPeriodEvidence = "spi.observed-clock-period";
+
+        /// <summary>MIN-1 (LA audit, V2): the previous key was capture-wide, so
+        /// one healthy gate could withdraw the "no reliable clock-period
+        /// estimate" sentence for a DIFFERENT gate whose SCK never carried four
+        /// complete periods — a false negative: the reader was told nothing was
+        /// wrong. The key now names the clock line it measured; a window only
+        /// withdraws the sentence for the line it actually measured. Per-instance
+        /// keys would need instance identity inside the decoder, which it does
+        /// not have; the SCK lane is the honest gate proxy (a multi-instance SPI
+        /// on ONE clock line still shares the clock, which is the thing being
+        /// measured).</summary>
+        internal static string EvidenceForGate(int sckLane)
+        {
+            return ObservedClockPeriodEvidence + ":sck" + sckLane.ToString(CultureInfo.InvariantCulture);
+        }
 
         private static double EstimateSamplesPerClock(LogicCapture capture, int sclk,
             int? cs, int csActive, int[] seams)

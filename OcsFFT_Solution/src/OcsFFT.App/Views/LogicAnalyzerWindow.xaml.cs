@@ -1035,6 +1035,15 @@ namespace Enf.OcsFFT.App.Views
                 hi = Math.Max(lo, Math.Min(_edgeBuckets, hi));
                 int count = _edgeCumulative[hi] - _edgeCumulative[lo];
                 edges = count.ToString("N0", CultureInfo.InvariantCulture);
+                // V2 LA audit (m1): a view narrower than one bucket reports
+                // the WHOLE bucket's edges (floor/ceil at the view edges) —
+                // previously presented as an exact count. Say so.
+                double recordSeconds = _capture.SampleCount / _capture.SampleRateHz;
+                if (_edgeBuckets > 0 && span < recordSeconds / _edgeBuckets)
+                {
+                    long bucketSamples = (long)Math.Round((double)_capture.SampleCount / _edgeBuckets);
+                    edges += " (\u00b1 1 bucket \u2248 " + bucketSamples.ToString("N0", CultureInfo.InvariantCulture) + " samples)";
+                }
                 if (span > 0)
                 {
                     rate = " · " + (count / span).ToString("N0", CultureInfo.InvariantCulture) + " edges/s";
@@ -1299,9 +1308,20 @@ namespace Enf.OcsFFT.App.Views
                 _rawSegmentLength, _rawSegmentOffset, _rawSegmentStarts, laneMask);
             RecordNav.SetRecord(words.Length / recordRateHz, profile);
             RecordNav.SetView(0, words.Length / recordRateHz);
+            // V2 LA audit (m7): the old header printed the duration in raw
+            // milliseconds for any length — a 40 M-sample record at 1 MS/s
+            // read "40000000 ms". Scale the unit to the duration.
+            double totalSeconds = words.Length / recordRateHz;
+            string durationText = totalSeconds < 1.0
+                ? (totalSeconds * 1e3).ToString("0.###", CultureInfo.InvariantCulture) + " ms"
+                : totalSeconds < 120.0
+                    ? totalSeconds.ToString("0.###", CultureInfo.InvariantCulture) + " s"
+                    : totalSeconds < 7200.0
+                        ? (totalSeconds / 60.0).ToString("0.##", CultureInfo.InvariantCulture) + " min"
+                        : (totalSeconds / 3600.0).ToString("0.##", CultureInfo.InvariantCulture) + " h";
             string headerPrefix = "RECORD NAVIGATOR — " + words.Length.ToString("N0", CultureInfo.InvariantCulture)
-                + " samples · " + (words.Length / recordRateHz * 1e3).ToString("0.###", CultureInfo.InvariantCulture)
-                + " ms · the whole record, drag to move / edges to zoom / double-click to fit";
+                + " samples · " + durationText
+                + " · the whole record, drag to move / edges to zoom / double-click to fit";
             if (RecordNavHeader != null)
             {
                 RecordNavHeader.Text = headerPrefix;
@@ -6265,7 +6285,7 @@ namespace Enf.OcsFFT.App.Views
                     ? "  \u00b7  CHART CAP: drawing the newest "
                         + LiveChartMaxTailSamples.ToString("N0", CultureInfo.InvariantCulture)
                         + " of the " + _liveChartTailAsked.ToString("N0", CultureInfo.InvariantCulture)
-                        + " samples this zoom covers (decode span is separate; at 40+ MS/s Live uses newest 5 ms)"
+                        + " samples this zoom covers (decode span is separate; at 40+ MS/s Live uses newest 5 ms; a frozen capture can be fitted up to 5,000,000 samples)"
                     : string.Empty)
                 // R666 (A-PC-04): the pool reports itself. A pool whose
                 // saving is asserted rather than counted has not been tested.
@@ -8765,6 +8785,10 @@ namespace Enf.OcsFFT.App.Views
             public SpiDecoder LiveSpi;
             public bool IsActivity;
             public bool ActivityBounded;
+        /// <summary>How many samples were skipped from the FRONT of the
+        /// capture when the Activity scan was tail-bounded (live passes).
+        /// Zero for the frozen prefix bound, which needs no time shift.</summary>
+        public int ActivityBoundSkip;
             public bool PinsOff;
             public int BandTrack;
             public DecoderResult Result;
@@ -9045,26 +9069,51 @@ namespace Enf.OcsFFT.App.Views
                 job.LiveSpi = liveSnapshot ? decoder as SpiDecoder : null;
                 if (inst.DecoderIndex == 0 && decodeCapture.SampleCount > 250000)
                 {
-                    var prefix = new uint[250000];
-                    Array.Copy(decodeCapture.Words, 0, prefix, 0, prefix.Length);
+                    // V2 LA audit (M5): for a LIVE snapshot the chart's right
+                    // edge is the END of the record, so the old "first
+                    // 250,000 samples" bound scanned the far-left of the
+                    // picture — the least interesting end. For live, bound
+                    // the TAIL; for a frozen capture the left edge is what
+                    // the user is looking at, so the prefix bound stays.
+                    const int bound = 250000;
+                    int skip = liveSnapshot ? decodeCapture.SampleCount - bound : 0;
+                    var slice = new uint[bound];
+                    Array.Copy(decodeCapture.Words, skip, slice, 0, bound);
                     int[] clippedSeams = null;
+                    long[] clippedGaps = null;
                     if (decodeCapture.SegmentStarts != null)
                     {
                         var seamSub = new List<int>();
+                        List<long> gapSub = null;
+                        if (decodeCapture.SegmentGapSamples != null) gapSub = new List<long>();
                         for (int si = 0; si < decodeCapture.SegmentStarts.Length; si++)
                         {
                             int sv = decodeCapture.SegmentStarts[si];
-                            if (sv > 0 && sv < prefix.Length) seamSub.Add(sv);
+                            if (sv <= skip || sv >= skip + bound) continue;
+                            seamSub.Add(sv - skip);
+                            if (gapSub != null && si < decodeCapture.SegmentGapSamples.Length)
+                                gapSub.Add(decodeCapture.SegmentGapSamples[si]);
                         }
                         clippedSeams = seamSub.ToArray();
+                        if (gapSub != null && gapSub.Count == seamSub.Count)
+                            clippedGaps = gapSub.ToArray();
                     }
-                    job.Target = new LogicCapture(prefix, decodeCapture.SampleRateHz, decodeCapture.LaneCount)
+                    int segmentOffset = 0;
+                    if (decodeCapture.SegmentLength > 0)
+                        segmentOffset = (int)(((long)decodeCapture.SegmentOffset + skip)
+                            % decodeCapture.SegmentLength);
+                    var bounded = new LogicCapture(slice, decodeCapture.SampleRateHz, decodeCapture.LaneCount)
                     {
                         SegmentLength = decodeCapture.SegmentLength,
-                        SegmentOffset = decodeCapture.SegmentOffset,
-                        SegmentStarts = clippedSeams
+                        SegmentOffset = segmentOffset,
+                        SegmentStarts = clippedSeams,
+                        SegmentGapSamples = clippedGaps,
+                        StartSampleIndex = skip == 0 ? decodeCapture.StartSampleIndex : 0L,
+                        ElapsedStartSampleIndex = skip == 0 ? decodeCapture.ElapsedStartSampleIndex : null
                     };
+                    job.Target = bounded;
                     job.ActivityBounded = true;
+                    job.ActivityBoundSkip = skip;
                 }
             }
             int decodeGeneration = ++_decodeGeneration;
@@ -9098,6 +9147,13 @@ namespace Enf.OcsFFT.App.Views
                         {
                             var activity = (ActivityDecoder)job.Decoder;
                             job.Result = activity.Decode(job.Target, job.Config, job.AvailableLanes);
+                            // V2 LA audit (M5): a tail-bounded scan's rows start
+                            // at sample 0 of the slice; shift them back onto the
+                            // decode window's axis before the merge adds the
+                            // window's own live time offset.
+                            if (job.Result != null && job.ActivityBoundSkip > 0)
+                                job.Result = OffsetDecoderResult(job.Result,
+                                    job.ActivityBoundSkip / job.Target.SampleRateHz);
                         }
                         else
                         {
@@ -9223,6 +9279,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     LogicCapture decodeTarget = job.Target;
                     bool activityBounded = job.ActivityBounded;
+                    bool liveSnapshotActivityTail = job.ActivityBounded && job.ActivityBoundSkip > 0;
                     ActivityDecoder activity = job.IsActivity ? decoder as ActivityDecoder : null;
                     SpiDecoder liveSpi = job.LiveSpi;
                     result = job.Result;
@@ -9285,7 +9342,9 @@ namespace Enf.OcsFFT.App.Views
                     }
                     if (activityBounded && result != null)
                     {
-                        result.Warnings.Add("Activity scan bounded to first 250,000 samples for deep-record UI responsiveness");
+                        result.Warnings.Add(liveSnapshotActivityTail
+                            ? "Activity scan bounded to the NEWEST 250,000 samples for deep-record UI responsiveness"
+                            : "Activity scan bounded to first 250,000 samples for deep-record UI responsiveness");
                     }
                     // Determine Skip spans from the decoded raw window BEFORE
                     // restricting published rows to Start/End: the chart also
@@ -9680,10 +9739,25 @@ namespace Enf.OcsFFT.App.Views
                 + "% of the record)";
             if (plan.UncoveredSamples > 0)
             {
-                text += ", " + plan.UncoveredSamples.ToString("N0", CultureInfo.InvariantCulture)
-                    + " samples still undecoded \u2014 the next pass continues at "
-                    + plan.ResumeFromSample.ToString("N0", CultureInfo.InvariantCulture)
-                    + " instead of re-reading this one";
+                if (pass.LiveSnapshot)
+                {
+                    // V2 LA audit (m3): on a live pass the plan comes from
+                    // DecodeScope.NewestWindows, where ResumeFromSample is
+                    // never assigned and stays 0 — so the old sentence told
+                    // the reader the next pass would "continue at 0", which
+                    // is not what happens: live passes re-decode the newest
+                    // windows every pass (R621). Say that instead of a cursor
+                    // that does not exist.
+                    text += ", " + plan.UncoveredSamples.ToString("N0", CultureInfo.InvariantCulture)
+                        + " samples lie outside this live pass; live passes re-decode the newest windows each pass (R621) — there is no cursor to continue from";
+                }
+                else
+                {
+                    text += ", " + plan.UncoveredSamples.ToString("N0", CultureInfo.InvariantCulture)
+                        + " samples still undecoded \u2014 the next pass continues at "
+                        + plan.ResumeFromSample.ToString("N0", CultureInfo.InvariantCulture)
+                        + " instead of re-reading this one";
+                }
             }
             if (plan.SweepWrapped) text += "; one full sweep complete, restarting at 0";
             if (_decodeDroppedPasses > 0)

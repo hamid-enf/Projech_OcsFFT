@@ -12,11 +12,11 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 
 | Assembly | Output | Targets | Lang | C# files | C# lines | XAML | Public types |
 |---|---|---|---|---:|---:|---:|---:|
-| OcsFFT.App | WinExe | net10.0-windows | latest | 129 | 162,125 | 56 | 153 |
+| OcsFFT.App | WinExe | net10.0-windows | latest | 129 | 162,199 | 56 | 153 |
 | OcsFFT.App.Planar.Tests | Exe | net10.0-windows | (default) | 2 | 3,294 | 0 | 2 |
 | OcsFFT.Charting | Library | net10.0-windows | latest | 18 | 6,359 | 2 | 22 |
 | OcsFFT.Charting.Native | Library | net10.0-windows | latest | 43 | 12,111 | 0 | 106 |
-| OcsFFT.Core | Library | net10.0 | latest | 667 | 301,503 | 0 | 2142 |
+| OcsFFT.Core | Library | net10.0 | latest | 667 | 301,549 | 0 | 2142 |
 | OcsFFT.Core.Tests | Exe | net10.0 | latest | 2 | 332 | 0 | 4 |
 | OcsFFT.Licensing | Library | net10.0 | latest | 4 | 825 | 0 | 12 |
 | OcsFFT.Transport | Library | net10.0 | latest | 21 | 22,865 | 0 | 59 |
@@ -93,7 +93,7 @@ One row per source folder, so a change can be located before it is made.
 | Robotics | 2 | 863 | 3 |
 | SelfTest | 1 | 5,552 | 1 |
 | Services | 13 | 5,537 | 32 |
-| Views | 78 | 129,900 | 90 |
+| Views | 78 | 129,974 | 90 |
 
 ### OcsFFT.App.Planar.Tests
 
@@ -142,7 +142,7 @@ One row per source folder, so a change can be located before it is made.
 | Rf | 40 | 19,702 | 231 |
 | Robotics | 22 | 9,550 | 136 |
 | SelfTest | 120 | 87,058 | 294 |
-| Signals | 228 | 99,016 | 757 |
+| Signals | 228 | 99,062 | 757 |
 | Storage | 3 | 1,456 | 6 |
 | Streams | 6 | 1,819 | 15 |
 | Ui | 6 | 935 | 11 |
@@ -176,7 +176,7 @@ defects hid longest.
 |---:|---|---|
 | 48,930 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs | OcsFFT.Core |
 | 33,468 | OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | OcsFFT.App |
-| 12,968 | OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | OcsFFT.App |
+| 13,042 | OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | OcsFFT.App |
 | 10,281 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | OcsFFT.Core |
 | 7,588 | OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | OcsFFT.App |
 | 7,009 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs | OcsFFT.Transport |

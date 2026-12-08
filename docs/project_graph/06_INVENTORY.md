@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (129 files, 162,125 lines)
+### OcsFFT.App (129 files, 162,199 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -102,7 +102,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/LogicAnalyzerWindow.DecodedGate.cs | 915 | LogicAnalyzerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.FrozenGuides.cs | 301 | LogicAnalyzerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.NativePreview.cs | 92 | LogicAnalyzerWindow |
-| OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | 12,968 | DecodeRowItem, LogicAnalyzerWindow |
+| OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | 13,042 | DecodeRowItem, LogicAnalyzerWindow |
 | OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs | 2,684 | MeasurementSuiteWindow |
 | OcsFFT.App/Views/MixedSignalWindow.NativeTime.cs | 100 | MixedSignalWindow |
 | OcsFFT.App/Views/MixedSignalWindow.xaml.cs | 4,257 | MixedSignalWindow |
@@ -223,7 +223,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (667 files, 301,503 lines)
+### OcsFFT.Core (667 files, 301,549 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -670,7 +670,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/Decoders/CanFdWireDecoder.cs | 804 | CanFdWire, CanFdWireDecoder |
 | OcsFFT.Core/Signals/Decoders/CanWireDecoder.cs | 516 | CanWire, CanWireDecoder |
 | OcsFFT.Core/Signals/Decoders/CommandChecksum.cs | 128 | CommandChecksum, CommandChecksumKind |
-| OcsFFT.Core/Signals/Decoders/DecodeTrigger.cs | 189 | DecodeTrigger, DecodeTriggerMatch, DecodeTriggerProtocol |
+| OcsFFT.Core/Signals/Decoders/DecodeTrigger.cs | 195 | DecodeTrigger, DecodeTriggerMatch, DecodeTriggerProtocol |
 | OcsFFT.Core/Signals/Decoders/DecoderDisplayOrder.cs | 79 | DecoderDisplayOrder |
 | OcsFFT.Core/Signals/Decoders/DecoderRoundTrip.cs | 205 | DecoderRoundTrip, RoundTripVerdict |
 | OcsFFT.Core/Signals/Decoders/DmxDecoder.cs | 483 | DmxDecoder |
@@ -687,12 +687,12 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/Decoders/ObservedClockBitGuide.cs | 66 | ObservedClockBitGuide |
 | OcsFFT.Core/Signals/Decoders/OneWireDecoder.cs | 317 | OneWire, OneWireDecoder |
 | OcsFFT.Core/Signals/Decoders/ParallelBusDecoder.cs | 351 | ParallelBusDecoder |
-| OcsFFT.Core/Signals/Decoders/ProtocolTrigger.cs | 125 | ProtocolHit, ProtocolTrigger |
+| OcsFFT.Core/Signals/Decoders/ProtocolTrigger.cs | 130 | ProtocolHit, ProtocolTrigger |
 | OcsFFT.Core/Signals/Decoders/Ps2Decoder.cs | 289 | Ps2Decoder |
 | OcsFFT.Core/Signals/Decoders/SeamRuns.cs | 112 | SeamRuns |
-| OcsFFT.Core/Signals/Decoders/SeamSafeRows.cs | 174 | SeamSafeRows, SeamSafeVerdict |
+| OcsFFT.Core/Signals/Decoders/SeamSafeRows.cs | 194 | SeamSafeRows, SeamSafeVerdict |
 | OcsFFT.Core/Signals/Decoders/SmbusDecoder.cs | 508 | SmbusDecoder |
-| OcsFFT.Core/Signals/Decoders/SpiDecoder.cs | 1,043 | SpiDecoder |
+| OcsFFT.Core/Signals/Decoders/SpiDecoder.cs | 1,058 | SpiDecoder |
 | OcsFFT.Core/Signals/Decoders/UartBytes.cs | 614 | UartByte, UartBytes, UartFrameDrops |
 | OcsFFT.Core/Signals/Decoders/UartDecoder.cs | 208 | UartDecoder |
 | OcsFFT.Core/Signals/DeepDecodePlanner.cs | 558 | DecodeScope, DecodeWindow, DeepDecodePlan, DeepDecodePlanner |

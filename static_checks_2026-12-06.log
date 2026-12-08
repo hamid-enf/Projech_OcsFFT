@@ -545,3 +545,102 @@ OcsFFT-2026-12-3.log bench log, 2559 lines):
   (WriteLinesToFile BuildStamp.g.cs) remains documented in the round-5
   report if the one-word fix still stamps nothing on the bench.
 ======================================================================
+======================================================================
+ADDENDUM 6 — RF / Logic Analyzer debug-report round (2026-12-06, arena/53376ff1)
+======================================================================
+SCOPE (user order, "till the new Claude report arrives"): the RF audit
+(RF_Bug_Audit_Report.md + RF_AUDIT_FIX_REPORT_FA.md), the Logic
+Analyzer audits (Agent_reports_v6.txt parts 2-3/6, Agent_reports_v14.txt
+F-01..F-12 + the 2026-11-21 software audit), and Report3.txt as attached.
+VERIFICATION: no .NET SDK, no board, no Windows/WPF — every fix self-
+checked by reading + tree-sitter parse only; the two pre-existing
+tree-sitter ERROR sites in SelfTestCases.cs are unchanged (17 before,
+17 after). CI is the arbiter. NOT a bench result.
+
+RF (RF_Bug_Audit_Report.md, 84 findings): CLOSED before this round —
+the audit's own "Round الف — final verdicts" tally is 40 fixed + 10
+already fixed + 2 false positives (RF-23, RF-29) on top of the 32 rows
+that carried source fix markers; RF-05/RF-03/RF-04/RF-01/RF-02/RF-07/
+RF-08/RF-06/RF-11/RF-12/RF-13/RF-14/RF-50/RF-73/RF-74/RF-77/RF-82/RF-84
+re-sampled in-tree this round and are fixed in this branch. No RF code
+changed this round. RF_AUDIT_FIX_REPORT_FA.md's open items are all
+hardware/WPF/professional-RF-tool items; nothing in-tree to apply.
+
+LA v14 raw findings F-01..F-12: ALL already fixed/cleared in-tree
+(OneWire wiring L728-729; ParallelWidth/CAN-FD defaults match the
+decoders; type-switch resets exist incl. ParallelWidthBox=8; F-07's
+double-subscription block gone; ParallelBus F-12 else-if counting;
+F-11 fallback-to-own-box law). No change needed.
+
+LA v6 part 1 (2026-11-15) + part 3 = AUDIT V2 (display/limits):
+  M-2  CONFIRMED FIXED (UartFrameDrops + AddFrameDropWarning; merge
+       sums drops, owner-gated Notes). MIN-4 FIXED (PlusRefused →
+       countedShapeRefusals, loud Mode). C1 FIXED as R712 (min(span,
+       run) now named on screen; the R179 splicing cap itself stands
+       by design). M2 FIXED as R709. M3 FIXED as R714. M1 moot (WPF
+       DigitalLaneChart gone; DecoderBandPolicy.Limit uncalled, tests
+       only). M4 moot (field/file gone).
+  MIN-1 FIXED this round (per-gate evidence keys:
+       spi.observed-clock-period:sck<N>; unmerging untouched;
+       SelfTestCases decoder-drain assertions updated to
+       EvidenceForGate(0); the manually-built R626 fixtures and the
+       R625 merge tests unchanged and still valid).
+  MIN-7 FIXED this round, belt and braces: (A) the seam law is now
+       stated as a DECODER CONTRACT in SeamSafeRows' header + class
+       summary; (B) SeamSafeRows.Enforce (subtractive, no warning)
+       now runs at all three trigger decode sites — DecodeTrigger
+       FindFirst and ProtocolTrigger First/All — so a live trigger can
+       never fire on a row stitched across a gap, independent of each
+       decoder's internal behaviour.
+  MIN-3 (note only, floor→1-sample filter width disclosed) and
+  MIN-5 (8-samples/clock advisory is rate-dependent by definition) —
+  no code change, by design.
+  MIN-6 / M-1 counted warnings are STILL double-counted in the guard
+  overlap (no per-count sample anchor exists anywhere in the counted-
+  warning pipeline; anchoring = touching ~28 decoders + merge with no
+  local toolchain; NOT done, flagged for the next round).
+  AUDIT V2 minors m3, m5, m7, m1, m6 FIXED this round:
+    m3  live sweep passes no longer print a "continues at R" cursor
+        (DecodeScope.NewestWindows re-decodes the newest windows each
+        pass; ResumeFromSample is never assigned there).
+    m5  the Activity deep-record bound is now the TAIL for live
+        snapshots (the left edge was the one end the chart is not
+        showing), with the slice's StartSampleIndex/Elapsed axis left
+        at retained-time defaults, seam/gap indices rebased and gaps
+        kept aligned, rows time-shifted by skip/rate before the merge
+        adds liveTimeOffset; frozen keep the prefix bound; warning
+        sentence now names which bound ran.
+    m7  RECORD NAVIGATOR header scales ms/s/min/h instead of printing
+        "40000000 ms" for a 40 M-sample record.
+    m1  "N lane edges" appends "(± 1 bucket ≈ K samples)" when the view
+        is narrower than one edge-index bucket.
+    m2  NOT a defect on the current code: ActiveLaneMask32() already
+        masks by the per-lane _laneOn toggles (the visible lanes).
+    m6  CHART CAP sentence now states the frozen 5,000,000-sample fit
+        cap; no claim beyond what the code does.
+  v14 "software audit" P1 A1-A5 / D1-D4 / T1-T2 and v14 part 3 items:
+  spot-checked only (poll-sequence-gap refusal in EnfDevice.Logic,
+  decoded-gate guards, drop ledger all present). NOT re-verified by
+  execution — the harness that produced them lived in /tmp and is gone;
+  no claims of closure are made for those items.
+
+Report3.txt (attached audit of Run 401 / display / clip / batch):
+NOTHING in it prescribes an in-tree code change. Its §11 steps all need
+(a) .NET build/tests for the batch/charting changes, (b) the raw
+`ocsfft-2026-12-06.log` for provenance, or (c) a real board (MPU, DMA
+TC, TIM6/ADC, MDMA, capacity-stop). None of those exists in this
+environment; none is fabricated here. Its source-verified observations
+(batch boundary revalidation, rail endpoint-code denominators, shared
+snapshot/time-axis, capacity-stop `cap >= 4096`) match the tree as of
+this round.
+
+OUT OF SCOPE per the user ("RF and Logic Analyzer debug reports"),
+NOT fixed: RF audit Batch 5/6 X-01..X-53 (CAN, FFT window, EMC, DSP
+lab/robotics engines — different subsystems), ReportLaFFT_v1.txt
+(FFT_lib Cortex-M), ReportUpdate_v1.txt (Robotics/Pipelines).
+docs/LOGIC_ANALYZER_*.md are audit records and were left unedited.
+
+graph: docs/project_graph regenerated with these changes (4240 files).
+COMMIT + CI: pushed; Linux static battery / Windows build+self-test /
+Planar legs decide.
+======================================================================

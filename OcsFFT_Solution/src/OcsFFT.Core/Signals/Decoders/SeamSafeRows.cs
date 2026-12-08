@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / Decoders / SeamSafeRows.cs
 // ---------------------------------------------------------------------
 // R646 / A-PC-06 — nothing is stitched across a gap, including the
@@ -29,6 +29,19 @@
 // false rows, it does not recover the rows a segment-aware decoder
 // would have found by resynchronising after the gap. That half belongs
 // to A-PC-09 and is still open.
+//
+// THE DECODER CONTRACT (V2 LA audit, MIN-7 — the implicit invariant,
+// written down): every IDecoder MUST NOT emit a row, annotation or bit
+// cell whose span crosses a discontinuity. This enforcement point is a
+// BACKSTOP, not the contract — and it is reached only on the
+// display/decode-all merge. The trigger paths (DecodeTrigger /
+// ProtocolTrigger) consume decoder output WITHOUT passing through it,
+// and are safe today solely because every shipped decoder honours this
+// contract by walking its segments internally (UartBytes.cs, I2cBytes.cs
+// and the SegmentStarts/direct walkers in the rest). A decoder added
+// without seam handling would fire triggers on stitched, invented
+// timing with no display-layer backstop. If you add or change a
+// decoder, prove it against a seam-chopped capture before it ships.
 // =====================================================================
 
 using System;
@@ -75,7 +88,14 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
     }
 
     /// <summary>R646: the law that no decoded artefact may span a capture
-    /// discontinuity, applied to any decoder's output.</summary>
+    /// discontinuity, applied to any decoder's output.
+    ///
+    /// <para>The DECODER CONTRACT this law enforces: every IDecoder must
+    /// produce no row/annotation/bit cell spanning a seam. Call sites that
+    /// consume decoder output WITHOUT calling this (the live trigger paths —
+    /// DecodeTrigger and ProtocolTrigger) rely on each shipped decoder
+    /// honouring the contract internally; they do not get a second backstop
+    /// here.</para></summary>
     public static class SeamSafeRows
     {
         /// <summary>True when [startSeconds, endSeconds] strictly contains a

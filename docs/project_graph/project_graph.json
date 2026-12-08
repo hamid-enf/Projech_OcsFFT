@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 966,
       "text_files": 956,
-      "lines": 532577,
+      "lines": 532697,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 129,
-        "cs_lines": 162125,
+        "cs_lines": 162199,
         "xaml_files": 56,
         "xaml_lines": 22694,
         "namespaces": [
@@ -1063,7 +1063,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
-            "lines": 12968,
+            "lines": 13042,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "DecodeRowItem",
@@ -2065,7 +2065,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 667,
-        "cs_lines": 301503,
+        "cs_lines": 301549,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -6645,7 +6645,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/DecodeTrigger.cs",
-            "lines": 189,
+            "lines": 195,
             "namespace": "Enf.OcsFFT.Core.Signals.Decoders",
             "public_types": [
               "DecodeTrigger",
@@ -6801,7 +6801,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/ProtocolTrigger.cs",
-            "lines": 125,
+            "lines": 130,
             "namespace": "Enf.OcsFFT.Core.Signals.Decoders",
             "public_types": [
               "ProtocolHit",
@@ -6826,7 +6826,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/SeamSafeRows.cs",
-            "lines": 174,
+            "lines": 194,
             "namespace": "Enf.OcsFFT.Core.Signals.Decoders",
             "public_types": [
               "SeamSafeRows",
@@ -6843,7 +6843,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/SpiDecoder.cs",
-            "lines": 1043,
+            "lines": 1058,
             "namespace": "Enf.OcsFFT.Core.Signals.Decoders",
             "public_types": [
               "SpiDecoder"
@@ -11240,7 +11240,7 @@
       "label": "AutoResumeMaxSamples",
       "value": "2000000",
       "unit": "samples",
-      "site": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:11283",
+      "site": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:11357",
       "status": "ok",
       "governs": "a COUNT of samples - NOT the firmware's 2 MS/s rate switch"
     },
@@ -12839,7 +12839,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 129,
-        "cs_lines": 162125,
+        "cs_lines": 162199,
         "lang_version": [
           "latest"
         ],
@@ -12884,7 +12884,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 667,
-        "cs_lines": 301503,
+        "cs_lines": 301549,
         "lang_version": [
           "latest"
         ],
@@ -13125,7 +13125,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Signals",
         "files": 228,
-        "lines": 99016,
+        "lines": 99062,
         "public_types": 757
       },
       {
@@ -13205,7 +13205,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 78,
-        "lines": 129900,
+        "lines": 129974,
         "public_types": 90
       },
       {
@@ -14243,5 +14243,5 @@
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "5b9019ba9ab4249e71c1698f3578a8972124aa86d48699ddee6b12905a2048de"
+  "content_hash": "3c01bccac146be9dc7b2eadeb16391b4b0346d5d8b91d7a0f55dc23e46e18be4"
 }

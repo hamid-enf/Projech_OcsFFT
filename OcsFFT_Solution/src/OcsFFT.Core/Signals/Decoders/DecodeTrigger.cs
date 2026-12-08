@@ -94,6 +94,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             }
 
             DecoderResult result = decoder.Decode(capture, config);
+            // MIN-7 (V2 LA audit): the trigger paths used to rely solely on
+            // every shipped decoder walking its segments internally — an
+            // implicit invariant with no backstop. Enforce the same law the
+            // display path enforces (subtractive only; no warning text is
+            // wanted here, matches on invented timing are the failure mode).
+            SeamSafeRows.Enforce(capture, result);
             if (result.Error != null) return null;
 
             string formatted = null;
