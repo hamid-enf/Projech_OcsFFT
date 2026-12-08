@@ -18,7 +18,11 @@ namespace Enf.OcsFFT.Core.Acquisition
         DiscontinuousWindow,
         // Retention, reset, map or write state changed while reading. This
         // is not evidence of a gap in the source data.
-        SnapshotChanged
+        SnapshotChanged,
+        // The per-plane conditioning identity or front-end observation went
+        // stale while composing the display map (e.g. a setting changed
+        // mid-pass). Not a gap, not analog clipping, not loss.
+        ConditioningMapRefused
     }
 
     /// <summary>

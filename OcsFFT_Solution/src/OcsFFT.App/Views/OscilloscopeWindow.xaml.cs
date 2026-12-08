@@ -23983,7 +23983,8 @@ namespace Enf.OcsFFT.App.Views
                 if (fast && !fastSnap.ConditionedWindowUnavailable)
                     NoteFreshHeldFastSnap(ch, fastSnap);
                 string staleRefusal = fast && fastSnap.ConditionedWindowUnavailable
-                    ? fastSnap.UnavailableReason.ToString() : null;
+                    ? fastSnap.UnavailableReason.ToString()
+                    : (!fast ? "NoSnapshotPublished" : null);
                 // Gap-aware live read: the trailing window crossed an
                 // acquisition gap. Amplitude statistics cover the valid
                 // samples (gap buckets excluded); frequency/duty are timed on
@@ -24004,16 +24005,26 @@ namespace Enf.OcsFFT.App.Views
                         + (feedBundle != null ? "  bundle: " + feedBundle.ProvenanceLine : "")
                     : null;
                 bool metricStale = false;
-                if (fast && fastSnap.ConditionedWindowUnavailable && IsFastMetricsReadoutOwned()
+                // A-4b: the borrow also covers a feed that has NO snapshot at
+                // all this tick (fast == false). Without it, one pending tick
+                // blinked the whole row to an em dash — his 2026-12-09 bench:
+                // CH2/CH3 Wait censuses while CH1 never waited.
+                if (IsFastMetricsReadoutOwned()
+                    && ((fast && fastSnap.ConditionedWindowUnavailable) || !fast)
                     && TryGetFreshHeldFastSnap(ch, out Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot heldSnap))
                 {
                     fastSnap = heldSnap;
                     metricStale = true;
                 }
                 if (metricStale) anyDegradedCells = true;
-                double vpp = fast ? fastSnap.Vpp : (m.Count == 0 ? 0.0 : m.Vpp);
-                if ((!fast && (m.Count == 0 || IsFastMetricsReadoutOwned()))
-                    || (fast && fastSnap.ConditionedWindowUnavailable && !metricStale))
+                // fastUsable: every downstream display decision treats a
+                // borrowed held snapshot exactly like a fresh one (dimmed +
+                // labelled stale). Never fabricated — the held snapshot is a
+                // real reading younger than HeldFastSnapMaxStaleMs.
+                bool fastUsable = fast || metricStale;
+                double vpp = fastUsable ? fastSnap.Vpp : (m.Count == 0 ? 0.0 : m.Vpp);
+                if ((!fastUsable && (m.Count == 0 || IsFastMetricsReadoutOwned()))
+                    || (fastUsable && fastSnap.ConditionedWindowUnavailable && !metricStale))
                 {
                     // Never fall back to a stale legacy meter while the
                     // active planar feed owns this row. A refused processed
@@ -24038,16 +24049,16 @@ namespace Enf.OcsFFT.App.Views
                     // Rail codes come directly from the raw retained window;
                     // a processed-window refusal (for example an oversized
                     // HighRes/Envelope request) does not invalidate them.
-                    _cells[RailCodeMetricIndex, ch].Text = fast ? FormatRailCodeMetric(fastSnap) : "\u2014";
-                    _cells[RailCodeMetricIndex, ch].ToolTip = fast
+                    _cells[RailCodeMetricIndex, ch].Text = fastUsable ? FormatRailCodeMetric(fastSnap) : "\u2014";
+                    _cells[RailCodeMetricIndex, ch].ToolTip = fastUsable
                         ? RailCodeMetricToolTip(fastSnap)
                         : "RAW digital ADC endpoint-code statistics are available only from the eligible raw Fast Metrics path. A dash is unknown, not zero; these code hits do not prove analog clipping.";
-                    ApplyClipBadge(ch, fast && fastSnap.IsClipped);
+                    ApplyClipBadge(ch, fastUsable && fastSnap.IsClipped);
                     if (_quickChips != null) _quickChips[ch].Visibility = Visibility.Collapsed;
                     continue;
                 }
                 for (int metric = 0; metric < MetricCount; metric++) _cells[metric, ch].ToolTip = null;
-                bool clipped = fast && fastSnap.IsClipped;
+                bool clipped = fastUsable && fastSnap.IsClipped;
                 ApplyClipBadge(ch, clipped);
                 Enf.OcsFFT.Core.Acquisition.MetricPresentation stalePresentation = metricStale
                     ? Enf.OcsFFT.Core.Acquisition.MetricPresentation.Stale(in fastSnap, staleRefusal)
@@ -24074,7 +24085,7 @@ namespace Enf.OcsFFT.App.Views
                 // نشون میده رو کنار خودش بذاره»): the FFT's own tone
                 // beside the edge-counter's — two engines, two numbers.
                 double fftHz = DisplayLiveFftPeakHz(ch);
-                double measuredHz = fast ? fastSnap.FrequencyHz : m.FrequencyHz(MeasurementRateHz());
+                double measuredHz = fastUsable ? fastSnap.FrequencyHz : m.FrequencyHz(MeasurementRateHz());
                 // R282-WO3 (held cells): a window can be valid for the row
                 // yet NaN for ONE timing metric — frequency/duty are timed on
                 // the contiguous tail after the last gap, and a rail-heavy or
@@ -24083,7 +24094,7 @@ namespace Enf.OcsFFT.App.Views
                 // only then fail closed to the em dash. Never invented.
                 long metricNowTickMs = Environment.TickCount64;
                 bool freqFresh = !double.IsNaN(measuredHz) && !double.IsInfinity(measuredHz) && measuredHz > 0.0;
-                double dutyPct = fast
+                double dutyPct = fastUsable
                     ? fastSnap.DutyCyclePercent
                     : (m.Count == 0 ? double.NaN : m.Duty * 100.0);
                 bool dutyFresh = freqFresh && !double.IsNaN(dutyPct) && dutyPct > 0.0;
@@ -24136,12 +24147,12 @@ namespace Enf.OcsFFT.App.Views
                         || (metric == 6 && freqHeld) || (metric == 7 && dutyHeld)) ? 0.45 : 1.0;
                 }
 
-                _cells[0, ch].Text = (fast ? fastSnap.ValidSamples : m.Count).ToString("N0", CultureInfo.InvariantCulture);
+                _cells[0, ch].Text = (fastUsable ? fastSnap.ValidSamples : m.Count).ToString("N0", CultureInfo.InvariantCulture);
                 _cells[1, ch].Text = FormatValue(vpp, DisplayDataUnit(ch)) + (clipped ? "!" : "");
-                _cells[2, ch].Text = FormatValue(fast ? fastSnap.Min : m.Min, DisplayDataUnit(ch)) + (clipped ? "!" : "");
-                _cells[3, ch].Text = FormatValue(fast ? fastSnap.Max : m.Max, DisplayDataUnit(ch)) + (clipped ? "!" : "");
-                _cells[4, ch].Text = FormatValue(fast ? fastSnap.Mean : m.Mean, DisplayDataUnit(ch)) + (clipped ? "!" : "");
-                _cells[5, ch].Text = FormatValue(fast ? fastSnap.Rms : m.Rms, DisplayDataUnit(ch)) + (clipped ? "!" : "");
+                _cells[2, ch].Text = FormatValue(fastUsable ? fastSnap.Min : m.Min, DisplayDataUnit(ch)) + (clipped ? "!" : "");
+                _cells[3, ch].Text = FormatValue(fastUsable ? fastSnap.Max : m.Max, DisplayDataUnit(ch)) + (clipped ? "!" : "");
+                _cells[4, ch].Text = FormatValue(fastUsable ? fastSnap.Mean : m.Mean, DisplayDataUnit(ch)) + (clipped ? "!" : "");
+                _cells[5, ch].Text = FormatValue(fastUsable ? fastSnap.Rms : m.Rms, DisplayDataUnit(ch)) + (clipped ? "!" : "");
                 _cells[6, ch].Text = FormatMeasuredFrequency(measuredHz)
                     + (fftHz > 0
                         ? " \u00b7 FFT live " + FormatFrequency(fftHz)
@@ -24152,7 +24163,7 @@ namespace Enf.OcsFFT.App.Views
                 // crossing-based timing. Frequency is edge-timed and usually
                 // survives; duty (and everything amplitude-derived) does not.
                 // Never presented without the marker, never a verdict of clipping.
-                string railTimingTip = clipped && fast
+                string railTimingTip = clipped && fastUsable
                     ? "Rail codes in this window: " + FormatRailCodeMetric(fastSnap)
                         + ". Pinned samples distort crossing-based metrology — duty (and amplitude, RMS, Vpp, rise/fall) are untrustworthy here; frequency is edge-timed and usually survives but verify. railLo/railHi/railRunMax in the FastMetrics drain report split the occupancy. Not proof of analog clipping. "
                         + defaultTimingTip
@@ -24172,12 +24183,12 @@ namespace Enf.OcsFFT.App.Views
                     // than a declared number, and the reading is omitted
                     // entirely - not shown as zero - until a COMPLETE
                     // 10%-90% transition has been timed.
-                    + (fast ? TransitionSuffix(fastSnap) : TransitionSuffix(m));
-                _cells[RailCodeMetricIndex, ch].Text = fast ? FormatRailCodeMetric(fastSnap) : "\u2014";
-                _cells[RailCodeMetricIndex, ch].ToolTip = fast
+                    + (fastUsable ? TransitionSuffix(fastSnap) : TransitionSuffix(m));
+                _cells[RailCodeMetricIndex, ch].Text = fastUsable ? FormatRailCodeMetric(fastSnap) : "\u2014";
+                _cells[RailCodeMetricIndex, ch].ToolTip = fastUsable
                     ? RailCodeMetricToolTip(fastSnap)
                     : "RAW digital ADC endpoint-code statistics are available only from the eligible raw Fast Metrics path. A dash is unknown, not zero; these code hits do not prove analog clipping.";
-                if (_running && fast && !metricStale && !metricPartial && !_triggerMode
+                if (_running && fastUsable && !metricStale && !metricPartial && !_triggerMode
                     && !double.IsNaN(vpp) && !double.IsInfinity(vpp)
                     && _acqStats != null && _trendRing != null
                     && ch < _acqStats.Length && ch < _trendRing.Length

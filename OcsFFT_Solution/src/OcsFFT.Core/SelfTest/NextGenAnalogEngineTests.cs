@@ -149,6 +149,7 @@ namespace Enf.OcsFFT.Core
             CheckPlanarConditioning();
             CheckConditioningEpochIsolation();
             CheckConditioningFrontendBoundary();
+            CheckConditioningEvictionFrontier();
             CheckConditioningPostAcChanges();
             CheckConditioningStreamingTransitionContract();
             CheckConditioningOverflowRecovery();
@@ -6420,6 +6421,36 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(ok, "Direct AC frontend epoch " + change + " frozen=" + frozen + " append=" + append + " fs=" + sampleRate,
                     "actual=" + a + " expected=" + b + " baseline=" + tracker.DcBaselinePreInvert + "/" + baseline);
             }
+        }
+
+        // Regression for the 2026-12-09 bench (3 MS/s rolling run, retention
+        // past the first second): eviction advances the store's retention
+        // frontier continuously once the ring fills. A conditioning boundary
+        // captured an instant earlier must not be invalidated merely because
+        // that frontier moved — his report showed CH2/CH3 (checked later in
+        // each pass) intermittently refused while CH1 (checked first) never
+        // was. Identity is what conditioning depends on; the read horizon is
+        // validated per read and for the final window.
+        private static void CheckConditioningEvictionFrontier()
+        {
+            var store = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 1024, null);
+            Action<long, short> emit = delegate(long first, short value) { var data = new short[64];
+                for (int i = 0; i < data.Length; i++) data[i] = value;
+                store.AppendFrameGroup(new PlanarFrameGroup { FirstSampleIndex = first, SampleCount = 64, SampleRateHz = 1000000,
+                    Format = SampleCodeFormat.Int16, LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { data, data } }); };
+            long g = 0;
+            for (int k = 0; k < 32; k++) { emit(g, 100); g += 64; }   // 2048 samples > 1024 retained
+            ChannelLinearMap hw; long cal, rates;
+            var boundary = store.CaptureConditioningBoundary(0, out hw, out cal, out rates);
+            emit(g, 100);   // one more frame evicts past the boundary's oldest retained index
+            var tracker = new PlanarConditioningTracker();
+            var channel = new ScopeChannel(); channel.Configure(1, ChannelCoupling.AC, false, false);
+            var map = tracker.UpdateAndGetDisplayMapAtBoundary(store, 0, channel, boundary, cal, rates,
+                boundary.PublishedG, 1000000.0);
+            SelfTestHost.Check(map.IsValid, "eviction of indices before the read horizon does not refuse conditioning",
+                "boundaryFirstValid=" + boundary.FirstValidG + " storeFirstValid=" + store.FirstValidG
+                + " boundaryPublished=" + boundary.PublishedG);
         }
 
         private static void CheckConditioningPostAcChanges()

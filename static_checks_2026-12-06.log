@@ -1844,3 +1844,67 @@ enclosing class; now a plain type mismatch). The common thread: I never
 got a compiler verdict here. Discipline going forward: after ANY edit,
 grep the enclosing class + re-read the exact patch hunk for type/scope
 correctness before committing; treat his Release build as the only gate.
+
+Addendum 27 — 2026-12-09 (his 2026-12-09 report.txt after the green build:
+3 ch, coupling intent DC, FE_EFFECTIVE ch1=AC/ch2=AC/ch3=DC, 2 MSa/s class
+grid, manual stop at 72.9 s to hand the report). TWO bugs taken this round.
+
+BUG 1 — CH2/CH3 metrics intermittently absent (mstat: Wait/None/f=nan/d=nan;
+TELEM: "-"), CH1 never absent. Distributed signature in the log: ch3-only Wait
+7x (a frame append landing between plane-1 and plane-2's conditioning checks
+in the same FastMetrics pass), ch2+ch3 Wait together 2x (append landing
+between plane-0 and plane-1 checks), ch1 (plane-0, checked first) never.
+
+ROOT CAUSE: PlanarAcquisitionStore.IsConditioningBoundaryCurrent required
+snapshot.FirstValidG >= _firstValidG — i.e. that eviction had not advanced
+the retention frontier SINCE the snapshot was taken. Once the ring is full,
+the frontier advances by one frame of samples on EVERY append (endG -
+retention > current frontier), so every cached conditioning boundary went
+stale after ~one frame (~82 us at this rate) — the plane checked later in
+the pass found its boundary "not current" and the map failed closed to
+"unavailable" (silently: reason None, so nothing logged either).
+IsConditioningIdentityCurrent (owner/generation/fault/seed/calibration/rate,
+no frontier clause) already existed and is what PlanarFftTap/PlanarStftTap
+use for consumed streams.
+
+FIX: PlanarConditioningTracker.UpdateAndGetDisplayMapAtBoundary now uses
+IsConditioningIdentityCurrent at both sites (the pre-check and the final
+revalidation). Read-horizon safety is unchanged: AC block reads re-seed on
+per-block tag-mismatch (eviction), and the final window is still gated by
+IsSnapshotRangeStillRetained + IsConditioningRangeCurrent (startG >=
+_firstValidG). Regression test CheckConditioningEvictionFrontier proves a
+snapshot captured before an eviction now yields a valid map.
+Diagnostic: map-invalid (previously silent) now publishes
+UnavailableReason=ConditioningMapRefused (new enum value, appended) and the
+FastMetrics feed logs "FastMetrics unavailable CHn reason=ConditioningMapRefused"
+on transitions; TELEM meas prints unavailable(...) for it. Panel: a feed
+which has NO snapshot this tick (fast=false) now borrows the held snapshot
+(<2 s, dimmed + labelled stale, reason=NoSnapshotPublished) instead of
+blinking dashes (row shows frozen last values).
+
+BUG 2 — CH3 "clips" ~35–36% of samples (rail=L-, railFrac pinned
+35.75–36.25%, f=20000, duty 50.656, railLo~320183 code hits = 36.1%) —
+standard data, max ~2.8 V.
+
+FINDING (no code change possible or honest): the ENF digitizer is UNIPOLAR
+0..Vref (Vref=3.3 V): FromEnfCalibration implements rawVolts=(code16+32768)/
+65535*Vref (verified from the probe trace: stored -32768 -> 0.000 V, +22016
+-> 2.758 V; intercept 1.6496 = (32768/65535)*3.3 for all three channels).
+CH3's low phase sits AT 0.000 V = the ADC's lowest code (code8 -128 left-
+aligned to -32768). The rail/endpoint-code detector can see occupancy but
+cannot distinguish "low level exactly 0 V in-range" from "input below 0 V
+clipped at the pin" — both read identically. CH1/CH2 show 0.00% because
+their physical lows are 0.64/0.66 V (never near the code). Nothing in the
+host can fix this without fabricating; the DC badge already labels this
+pattern "RAIL OCCUPANCY (expected for unipolar 0 V-low logic; not analog
+clipping; verify with 1.65 V DC or 0.5..2.8 V PWM — occupancy must vanish)".
+If his generator is actually bipolar (e.g. +-1.4 V "2.8 Vpp"), the negative
+half IS being cut at the unipolar pins and only hardware biasing (divider
+pair to 1.65 V + probe, or LOW>=0.5 V) will clear it — no software path
+exists below the pin floor.
+f=20000 exact: window is an integer multiple of the 150-sample period on the
+3 MHz grid; duty/rail constant = rail-flat low. Frequency is unaffected.
+
+Verification: NOT locally buildable here (no .NET in sandbox); his Release
+build + self-test + bench are the gate. Committed with tree_sitter 0-ERROR
+scan only — treat as unverified until his build lands.

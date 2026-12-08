@@ -379,10 +379,12 @@ namespace Enf.OcsFFT.Core.Acquisition
                     boundary.PublishedG, sampleRateHz);
                 if (!map.IsValid)
                 {
-                    var unavailableMap = PlanarWindowMeasurements.CreateEmpty();
-                    unavailableMap.WindowStartG = startG;
-                    unavailableMap.WindowEndG = endG;
-                    unavailableMap.RawWindowSamples = endG - startG + 1L;
+                    // Never publish a silent default snapshot here — a
+                    // conditioning refusal is not "no data". Name it.
+                    var unavailableMap = PlanarWindowMeasurements.CreateUnavailableSnapshot(
+                        PlanarMeasurementUnavailableReason.ConditioningMapRefused, startG, endG);
+                    unavailableMap.SampleRateHz = PlanarConditioningTracker.EffectiveProcessedRateHz(
+                        sampleRateHz, acquireMode, decimFactor > 1 ? decimFactor : 1);
                     results[i] = unavailableMap;
                 }
                 else

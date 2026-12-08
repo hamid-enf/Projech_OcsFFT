@@ -106,7 +106,16 @@ namespace Enf.OcsFFT.Core.Acquisition
                         || endG <= boundary.FirstValidG || endG > boundary.PublishedG
                         || !(sampleRateHz > 0.0) || double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz)
                         || calibration != currentCalibration || rateTransitions != currentRateTransitions
-                        || !store.IsConditioningBoundaryCurrent(boundary, calibration, rateTransitions))
+                        // Identity only: eviction advancing the store's retention
+                        // frontier past the snapshot's OLDEST index is routine once
+                        // the ring is full (it moves ~frame-cadence * samples/frame).
+                        // It must not invalidate a map whose read horizon is still
+                        // fully retained. Identity checks what conditioning actually
+                        // depends on: owner, generation, fault, seed, calibration,
+                        // rate. The read horizon is re-validated separately (AC gap
+                        // blocks re-seed on eviction; the final window is gated by
+                        // IsSnapshotRangeStillRetained / IsConditioningRangeCurrent).
+                        || !store.IsConditioningIdentityCurrent(boundary, calibration, rateTransitions))
                         return ChannelLinearMap.Invalid(hwMap.Unit);
                     var projected = new PlanarStoreSnapshot(boundary.Owner, boundary.Generation, true,
                         boundary.SampleIndexEstimated, boundary.FirstValidG, endG, sampleRateHz,
@@ -199,7 +208,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
             Action injection = TestBeforeConditioningValidation;
             if (injection != null) injection();
-            if (!store.IsConditioningBoundaryCurrent(boundary, calibration, rateTransitions)
+            if (!store.IsConditioningIdentityCurrent(boundary, calibration, rateTransitions)
                 || (scopeChannel != null && !scopeChannel.IsFrontEndObservationCurrent(revision)))
             {
                 ResetState();
