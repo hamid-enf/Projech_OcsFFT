@@ -16860,8 +16860,8 @@ namespace Enf.OcsFFT.App.Views
                         // aged-out measurement into a fresh-looking slot.
                         string heldState = "Wait/None";
                         string railTok = "--", railFracTok = "unknown", railLoTok = "unknown", railHiTok = "unknown";
-                        long longestRailDrain = -1L;
-                        long longestRailTick = -1L;
+                        long heldLongestRailDrain = -1L;
+                        long heldLongestRailTick = -1L;
                         Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot heldSnap;
                         if (_fastMetricsFeed.TryGetCached(ch, out heldSnap) && heldSnap.HasData)
                         {
@@ -16885,8 +16885,8 @@ namespace Enf.OcsFFT.App.Views
                                     .ToString("F2", CultureInfo.InvariantCulture) + "pct";
                             }
                         }
-                        bool longestRailSeen = Enf.OcsFFT.Core.Acquisition.PlanarRawMetricsDiagnostic
-                            .TryGetLastLongestSustainedRail(ch, out longestRailDrain, out longestRailTick);
+                        bool heldLongestRailSeen = Enf.OcsFFT.Core.Acquisition.PlanarRawMetricsDiagnostic
+                            .TryGetLastLongestSustainedRail(ch, out heldLongestRailDrain, out heldLongestRailTick);
                         sb.Append("CH").Append((ch + 1).ToString(CultureInfo.InvariantCulture))
                             .Append(':').Append(heldState)
                             .Append("/rail=").Append(railTok)
@@ -16895,8 +16895,8 @@ namespace Enf.OcsFFT.App.Views
                             .Append("/railHi=").Append(railHiTok)
                             .Append("/stale=").Append(staleAgeMs.ToString(CultureInfo.InvariantCulture))
                             .Append("ms")
-                            .Append("/longestRail=").Append(longestRailSeen
-                                ? longestRailDrain.ToString(CultureInfo.InvariantCulture) + "(drain)"
+                            .Append("/longestRail=").Append(heldLongestRailSeen
+                                ? heldLongestRailDrain.ToString(CultureInfo.InvariantCulture) + "(drain)"
                                 : "-")
                             .Append("/f=nan/d=nan");
                         continue;
