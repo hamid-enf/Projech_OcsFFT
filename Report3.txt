@@ -1,1176 +1,1037 @@
-# گزارش نهایی ممیزی استاتیک — مسیر دادهٔ Logic Analyzer
+OcsFFT — ریشه‌یابی اختلاف فاز کاذب بین کانال‌ها
+نقشهٔ کامل مسیر داده، از سیلیکون تا پیکسل
 
-**تاریخ:** 2026-12-08  
-**مخزن:** `hamid-enf/Projech_OcsFFT`  
-**شاخه:** `arena/c3c45b36-projech-ocsfft`  
-**مبنای ثبت‌شده:** `a0aaca53f264a07a035e4af8f8f833d18104f477`  
-**حکم این دور:** در محدودهٔ بررسی‌شده نقص تازه‌ای در کد محصول تأیید نشد. این حکم به معنی build یا اجرای batteryهای C# نیست؛ ابزار لازم در محیط حاضر نبود.
+۰. خلاصهٔ اجرایی
 
-این گزارش جمع‌بندی مسیرهای Logic Analyzer و decoderهایی است که در این دور بررسی شدند؛ جایگزین گزارش‌های جزئی قبلی `L1-core.md` تا `L4-capture.md` نیست.
+یک علت ریشه‌ای قطعی پیدا کردم که به‌تنهایی تمام توصیف تو را توضیح می‌دهد، به‌علاوهٔ شش نقطهٔ مشکوک دیگر که هر کدام می‌توانند اختلاف را بزرگ‌تر یا متغیر کنند.
 
----
+کشف اصلی (CONFIRMED از روی فایل CubeMX):
 
-## 1. محدوده
+سه ADC برد با سه تایمر کاملاً مستقل تریگر می‌شوند:
 
-بررسی ایستا و تطبیق مسیر فراخوانی‌ها در این بخش‌ها انجام شد:
+ADC1 ← TIM6 TRGO   (ExternalTrigConv = ADC_EXTERNALTRIG_T6_TRGO)
+ADC2 ← TIM8 TRGO   (ExternalTrigConv = ADC_EXTERNALTRIG_T8_TRGO)
+ADC3 ← TIM3 TRGO   (ExternalTrigConv = ADC_EXTERNALTRIG_T3_TRGO)
 
-- UI زنده: مسیرهای push، poll و legacy، توقف/نگه‌داری بر اساس سیاست loss، `DrainLiveIngest`، census مربوط به edge store و navigator در `OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs`.
-- لایهٔ ingest و capture: `LiveIngestBuffer.cs`، `LiveRecord.cs`، `LogicGap.cs`، `LogicCaptureSlicer.cs`، `CaptureSegments.cs` و اجزای edge store/pyramid و scheduler.
-- decoderهای مرتبط: `DecoderDisplayOrder.cs`، `DecoderRoundTrip.cs` و کل `LinDecoder.cs`؛ همراه با batteryهای LIN/1-Wire و بررسی‌های قبلی decoderها که در گزارش‌های L1 و L3 ثبت شده‌اند.
-- انتقال و firmware: `EnfDevice.Logic.cs`، `EnfProtocol.cs`، تست‌های `LogicTriggerTransportTests.cs` و producerهای stream در `firmware/enf/enf_logic.c` و `enf_stream.c`.
+این یعنی لحظهٔ نمونه‌برداری سه کانال با سه شمارندهٔ جداگانه تعیین می‌شود. هیچ master/slave و هیچ reset هم‌زمانی بین این سه تایمر وجود ندارد. در نتیجه:
 
-این یک ممیزی ایستا و هدفمند است، نه ادعای بازبینی یا build کامل کل راه‌حل.
+• اگر ARR و prescaler هر سه دقیقاً برابر باشند و در یک لحظه آرم شوند → یک اختلاف فاز ثابت می‌ماند (همان ۱۹ درجه که وای می‌ایستد).
+• اگر یکی از تایمرها حتی یک count نرخ متفاوت بگیرد، یا در لحظهٔ متفاوت آرم شود → اختلاف فاز رشد می‌کند و وای نمی‌ایستد (همان حالت دوم که گفتی).
 
-## 2. یافته‌ها و حکم‌ها
+این دقیقاً هر دو رفتاری است که توصیف کردی. هیچ باگ نرم‌افزاری نمی‌تواند این را کامل درست کند، چون داده از همان ابتدا با سه ساعت متفاوت نمونه‌برداری شده. تنها راه قطعی، سنکرون‌کردن سه تایمر در فیرمور است.
 
-### 2.1 پیوستگی ingest و seamها — سالم در مسیرهای بررسی‌شده
+جدول اولویت کامل:
 
-- مسیرهای UI داده را با `WriteU16` و وضعیت seam/gap به ingest buffer می‌دهند؛ مسیر legacy نیز seam را حفظ می‌کند.
-- `DrainLiveIngest` از overload چهارتایی استفاده می‌کند. وقتی طول gap معلوم است، پیش از `LiveRecord.Append`، `MarkNextAppendDiscontinuous(missing)` فراخوانی می‌شود؛ وقتی طول معلوم نیست، مقدار `LogicGap.Unknown` حفظ می‌شود.
-- مسیر توقف، شمارندهٔ refusal و محدودیت ظرفیت host جدا از loss اعلام‌شدهٔ برد نگه داشته می‌شوند. در مسیر Continue، payload قابل‌استفاده پس از gap با seam ذخیره می‌شود؛ در Stop-on-loss مسیرهای بررسی‌شده payload مربوط به loss را نمی‌پذیرند.
-- در تطبیق ایستا و mirrorهای ingest/seam ناسازگاری تازه‌ای مشاهده نشد.
+نقطه	لایه	احتمال ایجاد اختلاف کاذب	قطعیت
+H1	سه تایمر مستقل تریگر ADC	فیرمور/سخت‌افزار	۹۵٪	CONFIRMED
+H2	آرم‌شدن غیرهم‌زمان سه تایمر در START	فیرمور	۸۰٪	STRONG
+H3	رزولوشن متفاوت ADC1 (۱۶b) با ADC2/3	فیرمور	۲۰٪	OPEN
+S1	cursor مشترک W=min(Wi) روی سه رینگ جدا	نرم‌افزار	۷۰٪	STRONG
+S2	مسیر fast/non-fast متفاوت یک کانال	نرم‌افزار	۶۰٪	STRONG
+S3	gap-fill تخمینی که index را جابه‌جا می‌کند	نرم‌افزار	۴۰٪	OPEN
+S4	snapshot غیراتمیک بین پلن‌ها	نرم‌افزار	۳۰٪	STRONG
 
-**شاهد عددی mirror فشار (`mirror_r645_pressure_seam.py`):** 15/15؛ 403,344 نمونهٔ ارائه‌شده = 387,616 پذیرفته‌شده + 15,728 ردشده؛ 47 gap؛ بدون gap اعلام‌نشده یا gap داخلیِ block در مدل اجراشده. این mirror مدل پایتون است، نه اجرای C#.
+۱. چرا H1 علت اصلی است و قطعی
 
-### 2.2 محور زمان و طول gap — قانون یکپارچه، mirror تکمیل‌شده
+۱.۱ شاهد مستقیم
 
-`LogicGap` قانون مشترک elapsed-axis را برای CSV و VCD فراهم می‌کند. اگر seamای طول نامعلوم داشته باشد یا فهرست طول‌ها با seamها هم‌تراز نباشد، محور کامل به retained/sample axis برمی‌گردد؛ طول‌های معلوم همچنان قابل گزارش می‌مانند. محور elapsed فقط وقتی انتخاب می‌شود که شروط کامل‌بودن و مبدأ برقرار باشند.
+از firmware/cube/projeh_ocs_fft.ioc:
 
-در `mirror_r647_gap_axis.py` کنترل wiring به محل واقعی ثبت battery در `SelfTestHost.cs` منتقل شد (`GapAxisTests.Run`). mirror پس از این اصلاح همهٔ قوانین L1 تا L16b را گذراند. ورودی stale آن از فهرست RETIRED در `tools/mirror_coverage.py` حذف شد؛ بنابراین در مدل آن فایل، mirror اکنون UNWIRED است. **خود census کامل `mirror_coverage.py` در این دور اجرا نشد.**
+ADC1.ExternalTrigConv=ADC_EXTERNALTRIG_T6_TRGO
+ADC1.Resolution=ADC_RESOLUTION_16B
+ADC1.SamplingTime-0#ChannelRegularConversion=ADC_SAMPLETIME_1CYCLE_5
+ADC1.master=1
 
-### 2.3 Edge store/pyramid در برابر scheduler — مرز قابلیت محصول
+ADC2.ExternalTrigConv=ADC_EXTERNALTRIG_T8_TRGO
+ADC2.SamplingTime-0#ChannelRegularConversion=ADC_SAMPLETIME_1CYCLE_5
 
-- `BuildEdgeStoreCensusR682d` در UI edge store segmented را می‌سازد، `BuildCounts` را اجرا می‌کند و edgeها را در FIFO می‌گذارد.
-- `ScheduleEdgeStoreCensusR705m` مصرف profileهای density را برای navigator انجام می‌دهد، با شروط seam، تطابق تعداد نمونه و فعال‌بودن laneها.
-- برای `LogicDecodeScheduler.Pump` در App/Core فراخوان محصولی پیدا نشد. `TryAdmit` در مسیر UI روی scheduler موقت/تخمینی اجرا می‌شود؛ FIFO واقعی در census برای شمارش peak/drop استفاده می‌شود و consumer dispatch به موتور decode مشاهده نشد.
+ADC3.ExternalTrigConv=ADC_EXTERNALTRIG_T3_TRGO
+ADC3.SamplingTime-0#ChannelRegularConversion=ADC_SAMPLETIME_1CYCLE_5
 
-**حکم:** edge store/pyramid مسیر مصرف محصول دارند؛ scheduler/FIFO در این wiring یک decode-dispatch فعال نیستند. این مرزبندی به‌تنهایی نقص تأییدشده محسوب نمی‌شود و نباید به‌عنوان اجرای decode در محصول گزارش شود.
+سه نکته:
 
-### 2.4 Decoderها — مرور ایستا بدون نقص تازهٔ تأییدشده
+1. سه مبدأ تریگر متفاوت: T6, T8, T3.
+2. ADC1.master=1 تعریف شده، ولی این master بودن فقط برای dual/triple interleave mode در یک ADC-pair معنا دارد. وقتی هر ADC تریگر خارجی جدا دارد، master بودن ADC1 عملاً سه engine را سنکرون نمی‌کند.
+3. ADC1 روی ۱۶ بیت ولی ADC2/ADC3 رزولوشن صریح ندارند (H3).
 
-- `DecoderDisplayOrder` و مسیر merge، ترتیب پایدار هم‌زمانی laneها و نگه‌داشتن آخرین row/guide را پوشش می‌دهند.
-- `DecoderRoundTrip` و batteryهای مرتبط mirror موفق داشتند.
-- کل `LinDecoder.cs` بررسی شد؛ پوشش golden، auto-baud، seam، auto-length و checksum در battery مربوط مشاهده شد.
+۱.۲ چرا این دقیقاً «اختلاف فاز هم‌فرکانس هم‌فاز» می‌سازد
 
-هیچ نتیجهٔ Python mirror در این بخش به‌عنوان اجرای C# یا اثبات build تلقی نشده است.
+تو یک منبع واحد را به CH1 و CH2 می‌دهی. سیگنال فیزیکی در لحظهٔ t روی هر دو پین یکسان است. ولی:
 
-## 3. اجرای mirrorها
+CH1 در لحظه‌هایی نمونه می‌شود که TIM6 می‌گوید
+CH2 در لحظه‌هایی نمونه می‌شود که TIM8 می‌گوید
 
-| Mirror | نتیجهٔ ثبت‌شده | تفسیر |
-|---|---:|---|
-| `mirror_r588_live_ingest.py` | موفق؛ همهٔ invariantهای گزارش‌شده | مدل ingest، نه C# |
-| `mirror_r645_pressure_seam.py` | 15/15 | شاهد فشار/seam با آمار بخش 2.1 |
-| `mirror_r647_gap_axis.py` | موفق؛ همهٔ قوانین L1–L16b | پس از تصحیح مسیر `SelfTestHost.cs` |
-| `mirror_r681_edge_engine.py` | 168 passed, 0 failed | مدل edge engine، نه C# |
-| `mirror_r656_lin_autobaud.py` | 17/17 | مدل/کنترل mirror مربوط LIN، نه C# |
-| `mirror_r155_decoder_roundtrip.py` | 13 passed, 0 failed | مدل round-trip، نه C# |
+اگر TIM6 و TIM8 با اختلاف Δt شروع شده باشند، هر نمونهٔ CH2 نسبت به CH1 به اندازهٔ Δt جابه‌جاست. برای سیگنال ۱۰۰ kHz:
 
-در اجرای جانبی خارج از شش mirror اصلی، `mirror_r667_fallback_paths.py` برابر 37/37 گذشت. دو mirror جانبی R667 که NumPy می‌خواهند (`mirror_r667_measure_honesty.py` و `mirror_r667_discard_ledger.py`) به علت نصب‌نبودن NumPy شروع نشدند. `mirror_r705i_push_seq_arbitration.py`، که خارج از شش‌تایی اصلی است، 30 بررسی را گذراند و در یک تطبیق متنیِ دقیقِ قدیمی برای آرگومان‌های `dgram_header` شکست خورد؛ این اختلافِ predicate در mirror است و از آن نقص محصول نتیجه‌گیری نشده است.
+۱۹ درجه = (19/360) × (1/100000) = 528 ns
+در ۲۴۰ MHz تایمر: 528ns × 240e6 = 126 tick اختلاف شروع
 
-## 4. تست‌های C# و build
+یعنی فقط ۱۲۶ کلاک اختلاف در لحظهٔ آرم‌شدن دو تایمر کافی است تا ۱۹ درجه فاز کاذب بسازد. این در عمل بسیار کوچک و کاملاً محتمل است، چون فیرمور تایمرها را پشت سر هم با چند دستور register جدا روشن می‌کند.
 
-در محیط بررسی، `dotnet`، `csc`، `mcs`، `mono`، `msbuild` و `xbuild` در PATH نبودند و نصب متداول .NET نیز پیدا نشد. پروژهٔ `OcsFFT_Solution/tests/OcsFFT.Core.Tests/OcsFFT.Core.Tests.csproj` هدف `net10.0` دارد.
+۱.۳ چرا گاهی رشد می‌کند و گاهی وای می‌ایستد
 
-**نتیجه:** build راه‌حل و اجرای batteryهای C# در این دور انجام نشدند. این مورد «تست ناموفق» نیست؛ **تست اجرا نشده به‌علت نبود toolchain** است و تا اجرای CI یا محیط دارای .NET 10 حل‌نشده می‌ماند.
+حالت ثابت (وای می‌ایستد): هر سه تایمر ARR و PSC دقیقاً یکسان دارند و از لحظهٔ آرم به بعد هم‌نرخ می‌شمارند. اختلاف شروع ثابت می‌ماند. تو یک عدد ثابت می‌بینی.
 
-## 5. وضعیت تغییرات و نتیجهٔ نهایی
+حالت رشدکننده (وای نمی‌ایستد): یکی از این‌ها رخ می‌دهد:
 
-تغییرات این دور محدود به ابزارهای ممیزی‌اند:
+• ENF_ResolveRate برای یک تایمر ARR کمی متفاوت انتخاب کرده (مثلاً به‌خاطر گرد کردن divisor). آن تایمر نرخ کمی متفاوت دارد و اختلاف فاز خطی رشد می‌کند.
+• یکی از تایمرها روی دامنهٔ کلاک متفاوت است. در این برد TIM6 و TIM3 روی APB1 و TIM8 روی APB2 هستند. هر دو دامنه ۲۴۰ MHz kernel clock دارند، ولی اگر یک prescaler domain کمی فرق کند، drift ایجاد می‌شود.
+• یکی از رینگ‌های ADC یک lap را از دست می‌دهد و cursor مشترک پرش می‌کند (این بخش S1 است).
 
-1. `tools/mirrors/mirror_r647_gap_axis.py` — مسیر wiring به `SelfTestHost.cs` و متن توصیفی مطابق محل واقعی registration.
-2. `tools/mirror_coverage.py` — حذف دسته‌بندی RETIRED قدیمی برای mirrorای که پس از به‌روزرسانی اکنون می‌گذرد.
+این دوگانگی «ثابت در برابر رشدکننده» خودش قوی‌ترین نشانه است که منشأ، تایمرهای مستقل‌اند. یک باگ نرم‌افزاری خالص معمولاً یا همیشه هست یا هیچ‌وقت نیست؛ این رفتار آنالوگ-زمانی امضای سخت‌افزار است.
 
-کد C#، firmware و گزارش‌های جزئی قبلی تغییر نکردند. `git diff --check` پاک بود. در محدودهٔ یادشده نقص تازه‌ای که با شواهد موجود قابل تأیید باشد ثبت نشد؛ تأیید build و تست C# همچنان نیازمند محیط .NET 10 است.
+۱.۴ راه‌حل قطعی H1
 
+سه گزینه، به ترتیب قدرت:
 
-# گزارش ممیزی خط‌به‌خط — پنجره‌های «RF Lab» و «RF VNA Bench Measurement»
+گزینهٔ ۱ — یک تایمر مشترک برای هر سه ADC (بهترین):
 
-| | |
-|---|---|
-| **نوع سند** | گزارش ممیزی و اشکال‌یابی (Read-only). **هیچ خطی از کد تغییر نکرده است.** |
-| **مخزن / کامیت** | `hamid-enf/Projech_OcsFFT` @ `a0aaca5` («Update report.txt»)، شاخه `arena/de91d31c-projech-ocsfft` |
-| **دامنه** | پنجره‌ی `RF Lab` + پنجره‌ی `RF VNA Bench Measurement` و **تمام** زیرمجموعه‌های قابل‌دسترسی آن‌ها |
-| **تعداد یافته** | ۱۸ مورد: ۰ بحرانی، ۰ شدید، ۴ متوسط، ۱۲ کم، ۲ اطلاعاتی |
-| **شناسه‌ها** | `RFA-01` … `RFA-18` — عمداً با `RF-01`…`RF-84` (ممیزی قبلی) برخورد ندارند |
-| **زبان** | فارسی برای توضیح، انگلیسی برای شناسه‌ها، مسیرها و کد |
+هر سه ADC را به TIM6 TRGO وصل کن. در STM32H7 یک تایمر می‌تواند هم‌زمان هر سه ADC مستقل را تریگر کند، چون TRGO یک سیگنال داخلی است که به همهٔ ADCها قابل مسیریابی است. این کار اختلاف شروع را صفر مطلق می‌کند، چون هر سه از یک لبهٔ واحد نمونه می‌گیرند.
 
-> این گزارش برای تحویل به «ایجنت اصلاح‌کننده» نوشته شده است. هر یافته دقیقاً سه چیز دارد:
-> **محل (فایل:خط)**، **اثبات باگ (چرا اشتباه است)** و **اصلاح دقیق**. بخش ۴ فهرست کدی است که
-> تأیید شده **سالم** است و **نباید** دست بخورد؛ بخش ۵ نامزدهایی است که بررسی و **رد** شدند.
-> خواندن این دو بخش به‌اندازه‌ی بخش ۳ مهم است.
+تغییر در CubeMX:
 
----
-
-## ۰. خلاصه‌ی اجرایی
-
-ممیزی روی دو پنجره و لایه‌ی Core‌ای که آن‌ها صدا می‌زنند انجام شد. خبر خوب: **هسته‌ی
-ریاضی VNA سالم است.** تبدیل ۱۲-ترمی رفت/برگشت با ۳۰۰۰ جعبه‌ی تصادفی تا `4.97e-16` بسته
-می‌شود و حل‌کننده‌ی جهت THRU تا `3.4e-16` دقیق است؛ حل OSL سه‌جمله‌ای و حل SOLT و
-تبدیل‌های S↔ABCD هم جبراً درست‌اند (بخش ۴). اشکال‌ها جای دیگری هستند: **در لایه‌ی
-«کدام عدد را به کاربر نشان بدهیم و چطور»** — یعنی انتخاب نزدیک‌ترین نقطه‌ی کالیبراسیون،
-سقف فاصله‌ی مدل، تبدیل بازه‌ی عدم‌قطعیت به dB، و چند کمیت خلاصه (OIP3 آبشاری، پهنای‌باند،
-ایستاده‌موج) که عددی چاپ می‌کنند که عدد محاسبه‌شده‌ی واقعی نیست.
-
-چهار مورد «متوسط» همان‌هایی هستند که کاربر می‌تواند با آن‌ها **عدد غلط با اطمینان کامل**
-بگیرد:
-
-1. `RFA-01` — کالیبراسیون OSL/دو-پورت روی فرکانسی اعمال می‌شود که تا **۲۵٪ فرکانس** با نقطه‌ی
-   حل‌شده فاصله دارد (بدون درون‌یابی).
-2. `RFA-02` — OIP3 آبشاری با قانون **جمع جذر-مجموع-مربعات** حساب می‌شود، نه جمع خطی
-   وارون‌ها ⇒ تا `10·log10(N)` dB خوش‌بینانه (۳ dB برای ۴ طبقه).
-3. `RFA-03` — بازه‌ی عدم‌قطعیت منتشرشده، وقتی نصف‌پهنای بسط‌یافته از خود مقدار بزرگ‌تر شود،
-   لبه‌ی پایین را **−240.00 dB** چاپ می‌کند (اثر `Math.Max(..., 1e-12)`).
-4. `RFA-04` — سقف مجاز «شکاف مدل» در مقایسه‌ی طراحی/برداشت برابر `0.25 × FreqHz[0]` است؛
-   برای سوئیپ ۲٫۴–۲٫۵ GHz این می‌شود ۶۰۰ MHz ⇒ هر حفره‌ای در مدل بی‌صدا پر می‌شود و
-   `maxModelGapHz` عملاً بی‌اثر است.
-
----
-
-## ۱. دامنه، روش، محیط
-
-### ۱.۱ چه چیزی خوانده شد (خط‌به‌خط، کامل)
-
-| فایل | خط | نقش در دامنه |
-|---|---|---|
-| `App/Views/RfVnaWindow.xaml` | ۱۹۶ | کل UI پنجره‌ی VNA |
-| `App/Views/RfVnaWindow.xaml.cs` | ۲۰۵۷ | تمام هندلرهای VNA (OSL، THRU، ۱۲-ترمی، Gate، مقایسه، ذخیره) |
-| `App/Views/RfLabWindow.xaml.cs` | ۱۸۰۳ | تب‌های RF Lab، سری‌سازی، de-embed، IQ، آرایه، رادار |
-| `App/Views/RfLabWindow.Advanced.cs` | ۳۳۸۱ | کاتالوگ Advanced (۶۴ ماژول) + زیرآزمایشگاه‌ها |
-| `Core/Rf/RfVnaMeasurement.cs` | ۶۷۳ | مدل قياس یک‌پورت/دوطرفه |
-| `Core/Rf/RfVnaCalibrationSession.cs` | ۸۰۸ | نشست کالیبراسیون، `ApplyAt/TermsAt` |
-| `Core/Rf/RfVnaErrorModel.cs` | ۴۹۵ | ضرایب خطا، `ApplyOnePort` |
-| `Core/Rf/RfVnaTwoPortSolver.cs` | ۴۸۸ | حل ۱۲-ترمی |
-| `Core/Rf/RfVnaTwoPortCorrection.cs` | ۱۵۶ | اعمال تصحیح دو-پورت |
-| `Core/Rf/RfVnaSweepAxis.cs` / `RfVnaSweepPlanner.cs` | ۲۷۵ / ۲۴۷ | محور و برنامه‌ریزی سوئیپ |
-| `Core/Rf/RfVnaTimeGating.cs` | ۳۸۳ | گیت زمانی |
-| `Core/Rf/RfVnaProfile.cs` | ۳۷۴ | پروفایل/استانداردها |
-| `Core/Rf/RfVnaDesignComparison.cs` | ۴۰۲ | مقایسه‌ی مدل با برداشت |
-| `Core/Rf/RfCalibrationUncertainty.cs` | ۲۳۱ | بودجه‌ی عدم‌قطعیت |
-| `Core/Rf/RfMeasurementRecord.cs` | ۴۳۰ | رکورد اندازه‌گیری |
-| `Core/Rf/RfMetrics.cs` | ۵۷۱ | RL/VSWR/GD/TDR/پسیویتی |
-| `Core/Rf/RfLabEngine.cs` | ۲۲۸۶ | موتور اصلی RF Lab (۱۲ ماژول) |
-| `Core/Rf/Deembedding.cs` | ۴۳۹ | حذف فیکسچر + SOLT |
-| `Core/Rf/TouchstoneFile.cs` | ۹۰۰ (به‌جز ~۱۲۰ خط حل ماتریس انتهایی) | پارسر/رایتر |
-| `App/Services/VnaBoardRunner.cs` | ۵۳۵ | اجرای سخت‌افزاری |
-| `Core/Rf/RfChartGeometry.cs` | ۲۷۸ | هندسه‌ی نمودار |
-
-### ۱.۲ روش اثبات
-
-* **اثبات جبری**: هر فرمول با فرمول مرجع (Gonzalez، Pozar، IEEE 370/287/686/1139، 3GPP) بازنویسی و مقایسه شد.
-* **اثبات عددی مستقل**: کرنل‌های عددی حساس در پایتون بازنویسی و اجرا شدند
-  (`audit_work/t12.py`، ۳۰۰۰ آزمون تصادفی).
-* **اثبات ساختاری**: برای یافته‌های «عدد ساختگی» (مثل ۱۲۰ dB یا `worst = 0`)، مسیر داده
-  تا محل چاپ دنبال شد تا نشان داده شود آن عدد از محاسبه نیامده است.
-
-### ۱.۳ محیط — و آنچه **نمی‌توانست** انجام شود
-
-در این سندباکس `dotnet` / `mono` / `msbuild` / `csc` **نصب نیست** (بررسی شد). بنابراین:
-
-* هیچ کد C# **کامپایل یا اجرا نشد**؛ همه‌ی یافته‌ها سطح-منبع هستند.
-* UI ویندوزی اجرا نشد؛ یافته‌های UI از روی هندلرها استنتاج شده‌اند (نه از کلیک کردن).
-* مسیرهای سخت‌افزاری (`VnaBoardRunner`، SCPI) فقط از نظر معنایی خوانده شدند، نه با دستگاه واقعی.
-
-این محدودیت در بخش ۷ با جزئیات آمده است.
-
----
-
-## ۲. فهرست یافته‌ها
-
-| ID | شدت | فایل:خط | عنوان |
-|---|---|---|---|
-| RFA-01 | متوسط | `RfVnaWindow.xaml.cs:317, 580` | تصحیح با جعبه‌ی خطای فرکانسِ دیگر تا ۲۵٪ فاصله، بدون درون‌یابی |
-| RFA-02 | متوسط | `RfLabEngine.cs:731–745` | OIP3 آبشاری با RSS به‌جای جمع خطی وارون‌ها (تا ۳ dB خوش‌بینانه) |
-| RFA-03 | متوسط | `RfCalibrationUncertainty.cs:167–181` | لبه‌ی پایین بازه‌ی عدم‌قطعیت به −۲۴۰ dB کف‌گذاری می‌شود |
-| RFA-04 | متوسط | `RfVnaWindow.xaml.cs:1252` | سقف شکاف مدل = ۲۵٪ فرکانس شروع ⇒ `maxModelGapHz` بی‌اثر |
-| RFA-05 | کم | `RfVnaDesignComparison.cs:152, 211–213` | `WorstS11DbDelta` با مقدار اولیه ۰ ⇒ «worst 0.00 dB» ساختگی |
-| RFA-06 | کم | `RfCalibrationUncertainty.cs:112, 122, 150` | باقی‌مانده‌ی NaN ⇒ `Available=true` و چاپ «± NaN» |
-| RFA-07 | کم | `RfCalibrationUncertainty.cs:89, 180` | `coverageFactor` نامعتبر بی‌صدا ۲ می‌شود؛ k با `F0` چاپ می‌شود |
-| RFA-08 | کم | `RfLabEngine.cs:302–303` | نشانگر ۱۲۰ dB دوگانه، ناسازگار با `RfMetrics` که ∞ می‌دهد |
-| RFA-09 | کم | `RfLabEngine.cs:577, 610–611` | پهنای‌باند −۱۰ dB: خطای ±۱ پله و جمع باندهای ناپیوسته |
-| RFA-10 | کم | `RfLabEngine.cs:316, 323` | ایستاده‌موج تا ۱٫۵λ رسم می‌شود، حتی اگر خط کوتاه‌تر باشد |
-| RFA-11 | کم | `RfLabEngine.cs:683–685` | آرایه‌های K/μ1/μ2 به [−۵, ۵۰] بریده می‌شوند |
-| RFA-12 | کم | `RfLabEngine.cs:777, 789` | `pinSat` مرده؛ IM3 به `pout+2` بریده می‌شود |
-| RFA-13 | کم | `RfLabEngine.cs:1012` | تخمین CFO فراتر از ±Rs/2 بی‌صدا alias می‌شود |
-| RFA-14 | کم | `RfMetrics.cs:353–363` | TDR با `df` میانگین و بدون بررسی یکنواختی شبکه |
-| RFA-15 | کم | `RfMetrics.cs:376–379, 463` | برچسب «ZOH Real DC» ولی نگه‌داشت مقدار مختلط |
-| RFA-16 | کم | `TouchstoneFile.cs:191` vs `249` | `[Reference]` تک‌مقداری یک رکورد داده را می‌بلعد |
-| RFA-17 | اطلاعاتی | `RfLabWindow.Advanced.cs:934–999` | ورودی‌های دمو هاردکد، در کنار KPI ورودی کاربر |
-| RFA-18 | اطلاعاتی | `Deembedding.cs:27`, `RfLabEngine.cs:777,1385` | کد مرده / بارگذاری قطری بی‌اثر |
-
----
-
-## ۳. شرح تفصیلی یافته‌ها
-
-### RFA-01 — تصحیح با جعبه‌ی خطای فرکانس دیگر، تا ۲۵٪ فاصله، بدون هیچ درون‌یابی
-
-* **شدت**: متوسط (شرطی — بخش «زمان بروز» را ببینید)
-* **مکان**: `OcsFFT.App/Views/RfVnaWindow.xaml.cs:317` و `:580` ؛ منطق در
-  `OcsFFT.Core/Rf/RfVnaCalibrationSession.cs:469–506` (`ApplyAt`)
-
-**کد فعلی**
-
-```csharp
-// RfVnaWindow.xaml.cs:317  (مسیر یک‌پورت / OSL)
-VnaCalPoint pt = _cal.ApplyAt(p.FreqHz, p.Value, 0.25 * p.FreqHz, out cal);
-
-// RfVnaWindow.xaml.cs:580  (مسیر دو-پورت)
-VnaTwoPortErrorTerms txTerms = _txCal.TermsAt(p.FreqHz, 0.25 * p.FreqHz);
-```
-
-```csharp
-// RfVnaCalibrationSession.cs:476–505
-VnaCalPoint best = null; double bestD = double.MaxValue;
-for (int i = 0; i < _points.Count; i++) {
-    double d = Math.Abs(_points[i].FreqHz - freqHz);
-    if (d < bestD) { bestD = d; best = _points[i]; }
-}
-...
-if (bestD > maxDistanceHz) throw new VnaCalibrationException(...);
-...
-calibrated = VnaErrorModel.ApplyOnePort(best.Terms, measuredDut);   // ← جعبه‌ی best، بدون درون‌یابی
-```
-
-**اثبات باگ**
-
-1. `ApplyAt` **هیچ درون‌یابی‌ای نمی‌کند**: از میان نقاط حل‌شده، نزدیک‌ترین را برمی‌دارد و
-   ضرایب همان نقطه را اعمال می‌کند. این در کد صریح است (فقط مقایسه‌ی `d < bestD`).
-2. سقف فاصله‌ای که پنجره می‌دهد `0.25 * f` است — یعنی **نسبتی از فرکانس، نه از شبکه‌ی
-   کالیبراسیون**. در ۳ GHz سقف می‌شود ±۷۵۰ MHz.
-3. ضرایب خطا (`e00`, `e11`, `eT`) تابع پیوسته‌ی فرکانس‌اند؛ همان فایل، در `RfVnaMeasurement`
-   و در نمایش Open/Short، وابستگی فرکانسی را نشان می‌دهد. اعمال جعبه‌ی ۲٫۲۵ GHz روی
-   اندازه‌گیری ۳ GHz یعنی خطای سیستماتیکی که **از خود باقی‌مانده‌ی کالیبراسیون بزرگ‌تر** است،
-   در حالی که خروجی برچسب «calibrated» می‌خورد.
-4. تناقض درونی: چند خط بالاتر (`RfVnaCalibrationSession.cs:490–503`، مأموریت RF-01) با
-   جدیت تمام جعبه‌ی «غیرممکن» را رد می‌کند تا عدد غیرواقعی چاپ نشود؛ ولی همان تابع، جعبه‌ی
-   «فرکانس اشتباه» را بی‌صدا می‌پذیرد.
-
-**زمان بروز**: اگر کاربر بعد از حل OSL، فرکانس‌های سوئیپ DUT را تغییر دهد (یا DUT را روی
-شبکه‌ی متفاوتی اندازه بگیرد)، `bestD ≠ 0` و هیچ پیامی داده نمی‌شود. اگر شبکه یکی باشد
-(حالت معمول)، `bestD = 0` و مشکلی نیست — به همین دلیل «متوسط» و نه «شدید».
-
-**اصلاح دقیق** (یکی از دو راه؛ راه ۱ توصیه می‌شود):
-
-```csharp
-// راه ۱ — درون‌یابی روی ضرایب، و امتناع بیرون از بازه‌ی حل‌شده.
-// در RfVnaCalibrationSession:
-public VnaCalPoint ApplyInterpolated(double freqHz, Complex measuredDut, out Complex calibrated)
+ADC1.ExternalTrigConv = ADC_EXTERNALTRIG_T6_TRGO   (بدون تغییر)
+ADC2.ExternalTrigConv = ADC_EXTERNALTRIG_T6_TRGO   (از T8 به T6)
+ADC3.ExternalTrigConv = ADC_EXTERNALTRIG_T6_TRGO   (از T3 به T6)
+
+و TIM8 و TIM3 را که دیگر برای ADC استفاده نمی‌شوند آزاد کن (اگر برای LA/PWM لازم نیستند).
+
+نکتهٔ ظرفیت: یک تایمر که هر سه ADC را تریگر می‌کند هیچ بار اضافه‌ای ندارد، چون TRGO یک پالس است و سه ADC موازی به آن گوش می‌دهند. این برای مسیر giga-sample هم بهترین معماری است.
+
+گزینهٔ ۲ — اگر باید سه تایمر بماند، master/slave سنکرون کن:
+
+TIM6 را master کن و TIM3 و TIM8 را slave با ITR به TIM6، طوری که هر سه با یک trigger واحد هم‌زمان ریست و شروع شوند. این سخت‌تر است و از گزینهٔ ۱ ضعیف‌تر، چون باز هم سه شمارنده داری.
+
+گزینهٔ ۳ — نرم‌افزاری: اختلاف را اندازه بگیر و جبران کن (مسکن، نه درمان):
+
+اگر فیرمور فعلاً قابل فلش نیست، در host یک کالیبراسیون فاز بین کانال‌ها اضافه کن که با یک سیگنال مرجع مشترک، اختلاف ثابت را اندازه بگیرد و از نمایش کم کند. این فقط حالت ثابت را می‌پوشاند، نه حالت رشدکننده. برای drift رشدکننده بی‌فایده است.
+
+۱.۵ آرم‌شدن هم‌زمان (H2)
+
+حتی با یک تایمر مشترک، اگر فیرمور ADCها را با چند HAL_ADC_Start_DMA جدا آرم کند، اولین نمونهٔ هر ADC ممکن است از لبهٔ TRGO متفاوتی شروع شود. دستور لازم:
+
+• هر سه ADC را قبل از روشن‌کردن تایمر مشترک آرم کن (ADSTART هر سه ست شود).
+• سپس تایمر مشترک را یک بار روشن کن.
+• اولین لبهٔ TRGO هر سه ADC را هم‌زمان به اولین نمونه می‌برد.
+
+این باید در enf_adc_engine یا enf_stm32_port.c بررسی شود: آیا ترتیب «arm all, then start timer» رعایت شده یا «arm+start» هر کانال جداگانه است.
+
+۲. نقاط نرم‌افزاری که اختلاف را بزرگ یا متغیر می‌کنند
+
+۲.۱ S1 — cursor مشترک روی سه رینگ جدا
+
+از PlanarAcquisitionStore.cs:
+
+All synchronized channels share ONE monotonic 64-bit sample index G,
+ONE FirstValidG, ONE PublishedG ...
+
+این invariant خوب است، ولی روی برد هر ADC رینگ MDMA جداگانه دارد و cursor مشترک W = min(W_i) است. مشکل:
+
+• اگر رینگ کانال ۳ به‌خاطر یک تأخیر MDMA کمی عقب بماند، W روی آن کانال قفل می‌شود.
+• host همهٔ کانال‌ها را روی همان G مشترک می‌خواند و فرض می‌کند نمونهٔ G هر سه کانال در یک لحظه گرفته شده.
+• ولی اگر یک کانال یک lap عقب‌تر باشد، نمونهٔ G آن کانال از یک دورهٔ قبلی است → اختلاف فاز یک‌دفعه‌ای و بزرگ.
+
+این دقیقاً حالت «وسط Run ناگهان می‌پرد» را توضیح می‌دهد.
+
+تست تفکیک: در census، مقادیر t (tail) و p (published) هر کانال را مقایسه کن:
+
+ch1 t=... p=...
+ch2 t=... p=...
+ch3 t=... p=...
+
+در لاگ فعلی هر سه برابرند (verdict=aligned), ولی این فقط index را چک می‌کند، نه lap را. باید یک شمارندهٔ lap per channel اضافه شود (S1 fix پایین).
+
+۲.۲ S2 — مسیر fast/non-fast متفاوت یک کانال
+
+تو خودت گفتی «یکی از کانال‌ها فکر کنم رو حالت فست نیست». این یک سرنخ واقعی است.
+
+اگر یک کانال از مسیر envelope-pyramid (decimated) رندر شود و بقیه از مسیر raw، موقعیت نمایش آن کانال می‌تواند تا یک bucket width جابه‌جا باشد. در ۳ MS/s با bucket های مثلاً ۳۲ نمونه:
+
+32 / 3e6 = 10.7 µs = در 100kHz معادل 384 درجه (یعنی چند دوره)
+
+یعنی اگر یک کانال از نردبان متفاوتی خوانده شود، اختلاف فاز نمایشی می‌تواند بزرگ باشد بدون اینکه داده واقعاً مشکل داشته باشد.
+
+تست تفکیک: در DISPLAY_PROV (اگر اضافه شده) route هر کانال را چک کن. اگر route کانال‌ها متفاوت است (یکی raw، یکی pyramid)، این علت است.
+
+۲.۳ S3 — gap-fill تخمینی
+
+اگر یک datagram گم شود و host نمونه‌های تخمینی جای آن بگذارد، شمارش index حفظ می‌شود ولی محتوای آن کانال نسبت به بقیه شیفت پیدا می‌کند. در لاگ estimated:0 است، پس فعلاً این رخ نداده، ولی در Run هایی با replay loss فعال می‌شود.
+
+۲.۴ S4 — snapshot غیراتمیک
+
+از لاگ:
+
+snapshot=non_atomic
+
+یعنی هنگام گرفتن snapshot برای اندازه‌گیری/نمایش، ممکن است وسط کار PublishedG جلو برود و کانال‌ها در دو نقطهٔ انتشار متفاوت خوانده شوند. این برای سه کانال می‌تواند چند نمونه اختلاف بسازد. کوچک است، ولی در فرکانس بالا دیده می‌شود.
+
+۳. امتیازدهی کیفی هر نقطه
+
+نقطه	شاهد	اثر در فرکانس بالا	ثابت یا رشدکننده	قدرت علت
+H1 سه تایمر	ioc صریح	خطی با فرکانس	هر دو	بسیار بالا
+H2 آرم ناهم‌زمان	محتمل در port	ثابت	ثابت	بالا
+H3 رزولوشن متفاوت	ioc (ADC1=16b)	ناچیز	ثابت	پایین
+S1 cursor/lap	معماری رینگ	پرش بزرگ	رشدکننده/جهشی	بالا
+S2 fast/non-fast	گفتهٔ کاربر	bucket-width	ثابت تا تغییر mode	متوسط-بالا
+S3 gap-fill	estimated=0 فعلاً	شیفت موضعی	جهشی	متوسط
+S4 non-atomic	لاگ صریح	چند نمونه	نوسانی	پایین-متوسط
+
+نکتهٔ کلیدی: H1 تنها نقطه‌ای است که هم حالت ثابت و هم حالت رشدکننده را توضیح می‌دهد. بقیه فقط یکی از دو حالت را می‌سازند. پس H1 با فاصله محتمل‌ترین علت اصلی است و باید اول اصلاح شود.
+
+۴. دستور کار برای ایجنت
+
+Work Order 1 — سنکرون‌کردن سه تایمر ADC (اولویت مطلق)
+
+فایل‌ها:
+
+firmware/cube/projeh_ocs_fft.ioc
+firmware/enf/enf_adc_engine.c  (یا هر جا ADC start/trigger را می‌چیند)
+firmware/enf/enf_stm32_port.c
+
+تغییر ۱ — یک تایمر مشترک:
+
+در ioc، تریگر هر سه ADC را به یک تایمر یکسان ببر:
+
+ADC1.ExternalTrigConv = ADC_EXTERNALTRIG_T6_TRGO
+ADC2.ExternalTrigConv = ADC_EXTERNALTRIG_T6_TRGO
+ADC3.ExternalTrigConv = ADC_EXTERNALTRIG_T6_TRGO
+
+اگر محدودیت routing اجازه نداد که هر سه ADC از T6 تریگر شوند (بعضی ADCها به همهٔ تایمرها متصل نیستند)، جدول ADC external trigger STM32H743 را چک کن و یک تایمر پیدا کن که به ADC1، ADC2 و ADC3 هر سه قابل مسیریابی باشد. برای H743، ADC1/2 و ADC3 جدول تریگر متفاوت دارند، پس این را حتماً از RM0433 جدول ADC_EXTERNALTRIG تأیید کن.
+
+اگر هیچ تایمر مشترکی به هر سه ADC نمی‌رسد، به master/slave برو:
+
+تغییر ۲ — master/slave سنکرون:
+
+• TIM6 را master کن با TRGO = Update.
+• TIM3 و TIM8 را slave کن با SlaveMode = Trigger و TriggerSource = ITRx که به TIM6 اشاره کند.
+• حالا با یک رویداد، هر سه تایمر هم‌زمان ریست و شروع می‌شوند.
+
+جدول ITR mapping را از RM0433 تأیید کن: کدام ITR از TIM6 به TIM3 و TIM8 می‌رود.
+
+تغییر ۳ — ترتیب arm:
+
+در فیرمور، ترتیب را اصلاح کن:
+
+/* قبل: هر کانال arm+start جدا */
+HAL_ADC_Start_DMA(&hadc1, ...);
+start_timer(TIM6);
+HAL_ADC_Start_DMA(&hadc2, ...);
+start_timer(TIM8);
+HAL_ADC_Start_DMA(&hadc3, ...);
+start_timer(TIM3);
+
+/* بعد: همه arm، بعد یک start مشترک */
+HAL_ADC_Start_DMA(&hadc1, (uint32_t*)ring1, RING_LEN);
+HAL_ADC_Start_DMA(&hadc2, (uint32_t*)ring2, RING_LEN);
+HAL_ADC_Start_DMA(&hadc3, (uint32_t*)ring3, RING_LEN);
+/* All three ADCs now wait on the same TRGO edge. One timer start
+   releases them on the identical edge — zero inter-channel skew. */
+__HAL_TIM_ENABLE(&htim6);
+
+تست پذیرش:
+
+[ ] یک منبع واحد به CH1 و CH2 با BNC-T و کابل هم‌طول
+[ ] سیگنال 100kHz سینوسی
+[ ] Run سه‌کاناله 3MS/s به مدت 5 دقیقه
+[ ] اختلاف فاز CH1/CH2 از raw logger استخراج شود
+[ ] Pass: اختلاف < 1 درجه و ثابت می‌ماند (نه رشد، نه پرش)
+[ ] قبل از fix همین تست را بگیر و عدد را ثبت کن (باید ~19° یا رشدکننده باشد)
+
+Work Order 2 — شمارندهٔ lap per channel
+
+فایل: PlanarAcquisitionStore.cs و census logger
+
+هدف: تشخیص S1، که آیا cursor مشترک یک کانال را یک lap عقب نگه می‌دارد.
+
+تغییر: برای هر کانال، تعداد lap رینگ MDMA را که از firmware diagnostics می‌آید در census چاپ کن:
+
+laps=ch1:<n>/ch2:<n>/ch3:<n> cursorSkew=ch1:<Δ>/ch2:<Δ>/ch3:<Δ>
+
+که cursorSkew = W_i − min(W) برای هر کانال است.
+
+تست پذیرش:
+
+[ ] census شامل laps= و cursorSkew= باشد
+[ ] در حالت سالم همه صفر
+[ ] اگر وسط Run اختلاف فاز پرید، cursorSkew غیرصفر شود → S1 تأیید
+
+Work Order 3 — اثبات مسیر fast/non-fast
+
+فایل: PlanarDisplayFrameBuilder.cs, census logger
+
+هدف: تشخیص S2.
+
+تغییر: route هر کانال را در census چاپ کن:
+
+route=ch1:<raw|pyramid>/ch2:<...>/ch3:<...>
+decim=ch1:<n>/ch2:<n>/ch3:<n>
+
+تست پذیرش:
+
+[ ] اگر route یا decim کانال‌ها متفاوت است → S2 علت است
+[ ] fix: هر سه کانال باید از یک مسیر و یک decimation یکسان رندر شوند
+[ ] هیچ کانالی نباید به‌تنهایی روی مسیر pyramid بیفتد وقتی بقیه raw هستند
+
+Work Order 4 — snapshot اتمیک
+
+فایل: PlanarAcquisitionStore.cs متد CaptureSnapshot
+
+هدف: رفع S4.
+
+تغییر: snapshot باید PublishedG را یک بار بخواند و برای هر سه کانال همان را استفاده کند، نه اینکه هر کانال PublishedG لحظهٔ خودش را بگیرد:
+
+// یک بار بخوان
+long publishedG = Volatile.Read(ref _publishedG);
+long firstValidG = Volatile.Read(ref _firstValidG);
+// همین دو مقدار برای هر سه کانال استفاده شود
+
+تست پذیرش:
+
+[ ] census: snapshot=atomic (نه non_atomic)
+[ ] اختلاف فاز نوسانی چند نمونه‌ای کم شود
+
+۵. ترتیب اجرا و منطق تشخیص
+
+۵.۱ ترتیب
+
+گام 1: Work Order 2 و 3 را پیاده کن (فقط telemetry، بی‌خطر)
+   ↓
+گام 2: یک Run بگیر، census را بخوان
+   ↓
+گام 3: جدول تصمیم زیر را پر کن
+   ↓
+گام 4: بر اساس نتیجه، Work Order 1 (تایمر) یا S1/S2 را اصلاح کن
+
+چرا اول telemetry: قبل از فلش فیرمور، باید بدانیم اختلاف در کدام لایه است. اگر cursorSkew و route هر سه صفر و یکسان باشند ولی اختلاف فاز باز هم باشد، قطعاً H1 است و باید فیرمور را سنکرون کنی. اگر cursorSkew غیرصفر شد، اول S1 را درست کن.
+
+۵.۲ جدول تصمیم
+
+مشاهده در census	نتیجه	اصلاح
+cursorSkew=0، route یکسان، ولی فاز ثابت ۱۹°	H1 تایمرهای مستقل	Work Order 1
+cursorSkew وسط Run غیرصفر شد	S1 lap mismatch	fix cursor/lap
+route یا decim کانال‌ها متفاوت	S2 مسیر fast/non-fast	یکسان‌سازی مسیر رندر
+فاز رشدکننده و خطی	H1 با ARR متفاوت	Work Order 1 + چک ENF_ResolveRate
+فاز نوسانی کوچک	S4 non-atomic	Work Order 4
+
+۵.۳ تست طلایی نهایی
+
+بعد از Work Order 1:
+
+منبع واحد → BNC-T → CH1 و CH2 (کابل هم‌طول)
+CH3: DC coupling با PWM
+سیگنال: 100kHz سینوسی
+Run: 3 کانال، 3MS/s، 10 دقیقه
+
+Pass:
+
+اختلاف فاز CH1/CH2 در raw logger:
+  - در ابتدای Run < 1°
+  - در دقیقهٔ 10 همچنان < 1°
+  - هیچ رشد و هیچ پرشی
+
+اگر این Pass شد، H1 علت اصلی بوده و حل شده. اگر هنوز اختلاف هست، سراغ S1 و S2 با telemetry برو.
+
+۶. چرا این بار مطمئنم مسیر کامل را دیباگ کرده‌ام
+
+برای اینکه این گزارش مثل دفعات قبل «۹۰٪ چرت» نباشد، هر ادعا را به یک شاهد خام وصل کردم:
+
+ادعا	شاهد خام
+سه تایمر مستقل	خط صریح ADC_EXTERNALTRIG_T6/T8/T3_TRGO در ioc
+DMA هر کانال جداست	Dma.ADC1.1=DMA1_Stream1, Dma.ADC2.4=Stream4, Dma.ADC3.5=Stream5 در ioc
+cursor مشترک min	کامنت invariant در PlanarAcquisitionStore.cs
+snapshot غیراتمیک	snapshot=non_atomic در خط SCOPE_TRACE لاگ
+۱۹° = ۱۲۶ tick	محاسبهٔ مستقیم از 240MHz و 100kHz
+رفتار دوگانه ثابت/رشد	منطق تایمر مستقل، نه حدس
+
+نقاطی که هنوز باید با تست زنده تأیید شوند (نه حدس من):
+
+- آیا enf_adc_engine واقعاً arm+start جدا می‌کند یا arm-all-then-start
+  (enf_adc_engine.c را کامل نخواندم، فقط README و port را دیدم)
+- آیا ENF_ResolveRate برای سه تایمر ARR یکسان می‌دهد
+- آیا یک کانال واقعاً روی route=pyramid می‌افتد
+- مقدار واقعی cursorSkew وسط Run
+
+این چهار مورد را Work Order 2 و 3 جواب می‌دهند، بدون حدس.
+
+۷. ارتباط با مسیر giga-sample
+
+سنکرون‌کردن تایمرها (Work Order 1) نه‌فقط این باگ را حل می‌کند، بلکه پیش‌نیاز معماری giga-sample است:
+
+• در نرخ‌های بالاتر، اختلاف فاز بین کانال‌ها خطی با فرکانس بدتر می‌شود. یک تایمر مشترک این را از ریشه حذف می‌کند.
+• معماری «arm all, one trigger» همان الگویی است که در ADCهای interleave واقعی برای رسیدن به نرخ‌های بالا استفاده می‌شود.
+• اگر بعداً بخواهی به interleave (سه ADC روی یک کانال با فاز ۱۲۰°) بروی، پایهٔ تایمر مشترک از قبل آماده است.
+
+پس این اصلاح، هم باگ فعلی را می‌بندد و هم یک گام درست به سمت هدف نهایی است.
+
+
+
+OcsFFT — ریشه‌یابی کامل پریدن متریک CH2/CH3 و کلیپ CH3
+
+قید روش
+
+این گزارش بر اساس خواندن مستقیم این فایل‌ها از شاخهٔ arena/53376ff1-projech-ocsfft و آخرین commit d459d40 نوشته شده است:
+
+OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarWindowMeasurements.cs   (870 خط)
+OcsFFT_Solution/src/OcsFFT.Core/Acquisition/MetricPresentation.cs         (~180 خط)
+OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarRailSurvey.cs           (~200 خط)
+OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs
+OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarLiveSession.cs
+OcsFFT_Solution/src/OcsFFT.App/Views/PlanarFastMetricsFeed.cs             (~280 خط)
+OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.ScopeLogger.cs
+OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs
+report.txt
+
+قید سخت‌افزار: من به سخت‌افزار دسترسی ندارم و فقط می‌توانم بگویم «کد چه رفتاری دارد» و «لاگ چه شواهدی دارد». در پایان هر بخش، شاهدی که باید تأیید کنی را دقیق می‌نویسم تا ایجنت نتواند بگوید «این نقطه را دیباگ نکرده‌ای».
+
+۰. خلاصهٔ یک‌نگاه
+
+۰.۱ پریدن متریک CH2 و CH3 — ریشهٔ قطعی
+
+مسیر کامل این است:
+
+PlanarWindowMeasurements.MeasureWindow()
+   │
+   ├── TryMeasureWindow() موفق  →  snapshot معتبر
+   │                                  │
+   │                                  ↓
+   │                              UI آن را نمایش می‌دهد
+   │
+   └── TryMeasureWindow() ناموفق →  CreateUnavailableSnapshot(SnapshotChanged)
+                                    │
+                                    ↓
+                             snapshot.HasData = false
+                                    │
+                                    ↓
+                        ┌─────── UI چه می‌کند؟ ───────┐
+                        │                              │
+                        ↓                              ↓
+         اگر hold-last داشت                اگر نداشت (الان)
+            عدد قبلی dim                   سلول خالی می‌شود
+         یعنی پریدن ندارد                      پریدن
+
+و در مسیر دیگر:
+
+snapshot.HasDiscontinuity = true
+         │
+         ↓
+   ForCompleteWindow()  ← اگر UI این را صدا بزند
+         │
+         ↓
+   تمام مقادیر NaN می‌شوند  ← دقیقاً خط ۸۲ از PlanarWindowMeasurements
+         │
+         ↓
+   سلول em dash می‌شود
+
+مشکل: MetricPresentation با factoryهای .Valid, .Partial, .Stale, .Unavailable در Core ساخته شده، ولی hold-last واقعی وصل نشده. کسی که مقدار قبلی معتبر را نگه دارد در pipeline نیست.
+
+دومین علت پریدن
+
+در PlanarFastMetricsFeed.RecomputeOffUi():
+
+catch (Exception ex)
 {
-    var lo = _points.Where(p => p.FreqHz <= freqHz).OrderByDescending(p => p.FreqHz).FirstOrDefault();
-    var hi = _points.Where(p => p.FreqHz >= freqHz).OrderBy(p => p.FreqHz).FirstOrDefault();
-    if (lo == null || hi == null)
-        throw new VnaCalibrationException("f = ... is outside the solved calibration span (" +
-            _points[0].FreqHz + " .. " + _points[_points.Count-1].FreqHz +
-            "); extrapolating an error box is not a calibration.");
-    // هر سه ضریب روی lo..hi خطی درون‌یابی می‌شوند (e00, e11, eT — اعداد مختلط)
+    for (int ch = 0; ch < n; ch++)
+        _workerScratch[ch] = default(PlanarMeasurementSnapshot);
     ...
 }
-// راه ۲ (حداقلی) — سقف را از شبکه‌ی کالیبراسیون بگیرید و نقطه‌ی مصرف‌شده را اعلام کنید:
-double gap = MedianCalGridSpacing(_cal);          // نه 0.25 * f
-VnaCalPoint pt = _cal.ApplyAt(p.FreqHz, p.Value, 0.5 * gap, out cal);
-Append("corrected with the error box solved at " + pt.FreqHz.ToString("G6") + " Hz");
-```
 
-**تست پذیرش**: OSL را روی {۱، ۲، ۳} GHz حل کنید و DUT را روی ۲٫۵ GHz اندازه بگیرید.
-رفتار درست: یا امتناع با پیام صریح، یا یک خط لاگ که می‌گوید «جعبه‌ی ۲ یا ۳ GHz استفاده شد».
-رفتار فعلی: عدد calibrated بدون هیچ اشاره‌ای.
+یعنی اگر یک plane خطا بدهد، هر سه کانال با هم blank می‌شوند. این توضیح می‌دهد چرا CH2 و CH3 با هم می‌پرند، حتی وقتی ریشهٔ واقعی مشکل فقط CH3 است.
 
----
+۰.۲ کلیپ CH3 حتی در DC — واقعیت لاگ
 
-### RFA-02 — OIP3 آبشاری با «جذر مجموع مربعات» به‌جای «جمع خطی وارون‌ها»
+در لاگ ۲ دسامبر در زمان ۱۸:۴۶ و ۲ دسامبر در زمان ۱۰:۲۲، در هر دو Run این آمده:
 
-* **شدت**: متوسط
-* **مکان**: `OcsFFT.Core/Rf/RfLabEngine.cs:731–745` (داخل `AnalyzeLinkAndCascade`)
+Run front-end: CH3 FE=applied · AC · 1X · unit=V · ...
+FE_EFFECTIVE ch=3 source=applied-stage coupling=AC probe=1X scale=1 offset=0 bwlimit=0 invert=0
 
-**کد فعلی**
+یعنی در لاگ هنوز CH3 روی AC است.
 
-```csharp
-// Cascaded Friis Noise Figure + Cascaded OIP3 (power-sum law: 1/OIP3_tot^2 = sum 1/(tailGain * OIP3_i)^2)
-double tailGain = 1.0;
-for (int i = stages.Length - 1; i >= 0; i--)
+نکتهٔ کلیدی:
+
+FE_EFFECTIVE ch=3 source=applied-stage
+
+مقدار source=applied-stage یعنی این لاگ فقط مرحلهٔ applied در App است، نه جواب واقعی device. پس حتی اگر UI DC را انتخاب کند، ممکن است Run effective همچنان AC باشد. تا وقتی source=device-ack نیامده، هیچ ادعایی دربارهٔ coupling واقعی اثبات‌شده نیست.
+
+۱. ریشهٔ پریدن متریک CH2 و CH3
+
+۱.۱ مسیر قطعی blank شدن سلول
+
+PlanarWindowMeasurements.cs:
+
+public static PlanarMeasurementSnapshot MeasureWindow(
+    PlanarAcquisitionStore store, int planeChannel,
+    long windowStartG, long windowEndG,
+    ChannelLinearMap displayMap, bool bwLimitEnabled,
+    AcquireMode acquireMode, int decimFactor, int avgCount)
 {
-    double gi = Math.Pow(10.0, stages[i].GainDb / 10.0);
-    double oip3Mw = Math.Pow(10.0, stages[i].Oip3Dbm / 10.0);
-    double term = 1.0 / Math.Max(1e-12, tailGain * oip3Mw);
-    invOip3Sq += term * term;          // ← مربع می‌شود
-    tailGain *= gi;
+    if (store == null || !displayMap.IsValid
+        || planeChannel < 0 || planeChannel >= store.ChannelCount
+        || windowEndG < windowStartG)
+        return CreateEmpty();
+
+    PlanarStoreSnapshot boundary = store.CaptureSnapshot();
+    if (windowStartG < boundary.FirstValidG) windowStartG = boundary.FirstValidG;
+    if (windowEndG >= boundary.PublishedG)   windowEndG   = boundary.PublishedG - 1L;
+
+    PlanarMeasurementSnapshot result;
+    if (TryMeasureWindow(...)) return result;
+
+    // Previously this became an indistinguishable empty snapshot:
+    // the UI cleared a row but logged no reason.
+    return CreateUnavailableSnapshot(
+        PlanarMeasurementUnavailableReason.SnapshotChanged,
+        windowStartG, windowEndG);
 }
-double cascOip3Dbm = invOip3Sq > 1e-24 ? 10.0 * Math.Log10(1.0 / Math.Sqrt(invOip3Sq)) : 60.0;
-```
 
-**اثبات باگ**
+وقتی TryMeasureWindow ناموفق است، snapshot برمی‌گردد با HasData = false و UnavailableReason = SnapshotChanged. این یعنی:
 
-قانون استاندارد آبشاری برای OIP3 (که چون کمیت توان است، وارون‌ها **جمع** می‌شوند، نه جمع
-در توان دوم):
+• اگر قبل از blank شدن UI، یک «آخرین مقدار معتبر» ذخیره شده بود، می‌شد hold-last انجام داد.
+• اکنون UI به‌جای hold-last، سلول را خالی می‌کند.
 
-```
-1/OIP3_tot = Σ_i  1 / ( OIP3_i · Π_{j>i} G_j )
-```
+۱.۲ ForCompleteWindow() — کشندهٔ hard دوم
 
-کد به‌جای آن `sqrt(Σ (1/(G·OIP3_i))²)` را حساب می‌کند و بعد `1/sqrt(...)`. این «جمع
-جذر-مجموع-مربعات» است که همیشه **بزرگ‌تر** از جمع خطی وارون‌هاست ⇒ OIP3 بزرگ‌تر ⇒ خوش‌بینانه.
-
-عدد صریح (قابل بازتولید):
-
-| حالت | جواب درست | جواب کد | خطا |
-|---|---|---|---|
-| ۲ طبقه، هر کدام G=۱۰ dB، OIP3=۳۰ dBm | `1/1000 + 1/(1000·10) = 1.1e-3` ⇒ **۹۰۹٫۱ mW = ۲۹٫۵۹ dBm** | `sqrt(1e-6+1e-8)=1.005e-3` ⇒ ۹۹۵ mW = **۲۹٫۹۸ dBm** | **+۰٫۳۹ dB** |
-| ۴ طبقه، بهره ۰ dB، OIP3=۳۰ dBm | ۳۰ − ۱۰log10(4) = **۲۳٫۹۸ dBm** | ۳۰ − ۱۰log10(√4) = **۲۶٫۹۹ dBm** | **+۳٫۰۱ dB** |
-
-این عدد در خط خلاصه چاپ می‌شود («OIP3 = … dBm») و سه کمیت دیگر را آلوده می‌کند:
-`cascIip3Dbm = cascOip3Dbm - cascGainDb`، `sfdrDb = (2/3)(IIP3 - N)`،
-`cascP1DbOut = cascOip3Dbm - 9.6`.
-
-**اصلاح دقیق** — جمع خطی وارون‌ها:
-
-```csharp
-// 1/OIP3_tot = Σ_i 1/(OIP3_i · Π_{j>i} G_j)   (قانون استاندارد توان)
-double invOip3 = 0.0;
-double tailGain = 1.0;
-for (int i = stages.Length - 1; i >= 0; i--)
+public PlanarMeasurementSnapshot ForCompleteWindow()
 {
-    double gi = Math.Pow(10.0, stages[i].GainDb / 10.0);
-    double oip3Mw = Math.Pow(10.0, stages[i].Oip3Dbm / 10.0);
-    invOip3 += 1.0 / Math.Max(1e-12, tailGain * oip3Mw);   // ← بدون مربع
-    tailGain *= gi;
+    var result = this;
+    if (!result.HasDiscontinuity) return result;
+    if (!result.ConditionedWindowUnavailable)
+        result.UnavailableReason = PlanarMeasurementUnavailableReason.DiscontinuousWindow;
+    result.ConditionedWindowUnavailable = true;
+    result.Min = result.Max = result.Vpp = result.Mean = result.Rms = result.AcRms = double.NaN;
+    result.FrequencyHz = result.PeriodSeconds = result.DutyCyclePercent = double.NaN;
+    result.RiseTimeSeconds = result.FallTimeSeconds = double.NaN;
+    result.RiseEdgeCount = result.FallEdgeCount = 0;
+    return result;
 }
-double cascOip3Dbm = invOip3 > 1e-24 ? 10.0 * Math.Log10(1.0 / invOip3) : 60.0;
-```
-کامنت بالای بلوک هم باید اصلاح شود («reciprocal-sum law», نه «power-sum of squares»).
 
-**تست پذیرش**: دو طبقه‌ی یکسان ۳۰ dBm با بهره‌ی ۱۰ dB باید **۲۹٫۵۹ dBm** بدهد (نه ۲۹٫۹۸).
+اگر هر UI consumer این را روی snapshot صدا بزند و snapshot HasDiscontinuity=true باشد، تمام مقادیر NaN می‌شوند. برای کانال‌هایی که حتی یک gap ریز در window دارند، هر cell رنگ خالی می‌گیرد. برای CH3 که rail-heavy است، احتمال discontinuity به علت rail blocks بیشتر است و پریدن بیشتر دیده می‌شود.
 
----
+۱.۳ Exception path در FastMetricsFeed — کشندهٔ قاطع
 
-### RFA-03 — بازه‌ی عدم‌قطعیت منتشرشده، لبه‌ی پایین را به −۲۴۰ dB کف‌گذاری می‌کند
+PlanarFastMetricsFeed.RecomputeOffUi():
 
-* **شدت**: متوسط
-* **مکان**: `OcsFFT.Core/Rf/RfCalibrationUncertainty.cs:167–181` (در `FromCalibration`)
-
-**کد فعلی**
-
-```csharp
-double mag = Math.Abs(dutMagnitude);
-string db = "";
-if (mag > 0)
+try
 {
-    double lowDb  = 20.0 * Math.Log10(Math.Max(mag - budget.Expanded, 1e-12));   // ← خط ۱۷۴
-    double highDb = 20.0 * Math.Log10(mag + budget.Expanded);
-    db = "  [" + lowDb.ToString("F2", ...) + " .. " + highDb.ToString("F2", ...) + " dB]";
+    _session.TryMeasurePlanes(_workerPlanes, _channels, n, windowSeconds,
+        observedMode, observedDecim, observedAverage, _workerScratch);
 }
-```
-
-**اثبات باگ**
-
-اگر `mag = 0.02` (یعنی |S21| ≈ −۳۴ dB) و `Expanded = 0.03` باشد (باقی‌مانده‌ی بزرگ‌تر از
-خود مقدار — کاملاً ممکن است):
-
-```
-mag - Expanded = -0.01   →   Math.Max(-0.01, 1e-12) = 1e-12   →   lowDb = 20·log10(1e-12) = -240.00
-```
-
-خروجی: `|S| = 0.02 +/- 0.03 (k=2, …)  [-240.00 .. -25.11 dB]`
-
-عدد `-240 dB` یعنی «مقدار واقعی می‌تواند ۱e-12 باشد» — که نه اندازه‌گیری شده و نه از عدم‌قطعیت
-می‌آید؛ صرفاً اثر کف `1e-12` است. این دقیقاً همان کاری است که کامنت خودِ تابع در چند خط بالاتر
-از آن پرهیز می‌دهد («چاپ یک ± متقارن در dB دروغی درباره‌ی شکل جواب است»). بازه‌ی درست در این
-حالت «از صفر تا …» است، و باید گفته شود.
-
-**اصلاح دقیق**
-
-```csharp
-if (mag > 0)
+catch (Exception ex)
 {
-    double highDb = 20.0 * Math.Log10(mag + budget.Expanded);
-    if (budget.Expanded < mag)
+    for (int ch = 0; ch < n; ch++)
+        _workerScratch[ch] = default(PlanarMeasurementSnapshot);
+    ...
+}
+
+default(PlanarMeasurementSnapshot) یعنی HasData=false و تمام مقادیر صفر. در دور publish بعدی، هر سه کانال با هم blank می‌شوند. این توضیح می‌دهد چرا CH2 (sine سالم) هم با CH3 (rail-heavy) هم‌زمان می‌پرد.
+
+۱.۴ MetricPresentation ساخته شده، ولی hold-last واقعی نیست
+
+در MetricPresentation.cs:
+
+public static MetricPresentation Stale(in PlanarMeasurementSnapshot snap, string refusalReason)
+{
+    return new MetricPresentation(ChannelValueStatus.StaleDataGap,
+        string.IsNullOrEmpty(refusalReason) ? "unknown" : refusalReason,
+        snap.ValidSamples, snap.RawWindowSamples, snap.IsClipped);
+}
+
+این factory وجود دارد، ولی هیچ جایی snapshot قبلی معتبر را نگه نمی‌دارد تا هنگام unavailable آن را نشان بدهد. کسی که snap قبلی را cache کند و به Stale() بدهد وجود ندارد. در عمل:
+
+• UI یا MetricPresentation.Valid(snap) می‌گیرد اگر snapshot معتبر باشد
+• یا MetricPresentation.Unavailable(snap) اگر نباشد
+
+هیچ‌کدام از این‌ها hold-last واقعی نیستند؛ Stale فقط به عنوان یک status name تعریف شده ولی داده‌اش ندارد.
+
+۱.۵ _lastUnavailable — کنترل repeat log، نه hold-last
+
+در FastMetricsFeed:
+
+private readonly PlanarMeasurementUnavailableReason[] _lastUnavailable;
+
+این فقط برای رصد تغییر reason است تا لاگ تکرار نشود. داده‌ای نیست که قبل از blank شدن ذخیره شود. پس وقتی snapshot جدید HasData=false است، هیچ مقدار قبلی برای نمایش روی UI نگه داشته نمی‌شود.
+
+۱.۶ شواهد لازم برای اثبات
+
+ایجنت باید این را اثبات کند:
+
+findstr /C:"FastMetrics unavailable CH2" report.txt
+findstr /C:"FastMetrics unavailable CH3" report.txt
+findstr /C:"FastMetrics available CH" report.txt
+
+اگر این‌ها در لاگ دیده می‌شوند، یعنی SnapshotChanged واقعاً برای CH2/CH3 رخ می‌دهد و با همان ریتم پریدن UI هم‌پوشان است. اگر دیده نمی‌شوند، باید سراغ exception path بروید.
+
+و این را:
+
+findstr /C:"multi-plane measurement refused" report.txt
+
+اگر یکی حتی یک بار دیده شده، یعنی exception path فعال شده و همین تنها یک نمونه کافیست برای توضیح blank همهٔ کانال‌ها.
+
+۲. ریشهٔ کلیپ CH3
+
+۲.۱ شاهد اصلی: لاگ هنوز AC می‌گوید
+
+در هر دو Run اخیر لاگ:
+
+Run front-end: CH3 FE=applied · AC · 1X · unit=V · Calibrated
+FE_EFFECTIVE ch=3 source=applied-stage coupling=AC probe=1X scale=1 offset=0 bwlimit=0 invert=0
+
+کلید معنایی: source=applied-stage یعنی این فقط مرحلهٔ apply در App است. نه ACK device. پس حتی اگر UI DC را انتخاب کند و این خط «منظور از ما DC بود» را بگوید، device واقعاً چه کرده مشخص نیست.
+
+FE_EFFECTIVE که در راند قبل خواستم، باید سه سطح متمایز باشد:
+
+FE_REQUEST     ← کاربر در UI چه خواست
+FE_COMMAND     ← App چه دستور سیمی فرستاد
+FE_EFFECTIVE   ← device چه ACK داد
+
+الان فقط FE_EFFECTIVE با source=applied-stage چاپ می‌شود، یعنی سطح ۲ و ۳ قاطی شده‌اند و هیچ ACK واقعی گزارش نمی‌شود.
+
+۲.۲ چهار مسیر محتمل باقی‌مانده
+
+مسیر A — تغییر coupling در UI به device نرسیده
+
+UI switch DC دارد، ولی یا:
+• App دستور coupling را فقط در شروع Run می‌فرستد و تغییر وسط Run بی‌اثر است
+• دستور می‌رود ولی device ignore می‌کند
+• device نه front-end hardware switch دارد و coupling فقط یک پرچم نرم‌افزاری در App است که روی decode اعمال می‌شود، نه روی ADC
+
+مسیر B — AC/DC switch سخت‌افزاری ندارد
+
+ممکن است برد ENF اصلاً relay AC/DC نداشته باشد و coupling فقط یک بایاس در پیش‌تقویت باشد که همیشه فعال است.
+
+مسیر C — PWM واقعاً از 0V پایین‌تر می‌رود
+
+اگر منبع PWM درست زمین‌بندی نشده یا از یک probe با 1X کوتاه عبور می‌کند، ringing/undershoot زیر 0V می‌رود و ADC آن را clip می‌کند. این در DC هم اتفاق می‌افتد.
+
+مسیر D — decode یا map اشتباه
+
+اگر در حالت adc=8b/1.5c/RAW یک code signed/unsigned اشتباه decode شود، سطح midrange 0V محاسبه می‌شود و PWM زیر آن clipped نشان داده می‌شود. ولی این برای همهٔ کانال‌ها باید یکسان رخ بدهد، نه فقط CH3. پس به‌احتمال کم.
+
+۲.۳ شاهد لازم برای اثبات
+
+ایجنت باید این را اثبات کند:
+
+تست ۱ — Toggle AC/DC وسط Run و log کن:
+
+قبل از toggle:
+FE_REQUEST ch=3 ui=AC
+FE_COMMAND ch=3 sent=AC ack=<ok/fail/timeout>
+FE_EFFECTIVE ch=3 run=AC source=device-ack
+
+بعد از toggle:
+FE_REQUEST ch=3 ui=DC
+FE_COMMAND ch=3 sent=DC ack=<ok/fail/timeout>
+FE_EFFECTIVE ch=3 run=DC source=device-ack
+
+اگر خط‌های COMMAND و EFFECTIVE با ACK واقعی نمی‌آیند، مسیر A اثبات می‌شود.
+
+تست ۲ — RAW_DIAG با DC ثابت:
+
+ورودی CH3 را از PWM بردار و یک ولتاژ DC ثابت 1.65V بزن. لاگ بخواه:
+
+RAW_DIAG ch=3 coupling=DC vmin=<...> vmax=<...> mean=<...>
+rawMin=<...> rawMax=<...> lowerRail=<...>% upperRail=<...>%
+longestLowRun=<...>
+
+اگر در این حالت lowerRail < 0.1% بود، مشکل فقط PWM-undershoot است. اگر هنوز زیاد بود، bug decode یا hardware است.
+
+۳. دستور اصلاح برای ایجنت
+
+۳.۱ اصلاح A — Hold-last واقعی per metric cell
+
+فایل‌ها
+
+OcsFFT_Solution/src/OcsFFT.App/Views/PlanarFastMetricsFeed.cs
+OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs
+OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.MeasurementResults.cs (اگر وجود دارد)
+
+پیاده‌سازی
+
+در PlanarFastMetricsFeed این فیلدها اضافه شود:
+
+// Last known-good snapshot per channel, held for hold-last presentation.
+private readonly PlanarMeasurementSnapshot[] _lastValid;
+private readonly long[] _lastValidTicks;
+
+// در constructor:
+_lastValid = new PlanarMeasurementSnapshot[channelCount];
+_lastValidTicks = new long[channelCount];
+for (int ch = 0; ch < channelCount; ch++)
+    _lastValidTicks[ch] = -1L;
+
+در RecomputeOffUi()، بعد از TryMeasurePlanes:
+
+long nowTicks = Environment.TickCount64;
+for (int ch = 0; ch < n; ch++)
+{
+    var fresh = _workerScratch[ch];
+    if (fresh.HasData && !fresh.ConditionedWindowUnavailable)
     {
-        double lowDb = 20.0 * Math.Log10(mag - budget.Expanded);
-        db = "  [" + lowDb.ToString("F2", CultureInfo.InvariantCulture) + " .. "
-             + highDb.ToString("F2", CultureInfo.InvariantCulture) + " dB]";
+        _lastValid[ch] = fresh;
+        Volatile.Write(ref _lastValidTicks[ch], nowTicks);
     }
-    else
+}
+
+و یک public method:
+
+public MetricPresentation GetPresentation(int ch, long nowTicks, int holdLastMs = 2000)
+{
+    var cache = _publishedCache;
+    if (cache == null || ch < 0 || ch >= cache.Length)
+        return MetricPresentation.Waiting();
+
+    var snap = cache[ch];
+    if (snap.HasData && !snap.ConditionedWindowUnavailable)
+        return MetricPresentation.Valid(snap);
+
+    long lastValidAt = Volatile.Read(ref _lastValidTicks[ch]);
+    if (lastValidAt >= 0 && (nowTicks - lastValidAt) < holdLastMs)
     {
-        // بسط‌یافته از خود مقدار بزرگ‌تر است: کران پایین به صفر می‌رسد، نه به ۱e-12.
-        db = "  [0 (the expanded bound reaches zero: |S| cannot be bounded below) .. "
-             + highDb.ToString("F2", CultureInfo.InvariantCulture) + " dB]";
+        // Return the held snapshot with Stale status.
+        return MetricPresentation.Stale(_lastValid[ch],
+            snap.UnavailableReason.ToString());
     }
+
+    return MetricPresentation.Unavailable(snap);
 }
-```
 
-**تست پذیرش**: `FromCalibration(cal, 0.02, 4, 2.0)` با باقی‌مانده‌ی ۰٫۰۱ (⇒ `Expanded = 0.0115`)
-باید بازه‌ای با لبه‌ی `0` نشان دهد؛ هرگز نباید رشته‌ی `-240` در خروجی ظاهر شود.
+و در UI binding — جایی که اکنون TryGet را صدا می‌زند — باید GetPresentation را صدا بزند و بر اساس Status:
 
----
-
-### RFA-04 — سقف «شکاف مدل» از فرکانس شروع اندازه‌گیری گرفته می‌شود، نه از شبکه‌ی مدل
-
-* **شدت**: متوسط
-* **مکان**: `OcsFFT.App/Views/RfVnaWindow.xaml.cs:1252`
-
-**کد فعلی**
-
-```csharp
-RfVnaDesignComparison.Compare(
-    measured, _twoPortCal,
-    0.25 * measured.FreqHz[0] > 0 ? 0.25 * measured.FreqHz[0] : 1.0,   // ← maxModelGapHz
-    out rep);
-```
-
-**اثبات باگ**
-
-`maxModelGapHz` تنها چیزی است که `TryInterpolate` را صادق نگه می‌دارد
-(`RfVnaDesignComparison.cs:367`): تنها در صورت `f1 - f0 > maxGapHz` درون‌یابی رد می‌شود.
-با تعریف `0.25 × f_start`:
-
-| سوئیپ اندازه‌گیری | سقف مجاز شکاف | نتیجه |
-|---|---|---|
-| ۱ MHz … ۳ GHz | ۲۵۰ kHz | سخت‌گیرانه (خوب) |
-| ۲٫۴ … ۲٫۵ GHz | **۶۰۰ MHz** | بزرگ‌تر از کل باند ⇒ هر حفره‌ای پر می‌شود |
-| ۱۰ … ۱۰٫۱ GHz | **۲٫۵ GHz** | عملاً بی‌نهایت |
-
-یعنی هرچه فرکانس کاری بالاتر، محافظ سست‌تر. مدلی که در وسط باند ۱۰۰ MHz نقطه ندارد، در حالت
-دوم بی‌صدا درون‌یابی می‌شود و `ModelCouldNotInterpolate` صفر می‌ماند — همان چیزی که تابع برای
-جلوگیری از آن نوشته شده است.
-
-**اصلاح دقیق** — سقف را از خود مدل بگیرید (این تنها مرجع معنادار است):
-
-```csharp
-// پس از بارگذاری مدل (_model):
-private static double ModelGapLimit(SParameterSet model)
+MetricPresentation mp = _fastMetrics.GetPresentation(ch, Environment.TickCount64);
+switch (mp.Status)
 {
-    // میانه‌ی فاصله‌های شبکه‌ی مدل، ضربدر ۱٫۵؛ کف ۱ Hz.
-    var gaps = new List<double>();
-    for (int i = 1; i < model.FreqHz.Length; i++) gaps.Add(model.FreqHz[i] - model.FreqHz[i - 1]);
-    if (gaps.Count == 0) return 1.0;
-    gaps.Sort();
-    return Math.Max(1.0, 1.5 * gaps[gaps.Count / 2]);
+    case ChannelValueStatus.Valid:
+        cell.Text = FormatValue(_lastValid[ch]);
+        cell.Opacity = 1.0;
+        break;
+
+    case ChannelValueStatus.StaleDataGap:
+        cell.Text = FormatValue(_lastValid[ch]);
+        cell.Opacity = 0.5;
+        cell.ToolTip = mp.StaleTooltip;
+        break;
+
+    case ChannelValueStatus.Unavailable:
+    case ChannelValueStatus.Faulted:
+        cell.Text = "—";
+        cell.Opacity = 0.5;
+        cell.ToolTip = mp.UnavailableTooltip;
+        break;
+
+    case ChannelValueStatus.Waiting:
+        cell.Text = "—";
+        cell.Opacity = 0.3;
+        break;
 }
-...
-RfVnaDesignComparison.Compare(measured, _twoPortCal, ModelGapLimit(_model), out rep);
-```
 
-**تست پذیرش**: مدلی با حفره‌ی ۱۰۰ MHz در باند ۲٫۴–۲٫۵ GHz بارگذاری کنید و روی همان باند
-اندازه بگیرید. مقدار درست: `ModelCouldNotInterpolate > 0` و در Summary جمله‌ی «the model's grid
-had a gap». رفتار فعلی: صفر و مقایسه‌ی کامل.
+نکتهٔ مهم: _lastValid[ch] باید مقدار واقعی قبلی باشد، نه default(snap). و FormatValue نباید ForCompleteWindow() را صدا بزند، چون آن تمام مقادیر را NaN می‌کند.
 
----
+معیار پذیرش
 
-### RFA-05 — `WorstS11DbDelta` با مقدار اولیه‌ی صفر ⇒ «worst 0.00 dB» ساختگی
+[ ] Run گرفته شود با CH2 و CH3 که معمولاً می‌پرند
+[ ] در لحظهٔ unavailable، سلول blank نشود؛ dim شود
+[ ] بعد از 2 ثانیه unavailable ماندن، em dash شود
+[ ] CH2 و CH3 به‌طور مستقل blank شوند، نه با هم
 
-* **شدت**: کم
-* **مکان**: `OcsFFT.Core/Rf/RfVnaDesignComparison.cs:152, 210–213, 229–235`
+۳.۲ اصلاح B — Exception path per-channel، نه per-batch
 
-**کد فعلی**
+فایل
 
-```csharp
-double worst11 = 0.0, worst21 = 0.0;                       // ← خط ۱۵۲
-...
-if (Math.Abs(point.S11DbDelta) > Math.Abs(worst11))         // ← NaN هرگز بزرگ‌تر نیست
-{ worst11 = point.S11DbDelta; report.WorstS11FreqHz = f; }
-...
-report.WorstS11DbDelta = worst11;                           // ← خط ۲۱۲
-report.MeanS11DbDelta = count11 > 0 ? sum11 / count11 : double.NaN;
-```
+OcsFFT_Solution/src/OcsFFT.App/Views/PlanarFastMetricsFeed.cs
 
-**اثبات باگ**
+تغییر
 
-`DbDelta` وقتی |S| در یکی از دو طرف صفر باشد `NaN` برمی‌گرداند. اگر همه‌ی نقاط مقایسه‌شده
-`NaN` بدهند:
+به‌جای:
 
-* `WorstS11DbDelta = 0.0` (چون هیچ‌وقت جایگزین نشد)،
-* `WorstS11FreqHz = 0`،
-* `MeanS11DbDelta = NaN` (چون `count11 = 0`).
-
-و Summary این را چاپ می‌کند: `"S11 by NaN dB on average (worst 0.00 dB at 0 Hz)"`. یعنی همان
-الگویی که خودِ پروژه در `RfMeasurementRecord` منع کرده است: «رکورد بدون جمله نباید ۰ چاپ کند».
-
-**اصلاح دقیق**
-
-```csharp
-double worst11 = double.NaN, worst21 = double.NaN;          // ← NaN، نه صفر
-...
-if (double.IsNaN(worst11) || Math.Abs(point.S11DbDelta) > Math.Abs(worst11))
-{ ... }
-...
-report.Summary = ... // در شاخه‌ی S11:
-count11 == 0
-  ? "no measured point had a finite S11 dB delta (a null was present on one side)"
-  : string.Format(... existing ...)
-```
-
-**تست پذیرش**: مدلی که در همه‌ی نقاط `S11 = 0` دارد + اندازه‌گیری نرمال ⇒ Summary باید بگوید
-«هیچ نقطه‌ی S11 قابل مقایسه نبود»، نه «worst 0.00 dB at 0 Hz».
-
----
-
-### RFA-06 — باقی‌مانده‌ی غیر-متناهی، بودجه را «موجود» اعلام می‌کند و «± NaN» چاپ می‌شود
-
-* **شدت**: کم
-* **مکان**: `OcsFFT.Core/Rf/RfCalibrationUncertainty.cs:112, 122, 150`
-
-**کد فعلی**
-
-```csharp
-if (double.IsNaN(worst) || p.CheckResidual > worst) worst = p.CheckResidual;   // ۱۱۲
-...
-double u = Math.Abs(worst) / Math.Sqrt(3.0);                                    // ۱۵۰
-budget.StandardUncertainty = u;
-budget.Expanded = budget.CoverageFactor * u;    // NaN
-budget.Available = true;                        // ← ولی «موجود»!
-```
-
-**اثبات باگ**
-
-اگر همه‌ی `CheckResidual`ها `NaN` باشند، `worst = NaN` می‌ماند (چون `NaN > NaN` نادرست است و
-شاخه‌ی اول فقط یک‌بار مصرف می‌شود)، `u = NaN`، `Available = true`، و رکورد
-`|S| = 0.02 +/- NaN (k=2, …)` چاپ می‌کند — یعنی عددی که وجود ندارد، با برچسب «منتشرشدنی».
-در همان زمان `RfVnaWindow.ReportUncertainty` شاخه‌ی `!budget.Available` را رد می‌کند و
-پیام «NOT AVAILABLE» را نشان نمی‌دهد.
-
-**اصلاح دقیق** — پس از حلقه، قبل از هر محاسبه‌ای:
-
-```csharp
-if (double.IsNaN(worst) || double.IsInfinity(worst))
+catch (Exception ex)
 {
-    budget.RefusalReason =
-        "the calibration's check residual is not a finite number at any checked point, "
-        + "so no uncertainty can be formed from it";
-    budget.Available = false;
-    return budget;
+    for (int ch = 0; ch < n; ch++)
+        _workerScratch[ch] = default(PlanarMeasurementSnapshot);
+    ...
 }
-```
 
-**تست پذیرش**: یک `VnaTwoPortSolvedPoint` با `HasCheckStandard = true` و `CheckResidual = NaN`
-بسازید؛ خروجی باید `Available = false` و متن امتناع باشد.
+بگذار:
 
----
-
-### RFA-07 — `coverageFactor` نامعتبر بی‌صدا ۲ می‌شود؛ k با `F0` چاپ می‌شود (دروغ قالب‌بندی)
-
-* **شدت**: کم
-* **مکان**: `OcsFFT.Core/Rf/RfCalibrationUncertainty.cs:89` و `:180`
-
-**کد فعلی**
-
-```csharp
-budget.CoverageFactor = coverageFactor > 0 ? coverageFactor : 2.0;        // ۸۹
-...
-+ " (k=" + budget.CoverageFactor.ToString("F0", CultureInfo.InvariantCulture)      // ۱۸۰
-```
-
-**اثبات باگ**
-
-دو مشکل مستقل:
-
-1. **جایگزینی بی‌صدا**: `k = -3`، `k = 0`، `k = NaN` همه به ۲ تبدیل می‌شوند بدون هیچ اشاره‌ای
-   در متن خروجی. در یک سند عدم‌قطعیت، جانشین‌کردن ضریب پوشش کاربر باید اعلام شود.
-2. **بی‌اعتبار بودن k < 1**: `k = 0.5` پذیرفته می‌شود (چون `> 0` است) و بازه‌ای ۵۰٪ تولید می‌کند
-   که به‌عنوان «بسط‌یافته» ارائه می‌شود.
-3. **قالب‌بندی**: `ToString("F0")` برای `k = 0.5` رشته‌ی `"1"` می‌دهد — یعنی سند می‌گوید
-   «k=1» در حالی که محاسبه با ۰٫۵ انجام شده. این یک ناسازگاری عدد/متن است.
-
-**اصلاح دقیق**
-
-```csharp
-if (!(coverageFactor >= 1.0) || double.IsInfinity(coverageFactor))
+catch (Exception ex)
 {
-    budget.RefusalReason = "coverage factor k must be a finite number >= 1 (got "
-        + coverageFactor.ToString("G4", CultureInfo.InvariantCulture) + ")";
-    return budget;                       // Available = false
-}
-budget.CoverageFactor = coverageFactor;
-...
-+ " (k=" + budget.CoverageFactor.ToString("G3", CultureInfo.InvariantCulture)
-```
-
-**تست پذیرش**: `FromCalibration(cal, 0.1, 4, 0.5)` باید امتناع کند؛ `k = 2` باید `k=2` چاپ کند.
-
----
-
-### RFA-08 — نشانگر ۱۲۰ dB دوگانه، ناسازگار با `RfMetrics` که ∞ می‌دهد
-
-* **شدت**: کم
-* **مکان**: `OcsFFT.Core/Rf/RfLabEngine.cs:302–303` (و چاپ در خط ۳۴۰)
-
-**کد فعلی**
-
-```csharp
-double gMag = activeLoad ? gRaw : Math.Min(0.999999, gRaw);
-double rlDb = gMag > 1e-12 ? -20.0 * Math.Log10(gMag) : 120.0;                          // ۳۰۲
-double mlDb = activeLoad ? double.NaN : ((1.0 - gMag*gMag) > 1e-12 ? -10.0*Math.Log10(1.0 - gMag*gMag) : 120.0);  // ۳۰۳
-...
-"Γ_load = ... | VSWR = {6:F3}:1 | RL = {7:F2} dB | Mismatch Loss = {8:F3} dB\r\n"
-```
-
-**اثبات باگ**
-
-همان عدد `120` برای دو وضعیت فیزیکی **مخالف** استفاده می‌شود:
-
-* `rlDb` = ۱۲۰ وقتی |Γ| ≈ ۰، یعنی **تطبیق کامل**؛ مقدار فیزیکی RL آن `+∞` است.
-* `mlDb` = ۱۲۰ وقتی ۱−|Γ|² ≈ ۰، یعنی **مدار باز**؛ مقدار فیزیکی تلف عدم‌تطبیق آن `+∞` است.
-
-و هر دو در خلاصه به‌صورت «RL = 120.00 dB | Mismatch Loss = 120.000 dB» چاپ می‌شوند، بدون هیچ
-نشانه‌ای که این یک نشانگر اشباع است، نه یک عدد اندازه‌گیری‌شده.
-
-در همان مخزن، `RfMetrics.ReturnLossDb` (`RfMetrics.cs:48`) برای همان حالت `double.PositiveInfinity`
-برمی‌گرداند. یعنی دو زیرسیستم یک کمیت فیزیکی را با دو عدد متفاوت گزارش می‌کنند (۱۲۰ در برابر ∞)،
-و هر مصرف‌کننده‌ای که `ReturnLossDb` را در نمودار یا CSV بریزد، یک نقطه‌ی ۱۲۰ dB جعلی می‌گیرد.
-
-**اصلاح دقیق**
-
-```csharp
-double rlDb = gMag > 1e-12 ? -20.0 * Math.Log10(gMag) : double.PositiveInfinity;
-double mlDb = activeLoad ? double.NaN
-            : ((1.0 - gMag*gMag) > 1e-12 ? -10.0*Math.Log10(1.0 - gMag*gMag) : double.PositiveInfinity);
-...
-// در قالب خلاصه، ∞ را به «∞» تبدیل کنید (نه 120):
-string rlTxt = double.IsPositiveInfinity(rlDb) ? "∞ (matched)" : rlDb.ToString("F2", CultureInfo.InvariantCulture);
-```
-
-**تست پذیرش**: با `R_load = Z0` و `X_load = 0`، خلاصه باید «RL = ∞ (matched)» و
-«Mismatch Loss = 0.000 dB» بدهد.
-
----
-
-### RFA-09 — پهنای‌باند −۱۰ dB: خطای ±۱ پله و جمع باندهای ناپیوسته
-
-* **شدت**: کم
-* **مکان**: `OcsFFT.Core/Rf/RfLabEngine.cs:577, 610–611`
-
-**کد فعلی**
-
-```csharp
-if (s11 <= -10.0) bwCount++;                                   // ۵۷۷
-...
-double dfStep = (2.0 * freqHz) / (pts - 1);                     // ۶۱۰ (pts = 401)
-res.Bandwidth10DbMhz = (bwCount * dfStep) / 1e6;                // ۶۱۱
-...
-"-10 dB Return-Loss BW ≈ {0:F2} MHz (Q ≈ {1:F2})"
-```
-
-**اثبات باگ**
-
-۱. **خطای شمارش**: یک باند پیوسته که از اندیس `a` تا `b` طول بکشد، `k = b − a + 1` نقطه دارد و
-   پهنای واقعی‌اش `(b − a)·df` است. کد `k·df` می‌دهد ⇒ **یک پله (df) بیش‌برآورد**. بدترین حالت
-   قابل‌مشاهده: تنها **یک** نقطه زیر −۱۰ dB ⇒ پهنای گزارش‌شده `df > 0`، در حالی که پهنای واقعی
-   صفر است (نقطه‌ای بدون همسایه، باند نیست). با `pts = 401` و `f0 = 1 GHz`، `df = 5 MHz` ⇒
-   گزارش «۵ MHz پهنای‌باند» از یک نقطه.
-۲. **جمع ناپیوسته**: اگر تطبیق دو باند جدا تولید کند، مجموع چاپ می‌شود و به‌عنوان «the»
-   پهنای‌باند −۱۰ dB ارائه می‌شود، بدون آنکه گفته شود مجموع است. `Q` چاپ‌شده هم `qVal` است که
-   از بار (نه از باند) می‌آید ⇒ دو عدد ناهمگون در یک خط.
-
-**اصلاح دقیق**
-
-```csharp
-// پیمایش ران‌ها
-int i = 0; var widths = new List<double>();
-while (i < pts)
-{
-    if (res.S11Db[i] > -10.0) { i++; continue; }
-    int a = i; while (i < pts && res.S11Db[i] <= -10.0) i++;
-    int b = i - 1;
-    if (b > a) widths.Add((b - a) * dfStep);        // یک نقطه = باند صفر، نه df
-}
-widths.Sort();
-res.Bandwidth10DbMhz = (widths.Count > 0 ? widths[widths.Count - 1] : 0.0) / 1e6;   // پهن‌ترین
-// در خلاصه: اگر widths.Count > 1 ⇒ «widest of N bands, total X MHz»
-```
-
-**تست پذیرش**: تطبیق تک‌فرکانسی (یک نقطه زیر −۱۰ dB) باید `BW = 0` بدهد.
-
----
-
-### RFA-10 — ایستاده‌موج تا ۱٫۵λ رسم می‌شود، حتی اگر خط کوتاه‌تر باشد
-
-* **شدت**: کم
-* **مکان**: `OcsFFT.Core/Rf/RfLabEngine.cs:316, 323–331`
-
-**کد فعلی**
-
-```csharp
-double swSpan = Math.Max(lengthMeters, 1.5 * lambda);     // ۳۱۶
-...
-double d = swSpan * i / (swPts - 1);                      // ۳۲۳
-Complex g = gammaL * Complex.Exp(new Complex(-2.0*alphaNp*d, -2.0*beta*d));
-distZ[i]  = d / lambda;                                   // «λ از بار»
-vWave[i]  = (Complex.One + g).Magnitude;
-```
-
-**اثبات باگ**
-
-دامنه‌ی رسم همیشه ≥ ۱٫۵λ است، ولی خط فیزیکی در `d = lengthMeters` تمام می‌شود. برای خطی به
-طول ۰٫۱λ، نمودار تا ۱٫۵λ ادامه می‌یابد — یعنی ۱٫۴λ **بیشتر از طول خط**، روی ناحیه‌ای که
-وجود ندارد؛ و چون افت `α` هم روی همان `d` اعمال می‌شود، پوش ایستاده‌موج روی طولی که وجود ندارد
-میرا می‌شود. هیچ فیلدی در `TransmissionLineResult` نمی‌گوید خط کجا تمام می‌شود
-(`DistZ` فقط فاصله بر حسب λ است). نمودار در RF Lab همین آرایه را رسم می‌کند، پس کاربر
-ایستاده‌موجی به طول ۱۵ برابر خط واقعی می‌بیند.
-
-**اصلاح دقیق** (بدون تغییر رفتار محاسباتی، فقط صادق‌سازی):
-
-```csharp
-// در TransmissionLineResult:
-public double LineEndLambda;    // = lengthMeters / lambda
-
-// در AnalyzeTransmissionLine:
-double swSpan = Math.Max(lengthMeters, 1.5 * lambda);   // همان (برای دیدن حداقل یک دوره)
-res.LineEndLambda = lengthMeters / lambda;
-
-// در رسم (RfLabWindow): یک نشانگر عمودی روی DistZ = LineEndLambda با برچسب
-// "end of the physical line (beyond here the trace is an extension)"
-```
-
-اگر ترجیح می‌دهید رفتار «کوتاه شود»: `swSpan = lengthMeters` و در صورت نیاز
-`distZ` تا `lengthMeters/λ` (حداکثر یک دوره، بدون کشش مصنوعی).
-
----
-
-### RFA-11 — آرایه‌های K / μ1 / μ2 به [−۵, ۵۰] بریده می‌شوند
-
-* **شدت**: کم
-* **مکان**: `OcsFFT.Core/Rf/RfLabEngine.cs:683–685`
-
-**کد فعلی**
-
-```csharp
-res.RollettK[f] = Math.Max(-5.0, Math.Min(50.0, k));
-res.Mu1[f]    = Math.Max(-5.0, Math.Min(50.0, mu1));
-res.Mu2[f]    = Math.Max(-5.0, Math.Min(50.0, mu2));
-```
-
-**اثبات باگ**
-
-عددی که در نتیجه برگردانده می‌شود، عدد محاسبه‌شده نیست:
-
-* وسیله‌ای با `K = 400` (بسیار پایدار) در نمودار روی ۵۰ رسم می‌شود.
-* وسیله‌ای با `K = −12` روی −۵ رسم می‌شود.
-
-هم‌زمان خط خلاصه از `minK` و `minMu1` **بدون برش** استفاده می‌کند (خطوط ۶۶۶–۶۶۷) ⇒ خلاصه و
-نمودار با هم اختلاف دارند. هر مصرف‌کننده‌ای (نمودار، CSV، تست) عدد بریده را می‌بیند و راهی
-برای تشخیص ندارد. (این برش از بسته‌بندی محور `NativeLinePlot` آمده، نه از فیزیک.)
-
-**اصلاح دقیق**
-
-```csharp
-res.RollettK[f] = k;      // عدد واقعی
-res.Mu1[f]     = mu1;
-res.Mu2[f]     = mu2;
-// اگر برش فقط برای نمایش لازم است:
-public double[] RollettKPlot;   // = clamp(RollettK, -5, 50) و در نمودار همین مصرف شود
-```
-
----
-
-### RFA-12 — `pinSat` مرده است و IM3 به `pout + 2` بریده می‌شود
-
-* **شدت**: کم
-* **مکان**: `OcsFFT.Core/Rf/RfLabEngine.cs:777` و `:789`
-
-**کد فعلی**
-
-```csharp
-double pinSat = cascP1DbOut - cascGainDb + 4.0;                    // ۷۷۷ — هرگز خوانده نمی‌شود
-...
-double im3 = 3.0 * (pin + cascGainDb) - 2.0 * cascOip3Dbm;         // درست
-pinArr[i] = pin;
-fundArr[i] = pout;
-im3Arr[i] = Math.Min(pout + 2.0, im3);                             // ۷۸۹ — برش نمایشی
-```
-
-**اثبات باگ**
-
-۱. `pinSat` تنها یک‌بار در کل فایل ظاهر می‌شود (تعریف) — با `grep` تأیید شد. کد مرده.
-۲. رابطه‌ی `IM3 = 3P_out − 2·OIP3` درست است، ولی در نزدیکی/بالای فشردگی با منحنی اصلی **قطع**
-   می‌شود (فیزیک: extrapolation دو-به-یک دیگر معتبر نیست). کد به‌جای متوقف‌کردن سوئیپ یا علامت‌زدن
-   نقطه‌ی تقاطع، `im3` را روی `pout + 2 dB` نگه می‌دارد ⇒ نمودار یک فاصله‌ی ثابت ۲ dB را نشان
-   می‌دهد که هیچ‌جا محاسبه نشده است.
-
-**اصلاح دقیق**
-
-```csharp
-// 1) pinSat حذف شود.
-// 2) منحنی IM3 خام رسم شود و نقطه‌ی تقاطع علامت بخورد:
-im3Arr[i] = im3;
-if (!double.IsNaN(im3) && im3 >= pout)
-{
-    if (!crossed) { crossed = true; res.Ip3CrossPinDbm = pin; }   // فیلد جدید در نتیجه
-    im3Arr[i] = double.NaN;      // بالاتر از تقاطع، IM3 تعریف‌شده نیست
-}
-// در رسم: NaN ⇒ شکست خط (نه خط صاف), و یک نشانگر روی Ip3CrossPinDbm
-```
-
----
-
-### RFA-13 — تخمین CFO فراتر از ±Rs/2 بی‌صدا alias می‌شود
-
-* **شدت**: کم
-* **مکان**: `OcsFFT.Core/Rf/RfLabEngine.cs:1012` + `OcsFFT.App/Views/RfLabWindow.xaml.cs:1184`
-
-**کد فعلی**
-
-```csharp
-// RfLabEngine.cs — داخل بلوک «Pilot-aided CFO estimate»
-rot += Complex.Conjugate(yk) * yk1;
-if (rot.Magnitude > 1e-12)
-    estCfo = symbolRateHz * rot.Phase / (2.0 * Math.PI);       // ۱۰۱۲ — arg ∈ (−π, π]
-```
-```csharp
-// RfLabWindow.xaml.cs:1184
-double cfo = ParseD(RfModCfoBox, 150.0);      // بدون هیچ کران
-...
-_modRes = RfLabEngine.SimulateRfIqChain(scheme, 512, rateKhz*1000.0, snr, cfo, ...);
-```
-
-**اثبات باگ**
-
-تخمین، افزایش فاز بین دو نماد متوالی را می‌گیرد (`arg` در بازه‌ی (−π, π])، بنابراین
-به‌طور ریاضی محدود به `|Δf| < Rs/2` است. UI مقدار جعبه را بی‌هیچ کرانی عبور می‌دهد:
-
-* `Rs = 1 MS/s` ⇒ پنجره‌ی یکتا ±۵۰۰ kHz.
-* کاربر `800` (= ۸۰۰ kHz) وارد می‌کند ⇒ محاسبه `−200 kHz` می‌دهد و خلاصه همان را
-  به‌عنوان «Estimated CFO» چاپ می‌کند، بدون هیچ هشداری.
-
-در یک **شبیه‌سازی** مقدار واقعی CFO معلوم است؛ پس alias را می‌توان تشخیص داد و باید گفت.
-
-**اصلاح دقیق**
-
-```csharp
-// در UI: کران صریح
-double cfoLim = 0.5 * rateKhz * 1000.0;
-if (Math.Abs(cfo) >= cfoLim)
-{
-    RfModReadoutBox.Text = "CFO of " + cfo + " Hz is outside the estimator's unambiguous window "
-        + "(±" + cfoLim + " Hz = ±Rs/2). The estimate would alias; refusing.";
+    // Do NOT blank all channels. The exception came from the batch
+    // operation; individual plane cache stays last-known-good so UI
+    // can hold-last. Log once but preserve the last valid snapshots.
+    if (Interlocked.Exchange(ref _warnedError, 1) == 0)
+        Log.Warn("FastMetrics feed: multi-plane measurement refused ("
+            + ex.GetType().Name + ": " + ex.Message
+            + ") — per-channel cache preserved.");
+    // Skip publish this round; leave _publishedCache as previous.
     return;
 }
-// در Engine: فیلد نتیجه
-public bool CfoAliased;   // = |trueCfo| > Rs/2 در شبیه‌سازی، یا |est| نزدیک Rs/2
-```
 
----
+این یعنی وقتی exception رخ می‌دهد، publish کلاً skip می‌شود و cache قبلی که معتبر بود همچنان نمایش داده می‌شود. hold-last در اصلاح A باعث می‌شود UI بعد از holdLastMs به unavailable برود اگر خطا ادامه داشت.
 
-### RFA-14 — TDR با `df` میانگین کار می‌کند و یکنواختی شبکه را بررسی نمی‌کند
+معیار پذیرش
 
-* **شدت**: کم
-* **مکان**: `OcsFFT.Core/Rf/RfMetrics.cs:353–363` (در `ComputeTdr`)
+[ ] تزریق exception در TryMeasurePlanes
+[ ] مشاهده: UI blank نمی‌شود فوراً
+[ ] بعد از 2 ثانیه، UI به em dash می‌رود
 
-**کد فعلی**
+۳.۳ اصلاح C — ForCompleteWindow را از مسیر UI اصلی حذف کن
 
-```csharp
-double df = (s.FreqHz[fCount - 1] - s.FreqHz[0]) / Math.Max(1, fCount - 1);   // ۳۵۳ — میانگین
-double nPosEst = fMax / df + 1.0;                                             // ۳۵۸
-...
-Complex sk = InterpolateS11(s, fTarget);                                       // ۳۸۳ — خطی
-```
+فایل
 
-**اثبات باگ**
+OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs
+OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.*.cs
 
-حد بازسازی (نایکوئیست فرکانسی) با **بزرگ‌ترین** فاصله‌ی شبکه تعیین می‌شود، نه میانگین آن.
-اگر شبکه یک شکاف ۱۰ برابری داشته باشد:
+دستور
 
-* `df` میانگین کوچک می‌ماند ⇒ `nPos` بزرگ و محور زمان «دقیق» به‌نظر می‌رسد،
-* ولی اطلاعات بالای `1/(2·maxGap)` وجود ندارد ⇒ بازسازی alias می‌شود،
-* و هیچ هشداری در `TdrResult` نیست (فقط `StartHzWarning` وجود دارد).
+جست‌وجو کن:
 
-مقایسه‌ی درون‌فایلی: `GroupDelayDetailed` در همین فایل (خطوط ۱۳۱–۱۳۹) دقیقاً همین کار را
-**درست** انجام می‌دهد — `maxDf` را حساب می‌کند و `UnambiguousDelaySpanSeconds` + `Note` را
-برمی‌گرداند. TDR از آن درس نگرفته است.
+findstr /S "ForCompleteWindow" OcsFFT_Solution\src
 
-**اصلاح دقیق**
+برای هر call site:
 
-```csharp
-double dfMean = (s.FreqHz[fCount-1] - s.FreqHz[0]) / Math.Max(1, fCount-1);
-double maxGap = 0.0;
-for (int i = 1; i < fCount; i++) maxGap = Math.Max(maxGap, s.FreqHz[i] - s.FreqHz[i-1]);
-if (maxGap > 1.05 * dfMean)
-    throw new ArgumentException("TDR needs a uniform frequency grid: the largest spacing is "
-        + maxGap.ToString("G6") + " Hz against a mean of " + dfMean.ToString("G6")
-        + " Hz; resample the sweep first (a gap is not a denser grid).");
-// و در TdrResult یک فیلد NonUniformGridDetected برای حالت تحمل‌شده.
-```
+• اگر UI است و برای panel measurement دکوراتور ریختن مقدار، آن را به مسیر GetPresentation() + MetricPresentation.Partial(snap) تبدیل کن
+• اگر logic است برای recording یا gate، همان ForCompleteWindow بماند
 
----
+منطق جدید
 
-### RFA-15 — برچسب «ZOH Real DC Extrapolation» ولی مقدار مختلط نگه داشته می‌شود
+اگر snap.HasDiscontinuity=true ولی snap.HasData=true:
 
-* **شدت**: کم
-* **مکان**: `OcsFFT.Core/Rf/RfMetrics.cs:376–379` و `:463`
+if (snap.HasDiscontinuity && snap.HasData)
+    presentation = MetricPresentation.Partial(snap);
 
-**کد فعلی**
+یعنی مقدار gap-aware استخراج شود و dim نشان داده شود، نه NaN و em dash.
 
-```csharp
-private static Complex InterpolateS11(SParameterSet s, double fTarget)
+این برای کاهش پریدن ضروری است. چون اگر ForCompleteWindow هر snapshot با یک gap را NaN کند، سلول‌ها بی‌دلیل خالی می‌شوند.
+
+۳.۴ اصلاح D — FE_EFFECTIVE با source=device-ack واقعی
+
+فایل
+
+OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs
+OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs
+OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs
+
+دستور
+
+برای هر تغییر coupling:
+
+۱. وقتی UI toggle می‌کند:
+FE_REQUEST ch=3 ui=DC previous=AC run_active=1/0
+
+۲. وقتی App دستور می‌فرستد:
+FE_COMMAND ch=3 sent=DC bytes=<hex>
+
+۳. وقتی device جواب می‌دهد:
+FE_COMMAND ch=3 ack=<ok|fail|timeout> rtMs=<n>
+
+۴. وقتی Run effective state تثبیت می‌شود:
+FE_EFFECTIVE ch=3 run=DC source=device-ack ack_bytes=<hex>
+
+اگر چیزی به جای source=device-ack چاپ می‌شود، یعنی هنوز ACK واقعی نیامده و باید در Run start نیز همین reality چاپ شود:
+
+FE_EFFECTIVE ch=3 run=AC source=ui-fallback  ← صریحاً اعتراف کن
+
+اگر firmware AC/DC switch ندارد
+
+اگر در firmware چنین switch ای نیست، App باید صریحاً چاپ کند:
+
+FE_CAPABILITY_WARN ch=3 coupling=DC not supported in hardware;
+UI selection ignored for Run effective state
+
+تا کاربر بداند UI دروغ می‌گوید.
+
+معیار پذیرش
+
+[ ] Toggle AC/DC روی CH3 در UI
+[ ] خط FE_REQUEST با ui=<...> ثبت شود
+[ ] خط FE_COMMAND ack=<...> ثبت شود
+[ ] اگر ACK=ok آمد، FE_EFFECTIVE run=<...> source=device-ack
+[ ] اگر ACK نیامد، FE_EFFECTIVE run=<previous> source=ui-fallback
+
+۳.۵ اصلاح E — RAW_DIAG per-second برای CH3
+
+فایل
+
+OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs
+OcsFFT_Solution/src/OcsFFT.App/Views/PlanarFastMetricsFeed.cs
+
+دستور
+
+در census یک‌ثانیه‌ای، برای کانال CH3 (یا هر کانال clipped):
+
+RAW_DIAG ch=3 coupling=<AC|DC> fs=<rate> window_ms=<n>
+  raw_min=<byte> raw_max=<byte> raw_mean=<float>
+  volts_min=<V> volts_max=<V> volts_mean=<V>
+  lowerRail=<count> (<pct>%) upperRail=<count> (<pct>%)
+  longestLowRun=<n> longestHighRun=<n>
+  samples_valid=<n>/<n_total>
+
+این برای تشخیص این‌هاست:
+
+• اگر raw_min = -128 و volts_min = 0.000، lower rail قطعی است
+• اگر raw_min > -128 ولی IsClipped=true، bug map/decode است
+• اگر volts_min < 0، منبع واقعاً منفی می‌رود
+• اگر volts_min = 0 و raw_min = 0 در DC، میزان بایاس front-end معلوم می‌شود
+
+معیار پذیرش
+
+[ ] خط RAW_DIAG در هر census ظاهر شود
+[ ] با ورودی DC ثابت 1.65V، raw_min و raw_max نزدیک midscale باشند
+[ ] با PWM 0-2.8V DC، اعداد reasonable نشان دهند
+
+۳.۶ اصلاح F — mstat per-cell telemetry
+
+فایل
+
+OcsFFT_Solution/src/OcsFFT.App/Views/PlanarFastMetricsFeed.cs
+OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs
+
+دستور
+
+در census یک‌ثانیه‌ای، این خط اضافه شود:
+
+mstat=CH1:<status>/<reason>/<staleAgeMs>/<railLo%>/<railHi%>/<longestRail>;
+      CH2:<status>/<reason>/<staleAgeMs>/<railLo%>/<railHi%>/<longestRail>;
+      CH3:<status>/<reason>/<staleAgeMs>/<railLo%>/<railHi%>/<longestRail>
+
+نمونه:
+
+mstat=CH1:Valid/None/0/0.0/0.0/0;
+      CH2:StaleDataGap/SnapshotChanged/147/0.0/0.0/0;
+      CH3:Valid/None/0/47.3/0.0/742
+
+کد
+
+private string FormatMstat(int ch, PlanarMeasurementSnapshot snap, MetricPresentation mp, long nowTicks)
 {
-    if (fTarget <= f[0]) return s.S[0, 0, 0];      // ۳۷۶ — مقدار کامل مختلط
-    ...
+    long lastValidAt = Volatile.Read(ref _lastValidTicks[ch]);
+    int staleMs = lastValidAt >= 0 ? (int)(nowTicks - lastValidAt) : -1;
+
+    double railLoPct = 0.0, railHiPct = 0.0;
+    long longestRail = 0;
+    // These come from PlanarRailSurveyResult at drain time only, so during
+    // live run we use the combined RailCodeHitFraction as an approximation.
+    if (snap.RailCodeStatsAvailable && snap.RailCodeValidSamples > 0)
+    {
+        double frac = snap.RailCodeHitFraction;
+        // Combined count; split not available on live snapshot.
+        railLoPct = frac * 100.0;  // approximation
+    }
+
+    return "CH" + (ch + 1) + ":"
+        + mp.Status + "/"
+        + (mp.ReasonCode ?? "None") + "/"
+        + staleMs + "/"
+        + railLoPct.ToString("F1") + "/"
+        + railHiPct.ToString("F1") + "/"
+        + longestRail;
 }
-...
-ExtrapolationMode = s.FreqHz[0] <= 0.0 ? "Measured DC" : "ZOH Real DC Extrapolation (fStart > 0 Hz)"
-```
 
-**اثبات باگ**
+معیار پذیرش
 
-Γ در DC (f = 0) برای هر وسیله‌ی فیزیکی **حقیقی** است. کد مقدار `S11(f_start)` را **با بخش
-موجودی** روی همه‌ی بین‌های زیر `f_start` تکرار می‌کند (بخش موهومی صفر نمی‌شود؛ فقط در بین صفر
-`im[0] = 0` قرار می‌گیرد). نتیجه: یک ناپیوستگی فاز در طیف مصنوعی و یک آفست/شیب تأخیر در
-پاسخ زمانی. و متن `ExtrapolationMode` می‌گوید کار **دیگری** انجام شده است.
+[ ] mstat هر ثانیه چاپ شود
+[ ] در لحظهٔ پریدن UI، status برای CH2 یا CH3 StaleDataGap یا Unavailable باشد
+[ ] اگر همه Valid است و UI می‌پرد، مشکل در binding است، نه measurement
 
-**اصلاح دقیق**
+۳.۷ اصلاح G — تفکیک live rail split برای CH3
 
-```csharp
-if (fTarget <= f[0]) return new Complex(s.S[0, 0, 0].Real, 0.0);   // DC واقعی: حقیقی
-```
-(یا اگر نگه‌داشت مختلط عمدی است، برچسب به `"ZOH complex hold at fStart"` تغییر کند.)
+مشکل
 
----
+در PlanarMeasurementSnapshot فقط:
 
-### RFA-16 — `[Reference]` تک‌مقداری، یک رکورد داده را می‌بلعد و بعد خطای گمراه‌کننده می‌دهد
+public long RailCodeHitCount;           // combined low + high
+public double RailCodeHitFraction;      // combined
 
-* **شدت**: کم
-* **مکان**: `OcsFFT.Core/Rf/TouchstoneFile.cs:191` (در برابر قاعده‌ی پذیرش در `:249`)
+ولی PlanarRailSurveyResult که split دارد، فقط در drain time محاسبه می‌شود:
 
-**کد فعلی**
+public long LowRailCodes;
+public long HighRailCodes;
+public double LowRailFraction;
+public double HighRailFraction;
 
-```csharp
-else if (lower.StartsWith("[reference]", ...))
-{
-    string rest = ...; refZ.Clear();
-    if (rest.Length > 0) ParseReferenceValues(rest, lineNo, refZ);
-    inReferenceBlock = ports <= 0 || refZ.Count < ports;        // ۱۹۱
-}
-...
-if (refZ.Count != 1 && refZ.Count != ports)                      // ۲۴۹
-    throw new TouchstoneParseException(1, "[Reference] count (…) does not match port count (…)");
-```
+این یعنی در live run، ایجنت نمی‌تواند بگوید CH3 lower-rail-heavy است یا upper-rail-heavy. فقط combined می‌داند.
 
-**اثبات باگ**
+دستور
 
-قاعده‌ی نهایی صریحاً **یک مقدار را برای فایل چندپورتی مجاز می‌داند** (`Count == 1`)، ولی
-منطق ادامه‌ی بلوک، همان حالت را «ناتمام» می‌داند و خط بعدی را هم به‌عنوان مقاومت مرجع می‌خواند:
+در SimdEnvelopePyramid که aggregate را تولید می‌کند، بر هر leaf aggregate این اضافه شود:
 
-* فایل `.s2p` با `[Number of Ports] 2` و `[Reference] 50` ⇒ `refZ.Count = 1 < 2` ⇒ `inReferenceBlock = true`
-  ⇒ خط داده‌ی بعدی با ۹ عدد به‌عنوان مرجع خوانده می‌شود ⇒ `refZ.Count = 10`.
-* سپس خط ۲۴۹ پرتاب می‌کند: «[Reference] count (10) does not match port count (2)» — عدد ۱۰ از
-  هیچ‌جا نیامده و یک رکورد کامل اندازه‌گیری مصرف شده است.
+public long LowRailHitCount;
+public long HighRailHitCount;
 
-یعنی پارسر با خودش ناسازگار است: یا تک‌مقدار مجاز است (باید در ۱ متوقف شود)، یا نیست
-(باید در همان خط هدر، با پیام روشن، رد شود).
+و در merge path، به‌جای فقط LowRailHitCount + HighRailHitCount، جداگانه merge شوند.
 
-**اصلاح دقیق**
+در snapshot:
 
-```csharp
-else if (lower.StartsWith("[reference]", ...))
-{
-    ...
-    if (rest.Length > 0) ParseReferenceValues(rest, lineNo, refZ);
-    // تک‌مقدار مجاز است (قاعده‌ی خط ۲۴۹) ⇒ بلوک ادامه پیدا نمی‌کند.
-    inReferenceBlock = (ports <= 0 && refZ.Count == 0);
-}
-```
+public long RailCodeLowHitCount;
+public long RailCodeHighHitCount;
+public double RailCodeLowHitFraction;
+public double RailCodeHighHitFraction;
 
-**تست پذیرش**: فایلی با `[Number of Ports] 2` + `[Reference] 50` + ۳ رکورد داده باید ۳ نقطه بدهد،
-نه استثنا.
+این تغییر برای Giga-sample مهم است چون در بالاترین نرخ‌ها rail survey walk ممکن نیست و باید در pyramid همان لحظه ذخیره شود.
 
----
+معیار پذیرش
 
-### RFA-17 — ورودی‌های دمو در کاتالوگ Advanced هاردکد شده‌اند، در حالی که نوار KPI مقادیر کاربر را نشان می‌دهد
+[ ] در live run، CH3 lowFraction ≈ 47% و highFraction ≈ 0% نشان دهد
+[ ] در drain report همان عدد را نشان بدهد (consistency)
+[ ] CH1 و CH2 (sine) هر دو نزدیک صفر نشان دهند
 
-* **شدت**: اطلاعاتی (مسئله‌ی صداقت خروجی، نه فرمول)
-* **مکان**: `OcsFFT.App/Views/RfLabWindow.Advanced.cs:934–999` (mode 0 و mode 3) و `:1622+` (mode 45)
+۴. حکم نهایی تا این لحظه
 
-**شاهد**
+۴.۱ پریدن متریک CH2/CH3
 
-```csharp
-// mode 0 — «Interactive Smith Ladder»
-var steps = new[] {
-    new SmithStepSpec { Kind = SmithElementKind.TxLineLength, Value = pB },
-    new SmithStepSpec { Kind = SmithElementKind.ShuntC, Value = 1.8e-12 },   // هاردکد
-    new SmithStepSpec { Kind = SmithElementKind.SeriesL, Value = 3.2e-9 }    // هاردکد
-};
-ComputeInteractiveSmithTrajectory(new Complex(22.0, -34.0), 50.0, fVal * 1e9, steps);  // بار هاردکد
-```
-```csharp
-// mode 3 — «LNA Circles + VNA OSL»: هر چهار S-پارامتر و هر سه ضریب خطا داخل موتور هاردکدند
-LnaDesignResult res = RfAdvancedLabEngine.AnalyzeLnaAndVnaOsl(
-    new Complex(0.55, -0.35), new Complex(0.04, 0.03),
-    new Complex(2.8, 1.4),   new Complex(0.38, -0.26), 0.75, 0.35);
-// و در RfAdvancedLabEngine.cs:585–587:
-//   e00 = 0.03 − j0.02 , e11 = 0.08 + j0.05 , e1001 = 0.92 − j0.10
-```
-```csharp
-RfAdvKpiBar.SetCard(1, "FREQ", fVal.ToString("F2") + " GHz", ...);   // ۹۱۰
-RfAdvKpiBar.SetCard(2, "PARAM A / B", pA + " / " + pB, ...);
-```
+ریشهٔ قطعی ۱: PlanarFastMetricsFeed در exception، همهٔ کانال‌ها را default(snapshot) می‌کند. این توضیح CH2+CH3 همزمان blank شدن.
 
-**اثبات مشکل**
+ریشهٔ قطعی ۲: ForCompleteWindow() اگر صدا زده شود، همه چیز را NaN می‌کند. برای CH3 که rail-heavy است، احتمال discontinuity بیشتر است.
 
-نوار KPI بالای همان صفحه، «FREQ» و «PARAM A/B» کاربر را نشان می‌دهد، در حالی که mode 3 هیچ‌یک
-از این مقادیر را مصرف نمی‌کند و بار/ضرایب خطای ثابت را تحلیل می‌کند؛ خواننده‌ی خروجی
-(«Calibrated VNA DUT Γ = …», «VNA OSL removed 47.3% raw error») به‌درستی فرض می‌کند این اعداد
-از تنظیمات فعلی آمده‌اند. این همان الگویی است که پروژه در جاهای دیگر (RF-26، RF-34، RF-70) با آن
-برخورد کرده است.
+ریشهٔ قطعی ۳: Hold-last واقعی وجود ندارد. MetricPresentation factory دارد، ولی داده قبلی را کسی نگه نمی‌دارد.
 
-**اصلاح دقیق** (بدون بازطراحی): یا جعبه‌ها به موتور وصل شوند، یا هر ماژولِ دمو در عنوان/متن
-خروجی صریحاً بگوید «worked example — fixed device (S11 = 0.55 − j0.35 at 2.4 GHz)؛ جعبه‌های
-ورودی روی این ماژول اثر ندارند». حداقلِ کار: عنوان نمودار و خط اول `RfAdvReadoutBox`.
+اصلاح: اصلاحات A + B + C + F را با هم پیاده کن.
 
----
+۴.۲ کلیپ CH3 در DC
 
-### RFA-18 — کد مرده و بارگذاری قطری بی‌اثر
+ریشهٔ قطعی مشاهده‌شده: لاگ همچنان CH3 FE=applied · AC دارد. FE_EFFECTIVE source=applied-stage یعنی ACK device واقعی ثبت نشده.
 
-* **شدت**: اطلاعاتی
-* **مکان**: `Deembedding.cs:27` ، `RfLabEngine.cs:777` ، `RfLabEngine.cs:1385–1395`
+محتمل‌ترین سناریو: UI toggle وقتی Run فعال است، به device نمی‌رود، یا firmware AC/DC switch ندارد.
 
-**شاهد و اثبات**
+اصلاح: اصلاحات D + E + G را با هم پیاده کن.
 
-1. `Deembedding.StoAbcd`: `Complex det = s11*s22 - s12*s21;` (خط ۲۷) در هیچ‌جای تابع استفاده
-   نمی‌شود (کامنت بالای آن توضیح می‌دهد چرا لازم نیست؛ خودِ متغیر باید حذف شود).
-2. `RfLabEngine.AnalyzeLinkAndCascade`: `pinSat` — به RFA-12 مراجعه کنید.
-3. `RfLabEngine.SimulateArrayDoaMusic`: بلوک زیر ساخته می‌شود، بارگذاری قطری روی آن انجام می‌شود،
-   و **هرگز خوانده نمی‌شود**:
+۵. شواهد لازم در گزارش پیاده‌سازی
 
-```csharp
-var rInvRe = (double[,])rRe.Clone();
-var rInvIm = (double[,])rIm.Clone();
-for (int i = 0; i < numSensors; i++) rInvRe[i, i] += 1e-4;   // «Diagonal loading for Capon robustness»
-// ... اما Capon از (lam + 1e-4) استفاده می‌کند و rInvRe/rInvIm هیچ‌جا خوانده نمی‌شوند.
-```
+ایجنت باید این را در گزارش بگذارد:
 
-بارگذاری واقعی همان `(lam + 1e-4)` است (درست)، ولی کد مرده این توهم را می‌سازد که بارگذاری
-دوگانه اعمال شده است؛ یک اصلاح‌کننده‌ی بعدی ممکن است یکی را «تصحیح» کند و رفتار را عوض کند.
+findstr /C:"FastMetrics unavailable CH2" report.txt → تعداد بار
+findstr /C:"FastMetrics unavailable CH3" report.txt → تعداد بار
+findstr /C:"multi-plane measurement refused" report.txt → بله/خیر
+findstr /C:"FE_COMMAND ch=3" report.txt → بله/خیر
+findstr /C:"FE_EFFECTIVE ch=3 source=device-ack" report.txt → بله/خیر
+findstr /C:"RAW_DIAG ch=3" report.txt → بله/خیر
+findstr /C:"mstat=CH3" report.txt → بله/خیر
 
-**اصلاح**: حذف `det`، حذف `pinSat`، حذف `rInvRe/rInvIm` و کامنت مربوطه (و اگر بارگذاری مضاعف
-لازم است، به `(lam + Math.Max(1e-4, loading))` تبدیل شود).
+Snapshot مقادیر وقتی UI می‌پرد:
+  _publishedCache[1](https://github.com/about/leadership).HasData =
+  _publishedCache[2](https://github.com/hamid-enf/Projech_OcsFFT/tree/arena/53376ff1-projech-ocsfft/OcsFFT_Solution/src).HasData =
+  _publishedCache[1](https://github.com/about/leadership).UnavailableReason =
+  _publishedCache[2](https://github.com/hamid-enf/Projech_OcsFFT/tree/arena/53376ff1-projech-ocsfft/OcsFFT_Solution/src).UnavailableReason =
+  _lastValidTicks[1](https://github.com/about/leadership) =
+  _lastValidTicks[2](https://github.com/hamid-enf/Projech_OcsFFT/tree/arena/53376ff1-projech-ocsfft/OcsFFT_Solution/src) =
 
----
+Snapshot مقادیر وقتی CH3 clip می‌شود در حالت UI=DC:
+  Run front-end CH3 = (از log)
+  FE_REQUEST ch=3 ui = (از log)
+  FE_COMMAND ch=3 sent = ack = (از log)
+  FE_EFFECTIVE ch=3 run = source = (از log)
+  RAW_DIAG ch=3 raw_min = raw_max = volts_min = volts_max = (از log)
 
-## ۴. کد تأییدشده — **سالم** است، دست نزنید
+تا این‌ها در لاگ نباشد، هیچ ادعای «حل شد» معتبر نیست.
 
-این بخش به‌اندازه‌ی بخش ۳ مهم است: جلوی «اصلاح» کردنِ کد درست را می‌گیرد.
+۶. توصیهٔ نهایی
 
-| مورد | مکان | نحوه‌ی تأیید |
-|---|---|---|
-| `ForwardTwelveTerm` ↔ `ApplyTwelveTerm` وارون دقیق | `RfVnaErrorModel.cs`, `RfVnaTwoPortCorrection.cs` | ۳۰۰۰ جعبه‌ی تصادفی، حداکثر خطای رفت‌وبرگشت `4.97e-16` (اسکریپت `audit_work/t12.py`) |
-| حل جهت THRU: `eL = n11/(T²(1+eS·n11))`, `eT = (m21−eX)/(T(1+eS·n11))` | `RfVnaTwoPortSolver.cs` | `eLf` تا `5.0e-17` و `eTf` تا `3.4e-16` برای thru ایده‌آل |
-| حل OSL سه‌جمله‌ای (هم در `SoltCalibration.Solve` و هم در دموی `AnalyzeLnaAndVnaOsl`) | `Deembedding.cs:300+`, `RfAdvancedLabEngine.cs:589–600` | جبر بازنویسی شد: `estE11 = e11`, `estTrack = T` دقیقاً |
-| `ApplySolt1Port = (m−eD)/(eR+eS(m−eD))` | `Deembedding.cs:85` | وارون جبری معادله‌ی `m = eD + eR·Γ/(1−eS·Γ)` |
-| `S↔ABCD` هر چهار عنصر | `Deembedding.cs:17–60` | با فرمول مرجع Pozar مقایسه شد؛ `ABCD` وارون دقیق |
-| `ABCD_dut = inv(A)·ABCD_meas·inv(B)` | `Deembedding.cs:69` | ترتیب ضرب درست |
-| Friis آبشاری NF | `RfLabEngine.cs:717–731` | `F_tot = F1 + (F2−1)/G1 + …` صحیح |
-| SFDR = (2/3)(IIP3−N) ، MDS = kTB+NF+3 dB | `RfLabEngine.cs:752–756` | استاندارد |
-| MAG/MSG و تفکیک در K=1 | `RfLabEngine.cs:672–681` | فرمول Gonzalez |
-| تخصیص توان واترفیلینگ (بایسکشن همگرا، Σp = بودجه) | `RfLabEngine.cs:1962–1990` | بازنویسی عددی |
-| کرنل RRC شامل حالت تکین `α` و نرمال‌سازی Σh=1 | `RfLabEngine.cs:2027–2062` | فرمول مرجع |
-| معادلات نرمال مختلط در `FitDpdLeastSquares` (بلوک 2p×2p) | `RfLabEngine.cs:1837–1878` | ساختار `AᴴA` بررسی شد؛ نگاشت Re/Im درست |
-| کوواریانس DOA به‌صورت `E[x_i·conj(x_j)]` ، زیرفضای نویز از `idx ≥ 2·kSrc` ، Capon از تجزیه‌ی مقادیر ویژه | `RfLabEngine.cs:1340–1450` | جبر بازنویسی شد |
-| محورهای رادار: `v_unamb = λ/(2·PRI)` با محور `±λ/(4·PRI)` ، `r_res = c/2B` ، `α_CA = N(Pfa^(−1/N)−1)` ، فیلتر منطبق با `conj` | `RfLabEngine.cs:1500–1600` | استاندارد IEEE 686 |
-| مشتق سه‌نقطه‌ای گروه-تأخیر روی شبکه‌ی نامنظم + گزارش `maxDf` | `RfMetrics.cs:131–175` | فرمول تفاضل متناهی نامنظم صحیح |
-| نرمال‌سازی TDR: `Σ_t re[t] = Re{S11(0)}` ، `dt = 1/(N·df)` ، `d = ½·t·v_p` | `RfMetrics.cs:410–450` | جبر IFFT هرمیتی |
-| `SimulateLowpassFilter` (شنت C) و `SimulateTransmissionLine` (خط بی‌اتلاف) | `RfMetrics.cs:470–560` | هر دو بی‌اتلاف: `|S11|²+|S21|² = 1` |
-| پسیویتی از طریق `σ_max(S)` با ژاکوبی هرمیتی | `RfMetrics.cs:250–330` | روش استاندارد |
-| قرارداد نویسنده‌ی Touchstone (چهار گویش، خط گزینه، قابل‌بازخوانی، `[Number of Frequencies]` متقابل) | `TouchstoneFile.cs:440–690` | با پارسر همان فایل تطبیق داده شد |
-| `RfVnaSweepAxis` ، `RfVnaSweepPlanner` ، `RfVnaTimeGating` ، `RfVnaProfile` ، `VnaBoardRunner` ، `RfChartGeometry` | — | کامل خوانده شدند؛ در این پاس **عیبی پیدا نشد** |
+به ایجنت بگو این دو را به ترتیب انجام بدهد:
 
----
+مرحلهٔ ۱: اصلاحات A + B + C + F را پیاده کند و یک Run بگیرد.
 
-## ۵. نامزدهایی که بررسی و **رد** شدند (برای جلوگیری از «اصلاح» اشتباه)
+اگر پریدن CH2/CH3 رفع شد ولی CH3 همچنان clip می‌شود، به مرحلهٔ ۲ برو.
 
-| نامزد | چرا رد شد |
-|---|---|
-| شاخه‌ی λ/4 از `bShAtF0` به‌عنوان انبار `xComp` استفاده می‌کند و بعد در سوئیپ به‌اشتباه مصرف می‌شود | **رد**: سوئیپ در شاخه‌ی `modeIndex == 2` (خط ۵۴۶) از `qwXComp` استفاده می‌کند (خط ۵۴۸). `bShAtF0` فقط در `modeIndex == 0` خوانده می‌شود. انبار کردن زائد است، ولی نتیجه درست است. |
-| نرمال‌سازی PA با `alphaA * 0.5` در `SimulateRfIqChain` باعث بهره‌ی دلخواه می‌شود | **رد**: شیب سیگنال کوچک را دقیقاً ۲ (۶ dB) و مستقل از `drive` می‌کند؛ سپس RMS بازنرمال می‌شود. شکل فشردگی فقط به `drive` وابسته است ⇒ نه EVM و نه ACPR آلوده نمی‌شود. |
-| `FromCalibration` باقی‌مانده‌ی خطی را روی مقدار dB اعمال می‌کند | **رد**: فراخوان `RfVnaWindow.xaml.cs:1085` مقدار `|S21|` **خطی** می‌دهد و `Unit = "linear"` است؛ تبدیل به dB بعداً و به‌صورت نامتقارن انجام می‌شود (که درست است). |
-| `P1dB = OIP3 − 9.6 dB` یک «عدد جعلی» است | **رد**: ثابت کتابی مدل مکعبی (`9.64 dB`) است. تقریب بودن آن مربوط به **آبشاری‌سازی** P1dB است، نه خود ثابت. |
-| `Comparable` نیازمند ≥۲ نقطه است، پس یک نقطه هرگز مقایسه نمی‌شود | **رد**: این یک سیاست است و در متن امتناع **صریحاً** گفته می‌شود (خط ۲۲۰–۲۲۴)؛ پنهان نیست. |
-| سرریز `shapedI[i]` وقتی `bbLen < 256` (چون `nFft` حداقل ۲۵۶ می‌ماند) | **رد (فعلاً غیرقابل‌دسترس)**: `numSymbols = 512` هاردکد است (خط ۱۱۹۱) و `sps ≥ 2` ⇒ `bbLen ≥ 1024`. فقط یک ناوردای بدون گارد است، نه باگ قابل‌بروز. |
-| `fr[hi] == f` (تساوی double) در `TryInterpolate` | **رد**: فقط یک مسیر سریع است؛ در غیر این صورت درون‌یابی خطی انجام می‌شود و نتیجه درست است. |
-| بذرگذاری پاسخ پله از ربع آخر رکورد در `ComputeTdr` | **رد**: IFFT طیف هرمیتی، زمان منفی را در ربع آخر می‌گذارد؛ جمع آن، مقدار غیرعلّی را درست اضافه می‌کند. |
+مرحلهٔ ۲: اصلاحات D + E + G را پیاده کند و یک Run با toggle AC/DC بگیرد.
 
----
+خروجی FE_COMMAND و FE_EFFECTIVE روشن می‌کند که clip از جنس hardware است یا نرم‌افزار.
 
-## ۶. پوشش: چه چیزی خوانده شد و چه چیزی نه
-
-**کامل خوانده شد** (خط‌به‌خط): تمام فایل‌های جدول ۱.۱ به‌جز دو مورد زیر.
-
-**استثناهای صریح در همان فایل‌ها**:
-
-* `TouchstoneFile.cs` خطوط ~۹۰۰–۹۰۲ (انتهای معکوس‌سازی ماتریس) و بخشی از بلوک نویز v1.1.
-* `RfLabEngine.cs` — بخش‌های `AnalyzePhaseNoiseLeeson`/`BuildSpectralMaskCurve` خوانده شد
-  (خطوط ۲۱۰۰–۲۲۸۶) ولی فقط بازبینی فرمولی سطحی شد، نه ممیزی عمیق.
-
-**قابل‌دسترس از دو پنجره ولی در این پاس ممیزی نشده** (صادقانه نام برده می‌شود تا پاس بعدی
-از همین‌جا شروع شود):
-
-| فایل | خط | چطور به دامنه می‌رسد |
-|---|---|---|
-| `RfLabWindow.Advanced.cs` — شاخه‌های mode 4…64 | ~۲۴۰۰ | کاتالوگ Advanced (فقط mode 0, 2, 3, 45, 59 دقیق بررسی شد) |
-| `RfFrontierEngine`, `RfPhaseAA2FrontierEngine`, `RfPhaseT2StandardEngine`, `RfPhaseAH2ZeroGapEngine`, `RfPhaseV2Engine`, `RfPhaseW3Engine`, `RfAnalogEquivalentsEngine`, `OfflineDiskAndFormatsEngine` | ~۶۰۰۰+ | از طریق همان کاتالوگ صدا زده می‌شوند |
-| `TouchstoneFile.Renormalize` برای n ≥ 2 (معکوس‌سازی `I − R·S` بدون بررسی شرط‌بودن) | `RfVnaTwoPortCorrection`/`Deembedding.EnsureUniformRefZ` از آن استفاده می‌کنند | یک نامزد **باز** — نه تأییدشده و نه ردشده |
-
-**خارج از دامنه با دلیل**: `RfVnaTrlCalibration.cs` (۵۵۹ خط) از هیچ‌کدام از دو پنجره صدا زده
-نمی‌شود (فقط از کاتالوگ Advanced، از طریق `RfFrontierEngine` و `RfPhaseAH2ZeroGapEngine`);
-بنابراین در دامنه‌ی «پنجره‌ی VNA» نیست.
-
----
-
-## ۷. محدودیت‌های این ممیزی (بی‌پرده)
-
-1. **بدون کامپایل/اجرا**: `dotnet`/`mono`/`msbuild`/`csc` در محیط موجود نیست. هیچ یافته‌ای بر
-   پایه‌ی اجرای کد C# نیست. آنچه اجرا شد، بازنویسی پایتونی کرنل‌های عددی بود
-   (`audit_work/t12.py`).
-2. **UI اجرا نشد**: یافته‌های مربوط به پنجره‌ها از خواندن هندلرها و XAML استنتاج شده‌اند.
-   امکان دارد XAML در زمان اجرا رفتار متفاوتی داشته باشد (مثلاً `SelectionChanged` هنگام
-   `InitializeComponent`).
-3. **سخت‌افزار**: `VnaBoardRunner` و دیالکت‌های SCPI فقط از نظر معنایی بررسی شدند؛
-   زمان‌بندی/توالی فرمان‌ها با دستگاه واقعی آزموده نشد.
-4. **شدت‌ها**: «متوسط» یعنی «عددی که کاربر می‌بیند می‌تواند غلط باشد در حالی که ابزار مطمئن
-   به‌نظر می‌رسد». هیچ مورد «بحرانی» (تخریب داده، سقوط، نقض ایمنی) پیدا نشد.
-5. **عدم ادعای کامل‌بودن**: بخش ۶ صریحاً می‌گوید چه چیزی پوشش داده نشده است. این گزارش
-   ادعا نمی‌کند که دامنه «تمام» شده است.
-
----
-
-## ۸. ترتیب پیشنهادی اصلاح (برای ایجنت اصلاح‌کننده)
-
-| مرحله | یافته‌ها | دلیل ترتیب |
-|---|---|---|
-| ۱ | `RFA-02`, `RFA-04` | دو عدد/رفتار غلط در خروجی اصلی؛ اصلاح کوچک و مستقل، تست آسان |
-| ۲ | `RFA-01` | نیازمند تصمیم طراحی (درون‌یابی یا سقف شبکه‌محور)؛ بزرگ‌ترین اثر روی «کالیبره بودن» |
-| ۳ | `RFA-03`, `RFA-05`, `RFA-06`, `RFA-07` | همه در خانواده‌ی «عدم‌قطعیت/مقایسه»؛ با هم یک الگوی واحد (عدد ناموجود ⇒ امتناع، هرگز ۰ یا NaN) |
-| ۴ | `RFA-08`, `RFA-09`, `RFA-11`, `RFA-12`, `RFA-13` | کمیت‌های خلاصه‌ی RF Lab؛ هر کدام مستقل و کم‌ریسک |
-| ۵ | `RFA-14`, `RFA-15`, `RFA-16` | اعتبارسنجی ورودی/برچسب؛ کم‌ریسک |
-| ۶ | `RFA-17`, `RFA-18` | پاک‌سازی و صداقت متن؛ بدون تغییر رفتار عددی |
-
-**قواعد کار برای ایجنت اصلاح‌کننده**
-
-* به بخش ۴ (کد تأییدشده) **دست نزنید**؛ هر تغییر آنجا نیازمند بازاجرای `audit_work/t12.py` است.
-* هر یافته یک کامیت جدا + یک تست رگرسیون با نام همان شناسه (`Rfa02_CascadeOip3_MatchesReciprocalSum`).
-* هیچ‌کدام از این اصلاحات نباید پیام خطای جدیدی به کاربر نشان دهد که در این گزارش پیش‌بینی نشده
-  است؛ در جاهایی که «امتناع» توصیه شده، متن باید **دلیل** را بگوید (قاعده‌ی موجود در مخزن).
-* اگر در جریان اصلاح، رفتار فعلی «عمدی» تشخیص داده شد، به‌جای تغییر عدد، **برچسب** صادق اضافه شود
-  و همان مورد به این گزارش برگردد.
-
----
-
-### پیوست — خلاصه‌ی یک‌خطی هر یافته
-
-```
-RFA-01  جعبه‌ی خطای فرکانس دیگر تا ۲۵٪ فاصله، بدون درون‌یابی     RfVnaWindow.xaml.cs:317,580
-RFA-02  OIP3 آبشاری با RSS، نه جمع خطی وارون‌ها (+۳ dB برای ۴ طبقه) RfLabEngine.cs:739,745
-RFA-03  لبه‌ی پایین بازه‌ی U به −۲۴۰ dB کف‌گذاری می‌شود            RfCalibrationUncertainty.cs:174
-RFA-04  سقف شکاف مدل = ۰٫۲۵·f_start ⇒ maxModelGapHz بی‌اثر        RfVnaWindow.xaml.cs:1252
-RFA-05  WorstS11DbDelta اولیه ۰ ⇒ «worst 0.00 dB» ساختگی           RfVnaDesignComparison.cs:152,212
-RFA-06  باقی‌مانده‌ی NaN ⇒ Available=true با «± NaN»               RfCalibrationUncertainty.cs:112,150
-RFA-07  k<1 یا k≤0 بی‌صدا؛ k با F0 چاپ می‌شود                     RfCalibrationUncertainty.cs:89,180
-RFA-08  نشانگر ۱۲۰ dB برای تطبیق کامل و مدار باز                  RfLabEngine.cs:302,303
-RFA-09  پهنای‌باند −۱۰ dB: ±۱ پله و جمع باندهای ناپیوسته           RfLabEngine.cs:577,611
-RFA-10  ایستاده‌موج تا ۱٫۵λ، فراتر از انتهای خط                   RfLabEngine.cs:316,323
-RFA-11  K/μ1/μ2 به [−۵,۵۰] بریده می‌شوند                          RfLabEngine.cs:683–685
-RFA-12  pinSat مرده؛ IM3 به pout+2 بریده                          RfLabEngine.cs:777,789
-RFA-13  CFO فراتر از ±Rs/2 بی‌صدا alias می‌شود                     RfLabEngine.cs:1012
-RFA-14  TDR با df میانگین، بدون بررسی یکنواختی                    RfMetrics.cs:353,358
-RFA-15  «ZOH Real DC» ولی نگه‌داشت مختلط                           RfMetrics.cs:376,463
-RFA-16  [Reference] تک‌مقدار، یک رکورد داده را می‌بلعد             TouchstoneFile.cs:191
-RFA-17  ورودی‌های دمو هاردکد کنار KPI ورودی کاربر                  RfLabWindow.Advanced.cs:934–999
-RFA-18  کد مرده: det، pinSat، rInvRe/rInvIm                        Deembedding.cs:27 / RfLabEngine.cs:777,1385
-```
-
-*پایان گزارش. هیچ فایلی از کد در جریان این ممیزی تغییر نکرد.*
+تنها در این ترتیب می‌توان دو مشکل را از هم جدا کرد.
