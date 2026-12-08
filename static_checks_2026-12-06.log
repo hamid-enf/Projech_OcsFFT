@@ -1669,3 +1669,86 @@ ANSWERS / HONEST STATUS SPLIT:
     RUN_TRANSITION / RUN_END.
   * HEAD 57dbd48 committed, NOT built here (no SDK). His gate: build +
     self-test (expect 9448) + JTAG/serial-plug repro + the three greps.
+Addendum 23 — 2026-12-08 (his two re-uploaded logs: ocsfft-2026-12-07.log
+[build R282.700+unstamped, ~883 build lines] and ocsfft-2026-12-08.log
+[build R282.700+d3c5b59deaa4, 217 lines]). THE AUTO-STOP IS NOW EVIDENCED
+FROM HIS OWN LOGS — not the ingress silence watchdog (0 occurrences of
+PlanarIngressDeadStop/dead-ingress in either file).
+
+2026-12-08 log (build d3c5b59 — the Phase-A FIRST BRICK, 11:00, i.e. his
+bench ran an 11:00 build, NOT the current HEAD):
+  14:38:32 userInitiated=0 RUN_END reason=ENF board error: RAW UDP packet
+    812 on SID 1 was unavailable or could not be recovered; attempts=1
+    last=status-0x04 terminalProbe=False (WARN line right before:
+    "ENF stream replay abandoned ... pending=7849 pendingBytes=6142756
+    hostWindow=65536"); wire: 8274 dseq gap(s); produced=2625505.
+  14:39:05 userInitiated=0 RUN_END reason=ENF board error: RAW UDP packet
+    268172 on SID 2 ... (WARN before: attempts=1 pending=7458
+    pendingBytes=5880897 hostWindow=65536, requests=3955 holesFilled=3954
+    failures=1); produced=68250373.
+  Third run: userInitiated=1, produced=97522861 dropped=234159
+    dmaOverruns=234159 (BOARD-side ADC-DMA overruns — not host-fixable;
+    replay cannot repair dseqs the board never emitted).
+  attempts=1 with last=status-0x04 is CORRECT abandon semantics: the board
+  answered StOrder — the dseq had already been evicted from its replay
+  ring; one attempt, no retry can conjure evicted data.
+  BOTH stopped runs closed on the WIRE-LOSS class — exactly the class that
+  1ea2117 (2026-12-08 11:16, "Phase A complete: wire-loss notices must NOT
+  close a run") closed 16 minutes AFTER d3c5b59 was cut. Every build since
+  (a6b5914, 57dbd48, 259dae4) classifies both messages as IsWireLossNotice
+  -> ContinueDegraded (+DEGRADED badge + RUN_TRANSITION
+  reason=WireLossContinuation) — the run CANNOT stop by this path anymore.
+  Note: RUN_DECISION does not exist in d3c5b59 (added in 57dbd48).
+
+2026-12-07 log (build "unstamped", pre-d3c5b59):
+  One board-error stop, trace_id=410 at ~49 s in:
+    reason=ENF board error: RAW UDP host reorder window exceeded:
+    received=503297 expected=495104 ahead=8193 hostWindow=8192
+  Same wire-loss family (IsWireLossNotice covers this exact prefix);
+  fixed identically by 1ea2117. Plus 10 RUN_END reason=Unknown (this old
+  build did not thread the stop reason into RUN_END) and 5 UserRequested
+  stops. NO ingress dead-stop lines.
+
+CORRECTIONS TO EARLIER FRAMING:
+  * The prime-suspect ingress silence watchdog was a real auto-stop path
+    and remains correctly demoted (57dbd48) — but the stops in HIS OWN logs
+    are the wire-loss board-error class, already non-stopping since 1ea2117.
+  * "His JTAG/serial incident" is consistent with this class (JTAG halts the
+    board -> dseq gaps -> reorder window overflow / unrecoverable hole ->
+    board-error gate) — not with the 10 s silence watchdog.
+  * His bench ran a STALE build. Ask for HEAD (259dae4) re-bench before any
+    further conclusions; every hypothesis test must start from HEAD.
+
+STORE HARD INVARIANT — clarified (his question):
+  _writeFault is set ONLY in the catch of the PlanarAcquisitionStore append
+  (OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs ~730): an unexpected
+  exception while committing an in-memory frame/pyramid page. It is NOT a
+  disk-full/ENOSPC path and NOT a disk-recorder setting; the store is the
+  in-memory capture memory the live run always uses. On fault:
+  _firstValidG=_publishedG, _seeded=false, _generation++ -> the store
+  declares itself poisoned -> rolling run stops (store-fault).
+  Provenance law: torn/partial pages must never be served as a complete
+  capture. His decision: KEEP (2026-12-08). No change made. RUN_DECISION
+  will show storeFaulted=1 if it ever fires.
+
+32 MB UDP receive buffer — why / why not bigger (for the record):
+  Set in EnfDevice.cs (UdpClient.ReceiveBufferSize = 32 MiB, read back and
+  published as rcvbuf= in the startup line; falls back to 16 MiB if the
+  request is rejected). It is KERNEL non-paged memory: the NIC drops
+  packets when it fills (the one loss class invisible to every in-app
+  counter). 32 MiB ~= 16k x ~1412-byte push datagrams ~= ~2 s of slack at
+  the run's ~15 MB/s stream rate even if the app stalls completely. Why not
+  bigger: (1) Windows may cap SO_RCVBUF (the read-back publishes what was
+  actually granted); (2) it is unswappable kernel memory — 512 MiB would
+  punish field laptops and can fail allocation outright; (3) buffers absorb
+  BURSTS, never a sustained deficit (a bigger sponge only delays the same
+  loss); (4) his bench shows the buffer is not the bottleneck (losses are
+  board-side dmaOverruns=234159 and ~1-3% link wire gaps, repaired inline
+  by R283 replay). Real sustained-load defenses: drain locally fast
+  (High priority + MMCSS, 57dbd48), repair (R283), fix the link.
+
+10 s INGRESS SILENCE (his call, 2026-12-08): he wants the user TOLD when
+  data does not arrive. Current 57dbd48 behavior does exactly that: DEGRADED
+  badge + persistent stale banner, run never closed. An opt-in
+  "stop run after N s of total silence" is offered but NOT implemented
+  (awaiting his explicit ask).
