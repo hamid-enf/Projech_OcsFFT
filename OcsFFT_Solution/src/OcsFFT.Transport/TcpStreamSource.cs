@@ -11,6 +11,7 @@
 // =====================================================================
 
 using System;
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -101,7 +102,7 @@ namespace Enf.OcsFFT.Transport
 
     /// <summary>Production TCP ingress. It reconnects after a peer reset,
     /// decodes length-prefixed records, and dispatches them in order.</summary>
-    public sealed class TcpStreamSource : IEnfDatagramSource, IEnfDatagramDiagnostics
+    public sealed class TcpStreamSource : IEnfDatagramSource, IEnfDatagramDiagnostics, IEnfRunIngressDiagnostics
     {
         private const int DefaultDispatchQueueCapacity = 4096;
         private const int ReceiveBufferSize = 64 * 1024;
@@ -125,6 +126,29 @@ namespace Enf.OcsFFT.Transport
 
         private Action<byte[], int> _handlers;
         private volatile Action<byte[], int>[] _handlerSnapshot = new Action<byte[], int>[0];
+        // TCP ingress diagnostics (parity with the UDP run-ingress window).
+        // TCP does not drop: a full dispatch queue blocks the receive loop
+        // (the kernel's receive window closes), so instead of drop counters
+        // we measure the queue's high water and the time producers spend
+        // waiting for a free slot. Lifetime counters; START..STOP windows
+        // are delta'd from them, like the UDP side.
+        private long _receivedBytes;
+        private long _queuedRecords;
+        private long _dispatchedRecords;
+        private long _queuedBytesInFlight;
+        private int _dispatchQueueHighWatermark;
+        private long _dispatchQueueHighWaterBytes;
+        private long _enqueueWaitCount;
+        private long _enqueueWaitTotalTicks;
+        private volatile bool _runDiagnosticsActive;
+        private long _runReceivedStart, _runBytesStart, _runMalformedStart;
+        private long _runReceiveErrorsStart, _runWaitCountStart;
+        private int _runQueueDepthStart;
+        private int _runQueueHighWatermark;
+        private long _runQueueHighWaterBytes;
+        private long _runQueueWaitTotalTicks;
+        private long _runQueueWaitMaxMicroseconds;
+        private long _runCallbackCount, _runCallbackTicks, _runCallbackMaxTicks;
         private TcpClient _client;
         private Thread _receiveThread;
         private Thread _dispatchThread;
@@ -194,6 +218,17 @@ namespace Enf.OcsFFT.Transport
         public long ForeignDatagrams { get { return 0; } }
         public int MalformedRecords { get { return Volatile.Read(ref _malformedRecords); } }
         public long ReceivedRecords { get { return Interlocked.Read(ref _receivedRecords); } }
+        public long ReceivedBytes { get { return Interlocked.Read(ref _receivedBytes); } }
+        public long QueuedRecords { get { return Interlocked.Read(ref _queuedRecords); } }
+        public long DispatchedRecords { get { return Interlocked.Read(ref _dispatchedRecords); } }
+        /// <summary>Lifetime high water of queued records (including the in-flight one).</summary>
+        public int DispatchQueueHighWatermark { get { lock (_dispatchGate) return _dispatchQueueHighWatermark; } }
+        /// <summary>Lifetime high water of queued+in-flight payload bytes.</summary>
+        public long DispatchQueueHighWaterBytes { get { lock (_dispatchGate) return _dispatchQueueHighWaterBytes; } }
+        /// <summary>Lifetime count of times the producer blocked on a full dispatch queue.</summary>
+        public long EnqueueWaitCount { get { return Interlocked.Read(ref _enqueueWaitCount); } }
+        /// <summary>Lifetime milliseconds the producer spent blocked on a full dispatch queue.</summary>
+        public long EnqueueWaitTotalMs { get { return Interlocked.Read(ref _enqueueWaitTotalTicks) * 1000L / System.Diagnostics.Stopwatch.Frequency; } }
         public long HandlerFaults { get { return Interlocked.Read(ref _handlerFaults); } }
         internal int DispatchQueueDepth
         {
@@ -208,6 +243,79 @@ namespace Enf.OcsFFT.Transport
         {
             if (timeoutMs < -1) throw new ArgumentOutOfRangeException("timeoutMs");
             return _connected.WaitOne(timeoutMs);
+        }
+
+        /// <summary>Captures the per-run ingress baseline (mirrors the UDP run-window diagnostics).</summary>
+        public void BeginAcquisitionDiagnostics()
+        {
+            lock (_dispatchGate)
+            {
+                if (_runDiagnosticsActive)
+                    throw new InvalidOperationException("TCP acquisition diagnostics are already active.");
+                _runReceivedStart = Interlocked.Read(ref _receivedRecords);
+                _runBytesStart = Interlocked.Read(ref _receivedBytes);
+                _runMalformedStart = Volatile.Read(ref _malformedRecords);
+                _runReceiveErrorsStart = Volatile.Read(ref _receiveErrors);
+                _runWaitCountStart = Interlocked.Read(ref _enqueueWaitCount);
+                _runQueueDepthStart = _dispatchCount;
+                _runQueueHighWatermark = _dispatchCount;
+                _runQueueHighWaterBytes = _queuedBytesInFlight;
+                _runQueueWaitTotalTicks = 0L;
+                _runQueueWaitMaxMicroseconds = 0L;
+                _runCallbackCount = 0L;
+                _runCallbackTicks = 0L;
+                _runCallbackMaxTicks = 0L;
+                _runDiagnosticsActive = true;
+            }
+        }
+
+        /// <summary>One line per run with the TCP ingress window; never claims drop accounting (TCP applies backpressure instead).</summary>
+        public string EndAcquisitionDiagnostics(string phase)
+        {
+            lock (_dispatchGate)
+            {
+                if (!_runDiagnosticsActive) return null;
+                _runDiagnosticsActive = false;
+                long received = Interlocked.Read(ref _receivedRecords) - _runReceivedStart;
+                long bytes = Interlocked.Read(ref _receivedBytes) - _runBytesStart;
+                long malformed = Volatile.Read(ref _malformedRecords) - _runMalformedStart;
+                long receiveErrors = Volatile.Read(ref _receiveErrors) - _runReceiveErrorsStart;
+                long waitCount = Interlocked.Read(ref _enqueueWaitCount) - _runWaitCountStart;
+                int queueDepthEnd = _dispatchCount;
+                int queueHigh = _runQueueHighWatermark;
+                long queueHighBytes = _runQueueHighWaterBytes;
+                long waitTotalTicks = _runQueueWaitTotalTicks;
+                long waitMaxMicros = _runQueueWaitMaxMicroseconds;
+                long waitTotalMicros = waitTotalTicks * 1000000L / System.Diagnostics.Stopwatch.Frequency;
+                long waitMeanMicros = waitCount > 0
+                    ? waitTotalTicks * 1000000L / System.Diagnostics.Stopwatch.Frequency / waitCount
+                    : 0L;
+                long callbackCount = _runCallbackCount;
+                long callbackTicks = _runCallbackTicks;
+                long callbackAvgMicros = callbackCount > 0
+                    ? callbackTicks / callbackCount * 1000000L / System.Diagnostics.Stopwatch.Frequency
+                    : 0L;
+                long callbackMaxMicros = _runCallbackMaxTicks * 1000000L / System.Diagnostics.Stopwatch.Frequency;
+                string line = "TCP run ingress"
+                    + (string.IsNullOrEmpty(phase) ? string.Empty : " (" + phase + ")")
+                    + ": records=" + received.ToString(CultureInfo.InvariantCulture)
+                    + " receiveBytes=" + bytes.ToString(CultureInfo.InvariantCulture)
+                    + " malformed=" + malformed.ToString(CultureInfo.InvariantCulture)
+                    + " rxErrors=" + receiveErrors.ToString(CultureInfo.InvariantCulture)
+                    + " qdepthStart=" + _runQueueDepthStart.ToString(CultureInfo.InvariantCulture)
+                    + " qdepthEnd=" + queueDepthEnd.ToString(CultureInfo.InvariantCulture)
+                    + " qhigh=" + queueHigh.ToString(CultureInfo.InvariantCulture)
+                    + "dg/" + queueHighBytes.ToString(CultureInfo.InvariantCulture) + "B"
+                    + " qwaitCount=" + waitCount.ToString(CultureInfo.InvariantCulture)
+                    + " qwaitTotal=" + waitTotalMicros.ToString(CultureInfo.InvariantCulture) + "us"
+                    + " qwaitMean=" + waitMeanMicros.ToString(CultureInfo.InvariantCulture) + "us"
+                    + " qwaitMax=" + waitMaxMicros.ToString(CultureInfo.InvariantCulture) + "us"
+                    + " dispatch_cb_count=" + callbackCount.ToString(CultureInfo.InvariantCulture)
+                    + " dispatch_cb_avg=" + callbackAvgMicros.ToString(CultureInfo.InvariantCulture) + "us"
+                    + " dispatch_cb_max=" + callbackMaxMicros.ToString(CultureInfo.InvariantCulture) + "us"
+                    + " (TCP applies backpressure via the receive window; there are no drop counters on this path)";
+                return line;
+            }
         }
 
         public void Start()
@@ -228,6 +336,12 @@ namespace Enf.OcsFFT.Transport
                 _receiveErrors = 0;
                 _malformedRecords = 0;
                 _receivedRecords = 0;
+                _receivedBytes = 0;
+                _queuedRecords = 0;
+                _dispatchedRecords = 0;
+                _queuedBytesInFlight = 0L;
+                _enqueueWaitCount = 0;
+                _enqueueWaitTotalTicks = 0;
                 _handlerFaults = 0;
 
                 _dispatchThread = new Thread(DispatchLoop);
@@ -375,9 +489,30 @@ namespace Enf.OcsFFT.Transport
         {
             lock (_dispatchGate)
             {
+                long waitStart = 0L;
+                bool waited = false;
                 while (_dispatchCount >= _dispatchQueueCapacity
                     && !_dispatchStopRequested && !_stopRequested)
+                {
+                    if (!waited)
+                    {
+                        waited = true;
+                        waitStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                    }
                     Monitor.Wait(_dispatchGate);
+                }
+                if (waited)
+                {
+                    long waitTicks = System.Diagnostics.Stopwatch.GetTimestamp() - waitStart;
+                    Interlocked.Increment(ref _enqueueWaitCount);
+                    Interlocked.Add(ref _enqueueWaitTotalTicks, waitTicks);
+                    if (_runDiagnosticsActive)
+                    {
+                        _runQueueWaitTotalTicks += waitTicks;
+                        long waitMicros = waitTicks * 1000000L / System.Diagnostics.Stopwatch.Frequency;
+                        if (waitMicros > _runQueueWaitMaxMicroseconds) _runQueueWaitMaxMicroseconds = waitMicros;
+                    }
+                }
                 if (_dispatchStopRequested || _stopRequested) return false;
 
                 int slot = _dispatchTail;
@@ -385,7 +520,14 @@ namespace Enf.OcsFFT.Transport
                 _dispatchLengths[slot] = length;
                 _dispatchTail = (_dispatchTail + 1) % _dispatchQueueCapacity;
                 _dispatchCount++;
+                _queuedBytesInFlight += length;
+                Interlocked.Add(ref _receivedBytes, length);
                 Interlocked.Increment(ref _receivedRecords);
+                Interlocked.Increment(ref _queuedRecords);
+                if (_dispatchCount > _dispatchQueueHighWatermark) _dispatchQueueHighWatermark = _dispatchCount;
+                if (_queuedBytesInFlight > _dispatchQueueHighWaterBytes) _dispatchQueueHighWaterBytes = _queuedBytesInFlight;
+                if (_dispatchCount > _runQueueHighWatermark) _runQueueHighWatermark = _dispatchCount;
+                if (_queuedBytesInFlight > _runQueueHighWaterBytes) _runQueueHighWaterBytes = _queuedBytesInFlight;
                 Monitor.PulseAll(_dispatchGate);
                 return true;
             }
@@ -411,16 +553,28 @@ namespace Enf.OcsFFT.Transport
                     // cannot be overwritten until all callbacks return.
                 }
 
+                long localCallbackCount = 0L, localCallbackTicks = 0L, localCallbackMaxTicks = 0L;
                 try
                 {
                     byte[] buffer = _dispatchBuffers[slot];
                     for (int i = 0; i < handlers.Length; i++)
                     {
+                        long cbStart = System.Diagnostics.Stopwatch.GetTimestamp();
                         try { handlers[i](buffer, length); }
                         catch (Exception ex)
                         {
                             Interlocked.Increment(ref _handlerFaults);
                             RaiseHandlerFault(ex, handlers[i], buffer, length);
+                        }
+                        finally
+                        {
+                            if (_runDiagnosticsActive)
+                            {
+                                long cbTicks = System.Diagnostics.Stopwatch.GetTimestamp() - cbStart;
+                                localCallbackCount++;
+                                localCallbackTicks += cbTicks;
+                                if (cbTicks > localCallbackMaxTicks) localCallbackMaxTicks = cbTicks;
+                            }
                         }
                     }
                 }
@@ -429,6 +583,14 @@ namespace Enf.OcsFFT.Transport
                     lock (_dispatchGate)
                     {
                         _dispatchCount--;
+                        _queuedBytesInFlight -= length;
+                        Interlocked.Increment(ref _dispatchedRecords);
+                        if (localCallbackCount > 0)
+                        {
+                            _runCallbackCount += localCallbackCount;
+                            _runCallbackTicks += localCallbackTicks;
+                            if (localCallbackMaxTicks > _runCallbackMaxTicks) _runCallbackMaxTicks = localCallbackMaxTicks;
+                        }
                         Monitor.PulseAll(_dispatchGate);
                     }
                 }

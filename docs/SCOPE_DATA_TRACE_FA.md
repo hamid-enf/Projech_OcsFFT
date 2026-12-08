@@ -116,13 +116,15 @@
 |---|---|---|---|
 | UdpLifetime | datagrams دریافت socket، شامل foreign | queued | dispatched |
 | UdpLossLifetime | queue-dropped datagrams | foreign datagrams | receive errors |
+| TcpLifetime | records دریافت TCP (length-framed) | queued | dispatched |
+| TcpErrorsLifetime | malformed records | receive errors | handler faults |
 | DeviceParser | datagrams رسیده به device | نمونه‌های emitted در session | dseq gaps |
 | DeviceParserEvents | garbage | out-of-order | duplicate |
 | DeviceParserGaps | dseq gaps | wire gap samples | bit 0 axis estimated، bit 1 gaps saturated |
 | DeviceFrameLifetime | planar frames emitted | تبدیل‌های double-channel legacy | planar handler faults |
 | DeviceGateBusy, DeviceSampleException | 0 | 0 | 0 |
 
-UDP فقط برای `UdpDatagramSource` ثبت می‌شود؛ fake یا منبع دیگر صفر می‌ماند و صفر ثابت نمی‌کند شبکه سالم است. واحدها و زمان reset شمارنده‌ها یکسان نیستند. queue drop، dseq gap، wire gap و firmware counters شواهد مجزا با overlap احتمالی‌اند؛ آنها را جمع نکنید. برای board از STATS/finals و profileهای موجود در لاگ و محدودیت‌های `REPORT3_C46C243_REVIEW_FA.md` استفاده کنید؛ `wire=LEGACY` نام قالب wire است، نه اثبات انتخاب موتور قدیمی.
+UDP فقط برای `UdpDatagramSource` و TCP فقط برای `TcpStreamSource` ثبت می‌شوند؛ fake یا منبع دیگر صفر می‌ماند و صفر ثابت نمی‌کند شبکه سالم است. مسیر TCP شمارندهٔ drop ندارد (backpressure با receive window)؛ هزینه به‌صورت qwait/qhigh در خط «TCP run ingress» دیده می‌شود، نه در این سایت‌ها. واحدها و زمان reset شمارنده‌ها یکسان نیستند. queue drop، dseq gap، wire gap و firmware counters شواهد مجزا با overlap احتمالی‌اند؛ آنها را جمع نکنید. برای board از STATS/finals و profileهای موجود در لاگ و محدودیت‌های `REPORT3_C46C243_REVIEW_FA.md` استفاده کنید؛ `wire=LEGACY` نام قالب wire است، نه اثبات انتخاب موتور قدیمی.
 
 ## محدوده و موارد باز
 

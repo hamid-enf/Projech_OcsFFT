@@ -83,6 +83,18 @@ namespace Enf.OcsFFT.Transport
         event Action<Exception> ReceiveFailed;
     }
 
+    /// <summary>Run-window ingress diagnostics shared by the UDP and TCP
+    /// stream sources (parity: the same START..STOP discipline, each source
+    /// prints its own receive-path line). The TCP implementation reports
+    /// blocking backpressure, never queue refusals; the UDP implementation
+    /// reports drops it was willing to make. A caller must not assume drop
+    /// semantics from this interface alone.</summary>
+    public interface IEnfRunIngressDiagnostics
+    {
+        void BeginAcquisitionDiagnostics();
+        string EndAcquisitionDiagnostics(string phase);
+    }
+
     internal static class EnfFaultCounters
     {
         internal static long Increment(ref long counter)
@@ -100,7 +112,7 @@ namespace Enf.OcsFFT.Transport
     /// 0.0.0.0:listenPort, receive-only (there is no application back-channel),
     /// and pin to the board's address (R86/S17d-01: a packet from anyone else
     /// is counted and dropped BEFORE the parser — never surfaced).</summary>
-    public sealed class UdpDatagramSource : IEnfDatagramSource, IEnfDatagramDiagnostics
+    public sealed class UdpDatagramSource : IEnfDatagramSource, IEnfDatagramDiagnostics, IEnfRunIngressDiagnostics
     {
         // R282-priority: Windows Multimedia Class Scheduler registration
         // for the UDP ReceiveLoop/DispatchLoop threads. "Pro Audio" is the
@@ -325,7 +337,7 @@ namespace Enf.OcsFFT.Transport
 
         /// <summary>Open a fresh START..STOP diagnostic window without
         /// resetting lifetime counters. Call immediately before sending START.</summary>
-        internal void BeginAcquisitionDiagnostics()
+        public void BeginAcquisitionDiagnostics()
         {
             lock (_dispatchGate)
             {
@@ -360,7 +372,7 @@ namespace Enf.OcsFFT.Transport
         /// one immutable line. qdrop means a pinned board packet was read from
         /// the socket but rejected before the parser; qdepth includes the
         /// callback currently in flight.</summary>
-        internal string EndAcquisitionDiagnostics(string reason)
+        public string EndAcquisitionDiagnostics(string reason)
         {
             lock (_dispatchGate)
             {
@@ -1389,6 +1401,29 @@ namespace Enf.OcsFFT.Transport
                 ? GetUdpIngressSource() : null;
         }
 
+        private TcpStreamSource GetTcpIngressSource()
+        {
+            TcpStreamSource direct = _stream as TcpStreamSource;
+            if (direct != null) return direct;
+            EnfDualDatagramSource dual = _stream as EnfDualDatagramSource;
+            return dual == null ? null : dual.Tcp;
+        }
+
+        private TcpStreamSource GetActiveTcpIngressSource()
+        {
+            return GetSelectedStreamTransport() == EnfProtocol.StreamTransportTcp
+                ? GetTcpIngressSource() : null;
+        }
+
+        /// <summary>The selected transport's run-window ingress diagnostics,
+        /// or null when it has none (direct, non-diagnostic sources).</summary>
+        private IEnfRunIngressDiagnostics GetActiveRunIngressDiagnostics()
+        {
+            if (GetSelectedStreamTransport() == EnfProtocol.StreamTransportUdp)
+                return GetUdpIngressSource();
+            return GetTcpIngressSource();
+        }
+
         private int GetStreamDispatchQueueDepth()
         {
             EnfDualDatagramSource dual = _stream as EnfDualDatagramSource;
@@ -1462,6 +1497,16 @@ namespace Enf.OcsFFT.Transport
                     udp.QueuedDatagrams, udp.DispatchedDatagrams);
                 trace.Record(ScopeDataTraceSite.UdpLossLifetime, udp.QueueDroppedDatagrams,
                     udp.ForeignDatagrams, udp.ReceiveErrors);
+            }
+            var tcp = GetTcpIngressSource();
+            if (tcp != null)
+            {
+                // TCP has no drop concept (blocking backpressure); these sites
+                // carry the receive/queue/dispatch truth for the TCP path.
+                trace.Record(ScopeDataTraceSite.TcpLifetime, tcp.ReceivedRecords,
+                    tcp.QueuedRecords, tcp.DispatchedRecords);
+                trace.Record(ScopeDataTraceSite.TcpErrorsLifetime, tcp.MalformedRecords,
+                    tcp.ReceiveErrors, tcp.HandlerFaults);
             }
             trace.Record(ScopeDataTraceSite.DeviceFrameLifetime,
                 Interlocked.Read(ref _planarFramesEmitted), Interlocked.Read(ref _legacyDoubleChannelConversions),
@@ -1838,12 +1883,39 @@ namespace Enf.OcsFFT.Transport
             get { var d = GetUdpIngressSource(); return d == null ? 0 : d.QueueDroppedBytes; }
         }
 
-        /// <summary>Report §4.4/A-3: the dispatch ingress accounting for one run, or false for non-UDP sources (direct/TCP) — the caller must print "unknown", never 0.</summary>
+        /// <summary>Report §4.4/A-3: the dispatch ingress accounting for one run, or false for sources without diagnostics — the caller must print "unknown", never 0. The UDP source reports drops it was willing to make; the TCP source reports blocking backpressure instead, so its drop fields are a structural invariant (zero — the queue never refuses), NOT a measurement of producer health. The TCP high-water fields are measured.</summary>
         public bool TryGetDispatchIngressDrops(out long queueDrops, out long queueBytes,
             out long byteBudgetDrops, out long timeBudgetDrops,
             out long highWater, out long highWaterBytes,
             out long oversizeDatagrams, out long foreignDatagrams)
         {
+            if (GetSelectedStreamTransport() == EnfProtocol.StreamTransportTcp)
+            {
+                var t = GetTcpIngressSource();
+                if (t == null)
+                {
+                    queueDrops = queueBytes = byteBudgetDrops = timeBudgetDrops = 0;
+                    highWater = highWaterBytes = 0;
+                    oversizeDatagrams = foreignDatagrams = 0;
+                    return false;
+                }
+                // TCP applies receive-window backpressure: a full dispatch
+                // queue blocks the receive loop, nothing is refused, so these
+                // are structural zeros, not sampling results. The cost shows up
+                // as qwait/qhigh/dispatch_cb in the per-run "TCP run ingress" line.
+                queueDrops = 0;
+                queueBytes = 0;
+                byteBudgetDrops = 0;
+                timeBudgetDrops = 0;
+                highWater = t.DispatchQueueHighWatermark;
+                highWaterBytes = t.DispatchQueueHighWaterBytes;
+                // Larger-than-1472-byte records die in the framing decoder as
+                // malformed; they never reach the queue. The TCP peer is a
+                // single connected board address, so no foreign record exists.
+                oversizeDatagrams = 0;
+                foreignDatagrams = 0;
+                return true;
+            }
             var d = GetUdpIngressSource();
             if (d == null)
             {
@@ -3153,7 +3225,7 @@ namespace Enf.OcsFFT.Transport
             }
             bool startSent = false;
             bool ingressDiagnosticsStarted = false;
-            UdpDatagramSource ingressDiagnostics = GetActiveUdpIngressSource();
+            IEnfRunIngressDiagnostics ingressDiagnostics = GetActiveRunIngressDiagnostics();
             try
             {
                 if (recoverUnconfirmedStop) RecoverUnconfirmedAdcStop();
@@ -3846,7 +3918,7 @@ namespace Enf.OcsFFT.Transport
                 }
                 finally
                 {
-                    UdpDatagramSource ingressDiagnostics = GetActiveUdpIngressSource();
+                    IEnfRunIngressDiagnostics ingressDiagnostics = GetActiveRunIngressDiagnostics();
                     if (ingressDiagnostics != null)
                     {
                         string ingressLine = ingressDiagnostics.EndAcquisitionDiagnostics("STOP");
@@ -3894,7 +3966,7 @@ namespace Enf.OcsFFT.Transport
                     }
                     Enf.OcsFFT.Core.Log.Warn("ENF frame-output pipeline did not drain within 5 s during Close; queued host output remains unconfirmed.");
                 }
-                UdpDatagramSource ingressDiagnostics = GetActiveUdpIngressSource();
+                IEnfRunIngressDiagnostics ingressDiagnostics = GetActiveRunIngressDiagnostics();
                 if (ingressDiagnostics != null)
                 {
                     string ingressLine = ingressDiagnostics.EndAcquisitionDiagnostics("CLOSE");

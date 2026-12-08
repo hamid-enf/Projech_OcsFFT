@@ -49,6 +49,7 @@ namespace Enf.OcsFFT.Core.Acquisition
         DisplayAppliedRange,
         ProbeContext, ProbeValue,
         DisplayClockRejected, DisplayPublished, DisplayNoSlot, DisplaySlotRejected, DisplayAxisUnseeded,
+        TcpLifetime, TcpErrorsLifetime,
         Count
     }
 

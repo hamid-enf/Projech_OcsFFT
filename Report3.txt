@@ -1112,3 +1112,18 @@ log-augmentation/WO2،WO3 فعال بودند و نمودند:
 ۲) برای CH3: یا پین روی اسکوپ دیده شود (آیا واقعاً زیر ۰ می‌رود؟) یا bias 1.65V؛ وگرنه rail occupancy را به‌عنوان خصوصیت سیگنال قبول کن.
 ۳) WO1 بدون تأیید RM0433 و بنچ قبل/بعد شروع نشود؛ تست طلایی ۱۰۰kHz بعد از WO1.
 ۴) هیچ «رفع شد»ی تا اینجا ثبت نشد؛ این پیوست فقط شواهد است.
+
+۷. پیوست: پاریته UDP⇄TCP — دور ۲۰۲۶-۱۲-۰۶ (دوم)
+
+دستور صریح کاربر ثبت شد: هر بهینه‌سازی که روی مسیر UDP اعمال شود همان دور روی TCP هم اعمال می‌شود؛ «اگر گزینه‌شو تغییر دادم به TCP نگردم به عقب» و «در TCP چه واکنش نشون میده» — بنچ TCP توسط کاربر انجام می‌شود.
+
+آنچه در این دور به TCP اضافه شد (کد، نه بنچ):
+  • شمارنده‌های عمر: ReceivedBytes، QueuedRecords، DispatchedRecords (R817 دست‌نخورده).
+  • high-water صف دیسپچ (تعداد و بایت) — عمر و پنجرهٔ run؛ qwait (تعداد/مجموع/حداکثر µs) وقتی receive loop روی صف پر بلاک می‌شود — دقیقاً همان هزینه‌ای که جای drop را می‌گیرد.
+  • زمان callback دیسپچ (count/avg/max) برای پنجرهٔ run.
+  • خط «TCP run ingress (STOP/CLOSE/START-FAILED)» با همان دیسیپلین UDP — هیچ drop counterی چاپ نمی‌کند چون TCP صف را هرگز refuse نمی‌کند (به‌طراحی).
+  • `TryGetDispatchIngressDrops` اکنون selected-transport-aware است: زیر TCP مقادیر واقعی TCP چاپ می‌شود (dropها structural-zero با کامنت صریح، high-water اندازه‌گیری‌شده) به‌جای `unknown`؛ TELEM و RUN_END زیر TCP اکنون `host*=` واقعی دارند.
+  • trace sites جدید `TcpLifetime` و `TcpErrorsLifetime` (additive؛ `UdpLifetime` بدون تغییر) — راهنمای `docs/SCOPE_DATA_TRACE_FA.md` به‌روز شد.
+  • self-test جدید R818 (بایت‌های دقیق، queued==dispatched، high-water ≥ 1) — **اجرا نشده؛ اجرای R818 با خود اوست.**
+
+صداقت: هیچ build/self-test/bench از این دور موجود نیست؛ SANDBOX .NET ندارد. هیچ «رفع شد»ی ادعا نمی‌شود. آنچه لازم است از او: (۱) build Release + self-test (انتظار R1…R818 سبز)؛ (۲) یک run با `DataTransport=Tcp` و مقایسه با همان پروفایل (۳ch×۳MS/s LEGACY): `TCP run ingress`، TELEM/RUN_END `host*=` و `qhigh`/`qwait` را ببیند؛ (۳) گزارش اعداد. WO1/فرمور/.ioc لمس نشد.

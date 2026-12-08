@@ -1965,6 +1965,7 @@ namespace Enf.OcsFFT.Transport
             bool listenerAccepted = false;
             bool bothDelivered = false;
             bool exactBytes = false;
+            bool tcpObserved = false;
             string detail = "";
 
             try
@@ -2047,11 +2048,41 @@ namespace Enf.OcsFFT.Transport
                         exactBytes = ByteArraysEqual(gotUdp, udpPacket)
                             && ByteArraysEqual(gotTcp, tcpPacket)
                             && ByteArraysEqual(gotTcpSecond, secondPacket);
+                        // TCP ingress observability parity: bytes, queue
+                        // high-water and the per-run window must agree with
+                        // what was actually delivered.
+                        TcpStreamSource tcpSource = dual.Tcp;
+                        long recordsBefore = tcpSource.ReceivedRecords;
+                        long dispatchedBefore = tcpSource.DispatchedRecords;
+                        tcpSource.BeginAcquisitionDiagnostics();
+                        byte[] thirdPacket = EnfProtocol.StreamHeader(4, 0, 0x0BADF00Du);
+                        byte[] thirdRecord = EnfTcpRecordFraming.Encode(thirdPacket, thirdPacket.Length);
+                        peer.GetStream().Write(thirdRecord, 0, thirdRecord.Length);
+                        bool thirdDispatched = false;
+                        for (int attempt = 0; attempt < 100; attempt++)
+                        {
+                            if (tcpSource.DispatchedRecords >= dispatchedBefore + 1) { thirdDispatched = true; break; }
+                            System.Threading.Thread.Sleep(20);
+                        }
+                        string tcpRunLine = tcpSource.EndAcquisitionDiagnostics("SELFTEST");
+                        tcpObserved = thirdDispatched
+                            && tcpSource.ReceivedRecords >= recordsBefore + 1
+                            && tcpSource.ReceivedBytes == (long)tcpPacket.Length + secondPacket.Length + thirdPacket.Length
+                            && tcpSource.QueuedRecords == tcpSource.DispatchedRecords
+                            && tcpSource.DispatchQueueHighWatermark >= 1
+                            && tcpSource.MalformedRecords == 0
+                            && tcpRunLine != null
+                            && tcpRunLine.Contains("records=1")
+                            && tcpRunLine.Contains("TCP run ingress (SELFTEST)");
                         detail = "packets=" + packets.Count
                             + " udp=" + (gotUdp == null ? "missing" : "exact")
                             + " tcp=" + (gotTcp == null ? "missing" : "exact")
                             + " coalesced=" + (gotTcpSecond == null ? "missing" : "exact")
-                            + " rxErrors=" + dual.ReceiveErrors;
+                            + " rxErrors=" + dual.ReceiveErrors
+                            + " tcpBytes=" + tcpSource.ReceivedBytes
+                            + " queued=" + tcpSource.QueuedRecords
+                            + " dispatched=" + tcpSource.DispatchedRecords
+                            + " qhigh=" + tcpSource.DispatchQueueHighWatermark;
                     }
                 }
             }
@@ -2071,6 +2102,10 @@ namespace Enf.OcsFFT.Transport
             SelfTestHost.Check(tcpConnected && listenerAccepted && bothDelivered
                 && exactBytes && dual != null && dual.ReceiveErrors == 0,
                 "R817 host ingress: dual UDP/TCP source preserves UDP datagrams and reassembles split/coalesced TCP records byte-exactly",
+                detail);
+
+            SelfTestHost.Check(tcpObserved,
+                "R818 host ingress: the TCP path reports receive bytes, queue high-water and a per-run ingress line, with byte-exact accounting (no drop counters by design)",
                 detail);
         }
 
