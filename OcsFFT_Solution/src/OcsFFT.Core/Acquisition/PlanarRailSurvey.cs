@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 
 namespace Enf.OcsFFT.Core.Acquisition
 {
@@ -61,7 +62,10 @@ namespace Enf.OcsFFT.Core.Acquisition
             PlanarStoreSnapshot boundary, int channel)
         {
             var result = new PlanarRailSurveyResult();
-            if (store == null || boundary == null) return result;
+            if (store == null) return result;
+            // PlanarStoreSnapshot is a struct — there is no null check.
+            // default(PlanarStoreSnapshot) has FirstValidG == PublishedG == 0,
+            // which the published>first guard below rejects.
             if (!store.HasCodeRails) return result;
             if (channel < 0 || channel >= store.ChannelCount) return result;
             long first = boundary.FirstValidG;
