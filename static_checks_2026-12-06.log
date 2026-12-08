@@ -1536,3 +1536,78 @@ STILL OPEN:
     path (not patched).
   * The FormatMeasuredDuty(RunningMeasurements, double) overload is now
     unused in the panel (kept; no warning, semantics unchanged).
+
+Addendum 21 — 2026-12-07 (his JTAG/serial plug-in auto-stop; the GPT 6.2
+stop-audit report; his DC CH3 test + sine swap). NOT BUILT HERE (no dotnet
+SDK) — tree_sitter: 0 ERROR nodes in all four touched files.
+
+BENCH-VERIFIED WINS FIRST (his log ocsfft-2026-12-5.log, build a6b5914):
+  * GPT-R283 replay re-arm WORKS ON HIS BENCH: replayReq grew 114 ->
+    10,116 over the 78.6 s run; holesFilled=10,116 / 10,116; failures=0;
+    wireGaps=0 for the ENTIRE run; epochs=0; degraded=0. The ~1-2% link
+    loss is real but now 100% repaired inline. Metrics rock-stable
+    (CH1 duty 49.78-49.98%, CH3 duty 50.65x% steady).
+  * FE_EFFECTIVE works: CH3 ran coupling=DC (numeric passthrough).
+  * CH3 "clipping" RESOLVED — his own hot-swap proved it: feeding CH3 a
+    sine mid-run collapsed railFrac 47.5% -> 0.00% at 100 kHz with
+    d=49.9-50.1%; swapping the 0..2.8 V PWM back restored railFrac ~46.5%
+    at 20 kHz / duty 50.655% — i.e. railFrac == (1 - duty) EXACTLY. The
+    ADC's lowest code sits under the PWM's ~0 V low level. No decode/map
+    fault, no analog clipping, nothing for software to "fix"; the badge
+    now says RAIL OCCUPANCY (DC/GND) or RAIL - CLIP SUSPECTED (AC).
+
+THE AUTO-STOP HE HIT (JTAG / serial plugged in): the prime suspect is
+the ingress dead-stop watchdog in UpdatePlanarIngressProgress:
+  age >= PlanarIngressDeadStopSeconds (10.0) with ZERO new frames in a
+  rolling run -> RUN_TRANSITION reason=PlanarIngressDeadStop, Stop().
+  A board whose CPU is halted behind a debugger emits nothing; this is
+  the app's only software path that closes a run for SILENCE rather
+  than for a fault exception. THIS IS NOW DEMOTED (his explicit ask):
+  wedge only latches DEGRADED + a persistent stale banner; the run is
+  NOT stopped by software; frames resuming continue the run with a
+  marked gap. Reset per run via ResetFastMetricSnapshots.
+
+STOP INVENTORY (grep of "Stop(" in OscilloscopeWindow.xaml.cs):
+  user / mode semantics (keep): AUTO capture completion, Single (rolling)
+    freeze, Rearm, Clear, config-change restart, Logic-Analyzer-owns-board,
+    mask "stop after save capture", 19530 config edit, CaptureStop paths,
+    OnClosing.
+  policy-gated (keep, already non-stop except opted-in):
+    planar-loss gate -> 15139 (loss budget ONLY when stop-on-loss ON),
+    15202 (STORE HARD INVARIANT: _writeFault is set ONLY in the catch of
+    the store append body — an unexpected exception; NOT on soft rejects.
+    It is the one remaining automatic software stop. Provenance law:
+    poisoned store must not keep collecting. RECOMMEND KEEP — his call).
+  fault-exception stops (keep, loud): AUTO sweep exception (6056),
+    AUTO/capture exception (9763), drain 10 straight tick faults (16703),
+    board errors that are NOT wire-loss notices (31772 — incl. capacity
+    stop; the recovery design is the GPT report's proposal and is a new
+    feature requiring his bench loops, not a blind edit).
+  DEMOTED THIS ROUND: ingress dead-stop (PlanarIngressDeadStop ->
+    PlanarIngressWedgedAutoStopSuppressed, keptRunning=1).
+  DEGRADED ALREADY (no stop): all wire-loss notices, replay failures,
+    gap crossings, FastMetrics refusals, UI freeze/gaps, GC, persistence.
+
+NEW THIS ROUND:
+  * Windows process set to ProcessPriorityClass.High at startup
+    (App.xaml.cs). Realtime deliberately NOT used.
+  * UDP receive + dispatch threads registered with MMCSS as "Pro Audio"
+    (new EnfDevice.Mmcss.cs, P/Invoke avrt.dll, failure-silent).
+  * RUN_DECISION audit line at BOTH continuation-policy call sites
+    (board-error gate, planar-loss gate): action/reasonCode/
+    wireNotice/sameDevice or storeFaulted/lossEvents/lossBudget/
+    stopOnLoss — greppable via findstr /C:"RUN_DECISION".
+
+HONEST LIMITS:
+  * Priority/MMCSS reduce scheduling jitter only; they cannot resurrect
+    packets, do not touch NIC/kernel drops (32 MB rcvbuf already;
+    qdrop=0 in every bench) and cannot save a halted board.
+  * If his JTAG incident shows reason=PlanarIngressDeadStop in the log,
+    this build fixes it by construction. If it shows a different reason,
+    paste that line — the audit above shows every remaining candidate.
+  * Store hard-invariant stop and non-wire-loss board errors remain
+    automatic stops by design (provenance / genuinely-dead device); both
+    are now visible as RUN_DECISION/RUN_TRANSITION lines. Relaxing them
+    is HIS product decision, not mine to smuggle in.
+  * CPU-halted-by-debugger runs: screen freezes stale, metrics em-dash,
+    banner persists, run stays open — by design, loudly, never silently.

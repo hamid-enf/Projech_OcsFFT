@@ -749,6 +749,7 @@ namespace Enf.OcsFFT.Transport
 
         private void DispatchLoop()
         {
+            TryRegisterProAudioThread();   // R282-priority: time-critical capture thread
             try
             {
                 while (true)
@@ -849,6 +850,7 @@ namespace Enf.OcsFFT.Transport
         private void ReceiveLoop()
         {
             UdpClient client = _client;
+            TryRegisterProAudioThread();   // R282-priority: time-critical capture thread
             try
             {
                 while (!_stopRequested)

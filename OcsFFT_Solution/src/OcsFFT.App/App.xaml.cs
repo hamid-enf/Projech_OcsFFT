@@ -70,6 +70,26 @@ namespace Enf.OcsFFT.App
                 return;
             }
 
+            // R282-priority (his ask: the acquisition may outrank other
+            // software): the app is a latency-critical instrument, not a
+            // background utility. High priority class beats AboveNormal for
+            // scheduling contention; Realtime is deliberately NOT used
+            // (it can starve the OS/drivers the stream itself depends on).
+            // MMCSS further registers the UDP receive/dispatch threads as
+            // "Pro Audio" — the Windows-sanctioned class for time-critical
+            // capture workloads (see EnfDevice.Mmcss.cs). No privilege is
+            // granted to OTHER apps; nothing here touches the OS kernel.
+            try
+            {
+                using (var self = System.Diagnostics.Process.GetCurrentProcess())
+                {
+                    self.PriorityClass = System.Diagnostics.ProcessPriorityClass.High;
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("priority class not raised: " + ex.Message);
+            }
             AppPaths.EnsureDirs();
             Log.Init(AppPaths.LogDir());
             // Keep bounded scope pipeline diagnostics on for field runs unless explicitly disabled.

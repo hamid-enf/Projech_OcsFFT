@@ -374,6 +374,12 @@ namespace Enf.OcsFFT.App.Views
         // machine-parseable reason. Trigger mode keeps its own deadline
         // logic and is excluded.
         private const double PlanarIngressDeadStopSeconds = 10.0;
+        // R282-autostop (his JTAG incident, 2026-12-07): the 10 s dead-stop
+        // is now DEMOTED, not deleted. A wedged ingress can no longer stop
+        // the run from software; the banner, DEGRADED badge and stale
+        // readout carry the fact, and the run continues — data resumes
+        // with a marked gap when the board returns.
+        private bool _planarIngressWedgeLatched;
         private bool _stoppedAfterPlanarIngressStall;
         private readonly Enf.OcsFFT.Core.Acquisition.PlanarConsumerProgressMonitor _planarChartProgress =
             new Enf.OcsFFT.Core.Acquisition.PlanarConsumerProgressMonitor();
@@ -15103,6 +15109,12 @@ namespace Enf.OcsFFT.App.Views
             };
             Enf.OcsFFT.Transport.RunContinuationDecision continuation =
                 Enf.OcsFFT.Transport.EnfRunContinuationPolicy.Decide(in continuationFacts);
+            Log.Info("RUN_DECISION site=planar-loss-gate action=" + continuation.Action.ToString()
+                + " reasonCode=" + continuation.ReasonCode
+                + " storeFaulted=" + (continuationFacts.StoreFaulted ? "1" : "0")
+                + " lossEvents=" + continuationFacts.LossEventCount.ToString(CultureInfo.InvariantCulture)
+                + " lossBudget=" + continuationFacts.LossBudget.ToString(CultureInfo.InvariantCulture)
+                + " stopOnLoss=" + (continuationFacts.LossStopEnabled ? "1" : "0"));
             bool stop = continuation.Action == Enf.OcsFFT.Transport.RunContinuationAction.StopRequested;
             if (!stop) return false;
             DisablePlanarTapsForProducer(producer);
@@ -16901,6 +16913,7 @@ namespace Enf.OcsFFT.App.Views
             _hasStoppedFastMetrics = false;
             _stoppedFastMetricsOwned = false;
             _stoppedAfterPlanarIngressStall = false;
+            _planarIngressWedgeLatched = false;
             _degradedWireLatch = false;
             _degradedWireDetail = null;
             _degradedMetricsActive = false;
@@ -20715,14 +20728,29 @@ namespace Enf.OcsFFT.App.Views
             // through the standard stop path; the retained-trace banner
             // then reports "Run stopped after acquisition stalled".
             if (stalled && sameRun && _running && !_triggerMode
-                && age >= PlanarIngressDeadStopSeconds)
+                && age >= PlanarIngressDeadStopSeconds && !_planarIngressWedgeLatched)
             {
+                // R282-autostop: SOFTWARE NEVER STOPS A WEDGED RUN. The
+                // board halting (e.g. a halted CPU behind a debugger) is
+                // not a software-recoverable condition — but closing the
+                // run hides the state just as effectively as a wire hole
+                // hides loss. The same marker family as wire loss:
+                // DEGRADED badge + stale readout + one loud log line; the
+                // user keeps ownership of the Stop button.
+                _planarIngressWedgeLatched = true;
                 string deadReason = "Planar ingress wedged — no new acquisition frames for "
                     + age.ToString("F1", CultureInfo.InvariantCulture)
-                    + " s; transport not recoverable from the host; stopped by the ingress watchdog.";
-                Log.Warn("RUN_TRANSITION build=" + Enf.OcsFFT.Core.BuildInfo.RuntimeId
-                    + " reason=PlanarIngressDeadStop keptRunning=0 userInitiated=0 detail=" + deadReason);
-                Stop(deadReason);
+                    + " s; the software will NOT stop the run. Trace and measurements are stale and marked; when frames resume the run continues with a marked gap.";
+                Log.Error("RUN_TRANSITION build=" + Enf.OcsFFT.Core.BuildInfo.RuntimeId
+                    + " reason=PlanarIngressWedgedAutoStopSuppressed keptRunning=1 userInitiated=0 detail=" + deadReason);
+                LatchDegradedBadge(deadReason);
+                if (PlanarIngressStallWarning != null)
+                {
+                    PlanarIngressStallWarning.Visibility = Visibility.Visible;
+                    PlanarIngressStallWarning.Text = "No new acquisition frames for "
+                        + age.ToString("F1", CultureInfo.InvariantCulture)
+                        + " s — the board is not delivering. The run is NOT stopped by software; the trace and measurements are stale/marked. Check device, transport and power; if frames resume the run continues with a marked gap.";
+                }
             }
         }
 
@@ -31725,6 +31753,10 @@ namespace Enf.OcsFFT.App.Views
                 };
                 Enf.OcsFFT.Transport.RunContinuationDecision decision =
                     Enf.OcsFFT.Transport.EnfRunContinuationPolicy.Decide(in facts);
+                Log.Info("RUN_DECISION site=board-error action=" + decision.Action.ToString()
+                    + " reasonCode=" + decision.ReasonCode
+                    + " wireNotice=" + (facts.WireLossNotice ? "1" : "0")
+                    + " sameDevice=" + (facts.SameRunDevice ? "1" : "0"));
                 if (decision.Action == Enf.OcsFFT.Transport.RunContinuationAction.ContinueDegraded)
                 {
                     Log.Warn("Wire loss notice kept as marked gap(s); acquisition CONTINUES. " + reason);
