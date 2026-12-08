@@ -1861,9 +1861,16 @@ namespace Enf.OcsFFT.Core.Acquisition
                         else
                         {
                             short code = p[off + i];
-                            bool hit = _railCodeStatsAvailableByChannel[channel]
-                                && (code == _railLowCodeByChannel[channel] || code == _railHighCodeByChannel[channel]);
-                            agg.MergeSample(code, _railCodeStatsAvailableByChannel[channel], hit);
+                            // Attribute rail hits the same way the pyramid
+                            // fold does: low wins an exact both-endpoints tie
+                            // (else-if in Count*RailCodeHits), combined is
+                            // low || high, and a code is at most one hit.
+                            bool isLow = _railCodeStatsAvailableByChannel[channel]
+                                && code == _railLowCodeByChannel[channel];
+                            bool isHigh = _railCodeStatsAvailableByChannel[channel] && !isLow
+                                && code == _railHighCodeByChannel[channel];
+                            agg.MergeSample(code, _railCodeStatsAvailableByChannel[channel],
+                                isLow || isHigh, isLow, isHigh);
                         }
                     }
                 }
@@ -1879,9 +1886,12 @@ namespace Enf.OcsFFT.Core.Acquisition
                         else
                         {
                             short code = p[off + i];
-                            bool hit = _railCodeStatsAvailableByChannel[channel]
-                                && (code == _railLowCodeByChannel[channel] || code == _railHighCodeByChannel[channel]);
-                            agg.MergeSample(code, _railCodeStatsAvailableByChannel[channel], hit);
+                            bool isLow = _railCodeStatsAvailableByChannel[channel]
+                                && code == _railLowCodeByChannel[channel];
+                            bool isHigh = _railCodeStatsAvailableByChannel[channel] && !isLow
+                                && code == _railHighCodeByChannel[channel];
+                            agg.MergeSample(code, _railCodeStatsAvailableByChannel[channel],
+                                isLow || isHigh, isLow, isHigh);
                         }
                     }
                 }

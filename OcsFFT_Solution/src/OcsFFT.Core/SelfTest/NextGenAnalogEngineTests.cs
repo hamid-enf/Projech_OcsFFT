@@ -6773,7 +6773,14 @@ namespace Enf.OcsFFT.Core
                     }
                 };
                 var observed = tracker.UpdateAndGetDisplayMap(store, 0, ch);
-                bool ok = injected && (kind == "append" ? observed.IsValid && Math.Abs(observed.MapValue(200)) < 1e-8 : !observed.IsValid);
+                // Eviction no longer refuses conditioning (identity-only boundary,
+                // 2026-12 Fast Metrics Wait fix): the whole seed history can be
+                // evicted mid-call and the map stays valid, because the AC suffix
+                // re-seeds from retained data and the read horizon is re-validated
+                // per read. The map composed before the injection remains valid.
+                bool ok = injected && ((kind == "append" || kind == "eviction")
+                    ? observed.IsValid && Math.Abs(observed.MapValue(200)) < 1e-8
+                    : !observed.IsValid);
                 if (kind == "reset") store.AppendFrameGroup(group);
                 var retry = tracker.UpdateAndGetDisplayMap(store, 0, ch);
                 ok &= retry.IsValid;
@@ -6847,7 +6854,9 @@ namespace Enf.OcsFFT.Core
                 ChannelLinearMap observed = default(ChannelLinearMap); bool threw = false;
                 try { observed = tracker.UpdateAndGetDisplayMap(store, 0, channel); }
                 catch (InvalidOperationException) { threw = true; }
-                bool ok = injected && (scenario == "append" ? observed.IsValid && !threw
+                // Eviction joins the "identity intact" family after the
+                // 2026-12 conditioning boundary change (was: eviction refused).
+                bool ok = injected && ((scenario == "append" || scenario == "eviction") ? observed.IsValid && !threw
                     : scenario == "throw" ? threw : !observed.IsValid && !threw);
                 if (scenario == "append")
                 {
@@ -6857,7 +6866,10 @@ namespace Enf.OcsFFT.Core
                 }
                 else
                 {
-                    ok &= tracker.DcBaselinePreInvert == 0;
+                    // Eviction does not reset conditioning: the baseline advanced
+                    // over the seed block (100) before the injected append landed and
+                    // survives intact; the retained suffix re-seeds on the next read.
+                    ok &= scenario == "eviction" ? tracker.DcBaselinePreInvert == 100.0 : tracker.DcBaselinePreInvert == 0;
                     if (scenario == "reset" || scenario == "fault")
                     {
                         store.Reset(true); frame.FirstSampleIndex = 0; frame.SampleCount = 8; frame.SampleRateHz = 1000;
