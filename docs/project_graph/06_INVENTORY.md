@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (129 files, 162,387 lines)
+### OcsFFT.App (129 files, 162,401 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -118,7 +118,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/OscilloscopeWindow.QuickPhase.cs | 556 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.RawArchive.cs | 364 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.ScopeLogger.cs | 814 | OscilloscopeWindow |
-| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 33,567 | AveragingDecimator, OscilloscopeWindow, PlanarRecordEvidence |
+| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 33,581 | AveragingDecimator, OscilloscopeWindow, PlanarRecordEvidence |
 | OcsFFT.App/Views/PartsVaultWindow.xaml.cs | 733 | PartsVaultWindow |
 | OcsFFT.App/Views/PatternOutWindow.xaml.cs | 431 | PatternOutWindow |
 | OcsFFT.App/Views/PlanarFastMetricsFeed.cs | 254 | PlanarFastMetricsFeed |
@@ -223,7 +223,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (667 files, 301,699 lines)
+### OcsFFT.Core (667 files, 301,700 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -244,7 +244,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Acquisition/PlanarLiveSession.cs | 779 | PlanarLiveSession |
 | OcsFFT.Core/Acquisition/PlanarOutputRateEstimate.cs | 49 | PlanarOutputRateEstimate |
 | OcsFFT.Core/Acquisition/PlanarPersistenceBudget.cs | 102 | PlanarPersistenceBudget |
-| OcsFFT.Core/Acquisition/PlanarRawMetricsDiagnostic.cs | 69 | PlanarRawMetricsDiagnostic |
+| OcsFFT.Core/Acquisition/PlanarRawMetricsDiagnostic.cs | 70 | PlanarRawMetricsDiagnostic |
 | OcsFFT.Core/Acquisition/PlanarRetentionPlanner.cs | 84 | PlanarRetentionPlan, PlanarRetentionPlanner |
 | OcsFFT.Core/Acquisition/PlanarRollingProcessor.cs | 225 | PlanarProcessedBlock, PlanarRollingProcessor |
 | OcsFFT.Core/Acquisition/PlanarStftTap.cs | 689 | PlanarStftChannelEpoch, PlanarStftHeadInfo, PlanarStftReadResult, PlanarStftTap |

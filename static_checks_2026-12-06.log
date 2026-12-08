@@ -955,3 +955,91 @@ not proof of analog clipping (front-end/probe/source must be
 discriminated by the C-01..C-04 DC bench; NO cause claimed).
 Diagnostic-only; no behavior change; tree-sitter parse clean; NOT built.
 ======================================================================
+======================================================================
+ADDENDUM 12 — metrics jump + CH3 clip: evidence, verdicts, fixes (2026-12-08)
+======================================================================
+(1) METRICS JUMP — what the report claimed vs what the code does:
+  * PlanarFastMetricsFeed IS single-flight (workerBusy CAS + _skippedBusy)
+    with a 10 Hz recompute slot and an immutable published cache; a UI
+    reader can never see 10 backlogged snapshots. The report's "batch
+    invalidation / feed backlog" does not reproduce in this codebase.
+  * DisplayDataUnit/ChannelUnit are config-deterministic; no auto-ranging
+    flap exists; no per-channel unit asymmetry exists.
+  * The legacy report's "RawCodeSaturated has no status hook" WAS real:
+    the rail-saturation fact existed on the snapshot but the frequency/
+    duty cells presented themselves with no rail marker at all.
+  * THE JUMP DRIVER ON HIS BENCH: (a) wire loss -> window discontinuous
+    -> refusal -> (pre-A-4) blink; (b) CH3 rail-pinned endpoint codes
+    (MinRaw == short.MinValue every window) -> Vpp/Min/Mean/RMS biased,
+    duty distorted; the values move when retention eviction changes how
+    much of the window is pinned.
+FIX (code, tree-sitter parse only — NOT built, NOT bench-verified):
+  * A-4 metric hold now carries a typed status in its tooltip:
+    "status=StaleDataGap reason=<UnavailableReason>" (report §7.1's
+    StaleDataGap/ReasonCode essence; the report's own ChannelValueStatus
+    enum + MetricPresentation class were NOT introduced — the panel's
+    cell rendering is already centralized around one dim/stale decision,
+    the typed status names the reason instead of a new type hierarchy;
+    flag if you want the full type).
+  * Frequency and duty cells now carry, ONLY when a rail-saturated window
+    is measured (IsClipped, same source as the amber CLIP badge), a
+    rail tooltip with the occupancy line and an explicit note: frequency
+    is edge-timed and usually survives, duty/amplitude do not;
+    railLo/railHi/railRunMax in the drain report split the occupancy;
+    not proof of analog clipping.
+  * FastMetrics is UNCHANGED in behaviour: still no invented numbers,
+    still refuses discontinuous windows wholesale (stale<2s hold + dash).
+(2) CH3 CLIP — evidence chain (all verifiable in ocsfft-2026-12-08.log):
+  * bench runs at adc=8b/1.5c/RAW wire=LEGACY; FE lines identical for
+    all three channels (AC, 1X, unit=V, SiliconVrefInt Vref=3.3009,
+    ADC trims=0). Host coupling is HOST MATH ONLY (no coupling command
+    exists in the transport; ComposeScopeFrontEnd subtracts the tracked
+    baseline for AC, does NOTHING for DC — verified statically).
+    Therefore DC coupling cannot clip a signal the ADC can digitize —
+    if DC still clips, the pinning is physical (input range/probe/gain/
+    source) or the board's channel input stage; the host cannot forge
+    or remove it.
+  * Raw codes: store is Int16; 8-bit ADC codes are LEFT-ALIGNED into
+    Int16 (stored = byte << 8). CH3 min=-32768 == 0x8000 == code -128
+    == the exact 8-bit negative rail. Not a wrap, not a sign-extension
+    bug: CH1/CH2 decode through the identical, uniform path (there is NO
+    per-channel decode branch anywhere in the host).
+  * Rail-side split of the pyramid aggregate did not exist; the split and
+    the longest same-rail run now do (PlanarRailSurvey, drain-time only):
+    railLo=<n> (<pct>%) railHi=<n> (<pct>%) railRunMax=<n>, SAR=YES when
+    the longest run >= 64 codes. Diagnostics only; no verdict language.
+  * RUN 3 (zero wire gaps) still shows CH3 min=-32768 with freq≈31.8 kHz
+    vs 100 kHz on CH1/CH2, duty=50.95%, and the FIRMWARE-SIDE stop-ack
+    freeze profile shows ADC_FREEZE_OFFSET_CH3 offset_grid=-1186221 in
+    run 3 only (CH3's engine cursor sat 1,186,221 grid samples behind the
+    reference engine at freeze) while runs 1-2 show 0 — plus run 3
+    reports dropped=234159 dma_overrun=234159 on the board side. CH3 is
+    ALSO the anomalous channel in hardware-observed counters, not only
+    in analog codes. MDMA_CFG identical on all three; ADC OVR latches 0.
+  * NOT CLAIMED: "the CH3 pin clips because X". The decode path is proven
+    uniform; the FE config is proven identical; the physical discriminator
+    is still the DC bench (C1/C2/C3 in the report): switch CH3 to DC,
+    NEW run, 0..3.3 V PWM 50% (e.g. 0.5..2.8 V), check (a) the log's
+    "Run front-end: CH3 FE=applied · DC" line actually says DC,
+    (b) DMM at the node, (c) rail occupancy from the new drain report
+    line (railLo should print a count — compare against PWM duty),
+    (d) C4 (duty 20/50/80) distinguishes source/coupling fault
+    (railLo fraction ≈ 1 - duty ⇒ clipping suspect) from decode/map fault
+    (rail fraction ≈ duty, or constant). Until then: OPEN; no cause.
+  * Note: AC coupling is host-side math, so it can never manufacture a
+    rail hit in the raw codes — the ADC digitizes the physical input as
+    it is. A unipolar PWM whose low level sits at/below the ADC's 0 V
+    floor really can pin the LOW rail; only the DC bench distinguishes
+    that from a front-end/decode fault.
+(3) Also verified this round (no behaviour change): GapLedger saturation
+  drops the OLDEST intervals, never faults the store — high gap counts
+  cannot silently become a stop path. Store IsFaulted only on write
+  exceptions. BoardSession.ForwardError re-raises to App subscribers
+  only (DigitalScope shows a hint, never stops).
+(4) Owed by the report's Phase 4/7 and still OPEN: EnfRunContinuationPolicy
+  as a named class (the wire-loss decision now lives in OnBoardSessionError
+  + StopFaultedPlanarRollingIfNeeded instead of a single Decide(facts)
+  authority), DEGRADED badges in the UI, PlaneBundleSnapshot provenance,
+  segment-aware metrology for discontinuous windows, GS/s architecture.
+NOT BUILT / NOT BENCH-VERIFIED: all of the above (tree-sitter parse only).
+======================================================================

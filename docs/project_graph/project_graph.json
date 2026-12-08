@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 966,
       "text_files": 956,
-      "lines": 533070,
+      "lines": 533085,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -244,7 +244,7 @@
       "label": "Repository root",
       "files": 55,
       "text_files": 42,
-      "lines": 61863,
+      "lines": 61963,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 129,
-        "cs_lines": 162387,
+        "cs_lines": 162401,
         "xaml_files": 56,
         "xaml_lines": 22694,
         "namespaces": [
@@ -1194,7 +1194,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 33567,
+            "lines": 33581,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "AveragingDecimator",
@@ -2065,7 +2065,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 667,
-        "cs_lines": 301699,
+        "cs_lines": 301700,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2264,7 +2264,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarRawMetricsDiagnostic.cs",
-            "lines": 69,
+            "lines": 70,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarRawMetricsDiagnostic"
@@ -12839,7 +12839,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 129,
-        "cs_lines": 162387,
+        "cs_lines": 162401,
         "lang_version": [
           "latest"
         ],
@@ -12884,7 +12884,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 667,
-        "cs_lines": 301699,
+        "cs_lines": 301700,
         "lang_version": [
           "latest"
         ],
@@ -12965,7 +12965,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Acquisition",
         "files": 26,
-        "lines": 13507,
+        "lines": 13508,
         "public_types": 60
       },
       {
@@ -13205,7 +13205,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 78,
-        "lines": 130162,
+        "lines": 130176,
         "public_types": 90
       },
       {
@@ -14243,5 +14243,5 @@
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "5be4d0c483a3488cb2f956540433bdb4381a82cb09e01ac4b68c5f4b6a5d4fa1"
+  "content_hash": "8fa9259361ceab020a23b8f235070d0bfd15e8a69f0eb5f768c17c045da80598"
 }

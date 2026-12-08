@@ -23579,6 +23579,8 @@ namespace Enf.OcsFFT.App.Views
                 // the row no longer blinks to a dash on a Data-gap tick.
                 if (fast && !fastSnap.ConditionedWindowUnavailable)
                     NoteFreshHeldFastSnap(ch, fastSnap);
+                string staleRefusal = fast && fastSnap.ConditionedWindowUnavailable
+                    ? fastSnap.UnavailableReason.ToString() : null;
                 bool metricStale = false;
                 if (fast && fastSnap.ConditionedWindowUnavailable && IsFastMetricsReadoutOwned()
                     && TryGetFreshHeldFastSnap(ch, out Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot heldSnap))
@@ -23624,7 +23626,9 @@ namespace Enf.OcsFFT.App.Views
                 bool clipped = fast && fastSnap.IsClipped;
                 ApplyClipBadge(ch, clipped);
                 string heldStaleTip = metricStale
-                    ? "Stale: last complete window was under 2 s ago; this window was unavailable (Data gap / refused). Frozen measurement, not a live read — see FastMetrics diagnostics in the log."
+                    ? "status=StaleDataGap reason="
+                        + (staleRefusal ?? "unknown")
+                        + ": last complete window was under 2 s ago; this window was unavailable. Frozen measurement, not a live read — see FastMetrics diagnostics in the log."
                     : null;
                 if (metricStale)
                 {
@@ -23670,8 +23674,18 @@ namespace Enf.OcsFFT.App.Views
                     + (fftHz > 0
                         ? " \u00b7 FFT live " + FormatFrequency(fftHz)
                         : "");
-                _cells[6, ch].ToolTip = _cells[7, ch].ToolTip =
+                string defaultTimingTip =
                     "— means a complete period or duty cycle was not observed in the current continuous capture; re-arm gaps cannot establish one.";
+                // Rail-saturated window: the pinned endpoint codes distort
+                // crossing-based timing. Frequency is edge-timed and usually
+                // survives; duty (and everything amplitude-derived) does not.
+                // Never presented without the marker, never a verdict of clipping.
+                string railTimingTip = clipped && fast
+                    ? "Rail codes in this window: " + FormatRailCodeMetric(fastSnap)
+                        + ". Pinned samples distort crossing-based metrology — duty (and amplitude, RMS, Vpp, rise/fall) are untrustworthy here; frequency is edge-timed and usually survives but verify. railLo/railHi/railRunMax in the FastMetrics drain report split the occupancy. Not proof of analog clipping. "
+                        + defaultTimingTip
+                    : null;
+                _cells[6, ch].ToolTip = _cells[7, ch].ToolTip = railTimingTip ?? defaultTimingTip;
                 _cells[7, ch].Text = (fast
                         ? FormatMeasuredDuty(fastSnap.DutyCyclePercent, measuredHz)
                         : FormatMeasuredDuty(m, measuredHz))
