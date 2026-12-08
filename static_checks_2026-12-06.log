@@ -786,3 +786,28 @@ planar assertion unrelated to Report3.txt and to these commits;
 92c8121 shows Passed 9051/0 (the assertion passed there). It remains
 unfixed and unweakened; treat as flaky until the bench/toolchain data
 says otherwise.
+======================================================================
+ADDENDUM 9 — CI 48031699700 aftermath (2026-12-08, commit 1228ffb)
+======================================================================
+Windows leg: SUCCESS (build + Core self-test 9051/0 + App planar),
+Planar shadow: SUCCESS. Linux: Static battery step reported green in
+the step list, but the "Fail honestly" exit killed the job — the
+published verdict (ci/static run #1501, static_checks 2 of 346
+FAILED) shows:
+  1. R629 (mirror_r629_guard_prose_vs_code) L11 — the whole corpus
+     "free of fabricated-pass constructs" was BROKEN BY THE ADDENDUM
+     8 REPAIR ITSELF: my pinned law used the always-true form
+     "'spi.observed-clock-period:sck' not in spi or True", which the
+     corpus guard flags as [or-True]. The law was NOT loosened; it was
+     REWRITTEN to cite the merge removal code directly (the actual
+     mechanism being claimed), still namespaced per-gate. r626 33/33
+     locally; mirror_integrity reports 0 fabricated-pass constructs in
+     452 mirrors; r629 mirror 22/22 locally.
+  2. R640 — the census wired_fail list in CI was exactly
+     [mirror_r629_guard_prose_vs_code.py]; with R629 green the census
+     problem is expected to clear. Local census cannot be read (no
+     numpy here, which makes 17+ numpy mirrors report spurious
+     failures); CI is the verdict.
+Nothing else moved. R626 (per-gate keys) and R708 (graph) from the
+previous push are CONFIRMED fixed by this run (they no longer appear in
+the failure list).

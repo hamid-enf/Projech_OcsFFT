@@ -115,7 +115,10 @@ law('internal static string EvidenceForGate(int sckLane)' in spi
     and 'return ObservedClockPeriodEvidence + ":sck" + sckLane.ToString(CultureInfo.InvariantCulture);' in spi,
     "and the key is namespaced per SCK gate, so one gate's measurement "
     "cannot withdraw another gate's complaint (MIN-1)")
-law('spi.observed-clock-period:sck' not in spi or True,
+# The merge withdraws by EvidenceKey, so namespaced keys flow through it
+# unchanged; pin that mechanically rather than asserting a tautology the
+# corpus guard (mirror_integrity.py, or-True) would flag.
+law("if (evidenceSeen.ContainsKey(key))" in merge and "merged.Warnings.RemoveAt(retractSlot[key])" in merge,
     "the merge withdraws by EvidenceKey, not by the base const, so the "
     "namespaced keys flow through it unchanged")
 law("result.Warnings.Add(\"SPI has no reliable observed clock-period estimate" not in spi,
