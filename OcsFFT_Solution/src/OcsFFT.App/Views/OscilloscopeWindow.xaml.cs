@@ -15127,12 +15127,21 @@ namespace Enf.OcsFFT.App.Views
             };
             Enf.OcsFFT.Transport.RunContinuationDecision continuation =
                 Enf.OcsFFT.Transport.EnfRunContinuationPolicy.Decide(in continuationFacts);
-            Log.Info("RUN_DECISION site=planar-loss-gate action=" + continuation.Action.ToString()
+            // R282-round1 (log volume): the per-tick ContinueHealthy verdict
+            // is a no-op witness and fired ~2.7 times per second (741 lines
+            // in one 271 s bench). It rides the Deep (گزارش عمیق) level;
+            // any verdict that is not ContinueHealthy stays at Info so the
+            // bench still sees every noteworthy decision.
+            string planarDecisionLine = "RUN_DECISION site=planar-loss-gate action=" + continuation.Action.ToString()
                 + " reasonCode=" + continuation.ReasonCode
                 + " storeFaulted=" + (continuationFacts.StoreFaulted ? "1" : "0")
                 + " lossEvents=" + continuationFacts.LossEventCount.ToString(CultureInfo.InvariantCulture)
                 + " lossBudget=" + continuationFacts.LossBudget.ToString(CultureInfo.InvariantCulture)
-                + " stopOnLoss=" + (continuationFacts.LossStopEnabled ? "1" : "0"));
+                + " stopOnLoss=" + (continuationFacts.LossStopEnabled ? "1" : "0");
+            if (continuation.Action == Enf.OcsFFT.Transport.RunContinuationAction.ContinueHealthy)
+                Log.Debug(planarDecisionLine);
+            else
+                Log.Info(planarDecisionLine);
             bool stop = continuation.Action == Enf.OcsFFT.Transport.RunContinuationAction.StopRequested;
             if (!stop) return false;
             DisablePlanarTapsForProducer(producer);
@@ -31890,10 +31899,18 @@ namespace Enf.OcsFFT.App.Views
                 };
                 Enf.OcsFFT.Transport.RunContinuationDecision decision =
                     Enf.OcsFFT.Transport.EnfRunContinuationPolicy.Decide(in facts);
-                Log.Info("RUN_DECISION site=board-error action=" + decision.Action.ToString()
+                // R282-round1 (log volume): only the noteworthy verdicts stay
+                // at Info (board-error events are rare, but a ContinueHealthy
+                // verdict is a no-op witness) — those ride the Deep
+                // (گزارش عمیق) level instead.
+                string boardErrorDecisionLine = "RUN_DECISION site=board-error action=" + decision.Action.ToString()
                     + " reasonCode=" + decision.ReasonCode
                     + " wireNotice=" + (facts.WireLossNotice ? "1" : "0")
-                    + " sameDevice=" + (facts.SameRunDevice ? "1" : "0"));
+                    + " sameDevice=" + (facts.SameRunDevice ? "1" : "0");
+                if (decision.Action == Enf.OcsFFT.Transport.RunContinuationAction.ContinueHealthy)
+                    Log.Debug(boardErrorDecisionLine);
+                else
+                    Log.Info(boardErrorDecisionLine);
                 if (decision.Action == Enf.OcsFFT.Transport.RunContinuationAction.ContinueDegraded)
                 {
                     Log.Warn("Wire loss notice kept as marked gap(s); acquisition CONTINUES. " + reason);

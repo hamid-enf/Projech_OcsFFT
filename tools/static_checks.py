@@ -24688,6 +24688,106 @@ CHECKS.append(("DSP Analog/Digital separation, shared bridges, legacy routes and
                check_dsp_lab_domain_split))
 
 
+def check_r282_round1_admission_before_copy():
+    """R282-round1 -- the TCP record is ADMITTED before it is BUILT.
+
+    The TCP bench on af6a942 (report.txt, T-257) measured DATA_TX_REFUSED =
+    2,834,500 against STREAM_SEND = 4,484,205: 63% of the sends were refused
+    by port_stream_send_tcp. The old order built the whole record first --
+    2-byte LE length prefix + a memcpy of the ~1.47 KB payload into a stack
+    buffer -- and only then asked tcp_sndbuf() whether there was room,
+    throwing the copy away. That is ~4.2 GB of memcpy spent, on this bench,
+    building records that could never be sent.
+
+    The fix is only legitimate because the refusal is decided by the FREE
+    SPACE ALONE: nothing about the record's content can influence
+    tcp_sndbuf(), so testing before the copy is behaviour-identical -- same
+    return code, same counters, same bytes on the wire for the accepted
+    path, and no record can ever be truncated because a record is only
+    written once admission has already passed.
+
+    This check pins that ORDER, and pins it as an order rather than as a
+    spelling: it finds the admission test and the payload memcpy inside
+    port_stream_send_tcp and requires the test to come first. Reverting to
+    "build then test" -- the shape that cost 4.2 GB -- goes red here.
+
+    The second half pins the LOG-VOLUME law of the same round: the two
+    RUN_DECISION call sites (planar-loss-gate, board-error) must send a
+    ContinueHealthy verdict to Log.Debug (Deep / گزارش عمیق only) while
+    every other verdict stays at Info. The bench log was 741/821 lines of
+    one identical healthy-decision sentence -- 90% of the file -- and the
+    decisions that matter (StopRequested / ContinueDegraded) were buried
+    in it. Demoting the healthy witness must never demote the others.
+    """
+    problems = []
+    port = read_text(os.path.join(ROOT, "firmware", "enf",
+                                 "enf_stm32_port.c")).decode("utf-8-sig")
+    start = port.find("static int port_stream_send_tcp(")
+    if start < 0:
+        problems.append("port_stream_send_tcp is missing from enf_stm32_port.c")
+    else:
+        body = port[start:]
+        nxt = body.find("\nstatic int port_stream_send(", 1)
+        if nxt > 0:
+            body = body[:nxt]
+        admit = body.find("if (tcp_sndbuf(pcb) < record_len)")
+        copy = body.find("memcpy(record + 2, dgram, len)")
+        if admit < 0:
+            problems.append("the TCP admission test "
+                            "'if (tcp_sndbuf(pcb) < record_len)' is gone")
+        if copy < 0:
+            problems.append("the TCP record payload memcpy is gone")
+        if admit >= 0 and copy >= 0 and admit > copy:
+            problems.append("the TCP record is BUILT before it is ADMITTED: "
+                            "the payload memcpy must come AFTER the "
+                            "tcp_sndbuf() test, or every refused send pays "
+                            "for a ~1.47 KB copy and throws it away "
+                            "(2,834,500 refusals on the af6a942 bench)")
+        if "record[0] = (uint8_t)(len & 0xFFu)" not in body:
+            problems.append("the LE16 length prefix write is gone")
+        if "TCP_WRITE_FLAG_COPY" not in body:
+            problems.append("the record must still be copied into lwIP "
+                            "(TCP_WRITE_FLAG_COPY): a zero-copy write would "
+                            "alias the device's reused staging buffer")
+
+    window = read_text(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.App",
+                                    "Views", "OscilloscopeWindow.xaml.cs")
+                       ).decode("utf-8-sig")
+    for site, var in (("planar-loss-gate", "planarDecisionLine"),
+                      ("board-error", "boardErrorDecisionLine")):
+        marker = 'site=%s action="' % site
+        if marker not in window:
+            problems.append("RUN_DECISION site=%s is missing" % site)
+            continue
+        # the assignment, then the branch that routes the healthy verdict
+        assign = window.find(var + " = \"RUN_DECISION site=" + site)
+        if assign < 0:
+            problems.append("site=%s must build its line into %r first, so the "
+                            "same sentence is emitted once at the verdict's "
+                            "own level" % (site, var))
+        tail = window[window.find('site=%s action="' % site):]
+        seg = tail[:2000]
+        if ("if (continuation.Action == Enf.OcsFFT.Transport.RunContinuationAction.ContinueHealthy)"
+                not in seg
+                and "if (decision.Action == Enf.OcsFFT.Transport.RunContinuationAction.ContinueHealthy)"
+                not in seg):
+            problems.append("site=%s must branch on the ContinueHealthy verdict" % site)
+        if "Log.Debug(" + var + ")" not in seg:
+            problems.append("site=%s must send the ContinueHealthy verdict to "
+                            "Log.Debug (Deep only): the 741-line healthy-decision "
+                            "spam is what buries the real decisions" % site)
+        if "Log.Info(" + var + ")" not in seg:
+            problems.append("site=%s must keep every OTHER verdict at Log.Info -- "
+                            "demoting the healthy witness must not demote "
+                            "StopRequested/ContinueDegraded" % site)
+    return problems
+
+
+CHECKS.append(("R282-round1 TCP admit-before-copy and RUN_DECISION log volume "
+               "(healthy verdict to Deep, all others stay Info)",
+               check_r282_round1_admission_before_copy))
+
+
 def main():
     global _MIRROR_RUN_CACHE, _SCAN_CODE_CACHE, _STRIP_CACHE
     _MIRROR_RUN_CACHE = {}

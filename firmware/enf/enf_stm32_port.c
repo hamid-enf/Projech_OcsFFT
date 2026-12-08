@@ -871,14 +871,25 @@ static int port_stream_send_tcp(const uint8_t *dgram, uint16_t len)
         return -1;
     }
     port_tcp_sndbuf_observe(pcb);           /* before the admission test */
-    record[0] = (uint8_t)(len & 0xFFu);
-    record[1] = (uint8_t)(len >> 8);
-    memcpy(record + 2, dgram, len);
     record_len = (uint16_t)(len + 2u);
+    /* R282-round1 (TCP admission): ADMIT FIRST, THEN COPY. The bench on
+     * af6a942 measured DATA_TX_REFUSED = 2,834,500 against STREAM_SEND =
+     * 4,484,205 — 63% of the sends were refused here, and the old order
+     * had already memcpy'd the whole ~1.47 KB payload into `record`
+     * before discovering there was no room for it (~4.2 GB of copies
+     * spent to build records that were immediately thrown away). The
+     * refusal is decided by tcp_sndbuf() alone, so nothing about the
+     * record's CONTENT can influence it: moving the test above the copy
+     * is behaviour-identical (same return, same counters, same bytes on
+     * the wire for the accepted path) and simply stops paying for
+     * records that can never be sent. */
     if (tcp_sndbuf(pcb) < record_len) {
         ENF_PROF_END(t0, ENF_PROF_STREAM_SEND);
         return -1;
     }
+    record[0] = (uint8_t)(len & 0xFFu);
+    record[1] = (uint8_t)(len >> 8);
+    memcpy(record + 2, dgram, len);
     rc = tcp_write(pcb, record, record_len, TCP_WRITE_FLAG_COPY);
     if (rc != ERR_OK) {
         ENF_PROF_END(t0, ENF_PROF_STREAM_SEND);
