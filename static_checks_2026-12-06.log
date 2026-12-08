@@ -1306,3 +1306,97 @@ Addendum 17 — 2026-12-06 (same session): his Release build of 883f3f2 SUCCEEDE
     rewritten test) removed — its stale verdict string contradicts the
     partial-window contract.
 NOT VERIFIED: build + self-test rerun (his machine is the verifier).
+
+Addendum 18 — 2026-12-06 (his bench, ocsfft-2026-12-4.log, build
+R282.700+e3d53531a28b): full interpretation of the 16:36:02–16:37:57 run
+(114.8 s, 3 ch, 3 MS/s, RAW wire, rolling, user stop). Self-test on his
+machine: Passed 9447 / Failed 0.
+
+WHAT WORKED (the remediation, visibly, on hardware):
+  * Wire-loss continuation fired: 16:36:30.740 "RAW UDP packet 330204 on
+    SID 1 was unavailable or could not be recovered; attempts=1
+    last=status-0x04 terminalProbe=False" -> keptRunning=1,
+    decision=wire-loss-continuation, DEGRADED latched for the rest of the
+    run. Run continued ~87 s past the incident until a user stop
+    (userInitiated=1). Bug #1's law held on the bench.
+  * The hole was named and marked, never papered over: "wire gap burst —
+    8226 dseq position(s)", axis went "Planar index estimated" (time
+    display approximate), epochs grew 1 -> 311 as gaps burst, per-second
+    TELEM carried gaps/epochs/fm stats throughout.
+  * Full A-5 RUN_END at teardown (the pre-A-5 compact line ALSO prints at
+    Stop() entry — duplicate RUN_END lines in his log; flagged, not
+    removed, his tooling may parse either).
+  * NO host-side loss of any kind:
+    qdrop=0, budgetB=0, budgetT=0, oversize=0, foreign=0, rxerr=0,
+    cbFaults=0, dispatchDrop=0, byteBudgetDrops=0, timeBudgetDrops=0 —
+    and board-side: produced==sent==344,157,240, dropped=0, dma_overrun=0,
+    ADC OVR latches 0/0/0, DMA errors 0/0/0, poll gap max 106 us,
+    stageHighWater=421. The board wedge did NOT recur this run.
+  * The whole loss story is in one RUN_END: planarMissing=6226356
+    samples/ch == produced − transport-emitted (344,157,240 − 337,930,884)
+    EXACTLY. Every missing sample is a wire hole; nothing was rejected or
+    dropped by either endpoint.
+
+WHERE THE DATA IS LOST (new evidence):
+  * The burst at 16:36:30: stream lag 8225 > 8192 (the BOARD's replay ring
+    capacity, ENF PROFILE REPLAY_CAPACITY slots=8192) — packet 330204 had
+    already been evicted board-side; the board's one answer status-0x04
+    (StOrder) after attempts=1 is the board saying "not available".
+    Host window is 65536 (A-2) but the board can only replay its 8192-slot
+    ring; any burst deeper than ~8192 datagrams (~6.4 MB, ~0.7 s of this
+    stream) is unrecoverable by construction.
+  * CONTINUOUS background loss after the burst: gaps grew ~200-400/s for
+    84 s (8226 -> 25155 dseq positions ≈ 1.8% of datagrams; ~6.23M samples
+    per channel ≈ 1.8% of produced). These are SHALLOW holes the board can
+    serve — but see below.
+  * ~1.8% loss sits strictly on the board→host path (wire/switch/cable/
+    NIC/kernel). Host clean, board clean, checksums clean — between the
+    two sockets the stream loses datagrams. Same family as Addendum 11's
+    ~2.7% dseq gap rate. NIC-level counters (netstat -e / NIC ring drops)
+    were not captured at Info level — next run should watch them, or test
+    a direct cable / different port / lower rate.
+
+NEW SOFTWARE FINDING (this bench run): the replay worker NEVER REQUESTS
+  AGAIN after ONE abandon. replayReq froze at 5397, holesFilled at 5395,
+  replayFailures=1 for the remaining 84 s. Cause found in
+  EnfDevice.ReliableUdp.cs: AbandonRecovery sets _repairActive=false
+  permanently for the sid; RequestRepairLocked() then no-ops forever;
+  incoming datagrams bypass the reorder path and go straight to the
+  parser, so every subsequent shallow hole becomes a permanent marked
+  gap. The delta (8226 -> 25155 = 16,929 positions) is almost all
+  unrequested, unrepaired, shallow loss that a working recovery would
+  very likely have refilled.
+  Candidate fix (NOT APPLIED — wire path, his call, his bench verifier):
+  in AbandonRecovery, after the terminal bookkeeping, set
+  _repairNext = _repairHighestSeen + 1 and keep _repairActive=true;
+  the abandoned hole is never re-requested (it is behind the frontier);
+  future shallow holes re-arm the reorder/replay path; the axis stays
+  honestly "estimated" either way. Would need a new self-test (abandon
+  one deep hole, then a shallow hole must be requested and filled) and
+  his bench to verify.
+
+METRICS STILL JUMP (why, honestly):
+  * Before the burst (t<28s): 100000 Hz ±1, duty 50.00-50.01%, Vpp
+    steady — complete 50 ms windows; very stable.
+  * After the burst, EVERY 50 ms window crosses a gap (gaps arrive every
+    ~0.28 s). The gap-aware measurement times frequency/duty on the
+    contiguous tail after the last gap; each tick the tail length and
+    phase reference change, so freq/duty wander (~±0.5-0.6%, e.g. duty
+    50.14 -> 50.57 -> 50.13 at t≈106 s) and occasionally a tick is
+    unavailable (A-4 hold dims it, then a dash). Dimming + the
+    status=PartialWindowCoverage tooltip is the honest presentation of
+    partial-window metrology; the wobble cannot be removed by host math.
+    Only eliminating the wire loss makes the metrics lock again.
+  * CH3 unchanged signature: railLo=385,327 (41.196%), railHi=0,
+    railRunMax=70, SAR=YES at stop — unipolar low half on the signed
+    minimum code again; the DMM discriminator is still owed. No
+    analog-clipping verdict from software, as before.
+  * DAC underrun recovery CH2 x1 (~105 s, min=max=105352 ms) — board
+    recovered; no sample loss tied to it.
+
+OPEN (his decisions):
+  * The replay-freeze fix (above).
+  * Two RUN_END lines per run (compact Stop() line at Stop entry + full
+    A-5 line at teardown end) — leave or consolidate.
+  * The link/NIC loss itself — outside host software; needs cable/port/
+    NIC-counter evidence on the bench.
