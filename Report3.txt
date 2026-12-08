@@ -1127,3 +1127,24 @@ log-augmentation/WO2،WO3 فعال بودند و نمودند:
   • self-test جدید R818 (بایت‌های دقیق، queued==dispatched، high-water ≥ 1) — **اجرا نشده؛ اجرای R818 با خود اوست.**
 
 صداقت: هیچ build/self-test/bench از این دور موجود نیست؛ SANDBOX .NET ندارد. هیچ «رفع شد»ی ادعا نمی‌شود. آنچه لازم است از او: (۱) build Release + self-test (انتظار R1…R818 سبز)؛ (۲) یک run با `DataTransport=Tcp` و مقایسه با همان پروفایل (۳ch×۳MS/s LEGACY): `TCP run ingress`، TELEM/RUN_END `host*=` و `qhigh`/`qwait` را ببیند؛ (۳) گزارش اعداد. WO1/فرمور/.ioc لمس نشد.
+
+۸. پیوست: بنچ TCP با af6a942 — هر دو run با DeviceCapacityStop تمام شدند (نه hang)
+
+فایل report.txt (commitهای 18cd7a2/794b638 روی همان شاخه) شامل بخش انتهای دو run TCP است:
+
+run اول (trace_id=412، dial 2.50 M، ~320 s، `build=R282.700+af6a942110c5`):
+  TCP run ingress (STOP): records=1931999 receiveBytes=2465988557 malformed=0 rxErrors=0 qhigh=29dg/35304B qwaitCount=0 dispatch_cb_avg=19us max=3824us
+  board finals: produced=sent=798174403 dropped=0؛ replay requests=0 holesFilled=0؛ boardCapacityStop=True
+  RUN_END: reason=DeviceCapacityStop durationMs=319767 capacityFlag=1 (eosReceived=1)
+
+run دوم (trace_id=414، dial 2.50 M، ~274 s، همان build):
+  Run start 22:22:49؛ همان پیکربندی (3ch، wire=LEGACY، adc=8b/1.5c/RAW)
+  TCP run ingress (STOP): records=1649705 receiveBytes=2027486039 malformed=0 rxErrors=0 qhigh=48dg/70608B qwaitCount=0 dispatch_cb_avg=18us max=2778us
+  فرمور (DWT): DATA_TX_REFUSED count=2834500؛ STREAM_SEND count=4484205 (~۳۹٪ رد)؛ ENF_POLL mean=52.4us max=488.5us؛ ADC_STAGE_MDMA mean=15.2us؛ adc_stage_high_water=786542؛ FRONT-END: 3× AC/1X Calibrated SiliconVrefInt Vref=3.3034
+  RUN_END: reason=DeviceCapacityStop durationMs=273633 capacityFlag=1 pollGapMaxUs=515 stageHighWater=786542
+  هشدار فرمور: «ENF board stopped ADC early at the finite retention high-water ...»
+  TELEM تا لحظهٔ توقف: degraded=0 gaps:0 replayReq:0 fmEwma≈4.6–5.1ms؛ STOP-DIAG laps=0/cursorSkew=0
+
+تفسیر صادقانه: این هیچ‌کدام «توقف/hang» نیست. host و نرم‌افزار میز در هر دو run سالم بودند (qwait=0، صف ≈ ۱٪ پر، صفر replay). گلوگاه در خود برد است: مسیر TCP در فرمور نمی‌تواند نرخ تولید ADC را در این دیال تحویل دهد (~۵۷–۶۲ Mbps؛ ~۹۹٫۹۶٪ نرخ تولید) و drift کوچک باقی‌مانده در ADC-stage جمع می‌شود (≈۲٬۸۷۵ سمپل/s) تا high-waterِ ~۷۸۶٬۵۴۲ پر شود و فرمور — آگاهانه — ADC را متوقف کند تا داده از دست نرود. wire=LEGACY ≈ ۱ بایت/نمونه + ~۳٪ سربار است؛ سربار مسوول نیست، توان TX مسیر TCP برد است.
+
+برنامهٔ بعدی (با کاربر): (۱) همان bench TCP را در دیال‌های 2.00 / 1.75 / 1.50 M تکرار کند تا نقطهٔ پایدار (بدون DeviceCapacityStop در ۱۰+ دقیقه) پیدا شود؛ (۲) اگر نرخ بالا لازم است، UDP همین حالا کار می‌کند (۳ MS/s، replay~۱۴۰ pkt/s را پر می‌کند)؛ (۳) اگر سقف TCP باید بالاتر برود، این کار فرموری است (TCP TX path / ADC stage) و فقط با تأیید صریح او + RM0433 + bench قبل/بعد مجاز است. WO1 لمس نشد؛ host-side هیچ تغییری لازم ندارد؛ هیچ «رفع شد»ی ادعا نمی‌شود.
