@@ -402,6 +402,16 @@ namespace Enf.OcsFFT.App.Views
         private readonly long[] _heldFastSnapTickMs =
             new long[ChannelCatalog.AnalogInputCount];
         private const long HeldFastSnapMaxStaleMs = 2000;
+        // R282-WO3: per-CELL hold-last for the two timing metrics that can
+        // go NaN inside an otherwise valid window (frequency/duty are timed
+        // on the contiguous tail after the last gap; a rail-heavy window may
+        // lose the last edge). The value is never invented: a fresh reading
+        // overwrites it; a stale one shows it dimmed and labelled held for
+        // < HeldFastSnapMaxStaleMs; after that the cell prints the em dash.
+        private readonly double[] _heldFreqCellHz = new double[ChannelCatalog.AnalogInputCount];
+        private readonly double[] _heldDutyCellPct = new double[ChannelCatalog.AnalogInputCount];
+        private readonly long[] _heldFreqCellTickMs = new long[ChannelCatalog.AnalogInputCount];
+        private readonly long[] _heldDutyCellTickMs = new long[ChannelCatalog.AnalogInputCount];
         private bool _hasStoppedFastMetrics;
         private bool _stoppedFastMetricsOwned;
         private bool _planarDirectRequested, _planarDirectActive, _planarDirectXyActive;
@@ -2515,23 +2525,35 @@ namespace Enf.OcsFFT.App.Views
             TextBlock cell = _nameCells != null && ch >= 0 && ch < _nameCells.Length ? _nameCells[ch] : null;
             if (cell == null) return;
             string baseName = ChannelCatalog.AnalogInputName(ch);
-            cell.Text = clipped ? baseName + "  \u26a0 CLIP" : baseName;
-            if (clipped)
-            {
-                cell.Foreground = ClipBadgeBrush;
-                cell.ToolTip = "Signal is clipped at the input range. This ADC is single-ended: 0 V to 3.3 V only.\n"
-                    + "With AC coupling the DC term is removed, so the negative half of an AC-coupled unipolar signal is cut at 0 V. For a square/PWM wave the clipped fraction is about (1 - duty).\n"
-                    + "Fix, in order of preference:\n"
-                    + "1. Switch this channel to DC coupling - a 0-3.3 V PWM then fits the input range exactly, no circuitry needed.\n"
-                    + "2. If AC coupling is required: keep the signal inside the range (attenuate if it is larger), or bias a SMALLER signal around 1.65 V with a LOW-impedance divider (1 kOhm pair, or an op-amp buffer). A 10 kOhm pair has too high a source impedance for 3 MS/s with a 1.5-cycle sample time.\n"
-                    + "3. Full-scale AC-coupled PWM cannot be recovered by biasing - DC coupling or attenuation is required.\n"
-                    + "Frequency remains valid. Vpp, Vmin, Vmax, Mean, RMS, duty and all amplitude- and harmonic-derived spectral metrics are not. Rail hits are exact digital codes, not a calibrated amplitude error.";
-            }
-            else
+            // R282-WO5 (rail vs clip): endpoint codes observed in a window
+            // are NOT a calibrated verdict on the analog front end. The one
+            // discriminator available at badge time is the software coupling
+            // stage, so the badge states two distinct, honest cases instead
+            // of one alarming word. Neither is an analog-damage claim.
+            ScopeChannel fe = (_chanCfg != null && ch >= 0 && ch < _chanCfg.Length) ? _chanCfg[ch] : null;
+            Enf.OcsFFT.Core.Signals.ChannelCoupling coupling =
+                fe != null ? fe.Coupling : Enf.OcsFFT.Core.Signals.ChannelCoupling.DC;
+            bool ac = coupling == Enf.OcsFFT.Core.Signals.ChannelCoupling.AC;
+            if (!clipped)
             {
                 cell.ClearValue(TextBlock.ForegroundProperty);
                 cell.ToolTip = null;
+                cell.Text = baseName;
+                return;
             }
+            cell.Text = ac
+                ? baseName + "  \u26a0 RAIL \u2014 CLIP SUSPECTED"
+                : baseName + "  \u26a0 RAIL OCCUPANCY";
+            cell.Foreground = ClipBadgeBrush;
+            cell.ToolTip = ac
+                ? "AC coupling: the numeric DC block subtracts the mean for display; the ADC still digitized the raw pins. For a unipolar PWM the LOW half goes negative and, if the source really swung below 0 V, the ADC cut it at its lowest code — expect roughly (1 - duty) rail-low occupancy; duty and the amplitude metrics are the numbers to distrust. But if the PWM LOW level sits exactly at ~0 V on the pin, the ADC's lowest code IS the low level — equally expected, not damage. Discriminate in DC:\n"
+                    + "1. DC coupling: a 0..3.3 V PWM then fits the input exactly, no circuitry needed.\n"
+                    + "2. If AC coupling is required: attenuate the signal into range, or bias a SMALLER signal around 1.65 V with a LOW-impedance divider (1 kOhm pair, or an op-amp buffer); a 10 kOhm pair is too high-impedance for 3 MS/s with a 1.5-cycle sample time.\n"
+                    + "Frequency remains valid. Vpp/Min/Max/Mean/RMS/duty are marked and are untrustworthy while pinned samples distort crossing-based metrology. Rail hits are exact digital codes, not a calibrated amplitude error, and are not proof of analog damage."
+                : "DC/GND coupling: the ADC digitizes the pins directly. Rail-code occupancy here almost always means the LOW level sits at ~0 V — exactly where the ADC's lowest code lives — which is EXPECTED for a unipolar 0 V-low PWM and is NOT by itself analog clipping (nothing was cut). With GND coupling the front end pins the input at 0 V by design (~100% occupancy is correct). Verify before believing any clipping verdict:\n"
+                    + "1. Feed a fixed 1.65 V DC input and re-run: rail occupancy must collapse to ~0. If it does not, the decode/map/front-end path is suspect, not the signal.\n"
+                    + "2. Or run the PWM with LOW = 0.5 V and HIGH = 2.8 V: rail occupancy must collapse to ~0.\n"
+                    + "Amplitude may still be valid (no clipping occurred); duty/amplitude are marked while pinned samples distort crossing-based metrology. Frequency is edge-timed and usually survives. Rail hits are exact digital codes, not a calibrated amplitude error.";
         }
 
         /// <summary>Task 7 (B4): census fragment clip=CH1/CH2/CH3 (1 = the last
@@ -7073,6 +7095,21 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_sources[feCh] != null)
                     Log.Info("Run front-end: " + ScopeFrontEndLogSummary(feCh));
+                var feEffective = _chanCfg[feCh];
+                // R282-WO1 (honest effective-front-end record): coupling is a
+                // SOFTWARE stage in ScopeChannel — there is no device command
+                // and no firmware ack for it, so FE_EFFECTIVE reports the
+                // feeder's applied observation, not a fabricated ack. The ADC
+                // digitizes the raw pins in EVERY mode; DC will never move the
+                // rail-code occupancy by itself.
+                if (feEffective != null)
+                    Log.Info("FE_EFFECTIVE ch=" + (feCh + 1).ToString(CultureInfo.InvariantCulture)
+                        + " source=applied-stage coupling=" + feEffective.Coupling.ToString().ToUpperInvariant()
+                        + " probe=" + feEffective.Probe.ToString("0.#", CultureInfo.InvariantCulture) + "X"
+                        + " scale=" + feEffective.Scale.ToString("0.###", CultureInfo.InvariantCulture)
+                        + " offset=" + feEffective.Offset.ToString("0.###", CultureInfo.InvariantCulture)
+                        + " bwlimit=" + (feEffective.BwLimit ? "1" : "0")
+                        + " invert=" + (feEffective.Invert ? "1" : "0"));
             }
             // R270/R282: the low-rate and transfer announcements are
             // composed ONCE at the end of the start path (TransferHint) —
@@ -16756,6 +16793,47 @@ namespace Enf.OcsFFT.App.Views
             return false;
         }
 
+        /// <summary>R282-WO4: the per-channel measurement state beside meas=
+        /// in the second-census — without it, a blink is indistinguishable
+        /// from a NaN epoch in the log. One line per second, never throws.</summary>
+        private void LogFastMetricsMstat()
+        {
+            try
+            {
+                if (_sources == null || _stoppedFastMetrics == null) return;
+                var sb = new System.Text.StringBuilder("mstat=");
+                for (int ch = 0; ch < _sources.Length; ch++)
+                {
+                    if (_sources[ch] == null) continue;
+                    if (sb.Length > "mstat=".Length) sb.Append(';');
+                    Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot snap;
+                    bool fast = TryGetFastMetricSnapshot(ch, out snap);
+                    if (!fast)
+                    {
+                        sb.Append("CH").Append((ch + 1).ToString(CultureInfo.InvariantCulture)).Append(":Wait/None/f=nan/d=nan");
+                        continue;
+                    }
+                    string state = snap.ConditionedWindowUnavailable
+                        ? "Stale/" + snap.UnavailableReason.ToString()
+                        : snap.HasDiscontinuity
+                            ? "Partial/" + snap.UnavailableReason.ToString()
+                            : "Valid/None";
+                    sb.Append("CH").Append((ch + 1).ToString(CultureInfo.InvariantCulture))
+                        .Append(':').Append(state)
+                        .Append("/rail=").Append(snap.RailHitLow ? "L" : "-").Append(snap.RailHitHigh ? "H" : "-")
+                        .Append("/railFrac=").Append(snap.RailCodeStatsAvailable
+                            ? (snap.RailCodeHitFraction * 100.0).ToString("F2", CultureInfo.InvariantCulture) + "pct"
+                            : "unknown")
+                        .Append("/f=").Append(double.IsNaN(snap.FrequencyHz) || snap.FrequencyHz <= 0.0
+                            ? "nan" : snap.FrequencyHz.ToString("F0", CultureInfo.InvariantCulture))
+                        .Append("/d=").Append(double.IsNaN(snap.DutyCyclePercent)
+                            ? "nan" : snap.DutyCyclePercent.ToString("F3", CultureInfo.InvariantCulture));
+                }
+                Log.Info(sb.ToString());
+            }
+            catch { /* measurement telemetry must never break the census */ }
+        }
+
         private void CaptureStoppedFastMetrics()
         {
             if (!IsFastMetricsReadoutActive()) return;
@@ -22989,6 +23067,7 @@ namespace Enf.OcsFFT.App.Views
                             .Append(m.FrequencyHz(MeasurementRateHz()).ToString("F0", CultureInfo.InvariantCulture)).Append("Hz/")
                             .Append((m.Duty * 100.0).ToString("F3", CultureInfo.InvariantCulture)).Append("%");
                     }
+                    try { LogFastMetricsMstat(); } catch { /* census must never throw for telemetry */ }
                     Enf.OcsFFT.Transport.EnfDevice censusBoard =
                         _runDevice as Enf.OcsFFT.Transport.EnfDevice;
                     int wireGaps = censusBoard != null ? censusBoard.DseqGaps : 0;
@@ -23968,10 +24047,53 @@ namespace Enf.OcsFFT.App.Views
                 // beside the edge-counter's — two engines, two numbers.
                 double fftHz = DisplayLiveFftPeakHz(ch);
                 double measuredHz = fast ? fastSnap.FrequencyHz : m.FrequencyHz(MeasurementRateHz());
+                // R282-WO3 (held cells): a window can be valid for the row
+                // yet NaN for ONE timing metric — frequency/duty are timed on
+                // the contiguous tail after the last gap, and a rail-heavy or
+                // gap-adjacent window may lose the last valid edge. Hold the
+                // last valid reading dimmed for < HeldFastSnapMaxStaleMs;
+                // only then fail closed to the em dash. Never invented.
+                long metricNowTickMs = Environment.TickCount64;
+                bool freqFresh = !double.IsNaN(measuredHz) && !double.IsInfinity(measuredHz) && measuredHz > 0.0;
+                double dutyPct = fast
+                    ? fastSnap.DutyCyclePercent
+                    : (m.Count == 0 ? double.NaN : m.Duty * 100.0);
+                bool dutyFresh = freqFresh && !double.IsNaN(dutyPct) && dutyPct > 0.0;
+                if (freqFresh)
+                {
+                    if (ch >= 0 && ch < _heldFreqCellHz.Length)
+                    {
+                        _heldFreqCellHz[ch] = measuredHz;
+                        _heldFreqCellTickMs[ch] = metricNowTickMs;
+                    }
+                }
+                if (dutyFresh)
+                {
+                    if (ch >= 0 && ch < _heldDutyCellPct.Length)
+                    {
+                        _heldDutyCellPct[ch] = dutyPct;
+                        _heldDutyCellTickMs[ch] = metricNowTickMs;
+                    }
+                }
+                bool freqHeld = false, dutyHeld = false;
+                if (!freqFresh && ch >= 0 && ch < _heldFreqCellHz.Length)
+                {
+                    long t = _heldFreqCellTickMs[ch];
+                    long age = t > 0 ? metricNowTickMs - t : -1;
+                    freqHeld = age >= 0 && age < HeldFastSnapMaxStaleMs && _heldFreqCellHz[ch] > 0.0;
+                    if (freqHeld) measuredHz = _heldFreqCellHz[ch];
+                }
+                if (!dutyFresh && ch >= 0 && ch < _heldDutyCellPct.Length)
+                {
+                    long t = _heldDutyCellTickMs[ch];
+                    long age = t > 0 ? metricNowTickMs - t : -1;
+                    dutyHeld = age >= 0 && age < HeldFastSnapMaxStaleMs && _heldDutyCellPct[ch] > 0.0;
+                    if (dutyHeld) dutyPct = _heldDutyCellPct[ch];
+                }
                 if (_quickChips != null)
                 {
                     _quickChips[ch].Visibility = Visibility.Visible;
-                    _quickChips[ch].Opacity = (hidden || metricStale || metricPartial) ? 0.45 : 1.0;
+                    _quickChips[ch].Opacity = (hidden || metricStale || metricPartial || freqHeld) ? 0.45 : 1.0;
                     _quickChipText[ch].Text = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
                         + (hidden ? " (hidden \u2014 still streaming)" : "")
                         + "  Vpp " + FormatValue(vpp, DisplayDataUnit(ch))
@@ -23982,7 +24104,8 @@ namespace Enf.OcsFFT.App.Views
                 }
                 for (int metric = 0; metric < MetricCount; metric++)
                 {
-                    _cells[metric, ch].Opacity = (hidden || metricStale || metricPartial) ? 0.45 : 1.0;
+                    _cells[metric, ch].Opacity = (hidden || metricStale || metricPartial
+                        || (metric == 6 && freqHeld) || (metric == 7 && dutyHeld)) ? 0.45 : 1.0;
                 }
 
                 _cells[0, ch].Text = (fast ? fastSnap.ValidSamples : m.Count).ToString("N0", CultureInfo.InvariantCulture);
@@ -24007,9 +24130,11 @@ namespace Enf.OcsFFT.App.Views
                         + defaultTimingTip
                     : null;
                 _cells[6, ch].ToolTip = _cells[7, ch].ToolTip = railTimingTip ?? defaultTimingTip;
-                _cells[7, ch].Text = (fast
-                        ? FormatMeasuredDuty(fastSnap.DutyCyclePercent, measuredHz)
-                        : FormatMeasuredDuty(m, measuredHz))
+                if (freqHeld)
+                    _cells[6, ch].ToolTip = "Frequency held from the last valid window (<2 s ago); the current window was unavailable/rail-limited. Frozen, not a live reading.";
+                if (dutyHeld)
+                    _cells[7, ch].ToolTip = "Duty held from the last valid window (<2 s ago); the current window was unavailable/rail-limited. Frozen, not a live reading.";
+                _cells[7, ch].Text = FormatMeasuredDuty(dutyPct, measuredHz)
                     + (clipped ? "!" : "")
                     // R667 (MM-09): the edge, beside the duty that depends
                     // on it. The row has asked for rise/fall for ten

@@ -1460,3 +1460,79 @@ Honest limits of the fix (unchanged or unverified):
     partial-window metrology (PartialWindowCoverage), by design.
   * Duplicate RUN_END line (compact in Stop() + full A-5 at teardown)
     is still open — his call, tooling-dependent.
+
+Addendum 20 — 2026-12-07 (his message: metrics still jump; CH3 rail even in
+DC; external report "GPT 6.2" pasted for review). Code changes NOT BUILT
+HERE (no dotnet SDK) — his machine is the gate. tree_sitter-c_sharp parse
+of the touched file: 0 ERROR nodes.
+
+WHAT THE REPORT GOT RIGHT:
+  * The metrics blink was NOT acquisition alignment (tap/draw spread = 0)
+    and NOT worker busy (fmSkippedBusy = 0, p99 ~5-7 ms). It is
+    measurement-state/presentation + gap-tail metrology.
+  * AC/DC coupling is a SOFTWARE stage (ScopeChannel.Process): a linear
+    DC-blocker (10 Hz) or passthrough. There is no device command and no
+    firmware ack for coupling; the ADC always digitizes the raw pins.
+    FE_EFFECTIVE therefore reports the feeder's applied observation —
+    a fabricated "FE_COMMAND/ack" would be fiction. Run front-end lines
+    were already the applied state, not raw UI labels.
+  * CH3 in AC at 20 kHz / duty 50.66%: (1 - duty) = 49.3% expected
+    lower-rail occupancy if the PWM LOW level sits at ~0 V — his report's
+    47-49% and his RMS=1.362 V / Vpp=2.77 V both reconcile exactly
+    (AC-blocked GW: RMS^2 = E[x^2] - mean^2). The "clipping" is the ADC's
+    lowest code sitting under a 0 V low level; identical in DC because the
+    software coupling never touches the ADC. Not an ADC/decode verdict.
+
+WHAT THE REPORT GOT WRONG / OVERSTATED:
+  * "UI says DC, Run effective still AC" as a bug — no evidence the UI
+    lies: the front-end line prints the applied stage; an AC line means
+    the applied stage WAS AC at that run. FE_EFFECTIVE now prints the
+    same fact explicitly with source=applied-stage to make the next
+    DC re-test self-explanatory.
+  * Work Orders 2/6 (fixed 1.65 V input, PWM LOW=0.5 V, PWM 0..2.8 V in
+    DC) are bench tests — they are the discriminating evidence and
+    REQUIRE his bench; nothing in this sandbox can produce or refute that
+    verdict. Instructions delivered in the reply.
+  * "MetricPresentation is not wired" — it IS wired (Partial/Stale/
+    Unavailable tooltips, dimming, 2 s hold). What was missing: hold-last
+    PER TIMING CELL for NaN-inside-valid-window, and per-channel debug
+    telemetry (mstat=). Both implemented now.
+
+SHIPPED (OcsFFT.App/Views/OscilloscopeWindow.xaml.cs, unbuilt here):
+  * WO4: mstat= second-census line, one per channel:
+    mstat=CH1:Valid/None/rail=-/railFrac=0.00pct/f=100000/d=50.005;CH2:...
+            state=Wait/None when no snapshot; Partial/<reason> on
+            discontinuity; Stale/<reason> when the window is refused.
+    Grep: findstr /C:"mstat=" report.txt — one line per second.
+  * WO3: per-cell hold-last for Frequency and Duty cells. Fresh readings
+    overwrite; NaN/missing within 2 s shows the held value dimmed
+    (opacity 0.45) with an explicit held tooltip; after 2 s em dash.
+    Never invents values; cells still fail closed.
+  * WO1 (honest adaptation): FE_EFFECTIVE per channel at run start,
+    source=applied-stage, prints coupling/probe/scale/offset/bwlimit/
+    invert. No device ack fabricated (none exists).
+  * WO5: ApplyClipBadge split into two labelled, honest tiers by
+    coupling:
+      AC       -> "RAIL — CLIP SUSPECTED" (AC-coupled unipolar PWM: the
+                  low half goes negative; if the source swung below
+                  0 V the ADC cut it. Discriminate in DC.)
+      DC/GND   -> "RAIL OCCUPANCY"       (low level at ~0 V = the ADC's
+                  lowest code — expected, not damage. Verify with
+                  fixed 1.65 V or LOW=0.5 V PWM.)
+    Neither tier claims analog damage; the per-cell "!" marker and the
+    railTimingTip already carried the "not proof of analog clipping"
+    disclaimer and are unchanged.
+
+STILL OPEN:
+  * WO2/WO6 bench tests (his hands): fixed 1.65 V DC; PWM 0.5..2.8 V DC;
+    PWM 0..2.8 V DC. Outcomes are diagnostic, not assumptions.
+  * CH3 decode/map/front-end bug is ONLY provable by WO2/WO6 failing in
+    DC (occupancy ~0 expected if wiring/scale honest). Not claimed, not
+    ruled out.
+  * Residual metric jitter on gap-crossing windows is honest
+    partial-window metrology; R283 (replay re-arm) is the fix for the
+    shallow-hole class and awaits his post-R283 bench log.
+  * FE_EFFECTIVE logs at rolling start only; triggered start has its own
+    path (not patched).
+  * The FormatMeasuredDuty(RunningMeasurements, double) overload is now
+    unused in the panel (kept; no warning, semantics unchanged).
