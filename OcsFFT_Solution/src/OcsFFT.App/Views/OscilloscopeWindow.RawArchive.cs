@@ -81,7 +81,18 @@ namespace Enf.OcsFFT.App.Views
                         catch { journal.Dispose(); throw; }
                     }
                     _onFrame = OnRawFrame;
-                    _onIntegrityFault = delegate(string reason) { Fail(reason, 0); };
+                    // The established loss-policy text: wire gaps are shown,
+                    // never budgeted. A wire-loss notice marks the archive
+                    // INCOMPLETE (the GapLedger and the close-time verdict
+                    // both say so) and the archive CONTINUES — stopping the
+                    // acquisition over it closed live runs on his bench
+                    // (2026-12-08). Stop-worthy classes (capacity stop,
+                    // index exhaustion, writer faults) still call Fail.
+                    _onIntegrityFault = delegate(string reason)
+                    {
+                        if (OscilloscopeWindow.IsWireLossNotice(reason)) NoteDegraded(reason);
+                        else Fail(reason, 0);
+                    };
                     board.RawAdcAvailable += _onFrame;
                     board.RunIntegrityFaultObserved += _onIntegrityFault;
                 }
@@ -98,6 +109,20 @@ namespace Enf.OcsFFT.App.Views
             private static long AddCount(long old, int count)
             {
                 return old > long.MaxValue - count ? long.MaxValue : old + count;
+            }
+
+            // Wire loss is RECORDED, not hidden and not fatal to the run:
+            // the archive verdict at CloseAndReport already flips to
+            // INCOMPLETE on index gaps / replay failures / finals mismatch.
+            private void NoteDegraded(string reason)
+            {
+                lock (_gate)
+                {
+                    if (_firstFailure == null) _firstFailure = reason;
+                }
+                Enf.OcsFFT.Core.Log.Warn(
+                    "RAW ADC archive: wire loss notice kept; archive CONTINUES with gaps marked. "
+                    + reason);
             }
 
             private void Fail(string reason, int missing)

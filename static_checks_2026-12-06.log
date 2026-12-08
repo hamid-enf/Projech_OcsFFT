@@ -865,3 +865,81 @@ NOT DONE / OPEN: CH3 47% rail clipping (needs the C-01..C-04 DC
 The metric hold is NOT covered by a self-test (his battery will
 decide); the stop-path RUN_END line was not pinned by a self-test
 assert either.
+======================================================================
+ADDENDUM 11 — bench 2026-12-08 root cause + Phase A completion (2026-12-08)
+======================================================================
+Bench (USER machine, build R282.700+d3c5b59deaa4, 3ch AC 1X, 3 MS/s,
+RAW wire, stop-on-loss OFF, deep record OFF, runs in
+ocsfft-2026-12-08.log):
+Run 1 (trace 1, 841 ms) and Run 2 (trace 2, ~22.7 s) BOTH ended with
+RUN_END userInitiated=0, reason="ENF board error: RAW UDP packet
+812 / 268172 ... was unavailable or could not be recovered;
+attempts=1 last=status-0x04 terminalProbe=False; acquisition is
+incomplete." Third run (trace 3) was user-initiated and completed
+32.9 s with ZERO wire gaps. Board clean every run (produced==sent,
+dropped=0, dma_overrun=0).
+ADDENDUM 10's claim that replay-abandon "does NOT by itself stop the
+run" was WRONG. The unverified stop chain, now CONFIRMED and
+corrected:
+  ReliableUdp.AbandonRecovery (StOrder, hole behind the board's
+  8192-slot replay ring — unrecoverable by design)
+    -> PublishError("...could not be recovered... acquisition is
+       incomplete.")
+    -> Error event -> BoardSession.ForwardError
+    -> OscilloscopeWindow.OnBoardSessionError
+    -> _running && ReferenceEquals -> Stop("ENF board error: " + ...)
+  The board was NOT faulted (it had evicted the slot exactly as
+  designed); the host killed the live run over an unrecoverable
+  wire hole. NOT the window, NOT the byte budget (overflow never
+  approached; attempts=1, StOrder is terminal by design).
+FIX (code, parse-checked only — NOT built, NOT bench-verified):
+  OnBoardSessionError now classifies the wire-loss notice family
+  (IsWireLossNotice): replay abandon ("RAW UDP packet ...
+  was unavailable or could not be recovered"), host reorder window /
+  byte-budget abandon, plain ENFS dseq gap notice, board STATS
+  grid-drop notice. For these, the run KEEPS STREAMING (gaps are
+  already marked; GapLedger carries them; metrics refuse only
+  windows crossing a hole; rail-code stats stay live). A RUN_TRANSITION
+  line is logged (reason=WireLossContinuation keptRunning=1).
+  Everything else (capacity stop, index exhaustion, parser/receive/
+  frame-output/command-port/consumer failures) still stops the run
+  as before — genuinely stop-worthy. Per the established loss-policy
+  text the budget counts rejected+faults only; wire gaps are shown,
+  never budgeted, even with stop-on-loss ON — so the wire-loss
+  continuation does NOT depend on the OFF flag.
+  STOP-SITE INVENTORY (A-1) COMPLETE: after this fix, no wire-gap
+  path can close a rolling run. Store fault still always stops
+  (correct), rejected+faults budget still stops when opted in
+  (correct), drain-block / 10-straight-tick-fault /
+  planar-mapping-broken stops are unrecoverable internal faults,
+  named honestly (kept), deep-archive degradation for the wire-loss
+  family now MARKS the archive incomplete at CloseAndReport but
+  CONTINUES (same policy applied in ScopeRawArchive — the archive
+  verdict flips to INCOMPLETE with named reasons; other archive
+  failure classes still Fail() and stop). The pre-existing
+  "RUN_END v=1 ... reason=UserRequested" line was reviewed: it is
+  ClassifyStop's HOST_REQUEST fall-through, pinned by its own UI
+  messages; left unchanged — the RUN_END line (d3c5b59) carries the
+  true detail.
+A-5: RUN_TRANSITION added (first transition log); RUN_END transition
+  attribution shipped and bench-proven in d3c5b59.
+OPEN / NOT DONE:
+  * CH3 clip: run 3 (clean wire) shows CH3 min=-32768 EXACTLY on the
+    i16 bottom rail with mean=-3161 (CH1/CH2 mean ~-190), freq
+    estimate 31.8 kHz vs 100 kHz, RMS ~2.1x CH1/CH2 — CH3's negative
+    peaks are saturating. Still NO cause claimed; C-01..C-04 DC bench
+    required. Rail-hit fraction telemetry is available as-is.
+  * Metrics "jump": discontinuous windows (any window crossing an
+    unrecovered hole) are still refused wholesale; A-4 hold-last<2 s
+    dims them instead of dashing. A suffix-anchored or
+    segment-aware metrology change is NOT in this round.
+  * Wire loss itself (~2.7% dseq gap rate at 3 MS/s on his bench,
+    board dropped=0, receive errors=0) is UNEXPLAINED — host socket
+    buffer already 16-32 MiB. Cause unknown (link/NIC/burst); needs
+    the same C-/A-bench discipline; no cause claimed.
+  * RUN_TRANSITION is logged at the wire-loss gate only, not at every
+    run-intent transition.
+  * Nothing here is compile- or bench-verified except what Addendum
+    10 marked (and d3c5b59 ran on his machine and reproduced exactly
+    the behavior documented above).
+======================================================================

@@ -31227,13 +31227,50 @@ namespace Enf.OcsFFT.App.Views
         // leaving an apparently live display fed by a dead receive pump.
         // The dispatcher work is generation-gated: a late fault from an old
         // run/device must never stop or relabel a newer capture.
+        //
+        // EXCEPTION (his 2026-12-08 log): an ENFS wire-loss notice is NOT a
+        // board fault. The board correctly answered StOrder because the
+        // requested dseq had ALREADY been evicted from its own 8192-slot
+        // replay ring -- the reclamation worked exactly as designed, the
+        // hole is unrecoverable, and the host marked it. Retiring a live
+        // acquisition over it turned every ~3% wire hole into a closed run
+        // ~1-22 s later. The run KEEPS STREAMING past the hole, gaps
+        // marked, metrics refused only for windows that cross it. The
+        // established loss-policy text (the Data loss policy line logged per
+        // run) says wire gaps are SHOWN, never BUDGETED -- only
+        // rejected+faults feed the opted-in budget, and a store fault always
+        // stops. Capacity-stop, index exhaustion, parser/receive/frame-output
+        // and command-port failures remain stop-worthy: genuinely the run
+        // cannot honestly continue.
+        private static bool IsWireLossNotice(string message)
+        {
+            return message != null
+                && ((message.StartsWith("RAW UDP packet ", StringComparison.Ordinal)
+                        && message.Contains("was unavailable or could not be recovered"))
+                    || message.StartsWith("RAW UDP host reorder window exceeded:", StringComparison.Ordinal)
+                    || message.StartsWith("RAW UDP host reorder byte budget exceeded:", StringComparison.Ordinal)
+                    || message.StartsWith("session ENFS sequence gap", StringComparison.Ordinal)
+                    || message.StartsWith("board STATS reports dropped ADC grid samples", StringComparison.Ordinal));
+        }
+
         private void OnBoardSessionError(object sender, DeviceErrorEventArgs ev)
         {
             int faultGeneration = Volatile.Read(ref _boardFaultGeneration);
             Dispatcher.BeginInvoke(new Action(delegate
             {
                 if (faultGeneration != Volatile.Read(ref _boardFaultGeneration)) return;
-                string reason = "ENF board error: " + ev.Message;
+                string message = ev == null ? "unknown" : ev.Message;
+                string reason = "ENF board error: " + message;
+                if (_running
+                    && object.ReferenceEquals(sender, _runDevice)
+                    && IsWireLossNotice(message))
+                {
+                    Log.Warn("Wire loss notice kept as marked gap(s); acquisition CONTINUES. " + reason);
+                    Log.Info("RUN_TRANSITION build=" + Enf.OcsFFT.Core.BuildInfo.RuntimeId
+                        + " reason=WireLossContinuation keptRunning=1 userInitiated=0 detail=" + message);
+                    ConfigHint.Text = "Wire gap kept — data may be missing. " + message;
+                    return;
+                }
                 if (_running)
                 {
                     if (object.ReferenceEquals(sender, _runDevice)) Stop(reason);
