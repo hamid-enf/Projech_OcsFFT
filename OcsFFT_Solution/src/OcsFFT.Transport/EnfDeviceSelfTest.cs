@@ -1379,9 +1379,9 @@ namespace Enf.OcsFFT.Transport
                         uint last = (uint)EnfDevice.ReplayHostWindowDatagrams + 1u;
                         for (uint seq = 3; seq <= last; seq++) lateBoard.Source.Raise(packet(seq));
                         lateBoard.Source.Raise(packet(last)); // duplicate at the full bounded map
-                        held = EnfDevice.ReplayHostWindowDatagrams == 8192 && dev.ReplayFailures == 0
+                        held = EnfDevice.ReplayHostWindowDatagrams == 65536 && dev.ReplayFailures == 0
                             && dev.ReplayPendingHighWater == EnfDevice.ReplayHostWindowDatagrams
-                            && dev.ReplaySpanHighWater == 8192;
+                            && dev.ReplaySpanHighWater == (uint)EnfDevice.ReplayHostWindowDatagrams;
                         lateBoard.Source.Raise(packet(1)); // late original, still byte-exact
                         delivered = dev.ReplayFailures == 0 && dev.DseqGaps == 0 && wrongOrder == 0
                             && frames == EnfDevice.ReplayHostWindowDatagrams + 2;
@@ -1446,9 +1446,9 @@ namespace Enf.OcsFFT.Transport
                     {
                         limitBoard.Source.Raise(packet((uint)EnfDevice.ReplayHostWindowDatagrams + 2u));
                         visibleFailure = dev.ReplayFailures == 1 && dev.WireAxisEstimated && dev.DseqGaps > 0
-                            && dev.ReplaySpanHighWater == 8193
-                            && dev.ReplayFailureDetail.Contains("ahead=8193")
-                            && dev.ReplayFailureDetail.Contains("hostWindow=8192");
+                            && dev.ReplaySpanHighWater == (uint)(EnfDevice.ReplayHostWindowDatagrams + 1)
+                            && dev.ReplayFailureDetail.Contains("ahead=" + (EnfDevice.ReplayHostWindowDatagrams + 1).ToString(System.Globalization.CultureInfo.InvariantCulture))
+                            && dev.ReplayFailureDetail.Contains("hostWindow=" + EnfDevice.ReplayHostWindowDatagrams.ToString(System.Globalization.CultureInfo.InvariantCulture));
                     }
                 }
                 finally { release.Set(); }
@@ -1467,7 +1467,7 @@ namespace Enf.OcsFFT.Transport
             // subtracted the ingress counter (272393) from the hole -- and
             // ingress also counts replay replies, so that arithmetic was
             // meaningless. The conclusion I drew from it (a 12,634-packet lag)
-            // was contradicted by spanHigh=8192 in the same line.
+            // was contradicted by spanHigh in the same line.
             // That number is now recorded and reported as streamLag.
             var lagBoard = new FakeEnfBoard { DropReplay = true };
             using (var entered = new ManualResetEvent(false))

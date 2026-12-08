@@ -811,3 +811,57 @@ FAILED) shows:
 Nothing else moved. R626 (per-gate keys) and R708 (graph) from the
 previous push are CONFIRMED fixed by this run (they no longer appear in
 the failure list).
+======================================================================
+ADDENDUM 10 — Opus follow-up (partial implementation, 2026-12-08, unverified)
+======================================================================
+Scope (user directive: local tests not the point; bench runs on his
+machine): implement what the Opus report's Phase A actually demands,
+leave CH3 clipping OPEN (report OPEN; needs his DC bench, C-01..C-04)
+and leave the GS/s architecture untouched (no code change possible
+without hardware budgets).
+DONE (code, compile-checked by tree-sitter parse only — NOT built,
+NOT bench-verified):
+A-2: ReplayHostWindowDatagrams 8192 -> 65536 (1 s of nominal 3x3 MS/s
+  was inside the reorder window's own stall budget at 8192); NEW hard
+  byte budget ReplayPendingBudgetBytes = 256 MiB across held datagrams;
+  overflow now abandons via the SAME explicit failure path as window
+  exhaustion (marks axis estimated, releases suffix in dseq order,
+  raises RunIntegrityFaultObserved, keeps a reason naming heldBytes) —
+  never a silent drop. ReplayPendingBytes counter added; failureDetail
+  now prints pendingBytes=. EnfDeviceSelfTest pins moved to the stored
+  value (65536 / span == window+1 / hostWindow substring). Self-test
+  now pumps ~65k packets in that one scenario — USER MUST WATCH his
+  battery runtime once.
+A-5 (subset): every Stop() path now emits one machine-parseable
+  RUN_END line: build=<BuildInfo.RuntimeId> reason=<reason>
+  userInitiated=0|1 (covers user, loss-budget, store fault, replay
+  archive, drain-fault, watchdog).
+A-4 (subset): Fast metrics no longer blink to a dash on one refused
+  tick: the last FRESH snapshot per channel is held <2 s and rendered
+  dimmed (0.45) with a "Stale: last complete window…" tooltip;
+  older than 2 s falls back to the original dash/"Data gap" behaviour.
+  The M-trend ring deliberately EXCLUDES held snapshots.
+A-3: left as the existing WireCodeSeries / IngressSeries telemetry
+  (three unambiguous label classes already exist; the report's
+  DEVICE_FINALS / WIRE_ACCEPTED / HOST_STORE_COMMITTED split needs a
+  vendor of its own and was not wired).
+A-1: NO BLIND STOP-POLICY REWRITE. The two stop sites that matter for
+  the reported auto-stop were read: the loss-budget stop is opt-in and
+  OFF in his run ("Data loss policy (this run): stop-on-loss=OFF"), the
+  store-fault stop is correct (Store invariant), the replay-abandon
+  path marks gaps and raises RunIntegrityFaultObserved but does NOT by
+  itself stop the run. The one stop in his log that looks host-derived
+  could not be pinned to a line from the text alone; his log shows the
+  run front-end applying AC on all three channels (CH-config is
+  SelectedIndex=1 = AC by default in the XAML — user's own selection).
+  The RUN_END line + pendingBytes now at least make the next run
+  attributable.
+NOT DONE / OPEN: CH3 47% rail clipping (needs the C-01..C-04 DC
+  bench; this log is the AC run — the rail-hit fraction feature exists
+  as RailCodeHit* and is shown as-is); enforced byte-time budget stats
+  (EWMA/p99) — no scheduler for that without telemetry work; plane
+  bundle provenance (Phase B) not started; GS/s architecture not
+  started (report stage 1).
+The metric hold is NOT covered by a self-test (his battery will
+decide); the stop-path RUN_END line was not pinned by a self-test
+assert either.

@@ -46,6 +46,7 @@ namespace Enf.OcsFFT.Transport
 
         private readonly object _repairGate = new object();
         private readonly Dictionary<uint, HeldUdp> _repairPending = new Dictionary<uint, HeldUdp>();
+        private long _repairPendingBytes;
         private volatile bool _repairActive;
         private bool _repairWorkerRunning, _repairTerminal, _repairHole;
         private volatile byte _repairSid;
@@ -76,6 +77,8 @@ namespace Enf.OcsFFT.Transport
         public int ReplayRequests { get { lock (_repairGate) return _repairRequests; } }
         /// <summary>Largest held datagram count observed in this run.</summary>
         public int ReplayPendingHighWater { get { lock (_repairGate) return _repairPendingHighWater; } }
+        /// <summary>Bytes currently held by the reorder window.</summary>
+        public long ReplayPendingBytes { get { lock (_repairGate) return _repairPendingBytes; } }
         /// <summary>Maximum forward dseq distance observed before recovery or abandonment.</summary>
         public uint ReplaySpanHighWater { get { lock (_repairGate) return _repairSpanHighWater; } }
         /// <summary>R700: the highest session dseq seen since StartOrderedRecovery.
@@ -96,14 +99,25 @@ namespace Enf.OcsFFT.Transport
         // flight while newer packets are queued. This does NOT extend the
         // board's finite cache or make an evicted packet recoverable; older
         // firmware has fewer slots than this host window.
-        public const int ReplayHostWindowDatagrams = 8192;
+        // R282/Opus follow-up: 8192 datagrams did not cover one second of
+        // nominal 3-channel 3 MS/s traffic once a stall bursts and holes
+        // open; 65536 does (with the 256 MiB byte budget below holding
+        // the true memory bound, since payload size is the cost).
+        // Raise deliberately, never by silently clamping at runtime.
+        public const int ReplayHostWindowDatagrams = 65536;
         private const int RepairWindow = ReplayHostWindowDatagrams;
+        /// <summary>Hard byte budget across held reorder datagrams. The
+        /// datagram count is a protocol-level cushion; memory is bounded
+        /// here. When it is exceeded the pending suffix is abandoned
+        /// into the same explicit failure path (never a silent drop).</summary>
+        public const long ReplayPendingBudgetBytes = 256L * 1024 * 1024;
 
         private void StartOrderedRecovery(bool enabled, byte sid)
         {
             lock (_repairGate)
             {
                 _repairPending.Clear();
+                _repairPendingBytes = 0;
                 _repairRequests = _repairedPackets = _repairFailures = _repairPendingHighWater = 0;
                 _repairSpanHighWater = 0;
                 _repairHighestSeen = 0u;
@@ -198,6 +212,7 @@ namespace Enf.OcsFFT.Transport
             {
                 uint next = _repairNext;
                 _repairPending.Remove(next);
+                _repairPendingBytes -= held.Bytes.Length;
                 OnDatagramCore(held.Bytes, held.Bytes.Length, held.Counted, synchronousOutput);
                 if (!_lastOrderedFeedAccepted || _lastOrderedFeedSid != sid
                     || _lastOrderedFeedDseq != next)
@@ -236,6 +251,7 @@ namespace Enf.OcsFFT.Transport
             bool exhausted = false;
             int exhaustedGeneration = 0;
             uint exhaustedNext = 0, exhaustedAhead = 0;
+            string exhaustedReason = null;
             lock (_repairGate)
             {
                 if (!_repairActive || sid != _repairSid)
@@ -261,7 +277,9 @@ namespace Enf.OcsFFT.Transport
                     bool duplicate = _repairPending.ContainsKey(dseq);
                     // A duplicate consumes no extra holding capacity. In
                     // particular, it must not abort recovery at a full map.
-                    if (duplicate || _repairPending.Count < RepairWindow)
+                    bool byteBudgetExhausted = !duplicate
+                        && _repairPendingBytes + length > ReplayPendingBudgetBytes;
+                    if (!byteBudgetExhausted && (duplicate || _repairPending.Count < RepairWindow))
                     {
                         if (!alreadyCounted) CountHeldArrival(packet);
                         if (!duplicate)
@@ -269,11 +287,21 @@ namespace Enf.OcsFFT.Transport
                             var bytes = new byte[length];
                             Buffer.BlockCopy(packet, 0, bytes, 0, length);
                             _repairPending.Add(dseq, new HeldUdp { Bytes = bytes, Counted = true });
+                            _repairPendingBytes += length;
                             if (_repairPending.Count > _repairPendingHighWater)
                                 _repairPendingHighWater = _repairPending.Count;
                         }
                         RequestRepairLocked();
                         return;
+                    }
+                    if (byteBudgetExhausted)
+                    {
+                        exhausted = true;
+                        exhaustedGeneration = _repairGeneration;
+                        exhaustedNext = _repairNext;
+                        exhaustedAhead = ahead;
+                        exhaustedReason = "RAW UDP host reorder byte budget exceeded: received=" + dseq
+                            + " heldBytes=" + _repairPendingBytes + " budgetBytes=" + ReplayPendingBudgetBytes;
                     }
                 }
                 if (ahead >= 0x80000000u)
@@ -283,13 +311,17 @@ namespace Enf.OcsFFT.Transport
                     OnDatagramCore(packet, length, alreadyCounted, synchronousOutput);
                     return;
                 }
-                exhausted = true;
-                exhaustedGeneration = _repairGeneration;
-                exhaustedNext = _repairNext;
-                exhaustedAhead = ahead;
+                if (exhaustedReason == null)
+                {
+                    exhausted = true;
+                    exhaustedGeneration = _repairGeneration;
+                    exhaustedNext = _repairNext;
+                    exhaustedAhead = ahead;
+                }
             }
             if (exhausted && !AbandonRecovery(sid, exhaustedGeneration,
-                "RAW UDP host reorder window exceeded: received=" + dseq + " expected=" + exhaustedNext
+                exhaustedReason
+                ?? "RAW UDP host reorder window exceeded: received=" + dseq + " expected=" + exhaustedNext
                 + " ahead=" + exhaustedAhead + " hostWindow=" + RepairWindow, exhaustedNext))
             {
                 // The missing original may have advanced the ledger while we
@@ -443,6 +475,7 @@ namespace Enf.OcsFFT.Transport
                     long failedTicks = System.Diagnostics.Stopwatch.GetTimestamp();
                     bool diagCurrent = _repairDiagValid && _repairDiagNext == _repairNext;
                     failureDetail = reason + " pending=" + _repairPending.Count
+                        + " pendingBytes=" + _repairPendingBytes
                         + " pendingHigh=" + _repairPendingHighWater + " spanHigh=" + _repairSpanHighWater
                         + " next=" + _repairNext
                         + " highestSeen=" + _repairHighestSeen
@@ -465,6 +498,7 @@ namespace Enf.OcsFFT.Transport
                     OnDatagramCore(held.Bytes, held.Bytes.Length, held.Counted);
                 }
                 _repairPending.Clear();
+                _repairPendingBytes = 0;
                 _repairHole = _repairTerminal = false;
                 Monitor.PulseAll(_repairGate);
             }
@@ -503,6 +537,7 @@ namespace Enf.OcsFFT.Transport
                 {
                     _repairActive = false;
                     _repairPending.Clear();
+                    _repairPendingBytes = 0;
                     _repairHole = _repairTerminal = false;
                     _repairGeneration++;
                     Monitor.PulseAll(_repairGate);

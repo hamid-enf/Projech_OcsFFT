@@ -383,6 +383,15 @@ namespace Enf.OcsFFT.App.Views
         private Enf.OcsFFT.Core.Acquisition.PlanarStftTap _runPlanarStftTap;
         private readonly Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot[] _stoppedFastMetrics =
             new Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot[ChannelCatalog.AnalogInputCount];
+        // A-4 (Opus follow-up): the last FRESH snapshot per channel, with the
+        // host time it was taken. A discontinuous/unavailable window no
+        // longer blinks the row to a dash — a reading younger than this
+        // many milliseconds is shown dimmed as stale, older ones dash.
+        private readonly Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot[] _heldFastSnaps =
+            new Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot[ChannelCatalog.AnalogInputCount];
+        private readonly long[] _heldFastSnapTickMs =
+            new long[ChannelCatalog.AnalogInputCount];
+        private const long HeldFastSnapMaxStaleMs = 2000;
         private bool _hasStoppedFastMetrics;
         private bool _stoppedFastMetricsOwned;
         private bool _planarDirectRequested, _planarDirectActive, _planarDirectXyActive;
@@ -14325,6 +14334,16 @@ namespace Enf.OcsFFT.App.Views
         private void Stop(string reason)
         {
             bool runStopUserInitiated = _stopUserRequested;
+            // A-5 (Opus follow-up): one machine-parseable end-of-run record
+            // in every stop path — user, loss-budget, store-fault, replay
+            // archive, or watchdog — instead of only prose that a script
+            // would have to parse heuristically. RUN_END records the reason
+            // and WHO asked for the stop; the gap between DEVICE sent and
+            // HOST stored remains in the board accounting block that logs
+            // alongside it.
+            Log.Info("RUN_END build=" + Enf.OcsFFT.Core.BuildInfo.RuntimeId
+                + " reason=" + (reason ?? "unknown")
+                + " userInitiated=" + (runStopUserInitiated ? "1" : "0"));
             _stopUserRequested = false;
             var stopSession = _runPlanarShadow;
             var stopTrace = stopSession == null ? null : stopSession.Trace;
@@ -16642,6 +16661,29 @@ namespace Enf.OcsFFT.App.Views
             _stoppedFastMetricsOwned = false;
             _stoppedAfterPlanarIngressStall = false;
             Array.Clear(_stoppedFastMetrics, 0, _stoppedFastMetrics.Length);
+            Array.Clear(_heldFastSnaps, 0, _heldFastSnaps.Length);
+            Array.Clear(_heldFastSnapTickMs, 0, _heldFastSnapTickMs.Length);
+        }
+
+        private void NoteFreshHeldFastSnap(int ch,
+            Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot snap)
+        {
+            if (ch < 0 || ch >= _heldFastSnaps.Length) return;
+            _heldFastSnaps[ch] = snap;
+            _heldFastSnapTickMs[ch] = Environment.TickCount64;
+        }
+
+        private bool TryGetFreshHeldFastSnap(int ch, out
+            Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot snap)
+        {
+            snap = default(Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot);
+            if (ch < 0 || ch >= _heldFastSnaps.Length) return false;
+            long taken = _heldFastSnapTickMs[ch];
+            if (taken <= 0) return false;
+            long age = Environment.TickCount64 - taken;
+            if (age < 0 || age >= HeldFastSnapMaxStaleMs) return false;
+            snap = _heldFastSnaps[ch];
+            return snap.HasData;
         }
 
         /// <summary>M4: recompute retained window statistics and zero-crossing
@@ -23532,9 +23574,21 @@ namespace Enf.OcsFFT.App.Views
                 Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot fastSnap =
                     default(Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot);
                 bool fast = TryGetFastMetricSnapshot(ch, out fastSnap);
+                // A-4 (Opus follow-up): a fresh window outranks the held one;
+                // a refused window borrows the held one, dimmed, for <2 s —
+                // the row no longer blinks to a dash on a Data-gap tick.
+                if (fast && !fastSnap.ConditionedWindowUnavailable)
+                    NoteFreshHeldFastSnap(ch, fastSnap);
+                bool metricStale = false;
+                if (fast && fastSnap.ConditionedWindowUnavailable && IsFastMetricsReadoutOwned()
+                    && TryGetFreshHeldFastSnap(ch, out Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot heldSnap))
+                {
+                    fastSnap = heldSnap;
+                    metricStale = true;
+                }
                 double vpp = fast ? fastSnap.Vpp : (m.Count == 0 ? 0.0 : m.Vpp);
                 if ((!fast && (m.Count == 0 || IsFastMetricsReadoutOwned()))
-                    || (fast && fastSnap.ConditionedWindowUnavailable))
+                    || (fast && fastSnap.ConditionedWindowUnavailable && !metricStale))
                 {
                     // Never fall back to a stale legacy meter while the
                     // active planar feed owns this row. A refused processed
@@ -23569,6 +23623,14 @@ namespace Enf.OcsFFT.App.Views
                 for (int metric = 0; metric < MetricCount; metric++) _cells[metric, ch].ToolTip = null;
                 bool clipped = fast && fastSnap.IsClipped;
                 ApplyClipBadge(ch, clipped);
+                string heldStaleTip = metricStale
+                    ? "Stale: last complete window was under 2 s ago; this window was unavailable (Data gap / refused). Frozen measurement, not a live read — see FastMetrics diagnostics in the log."
+                    : null;
+                if (metricStale)
+                {
+                    for (int cell = 0; cell < MetricCount; cell++)
+                        _cells[cell, ch].ToolTip = heldStaleTip;
+                }
                 // R75: the quick-measure chip (Vpp + frequency at a glance).
                 // R256: a HIDDEN channel still streams and still measures —
                 // its row said nothing before, and ENF read the numbers as
@@ -23584,7 +23646,7 @@ namespace Enf.OcsFFT.App.Views
                 if (_quickChips != null)
                 {
                     _quickChips[ch].Visibility = Visibility.Visible;
-                    _quickChips[ch].Opacity = hidden ? 0.45 : 1.0;
+                    _quickChips[ch].Opacity = (hidden || metricStale) ? 0.45 : 1.0;
                     _quickChipText[ch].Text = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
                         + (hidden ? " (hidden \u2014 still streaming)" : "")
                         + "  Vpp " + FormatValue(vpp, DisplayDataUnit(ch))
@@ -23595,7 +23657,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 for (int metric = 0; metric < MetricCount; metric++)
                 {
-                    _cells[metric, ch].Opacity = hidden ? 0.45 : 1.0;
+                    _cells[metric, ch].Opacity = (hidden || metricStale) ? 0.45 : 1.0;
                 }
 
                 _cells[0, ch].Text = (fast ? fastSnap.ValidSamples : m.Count).ToString("N0", CultureInfo.InvariantCulture);
@@ -23627,7 +23689,7 @@ namespace Enf.OcsFFT.App.Views
                 _cells[RailCodeMetricIndex, ch].ToolTip = fast
                     ? RailCodeMetricToolTip(fastSnap)
                     : "RAW digital ADC endpoint-code statistics are available only from the eligible raw Fast Metrics path. A dash is unknown, not zero; these code hits do not prove analog clipping.";
-                if (_running && fast && !_triggerMode
+                if (_running && fast && !metricStale && !_triggerMode
                     && !double.IsNaN(vpp) && !double.IsInfinity(vpp)
                     && _acqStats != null && _trendRing != null
                     && ch < _acqStats.Length && ch < _trendRing.Length
