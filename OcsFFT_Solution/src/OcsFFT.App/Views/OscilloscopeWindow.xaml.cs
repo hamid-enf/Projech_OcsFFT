@@ -13548,6 +13548,7 @@ namespace Enf.OcsFFT.App.Views
             long? runEndDispatchDrops = null, runEndDispatchDropBytes = null;
             long? runEndByteBudgetDrops = null, runEndTimeBudgetDrops = null;
             long? runEndQueueHighWater = null, runEndQueueHighWaterBytes = null;
+            long? runEndOversize = null, runEndForeign = null;
             long? runEndPlanarFrames = null, runEndPlanarSamples = null, runEndPlanarRejected = null;
             long? runEndPlanarClockRejected = null, runEndPlanarFaults = null, runEndPlanarMissing = null;
             long? runEndEpochs = null, runEndEpochsDropped = null;
@@ -13696,7 +13697,7 @@ namespace Enf.OcsFFT.App.Views
                                     runEndReplayPendingHigh = enfBoard.ReplayPendingHighWater;
                                     runEndReplaySpanHigh = enfBoard.ReplaySpanHighWater;
                                     if (enfBoard.TryGetDispatchIngressDrops(out long rdQd, out long rdQb, out long rdBB, out long rdTB,
-                                            out long rdHi, out long rdHiB))
+                                            out long rdHi, out long rdHiB, out long rdOver, out long rdForeign))
                                     {
                                         runEndDispatchDrops = rdQd;
                                         runEndDispatchDropBytes = rdQb;
@@ -13704,6 +13705,8 @@ namespace Enf.OcsFFT.App.Views
                                         runEndTimeBudgetDrops = rdTB;
                                         runEndQueueHighWater = rdHi;
                                         runEndQueueHighWaterBytes = rdHiB;
+                                        runEndOversize = rdOver;
+                                        runEndForeign = rdForeign;
                                     }
                                     runEndReason = enfBoard.ClassifyStop(
                                         userInitiatedRunEnd,
@@ -14030,6 +14033,8 @@ namespace Enf.OcsFFT.App.Views
                             DispatchTimeBudgetDrops = runEndTimeBudgetDrops,
                             QueueHighWaterDatagrams = runEndQueueHighWater,
                             QueueHighWaterBytes = runEndQueueHighWaterBytes,
+                            HostOversizeDatagrams = runEndOversize,
+                            HostForeignDatagrams = runEndForeign,
                             PlanarFrames = runEndPlanarFrames,
                             PlanarSamples = runEndPlanarSamples,
                             PlanarRejected = runEndPlanarRejected,
@@ -17580,12 +17585,11 @@ namespace Enf.OcsFFT.App.Views
                 if (b != null)
                 {
                     if (b.TryGetDispatchIngressDrops(out long qd, out long qb, out long bb, out long tb,
-                            out long ignoredHi, out long ignoredHiB))
+                            out long ignoredHi, out long ignoredHiB, out long hOver, out long hForeign))
                     {
                         hQd = qd; hQb = qb; hBB = bb; hTB = tb;
+                        hOS = hOver; hFg = hForeign;
                     }
-                    hOS = b.OversizeDatagrams;
-                    hFg = b.ForeignDatagrams;
                     hCb = b.DatagramHandlerFaults;
                     hRx = b.DatagramReceiveErrors;
                 }

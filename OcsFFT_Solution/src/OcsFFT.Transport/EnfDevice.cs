@@ -169,7 +169,7 @@ namespace Enf.OcsFFT.Transport
         private long _dispatchTimeBudgetDrops;
         // 0 = disabled (measured only). Set &gt; 0 to drop stale head datagrams
         // at dispatch instead of delivering them late to the parser.
-        private volatile int _maxDispatchWaitMilliseconds;
+        private int _maxDispatchWaitMilliseconds;   // guarded by Volatile.Read/Write (Volatile.Read on a volatile field is CS0420)
         private long _oversizeDatagrams;
         private long _queueWaitTotalTicks;
         private long _queueWaitSamples;
@@ -1812,13 +1812,15 @@ namespace Enf.OcsFFT.Transport
         /// <summary>Report §4.4/A-3: the dispatch ingress accounting for one run, or false for non-UDP sources (direct/TCP) — the caller must print "unknown", never 0.</summary>
         public bool TryGetDispatchIngressDrops(out long queueDrops, out long queueBytes,
             out long byteBudgetDrops, out long timeBudgetDrops,
-            out long highWater, out long highWaterBytes)
+            out long highWater, out long highWaterBytes,
+            out long oversizeDatagrams, out long foreignDatagrams)
         {
             var d = GetUdpIngressSource();
             if (d == null)
             {
                 queueDrops = queueBytes = byteBudgetDrops = timeBudgetDrops = 0;
                 highWater = highWaterBytes = 0;
+                oversizeDatagrams = foreignDatagrams = 0;
                 return false;
             }
             queueDrops = d.QueueDroppedDatagrams;
@@ -1827,6 +1829,8 @@ namespace Enf.OcsFFT.Transport
             timeBudgetDrops = d.DispatchTimeBudgetDrops;
             highWater = d.DispatchQueueHighWatermark;
             highWaterBytes = d.DispatchQueueHighWaterBytes;
+            oversizeDatagrams = d.OversizeDatagrams;
+            foreignDatagrams = d.ForeignDatagrams;
             return true;
         }
 

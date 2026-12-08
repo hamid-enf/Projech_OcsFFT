@@ -44,6 +44,7 @@ namespace Enf.OcsFFT.Transport
         public long? DispatchDroppedDatagrams, DispatchDroppedBytes;
         public long? DispatchByteBudgetDrops, DispatchTimeBudgetDrops;
         public long? QueueHighWaterDatagrams, QueueHighWaterBytes;
+        public long? HostOversizeDatagrams, HostForeignDatagrams;
 
         // ---- planar session accounting ----
         public long? PlanarFrames, PlanarSamples, PlanarRejected, PlanarClockRejected, PlanarFaults;
@@ -117,7 +118,9 @@ namespace Enf.OcsFFT.Transport
             line += " dispatchDrop=" + L(DispatchDroppedDatagrams) + "dg/" + L(DispatchDroppedBytes) + "B"
                 + " byteBudgetDrops=" + L(DispatchByteBudgetDrops)
                 + " timeBudgetDrops=" + L(DispatchTimeBudgetDrops)
-                + " qhigh=" + L(QueueHighWaterDatagrams) + "dg/" + L(QueueHighWaterBytes) + "B";
+                + " qhigh=" + L(QueueHighWaterDatagrams) + "dg/" + L(QueueHighWaterBytes) + "B"
+                + " oversize=" + L(HostOversizeDatagrams)
+                + " foreign=" + L(HostForeignDatagrams);
             line += " planarFrames=" + L(PlanarFrames)
                 + " planarSamples=" + L(PlanarSamples)
                 + " planarRejected=" + L(PlanarRejected)

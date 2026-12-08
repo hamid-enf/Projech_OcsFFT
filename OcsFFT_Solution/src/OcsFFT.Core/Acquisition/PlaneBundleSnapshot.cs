@@ -63,7 +63,7 @@ namespace Enf.OcsFFT.Core.Acquisition
         public readonly long GapMissingSamplesAtCreation;
         public readonly int ChannelCount;
 
-        internal PlaneBundleSnapshot(PlaneBundleChannel[] channels, long createdUtcTicks,
+        public PlaneBundleSnapshot(PlaneBundleChannel[] channels, long createdUtcTicks,
             long gapEventsAtCreation, long gapMissingSamplesAtCreation)
         {
             _channels = channels ?? new PlaneBundleChannel[0];

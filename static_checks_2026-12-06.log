@@ -1262,3 +1262,24 @@ verbatim (no second computation, no divergence). File parse-clean
 Also: pushed commit d459d40 to
 origin arena/53376ff1-projech-ocsfft (report remediation, complete except
 §16 giga-sample and §17 15-minute acceptance run).
+
+Addendum 16 — 2026-12-06 (same session): his Release build of d459d40+dbd14d8
+FAILED with 3 errors / 3 warnings (his machine is the verifier; local tree-sitter
+is not a compile):
+  * CS1729 PlaneBundleSnapshot 4-arg ctor internal -> NOW public
+    (the FastMetrics feed lives in App; Core internal members are not visible).
+  * CS1061 OversizeDatagrams / ForeignDatagrams are NOT on EnfDevice (they are
+    on UdpDatagramSource) -> the TELEM line no longer reads them directly;
+    TryGetDispatchIngressDrops now returns them as out params (oversizeDatagrams,
+    foreignDatagrams), so non-UDP sources still print "unknown", never 0.
+    RUN_END carries them too (RunEndFacts.HostOversizeDatagrams/HostForeignDatagrams,
+    printed as oversize=/foreign=).
+  * CS0420 _maxDispatchWaitMilliseconds was volatile while passed by ref to
+    Volatile.Read/Write -> "volatile" keyword removed; Volatile.Read/Write
+    everywhere (same pattern as _dispatchQueueBudgetBytes).
+All touched files re-parse clean (tree-sitter); the 5 remaining flagged files
+are the same pre-existing unmodified ones. NOT rebuilt here — the next build on
+his machine is the gate for these fixes. Error classes to note: two were
+cross-assembly visibility, one was a wrong receiver type, one volatile/ref
+clash — all three root-caused to the same class of mistake (TELEM/RUN_END
+written against assumed member surfaces, never compiled).
