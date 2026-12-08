@@ -81,15 +81,13 @@ namespace Enf.OcsFFT.Core.Acquisition
             while (g < published)
             {
                 int take = (int)Math.Min((long)SurveyChunk, published - g);
-                int copied = store.CopyCalibratedWindow(channel, g, take, identity, buffer, 0);
-                if (copied <= 0)
-                {
-                    // The walk failed closed mid-window; the counts so far are
-                    // not a measurement of the whole window. Refuse instead of
-                    // reporting a partial number as if it were complete.
-                    result.Available = false;
-                    return result;
-                }
+                // CopyCalibratedWindow has no error return beyond the number
+                // of non-NaN positions it wrote; an all-gap chunk simply
+                // yields 0 and NaN right across dst, which the inner loop
+                // counts as skipped and uses to break rail runs. Do NOT
+                // treat 0 as a copy failure here: gaps are data we must
+                // report, not an error to abort on.
+                store.CopyCalibratedWindow(channel, g, take, identity, buffer, 0);
                 for (int i = 0; i < take; i++)
                 {
                     result.SamplesWalked++;
@@ -134,6 +132,8 @@ namespace Enf.OcsFFT.Core.Acquisition
         {
             if (survey == null || !survey.Available)
                 return " railLo=unknown railHi=unknown railRunMax=unknown";
+            if (survey.ValidSamples == 0)
+                return " railLo=none railHi=none railRunMax=0 railNote=no-valid-samples-in-window";
             string Format(long n, double fraction)
             {
                 return n.ToString(System.Globalization.CultureInfo.InvariantCulture)
