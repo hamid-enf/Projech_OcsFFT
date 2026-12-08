@@ -63,6 +63,8 @@ namespace Enf.OcsFFT.Core.Acquisition
         private readonly bool[] _nextRailCodeStatsAvailableByChannel;
         private readonly SharedTimeAxis _timeAxis;
         private readonly GapLedger _gapLedger;
+        // §5.2: typed epoch boundaries (WireGap / RateTransition / CalibrationTransition / GapLedgerSaturation).
+        private readonly EpochBoundaryLedger _epochLedger = new EpochBoundaryLedger();
 
         // Partial unaligned L0 block staging so single-sample (1 Hz) or odd-sized frames
         // still build exact L0 pyramid buckets once a 64-sample block completes or crosses a gap.
@@ -195,6 +197,8 @@ namespace Enf.OcsFFT.Core.Acquisition
         /// seed or break calls can invalidate the store's timeline.</summary>
         public SharedTimeAxis TimeAxis { get { return _timeAxis; } }
         public GapLedger Gaps { get { return _gapLedger; } }
+        /// <summary>§5.2: immutable snapshot of epoch boundaries on the shared timeline. Never null.</summary>
+        public EpochBoundarySnapshot Epochs { get { return _epochLedger.GetSnapshot(); } }
 
         public long PublishedG { get { return Volatile.Read(ref _publishedG); } }
         public long FirstValidG { get { return Volatile.Read(ref _firstValidG); } }
@@ -273,6 +277,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                 {
                     Volatile.Write(ref _firstValidG, _publishedG);
                     _gapLedger.PruneBefore(_publishedG);
+                    _epochLedger.PruneBefore(_publishedG);
+                    _epochLedger.Record(_publishedG, EpochBoundaryReason.CalibrationTransition, "sethardwaremap");
                     Interlocked.Increment(ref _calibrationTransitions);
                 }
                 _hardwareMaps[channel] = map;
@@ -309,6 +315,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                 Array.Clear(_nextRailCodeStatsAvailableByChannel, 0, _nextRailCodeStatsAvailableByChannel.Length);
                 _openL0BucketIndex = -1L;
                 _gapLedger.Reset();
+                _epochLedger.Reset();
                 if (resetTimeAxis)
                 {
                     _timeAxis.Reset();
@@ -627,6 +634,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                             }
                             Interlocked.Increment(ref _rateTransitionsAccepted);
                             Volatile.Write(ref _sampleRateHz, group.SampleRateHz);
+                            _epochLedger.Record(startG, EpochBoundaryReason.RateTransition, null);
                         }
                         if (startG > prevEnd)
                         {
@@ -653,10 +661,13 @@ namespace Enf.OcsFFT.Core.Acquisition
                                     {
                                         Volatile.Write(ref _firstValidG, retainedFrom);
                                         _gapLedger.PruneBefore(retainedFrom);
+                                        _epochLedger.PruneBefore(retainedFrom);
+                                        _epochLedger.Record(retainedFrom, EpochBoundaryReason.GapLedgerSaturation, "maxretained");
                                     }
                                 }
                             }
                             _gapLedger.RecordGap(prevEnd, startG);
+                            _epochLedger.Record(startG, EpochBoundaryReason.WireGap, null);
                         }
                     }
 
@@ -681,6 +692,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                         if (railProfileChanged) FlushOpenL0WithTrailingGapLocked();
                         Volatile.Write(ref _firstValidG, startG);
                         _gapLedger.PruneBefore(startG);
+                        _epochLedger.PruneBefore(startG);
+                        _epochLedger.Record(startG, EpochBoundaryReason.CalibrationTransition, "maprail");
                         Interlocked.Increment(ref _calibrationTransitions);
                     }
                     Array.Copy(_nextRailLowCodeByChannel, _railLowCodeByChannel, _channelCount);
@@ -696,6 +709,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                         Volatile.Write(ref _firstValidG, newFirstValid);
                         if (newFirstValid > _evictedThroughG) _evictedThroughG = newFirstValid;
                         _gapLedger.PruneBefore(newFirstValid);
+                        _epochLedger.PruneBefore(newFirstValid);
                     }
 
                     WritePlanesAndPyramidsLocked(group, startG, n, normalizeByte);
@@ -1996,6 +2010,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                     Volatile.Write(ref _firstValidG, retiredThrough);
                     if (retiredThrough > _evictedThroughG) _evictedThroughG = retiredThrough;
                     _gapLedger.PruneBefore(retiredThrough);
+                    _epochLedger.PruneBefore(retiredThrough);
                 }
             }
             // Retire the old tag before overwriting its arrays.

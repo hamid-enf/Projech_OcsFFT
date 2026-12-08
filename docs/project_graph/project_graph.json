@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 967,
       "text_files": 957,
-      "lines": 533296,
+      "lines": 533694,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -244,7 +244,7 @@
       "label": "Repository root",
       "files": 55,
       "text_files": 42,
-      "lines": 63015,
+      "lines": 63133,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,9 +306,9 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 129,
-        "cs_lines": 162450,
+        "cs_lines": 162754,
         "xaml_files": 56,
-        "xaml_lines": 22694,
+        "xaml_lines": 22697,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -325,7 +325,7 @@
         "files": [
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/App.xaml.cs",
-            "lines": 463,
+            "lines": 469,
             "namespace": "Enf.OcsFFT.App",
             "public_types": [
               "App"
@@ -1194,7 +1194,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 33630,
+            "lines": 33902,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "AveragingDecimator",
@@ -1220,7 +1220,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/PlanarFastMetricsFeed.cs",
-            "lines": 254,
+            "lines": 280,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "PlanarFastMetricsFeed"
@@ -2065,7 +2065,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 668,
-        "cs_lines": 301862,
+        "cs_lines": 301877,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2147,7 +2147,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs",
-            "lines": 3104,
+            "lines": 3119,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarAcquisitionStore",
@@ -9040,7 +9040,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 21,
-        "cs_lines": 22900,
+        "cs_lines": 22976,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -9102,7 +9102,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs",
-            "lines": 7009,
+            "lines": 7085,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "EnfDevice",
@@ -12848,7 +12848,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 129,
-        "cs_lines": 162450,
+        "cs_lines": 162754,
         "lang_version": [
           "latest"
         ],
@@ -12893,7 +12893,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 668,
-        "cs_lines": 301862,
+        "cs_lines": 301877,
         "lang_version": [
           "latest"
         ],
@@ -12923,7 +12923,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Transport",
         "cs_files": 21,
-        "cs_lines": 22900,
+        "cs_lines": 22976,
         "lang_version": [
           "latest"
         ],
@@ -12974,7 +12974,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Acquisition",
         "files": 27,
-        "lines": 13670,
+        "lines": 13685,
         "public_types": 62
       },
       {
@@ -13174,7 +13174,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / (root)",
         "files": 4,
-        "lines": 2573,
+        "lines": 2579,
         "public_types": 4
       },
       {
@@ -13214,7 +13214,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 78,
-        "lines": 130225,
+        "lines": 130523,
         "public_types": 90
       },
       {
@@ -13222,7 +13222,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Transport / (root)",
         "files": 21,
-        "lines": 22900,
+        "lines": 22976,
         "public_types": 63
       },
       {
@@ -14252,5 +14252,5 @@
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "33fb7e7015267236cf0f206432a14e89648b317a1e655a1c59379a63498f32dc"
+  "content_hash": "5cdae061fc715b2ca6d3bbe074306d422025490cfe8a62dfd8a6d1468b484c8d"
 }

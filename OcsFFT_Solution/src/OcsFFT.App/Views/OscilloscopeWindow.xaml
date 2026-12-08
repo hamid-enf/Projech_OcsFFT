@@ -344,6 +344,9 @@
                                    FontSize="11" FontWeight="SemiBold" Foreground="DarkOrange" TextWrapping="Wrap" />
                         <TextBlock x:Name="PlanarIngressStallWarning" Visibility="Collapsed" Margin="8,2,0,0"
                                    FontSize="11" FontWeight="SemiBold" Foreground="DarkOrange" TextWrapping="Wrap" />
+                        <TextBlock x:Name="DegradedRunBadge" Visibility="Collapsed" Margin="8,2,0,0"
+                                   FontSize="11" FontWeight="SemiBold" Foreground="OrangeRed" TextWrapping="Wrap"
+                                   Text="DEGRADED — acquisition continues with marked gaps" />
                         <TextBlock x:Name="TriggerBlindWarning" Visibility="Collapsed" Margin="8,2,0,0"
                                    FontSize="11" FontWeight="SemiBold" Foreground="DarkOrange" TextWrapping="Wrap" />
                         <Expander Header="Hints &amp; diagnostics ▾" IsExpanded="False" FontSize="11">

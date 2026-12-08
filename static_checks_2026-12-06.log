@@ -1133,3 +1133,121 @@ loss observed in any of the five runs.
 Remaining open (this report): CH3 DMM discriminator; board wedge root cause
 (firmware); 2-line census note (metrics mid-run values are not in the log -
 add per-second FastMetrics value logging if the user wants jump forensics).
+
+Addendum 14 — 2026-12-06, report remediation implementation round (this session).
+Scope binding: the FULL pasted remediation report EXCEPT (1) the giga-sample
+architecture discussion (~§16) and (2) the §17 15-minute acceptance run
+(user-executed on hardware). Everything below is implemented in the working
+tree; NOTHING is built, benchmark-run, or bench-verified. The tree-sitter
+c_sharp parser reports no syntax errors on any file created or modified in
+this round (the 5 files that FAIL the tree-sitter parse sweep are pre-existing,
+unmodified, and fail on preprocessor/collection-expression constructs the
+parser cannot handle — verified, not real C# errors). His Release build is
+the verifier. CH3 stays OPEN (DMM discriminator owed on hardware). Bug #1
+(1ea2117) stays bench-confirmed. Bug #2 (fe362ae) and bug #3 (offset-binary
+verdict) remain bench-unverified.
+
+Landed this round (all parse-clean, all referenced APIs verified against the
+current tree):
+
+A-1 — run-continuation authority: NEW Enf.OcsFFT.Transport.EnfRunContinuationPolicy
+  (pure Decide(facts); wire-loss on the run's own device CONTINUES DEGRADED even
+  with loss-stop armed; store fault ALWAYS stops; loss budget clamps to >= 1;
+  user-requested stop honored; canonical IsWireLossNotice prefix classifier).
+  Wired in TWO places: OnBoardSessionError (wire-loss branch now goes through
+  Decide and logs decision=) and StopFaultedPlanarRollingIfNeeded (planar
+  rejected+fault budget stop now goes through Decide).
+
+A-3 / §4.4 — three loss-counter classes: NEW IngressLossReport (board /
+  host-ingress / wire-recovery; null prints "unknown", saturation prints ">=").
+  NEW byte-budget (6 MiB default, injectable in an internal ctor for tests) and
+  time-budget (MaxDispatchWaitMilliseconds, default 0 = disabled, clamps <0 to 0)
+  enforced in UdpDatagramSource.TryEnqueueDatagram and the dispatch worker.
+  Byte-budget drops counted separately from slot-ring drops
+  (DispatchByteBudgetDrops vs QueueDroppedDatagrams). NEW public
+  EnfDevice.TryGetDispatchIngressDrops(...) for non-UDP sources returns false.
+  Wired into the new TELEM line and RUN_END (dispatchDrop/byteBudgetDrops/
+  timeBudgetDrops/qhigh fields). Self-test R13B1..B3 cover the budgets
+  (deterministic, loopback).
+
+A-5 — RUN_END is now the complete field set: NEW RunEndFacts.Format(buildId).
+  The line keeps the established prefix keys (RUN_END v=1 build= reason=
+  durationMs= produced= sent= dropped= dmaOverruns= adcOvr= adcDmaErr=
+  pollGapMaxUs= stageHighWater= eosReceived= capacityFlag=) and APPENDS
+  userInitiated= + wireGaps=/garbage=/overflow=/ambiguousDseq=/unaccounted=
+  + replayRequests=/holesFilled=/replayFailures=/replayPendingHigh=/replaySpanHigh=
+  + dispatchDrop=/byteBudgetDrops=/timeBudgetDrops=/qhigh=
+  + planarFrames=/planarSamples=/planarRejected=/planarClockRejected=
+  planarFaults=/planarMissing=/planarIndexEstimated=
+  + epochs=/epochsDropped= + fmEwmaMs=/fmP99Ms=/fmCycles=. Nullable fields
+  print "unknown", never 0. userInitiated (previously missing) is now printed
+  as 1|0. Old EmitRunEndLine(runEndReason, ...) signature and its private
+  Opt/Triple helpers were removed.
+
+§5.1 — SlidingWindowStats (2.0 s wall-clock window, EWMA + EXACT nearest-rank
+  p99, bounded retention, oldest-drop saturation). PlanarFastMetricsFeed
+  instruments every recompute (feed.ComputeWindow public); TELEM prints
+  fmEwmaMs/fmP99Ms/fmCycles/fmSkippedBusy; RUN_END prints fmEwmaMs/fmP99Ms/
+  fmCycles (captured at feed retirement in StopRunDevice). Self-test R13G6/G7.
+
+§5.2 — NEW EpochBoundary + EpochBoundaryLedger/Snapshot (bounded 512,
+  saturation drops OLDEST and counts, never throws). PlanarAcquisitionStore
+  records boundaries at the WireGap / RateTransition / CalibrationTransition /
+  GapLedgerSaturation sites and prunes in step with gap pruning
+  (PruneBefore); store exposes Epochs (snapshot). Epoch counts are reported in
+  TELEM, RUN_END, and the "Planar session retired" line. Self-test R13G1..G5.
+
+§5.3 — NEW PlaneBundleSnapshot/PlaneBundleChannel: one immutable bundle per
+  publish with per-channel window provenance + gap counters by value.
+  PlanarFastMetricsFeed publishes _publishedBundle BEFORE the _publishedCache
+  swap; feed exposes ComputeWindow/Bundle. Partial-window metric tooltips now
+  append the bundle's ProvenanceLine.
+
+§7 — NEW ChannelValueStatus + MetricPresentation (Waiting/Valid/
+  PartialWindowCoverage/StaleDataGap/Unavailable/Faulted). The metric grid in
+  OscilloscopeWindow.xaml.cs uses Partial/Stale/Unavailable presentations
+  (tooltips + UnavailableStatusText for cell 0) and dims (0.45) via the
+  existing fastSnap.HasDiscontinuity / IsHeldStale paths. No invented
+  precision; unavailability still fails closed; rail hits are endpoint codes,
+  never "clipping is proven".
+
+§4.3 — DEGRADED badge: NEW DegradedRunBadge TextBlock (OrangeRed) next to the
+  stall warnings. Latched by a wire-loss notice (LatchDegradedBadge in the
+  A-1 continuation branch) OR by any partial/stale metric cell
+  (NoteDegradedMetrics, called once per metric-grid render); hidden when the
+  run is stopped (the RUN_END record carries the fact then) and cleared per
+  run in ResetFastMetricSnapshots.
+
+§10.3 — per-second Info-level TELEM line (EmitTelemetryLine, called right
+  after the per-second census): t= root seconds, the full three-class ingress
+  accounting via IngressLossReport.FormatCompact, the FastMetrics window
+  EWMA/p99/cycles/skipped-busy, the epoch counter, and degraded=1|0. This is
+  the change that makes the run log show the numbers whose absence hid the
+  mid-run jumps (bench request, this report).
+
+§13 — NEW EnfReportRemediationSelfTest (Transport) implementing the H/C/G/B
+  harness: R13H1..H7 (continuation policy, wire-loss continuation law, store
+  fault, budget clamp), R13C1..C3 (loss-counter line format, unknown,
+  saturation), R13G1..G7 (epoch ledger, snapshot, window p99/mean/eviction),
+  R13B1..B3 (byte budget incl. exact-ceiling boundary, time budget drops
+  stale heads unparsed, defaults/clamp). Registered in App.xaml.cs
+  ("Transport/report remediation (§13)"). Deterministic loopback sockets; the
+  wire-loss/window tests reuse the bench-proven blocked-consumer pattern.
+
+Also in this session: project_graph regenerated (tools/build_project_graph.py,
+--check passes, 7 files, 145 nodes, 159 edges); graph rebuilt because
+static_checks was edited (this addendum).
+
+NOT DONE / NOT CLAIMED (open, his machine):
+  * No build, no test run, no bench run. "NOT VERIFIED: build + bench" applies
+    to everything above. His Release build + hardware run are the gates.
+  * Wire-loss continuation with stop-on-loss ON is implemented as reported
+    (it never stops the run). Flag it if he objects to the law.
+  * §16 (giga-sample architecture) and §17 (15-minute acceptance run) were
+    explicitly out of scope by his instruction.
+  * CH3 DMM discriminator, board wedge root cause (firmware), bug #2/#3
+    bench verdicts, RUN_TRANSITION/RUN_END behaviour on hardware: unchanged,
+    open for the bench.
+  * Census note from Addendum 13 ("metrics mid-run values not in the log") is
+    addressed by the TELEM line and the partial-window tooltip provenance;
+    verify on bench that it actually prints.

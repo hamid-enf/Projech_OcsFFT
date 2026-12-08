@@ -173,6 +173,12 @@ namespace Enf.OcsFFT.App
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
                 "Transport/ENF device (R248)", "Platform & system",
                 Enf.OcsFFT.Transport.EnfDeviceSelfTest.Run);
+            // Report remediation §13 (H/C/G/B): the continuation authority,
+            // the three loss-counter classes, epoch provenance and the
+            // byte/time dispatch budgets — pure/loopback, no board needed.
+            Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
+                "Transport/report remediation (§13)", "Platform & system",
+                Enf.OcsFFT.Transport.EnfReportRemediationSelfTest.Run);
             // R595 (C38): the in-house charting engine's own battery. Core
             // (net10.0) cannot reference Charting.Native (net10.0-windows),
             // so the App composes this one too. R594 claimed a public

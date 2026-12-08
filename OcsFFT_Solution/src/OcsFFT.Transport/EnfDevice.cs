@@ -108,6 +108,13 @@ namespace Enf.OcsFFT.Transport
         // half a second of the measured ~7.5 kdatagrams/s stream.
         private const int DefaultDispatchQueueCapacity = 4096;
 
+        /// <summary>Report §4.4/A-3: the dispatch ring's explicit BYTE budget.
+        /// The slot count remains the operative bound; the byte bound is the
+        /// hard backstop (~6 MiB) and is counted separately when it fires.</summary>
+        internal const int DefaultDispatchQueueBudgetBytes = 6 * 1024 * 1024;
+        // Instance copy so small-budget configurations are testable.
+        private int _dispatchQueueBudgetBytes = DefaultDispatchQueueBudgetBytes;
+
         private readonly int _listenPort;
         private readonly int _dispatchQueueCapacity;
         private UdpClient _client;
@@ -155,6 +162,14 @@ namespace Enf.OcsFFT.Transport
         private long _dispatchedDatagrams;
         private long _queueDroppedDatagrams;
         private long _queueDroppedBytes;
+        // Report §4.4/A-3: the two budget-class drops, split out so a full
+        // slot ring is never confused with an exhausted byte budget or a
+        // head datagram that outlived its time budget (0 = time budget off).
+        private long _dispatchByteBudgetDrops;
+        private long _dispatchTimeBudgetDrops;
+        // 0 = disabled (measured only). Set &gt; 0 to drop stale head datagrams
+        // at dispatch instead of delivering them late to the parser.
+        private volatile int _maxDispatchWaitMilliseconds;
         private long _oversizeDatagrams;
         private long _queueWaitTotalTicks;
         private long _queueWaitSamples;
@@ -266,6 +281,21 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
+        /// <summary>Report §4.4/A-3: pinned datagrams dropped because the ring's BYTE budget was exhausted (never delivered). A subset of QueueDroppedDatagrams.</summary>
+        public long DispatchByteBudgetDrops { get { return Interlocked.Read(ref _dispatchByteBudgetDrops); } }
+
+        /// <summary>Report §4.4/A-3: head datagrams dropped at dispatch because they outlived MaxDispatchWaitMilliseconds. 0 when the time budget is disabled (the default).</summary>
+        public long DispatchTimeBudgetDrops { get { return Interlocked.Read(ref _dispatchTimeBudgetDrops); } }
+
+        public int DispatchQueueBudgetBytes { get { return Volatile.Read(ref _dispatchQueueBudgetBytes); } }
+
+        /// <summary>0 (default) = time budget disabled, wait time still measured. When &gt; 0, a head datagram whose queue wait exceeds this is dropped WITHOUT invoking parsers (counted in DispatchTimeBudgetDrops); the run observes the loss as marked gaps.</summary>
+        public int MaxDispatchWaitMilliseconds
+        {
+            get { return Volatile.Read(ref _maxDispatchWaitMilliseconds); }
+            set { Volatile.Write(ref _maxDispatchWaitMilliseconds, value < 0 ? 0 : value); }
+        }
+
         /// <summary>Open a fresh START..STOP diagnostic window without
         /// resetting lifetime counters. Call immediately before sending START.</summary>
         internal void BeginAcquisitionDiagnostics()
@@ -344,6 +374,8 @@ namespace Enf.OcsFFT.Transport
                     + _runQueueHighWaterBytes + "B"
                     + " qwait=max" + _runQueueWaitMaxMicroseconds
                     + "us/mean" + waitMeanUs + "us"
+                    + " byteBudgetDrops=" + Interlocked.Read(ref _dispatchByteBudgetDrops)
+                    + " timeBudgetDrops=" + Interlocked.Read(ref _dispatchTimeBudgetDrops)
                     + " dispatch_cb=" + _runDispatchCallbackCount
                     + "/mean" + (_runDispatchCallbackCount > 0
                         ? TicksToMicroseconds(_runDispatchCallbackTicks / _runDispatchCallbackCount) : 0)
@@ -384,11 +416,19 @@ namespace Enf.OcsFFT.Transport
         // Small queue capacities are exposed only to this assembly's tests so
         // queue-full accounting can be exercised without thousands of packets.
         internal UdpDatagramSource(int listenPort, string sourceIp, int dispatchQueueCapacity)
+            : this(listenPort, sourceIp, dispatchQueueCapacity, DefaultDispatchQueueBudgetBytes)
+        {
+        }
+
+        internal UdpDatagramSource(int listenPort, string sourceIp, int dispatchQueueCapacity, int dispatchQueueBudgetBytes)
         {
             if (dispatchQueueCapacity < 2)
                 throw new ArgumentOutOfRangeException("dispatchQueueCapacity", "Dispatch queue capacity must be at least two.");
+            if (dispatchQueueBudgetBytes < 1)
+                throw new ArgumentOutOfRangeException("dispatchQueueBudgetBytes", "The byte budget must be positive.");
             _listenPort = listenPort;
             _dispatchQueueCapacity = dispatchQueueCapacity;
+            _dispatchQueueBudgetBytes = dispatchQueueBudgetBytes;
             if (string.IsNullOrEmpty(sourceIp))
             {
                 throw new ArgumentNullException("sourceIp",
@@ -561,7 +601,9 @@ namespace Enf.OcsFFT.Transport
                     + " qhigh=" + DispatchQueueHighWatermark + " dg/"
                     + DispatchQueueHighWaterBytes + " B"
                     + " qwait=max " + DispatchQueueWaitMaxMicroseconds
-                    + " us/mean " + DispatchQueueWaitMeanMicroseconds + " us";
+                    + " us/mean " + DispatchQueueWaitMeanMicroseconds + " us"
+                    + " byteBudgetDrops=" + DispatchByteBudgetDrops
+                    + " timeBudgetDrops=" + DispatchTimeBudgetDrops;
                 if (depth != 0) Enf.OcsFFT.Core.Log.Warn(line + " — dispatcher still has pending data");
                 else Enf.OcsFFT.Core.Log.Info(line);
             }
@@ -648,6 +690,11 @@ namespace Enf.OcsFFT.Transport
             {
                 if (_dispatchStopRequested || _dispatchCount >= _dispatchQueueCapacity)
                     return false;
+                if (_dispatchQueuedBytes + length > _dispatchQueueBudgetBytes)
+                {
+                    Interlocked.Increment(ref _dispatchByteBudgetDrops);
+                    return false;
+                }
 
                 int slot = _dispatchTail;
                 Buffer.BlockCopy(packet, 0, _dispatchBuffers[slot], 0, length);
@@ -711,6 +758,7 @@ namespace Enf.OcsFFT.Transport
                     long enqueuedTicks;
                     long waitTicks;
                     long waitUs;
+                    bool expired = false;
                     lock (_dispatchGate)
                     {
                         while (_dispatchCount == 0 && !_dispatchStopRequested)
@@ -736,6 +784,9 @@ namespace Enf.OcsFFT.Transport
                             if (waitUs > _runQueueWaitMaxMicroseconds)
                                 _runQueueWaitMaxMicroseconds = waitUs;
                         }
+                        int maxWaitMs = Volatile.Read(ref _maxDispatchWaitMilliseconds);
+                        expired = maxWaitMs > 0 && waitUs > (long)maxWaitMs * 1000L;
+                        if (expired) Interlocked.Increment(ref _dispatchTimeBudgetDrops);
                     }
 
                     Interlocked.Add(ref _queueWaitTotalTicks, waitTicks);
@@ -745,18 +796,22 @@ namespace Enf.OcsFFT.Transport
                     byte[] packet = _dispatchBuffers[slot];
                     Action<byte[], int>[] handlers = _dispatchHandlers[slot];
                     long dispatchCallbackStartTicks = System.Diagnostics.Stopwatch.GetTimestamp();
-                    for (int i = 0; i < handlers.Length; i++)
+                    long dispatchCallbackElapsedTicks = 0L;
+                    if (!expired)
                     {
-                        try { handlers[i](packet, length); }
-                        catch (Exception ex) { NoteHandlerFault(ex, handlers[i], packet, length); }
+                        for (int i = 0; i < handlers.Length; i++)
+                        {
+                            try { handlers[i](packet, length); }
+                            catch (Exception ex) { NoteHandlerFault(ex, handlers[i], packet, length); }
+                        }
+                        dispatchCallbackElapsedTicks = System.Diagnostics.Stopwatch.GetTimestamp()
+                            - dispatchCallbackStartTicks;
+                        Interlocked.Increment(ref _dispatchedDatagrams);
                     }
-                    long dispatchCallbackElapsedTicks = System.Diagnostics.Stopwatch.GetTimestamp()
-                        - dispatchCallbackStartTicks;
-                    Interlocked.Increment(ref _dispatchedDatagrams);
 
                     lock (_dispatchGate)
                     {
-                        if (_runDiagnosticsActive)
+                        if (_runDiagnosticsActive && !expired)
                         {
                             _runDispatchCallbackCount++;
                             _runDispatchCallbackTicks += dispatchCallbackElapsedTicks;
@@ -1752,6 +1807,27 @@ namespace Enf.OcsFFT.Transport
         public long DispatchQueueDroppedBytes
         {
             get { var d = GetUdpIngressSource(); return d == null ? 0 : d.QueueDroppedBytes; }
+        }
+
+        /// <summary>Report §4.4/A-3: the dispatch ingress accounting for one run, or false for non-UDP sources (direct/TCP) — the caller must print "unknown", never 0.</summary>
+        public bool TryGetDispatchIngressDrops(out long queueDrops, out long queueBytes,
+            out long byteBudgetDrops, out long timeBudgetDrops,
+            out long highWater, out long highWaterBytes)
+        {
+            var d = GetUdpIngressSource();
+            if (d == null)
+            {
+                queueDrops = queueBytes = byteBudgetDrops = timeBudgetDrops = 0;
+                highWater = highWaterBytes = 0;
+                return false;
+            }
+            queueDrops = d.QueueDroppedDatagrams;
+            queueBytes = d.QueueDroppedBytes;
+            byteBudgetDrops = d.DispatchByteBudgetDrops;
+            timeBudgetDrops = d.DispatchTimeBudgetDrops;
+            highWater = d.DispatchQueueHighWatermark;
+            highWaterBytes = d.DispatchQueueHighWaterBytes;
+            return true;
         }
 
         /// <summary>R613: the UDP receive buffer the OS actually granted,

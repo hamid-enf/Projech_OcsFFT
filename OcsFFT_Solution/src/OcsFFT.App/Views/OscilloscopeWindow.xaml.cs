@@ -13390,6 +13390,20 @@ namespace Enf.OcsFFT.App.Views
                 _stoppedAfterPlanarIngressStall = _planarIngressStalled;
             _runDevice = null;
             CaptureStoppedFastMetrics();
+            var retiringFeed = _fastMetricsFeed;
+            if (retiringFeed != null)
+            {
+                Enf.OcsFFT.Core.Acquisition.SlidingWindowSnapshot stoppedWindow = retiringFeed.ComputeWindow;
+                _stoppedFmEwmaMs = double.IsNaN(stoppedWindow.Ewma) ? (double?)null : stoppedWindow.Ewma;
+                _stoppedFmP99Ms = double.IsNaN(stoppedWindow.P99) ? (double?)null : stoppedWindow.P99;
+                _stoppedFmCycles = retiringFeed.CompletedCycles;
+            }
+            else
+            {
+                _stoppedFmEwmaMs = null;
+                _stoppedFmP99Ms = null;
+                _stoppedFmCycles = null;
+            }
             Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planarShadow = _runPlanarShadow;
             Interlocked.Increment(ref _planarFrameGeneration);
             try { if (planarShadow != null) planarShadow.PulseFrameWake(); } catch { }
@@ -13520,6 +13534,25 @@ namespace Enf.OcsFFT.App.Views
             ulong? runEndProduced = null, runEndSent = null, runEndDropped = null, runEndDmaOverruns = null;
             uint[] runEndAdcOvr = null, runEndAdcDmaErr = null;
             uint? runEndPollGapMaxUs = null, runEndStageHighWater = null;
+            // A-5 full RUN_END field set: three loss-counter classes + replay
+            // accounting + planar accounting + FastMetrics window stats.
+            long? runEndWireGaps = null, runEndWireGarbage = null, runEndWireOverflow = null;
+            bool runEndWireDseqSat = false;
+            long? runEndWireAmbiguous = null;
+            bool runEndWireAmbiguousSat = false;
+            long? runEndWireUnaccounted = null;
+            bool runEndWireUnaccountedKnown = false;
+            bool? runEndPlanarIndexEstimated = null;
+            long? runEndReplayRequests = null, runEndReplayHolesFilled = null, runEndReplayFailures = null;
+            long? runEndReplayPendingHigh = null, runEndReplaySpanHigh = null;
+            long? runEndDispatchDrops = null, runEndDispatchDropBytes = null;
+            long? runEndByteBudgetDrops = null, runEndTimeBudgetDrops = null;
+            long? runEndQueueHighWater = null, runEndQueueHighWaterBytes = null;
+            long? runEndPlanarFrames = null, runEndPlanarSamples = null, runEndPlanarRejected = null;
+            long? runEndPlanarClockRejected = null, runEndPlanarFaults = null, runEndPlanarMissing = null;
+            long? runEndEpochs = null, runEndEpochsDropped = null;
+            double? runEndFmEwmaMs = null, runEndFmP99Ms = null;
+            long? runEndFmCycles = null;
             try
             {
             Thread drainThread = _drainWorker;
@@ -13649,6 +13682,29 @@ namespace Enf.OcsFFT.App.Views
                                     bool transportAlive = stopFailure == null || enfBoard.LastStopResponseReceived;
                                     byte firmwareReason = boardEos == null ? (byte)0 : boardEos.FirmwareStopReason;
                                     byte[] stopBody = enfBoard.LastStopBody;
+                                    runEndWireGaps = enfBoard.DseqGaps;
+                                    runEndWireDseqSat = enfBoard.DseqGapsSaturated;
+                                    runEndWireGarbage = enfBoard.GarbageDatagrams;
+                                    runEndWireOverflow = enfBoard.OverflowEvents;
+                                    runEndWireAmbiguous = enfBoard.AmbiguousSequenceDatagrams;
+                                    runEndWireAmbiguousSat = enfBoard.AmbiguousSequenceCountSaturated;
+                                    runEndWireUnaccounted = enfUnaccountedKnown ? (long?)enfUnaccounted : null;
+                                    runEndWireUnaccountedKnown = enfUnaccountedKnown;
+                                    runEndReplayRequests = enfBoard.ReplayRequests;
+                                    runEndReplayHolesFilled = enfBoard.RecoveredUdpDatagrams;
+                                    runEndReplayFailures = enfBoard.ReplayFailures;
+                                    runEndReplayPendingHigh = enfBoard.ReplayPendingHighWater;
+                                    runEndReplaySpanHigh = enfBoard.ReplaySpanHighWater;
+                                    if (enfBoard.TryGetDispatchIngressDrops(out long rdQd, out long rdQb, out long rdBB, out long rdTB,
+                                            out long rdHi, out long rdHiB))
+                                    {
+                                        runEndDispatchDrops = rdQd;
+                                        runEndDispatchDropBytes = rdQb;
+                                        runEndByteBudgetDrops = rdBB;
+                                        runEndTimeBudgetDrops = rdTB;
+                                        runEndQueueHighWater = rdHi;
+                                        runEndQueueHighWaterBytes = rdHiB;
+                                    }
                                     runEndReason = enfBoard.ClassifyStop(
                                         userInitiatedRunEnd,
                                         enfBoard.LastStopStatus,
@@ -13755,7 +13811,29 @@ namespace Enf.OcsFFT.App.Views
                 new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("planar",
                     delegate
                     {
-                        if (planarShadow == null) return true;
+                        if (planarShadow == null)
+                        {
+                            runEndPlanarFrames = null;
+                            return true;
+                        }
+                        try
+                        {
+                            runEndPlanarFrames = planarShadow.IngestedFrames;
+                            runEndPlanarSamples = planarShadow.IngestedSamplesTotal;
+                            runEndPlanarRejected = planarShadow.RejectedFrames;
+                            runEndPlanarClockRejected = planarShadow.ClockDomainRejectedFrames;
+                            runEndPlanarFaults = planarShadow.FaultCount;
+                            runEndPlanarIndexEstimated = planarShadow.SampleIndexEstimated;
+                            try { runEndPlanarMissing = planarShadow.Store.Gaps.TotalMissingSamples; } catch { }
+                            try
+                            {
+                                var epSnap = planarShadow.Store.Epochs;
+                                runEndEpochs = epSnap.TotalRecorded;
+                                runEndEpochsDropped = epSnap.DroppedOldest;
+                            }
+                            catch { /* epochs stay unknown, never fabricated */ }
+                        }
+                        catch { /* planar accounting stays unknown, never fabricated */ }
                         if (planarDrainStartError != null) return false;
                         try
                         {
@@ -13786,6 +13864,8 @@ namespace Enf.OcsFFT.App.Views
                                     + " M6=" + m6Audit.FormatSummary()
                                     + " (pyramid integrity only, not acquisition continuity)"
                                     + " continuity=" + (planarShadow.Store.Gaps.TotalMissingSamples > 0 ? "observed-gaps" : "unverified-no-known-gaps")
+                                    + " epochs=" + (planarShadow.Store.Epochs.TotalRecorded).ToString(CultureInfo.InvariantCulture)
+                                    + " epochsDropped=" + (planarShadow.Store.Epochs.DroppedOldest).ToString(CultureInfo.InvariantCulture)
                                     + " STOP=" + deviceStopConfirmed.ToString() + " EOS=" + tailMarkerObserved.ToString()
                                     + " trace_id=" + (planarShadow.Trace != null ? planarShadow.Trace.Id.ToString(CultureInfo.InvariantCulture) : "off"));
                                 if (m6Audit.Seeded && !m6Audit.IsComplete)
@@ -13909,15 +13989,60 @@ namespace Enf.OcsFFT.App.Views
                 long runEndDurationMs = _runStartTicks > 0
                     ? (long)MonoClock.MsBetween(_runStartTicks, MonoClock.Ticks)
                     : -1L;
+                runEndFmEwmaMs = _stoppedFmEwmaMs;
+                runEndFmP99Ms = _stoppedFmP99Ms;
+                runEndFmCycles = _stoppedFmCycles;
                 try
                 {
                     if (!runEndSuppressed)
                     {
-                        EmitRunEndLine(runEndReason, runEndDurationMs,
-                            runEndProduced, runEndSent, runEndDropped, runEndDmaOverruns,
-                            runEndAdcOvr, runEndAdcDmaErr,
-                            runEndPollGapMaxUs, runEndStageHighWater,
-                            runEndEosReceived, runEndCapacityFlag);
+                        EmitRunEndLine(new Enf.OcsFFT.Transport.RunEndFacts
+                        {
+                            Reason = runEndReason,
+                            DurationMs = runEndDurationMs,
+                            UserInitiated = userInitiatedRunEnd,
+                            Produced = runEndProduced,
+                            Sent = runEndSent,
+                            Dropped = runEndDropped,
+                            DmaOverruns = runEndDmaOverruns,
+                            AdcOvr = runEndAdcOvr,
+                            AdcDmaErr = runEndAdcDmaErr,
+                            PollGapMaxUs = runEndPollGapMaxUs,
+                            StageHighWater = runEndStageHighWater,
+                            EosReceived = runEndEosReceived,
+                            CapacityFlag = runEndCapacityFlag,
+                            WireGaps = runEndWireGaps,
+                            WireDseqSaturated = runEndWireDseqSat,
+                            WireGarbage = runEndWireGarbage,
+                            WireOverflowEvents = runEndWireOverflow,
+                            WireAmbiguousDatagrams = runEndWireAmbiguous,
+                            WireAmbiguousSaturated = runEndWireAmbiguousSat,
+                            WireUnaccountedSamples = runEndWireUnaccounted,
+                            WireUnaccountedKnown = runEndWireUnaccountedKnown,
+                            ReplayRequests = runEndReplayRequests,
+                            ReplayHolesFilled = runEndReplayHolesFilled,
+                            ReplayFailures = runEndReplayFailures,
+                            ReplayPendingHighWater = runEndReplayPendingHigh,
+                            ReplaySpanHighWater = runEndReplaySpanHigh,
+                            DispatchDroppedDatagrams = runEndDispatchDrops,
+                            DispatchDroppedBytes = runEndDispatchDropBytes,
+                            DispatchByteBudgetDrops = runEndByteBudgetDrops,
+                            DispatchTimeBudgetDrops = runEndTimeBudgetDrops,
+                            QueueHighWaterDatagrams = runEndQueueHighWater,
+                            QueueHighWaterBytes = runEndQueueHighWaterBytes,
+                            PlanarFrames = runEndPlanarFrames,
+                            PlanarSamples = runEndPlanarSamples,
+                            PlanarRejected = runEndPlanarRejected,
+                            PlanarClockRejected = runEndPlanarClockRejected,
+                            PlanarFaults = runEndPlanarFaults,
+                            PlanarMissingSamples = runEndPlanarMissing,
+                            PlanarIndexEstimated = runEndPlanarIndexEstimated,
+                            EpochBoundaryCount = runEndEpochs,
+                            EpochBoundaryDropped = runEndEpochsDropped,
+                            FastMetricsEwmaComputeMs = runEndFmEwmaMs,
+                            FastMetricsP99ComputeMs = runEndFmP99Ms,
+                            FastMetricsCompletedCycles = runEndFmCycles
+                        });
                     }
                 }
                 catch (Exception runEndEx)
@@ -13939,42 +14064,14 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        /// <summary>
-        /// One line per run, always emitted, even on a fault path. Fields the
+        /// <summary>One line per run, always emitted, even on a fault path. Fields the
         /// host could not read are printed as "unknown", never as 0.
-        /// </summary>
-        private void EmitRunEndLine(
-            Enf.OcsFFT.Transport.AcquisitionStopReason reason,
-            long durationMs,
-            ulong? produced, ulong? sent, ulong? dropped, ulong? dmaOverruns,
-            uint[] adcOvr, uint[] adcDmaErr,
-            uint? pollGapMaxUs, uint? stageHighWater,
-            bool eosReceived, bool capacityFlag)
+        /// A-5: the full field set (wire / replay / host-ingress / planar /
+        /// FastMetrics accounting) rides RunEndFacts; the established prefix
+        /// keys keep their names and meaning for existing log parsers.</summary>
+        private void EmitRunEndLine(Enf.OcsFFT.Transport.RunEndFacts facts)
         {
-            Log.Info(string.Format(
-                System.Globalization.CultureInfo.InvariantCulture,
-                "RUN_END v=1 build={0} reason={1} durationMs={2} "
-              + "produced={3} sent={4} dropped={5} dmaOverruns={6} "
-              + "adcOvr={7} adcDmaErr={8} pollGapMaxUs={9} stageHighWater={10} "
-              + "eosReceived={11} capacityFlag={12}",
-                Enf.OcsFFT.Core.BuildInfo.RuntimeId,
-                reason,
-                durationMs,
-                Opt(produced), Opt(sent), Opt(dropped), Opt(dmaOverruns),
-                Triple(adcOvr), Triple(adcDmaErr),
-                Opt(pollGapMaxUs), Opt(stageHighWater),
-                eosReceived ? 1 : 0, capacityFlag ? 1 : 0));
-        }
-
-        private static string Opt(ulong? v) { return v.HasValue ? v.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "unknown"; }
-        private static string Opt(uint? v)  { return v.HasValue ? v.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "unknown"; }
-
-        private static string Triple(uint[] v)
-        {
-            if (v == null || v.Length < 3) return "unknown";
-            return v[0].ToString(System.Globalization.CultureInfo.InvariantCulture)
-                + "," + v[1].ToString(System.Globalization.CultureInfo.InvariantCulture)
-                + "," + v[2].ToString(System.Globalization.CultureInfo.InvariantCulture);
+            Log.Info(facts.Format(Enf.OcsFFT.Core.BuildInfo.RuntimeId));
         }
 
         /// <summary>Exactly the user-facing stop-reason strings from the
@@ -14952,8 +15049,19 @@ namespace Enf.OcsFFT.App.Views
             // R115: a store fault means the store is poisoned — that always
             // stops the run, even with the loss-stop switch off. Data loss
             // alone does NOT stop the run unless the operator opted in.
-            bool stop = storeFaulted
-                || (lossStopWanted && lossEvents >= lossBudget);
+            // A-1: the decision itself is the shared policy's call.
+            var continuationFacts = new Enf.OcsFFT.Transport.RunContinuationFacts
+            {
+                Running = true,
+                SameRunDevice = true,
+                StoreFaulted = storeFaulted,
+                LossStopEnabled = lossStopWanted,
+                LossEventCount = lossEvents,
+                LossBudget = lossBudget
+            };
+            Enf.OcsFFT.Transport.RunContinuationDecision continuation =
+                Enf.OcsFFT.Transport.EnfRunContinuationPolicy.Decide(in continuationFacts);
+            bool stop = continuation.Action == Enf.OcsFFT.Transport.RunContinuationAction.StopRequested;
             if (!stop) return false;
             DisablePlanarTapsForProducer(producer);
             if (Interlocked.Exchange(ref _planarFaultStopGeneration, myGen) != myGen)
@@ -16665,11 +16773,64 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        // A-5: FastMetrics stats captured when the feed retires (StopRunDevice); emitted in RUN_END.
+        private double? _stoppedFmEwmaMs;
+        private double? _stoppedFmP99Ms;
+        private long? _stoppedFmCycles;
+
+        // §4.3 DEGRADED badge state: a wire-loss latch (set once per notice,
+        // cleared on the next run) plus the per-tick partial/stale metrics flag.
+        private bool _degradedWireLatch;
+        private string _degradedWireDetail;
+        private bool _degradedMetricsActive;
+
+        private void LatchDegradedBadge(string detail)
+        {
+            _degradedWireLatch = true;
+            if (!string.IsNullOrEmpty(detail)) _degradedWireDetail = detail;
+            ApplyDegradedBadge();
+        }
+
+        private void NoteDegradedMetrics(bool anyDegraded)
+        {
+            if (_degradedMetricsActive == anyDegraded) { if (anyDegraded) ApplyDegradedBadge(); return; }
+            _degradedMetricsActive = anyDegraded;
+            ApplyDegradedBadge();
+        }
+
+        private void ApplyDegradedBadge()
+        {
+            if (DegradedRunBadge == null) return;
+            // DEGRADED is a live signal about the run in progress; after STOP the
+            // record (RUN_END, drain report, ConfigHint) carries the fact instead.
+            if (!_running || (!_degradedWireLatch && !_degradedMetricsActive))
+            {
+                DegradedRunBadge.Visibility = Visibility.Collapsed;
+                return;
+            }
+            string detail = _degradedWireLatch ? _degradedWireDetail
+                : "gap-aware measurement shown (partial or held window)";
+            DegradedRunBadge.Text = "DEGRADED — acquisition continues with marked gaps"
+                + (string.IsNullOrEmpty(detail) ? "" : ": " + detail);
+            DegradedRunBadge.ToolTip = "The run is continuing with known, marked data loss — never silently. "
+                + "Wire gaps are kept as observed holes and excluded from measurements; "
+                + "FastMetrics over gap-crossing windows shows gap-aware values dimmed, never invented precision. "
+                + (string.IsNullOrEmpty(detail) ? "" : "Detail: " + detail);
+            DegradedRunBadge.Visibility = Visibility.Visible;
+        }
+
         private void ResetFastMetricSnapshots()
         {
             _hasStoppedFastMetrics = false;
             _stoppedFastMetricsOwned = false;
             _stoppedAfterPlanarIngressStall = false;
+            _degradedWireLatch = false;
+            _degradedWireDetail = null;
+            _degradedMetricsActive = false;
+            _stoppedFmEwmaMs = null;
+            _stoppedFmP99Ms = null;
+            _stoppedFmCycles = null;
+            if (DegradedRunBadge != null) DegradedRunBadge.Visibility = Visibility.Collapsed;
             Array.Clear(_stoppedFastMetrics, 0, _stoppedFastMetrics.Length);
             Array.Clear(_heldFastSnaps, 0, _heldFastSnaps.Length);
             Array.Clear(_heldFastSnapTickMs, 0, _heldFastSnapTickMs.Length);
@@ -17385,6 +17546,107 @@ namespace Enf.OcsFFT.App.Views
                 sb.Append(ScopeChart.StreamMirrorHeld(ch).ToString(CultureInfo.InvariantCulture));
             }
             return sb.Length == 0 ? "?" : sb.ToString();
+        }
+
+        /// <summary>§10.3 (report remediation): ONE Info-level, grep-friendly
+        /// per-second telemetry line. Carries the three loss-counter classes
+        /// (board-reported / host ingress / wire recovery), the FastMetrics
+        /// 2 s-window recompute latency (EWMA + p99), the epoch counter and
+        /// the DEGRADED flag — the numbers whose absence made the mid-run
+        /// jumps invisible in the last bench. Printed once per census second.</summary>
+        private void EmitTelemetryLine()
+        {
+            try
+            {
+                var sb = new System.Text.StringBuilder(256);
+                long runSec = _runStartTicks > 0
+                    ? (long)(MonoClock.MsBetween(_runStartTicks, MonoClock.Ticks) / 1000L)
+                    : -1L;
+                sb.Append("TELEM t=").Append(runSec.ToString(CultureInfo.InvariantCulture)).Append("s");
+
+                Enf.OcsFFT.Transport.EnfDevice b = _runDevice as Enf.OcsFFT.Transport.EnfDevice;
+                ulong? boardDrop = null, boardDma = null, boardOvf = null;
+                if (b != null)
+                {
+                    if (b.LastFinals.Valid)
+                    {
+                        boardDrop = b.LastFinals.Dropped64;
+                        boardDma = b.LastFinals.DmaOverruns64;
+                    }
+                    boardOvf = (ulong)b.OverflowEvents;
+                }
+                long? hQd = null, hQb = null, hBB = null, hTB = null, hOS = null, hFg = null, hCb = null;
+                int? hRx = null;
+                if (b != null)
+                {
+                    if (b.TryGetDispatchIngressDrops(out long qd, out long qb, out long bb, out long tb,
+                            out long ignoredHi, out long ignoredHiB))
+                    {
+                        hQd = qd; hQb = qb; hBB = bb; hTB = tb;
+                    }
+                    hOS = b.OversizeDatagrams;
+                    hFg = b.ForeignDatagrams;
+                    hCb = b.DatagramHandlerFaults;
+                    hRx = b.DatagramReceiveErrors;
+                }
+                long? wGaps = b != null ? (long?)b.DseqGaps : null;
+                bool wGapsSat = b != null && b.DseqGapsSaturated;
+                long? wGarbage = b != null ? (long?)b.GarbageDatagrams : null;
+                long? wAmb = b != null ? (long?)b.AmbiguousSequenceDatagrams : null;
+                bool wAmbSat = b != null && b.AmbiguousSequenceCountSaturated;
+                long? rReq = b != null ? (long?)b.ReplayRequests : null;
+                long? rFill = b != null ? (long?)b.RecoveredUdpDatagrams : null;
+                long? rFail = b != null ? (long?)b.ReplayFailures : null;
+
+                var report = new Enf.OcsFFT.Transport.IngressLossReport(
+                    boardDrop, boardDma, boardOvf,
+                    hQd, hQb, hBB, hTB, hOS, hFg, hRx, hCb,
+                    wGaps, wGapsSat, rReq, rFill, rFail,
+                    wAmb, wAmbSat, null, false);
+                sb.Append(' ').Append(report.FormatCompact());
+
+                var fm = _fastMetricsFeed;
+                if (fm != null)
+                {
+                    Enf.OcsFFT.Core.Acquisition.SlidingWindowSnapshot win = fm.ComputeWindow;
+                    sb.Append(" fmEwmaMs=").Append(FormatTelemetryDouble(win.Ewma))
+                      .Append(" fmP99Ms=").Append(FormatTelemetryDouble(win.P99))
+                      .Append(" fmCycles=").Append(fm.CompletedCycles.ToString(CultureInfo.InvariantCulture))
+                      .Append(" fmSkippedBusy=").Append(fm.SkippedBusy.ToString(CultureInfo.InvariantCulture));
+                }
+                else
+                {
+                    sb.Append(" fmEwmaMs=unknown fmP99Ms=unknown fmCycles=unknown fmSkippedBusy=unknown");
+                }
+
+                long epochs = -1L, epochsDropped = -1L;
+                try
+                {
+                    var sh = _runPlanarShadow;
+                    if (sh != null)
+                    {
+                        var ep = sh.Store.Epochs;
+                        epochs = ep.TotalRecorded;
+                        epochsDropped = ep.DroppedOldest;
+                    }
+                }
+                catch { /* provenance stays unknown, never fabricated */ }
+                sb.Append(" epochs=").Append(epochs < 0 ? "unknown" : epochs.ToString(CultureInfo.InvariantCulture))
+                  .Append(" epochsDropped=").Append(epochsDropped < 0 ? "unknown" : epochsDropped.ToString(CultureInfo.InvariantCulture))
+                  .Append(" degraded=").Append((_degradedWireLatch || _degradedMetricsActive) ? "1" : "0");
+                Log.Info(sb.ToString());
+            }
+            catch (Exception telemEx)
+            {
+                Log.Warn("TELEM line could not be emitted: " + telemEx.GetType().Name + ": " + telemEx.Message);
+            }
+        }
+
+        private static string FormatTelemetryDouble(double v)
+        {
+            return double.IsNaN(v) || double.IsInfinity(v)
+                ? "unknown"
+                : v.ToString("0.###", CultureInfo.InvariantCulture);
         }
 
         private string BuildChannelSkewWitness(long[] pulledTotal)
@@ -23279,6 +23541,7 @@ namespace Enf.OcsFFT.App.Views
                         _censusByteBase = rxBytes;
                     }
                     Log.Debug(census);   // per-second — Deep level only
+                    EmitTelemetryLine();   // §10.3: Info-level per-second telemetry (TELEM)
                     EmitDisplayProvenanceLine();
                     // R752: the per-channel witness rides its OWN log line so
                     // the census line stays readable and the two are always
@@ -23582,6 +23845,7 @@ namespace Enf.OcsFFT.App.Views
             if (_running && HasDeviceIndexIntegrityAnomaly())
                 StatusText.Text += "  |  DATA INDEX ERROR/UNCERTAIN — estimated/rejected index or inexact accounting; see stop summary";
 
+            bool anyDegradedCells = false;   // §4.3 DEGRADED badge: partial window or held stale snapshot shown this tick
             for (int ch = 0; ch < ChannelCatalog.AnalogInputCount; ch++)
             {
                 if (IsPlanarIngressReadoutStalled())
@@ -23617,13 +23881,16 @@ namespace Enf.OcsFFT.App.Views
                 // complete-window read, never a fabricated zero.
                 bool metricPartial = fast && fastSnap.HasDiscontinuity
                     && !fastSnap.ConditionedWindowUnavailable;
+                if (metricPartial) anyDegradedCells = true;
+                Enf.OcsFFT.Core.Acquisition.MetricPresentation partialPresentation =
+                    metricPartial
+                        ? Enf.OcsFFT.Core.Acquisition.MetricPresentation.Partial(in fastSnap)
+                        : default(Enf.OcsFFT.Core.Acquisition.MetricPresentation);
+                Enf.OcsFFT.Core.Acquisition.PlaneBundleSnapshot feedBundle =
+                    _fastMetricsFeed == null ? null : _fastMetricsFeed.Bundle;
                 string partialTip = metricPartial
-                    ? "status=PartialWindowCoverage valid="
-                        + fastSnap.ValidSamples.ToString("N0", CultureInfo.InvariantCulture)
-                        + "/" + fastSnap.RawWindowSamples.ToString("N0", CultureInfo.InvariantCulture)
-                        + " (" + (fastSnap.RawWindowSamples > 0
-                            ? (100.0 * fastSnap.ValidSamples / fastSnap.RawWindowSamples).ToString("0.###", CultureInfo.InvariantCulture)
-                            : "0") + "%): gap samples excluded; frequency/duty time only the contiguous tail after the last gap. Live, not complete-window. See FastMetrics diagnostics in the log."
+                    ? partialPresentation.PartialTooltip
+                        + (feedBundle != null ? "  bundle: " + feedBundle.ProvenanceLine : "")
                     : null;
                 bool metricStale = false;
                 if (fast && fastSnap.ConditionedWindowUnavailable && IsFastMetricsReadoutOwned()
@@ -23632,6 +23899,7 @@ namespace Enf.OcsFFT.App.Views
                     fastSnap = heldSnap;
                     metricStale = true;
                 }
+                if (metricStale) anyDegradedCells = true;
                 double vpp = fast ? fastSnap.Vpp : (m.Count == 0 ? 0.0 : m.Vpp);
                 if ((!fast && (m.Count == 0 || IsFastMetricsReadoutOwned()))
                     || (fast && fastSnap.ConditionedWindowUnavailable && !metricStale))
@@ -23645,14 +23913,15 @@ namespace Enf.OcsFFT.App.Views
                     bool unavailable = IsFastMetricsReadoutOwned()
                         && (fastSnap.ConditionedWindowUnavailable
                             || fastSnap.UnavailableReason != Enf.OcsFFT.Core.Acquisition.PlanarMeasurementUnavailableReason.None);
+                    Enf.OcsFFT.Core.Acquisition.MetricPresentation unavailablePresentation = unavailable
+                        ? Enf.OcsFFT.Core.Acquisition.MetricPresentation.Unavailable(in fastSnap)
+                        : default(Enf.OcsFFT.Core.Acquisition.MetricPresentation);
                     string reason = unavailable
-                        ? "Measurement unavailable: " + fastSnap.UnavailableReason.ToString()
-                            + "; raw window " + fastSnap.RawWindowSamples.ToString("N0", CultureInfo.InvariantCulture)
-                            + " samples. See FastMetrics diagnostics in the log."
+                        ? unavailablePresentation.UnavailableTooltip
                         : "Waiting for a valid measurement snapshot.";
                     for (int metric = 0; metric < MetricCount; metric++)
                     {
-                        _cells[metric, ch].Text = metric == 0 && unavailable ? PlanarUnavailableStatus(fastSnap) : "\u2014";
+                        _cells[metric, ch].Text = metric == 0 && unavailable ? unavailablePresentation.UnavailableStatusText : "\u2014";
                         _cells[metric, ch].ToolTip = reason;
                     }
                     // Rail codes come directly from the raw retained window;
@@ -23669,11 +23938,10 @@ namespace Enf.OcsFFT.App.Views
                 for (int metric = 0; metric < MetricCount; metric++) _cells[metric, ch].ToolTip = null;
                 bool clipped = fast && fastSnap.IsClipped;
                 ApplyClipBadge(ch, clipped);
-                string heldStaleTip = metricStale
-                    ? "status=StaleDataGap reason="
-                        + (staleRefusal ?? "unknown")
-                        + ": last complete window was under 2 s ago; this window was unavailable. Frozen measurement, not a live read — see FastMetrics diagnostics in the log."
-                    : null;
+                Enf.OcsFFT.Core.Acquisition.MetricPresentation stalePresentation = metricStale
+                    ? Enf.OcsFFT.Core.Acquisition.MetricPresentation.Stale(in fastSnap, staleRefusal)
+                    : default(Enf.OcsFFT.Core.Acquisition.MetricPresentation);
+                string heldStaleTip = metricStale ? stalePresentation.StaleTooltip : null;
                 if (metricStale)
                 {
                     for (int cell = 0; cell < MetricCount; cell++)
@@ -23764,6 +24032,7 @@ namespace Enf.OcsFFT.App.Views
                     _trendRing[ch].Add(vpp);
                 }
             }
+            NoteDegradedMetrics(anyDegradedCells);
         }
 
         // FrequencyHz uses zero as its no-observed-period sentinel. Do not
@@ -31307,13 +31576,8 @@ namespace Enf.OcsFFT.App.Views
         // cannot honestly continue.
         private static bool IsWireLossNotice(string message)
         {
-            return message != null
-                && ((message.StartsWith("RAW UDP packet ", StringComparison.Ordinal)
-                        && message.Contains("was unavailable or could not be recovered"))
-                    || message.StartsWith("RAW UDP host reorder window exceeded:", StringComparison.Ordinal)
-                    || message.StartsWith("RAW UDP host reorder byte budget exceeded:", StringComparison.Ordinal)
-                    || message.StartsWith("session ENFS sequence gap", StringComparison.Ordinal)
-                    || message.StartsWith("board STATS reports dropped ADC grid samples", StringComparison.Ordinal));
+            // A-1: the canonical classification lives in the continuation policy.
+            return Enf.OcsFFT.Transport.EnfRunContinuationPolicy.IsWireLossNotice(message);
         }
 
         private void OnBoardSessionError(object sender, DeviceErrorEventArgs ev)
@@ -31324,14 +31588,22 @@ namespace Enf.OcsFFT.App.Views
                 if (faultGeneration != Volatile.Read(ref _boardFaultGeneration)) return;
                 string message = ev == null ? "unknown" : ev.Message;
                 string reason = "ENF board error: " + message;
-                if (_running
-                    && object.ReferenceEquals(sender, _runDevice)
-                    && IsWireLossNotice(message))
+                var facts = new Enf.OcsFFT.Transport.RunContinuationFacts
+                {
+                    Running = _running,
+                    SameRunDevice = object.ReferenceEquals(sender, _runDevice),
+                    WireLossNotice = IsWireLossNotice(message)
+                };
+                Enf.OcsFFT.Transport.RunContinuationDecision decision =
+                    Enf.OcsFFT.Transport.EnfRunContinuationPolicy.Decide(in facts);
+                if (decision.Action == Enf.OcsFFT.Transport.RunContinuationAction.ContinueDegraded)
                 {
                     Log.Warn("Wire loss notice kept as marked gap(s); acquisition CONTINUES. " + reason);
                     Log.Info("RUN_TRANSITION build=" + Enf.OcsFFT.Core.BuildInfo.RuntimeId
-                        + " reason=WireLossContinuation keptRunning=1 userInitiated=0 detail=" + message);
+                        + " reason=WireLossContinuation keptRunning=1 userInitiated=0 decision=" + decision.ReasonCode
+                        + " detail=" + message);
                     ConfigHint.Text = "Wire gap kept — data may be missing. " + message;
+                    LatchDegradedBadge(message);   // §4.3: the run is degraded; say so until the next run
                     return;
                 }
                 if (_running)

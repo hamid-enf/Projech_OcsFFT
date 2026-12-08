@@ -37,6 +37,10 @@ namespace Enf.OcsFFT.App.Views
         private readonly PlanarMeasurementSnapshot[] _workerScratch;
         private readonly PlanarMeasurementUnavailableReason[] _lastUnavailable;
         private volatile PlanarMeasurementSnapshot[] _publishedCache;
+        // §5.1: 2 s sliding window (EWMA + exact p99) of the off-UI recompute latency.
+        private readonly SlidingWindowStats _computeWindow = new SlidingWindowStats();
+        // §5.3: immutable multi-plane bundle published atomically with the cache.
+        private volatile PlaneBundleSnapshot _publishedBundle;
         private long _lastKickTicks = -1L;
         private int _workerBusy;
         private int _stopped;
@@ -88,11 +92,16 @@ namespace Enf.OcsFFT.App.Views
         }
         public long CompletedCycles { get { return Volatile.Read(ref _completedCycles); } }
         public long SkippedBusy { get { return Volatile.Read(ref _skippedBusy); } }
+        /// <summary>§5.1: EWMA/p99/max/mean of the off-UI recompute latency over the last 2 s.</summary>
+        public SlidingWindowSnapshot ComputeWindow { get { return _computeWindow.GetSnapshot(); } }
+        /// <summary>§5.3: the last published multi-plane bundle with provenance, or null before the first publish.</summary>
+        public PlaneBundleSnapshot Bundle { get { return _publishedBundle; } }
 
         public void MarkStopped()
         {
             Volatile.Write(ref _stopped, 1);
         }
+
 
         /// <summary>O(1) non-blocking snapshot read for ch. Schedules an off-UI
         /// background recompute whenever the 100 ms slot elapses. Never blocks
@@ -231,11 +240,28 @@ namespace Enf.OcsFFT.App.Views
             }
             if (Volatile.Read(ref _stopped) != 0) return;
 
+            // §5.3: one immutable bundle for the whole plane set, provenance
+            // captured from the store's gap counters at the same instant.
+            var bundleChannels = new PlaneBundleChannel[n];
+            // _channels is indexed by scope-channel order (CH1..CHn).
+            for (int bi = 0; bi < n; bi++)
+                bundleChannels[bi] = new PlaneBundleChannel(bi, _workerScratch[bi]);
+            long gapEvents = 0L, gapMissing = 0L;
+            try
+            {
+                GapLedgerSnapshot gapSnap = _session.Store.Gaps.GetSnapshot();
+                gapEvents = gapSnap.TotalGapEvents;
+                gapMissing = gapSnap.TotalMissingSamples;
+            }
+            catch { /* provenance carries what it can; the bundle stays valid */ }
+            _publishedBundle = new PlaneBundleSnapshot(bundleChannels, DateTime.UtcNow.Ticks, gapEvents, gapMissing);
+
             var published = new PlanarMeasurementSnapshot[n];
             Array.Copy(_workerScratch, published, n);
             _publishedCache = published;
 
             double tookMs = 1000.0 * (Stopwatch.GetTimestamp() - t0) / Stopwatch.Frequency;
+            _computeWindow.Add(tookMs);
             Volatile.Write(ref _lastComputeMs, tookMs);
             long curBits = Volatile.Read(ref _maxComputeMsBits);
             while (tookMs > BitConverter.Int64BitsToDouble(curBits))
