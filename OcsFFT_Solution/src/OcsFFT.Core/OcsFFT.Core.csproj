@@ -44,8 +44,14 @@
   </ItemGroup>
 
   <!-- Stamp each Core binary with the checked-out source revision. Fall back
-       to UTC time for source archives or build hosts without Git. -->
-  <Target Name="StampBuildIdentity" BeforeTargets="GenerateAssemblyInfo">
+       to UTC time for source archives or build hosts without Git.
+       Ordering: this MUST run before GetAssemblyAttributes, which is the
+       target that collects @(AssemblyAttribute) and hands the list to
+       WriteCodeFragment. GenerateAssemblyInfo is only the wrapper that
+       invokes it, so BeforeTargets="GenerateAssemblyInfo" fires AFTER the
+       collection already happened and the attribute is silently dropped
+       (the build stays green and the bench log shows build=...+unstamped). -->
+  <Target Name="StampBuildIdentity" BeforeTargets="GetAssemblyAttributes">
     <Exec Command="git rev-parse --short=12 HEAD"
           ConsoleToMSBuild="true"
           IgnoreExitCode="true"

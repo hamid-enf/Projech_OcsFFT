@@ -3320,12 +3320,21 @@ namespace Enf.OcsFFT.Transport
                 return AcquisitionStopReason.DeviceHardwareFault;
             }
 
-            // Firmware told us directly (Task 4 present).
+            // Firmware told us directly (Task 4 present). The wire values are
+            // pinned in firmware/enf_internal.h (enf_stop_reason_t):
+            //   0 NONE  1 HOST_REQUEST  2 CAPACITY  3 FREEZE_FAULT
+            //   4 TX_REFUSED  5 LINK_LOST
+            // 0 is "not flashed / not started" and stays on the fall-through.
+            // 1 and 5 are terminal facts too: HOST_REQUEST means the board
+            // acked a normal STOP and sent EOS; LINK_LOST means the transport
+            // went away. Neither is a capacity or freeze event.
             switch (firmwareStopReason)
             {
+                case 1: return AcquisitionStopReason.UserRequested;
                 case 2: return AcquisitionStopReason.DeviceCapacityStop;
                 case 3: return AcquisitionStopReason.DeviceFreezeFault;
                 case 4: return AcquisitionStopReason.DeviceTxRefused;
+                case 5: return AcquisitionStopReason.TransportLost;
             }
 
             if (IsTailDrainRefusal(stopStatus, stopBody, stopBodyLength))

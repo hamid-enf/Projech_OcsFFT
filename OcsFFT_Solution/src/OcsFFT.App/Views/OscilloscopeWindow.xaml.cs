@@ -2500,7 +2500,13 @@ namespace Enf.OcsFFT.App.Views
             if (clipped)
             {
                 cell.Foreground = ClipBadgeBrush;
-                cell.ToolTip = "Signal is clipped at the input range. Amplitude, mean, RMS and duty are not trustworthy. Reduce the input level, or switch this channel to DC coupling with a proper bias.";
+                cell.ToolTip = "Signal is clipped at the input range. This ADC is single-ended: 0 V to 3.3 V only.\n"
+                    + "With AC coupling the DC term is removed, so the negative half of an AC-coupled unipolar signal is cut at 0 V. For a square/PWM wave the clipped fraction is about (1 - duty).\n"
+                    + "Fix, in order of preference:\n"
+                    + "1. Switch this channel to DC coupling - a 0-3.3 V PWM then fits the input range exactly, no circuitry needed.\n"
+                    + "2. If AC coupling is required: keep the signal inside the range (attenuate if it is larger), or bias a SMALLER signal around 1.65 V with a LOW-impedance divider (1 kOhm pair, or an op-amp buffer). A 10 kOhm pair has too high a source impedance for 3 MS/s with a 1.5-cycle sample time.\n"
+                    + "3. Full-scale AC-coupled PWM cannot be recovered by biasing - DC coupling or attenuation is required.\n"
+                    + "Frequency remains valid. Vpp, Vmin, Vmax, Mean, RMS, duty and all amplitude- and harmonic-derived spectral metrics are not. Rail hits are exact digital codes, not a calibrated amplitude error.";
             }
             else
             {

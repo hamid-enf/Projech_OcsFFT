@@ -461,3 +461,87 @@ ADDENDUM 4 2026-12-07 (CI verdict on 352a6b5, run 47915328747):
   adjudications (R193 pair, mirror_r282) remain as recorded by R640 and
   were not re-litigated.
 ======================================================================
+
+ADDENDUM 5 2026-12-08 (راند ۵ — verification of the owner's round-5 report,
+OcsFFT-2026-12-3.log bench log, 2559 lines):
+- WORKSPACE REBASED, NOTHING LOST: this session's workspace was recreated
+  from the branch BASE 9f79e86 with the branch content present as
+  UNCOMMITTED changes vs it. git diff --cached origin/arena/53376ff1-projech-ocsfft
+  was EMPTY (byte-identical to the pushed 3f83bc8) before realigning;
+  remote branch was intact at 3f83bc8. HEAD restored to 3f83bc8 by
+  reset --hard. No file content from the bench machine was discarded.
+- WHAT THE ATTACHED BENCH LOG ACTUALLY SAYS (grep, whole file):
+    DISPLAY_PROV lines            : 0
+    RUN_END lines                 : 13 (reason: UserRequested x9, Unknown x4;
+                                    produced == sent everywhere, dropped = 0)
+    FastMetrics unavailable       : 7 (5 DiscontinuousWindow, 2 ProcessedWindowTooLarge)
+    persistBudget= / clip=        : 0
+    build=R282.700+unstamped      : 895 of 895 build= lines; 0 stamped
+  corrections to the round-5 report this implies:
+    * "Task 5 نیمه / no RUN_END in the log" — FALSE for the full file:
+      RUN_END is emitted from a finally on every run (OscilloscopeWindow
+      .xaml.cs EmitRunEndLine @13921, called from the finally @13891,
+      even on a fault path). The 34-second read window explained it.
+    * "Task 3 half / DISPLAY_PROV missing" — NOT half: it is implemented
+      (AccumulateFrameProvenance @6860, EmitDisplayProvenanceLine @6893),
+      wired to the per-second Deep census (Log.Debug(census) @23205 +
+      EmitDisplayProvenanceLine() @23206). Standard verbosity suppresses
+      it BY DESIGN (Logging.cs verbosity profile, docs/REPO_MAP.md).
+      Owner check: set logging level=deep in the settings JSON.
+    * "persistBudget not in census -> Task 8 not wired" — SAME cause:
+      the rich census (with persistBudget=sat:/winCap:/carryCap:/trunc:
+      and clip=) is Log.Debug, Deep-only. Present in code @23170..23175.
+    * FastMetrics unavailable reasons in this log are DiscontinuousWindow
+      and ProcessedWindowTooLarge — NO NoValidProcessedSamples and NO
+      SnapshotChanged, so the report's leading hypothesis for the
+      CH2/CH3 flicker (clipping -> NoValidProcessedSamples) is NOT
+      confirmed by this log; wire gaps and a saturated compute loop
+      (compLag=173.5ms) remain open explanations for the flicker.
+- CODE CHANGES THIS ROUND (repo-verified, none bench/hardware-verified):
+    1. OcsFFT.Core.csproj — StampBuildIdentity now BeforeTargets=
+       "GetAssemblyAttributes" (one word) + a comment naming the trap:
+       MSBuild collects @(AssemblyAttribute) in GetAssemblyAttributes;
+       the GenerateAssemblyInfo wrapper runs AFTER it, so the attribute
+       was silently never written (build green, log unstamped x895).
+    2. OscilloscopeWindow.xaml.cs ApplyClipBadge — the CH3/clip tooltip
+       now states: single-ended ADC 0..3.3 V; AC coupling removes the DC
+       term so the negative half clips at 0 V; for a square/PWM wave the
+       clipped fraction is about (1 - duty); fixes in order (DC coupling
+       first; low-impedance 1 kOhm bias pair or op-amp buffer, or
+       attenuate; full-scale AC-coupled PWM cannot be fixed by biasing);
+       frequency stays valid, Vpp/Vmin/Vmax/Mean/RMS/duty and all
+       amplitude- and harmonic-derived spectral metrics do not; rail
+       hits are exact digital codes, not a calibrated amplitude error.
+    3. EnfDevice.cs ClassifyStop — firmware stop-reason wire values are
+       now fully mapped against firmware/enf_internal.h (enf_stop_reason_t):
+       1 HOST_REQUEST -> UserRequested, 5 LINK_LOST -> TransportLost
+       (0 NONE stays fall-through). CASE 1/5 were silently unmapped,
+       which is one honest contributor to reason=Unknown in the bench
+       log when the EOS block carried a real firmware reason.
+- EXPLICITLY NOT CHANGED/NOT DONE:
+    * No build was executed anywhere this round; nothing built locally
+      (no dotnet in this environment); the Windows CI leg builds the
+      solution and runs the Core self-test.
+    * DISPLAY_PROV / rich census stay behind Deep verbosity (design);
+      NOT promoted to Info.
+    * ServerGC experiment (Section 8.5 of the report) — NOT applied:
+      a runtime-mode product decision for the owner; recommended
+      <PropertyGroup><ServerGarbageCollection>true</ServerGarbageCollection>
+      <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection></PropertyGroup>
+      in the App csproj, then a bench run and a diff of freeze telemetry.
+    * CH3 clipping root cause is coupling, not code: 48% == 1 - duty
+      (duty ~51.32%). Fix is DC coupling or a bias/attenuator network;
+      no software change can or did touch it.
+    * Persistence (PlanarPersistenceBudget) formula, NativeScopeChart,
+      the Persistence accumulator — untouched per the report's own
+      prohibitions; only golden tests (G-04/G-05, Edge Trigger) can
+      adjudicate the free-run fill, and they have not been run.
+    * Task 9 regression negative control — not run. Task 10 golden tests
+      — not done (hardware). Task 1 build baseline — not attached.
+    * The pasted self-test header "Passed: 9427" could not be reproduced
+      here; the branch CI reports 9051/0. If the owner's local tree has
+      newer tests, they live outside this branch.
+- BuildInfo.cs Attribute read path unchanged; the 2.4 alternative
+  (WriteLinesToFile BuildStamp.g.cs) remains documented in the round-5
+  report if the one-word fix still stamps nothing on the bench.
+======================================================================
