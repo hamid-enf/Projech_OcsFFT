@@ -6,14 +6,14 @@
     {
       "id": "solution",
       "label": "Desktop solution (C# / WPF)",
-      "files": 967,
-      "text_files": 957,
-      "lines": 533694,
+      "files": 975,
+      "text_files": 965,
+      "lines": 535103,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "cs",
-          "files": 887
+          "files": 895
         },
         {
           "ext": "xaml",
@@ -244,7 +244,7 @@
       "label": "Repository root",
       "files": 55,
       "text_files": 42,
-      "lines": 63133,
+      "lines": 63144,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 129,
-        "cs_lines": 162754,
+        "cs_lines": 162760,
         "xaml_files": 56,
         "xaml_lines": 22697,
         "namespaces": [
@@ -1194,7 +1194,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 33902,
+            "lines": 33908,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "AveragingDecimator",
@@ -2064,8 +2064,8 @@
         ],
         "framework_references": [],
         "binary_references": [],
-        "cs_files": 668,
-        "cs_lines": 301877,
+        "cs_files": 672,
+        "cs_lines": 302507,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2100,10 +2100,10 @@
           "Enf.OcsFFT.Core.Units"
         ],
         "public_type_counts": {
-          "class": 1884,
-          "enum": 190,
+          "class": 1888,
+          "enum": 192,
           "interface": 25,
-          "struct": 45
+          "struct": 49
         },
         "files": [
           {
@@ -2112,6 +2112,17 @@
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "AcqKernelNative"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/EpochBoundary.cs",
+            "lines": 161,
+            "namespace": "Enf.OcsFFT.Core.Acquisition",
+            "public_types": [
+              "EpochBoundary",
+              "EpochBoundaryLedger",
+              "EpochBoundaryReason",
+              "EpochBoundarySnapshot"
             ]
           },
           {
@@ -2130,6 +2141,15 @@
               "GapInterval",
               "GapLedger",
               "GapLedgerSnapshot"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/MetricPresentation.cs",
+            "lines": 174,
+            "namespace": "Enf.OcsFFT.Core.Acquisition",
+            "public_types": [
+              "ChannelValueStatus",
+              "MetricPresentation"
             ]
           },
           {
@@ -2328,6 +2348,15 @@
             ]
           },
           {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlaneBundleSnapshot.cs",
+            "lines": 131,
+            "namespace": "Enf.OcsFFT.Core.Acquisition",
+            "public_types": [
+              "PlaneBundleChannel",
+              "PlaneBundleSnapshot"
+            ]
+          },
+          {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/ScopeDataTrace.cs",
             "lines": 377,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
@@ -2346,6 +2375,15 @@
             "public_types": [
               "PyramidAggregate",
               "SimdEnvelopePyramid"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/SlidingWindowStats.cs",
+            "lines": 164,
+            "namespace": "Enf.OcsFFT.Core.Acquisition",
+            "public_types": [
+              "SlidingWindowSnapshot",
+              "SlidingWindowStats"
             ]
           },
           {
@@ -9039,18 +9077,18 @@
         ],
         "framework_references": [],
         "binary_references": [],
-        "cs_files": 21,
-        "cs_lines": 22976,
+        "cs_files": 25,
+        "cs_lines": 23749,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
           "Enf.OcsFFT.Transport"
         ],
         "public_type_counts": {
-          "class": 52,
-          "enum": 2,
+          "class": 55,
+          "enum": 3,
           "interface": 3,
-          "struct": 2
+          "struct": 5
         },
         "files": [
           {
@@ -9181,11 +9219,38 @@
             ]
           },
           {
+            "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfReportRemediationSelfTest.cs",
+            "lines": 370,
+            "namespace": "Enf.OcsFFT.Transport",
+            "public_types": [
+              "EnfReportRemediationSelfTest"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfRunContinuationPolicy.cs",
+            "lines": 133,
+            "namespace": "Enf.OcsFFT.Transport",
+            "public_types": [
+              "EnfRunContinuationPolicy",
+              "RunContinuationAction",
+              "RunContinuationDecision",
+              "RunContinuationFacts"
+            ]
+          },
+          {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/ITransport.cs",
             "lines": 64,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "ITransport"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Transport/IngressLossCounters.cs",
+            "lines": 134,
+            "namespace": "Enf.OcsFFT.Transport",
+            "public_types": [
+              "IngressLossReport"
             ]
           },
           {
@@ -9211,6 +9276,14 @@
             "public_types": [
               "PortEnumerator",
               "PortInfo"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Transport/RunEndFacts.cs",
+            "lines": 136,
+            "namespace": "Enf.OcsFFT.Transport",
+            "public_types": [
+              "RunEndFacts"
             ]
           },
           {
@@ -12848,7 +12921,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 129,
-        "cs_lines": 162754,
+        "cs_lines": 162760,
         "lang_version": [
           "latest"
         ],
@@ -12892,8 +12965,8 @@
         "id": "asm.OcsFFT.Core",
         "kind": "assembly",
         "label": "OcsFFT.Core",
-        "cs_files": 668,
-        "cs_lines": 301877,
+        "cs_files": 672,
+        "cs_lines": 302507,
         "lang_version": [
           "latest"
         ],
@@ -12922,8 +12995,8 @@
         "id": "asm.OcsFFT.Transport",
         "kind": "assembly",
         "label": "OcsFFT.Transport",
-        "cs_files": 21,
-        "cs_lines": 22976,
+        "cs_files": 25,
+        "cs_lines": 23749,
         "lang_version": [
           "latest"
         ],
@@ -12973,9 +13046,9 @@
         "id": "sub.OcsFFT.Core.Acquisition",
         "kind": "subsystem",
         "label": "OcsFFT.Core / Acquisition",
-        "files": 27,
-        "lines": 13685,
-        "public_types": 62
+        "files": 31,
+        "lines": 14315,
+        "public_types": 72
       },
       {
         "id": "sub.OcsFFT.Core.Analytics",
@@ -13214,16 +13287,16 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 78,
-        "lines": 130523,
+        "lines": 130529,
         "public_types": 90
       },
       {
         "id": "sub.OcsFFT.Transport.root",
         "kind": "subsystem",
         "label": "OcsFFT.Transport / (root)",
-        "files": 21,
-        "lines": 22976,
-        "public_types": 63
+        "files": 25,
+        "lines": 23749,
+        "public_types": 70
       },
       {
         "id": "sub.OcsFFT.Charting.Views",
@@ -14248,9 +14321,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4241,
+    "tracked_files": 4249,
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "5cdae061fc715b2ca6d3bbe074306d422025490cfe8a62dfd8a6d1468b484c8d"
+  "content_hash": "cfb70fc738eabfba0a0dd28f9be20933403b707698fce682f281fb60e12fea2d"
 }

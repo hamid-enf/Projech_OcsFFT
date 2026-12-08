@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (129 files, 162,754 lines)
+### OcsFFT.App (129 files, 162,760 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -118,7 +118,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/OscilloscopeWindow.QuickPhase.cs | 556 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.RawArchive.cs | 364 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.ScopeLogger.cs | 814 | OscilloscopeWindow |
-| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 33,902 | AveragingDecimator, OscilloscopeWindow, PlanarRecordEvidence |
+| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 33,908 | AveragingDecimator, OscilloscopeWindow, PlanarRecordEvidence |
 | OcsFFT.App/Views/PartsVaultWindow.xaml.cs | 733 | PartsVaultWindow |
 | OcsFFT.App/Views/PatternOutWindow.xaml.cs | 431 | PatternOutWindow |
 | OcsFFT.App/Views/PlanarFastMetricsFeed.cs | 280 | PlanarFastMetricsFeed |
@@ -223,13 +223,15 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (668 files, 301,877 lines)
+### OcsFFT.Core (672 files, 302,507 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
 | OcsFFT.Core/Acquisition/AcqKernelNative.cs | 136 | AcqKernelNative |
+| OcsFFT.Core/Acquisition/EpochBoundary.cs | 161 | EpochBoundary, EpochBoundaryLedger, EpochBoundaryReason, EpochBoundarySnapshot |
 | OcsFFT.Core/Acquisition/FastWindowMetrics.cs | 110 | FastWindowMetrics |
 | OcsFFT.Core/Acquisition/GapLedger.cs | 283 | GapInterval, GapLedger, GapLedgerSnapshot |
+| OcsFFT.Core/Acquisition/MetricPresentation.cs | 174 | ChannelValueStatus, MetricPresentation |
 | OcsFFT.Core/Acquisition/PlanarAcquisitionContracts.cs | 309 | ChannelLinearMap, IPlanarAcquisitionDevice, PlanarFrameEventArgs, PlanarFrameGroup, PlanarStoreSnapshot, SampleCodeFormat |
 | OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs | 3,119 | PlanarAcquisitionStore, PlanarCaptureWindowStatus, PyramidCompletenessReport, PyramidLevelHealth |
 | OcsFFT.Core/Acquisition/PlanarAdvancedTriggerRunner.cs | 463 | PlanarAdvancedTriggerDiagnostics, PlanarAdvancedTriggerRunner |
@@ -251,8 +253,10 @@ here it is not tracked by git.
 | OcsFFT.Core/Acquisition/PlanarStftTap.cs | 689 | PlanarStftChannelEpoch, PlanarStftHeadInfo, PlanarStftReadResult, PlanarStftTap |
 | OcsFFT.Core/Acquisition/PlanarSynchronizedReader.cs | 318 | PlanarSynchronizedBlock, PlanarSynchronizedReader |
 | OcsFFT.Core/Acquisition/PlanarWindowMeasurements.cs | 870 | PlanarMeasurementSnapshot, PlanarMeasurementUnavailableReason, PlanarWindowMeasurements |
+| OcsFFT.Core/Acquisition/PlaneBundleSnapshot.cs | 131 | PlaneBundleChannel, PlaneBundleSnapshot |
 | OcsFFT.Core/Acquisition/ScopeDataTrace.cs | 377 | IScopeDataTraceIngress, IScopeDataTraceSource, ScopeDataTrace, ScopeDataTraceSite, ScopeTraceValueStage |
 | OcsFFT.Core/Acquisition/SimdEnvelopePyramid.cs | 1,176 | PyramidAggregate, SimdEnvelopePyramid |
+| OcsFFT.Core/Acquisition/SlidingWindowStats.cs | 164 | SlidingWindowSnapshot, SlidingWindowStats |
 | OcsFFT.Core/Acquisition/SyntheticCounterDevice.cs | 659 | SyntheticCounterDevice, SyntheticWaveformKind |
 | OcsFFT.Core/Analytics/AnalyticsModels.cs | 178 | AnalyticsHelpers, Diagnosis, IFaultModel, ModelCard, ModelMismatchException |
 | OcsFFT.Core/Analytics/KnnModel.cs | 189 | KnnModel |
@@ -912,7 +916,7 @@ here it is not tracked by git.
 | OcsFFT.Licensing/LicenseManager.cs | 286 | DevLicenseProvider, FreeDefaultProvider, ILicenseProvider, LicenseInfo, LicenseManager |
 | OcsFFT.Licensing/LicensingSelfTest.cs | 198 | LicensingSelfTest |
 
-### OcsFFT.Transport (21 files, 22,976 lines)
+### OcsFFT.Transport (25 files, 23,749 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -927,10 +931,14 @@ here it is not tracked by git.
 | OcsFFT.Transport/EnfPackedAdc.cs | 63 | EnfPackedAdc |
 | OcsFFT.Transport/EnfProtocol.cs | 3,205 | EnfAcqConfig, EnfCtlResponse, EnfDacEcho, EnfDacWave, EnfDatagramInfo, EnfEncoderCaps, ... |
 | OcsFFT.Transport/EnfProtocolSelfTest.cs | 1,122 | EnfProtocolSelfTest |
+| OcsFFT.Transport/EnfReportRemediationSelfTest.cs | 370 | EnfReportRemediationSelfTest |
+| OcsFFT.Transport/EnfRunContinuationPolicy.cs | 133 | EnfRunContinuationPolicy, RunContinuationAction, RunContinuationDecision, RunContinuationFacts |
 | OcsFFT.Transport/ITransport.cs | 64 | ITransport |
+| OcsFFT.Transport/IngressLossCounters.cs | 134 | IngressLossReport |
 | OcsFFT.Transport/LogicTriggerTransportTests.cs | 455 | LogicTriggerTransportTests |
 | OcsFFT.Transport/LoopbackTransport.cs | 150 | LoopbackTransport |
 | OcsFFT.Transport/PortEnumerator.cs | 158 | PortEnumerator, PortInfo |
+| OcsFFT.Transport/RunEndFacts.cs | 136 | RunEndFacts |
 | OcsFFT.Transport/SerialPortTransport.cs | 245 | SerialPortTransport |
 | OcsFFT.Transport/TcpStreamSource.cs | 521 | EnfTcpRecordDecoder, EnfTcpRecordFraming, TcpStreamSource |
 | OcsFFT.Transport/WireDevice.cs | 321 | WireDevice |

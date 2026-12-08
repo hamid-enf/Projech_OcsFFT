@@ -17554,7 +17554,7 @@ namespace Enf.OcsFFT.App.Views
         /// 2 s-window recompute latency (EWMA + p99), the epoch counter and
         /// the DEGRADED flag — the numbers whose absence made the mid-run
         /// jumps invisible in the last bench. Printed once per census second.</summary>
-        private void EmitTelemetryLine()
+        private void EmitTelemetryLine(string metricsEcho)
         {
             try
             {
@@ -17618,6 +17618,12 @@ namespace Enf.OcsFFT.App.Views
                 {
                     sb.Append(" fmEwmaMs=unknown fmP99Ms=unknown fmCycles=unknown fmSkippedBusy=unknown");
                 }
+
+                // Addendum 13 left the per-second metric values at Debug level;
+                // the jump forensics needs them at Info. Echo the census's own
+                // meas= block verbatim instead of rebuilding it.
+                if (!string.IsNullOrEmpty(metricsEcho))
+                    sb.Append(' ').Append(metricsEcho);
 
                 long epochs = -1L, epochsDropped = -1L;
                 try
@@ -23541,7 +23547,7 @@ namespace Enf.OcsFFT.App.Views
                         _censusByteBase = rxBytes;
                     }
                     Log.Debug(census);   // per-second — Deep level only
-                    EmitTelemetryLine();   // §10.3: Info-level per-second telemetry (TELEM)
+                    EmitTelemetryLine(meas.ToString());   // §10.3: Info-level per-second telemetry (TELEM)
                     EmitDisplayProvenanceLine();
                     // R752: the per-channel witness rides its OWN log line so
                     // the census line stays readable and the two are always
