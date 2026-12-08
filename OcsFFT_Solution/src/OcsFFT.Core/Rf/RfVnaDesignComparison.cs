@@ -148,7 +148,9 @@ namespace Enf.OcsFFT.Core.Rf
             }
 
             double modelMin = model.FreqHz[0], modelMax = model.FreqHz[model.FreqHz.Length - 1];
-            double worst11 = 0.0, worst21 = 0.0;
+            // RFA-05 (RF audit): NaN start, not 0.00 — DbDelta is NaN when a null is present
+            // on either side, and a fabricated 0 would surface as "worst 0.00 dB at 0 Hz".
+            double worst11 = double.NaN, worst21 = double.NaN;
             double sum11 = 0.0, sum21 = 0.0;
             int count11 = 0, count21 = 0;
 
@@ -191,7 +193,7 @@ namespace Enf.OcsFFT.Core.Rf
                 {
                     sum11 += point.S11DbDelta;
                     count11++;
-                    if (Math.Abs(point.S11DbDelta) > Math.Abs(worst11))
+                    if (double.IsNaN(worst11) || Math.Abs(point.S11DbDelta) > Math.Abs(worst11))
                     {
                         worst11 = point.S11DbDelta;
                         report.WorstS11FreqHz = f;
@@ -201,7 +203,7 @@ namespace Enf.OcsFFT.Core.Rf
                 {
                     sum21 += point.S21DbDelta;
                     count21++;
-                    if (Math.Abs(point.S21DbDelta) > Math.Abs(worst21))
+                    if (double.IsNaN(worst21) || Math.Abs(point.S21DbDelta) > Math.Abs(worst21))
                     {
                         worst21 = point.S21DbDelta;
                         report.WorstS21FreqHz = f;
@@ -228,10 +230,17 @@ namespace Enf.OcsFFT.Core.Rf
                 report.OverlappingPoints, measured.FreqHz.Length,
                 report.Comparable
                     ? string.Format(CultureInfo.InvariantCulture,
-                        "S21 differs by {0:F2} dB on average (worst {1:F2} dB at {2}); "
-                        + "S11 by {3:F2} dB on average (worst {4:F2} dB at {5}).",
-                        report.MeanS21DbDelta, report.WorstS21DbDelta, FormatHz(report.WorstS21FreqHz),
-                        report.MeanS11DbDelta, report.WorstS11DbDelta, FormatHz(report.WorstS11FreqHz))
+                        "{0} {1}",
+                        count21 > 0
+                            ? string.Format(CultureInfo.InvariantCulture,
+                                "S21 differs by {0:F2} dB on average (worst {1:F2} dB at {2});",
+                                report.MeanS21DbDelta, report.WorstS21DbDelta, FormatHz(report.WorstS21FreqHz))
+                            : "no measured point had a finite S21 dB delta (a null was present on one side);",
+                        count11 > 0
+                            ? string.Format(CultureInfo.InvariantCulture,
+                                "S11 by {0:F2} dB on average (worst {1:F2} dB at {2}).",
+                                report.MeanS11DbDelta, report.WorstS11DbDelta, FormatHz(report.WorstS11FreqHz))
+                            : "no measured point had a finite S11 dB delta (a null was present on one side).")
                     : report.RefusalReason,
                 report.MeasuredOutsideModel > 0
                     ? report.MeasuredOutsideModel + " point(s) fell outside the model's band."

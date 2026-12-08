@@ -1188,6 +1188,19 @@ namespace Enf.OcsFFT.App.Views
             double bo = ParseD(RfModBackoffBox, 7.0);
             bool fade = RfModFadingCheck != null && RfModFadingCheck.IsChecked == true;
 
+            // RFA-13 (RF audit): the estimator's unambiguous CFO window is ±Rs/2; beyond it
+            // the estimate wraps and would be printed as truth. Refuse the run instead.
+            double cfoLimHz = 0.5 * rateKhz * 1000.0;
+            if (Math.Abs(cfo) >= cfoLimHz)
+            {
+                if (RfModReadoutBox != null)
+                    RfModReadoutBox.Text = "CFO of " + cfo.ToString("G4", System.Globalization.CultureInfo.InvariantCulture)
+                        + " Hz is outside the estimator's unambiguous window (±"
+                        + cfoLimHz.ToString("G4", System.Globalization.CultureInfo.InvariantCulture)
+                        + " Hz = ±Rs/2). The estimate would alias; refusing. Lower |CFO| below ±Rs/2 or raise the symbol rate.";
+                return;
+            }
+
             _modRes = RfLabEngine.SimulateRfIqChain(scheme, 512, rateKhz * 1000.0, snr, cfo, pn, gImb, pImb, bo, fade);
             RenderModPlotsAndMetrics();
         }

@@ -153,6 +153,9 @@ namespace Enf.OcsFFT.Core.Rf
         public double[] PinSweepDbm = new double[0];
         public double[] PoutFundDbm = new double[0];
         public double[] PoutIm3Dbm = new double[0];
+        /// <summary>Pin at which the linear IM3 extrapolation crosses the compression
+        /// level; NaN when it does not cross inside the simulated sweep.</summary>
+        public double Ip3CrossPinDbm = double.NaN;
         public string Summary = "";
     }
 
@@ -184,6 +187,9 @@ namespace Enf.OcsFFT.Core.Rf
         public double AcprDbc;
         public double PaprDb;
         public double EstimatedCfoHz;
+        /// <summary>True when the simulated CFO sits outside the estimator's
+        /// unambiguous ±Rs/2 window, so the estimate is wrapped and meaningless.</summary>
+        public bool CfoAliased;
         public string Summary = "";
     }
 
@@ -299,8 +305,8 @@ namespace Enf.OcsFFT.Core.Rf
             double gRaw = gammaL.Magnitude;
             double gMag = activeLoad ? gRaw : Math.Min(0.999999, gRaw);
             double vswr = activeLoad ? double.PositiveInfinity : (1.0 + gMag) / Math.Max(1e-9, 1.0 - gMag);
-            double rlDb = gMag > 1e-12 ? -20.0 * Math.Log10(gMag) : 120.0;
-            double mlDb = activeLoad ? double.NaN : ((1.0 - gMag * gMag) > 1e-12 ? -10.0 * Math.Log10(1.0 - gMag * gMag) : 120.0);
+            double rlDb = gMag > 1e-12 ? -20.0 * Math.Log10(gMag) : double.PositiveInfinity;
+            double mlDb = activeLoad ? double.NaN : ((1.0 - gMag * gMag) > 1e-12 ? -10.0 * Math.Log10(1.0 - gMag * gMag) : double.PositiveInfinity);
 
             int trackPts = 128;
             var trackRe = new double[trackPts];
@@ -313,7 +319,10 @@ namespace Enf.OcsFFT.Core.Rf
                 trackIm[i] = g.Imaginary;
             }
 
-            double swSpan = Math.Max(lengthMeters, 1.5 * lambda);
+            // RFA-10 (RF audit): the trace may not extend past the physical end of the
+            // line — showing a 1.5λ wave on a 0.1λ line plots loss and standing-wave
+            // structure that does not exist. Draw exactly the implemented line.
+            double swSpan = lengthMeters;
             int swPts = 240;
             var distZ = new double[swPts];
             var vWave = new double[swPts];
@@ -359,16 +368,19 @@ namespace Enf.OcsFFT.Core.Rf
             // Copper skin depth (rho = 1.68e-8 ohm*m, mu0 = 4*pi*1e-7)
             double skinDepthUm = Math.Sqrt(1.68e-8 / (Math.PI * freqHz * 4.0 * Math.PI * 1e-7)) * 1e6;
 
+            string rlTxt = double.IsPositiveInfinity(rlDb) ? "∞ (matched)" : rlDb.ToString("F2", CultureInfo.InvariantCulture);
+            string mlTxt = double.IsNaN(mlDb) ? "n/a (active load)"
+                : (double.IsPositiveInfinity(mlDb) ? "∞ (open)" : mlDb.ToString("F3", CultureInfo.InvariantCulture));
             string summary = string.Format(CultureInfo.InvariantCulture,
                 "{0}λ = {1:F4} m | Electrical Len = {2:F1}° ({3:F3} λ)\r\n" +
-                "Γ_load = {4:F4} ∠ {5:F1}° | VSWR = {6:F3}:1 | RL = {7:F2} dB | Mismatch Loss = {8:F3} dB\r\n" +
+                "Γ_load = {4:F4} ∠ {5:F1}° | VSWR = {6:F3}:1 | RL = {7} dB | Mismatch Loss = {8} dB\r\n" +
                 "Reflected = {9:F2}% of incident | Load-absorbed = {10:F2}% (lossless line)\r\n" +
                 "Z_in(l) = {11:F2} {12} j{13:F2} Ω\r\n" +
                 "FR-4 Microstrip (1.6mm, εr=4.4): W = {14:F2} mm (ε_eff={15:F2}) | Cu Skin Depth δ = {16:F2} µm",
                 activeLoad ? "[ACTIVE / NEGATIVE-R LOAD: |Γ|>1] " : "",
                 lambda, elecDeg, lengthMeters / lambda,
                 gammaL.Magnitude, gammaL.Phase * 180.0 / Math.PI,
-                vswr, rlDb, mlDb, refPct, absorbedPct,
+                vswr, rlTxt, mlTxt, refPct, absorbedPct,
                 zIn.Real, zIn.Imaginary >= 0 ? "+" : "-", Math.Abs(zIn.Imaginary),
                 ustripWidthMm, epsEff, skinDepthUm);
 
@@ -519,8 +531,6 @@ namespace Enf.OcsFFT.Core.Rf
             res.SweepFreqHz = new double[pts];
             res.S11Db = new double[pts];
             res.S21Db = new double[pts];
-            int bwCount = 0;
-
             for (int i = 0; i < pts; i++)
             {
                 double f = freqHz * (0.1 + 2.9 * i / (pts - 1));
@@ -574,7 +584,6 @@ namespace Enf.OcsFFT.Core.Rf
                 double s21 = 10.0 * Math.Log10(Math.Max(1e-8, 1.0 - gMag * gMag));
                 res.S11Db[i] = s11;
                 res.S21Db[i] = s21;
-                if (s11 <= -10.0) bwCount++;
             }
 
             // Smith chart trajectory from load to origin along constant-r / constant-g matching arc
@@ -607,11 +616,33 @@ namespace Enf.OcsFFT.Core.Rf
                 }
             }
 
+            // RFA-09 (RF audit): bandwidth is the width of contiguous runs below -10 dB,
+            // not a raw point count — a single isolated point is not a band, and disjoint
+            // matched regions are published as the widest band (with band count and total
+            // alongside), never summed into one fictitious figure.
             double dfStep = (2.0 * freqHz) / (pts - 1);
-            res.Bandwidth10DbMhz = (bwCount * dfStep) / 1e6;
+            var runWidthsHz = new List<double>();
+            int ri = 0;
+            while (ri < pts)
+            {
+                if (res.S11Db[ri] > -10.0) { ri++; continue; }
+                int a = ri;
+                while (ri < pts && res.S11Db[ri] <= -10.0) ri++;
+                int b = ri - 1;
+                if (b > a) runWidthsHz.Add((b - a) * dfStep);
+            }
+            runWidthsHz.Sort();
+            double bwTotalHz = 0.0;
+            for (int bi = 0; bi < runWidthsHz.Count; bi++) bwTotalHz += runWidthsHz[bi];
+            res.Bandwidth10DbMhz = (runWidthsHz.Count > 0 ? runWidthsHz[runWidthsHz.Count - 1] : 0.0) / 1e6;
+            string bwNote = runWidthsHz.Count > 1
+                ? string.Format(CultureInfo.InvariantCulture,
+                    "widest of {0} bands, total {1:F2} MHz", runWidthsHz.Count, bwTotalHz / 1e6)
+                : (runWidthsHz.Count == 1 ? "" : "no contiguous matched region");
             res.Summary = res.TopologyName + " @ " + FormatEng(freqHz, "Hz") + "\r\n"
                 + res.Solution1Desc + "\r\n" + res.Solution2Desc + "\r\n"
-                + string.Format(CultureInfo.InvariantCulture, "-10 dB Return-Loss BW ≈ {0:F2} MHz (Q ≈ {1:F2})", res.Bandwidth10DbMhz, qVal);
+                + string.Format(CultureInfo.InvariantCulture, "-10 dB Return-Loss BW ≈ {0:F2} MHz (Q ≈ {1:F2})", res.Bandwidth10DbMhz, qVal)
+                + (bwNote.Length > 0 ? " — " + bwNote : "");
             return res;
         }
 
@@ -680,9 +711,12 @@ namespace Enf.OcsFFT.Core.Rf
                 double gainDb = 10.0 * Math.Log10(Math.Max(1e-9, gainLin));
                 if (gainDb > peakMag) peakMag = gainDb;
 
-                res.RollettK[f] = Math.Max(-5.0, Math.Min(50.0, k));
-                res.Mu1[f] = Math.Max(-5.0, Math.Min(50.0, mu1));
-                res.Mu2[f] = Math.Max(-5.0, Math.Min(50.0, mu2));
+                // RFA-11 (RF audit): the reported K / mu1 / mu2 are the computed values,
+                // never a chart-axis clamp. A consumer that wants a display clamp must
+                // clamp its own axis.
+                res.RollettK[f] = k;
+                res.Mu1[f] = mu1;
+                res.Mu2[f] = mu2;
                 res.DeltaMag[f] = dMag;
                 res.MaxGainDb[f] = gainDb;
                 res.UnconditionallyStable[f] = stable;
@@ -713,10 +747,10 @@ namespace Enf.OcsFFT.Core.Rf
             double plDb = ComputePathLossDb(model, dM, lambda, antHeightTxM, antHeightRxM, pathExpN) + Math.Max(0.0, rainMarginDb);
             double prxDbm = ptxDbm + gtxDbi + grxDbi - plDb;
 
-            // Cascaded Friis Noise Figure + Cascaded OIP3 (power-sum law: 1/OIP3_tot^2 = sum 1/(tailGain * OIP3_i)^2)
+            // Cascaded Friis Noise Figure + Cascaded OIP3 (reciprocal-sum law: 1/OIP3_tot = sum 1/(tailGain * OIP3_i))
             double gTotLin = 1.0;
             double fTot = 1.0;
-            double invOip3Sq = 0.0;
+            double invOip3 = 0.0;
             if (stages != null && stages.Length > 0)
             {
                 double cumGain = 1.0;
@@ -735,14 +769,13 @@ namespace Enf.OcsFFT.Core.Rf
                 {
                     double gi = Math.Pow(10.0, stages[i].GainDb / 10.0);
                     double oip3Mw = Math.Pow(10.0, stages[i].Oip3Dbm / 10.0);
-                    double term = 1.0 / Math.Max(1e-12, tailGain * oip3Mw);
-                    invOip3Sq += term * term;
+                    invOip3 += 1.0 / Math.Max(1e-12, tailGain * oip3Mw);
                     tailGain *= gi;
                 }
             }
             double cascGainDb = 10.0 * Math.Log10(Math.Max(1e-12, gTotLin));
             double cascNfDb = 10.0 * Math.Log10(Math.Max(1.0, fTot));
-            double cascOip3Dbm = invOip3Sq > 1e-24 ? 10.0 * Math.Log10(1.0 / Math.Sqrt(invOip3Sq)) : 60.0;
+            double cascOip3Dbm = invOip3 > 1e-24 ? 10.0 * Math.Log10(1.0 / invOip3) : 60.0;
             double cascIip3Dbm = cascOip3Dbm - cascGainDb;
             double cascP1DbOut = cascOip3Dbm - 9.6;
 
@@ -774,7 +807,8 @@ namespace Enf.OcsFFT.Core.Rf
             var pinArr = new double[pPts];
             var fundArr = new double[pPts];
             var im3Arr = new double[pPts];
-            double pinSat = cascP1DbOut - cascGainDb + 4.0;
+            bool im3CrossingSeen = false;
+            double ip3CrossPinDbm = double.NaN;
             for (int i = 0; i < pPts; i++)
             {
                 double pin = -80.0 + 90.0 * i / (pPts - 1);
@@ -786,7 +820,24 @@ namespace Enf.OcsFFT.Core.Rf
                 double im3 = 3.0 * (pin + cascGainDb) - 2.0 * cascOip3Dbm;
                 pinArr[i] = pin;
                 fundArr[i] = pout;
-                im3Arr[i] = Math.Min(pout + 2.0, im3);
+                // RFA-12 (RF audit): the cubic two-tone extrapolation is only valid while
+                // IM3 stays below compression. Beyond the crossing the formula is not a
+                // measurement; printing Math.Min(pout + 2, im3) invented a constant 2 dB
+                // gap that nothing computed. Emit NaN (the chart breaks the line there)
+                // and record the crossing once instead.
+                if (im3 < pout)
+                {
+                    im3Arr[i] = im3;
+                }
+                else
+                {
+                    im3Arr[i] = double.NaN;
+                    if (!im3CrossingSeen)
+                    {
+                        im3CrossingSeen = true;
+                        ip3CrossPinDbm = pin;
+                    }
+                }
             }
 
             double fresnelR1 = 0.5 * Math.Sqrt(lambda * Math.Max(1.0, distanceKm * 1000.0));
@@ -796,10 +847,14 @@ namespace Enf.OcsFFT.Core.Rf
                 "Path Loss ({0}): {1:F2} dB | Prx = {2:F2} dBm | Thermal kTB = {3:F2} dBm\r\n" +
                 "RX SNR = {4:F2} dB | Link Margin (vs MDS) = {12:F2} dB | 1st Fresnel R = {13:F2} m\r\n" +
                 "Cascaded Gain = {5:F2} dB | Cascaded NF = {6:F2} dB | IIP3 = {7:F2} dBm | OIP3 = {8:F2} dBm | P1dB ≈ {9:F2} dBm\r\n" +
-                "MDS (3dB) = {10:F2} dBm | SFDR = {11:F2} dB",
+                "MDS (3dB) = {10:F2} dBm | SFDR = {11:F2} dB{14}",
                 model, plDb, prxDbm, noiseFloorDbm, snrDb,
                 cascGainDb, cascNfDb, cascIip3Dbm, cascOip3Dbm, cascP1DbOut, mdsDbm, sfdrDb,
-                linkMarginDb, fresnelR1);
+                linkMarginDb, fresnelR1,
+                double.IsNaN(ip3CrossPinDbm)
+                    ? ""
+                    : string.Format(CultureInfo.InvariantCulture,
+                        " | IM3 extrapolation stops at Pin = {0:F1} dBm (linear law crosses compression there)", ip3CrossPinDbm));
 
             return new LinkBudgetResult
             {
@@ -820,6 +875,7 @@ namespace Enf.OcsFFT.Core.Rf
                 PinSweepDbm = pinArr,
                 PoutFundDbm = fundArr,
                 PoutIm3Dbm = im3Arr,
+                Ip3CrossPinDbm = ip3CrossPinDbm,
                 Summary = summary
             };
         }
@@ -1087,14 +1143,16 @@ namespace Enf.OcsFFT.Core.Rf
             }
             double paprDb = 10.0 * Math.Log10(Math.Max(1e-12, pk2 / Math.Max(1e-12, av2 / bbLen)));
 
+            bool cfoAliased = cfoHz != 0.0 && Math.Abs(cfoHz) >= 0.5 * symbolRateHz;
             string summary = string.Format(CultureInfo.InvariantCulture,
                 "{0} ({1} syms @ {2}) | EVM = {3:F2}% ({4:F2} dB) | MER = {5:F2} dB | BER = {6:E2}\r\n" +
                 "99% OBW = {7} | Ch Power = {8:F2} dBm | ACPR = {9:F2} dBc | PAPR = {10:F2} dB\r\n" +
-                "Est. CFO = {11:F1} Hz | Bit Errors = {12}/{13}",
+                "Est. CFO = {11:F1} Hz{14} | Bit Errors = {12}/{13}",
                 modLabel, numSymbols, FormatEng(symbolRateHz, "Sps"),
                 modRes.EvmPercent, modRes.EvmDb, modRes.MerDb, modRes.Ber,
                 FormatEng(obw.BandwidthHz, "Hz"), chPow, acpr, paprDb,
-                estCfo, modRes.BitErrors, modRes.BitsTotal);
+                estCfo, modRes.BitErrors, modRes.BitsTotal,
+                cfoAliased ? " (aliased — |CFO| ≥ ±Rs/2, the estimate is meaningless)" : "");
 
             return new RfIqChainResult
             {
@@ -1121,6 +1179,7 @@ namespace Enf.OcsFFT.Core.Rf
                 AcprDbc = acpr,
                 PaprDb = paprDb,
                 EstimatedCfoHz = estCfo,
+                CfoAliased = cfoAliased,
                 Summary = summary
             };
         }
@@ -1368,10 +1427,9 @@ namespace Enf.OcsFFT.Core.Rf
                 }
             }
 
-            // Diagonal loading for Capon robustness
-            var rInvRe = (double[,])rRe.Clone();
-            var rInvIm = (double[,])rIm.Clone();
-            for (int i = 0; i < numSensors; i++) rInvRe[i, i] += 1e-4;
+            // (RFA-18: the unused rInvRe/rInvIm diagonal-loading copy was removed;
+            //  Capon's diagonal loading is the (lam + 1e-4) below, which is what the
+            //  subspace solve actually uses.)
 
             // Real symmetric 2M x 2M Jacobi eigendecomposition
             int n2 = 2 * numSensors;

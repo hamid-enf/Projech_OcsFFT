@@ -86,7 +86,18 @@ namespace Enf.OcsFFT.Core.Rf
             double coverageFactor)
         {
             var budget = new VnaCalibrationBudget();
-            budget.CoverageFactor = coverageFactor > 0 ? coverageFactor : 2.0;
+            // RFA-07 (RF audit): an unusable coverage factor REFUSES the budget —
+            // substituting 2.0 silently produced a "Publishable" 2e interval computed
+            // with nothing the user asked for, and a factor below 1 is not an
+            // expanded uncertainty at all.
+            if (double.IsNaN(coverageFactor) || double.IsInfinity(coverageFactor) || coverageFactor < 1.0)
+            {
+                budget.RefusalReason = "coverage factor k must be a finite number >= 1 (got "
+                    + coverageFactor.ToString("G4", CultureInfo.InvariantCulture) + ")";
+                budget.Available = false;
+                return budget;
+            }
+            budget.CoverageFactor = coverageFactor;
 
             if (calibration == null)
             {
@@ -115,6 +126,19 @@ namespace Enf.OcsFFT.Core.Rf
                 {
                     uncovered++;
                 }
+            }
+
+            // RFA-06 (RF audit): a NaN/Infinity worst residual poisons the u- and
+            // expanded-uncertainty numbers; a budget with Available=true and "± NaN"
+            // is the single most misleading output this file can print. Refuse instead.
+            // (checkedPoints == 0 falls through to the dedicated no-check-standard branch below.)
+            if (checkedPoints > 0 && (double.IsNaN(worst) || double.IsInfinity(worst)))
+            {
+                budget.RefusalReason =
+                    "the calibration's check residual is not a finite number at any checked point, "
+                    + "so no uncertainty can be formed from it";
+                budget.Available = false;
+                return budget;
             }
 
             budget.CheckPoints = checkedPoints;
@@ -171,16 +195,26 @@ namespace Enf.OcsFFT.Core.Rf
                 // The linear interval converts to a dB interval that is NOT
                 // symmetric; printing a symmetric +/- dB would be a lie about
                 // the shape of the answer. Both edges are computed.
-                double lowDb = 20.0 * Math.Log10(Math.Max(mag - budget.Expanded, 1e-12));
                 double highDb = 20.0 * Math.Log10(mag + budget.Expanded);
-                db = "  [" + lowDb.ToString("F2", CultureInfo.InvariantCulture) + " .. "
-                    + highDb.ToString("F2", CultureInfo.InvariantCulture) + " dB]";
+                if (budget.Expanded < mag)
+                {
+                    double lowDb = 20.0 * Math.Log10(mag - budget.Expanded);
+                    db = "  [" + lowDb.ToString("F2", CultureInfo.InvariantCulture) + " .. "
+                        + highDb.ToString("F2", CultureInfo.InvariantCulture) + " dB]";
+                }
+                else
+                {
+                    // RFA-03 (RF audit): the expanded bound reaches or passes zero — the
+                    // lower edge is 0 (unbounded below), NOT a 1e-12 floor printed as -240 dB.
+                    db = "  [0 (the expanded bound reaches zero: |S| cannot be bounded below) .. "
+                        + highDb.ToString("F2", CultureInfo.InvariantCulture) + " dB]";
+                }
             }
 
             budget.Statement =
                 "|S| = " + mag.ToString("G5", CultureInfo.InvariantCulture) + " +/- "
                 + budget.Expanded.ToString("G3", CultureInfo.InvariantCulture)
-                + " (k=" + budget.CoverageFactor.ToString("F0", CultureInfo.InvariantCulture)
+                + " (k=" + budget.CoverageFactor.ToString("G3", CultureInfo.InvariantCulture)
                 + ", from the worst measured check residual over " + checkedPoints.ToString(CultureInfo.InvariantCulture)
                 + " point(s))" + db;
 

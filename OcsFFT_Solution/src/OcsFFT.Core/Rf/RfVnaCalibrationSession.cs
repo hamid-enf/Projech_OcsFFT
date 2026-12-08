@@ -584,6 +584,23 @@ namespace Enf.OcsFFT.Core.Rf
         public int PointCount { get { return _freqs.Count; } }
         public int CheckCount { get { return _checkFreq.Count; } }
 
+        /// <summary>Frequencies at which the thru was actually solved (the same
+        /// skip rule TermsAt applies). Used to bound how far a measurement may
+        /// sit from the calibration grid.</summary>
+        public List<double> SolvedFrequencies
+        {
+            get
+            {
+                var list = new List<double>();
+                for (int i = 0; i < _freqs.Count; i++)
+                {
+                    if (_thru[i] == Complex.Zero || _thruTrue[i].Magnitude < 1e-12) continue;
+                    list.Add(_freqs[i]);
+                }
+                return list;
+            }
+        }
+
         /// <summary>Record the isolation measurement (ports terminated).</summary>
         public void AddIsolation(double freqHz, Complex measured21)
         {

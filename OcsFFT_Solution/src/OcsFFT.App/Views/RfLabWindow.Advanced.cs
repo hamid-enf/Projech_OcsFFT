@@ -942,7 +942,9 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvBotTitle.Text = "|Γ| CONVERGENCE ALONG MATCHING LADDER ELEMENTS";
                 RfAdvBotChart.SetAxisStyle("Sub-Step", "|Γ|", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvBotChart.SetParametricData(2, stepIdx, magArr);
-                RfAdvReadoutBox.Text = res.Summary;
+                // RFA-17 (RF audit): worked example — the ladder steps, load and shunt/series
+                // values are fixed; FREQ sets the frequency, Param B the line length, Param A is unused.
+                RfAdvReadoutBox.Text = "Worked example — fixed load (22 − j34 Ω) and fixed ladder elements (line length = Param B, ShuntC 1.8 pF, SeriesL 3.2 nH); Param A is not consumed on this module.\r\n" + res.Summary;
             }
             else if (mode == 1) // Waveguide
             {
@@ -995,7 +997,9 @@ namespace Enf.OcsFFT.App.Views
                 PlotUnitCircle(RfAdvBotChart, 4);
                 RfAdvBotChart.SetAxisStyle("Re(Γ_S)", "Im(Γ_S)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvBotChart.SetParametricData(3, res.SourceStabilityCircle.Re, res.SourceStabilityCircle.Im);
-                RfAdvReadoutBox.Text = res.Summary + "\r\nCalibrated VNA DUT Γ = " + res.VnaCalCorrectedGamma.ToString();
+                // RFA-17 (RF audit): worked example — the LNA S-parameters and the error
+                // coefficients are fixed constants; none of the input boxes affects this module.
+                RfAdvReadoutBox.Text = "Worked example — fixed LNA S-parameters and fixed 12-term error coefficients; the input boxes do not affect this module.\r\n" + res.Summary + "\r\nCalibrated VNA DUT Γ = " + res.VnaCalCorrectedGamma.ToString();
             }
             else if (mode == 4) // BER vs Eb/N0
             {

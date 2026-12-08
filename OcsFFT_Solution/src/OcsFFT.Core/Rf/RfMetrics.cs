@@ -354,6 +354,18 @@ namespace Enf.OcsFFT.Core.Rf
             if (!(df > 0.0) || double.IsNaN(df) || double.IsInfinity(df))
                 throw new ArgumentException("Frequency grid must span > 0 Hz.");
 
+            // RFA-14 (RF audit): the Nyquist of the reconstruction is set by the LARGEST
+            // grid spacing, not the mean; a mean df hides a sparse gap and aliases.
+            double maxGap = 0.0;
+            for (int i = 1; i < fCount; i++)
+                maxGap = Math.Max(maxGap, s.FreqHz[i] - s.FreqHz[i - 1]);
+            if (maxGap > 1.05 * df)
+                throw new ArgumentException("TDR needs a uniform frequency grid: the largest spacing is "
+                    + maxGap.ToString("G6", System.Globalization.CultureInfo.InvariantCulture)
+                    + " Hz against a mean of "
+                    + df.ToString("G6", System.Globalization.CultureInfo.InvariantCulture)
+                    + " Hz; resample the sweep first (a gap is not a denser grid).");
+
             // Guard against sparse/high-offset frequency sweeps exploding synthesis grid size
             double nPosEst = fMax / df + 1.0;
             if (double.IsNaN(nPosEst) || double.IsInfinity(nPosEst) || nPosEst > 262144.0)
@@ -535,7 +547,8 @@ namespace Enf.OcsFFT.Core.Rf
         private static Complex InterpolateS11(SParameterSet s, double fTarget)
         {
             double[] f = s.FreqHz;
-            if (fTarget <= f[0]) return s.S[0, 0, 0];
+            if (fTarget <= f[0])
+                return new Complex(s.S[0, 0, 0].Real, 0.0);   // RFA-15: Gamma at DC is real for any physical device
             if (fTarget >= f[f.Length - 1]) return s.S[f.Length - 1, 0, 0];
 
             int lo = 0, hi = f.Length - 1;

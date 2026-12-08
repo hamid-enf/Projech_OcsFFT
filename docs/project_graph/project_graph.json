@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 966,
       "text_files": 956,
-      "lines": 532697,
+      "lines": 532900,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -244,7 +244,7 @@
       "label": "Repository root",
       "files": 55,
       "text_files": 42,
-      "lines": 60525,
+      "lines": 61564,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 129,
-        "cs_lines": 162199,
+        "cs_lines": 162263,
         "xaml_files": 56,
         "xaml_lines": 22694,
         "namespaces": [
@@ -1268,7 +1268,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/RfLabWindow.Advanced.cs",
-            "lines": 3381,
+            "lines": 3385,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "RfLabWindow"
@@ -1276,7 +1276,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/RfLabWindow.xaml.cs",
-            "lines": 1803,
+            "lines": 1816,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "RfLabWindow"
@@ -1284,7 +1284,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/RfVnaWindow.xaml.cs",
-            "lines": 2057,
+            "lines": 2104,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "RfVnaWindow"
@@ -2065,7 +2065,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 667,
-        "cs_lines": 301549,
+        "cs_lines": 301688,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -4364,7 +4364,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/Deembedding.cs",
-            "lines": 438,
+            "lines": 439,
             "namespace": "Enf.OcsFFT.Core.Rf",
             "public_types": [
               "DeembedSweepResult",
@@ -4415,7 +4415,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/RfCalibrationUncertainty.cs",
-            "lines": 230,
+            "lines": 264,
             "namespace": "Enf.OcsFFT.Core.Rf",
             "public_types": [
               "RfCalibrationUncertainty",
@@ -4475,7 +4475,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/RfLabEngine.cs",
-            "lines": 2285,
+            "lines": 2343,
             "namespace": "Enf.OcsFFT.Core.Rf",
             "public_types": [
               "ArrayTaperKind",
@@ -4509,7 +4509,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/RfMetrics.cs",
-            "lines": 570,
+            "lines": 583,
             "namespace": "Enf.OcsFFT.Core.Rf",
             "public_types": [
               "GroupDelayResult",
@@ -4721,7 +4721,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/RfVnaCalibrationSession.cs",
-            "lines": 808,
+            "lines": 825,
             "namespace": "Enf.OcsFFT.Core.Rf",
             "public_types": [
               "RfFrequencyMatch",
@@ -4737,7 +4737,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/RfVnaDesignComparison.cs",
-            "lines": 401,
+            "lines": 410,
             "namespace": "Enf.OcsFFT.Core.Rf",
             "public_types": [
               "RfVnaDesignComparison",
@@ -4861,7 +4861,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/TouchstoneFile.cs",
-            "lines": 901,
+            "lines": 907,
             "namespace": "Enf.OcsFFT.Core.Rf",
             "public_types": [
               "SParameterSet",
@@ -5358,7 +5358,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/DspLabTests.cs",
-            "lines": 2131,
+            "lines": 2132,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "DspLabTests"
@@ -12839,7 +12839,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 129,
-        "cs_lines": 162199,
+        "cs_lines": 162263,
         "lang_version": [
           "latest"
         ],
@@ -12884,7 +12884,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 667,
-        "cs_lines": 301549,
+        "cs_lines": 301688,
         "lang_version": [
           "latest"
         ],
@@ -13101,7 +13101,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Rf",
         "files": 40,
-        "lines": 19702,
+        "lines": 19840,
         "public_types": 231
       },
       {
@@ -13117,7 +13117,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 120,
-        "lines": 87058,
+        "lines": 87059,
         "public_types": 294
       },
       {
@@ -13205,7 +13205,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 78,
-        "lines": 129974,
+        "lines": 130038,
         "public_types": 90
       },
       {
@@ -14243,5 +14243,5 @@
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "3c01bccac146be9dc7b2eadeb16391b4b0346d5d8b91d7a0f55dc23e46e18be4"
+  "content_hash": "7a3149baa32f841ba9c72cf113cbd0ab2e693c2cc9e619fd22bea4c2a94b2528"
 }

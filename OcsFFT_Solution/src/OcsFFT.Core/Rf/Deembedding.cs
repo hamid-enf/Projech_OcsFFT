@@ -19,15 +19,16 @@ namespace Enf.OcsFFT.Core.Rf
             Complex s11 = s[0, 0], s12 = s[0, 1], s21 = s[1, 0], s22 = s[1, 1];
             if (s21.Magnitude < 1e-18) throw new ArgumentException("S21 is zero; ABCD conversion is singular.");
 
-            Complex det = s11 * s22 - s12 * s21;
+            // RFA-18 (RF audit): the determinant was allocated and never read; the
+            // equivalence comment below shows A is computed from the raw products.
             Complex twoS21 = 2.0 * s21;
 
             Complex a = ((1.0 + s11) * (1.0 - s22) + s12 * s21) / twoS21;
             Complex b = z0 * ((1.0 + s11) * (1.0 + s22) - s12 * s21) / twoS21;
             Complex c = ((1.0 - s11) * (1.0 - s22) - s12 * s21) / (z0 * twoS21);
             Complex d = ((1.0 - s11) * (1.0 + s22) + s12 * s21) / twoS21;
-            // Equivalence check: A=(1+s11-s22-det)/(2*s21) only when s22/s11 terms grouped identically -> verified:
-            // (1+s11)(1-s22)+s12*s21 = 1 + s11 - s22 - s11*s22 + s12*s21 = 1 + s11 - s22 - det
+            // Equivalence check: A=(1+s11-s22-(s11*s22-s12*s21))/(2*s21) when the terms group identically:
+            // (1+s11)(1-s22)+s12*s21 = 1 + s11 - s22 - s11*s22 + s12*s21
             var abcd = new Complex[2, 2];
             abcd[0, 0] = a;
             abcd[0, 1] = b;

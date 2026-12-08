@@ -188,7 +188,13 @@ namespace Enf.OcsFFT.Core.Rf
                         {
                             ParseReferenceValues(rest, lineNo, refZ);
                         }
-                        inReferenceBlock = ports <= 0 || refZ.Count < ports;
+                        // RFA-16 (RF audit): a single reference value is explicitly allowed
+                        // (the write-time rule accepts Count == 1), so once at least one
+                        // value is in hand the block must stop — otherwise the first data
+                        // record gets swallowed as a multi-line reference. With ports not
+                        // yet known the ambiguity stays: keep reading until the reference
+                        // line reader terminates the block (same as before).
+                        inReferenceBlock = ports <= 0 || refZ.Count < 1;
                     }
                     else if (lower.StartsWith("[matrix format]", StringComparison.Ordinal))
                     {

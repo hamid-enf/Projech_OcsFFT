@@ -644,3 +644,110 @@ graph: docs/project_graph regenerated with these changes (4240 files).
 COMMIT + CI: pushed; Linux static battery / Windows build+self-test /
 Planar legs decide.
 ======================================================================
+======================================================================
+ADDENDUM 7 — RFA audit round (Report3.txt, 2026-12-08 branch 4e9945b, base a0aaca5)
+======================================================================
+SCOPE: RFA-01..RFA-18 (RF Lab + RF VNA Bench Measurement audit) and the
+updated Report3.txt (LA static audit top section: verdicts of no in-tree
+action). Verified against the CURRENT tree before each edit; the report's
+line numbers and some quoted code are stale in places (re-derived below).
+Verified by tree-sitter parse only (no dotnet here); CI decides.
+
+FIXED this round:
+  RFA-01/RFA-04  All 25%-of-frequency calibration-distance ceilings are
+                 grid-derived: one-port (_cal.ApplyAt), transmission
+                 (_txCal.TermsAt, new SolvedFrequencies accessor on
+                 RfVnaTransmissionCalibration) and 12-term
+                 (RfVnaTwoPortCorrection.Correct) now use half the median
+                 spacing of the solved grid (1 Hz floor; single-point box
+                 certifies only its own frequency). The design-vs-measurement
+                 ceiling is the MODEL's own median gap x1.5
+                 (ModelGapLimitHz), replacing the measured-spacing quarter.
+                 The one-port corrected log now announces the box that
+                 produced the number ("box solved at ...").
+                 NOT route 1 (interpolated error boxes): rejected — the
+                 nearest-point contract (VnaCalPoint certification
+                 semantics) must not be silently changed; route 2 per the
+                 report's own acceptance criteria.
+  RFA-02         Cascaded OIP3 is the reciprocal-sum law
+                 (1/OIP3_tot = sum 1/(tailGain*OIP3_i)); 9-stage/4-stage/
+                 2-stage spot values verified in Python (6.99/23.98/29.59
+                 dBm, matching the report). The self-test that enshrined the
+                 RSS law (DspLabTests "OIP3 power-sum cascade law" ->
+                 expectation 8.495 dBm) was updated to 6.8..7.2 dBm and
+                 renamed; NOT weakened - the assertion now pins the correct
+                 arithmetic exactly.
+  RFA-03         Uncertainty lower dB edge: when the expanded bound reaches
+                 or passes zero, the interval says "[0 (the expanded bound
+                 reaches zero...) .. high dB]" instead of flooring at
+                 1e-12 (printed as -240.00 dB).
+  RFA-05         WorstS11/S21DbDelta start at NaN with explicit IsNaN guards;
+                 the Summary prints "no measured point had a finite S{11,21}
+                 dB delta" when a side has no comparable points (never
+                 "worst 0.00 dB at 0 Hz").
+  RFA-06         Non-finite worst check residual (NaN/Infinity with
+                 checkedPoints > 0) refuses the budget (Available=false)
+                 with words, instead of printing "+/- NaN" as publishable.
+  RFA-07         coverageFactor must be finite and >= 1 (else refusal with
+                 the reason); printed as "k=G3" (no F0 lie for 0.5).
+  RFA-08         RL / mismatch loss saturate markers are double.PositiveInfinity
+                 ("inf (matched)" / "inf (open)" printed), no more 120.00 dB;
+                 RfMetrics.ReturnLossDb already returned infinity - now the
+                 tx-line path agrees. Active load prints "n/a".
+  RFA-09         -10 dB return-loss bandwidth is the widest CONTIGUOUS run
+                 below -10 dB (run-length); a single isolated point is not a
+                 band; disjoint matched regions print "widest of N bands,
+                 total X MHz"; 0 match => "no contiguous matched region".
+  RFA-10         Standing-wave trace drawn over the physical line only
+                 (swSpan = lengthMeters), not max(length, 1.5 lambda).
+  RFA-11         RollettK / Mu1 / Mu2 report the computed values (no [-5,50]
+                 clamp); chart clamp is the chart's job.
+  RFA-12         Dead pinSat removed; the two-tone IM3 curve emits NaN beyond
+                 the compression crossing (chart breaks the line), the
+                 crossing is recorded once as LinkBudgetResult.Ip3CrossPinDbm
+                 and disclosed in the summary ("IM3 extrapolation stops at
+                 Pin = ...").
+  RFA-13         CFO guard in RunRfModSim refuses |CFO| >= Rs/2 with the
+                 unambiguous-window reason; the simulated IQ chain sets
+                 RfIqChainResult.CfoAliased when the injected CFO exceeds
+                 it, and its summary says so. The CFO estimate math is
+                 unchanged (still wrapped, still disclosed).
+  RFA-14         ComputeTdr refuses a non-uniform grid (largest gap > 1.05x
+                 the mean) with an actionable message; callers already
+                 surface it as "TDR unavailable: ..." (LabExpansionHubWindow,
+                 RfLabWindow). Uniform 201-point sweeps in the tests are
+                 unaffected.
+  RFA-15         InterpolateS11 holds the DC value's real part only
+                 (Gamma at DC is real); the "ZOH Real DC Extrapolation"
+                 label is now accurate.
+  RFA-16         [Reference] directive stops its block once >= 1 value is in
+                 hand (single value is explicitly allowed by the write-time
+                 rule at the end of the parser); the first data record is no
+                 longer swallowed as a multi-line reference. Multi-line refs
+                 with ports not yet known keep the old (block-open) path.
+  RFA-17         Mode 0 and Mode 3 in the RF Advanced catalog state out
+                 loud that they are worked examples with fixed constants and
+                 which boxes (do not) reach the math; KPI bar unchanged.
+                 Mode 45 unchanged (its demo ladder is installed once into
+                 the editable ladder - already honest).
+  RFA-18         Dead code removed: Deembedding.det, RfLabEngine pinSat and
+                 the unused rInvRe/rInvIm diagonal-loading copy (Capon's real
+                 diagonal loading is (lam + 1e-4)).
+
+NOT a defect / left alone:
+  LA static audit section of the updated Report3.txt: verdicts are "no
+  in-tree action" (mirror suite already green; C# battery unverified for
+  lack of toolchain - same here).
+  "TouchstoneFile.Renormalize open candidate" (report section 6): for
+  n>=2 (I - R*S) is inverted with partial pivoting and throws
+  InvalidOperationException on a singular matrix - the shipped
+  EnsureUniformRefZ path and the SelfTest regression (5-ohm renormalize)
+  depend on it. Ill-conditioning without singularity is not flagged;
+  nobody has shown a failing case; NOT changed, reported as-is.
+  Report3.txt section 6 "DEEPLY-CHECKED but unbenchable" claims: untouched.
+  Renormalize behaviour, RF_AUDIT_FIX_REPORT_FA.md open lists: untouched.
+
+UNVERIFIED (no dotnet here): build, SelfTest battery (the DspLabTests
+expectation update included), bench/WPF rendering, the Interpolation-
+ceiling policy on real Touchstone model sets. CI decides; bench still
+decides nothing. docs/project_graph regenerated.

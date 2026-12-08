@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (129 files, 162,199 lines)
+### OcsFFT.App (129 files, 162,263 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -127,9 +127,9 @@ here it is not tracked by git.
 | OcsFFT.App/Views/PowerLabWaveformPlot.cs | 131 | PowerLabWaveformPlot |
 | OcsFFT.App/Views/PowerLaboratoryWindow.xaml.cs | 507 | PowerLaboratoryWindow |
 | OcsFFT.App/Views/PowerProfilerView.xaml.cs | 913 | PowerProfilerView |
-| OcsFFT.App/Views/RfLabWindow.Advanced.cs | 3,381 | RfLabWindow |
-| OcsFFT.App/Views/RfLabWindow.xaml.cs | 1,803 | RfLabWindow |
-| OcsFFT.App/Views/RfVnaWindow.xaml.cs | 2,057 | RfVnaWindow |
+| OcsFFT.App/Views/RfLabWindow.Advanced.cs | 3,385 | RfLabWindow |
+| OcsFFT.App/Views/RfLabWindow.xaml.cs | 1,816 | RfLabWindow |
+| OcsFFT.App/Views/RfVnaWindow.xaml.cs | 2,104 | RfVnaWindow |
 | OcsFFT.App/Views/RoboticsLabWindow.Advanced.cs | 2,338 | RoboticsLabWindow |
 | OcsFFT.App/Views/RoboticsLabWindow.xaml.cs | 1,164 | RoboticsLabWindow |
 | OcsFFT.App/Views/ScalogramWindow.xaml.cs | 383 | ScalogramWindow |
@@ -223,7 +223,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (667 files, 301,549 lines)
+### OcsFFT.Core (667 files, 301,688 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -456,17 +456,17 @@ here it is not tracked by git.
 | OcsFFT.Core/Power/SwitchingPowerAnalysis.cs | 279 | SwitchingPairResult, SwitchingPowerAnalysis, SwitchingSampleWindow, SwitchingWindowResult |
 | OcsFFT.Core/ProLabsCompletion.cs | 17 | ProLabsCompletion |
 | OcsFFT.Core/Profile.cs | 316 | Profile, ProfileManager |
-| OcsFFT.Core/Rf/Deembedding.cs | 438 | DeembedSweepResult, Deembedding, SoltCalibration, SoltErrorTerms, SoltStandards |
+| OcsFFT.Core/Rf/Deembedding.cs | 439 | DeembedSweepResult, Deembedding, SoltCalibration, SoltErrorTerms, SoltStandards |
 | OcsFFT.Core/Rf/RfAdvancedLabEngine.cs | 1,660 | BerSweepResult, CoherentDoaResult, FmcwRadarResult, LnaCirclePoint, LnaDesignResult, MemoryPolyDpdResult, ... |
 | OcsFFT.Core/Rf/RfAnalogEquivalentsEngine.cs | 430 | EndToEndRfChainResult, FractionalNPllResult, PatchYagiSwrResult, RfAnalogEquivalentsEngine, RfMixerSpurResult, RfPaClassKind, ... |
-| OcsFFT.Core/Rf/RfCalibrationUncertainty.cs | 230 | RfCalibrationUncertainty, VnaCalibrationBudget |
+| OcsFFT.Core/Rf/RfCalibrationUncertainty.cs | 264 | RfCalibrationUncertainty, VnaCalibrationBudget |
 | OcsFFT.Core/Rf/RfChartGeometry.cs | 278 | RfChartGeometry, RfTrace, RfTraceKind, SmithMap, SmithPoint |
 | OcsFFT.Core/Rf/RfDeepFrontierAndAnalogEngine.cs | 474 | CoupledMicrostripFilterResult, FmThresholdResult, LnaCirclesResult, OfdmChannelEstResult, RfDeepFrontierAndAnalogEngine, RisIsacResult, ... |
 | OcsFFT.Core/Rf/RfFrontierEngine.cs | 411 | AnalogModPllResult, Nr5GAlamoutiResult, PmlFdtdAndMomResult, RfFrontierEngine, TouchstoneTrlResult |
 | OcsFFT.Core/Rf/RfGapClosureEngine.cs | 474 | CodedOfdmSyncResult, FdtdAndSatelliteResult, MicrostripAndKurodaResult, RfGapClosureEngine, SoltAndMixedModeResult |
-| OcsFFT.Core/Rf/RfLabEngine.cs | 2,285 | ArrayTaperKind, DoaMusicResult, DpdLinearizationResult, ImpedanceMatchResult, LinkBudgetResult, PhaseNoiseLeesonResult, ... |
+| OcsFFT.Core/Rf/RfLabEngine.cs | 2,343 | ArrayTaperKind, DoaMusicResult, DpdLinearizationResult, ImpedanceMatchResult, LinkBudgetResult, PhaseNoiseLeesonResult, ... |
 | OcsFFT.Core/Rf/RfMeasurementRecord.cs | 429 | MeasurementConditions, RfMeasurementRecord, RfSweepStatistics, RfUncertainty, UncertaintyTerm |
-| OcsFFT.Core/Rf/RfMetrics.cs | 570 | GroupDelayResult, RfMetrics, TdrResult |
+| OcsFFT.Core/Rf/RfMetrics.cs | 583 | GroupDelayResult, RfMetrics, TdrResult |
 | OcsFFT.Core/Rf/RfPhaseAA2FrontierEngine.cs | 477 | GnssSpecAnAndRayTraceResult, KlopfensteinAndSlottedGradeResult, MasonViaLnaAndClassFAa2ResultBridge, MasonViaLnaAndClassFResult, RadarCrtStap2dAndCispr17Result, RfPhaseAA2FrontierEngine, ... |
 | OcsFFT.Core/Rf/RfPhaseAC2Engine.cs | 145 | MassiveMimoNomaAndAnalogPllAc2Result, Ofdm3gppChannelAndPaprAc2Result, RfPhaseAC2Engine |
 | OcsFFT.Core/Rf/RfPhaseAD2DeepEngine.cs | 266 | DiffPcbBalunAndSmdAd2Result, MomAntennas77GHzRadarAndEmcAd2Result, RfPhaseAD2DeepEngine, Vna4PortMixedModeAndLoadPullAd2Result, Wireless5gNrOpticalAndSpurAd2Result |
@@ -483,8 +483,8 @@ here it is not tracked by git.
 | OcsFFT.Core/Rf/RfPhaseY2SubLabsEngine.cs | 418 | BeamSquintAndCouplingResult, IsacAndOsCfarResult, LineCodeAndAnalogDemodResult, LnaStabilityAndTdrBounceResult, MultiSectionFiniteQMatchResult, RfPhaseY2SubLabsEngine, ... |
 | OcsFFT.Core/Rf/RfPhaseZ2ResearchEngine.cs | 503 | AntennaRadomeMimoAndFfeResult, DoubleStubBodeFanoAndSmdResult, LnaNoiseGainVna12AndDohertyResult, PropagationLeoFecAndSuperhetResult, RfPhaseZ2ResearchEngine, SarRcmcTrackEwAndRadiatedEmcResult |
 | OcsFFT.Core/Rf/RfStandardClosureEngine.cs | 371 | ArrayCouplingAndHybridBfResult, CircularWgAndSkinDepthResult, CoaxAndStandingWaveResult, JakesWaterFillScFdmaResult, LoadPullAndColpittsResult, RfStandardClosureEngine, ... |
-| OcsFFT.Core/Rf/RfVnaCalibrationSession.cs | 808 | RfFrequencyMatch, RfVnaCalibrationSession, RfVnaTransmissionCalibration, VnaCalPoint, VnaCalStandard, VnaCalState, ... |
-| OcsFFT.Core/Rf/RfVnaDesignComparison.cs | 401 | RfVnaDesignComparison, VnaComparisonMetric, VnaComparisonPoint, VnaComparisonReport, VnaComplianceBand |
+| OcsFFT.Core/Rf/RfVnaCalibrationSession.cs | 825 | RfFrequencyMatch, RfVnaCalibrationSession, RfVnaTransmissionCalibration, VnaCalPoint, VnaCalStandard, VnaCalState, ... |
+| OcsFFT.Core/Rf/RfVnaDesignComparison.cs | 410 | RfVnaDesignComparison, VnaComparisonMetric, VnaComparisonPoint, VnaComparisonReport, VnaComplianceBand |
 | OcsFFT.Core/Rf/RfVnaErrorModel.cs | 495 | VnaCalibrationException, VnaErrorModel, VnaOnePortErrorTerms, VnaStandard, VnaTwoPortErrorTerms |
 | OcsFFT.Core/Rf/RfVnaMeasurement.cs | 673 | RfVnaMeasurement, VnaAveraging, VnaMeasuredPoint, VnaMeasurementPath, VnaMeasurementResult, VnaRawCapture, ... |
 | OcsFFT.Core/Rf/RfVnaProfile.cs | 374 | VnaCalibrationProfile, VnaCalibrationProfileFile, VnaProfilePoint |
@@ -495,7 +495,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Rf/RfVnaTwoPortCorrection.cs | 156 | RfVnaTwoPortCorrection, VnaTwoPortCorrectionReport |
 | OcsFFT.Core/Rf/RfVnaTwoPortSolver.cs | 488 | RfVnaTwoPortCalibration, VnaTwoPortCalPoint, VnaTwoPortSolveReport, VnaTwoPortSolvedPoint |
 | OcsFFT.Core/Rf/SpectrumMetrics.cs | 161 | ObwResult, SpectrumMetrics |
-| OcsFFT.Core/Rf/TouchstoneFile.cs | 901 | SParameterSet, TouchstoneDataFormat, TouchstoneFileOptions, TouchstoneFreqUnit, TouchstoneParseException, TouchstoneParser, ... |
+| OcsFFT.Core/Rf/TouchstoneFile.cs | 907 | SParameterSet, TouchstoneDataFormat, TouchstoneFileOptions, TouchstoneFreqUnit, TouchstoneParseException, TouchstoneParser, ... |
 | OcsFFT.Core/Robotics/KinematicsEngine.cs | 332 | DhLink, IkResult2Link, JointPair2Link, KinematicsEngine2Link, NLinkKinematics, Point2D |
 | OcsFFT.Core/Robotics/PidControlAndTuning.cs | 278 | PidController, PidGains, SecondOrderPlant, StepMetrics, StepResponse, ZieglerNichols, ... |
 | OcsFFT.Core/Robotics/RobotSafetyAndTelemetry.cs | 338 | IRobotSceneRenderer, NullRobotSceneRenderer, RobotFrame, RobotSafetyProfile, RobotStatusFlags, RobotTelemetryLog, ... |
@@ -542,7 +542,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/DeepRingLossTests.cs | 234 | DeepRingLossTests |
 | OcsFFT.Core/SelfTest/DerivedDomainAndTriggerIntegrityTests.cs | 79 | DerivedDomainAndTriggerIntegrityTests |
 | OcsFFT.Core/SelfTest/DigitalWireTests.cs | 456 | DigitalWireTests |
-| OcsFFT.Core/SelfTest/DspLabTests.cs | 2,131 | DspLabTests |
+| OcsFFT.Core/SelfTest/DspLabTests.cs | 2,132 | DspLabTests |
 | OcsFFT.Core/SelfTest/EnvelopePyramidTests.cs | 138 | EnvelopePyramidTests |
 | OcsFFT.Core/SelfTest/EresFilterTests.cs | 197 | EresFilterTests |
 | OcsFFT.Core/SelfTest/FileReplayIntegrityTests.cs | 278 | FileReplayIntegrityTests |

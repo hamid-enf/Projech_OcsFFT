@@ -823,7 +823,8 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(isPassive && maxSig < 1.0,
                 "Audit v7 [RF]: Asymmetric S-param Hermitian Jacobi passivity check");
 
-            // 2. RF Engine: OIP3 power-sum cascade law (two 0 dB stages at 10 dBm -> 10 - 1.505 = 8.495 dBm)
+            // 2. RF Engine: OIP3 reciprocal-sum cascade law (two 0 dB stages at 10 dBm -> 10 - 10*log10(2) = 6.99 dBm)
+            //    RFA-02 (RF audit): 1/OIP3_tot = sum 1/(tailGain * OIP3_i), NOT a root-sum-of-squares.
             var st = new[]
             {
                 new RfStageSpec { Name = "Stage1", GainDb = 0.0, NoiseFigureDb = 1.0, Oip3Dbm = 10.0 },
@@ -831,8 +832,8 @@ namespace Enf.OcsFFT.Core
             };
             LinkBudgetResult casc = RfLabEngine.AnalyzeLinkAndCascade(
                 0.0, 0.0, 0.0, 2.4e9, 1.0, 1e6, 290.0, 0.0, RfPropagationModel.FriisFreeSpace, 10.0, 1.5, 2.0, st);
-            SelfTestHost.Check(casc.CascadeOip3Dbm > 8.2 && casc.CascadeOip3Dbm < 8.8,
-                "Audit v7 [RF]: OIP3 power-sum cascade law");
+            SelfTestHost.Check(casc.CascadeOip3Dbm > 6.8 && casc.CascadeOip3Dbm < 7.2,
+                "Audit v7 [RF]: OIP3 reciprocal-sum cascade law");
 
             // 3. Goertzel DFT phase consistency (cos(w*n + 0.5) => phase +0.5 rad = +28.65 deg)
             int nG = 128;

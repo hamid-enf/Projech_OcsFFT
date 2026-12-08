@@ -298,6 +298,46 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+
+        // RFA-01/RFA-04 (RF audit): how far a measured point may sit from the nearest
+        // solved calibration box may not be a fraction of the frequency itself — at
+        // 3 GHz that is +/-750 MHz of slack, and a 25%-of-f_start ceiling is worse the
+        // higher the band. The bound comes from the calibration grid: half the median
+        // spacing between solved points. With fewer than two solved points the bound is
+        // 1 Hz (a single-point box certifies only its own frequency).
+        private static double CalibrationGridLimitHz(List<double> solvedFreqs)
+        {
+            double m = MedianSpacingHz(solvedFreqs);
+            return double.IsNaN(m) ? 1.0 : Math.Max(1.0, 0.5 * m);
+        }
+
+        // Median gap of an ascending grid (NaN when fewer than two distinct points).
+        private static double MedianSpacingHz(List<double> freqs)
+        {
+            if (freqs == null) return double.NaN;
+            var sorted = new List<double>(freqs);
+            sorted.Sort();
+            var gaps = new List<double>();
+            for (int i = 1; i < sorted.Count; i++)
+            {
+                double d = sorted[i] - sorted[i - 1];
+                if (d > 0.0) gaps.Add(d);
+            }
+            if (gaps.Count == 0) return double.NaN;
+            gaps.Sort();
+            return gaps[gaps.Count / 2];
+        }
+
+        // RFA-04 (RF audit): the interpolation ceiling for the model comes from the
+        // model's own grid (1.5x the median gap, floored at 1 Hz): a gap inside the
+        // model larger than that is a hole, and TryInterpolate refuses to bridge it.
+        private static double ModelGapLimitHz(SParameterSet model)
+        {
+            var modelFreqs = new List<double>(model != null && model.FreqHz != null ? model.FreqHz : new double[0]);
+            double m = MedianSpacingHz(modelFreqs);
+            return double.IsNaN(m) ? 1.0 : Math.Max(1.0, 1.5 * m);
+        }
+
         private void ApplyCalibrationToLast(VnaBoardRunResult run)
         {
             if (!_cal.IsSolved)
@@ -305,6 +345,9 @@ namespace Enf.OcsFFT.App.Views
                 Append("Not calibrated: no solve has run. The values above stay uncalibrated.");
                 return;
             }
+            var calFreqs = new List<double>();
+            for (int gi = 0; gi < _cal.Points.Count; gi++) calFreqs.Add(_cal.Points[gi].FreqHz);
+            double calLimitHz = CalibrationGridLimitHz(calFreqs);
             Append("--- calibrated ---");
             int applied = 0;
             for (int i = 0; i < run.Measurement.S11.Length; i++)
@@ -314,14 +357,15 @@ namespace Enf.OcsFFT.App.Views
                 try
                 {
                     System.Numerics.Complex cal;
-                    VnaCalPoint pt = _cal.ApplyAt(p.FreqHz, p.Value, 0.25 * p.FreqHz, out cal);
+                    VnaCalPoint pt = _cal.ApplyAt(p.FreqHz, p.Value, calLimitHz, out cal);
                     double rl = cal.Magnitude <= 1e-12 ? 240.0 : -20.0 * Math.Log10(cal.Magnitude);
                     Append(string.Format(CultureInfo.InvariantCulture,
                         "  {0,12} : S11 = {1,7:F4} / {2,8:F2} deg   RL {3,6:F2} dB   {4}",
                         Hz(p.FreqHz), cal.Magnitude, 180.0 / Math.PI * System.Math.Atan2(cal.Imaginary, cal.Real), rl,
                         pt.HasCheckStandard
                             ? (pt.IsAcceptable ? "certified by the check standard" : "FAILED its check — do not quote")
-                            : "no check standard: not certified"));
+                            : "no check standard: not certified")
+                        + "   (box solved at " + Hz(pt.FreqHz) + ")");
                     applied++;
                 }
                 catch (Exception ex) { Append("  " + Hz(p.FreqHz) + " : calibration refused — " + ex.Message); }
@@ -577,10 +621,11 @@ namespace Enf.OcsFFT.App.Views
                     {
                         try
                         {
-                            VnaTwoPortErrorTerms txTerms = _txCal.TermsAt(p.FreqHz, 0.25 * p.FreqHz);
+                            List<double> txFreqs = _txCal.SolvedFrequencies;
+                            VnaTwoPortErrorTerms txTerms = _txCal.TermsAt(p.FreqHz, CalibrationGridLimitHz(txFreqs));
                             if (txTerms == null)
                             {
-                                extra = "   correction refused: no calibrated terms within 25% of this frequency";
+                                extra = "   correction refused: no calibrated terms within half the calibration-grid spacing of this frequency";
                             }
                             else
                             {
@@ -1147,11 +1192,9 @@ namespace Enf.OcsFFT.App.Views
                 // Design comparison uses only the actually measured forward S11/S21.
                 // The comparison-only set leaves reverse parameters empty and is
                 // never passed to export or calibration correction.
-                // Let the model be interpolated no further than a quarter of the
-                // measured spacing; a sparse model must not be read as a smooth one.
-                double spacing = measured.FreqHz.Length > 1
-                    ? Math.Abs(measured.FreqHz[1] - measured.FreqHz[0]) : 1.0e6;
-                _comparison = RfVnaDesignComparison.Compare(measured, _modelSet, Math.Max(spacing * 0.25, 1.0));
+                // RFA-04 (RF audit): the ceiling is the model's own median gap, not the
+                // measurement spacing and never a fraction of the start frequency.
+                _comparison = RfVnaDesignComparison.Compare(measured, _modelSet, ModelGapLimitHz(_modelSet));
 
                 Append("--- design vs measurement ---");
                 Append(_comparison.Summary);
@@ -1247,9 +1290,13 @@ namespace Enf.OcsFFT.App.Views
                 SParameterSet measured = BuildMeasuredTwoPort();
                 if (measured == null) return;
 
+                // RFA-01/RFA-04 (RF audit): the correction-distance ceiling is half the
+                // median spacing of the solved 12-term grid — never 25% of the frequency.
+                var tpFreqs = new List<double>(_twoPortCal.Count);
+                for (int gi = 0; gi < _twoPortCal.Points.Count; gi++) tpFreqs.Add(_twoPortCal.Points[gi].FreqHz);
                 VnaTwoPortCorrectionReport rep;
                 SParameterSet corrected = RfVnaTwoPortCorrection.Correct(
-                    measured, _twoPortCal, 0.25 * measured.FreqHz[0] > 0 ? 0.25 * measured.FreqHz[0] : 1.0, out rep);
+                    measured, _twoPortCal, CalibrationGridLimitHz(tpFreqs), out rep);
 
                 Append("--- correct with 12-term ---");
                 Append(rep.Summary);
