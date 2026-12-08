@@ -243,15 +243,17 @@ namespace Enf.OcsFFT.Core
                 short min1, max1, min2, max2;
                 long sum1, sum2;
                 ulong sq1, sq2;
-                int rail1, rail2;
+                int railLow1, railHigh1, railLow2, railHigh2;
                 SimdEnvelopePyramid.FoldBlock64Int16Scalar(wide, short.MinValue, 32752,
-                    out min1, out max1, out sum1, out sq1, out rail1);
+                    out min1, out max1, out sum1, out sq1, out railLow1, out railHigh1);
                 SimdEnvelopePyramid.FoldBlock64Int16Avx2(wide, short.MinValue, 32752,
-                    out min2, out max2, out sum2, out sq2, out rail2);
-                same = min1 == min2 && max1 == max2 && sum1 == sum2 && sq1 == sq2 && rail1 == rail2;
-                SimdEnvelopePyramid.FoldBlock64Int8Scalar(narrow, out min1, out max1, out sum1, out sq1, out rail1);
-                SimdEnvelopePyramid.FoldBlock64Int8Avx2(narrow, out min2, out max2, out sum2, out sq2, out rail2);
-                same = same && min1 == min2 && max1 == max2 && sum1 == sum2 && sq1 == sq2 && rail1 == rail2;
+                    out min2, out max2, out sum2, out sq2, out railLow2, out railHigh2);
+                same = min1 == min2 && max1 == max2 && sum1 == sum2 && sq1 == sq2
+                    && railLow1 == railLow2 && railHigh1 == railHigh2;
+                SimdEnvelopePyramid.FoldBlock64Int8Scalar(narrow, out min1, out max1, out sum1, out sq1, out railLow1, out railHigh1);
+                SimdEnvelopePyramid.FoldBlock64Int8Avx2(narrow, out min2, out max2, out sum2, out sq2, out railLow2, out railHigh2);
+                same = same && min1 == min2 && max1 == max2 && sum1 == sum2 && sq1 == sq2
+                    && railLow1 == railLow2 && railHigh1 == railHigh2;
             }
             SelfTestHost.Check(same, "integer AVX2 envelopes match scalar, including full-scale negative codes");
         }
