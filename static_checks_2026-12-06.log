@@ -1611,3 +1611,61 @@ HONEST LIMITS:
     is HIS product decision, not mine to smuggle in.
   * CPU-halted-by-debugger runs: screen freezes stale, metrics em-dash,
     banner persists, run stays open — by design, loudly, never silently.
+Addendum 22 — 2026-12-08 (his Farsi message: "چند تا مسئله رو درست متوجه
+نشدم" — RTL-mangled text; restated plainly in the reply. NO code changes
+this round; documentation only.)
+
+HIS QUESTIONS, ANSWERED (detail in the reply):
+  1) Which "fixed" was meant; does it mean software data loss is fixed?
+  2) CH3 PWM "clip" — fixed now?
+  3) GPT items — did I check them myself, improve them?
+  4) processPriorityClass — what does CPU starvation break? dangerous?
+     (Context: his JTAG/serial was for OTHER parallel bench tests.)
+  5) Overall: no spurious stops; stop only on hang/justified cases;
+     presentation-grade stability wanted.
+
+ANSWERS / HONEST STATUS SPLIT:
+  * Bench-verified by HIM (log ocsfft-2026-12-5.log, build a6b5914):
+    R283 replay re-arm — 10,116/10,116 holes repaired inline, wireGaps=0
+    the whole 78.6 s run, user-stopped. Software-side loss is REPAIRED,
+    not prevented: the link itself still loses ~1-2 %/s (cable/NIC/port
+    class); deep holes still abandon after 3 attempts, now marked holes,
+    never stop the run.
+  * CH3: NOT "fixed" — never a software/ADC defect. His own sine hot-swap
+    collapsed railFrac 47.5 -> 0.00 -> 46.5 restored; railFrac == 1 - duty
+    EXACTLY; the ADC's lowest code sits under the PWM ~0 V low level.
+    0..3.3 V is the ADC's native unipolar range; Vpp <= 2.8 V is inside it.
+  * GPT items: each reviewed (Addenda 19-21). Adopted+verified: R283.
+    Adopted: WO1 FE_EFFECTIVE, WO3 per-cell hold-last, WO4 mstat=,
+    WO5 two-tier rail badge. Bench-required: WO2/WO6 (sine swap CLOSED
+    CH3; fixed 1.65 V DC + LOW=0.5 V PWM remain OPTIONAL). Rejected:
+    "UI lies about DC/AC" (no evidence), "MetricPresentation not wired"
+    (it was; the real gap was per-cell hold, shipped). NOT implemented:
+    the "Stop Authority Refactor" Work Orders A-E (event-kind enum,
+    StoreFaultSeverity split, RecoverTransport, global decision gate) —
+    premised on the wrong stop locus; the real prime suspect was the
+    ingress SILENCE watchdog, now demoted. The refactor remains a
+    bench-gated feature pending his explicit scope ask.
+  * Priority: CPU starvation is NOT dangerous (no hardware risk). Chain:
+    scheduling latency -> kernel rcvbuf (32 MB) overflow -> NIC drops ->
+    holes -> (old) silence watchdog auto-stop / (now) DEGRADED +
+    continue, replay repair inline. High + MMCSS Pro Audio make Windows
+    preempt Normal-priority apps for the UDP threads; Realtime
+    deliberately NOT used (would starve OS/drivers). Honest limits:
+    cannot resurrect packets, cannot fix NIC/cable, cannot revive a
+    halted board.
+  * Remaining automatic stops by design (HIS call, not mine):
+    store hard-invariant (_writeFault — set ONLY in store-append catch)
+    and non-wire board errors (incl. capacity/freeze/tx-refused).
+    NOTHING ELSE stops: wire loss / replay failure / gap / UI freeze /
+    GC / persistence all degrade, never stop; ingress silence no longer
+    stops (demoted this round). There is NO hang watchdog today: UI
+    freezes log, never stop. A hang watchdog would be an ADDITION and
+    goes in only on his explicit request.
+  * His JTAG/serial incident's stop reason is STILL NOT confirmed by any
+    log line (his pasted run ended reason=UserRequested). The wedge was
+    demoted as prime suspect by construction. Do NOT claim resolved
+    until his next build reproduces (or not) and greps RUN_DECISION /
+    RUN_TRANSITION / RUN_END.
+  * HEAD 57dbd48 committed, NOT built here (no SDK). His gate: build +
+    self-test (expect 9448) + JTAG/serial-plug repro + the three greps.
