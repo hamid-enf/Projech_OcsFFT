@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """Structural guard only: does not exercise WPF, runtime scheduling or hardware."""
 from pathlib import Path
 
@@ -12,13 +12,23 @@ def wiring(scanner, runner, scope, feed):
         read = scanner.split('long readCursor = _cursor;', 1)[1].split('RequireUnchangedIngress();', 1)[0]
         loop = runner.split('if (diagnostics == null) step = scanner.Step();', 1)[1].split('for (int p = 0; p < sources.Length; p++)', 1)[0]
         capture = scope.split('private bool TryCaptureMultiPlanarAdvanced(', 1)[1].split('internal static string FormatPlanarTriggerDiagnostics', 1)[0]
-        ui = scope.split('if ((!fast && (m.Count == 0 || IsFastMetricsReadoutOwned()))', 1)[1].split('// R75: the quick-measure chip', 1)[0]
+        # R282-round1: the fast-metrics row's branch string changed in d98bc5c
+        # (T-252). The old anchor 'if ((!fast && (m.Count == 0 || ...))' is now
+        # 'if ((!fastUsable && (m.Count == 0 || ...))', because the row decides
+        # on fastUsable -- fresh OR borrowed-held -- instead of fast alone. The
+        # guard was therefore failing on a rename while the law it exists to
+        # protect (the row must name WHY a window is unavailable, never blink
+        # to an em dash) was intact. Re-anchored on the branch that calls
+        # IsFastMetricsReadoutOwned() and re-pinned on the refusal path the
+        # commit added: an unavailable snapshot keeps its own reason.
+        ui = scope.split('if ((!fastUsable && (m.Count == 0 || IsFastMetricsReadoutOwned()))', 1)[1].split('// R75: the quick-measure chip', 1)[0]
         return all((
             'out published)' in read and 'DiagnosticLastSkipped = missing;' in read,
             'readCursor >= 0 && published >= readCursor' in read,
             'finally' in loop and 'diagnostics.LastSkippedSamples = scanner.DiagnosticLastSkipped;' in loop,
             'ThreadPool.QueueUserWorkItem' in capture and 'if (first || scanFaulted)' in capture,
             'fastSnap.ConditionedWindowUnavailable' in ui and 'fastSnap.UnavailableReason' in ui,
+            'MetricPresentation.Unavailable(in fastSnap)' in ui,
             'rawWindow=' in feed and 'reason != _lastUnavailable[ch]' in feed,
         ))
     except IndexError:
@@ -107,7 +117,7 @@ def main():
     assert not rearm_wiring(runner, scope, xaml.replace('x:Name="TriggerBlindWarning"', ''))
     assert wiring(scanner, runner, scope, feed)
     assert not wiring(scanner.replace('DiagnosticLastSkipped = missing;', ''), runner, scope, feed)
-    assert not wiring(scanner, runner, scope.replace('if ((!fast && (m.Count == 0 || IsFastMetricsReadoutOwned()))', 'if (!fast && m.Count == 0)'), feed)
+    assert not wiring(scanner, runner, scope.replace('if ((!fastUsable && (m.Count == 0 || IsFastMetricsReadoutOwned()))', 'if (!fastUsable && m.Count == 0)'), feed)
     assert not wiring(scanner, runner, scope, feed.replace('reason != _lastUnavailable[ch]', 'false'))
     print('PASS trigger diagnostics and fast-metric UI structural guards; mutation controls bite')
 

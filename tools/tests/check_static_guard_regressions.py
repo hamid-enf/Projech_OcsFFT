@@ -165,6 +165,14 @@ logger_path = root / 'OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.Sc
 conditioning = conditioning_path.read_text(encoding='utf-8-sig')
 scope = scope_path.read_text(encoding='utf-8-sig')
 logger = logger_path.read_text(encoding='utf-8-sig')
+# R282-round1: the tracker's boundary validation is IsConditioningIdentityCurrent,
+# NOT IsConditioningBoundaryCurrent. d98bc5c (T-252) made that change on purpose:
+# once the ring fills, eviction advances FirstValidG every frame, so a
+# frontier-based check refused a map whose read horizon was still valid -- the
+# measured CH2/CH3 "Wait" of the bench. This guard pinned the old call and so had
+# been failing since that commit; a guard that asserts a law the code deliberately
+# retired is a red light nobody reads. The identity half (owner/generation/plane/
+# calibration) is what must stay pinned.
 
 def conditioning_wiring(store, tracker, channel, log):
     try:
@@ -186,7 +194,7 @@ def conditioning_wiring(store, tracker, channel, log):
             and '!object.ReferenceEquals(_identityStore, store)' in update
             and '_identityGeneration != boundary.Generation' in update
             and '_identityPlane != planeChannel || _identityCalibration != calibration' in update
-            and 'store.IsConditioningBoundaryCurrent(boundary, calibration, rateTransitions)' in update
+            and 'store.IsConditioningIdentityCurrent(boundary, calibration, rateTransitions)' in update
             and 'scopeChannel.IsFrontEndObservationCurrent(revision)' in update
             and 'return ChannelLinearMap.Invalid(hwMap.Unit);' in update
             and 'segment.StartIndex >= fromG' in tracker

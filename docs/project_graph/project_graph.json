@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1757,
       "text_files": 1756,
-      "lines": 358483,
+      "lines": 358501,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 507,
       "text_files": 486,
-      "lines": 123563,
+      "lines": 123564,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -14329,5 +14329,5 @@
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "ce000ced08760cfafff2b35917e3cbdb237aedbd84e5db12abde68188b782c69"
+  "content_hash": "a0002f39d4ae069a068cd11f55829a2b90fd965c107a1e2769c79109419e8f31"
 }
