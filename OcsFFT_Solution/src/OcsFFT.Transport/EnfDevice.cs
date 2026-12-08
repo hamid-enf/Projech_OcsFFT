@@ -3707,6 +3707,20 @@ namespace Enf.OcsFFT.Transport
                     Enf.OcsFFT.Core.Log.Info("ENF DWT PROFILE BEGIN; cycles_per_us="
                         + cyclesPerUs.ToString(System.Globalization.CultureInfo.InvariantCulture)
                         + "; rows=" + profile[1].ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    // WO2 consolidation: remember the per-channel freeze-time
+                    // cursor diagnostics so the STOP path can print one
+                    // parseable laps=/cursorSkew= line (W_i - min(W), biased
+                    // encode decoded). lastStop epoch only; the live census
+                    // does not have running access to these.
+                    long[] freezeOffset = new long[3];
+                    long[] freezeTc = new long[3];
+                    bool[] freezeOffsetSeen = new bool[3];
+                    bool[] freezeTcSeen = new bool[3];
+                    for (int fi = 0; fi < 3; fi++)
+                    {
+                        freezeOffset[fi] = 0L;
+                        freezeTc[fi] = 0L;
+                    }
                     for (int p = 6; p < profile.Length; p += 18)
                     {
                         int site = profile[p];
@@ -3744,6 +3758,16 @@ namespace Enf.OcsFFT.Transport
                         }
                         if (site >= 41 && site <= 47)
                         {
+                            if (site <= 43)
+                            {
+                                freezeOffset[site - 41] = (long)minCycles - 2147483648L;
+                                freezeOffsetSeen[site - 41] = true;
+                            }
+                            else if (site <= 46)
+                            {
+                                freezeTc[site - 44] = (long)minCycles;
+                                freezeTcSeen[site - 44] = true;
+                            }
                             Enf.OcsFFT.Core.Log.Info("ENF PROFILE " + name
                                 + (site <= 43 ? "; offset_grid=" + ((long)minCycles - 2147483648L).ToString(System.Globalization.CultureInfo.InvariantCulture)
                                     : (site <= 46 ? "; tc_count=" : "; slots=") + minCycles.ToString(System.Globalization.CultureInfo.InvariantCulture))
@@ -3772,6 +3796,25 @@ namespace Enf.OcsFFT.Transport
                             + "; max_us=" + maxUs.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)
                             + "; flags=" + flags.ToString(System.Globalization.CultureInfo.InvariantCulture));
                     }
+                    // WO2: one consolidated per-channel STOP-time line.
+                    // tc_irq = transfer-complete IRQ count per channel since
+                    // START. On boards whose DMA TC IRQ is not wired this
+                    // stays 0 and is NOT proof of zero ring laps (real lap
+                    // accounting rides the clock unwrap in firmware and is
+                    // not exported per channel). cursorSkew = W_ch - W_ref
+                    // (biased-decoded grid samples), W_ref the lowest armed
+                    // engine at freeze — exactly the report's W_i - min(W).
+                    // Values are STOP-time facts about the run that just
+                    // ended; '?' means the row never arrived.
+                    string fri(int i, bool seen, long v)
+                        => seen ? v.ToString(System.Globalization.CultureInfo.InvariantCulture) : "?";
+                    Enf.OcsFFT.Core.Log.Info("STOP-DIAG laps=ch1:" + fri(0, freezeTcSeen[0], freezeTc[0])
+                        + "/ch2:" + fri(1, freezeTcSeen[1], freezeTc[1])
+                        + "/ch3:" + fri(2, freezeTcSeen[2], freezeTc[2])
+                        + " cursorSkew=ch1:" + fri(0, freezeOffsetSeen[0], freezeOffset[0])
+                        + "/ch2:" + fri(1, freezeOffsetSeen[1], freezeOffset[1])
+                        + "/ch3:" + fri(2, freezeOffsetSeen[2], freezeOffset[2])
+                        + " (freeze-time grid samples vs lowest armed engine; laps=IRQ-TC counts, see tc_count rows)");
                     Enf.OcsFFT.Core.Log.Info("ENF DWT PROFILE END");
                 }
                 catch (Exception profileError)

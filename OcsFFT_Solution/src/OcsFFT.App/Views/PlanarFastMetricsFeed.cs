@@ -36,6 +36,10 @@ namespace Enf.OcsFFT.App.Views
         private readonly Func<double> _windowSeconds;
         private readonly PlanarMeasurementSnapshot[] _workerScratch;
         private readonly PlanarMeasurementUnavailableReason[] _lastUnavailable;
+        // Last tick at which each channel published a FRESH, valid snapshot.
+        // -1 until the first valid publish; used by consumers to tell a live
+        // feed apart from a silently-broken one (exception streak, fault).
+        private readonly long[] _lastValidTicks;
         private volatile PlanarMeasurementSnapshot[] _publishedCache;
         // §5.1: 2 s sliding window (EWMA + exact p99) of the off-UI recompute latency.
         private readonly SlidingWindowStats _computeWindow = new SlidingWindowStats();
@@ -70,6 +74,9 @@ namespace Enf.OcsFFT.App.Views
                 _workerPlanes[ch] = _session.GetPlaneForScopeChannel(ch);
             _workerScratch = new PlanarMeasurementSnapshot[channelCount];
             _lastUnavailable = new PlanarMeasurementUnavailableReason[channelCount];
+            _lastValidTicks = new long[channelCount];
+            for (int ch = 0; ch < _lastValidTicks.Length; ch++)
+                _lastValidTicks[ch] = -1L;
             _publishedCache = new PlanarMeasurementSnapshot[channelCount];
             _windowSeconds = windowSecondsProvider ?? (() => MinWindowSeconds);
         }
@@ -130,6 +137,75 @@ namespace Enf.OcsFFT.App.Views
             ScheduleBackgroundRecompute();
         }
 
+        private long _lastRawDiagTickMs = -1L;
+        private static readonly object RawDiagGate = new object();
+
+        /// <summary>Throttled per-second raw endpoint-code diagnosis for a
+        /// clipped channel (WO-E). Prints exactly the evidence needed to tell
+        /// a 0 V-floor unipolar low (in-range) apart from a decode/map bug or
+        /// a source that really goes below 0 V. Diagnostic only; never throws;
+        /// at most one walk per 5 s across the feed.</summary>
+        public bool TryFormatRawDiag(int ch, out string line)
+        {
+            line = null;
+            var cache = _publishedCache;
+            if (cache == null || ch < 0 || ch >= cache.Length) return false;
+            var snap = cache[ch];
+            if (!snap.HasData || !snap.IsClipped) return false;
+            long now = Environment.TickCount64;
+            long last = Volatile.Read(ref _lastRawDiagTickMs);
+            if (last >= 0 && now - last < 5000L) return false;
+            if (Interlocked.CompareExchange(ref _lastRawDiagTickMs, now, last) != last) return false;
+            lock (RawDiagGate)
+            {
+                try
+                {
+                    var store = _session.Store;
+                    if (store == null || !store.HasCodeRails) return false;
+                    var boundary = store.CaptureSnapshot();
+                    if (!(boundary.PublishedG > boundary.FirstValidG)) return false;
+                    var survey = PlanarRailSurvey.Survey(store, boundary, ch);
+                    if (!survey.Available) return false;
+                    ScopeChannel scope = _channels[ch];
+                    string coupling = scope == null ? "unknown" : scope.Coupling.ToString().ToUpperInvariant();
+                    long span = survey.SamplesWalked;
+                    double fs = store.SampleRateHz;
+                    double windowMs = fs > 0.0 && span > 0 ? 1000.0 * span / fs : double.NaN;
+                    double lowPct = survey.ValidSamples > 0 ? 100.0 * survey.LowRailCodes / survey.ValidSamples : double.NaN;
+                    double highPct = survey.ValidSamples > 0 ? 100.0 * survey.HighRailCodes / survey.ValidSamples : double.NaN;
+                    line = "RAW_DIAG ch=" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                        + " coupling=" + coupling
+                        + " fs=" + (fs > 0.0 ? fs.ToString("F0", CultureInfo.InvariantCulture) : "unknown")
+                        + " window_samples=" + span.ToString(CultureInfo.InvariantCulture)
+                        + " window_ms=" + (double.IsNaN(windowMs) ? "nan" : windowMs.ToString("F1", CultureInfo.InvariantCulture))
+                        + " volts_valid=" + survey.ValidSamples.ToString(CultureInfo.InvariantCulture)
+                        + "/" + survey.SamplesWalked.ToString(CultureInfo.InvariantCulture)
+                        + " volts_mean=" + (double.IsNaN(snap.Mean) ? "nan" : snap.Mean.ToString("R", CultureInfo.InvariantCulture))
+                        + " min=" + (double.IsNaN(snap.Min) ? "nan" : snap.Min.ToString("R", CultureInfo.InvariantCulture))
+                        + " max=" + (double.IsNaN(snap.Max) ? "nan" : snap.Max.ToString("R", CultureInfo.InvariantCulture))
+                        + " lowerRail=" + survey.LowRailCodes.ToString(CultureInfo.InvariantCulture)
+                        + " (" + lowPct.ToString("F2", CultureInfo.InvariantCulture) + "%)"
+                        + " upperRail=" + survey.HighRailCodes.ToString(CultureInfo.InvariantCulture)
+                        + " (" + highPct.ToString("F2", CultureInfo.InvariantCulture) + "%)"
+                        + " longestLowRun=" + survey.MaxConsecutiveLowRail.ToString(CultureInfo.InvariantCulture)
+                        + " longestHighRun=" + survey.MaxConsecutiveHighRail.ToString(CultureInfo.InvariantCulture)
+                        + " (rail occupancy is a code observation; proof of analog clipping requires the pin to be below 0 V)";
+                    return true;
+                }
+                catch { line = null; return false; }
+            }
+        }
+
+        /// <summary>Tick of the last FRESH, valid publish for ch, or -1 if
+        /// none yet. Consumers compare against their own staleness budget to
+        /// dim a row whose feed has gone silently stale instead of showing an
+        /// ever-older snapshot at full opacity.</summary>
+        public long LastValidTickMs(int ch)
+        {
+            if (ch < 0 || ch >= _lastValidTicks.Length) return -1L;
+            return Volatile.Read(ref _lastValidTicks[ch]);
+        }
+
         /// <summary>Return the last cached snapshot for ch without scheduling
         /// against the session (safe right before session detachment/stop).</summary>
         public bool TryGetCached(int ch, out PlanarMeasurementSnapshot snap)
@@ -188,11 +264,17 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex)
             {
-                for (int ch = 0; ch < n; ch++)
-                    _workerScratch[ch] = default(PlanarMeasurementSnapshot);
+                // Never blank every channel because ONE batch blew up: the
+                // per-channel cache stays last-known-good and the panel dims
+                // it after its 2 s staleness budget instead of em-dashing a
+                // healthy CH1/CH2 just because CH3's pass faulted. Publishing
+                // nothing this round is the honest answer; the staleness gate
+                // in the panel turns silence into a dimmed hold-last, not a
+                // fake fresh reading.
                 if (Interlocked.Exchange(ref _warnedError, 1) == 0)
                     Log.Warn("FastMetrics feed: multi-plane measurement refused (" + ex.GetType().Name + ": " + ex.Message
-                        + ") — measurement cells read as not-observed until the store stabilises.");
+                        + ") — per-channel cache preserved; no cells blanked by this exception.");
+                return;
             }
 
             for (int ch = 0; ch < n; ch++)
@@ -239,6 +321,14 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             if (Volatile.Read(ref _stopped) != 0) return;
+
+            long nowTicks = Environment.TickCount64;
+            for (int ch = 0; ch < n; ch++)
+            {
+                var fresh = _workerScratch[ch];
+                if (fresh.HasData && !fresh.ConditionedWindowUnavailable)
+                    Volatile.Write(ref _lastValidTicks[ch], nowTicks);
+            }
 
             // §5.3: one immutable bundle for the whole plane set, provenance
             // captured from the store's gap counters at the same instant.

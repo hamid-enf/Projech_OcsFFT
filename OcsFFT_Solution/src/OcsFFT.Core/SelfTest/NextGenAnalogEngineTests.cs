@@ -181,6 +181,7 @@ namespace Enf.OcsFFT.Core
             CheckScopeDataTrace();
             CheckMeasurementHonesty();
             CheckRailCodeMetrics();
+            CheckRailSplitCounts();
             CheckRailHitDetection();
             CheckPlanarMeasurementBoundaries();
             CheckSynchronizedMeasurementWindows();
@@ -1694,6 +1695,7 @@ namespace Enf.OcsFFT.Core
                 WindowStart, WindowEnd, ChannelLinearMap.Identity(8), false);
             ok = ok && i8.HasData && i8.ValidSamples == ExpectedValid
                 && i8.RailCodeStatsAvailable && i8.RailCodeHitCount == 4
+                && i8.RailCodeLowHitCount == 2 && i8.RailCodeHighHitCount == 2
                 && i8.RailCodeValidSamples == ExpectedValid
                 && i8.RailCodeSaturated && Math.Abs(i8.RailCodeHitFraction - 4.0 / ExpectedValid) < 1e-12;
 
@@ -1762,7 +1764,8 @@ namespace Enf.OcsFFT.Core
                 WindowStart, WindowEnd, ChannelLinearMap.Identity(12), false);
             ok = ok && packed12.HasData && packed12.ValidSamples == ExpectedValid
                 && packed12.RailCodeStatsAvailable && packed12.RailCodeValidSamples == ExpectedValid
-                && packed12.RailCodeHitCount == 2;
+                && packed12.RailCodeHitCount == 2
+                && packed12.RailCodeLowHitCount == 1 && packed12.RailCodeHighHitCount == 1;
 
             short[] aggregateLike = new short[N];
             aggregateLike[10] = short.MinValue;
@@ -6431,6 +6434,43 @@ namespace Enf.OcsFFT.Core
         // each pass) intermittently refused while CH1 (checked first) never
         // was. Identity is what conditioning depends on; the read horizon is
         // validated per read and for the final window.
+        // WO-G: the low/high rail split must survive buckets, parents and
+        // the window snapshot — his CH3 sits on the LOW endpoint of a
+        // unipolar 0..Vref digitizer (2026-12-09), and the split is what
+        // tells that apart from an upper-rail excess.
+        private static void CheckRailSplitCounts()
+        {
+            const int N = 256;
+            const double Fs = 1000.0;
+            var data = new short[N];
+            data[3] = short.MinValue;    // low rail
+            data[100] = short.MinValue;  // low rail
+            data[17] = short.MaxValue;   // high rail
+            var store = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            bool ok = store.AppendFrameGroup(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 0, SampleCount = N, SampleRateHz = Fs,
+                Format = SampleCodeFormat.Int16, IsRawAdcCodeData = true, ResolutionBits = 16,
+                Int16Planes = new short[][] { data }
+            });
+            PyramidAggregate bucket, parent;
+            bool read = store.GetPyramid(0).TryReadBucket(0, 0, out bucket);
+            bool parentRead = store.GetPyramid(0).TryReadBucket(1, 0, out parent);
+            PlanarMeasurementSnapshot snap = PlanarWindowMeasurements.MeasureWindow(
+                store, 0, 0, N - 1, ChannelLinearMap.Identity(16), false);
+            ok = ok && read && parentRead
+                && bucket.ValidCount == 64 && bucket.RailCodeLowHitCount == 1 && bucket.RailCodeHighHitCount == 1
+                && parent.ValidCount == N && parent.RailCodeLowHitCount == 2 && parent.RailCodeHighHitCount == 1
+                && snap.RailCodeStatsAvailable && snap.RailCodeHitCount == 3
+                && snap.RailCodeLowHitCount == 2 && snap.RailCodeHighHitCount == 1
+                && Math.Abs(snap.RailCodeLowHitFraction - 2.0 / N) < 1e-12
+                && Math.Abs(snap.RailCodeHighHitFraction - 1.0 / N) < 1e-12;
+            SelfTestHost.Check(ok, "rail-code low/high split propagates through buckets, parents and window snapshots",
+                "bucketLow=" + bucket.RailCodeLowHitCount + " bucketHigh=" + bucket.RailCodeHighHitCount
+                + " parentLow=" + parent.RailCodeLowHitCount + " parentHigh=" + parent.RailCodeHighHitCount
+                + " snapLow=" + snap.RailCodeLowHitCount + " snapHigh=" + snap.RailCodeHighHitCount);
+        }
+
         private static void CheckConditioningEvictionFrontier()
         {
             var store = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 1024, null);

@@ -2196,7 +2196,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                         long sm = 0L;
                         ulong sq = 0UL;
                         int valid = 0;
-                        int railHits = 0;
+                        int railLow = 0, railHigh = 0;
                         bool railStatsAvailable = _railCodeStatsAvailableByChannel[ch];
                         short lowRailCode = _railLowCodeByChannel[ch];
                         short highRailCode = _railHighCodeByChannel[ch];
@@ -2207,7 +2207,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                             short s = _format == SampleCodeFormat.Int8 ? (short)_l0ScratchI8[ch][i] : _l0ScratchI16[ch][i];
                             if (s < mn) mn = s;
                             if (s > mx) mx = s;
-                            if (railStatsAvailable && (s == lowRailCode || s == highRailCode)) railHits++;
+                            if (railStatsAvailable && s == lowRailCode) railLow++;
+                            else if (railStatsAvailable && s == highRailCode) railHigh++;
                             long lv = s;
                             sm += lv;
                             sq += (ulong)(lv * lv);
@@ -2215,7 +2216,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                         }
                         _pyramids[ch].IngestPartialL0IntegerBucket(bIdx,
                             valid > 0 ? mn : (short)0, valid > 0 ? mx : (short)0,
-                            sm, sq, valid, gap, railStatsAvailable, railHits);
+                            sm, sq, valid, gap, railStatsAvailable, railLow, railHigh);
                     }
                 }
             }

@@ -52,11 +52,22 @@ namespace Enf.OcsFFT.Core.Acquisition
         /// <summary>Valid raw samples equal to either digital ADC endpoint code.
         /// This is not a measurement of analog clipping.</summary>
         public long RailCodeHitCount;
+        /// <summary>LOW-side endpoint hits only. Split of RailCodeHitCount,
+        /// produced natively by the pyramid buckets. A UNIPOLAR 0..Vref
+        /// channel parks its low level exactly on the LOW endpoint; this is
+        /// a code-quality observation, not analog-clipping proof.</summary>
+        public long RailCodeLowHitCount;
+        /// <summary>HIGH-side endpoint hits only. Split of RailCodeHitCount.</summary>
+        public long RailCodeHighHitCount;
         /// <summary>Raw valid samples used as the rail fraction denominator;
         /// this may differ from ValidSamples in processed acquisition modes.</summary>
         public long RailCodeValidSamples;
         /// <summary>RailCodeHitCount / RailCodeValidSamples, or NaN when unavailable.</summary>
         public double RailCodeHitFraction;
+        /// <summary>RailCodeLowHitCount / RailCodeValidSamples, or NaN when unavailable.</summary>
+        public double RailCodeLowHitFraction;
+        /// <summary>RailCodeHighHitCount / RailCodeValidSamples, or NaN when unavailable.</summary>
+        public double RailCodeHighHitFraction;
         /// <summary>True when at least one digital endpoint-code hit is present;
         /// this is not evidence of analog clipping.</summary>
         public bool RailCodeSaturated;
@@ -254,9 +265,15 @@ namespace Enf.OcsFFT.Core.Acquisition
             PyramidAggregate agg = store.QueryExactRange(planeChannel, windowStartG, windowEndG, gaps);
             snap.RailCodeStatsAvailable = agg.RailCodeStatsAvailable && agg.ValidCount > 0;
             snap.RailCodeHitCount = snap.RailCodeStatsAvailable ? agg.RailCodeHitCount : 0L;
+            snap.RailCodeLowHitCount = snap.RailCodeStatsAvailable ? agg.RailCodeLowHitCount : 0L;
+            snap.RailCodeHighHitCount = snap.RailCodeStatsAvailable ? agg.RailCodeHighHitCount : 0L;
             snap.RailCodeValidSamples = snap.RailCodeStatsAvailable ? agg.ValidCount : 0L;
             snap.RailCodeHitFraction = snap.RailCodeStatsAvailable
                 ? agg.RailCodeHitCount / (double)agg.ValidCount : double.NaN;
+            snap.RailCodeLowHitFraction = snap.RailCodeStatsAvailable
+                ? agg.RailCodeLowHitCount / (double)agg.ValidCount : double.NaN;
+            snap.RailCodeHighHitFraction = snap.RailCodeStatsAvailable
+                ? agg.RailCodeHighHitCount / (double)agg.ValidCount : double.NaN;
             snap.RailCodeSaturated = snap.RailCodeStatsAvailable && agg.RailCodeHitCount > 0;
             if (!agg.HasValid || agg.ValidCount <= 0)
             {
@@ -851,8 +868,12 @@ namespace Enf.OcsFFT.Core.Acquisition
             s.ValidSamples = 0L;
             s.RailCodeStatsAvailable = false;
             s.RailCodeHitCount = 0L;
+            s.RailCodeLowHitCount = 0L;
+            s.RailCodeHighHitCount = 0L;
             s.RailCodeValidSamples = 0L;
             s.RailCodeHitFraction = double.NaN;
+            s.RailCodeLowHitFraction = double.NaN;
+            s.RailCodeHighHitFraction = double.NaN;
             s.RailCodeSaturated = false;
             s.SampleRateHz = 0.0;
             s.Min = 0.0;

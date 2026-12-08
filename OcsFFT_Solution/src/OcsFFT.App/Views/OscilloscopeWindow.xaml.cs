@@ -4118,6 +4118,10 @@ namespace Enf.OcsFFT.App.Views
             ComboBox probeCombo = ch == 0 ? Ch1Probe : ch == 1 ? Ch2Probe : Ch3Probe;
             CheckBox invertCheck = ch == 0 ? Ch1Invert : ch == 1 ? Ch2Invert : Ch3Invert;
             CheckBox bwCheck = ch == 0 ? Ch1Bw : ch == 1 ? Ch2Bw : Ch3Bw;
+            ChannelCoupling prevCoupling = _chanCfg != null && ch >= 0 && ch < _chanCfg.Length && _chanCfg[ch] != null
+                ? _chanCfg[ch].Coupling : ChannelCoupling.DC;
+            double prevProbe = _chanCfg != null && ch >= 0 && ch < _chanCfg.Length && _chanCfg[ch] != null
+                ? _chanCfg[ch].Probe : 1.0;
             double probe = probeCombo.SelectedIndex == 1 ? 10.0
                 : probeCombo.SelectedIndex == 2 ? 100.0
                 : probeCombo.SelectedIndex == 3 ? 1000.0 : 1.0;
@@ -4163,6 +4167,19 @@ namespace Enf.OcsFFT.App.Views
                 if (!isCurrent) q = ChannelQuantity.Voltage(scale, offset);
                 _chanCfg[ch].ConfigureQuantity(q, probe, coupling, bwCheck.IsChecked == true, invertCheck.IsChecked == true);
             }
+            // FE_REQUEST (WO-D): what the user asked, what the previous value
+            // was, and the ONLY stage that exists for it. Coupling/BW/Invert
+            // are host-side ScopeChannel conditioning — the device has no
+            // hardware AC/DC switch and sends no ACK for this; source stays
+            // applied-stage by design. DC selection never moves the ADC's
+            // physical unipolar floor by itself.
+            if (prevCoupling != coupling || Math.Abs(prevProbe - probe) > 1e-12)
+                Log.Info("FE_REQUEST ch=" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                    + " ui=" + coupling.ToString().ToUpperInvariant()
+                    + " previous=" + prevCoupling.ToString().ToUpperInvariant()
+                    + " probe=" + probe.ToString("0.#", CultureInfo.InvariantCulture) + "X"
+                    + " run_active=" + (_running ? "1" : "0")
+                    + " stage=host-software (no device command, no firmware ACK by design)");
             UpdateChannelUnitLabels();
             UpdateVerticalReadouts();
             if (_tapProducer != null) ScopeTapHub.TrySetChannelUnits(_tapProducer, ActiveChannelUnits());
@@ -7117,6 +7134,7 @@ namespace Enf.OcsFFT.App.Views
                         + " bwlimit=" + (feEffective.BwLimit ? "1" : "0")
                         + " invert=" + (feEffective.Invert ? "1" : "0"));
             }
+            Log.Info("FE_CAPABILITY coupling/BW/invert are HOST-side ScopeChannel conditioning stages — the ADC digitizes raw pins in every mode; there is no hardware AC/DC switch and no firmware ACK to report; source=applied-stage is the complete device truth, and DC selection cannot move the unipolar 0..Vref ADC floor by itself");
             // R270/R282: the low-rate and transfer announcements are
             // composed ONCE at the end of the start path (TransferHint) —
             // the old early write here was wiped by the run-start clear a
@@ -16788,6 +16806,16 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_fastMetricsFeed.TryGet(ch, out snap))
                 {
+                    // A feed that silently stopped publishing (exception
+                    // streak, fault) must not render an ever-older snapshot
+                    // at full opacity: once the feed's last fresh, valid
+                    // publish is older than the hold-last budget, fall into
+                    // the held-snapshot borrow path (dimmed + labelled)
+                    // or em dash — never a fake fresh reading.
+                    long lastValid = _fastMetricsFeed.LastValidTickMs(ch);
+                    long age = Environment.TickCount64 - lastValid;
+                    if (lastValid < 0 || age < 0 || age >= HeldFastSnapMaxStaleMs)
+                        return false;
                     // Provenance rides on HasDiscontinuity (gap-aware stats
                     // over the valid samples); do not blank here.
                     _stoppedFastMetrics[ch] = snap;
@@ -16822,26 +16850,124 @@ namespace Enf.OcsFFT.App.Views
                     bool fast = TryGetFastMetricSnapshot(ch, out snap);
                     if (!fast)
                     {
-                        sb.Append("CH").Append((ch + 1).ToString(CultureInfo.InvariantCulture)).Append(":Wait/None/f=nan/d=nan");
+                        long lastValidTick = _fastMetricsFeed.LastValidTickMs(ch);
+                        long staleAgeMs = lastValidTick >= 0 ? Environment.TickCount64 - lastValidTick : -1L;
+                        // Report Fix F: during a jerk, the census must say
+                        // WHY the cell is not fresh — the held snapshot's
+                        // own reason (Unavailable/Partial/Stale), or Wait
+                        // when the feed never produced anything. Never an
+                        // f=/d= number: those stay nan rather than leak an
+                        // aged-out measurement into a fresh-looking slot.
+                        string heldState = "Wait/None";
+                        string railTok = "--", railFracTok = "unknown", railLoTok = "unknown", railHiTok = "unknown";
+                        long longestRailDrain = -1L;
+                        long longestRailTick = -1L;
+                        Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot heldSnap;
+                        if (_fastMetricsFeed.TryGetCached(ch, out heldSnap) && heldSnap.HasData)
+                        {
+                            if (heldSnap.ConditionedWindowUnavailable)
+                                heldState = "Unavailable/" + heldSnap.UnavailableReason.ToString();
+                            else if (heldSnap.HasDiscontinuity)
+                                heldState = "Partial/" + heldSnap.UnavailableReason.ToString();
+                            else
+                                heldState = "Stale/None";
+                            // Held snapshot's OWN rail split, printed with the
+                            // staleness age beside it — never mistaken for a
+                            // fresh reading because the age is first-class.
+                            if (heldSnap.RailCodeStatsAvailable)
+                            {
+                                railTok = (heldSnap.RailHitLow ? "L" : "-") + (heldSnap.RailHitHigh ? "H" : "-");
+                                railFracTok = (heldSnap.RailCodeHitFraction * 100.0)
+                                    .ToString("F2", CultureInfo.InvariantCulture) + "pct";
+                                railLoTok = (heldSnap.RailCodeLowHitFraction * 100.0)
+                                    .ToString("F2", CultureInfo.InvariantCulture) + "pct";
+                                railHiTok = (heldSnap.RailCodeHighHitFraction * 100.0)
+                                    .ToString("F2", CultureInfo.InvariantCulture) + "pct";
+                            }
+                        }
+                        bool longestRailSeen = Enf.OcsFFT.Core.Acquisition.PlanarRawMetricsDiagnostic
+                            .TryGetLastLongestSustainedRail(ch, out longestRailDrain, out longestRailTick);
+                        sb.Append("CH").Append((ch + 1).ToString(CultureInfo.InvariantCulture))
+                            .Append(':').Append(heldState)
+                            .Append("/rail=").Append(railTok)
+                            .Append("/railFrac=").Append(railFracTok)
+                            .Append("/railLo=").Append(railLoTok)
+                            .Append("/railHi=").Append(railHiTok)
+                            .Append("/stale=").Append(staleAgeMs.ToString(CultureInfo.InvariantCulture))
+                            .Append("ms")
+                            .Append("/longestRail=").Append(longestRailSeen
+                                ? longestRailDrain.ToString(CultureInfo.InvariantCulture) + "(drain)"
+                                : "-")
+                            .Append("/f=nan/d=nan");
                         continue;
                     }
                     string state = snap.ConditionedWindowUnavailable
-                        ? "Stale/" + snap.UnavailableReason.ToString()
+                        ? "Unavailable/" + snap.UnavailableReason.ToString()
                         : snap.HasDiscontinuity
                             ? "Partial/" + snap.UnavailableReason.ToString()
                             : "Valid/None";
+                    long tick = _fastMetricsFeed.LastValidTickMs(ch);
+                    long freshAgeMs = tick >= 0 ? Environment.TickCount64 - tick : -1L;
+                    long longestRailDrain = -1L;
+                    long longestRailTick = -1L;
+                    bool longestRailSeen = Enf.OcsFFT.Core.Acquisition.PlanarRawMetricsDiagnostic
+                        .TryGetLastLongestSustainedRail(ch, out longestRailDrain, out longestRailTick);
                     sb.Append("CH").Append((ch + 1).ToString(CultureInfo.InvariantCulture))
                         .Append(':').Append(state)
                         .Append("/rail=").Append(snap.RailHitLow ? "L" : "-").Append(snap.RailHitHigh ? "H" : "-")
                         .Append("/railFrac=").Append(snap.RailCodeStatsAvailable
                             ? (snap.RailCodeHitFraction * 100.0).ToString("F2", CultureInfo.InvariantCulture) + "pct"
                             : "unknown")
+                        .Append("/railLo=").Append(snap.RailCodeStatsAvailable
+                            ? (snap.RailCodeLowHitFraction * 100.0).ToString("F2", CultureInfo.InvariantCulture) + "pct"
+                            : "unknown")
+                        .Append("/railHi=").Append(snap.RailCodeStatsAvailable
+                            ? (snap.RailCodeHighHitFraction * 100.0).ToString("F2", CultureInfo.InvariantCulture) + "pct"
+                            : "unknown")
+                        .Append("/stale=").Append(freshAgeMs.ToString(CultureInfo.InvariantCulture)).Append("ms")
+                        .Append("/longestRail=").Append(longestRailSeen
+                            ? longestRailDrain.ToString(CultureInfo.InvariantCulture) + "(drain)"
+                            : "-")
                         .Append("/f=").Append(double.IsNaN(snap.FrequencyHz) || snap.FrequencyHz <= 0.0
                             ? "nan" : snap.FrequencyHz.ToString("F0", CultureInfo.InvariantCulture))
                         .Append("/d=").Append(double.IsNaN(snap.DutyCyclePercent)
                             ? "nan" : snap.DutyCyclePercent.ToString("F3", CultureInfo.InvariantCulture));
                 }
+                // WO2: per-channel lap / cursor-skew census keys. The
+                // device has no live per-channel cursor/lap readout on the
+                // wire (shared grid by design; per-channel diagnostics
+                // exist only in the STOP-time GET_PROFILE dump, printed as
+                // STOP-DIAG there). '-' means not observable live; a dash
+                // is unknown, not zero — never a fabricated 0.
+                sb.Append(" laps=ch1:-/ch2:-/ch3:- cursorSkew=ch1:-/ch2:-/ch3:- (freeze-diag-only)");
+                // WO-F/WO3: report's per-channel route/decim census. The
+                // applied ROUTE is a per-pass GLOBAL decision — one
+                // LastBuildRoute covers every channel of a build — and the
+                // decimation factor is one run-level setting, so all three
+                // channel slots print the same honest value. If a future
+                // change ever made the render path channel-specific, this
+                // triple is where it would show first.
+                string routeToken;
+                switch (_lastAppliedProvenance.FrameId > 0 ? _lastAppliedProvenance.Route : (byte)255)
+                {
+                    case 0: routeToken = "raw"; break;
+                    case 1: routeToken = "processed"; break;
+                    default: routeToken = "unknown"; break;
+                }
+                sb.Append(" route=ch1:").Append(routeToken)
+                    .Append("/ch2:").Append(routeToken)
+                    .Append("/ch3:").Append(routeToken)
+                    .Append(" decim=ch1:").Append(_decimFactor.ToString(CultureInfo.InvariantCulture))
+                    .Append("/ch2:").Append(_decimFactor.ToString(CultureInfo.InvariantCulture))
+                    .Append("/ch3:").Append(_decimFactor.ToString(CultureInfo.InvariantCulture));
                 Log.Info(sb.ToString());
+                for (int ch = 0; ch < _sources.Length; ch++)
+                {
+                    if (_sources[ch] == null) continue;
+                    string rawDiag;
+                    if (_fastMetricsFeed.TryFormatRawDiag(ch, out rawDiag))
+                        Log.Info(rawDiag);
+                }
             }
             catch { /* measurement telemetry must never break the census */ }
         }
