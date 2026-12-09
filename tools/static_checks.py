@@ -7932,6 +7932,75 @@ def check_r151_pwm_patterns():
     return problems
 
 
+def check_r285_tcp_window_readable():
+    """R285 — the TCP ceiling has to survive the trip from firmware to log.
+
+    Three separate things had to be true for a bench to read back the window
+    that decides whether a TCP Run can carry its load, and until R285 only
+    the first was:
+
+      1. the firmware publishes it            (ENF_TAG_TCP_WINDOW, R282-round2)
+      2. it has a tag of its own              (it shipped on 0x4A, the value
+                                               ENF_TAG_PWM_E_CCR has held since
+                                               R151 -- not a wire bug, because
+                                               tags are scoped to their message
+                                               body, but a trap nonetheless)
+      3. a host parser reads it into the log  (there was none at all, so the
+                                               ceiling was published and never
+                                               printed; the R282 claim that the
+                                               bench could "SHOW its own
+                                               headroom" had nothing behind it)
+
+    This pins all three, on both sides, by value rather than by name.
+    """
+    problems = []
+    enf_h = read_text(os.path.join(FIRMWARE, "enf.h")).decode("utf-8-sig")
+    proto = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport", "EnfProtocol.cs")).decode("utf-8-sig")
+    dev = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport", "EnfDevice.cs")).decode("utf-8-sig")
+    model = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Devices", "DeviceModel.cs")).decode("utf-8-sig")
+    ctl = read_text(os.path.join(FIRMWARE, "enf_ctl.c")).decode("utf-8-sig")
+
+    def cval(src, name):
+        m = re.search(r"#define\s+" + name + r"\s+(0[xX][0-9A-Fa-f]+)", src)
+        return int(m.group(1), 16) if m else None
+    def csval(src, name):
+        m = re.search(name + r"\s*=\s*(0[xX][0-9A-Fa-f]+)\s*;", src)
+        return int(m.group(1), 16) if m else None
+
+    fw_tag = cval(enf_h, "ENF_TAG_TCP_WINDOW")
+    cs_tag = csval(proto, "TagTcpWindow")
+    if fw_tag is None:
+        return ["enf.h no longer defines ENF_TAG_TCP_WINDOW; the firmware publishes the TCP ceiling and the host has no number to look for"]
+    if cs_tag is None:
+        return ["EnfProtocol.cs no longer defines TagTcpWindow; the firmware's ceiling is unreadable again (the exact R285 defect)"]
+    if fw_tag != cs_tag:
+        problems.append("ENF_TAG_TCP_WINDOW (0x%02X) != TagTcpWindow (0x%02X): the host looks for a tag the firmware never sends"
+                        % (fw_tag, cs_tag))
+
+    pwm_ccr = cval(enf_h, "ENF_TAG_PWM_E_CCR")
+    if pwm_ccr is not None and pwm_ccr == fw_tag:
+        problems.append("ENF_TAG_TCP_WINDOW is back on 0x%02X, the literal ENF_TAG_PWM_E_CCR has owned since R151; one header must not give two unrelated facts one number" % fw_tag)
+    if 0x46 <= fw_tag <= 0x4F:
+        problems.append("ENF_TAG_TCP_WINDOW sits inside 0x46..0x4F, the contiguous PWM-echo block; the next echo field will land on it")
+
+    if "ENF_TAG_TCP_WINDOW, v, 8)" not in ctl:
+        problems.append("enf_ctl.c no longer emits ENF_TAG_TCP_WINDOW with an 8-byte payload")
+    if "dev->port->tcp_window_bytes" not in ctl:
+        problems.append("enf_ctl.c no longer asks the port for the real SND_BUF/WND")
+
+    for token, why in (
+            ("EnfProtocol.TagTcpWindow", "the GET_INFO parse"),
+            ("hasTcpWindow", "the absent-is-not-zero law"),
+            ("tcpSndBuf < 1024L", "the plausibility floor (0 means unknown, never a window)"),
+            ("TcpSendBufferBytes = hasTcpWindow ? tcpSndBuf : 0L", "the capability stamp"),
+            ("ENF TCP ceiling:", "the boot-log line the bench reads")):
+        if token not in dev:
+            problems.append("EnfDevice.cs must carry " + why)
+    if "TcpSendBufferBytes" not in model or "TcpCeilingBytesPerSecond" not in model:
+        problems.append("DeviceCaps must carry the window fields and the window/RTT bound")
+    return problems
+
+
 def check_r672_glue_liveness():
     """X1: the P/Invoke glue must refuse a handle it no longer owns."""
     problems = []
@@ -21318,6 +21387,7 @@ CHECKS.extend([
     ("R156 his screen round (the panels all read 100 % and the pulse count said 63; and the motor tabs were in the wrong place): the UNIT law — every motor panel prints percent, the solver takes a fraction, so ONE conversion (CcrOfPercent) owns it and the whole class is pinned; the CYCLIC pulse count (StepperLaw.PulsesInTable — his 63 was a rising-edge scan missing the wrap); and his LAYOUT order — the motor panels left the top expander and became tabs in the LEFT dock beside the rack's timers, the way the scope's right dock stacks its tools. Mirror: mirror_r156_percent_law.py", check_r156_percent_law_and_left_dock),
     ("R155 the compile-fix + decoder-round-trip round (his dotnet log: six CS0266 in MotorWire — the solver's long ARR into the wire's uint; his plan: motors are only debugged until hardware day, and the protocols are proved by the logic analyzer's own decoders): ONE converter pair (ArrOf/CcrOf, clamped) carries every motor action site and the check fails the whole CLASS of error; DecoderRoundTrip builds UART/I2C/SPI frames with the generators and decodes them with the SAME decoders the LA window runs (the R155 harness bug — a 1-sample-per-bit UART stream at spb=4 — was caught by the mirror and is pinned); a Check-decoders button in the Logic Analyzer runs the matrix; the motor panels DRY-RUN when no board is connected (the exact PSC/ARR/CCR plan, printed, no pin touched). Mirror: mirror_r155_decoder_roundtrip.py (13)", check_r155_compile_fixes_and_decoder_roundtrip),
     ("R151 the PWM pattern round (his order: standard variable-PWM algorithms on every PWM timer/channel, board-supported, zero CPU overhead): SET_PWM_PATTERN 0x1A + binary table chunks 0x1B with the FNV-1a content sum in the echo; the rotate-by-two update-DMA engine (DMA2 pool; TIM12 honestly pattern-less — no DMA request in its silicon; the three-phase DMAR burst is the next phase); seven host generators + the rack pattern row with live preview; caps 0x19F + descriptor v3. Plus the caught bug: the C# PWM echo tags were shifted one tag against the firmware since R148 (the board applied while the app misread every echo) — fixed and pinned equal against enf.h forever. Mirror: mirror_r151_pwm_patterns.py (60) + C batteries 201/138", check_r151_pwm_patterns),
+    ("R285 the report's real root cause: the firmware did not stop itself because a port could not name a floor, it stopped itself because R284's trigger ASKED for a floor at 3/4 of the ring - a point where nothing has been overwritten, so no ring can offer one and the skip ladder was unreachable code; the trigger is now a quarter-ring LOOK-AHEAD and the freeze fires only once backlog >= cap, so a real lap is decimated (stated, counted) and a Run is never ended for being late. Plus the TCP ceiling made readable end to end: the tag moved off 0x4A (ENF_TAG_PWM_E_CCR since R151 - same literal, different message body, so not a wire bug but a trap), and the C# reader that never existed was written, so GET_INFO's window reaches the boot log as ENF TCP ceiling:", check_r285_tcp_window_readable),
 ])
 
 

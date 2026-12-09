@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 975,
       "text_files": 965,
-      "lines": 536369,
+      "lines": 536448,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -42,7 +42,7 @@
       "label": "Embedded firmware (C99)",
       "files": 54,
       "text_files": 51,
-      "lines": 43178,
+      "lines": 43405,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1757,
       "text_files": 1756,
-      "lines": 358513,
+      "lines": 358583,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -194,14 +194,14 @@
     {
       "id": "docs",
       "label": "Engineering documentation",
-      "files": 510,
-      "text_files": 489,
-      "lines": 124502,
+      "files": 511,
+      "text_files": 490,
+      "lines": 124748,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
           "ext": "md",
-          "files": 430
+          "files": 431
         },
         {
           "ext": "log",
@@ -244,7 +244,7 @@
       "label": "Repository root",
       "files": 55,
       "text_files": 42,
-      "lines": 65065,
+      "lines": 63973,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -2065,7 +2065,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 672,
-        "cs_lines": 302876,
+        "cs_lines": 302903,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -3439,7 +3439,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Devices/DeviceModel.cs",
-            "lines": 366,
+            "lines": 393,
             "namespace": "Enf.OcsFFT.Core.Devices",
             "public_types": [
               "AcquisitionRequest",
@@ -9081,7 +9081,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 25,
-        "cs_lines": 24180,
+        "cs_lines": 24232,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -9143,7 +9143,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs",
-            "lines": 7234,
+            "lines": 7276,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "EnfDevice",
@@ -9189,7 +9189,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs",
-            "lines": 3205,
+            "lines": 3215,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "EnfAcqConfig",
@@ -10472,7 +10472,7 @@
     "units": [
       {
         "path": "firmware/enf/enf.h",
-        "lines": 2784,
+        "lines": 2821,
         "kind": "header",
         "is_test": false,
         "functions": 2,
@@ -10512,7 +10512,7 @@
       },
       {
         "path": "firmware/enf/enf_device.c",
-        "lines": 512,
+        "lines": 580,
         "kind": "translation unit",
         "is_test": false,
         "functions": 8,
@@ -10736,10 +10736,10 @@
       },
       {
         "path": "firmware/enf/tests/test_host.c",
-        "lines": 11573,
+        "lines": 11695,
         "kind": "translation unit",
         "is_test": true,
-        "functions": 142,
+        "functions": 143,
         "summary": "test_host.c — the host-side C unit tests for firmware/enf (P0)."
       },
       {
@@ -10815,121 +10815,121 @@
       {
         "name": "ENF_CMD_SET_FFT_CONFIG",
         "opcode": "0x16",
-        "line": 89,
+        "line": 110,
         "note": "R280: the on-board FFT channel (his FFTA library). Legal while STREAMING - the analyzer's live config changes must reach the board without Stop/Run (his order: the same config, both sides). */"
       },
       {
         "name": "ENF_CMD_SET_DAC",
         "opcode": "0x17",
-        "line": 543,
+        "line": 564,
         "note": "---- R282m: the AWG (his «هر دو دک» order) — SET_DAC 0x17 ------------ The HOST plans the integers (the C# Core DacClock: N points, PSC, ARR — the exactness lives in the clock, never in bent samples);"
       },
       {
         "name": "ENF_CMD_SET_DAC_DATA",
         "opcode": "0x18",
-        "line": 548,
+        "line": 569,
         "note": "the DATA plane: the wire's TLV length is ONE byte (255 max), so the table rides a BINARY frame, not a TLV — [channel u8][pad u8 = 0] [count u16 LE][count x u16 LE codes], count 1..510 (the 1024-byte p"
       },
       {
         "name": "ENF_CMD_SET_PWM",
         "opcode": "0x19",
-        "line": 588,
+        "line": 609,
         "note": "---- R148: the PWM outputs (his «اول بریم روی بخش خروجی ها») ---------- SET_PWM is DAC-shaped by law: the HOST solves the integers (the C# Core PwmClockSolver — the DacClock exact-divide law with the "
       },
       {
         "name": "ENF_CMD_SET_PWM_PATTERN",
         "opcode": "0x1A",
-        "line": 631,
+        "line": 652,
         "note": "---- R151: SET_PWM_PATTERN (docs/PWM_PATTERN_DESIGN.md) ---------------- Variable-duty PWM: a per-period CCR table the timer's update-DMA plays forever (zero CPU). The two-command idiom of SET_DAC / S"
       },
       {
         "name": "ENF_CMD_SET_PWM_PATTERN_DATA",
         "opcode": "0x1B",
-        "line": 632,
+        "line": 653,
         "note": ""
       },
       {
         "name": "ENF_CMD_SET_LOGIC",
         "opcode": "0x1C",
-        "line": 100,
+        "line": 121,
         "note": "R160: the LOGIC CAPTURE plane (the Logic Analyzer's real source). SET_LOGIC   (0x1C) config TLVs: rate/depth/trigger/pre -> echo LOGIC_ARM   (0x1D) start the port's timer+DMA engine LOGIC_STOP  (0x1E)"
       },
       {
         "name": "ENF_CMD_LOGIC_ARM",
         "opcode": "0x1D",
-        "line": 101,
+        "line": 122,
         "note": ""
       },
       {
         "name": "ENF_CMD_LOGIC_STOP",
         "opcode": "0x1E",
-        "line": 102,
+        "line": 123,
         "note": ""
       },
       {
         "name": "ENF_CMD_LOGIC_BLOCK",
         "opcode": "0x1F",
-        "line": 103,
+        "line": 124,
         "note": ""
       },
       {
         "name": "ENF_CMD_LOGIC_MAXPERF",
         "opcode": "0x20",
-        "line": 107,
+        "line": 128,
         "note": "R174.12: [enable u8] hardware Max-Performance mode — stops competing ADC, DAC/AWG, boot TestTones (DMA1), and PWM/Pattern (DMA2 + SDRAM) engines so the Logic Analyzer owns DMA2 + SDRAM for a 48 MS/s r"
       },
       {
         "name": "ENF_CMD_LOGIC_STREAM_ARM",
         "opcode": "0x21",
-        "line": 114,
+        "line": 135,
         "note": "R185: continuous circular-DMA Logic Analyzer Live streaming: LOGIC_STREAM_ARM  (0x21) start TIM4 + DMA2 in DMA_CIRCULAR mode -> echo LOGIC_STREAM_READ (0x22) [max RLE pairs u16] -> [dropped u32] (+ Lo"
       },
       {
         "name": "ENF_CMD_LOGIC_STREAM_READ",
         "opcode": "0x22",
-        "line": 115,
+        "line": 136,
         "note": ""
       },
       {
         "name": "ENF_CMD_PWM_SYNC_START",
         "opcode": "0x23",
-        "line": 119,
+        "line": 140,
         "note": "R189: synchronous multi-timer PWM pattern release ([mask u8] -> [started_mask u8]). Releases held timers (armed via ENF_TAG_PAT_HOLD = 1) back-to-back at CNT = 0 so 2-wire (I2C/SMBus) and 3-wire (SPI/"
       },
       {
         "name": "ENF_CMD_DECODE_CAPS",
         "opcode": "0x24",
-        "line": 124,
+        "line": 145,
         "note": "-> [protoMask u16][slots u8][ver u8]"
       },
       {
         "name": "ENF_CMD_DECODE_CONFIG",
         "opcode": "0x25",
-        "line": 125,
+        "line": 146,
         "note": "<- N x 22-byte slot records"
       },
       {
         "name": "ENF_CMD_DECODE_READ",
         "opcode": "0x26",
-        "line": 126,
+        "line": 147,
         "note": "-> the R606 decode reply envelope"
       },
       {
         "name": "ENF_CMD_ENCODER_CAPS",
         "opcode": "0x27",
-        "line": 151,
+        "line": 172,
         "note": "-> [ver u8][maxPoints u16][maxChunkWords u16][features u16]"
       },
       {
         "name": "ENF_CMD_GET_PROFILE",
         "opcode": "0x28",
-        "line": 175,
+        "line": 196,
         "note": "R682 (B28 / B30): GET_PROFILE — the board's OWN cycle table. Both rows stalled on the same thing: the only timing numbers anyone could produce were host estimates, and a PC cannot estimate an H7's int"
       },
       {
         "name": "ENF_CMD_DECODE_STATS",
         "opcode": "0x29",
-        "line": 127,
+        "line": 148,
         "note": "-> [index u64][raw gap samples u32][pending frame drops u32]"
       },
       {
@@ -11214,7 +11214,7 @@
       "label": "ENF_LOGIC_STREAM_MAX_PAIRS",
       "value": "340u",
       "unit": "pairs",
-      "site": "firmware/enf/enf.h:1078",
+      "site": "firmware/enf/enf.h:1115",
       "status": "ok",
       "governs": "LA stream slice, firmware side"
     },
@@ -11222,7 +11222,7 @@
       "label": "ENF_LOGIC_BLOCK_MAX_PAIRS",
       "value": "240u",
       "unit": "pairs",
-      "site": "firmware/enf/enf.h:1076",
+      "site": "firmware/enf/enf.h:1113",
       "status": "ok",
       "governs": "LA block reply"
     },
@@ -11230,7 +11230,7 @@
       "label": "ENF_LOGIC_STREAM_READ_MAX_PAIRS",
       "value": "236u",
       "unit": "pairs",
-      "site": "firmware/enf/enf.h:1096",
+      "site": "firmware/enf/enf.h:1133",
       "status": "ok",
       "governs": "LA stream read reply"
     },
@@ -11238,7 +11238,7 @@
       "label": "ENF_LOGIC_BLOCK_SCAN_MAX",
       "value": "8192u",
       "unit": "samples",
-      "site": "firmware/enf/enf.h:1125",
+      "site": "firmware/enf/enf.h:1162",
       "status": "ok",
       "governs": "bounded scan inside one block"
     },
@@ -11246,7 +11246,7 @@
       "label": "ENF_LOGIC_POLL_MAX_BLOCKS",
       "value": "64u",
       "unit": "blocks",
-      "site": "firmware/enf/enf.h:1124",
+      "site": "firmware/enf/enf.h:1161",
       "status": "ok",
       "governs": "poll-mode drain budget"
     },
@@ -11468,7 +11468,7 @@
   "verification": {
     "mirror_files": 452,
     "static_checks_file": "tools/static_checks.py",
-    "static_check_functions": 347,
+    "static_check_functions": 348,
     "mirrors_named_by_battery": 157,
     "mirrors_named_by_nothing": 295,
     "wiring_measure": "textual reference from tools/static_checks.py; the authoritative wired/unwired/retired split comes from running tools/mirror_coverage.py",
@@ -12241,7 +12241,7 @@
     ]
   },
   "docs": {
-    "total": 510,
+    "total": 511,
     "families": {
       "ledgers": [
         "docs/OPTIMIZATION_LEDGER.md",
@@ -12597,7 +12597,7 @@
         "kind": "firmware_unit",
         "label": "enf.h",
         "functions": 2,
-        "lines": 2784,
+        "lines": 2821,
         "path": "firmware/enf/enf.h"
       },
       {
@@ -12637,7 +12637,7 @@
         "kind": "firmware_unit",
         "label": "enf_device.c",
         "functions": 8,
-        "lines": 512,
+        "lines": 580,
         "path": "firmware/enf/enf_device.c"
       },
       {
@@ -12970,7 +12970,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 672,
-        "cs_lines": 302876,
+        "cs_lines": 302903,
         "lang_version": [
           "latest"
         ],
@@ -13000,7 +13000,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Transport",
         "cs_files": 25,
-        "cs_lines": 24180,
+        "cs_lines": 24232,
         "lang_version": [
           "latest"
         ],
@@ -13107,7 +13107,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Devices",
         "files": 5,
-        "lines": 1296,
+        "lines": 1323,
         "public_types": 17
       },
       {
@@ -13299,7 +13299,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Transport / (root)",
         "files": 25,
-        "lines": 24180,
+        "lines": 24232,
         "public_types": 71
       },
       {
@@ -13351,7 +13351,7 @@
         "id": "gate.static_battery",
         "kind": "gate",
         "label": "static battery",
-        "checks": 347,
+        "checks": 348,
         "path": "tools/static_checks.py"
       },
       {
@@ -14325,9 +14325,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4252,
+    "tracked_files": 4253,
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "60cb5194b0fa7ec5117f0a8fa0119514618010b9125504d5dab843d77d6fc81a"
+  "content_hash": "75b601de136ac3a14ae4275f5593811e9f4efdf7b229a093c3928f992ae956cf"
 }

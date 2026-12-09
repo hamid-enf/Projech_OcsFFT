@@ -16,10 +16,10 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 | OcsFFT.App.Planar.Tests | Exe | net10.0-windows | (default) | 2 | 3,294 | 0 | 2 |
 | OcsFFT.Charting | Library | net10.0-windows | latest | 18 | 6,359 | 2 | 22 |
 | OcsFFT.Charting.Native | Library | net10.0-windows | latest | 43 | 12,111 | 0 | 106 |
-| OcsFFT.Core | Library | net10.0 | latest | 672 | 302,876 | 0 | 2157 |
+| OcsFFT.Core | Library | net10.0 | latest | 672 | 302,903 | 0 | 2157 |
 | OcsFFT.Core.Tests | Exe | net10.0 | latest | 2 | 332 | 0 | 4 |
 | OcsFFT.Licensing | Library | net10.0 | latest | 4 | 825 | 0 | 12 |
-| OcsFFT.Transport | Library | net10.0 | latest | 25 | 24,180 | 0 | 67 |
+| OcsFFT.Transport | Library | net10.0 | latest | 25 | 24,232 | 0 | 67 |
 
 ## 2. Dependencies
 
@@ -128,7 +128,7 @@ One row per source folder, so a change can be located before it is made.
 | Can | 3 | 674 | 8 |
 | Capture | 52 | 17,475 | 107 |
 | Channels | 1 | 127 | 1 |
-| Devices | 5 | 1,296 | 17 |
+| Devices | 5 | 1,323 | 17 |
 | Diagnostics | 3 | 721 | 4 |
 | Education | 6 | 2,215 | 26 |
 | Features | 5 | 984 | 7 |
@@ -164,7 +164,7 @@ One row per source folder, so a change can be located before it is made.
 
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
-| (root) | 25 | 24,180 | 71 |
+| (root) | 25 | 24,232 | 71 |
 
 ## 4. The twenty largest source files
 
@@ -179,7 +179,7 @@ defects hid longest.
 | 13,042 | OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | OcsFFT.App |
 | 10,366 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | OcsFFT.Core |
 | 7,588 | OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | OcsFFT.App |
-| 7,234 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs | OcsFFT.Transport |
+| 7,276 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs | OcsFFT.Transport |
 | 6,008 | OcsFFT_Solution/src/OcsFFT.App/Controls/NativeScopeChart.cs | OcsFFT.App |
 | 5,843 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDeviceSelfTest.cs | OcsFFT.Transport |
 | 5,567 | OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs | OcsFFT.App |

@@ -163,6 +163,16 @@ namespace Enf.OcsFFT.Transport
         public const byte TagVrefMeasUv = 0x48;
         /// <summary>Reported transport link budget in bytes/sec (ENF_TAG_LINK_BUDGET_BPS in enf.h).</summary>
         public const byte TagLinkBudgetBps = 0x49;
+        /// <summary>R285: GET_INFO [u32 TCP_SND_BUF][u32 TCP_WND] — the two lwIP knobs
+        /// that set the TCP ceiling (ENF_TAG_TCP_WINDOW in enf.h). Optional: absent on
+        /// UDP-only ports and on firmware before R282-round2, and then the host
+        /// reports "unknown" rather than inventing a window.
+        ///
+        /// It is NOT 0x4A, even though the firmware published it there until R285:
+        /// that number has belonged to TagPwmEchoCcr (a SET_PWM response body) since
+        /// R151. The two never collided on the wire because tags are scoped to their
+        /// message body, but one literal for two facts is a trap. See enf.h.</summary>
+        public const byte TagTcpWindow = 0x6A;
         /// <summary>Optional GET_INFO descriptor [version=1][width flags: 10/12/14].</summary>
         public const byte TagPackedRawCaps = 0x60;
         /// <summary>Optional GET_INFO u32 silicon revision; no tag on old firmware/FPGA.</summary>

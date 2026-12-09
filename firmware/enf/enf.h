@@ -76,9 +76,30 @@ extern "C" {
 #define ENF_REPLAY_VERSION   1u
 /* R284: 8192 -> 4096. This ring is UDP's ONLY recovery path — a datagram lost
  * in flight is gone, and the only thing that can answer the host's "resend
- * dseq N" is this cache — so it is kept at 5.81 MiB (58x the largest host
- * backlog ever measured, 70 datagrams) while the staging ring takes the rest.
- * Cutting it to 2048 was considered and rejected for exactly that reason. */
+ * dseq N" is this cache.
+ *
+ * R285 CORRECTED THE MEASUREMENT BEHIND THIS NUMBER. The note here used to
+ * justify 4096 as "58x the largest host backlog ever measured, 70 datagrams".
+ * The R282.700 UDP bench measured the actual backlog, and it is not 70:
+ *
+ *   trace 5, 3.00 MS/s, 129 s: replayPendingHigh = 4,006 datagrams (98% of
+ *            this cache — one good burst from the first failure)
+ *   trace 6, 3.00 MS/s,  83 s: replayPendingHigh = 6,182 datagrams, i.e.
+ *            1.51x this cache. 6,182 > 4,096, so most of that backlog was
+ *            ALREADY UNANSWERABLE when the host asked, and the run paid for
+ *            it in missing samples (planarMissing = 123,420).
+ *
+ * So the honest statement is: 4096 slots is the MOST THIS BANK CAN HOLD, not
+ * a cushion with room to spare. The bank is full — the staging ring is 24 MiB
+ * of the 32, and the template's 1 MiB shortfall (docs/HW_TEMPLATE_REVIEW.md
+ * section 6) leaves ~1.19 MiB — so 4096 cannot be raised without taking depth
+ * from the ADC stage, and cutting it (the 2048 that was considered) is now
+ * provably wrong rather than merely undesirable: it would put the measured
+ * backlog 3x outside the cache instead of 1.5x.
+ *
+ * The old 70-datagram figure is deleted, not softened: it described the
+ * OLDER 8192-slot cache, not this one, and it is the reason nobody looked at
+ * the replay path while the bench was losing samples in it. */
 #define ENF_REPLAY_SLOTS     4096u
 #define ENF_REPLAY_SLOT_BYTES (ENF_MTU_PAYLOAD + 8u)
 #define ENF_REPLAY_TAG_BYTES (ENF_REPLAY_SLOTS * 8u)
@@ -678,7 +699,23 @@ typedef struct {
  * guess). The bench on af6a942 sat at 8192/8192 -- 59 Mbps against a 59.3
  * Mbps requirement -- and nothing in the log could say so; now GET_INFO does,
  * and the host prints it into its TCP ingress line. */
-#define ENF_TAG_TCP_WINDOW 0x4A /* [u32 snd_buf][u32 wnd] bytes; 0 = unknown */
+/* R285: this tag shipped on 0x4A, which ENF_TAG_PWM_E_CCR has owned since
+ * R151. NOT a wire bug: the PWM echo is the body of a SET_PWM response and
+ * this lives in GET_INFO, and tag numbers are scoped to the message body they
+ * appear in — so nothing was ever mis-parsed on the bench. What was wrong is
+ * that one header gave two unrelated facts the same literal, sitting four
+ * lines apart, with a u32 on one side and u32+u32 on the other. The next
+ * reader to walk a body for "0x4A" inherits a trap that parses cleanly
+ * either way, and no test covered the pair.
+ *
+ * The tag moves; the PWM wire format R151 pinned against enf.h does not. It
+ * also leaves 0x46..0x4F, the contiguous PWM-echo block, so a future echo
+ * field cannot land on it. A host that predates this change simply does not
+ * find the tag, which is the "old host skips an optional additive tag"
+ * behaviour the format already promises — and a host that does look got
+ * nothing before R285 anyway: the real defect was that no C# reader existed
+ * for this tag at all, so the ceiling was published and never read. */
+#define ENF_TAG_TCP_WINDOW 0x6A /* [u32 snd_buf][u32 wnd] bytes; 0 = unknown */
 /* GET_INFO packed RAW descriptor: [wire version=1][width flags: 10/12/14].
  * This tag is outside all currently defined ENF TLV tags. */
 #define ENF_TAG_PACKED_RAW_CAPS 0x60

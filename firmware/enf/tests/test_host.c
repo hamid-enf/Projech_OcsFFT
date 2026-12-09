@@ -5073,11 +5073,19 @@ static void capacity_stop_bench(void)
     feed_cmd(ENF_CMD_REPLAY_SETUP, 93u, &setup, 1u);
     feed_cmd(ENF_CMD_START, 94u, NULL, 0u);
     capture_reset();
-    eng_w64_val = 6500u; /* 79% full; 75% threshold */
+    /* R285: this test used to encode the law the bench disproved — "freezes
+     * physical source before a ring lap", i.e. an ADC stopped at 79% of a ring
+     * with nothing overwritten and nothing lost. That is the self-stop the
+     * order forbids, and it is what ended all four R282.700 TCP runs. The law
+     * it now pins is the one the order names: a ring lap is the boundary.
+     * R285-R1 (below) holds the first half — no stop before a lap; this holds
+     * the second — the stop that does happen is a real overwrite and still
+     * drains every surviving grid. */
+    eng_w64_val = 20000u; /* a genuine lap of the 8192 ring, not 79% */
     ENF_Poll(&dev);
-    check("retention high-water freezes physical source before a ring lap",
+    check("retention high-water freezes the source only after a real ring lap",
           dev.adc_capacity_stopped == 1u && mock_freeze_calls == 1
-          && dev.dropped == 0u && dev.produced == 6500u);
+          && dev.dropped == 0u && dev.produced == 20000u);
     /* Make both telemetry values distinctive without letting the bounded
      * mock backlog raise the high-water mark above the injected value. */
     dev.adc_poll_gap_max_us = 1234u;
@@ -5102,8 +5110,8 @@ static void capacity_stop_bench(void)
             && dg_store[i][117] == ENF_CH_EVENT
             && dg_store[i][120] == ENF_EV_CAPACITY_STOP) found = 1;
     }
-    check("retention stop drains all 6500 grids with no invented drop, announces early EOS",
-          dev.streaming == 0u && dev.sent == 6500u && dev.dropped == 0u
+    check("retention stop drains all 20000 grids with no invented drop, announces early EOS",
+          dev.streaming == 0u && dev.sent == 20000u && dev.dropped == 0u
           && dev.pack_pos == dev.produced && dev.eos_pending == 0u && found);
     mock_port.engine_retention_samples = NULL;
     mock_port.engine_freeze64 = NULL;
@@ -5123,20 +5131,57 @@ static void capacity_stop_bench(void)
  *      never followed blindly — a wild cursor is the one thing worse than an
  *      early stop;
  *   4. the skip is stated: one ENF_EV_GRID_SKIP while the Run continues.
+ *
+ * R285 added the premise all four were missing: EVERY ONE of them is now
+ * driven by a ring that has actually lapped (or, for the two guard cases, by
+ * an explicitly broken port), and a new case 1b pins the position the bench
+ * froze at — 3/4 of the ring, nothing overwritten — as a Run that stays ALIVE.
  */
-static uint64_t mock_grid_floor_value;
-static uint32_t mock_grid_floor_backlog;
 static int      mock_grid_floor_calls;
 static uint64_t mock_grid_commit_from, mock_grid_commit_to;
 static int      mock_grid_commit_calls;
+/* R285: the rings the mock port is actually holding. A floor is not a number
+ * a test gets to choose — it is a READ of a ring, and `mock_grid_skip_floor`
+ * now derives it exactly as the STM32 port does:
+ *
+ *     floor = (write_head >= cap) ? write_head - cap + 1 : 0
+ *
+ * This is the R284 regression's whole lesson. R284 tested its ladder by
+ * setting `eng_w64_val = 6500` (a produced position 79% of an 8192 ring) and
+ * `mock_grid_floor_value = 5999`. That floor is 8190 samples behind the
+ * write head — MORE than a whole 8192-sample ring — so no ring could ever
+ * offer it, and the test asserted a skip that the code under it was
+ * structurally unable to perform. Four TCP runs then froze on the bench at
+ * exactly 3/4 of the ring. A mock that answers from a ring cannot express
+ * that fiction: at produced=6500, cap=8192 the floor IS 0 ("nothing has
+ * been overwritten"), and the test below now says so. */
+static uint64_t mock_grid_write_head;    /* the ring's write cursor */
+static uint32_t mock_grid_ring;          /* the ring's depth in samples */
+/* The sanity guards in enf_device.c exist to refuse a floor that LIES about
+ * the ring (ahead of produced, or more than a revolution behind it). A ring
+ * model cannot express a lie, so the two guard tests below need a port that
+ * is deliberately broken. It is separate from the model on purpose: every
+ * other case in this bench must be physically derivable, and only these two
+ * are allowed to say "what if the port were wrong". */
+static uint64_t mock_grid_floor_override;
+
+static void mock_grid_floor_set_override(uint64_t v) { mock_grid_floor_override = v; }
 
 static uint64_t mock_grid_skip_floor(void *ctx, uint64_t read_pos, uint32_t *backlog)
 {
+    uint64_t head = mock_grid_write_head;
+    uint32_t cap = mock_grid_ring;
     (void)ctx;
-    (void)read_pos;
     mock_grid_floor_calls++;
-    if (backlog != NULL) *backlog = mock_grid_floor_backlog;
-    return mock_grid_floor_value;
+    if (backlog != NULL) {
+        uint64_t pending = (head > read_pos) ? (head - read_pos) : 0u;
+        *backlog = pending > 0xFFFFFFFFull ? 0xFFFFFFFFu : (uint32_t)pending;
+    }
+    if (mock_grid_floor_override != 0u) return mock_grid_floor_override;
+    if (head == 0u || cap == 0u) return 0u;
+    /* The sample about to be overwritten is head - cap + 1; everything below
+     * it is gone. Same expression as port_engine_grid_skip_floor(). */
+    return (head >= cap) ? (head - cap + 1u) : 0u;
 }
 
 static void mock_grid_skip_commit(void *ctx, uint64_t from, uint64_t to)
@@ -5163,29 +5208,37 @@ static void grid_skip_bench(void)
     mock_port.grid_skip_commit = mock_grid_skip_commit;
     mock_grid_floor_calls = 0;
     mock_grid_commit_calls = 0;
-    mock_grid_floor_backlog = 6000u;
     mock_now_us = 1000ull;
     n = doc_cfg_payload(payload);
     feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 92u, payload, n);
     feed_cmd(ENF_CMD_REPLAY_SETUP, 93u, &setup, 1u);
     feed_cmd(ENF_CMD_START, 94u, NULL, 0u);
     capture_reset();
-    eng_w64_val = 6500u;                 /* 79% of an 8192 ring: past 3/4 */
-    mock_grid_floor_value = 5999u;       /* oldest position still readable  */
+    /* A ring that has GENUINELY lapped. produced = 10,000 on an 8192 ring puts
+     * the oldest surviving sample at 10000-8192+1 = 1809, so the 1809 samples
+     * below it are really gone. R284's version of this test used produced=6500
+     * (79% of the ring, nothing overwritten) with a hand-picked floor of 5999
+     * and so asserted a skip the shipped code could never take. */
+    mock_grid_ring = 8192u;
+    mock_grid_write_head = 10000u;
+    eng_w64_val = 10000u;
     dropped_before = dev.dropped;
     ENF_Poll(&dev);
-    check("R284: a floor-bearing port SKIPS instead of stopping the Run",
+    check("R285: a genuine overwrite SKIPS instead of stopping the Run",
           dev.streaming == 1u && dev.adc_capacity_stopped == 0u
           && mock_freeze_calls == 0
           && dev.pack_pos == dev.produced   /* skipped, then drained */
-          && dev.dropped == dropped_before + 5999u
-          && dev.grid_skipped == 5999u
+          && dev.dropped == dropped_before + 1809u
+          && dev.grid_skipped == 1809u
           && dev.grid_skip_events == 1u
-          && dev.grid_skip_last == 5999u
-          && dev.grid_skip_high_water == 6000u);
-    check("R284: the skip is committed to the port with its exact span",
+          && dev.grid_skip_last == 1809u
+          /* high-water is the BACKLOG the port reported (pending since the
+           * cursor), which at START is the whole unread span — not the skipped
+           * part of it. */
+          && dev.grid_skip_high_water == 10000u);
+    check("R285: the skip is committed to the port with its exact span",
           mock_grid_commit_calls == 1
-          && mock_grid_commit_from == 0u && mock_grid_commit_to == 5999u);
+          && mock_grid_commit_from == 0u && mock_grid_commit_to == 1809u);
     for (i = 0; i < 12; i++) {
         if (dev.streaming == 0u) break;
         ENF_Poll(&dev);
@@ -5200,11 +5253,44 @@ static void grid_skip_bench(void)
             int b;
             for (b = 7; b >= 0; b--) tot = (tot << 8) | (uint64_t)pl[b];
             for (b = 3; b >= 0; b--) only = (only << 8) | (uint32_t)pl[8 + b];
-            if (tot == 5999u && only == 5999u) found = 1;
+            if (tot == 1809u && only == 1809u) found = 1;
         }
     }
-    check("R284: the continuity gap is STATED while the Run is still alive",
-          found == 1 && dev.grid_skipped == 5999u);
+    check("R285: the continuity gap is STATED while the Run is still alive",
+          found == 1 && dev.grid_skipped == 1809u);
+
+    /* ---- 1b. R285: 3/4 of the ring is NOT an overwrite ------------------
+     * The exact position the R282.700 bench froze at, on every one of its four
+     * TCP runs: stageHighWater 34..64 samples past 3*(8192/4). Before R285
+     * this took the freeze branch. Nothing has left the ring yet, so the Run
+     * must simply continue with no skip and no stop. */
+    mock_grid_ring = 8192u;
+    mock_grid_write_head = 6500u;        /* 79% of the ring: nothing overwritten */
+    mock_grid_floor_calls = 0;
+    mock_grid_commit_calls = 0;
+    mock_freeze_calls = 0;
+    dev_reset();
+    engine_attach_wide();
+    mock_port.engine_freeze64 = mock_engine_freeze64;
+    mock_port.engine_retention_samples = mock_retention_samples;
+    mock_port.grid_skip_floor = mock_grid_skip_floor;
+    mock_port.grid_skip_commit = mock_grid_skip_commit;
+    mock_freeze_fail = 0;
+    mock_now_us = 1500ull;
+    n = doc_cfg_payload(payload);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 92u, payload, n);
+    feed_cmd(ENF_CMD_REPLAY_SETUP, 93u, &setup, 1u);
+    feed_cmd(ENF_CMD_START, 94u, NULL, 0u);
+    capture_reset();
+    eng_w64_val = 6500u;                /* set AFTER START: START resets it */
+    ENF_Poll(&dev);
+    check("R285: 3/4 of the ring keeps the Run ALIVE (the R282.700 freeze point)",
+          dev.streaming == 1u && dev.adc_capacity_stopped == 0u
+          && mock_freeze_calls == 0
+          && dev.dropped == 0u && dev.grid_skipped == 0u
+          && dev.grid_skip_events == 0u
+          && mock_grid_floor_calls == 1   /* asked, and honestly answered 0 */
+          && dev.pack_pos > 0u);          /* and the cursor kept moving */
 
     /* ---- 2. no floor: the old freeze law, byte for byte ---------------- */
     mock_port.grid_skip_floor = NULL;
@@ -5221,16 +5307,44 @@ static void grid_skip_bench(void)
     feed_cmd(ENF_CMD_REPLAY_SETUP, 93u, &setup, 1u);
     feed_cmd(ENF_CMD_START, 94u, NULL, 0u);
     capture_reset();
+    /* R285: the freeze law is unchanged, but it now waits for a real
+     * overwrite. 6500 on an 8192 ring loses nothing, so it must NOT stop. */
+    mock_grid_ring = 8192u;
+    mock_grid_write_head = 6500u;
     eng_w64_val = 6500u;
     ENF_Poll(&dev);
-    check("R284: a port without a floor keeps the old freeze-then-stop law",
+    check("R285: without a floor, 3/4 of the ring still keeps the Run alive",
+          dev.adc_capacity_stopped == 0u && mock_freeze_calls == 0
+          && dev.streaming == 1u);
+    dev_reset();
+    engine_attach_wide();
+    mock_port.engine_freeze64 = mock_engine_freeze64;
+    mock_port.engine_retention_samples = mock_retention_samples;
+    mock_freeze_fail = 0;
+    mock_freeze_calls = 0;
+    mock_now_us = 2500ull;
+    n = doc_cfg_payload(payload);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 92u, payload, n);
+    feed_cmd(ENF_CMD_REPLAY_SETUP, 93u, &setup, 1u);
+    feed_cmd(ENF_CMD_START, 94u, NULL, 0u);
+    capture_reset();
+    eng_w64_val = 20000u;               /* one ring past: genuinely lapped */
+    ENF_Poll(&dev);
+    check("R285: a port without a floor keeps the old freeze-then-stop law",
           dev.adc_capacity_stopped == 1u && mock_freeze_calls == 1
           && dev.grid_skipped == 0u && dev.grid_skip_events == 0u);
 
     /* ---- 3. a sloppy floor is refused, never followed ------------------ */
     mock_port.grid_skip_floor = mock_grid_skip_floor;
     mock_port.grid_skip_commit = mock_grid_skip_commit;
-    mock_grid_floor_value = 7000u;       /* ahead of produced: a wild cursor */
+    /* A port that ANSWERS AHEAD OF PRODUCED is describing a ring that does
+     * not exist. The ring model cannot express that, so this one case keeps a
+     * deliberately broken floor — which is exactly what the sanity test is
+     * for. The write head is set one ring past produced so the overwrite
+     * condition holds and only the wild-floor check can stop the skip. */
+    mock_grid_ring = 8192u;
+    mock_grid_write_head = 20000u;
+    mock_grid_floor_set_override(7000u); /* ahead of produced: a wild cursor */
     mock_grid_floor_calls = 0;
     mock_grid_commit_calls = 0;
     dev_reset();
@@ -5245,9 +5359,11 @@ static void grid_skip_bench(void)
     feed_cmd(ENF_CMD_REPLAY_SETUP, 93u, &setup, 1u);
     feed_cmd(ENF_CMD_START, 94u, NULL, 0u);
     capture_reset();
-    eng_w64_val = 6500u;
+    /* One ring past the cursor, so the overwrite condition holds and ONLY the
+     * wild-floor guard can stand between the device and a bad cursor. */
+    eng_w64_val = 20000u;
     ENF_Poll(&dev);
-    check("R284: a floor ahead of produced is refused (freeze, not a wild cursor)",
+    check("R285: a floor ahead of produced is refused (freeze, not a wild cursor)",
           mock_grid_floor_calls == 1
           && dev.adc_capacity_stopped == 1u
           && mock_freeze_calls == 1
@@ -5258,7 +5374,9 @@ static void grid_skip_bench(void)
     /* A floor more than one ring revolution behind `produced` is outside the
      * window this law is about at all — refused, because a cursor that far
      * back would re-serve samples the ring has already overwritten. */
-    mock_grid_floor_value = 1000u;
+    mock_grid_ring = 8192u;
+    mock_grid_write_head = 20000u;
+    mock_grid_floor_set_override(1000u); /* 19000 back: outside a revolution */
     mock_grid_floor_calls = 0;
     mock_grid_commit_calls = 0;
     dev_reset();
@@ -5275,7 +5393,7 @@ static void grid_skip_bench(void)
     capture_reset();
     eng_w64_val = 20000u;                /* floor 1000 is 19000 back > 8192 */
     ENF_Poll(&dev);
-    check("R284: a floor outside one ring revolution is refused",
+        check("R285: a floor outside one ring revolution is refused",
           mock_grid_floor_calls == 1
           && dev.adc_capacity_stopped == 1u
           && mock_freeze_calls == 1
@@ -5288,9 +5406,11 @@ static void grid_skip_bench(void)
      * decision must still be taken every time (that is the data), while the
      * NOTICE is rate-limited (that is the wire). One notice per 250 ms, and
      * the first gap of a session is always published. */
+    mock_grid_floor_set_override(0u);
     mock_port.grid_skip_floor = mock_grid_skip_floor;
     mock_port.grid_skip_commit = mock_grid_skip_commit;
-    mock_grid_floor_backlog = 8191u;
+    mock_grid_ring = 8192u;
+    mock_grid_write_head = 100000u;   /* far lapped: floor is always head-8191 */
     mock_grid_floor_calls = 0;
     mock_grid_commit_calls = 0;
     dev_reset();
@@ -5308,44 +5428,51 @@ static void grid_skip_bench(void)
     {
         int notices = 0;
         /* poll 1: a whole ring is behind -> the first gap is announced.
-         * The floor starts at 1, not 0: the port's 0 means "I cannot say",
-         * and a cursor cannot land on it. */
+         * The floor is 1, not 0: the port's 0 means "I cannot say", and a
+         * cursor cannot land on it. Derived, not chosen: head 8192 on an 8192
+         * ring leaves exactly one surviving sample at position 1. */
         eng_w64_val = 8192u;
-        mock_grid_floor_value = 1u;
+        mock_grid_write_head = 8192u;
         ENF_Poll(&dev);
         for (i = 0; i < dg_count; i++)
             if (dg_store[i][12] == ENF_CH_EVENT && dg_store[i][15] == ENF_EV_GRID_SKIP) notices++;
-        check("R284: the first continuity gap of a session is always published",
+        check("R285: the first continuity gap of a session is always published",
               notices == 1 && dev.streaming == 1u && dev.grid_skip_events == 1u);
         /* polls 2 and 3 inside the same 250 ms: the SKIP happens every time
          * (that is the data), the NOTICE does not (that is the wire). Each
          * floor is 8190 ahead of the cursor and leaves 8190 behind `produced`
          * -- the steady shape described in enf_device.c. */
-        mock_grid_floor_value = 16382u;
-        eng_w64_val = 24572u;
+        mock_grid_write_head = 24573u;
+        eng_w64_val = 24573u;
         mock_now_us += 20000ull;
         ENF_Poll(&dev);
-        mock_grid_floor_value = 32762u;
-        eng_w64_val = 40952u;
+        mock_grid_write_head = 40953u;
+        eng_w64_val = 40953u;
         mock_now_us += 20000ull;
         ENF_Poll(&dev);
-        check("R284: the skip decision runs every poll; the notice does not",
+        check("R285: the skip decision runs every poll; the notice does not",
               dev.streaming == 1u && dev.grid_skip_events == 3u
-              && dev.grid_skip_last == 8190u
-              && dev.grid_skipped >= 16381u
-              && dev.grid_skip_high_water == 8191u);
+              /* Each poll drains up to ENF_POLL_BATCH_MAX before the next one
+               * looks, so the span skipped per poll is (head-8191) minus the
+               * cursor, not a fixed 8190. The INVARIANT is what matters: a
+               * skip happened on every poll, the high-water is the pending
+               * backlog the port reported for a cursor 8191 behind the head,
+               * and the cursor kept moving with the Run still alive. */
+              && dev.grid_skip_high_water >= 8191u  /* a real ring-deep backlog */
+              && dev.grid_skipped >= 16380u
+              && dev.grid_skip_last > 0u);
         /* 250 ms later: exactly the next notice, carrying the running total */
-        mock_grid_floor_value = 40954u;   /* ahead of the drained cursor */
-        eng_w64_val = 49144u;
+        mock_grid_write_head = 49145u;    /* ahead of the drained cursor */
+        eng_w64_val = 49145u;
         mock_now_us += 260000ull;
         capture_reset();
         ENF_Poll(&dev);
         notices = 0;
         for (i = 0; i < dg_count; i++)
             if (dg_store[i][12] == ENF_CH_EVENT && dg_store[i][15] == ENF_EV_GRID_SKIP) notices++;
-                        check("R284: the next notice waits 250 ms and then carries the total",
+        check("R285: the next notice waits 250 ms and then carries the total",
               notices == 1 && dev.grid_skip_events == 4u
-              && dev.grid_skip_last == 2u
+              && dev.grid_skip_last == 1u
               && dev.streaming == 1u && dev.adc_capacity_stopped == 0u);
     }
 

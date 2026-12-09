@@ -2136,6 +2136,29 @@ namespace Enf.OcsFFT.Transport
                         + " linker_symbol=" + ((flags & 0x08) != 0 ? "present" : "absent")
                         + " capacity_samples_per_channel=" + capacity.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 }
+                // R285: state the TCP ceiling out loud, in the one place a bench
+                // reads before it starts a Run. The window/RTT bound is what decides
+                // whether a TCP Run can carry the configured load at all; before
+                // this line the firmware published the two knobs and no host ever
+                // printed them, so "the ceiling is provable from the log" was not
+                // true. A silent board is said to be silent, never assumed big.
+                if (_caps != null)
+                {
+                    if (_caps.HasTcpWindow)
+                    {
+                        Enf.OcsFFT.Core.Log.Info("ENF TCP ceiling: SND_BUF="
+                            + _caps.TcpSendBufferBytes.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                            + " B WND="
+                            + _caps.TcpWindowBytes.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                            + " B (window/RTT: ~49 Mbit/s at 1.34 ms RTT; 3.00 MS/s x 3ch RAW-8 needs ~74 Mbit/s)"
+                            + " — raise TCP_SND_BUF/TCP_WND in lwipopts.h, see docs/ETH_BRINGUP.md step 2b");
+                    }
+                    else
+                    {
+                        Enf.OcsFFT.Core.Log.Info("ENF TCP ceiling: not reported by this firmware"
+                            + " (tag 0x6A absent or zero) — the window is unknown, not assumed");
+                    }
+                }
                 lock (_gate) _sampleTimeControlSupported = null;
                 // The revision cache is process-wide. An earlier board's
                 // 36 MHz proof cannot authorize a new board's first Run.
@@ -6908,6 +6931,22 @@ namespace Enf.OcsFFT.Transport
                 uint bps = (uint)(v[0] | (v[1] << 8) | (v[2] << 16) | (v[3] << 24));
                 if (bps >= 100000u) linkBudgetBps = (long)bps;
             }
+            // R285: read back the TCP ceiling the firmware publishes. Until now the
+            // board emitted tag 0x6A and no host code looked for it, so the "TCP
+            // ceiling is visible in the boot log" claim had no reader behind it.
+            // Absent or zero means the board did not say (UDP-only, or older
+            // firmware) — we keep HasTcpWindow false rather than defaulting.
+            long tcpSndBuf = 0L, tcpWnd = 0L;
+            bool hasTcpWindow = EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagTcpWindow, out v)
+                && v.Length >= 8;
+            if (hasTcpWindow)
+            {
+                tcpSndBuf = (long)(uint)(v[0] | (v[1] << 8) | (v[2] << 16) | (v[3] << 24));
+                tcpWnd = (long)(uint)(v[4] | (v[5] << 8) | (v[6] << 16) | (v[7] << 24));
+                // A real window is at least one MSS-ish; the firmware sends 0 for
+                // "unknown". Anything below that is a parse we do not believe.
+                if (tcpSndBuf < 1024L || tcpWnd <= 0L) hasTcpWindow = false;
+            }
             var adcPinNames = new List<string>();
             if (EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagAdcPinNames, out v) && v.Length > 0)
             {
@@ -6953,7 +6992,10 @@ namespace Enf.OcsFFT.Transport
                 LaSupportedGroups = laGroups,
                 SupportsLaPullConfig = supportsLaPull,
                 MeasuredVrefVolts = measuredVrefV,
-                LinkBudgetBytesPerSecond = linkBudgetBps
+                LinkBudgetBytesPerSecond = linkBudgetBps,
+                TcpSendBufferBytes = hasTcpWindow ? tcpSndBuf : 0L,
+                TcpWindowBytes = hasTcpWindow ? tcpWnd : 0L,
+                HasTcpWindow = hasTcpWindow
             };
             // R251: the R250 board — THREE channels, one ADC each.
             // CH1 = PF7 (ADC3_INP3, TIM3-paced), CH2 = PA6 (ADC2_INP3, TIM8-paced),

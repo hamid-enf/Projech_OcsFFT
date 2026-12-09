@@ -249,15 +249,67 @@ void ENF_Poll(ENF_Device *dev)
                  *      an unstoppable capture whose data silently became
                  *      fiction is worse than an honest early end.
                  *
-                 * The threshold is unchanged (3/4 of the ring). It is a good
-                 * one: it leaves a quarter of the ring as the runway the
-                 * drain needs, so the skip never has to happen at all unless
-                 * the link is genuinely behind. */
-                if (cap >= 4096u && dev->produced - dev->pack_pos >= 3u * (uint64_t)(cap / 4u)) {
+                 * R285 moved outcome 3 to where it is TRUE. See the trigger
+                 * comment below: at 3/4 of the ring nothing has been lost
+                 * yet, so R284 could never take outcome 2 and ended every Run
+                 * on the four-run R282.700 bench. The law is unchanged; only
+                 * the threshold that reaches it moved from "a quarter of the
+                 * ring is still unread" to "the ring has actually lapped".
+                 *
+                 * The threshold is a QUARTER of the ring, and one quarter is
+                 * exactly the margin this law needs. A skip is possible only
+                 * when the oldest surviving position is already ahead of the
+                 * cursor, i.e. backlog > cap. Behind that, a port's floor is
+                 * necessarily BEHIND the cursor and the skip is refused by
+                 * construction. So any trigger below cap behaves identically
+                 * for a healthy port — and a quarter of the ring (87 ms of
+                 * slack at 3.00 MS/s on this board) begins the re-check two
+                 * hundred milliseconds before the ring is actually lapped,
+                 * so the FIRST lap is met with a skip instead of being
+                 * discovered one poll too late. It is a look-ahead, not a
+                 * verdict: the floor still decides, and the freeze sitting
+                 * behind it now fires only once `backlog >= cap`. */
+                if (cap >= 4096u && dev->produced - dev->pack_pos >= (uint64_t)(cap / 4u)) {
                     uint64_t skip_to = 0u;
                     uint32_t backlog = 0u;
                     int can_skip = 0;
-                    if (dev->port->grid_skip_floor != NULL) {
+                    /* ---- R285: THE TRIGGER, FIXED ---------------------------
+                     * R284 shipped "decimate instead of freezing" and the
+                     * R282.700 bench then froze on all four TCP runs with
+                     * stageHighWater = 3145792, 3145762, 3145777, 3145774 —
+                     * every one of them 34..64 grid samples ABOVE
+                     * 3*(cap/4) = 3145728, i.e. exactly this trigger.
+                     *
+                     * The trigger itself, not the ladder behind it, was the
+                     * bug. At 3/4 of the ring NOTHING has been overwritten
+                     * yet: the oldest surviving grid position is
+                     * `produced - cap + 1`, which is still BEHIND the cursor
+                     * `pack_pos = produced - 3/4*cap`. So `skip_to > pack_pos`
+                     * was false BY CONSTRUCTION, `can_skip` stayed 0, and
+                     * every capacity event took the freeze branch. The ladder
+                     * was unreachable code, and the test that "proved" it
+                     * handed the mock a hand-written floor (5999 for a
+                     * produced=6500, cap=8192 ring) instead of deriving one
+                     * from a ring — a floor no ring can actually offer.
+                     *
+                     * A skip is only honest once the ring really has lapped:
+                     * only then is [pack_pos, floor) a span that no longer
+                     * exists. Below one full ring there is nothing to
+                     * decimate, so the quarter-ring test above survives only
+                     * as the point where we START LOOKING — it can never
+                     * produce a skip by itself, and the floor decides whether
+                     * anything is genuinely gone.
+                     *
+                     * Why waiting for a full ring is not a regression: the
+                     * trigger never was the runway. The drain runway is the
+                     * whole ring (cap = 1,048,576 samples per active channel
+                     * here, 350 ms at 3.00 MS/s), and a link that is merely
+                     * slower than the pacer accumulates that backlog in
+                     * 350 ms and then hovers at it exactly as R284's own note
+                     * describes. The 3/4 threshold bought 87 ms of "early
+                     * warning" by ending every Run before the warning could
+                     * ever mean anything. */
+                    if (cap >= 4096u && dev->port->grid_skip_floor != NULL) {
                         skip_to = dev->port->grid_skip_floor(dev->port->ctx,
                                                              dev->pack_pos, &backlog);
                         /* The floor must be a real position:
@@ -330,7 +382,24 @@ void ENF_Poll(ENF_Device *dev)
                             dev->grid_skip_last_us = now;
                             (void)ENF_EmitGridSkipEvent(dev, this_skip);
                         }
-                    } else {
+                    } else if (dev->produced - dev->pack_pos >= (uint64_t)cap) {
+                        /* ---- R285: FREEZE ONLY ON A PROVEN OVERWRITE -------
+                         * Reachable only when the ring really has lapped the
+                         * cursor AND the port could not name a floor (or
+                         * named one that failed the sanity tests above). The
+                         * R284 comment promised "a port that cannot name it
+                         * keeps the old law"; the R284 CODE fired that law at
+                         * 3/4, before anything was lost. This is the same old
+                         * law — freeze, EOS, end the Run — moved to the one
+                         * moment it is telling the truth: samples the host has
+                         * not read are about to be (or already were)
+                         * overwritten, and the firmware stopped claiming them
+                         * rather than serve fiction.
+                         *
+                         * `engine_freeze64` is called with the CURSOR, so the
+                         * samples between cursor and the write head are still
+                         * drained by the stop path; the freeze does not throw
+                         * away the last (up to) one-ring of live data. */
                         uint64_t frozen = 0u, frozen_lost = 0u, live_common;
                         if (dev->port->engine_freeze64(dev->port->ctx, dev->pack_pos,
                                                        &frozen, &frozen_lost) != 0

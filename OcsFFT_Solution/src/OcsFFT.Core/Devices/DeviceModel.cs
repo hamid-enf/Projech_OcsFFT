@@ -201,6 +201,33 @@ namespace Enf.OcsFFT.Core.Devices
         /// (10,000,000 B/s for 100 Mbps Ethernet today; scales automatically to 480 Mbps USB
         /// or external ADC/DAC boards without host hardcodes).</summary>
         public long LinkBudgetBytesPerSecond = 10000000L;
+        /// <summary>R285: the two lwIP knobs that set the TCP ceiling, from GET_INFO
+        /// tag 0x6A ([u32 TCP_SND_BUF][u32 TCP_WND]). 0 = the board did not say.
+        ///
+        /// This is the number that decides whether a 3-channel RAW-8 stream at a
+        /// given dial can be carried at all: throughput is roughly window/RTT, so
+        /// 8192 B fits about 49 Mbps and 3.00 MS/s x 3 channels RAW-8 needs about
+        /// 74 Mbps of payload. Until R285 the firmware published these but no
+        /// host parser existed, so a bench could not read back its own ceiling.
+        /// </summary>
+        public long TcpSendBufferBytes;
+        /// <summary>R285: see <see cref="TcpSendBufferBytes"/>. 0 = unknown (UDP-only or older firmware).</summary>
+        public long TcpWindowBytes;
+        /// <summary>True when GET_INFO actually carried tag 0x6A and both values are
+        /// plausible. False means "the board did not say", never "zero window".</summary>
+        public bool HasTcpWindow;
+        /// <summary>R285: the largest TCP payload rate these two numbers can sustain,
+        /// in bytes/second, for the given round-trip time. The classic window/RTT
+        /// bound; it is a CEILING, not a promise (a lossy or busy link does worse).
+        /// Returns 0 when the board said nothing.</summary>
+        public double TcpCeilingBytesPerSecond(double roundTripMs)
+        {
+            if (!HasTcpWindow || TcpWindowBytes <= 0 || roundTripMs <= 0.0) return 0.0;
+            long limiter = TcpWindowBytes < TcpSendBufferBytes && TcpWindowBytes > 0
+                ? TcpWindowBytes : TcpSendBufferBytes;
+            if (limiter <= 0) return 0.0;
+            return limiter / (roundTripMs / 1000.0);
+        }
         /// <summary>True = a stored-data replay device (FileBackend). Replay
         /// is the free-SKU on-ramp (A5) — the licensing acquisition policy
         /// never gates it. Live sources (simulation now, hardware in 2.6)
