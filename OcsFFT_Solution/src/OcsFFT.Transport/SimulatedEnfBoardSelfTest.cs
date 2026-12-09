@@ -836,10 +836,23 @@ namespace Enf.OcsFFT.Transport
                 // from a slow sender from the outside). Both are measured, and the
                 // message prints both -- a red cell that says "4.78 MS/s" and
                 // nothing else costs another round trip.
-                string split = "encode " + board.EncodeMsPerWindow.ToString("0.000",
+                // Three numbers, and they answer three different questions:
+                //   signal  = my sample loop (3 channels x 478 samples)
+                //   wire    = my datagram builder (header + chunk tags)
+                //   publish = the CONSUMER's synchronous parse
+                // 'encode' was the signal+wire sum and could not say which of
+                // the two to fix; two rounds of optimisation went to the wrong
+                // one because of that.
+                string split = "signal " + board.SignalMsPerWindow.ToString("0.000",
                                    CultureInfo.InvariantCulture)
-                    + " ms/window vs publish " + board.PublishMsPerWindow.ToString("0.000",
-                                   CultureInfo.InvariantCulture) + " ms/window";
+                    + " + wire " + board.WireMsPerWindow.ToString("0.000",
+                                   CultureInfo.InvariantCulture)
+                    + " = encode " + board.EncodeMsPerWindow.ToString("0.000",
+                                   CultureInfo.InvariantCulture)
+                    + " ms/window, publish " + board.PublishMsPerWindow.ToString("0.000",
+                                   CultureInfo.InvariantCulture) + " ms/window"
+                    + " (" + board.WireBytesPerWindow.ToString("0", CultureInfo.InvariantCulture)
+                    + " B/datagram)";
                 if (requireDial)
                 {
                     SelfTestHost.Check(achieved > rateHz * 0.75,

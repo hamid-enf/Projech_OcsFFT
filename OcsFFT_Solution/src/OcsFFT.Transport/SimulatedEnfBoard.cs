@@ -111,6 +111,12 @@ namespace Enf.OcsFFT.Transport
         // looks exactly like a slow sender from the outside.
         private long _encodeTicks;
         private long _publishTicks;
+        // Split of _encodeTicks: the sample loop (EncodeInto, 3 channels) vs
+        // the datagram builder (SimulatedEnfWire.Encode). They are different
+        // optimisations, so a single 'encode' number cannot say which to fix.
+        private long _signalTicks;
+        private long _wireTicks;
+        private long _wireBytes;
         private long _timedWindows;
         private long _windowsSent;
         private long _bytesSent;
@@ -184,6 +190,28 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
+        /// <summary>Mean milliseconds per window in the SAMPLE LOOP alone.</summary>
+        public double SignalMsPerWindow
+        {
+            get
+            {
+                long ticks, n;
+                lock (_gate) { ticks = _signalTicks; n = _timedWindows; }
+                return n == 0 ? 0.0 : ticks * 1000.0 / Stopwatch.Frequency / n;
+            }
+        }
+
+        /// <summary>Mean milliseconds per window in the DATAGRAM BUILDER alone.</summary>
+        public double WireMsPerWindow
+        {
+            get
+            {
+                long ticks, n;
+                lock (_gate) { ticks = _wireTicks; n = _timedWindows; }
+                return n == 0 ? 0.0 : ticks * 1000.0 / Stopwatch.Frequency / n;
+            }
+        }
+
         /// <summary>Mean milliseconds this board spent BUILDING one datagram.</summary>
         public double EncodeMsPerWindow
         {
@@ -197,6 +225,11 @@ namespace Enf.OcsFFT.Transport
 
         /// <summary>Mean milliseconds the CONSUMER took to accept one datagram
         /// (the host's synchronous parse runs inside this call).</summary>
+        public double WireBytesPerWindow
+        {
+            get { lock (_gate) return _timedWindows == 0 ? 0.0 : (double)_wireBytes / _timedWindows; }
+        }
+
         public double PublishMsPerWindow
         {
             get
@@ -855,6 +888,7 @@ namespace Enf.OcsFFT.Transport
                 _firstWindowAtSeconds = -1.0;
                 _windowsSent = 0; _emittedGrid = 0;
                 _encodeTicks = 0; _publishTicks = 0; _timedWindows = 0;
+                _signalTicks = 0; _wireTicks = 0; _wireBytes = 0;
             }
             _clock.Restart();
             _sender = new Thread(delegate () { SenderLoop(rate, perChannel, active); });
@@ -992,6 +1026,7 @@ namespace Enf.OcsFFT.Transport
                     long stageStart = Stopwatch.GetTimestamp();
                     for (int i = 0; i < active.Length; i++)
                         signal.EncodeInto(active[i], firstSample, samplesPerWindow, blocks[i], 0);
+                    long afterSignal = Stopwatch.GetTimestamp();
 
                     var simWindow = new SimulatedWindow
                     {
@@ -1013,6 +1048,9 @@ namespace Enf.OcsFFT.Transport
 
                     Publish(dg);
                     long afterPublish = Stopwatch.GetTimestamp();
+                    Interlocked.Add(ref _signalTicks, afterSignal - stageStart);
+                    Interlocked.Add(ref _wireTicks, afterEncode - afterSignal);
+                    Interlocked.Add(ref _wireBytes, dg.Length);
                     Interlocked.Add(ref _encodeTicks, afterEncode - stageStart);
                     Interlocked.Add(ref _publishTicks, afterPublish - afterEncode);
                     Interlocked.Increment(ref _timedWindows);
