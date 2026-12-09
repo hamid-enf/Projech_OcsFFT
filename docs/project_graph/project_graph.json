@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 981,
       "text_files": 971,
-      "lines": 539808,
+      "lines": 539820,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1757,
       "text_files": 1756,
-      "lines": 359152,
+      "lines": 359160,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 514,
       "text_files": 493,
-      "lines": 125440,
+      "lines": 125462,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -9089,7 +9089,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 29,
-        "cs_lines": 27061,
+        "cs_lines": 27073,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -9325,7 +9325,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedEnfBoardSelfTest.cs",
-            "lines": 974,
+            "lines": 986,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "SimulatedEnfBoardSelfTest"
@@ -13042,7 +13042,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Transport",
         "cs_files": 29,
-        "cs_lines": 27061,
+        "cs_lines": 27073,
         "lang_version": [
           "latest"
         ],
@@ -13341,7 +13341,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Transport / (root)",
         "files": 29,
-        "lines": 27061,
+        "lines": 27073,
         "public_types": 77
       },
       {
@@ -14371,5 +14371,5 @@
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "07a68caf5444ffb70595c9d767087b5348a668e2976b63738e0786fe8aba888d"
+  "content_hash": "34eb40bc93b6640855b5bfe4f700bf27e50f3356d9fca1eeeac0b0bc97c530a0"
 }

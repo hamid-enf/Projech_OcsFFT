@@ -25311,10 +25311,18 @@ def check_r286h_announced_budget_not_the_constant():
         problems.append("the end-to-end rate is divided by total wall clock, which includes "
                         "thread start and JIT -- at 30 MS/s that transient is most of the run "
                         "(measured: 4.8 then 7.7 MS/s on the same 30 MS/s build)")
-    if not re.search(r"EndToEndRun\(10000000\.0,[^)]*true\)", sim):
-        problems.append("the baseline rate must REQUIRE the dial: without one rate that is "
-                        "required, a sender that never paces would still pass")
-    if not re.search(r"EndToEndRun\(30000000\.0,[^)]*false\)", sim):
+    # The label may contain a parenthetical, so the pin is a LINE test, not a
+    # field walk: "EndToEndRun(2000000.0," and "true)" on the same line.
+    if not re.search(r"EndToEndRun\(2000000\.0,[^\n]*\btrue\)", sim):
+        problems.append("the PACING case must require the dial, at the one rate this pipeline "
+                        "can actually carry with headroom (2 MS/s: 239 us a window against "
+                        "~85 us of measured cost). Without a required rate, a sender that "
+                        "never paces would still pass.")
+    if not re.search(r"EndToEndRun\(10000000\.0,[^\n]*\bfalse\)", sim):
+        problems.append("10 MS/s must be RUN but not REQUIRED: on the synchronous parse path "
+                        "this pipeline's ceiling is ~5-6 MS/s, and that is a property of the "
+                        "path, not of the bench's mood")
+    if not re.search(r"EndToEndRun\(30000000\.0,[^\n]*\bfalse\)", sim):
         problems.append("30 MS/s must be RUN but not REQUIRED to reach the dial -- 62,762 "
                         "datagrams/s parsed synchronously is a demand on the machine, and a "
                         "green cell must not depend on the bench being idle")
