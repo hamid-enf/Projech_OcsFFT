@@ -75,10 +75,18 @@
         <GroupBox x:Name="AcqPanel" DockPanel.Dock="Top" Header="HORIZONTAL / ACQUISITION" Padding="6,4">
             <DockPanel>
                 <!-- Left column: s/div + Display + Recorder -->
-                <Border DockPanel.Dock="Left" Margin="0,0,10,0" VerticalAlignment="Top"
+                <Border DockPanel.Dock="Left" Margin="0,0,8,0" VerticalAlignment="Top"
                         Background="#AA232329" BorderBrush="#FF3A3A42" BorderThickness="1"
-                        CornerRadius="6" Padding="12,6,12,8">
-                    <StackPanel Width="220">
+                        CornerRadius="6" Padding="8,4,8,6">
+                    <!-- R286p (his bug 4 method, verbatim): the dock is WIDER and the
+                         padding INSIDE it is smaller, so the time/div readout has the
+                         room it needs without touching a single line of axis code.
+                         220 -> 268 px of content and 12 -> 8 px of side padding is
+                         +64 px of usable text line; the right-hand collections are
+                         WrapPanels, so they re-flow instead of being clipped. This
+                         is what makes "1 ns/div  (sample-limited: 2 pts at 25 ns)"
+                         a readable sentence rather than a three-line paragraph. -->
+                    <StackPanel Width="268">
                         <StackPanel>
                             <TextBlock Text="TIME / DIV · 10 divisions" FontSize="11" FontWeight="SemiBold"
                                        Foreground="{DynamicResource Brush.TextDim}" />
@@ -86,9 +94,9 @@
                                        FontFamily="Consolas" TextWrapping="Wrap" Margin="0,3,0,0"
                                        Foreground="{DynamicResource Brush.Text}" />
                         </StackPanel>
-                        <Slider x:Name="SdivSlider" Minimum="0" Maximum="21" Value="10"
+                        <Slider x:Name="SdivSlider" Minimum="0" Maximum="24" Value="13"
                                 IsSnapToTickEnabled="True" TickFrequency="1" TickPlacement="BottomRight"
-                                Margin="0,5,0,0" ToolTip="1-2-5 ladder: 100 ns/div to 1 s/div. Below the sample resolution the readout reports the real 2-sample floor; no synthetic ADC bandwidth is implied." />
+                                Margin="0,5,0,0" ToolTip="1-2-5 ladder: 1 ns/div to 1 s/div. Below the sample resolution the readout reports the real 2-sample floor; no synthetic ADC bandwidth is implied." />
                         <CheckBox x:Name="AutoTimeDivCheck" Content="Auto TIME/DIV at Run" IsChecked="True" FontSize="10" Margin="0,4,0,0"
                                   VerticalAlignment="Center" Opacity="0.92" Foreground="{DynamicResource Brush.TextDim}"
                                   ToolTip="When ON, Run/Single picks TIME/DIV so window = 10 × S/div × fs stays near 3k points (healthy 2k–50k). e.g. 100kS/s → 2ms/div. Uncheck to keep your manual setting. Knob stays live during run." />

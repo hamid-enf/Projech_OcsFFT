@@ -2358,7 +2358,10 @@ namespace Enf.OcsFFT.Transport
                     + "-bit) exceeds the transport link budget ("
                     + linkBudget.ToString(System.Globalization.CultureInfo.InvariantCulture)
                     + " B/s; max " + maxStart.ToString("0", System.Globalization.CultureInfo.InvariantCulture)
-                    + " S/s). Lower the sample rate, drop a channel, lower resolution, or use an aggregate/packed transfer mode.");
+                    + " S/s). "
+                    + EnfStreamLimits.DescribeRateEscape(
+                        request.SampleRateHz, request.Channels.Count, transferMode, decimK,
+                        bits, usePackedForBudget, linkBudget));
             }
             // R251 (the R250 mask law): the board's START gate accepts any
             // mask subset of 0x07 (bits 0/1/2 = CH1/CH2/CH3, one ADC per

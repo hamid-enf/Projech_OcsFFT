@@ -99,8 +99,29 @@ namespace Enf.OcsFFT.App.Views
         // 100/200/500 ns are meaningful only when the ADC provides enough
         // real samples for the 10-division window; the UI reports when it
         // cannot. Prior indices are migrated by value on session restore.
+        //
+        // R286p (his real-machine list, bug 4): the ladder stopped at 100 ns
+        // and he needs 50 / 10 / 1 ns. Those are the FAST rungs of the same
+        // 1-2-5 decade law, so they are APPENDED AT THE FRONT of the array --
+        // never inserted in the middle: the slider is an index, and the
+        // session restore migrates by VALUE (see the restore path), so an
+        // existing saved 200 us/div still lands on 200 us/div after this
+        // change. The three new rungs are 50/10/1 ns = 500/100/10 ns of
+        // window.
+        //
+        // WHAT THEY HONESTLY SHOW: at 40 MS/s one sample is 25 ns, so a
+        // 1 ns/div rung is a 10 ns window = 0.4 of a sample. The window stays
+        // at the engine's 2-sample floor and the readout already names that
+        // ("sample-limited: 2 pts at 25 ns"), which is the honest answer --
+        // the knob asks for a timebase no sampled acquisition can resolve and
+        // the UI says so instead of drawing a synthetic waveform. The rungs
+        // exist because (a) the horizontal law is the operator's, not the
+        // acquisition's, and (b) a 100 MS/s or 1 GS/s link -- the whole point
+        // of the announced-budget work -- makes them real without touching
+        // this array again.
         private static readonly double[] SdivLadderValues =
         {
+            1e-9, 1e-8, 5e-8,
             1e-7, 2e-7, 5e-7,
             1e-6, 2e-6, 5e-6, 1e-5, 2e-5, 5e-5, 1e-4, 2e-4, 5e-4,
             1e-3, 2e-3, 5e-3, 1e-2, 2e-2, 5e-2, 0.1, 0.2, 0.5, 1.0
@@ -139,7 +160,10 @@ namespace Enf.OcsFFT.App.Views
         {
             // R62 (S4-05): the silent 200 us fallback hid index bugs. The
             // slider is clamped to the ladder in XAML (Minimum 0, Maximum
-            // 21 = 22 rungs) and the session restore assigns through the
+            // 24 = 25 rungs -- R286p added the three fast rungs at the front,
+            // so this bound must move with the ARRAY; it is asserted below by
+            // SdivLadderBoundingCheck rather than left to the comment) and the
+            // session restore assigns through the
             // slider, so a live input is ALWAYS in range — an out-of-range
             // index here is a bug, and bugs surface (the R61 boundary law:
             // refuse loudly, never silently substitute).
@@ -12668,9 +12692,19 @@ namespace Enf.OcsFFT.App.Views
                         long wireBps = Enf.OcsFFT.Transport.EnfStreamLimits.StreamAggregateBytesPerSecond(
                             fs, enfChannels.Count, xferMode, xferK, reqBits, packedRawPref);
                         double startCeiling = CurrentStartRateCeilingHz(enfChannels.Count);
-                        string chHint = enfChannels.Count == 2
-                            ? "Drop to 1 channel or a lower rate rung"
-                            : "Drop to fewer channels or a lower rate rung";
+                        // R286p: name the route that actually works, verified
+                        // against the same law that refused this one, instead of
+                        // "drop to fewer channels" (which is not always enough --
+                        // at 45 MS/s on three 8-bit channels 2 channels DO reach
+                        // it, but at 50 they do not, and the old sentence said
+                        // the same thing either way).
+                        string chHint = Enf.OcsFFT.Transport.EnfStreamLimits.DescribeRateEscape(
+                            fs, enfChannels.Count, xferMode, xferK, reqBits,
+                            packedRawPref, linkBudgetBps);
+                        if (chHint.Length == 0)
+                        {
+                            chHint = "Drop to fewer channels or a lower rate rung";
+                        }
                         error = "ENF board: " + enfChannels.Count.ToString(CultureInfo.InvariantCulture)
                             + " channel(s) at " + FormatRate(fs) + "S/s ("
                             + reqBits.ToString(CultureInfo.InvariantCulture) + "-bit "
@@ -12682,7 +12716,7 @@ namespace Enf.OcsFFT.App.Views
                             + " MB/s on the wire — above the transport link budget ("
                             + (linkBudgetBps / 1e6).ToString("0.##", CultureInfo.InvariantCulture)
                             + " MB/s; max " + FormatRate(startCeiling)
-                            + "S/s for this config). " + chHint + ", select 8-bit / Packed RAW, or use XFER decimation.";
+                            + "S/s for this config). " + chHint;
                         return false;
                     }
                     DeviceCapabilities caps = board.Capabilities;

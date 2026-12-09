@@ -25329,6 +25329,59 @@ def check_r286h_announced_budget_not_the_constant():
     return problems
 
 
+def check_sdiv_slider_bound_matches_ladder():
+    """R286p — the time/div slider bound must equal the ladder's last index.
+
+    The horizontal knob is an INDEX into SdivLadderValues; the XAML slider
+    carries the bound as a literal (Maximum="21" was right for 22 rungs).
+    Adding rungs at the front moved 200 us/div from index 9 to 13 and the
+    bound from 21 to 24. Nothing links the two numbers, and the failure mode
+    is silent in the worst direction: a Maximum that is TOO SMALL makes the
+    fastest rungs unreachable (his bug 4), a Maximum that is TOO LARGE throws
+    ArgumentOutOfRangeException inside SdivSecondsAtIndex the moment the
+    operator drags to the end. Neither shows up in a build.
+    """
+    problems = []
+    code = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                  "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                  "OscilloscopeWindow.xaml")).decode("utf-8-sig")
+    body = re.search(r"SdivLadderValues\s*=\s*\{(.*?)\};", code, re.S)
+    if body is None:
+        return ["the SdivLadderValues initialiser could not be found"]
+    # Only the rungs: strip // comments, then split on commas.
+    text = "\n".join(line.split("//")[0] for line in body.group(1).split("\n"))
+    rungs = [t.strip() for t in text.replace("\n", " ").split(",") if t.strip()]
+    last_index = len(rungs) - 1
+    match = re.search(r'x:Name="SdivSlider"[^\n]*Maximum="(\d+)"', xaml)
+    if match is None:
+        return ["SdivSlider has no Maximum= in the XAML"]
+    declared = int(match.group(1))
+    if declared != last_index:
+        problems.append(
+            "SdivSlider Maximum=%d but SdivLadderValues has %d rungs (last index %d): "
+            "the knob can never reach the rungs above %d, or it throws on the way to %d"
+            % (declared, len(rungs), last_index, declared, last_index))
+    # And the three rungs his bug list named must actually be present.
+    for want, label in ((1e-9, "1 ns/div"), (1e-8, "10 ns/div"), (5e-8, "50 ns/div")):
+        if not any(abs(float(r) - want) < want * 1e-9 for r in rungs if _is_number(r)):
+            problems.append("the ladder no longer contains %s (his bug 4)" % label)
+    # The fastest rung must be at the FRONT so every pre-existing index can
+    # only be migrated by value, never by a shift that silently changes it.
+    if _is_number(rungs[0]) and float(rungs[0]) != 1e-9:
+        problems.append("the first rung is %s, not 1 ns/div: rungs must be appended "
+                        "at the front so saved indices migrate by value" % rungs[0])
+    return problems
+
+
+def _is_number(token):
+    try:
+        float(token)
+        return True
+    except (TypeError, ValueError):
+        return False
+
+
 def check_collection_addrange_types():
     """R286m — the CS1503 no model here could see.
 
@@ -25376,6 +25429,11 @@ def check_collection_addrange_types():
 
 CHECKS.append(("collection AddRange takes the LIST's element type (the CS1503 shape "
                "no member model here could see)", check_collection_addrange_types))
+
+
+CHECKS.append(("R286p the time/div slider bound equals the ladder's last index, and the "
+               "1/10/50 ns rungs his bug list named are present",
+               check_sdiv_slider_bound_matches_ladder))
 
 
 CHECKS.append(("R286h admission is judged by the ANNOUNCED budget, and a rate is measured "

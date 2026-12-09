@@ -64,6 +64,7 @@ namespace Enf.OcsFFT.Transport
             ControlPlane();
             ConfigureEchoIsReal();
             SignalLaw();
+            SignalTracksDial();
             AdmissionGates();
             HighRateLadder();
             // PACING IS MEASURED WHERE THE BENCH CAN MEASURE IT.
@@ -329,25 +330,27 @@ namespace Enf.OcsFFT.Transport
             };
             var signal = new SimulatedEnfSignal(options, 8);
 
-            // 1 MHz at 30 MS/s is exactly 30 samples per period, so the phase
-            // step must be exactly 2^32/30 and the achieved frequency exact.
+            // R286p: the tone is DERIVED FROM THE DIAL (dial / 16 periods on
+            // screen), not a fixed 1 MHz. At 30 MS/s that is 1,875,000 Hz and
+            // exactly 16 samples per period — 16 divides 2^32, so the phase
+            // step is exactly 2^32/16 and the achieved frequency is exact.
             double achieved = signal.AchievedPrimaryHz;
-            SelfTestHost.Check(Math.Abs(achieved - 1000000.0) < 0.01,
-                "SIM: the 1 MHz tone is produced at 1 MHz by the 32-bit accumulator at 30 MS/s",
+            SelfTestHost.Check(Math.Abs(achieved - 1875000.0) < 0.01,
+                "SIM: the primary tone is derived from the dial (30 MS/s / 16 periods = 1.875 MHz), not a fixed 1 MHz",
                 achieved.ToString("0.###", CultureInfo.InvariantCulture) + " Hz");
 
-            // CH2 is the same tone a quarter revolution later — and at 30
-            // samples per period that has EXACT phases, so the law can be
-            // checked at two points rather than "approximately":
+            // CH2 is the same tone a quarter revolution later — and at 16
+            // samples per period a quarter revolution is EXACTLY 4 samples, so
+            // the law can be checked at two points rather than "approximately":
             //
-            //   phase(n) = n * 2^32/30      (one revolution per 30 samples)
+            //   phase(n) = n * 2^32/16      (one revolution per 16 samples)
             //   CH1(n)   = sin(phase(n))
             //   CH2(n)   = sin(phase(n) + 2^30)     <- exactly 90 degrees
             //
-            //   n=0  : CH1 = sin(0)   = 0        -> near zero
-            //          CH2 = sin(90)  = +1       -> near full scale
-            //   n=15 : CH1 = sin(180) = 0        -> near zero (and falling)
-            //          CH2 = sin(270) = -1       -> near -full scale
+            //   n=0 : CH1 = sin(0)   = 0        -> near zero
+            //         CH2 = sin(90)  = +1       -> near full scale
+            //   n=8 : CH1 = sin(180) = 0        -> near zero (and falling)
+            //         CH2 = sin(270) = -1       -> near -full scale
             //
             // An earlier draft compared CH1(n+8) with CH2(n) and allowed a
             // difference of 12 codes — which is not a check, it is a shrug: 8
@@ -363,23 +366,26 @@ namespace Enf.OcsFFT.Transport
             int peakCodes = (int)Math.Round(options.AmplitudeVolts * 127.0 / options.VrefVolts);
             int ch1At0 = signal.CodeAt(0, 0);
             int ch2At0 = signal.CodeAt(1, 0);
-            int ch1At15 = signal.CodeAt(0, 15);
-            int ch2At15 = signal.CodeAt(1, 15);
+            int ch1Half = signal.CodeAt(0, 8);
+            int ch2Half = signal.CodeAt(1, 8);
             bool quadrature = Math.Abs(ch1At0) <= 2
                 && ch2At0 >= peakCodes - 2
-                && Math.Abs(ch1At15) <= 2
-                && ch2At15 <= -(peakCodes - 2);
+                && Math.Abs(ch1Half) <= 2
+                && ch2Half <= -(peakCodes - 2);
             SelfTestHost.Check(quadrature,
                 "SIM: CH2 is CH1 shifted by exactly a quarter revolution "
-                + "(+full scale at n=0, -full scale at n=15, while CH1 is at zero both times)",
+                + "(+full scale at n=0, -full scale at n=8, while CH1 is at zero both times)",
                 "CH1(0)=" + ch1At0 + " CH2(0)=" + ch2At0
-                + " CH1(15)=" + ch1At15 + " CH2(15)=" + ch2At15);
+                + " CH1(8)=" + ch1Half + " CH2(8)=" + ch2Half);
 
-            // CH3 sits at rate/16 with an extra DC offset: at 30 MS/s that is
-            // 1.875 MHz, and its codes must be visibly offset from CH1's.
+            // R286p: CH3 is 60 % of chan1, NOT rate/16. rate/16 is exactly the
+            // primary (dial / 16 periods on screen), so the old law made CH1 and
+            // CH3 the SAME tone — two channels reading one channel, a worse
+            // version of the bug his 40 MS/s run exposed. At 30 MS/s:
+            // 1,875,000 x 0.6 = 1,125,000 Hz.
             double tertiary = signal.AchievedTertiaryHz;
-            SelfTestHost.Check(Math.Abs(tertiary - 1875000.0) < 0.01,
-                "SIM: CH3 runs at rate/16 with the offset that exercises a channel near a rail",
+            SelfTestHost.Check(Math.Abs(tertiary - 1125000.0) < 0.01,
+                "SIM: CH3 runs at 60 % of chan1 (1.125 MHz at 30 MS/s), NOT at rate/16 which collides with CH1",
                 tertiary.ToString("0.###", CultureInfo.InvariantCulture) + " Hz");
             long sum1 = 0, sum3 = 0;
             for (long n = 0; n < 3000; n++) { sum1 += signal.CodeAt(0, n); sum3 += signal.CodeAt(2, n); }
@@ -409,12 +415,14 @@ namespace Enf.OcsFFT.Transport
             // The 8-bit convention: the wire carries SIGNED bytes. A code that
             // only worked as unsigned would already be wrong here.
             //
-            // A WHOLE PERIOD, not the first 16 samples: at 30 samples per period
-            // the sine is non-negative for the first 15, so a 16-sample window
-            // can never contain a negative byte and the check would fail for
-            // sampling reasons rather than encoding ones. (It did, in the first
-            // draft -- caught by working the arithmetic out by hand.)
-            int period = (int)(options.RateHz / options.PrimaryHz);   // 30
+            // A WHOLE PERIOD, not a fixed 16 samples: a window shorter than one
+            // period can miss the negative half entirely, so the check would
+            // fail for sampling reasons rather than encoding ones. (It did, in
+            // the first draft -- caught by working the arithmetic out by hand.)
+            // The period is DERIVED: options.PrimaryHz is NaN now, and
+            // `(int)(rate / NaN)` is 0, so a zero-length block would have made
+            // every assertion below vacuously true.
+            int period = (int)Math.Round(options.RateHz / options.FrequencyOf(options.RateHz));   // 16
             var block = new byte[period];
             signal.EncodeInto(0, 0, period, block, 0);
             bool signedOk = false;
@@ -432,6 +440,61 @@ namespace Enf.OcsFFT.Transport
             SelfTestHost.Check(signedOk && unsignedWouldDiffer,
                 "SIM: 8-bit blocks are SIGNED bytes (the negative half is stored as >127, "
                 + "which is exactly what the host's FmtI8 sbyte path reads back)");
+        }
+
+        // ------------------------------------------------------------------
+        // 4b. R286p: the signal must LIVE ON THE DIAL, at every dial
+        // ------------------------------------------------------------------
+        private static void SignalTracksDial()
+        {
+            // His 10 MS/s run read CH1/CH2 at 1 MHz and CH3 at 625 kHz, and his
+            // 40 MS/s run read 2.4 / 2.4 / 1.5 MHz. Neither is a bug in the
+            // tangent -- both are the exact output of a generator whose primary
+            // is a FIXED 1 MHz constant, shown on a screen whose width is the
+            // period count. A fixed figure is a lie at every dial but one.
+            //
+            // The pin, therefore, is not "the frequency is X" but "the
+            // frequency MOVES WITH THE DIAL, by the stated law". It is checked
+            // at the four rates he actually ran, so a future change to the
+            // default cannot quietly restore the old reading at any of them.
+            uint[] dials = { 10000000u, 20000000u, 30000000u, 40000000u };
+            bool tracks = true;
+            bool distinct = true;
+            bool belowNyquist = true;
+            string detail = "";
+            foreach (uint dial in dials)
+            {
+                var opts = new SimulatedEnfSignalOptions { RateHz = dial, ChannelCount = 3 };
+                var sig = new SimulatedEnfSignal(opts, 8);
+                double ch1 = sig.AchievedPrimaryHz;
+                double ch3 = sig.AchievedTertiaryHz;
+                // the stated law: primary = dial / 16, chan3 = 60 % of it
+                double want1 = dial / 16.0;
+                double want3 = want1 * 0.6;
+                // 1 % is generous on purpose. All four primary tones are exact
+                // in the 32-bit accumulator (they are dial/16, and 16 divides
+                // 2^32), and chan3 is within 0.004 Hz (measured). The tolerance
+                // is not there to absorb that -- it is there so the check fails
+                // on a WRONG LAW (a fixed 1 MHz is 60 % off at 40 MS/s) rather
+                // than on the last digit of a division.
+                if (Math.Abs(ch1 - want1) > want1 * 0.01 || Math.Abs(ch3 - want3) > want3 * 0.01)
+                    tracks = false;
+                // AND the two tones must be DIFFERENT: rate/16 for chan3 made
+                // them the same number, i.e. two channels showing one channel.
+                if (Math.Abs(ch1 - ch3) < want1 * 0.1) distinct = false;
+                if (ch1 >= dial / 2.0 || ch3 >= dial / 2.0) belowNyquist = false;
+                detail += (dial / 1e6).ToString("0", CultureInfo.InvariantCulture) + "MS/s="
+                    + (ch1 / 1e6).ToString("0.###", CultureInfo.InvariantCulture) + "/"
+                    + (ch3 / 1e6).ToString("0.###", CultureInfo.InvariantCulture) + "MHz  ";
+            }
+            SelfTestHost.Check(tracks,
+                "SIM: CH1 tracks the dial as dial/16 and CH3 as 60 % of it at 10/20/30/40 MS/s "
+                + "(a fixed hertz figure is a lie at every other dial)", detail.Trim());
+            SelfTestHost.Check(distinct,
+                "SIM: CH1 and CH3 are DIFFERENT tones (chan3 is not rate/16, which equals the primary)",
+                detail.Trim());
+            SelfTestHost.Check(belowNyquist,
+                "SIM: every generated tone sits far below Nyquist at every dial", detail.Trim());
         }
 
         // ------------------------------------------------------------------
@@ -567,7 +630,12 @@ namespace Enf.OcsFFT.Transport
         // ------------------------------------------------------------------
         private static void HighRateLadder()
         {
-            double[] dial = { 1e6, 10e6, 20e6, 30e6, 40e6, 50e6, 100e6 };
+            // 41/42/45 are HIS dial positions: the ones that "would not run at
+            // all". They are one rung past the announced ceiling rather than a
+            // decade past it, so they are where an off-by-one or a rounding
+            // mistake in the admission law would hide. Each must be refused, and
+            // the last block below proves the refusal NAMES a route out.
+            double[] dial = { 1e6, 10e6, 20e6, 30e6, 40e6, 41e6, 42e6, 45e6, 50e6, 100e6 };
             foreach (double rate in dial)
             {
                 // Needs exactly: rate x 3 ch x 1 byte (8-bit RAW).
@@ -641,6 +709,44 @@ namespace Enf.OcsFFT.Transport
                     + " MB/s on the wire, and the announced 125 MB/s budget "
                     + (fitsBudget ? "carries it" : "does NOT carry it -- so refusing it was right"));
             }
+
+            // (5c) R286p: a refusal must name a route that ACTUALLY reaches
+            //      the rate. His complaint about 41-50 MS/s was that the scope
+            //      "will not run at all" -- a refusal that says only "lower the
+            //      rate" leaves him to guess, and the guess is usually wrong.
+            //
+            //      The escape is computed through the SAME law that refused, so
+            //      it cannot be a slogan. The hand-computed walls on a 125 MB/s
+            //      budget at 8-bit RAW are:
+            //          3 ch -> 40.62 MS/s     (so 41/42/45/50 are refused)
+            //          2 ch -> 61.06 MS/s     (so 45 and 50 ARE reachable)
+            //          1 ch -> 122.37 MS/s
+            //      And 130 MS/s is past ALL of them, so the sentence must stop
+            //      offering channels and name the rate wall instead. A helper
+            //      that promised a route it had not re-verified would fail
+            //      exactly here.
+            string esc45 = EnfStreamLimits.DescribeRateEscape(
+                45000000.0, 3, EnfProtocol.TmRaw, 1, 8, false, 125000000L);
+            SelfTestHost.Check(esc45.Contains("2 channel"),
+                "SIM: the 45 MS/s refusal on 3x8-bit names the route that works "
+                + "(2 channels carry 45 at the same rate: their wall is 61.06)", esc45);
+            string esc50 = EnfStreamLimits.DescribeRateEscape(
+                50000000.0, 3, EnfProtocol.TmRaw, 1, 8, false, 125000000L);
+            SelfTestHost.Check(esc50.Contains("2 channel") || esc50.Contains("1 channel"),
+                "SIM: the 50 MS/s refusal still names a working channel route "
+                + "(2 ch reach 50; their wall is 61.06)", esc50);
+            // 130 MS/s is past EVERY channel count (1 ch walls at 122.37), so
+            // the channel route must drop out of the sentence. What remains is
+            // decimation -- and it names SKIP because SKIP really is the way:
+            // /8 carries 130 MS/s at ~97.5 MB/s of payload, verified by the
+            // same law. The point of the check is that the sentence CHANGES to
+            // match the arithmetic rather than repeating a canned hint.
+            string esc130 = EnfStreamLimits.DescribeRateEscape(
+                130000000.0, 3, EnfProtocol.TmRaw, 1, 8, false, 125000000L);
+            SelfTestHost.Check(!esc130.Contains("channel(s) at the SAME rate")
+                && esc130.Contains("SKIP"),
+                "SIM: at 130 MS/s no channel count reaches the rate, so the "
+                + "refusal names decimation instead of a channel route", esc130);
 
             // The band where each of his rates lands, in the units the link
             // decision actually uses. Hand-computed, not read back:

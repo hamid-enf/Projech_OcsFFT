@@ -63,8 +63,55 @@ namespace Enf.OcsFFT.Transport
         /// is measured against a lie.</summary>
         public double VrefVolts = 3.3020;
 
-        /// <summary>Frequency of CH1/CH2 in hertz (CH2 is +90 degrees).</summary>
-        public double PrimaryHz = 1000000.0;
+        /// <summary>Explicit frequency for CH1/CH2 in hertz (CH2 is +90 degrees).
+        ///
+        /// NaN means "derive it from the dial" (see <see cref="FrequencyOf"/>),
+        /// which is what a run must do: a FIXED hertz figure is a lie at every
+        /// other dial. R286p made it the default after his 10 MS/s run read
+        /// CH1/CH2 at 1 MHz and CH3 at 625 kHz -- the correct output of a fixed
+        /// 1 MHz generator shown on a 33-period screen, and nothing anyone
+        /// would call "a signal".</summary>
+        public double PrimaryHz = double.NaN;
+
+        /// <summary>Explicit frequency for CH3 in hertz. NaN derives it from the
+        /// dial at 60 % of chan1, so the three traces are three DIFFERENT
+        /// measurable tones rather than one tone and its near-multiple.</summary>
+        public double TertiaryHz = double.NaN;
+
+        /// <summary>Periods of chan1 that should fit on ONE screen. Sixteen
+        /// keeps the fundamental in a stable FFT bin and, more importantly,
+        /// keeps every channel far under Nyquist at every dial: at 40 MS/s the
+        /// primary is 2.5 MHz against a 20 MHz limit and chan3 is 1.5 MHz.</summary>
+        public double PeriodsOnScreen = 16.0;
+
+        /// <summary>CH3 as a fraction of CH1. 0.6 is chosen so a mis-tuning of
+        /// either channel is visible: chan3 is NOT rate/16 any more, because
+        /// rate/16 collided with the primary whenever the primary was rate/16
+        /// (which is exactly the 16-periods-on-screen default).</summary>
+        public double TertiaryRatio = 0.6;
+
+        /// <summary>CH1's frequency for a given dial.</summary>
+        public double FrequencyOf(double rateHz)
+        {
+            if (double.IsNaN(PrimaryHz) || PrimaryHz <= 0.0) return PrimaryOfRate(rateHz);
+            return PrimaryHz;
+        }
+
+        /// <summary>The derived primary: dial / periods on screen.</summary>
+        public double PrimaryOfRate(double rateHz)
+        {
+            if (!(rateHz > 0.0)) return 0.0;
+            double periods = PeriodsOnScreen > 0.5 ? PeriodsOnScreen : 16.0;
+            return Math.Round(rateHz / periods);
+        }
+
+        /// <summary>The derived chan3: CH1 x ratio.</summary>
+        public double TertiaryOfRate(double rateHz)
+        {
+            double primary = PrimaryOfRate(rateHz);
+            double ratio = TertiaryRatio > 0.0 && TertiaryRatio < 1.0 ? TertiaryRatio : 0.6;
+            return Math.Round(primary * ratio);
+        }
 
         /// <summary>Optional deterministic noise in codes, 0 = off. Uniform and
         /// seeded, never Random without a seed: two runs of the same test must
@@ -135,8 +182,8 @@ namespace Enf.OcsFFT.Transport
     public sealed class SimulatedEnfSignal
     {
         private readonly SimulatedEnfSignalOptions _options;
-        private readonly uint _step1;      // phase step for PrimaryHz
-        private readonly uint _step3;      // phase step for rate/16
+        private readonly uint _step1;      // phase step for CH1/CH2 (derived from the dial)
+        private readonly uint _step3;      // phase step for CH3 (60 % of CH1)
         private readonly int _fullScale;   // codes for the configured width, minus 1
         private readonly int _bytesPerSample;
         private readonly int _centre;
@@ -156,7 +203,17 @@ namespace Enf.OcsFFT.Transport
             if (bits != 8 && bits != 16)
                 throw new ArgumentOutOfRangeException("bits", "8 or 16 (the board's legacy RAW widths)");
             if (options.PrimaryHz < 0)
-                throw new ArgumentOutOfRangeException("options", "PrimaryHz must be >= 0");
+                throw new ArgumentOutOfRangeException("options", "PrimaryHz must be >= 0 (NaN = derive from the dial)");
+            // The dial is the physics here: a simulator whose signal does not
+            // move with the rate cannot show whether a >10 MS/s pipeline is
+            // stable, because the same 1 MHz tone is a 33-period screen at
+            // 10 MS/s and a 3-period blur on a fast one. Derived locally, never
+            // written back into the caller's options -- mutating an argument is
+            // how one run silently changes the next.
+            double primaryHz = options.FrequencyOf(options.RateHz);
+            double tertiaryHz = double.IsNaN(options.TertiaryHz)
+                ? options.TertiaryOfRate(options.RateHz)
+                : options.TertiaryHz;
             _options = options;
             _bits = bits;
             _fullScale = (1 << (bits - 1)) - 1;    // 127 or 32767
@@ -168,8 +225,16 @@ namespace Enf.OcsFFT.Transport
             // the closest representable step. The residual is reported by
             // <see cref="AchievedPrimaryHz"/> so a test can bound it rather
             // than assume it away.
-            _step1 = StepFor(options.PrimaryHz, options.RateHz);
-            _step3 = StepFor(options.RateHz / 16.0, options.RateHz);
+            _step1 = StepFor(primaryHz, options.RateHz);
+            // R286p: chan3 used to be rate/16, which COLLIDES with the primary
+            // whenever the primary is rate/16 -- and rate/16 is exactly the
+            // default periods-on-screen. His 40 MS/s run read 2.4 / 2.4 / 1.5
+            // MHz because of a different accident (a fixed 1 MHz primary); the
+            // collision would have produced the same "two channels are one
+            // channel" reading for a much worse reason. chan3 is now a stated
+            // fraction (60 %) of chan1: at 40 MS/s that reads 2.5 / 2.5 / 1.5
+            // MHz, three separate tones.
+            _step3 = StepFor(tertiaryHz, options.RateHz);
         }
 
         /// <summary>The bits this generator encodes.</summary>

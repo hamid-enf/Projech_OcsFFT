@@ -3183,6 +3183,61 @@ namespace Enf.OcsFFT.Transport
             return (double)lo;
         }
 
+        /// <summary>R286p: WHY a rate was refused, in terms the operator can act
+        /// on. A refusal that names only "lower the rate" is a shrug: his 45 MS/s
+        /// run on three 8-bit channels needs to know that HALF the rate is free
+        /// the moment one channel is dropped, or that XFER decimation reaches it
+        /// at full rate.
+        ///
+        /// Returns the smallest change, measured in the same law the gate used.
+        /// Never invents a number: every route below is re-verified through
+        /// <see cref="FitsLinkBudget"/> before it is offered, and a route that
+        /// does not actually reach the requested rate is left out.</summary>
+        public static string DescribeRateEscape(double sampleRateHz, int channelCount,
+            byte transferMode, ushort decimK, int resolutionBits, bool packedRaw,
+            long linkBudgetBytesPerSecond)
+        {
+            if (!(sampleRateHz > 0)) return "";
+            long budget = linkBudgetBytesPerSecond > 0
+                ? linkBudgetBytesPerSecond : MaxLinkBudgetBytesPerSecond;
+            double adcGuard = 1.0e15;      // the link only: the converter is not the question here
+            var routes = new List<string>();
+            // 1. fewer channels, same rate, same width
+            for (int ch = channelCount - 1; ch >= 1; ch--)
+            {
+                if (FitsLinkBudget(sampleRateHz, ch, transferMode, decimK,
+                        resolutionBits, packedRaw, budget))
+                {
+                    routes.Add(ch.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        + " channel(s) at the SAME rate");
+                    break;
+                }
+            }
+            // 2. XFER decimation at the same rate (the wire carries rate/K)
+            for (ushort k = 2; k <= 64; k = (ushort)(k * 2))
+            {
+                byte mode = transferMode == EnfProtocol.TmRaw ? EnfProtocol.TmSkip : transferMode;
+                if (k == decimK) continue;
+                if (FitsLinkBudget(sampleRateHz, channelCount, mode, k,
+                        resolutionBits, packedRaw, budget))
+                {
+                    routes.Add(EnfDevice.TransferModeText(mode) + " /" + k.ToString(
+                            System.Globalization.CultureInfo.InvariantCulture)
+                        + " at the SAME rate");
+                    break;
+                }
+            }
+            if (routes.Count == 0)
+            {
+                double best = MaxStartSampleRateHz(channelCount, adcGuard, transferMode,
+                    decimK, resolutionBits, packedRaw, budget);
+                return "Lower the rate to " + (best / 1e6).ToString("0.##",
+                    System.Globalization.CultureInfo.InvariantCulture)
+                    + " MS/s — no channel count or decimation reaches this rate on this link.";
+            }
+            return "Reachable instead by: " + string.Join(", or by ", routes.ToArray()) + ".";
+        }
+
         /// <summary>R282: the sample grid the APP sees after the wire's
         /// aggregation — the honest effective rate for the display, the
         /// meters and the analyzers' time axis (SKIP/AVG/RMS: rate/K;
