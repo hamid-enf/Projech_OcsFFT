@@ -101,6 +101,7 @@ namespace Enf.OcsFFT.Transport
         private Thread _sender;
         private volatile bool _senderStop;
         private readonly Stopwatch _clock = new Stopwatch();
+        private double _firstWindowAtSeconds = -1.0;
         private long _windowsSent;
         private long _bytesSent;
         private long _handlerFaults;
@@ -122,6 +123,28 @@ namespace Enf.OcsFFT.Transport
 
         /// <summary>Datagrams emitted since START.</summary>
         public long WindowsSent { get { lock (_gate) return _windowsSent; } }
+
+        /// <summary>Seconds of PACED transmission: from the FIRST emitted
+        /// window to now, i.e. with the JIT/thread-start transient excluded.
+        ///
+        /// WHY THIS NUMBER EXISTS: at 30 MS/s a window is due every 15.9 us, so
+        /// a 200-window run lasts 3.2 ms of DIAL time and ~24 ms of wall clock —
+        /// the first windows pay for thread start and JIT, and dividing total
+        /// samples by total wall clock then reports a third of the dial on a
+        /// machine that is keeping up perfectly. His run measured 4.8, then
+        /// 7.7 MS/s on a 30 MS/s dial for exactly that reason. A rate is a
+        /// STEADY-STATE statement; measuring it across the startup transient
+        /// says something about the CLR, not about the instrument.</summary>
+        public double PacedSeconds
+        {
+            get
+            {
+                double first;
+                lock (_gate) first = _firstWindowAtSeconds;
+                if (first < 0.0) return 0.0;
+                return Math.Max(0.0, _clock.Elapsed.TotalSeconds - first);
+            }
+        }
 
         /// <summary>Payload bytes emitted since START (the link's real load).</summary>
         public long BytesSent { get { lock (_gate) return _bytesSent; } }
@@ -766,6 +789,7 @@ namespace Enf.OcsFFT.Transport
                 return;
             }
             _senderStop = false;
+            lock (_gate) { _firstWindowAtSeconds = -1.0; _windowsSent = 0; _emittedGrid = 0; }
             _clock.Restart();
             _sender = new Thread(delegate () { SenderLoop(rate, perChannel, active); });
             _sender.IsBackground = true;
@@ -920,6 +944,7 @@ namespace Enf.OcsFFT.Transport
 
                 lock (_gate)
                 {
+                    if (_firstWindowAtSeconds < 0.0 && window > 0) _firstWindowAtSeconds = _clock.Elapsed.TotalSeconds;
                     _windowsSent = window;
                     _emittedGrid = window * samplesPerWindow;
                     if (_emittedGrid > _diagQueueHigh) _diagQueueHigh = _emittedGrid;

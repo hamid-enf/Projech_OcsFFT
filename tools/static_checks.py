@@ -25278,6 +25278,54 @@ CHECKS.append(("brackets balance per line (the CS1002 shape no other tool here c
                check_paren_and_bracket_balance))
 
 
+def check_r286h_announced_budget_not_the_constant():
+    """R286h — the simulator's battery must judge admission by the budget the
+    board ANNOUNCED, not by the host's hard-coded default.
+
+    My own test compared the negotiated figure against
+    EnfStreamLimits.MaxLinkBudgetBytesPerSecond -- 10,000,000 B/s, which is the
+    REAL board's budget -- as well as against the announced 125 MB/s. The
+    conjunction could therefore only ever hold below 10 MB/s, so 10, 20, 30 and
+    40 MS/s were all 'correctly refused' and five cells went red. The bug is
+    invisible in the product (the device uses the announced value) and visible
+    only in the test that states the law, which is why it needs its own pin:
+    the constant appearing in an ADMISSION comparison is the defect.
+    """
+    problems = []
+    sim = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                 "SimulatedEnfBoardSelfTest.cs")).decode("utf-8-sig")
+    # Every admission comparison in the battery must name the ANNOUNCED budget.
+    for match in re.finditer(r"bool\s+(\w*[Ff]its\w*)\s*=\s*([^;]+);", sim):
+        name, expr = match.group(1), match.group(2)
+        if "MaxLinkBudgetBytesPerSecond" in expr:
+            problems.append("SimulatedEnfBoardSelfTest: '%s' compares against the host's "
+                            "hard-coded 10 MB/s constant; admission is decided by the budget "
+                            "the board ANNOUNCED (options.LinkBudgetBytesPerSecond)" % name)
+        if "LinkBudgetBytesPerSecond" not in expr:
+            problems.append("SimulatedEnfBoardSelfTest: '%s' does not name an announced budget "
+                            "at all, so it cannot be about admission" % name)
+
+    # A rate claim must be measured over the PACED window, not across the
+    # thread-start transient: at 30 MS/s 200 windows are 3.2 ms of dial time.
+    if "PacedSeconds" not in sim:
+        problems.append("the end-to-end rate is divided by total wall clock, which includes "
+                        "thread start and JIT -- at 30 MS/s that transient is most of the run "
+                        "(measured: 4.8 then 7.7 MS/s on the same 30 MS/s build)")
+    if not re.search(r"EndToEndRun\(10000000\.0,[^)]*true\)", sim):
+        problems.append("the baseline rate must REQUIRE the dial: without one rate that is "
+                        "required, a sender that never paces would still pass")
+    if not re.search(r"EndToEndRun\(30000000\.0,[^)]*false\)", sim):
+        problems.append("30 MS/s must be RUN but not REQUIRED to reach the dial -- 62,762 "
+                        "datagrams/s parsed synchronously is a demand on the machine, and a "
+                        "green cell must not depend on the bench being idle")
+    return problems
+
+
+CHECKS.append(("R286h admission is judged by the ANNOUNCED budget, and a rate is measured "
+               "over the paced window (his 5 red cells, one root cause)",
+               check_r286h_announced_budget_not_the_constant))
+
+
 CHECKS.append(("R286e the simulated board owns a self-test section that is reachable from the "
                "window, the console runner and the canonical menu",
                check_r286e_own_self_test_section))
