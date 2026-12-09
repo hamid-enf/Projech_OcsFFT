@@ -114,6 +114,12 @@ int ENF_EmitLogicStream(ENF_Device *dev, uint16_t push_seq,
 void ENF_StreamDataBatch(ENF_Device *dev, uint64_t n_from, uint64_t n_count,
                          uint8_t flush);
 
+/* R282-round2 (bottleneck #3): drop the held retry image. A refused send
+ * leaves the grid cursor unmoved, so the next poll asks for the same
+ * datagram; the stream layer holds the encoded bytes instead of re-encoding
+ * them. START calls this so a new session can never inherit an old image. */
+void ENF_StreamHoldReset(void);
+
 /* The wide optional engine hook keeps non-power-of-two port rings correct.
  * The legacy hook receives the low 32 bits; STM32 rings divide 2^32. */
 static inline int16_t ENF_DeviceSample(const ENF_Device *dev, uint8_t ch,
@@ -146,6 +152,13 @@ uint32_t ENF_PortDiagSuppressed(void);
  * internal. */
 void     ENF_ProfReset(ENF_Prof *p);
 void     ENF_ProfAdd(ENF_Prof *p, uint8_t site, uint32_t cycles);
+/* R282-round2 (bottleneck #4): the ADC status poll's skipped-pass mirror.
+ * Metered by the port, folded into site 13 only when the table is read,
+ * so skipped work stays visible without being priced as real work -- and
+ * without a 57th profile site, which the fixed 56-row GET_PROFILE
+ * response cannot carry. */
+extern uint32_t adc_status_idle_count;
+extern uint32_t adc_status_idle_cycles;
 /* Poll-thread diagnostic; once per job after 1 ms without a callback. */
 void     ENF_ProfMdmaPending(ENF_Prof *p, uint8_t *reported, int channel,
                              uint32_t start, uint32_t now, uint32_t cycles_per_us);

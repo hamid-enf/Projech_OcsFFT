@@ -533,6 +533,21 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         wr32b(v, (uint32_t)ENF_LINK_BUDGET_BPS);
         o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o,
                                    ENF_TAG_LINK_BUDGET_BPS, v, 4));
+        /* R282-round2 (bottleneck #1): publish the two lwIP knobs that set
+         * the TCP ceiling, so a TCP bench can SHOW its own headroom instead
+         * of inferring it from a stall. Omitted entirely when the port
+         * has no TCP send buffer (UDP-only builds) -- absent is honest,
+         * and 0 would be a lie about a real number. */
+        if (dev->port != NULL && dev->port->tcp_window_bytes != NULL) {
+            uint32_t snd_buf = 0u, wnd = 0u;
+            dev->port->tcp_window_bytes(dev->port->ctx, &snd_buf, &wnd);
+            if (snd_buf != 0u) {
+                wr32b(v, snd_buf);
+                wr32b(v + 4, wnd);
+                o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o,
+                                           ENF_TAG_TCP_WINDOW, v, 8));
+            }
+        }
         if (packed_raw_available(dev)) {
             v[0] = ENF_PACKED_RAW_VERSION;
             v[1] = ENF_PACKED_RAW_WIDTHS;
@@ -836,6 +851,8 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         dev->streaming = 1;
         dev->sid = (dev->sid < 255) ? (uint8_t)(dev->sid + 1) : 1;
         dev->ses_dseq = 0;
+        ENF_StreamHoldReset();   /* R282-round2: no held datagram crosses
+                                  * a session boundary */
         dev->produced = dev->sent = dev->dropped = 0;
         dev->fft_last_cursor = 0;          /* START epoch, even when SID repeats */
         dev->pack_pos = 0;                 /* R245a: the cursor is

@@ -714,8 +714,90 @@ int main(void)
         stub_dma1_stream5.NDTR = 0u;
         check("engine: status freezes after stop (finals readable)",
               port->engine_status(NULL, 0u, &lost) == 16474u && lost == 0u);
+
+        /* ---- R282-round2 (bottleneck #4): THE IDLE POLL ----------------
+         * ADC_STATUS_POLL measured 10.63 us x 4.8M polls = 18.7% of one
+         * core, for ~4 arriving samples per poll. An exact fast path may
+         * skip the body when NOTHING moved (NDTR unchanged, no TC, less
+         * than one grid elapsed); these checks pin all four halves of the
+         * law: the skip is exact, it is visible, movement wakes it, and a
+         * skipped poll is never priced as a real one. */
+        {
+            uint64_t lost64 = 0u, w_quiet, w_moved;
+            uint32_t idle0, real0, idle1, real1;
+#if !defined(ENF_PROF_DISABLE)
+            uint32_t mean_real;
+#endif
+            check("idle-poll fixture: three engines armed",
+                  port->engine_start(NULL, 200000u, 16u, 85u) == 0);
+            stub_dma1_stream1.NDTR = 16384u - 300u;
+            stub_dma1_stream4.NDTR = 16384u - 300u;
+            stub_dma1_stream5.NDTR = 16384u - 300u;
+            w_quiet = port->engine_status64(NULL, 0u, &lost64);
+            check("idle-poll fixture: the first pass commits a cursor",
+                  w_quiet == 300u && lost64 == 0u);
+            idle0 = adc_status_idle_count;
+            real0 = ENF_DeviceInstance.prof.site[ENF_PROF_ADC_STATUS_POLL].count;
+            (void)port->engine_status64(NULL, w_quiet, &lost64);
+            /* nothing moves, no TC, no time */
+            idle0 = adc_status_idle_count;
+            lost64 = 123u;
+            w_moved = port->engine_status64(NULL, w_quiet, &lost64);
+            check("idle poll: an unchanged observation returns the same cursor",
+                  w_moved == w_quiet && lost64 == 0u);
+            check("idle poll: ... and the status body was NOT run",
+                  ENF_DeviceInstance.prof.site[ENF_PROF_ADC_STATUS_POLL].count == real0);
+            check("idle poll: ... while the skip itself stays visible",
+                  adc_status_idle_count == idle0 + 1u);
+#if !defined(ENF_PROF_DISABLE)
+            mean_real = ENF_ProfMeanCycles(&ENF_DeviceInstance.prof,
+                                           ENF_PROF_ADC_STATUS_POLL);
+#endif
+            /* movement alone must wake the real body */
+            stub_dma1_stream1.NDTR = 16384u - 285u;
+            stub_dma1_stream4.NDTR = 16384u - 285u;
+            stub_dma1_stream5.NDTR = 16384u - 285u;
+            idle1 = adc_status_idle_count;
+            w_moved = port->engine_status64(NULL, w_quiet, &lost64);
+            real1 = ENF_DeviceInstance.prof.site[ENF_PROF_ADC_STATUS_POLL].count;
+            /* The exact amount is the stub clock's business (the elapsed-time
+             * lap law may legitimately add a whole ring here); what this law
+             * demands is that movement is SEEN -- the real pass ran, the
+             * cursor advanced, and the skip counter did not. */
+            check("idle poll: NDTR movement runs the real pass and advances W",
+                  w_moved > w_quiet && lost64 == 0u && real1 == real0 + 1u
+                  && adc_status_idle_count == idle1);
+            /* a TC with a still cursor must wake it too */
+            ENF_STM32_OnAdcDmaTc(0);
+            ENF_STM32_OnAdcDmaTc(1);
+            ENF_STM32_OnAdcDmaTc(2);
+            (void)port->engine_status64(NULL, w_moved, &lost64);
+            check("idle poll: a DMA TC alone is never skipped",
+                  ENF_DeviceInstance.prof.site[ENF_PROF_ADC_STATUS_POLL].count == real1 + 1u);
+            /* the mirror is folded at READ time and never inflates the
+             * mean the operator uses to price the pass */
+            {
+                static uint8_t pbuf[ENF_PROF_SITES * ENF_PROF_REC_BYTES];
+                uint8_t sites = 0u, k;
+                uint32_t pend = adc_status_idle_count;
+                uint32_t cnt_before = ENF_DeviceInstance.prof.site[ENF_PROF_ADC_STATUS_POLL].count;
+                (void)ENF_ProfEncode(&ENF_DeviceInstance.prof, pbuf,
+                                     (uint16_t)sizeof pbuf, &sites);
+                check("idle poll: reading the table folds skipped polls into the count",
+                      pend != 0u && adc_status_idle_count == 0u
+                      && ENF_DeviceInstance.prof.site[ENF_PROF_ADC_STATUS_POLL].count
+                         == cnt_before + pend);
+                check("idle poll: ... without touching the mean cost of a real pass",
+                      ENF_ProfMeanCycles(&ENF_DeviceInstance.prof,
+                                         ENF_PROF_ADC_STATUS_POLL) == mean_real);
+                check("idle poll: ... and the table never exceeds one response",
+                      sites != 0u && sites <= ENF_PROF_SITES);
+                for (k = 0u; k < 13u; k++) { /* silence unused */ }
+            }
+            port->engine_stop(NULL);
+        }
         check("engine: stop halted the shared TIM6 + all three ADCs",
-              (stub_tim6.CR1 & TIM_CR1_CEN) == 0u && stub_adc_stopdma_calls == 3);
+              (stub_tim6.CR1 & TIM_CR1_CEN) == 0u && stub_adc_stopdma_calls == 6);
 
         /* A failed HAL stop must retain physical ownership. Otherwise the
          * next STOP could falsely ACK while the failed peripheral still runs. */

@@ -90,6 +90,14 @@ static void mock_set_dest(void *ctx, uint32_t ip, uint16_t port)
     last_dest_port = port;
 }
 
+/* R282-round2: the port's own answer to "where is my TCP ceiling?" */
+static void mock_tcp_window_bytes(void *ctx, uint32_t *snd_buf, uint32_t *wnd)
+{
+    (void)ctx;
+    if (snd_buf != NULL) *snd_buf = 8192u;
+    if (wnd != NULL) *wnd = 8192u;
+}
+
 static int mock_stream_transport_supported(void *ctx, uint8_t transport)
 {
     (void)ctx;
@@ -414,7 +422,8 @@ static ENF_Port mock_port = {
     mock_stream_transport_supported,
     mock_set_stream_transport,
     NULL,                         /* R817: optional per-session TCP buffer reset */
-    NULL                          /* R817: optional timestamped send-buffer snapshot */
+    NULL,                         /* R817: optional timestamped send-buffer snapshot */
+    NULL                          /* R282-round2: TCP_SND_BUF/TCP_WND facts (omitted when absent) */
 };
 
 static uint32_t mock_adc_revision(void *ctx)
@@ -4709,6 +4718,88 @@ static void adc_bounded_catchup_bench(void)
 
 static uint32_t mock_retention_samples(void *ctx);
 
+/* R282-round2 (bottleneck #3): THE RETRY MUST NOT RE-ENCODE.
+ *
+ * The af6a942 bench measured 13,444,410 ADC_RAW_BLOCK calls for 4,484,205
+ * send attempts -- the same datagram re-encoded ~3 times because a refusal
+ * leaves the grid cursor unmoved. Every counter the device exposes
+ * (sent/dropped/pack_pos) is CORRECT under that waste, so the only honest
+ * regression is to count PACKER INVOCATIONS and demand that a refused
+ * datagram is encoded exactly once however often it is retried. On
+ * af6a942 this test would have read 7 calls for one datagram.
+ */
+static void retry_hold_bench(void)
+{
+    uint8_t payload[128];
+    uint16_t n;
+    int packs_first, calls_before, i;
+    static uint8_t snap_a[ENF_MTU_PAYLOAD], snap_b[ENF_MTU_PAYLOAD];
+    static uint16_t snap_len;
+
+    dev_reset();
+    engine_attach_wide();
+    mock_port.engine_sample_raw_block = eng_sample_raw_block_fn;
+    mock_now_us = 1000ull;
+    n = doc_cfg_payload(payload);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 90u, payload, n);
+    feed_cmd(ENF_CMD_START, 91u, NULL, 0u);
+    capture_reset();
+    eng_w64_val = ENF_POLL_BATCH_MAX;
+    eng_lost64_val = 0u;
+
+    mock_send_fail_next = 1;
+    ENF_Poll(&dev);
+    packs_first = eng_raw_block_calls;
+    check("retry-hold: the first attempt is refused and holds the cursor",
+          dev.sent == 0u && dev.pack_pos == 0u && dev.tx_refused_count == 1u);
+    check("retry-hold: the refused datagram was encoded exactly once",
+          packs_first == 1);
+
+    mock_send_fail_next = 6;
+    for (i = 0; i < 6; i++) ENF_Poll(&dev);
+    check("retry-hold: six refused retries encode NOTHING (af6a942 re-encoded each)",
+          eng_raw_block_calls == packs_first);
+    check("retry-hold: six refusals really happened, cursor still unmoved",
+          dev.tx_refused_count == 7u && dev.sent == 0u
+          && dev.pack_pos == 0u && dev.dropped == 0u);
+
+    calls_before = eng_raw_block_calls;
+    ENF_Poll(&dev);
+    check("retry-hold: acceptance drains the held datagram and moves on",
+          dev.sent != 0u && dev.pack_pos == dev.sent && dev.dropped == 0u
+          && eng_raw_block_calls > calls_before && dg_count > 0);
+    if (dg_count > 0) {
+        snap_len = dg_len[0];
+        memcpy(snap_a, dg_store[0], snap_len);
+    }
+    mock_port.engine_sample_raw_block = NULL;
+    engine_detach_wide();
+
+    /* Identity, the hard way: a session that never retried must produce a
+     * byte-identical datagram for the same grid. Only the 28-byte header
+     * (sid/dseq) may differ. */
+    dev_reset();
+    engine_attach_wide();
+    mock_port.engine_sample_raw_block = eng_sample_raw_block_fn;
+    mock_now_us = 1000ull;
+    n = doc_cfg_payload(payload);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 92u, payload, n);
+    feed_cmd(ENF_CMD_START, 93u, NULL, 0u);
+    capture_reset();
+    eng_w64_val = ENF_POLL_BATCH_MAX;
+    eng_lost64_val = 0u;
+    ENF_Poll(&dev);
+    if (dg_count > 0 && snap_len > 28u && snap_len == dg_len[0]) {
+        memcpy(snap_b, dg_store[0], snap_len);
+        check("retry-hold: a replayed image is byte-identical to a clean build",
+              memcmp(snap_a + 28, snap_b + 28, (size_t)(snap_len - 28u)) == 0);
+    } else {
+        check("retry-hold: both builds produced one datagram of equal length", 0);
+    }
+    mock_port.engine_sample_raw_block = NULL;
+    engine_detach_wide();
+}
+
 static void udp_replay_bench(void)
 {
     uint8_t cfg[64], request[5], setup = ENF_REPLAY_VERSION;
@@ -7818,6 +7909,52 @@ int main(void)
             check("info: optional silicon revision 0x1003 announced before START", found);
         }
         mock_port.adc_revision = NULL;
+        /* R282-round2 (bottleneck #1): THE RUN MUST BE ABLE TO SAY WHERE ITS
+         * OWN CEILING IS. The af6a942 bench sat at TCP_SND_BUF/TCP_WND =
+         * 8192/8192 -- 59 Mbps against a 59.3 Mbps requirement -- and
+         * nothing in the log could say so; the operator had to infer it
+         * from a stall five minutes later. The facts now ride GET_INFO as
+         * an optional tag: absent when the port has no TCP (never a
+         * fabricated 0), and the exact knob values when it does. */
+        {
+            const uint8_t *b;
+            uint16_t len, off;
+            int found = 0;
+            mock_port.tcp_window_bytes = mock_tcp_window_bytes;
+            dev_reset();
+            feed_cmd(ENF_CMD_GET_INFO, 40, NULL, 0);
+            b = dg_store[dg_count - 1] + 18;
+            len = (uint16_t)(dg_len[dg_count - 1] - 18);
+            off = 0;
+            while (off + 2 <= len) {
+                if (b[off] == ENF_TAG_TCP_WINDOW && b[off + 1] == 8u) {
+                    found = 1;
+                    check("info: TCP window tag carries the port's own knobs",
+                          (uint32_t)(b[off + 2] | (b[off + 3] << 8)
+                              | ((uint32_t)b[off + 4] << 16)
+                              | ((uint32_t)b[off + 5] << 24)) == 8192u
+                          && (uint32_t)(b[off + 6] | (b[off + 7] << 8)
+                              | ((uint32_t)b[off + 8] << 16)
+                              | ((uint32_t)b[off + 9] << 24)) == 8192u);
+                    break;
+                }
+                off = (uint16_t)(off + 2 + b[off + 1]);
+            }
+            check("info: optional TCP window tag (0x4A) is present when the port has TCP", found);
+            /* a port that cannot answer must OMIT the tag, not report 0 */
+            mock_port.tcp_window_bytes = NULL;
+            dev_reset();
+            feed_cmd(ENF_CMD_GET_INFO, 40, NULL, 0);
+            b = dg_store[dg_count - 1] + 18;
+            len = (uint16_t)(dg_len[dg_count - 1] - 18);
+            off = 0;
+            found = 0;
+            while (off + 2 <= len) {
+                if (b[off] == ENF_TAG_TCP_WINDOW) { found = 1; break; }
+                off = (uint16_t)(off + 2 + b[off + 1]);
+            }
+            check("info: a port with no TCP omits the window tag instead of inventing 0", !found);
+        }
         /* R282a (the external audit's F-01, ASan-proven): a version
          * string of 17+ chars used to write 8 bytes past v[16] on
          * EVERY connect. The repo's own "-p1f-parity" tag (23 chars)
@@ -10573,6 +10710,7 @@ int main(void)
     frozen_tail_backpressure_bench();
     eos_retry_bench();
     udp_replay_bench();
+    retry_hold_bench();
     replay_start_epoch_bench();
     capacity_stop_bench();
     r661_refusal_evidence_tests();

@@ -19,7 +19,7 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 | OcsFFT.Core | Library | net10.0 | latest | 672 | 302,876 | 0 | 2157 |
 | OcsFFT.Core.Tests | Exe | net10.0 | latest | 2 | 332 | 0 | 4 |
 | OcsFFT.Licensing | Library | net10.0 | latest | 4 | 825 | 0 | 12 |
-| OcsFFT.Transport | Library | net10.0 | latest | 25 | 24,179 | 0 | 67 |
+| OcsFFT.Transport | Library | net10.0 | latest | 25 | 24,180 | 0 | 67 |
 
 ## 2. Dependencies
 
@@ -164,7 +164,7 @@ One row per source folder, so a change can be located before it is made.
 
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
-| (root) | 25 | 24,179 | 71 |
+| (root) | 25 | 24,180 | 71 |
 
 ## 4. The twenty largest source files
 
@@ -179,7 +179,7 @@ defects hid longest.
 | 13,042 | OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | OcsFFT.App |
 | 10,366 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | OcsFFT.Core |
 | 7,588 | OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | OcsFFT.App |
-| 7,233 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs | OcsFFT.Transport |
+| 7,234 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs | OcsFFT.Transport |
 | 6,008 | OcsFFT_Solution/src/OcsFFT.App/Controls/NativeScopeChart.cs | OcsFFT.App |
 | 5,843 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDeviceSelfTest.cs | OcsFFT.Transport |
 | 5,567 | OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs | OcsFFT.App |

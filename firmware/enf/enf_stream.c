@@ -540,6 +540,125 @@ static uint32_t packed_raw_max_count(uint8_t nch)
     return (per_ch_16 - 7u) / 2u;
 }
 
+/* ---- R282-round2 (bottleneck #3): THE RETRY-WASTE LAW -----------------
+ *
+ * The af6a942 bench profiled 13,444,410 ADC_RAW_BLOCK calls (38.6% of one
+ * core) against only 4,484,205 STREAM_SEND attempts -- 3.00 pack calls per
+ * attempt, and only 1,649,705 of those attempts were accepted. The
+ * arithmetic: a refused send BREAKS the emit loop without advancing `n`,
+ * so the next ENF_Poll rebuilds the byte-identical datagram from the same
+ * grid index and is refused again. Two thirds of every pack in that run
+ * re-encoded bytes that had already been encoded.
+ *
+ * The WAIT is not removable and must not be: until TCP accepts the bytes
+ * the sample cursor stays put, and no sample is silently dropped (R186's
+ * honest backpressure). What is removable is the re-ENCODING. A datagram
+ * is a pure function of (builder, channels, grid index, window count,
+ * resolution), so it is built once and HELD until either it leaves or its
+ * identity changes. The wire is untouched: same bytes, same order, same
+ * dseq-of-the-attempt-that-succeeded, because the header's dseq is stamped
+ * at the moment the datagram goes out -- a refused attempt never published
+ * one and still never does.
+ *
+ * Cost of the hold: one MTU-sized static buffer (1472 B, D2/BSS, never on
+ * the stack) and a single memcpy into the builder's scratch on reuse. That
+ * copy is the cheapest honest form -- it also re-establishes the contract
+ * STREAM_SEND depends on ("dev->dg is reused staging memory, invalid when
+ * STREAM_SEND returns"), so no port may ever alias the held image.
+ *
+ * Correctness trap, handled: `dev->dg` is MUTATED IN PLACE by a failed
+ * 16-bit escape retry (`failed` loop) and by dgram_header each attempt. So
+ * the hold is written ONLY after a builder returns a complete datagram,
+ * and the key includes the resolution/window count/index it was built for.
+ */
+typedef struct {
+    uint8_t  slot;              /* which builder produced the image */
+    uint8_t  nch;
+    uint8_t  chans[3];
+    uint8_t  resolution;
+    uint8_t  fmt;               /* window format code on the wire */
+    uint16_t k;
+    uint32_t wcount;            /* windows (windows builder) or samples */
+    uint64_t n;                 /* the grid index it was built from */
+    uint64_t t0_us;             /* session epoch: re-armed by START */
+    uint32_t rate;              /* the timestamp denominator */
+    uint32_t dseq;              /* the sequence it carried */
+} DgHoldKey;
+
+static uint8_t   dg_hold_valid;
+static uint16_t  dg_hold_len;
+static DgHoldKey dg_hold_key;
+static uint8_t   dg_hold[ENF_MTU_PAYLOAD];
+
+static void dg_hold_forget(void)
+{
+    dg_hold_valid = 0u;
+    dg_hold_len = 0u;
+}
+
+/* R282-round2: a session never inherits a held image (defensive; the key
+ * already carries t0_us and dseq). Called from START. */
+void ENF_StreamHoldReset(void)
+{
+    dg_hold_forget();
+}
+
+/* Exact field equality -- no hash, no collisions. Everything that can
+ * change even one byte of the image is here, INCLUDING the session epoch
+ * (t0_us) and dseq, so a reused image can never belong to another session
+ * or claim a sequence number it was not built with. */
+static int dg_hold_hit(uint8_t slot, uint8_t nch, const uint8_t *chans,
+                       uint64_t n, uint32_t wcount, uint8_t resolution,
+                       const ENF_Device *dev)
+{
+    const DgHoldKey *k = &dg_hold_key;
+    if (dg_hold_valid == 0u) return 0;
+    if (k->slot != slot || k->nch != nch || k->resolution != resolution
+        || k->wcount != wcount || k->n != n || k->t0_us != dev->t0_us
+        || k->rate != dev->cfg.rate || k->dseq != dev->ses_dseq
+        || k->k != dev->cfg.k || k->fmt != ENF_FmtCode(&dev->cfg)) return 0;
+    if (k->chans[0] != chans[0]) return 0;
+    if (nch > 1u && k->chans[1] != chans[1]) return 0;
+    if (nch > 2u && k->chans[2] != chans[2]) return 0;
+    return 1;
+}
+
+static void dg_hold_store(uint8_t slot, uint8_t nch, const uint8_t *chans,
+                          uint64_t n, uint32_t wcount, uint8_t resolution,
+                          const ENF_Device *dev, uint16_t len)
+{
+    if (len == 0u || len > ENF_MTU_PAYLOAD) {
+        dg_hold_forget();
+        return;
+    }
+    dg_hold_key.slot = slot;
+    dg_hold_key.nch = nch;
+    dg_hold_key.chans[0] = chans[0];
+    dg_hold_key.chans[1] = (nch > 1u) ? chans[1] : 0u;
+    dg_hold_key.chans[2] = (nch > 2u) ? chans[2] : 0u;
+    dg_hold_key.resolution = resolution;
+    dg_hold_key.fmt = ENF_FmtCode(&dev->cfg);
+    dg_hold_key.k = dev->cfg.k;
+    dg_hold_key.wcount = wcount;
+    dg_hold_key.n = n;
+    dg_hold_key.t0_us = dev->t0_us;
+    dg_hold_key.rate = dev->cfg.rate;
+    dg_hold_key.dseq = dev->ses_dseq;
+    memcpy(dg_hold, dev->dg, len);
+    dg_hold_len = len;
+    dg_hold_valid = 1u;
+}
+
+/* Reuse: the held image goes back into dev->dg and its dseq is stamped for
+ * THIS attempt (the builders stamp the same field; a refused attempt never
+ * published a dseq and still never does). */
+static uint16_t dg_hold_take(ENF_Device *dev)
+{
+    memcpy(dev->dg, dg_hold, dg_hold_len);
+    wr32(dev->dg + 8, dev->ses_dseq);
+    return dg_hold_len;
+}
+
 /* v1 packed RAW uses exact per-channel sample counts. Size every packet for
  * the worst-case 16-bit escape, snapshot each sample ONCE before encoding,
  * then try the selected width. If any low bit is meaningful, or the helper
@@ -600,6 +719,14 @@ static void stream_packed_raw(ENF_Device *dev, uint64_t n_from, uint64_t n_count
             }
         }
         tstamp = grid_timestamp(dev->t0_us, n, cfg->rate);
+        /* A refused send leaves `n` untouched, so this exact datagram will
+         * be asked for again. Build it once, then replay the held image.
+         * The samples for a grid index are immutable, so a replay is
+         * byte-identical to a rebuild -- including the 16-bit escape that
+         * the first build may have chosen. */
+        if (dg_hold_hit(1u, nch, chans, n, count, cfg->resolution, dev)) {
+            h = dg_hold_take(dev);
+        } else {
         do {
             failed = 0u;
             {
@@ -632,6 +759,8 @@ static void stream_packed_raw(ENF_Device *dev, uint64_t n_from, uint64_t n_count
             }
             if (failed) wire_bits = 16u;    /* lossless retry from scratch */
         } while (failed);
+        dg_hold_store(1u, nch, chans, n, count, cfg->resolution, dev, h);
+        }
         if (enf_tx(dev, dev->dg, h) != 0) {
             note_data_tx_refused(dev);
             if (dev->port != NULL && (dev->port->engine_status != NULL || dev->port->engine_status64 != NULL)
@@ -717,6 +846,16 @@ void ENF_StreamDataBatch(ENF_Device *dev, uint64_t n_from, uint64_t n_count,
             }
         }
         tstamp = grid_timestamp(dev->t0_us, n, cfg->rate);
+        /* Bottleneck #3 lives HERE. A refused send breaks the loop below
+         * with `n` unmoved; the next poll re-enters this function and asks
+         * the packer for the identical datagram -- 3.00 times per accepted
+         * datagram in the af6a942 bench. Replay the held image instead of
+         * re-encoding it. The samples behind a grid index never change, so
+         * the image is byte-identical; only the dseq is stamped fresh, and
+         * only when this attempt is the one that goes out. */
+        if (dg_hold_hit(2u, nch, chans, n, wcount, cfg->resolution, dev)) {
+            h = dg_hold_take(dev);
+        } else {
         {
         uint64_t sidx = n;
         h = dgram_header(dev->sid, (uint16_t)(0x0001u | 0x0020u | (uint16_t)(fmt << 1)),
@@ -759,6 +898,8 @@ void ENF_StreamDataBatch(ENF_Device *dev, uint64_t n_from, uint64_t n_count,
         }
         if (h > ENF_MTU_PAYLOAD) {
             return;
+        }
+        dg_hold_store(2u, nch, chans, n, wcount, cfg->resolution, dev, h);
         }
         if (enf_tx(dev, dev->dg, h) != 0) {
             note_data_tx_refused(dev);

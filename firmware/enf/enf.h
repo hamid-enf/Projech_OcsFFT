@@ -310,6 +310,7 @@ extern "C" {
 #define ENF_PROF_ADC_OVR_CH1_MS      53u
 #define ENF_PROF_ADC_OVR_CH2_MS      54u
 #define ENF_PROF_ADC_OVR_CH3_MS      55u
+
 #define ENF_PROF_SITES               56u
 
 #define ENF_PROF_REC_BYTES    18u   /* one encoded row */
@@ -661,6 +662,13 @@ typedef struct {
 #define ENF_TAG_LA_GROUPS      0x47  /* u8: R183 board-supported capture group mask (ENF_BOARD_LA_GROUPS = 0x01 on STM32H743 Port H) */
 #define ENF_TAG_VREF_MEAS_UV   0x48  /* u32: R184 factory-trimmed VREFINT (0x1FF1E860) measured VDDA in uV */
 #define ENF_TAG_LINK_BUDGET_BPS 0x49 /* u32: active transport link budget in bytes/s */
+/* R282-round2 (bottleneck #1): [u32 TCP_SND_BUF][u32 TCP_WND], the two lwIP
+ * knobs that decide the TCP ceiling. Additive and optional: an old host skips
+ * the tag, and a port without TCP keeps TCP_WND = 0 ("unknown", never a
+ * guess). The bench on af6a942 sat at 8192/8192 -- 59 Mbps against a 59.3
+ * Mbps requirement -- and nothing in the log could say so; now GET_INFO does,
+ * and the host prints it into its TCP ingress line. */
+#define ENF_TAG_TCP_WINDOW 0x4A /* [u32 snd_buf][u32 wnd] bytes; 0 = unknown */
 /* GET_INFO packed RAW descriptor: [wire version=1][width flags: 10/12/14].
  * This tag is outside all currently defined ENF TLV tags. */
 #define ENF_TAG_PACKED_RAW_CAPS 0x60
@@ -2160,6 +2168,14 @@ typedef struct ENF_Port {
                     uint32_t *free_bytes, uint32_t *run_used_high_water_bytes,
                     uint32_t *window_used_high_water_bytes,
                     uint8_t reset_window);
+    /* R282-round2 (bottleneck #1): the two lwIP knobs that SET the TCP
+     * ceiling -- [TCP_SND_BUF][TCP_WND] in bytes. OPTIONAL (NULL = no TCP on
+     * this build; GET_INFO then omits the tag instead of inventing a number).
+     * Reported independently of the SELECTED transport, because GET_INFO is
+     * asked before a transport is chosen and a capability is not a state.
+     * Appended LAST (the R118 law): every positional initializer stays valid. */
+    void     (*tcp_window_bytes)(void *ctx, uint32_t *snd_buf_bytes,
+                                 uint32_t *wnd_bytes);
 } ENF_Port;
 #define ENF_HAS_ENGINE_FREEZE64 1
 

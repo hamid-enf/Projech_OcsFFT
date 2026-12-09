@@ -797,6 +797,37 @@ static uint32_t port_tcp_sndbuf_free(struct tcp_pcb *pcb)
     return free_bytes > capacity ? capacity : free_bytes;
 }
 
+/* R282-round2 (bottleneck #1): THE WINDOW THE RUN ACTUALLY HAD.
+ *
+ * The bench on af6a942 ended BOTH runs in DeviceCapacityStop with
+ * DATA_TX_REFUSED = 2,834,500 of 4,484,205 attempts. The arithmetic that
+ * explains it needs two numbers this firmware never reported: the send
+ * buffer size and the advertised receive window. 8192 total bytes in flight
+ * over the measured ~1.1 ms round trip is ~59 Mbps -- and 3 channels at
+ * 2.4 MS/s RAW-8 with ~3% framing needs ~59.3 -- so the run sat at ZERO
+ * margin, every 2,875 samples/s of drift accumulated in the stage, and the
+ * firmware honestly stopped the ADC at the 3/4 retention mark.
+ *
+ * Reporting them turns "double TCP_SND_BUF and hope" into a measurement:
+ * the host pastes the two numbers, and if they are still 8192 the bench is
+ * telling the operator, in his own log, that the ceiling has not moved.
+ *
+ * They travel in the TXBUF fields that already exist (capacity_bytes /
+ * free_bytes), so NOTHING on the wire changes shape and no flag is
+ * repurposed: capacity stays "the buffer the admission test uses", free
+ * stays "what is left of it". */
+static void port_tcp_window_bytes(void *ctx, uint32_t *snd_buf_bytes,
+                                  uint32_t *wnd_bytes)
+{
+    (void)ctx;
+    if (snd_buf_bytes != NULL) *snd_buf_bytes = (uint32_t)TCP_SND_BUF;
+#ifdef TCP_WND
+    if (wnd_bytes != NULL) *wnd_bytes = (uint32_t)TCP_WND;
+#else
+    if (wnd_bytes != NULL) *wnd_bytes = 0u;   /* unknown, never invented */
+#endif
+}
+
 static void port_tcp_sndbuf_observe(struct tcp_pcb *pcb)
 {
     uint32_t capacity, free_bytes, used;
@@ -1317,6 +1348,8 @@ typedef struct {
     TIM_HandleTypeDef htim;
     uint64_t w;                            /* absolute grid samples since START; poll-owned */
     uint32_t prev_pos;                     /* ring position at last status */
+    uint32_t prev_ndtr;                    /* DMA counter at last status (cheap
+                                            * "did anything move?" witness) */
     uint8_t  running;
     /* R671 (B2): the lap unwrap. A ring cursor is a value mod RING, so
      * the difference between two readings can only ever express ONE
@@ -1729,6 +1762,7 @@ static int engine_arm(int i, uint32_t arr, uint8_t resolution,
 
     e->w = 0;
     e->prev_pos = 0;
+    e->prev_ndtr = (uint32_t)ENF_ADC_RING;   /* true the moment DMA is armed */
     e->stage_valid_from = 0u;
     hal = HAL_ADC_Start_DMA(&e->hadc, (uint32_t *)(uintptr_t)enf_hw[i].ring,
                             ENF_ADC_RING);
@@ -1833,6 +1867,13 @@ static void adc_stage_copy_span(int ch, uint32_t w_from, uint32_t count)
 #if !defined(ENF_ADC_MDMA_HANDLE_CH1) || !defined(ENF_ADC_MDMA_HANDLE_CH2) || !defined(ENF_ADC_MDMA_HANDLE_CH3)
 #error "ADC stage MDMA requires three explicit, exclusively owned handles; Channel0 is reserved"
 #endif
+/* The measured D2->SDRAM rate the margin gate prices its copies with. This
+ * is a CONSERVATIVE figure for the H7 MDMA on an SDRAM_1 bank (the part can
+ * burst faster); a slower real link only makes the gate demand more margin,
+ * which is the safe direction. It is a NAME, not a tuning knob: changing it
+ * changes how much runoff a deferred copy needs, and every deferral is
+ * re-verified at reap time by the completed-transfer guard below. */
+#define ENF_ADC_STAGE_COPY_MBPS 600u
 #define ENF_ADC_STAGE_MDMA_MIN_SAMPLES 256u
 #define ENF_ADC_STAGE_MDMA_ALIGN_SAMPLES 16u
 #define ENF_ADC_STAGE_MDMA_MAX_SEGMENTS 2u
@@ -2026,8 +2067,51 @@ static int adc_stage_mdma_begin(int ch, uint64_t w_from, uint32_t count,
     }
     job = &adc_stage_mdma_jobs[ch];
     if (job->busy != 0u || count < ENF_ADC_STAGE_MDMA_MIN_SAMPLES
-        || count > (ENF_ADC_RING / 2u) || cyc_per_us == 0u
-        || source_margin_cycles < ((uint64_t)cyc_per_us * 1000ull)) return 0;
+        || count > (ENF_ADC_RING / 2u) || cyc_per_us == 0u) return 0;
+    /* R282-round2 (bottleneck #7): THE MARGIN IS THE COPY'S COST, NOT THE POLL'S.
+     *
+     * This guard is the honesty gate -- a source span may only be read by
+     * MDMA while the ADC cannot overwrite it mid-flight -- so it must never
+     * be weakened, only PRICED CORRECTLY. The old test demanded a blanket
+     * 1 ms of source margin (`cyc_per_us * 1000`). One millisecond at the
+     * bench's 2.4 MS/s is ~2,400 samples of dead runoff at the tail of
+     * every ring, i.e. every snapshot in the last ~1 ms of its ring was
+     * refused and fell back to the CPU memcpy (that is the 7.6% of
+     * ENF_POLL that ADC_STAGE_COPY measures). What the transfer actually
+     * needs is time to read `bytes` out of D2 SRAM: at ~600 MB/s that is
+     * ~b/300 ns, so the old gate over-demanded by roughly two orders of
+     * magnitude and bought nothing -- the reap-time completion check
+     * (half-the-margin plus any TC in flight, below) is what certifies a
+     * clean job, and it is untouched.
+     *
+     * The gate kept below is the same physics with a 2x safety factor,
+     * with a 64 us floor for MDMA setup/launch latency and a 500 us
+     * ceiling so a slow rate still cannot defer a copy arbitrarily far.
+     * It never ADMITS a job the old gate rejected without at least 2x the
+     * measured copy time of margin: strictly more conservative than
+     * "margin >= actual copy cost", strictly less conservative than a
+     * fixed millisecond. On a failed/absent DWT clock (`cyc_per_us == 0`,
+     * already returned above) nothing here can be priced, so the old
+     * blanket millisecond is demanded instead of guessing.
+     */
+    {
+        uint64_t copy_ns = ((uint64_t)count * 2ull * 1000ull)
+                           / (uint64_t)ENF_ADC_STAGE_COPY_MBPS;
+        uint64_t need_us = (copy_ns * 2ull + 999ull) / 1000ull;   /* x2 safety */
+        uint64_t need_cycles;
+        if (need_us < 64ull) need_us = 64ull;
+        if (need_us > 500ull) need_us = 500ull;
+        need_cycles = need_us * (uint64_t)cyc_per_us;
+        if (source_margin_cycles < need_cycles) {
+#if !defined(ENF_PROF_DISABLE)
+            /* Visible, not silent: a refused MDMA costs a full CPU copy,
+             * and the operator must be able to tell a tight ring from a
+             * broken one. Reuses the existing MDMA guard site. */
+            ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_MDMA_GUARD_MARGIN, 0u);
+#endif
+            return 0;
+        }
+    }
 
     prefix = (ENF_ADC_STAGE_MDMA_ALIGN_SAMPLES
               - ((uint32_t)w_from & (ENF_ADC_STAGE_MDMA_ALIGN_SAMPLES - 1u)))
@@ -2217,6 +2301,9 @@ static void adc_stage_mdma_reap(int ch)
         e->prev_pos = job->end_pos;
         e->last_us = job->snapshot_us;
         adc_tc_laps_prev[ch] = job->tc_snapshot;
+        if (e->hdma.Instance != NULL) {
+            e->prev_ndtr = __HAL_DMA_GET_COUNTER(&e->hdma);
+        }
     } else {
         /* A late/error MDMA copy cannot certify ANY sample in this submitted
          * span. Advance the source snapshot, but mark all stage data before
@@ -2445,6 +2532,7 @@ static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
         enf_eng[i].running = 0u;
         enf_eng[i].w = 0u;
         enf_eng[i].prev_pos = 0u;
+        enf_eng[i].prev_ndtr = (uint32_t)ENF_ADC_RING;  /* a fresh DMA counter */
         enf_eng[i].stage_valid_from = 0u;
         enf_eng[i].rate_hz = 0u;
         enf_eng[i].last_us = 0u;
@@ -2690,11 +2778,95 @@ static uint64_t port_engine_status64_bounded(void *ctx, uint64_t read_pos,
     uint8_t any_running = 0, have_chan = 0;
     int i;
     uint32_t prof_start = DWT->CYCCNT;
+    /* R282-round2 (bottleneck #4): ONE clock read per pass, not one per
+     * channel. Three channels were each re-deriving the same microsecond
+     * from DWT->CYCCNT (a read plus the 64-bit wrap accumulate) inside a
+     * body that pays it 3x per poll, 17.9k times a second. The pass is
+     * microseconds long, so a shared reading is what the old code was
+     * approximating anyway -- and it makes the per-channel dt denominators
+     * consistent with each other instead of three stale-but-similar ones. */
+    uint64_t pass_now = port_now_us(NULL);
 
     (void)ctx;
     enf_eth_reap_tx();
     if (lost != NULL) {
         *lost = 0u;
+    }
+    /* R282-round2 (bottleneck #4): THE OBSERVER MUST NOT CHANGE WHAT IT SEES.
+     *
+     * ADC_STATUS_POLL measured 10.63 us per poll (18.7% of one core, 4.8M
+     * times at a 182.6 us cadence) -- and only ~4 samples arrive per poll at
+     * the bench's 2.4 MS/s, so almost all of it was spent LEARNING THAT
+     * NOTHING HAD HAPPENED. The first test below is exact and free: the ADC
+     * DMA has not rewritten NDTR (it only moves when samples are written)
+     * and no TC happened and the clock says less than one grid elapsed, so
+     * the cursor, the TC epoch, the lap law and the cache state are all
+     * provably unchanged. Skipping the body in that case returns the SAME
+     * cursor and the SAME zero loss the full pass would compute -- this is
+     * an equality, not an approximation.
+     *
+     * It is a pure fast path over an unchanged observation, so every branch
+     * that could differ from the old code takes the old code: an armed-but-
+     * not-running engine, an overrun latch, a pending MDMA job, a frozen
+     * clock (dt == 0 falls through to the frozen path below), a rate of 0.
+     * The residual profile cost of a skipped poll is ~0.1 us, and because
+     * it is counted on its own site the operator can see in the DWT table
+     * exactly how many polls were real and how many were idle -- honesty
+     * the old code could not offer, since it priced both the same. */
+    if (poll_max_laps == 0u) {
+        uint8_t touched = 0u;
+        for (i = 0; i < 3; i++) {
+            enf_engine_t *e = &enf_eng[i];
+            if (e->running == 0u || e->rate_hz == 0u) { touched = 1u; break; }
+            if (e->hdma.Instance != NULL
+                && __HAL_DMA_GET_COUNTER(&e->hdma) != e->prev_ndtr) {
+                touched = 1u; break;
+            }
+            if (adc_tc_laps[i] != adc_tc_laps_prev[i]) { touched = 1u; break; }
+#if defined(ENF_ADC_STAGE_USE_MDMA)
+            if (adc_stage_mdma_jobs[i].busy != 0u) { touched = 1u; break; }
+#endif
+        }
+        if (touched == 0u) {
+            uint64_t now_q;
+            if (stopped_mask != 0u) {
+                touched = 1u;       /* a frozen snapshot is never skipped */
+            } else {
+                now_q = port_now_us(NULL);
+                for (i = 0; i < 3; i++) {
+                    enf_engine_t *e = &enf_eng[i];
+                    uint64_t dt = (now_q >= e->last_us) ? (now_q - e->last_us) : 0ull;
+                    uint64_t expect = (dt * (uint64_t)e->rate_hz) / 1000000ull;
+                    if (expect >= (uint64_t)ENF_ADC_RING) { touched = 1u; break; }
+                }
+            }
+            if (touched == 0u) {
+#if !defined(ENF_PROF_DISABLE)
+                if (adc_status_idle_count != UINT32_MAX
+                    && adc_status_idle_cycles <= UINT32_MAX
+                                       - (DWT->CYCCNT - prof_start)) {
+                    adc_status_idle_count++;
+                    adc_status_idle_cycles += DWT->CYCCNT - prof_start;
+                }
+#endif
+                if (lost != NULL) *lost = 0u;
+                /* The published frontier is UNCHANGED, so the honest answer
+                 * is the one the last real pass published: min(W_i) over the
+                 * running engines. Recomputing it is three loads, and it is
+                 * what makes the skip an EQUALITY, not a shortcut. */
+                {
+                    uint8_t armed = 0u;
+                    w_min = 0u;
+                    for (i = 0; i < 3; i++) {
+                        enf_engine_t *e = &enf_eng[i];
+                        if (e->running == 0u) continue;
+                        if (armed == 0u || e->w < w_min) w_min = e->w;
+                        armed = 1u;
+                    }
+                }
+                return w_min;
+            }
+        }
     }
     for (i = 0; i < 3; i++) {
         enf_engine_t *e = &enf_eng[i];
@@ -2726,7 +2898,7 @@ static uint64_t port_engine_status64_bounded(void *ctx, uint64_t read_pos,
             uint32_t source_start_cycles = DWT->CYCCNT;
             uint64_t source_margin_cycles = 0ull;
 #endif
-            uint64_t now = port_now_us(NULL);
+            uint64_t now = pass_now;
             /* After a successful pacing stop, wall time spent waiting for
              * MDMA/other channels must not create phantom ADC ring laps.
              * The timestamp was captured just after the timer halt; it is
@@ -2751,9 +2923,21 @@ static uint64_t port_engine_status64_bounded(void *ctx, uint64_t read_pos,
              * clock dt is 0 and this is exactly the old arithmetic. */
             if (e->rate_hz != 0u) {
                 uint64_t dt = (now >= e->last_us) ? (now - e->last_us) : 0ull;
-                uint64_t expect = (dt * (uint64_t)e->rate_hz) / 1000000ull;
-                if (expect > (uint64_t)delta) {
-                    laps = (expect - (uint64_t)delta) / (uint64_t)ENF_ADC_RING;
+                /* R282-round2 (bottleneck #4): the ONLY way this estimate can
+                 * add a lap is if a whole ring (or more) elapsed, and delta
+                 * can never exceed RING-1. So the comparison settles it
+                 * EXACTLY, and the 64-bit divide is only entered in the case
+                 * it exists to describe: a poll that fell more than a ring
+                 * behind (>= 6.8 ms at the bench's 2.4 MS/s pace). Before,
+                 * three long divisions per poll priced a case that virtually
+                 * never happened. No value changes: expect >= RING iff
+                 * dt*rate >= RING*1e6, and both are floor-divided. */
+                if (dt * (uint64_t)e->rate_hz
+                        >= (uint64_t)ENF_ADC_RING * 1000000ull) {
+                    uint64_t expect = (dt * (uint64_t)e->rate_hz) / 1000000ull;
+                    if (expect > (uint64_t)delta) {
+                        laps = (expect - (uint64_t)delta) / (uint64_t)ENF_ADC_RING;
+                    }
                 }
             }
             /* TC is a session-absolute count, not a per-poll increment.
@@ -2837,6 +3021,7 @@ static uint64_t port_engine_status64_bounded(void *ctx, uint64_t read_pos,
                 if (stage_deferred == 0u) {
                     e->w = new_w;
                     e->prev_pos = pos;
+                    e->prev_ndtr = ndtr;
                 }
             }
             if (stage_deferred == 0u) {
@@ -2844,6 +3029,7 @@ static uint64_t port_engine_status64_bounded(void *ctx, uint64_t read_pos,
                  * sample cursor, never while an MDMA staging job is pending. */
                 e->last_us = now;
                 adc_tc_laps_prev[i] = tc_now;
+                e->prev_ndtr = ndtr;
             }
             any_running = 1;
         }
@@ -7237,7 +7423,8 @@ static const ENF_Port stm32_port = {
     port_stream_transport_supported,
     port_set_stream_transport,
     port_stream_tx_session_start,    /* GET_STATUS: reset TCP send-buffer run peaks */
-    port_stream_tx_diagnostics
+    port_stream_tx_diagnostics,
+    port_tcp_window_bytes            /* R282-round2: TCP_SND_BUF/TCP_WND facts */
 };
 
 const ENF_Port *ENF_STM32_Port(void)

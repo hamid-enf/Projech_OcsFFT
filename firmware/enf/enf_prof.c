@@ -52,8 +52,17 @@
 
 #include "enf_internal.h"
 
+/* R282-round2 (bottleneck #4): the ADC status fast path's skipped polls.
+ * Defined here (top) so RESET can clear them too; folded into site 13 at
+ * READ time so a skipped poll costs one increment plus one branch. */
+uint32_t adc_status_idle_count;
+uint32_t adc_status_idle_cycles;
+
 void ENF_ProfReset(ENF_Prof *p)
 {
+    /* the idle mirror belongs to the window being cleared */
+    adc_status_idle_count = 0u;
+    adc_status_idle_cycles = 0u;
     if (!p) {
         return;
     }
@@ -150,10 +159,41 @@ uint32_t ENF_ProfMeanCycles(const ENF_Prof *p, uint8_t site)
  *
  * flags bit0 = this site saturated (see the saturation law above).
  */
+/* Fold the idle-poll mirror into site 13 (ADC_STATUS_POLL) before the
+ * table is read. count = real + idle; total = real cycles only, so the
+ * mean the host prints stays the cost of a REAL pass -- the number that
+ * was 10.63 us in the af6a942 bench. Identity-preserving: nothing is
+ * redefined, only added, and both fields saturate like ENF_ProfAdd. */
+static void prof_fold_idle_mirror(ENF_Prof *p)
+{
+    ENF_ProfSite *s;
+    uint64_t t;
+    uint32_t c;
+    if (adc_status_idle_count == 0u && adc_status_idle_cycles == 0u) return;
+    if (p == NULL) {
+        adc_status_idle_count = 0u;
+        adc_status_idle_cycles = 0u;
+        return;
+    }
+    s = &p->site[ENF_PROF_ADC_STATUS_POLL];
+    t = (uint64_t)s->total + (uint64_t)adc_status_idle_cycles;
+    c = s->count;
+    s->total = (t < (uint64_t)s->total) ? 0xFFFFFFFFFFFFFFFFull : t;
+    if (c > 0xFFFFFFFFu - adc_status_idle_count) {
+        s->count = 0xFFFFFFFFu;
+        p->saturated |= 1u;
+    } else {
+        s->count = c + adc_status_idle_count;
+    }
+    adc_status_idle_count = 0u;
+    adc_status_idle_cycles = 0u;
+}
+
 uint16_t ENF_ProfEncode(const ENF_Prof *p, uint8_t *out, uint16_t cap,
                         uint8_t *sites_written)
 {
     uint16_t o = 0u;
+    prof_fold_idle_mirror((ENF_Prof *)(uintptr_t)p);
     uint8_t i;
     uint8_t n = 0u;
 

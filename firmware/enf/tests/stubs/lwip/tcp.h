@@ -28,8 +28,15 @@ struct tcp_pcb {
     u8_t is_listen;
 };
 
-/* The production board's documented lwipopts.h sets TCP_SND_BUF to 8192. */
+/* R282-round2: the production board's documented lwipopts.h sets TCP_SND_BUF
+ * to 8192 (docs/ETH_BRINGUP.md Step 2b). The bench on af6a942 measured that
+ * value AS the bulk-transfer ceiling (8192 B / 59 Mbps = 1.11 ms per
+ * round-trip), so the port now REPORTS it in the TXBUF telemetry and this
+ * constant lives HERE ONLY -- the port source must never re-declare it
+ * (test_port_stub.c proves it does not). When the real lwipopts.h is raised,
+ * this number and the documented block move together. */
 #define TCP_SND_BUF 8192u
+#define TCP_WND 8192u
 #define TCP_WRITE_FLAG_COPY 0x01u
 
 struct tcp_pcb *tcp_new(void);

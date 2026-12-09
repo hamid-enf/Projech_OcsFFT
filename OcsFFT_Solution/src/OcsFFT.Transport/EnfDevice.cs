@@ -3774,7 +3774,8 @@ namespace Enf.OcsFFT.Transport
                         "ADC_TC_AT_FREEZE_CH1", "ADC_TC_AT_FREEZE_CH2", "ADC_TC_AT_FREEZE_CH3", "REPLAY_CAPACITY",
                         "ADC_TIME_EXTRA_CH1_MS", "ADC_TIME_EXTRA_CH2_MS", "ADC_TIME_EXTRA_CH3_MS",
                         "DAC_UNDERRUN_CH1_MS", "DAC_UNDERRUN_CH2_MS",
-                        "ADC_OVR_CH1_MS", "ADC_OVR_CH2_MS", "ADC_OVR_CH3_MS"
+                        "ADC_OVR_CH1_MS", "ADC_OVR_CH2_MS", "ADC_OVR_CH3_MS",
+                        "ADC_STATUS_IDLE"
                     };
                     Enf.OcsFFT.Core.Log.Info("ENF DWT PROFILE BEGIN; cycles_per_us="
                         + cyclesPerUs.ToString(System.Globalization.CultureInfo.InvariantCulture)
