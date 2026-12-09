@@ -25055,6 +25055,21 @@ def check_r286_simulated_board_at_the_ethernet_seam():
         problems.append("enf.h does not define ENF_TAG_ADC_CEILING_HZ; the firmware side of the "
                         "ceiling would have no number to publish")
 
+    # 6b. the Core-vs-Transport namespace trap, which the real build found and
+    #     no amount of reading the file would have: EnfDeviceOptions lives in
+    #     Enf.OcsFFT.Transport and EnfDataTransport lives in Enf.OcsFFT.Core, and
+    #     they appear in the SAME object initialiser. Qualifying the second one
+    #     with the first one's namespace reads perfectly and is CS0234.
+    session_text = session
+    for bad in ("Enf.OcsFFT.Transport.EnfDataTransport",
+                "Enf.OcsFFT.Transport.EnfBoardSettings"):
+        if bad in session_text:
+            problems.append("BoardSession.cs writes %s, but that type lives in "
+                            "Enf.OcsFFT.Core -- an object initialiser mixing "
+                            "EnfDeviceOptions (Transport) with this one is exactly "
+                            "how the qualification got guessed (CS0234, the real build)"
+                            % bad)
+
     # 7. the instrument is reachable, and it is not a second scope
     if "SimulatedEnfBoardSelfTest" not in app:
         problems.append("the R286 battery is not registered in App.xaml.cs -- an unregistered "

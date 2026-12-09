@@ -6,18 +6,18 @@
     {
       "id": "solution",
       "label": "Desktop solution (C# / WPF)",
-      "files": 975,
-      "text_files": 965,
-      "lines": 536672,
+      "files": 981,
+      "text_files": 971,
+      "lines": 539182,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "cs",
-          "files": 895
+          "files": 900
         },
         {
           "ext": "xaml",
-          "files": 58
+          "files": 59
         },
         {
           "ext": "csproj",
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1757,
       "text_files": 1756,
-      "lines": 358806,
+      "lines": 358821,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -194,14 +194,14 @@
     {
       "id": "docs",
       "label": "Engineering documentation",
-      "files": 512,
-      "text_files": 491,
-      "lines": 125070,
+      "files": 513,
+      "text_files": 492,
+      "lines": 125236,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
           "ext": "md",
-          "files": 432
+          "files": 433
         },
         {
           "ext": "log",
@@ -305,10 +305,10 @@
         "package_references": [],
         "framework_references": [],
         "binary_references": [],
-        "cs_files": 129,
-        "cs_lines": 163337,
-        "xaml_files": 56,
-        "xaml_lines": 22697,
+        "cs_files": 130,
+        "cs_lines": 163566,
+        "xaml_files": 57,
+        "xaml_lines": 22793,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -318,7 +318,7 @@
           "Enf.OcsFFT.App.Views"
         ],
         "public_type_counts": {
-          "class": 141,
+          "class": 142,
           "enum": 11,
           "struct": 1
         },
@@ -645,7 +645,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Services/BoardSession.cs",
-            "lines": 651,
+            "lines": 655,
             "namespace": "Enf.OcsFFT.App.Services",
             "public_types": [
               "BoardSession"
@@ -1368,6 +1368,14 @@
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "SignalLabWindow"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.App/Views/SimulatorWindow.xaml.cs",
+            "lines": 225,
+            "namespace": "Enf.OcsFFT.App.Views",
+            "public_types": [
+              "SimulatorWindow"
             ]
           },
           {
@@ -9080,15 +9088,15 @@
         ],
         "framework_references": [],
         "binary_references": [],
-        "cs_files": 25,
-        "cs_lines": 24331,
+        "cs_files": 29,
+        "cs_lines": 26516,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
           "Enf.OcsFFT.Transport"
         ],
         "public_type_counts": {
-          "class": 55,
+          "class": 61,
           "enum": 3,
           "interface": 4,
           "struct": 5
@@ -9296,6 +9304,40 @@
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "SerialPortTransport"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedEnfBoard.Datagrams.cs",
+            "lines": 193,
+            "namespace": "Enf.OcsFFT.Transport",
+            "public_types": [
+              "SimulatedEnfWire",
+              "SimulatedWindow"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedEnfBoard.cs",
+            "lines": 976,
+            "namespace": "Enf.OcsFFT.Transport",
+            "public_types": [
+              "SimulatedEnfBoard"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedEnfBoardSelfTest.cs",
+            "lines": 706,
+            "namespace": "Enf.OcsFFT.Transport",
+            "public_types": [
+              "SimulatedEnfBoardSelfTest"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedEnfSignal.cs",
+            "lines": 310,
+            "namespace": "Enf.OcsFFT.Transport",
+            "public_types": [
+              "SimulatedEnfSignal",
+              "SimulatedEnfSignalOptions"
             ]
           },
           {
@@ -12241,7 +12283,7 @@
     ]
   },
   "docs": {
-    "total": 512,
+    "total": 513,
     "families": {
       "ledgers": [
         "docs/OPTIMIZATION_LEDGER.md",
@@ -12924,8 +12966,8 @@
         "id": "asm.OcsFFT.App",
         "kind": "assembly",
         "label": "OcsFFT.App",
-        "cs_files": 129,
-        "cs_lines": 163337,
+        "cs_files": 130,
+        "cs_lines": 163566,
         "lang_version": [
           "latest"
         ],
@@ -12999,8 +13041,8 @@
         "id": "asm.OcsFFT.Transport",
         "kind": "assembly",
         "label": "OcsFFT.Transport",
-        "cs_files": 25,
-        "cs_lines": 24331,
+        "cs_files": 29,
+        "cs_lines": 26516,
         "lang_version": [
           "latest"
         ],
@@ -13283,24 +13325,24 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Services",
         "files": 13,
-        "lines": 5638,
+        "lines": 5642,
         "public_types": 32
       },
       {
         "id": "sub.OcsFFT.App.Views",
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
-        "files": 78,
-        "lines": 130928,
-        "public_types": 90
+        "files": 79,
+        "lines": 131153,
+        "public_types": 91
       },
       {
         "id": "sub.OcsFFT.Transport.root",
         "kind": "subsystem",
         "label": "OcsFFT.Transport / (root)",
-        "files": 25,
-        "lines": 24331,
-        "public_types": 71
+        "files": 29,
+        "lines": 26516,
+        "public_types": 77
       },
       {
         "id": "sub.OcsFFT.Charting.Views",
@@ -14325,9 +14367,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4254,
+    "tracked_files": 4261,
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "c5e73931dc12351194fcff6a5ac735d7af87a7c739546bac35a5bf606dde1f5d"
+  "content_hash": "b1c8912461145dc69195e86f79f75dcd00a2f1d8fd696de684d18e8aca337ace"
 }

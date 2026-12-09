@@ -567,7 +567,11 @@ namespace Enf.OcsFFT.App.Services
                 // asking a non-networked transport to reconfigure itself.
                 var options = new Enf.OcsFFT.Transport.EnfDeviceOptions
                 {
-                    DataTransport = Enf.OcsFFT.Transport.EnfDataTransport.Udp,
+                    // EnfDataTransport lives in Enf.OcsFFT.Core (the settings
+                    // enum), not in .Transport next to EnfDeviceOptions -- the
+                    // two are in the same object initialiser, which is exactly
+                    // why the wrong namespace looked right.
+                    DataTransport = EnfDataTransport.Udp,
                     ApplyStreamTransport = false
                 };
                 device = new Enf.OcsFFT.Transport.EnfDevice(board, board, options);

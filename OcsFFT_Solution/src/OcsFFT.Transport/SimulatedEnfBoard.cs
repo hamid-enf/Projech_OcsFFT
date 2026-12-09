@@ -85,7 +85,7 @@ namespace Enf.OcsFFT.Transport
         private long _t0Micros;
         private uint _rateHz;
         private int _resolution = 8;
-        private bool _streaming;
+        private volatile bool _streaming;
         private bool _acqConfigured;
         private bool _runRequested;        // START accepted; sender begins after its ACK
         private bool _stopSenderRequested; // STOP accepted; the join happens outside _gate
@@ -99,7 +99,6 @@ namespace Enf.OcsFFT.Transport
         private readonly Stopwatch _clock = new Stopwatch();
         private long _windowsSent;
         private long _bytesSent;
-        private long _receiveErrors;
         private long _handlerFaults;
 
         // ---- ingress diagnostics (the lines the host prints at STOP) --------
@@ -127,6 +126,13 @@ namespace Enf.OcsFFT.Transport
         /// approaches the window period the HOST, not the simulator, is the
         /// bottleneck — reported so the diagnosis is in the log, not in a guess.</summary>
         public double LastEmitBurstMs { get; private set; }
+
+        /// <summary>True between a START the host was ACKed for and the STOP.
+        /// The sender honours it every window (see <see cref="RunActive"/>), so a
+        /// stop cannot be overtaken by a window the sender had already decided to
+        /// emit — the host would otherwise see samples arriving after the ACK
+        /// that ended the run.</summary>
+        public bool IsStreaming { get { return _streaming; } }
 
         /// <summary>Set by a test (or the workbench) to make the simulator push
         /// every window without pacing. Use it to measure raw throughput; the
@@ -636,7 +642,22 @@ namespace Enf.OcsFFT.Transport
         // IEnfDatagramSource — the stream plane
         // =====================================================================
 
-        public int ReceiveErrors { get { return (int)Interlocked.Read(ref _receiveErrors); } }
+        /// <summary>
+        /// Stream receive-pump errors. Structurally ZERO for this source, and
+        /// that is not a stub: there is no socket to time out on, no buffer to
+        /// overrun and no peer to lose. The only thing that can fail on this
+        /// path is a CONSUMER throwing, which is counted separately as
+        /// <see cref="HandlerFaults"/> and reported through
+        /// <see cref="HandlerFault"/> — so folding it in here would double-count
+        /// it and leave the host's timeout message blaming a socket that does
+        /// not exist.
+        ///
+        /// (An earlier draft carried a private `_receiveErrors` field for this
+        /// and never assigned it: CS0649, i.e. a counter that would have read a
+        /// confident zero forever. Deleted — a number nobody can write is worse
+        /// than a number the contract says is fixed zero.)
+        /// </summary>
+        public int ReceiveErrors { get { return 0; } }
 
         public long ForeignDatagrams { get { return 0; } }
 
@@ -737,6 +758,19 @@ namespace Enf.OcsFFT.Transport
             _sender.Start();
         }
 
+        /// <summary>The run is live: START was ACKed and no STOP has been seen.
+        ///
+        /// Read by the sender between windows. `_senderStop` alone is enough to
+        /// END the thread, but it is set by the JOIN in StopSender — by which
+        /// point the sender may already be inside a burst of catch-up windows.
+        /// This flag is cleared by STOP the moment the command is parsed, so the
+        /// ACK the host receives is guaranteed to be the last word: no sample
+        /// datagram can follow it.</summary>
+        private bool RunActive()
+        {
+            return _streaming && !_senderStop;
+        }
+
         private void StopSender()
         {
             Thread t;
@@ -752,7 +786,38 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
+        /// <summary>
+        /// The send loop. Wrapped whole: an exception escaping a thread's entry
+        /// point in .NET TERMINATES THE PROCESS on a modern runtime, and a
+        /// simulator that can kill the application is worse than one that
+        /// stalls. A fault here is reported through <see cref="ReceiveFailed"/>
+        /// — the interface's own channel for "the source has died" — so the host
+        /// hears about it instead of watching a run freeze with an empty log.
+        /// (This is also what makes that event not a subscription nobody raises:
+        /// CS0067 was pointing at a hole, not at dead weight.)
+        /// </summary>
         private void SenderLoop(uint rate, int samplesPerWindow, int[] active)
+        {
+            try
+            {
+                SenderLoopCore(rate, samplesPerWindow, active);
+            }
+            catch (Exception ex)
+            {
+                Interlocked.Increment(ref _handlerFaults);
+                Action<Exception> fail = ReceiveFailed;
+                if (fail != null)
+                {
+                    try { fail(ex); }
+                    catch { /* an observer must not take the process down */ }
+                }
+                Enf.OcsFFT.Core.Log.Error("SIM: the stream sender faulted and has stopped: "
+                    + ex.GetType().Name + ": " + ex.Message
+                    + " — the run is dead, not slow; this is a SIMULATOR fault, not the board's");
+            }
+        }
+
+        private void SenderLoopCore(uint rate, int samplesPerWindow, int[] active)
         {
             var signal = new SimulatedEnfSignal(_signalOptions, _bits);
             var channelIds = new byte[active.Length];
@@ -767,7 +832,13 @@ namespace Enf.OcsFFT.Transport
             long window = 0;
             var burstClock = new Stopwatch();
 
-            while (!_senderStop)
+            // BOTH conditions, and this is the whole STOP contract in one line.
+            // `_senderStop` alone is only set by the join INSIDE StopSender, so a
+            // loop guarded by it alone would keep producing between the STOP ACK
+            // and the join — samples arriving after the ACK that ended the run.
+            // `RunActive()` reads the flag STOP clears the instant the command is
+            // parsed, which is what makes "no datagram follows the ACK" true.
+            while (RunActive())
             {
                 // How many windows SHOULD have been emitted by now? Derived from
                 // the absolute deadline so an OS hiccup is caught up, never
@@ -777,15 +848,17 @@ namespace Enf.OcsFFT.Transport
                 if (Unpaced) due = window + 1;
                 if (due <= window)
                 {
-                    // Nothing due yet: yield properly rather than spin. 1 ms is
-                    // under one window period at any rate this bench tests, so
-                    // the sleep is never the thing that sets the rate.
+                    // Nothing due yet: yield. `Sleep(0)` rather than 1 ms because
+                    // at 30 MS/s a window is due every 15.9 us — a 1 ms sleep
+                    // would make the SLEEP the thing that sets the rate, and the
+                    // achieved number the bench reads would be the operating
+                    // system's timer resolution, not the instrument's.
                     Thread.Sleep(0);
                     continue;
                 }
 
                 burstClock.Restart();
-                while (window < due && !_senderStop)
+                while (window < due && !_senderStop && RunActive())
                 {
                     long firstSample = window * samplesPerWindow;
                     for (int i = 0; i < active.Length; i++)

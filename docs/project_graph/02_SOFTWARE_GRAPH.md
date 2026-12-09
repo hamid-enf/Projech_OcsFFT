@@ -12,14 +12,14 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 
 | Assembly | Output | Targets | Lang | C# files | C# lines | XAML | Public types |
 |---|---|---|---|---:|---:|---:|---:|
-| OcsFFT.App | WinExe | net10.0-windows | latest | 129 | 163,337 | 56 | 153 |
+| OcsFFT.App | WinExe | net10.0-windows | latest | 130 | 163,566 | 57 | 154 |
 | OcsFFT.App.Planar.Tests | Exe | net10.0-windows | (default) | 2 | 3,294 | 0 | 2 |
 | OcsFFT.Charting | Library | net10.0-windows | latest | 18 | 6,359 | 2 | 22 |
 | OcsFFT.Charting.Native | Library | net10.0-windows | latest | 43 | 12,111 | 0 | 106 |
 | OcsFFT.Core | Library | net10.0 | latest | 672 | 302,917 | 0 | 2157 |
 | OcsFFT.Core.Tests | Exe | net10.0 | latest | 2 | 332 | 0 | 4 |
 | OcsFFT.Licensing | Library | net10.0 | latest | 4 | 825 | 0 | 12 |
-| OcsFFT.Transport | Library | net10.0 | latest | 25 | 24,331 | 0 | 67 |
+| OcsFFT.Transport | Library | net10.0 | latest | 29 | 26,516 | 0 | 73 |
 
 ## 2. Dependencies
 
@@ -92,8 +92,8 @@ One row per source folder, so a change can be located before it is made.
 | Dialogs | 9 | 1,236 | 11 |
 | Robotics | 2 | 863 | 3 |
 | SelfTest | 1 | 5,567 | 1 |
-| Services | 13 | 5,638 | 32 |
-| Views | 78 | 130,928 | 90 |
+| Services | 13 | 5,642 | 32 |
+| Views | 79 | 131,153 | 91 |
 
 ### OcsFFT.App.Planar.Tests
 
@@ -164,7 +164,7 @@ One row per source folder, so a change can be located before it is made.
 
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
-| (root) | 25 | 24,331 | 71 |
+| (root) | 29 | 26,516 | 77 |
 
 ## 4. The twenty largest source files
 
