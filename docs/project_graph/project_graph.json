@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 981,
       "text_files": 971,
-      "lines": 539708,
+      "lines": 539749,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -9089,7 +9089,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 29,
-        "cs_lines": 26961,
+        "cs_lines": 27002,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -9197,7 +9197,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs",
-            "lines": 3249,
+            "lines": 3290,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "EnfAcqConfig",
@@ -13042,7 +13042,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Transport",
         "cs_files": 29,
-        "cs_lines": 26961,
+        "cs_lines": 27002,
         "lang_version": [
           "latest"
         ],
@@ -13341,7 +13341,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Transport / (root)",
         "files": 29,
-        "lines": 26961,
+        "lines": 27002,
         "public_types": 77
       },
       {
@@ -14371,5 +14371,5 @@
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "f5cfea243902ce694478f528eca0155ae87f434791f1c917bc1caa3f5f90d133"
+  "content_hash": "ae9fe59f9739235da1e07c4f98594d56aade6e328b9f096aed6962d3d9988c36"
 }

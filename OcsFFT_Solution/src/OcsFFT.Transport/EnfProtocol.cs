@@ -992,6 +992,22 @@ namespace Enf.OcsFFT.Transport
         private readonly List<byte> _stageSumChannelOrder = new List<byte>(4);
         private ulong _stageSumChannelMask;
         private short[] _packedDecodeScratch;
+        // Reused decode scratch, one per source width: the ingress path must not
+        // allocate per datagram. 62,762 datagrams a second at 30 MS/s makes one
+        // 1,434-byte temporary per datagram 90 MB/s of pure garbage.
+        private sbyte[] _decodeScratch8 = new sbyte[4096];
+        private short[] _decodeScratch16 = new short[4096];
+
+        /// <summary>Grow a staging list to hold <paramref name="extra"/> more
+        /// samples in ONE step. List&lt;T&gt; doubles by its own rule, so adding a
+        /// 478-sample chunk one element at a time reallocates ~10 times and
+        /// copies the whole list each time -- the single largest cost in the
+        /// ingress path his bench measured.</summary>
+        private static void EnsureCapacity(List<short> list, int extra)
+        {
+            int needed = list.Count + extra;
+            if (list.Capacity < needed) list.Capacity = Math.Max(needed, list.Capacity * 2);
+        }
 
         private void ResetStaging()
         {
@@ -1455,17 +1471,33 @@ namespace Enf.OcsFFT.Transport
                     List<short> values = GetStageChannel(ch);
                     if (fmt == EnfProtocol.FmtI16)
                     {
-                        for (int i = 0; i < len; i += 2)
-                        {
-                            values.Add((short)(dgram[off + i] | (dgram[off + i + 1] << 8)));
-                        }
+                        int count = len / 2;
+                        EnsureCapacity(values, count);
+                        var scratch16 = _decodeScratch16;
+                        if (scratch16.Length < count)
+                        { scratch16 = _decodeScratch16 = new short[Math.Max(count, 4096)]; }
+                        for (int i = 0; i < count; i++)
+                            scratch16[i] = (short)(dgram[off + 2 * i] | (dgram[off + 2 * i + 1] << 8));
+                        values.AddRange(new ReadOnlySpan<short>(scratch16, 0, count));
                     }
                     else if (fmt == EnfProtocol.FmtI8)
                     {
-                        for (int i = 0; i < len; i++)
-                        {
-                            values.Add((short)(sbyte)dgram[off + i]);
-                        }
+                        // ---- THE INGRESS HOT PATH, measured on his bench.
+                        //
+                        // R286j split publish into 40 us per datagram; at 478
+                        // samples x 3 channels that is ~28 ns per sample, for a
+                        // job that is one cast and one Add. The reason was this
+                        // loop's SHAPE, not the work: List<T>.Add one sample at
+                        // a time lets the list grow 24 -> 40 -> 61 -> ... which
+                        // means ~10 reallocations and copies of the whole list
+                        // for a single 478-sample chunk. Reserving the chunk
+                        // first removes all of them, and AddRange of a straight
+                        // cast is the same bytes with no per-element call.
+                        EnsureCapacity(values, len);
+                        var scratch = _decodeScratch8;
+                        if (scratch.Length < len) { scratch = _decodeScratch8 = new sbyte[Math.Max(len, 4096)]; }
+                        for (int i = 0; i < len; i++) scratch[i] = (sbyte)dgram[off + i];
+                        values.AddRange(new ReadOnlySpan<sbyte>(scratch, 0, len));
                     }
                     else if (fmt == EnfProtocol.FmtMinmax32)
                     {
@@ -1684,7 +1716,11 @@ namespace Enf.OcsFFT.Transport
                         values = new List<short>(Math.Max(stagedVals.Count, 1024));
                         channels[chKey] = values;
                     }
-                    values.AddRange(stagedVals);
+                    // Same bytes, no per-element virtual dispatch through
+                    // IEnumerable: a typed span AddRange is the fast path the
+                    // staged list already holds the data in.
+                    EnsureCapacity(values, stagedVals.Count);
+                    values.AddRange(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(stagedVals));
                 }
             }
             if (_stageFlatSums.Count > 0) SumWindows.AddRange(_stageFlatSums);
@@ -1704,7 +1740,12 @@ namespace Enf.OcsFFT.Transport
                     chSums.AddRange(stagedSums);
                 }
             }
-            ResetStaging();
+            // R286k: ResetStaging() is deliberately NOT called here any more.
+            // It ran at the TOP of every Feed too, so whatever a commit left
+            // behind was cleared a few microseconds later -- a second full
+            // sweep of every staging list per datagram, for nothing. The
+            // transactional law (GPT-F02) is unchanged: staging is still
+            // cleared before the next packet is decoded.
             UnknownEvents += stUnknown;
             OverflowEvents += stOverflow;
 
