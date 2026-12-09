@@ -917,7 +917,7 @@ here it is not tracked by git.
 | OcsFFT.Licensing/LicenseManager.cs | 286 | DevLicenseProvider, FreeDefaultProvider, ILicenseProvider, LicenseInfo, LicenseManager |
 | OcsFFT.Licensing/LicensingSelfTest.cs | 198 | LicensingSelfTest |
 
-### OcsFFT.Transport (29 files, 26,915 lines)
+### OcsFFT.Transport (29 files, 26,961 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -944,7 +944,7 @@ here it is not tracked by git.
 | OcsFFT.Transport/SimulatedEnfBoard.Datagrams.cs | 193 | SimulatedEnfWire, SimulatedWindow |
 | OcsFFT.Transport/SimulatedEnfBoard.cs | 1,111 | SimulatedEnfBoard |
 | OcsFFT.Transport/SimulatedEnfBoardSelfTest.cs | 961 | SimulatedEnfBoardSelfTest |
-| OcsFFT.Transport/SimulatedEnfSignal.cs | 315 | SimulatedEnfSignal, SimulatedEnfSignalOptions |
+| OcsFFT.Transport/SimulatedEnfSignal.cs | 361 | SimulatedEnfSignal, SimulatedEnfSignalOptions |
 | OcsFFT.Transport/TcpStreamSource.cs | 683 | EnfTcpRecordDecoder, EnfTcpRecordFraming, TcpStreamSource |
 | OcsFFT.Transport/WireDevice.cs | 321 | WireDevice |
 | OcsFFT.Transport/WireProtocol.cs | 92 | WireProtocol |

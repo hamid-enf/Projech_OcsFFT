@@ -138,6 +138,7 @@ namespace Enf.OcsFFT.Transport
         private readonly uint _step1;      // phase step for PrimaryHz
         private readonly uint _step3;      // phase step for rate/16
         private readonly int _fullScale;   // codes for the configured width, minus 1
+        private readonly int _bytesPerSample;
         private readonly int _centre;
         private readonly int _bits;
 
@@ -159,6 +160,7 @@ namespace Enf.OcsFFT.Transport
             _options = options;
             _bits = bits;
             _fullScale = (1 << (bits - 1)) - 1;    // 127 or 32767
+            _bytesPerSample = bits == 8 ? 1 : 2;
             _centre = bits == 8 ? 0 : 0;
             // phase is a 32-bit revolution; the step is chosen so the
             // accumulator repeats EXACTLY one period per (rate/PrimaryHz)
@@ -173,8 +175,9 @@ namespace Enf.OcsFFT.Transport
         /// <summary>The bits this generator encodes.</summary>
         public int Bits { get { return _bits; } }
 
-        /// <summary>Bytes per sample on the wire for this width.</summary>
-        public int BytesPerSample { get { return _bits == 8 ? 1 : 2; } }
+        /// <summary>Bytes per sample on the wire for this width. Cached, not
+        /// recomputed: this is read once per sample inside the encode hot loop.</summary>
+        public int BytesPerSample { get { return _bytesPerSample; } }
 
         /// <summary>The frequency the 32-bit phase accumulator ACTUALLY
         /// produces. Equal to the request when it is exactly representable;
@@ -205,9 +208,52 @@ namespace Enf.OcsFFT.Transport
             int width = BytesPerSample;
             if (offset < 0 || count > (destination.Length - offset) / width)
                 throw new ArgumentOutOfRangeException("offset", "destination too small for count samples");
+            // ---- THE HOT LOOP, and it has to stay one.
+            //
+            // His bench measured this: 30 MS/s x 3 ch ran at 4.87 on a 10 MS/s
+            // dial, and the R286j split said encode 0.065 ms against publish
+            // 0.041 -- the SIMULATOR was the bottleneck, not the host. 0.065 ms
+            // for 4,302 samples is ~15 ns a sample, which is what this loop
+            // cost while it re-read every option, re-divided the channel branch
+            // and re-derived the phase step for EVERY sample.
+            //
+            // All of that is loop-invariant, so it is hoisted. The ARITHMETIC
+            // ORDER IS UNCHANGED -- same multiply, same table interpolation,
+            // same `v * fullScale / vref` and same Math.Round -- because a
+            // re-associated expression is not bit-identical in floating point
+            // and the signal-law assertions compare exact codes. This is a
+            // speed change, never a semantics one.
+            uint step;
+            uint phaseOffset;
+            if (channel == 0) { step = _step1; phaseOffset = 0u; }
+            else if (channel == 1) { step = _step1; phaseOffset = 0x40000000u; }
+            else { step = _step3; phaseOffset = 0u; }   // +90 degrees, exact in a 32-bit circle
+            bool third = channel == 2;                  // the "sits near a rail" channel
+            double fullScale = _fullScale;
+            double vref = _options.VrefVolts;
+            double offsetVolts = _options.OffsetVolts;
+            double amplitudeVolts = _options.AmplitudeVolts;
+            int noiseCodes = _options.NoiseCodes;
+            uint noiseSeed = _options.NoiseSeed;
+            uint noiseChannel = (uint)channel * 40503u;
+
             for (int i = 0; i < count; i++)
             {
-                short code = CodeAt(channel, firstSample + i);
+                long sample = firstSample + i;
+                uint phase = unchecked((uint)(step * (ulong)sample) + phaseOffset);
+                double v = offsetVolts + amplitudeVolts * SineOfPhase(phase);
+                if (third) v += amplitudeVolts * 0.5;
+                int code = (int)Math.Round(v * fullScale / vref);
+                if (noiseCodes > 0)
+                {
+                    // Same xorshift32 as NoiseAt, inlined: a call per sample is
+                    // the cost this loop is trying to remove.
+                    uint x = unchecked((uint)(sample * 2654435761u) + noiseChannel + noiseSeed);
+                    x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+                    code += (int)(x % (uint)(2 * noiseCodes + 1)) - noiseCodes;
+                }
+                if (code > _fullScale) code = _fullScale;
+                if (code < -_fullScale - 1) code = -_fullScale - 1;
                 if (width == 1)
                 {
                     // The firmware's 8-bit legacy block is SIGNED bytes: the

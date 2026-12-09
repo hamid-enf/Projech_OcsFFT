@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 981,
       "text_files": 971,
-      "lines": 539662,
+      "lines": 539708,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -9089,7 +9089,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 29,
-        "cs_lines": 26915,
+        "cs_lines": 26961,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -9333,7 +9333,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedEnfSignal.cs",
-            "lines": 315,
+            "lines": 361,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "SimulatedEnfSignal",
@@ -13042,7 +13042,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Transport",
         "cs_files": 29,
-        "cs_lines": 26915,
+        "cs_lines": 26961,
         "lang_version": [
           "latest"
         ],
@@ -13341,7 +13341,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Transport / (root)",
         "files": 29,
-        "lines": 26915,
+        "lines": 26961,
         "public_types": 77
       },
       {
@@ -14371,5 +14371,5 @@
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "74246d3774b728090e28fce5b98b79bbae05ab70f2334d199d4bdadca44b4495"
+  "content_hash": "f5cfea243902ce694478f528eca0155ae87f434791f1c917bc1caa3f5f90d133"
 }
