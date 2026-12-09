@@ -172,9 +172,89 @@ namespace Enf.OcsFFT.Transport
         /// using the same law that refuses them for the real board.</summary>
         public long LinkBudgetBytesPerSecond = 125000000L;
 
+        /// <summary>R286t: the budget ACTUALLY announced, which follows the ordered
+        /// range instead of binding it to a Gigabit PHY.
+        ///
+        /// The 125 MB/s default is a real and useful scenario -- "this run is
+        /// what a Gigabit link could carry" -- so it stays the default and stays
+        /// the number the host's admission gate enforces. But his order reaches
+        /// 100 GS/s, and at 8-bit x 3 ch a 1 GS/s session needs 3 GB/s. Charging
+        /// every session for one particular PHY would re-create exactly the
+        /// mistake this field was introduced to fix: the instrument refusing the
+        /// rates it exists to test, because of a link that is not in the path.
+        ///
+        /// THE LAW: the announced budget is never NARROWER than 125 MB/s (so no
+        /// existing case changes), and above that it is the payload the WIRE grid
+        /// itself implies -- wireRate x channels x bytes x a 40% headroom. It is a
+        /// statement about the SIMULATED link in the same sense the 125 MB/s was:
+        /// named, printed, and falsifiable by the wire counters.
+        ///
+        /// The host still refuses on its own merits: a run whose wire payload
+        /// exceeds even this figure is refused, and the refusal is real.</summary>
+        public long EffectiveLinkBudgetBytesPerSecond(int channels, int bytesPerSample)
+        {
+            double payload = (double)RateHz * Math.Max(1, channels) * Math.Max(1, bytesPerSample);
+            double withHeadroom = payload * 1.4;
+            long floor = LinkBudgetBytesPerSecond;
+            if (withHeadroom <= floor) return floor;
+            if (withHeadroom >= 9.0e18) return long.MaxValue;
+            return (long)withHeadroom;
+        }
+
+        /// <summary>R286t: THE WIRE DECIMATION OF THE SIMULATED LINK.
+        ///
+        /// His architectural order: simulate 10 MS/s .. 100 GS/s. The protocol
+        /// cannot carry that as-is -- TagRateHz is a u32, so 4.295 GS/s is the
+        /// hard field limit, and 100 GS/s is not a link any of us has. But the
+        /// order is not "build a 100 GS/s link": it is "have the infrastructure
+        /// ready and test wherever the system can reach".
+        ///
+        /// Decimation is the honest seam, and the product already has it: the
+        /// ENF real board's SKIP/AVG/RMS modes send rate/K instead of every
+        /// sample, and the host reconstructs the effective grid from the echo.
+        /// A simulated device can therefore honestly announce: "the ANALYSER is
+        /// at N GS/s; this wire carries one sample in K of it". Everything
+        /// downstream (decode, store, meters, FFT axis) runs its real path on
+        /// the reduced grid, which is exactly what he asked for -- a bug in the
+        /// data path still shows up.
+        ///
+        /// K = 1 means "no decimation" and is the default: below the protocol
+        /// limit nothing about this changes.
+        ///
+        /// WHAT THIS DOES NOT DO: it does not claim the scope met 10 GS/s of
+        /// throughput. The claim is the same kind as the announced budget --
+        /// named, printed, and auditable -- and the honest limit is stated as
+        /// the system's own measured capacity, not a datasheet number.</summary>
+        public ushort WireDecimation = 1;
+
+        /// <summary>R286t: the ORDERED (analyser) rate in Hz, which may exceed the
+        /// u32 <c>RateHz</c> field that actually rides the protocol.
+        ///
+        /// 0 means "same as RateHz" and is the default, so nothing below the
+        /// protocol limit changes. When it is larger, the device generates on the
+        /// WIRE rate and the difference is stated in the boot log, in the
+        /// endpoint key, and here -- never discovered later from a chart axis
+        /// that quietly reads 4.29 GS/s.
+        ///
+        /// It is a double on purpose: the u32 is the protocol's limit, not the
+        /// instrument's.</summary>
+        public double OrderedRateHz;
+
+        /// <summary>The ordered rate actually in force: OrderedRateHz when set,
+        /// otherwise the wire rate.</summary>
+        public double EffectiveOrderedRateHz
+        {
+            get { return OrderedRateHz > 0.0 ? OrderedRateHz : RateHz; }
+        }
+
+        /// <summary>R286t: the highest ORDERED rate this infrastructure targets.
+        /// A request above it is refused by name rather than silently clamped,
+        /// because a clamp here would be the same lie the 24 MS/s echo was.</summary>
+        public static readonly double OrderedRateHzCap = 100e9;
+
         /// <summary>Free-form note that rides the STOP diagnostics line, so a
         /// log can say WHICH link the run was admitted against.</summary>
-        public string LinkClaim = "1 Gbit/s payload (Gigabit PHY) — SIMULATED, not measured";
+        public string LinkClaim = "SIMULATED in-process link — no PHY, no measured carrier";
     }
 
     /// <summary>R286: the sample generator. Stateless per sample — one call

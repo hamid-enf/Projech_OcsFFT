@@ -25490,6 +25490,159 @@ def _is_number(token):
         return False
 
 
+def check_r286s_channel_list_follows_the_announcement():
+    """R286s -- "channels make no difference", which was a BUG.
+
+    His 5 MS/s report: 3 channels refused him, so he unchecked CH3; 2 channels
+    refused him; he rebuilt the SIMULATOR at 2 channels; still refused; 1
+    channel refused as well. Then, when it finally ran, it displayed nothing.
+    His verdict: "if channels are supposed to matter, I do not see them matter
+    here, and that is a bug in itself." He was right, and the chain was:
+
+      SimulatedEnfBoard builds its GET_INFO body with
+      TlvU8(TagAdcCount, _channelCount)                     <- announced: 2
+      EnfDevice.BuildCaps added CH1, CH2 AND CH3 unconditionally
+      => the host advertised a CH3 its own session does not have
+      => EnfDevice.Start built the mask from _caps.Channels, so bit 2 was set
+      => SimulatedEnfBoard.HandleSetAcqConfig:
+             if ((channels & ~((1 << _channelCount) - 1)) != 0) -> StParam
+      => the run died with a parameter error that named NO channel.
+
+    So the channel tick-boxes could not possibly work, and the failure looked
+    like "channels do not matter" rather than "the host invented a channel".
+
+    TWO THINGS MUST STAY TRUE, and both are checked here:
+      1. BuildCaps reads TagAdcCount and never adds a channel the device did
+         not announce.
+      2. A refusal names a channel. A bare parameter error is the shape that
+         cost him this round.
+    """
+    problems = []
+    code = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                 "EnfDevice.cs")).decode("utf-8-sig")
+    # --- 1. BuildCaps must consume the announcement.
+    start = code.find("static DeviceCapabilities BuildCapabilities")
+    if start < 0:
+        return ["EnfDevice.BuildCapabilities could not be found"]
+    end = code.find("\n        }", start)
+    # COMMENTS ONLY. The global stripper also removes string literals, and the
+    # CH3 identity lives in one -- stripping it would make this check pass by
+    # erasing the very thing it looks for.
+    def _no_comments(src):
+        src = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
+        return re.sub(r"//[^\n]*", "", src)
+
+    body = _no_comments(code[start:end if end > 0 else start + 12000])
+    if "TagAdcCount" not in body:
+        problems.append(
+            "BuildCapabilities never reads EnfProtocol.TagAdcCount: the simulator announces its "
+            "channel count and the host ignores it, which is exactly how a 2-channel "
+            "simulated board came to advertise CH3 (his 5 MS/s run)")
+    # CH3 must be guarded by the announced count.
+    # Locate the CH3 Add and look BACKWARDS for the guard that must enclose it.
+    # Match the gate structurally rather than by formatting: an `if
+    # (announcedAdcs >= 3)` between the CH2 Add and the CH3 Add is the guard.
+    ch3_pos = body.find('Id = "CH3"')
+    ch3 = None
+    if ch3_pos > 0:
+        window = body[max(0, ch3_pos - 400):ch3_pos]
+        if re.search(r"if\s*\(\s*announcedAdcs\s*>=\s*3\s*\)", window):
+            ch3 = True
+    # CH2 must be gated the same way, for the same reason. A one-ADC device
+    # advertising two is the identical defect at the identical seam.
+    ch2_pos = body.find('Id = "CH2"')
+    if ch2_pos > 0:
+        window2 = body[max(0, ch2_pos - 400):ch2_pos]
+        if not re.search(r"if\s*\(\s*announcedAdcs\s*>=\s*2\s*\)", window2):
+            problems.append(
+                "CH2 is added without an `announcedAdcs >= 2` guard: a one-ADC device would "
+                "advertise a second channel it never announced")
+    if "RemoveAt" in body:
+        problems.append(
+            "BuildCapabilities uses RemoveAt to trim the channel list: removal-after-the-fact "
+            "is how the list and the Add sites drift apart -- gate each Add instead")
+    if ch3 is None:
+        problems.append(
+            "CH3 is still added unconditionally in BuildCapabilities: a device that announced two "
+            "ADCs must not be advertised as having three")
+    # --- 2. The empty-mask refusal must name the channels it has and the ones asked for.
+    m = re.search(r'if\s*\(mask\s*==\s*0\)\s*\{(.{0,2200}?)\}', code, re.S)
+    if m is None:
+        problems.append("the empty-mask refusal could not be found in EnfDevice.Start")
+    else:
+        text = _no_comments(m.group(1))
+        if "CH1, CH2 and CH3" in text:
+            problems.append(
+                "the empty-mask refusal still hard-codes 'CH1, CH2 and CH3' for every device: "
+                "a two-channel device must name two channels")
+        if "available" not in text and "_caps.Channels" not in text:
+            problems.append(
+                "the empty-mask refusal does not read the device's OWN channel list, so it "
+                "cannot name what the device actually has")
+    return problems
+
+
+def check_r286t_the_ordered_range_is_open():
+    """R286t -- his architectural order: 10 MS/s up to 100 GS/s.
+
+    "Forget 1 gigabit and 1 gigasample. I want the infrastructure ready to
+    simulate from 10 MS/s to 100 GS/s, as far as the system is capable."
+
+    Three separate ceilings stood in the way and each one was a decision, not a
+    bug -- which is why each needs a guard that says WHY it moved:
+
+      a) EnfStreamLimits.MaxAdvertisedSampleRateHz was 200 MS/s, chosen in the
+         Gigabit era because 1 Gbit/s buys ~125 MS/s. That binds the simulator
+         to a link the simulator does not have.
+      b) The ENF rate FIELD (TagRateHz) is u32, so 4.295 GS/s is arithmetic, not
+         policy. That one cannot be raised by a constant; it has to be stated
+         and stepped around with decimation, exactly as the real firmware does
+         for SKIP/AVG/RMS.
+      c) The simulated board announced a 40 MS/s converter ceiling by default,
+         so even a device that could run faster would refuse its own dial.
+    """
+    problems = []
+    proto = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                   "EnfProtocol.cs")).decode("utf-8-sig")
+    m = re.search(r"MaxAdvertisedSampleRateHz\s*=\s*([0-9eE.]+)", proto)
+    if m is None:
+        problems.append("EnfStreamLimits.MaxAdvertisedSampleRateHz could not be found")
+    else:
+        try:
+            value = float(m.group(1))
+        except ValueError:
+            return ["MaxAdvertisedSampleRateHz is not a numeric literal: %r" % m.group(1)]
+        if value < 100e9:
+            problems.append(
+                "MaxAdvertisedSampleRateHz is %g S/s, below his ordered top of 100 GS/s: "
+                "a Gigabit-era figure is still deciding what the SIMULATOR may announce"
+                % value)
+    if "MaxProtocolRateHz" not in proto:
+        problems.append(
+            "the u32 rate FIELD limit is not named: without it, a GS/s order is silently "
+            "truncated or clamped and the log disagrees with the device")
+    sig = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                 "SimulatedEnfSignal.cs")).decode("utf-8-sig")
+    if "OrderedRateHzCap" not in sig:
+        problems.append("SimulatedEnfSignalOptions has no stated ordered-range cap")
+    if "WireDecimation" not in sig:
+        problems.append(
+            "SimulatedEnfSignalOptions has no WireDecimation: the rate field cannot carry a "
+            "GS/s order, so the seam that carries it must exist and be named")
+    # The cap must actually be enforced where a session is opened, and by name.
+    session = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Services",
+                                     "BoardSession.cs")).decode("utf-8-sig")
+    if "OrderedRateHzCap" not in session:
+        problems.append(
+            "BoardSession.OpenSimulated does not enforce the ordered cap: a rate above the "
+            "stated top must be refused by name, not clamped")
+    # The default must not have changed: below the protocol limit, K=1.
+    if not re.search(r"WireDecimation\s*=\s*1\s*;", sig):
+        problems.append("WireDecimation no longer defaults to 1: below the protocol limit "
+                        "nothing must change")
+    return problems
+
+
 def check_collection_addrange_types():
     """R286m — the CS1503 no model here could see.
 
@@ -25537,6 +25690,16 @@ def check_collection_addrange_types():
 
 CHECKS.append(("collection AddRange takes the LIST's element type (the CS1503 shape "
                "no member model here could see)", check_collection_addrange_types))
+
+
+CHECKS.append(("R286s the host's channel list follows the device's TagAdcCount, and a refusal "
+               "names a channel (his 'channels make no difference' at 5 MS/s)",
+               check_r286s_channel_list_follows_the_announcement))
+
+
+CHECKS.append(("R286t the ordered range 10 MS/s..100 GS/s is open end to end: ceiling, rate "
+               "field, decimation seam, and the stated top",
+               check_r286t_the_ordered_range_is_open))
 
 
 CHECKS.append(("R286r the planar retention holds the 50 ms measurement window at every rate "

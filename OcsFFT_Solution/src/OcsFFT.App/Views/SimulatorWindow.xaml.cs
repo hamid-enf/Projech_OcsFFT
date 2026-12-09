@@ -38,18 +38,29 @@ namespace Enf.OcsFFT.App.Views
         // The rates the instrument offers, in samples per second per channel.
         // 10 M is the last rate the bench can check against a real board, which
         // is why it is marked; everything above it exists because of this window.
-        private static readonly uint[] Rates =
+        // R286t: HIS ORDERED RANGE. Rates are now LONG-based because the range
+        // is 10 MS/s .. 100 GS/s and a uint array could not hold the top of it
+        // in one place with the bottom. What each rung COSTS is printed beside
+        // it, and what the system can actually DELIVER is measured, not
+        // promised -- see DescribeDialCost.
+        private static readonly long[] Rates =
         {
-            1000000u, 2500000u,
-            10000000u,
-            12500000u, 16000000u, 20000000u, 25000000u, 30000000u,
-            50000000u, 100000000u
+            1000000L, 2500000L,
+            10000000L,                       // the real bench's top
+            12500000L, 16000000L, 20000000L, 25000000L, 30000000L,
+            50000000L, 100000000L,           // beyond any current link
+            200000000L, 500000000L,          // 0.2 / 0.5 GS/s
+            1000000000L,                     // 1 GS/s  -- the old "forget this" rung
+            2500000000L,                     // 2.5 GS/s -- the protocol field's edge
+            10000000000L,                    // 10 GS/s
+            40000000000L,                    // 40 GS/s
+            100000000000L                    // 100 GS/s -- the order's top
         };
 
         public SimulatorWindow()
         {
             InitializeComponent();
-            foreach (uint rate in Rates)
+            foreach (long rate in Rates)
             {
                 RateBox.Items.Add(RateLabel(rate));
             }
@@ -74,20 +85,21 @@ namespace Enf.OcsFFT.App.Views
             RefreshState("idle");
         }
 
-        private static string RateLabel(uint rate)
+        private static string RateLabel(long rate)
         {
             string text = (rate / 1000000.0).ToString(rate % 1000000u == 0u ? "0" : "0.###",
                 CultureInfo.InvariantCulture) + " MS/s";
-            if (rate == 10000000u) text += "  — the fastest rate with real hardware";
+            if (rate == 10000000L) text += "  — the fastest rate with real hardware";
+            else if (rate == 1000000000L) text += "  — 1 GS/s (an ordinary PCIe-class stream, not exotic)";
             return text;
         }
 
-        private uint SelectedRate
+        private long SelectedRate
         {
             get
             {
                 int i = RateBox.SelectedIndex;
-                return (i < 0 || i >= Rates.Length) ? 30000000u : Rates[i];
+                return (i < 0 || i >= Rates.Length) ? 30000000L : Rates[i];
             }
         }
 
@@ -103,34 +115,84 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnStartSimulation(object sender, RoutedEventArgs e)
         {
-            uint rate = SelectedRate;
+            long rate = SelectedRate;
             int channels = SelectedChannels;
             int bits = SelectedBits;
             try
             {
+                // R286t: THE ORDERED RATE vs THE WIRE RATE.
+                //
+                // TagRateHz is u32 (4.295 GS/s), so a GS/s-order dial cannot ride
+                // the rate field directly. Three wrong answers were available and
+                // all three are the defect this project keeps paying for:
+                //   - clamp to 4.29 GS/s and let the chart claim 10 GS/s;
+                //   - truncate the u32 and say nothing;
+                //   - refuse everything above 4.29 GS/s, which abandons his order.
+                // The honest answer is the one the real firmware already uses for
+                // SKIP/AVG/RMS: send rate/K and let every stage downstream run on
+                // the reduced grid, with the decimation stated. So the WIRE rate is
+                // ordered/K with the smallest K that fits the field, and the ordered
+                // rate is carried on the options where it cannot be confused with
+                // a protocol field.
+                const double fieldMax = Enf.OcsFFT.Transport.EnfStreamLimits.MaxProtocolRateHz;
+                ushort decim = 1;
+                double wireRate = rate;
+                if (rate > fieldMax)
+                {
+                    double kk = Math.Ceiling(rate / fieldMax);
+                    decim = (ushort)Math.Min(kk, 64.0);
+                    wireRate = rate / decim;
+                    if (wireRate > fieldMax)
+                    {
+                        Enf.OcsFFT.Core.Log.Warn("SIM: " + DescribeRate(rate)
+                            + " needs more than the firmware's K=64 ceiling to fit the u32 rate"
+                            + " field (" + DescribeRate((long)(fieldMax * 64.0))
+                            + " is the top at K=64). Refusing rather than lying about the rate.");
+                        throw new InvalidOperationException(
+                            "A rate of " + DescribeRate(rate) + " cannot be carried by the ENF"
+                            + " rate field even at K=64 (top " + DescribeRate((long)(fieldMax * 64.0))
+                            + "). Nothing was clamped.");
+                    }
+                }
                 var signal = new Enf.OcsFFT.Transport.SimulatedEnfSignalOptions
                 {
-                    RateHz = rate,
-                    ChannelCount = channels
+                    RateHz = (uint)Math.Round(wireRate),
+                    ChannelCount = channels,
+                    WireDecimation = decim,
+                    OrderedRateHz = rate
                 };
+                if (decim > 1)
+                {
+                    Enf.OcsFFT.Core.Log.Info("SIM: ordered " + DescribeRate(rate)
+                        + " carried on the wire at " + DescribeRate((long)wireRate)
+                        + " (K=" + decim.ToString(CultureInfo.InvariantCulture)
+                        + ", 1 sample in " + decim.ToString(CultureInfo.InvariantCulture)
+                        + " reaches the analyser) -- the u32 TagRateHz field cannot hold more than "
+                        + DescribeRate((long)fieldMax));
+                }
                 Services.BoardSession.OpenSimulated(signal, bits);
 
                 // State the load in the log in the units that decide it. A rate
                 // alone says nothing about whether a link could carry it; bytes
                 // per second and bits per second do, and they are what the next
                 // hardware round (Gigabit, USB 3) has to answer to.
+                // R286t: the LOAD is what the wire carries, so it is computed from
+                // the WIRE rate. Computing it from the ordered rate would print a
+                // 24 Tbit/s figure for a session that is really running 4.29 GS/s
+                // -- a number that cannot be falsified because it describes
+                // nothing. The ordered rate is already stated on its own line.
                 double bytesPerSample = channels * (bits == 8 ? 1.0 : 2.0);
-                double payloadBytesPerSecond = rate * bytesPerSample;
+                double payloadBytesPerSecond = wireRate * bytesPerSample;
                 double wireBitsPerSecond = payloadBytesPerSecond * 1.04 * 8.0;  // ~4% framing
                 Enf.OcsFFT.Core.Log.Info(
-                    "SIM: " + (rate / 1000000.0).ToString("0.###", CultureInfo.InvariantCulture)
-                    + " MS/s x " + channels + " ch x " + bits + "-bit = "
-                    + (payloadBytesPerSecond / 1e6).ToString("0.00", CultureInfo.InvariantCulture)
-                    + " MB/s payload, ~"
-                    + (wireBitsPerSecond / 1e6).ToString("0.0", CultureInfo.InvariantCulture)
-                    + " Mbit/s on the wire (100BASE-T ends at ~95 Mbit/s; this run is a"
-                    + " software-architecture test, not a link claim)");
-                RefreshState("streaming " + (rate / 1000000.0).ToString("0.###", CultureInfo.InvariantCulture) + " MS/s");
+                    "SIM: " + DescribeRate(rate)
+                    + " x " + channels.ToString(CultureInfo.InvariantCulture)
+                    + " ch x " + bits.ToString(CultureInfo.InvariantCulture) + "-bit = "
+                    + DescribeBytes(payloadBytesPerSecond)
+                    + " payload, " + DescribeBits(wireBitsPerSecond)
+                    + " on the wire (a software-architecture test of the real data path,"
+                    + " not a link claim)");
+                RefreshState("streaming " + DescribeRate(rate));
                 UpdateLiveNumbers();
             }
             catch (Exception ex)
@@ -198,19 +260,68 @@ namespace Enf.OcsFFT.App.Views
             int width = SelectedBits == 8 ? 1 : 2;
             int perWindow = Enf.OcsFFT.Transport.SimulatedEnfWire.MaxSamplesPerDatagram(
                 SelectedChannels, width);
-            uint rate = SelectedRate;
+            long rate = SelectedRate;
             double datagramsPerSecond = perWindow > 0 ? (double)rate / perWindow : 0.0;
             double wireBitsPerSecond = datagramsPerSecond
                 * Enf.OcsFFT.Transport.SimulatedEnfWire.MtuPayload * 8.0;
-            string verdict = wireBitsPerSecond > 1.0e9
-                ? "  ·  ABOVE 1 GbE — a software test, not a link claim"
-                : "  ·  inside 1 GbE";
+            // R286t: the verdict names the LINK CLASS the dial would need, in
+            // units that mean something above 1 GbE. His order set both the
+            // Gigabit page and the 1 GSample page aside entirely. A number that
+            // only says "above 1 GbE" for every rung from 50 MS/s to 100 GS/s
+            // tells him nothing about which of them a machine could ever carry,
+            // so the class is named.
+            string verdict;
+            if (wireBitsPerSecond > 1.0e12)
+                verdict = "  ·  needs a "
+                    + (wireBitsPerSecond / 1.0e12).ToString("0.00", CultureInfo.InvariantCulture)
+                    + " Tbit/s interconnect — NOT a link that exists; a data-path test of the"
+                    + " decode/store/metrology stages at this ordered rate";
+            else if (wireBitsPerSecond > 400.0e9)
+                verdict = "  ·  needs "
+                    + (wireBitsPerSecond / 1.0e9).ToString("0", CultureInfo.InvariantCulture)
+                    + " Gbit/s (800G/1.6T class)";
+            else if (wireBitsPerSecond > 100.0e9)
+                verdict = "  ·  needs a 200G/400G-class stream";
+            else if (wireBitsPerSecond > 10.0e9)
+                verdict = "  ·  needs a 25G/100G-class stream";
+            else if (wireBitsPerSecond > 1.0e9)
+                verdict = "  ·  ABOVE 1 GbE — a software test, not a link claim";
+            else
+                verdict = "  ·  inside 1 GbE";
             return "geometry: " + perWindow + " samples/channel per "
                 + Enf.OcsFFT.Transport.SimulatedEnfWire.MtuPayload + "-byte payload"
                 + "  ·  " + datagramsPerSecond.ToString("N0", CultureInfo.InvariantCulture)
-                + " datagrams/s  ·  wire ~" + (wireBitsPerSecond / 1e9)
-                    .ToString("0.00", CultureInfo.InvariantCulture)
-                + " Gbit/s at full MTU" + verdict;
+                + " datagrams/s  ·  wire ~" + DescribeBits(wireBitsPerSecond)
+                + " at full MTU" + verdict;
+        }
+
+        /// <summary>R286t: a rate printed so that 10 MS/s and 100 GS/s are both
+        /// readable at a glance. The old formatter divided by 1e6 and printed
+        /// "100000.000 MS/s" at the top of the ordered range, which is a number
+        /// nobody can check.</summary>
+        private static string DescribeRate(long hz)
+        {
+            double v = hz;
+            if (Math.Abs(v) >= 1e9) return (v / 1e9).ToString("0.###", CultureInfo.InvariantCulture) + " GS/s";
+            if (Math.Abs(v) >= 1e6) return (v / 1e6).ToString("0.###", CultureInfo.InvariantCulture) + " MS/s";
+            if (Math.Abs(v) >= 1e3) return (v / 1e3).ToString("0.###", CultureInfo.InvariantCulture) + " kS/s";
+            return v.ToString("0", CultureInfo.InvariantCulture) + " S/s";
+        }
+
+        private static string DescribeBytes(double bytesPerSecond)
+        {
+            if (bytesPerSecond >= 1e9) return (bytesPerSecond / 1e9).ToString("0.00", CultureInfo.InvariantCulture) + " GB/s";
+            if (bytesPerSecond >= 1e6) return (bytesPerSecond / 1e6).ToString("0.00", CultureInfo.InvariantCulture) + " MB/s";
+            if (bytesPerSecond >= 1e3) return (bytesPerSecond / 1e3).ToString("0.00", CultureInfo.InvariantCulture) + " kB/s";
+            return bytesPerSecond.ToString("0", CultureInfo.InvariantCulture) + " B/s";
+        }
+
+        private static string DescribeBits(double bitsPerSecond)
+        {
+            if (bitsPerSecond >= 1e12) return (bitsPerSecond / 1e12).ToString("0.00", CultureInfo.InvariantCulture) + " Tbit/s";
+            if (bitsPerSecond >= 1e9) return (bitsPerSecond / 1e9).ToString("0.00", CultureInfo.InvariantCulture) + " Gbit/s";
+            if (bitsPerSecond >= 1e6) return (bitsPerSecond / 1e6).ToString("0.0", CultureInfo.InvariantCulture) + " Mbit/s";
+            return bitsPerSecond.ToString("0", CultureInfo.InvariantCulture) + " bit/s";
         }
 
         private void RefreshState(string state)

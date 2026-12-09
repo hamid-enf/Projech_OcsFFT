@@ -728,12 +728,38 @@ namespace Enf.OcsFFT.Transport
             // would apply by accident rather than by statement. A clamp would
             // put that same accidental 24 back, which is why it is forbidden
             // (static_checks pins the absence).
-            long budget = _signalOptions.LinkBudgetBytesPerSecond;
+            long budget = _signalOptions.EffectiveLinkBudgetBytesPerSecond(
+                _channelCount, _bytesPerSample);
             if (budget < 100000L) budget = 100000L;
+            // R286t: the tag is u32, so the announced figure saturates at 4.29
+            // GB/s rather than wrapping to a small number that would refuse every
+            // high-rate run. The session's own log prints the untruncated figure,
+            // which is where a >4.29 GB/s claim is auditable.
             Append(body, EnfProtocol.TlvU32(EnfProtocol.TagLinkBudgetBps,
                 (uint)Math.Min(budget, (long)uint.MaxValue)));
-            Append(body, EnfProtocol.TlvU32(EnfProtocol.TagAdcCeilingHz,
-                _signalOptions.AdvertisedCeilingHz));
+            // R286t: THE CEILING MUST COVER THE DIAL, INCLUDING THE ORDERED RANGE.
+            //
+            // AdvertisedCeilingHz defaults to 40 MS/s, which is right for the
+            // bench and wrong for the ordered range: a 10 GS/s session would
+            // announce a 40 MS/s converter and the host would refuse its own
+            // device for exceeding a ceiling the simulator itself wrote. The
+            // tag is a u32, so a GS/s ordered rate cannot be announced raw --
+            // the announced ceiling is the ceiling of the WIRE grid (rate/K),
+            // which is the rate the protocol actually carries and the rate the
+            // analyser's decimated grid is built on.
+            uint announcedCeiling = _signalOptions.AdvertisedCeilingHz;
+            double wireGrid = _signalOptions.RateHz;
+            if (_signalOptions.EffectiveOrderedRateHz > wireGrid
+                && announcedCeiling < wireGrid)
+            {
+                announcedCeiling = wireGrid > uint.MaxValue
+                    ? uint.MaxValue : (uint)Math.Round(wireGrid);
+            }
+            // The u32 tag cannot express a GS/s ceiling either (it can: u32 holds
+            // 4.29 G, so a 4.29 GS/s wire grid fits exactly). Beyond that the
+            // ceiling saturates and the log says so rather than wrapping to a
+            // small number that would refuse every run.
+            Append(body, EnfProtocol.TlvU32(EnfProtocol.TagAdcCeilingHz, announcedCeiling));
             // The two lwIP knobs, so the R285 boot line has something to print
             // and a >10 MS/s run proves the host reads it. 32768 is what the
             // board would be flashed with after docs/ETH_BRINGUP.md step 2b.

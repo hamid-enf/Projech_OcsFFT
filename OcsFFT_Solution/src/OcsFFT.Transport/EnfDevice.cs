@@ -2388,8 +2388,26 @@ namespace Enf.OcsFFT.Transport
             }
             if (mask == 0)
             {
+                // R286s: name the channels THIS device actually announced, and
+                // name the one that was asked for and is missing. The old
+                // sentence said "CH1, CH2 and CH3" to every device, including a
+                // two-channel one, and never said which request had failed --
+                // which is exactly the "channels make no difference" puzzle he
+                // hit at 5 MS/s.
+                var available = new List<string>();
+                for (int i = 0; i < _caps.Channels.Count && i < 3; i++)
+                    available.Add(_caps.Channels[i].Id);
+                var asked = new List<string>();
+                foreach (ChannelRequest selected in request.Channels)
+                    if (selected != null) asked.Add(selected.ChannelId);
                 throw new ArgumentException(
-                    "The ENF board acquires CH1, CH2 and CH3 — request at least one of them.");
+                    "This ENF device acquires " + string.Join(", ", available.ToArray())
+                    + " (it announced " + _caps.Channels.Count.ToString(
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " channel(s)) — none of the requested ("
+                    + string.Join(", ", asked.ToArray())
+                    + ") is one of them. Uncheck the missing channel, or open a "
+                    + "device that announces it.");
             }
 
             // R64 (S2-05 — the defense in depth): enforce real silicon SAR
@@ -7069,6 +7087,30 @@ namespace Enf.OcsFFT.Transport
                 TcpWindowBytes = hasTcpWindow ? tcpWnd : 0L,
                 HasTcpWindow = hasTcpWindow
             };
+            // R286s (HIS 5 MS/s LIST): THE DEVICE'S ADC COUNT DECIDES HOW MANY
+            // CHANNELS EXIST. Until now this method built three DeviceChannels
+            // unconditionally, whatever TagAdcCount said -- so a simulator
+            // opened with ChannelCount = 2 still advertised CH3 to the host.
+            //
+            // His report: "I turned the third channel off, still 2 channels at
+            // 5 MS/s did not run. I turned CH2 off too... even 1 channel did not
+            // start." What he saw as "channels do not matter" was the opposite:
+            // the SCOPE's enable checkboxes do not remove a channel from the
+            // host's capability list, so the run asked a 2-ADC device for CH3
+            // and the device answered BAD_PARAM -- correctly, per its own
+            // announcement -- and the run died with a parameters error that
+            // named no channel.
+            //
+            // The count is now read from the tag the device actually sent. An
+            // old flash that omits TagAdcCount keeps three, because that is
+            // what the R250 board has and this is the hardware's default, not
+            // a guess about the simulator.
+            int announcedAdcs = 3;
+            if (EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagAdcCount, out v) && v.Length >= 1
+                && v[0] >= 1 && v[0] <= 3)
+            {
+                announcedAdcs = v[0];
+            }
             // R251: the R250 board — THREE channels, one ADC each.
             // CH1 = PF7 (ADC3_INP3, TIM3-paced), CH2 = PA6 (ADC2_INP3, TIM8-paced),
             // CH3 = PA3 (ADC1_INP15, TIM6-paced). Bounds mirror physical silicon
@@ -7085,22 +7127,28 @@ namespace Enf.OcsFFT.Transport
                 MaxRateHz = boardMaxRateHz,
                 Profile = SensorProfile.Volts()
             });
-            caps.Channels.Add(new DeviceChannel
+            if (announcedAdcs >= 2)
             {
-                Id = "CH2",
-                Name = ch2Label + " (ADC2_INP3, TIM8-paced)",
-                MinRateHz = EnfDeviceOptions.RateFloorHz,
-                MaxRateHz = boardMaxRateHz,
-                Profile = SensorProfile.Volts()
-            });
-            caps.Channels.Add(new DeviceChannel
+                caps.Channels.Add(new DeviceChannel
+                {
+                    Id = "CH2",
+                    Name = ch2Label + " (ADC2_INP3, TIM8-paced)",
+                    MinRateHz = EnfDeviceOptions.RateFloorHz,
+                    MaxRateHz = boardMaxRateHz,
+                    Profile = SensorProfile.Volts()
+                });
+            }
+            if (announcedAdcs >= 3)
             {
-                Id = "CH3",
-                Name = ch3Label == "PF7" ? "PF7 (ADC3_INP3, TIM3-paced)" : ch3Label + " (ADC1_INP15, TIM6-paced)",
-                MinRateHz = EnfDeviceOptions.RateFloorHz,
-                MaxRateHz = boardMaxRateHz,
-                Profile = SensorProfile.Volts()
-            });
+                caps.Channels.Add(new DeviceChannel
+                {
+                    Id = "CH3",
+                    Name = ch3Label == "PF7" ? "PF7 (ADC3_INP3, TIM3-paced)" : ch3Label + " (ADC1_INP15, TIM6-paced)",
+                    MinRateHz = EnfDeviceOptions.RateFloorHz,
+                    MaxRateHz = boardMaxRateHz,
+                    Profile = SensorProfile.Volts()
+                });
+            }
             return caps;
         }
 

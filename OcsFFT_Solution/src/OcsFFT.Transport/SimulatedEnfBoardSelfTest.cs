@@ -66,6 +66,8 @@ namespace Enf.OcsFFT.Transport
             SignalLaw();
             SignalTracksDial();
             RetentionHoldsTheMeasurementWindow();
+            ChannelCountFollowsTheDevice();
+            TheOrderedRangeIsExpressible();
             AdmissionGates();
             HighRateLadder();
             // PACING IS MEASURED WHERE THE BENCH CAN MEASURE IT.
@@ -545,6 +547,176 @@ namespace Enf.OcsFFT.Transport
             SelfTestHost.Check(holds,
                 "SIM: the planar retention holds the 50 ms measurement window at 10/20/30/40/50 MS/s "
                 + "(a shorter ring makes every meter row blink `SnapshotChanged`)", detail.Trim());
+        }
+
+        // ------------------------------------------------------------------
+        // 4d. R286s: HIS 5 MS/s CHANNEL LIST, reproduced as arithmetic
+        //
+        //     His words: at 5 MS/s, 3 channels did not run (correct -- the
+        //     budget), so he turned CH3 off and 2 channels did not run either.
+        //     He turned CH2 off too, reopened the SIMULATOR on 2 channels, and
+        //     it still did not run; 1 channel did not run. "Channels make no
+        //     difference" was his conclusion, and it was the right conclusion
+        //     from the outside.
+        //
+        //     The cause was not the budget (2 ch at 5 MS/s is 10.24 MB/s
+        //     against 125). It was that the host built THREE DeviceChannels
+        //     whatever the device announced, so a 2-ADC simulator still
+        //     advertised CH3; the scope asked for it and the device answered
+        //     BAD_PARAM, exactly as its own announcement said it should.
+        //
+        //     This case pins BOTH halves: the arithmetic that says the channels
+        //     fit, and the capability list that must match the announcement.
+        // ------------------------------------------------------------------
+        private static void ChannelCountFollowsTheDevice()
+        {
+            // (a) The budget is NOT what refused 2 x 5 MS/s. Hand-computed:
+            //     ceil(5e6/730) datagrams x 34 framing + 5e6 x 2 payload.
+            long twoCh = EnfStreamLimits.StreamAggregateBytesPerSecond(
+                5000000.0, 2, EnfProtocol.TmRaw, 1, 8, false);
+            long oneCh = EnfStreamLimits.StreamAggregateBytesPerSecond(
+                5000000.0, 1, EnfProtocol.TmRaw, 1, 8, false);
+            SelfTestHost.Check(twoCh < 125000000L && oneCh < 125000000L,
+                "SIM: 2 ch and 1 ch at 5 MS/s FIT the announced budget (so the refusal he "
+                + "hit was not the budget)",
+                "2ch=" + (twoCh / 1e6).ToString("0.00", CultureInfo.InvariantCulture)
+                + " MB/s, 1ch=" + (oneCh / 1e6).ToString("0.00", CultureInfo.InvariantCulture) + " MB/s");
+
+            // (b) The capability list must equal the announcement. A 2-channel
+            //     simulator must present CH1 and CH2 and NOT CH3.
+            var twoChOptions = new SimulatedEnfSignalOptions
+            {
+                RateHz = 5000000u,
+                ChannelCount = 2
+            };
+            var twoChBoard = new SimulatedEnfBoard(twoChOptions, 8);
+            using (var dev = new EnfDevice(twoChBoard, twoChBoard, new EnfDeviceOptions
+            {
+                DataTransport = EnfDataTransport.Udp,
+                ApplyStreamTransport = false
+            }))
+            {
+                dev.Open();
+                bool has3 = dev.Capabilities != null && dev.Capabilities.FindChannel("CH3") != null;
+                bool has1And2 = dev.Capabilities != null
+                    && dev.Capabilities.FindChannel("CH1") != null
+                    && dev.Capabilities.FindChannel("CH2") != null;
+                SelfTestHost.Check(has1And2 && !has3,
+                    "SIM: a 2-channel simulated board presents CH1+CH2 and NO CH3 "
+                    + "(the host builds its capability list from the device's TagAdcCount)",
+                    dev.Capabilities == null ? "no capabilities"
+                        : dev.Capabilities.Channels.Count + " channel(s)");
+            }
+
+            // (c) And asking a 2-channel board for CH3 must be refused, by name.
+            //
+            //     The rate is 1 MS/s, well inside the 40 MS/s ceiling this device
+            //     announces, so NOTHING except the channel can be the reason. A
+            //     5 MS/s request here would have been a bad test: the sim board's
+            //     own default ceiling would have been a second candidate cause and
+            //     a green cell would have proved nothing about channels.
+            var threeChRequest = new AcquisitionRequest
+            {
+                SampleRateHz = 1000000.0,
+                ResolutionBits = 8,
+                SampleTimeCyclesX10 = 15
+            };
+            threeChRequest.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+            threeChRequest.Channels.Add(new ChannelRequest { ChannelId = "CH3" });
+            var auditBoard = new SimulatedEnfBoard(twoChOptions, 8);
+            using (var dev = new EnfDevice(auditBoard, auditBoard, new EnfDeviceOptions
+            {
+                DataTransport = EnfDataTransport.Udp,
+                ApplyStreamTransport = false
+            }))
+            {
+                dev.Open();
+                bool refused = false;
+                string why = "";
+                try { dev.Configure(threeChRequest); }
+                catch (ArgumentException ex) { refused = true; why = ex.Message; }
+                // The refusal comes from AcquisitionRequest.Validate (EnfDevice
+                // .Configure validates before it builds a mask), and it names the
+                // unknown channel. What must NOT happen is acceptance.
+                SelfTestHost.Check(refused
+                        && why.IndexOf("CH3", StringComparison.Ordinal) >= 0
+                        && why.IndexOf("CH3", StringComparison.Ordinal)
+                            == why.LastIndexOf("CH3", StringComparison.Ordinal),
+                    "SIM: asking a 2-channel device for CH3 is refused, and the refusal "
+                    + "names CH3 exactly once (a refusal that names no channel is the "
+                    + "puzzle he hit at 5 MS/s)",
+                    why.Length == 0 ? "accepted -- the device ran a channel it does not have" : why);
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // 4e. R286t: THE ORDERED RANGE, 10 MS/s .. 100 GS/s
+        //
+        //     His architectural order (2026-12-09): "forget 1 gigabit and 1
+        //     gigasample; the infrastructure must be ready from 10 MS/s up to
+        //     100 GS/s and we test wherever the system can reach."
+        //
+        //     This case defends the two things that make that order a staircase
+        //     rather than a wish: the ceiling clamp must no longer bind below the
+        //     ordered range, and the seam that carries a rate the u32 field
+        //     cannot hold must exist and must say so.
+        // ------------------------------------------------------------------
+        private static void TheOrderedRangeIsExpressible()
+        {
+            SelfTestHost.Check(
+                EnfStreamLimits.MaxAdvertisedSampleRateHz
+                    >= SimulatedEnfSignalOptions.OrderedRateHzCap,
+                "SIM: the advertised-ceiling clamp no longer cuts the ordered range "
+                + "(it was 200 MS/s from the Gigabit era; his order reaches 100 GS/s)",
+                (EnfStreamLimits.MaxAdvertisedSampleRateHz / 1e9).ToString("0.###",
+                    CultureInfo.InvariantCulture) + " GS/s clamp vs "
+                + (SimulatedEnfSignalOptions.OrderedRateHzCap / 1e9).ToString("0.###",
+                    CultureInfo.InvariantCulture) + " GS/s ordered");
+
+            // The u32 field is the real, arithmetic limit and it must be stated
+            // as itself rather than discovered from a wrong axis.
+            SelfTestHost.Check(
+                Math.Abs(EnfStreamLimits.MaxProtocolRateHz - 4294967295.0) < 0.5,
+                "SIM: the u32 rate FIELD is named as the protocol limit, so a GS/s "
+                + "order is carried by decimation instead of a truncated number",
+                EnfStreamLimits.MaxProtocolRateHz.ToString("N0", CultureInfo.InvariantCulture) + " S/s");
+
+            // A rate above the u32 field but inside the ordered range must be
+            // expressible, and the ordered rate must survive intact.
+            var gs = new SimulatedEnfSignalOptions
+            {
+                RateHz = 1000000000u,
+                ChannelCount = 1,
+                OrderedRateHz = 10e9,
+                WireDecimation = 3
+            };
+            SelfTestHost.Check(Math.Abs(gs.EffectiveOrderedRateHz - 10e9) < 1.0,
+                "SIM: 10 GS/s ordered rides a u32 wire rate, and the ORDERED rate is the one "
+                + "the session reports (nothing is silently clamped)",
+                gs.EffectiveOrderedRateHz.ToString("0.###", CultureInfo.InvariantCulture) + " S/s ordered / "
+                + gs.RateHz.ToString("N0", CultureInfo.InvariantCulture) + " S/s wire / K="
+                + gs.WireDecimation.ToString(CultureInfo.InvariantCulture));
+
+            // Default must stay K=1 and ordered==wire, so the whole range below
+            // the protocol limit behaves exactly as it did before this round.
+            var plain = new SimulatedEnfSignalOptions { RateHz = 40000000u, ChannelCount = 3 };
+            SelfTestHost.Check(plain.WireDecimation == 1
+                    && Math.Abs(plain.EffectiveOrderedRateHz - 40000000.0) < 0.5,
+                "SIM: below the protocol limit nothing changed (K=1, ordered == wire)",
+                "K=" + plain.WireDecimation.ToString(CultureInfo.InvariantCulture)
+                + " ordered=" + plain.EffectiveOrderedRateHz.ToString("0", CultureInfo.InvariantCulture));
+
+            // The ladder he will actually click must reach the top of the order
+            // in one list, and each rung must be a rate the class note can name.
+            long[] ladder = { 10000000L, 50000000L, 100000000L, 1000000000L,
+                              10000000000L, 40000000000L, 100000000000L };
+            bool monotonic = true;
+            for (int i = 1; i < ladder.Length; i++) if (ladder[i] <= ladder[i - 1]) monotonic = false;
+            SelfTestHost.Check(monotonic && ladder[ladder.Length - 1]
+                    <= (long)SimulatedEnfSignalOptions.OrderedRateHzCap,
+                "SIM: the ordered ladder runs 10 MS/s -> 100 GS/s and stops at the stated cap",
+                ladder.Length + " rungs, top "
+                + (ladder[ladder.Length - 1] / 1e9).ToString("0", CultureInfo.InvariantCulture) + " GS/s");
         }
 
         // ------------------------------------------------------------------

@@ -555,6 +555,23 @@ namespace Enf.OcsFFT.App.Services
             Enf.OcsFFT.Transport.SimulatedEnfSignalOptions signalOptions, int bits)
         {
             if (signalOptions == null) throw new ArgumentNullException("signalOptions");
+            // R286t: the ordered range has a stated top, and going past it is
+            // refused BY NAME rather than clamped. His order was "as far as the
+            // system is physically capable"; a silent clamp here would produce
+            // exactly the defect the 24 MS/s echo produced -- a log that says
+            // one rate and a device that runs another.
+            double ordered = signalOptions.EffectiveOrderedRateHz;
+            if (ordered > Enf.OcsFFT.Transport.SimulatedEnfSignalOptions.OrderedRateHzCap)
+            {
+                throw new ArgumentOutOfRangeException("signalOptions",
+                    "The simulated ordered rate is "
+                    + ordered.ToString("0.###", CultureInfo.InvariantCulture)
+                    + " S/s, above the infrastructure's stated top of "
+                    + (Enf.OcsFFT.Transport.SimulatedEnfSignalOptions.OrderedRateHzCap / 1e9)
+                        .ToString("0.###", CultureInfo.InvariantCulture)
+                    + " GS/s. Nothing was clamped and nothing was opened: pick a rate "
+                    + "inside the range, or raise OrderedRateHzCap deliberately.");
+            }
             var board = new Enf.OcsFFT.Transport.SimulatedEnfBoard(signalOptions, bits);
             Enf.OcsFFT.Transport.EnfDevice device;
             lock (Gate)
@@ -579,8 +596,14 @@ namespace Enf.OcsFFT.App.Services
                 _device = device;
                 _simBoard = board;
                 _simulated = true;
-                _endpointKey = "sim://" + (signalOptions.RateHz / 1000000.0).ToString("0.###")
-                    + "MS/s/" + signalOptions.ChannelCount + "ch/" + bits + "bit";
+                double shown = signalOptions.EffectiveOrderedRateHz;
+                _endpointKey = "sim://" + (shown >= 1e9
+                        ? (shown / 1e9).ToString("0.###", CultureInfo.InvariantCulture) + "GS/s"
+                        : (shown / 1e6).ToString("0.###", CultureInfo.InvariantCulture) + "MS/s")
+                    + "/" + signalOptions.ChannelCount + "ch/" + bits + "bit"
+                    + (signalOptions.WireDecimation > 1
+                        ? "/K" + signalOptions.WireDecimation.ToString("0", CultureInfo.InvariantCulture)
+                        : "");
                 Enf.OcsFFT.Core.Log.Info("SIM session: " + _endpointKey
                     + " — the ENF board and its Ethernet link are simulated in-process;"
                     + " every decode, store and accounting path below is the real one");

@@ -12703,7 +12703,16 @@ namespace Enf.OcsFFT.App.Views
                             packedRawPref, linkBudgetBps);
                         if (chHint.Length == 0)
                         {
-                            chHint = "Drop to fewer channels or a lower rate rung";
+                            // R286s (his 5 MS/s list): "drop to fewer channels"
+                            // is advice that does not say HOW MANY. His case was
+                            // exactly the two-channel one, and the sentence left
+                            // him to guess between one and none. The fallback
+                            // names the count it means.
+                            chHint = enfChannels.Count > 2
+                                ? "Drop to fewer channels or a lower rate rung"
+                                : (enfChannels.Count == 2
+                                    ? "Drop to 1 channel or a lower rate rung"
+                                    : "Drop to a lower rate rung");
                         }
                         error = "ENF board: " + enfChannels.Count.ToString(CultureInfo.InvariantCulture)
                             + " channel(s) at " + FormatRate(fs) + "S/s ("
@@ -12750,10 +12759,23 @@ namespace Enf.OcsFFT.App.Views
                             DeviceChannel boardChannel = caps.FindChannel(id);
                             if (boardChannel == null)
                             {
+                                // R286s (his 5 MS/s list): THE MESSAGE MUST SAY
+                                // WHAT TO DO. He turned CH3 off in the scope,
+                                // then CH2, and the run kept dying -- because
+                                // the device behind the session had announced
+                                // FEWER channels than the scope was asking for,
+                                // and this sentence named the mismatch without
+                                // naming the cure. A refusal that lists the
+                                // channels and stops is a puzzle; the next
+                                // clause is the answer.
                                 error = "ENF board: no board channel '" + id
-                                    + "' (the board acquires "
-                                    + string.Join(", ", boardIds.ToArray())
-                                    + ").";
+                                    + "' (this session's device announced "
+                                    + boardIds.Count.ToString(CultureInfo.InvariantCulture)
+                                    + ": " + string.Join(", ", boardIds.ToArray())
+                                    + "). Uncheck '" + id + "' in the channel "
+                                    + "list, or open a simulated board with at "
+                                    + "least " + (scopeCh).ToString(CultureInfo.InvariantCulture)
+                                    + " channel(s) in the Simulator window.";
                                 break;
                             }
                             boardChannels.Add(boardChannel);

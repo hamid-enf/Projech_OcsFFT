@@ -3268,17 +3268,40 @@ namespace Enf.OcsFFT.Transport
         /// preserving exact 240 MHz timer ladder rounding.</summary>
         public const uint AcqMode0CapHz = 24000000;
 
-        /// <summary>R286: the highest converter ceiling a device may ADVERTISE
+        /// <summary>R286t: the highest converter ceiling a device may ADVERTISE
         /// through TagAdcCeilingHz, in Hz.
         ///
-        /// This is not a product limit and not a rate any current link can
-        /// carry — 1 Gbit/s of payload buys ~125 MS/s on three 8-bit channels,
-        /// so 200 MS/s is comfortably past anything this architecture claims.
-        /// Its job is arithmetic hygiene: the tag is a device's own claim, and a
-        /// corrupt or hostile value must not be able to overflow the sample
-        /// accounting downstream (uint x rate x channels). A ceiling above this
-        /// is treated as this value, and the boot log says so.</summary>
-        public const double MaxAdvertisedSampleRateHz = 200000000.0;
+        /// RAISED FROM 200 MS/s BY HIS ARCHITECTURAL ORDER (2026-12-09).
+        ///
+        /// His words were to forget 1 Gbit/s and 1 GSample entirely ("بیخیال
+        /// اصلا"), to have the infrastructure ready for 10 MS/s up to 100 GS/s,
+        /// and to do whatever that takes ("هر کاری لازمه انجام بده"). The prose
+        /// below is a SUMMARY of that order, not a quotation.
+        ///
+        /// 200 MS/s was a Gigabit-era assumption written into an arithmetic
+        /// guard: 1 Gbit/s of payload buys ~125 MS/s on three 8-bit channels, so
+        /// anything above 200 looked like a typo rather than a claim. That
+        /// reasoning binds the SIMULATOR to a link the simulator does not have,
+        /// which is the exact mistake the budget tag already corrected once.
+        ///
+        /// The guard's real job is unchanged and it is NOT a product limit: it
+        /// keeps a corrupt or hostile tag from overflowing the downstream
+        /// accounting (rate x channels x time). 100 GS/s x 3 x 8 = 300 GB/s is
+        /// still ~24 bits of byte counter, far inside long, so the new bound
+        /// keeps that protection while leaving the whole ordered range open.
+        ///
+        /// NOTE the separate limit this does NOT solve: TagRateHz is a u32
+        /// (4.295 GS/s), so the RATE FIELD itself cannot express a GS/s order.
+        /// That is why SimulatedEnfSignalOptions announces a WireDecimation and
+        /// keeps the session inside the protocol while the analyser runs at the
+        /// full ordered rate — see SimulatedEnfSignalOptions.OrderedRateHzCap.</summary>
+        public const double MaxAdvertisedSampleRateHz = 100e9;
+
+        /// <summary>R286t: the largest rate the ENF rate FIELD can carry, because
+        /// <c>TagRateHz</c> and every echo of it are u32. A session above this
+        /// must run the wire at rate/K (WireDecimation) rather than pretend the
+        /// field can hold it.</summary>
+        public const double MaxProtocolRateHz = 4294967295.0;
 
         /// <summary>The host-side twin of ENF_ResolveRate — the rung the
         /// board's echo will name for a request. Integer math throughout
