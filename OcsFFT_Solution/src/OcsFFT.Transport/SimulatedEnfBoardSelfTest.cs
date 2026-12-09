@@ -596,13 +596,25 @@ namespace Enf.OcsFFT.Transport
                 }
 
                 // The wire's own numbers at this rate, from the firmware law.
-                int perDatagram = SimulatedEnfWire.MaxSamplesPerDatagram(3, 1);
-                double datagramsPerSecond = rate / perDatagram;
-                SelfTestHost.Check(datagramsPerSecond > 0.0
-                    && datagramsPerSecond * SimulatedEnfWire.MtuPayload * 8.0
-                       <= EnfStreamLimits.MaxAdvertisedSampleRateHz,
+                //
+                // THE LAW IS THE ANNOUNCED BUDGET, NOT A BITS-PER-SECOND
+                // COMPARISON WITH A SAMPLE RATE. An earlier draft compared
+                // datagram bits/s against MaxAdvertisedSampleRateHz -- a
+                // SAMPLES-per-second constant -- which is not a dimension at all
+                // and could never fail. What actually has to hold is: every rate
+                // the board ADMITS must fit the link budget it ANNOUNCES, and
+                // every rate it refuses must exceed it. That is a statement about
+                // one number in one unit.
+                long wireBytes = EnfStreamLimits.StreamAggregateBytesPerSecond(
+                    rate, 3, EnfProtocol.TmRaw, 1, 8, false);
+                bool fitsBudget = wireBytes <= EnfStreamLimits.MaxLinkBudgetBytesPerSecond
+                                  && wireBytes <= options.LinkBudgetBytesPerSecond;
+                SelfTestHost.CheckEqual(rate <= 40000000.0, fitsBudget,
                     "SIM: " + (rate / 1e6).ToString("0", CultureInfo.InvariantCulture)
-                    + " MS/s fits the writer's declared bandwidth headroom");
+                    + " MS/s x 3 ch needs " + (wireBytes / 1e6)
+                      .ToString("0.00", CultureInfo.InvariantCulture)
+                    + " MB/s on the wire, and the announced 125 MB/s budget "
+                    + (fitsBudget ? "carries it" : "does NOT carry it -- so refusing it was right"));
             }
 
             // The band where each of his rates lands, in the units the link
@@ -612,13 +624,34 @@ namespace Enf.OcsFFT.Transport
             //   wire once the 1472-byte datagrams are counted, which is why a
             //   1 Gbit/s PHY claim cannot carry it and the simulator must not
             //   silently pretend to.
-            SelfTestHost.CheckEqual(90000000L, EnfStreamLimits.StreamAggregateBytesPerSecond(
+            // PAYLOAD vs WIRE BYTES -- the distinction the first draft of this
+            // test got wrong, and his build log caught. 478 samples per
+            // datagram x 3 channels is 90,000,000 B/s of SAMPLES; the datagrams
+            // carrying them also pay 28 bytes of header + 3 bytes of chunk tags
+            // each, 62,762 datagrams a second, = 2,322,194 B/s of framing. The
+            // function under test accounts for both, so the expected values
+            // below are the WIRE totals, each derived on paper:
+            //   ceil(30e6/478) = 62,762 datagrams; 62,762 x 37 = 2,322,194
+            //   + 90,000,000 payload = 92,322,194
+            //   ceil(100e6/478) = 209,206; 209,206 x 37 = 7,740,622
+            //   + 300,000,000 payload = 307,740,622
+            SelfTestHost.CheckEqual(30000000L * 3,
+                EnfStreamLimits.StreamAggregateBytesPerSecond(
+                    30000000.0, 3, EnfProtocol.TmRaw, 1, 8, false) - 2322194L,
+                "SIM: 30 MS/s x 3 ch x 8-bit is 90 MB/s of PAYLOAD; the wire carries "
+                + "92,322,194 B/s once 37 bytes per datagram are counted");
+            SelfTestHost.CheckEqual(100000000L * 3,
+                EnfStreamLimits.StreamAggregateBytesPerSecond(
+                    100000000.0, 3, EnfProtocol.TmRaw, 1, 8, false) - 7740622L,
+                "SIM: 100 MS/s x 3 ch x 8-bit is 300 MB/s of PAYLOAD; the wire carries "
+                + "307,740,622 B/s = 2.46 Gbit/s");
+            SelfTestHost.CheckEqual(92322194L, EnfStreamLimits.StreamAggregateBytesPerSecond(
                 30000000.0, 3, EnfProtocol.TmRaw, 1, 8, false),
-                "SIM: 30 MS/s x 3 ch x 8-bit is exactly 90 MB/s of payload");
-            SelfTestHost.CheckEqual(300000000L, EnfStreamLimits.StreamAggregateBytesPerSecond(
+                "SIM: the 30 MS/s wire total is 92,322,194 B/s (payload + framing)");
+            SelfTestHost.CheckEqual(307740622L, EnfStreamLimits.StreamAggregateBytesPerSecond(
                 100000000.0, 3, EnfProtocol.TmRaw, 1, 8, false),
-                "SIM: 100 MS/s x 3 ch x 8-bit is exactly 300 MB/s of payload (2.4 Gbit/s on the wire)");
-            SelfTestHost.Check(300000000L > 125000000L,
+                "SIM: the 100 MS/s wire total is 307,740,622 B/s");
+            SelfTestHost.Check(307740622L > 125000000L,
                 "SIM: 100 MS/s x 3 ch EXCEEDS the 1 Gbit/s claim the board makes -- the "
                 + "board must refuse it rather than describe a link it does not have");
         }

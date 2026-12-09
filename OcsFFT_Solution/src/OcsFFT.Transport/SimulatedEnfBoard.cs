@@ -861,6 +861,18 @@ namespace Enf.OcsFFT.Transport
                 // accumulated. At 30 MS/s with 478-sample windows a window is
                 // due every 15.9 us, so most iterations emit several.
                 long due = (long)(_clock.Elapsed.TotalMilliseconds * 1000.0 / microsPerWindow);
+                // ONE DIAL WINDOW IS THE CATCH-UP CEILING. Without it, a host
+                // that momentarily stalls the writer leaves the deadline far
+                // behind the emitted count, and the previous bound (only the
+                // 5 s deadline) then let a SINGLE burst try to close the gap.
+                // His build log is the measurement: 30 MS/s ran at a recorded
+                // 4.756 MS/s -- a sixth -- because every burst was one huge
+                // attempt instead of ten paced ones, and a handful of them
+                // consumed the whole run. Clamping the debt changes nothing on a
+                // healthy bench (the deadline is never more than a window ahead)
+                // and keeps a slow one honest instead of trading the rate for a
+                // spike.
+                if (due > window + 1) due = window + 1;
                 if (Unpaced) due = window + 1;
                 if (due <= window)
                 {
