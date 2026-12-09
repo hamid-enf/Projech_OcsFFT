@@ -57,6 +57,18 @@ sealed class Harness
     public PlanarLiveSession planarShadow;
     public bool deviceStopConfirmed = true, tailMarkerObserved = true, resourcesReleased;
     public int faults;
+    // R282-round1: the production "planar" stage records the run's final
+    // accounting into nullable runEnd* locals that live in StopRun's scope
+    // (OscilloscopeWindow.xaml.cs, "long? runEndPlanarFrames = null, ...").
+    // The extracted stage assigns them, so the harness must declare the SAME
+    // names and types or the probe cannot compile -- it had been failing on
+    // exactly these ten CS0103s, and the probe is the only place this stage is
+    // executed without WPF. Nullable, because "unknown" is a real outcome:
+    // a null here means the planar session could not report, never zero.
+    public long? runEndPlanarFrames = null, runEndPlanarSamples = null, runEndPlanarRejected = null;
+    public long? runEndPlanarClockRejected = null, runEndPlanarFaults = null, runEndPlanarMissing = null;
+    public long? runEndEpochs = null, runEndEpochsDropped = null;
+    public bool? runEndPlanarIndexEstimated = null;   // production declares bool? (line 13606)
     public void FaultTeardown(string stage, string why) { if (stage == "planar") faults++; }
     public TeardownChain Build()
     {
