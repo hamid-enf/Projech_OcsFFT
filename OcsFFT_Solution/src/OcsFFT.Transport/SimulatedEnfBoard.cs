@@ -103,6 +103,15 @@ namespace Enf.OcsFFT.Transport
         private readonly Stopwatch _clock = new Stopwatch();
         private double _firstWindowAtSeconds = -1.0;
         private double _lastWindowMicros;
+        // WHERE THE WINDOW TIME GOES. Two counters, because "the rate is low"
+        // has two completely different meanings: the SIMULATOR is too slow to
+        // build a datagram, or the CONSUMER is too slow to accept one. Without
+        // this split every shortfall is blamed on the wrong side -- and the
+        // receiver here parses synchronously on this very thread, so a slow host
+        // looks exactly like a slow sender from the outside.
+        private long _encodeTicks;
+        private long _publishTicks;
+        private long _timedWindows;
         private long _windowsSent;
         private long _bytesSent;
         private long _handlerFaults;
@@ -172,6 +181,29 @@ namespace Enf.OcsFFT.Transport
                 lock (_gate) windows = _windowsSent;
                 if (windows < 2 || _lastWindowMicros <= 0.0) return 0.0;
                 return (windows - 1) * _lastWindowMicros / 1000000.0;
+            }
+        }
+
+        /// <summary>Mean milliseconds this board spent BUILDING one datagram.</summary>
+        public double EncodeMsPerWindow
+        {
+            get
+            {
+                long ticks, n;
+                lock (_gate) { ticks = _encodeTicks; n = _timedWindows; }
+                return n == 0 ? 0.0 : ticks * 1000.0 / Stopwatch.Frequency / n;
+            }
+        }
+
+        /// <summary>Mean milliseconds the CONSUMER took to accept one datagram
+        /// (the host's synchronous parse runs inside this call).</summary>
+        public double PublishMsPerWindow
+        {
+            get
+            {
+                long ticks, n;
+                lock (_gate) { ticks = _publishTicks; n = _timedWindows; }
+                return n == 0 ? 0.0 : ticks * 1000.0 / Stopwatch.Frequency / n;
             }
         }
 
@@ -818,7 +850,12 @@ namespace Enf.OcsFFT.Transport
                 return;
             }
             _senderStop = false;
-            lock (_gate) { _firstWindowAtSeconds = -1.0; _windowsSent = 0; _emittedGrid = 0; }
+            lock (_gate)
+            {
+                _firstWindowAtSeconds = -1.0;
+                _windowsSent = 0; _emittedGrid = 0;
+                _encodeTicks = 0; _publishTicks = 0; _timedWindows = 0;
+            }
             _clock.Restart();
             _sender = new Thread(delegate () { SenderLoop(rate, perChannel, active); });
             _sender.IsBackground = true;
@@ -952,6 +989,7 @@ namespace Enf.OcsFFT.Transport
                 while (window < due && !_senderStop && RunActive())
                 {
                     long firstSample = window * samplesPerWindow;
+                    long stageStart = Stopwatch.GetTimestamp();
                     for (int i = 0; i < active.Length; i++)
                         signal.EncodeInto(active[i], firstSample, samplesPerWindow, blocks[i], 0);
 
@@ -971,8 +1009,13 @@ namespace Enf.OcsFFT.Transport
                     // window from silently reporting a gap on every window.
                     byte[] dg = SimulatedEnfWire.Encode(simWindow, SessionId,
                         unchecked((uint)_streamDseq), _format, channelIds, stamp);
+                    long afterEncode = Stopwatch.GetTimestamp();
 
                     Publish(dg);
+                    long afterPublish = Stopwatch.GetTimestamp();
+                    Interlocked.Add(ref _encodeTicks, afterEncode - stageStart);
+                    Interlocked.Add(ref _publishTicks, afterPublish - afterEncode);
+                    Interlocked.Increment(ref _timedWindows);
                     // AFTER the send, never before: a number spent on a datagram
                     // that never left would show up as a gap in the host's
                     // ledger, i.e. as fabricated sample loss.

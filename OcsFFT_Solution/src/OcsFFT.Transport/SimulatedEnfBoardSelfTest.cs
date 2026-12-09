@@ -828,15 +828,28 @@ namespace Enf.OcsFFT.Transport
                     + "rate is a measurement and not a scheduling artefact",
                     dialSpanSeconds.ToString("0.000", CultureInfo.InvariantCulture) + " s of dial time ("
                     + pacedSeconds.ToString("0.000", CultureInfo.InvariantCulture) + " s of wall clock)");
+                // THE SHORTFALL MUST NAME ITS OWNER. A rate below the dial can
+                // only be one of two things, and they have opposite fixes:
+                // this simulator taking too long to BUILD a datagram, or the
+                // consumer taking too long to ACCEPT one (the host parses
+                // synchronously inside Publish, so a slow host is indistinguishable
+                // from a slow sender from the outside). Both are measured, and the
+                // message prints both -- a red cell that says "4.78 MS/s" and
+                // nothing else costs another round trip.
+                string split = "encode " + board.EncodeMsPerWindow.ToString("0.000",
+                                   CultureInfo.InvariantCulture)
+                    + " ms/window vs publish " + board.PublishMsPerWindow.ToString("0.000",
+                                   CultureInfo.InvariantCulture) + " ms/window";
                 if (requireDial)
                 {
                     SelfTestHost.Check(achieved > rateHz * 0.75,
                         "SIM [" + label + "]: the steady-state rate reaches the dial "
-                        + "(startup transient excluded, not hidden)",
+                        + "(startup transient excluded, not hidden). " + split
+                        + " -- the larger of the two is the bottleneck",
                         (achieved / 1e6).ToString("0.000", CultureInfo.InvariantCulture)
                         + " MS/s paced; wall " + runSeconds.ToString("0.000", CultureInfo.InvariantCulture)
                         + " s of which " + firstWindowSeconds.ToString("0.000", CultureInfo.InvariantCulture)
-                        + " s preceded the first window");
+                        + " s preceded the first window; " + split);
                 }
                 else
                 {
@@ -844,8 +857,9 @@ namespace Enf.OcsFFT.Transport
                     // log either way, and a shortfall names its owner.
                     SelfTestHost.Check(achieved > rateHz * 0.05,
                         "SIM [" + label + "]: the sender produced a real rate "
-                        + "(a run that emitted nothing would also report 'paced')",
-                        (achieved / 1e6).ToString("0.000", CultureInfo.InvariantCulture) + " MS/s");
+                        + "(a run that emitted nothing would also report 'paced'). " + split,
+                        (achieved / 1e6).ToString("0.000", CultureInfo.InvariantCulture) + " MS/s; "
+                        + split);
                 }
             }
         }
