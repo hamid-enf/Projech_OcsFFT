@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 981,
       "text_files": 971,
-      "lines": 539182,
+      "lines": 539193,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -42,7 +42,7 @@
       "label": "Embedded firmware (C99)",
       "files": 54,
       "text_files": 51,
-      "lines": 43422,
+      "lines": 43434,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1757,
       "text_files": 1756,
-      "lines": 358821,
+      "lines": 358867,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 513,
       "text_files": 492,
-      "lines": 125236,
+      "lines": 125251,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -9089,7 +9089,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 29,
-        "cs_lines": 26516,
+        "cs_lines": 26527,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -9197,7 +9197,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs",
-            "lines": 3245,
+            "lines": 3249,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "EnfAcqConfig",
@@ -9317,7 +9317,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedEnfBoard.cs",
-            "lines": 976,
+            "lines": 978,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "SimulatedEnfBoard"
@@ -9333,7 +9333,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedEnfSignal.cs",
-            "lines": 310,
+            "lines": 315,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "SimulatedEnfSignal",
@@ -10514,7 +10514,7 @@
     "units": [
       {
         "path": "firmware/enf/enf.h",
-        "lines": 2832,
+        "lines": 2844,
         "kind": "header",
         "is_test": false,
         "functions": 2,
@@ -11256,7 +11256,7 @@
       "label": "ENF_LOGIC_STREAM_MAX_PAIRS",
       "value": "340u",
       "unit": "pairs",
-      "site": "firmware/enf/enf.h:1126",
+      "site": "firmware/enf/enf.h:1138",
       "status": "ok",
       "governs": "LA stream slice, firmware side"
     },
@@ -11264,7 +11264,7 @@
       "label": "ENF_LOGIC_BLOCK_MAX_PAIRS",
       "value": "240u",
       "unit": "pairs",
-      "site": "firmware/enf/enf.h:1124",
+      "site": "firmware/enf/enf.h:1136",
       "status": "ok",
       "governs": "LA block reply"
     },
@@ -11272,7 +11272,7 @@
       "label": "ENF_LOGIC_STREAM_READ_MAX_PAIRS",
       "value": "236u",
       "unit": "pairs",
-      "site": "firmware/enf/enf.h:1144",
+      "site": "firmware/enf/enf.h:1156",
       "status": "ok",
       "governs": "LA stream read reply"
     },
@@ -11280,7 +11280,7 @@
       "label": "ENF_LOGIC_BLOCK_SCAN_MAX",
       "value": "8192u",
       "unit": "samples",
-      "site": "firmware/enf/enf.h:1173",
+      "site": "firmware/enf/enf.h:1185",
       "status": "ok",
       "governs": "bounded scan inside one block"
     },
@@ -11288,7 +11288,7 @@
       "label": "ENF_LOGIC_POLL_MAX_BLOCKS",
       "value": "64u",
       "unit": "blocks",
-      "site": "firmware/enf/enf.h:1172",
+      "site": "firmware/enf/enf.h:1184",
       "status": "ok",
       "governs": "poll-mode drain budget"
     },
@@ -12639,7 +12639,7 @@
         "kind": "firmware_unit",
         "label": "enf.h",
         "functions": 2,
-        "lines": 2832,
+        "lines": 2844,
         "path": "firmware/enf/enf.h"
       },
       {
@@ -13042,7 +13042,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Transport",
         "cs_files": 29,
-        "cs_lines": 26516,
+        "cs_lines": 26527,
         "lang_version": [
           "latest"
         ],
@@ -13341,7 +13341,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Transport / (root)",
         "files": 29,
-        "lines": 26516,
+        "lines": 26527,
         "public_types": 77
       },
       {
@@ -14371,5 +14371,5 @@
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "b1c8912461145dc69195e86f79f75dcd00a2f1d8fd696de684d18e8aca337ace"
+  "content_hash": "943899f7c7872a6d6b73450906ef447f7501c314ed35a5452b34432eb9543cc8"
 }

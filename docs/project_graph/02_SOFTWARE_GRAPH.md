@@ -19,7 +19,7 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 | OcsFFT.Core | Library | net10.0 | latest | 672 | 302,917 | 0 | 2157 |
 | OcsFFT.Core.Tests | Exe | net10.0 | latest | 2 | 332 | 0 | 4 |
 | OcsFFT.Licensing | Library | net10.0 | latest | 4 | 825 | 0 | 12 |
-| OcsFFT.Transport | Library | net10.0 | latest | 29 | 26,516 | 0 | 73 |
+| OcsFFT.Transport | Library | net10.0 | latest | 29 | 26,527 | 0 | 73 |
 
 ## 2. Dependencies
 
@@ -164,7 +164,7 @@ One row per source folder, so a change can be located before it is made.
 
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
-| (root) | 29 | 26,516 | 77 |
+| (root) | 29 | 26,527 | 77 |
 
 ## 4. The twenty largest source files
 
@@ -193,7 +193,7 @@ defects hid longest.
 | 3,324 | OcsFFT_Solution/src/OcsFFT.App/Views/ArbWaveEditorWindow.xaml.cs | OcsFFT.App |
 | 3,273 | OcsFFT_Solution/src/OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs | OcsFFT.App |
 | 3,272 | OcsFFT_Solution/src/OcsFFT.App/Views/SpectrogramWindow.xaml.cs | OcsFFT.App |
-| 3,245 | OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs | OcsFFT.Transport |
+| 3,249 | OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs | OcsFFT.Transport |
 
 ## 5. Namespaces
 

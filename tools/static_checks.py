@@ -24900,10 +24900,12 @@ def check_r286_simulated_board_at_the_ethernet_seam():
       3. The stream it emits is framed by the firmware's own law. The MTU and
          the data-header width are read from EnfProtocol, not duplicated, so
          they cannot drift.
-      4. The device can DECLARE its converter ceiling (TagAdcCeilingHz), the
-         host READS it, and the host CLAMPS it to the mode-0 ladder cap. Without
-         all three, every rate this instrument exists to test is refused by a
-         board-ID string before a byte moves.
+      4. The device can DECLARE its converter ceiling (TagAdcCeilingHz) and the
+         host READS it AT FACE VALUE. The clamp to the mode-0 ladder cap was
+         this check's own first draft and it was wrong: it made the tag a
+         no-op, so 40 MS/s still admitted nothing above 24 and every rate this
+         instrument exists to test was refused by a constant borrowed from
+         hardware the instrument is not. The corrected law is pinned below.
       5. The config echo carries its checksum. EnfProtocol.TryVerifyConfigEcho
          checks the CRC before it reads a single value, so an echo without one
          is not a weaker answer -- it is a refused one, at the FIRST SET.
@@ -25084,6 +25086,50 @@ def check_r286_simulated_board_at_the_ethernet_seam():
     if "BoardSession.OpenSimulated" not in board:
         problems.append("SimulatorWindow does not publish the session through BoardSession: "
                         "the other instruments would not see the simulated board")
+
+    # 8. the window's markup and its code-behind agree.
+    #
+    #    SimulatorWindow.xaml is the ONE R286 file the real build compiles and
+    #    no tool here reads. A renamed x:Name or a Click= pointing at a method
+    #    that was since renamed is CS1062/CS1061 at build time and silent here,
+    #    which is precisely the class of error the build round already produced
+    #    once (CS0234 in BoardSession). So: every Click= handler must exist in
+    #    the code-behind, and every x:Name the code touches must exist in the
+    #    markup. Both directions, because either alone leaves the other open.
+    xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                  "SimulatorWindow.xaml")).decode("utf-8-sig")
+    handlers = set(re.findall(r'Click="([A-Za-z_][A-Za-z0-9_]*)"', xaml))
+    for handler in sorted(handlers):
+        if not re.search(r"void\s+" + handler + r"\s*\(", board):
+            problems.append("SimulatorWindow.xaml wires Click=\"%s\" but the code-behind "
+                            "declares no void %s(...) -- CS1061/CS1062 at build time"
+                            % (handler, handler))
+    if not handlers:
+        problems.append("SimulatorWindow.xaml has no Click= handler at all: the window "
+                        "would open with no way to start a simulated session")
+    #    The markup -> code direction is done by NAME PRESENCE, not by parsing
+    #    member access. A first draft flagged every `Type.Member` with a
+    #    field-like member and fired on System.Windows.MessageBox and on
+    #    System.Text.StringBuilder -- two innocent lines -- which is how a
+    #    check teaches its reader to skip it. Presence has no such failure mode:
+    #    if the markup names a control and the code-behind never mentions the
+    #    name, either the markup promises something the code does not drive or
+    #    the field was renamed on one side; both are the build error this exists
+    #    to pre-empt, and neither can be a false positive.
+    declared = set(re.findall(r'x:Name="([A-Za-z_][A-Za-z0-9_]*)"', xaml))
+    for field in sorted(declared):
+        if not re.search(r"\b" + field + r"\b", board):
+            problems.append("SimulatorWindow.xaml declares x:Name=\"%s\" but the code-behind "
+                            "never mentions it -- the markup promises a control nothing drives, "
+                            "or the field was renamed on one side only" % field)
+    cls = re.search(r'x:Class="([^"]+)"', xaml)
+    if not cls:
+        problems.append("SimulatorWindow.xaml declares no x:Class: the markup would not be a "
+                        "partial of the code-behind at all")
+    elif cls.group(1) != "Enf.OcsFFT.App.Views.SimulatorWindow":
+        problems.append("SimulatorWindow.xaml x:Class is %s, not "
+                        "Enf.OcsFFT.App.Views.SimulatorWindow -- markup and partial class in "
+                        "two namespaces (CS0260)" % cls.group(1))
     return problems
 
 

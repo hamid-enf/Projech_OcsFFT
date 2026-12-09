@@ -576,11 +576,13 @@ namespace Enf.OcsFFT.Transport
             // COULD carry the dial — see SimulatedEnfSignalOptions.
             //
             // The CEILING is the converter the host believes is behind the
-            // protocol. Announcing 40 MS/s (the host clamps it to its own
-            // 24 MS/s mode-0 ladder cap) is what lets the host admit a 30 MS/s
-            // request at all; without it, the board-ID string would say "not an
-            // H743" and the same 24 MS/s default would apply by accident rather
-            // than by statement.
+            // protocol, and it is read AT FACE VALUE -- no clamp to the host's
+            // 24 MS/s mode-0 ladder cap. Announcing 40 MS/s is what lets the
+            // host admit a 30 MS/s request at all; without the tag, the
+            // board-ID string would say "not an H743" and the 24 MS/s default
+            // would apply by accident rather than by statement. A clamp would
+            // put that same accidental 24 back, which is why it is forbidden
+            // (static_checks pins the absence).
             long budget = _signalOptions.LinkBudgetBytesPerSecond;
             if (budget < 100000L) budget = 100000L;
             Append(body, EnfProtocol.TlvU32(EnfProtocol.TagLinkBudgetBps,
