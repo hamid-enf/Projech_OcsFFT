@@ -68,6 +68,7 @@ namespace Enf.OcsFFT.Transport
             RetentionHoldsTheMeasurementWindow();
             ChannelCountFollowsTheDevice();
             TheOrderedRangeIsExpressible();
+            TheBudgetIsTheOperatorsNumber();
             AdmissionGates();
             HighRateLadder();
             // PACING IS MEASURED WHERE THE BENCH CAN MEASURE IT.
@@ -717,6 +718,97 @@ namespace Enf.OcsFFT.Transport
                 "SIM: the ordered ladder runs 10 MS/s -> 100 GS/s and stops at the stated cap",
                 ladder.Length + " rungs, top "
                 + (ladder[ladder.Length - 1] / 1e9).ToString("0", CultureInfo.InvariantCulture) + " GS/s");
+        }
+
+        // ------------------------------------------------------------------
+        // 4f. R286t CORRECTION -- THE BUDGET IS THE OPERATOR'S NUMBER
+        //
+        //     His core self-test caught two failures in this round's FIRST
+        //     draft, and both were my regression, not a pre-existing bug:
+        //
+        //       [FAIL] the announced link budget is read by the host  125999999
+        //              -- configured 125 MB/s, announced 126 MB/s
+        //       [FAIL] the SAME 30 MS/s request is REFUSED against the
+        //              real 10 MB/s budget
+        //              -- impossible, because the "effective" law overrode an
+        //                 explicit 10 MB/s with 126 MB/s
+        //
+        //     The second one is the important one. That test is what makes the
+        //     whole budget story a MEASUREMENT rather than decoration: the
+        //     simulator's admission only means something because the number it
+        //     replaces would have said no. A device that inflates its own
+        //     announcement can never be caught saying no, so nothing it admits
+        //     is evidence. This case pins BOTH directions:
+        //       (a) the announced number is the configured number, EXACTLY;
+        //       (b) a budget that must refuse still refuses.
+        // ------------------------------------------------------------------
+        private static void TheBudgetIsTheOperatorsNumber()
+        {
+            // (a) EXACT, not approximately. A 1.4x "headroom" law is what turned
+            //     125,000,000 into 125,999,999, so this comparison is ==.
+            foreach (long configured in new[] { 125000000L, 10000000L, 1000000L })
+            {
+                var options = new SimulatedEnfSignalOptions
+                {
+                    RateHz = 30000000u,
+                    ChannelCount = 3,
+                    AdvertisedCeilingHz = 40000000u,
+                    LinkBudgetBytesPerSecond = configured
+                };
+                var board = new SimulatedEnfBoard(options, 8);
+                using (var dev = new EnfDevice(board, board, new EnfDeviceOptions
+                {
+                    DataTransport = EnfDataTransport.Udp,
+                    ApplyStreamTransport = false
+                }))
+                {
+                    dev.Open();
+                    long announced = dev.Capabilities == null
+                        ? -1 : dev.Capabilities.LinkBudgetBytesPerSecond;
+                    SelfTestHost.Check(announced == configured,
+                        "SIM: the announced budget IS the configured budget, exactly ("
+                        + configured.ToString("N0", CultureInfo.InvariantCulture)
+                        + " B/s) -- no device-side inflation",
+                        "announced " + announced.ToString(CultureInfo.InvariantCulture)
+                        + (announced == configured ? "" : " -- a 'helpful' headroom law "
+                            + "destroys the admission test it is meant to serve"));
+                }
+            }
+
+            // (b) and the refusal must still happen. 30 MS/s x 3 ch x 8-bit is
+            //     90.0 MB/s of payload: a 10 MB/s device must say no.
+            var real = new SimulatedEnfSignalOptions
+            {
+                RateHz = 30000000u,
+                ChannelCount = 3,
+                LinkBudgetBytesPerSecond = 10000000L
+            };
+            var realBoard = new SimulatedEnfBoard(real, 8);
+            using (var dev = new EnfDevice(realBoard, realBoard, new EnfDeviceOptions
+            {
+                DataTransport = EnfDataTransport.Udp,
+                ApplyStreamTransport = false
+            }))
+            {
+                dev.Open();
+                var fast = new AcquisitionRequest
+                {
+                    SampleRateHz = 30000000.0,
+                    ResolutionBits = 8,
+                    SampleTimeCyclesX10 = 15
+                };
+                fast.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                fast.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
+                fast.Channels.Add(new ChannelRequest { ChannelId = "CH3" });
+                bool refused = false;
+                string why = "";
+                try { dev.Configure(fast); }
+                catch (ArgumentException ex) { refused = ex.Message.Contains("link budget"); why = ex.Message; }
+                SelfTestHost.Check(refused,
+                    "SIM: a deliberately small announced budget still REFUSES -- the gate is "
+                    + "a measurement, not decoration", refused ? "" : why.Length == 0
+                        ? "accepted: the device overrode its own announcement" : why);
+            }
         }
 
         // ------------------------------------------------------------------

@@ -154,12 +154,39 @@ namespace Enf.OcsFFT.App.Views
                             + "). Nothing was clamped.");
                     }
                 }
+                // R286t CORRECTION: THE BUDGET IS SET HERE, NOT INFLATED IN THE
+                // DEVICE. The first draft let the simulator raise its own
+                // announced budget to fit the wire, and his core self-test went
+                // red on both counts -- the operator's 125 MB/s was announced as
+                // 126, and a deliberate 10 MB/s budget could no longer refuse
+                // anything, so the admission gate proved nothing.
+                //
+                // The window may still open a session the 1 Gbit/s default could
+                // not carry (that is his ordered range), but it says so and it
+                // SETS the number: the device then announces exactly what it was
+                // given, and the host enforces exactly that. A budget chosen
+                // behind the operator's back is the defect; a budget chosen with
+                // a logged statement is a claim that can be falsified.
+                double wireBytesPerSecond = wireRate * channels * (bits == 8 ? 1.0 : 2.0) * 1.4;
+                long budget = Enf.OcsFFT.Transport.SimulatedEnfSignalOptions.DefaultLinkBudgetBytesPerSecond;
+                if (wireBytesPerSecond > budget)
+                {
+                    budget = wireBytesPerSecond >= 9.0e18 ? long.MaxValue : (long)wireBytesPerSecond;
+                    Enf.OcsFFT.Core.Log.Info("SIM: link budget ANNOUNCED as "
+                        + DescribeBytes(budget) + " for this session (the "
+                        + DescribeBytes(Enf.OcsFFT.Transport.SimulatedEnfSignalOptions
+                            .DefaultLinkBudgetBytesPerSecond)
+                        + " default could not carry " + DescribeRate(rate)
+                        + " at " + channels.ToString(CultureInfo.InvariantCulture)
+                        + " ch). The host enforces THIS number, not a constant.");
+                }
                 var signal = new Enf.OcsFFT.Transport.SimulatedEnfSignalOptions
                 {
                     RateHz = (uint)Math.Round(wireRate),
                     ChannelCount = channels,
                     WireDecimation = decim,
-                    OrderedRateHz = rate
+                    OrderedRateHz = rate,
+                    LinkBudgetBytesPerSecond = budget
                 };
                 if (decim > 1)
                 {

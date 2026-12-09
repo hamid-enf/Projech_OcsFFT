@@ -728,8 +728,12 @@ namespace Enf.OcsFFT.Transport
             // would apply by accident rather than by statement. A clamp would
             // put that same accidental 24 back, which is why it is forbidden
             // (static_checks pins the absence).
-            long budget = _signalOptions.EffectiveLinkBudgetBytesPerSecond(
-                _channelCount, _bytesPerSample);
+            // ANNOUNCED EXACTLY AS CONFIGURED. R286t's first draft inflated this
+            // to whatever the wire needed; two core self-tests caught it (the
+            // operator's 125 became 126, and a deliberate 10 MB/s budget could
+            // no longer refuse anything), so the inflation is gone. The budget
+            // is the operator's number and the host enforces that number.
+            long budget = _signalOptions.LinkBudgetBytesPerSecond;
             if (budget < 100000L) budget = 100000L;
             // R286t: the tag is u32, so the announced figure saturates at 4.29
             // GB/s rather than wrapping to a small number that would refuse every

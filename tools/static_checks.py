@@ -25490,6 +25490,59 @@ def _is_number(token):
         return False
 
 
+def check_r286t_budget_is_announced_not_inflated():
+    """R286t correction -- HIS core self-test caught my regression, twice.
+
+    The first draft of the ordered-range round added
+    `EffectiveLinkBudgetBytesPerSecond`, which announced
+    `max(configured, payload x 1.4)`. His run reported:
+
+        [FAIL] the announced link budget is read by the host, not ignored
+               -- 125999999
+        [FAIL] the SAME 30 MS/s request is REFUSED against the real 10 MB/s
+               budget
+
+    Configured 125,000,000 came out as 125,999,999 -- exactly 90 MB/s of payload
+    x 1.4. And the second failure is the serious one: a device that inflates its
+    own announcement can never be caught saying no, so every admission it grants
+    stops being evidence. That is the opposite of what this simulator is for.
+
+    THE LAW: the board announces LinkBudgetBytesPerSecond EXACTLY as configured.
+    Whoever wants a bigger budget must SET it, and say so.
+    """
+    problems = []
+    board = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                   "SimulatedEnfBoard.cs")).decode("utf-8-sig")
+    m = re.search(r"long budget\s*=\s*([^;]+);", board)
+    if m is None:
+        return ["the announced budget assignment could not be found in BuildInfoBody"]
+    expr = m.group(1)
+    for smell in ("Effective", "1.4", "payload", "_bytesPerSample", "_channelCount"):
+        if smell in expr:
+            problems.append(
+                "the announced budget is DERIVED (%r in `long budget = %s`): a device that "
+                "inflates its own announcement can never be caught refusing, so its "
+                "admission proves nothing -- this is his 125,000,000 -> 125,999,999"
+                % (smell, expr.strip()))
+    if "_signalOptions.LinkBudgetBytesPerSecond" not in expr:
+        problems.append(
+            "the announced budget does not read the configured "
+            "LinkBudgetBytesPerSecond")
+    # The inflating helper must be gone entirely, not merely unused at one site.
+    signal = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                    "SimulatedEnfSignal.cs")).decode("utf-8-sig")
+    if "EffectiveLinkBudgetBytesPerSecond" in _no_comments_local(signal):
+        problems.append(
+            "SimulatedEnfSignalOptions still exposes an 'effective' budget law: the "
+            "configured number is the announced number, full stop")
+    return problems
+
+
+def _no_comments_local(src):
+    src = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
+    return re.sub(r"//[^\n]*", "", src)
+
+
 def check_r286s_channel_list_follows_the_announcement():
     """R286s -- "channels make no difference", which was a BUG.
 
@@ -25690,6 +25743,11 @@ def check_collection_addrange_types():
 
 CHECKS.append(("collection AddRange takes the LIST's element type (the CS1503 shape "
                "no member model here could see)", check_collection_addrange_types))
+
+
+CHECKS.append(("R286t-correction the announced link budget is the CONFIGURED number, "
+               "never inflated by the device (his 125,000,000 -> 125,999,999)",
+               check_r286t_budget_is_announced_not_inflated))
 
 
 CHECKS.append(("R286s the host's channel list follows the device's TagAdcCount, and a refusal "

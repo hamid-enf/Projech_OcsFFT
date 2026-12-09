@@ -172,34 +172,37 @@ namespace Enf.OcsFFT.Transport
         /// using the same law that refuses them for the real board.</summary>
         public long LinkBudgetBytesPerSecond = 125000000L;
 
-        /// <summary>R286t: the budget ACTUALLY announced, which follows the ordered
-        /// range instead of binding it to a Gigabit PHY.
-        ///
-        /// The 125 MB/s default is a real and useful scenario -- "this run is
-        /// what a Gigabit link could carry" -- so it stays the default and stays
-        /// the number the host's admission gate enforces. But his order reaches
-        /// 100 GS/s, and at 8-bit x 3 ch a 1 GS/s session needs 3 GB/s. Charging
-        /// every session for one particular PHY would re-create exactly the
-        /// mistake this field was introduced to fix: the instrument refusing the
-        /// rates it exists to test, because of a link that is not in the path.
-        ///
-        /// THE LAW: the announced budget is never NARROWER than 125 MB/s (so no
-        /// existing case changes), and above that it is the payload the WIRE grid
-        /// itself implies -- wireRate x channels x bytes x a 40% headroom. It is a
-        /// statement about the SIMULATED link in the same sense the 125 MB/s was:
-        /// named, printed, and falsifiable by the wire counters.
-        ///
-        /// The host still refuses on its own merits: a run whose wire payload
-        /// exceeds even this figure is refused, and the refusal is real.</summary>
-        public long EffectiveLinkBudgetBytesPerSecond(int channels, int bytesPerSample)
-        {
-            double payload = (double)RateHz * Math.Max(1, channels) * Math.Max(1, bytesPerSample);
-            double withHeadroom = payload * 1.4;
-            long floor = LinkBudgetBytesPerSecond;
-            if (withHeadroom <= floor) return floor;
-            if (withHeadroom >= 9.0e18) return long.MaxValue;
-            return (long)withHeadroom;
-        }
+        /// <summary>R286t: the default 1 Gbit/s payload budget, named once so the
+        /// Simulator window can say "the default could not carry this" without
+        /// repeating the literal. It is the same number the field above
+        /// defaults to, and it is a CLAIM about a Gigabit PHY -- named, printed,
+        /// and falsifiable, never a ceiling the device raises for itself.</summary>
+        public const long DefaultLinkBudgetBytesPerSecond = 125000000L;
+
+        // R286t CORRECTION (his core self-test, 2 failures): THERE IS NO
+        // "EFFECTIVE" BUDGET. The first draft of this round added a method that
+        // raised the announced budget to whatever the wire needed --
+        // `max(configured, payload x 1.4)`. Two self-tests went red immediately
+        // and they were right:
+        //
+        //   [FAIL] the announced link budget is read by the host, not ignored
+        //          -- 125999999 (it announced 126 MB/s where 125 was configured)
+        //   [FAIL] the SAME 30 MS/s request is REFUSED against the real
+        //          10 MB/s budget
+        //          -- it could not be refused, because the "effective" law
+        //             overrode an explicit 10 MB/s with 126 MB/s
+        //
+        // That second test is the one that makes the whole budget story a
+        // MEASUREMENT rather than decoration: the simulator's admission is only
+        // interesting because the number it replaces would have said no. A law
+        // that silently overrides an explicitly configured 10 MB/s can never be
+        // caught saying no, so it proves nothing.
+        //
+        // THE LAW NOW: LinkBudgetBytesPerSecond is announced EXACTLY as set, and
+        // that is what the host's admission gate enforces. Nothing inflates it.
+        // A rate above the ordered range therefore needs a budget the operator
+        // (or the Simulator window, on their behalf, with a log line) SETS --
+        // the device never raises its own ceiling behind a configured number.
 
         /// <summary>R286t: THE WIRE DECIMATION OF THE SIMULATED LINK.
         ///
