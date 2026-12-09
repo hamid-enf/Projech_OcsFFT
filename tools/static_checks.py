@@ -25321,6 +25321,55 @@ def check_r286h_announced_budget_not_the_constant():
     return problems
 
 
+def check_collection_addrange_types():
+    """R286m — the CS1503 no model here could see.
+
+    My build stopped at EnfProtocol.cs(1500,41): `values.AddRange(new
+    ReadOnlySpan<sbyte>(...))` on a List<short>. List<T> exposes exactly two
+    AddRange overloads -- IEnumerable<T> and ReadOnlySpan<T> -- and NEITHER
+    accepts a different element type, because a span of T cannot convert to a
+    span of U. cs_member_model checks argument COUNT (that is what catches
+    CS7036/CS1501) and every brace/paren law was satisfied, so the whole
+    battery read that line and could not say 'that span is the wrong type'.
+
+    This is deliberately narrow: it looks only at `X.AddRange(new
+    ReadOnlySpan<T>(...))` where X is a declared `List<U>` or a field whose
+    type is one, in the same file. That is the exact shape that failed, and a
+    narrow true rule beats a broad one that cries wolf.
+    """
+    problems = []
+    roots = [os.path.join(SOLUTION, "src"), os.path.join(SOLUTION, "tests")]
+    list_types = {}
+    files = []
+    for root in roots:
+        for path in sorted(iter_files(root, {".cs"})):
+            text = read_text(path).decode("utf-8-sig", "replace")
+            files.append((path, text))
+            for match in re.finditer(r"\bList<([A-Za-z_][A-Za-z0-9_.]*)>\s+([A-Za-z_]\w*)", text):
+                list_types[match.group(2)] = match.group(1)
+    for path, text in files:
+        for match in re.finditer(
+                r"\b(\w+)\s*\.\s*AddRange\s*\(\s*new\s+ReadOnlySpan<([A-Za-z_][A-Za-z0-9_.]*)>",
+                text):
+            receiver, span_type = match.group(1), match.group(2)
+            element = list_types.get(receiver)
+            if element is None:
+                continue        # not a List<T> this file declares; stay silent
+            if element.replace(" ", "") != span_type.replace(" ", ""):
+                line = text.count("\n", 0, match.start()) + 1
+                problems.append(
+                    "%s:%d AddRange on List<%s> given ReadOnlySpan<%s> -- CS1503: a span "
+                    "of %s cannot convert to a span of %s, and there is no AddRange "
+                    "overload that widens (this is the exact line his build stopped on)"
+                    % (os.path.relpath(path, ROOT), line, element, span_type,
+                       span_type, element))
+    return problems
+
+
+CHECKS.append(("collection AddRange takes the LIST's element type (the CS1503 shape "
+               "no member model here could see)", check_collection_addrange_types))
+
+
 CHECKS.append(("R286h admission is judged by the ANNOUNCED budget, and a rate is measured "
                "over the paced window (his 5 red cells, one root cause)",
                check_r286h_announced_budget_not_the_constant))

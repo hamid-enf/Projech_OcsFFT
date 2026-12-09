@@ -995,7 +995,10 @@ namespace Enf.OcsFFT.Transport
         // Reused decode scratch, one per source width: the ingress path must not
         // allocate per datagram. 62,762 datagrams a second at 30 MS/s makes one
         // 1,434-byte temporary per datagram 90 MB/s of pure garbage.
-        private sbyte[] _decodeScratch8 = new sbyte[4096];
+        // short[], not sbyte[]: it is a List<short> staging buffer, and the
+        // span AddRange it feeds takes ReadOnlySpan<short>. The I8 widening is
+        // the (short)(sbyte) cast that was already there.
+        private short[] _decodeScratch8 = new short[4096];
         private short[] _decodeScratch16 = new short[4096];
 
         /// <summary>Grow a staging list to hold <paramref name="extra"/> more
@@ -1493,11 +1496,16 @@ namespace Enf.OcsFFT.Transport
                         // for a single 478-sample chunk. Reserving the chunk
                         // first removes all of them, and AddRange of a straight
                         // cast is the same bytes with no per-element call.
+                        // The scratch must be short[]: List<short> only takes
+                        // ReadOnlySpan<short> (AddRange(IEnumerable<short>) has
+                        // no span overload), and widening here is one store
+                        // either way -- the cast that used to happen inside
+                        // Add's argument now happens one loop earlier.
                         EnsureCapacity(values, len);
                         var scratch = _decodeScratch8;
-                        if (scratch.Length < len) { scratch = _decodeScratch8 = new sbyte[Math.Max(len, 4096)]; }
+                        if (scratch.Length < len) { scratch = _decodeScratch8 = new short[Math.Max(len, 4096)]; }
                         for (int i = 0; i < len; i++) scratch[i] = (sbyte)dgram[off + i];
-                        values.AddRange(new ReadOnlySpan<sbyte>(scratch, 0, len));
+                        values.AddRange(new ReadOnlySpan<short>(scratch, 0, len));
                     }
                     else if (fmt == EnfProtocol.FmtMinmax32)
                     {
