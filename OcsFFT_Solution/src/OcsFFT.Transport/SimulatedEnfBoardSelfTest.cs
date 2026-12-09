@@ -65,6 +65,7 @@ namespace Enf.OcsFFT.Transport
             ConfigureEchoIsReal();
             SignalLaw();
             SignalTracksDial();
+            RetentionHoldsTheMeasurementWindow();
             AdmissionGates();
             HighRateLadder();
             // PACING IS MEASURED WHERE THE BENCH CAN MEASURE IT.
@@ -502,6 +503,48 @@ namespace Enf.OcsFFT.Transport
                 detail.Trim());
             SelfTestHost.Check(belowNyquist,
                 "SIM: every generated tone sits far below Nyquist at every dial", detail.Trim());
+        }
+
+        // ------------------------------------------------------------------
+        // 4c. R286r: the rolling retention must HOLD the measurement window
+        //
+        //     His 40 MS/s run blinked all three meter rows `unavailable
+        //     reason=SnapshotChanged` 30 times in 40 s while their VALUES were
+        //     exact (2.5 MHz, 50.000%). The metrics ask for a 50 ms window
+        //     (PlanarFastMetricsFeed.MinWindowSeconds) = 2,000,000 samples at
+        //     40 MS/s; the rolling retention floor was 1,048,576 = 26.2 ms, so
+        //     TryMeasurePlanes asked for a range the store had already evicted
+        //     and the range-current guard fired on every pass.
+        //
+        //     This test is ARITHMETIC on purpose: it needs no UI and no ring.
+        //     It states the law that was violated -- retained time must be at
+        //     least the measurement window at every rate the instrument offers.
+        // ------------------------------------------------------------------
+        private static void RetentionHoldsTheMeasurementWindow()
+        {
+            // The host's own constant, restated here so a change to it shows up
+            // as a red cell rather than as a quietly blinking meter.
+            const double measurementWindowSeconds = 0.05;
+            uint[] rates = { 10000000u, 20000000u, 30000000u, 40000000u, 50000000u };
+            bool holds = true;
+            string detail = "";
+            foreach (uint rate in rates)
+            {
+                long need = (long)Math.Ceiling(rate * measurementWindowSeconds * 1.15)
+                    + Enf.OcsFFT.Core.Acquisition.PlanarAcquisitionStore.PageSamples;
+                // The planner rounds up to a power of two; assert on what it
+                // actually hands back, not on the request.
+                var plan = Enf.OcsFFT.Core.Acquisition.PlanarRetentionPlanner.Choose(
+                    3, Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, need,
+                    Enf.OcsFFT.Core.Acquisition.PlanarRetentionPlanner.DefaultPayloadBudgetBytes);
+                double retainedSeconds = plan.CapacitySamples / (double)rate;
+                if (retainedSeconds < measurementWindowSeconds) holds = false;
+                detail += (rate / 1e6).ToString("0", CultureInfo.InvariantCulture) + "MS/s="
+                    + (retainedSeconds * 1000.0).ToString("0.1", CultureInfo.InvariantCulture) + "ms  ";
+            }
+            SelfTestHost.Check(holds,
+                "SIM: the planar retention holds the 50 ms measurement window at 10/20/30/40/50 MS/s "
+                + "(a shorter ring makes every meter row blink `SnapshotChanged`)", detail.Trim());
         }
 
         // ------------------------------------------------------------------

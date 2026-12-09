@@ -12881,7 +12881,31 @@ namespace Enf.OcsFFT.App.Views
                                     long trigWindowNeed = forTriggered
                                         ? Math.Max(262144L, triggerRetentionNeed > 4194304L ? 16777216L : triggerRetentionNeed * 4L)
                                         : 0L;
-                                    long requestedRetention = Math.Min(16777216L, Math.Max(1048576L, trigWindowNeed));
+                                    // R286r (his 40 MS/s run): THE RETENTION MUST HOLD
+                                    // THE MEASUREMENT WINDOW, and the 1 MS floor did not.
+                                    //
+                                    // The metrics ask for a 50 ms window (PlanarFastMetricsFeed
+                                    // .MinWindowSeconds). At 40 MS/s that is 2,000,000 samples,
+                                    // and the rolling floor below gave 1,048,576 -- 26.2 ms
+                                    // (log: mirror 1.00 MS/ch, retained=0.02s). TryMeasurePlanes
+                                    // then asked for a range the store had already evicted, the
+                                    // IsConditioningRangeCurrent guard fired every pass, and all
+                                    // three rows blinked `unavailable reason=SnapshotChanged`
+                                    // 30 times in 40 s while their VALUES stayed exact
+                                    // (2.5 MHz, 50.000%). That is the "instability" he saw:
+                                    // not a jumping number, a row that keeps switching off.
+                                    //
+                                    // The floor is therefore raised to cover the measurement
+                                    // window with headroom (1.15x, rounded up to whole pages),
+                                    // on top of whatever the trigger needs. A test pinned the
+                                    // old floor with the phrase "conservative" -- it was
+                                    // conservative in MEMORY and impossible in MEASUREMENT.
+                                    long measurementSamples = (long)Math.Ceiling(
+                                        boardEffGrid * Enf.OcsFFT.App.Views.PlanarFastMetricsFeed.MinWindowSeconds * 1.15)
+                                        + Enf.OcsFFT.Core.Acquisition.PlanarAcquisitionStore.PageSamples;
+                                    long rollingNeed = Math.Max(1048576L, measurementSamples);
+                                    long requestedRetention = Math.Min(16777216L,
+                                        Math.Max(rollingNeed, trigWindowNeed));
                                     var retentionPlan = Enf.OcsFFT.Core.Acquisition.PlanarRetentionPlanner.Choose(
                                         scopePlanes.Length, planarFormat, requestedRetention,
                                         Enf.OcsFFT.Core.Acquisition.PlanarRetentionPlanner.DefaultPayloadBudgetBytes);

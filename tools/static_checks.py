@@ -25378,6 +25378,65 @@ def check_r286q_ladder_cap_is_the_announced_ceiling():
     return problems
 
 
+def check_r286r_retention_holds_the_measurement_window():
+    """R286r -- the meter row that kept switching itself off.
+
+    His 40 MS/s log: `FastMetrics unavailable ... reason=SnapshotChanged
+    requestedSeconds=0.05` 30 times in 40 s, while the values themselves were
+    exact (2.5 MHz, 50.000%). The reading was not jumping; the row was
+    blinking. PlanarFastMetricsFeed asks for 50 ms. The rolling retention
+    floor was 1,048,576 samples -- 26.2 ms at 40 MS/s, 33.3 ms at 30 -- so
+    TryMeasurePlanes asked for a range the store had already evicted and the
+    range-current guard fired on every pass.
+
+    A floor is only conservative if it is expressed in the units of the thing
+    it protects. 1 MS is conservative in MEMORY and impossible in TIME above
+    ~20 MS/s. So: the retention request must be derived from the rate and the
+    measurement window, and the old literal must not come back.
+    """
+    problems = []
+    code = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                  "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    body = re.search(r"long requestedRetention\s*=\s*[^;]+;", code)
+    if body is None:
+        return ["the planar retention request could not be found"]
+    expr = body.group(0)
+    # Strip comments from the expression itself (none inside a single statement).
+    if "MinWindowSeconds" not in expr and "rollingNeed" not in expr:
+        problems.append("the planar retention request does not read the measurement window "
+                        "(PlanarFastMetricsFeed.MinWindowSeconds): a fixed floor is impossible "
+                        "in TIME above ~20 MS/s, which is exactly his blinking meter")
+    if "boardEffGrid" not in expr and "measurementSamples" not in expr and "rollingNeed" not in expr:
+        problems.append("the planar retention request does not read the RATE: retention must "
+                        "be samples-per-second x seconds, not a constant")
+    # The derivation must exist: rollingNeed must be built from the RATE and the
+    # measurement window, not from a literal.
+    derive = re.search(r"long rollingNeed\s*=\s*[^;]+;", code)
+    if "rollingNeed" in expr:
+        if derive is None:
+            problems.append("`rollingNeed` is used but never derived")
+        elif "measurementSamples" not in derive.group(0):
+            problems.append("`rollingNeed` is not derived from measurementSamples: a floor "
+                            "without the window in it cannot protect a measurement")
+    measure = re.search(r"long measurementSamples\s*=\s*[^;]+;", code)
+    if measure is None:
+        problems.append("`measurementSamples` is gone: the retention is no longer derived from "
+                        "the rate x the measurement window")
+    elif "MinWindowSeconds" not in measure.group(0) or "boardEffGrid" not in measure.group(0):
+        problems.append("`measurementSamples` does not read boardEffGrid x MinWindowSeconds")
+    # The old literal floor must not be the ONLY thing left.
+    if re.search(r"Math\.Max\(\s*1048576L\s*,\s*trigWindowNeed\s*\)", code):
+        problems.append("the old `Math.Max(1048576L, trigWindowNeed)` floor is back: it retains "
+                        "26.2 ms at 40 MS/s against a 50 ms measurement window")
+    # And the battery must keep the arithmetic pin.
+    sim = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                 "SimulatedEnfBoardSelfTest.cs")).decode("utf-8-sig")
+    if "RetentionHoldsTheMeasurementWindow" not in sim:
+        problems.append("the battery no longer pins that retention holds the measurement window "
+                        "at 10/20/30/40/50 MS/s")
+    return problems
+
+
 def check_sdiv_slider_bound_matches_ladder():
     """R286p — the time/div slider bound must equal the ladder's last index.
 
@@ -25478,6 +25537,11 @@ def check_collection_addrange_types():
 
 CHECKS.append(("collection AddRange takes the LIST's element type (the CS1503 shape "
                "no member model here could see)", check_collection_addrange_types))
+
+
+CHECKS.append(("R286r the planar retention holds the 50 ms measurement window at every rate "
+               "(his 40 MS/s meter rows blinking SnapshotChanged)",
+               check_r286r_retention_holds_the_measurement_window))
 
 
 CHECKS.append(("R286q the simulator's ladder cap is its ANNOUNCED ceiling, not the STM32's "
