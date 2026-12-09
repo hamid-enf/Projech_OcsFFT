@@ -42,7 +42,7 @@
       "label": "Embedded firmware (C99)",
       "files": 54,
       "text_files": 51,
-      "lines": 42469,
+      "lines": 43178,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 509,
       "text_files": 488,
-      "lines": 124224,
+      "lines": 124252,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -10472,7 +10472,7 @@
     "units": [
       {
         "path": "firmware/enf/enf.h",
-        "lines": 2692,
+        "lines": 2784,
         "kind": "header",
         "is_test": false,
         "functions": 2,
@@ -10496,7 +10496,7 @@
       },
       {
         "path": "firmware/enf/enf_ctl.c",
-        "lines": 1989,
+        "lines": 1998,
         "kind": "translation unit",
         "is_test": false,
         "functions": 18,
@@ -10512,7 +10512,7 @@
       },
       {
         "path": "firmware/enf/enf_device.c",
-        "lines": 413,
+        "lines": 512,
         "kind": "translation unit",
         "is_test": false,
         "functions": 8,
@@ -10536,7 +10536,7 @@
       },
       {
         "path": "firmware/enf/enf_internal.h",
-        "lines": 186,
+        "lines": 189,
         "kind": "header",
         "is_test": false,
         "functions": 1,
@@ -10584,10 +10584,10 @@
       },
       {
         "path": "firmware/enf/enf_stm32_port.c",
-        "lines": 7546,
+        "lines": 7749,
         "kind": "translation unit",
         "is_test": false,
-        "functions": 172,
+        "functions": 175,
         "summary": "enf_stm32_port.c — STM32H743 (EWB-STM32H743-NANO FULL V6.0) + lwIP adapter."
       },
       {
@@ -10600,10 +10600,10 @@
       },
       {
         "path": "firmware/enf/enf_stream.c",
-        "lines": 1046,
+        "lines": 1085,
         "kind": "translation unit",
         "is_test": false,
-        "functions": 43,
+        "functions": 44,
         "summary": "enf_stream.c — the transport-neutral ENF-STREAM v1.3 encoder (device -> host,"
       },
       {
@@ -10736,10 +10736,10 @@
       },
       {
         "path": "firmware/enf/tests/test_host.c",
-        "lines": 11309,
+        "lines": 11573,
         "kind": "translation unit",
         "is_test": true,
-        "functions": 139,
+        "functions": 142,
         "summary": "test_host.c — the host-side C unit tests for firmware/enf (P0)."
       },
       {
@@ -10815,121 +10815,121 @@
       {
         "name": "ENF_CMD_SET_FFT_CONFIG",
         "opcode": "0x16",
-        "line": 84,
+        "line": 89,
         "note": "R280: the on-board FFT channel (his FFTA library). Legal while STREAMING - the analyzer's live config changes must reach the board without Stop/Run (his order: the same config, both sides). */"
       },
       {
         "name": "ENF_CMD_SET_DAC",
         "opcode": "0x17",
-        "line": 533,
+        "line": 543,
         "note": "---- R282m: the AWG (his «هر دو دک» order) — SET_DAC 0x17 ------------ The HOST plans the integers (the C# Core DacClock: N points, PSC, ARR — the exactness lives in the clock, never in bent samples);"
       },
       {
         "name": "ENF_CMD_SET_DAC_DATA",
         "opcode": "0x18",
-        "line": 538,
+        "line": 548,
         "note": "the DATA plane: the wire's TLV length is ONE byte (255 max), so the table rides a BINARY frame, not a TLV — [channel u8][pad u8 = 0] [count u16 LE][count x u16 LE codes], count 1..510 (the 1024-byte p"
       },
       {
         "name": "ENF_CMD_SET_PWM",
         "opcode": "0x19",
-        "line": 578,
+        "line": 588,
         "note": "---- R148: the PWM outputs (his «اول بریم روی بخش خروجی ها») ---------- SET_PWM is DAC-shaped by law: the HOST solves the integers (the C# Core PwmClockSolver — the DacClock exact-divide law with the "
       },
       {
         "name": "ENF_CMD_SET_PWM_PATTERN",
         "opcode": "0x1A",
-        "line": 621,
+        "line": 631,
         "note": "---- R151: SET_PWM_PATTERN (docs/PWM_PATTERN_DESIGN.md) ---------------- Variable-duty PWM: a per-period CCR table the timer's update-DMA plays forever (zero CPU). The two-command idiom of SET_DAC / S"
       },
       {
         "name": "ENF_CMD_SET_PWM_PATTERN_DATA",
         "opcode": "0x1B",
-        "line": 622,
+        "line": 632,
         "note": ""
       },
       {
         "name": "ENF_CMD_SET_LOGIC",
         "opcode": "0x1C",
-        "line": 95,
+        "line": 100,
         "note": "R160: the LOGIC CAPTURE plane (the Logic Analyzer's real source). SET_LOGIC   (0x1C) config TLVs: rate/depth/trigger/pre -> echo LOGIC_ARM   (0x1D) start the port's timer+DMA engine LOGIC_STOP  (0x1E)"
       },
       {
         "name": "ENF_CMD_LOGIC_ARM",
         "opcode": "0x1D",
-        "line": 96,
+        "line": 101,
         "note": ""
       },
       {
         "name": "ENF_CMD_LOGIC_STOP",
         "opcode": "0x1E",
-        "line": 97,
+        "line": 102,
         "note": ""
       },
       {
         "name": "ENF_CMD_LOGIC_BLOCK",
         "opcode": "0x1F",
-        "line": 98,
+        "line": 103,
         "note": ""
       },
       {
         "name": "ENF_CMD_LOGIC_MAXPERF",
         "opcode": "0x20",
-        "line": 102,
+        "line": 107,
         "note": "R174.12: [enable u8] hardware Max-Performance mode — stops competing ADC, DAC/AWG, boot TestTones (DMA1), and PWM/Pattern (DMA2 + SDRAM) engines so the Logic Analyzer owns DMA2 + SDRAM for a 48 MS/s r"
       },
       {
         "name": "ENF_CMD_LOGIC_STREAM_ARM",
         "opcode": "0x21",
-        "line": 109,
+        "line": 114,
         "note": "R185: continuous circular-DMA Logic Analyzer Live streaming: LOGIC_STREAM_ARM  (0x21) start TIM4 + DMA2 in DMA_CIRCULAR mode -> echo LOGIC_STREAM_READ (0x22) [max RLE pairs u16] -> [dropped u32] (+ Lo"
       },
       {
         "name": "ENF_CMD_LOGIC_STREAM_READ",
         "opcode": "0x22",
-        "line": 110,
+        "line": 115,
         "note": ""
       },
       {
         "name": "ENF_CMD_PWM_SYNC_START",
         "opcode": "0x23",
-        "line": 114,
+        "line": 119,
         "note": "R189: synchronous multi-timer PWM pattern release ([mask u8] -> [started_mask u8]). Releases held timers (armed via ENF_TAG_PAT_HOLD = 1) back-to-back at CNT = 0 so 2-wire (I2C/SMBus) and 3-wire (SPI/"
       },
       {
         "name": "ENF_CMD_DECODE_CAPS",
         "opcode": "0x24",
-        "line": 119,
+        "line": 124,
         "note": "-> [protoMask u16][slots u8][ver u8]"
       },
       {
         "name": "ENF_CMD_DECODE_CONFIG",
         "opcode": "0x25",
-        "line": 120,
+        "line": 125,
         "note": "<- N x 22-byte slot records"
       },
       {
         "name": "ENF_CMD_DECODE_READ",
         "opcode": "0x26",
-        "line": 121,
+        "line": 126,
         "note": "-> the R606 decode reply envelope"
       },
       {
         "name": "ENF_CMD_ENCODER_CAPS",
         "opcode": "0x27",
-        "line": 146,
+        "line": 151,
         "note": "-> [ver u8][maxPoints u16][maxChunkWords u16][features u16]"
       },
       {
         "name": "ENF_CMD_GET_PROFILE",
         "opcode": "0x28",
-        "line": 170,
+        "line": 175,
         "note": "R682 (B28 / B30): GET_PROFILE — the board's OWN cycle table. Both rows stalled on the same thing: the only timing numbers anyone could produce were host estimates, and a PC cannot estimate an H7's int"
       },
       {
         "name": "ENF_CMD_DECODE_STATS",
         "opcode": "0x29",
-        "line": 122,
+        "line": 127,
         "note": "-> [index u64][raw gap samples u32][pending frame drops u32]"
       },
       {
@@ -11214,7 +11214,7 @@
       "label": "ENF_LOGIC_STREAM_MAX_PAIRS",
       "value": "340u",
       "unit": "pairs",
-      "site": "firmware/enf/enf.h:1051",
+      "site": "firmware/enf/enf.h:1078",
       "status": "ok",
       "governs": "LA stream slice, firmware side"
     },
@@ -11222,7 +11222,7 @@
       "label": "ENF_LOGIC_BLOCK_MAX_PAIRS",
       "value": "240u",
       "unit": "pairs",
-      "site": "firmware/enf/enf.h:1049",
+      "site": "firmware/enf/enf.h:1076",
       "status": "ok",
       "governs": "LA block reply"
     },
@@ -11230,7 +11230,7 @@
       "label": "ENF_LOGIC_STREAM_READ_MAX_PAIRS",
       "value": "236u",
       "unit": "pairs",
-      "site": "firmware/enf/enf.h:1069",
+      "site": "firmware/enf/enf.h:1096",
       "status": "ok",
       "governs": "LA stream read reply"
     },
@@ -11238,7 +11238,7 @@
       "label": "ENF_LOGIC_BLOCK_SCAN_MAX",
       "value": "8192u",
       "unit": "samples",
-      "site": "firmware/enf/enf.h:1098",
+      "site": "firmware/enf/enf.h:1125",
       "status": "ok",
       "governs": "bounded scan inside one block"
     },
@@ -11246,7 +11246,7 @@
       "label": "ENF_LOGIC_POLL_MAX_BLOCKS",
       "value": "64u",
       "unit": "blocks",
-      "site": "firmware/enf/enf.h:1097",
+      "site": "firmware/enf/enf.h:1124",
       "status": "ok",
       "governs": "poll-mode drain budget"
     },
@@ -11254,7 +11254,7 @@
       "label": "LA_DIRECT_MAX_RATE",
       "value": "2000000u",
       "unit": "samples/second",
-      "site": "firmware/enf/enf_stm32_port.c:5647",
+      "site": "firmware/enf/enf_stm32_port.c:5848",
       "status": "ok",
       "governs": "MODE SWITCH: at or below -> direct path; strictly above -> FIFO path + hold-back"
     },
@@ -12597,7 +12597,7 @@
         "kind": "firmware_unit",
         "label": "enf.h",
         "functions": 2,
-        "lines": 2692,
+        "lines": 2784,
         "path": "firmware/enf/enf.h"
       },
       {
@@ -12621,7 +12621,7 @@
         "kind": "firmware_unit",
         "label": "enf_ctl.c",
         "functions": 18,
-        "lines": 1989,
+        "lines": 1998,
         "path": "firmware/enf/enf_ctl.c"
       },
       {
@@ -12637,7 +12637,7 @@
         "kind": "firmware_unit",
         "label": "enf_device.c",
         "functions": 8,
-        "lines": 413,
+        "lines": 512,
         "path": "firmware/enf/enf_device.c"
       },
       {
@@ -12661,7 +12661,7 @@
         "kind": "firmware_unit",
         "label": "enf_internal.h",
         "functions": 1,
-        "lines": 186,
+        "lines": 189,
         "path": "firmware/enf/enf_internal.h"
       },
       {
@@ -12708,8 +12708,8 @@
         "id": "fw.enf_stm32_port_c",
         "kind": "firmware_unit",
         "label": "enf_stm32_port.c",
-        "functions": 172,
-        "lines": 7546,
+        "functions": 175,
+        "lines": 7749,
         "path": "firmware/enf/enf_stm32_port.c"
       },
       {
@@ -12724,8 +12724,8 @@
         "id": "fw.enf_stream_c",
         "kind": "firmware_unit",
         "label": "enf_stream.c",
-        "functions": 43,
-        "lines": 1046,
+        "functions": 44,
+        "lines": 1085,
         "path": "firmware/enf/enf_stream.c"
       },
       {
@@ -14329,5 +14329,5 @@
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "b5275e40e12e85c5c11b2c23443bd5a7eeeaafc5c3578edabcab280453cc86fb"
+  "content_hash": "4ab67816c95e9bef972cb7777991e85ba12875dbc2ee08c2c530f2e39de92720"
 }

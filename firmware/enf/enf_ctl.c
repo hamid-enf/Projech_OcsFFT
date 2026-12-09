@@ -844,6 +844,15 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         }
         dev->packed_raw = wants_packed;  /* never sticky across STARTs */
         dev->adc_capacity_stopped = 0u;
+        /* R284: the continuity-gap accounting is SESSION-scoped, exactly like
+         * every other counter below. A skip from the previous Run must never
+         * be charged to this one's finals — that would be a fabricated gap,
+         * which is the same class of lie as a hidden one. */
+        dev->grid_skipped = 0u;
+        dev->grid_skip_events = 0u;
+        dev->grid_skip_high_water = 0u;
+        dev->grid_skip_last = 0u;
+        dev->grid_skip_last_us = 0u;
         /* Task 4: a fresh run's diagnostics must not inherit the previous
          * run's reason. The counters stay cumulative per boot. */
         g_enf_last_stop_reason = ENF_STOP_REASON_NONE;

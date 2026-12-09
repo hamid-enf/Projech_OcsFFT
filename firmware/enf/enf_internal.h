@@ -103,6 +103,9 @@ int ENF_EmitCtlResponse(ENF_Device *dev, const uint8_t *chunk, uint16_t len);
 int ENF_EmitStats(ENF_Device *dev);
 int ENF_EmitEndOfSession(ENF_Device *dev);
 int ENF_EmitOverflowEvent(ENF_Device *dev);
+/* R284: the continuity-gap notice. Sent from the poll that took the skip
+ * decision; refusal is harmless (the totals are already committed). */
+int ENF_EmitGridSkipEvent(ENF_Device *dev, uint32_t this_skip);
 int ENF_EmitLogicStream(ENF_Device *dev, uint16_t push_seq,
                         uint32_t dropped_samples,
                         const uint8_t *blk, uint16_t blk_len);

@@ -74,7 +74,12 @@ extern "C" {
 #define ENF_TCP_STREAM_PORT      50001u
 #define ENF_CMD_REPLAY_GET   0x2A
 #define ENF_REPLAY_VERSION   1u
-#define ENF_REPLAY_SLOTS     8192u
+/* R284: 8192 -> 4096. This ring is UDP's ONLY recovery path — a datagram lost
+ * in flight is gone, and the only thing that can answer the host's "resend
+ * dseq N" is this cache — so it is kept at 5.81 MiB (58x the largest host
+ * backlog ever measured, 70 datagrams) while the staging ring takes the rest.
+ * Cutting it to 2048 was considered and rejected for exactly that reason. */
+#define ENF_REPLAY_SLOTS     4096u
 #define ENF_REPLAY_SLOT_BYTES (ENF_MTU_PAYLOAD + 8u)
 #define ENF_REPLAY_TAG_BYTES (ENF_REPLAY_SLOTS * 8u)
 #define ENF_REPLAY_BYTES (ENF_REPLAY_SLOTS * ENF_REPLAY_SLOT_BYTES + ENF_REPLAY_TAG_BYTES)
@@ -311,6 +316,11 @@ extern "C" {
 #define ENF_PROF_ADC_OVR_CH2_MS      54u
 #define ENF_PROF_ADC_OVR_CH3_MS      55u
 
+/* No new site for R284's evicted replay slot: 56 rows is what the 1024-byte
+ * response carries (56 x 18 + header), so a 57th site would not fit and would
+ * change the wire. An evicted slot is by definition "occupied, holding a
+ * different dseq" — ENF_PROF_REPLAY_SLOT_MISMATCH (40) says exactly that, and
+ * it is counted there in enf_stream.c. */
 #define ENF_PROF_SITES               56u
 
 #define ENF_PROF_REC_BYTES    18u   /* one encoded row */
@@ -718,6 +728,13 @@ typedef struct {
 #define ENF_EV_FINALS64      0x07u
 #define ENF_EV_CAPACITY_STOP 0x08u /* physically frozen at retention high-water */
 #define ENF_EV_HARDWARE_DIAGNOSTICS 0x09u /* version 1, 50-byte end-of-session hardware snapshot */
+/* R284: a CONTINUITY GAP, published WHILE the Run continues.
+ * Payload: [u64 skipped_total][u32 this_skip][u32 highest_backlog_samples].
+ * It is a notice, not an end: the Run keeps going with the same paced clock,
+ * and the sample index after the gap is still absolute. A host that ignores
+ * the event still sees the same integer in `dropped`; a host that reads it
+ * can draw the gap where it really is instead of discovering it at STOP. */
+#define ENF_EV_GRID_SKIP     0x0Au
 #define ENF_FINALS64_VERSION 1u
 
 /* board facts (this build) */
@@ -797,15 +814,24 @@ typedef struct {
  * repeated. Adding or growing a pool without coming back here is a
  * compile error, which is the only kind of budget that stays true.
  *
- *   adc_stage  3 x 1048576 x u16      6 MiB  ADC staging ring (.sdram)
- *   replay     8192 x 1480 B    ~11.56 MiB  ADC ENFS packet cache (.sdram)
- *   replay tags 8192 x u64         64 KiB  session epoch tags (.sdram)
+ *   adc_stage  3 x 4194304 x u16     24 MiB  ADC staging ring (.sdram)  [R284: was 6]
+ *   replay     4096 x 1480 B     ~5.78 MiB  ADC ENFS packet cache (.sdram) [R284: was 8192]
+ *   replay tags 4096 x u64         32 KiB  session epoch tags (.sdram) [R284]
  *   la_rle_q     2 x 65536 x u16    256 KiB  logic RLE queue (internal RAM)
  *   la_pool          49152 x u16     96 KiB  logic record pool (internal RAM)
  *   pat_buf      4 x  4096 x u32     64 KiB  pattern tables (internal RAM)
  *   awg_dma_buf  2 x  4096 x u16     16 KiB  DAC tables (internal RAM)
- * adc_stage occupies 6 MiB; the opt-in replay cache reserves a further
- * 11.56 MiB plus 64 KiB of tags. Finite burst/replay headroom does not cure sustained underspeed.
+ * R284 (his order: the bank is only 55% used, use the rest): the replay ring
+ * had served ZERO requests in 800 s of bench (replayReq=0 on every one of 758
+ * TELEM lines across four runs; worst host queue depth 1.7% of capacity), so it
+ * was cut to 4096 slots -- still 58x the largest backlog ever observed, and
+ * still the only thing that can answer a host's resend request over UDP --
+ * and the stage took the rest: 24 MiB, 4x the samples. Tenancy is now 29.81
+ * MiB of the 32 MiB bank (93%), and the 2.19 MiB left is deliberate: the
+ * linker template is one megabyte short (see below) and this must fit a
+ * 31 MiB window before it can claim a 32 MiB one. The stage is what decides
+ * whether a link shortfall ends a Run; the replay cache only helps a lossy one.
+ * Finite burst/replay headroom does not cure sustained underspeed.
  * Any future "we are out of memory" belongs to RAM_D1 or to the wire
  * (see A-FW-05), and a plan that proposes to buy headroom by trimming
  * these pools is solving a problem this firmware does not have. */
@@ -818,7 +844,8 @@ typedef struct {
  * RAM_D1 (.dma_buffer_d1) so >=1 MS/s DAC DMA1_Stream2/3 never hit FMC
  * SDRAM row-miss underrun (DAC_SR_DMAUDR1/2).
  * SDRAM tenants: adc_stage + replay slots and tags. */
-#define ENF_SDRAM_TENANTS_BYTES  (6291456u + ENF_REPLAY_BYTES)
+#define ENF_SDRAM_ADSTAGE_BYTES  (3u * 4194304u * 2u)  /* 24 MiB, R284 */
+#define ENF_SDRAM_TENANTS_BYTES  (ENF_SDRAM_ADSTAGE_BYTES + ENF_REPLAY_BYTES)
 #define ENF_SDRAM_FREE_BYTES     (ENF_SDRAM_BYTES - ENF_SDRAM_TENANTS_BYTES)
 #define ENF_TIM_CLK          240000000u  /* APB1 timer clock (480/2 core) */
 
@@ -2176,7 +2203,34 @@ typedef struct ENF_Port {
      * Appended LAST (the R118 law): every positional initializer stays valid. */
     void     (*tcp_window_bytes)(void *ctx, uint32_t *snd_buf_bytes,
                                  uint32_t *wnd_bytes);
+    /* ---- R284: GRID SKIP INSTEAD OF SELF-STOP -------------------------
+     * His order: the acquisition must not stop itself. The port is the only
+     * layer that knows WHERE in the retention ring the oldest surviving
+     * sample is, so it is the only layer that can say which span is about to
+     * be overwritten. When this hook exists, the session decimates that span
+     * and KEEPS RUNNING; only the law that protects the data may stop a Run.
+     *
+     * grid_skip_floor(ctx) returns the LOWEST grid position the port can
+     * still read back (`>=` its own oldest surviving sample, in absolute grid
+     * units), and writes the current backlog (`produced - read_pos`, in
+     * samples) to *backlog if that pointer is non-NULL. `read_pos` is the
+     * session cursor the caller is holding. A return of 0 means "I cannot
+     * describe it" — the caller then falls back to the freeze law, which is
+     * the only path that may still end a Run.
+     *
+     * grid_skip_commit(ctx, from, to) is called ONLY after the session has
+     * already advanced its cursor, and only to make the hardware agree that
+     * [from, to) is gone (drop any pending staged jobs for it). It must not
+     * fail: the cursor has moved, so the port's job is to catch up with a
+     * decision the session has already made and counted.
+     *
+     * Both are appended LAST (the R118 law): every positional initializer
+     * that predates this round stays valid, and a port without them keeps
+     * the old freeze-then-stop behaviour byte for byte. */
+    uint64_t (*grid_skip_floor)(void *ctx, uint64_t read_pos, uint32_t *backlog);
+    void     (*grid_skip_commit)(void *ctx, uint64_t from, uint64_t to);
 } ENF_Port;
+#define ENF_HAS_GRID_SKIP 1
 #define ENF_HAS_ENGINE_FREEZE64 1
 
 /* R184: exact rounded 64-bit integer VDDA calculation from ST factory
@@ -2474,7 +2528,45 @@ typedef struct enf_device {
     /* Set only by an explicitly negotiated START, cleared after STOP. */
     uint8_t    packed_raw;
     uint8_t    replay_enabled;      /* opt-in RAW cache, negotiated before START */
-    uint8_t    adc_capacity_stopped; /* physically frozen before stage overwrite */
+    uint8_t    adc_capacity_stopped; /* LEGACY bit: only a freeze that FAILED its
+                                      * grid contract sets this; see R284 below. */
+    /* ---- R284: THE RUN NEVER ENDS ITSELF -------------------------------
+     * His order: «اکوزیشن نباید خودکار استاپ کند … حالا به جز اون قانون‌هاش
+     * اینکه اتوماتیک استاپ نشه» — the acquisition must not stop itself, and
+     * the only exception is the law that protects the DATA.
+     *
+     * The old law froze the ADC at 3/4 of the retention ring and published an
+     * EOS, i.e. it ended the Run to avoid lapping. It was honest, and it was
+     * the wrong trade: the measurable cost on his bench was a 42-second Run at
+     * 2.50 MS/s over a 0.75% link shortfall, with ZERO samples lost anywhere
+     * (dropped=0, dmaOverruns=0, adcOvr=0). The ring never had to be read at
+     * a rate the link could not sustain; the grid only had to be STATED
+     * honestly when the link fell behind.
+     *
+     * So the freeze becomes the LAST resort, used only when the port cannot
+     * describe a skipped span. When it can (see grid_skip hooks in ENF_Port),
+     * the session advances `pack_pos` over the oldest samples the ring is
+     * about to overwrite and keeps running:
+     *
+     *   - the skip is counted in the same integer that the host already
+     *     watches (`dropped`), and a per-session `grid_skipped` counter names
+     *     the part of it that was a CONTINUITY gap rather than a lap;
+     *   - `lost` from the port is charged to `grid_skipped`, never hidden;
+     *   - an ENF_EV_GRID_SKIP event carries [skipped_samples][highest_stage_
+     *     samples] so the host sees the gap while it happens, not at STOP;
+     *   - the ADC keeps the same paced clock (t0, rate, phase), so the grid
+     *     after the gap is still absolute and the host's sample index — the
+     *     one axis everything else is drawn against — does not jump.
+     *
+     * This is strictly weaker than what the bench measured: samples that were
+     * being delivered are still delivered, and the samples that a lap would
+     * have destroyed anyway are now decimated AND STATED instead of silently
+     * replaced or turned into an early stop. */
+    uint64_t   grid_skipped;        /* samples advanced over (continuity gaps) */
+    uint64_t   grid_skip_events;    /* number of skip decisions this session */
+    uint32_t   grid_skip_high_water;/* worst stage backlog seen at a skip */
+    uint32_t   grid_skip_last;      /* last single skip, in samples */
+    uint64_t   grid_skip_last_us;   /* rate limit for the NOTICE, not the law */
     uint8_t    sid;                 /* 0 = none; >=1 after START */
     uint32_t   ses_dseq, ctl_dseq;
     /* Session-local grid counters and cursor are main-loop owned. Legacy

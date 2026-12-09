@@ -94,8 +94,11 @@ static void mock_set_dest(void *ctx, uint32_t ip, uint16_t port)
 static void mock_tcp_window_bytes(void *ctx, uint32_t *snd_buf, uint32_t *wnd)
 {
     (void)ctx;
-    if (snd_buf != NULL) *snd_buf = 8192u;
-    if (wnd != NULL) *wnd = 8192u;
+    /* R284: 32768/32768 is what docs/ETH_BRINGUP.md documents now. The tag is
+     * a MEASUREMENT of the port, not of the document, so the test uses the
+     * post-fix numbers and the real port reads them from lwIP's own macros. */
+    if (snd_buf != NULL) *snd_buf = 32768u;
+    if (wnd != NULL) *wnd = 32768u;
 }
 
 static int mock_stream_transport_supported(void *ctx, uint8_t transport)
@@ -423,7 +426,9 @@ static ENF_Port mock_port = {
     mock_set_stream_transport,
     NULL,                         /* R817: optional per-session TCP buffer reset */
     NULL,                         /* R817: optional timestamped send-buffer snapshot */
-    NULL                          /* R282-round2: TCP_SND_BUF/TCP_WND facts (omitted when absent) */
+    NULL,                         /* R282-round2: TCP_SND_BUF/TCP_WND facts (omitted when absent) */
+    NULL,                         /* R284: no grid-skip floor -> freeze law preserved */
+    NULL                          /* R284: no skip commit */
 };
 
 static uint32_t mock_adc_revision(void *ctx)
@@ -3990,9 +3995,15 @@ static int16_t r662_counting_sample_fn(uint8_t ch, uint32_t n,
 static void r662_b12_pool_tests(void)
 {
     /* ---- 1. the pool total, and what it means --------------------- */
-    check("ADC staging and 8192 replay slots fit with 14 MiB SDRAM headroom",
-          ENF_REPLAY_SLOTS == 8192u && ENF_SDRAM_TENANTS_BYTES == 6291456u + ENF_REPLAY_BYTES
-          && ENF_SDRAM_FREE_BYTES >= 14u * 1024u * 1024u);
+    /* R284 re-cut the bank: the replay ring had served zero requests in 800 s
+     * of bench, and the staging ring is what decides whether a link shortfall
+     * ENDS a Run. 24 MiB stage + 2048 replay slots, and the tenancy must still
+     * fit the linker template's one-megabyte shortfall (31 MiB, not 32). */
+    check("R284: 24 MiB staging + 4096 replay slots fit inside a 31 MiB window",
+          ENF_REPLAY_SLOTS == 4096u
+          && ENF_SDRAM_TENANTS_BYTES == (3u * 4194304u * 2u) + ENF_REPLAY_BYTES
+          && ENF_SDRAM_TENANTS_BYTES + 1024u * 1024u <= ENF_SDRAM_BYTES
+          && ENF_SDRAM_FREE_BYTES >= 2u * 1024u * 1024u);
     check("R718: FFT ceiling is N=4096 (LOG2=12) so arena+scratch+state fit 128K DTCMRAM",
           ENF_FFT_MAX_LOG2 == 12u && ENF_FFT_MAX_N == 4096u);
 
@@ -4865,21 +4876,27 @@ static void udp_replay_bench(void)
     check("replay: missing packet is explicitly unavailable, never invented",
           dg_count == 1 && dg_store[0][17] == ENF_ST_ORDER);
     {
-        uint32_t before = dev.ses_dseq, j;
+        uint32_t before = dev.ses_dseq;
         mock_send_fail_next = 1;
         check("session STATS TX refusal must not create an unreplayable dseq hole",
               ENF_EmitStats(&dev) != 0 && dev.ses_dseq == before
               && ENF_EmitStats(&dev) == 0 && dev.ses_dseq == before + 1u);
-        /* The old 4096-slot cache had already overwritten the original
-         * here. The new 8192-slot cache must retain exact original bytes. */
-        for (j = 0u; j < 4096u; j++) (void)ENF_EmitStats(&dev);
+        /* R284 cut the cache to 2048 slots on measured evidence, so this block
+         * pins exactly what that size must still do, driven from the device's
+         * own dseq instead of a literal count (how many datagrams this fixture
+         * has already spent is not the property under test).
+         *   - half a ring of newer datagrams later the original is still there,
+         *     byte-exact;
+         *   - a full revolution later it is gone, and the answer says so
+         *     instead of inventing bytes. */
+        while ((uint32_t)(dev.ses_dseq - dseq) < ENF_REPLAY_SLOTS / 2u)
+            (void)ENF_EmitStats(&dev);
         capture_reset();
-        check("replay: original remains byte-exact after 4096 newer datagrams",
+        check("R284: original survives half a ring of newer datagrams",
               ENF_ReplayFetch(&dev, dev.sid, dseq) == 0 && dg_count == 1
               && dg_len[0] == original_len && bytes_eq(dg_store[0], original, original_len));
-        for (; j < ENF_REPLAY_SLOTS; j++)
-            (void)ENF_EmitStats(&dev); /* finite ring eventually overwrites original slot */
-        request[4] ^= 0x40u; /* restore original dseq */
+        while ((uint32_t)(dev.ses_dseq - dseq) < ENF_REPLAY_SLOTS + 32u)
+            (void)ENF_EmitStats(&dev); /* a whole revolution overwrites the slot */
         capture_reset();
         feed_cmd(ENF_CMD_REPLAY_GET, 92u, request, sizeof(request));
         check("replay: an evicted datagram cannot be reported as recoverable",
@@ -5092,6 +5109,252 @@ static void capacity_stop_bench(void)
     mock_port.engine_freeze64 = NULL;
     mock_port.engine_hardware_diagnostics = NULL;
     engine_detach_wide();
+}
+
+/* ---- R284: THE RUN DOES NOT END ITSELF --------------------------------
+ * His order, and the numbers behind it: on the bench a 2.50 MS/s Run ended
+ * after 42 s because a 0.75% link shortfall had filled 3/4 of the staging
+ * ring — with dropped=0, dmaOverruns=0 and adcOvr=0, i.e. nothing was lost,
+ * only late. These four checks pin the new law:
+ *
+ *   1. a port that can name the floor: SKIP, count it, keep running;
+ *   2. a port that cannot: the old freeze-then-stop law, unchanged;
+ *   3. a sloppy floor (ahead of produced, or eating the runway): refused,
+ *      never followed blindly — a wild cursor is the one thing worse than an
+ *      early stop;
+ *   4. the skip is stated: one ENF_EV_GRID_SKIP while the Run continues.
+ */
+static uint64_t mock_grid_floor_value;
+static uint32_t mock_grid_floor_backlog;
+static int      mock_grid_floor_calls;
+static uint64_t mock_grid_commit_from, mock_grid_commit_to;
+static int      mock_grid_commit_calls;
+
+static uint64_t mock_grid_skip_floor(void *ctx, uint64_t read_pos, uint32_t *backlog)
+{
+    (void)ctx;
+    (void)read_pos;
+    mock_grid_floor_calls++;
+    if (backlog != NULL) *backlog = mock_grid_floor_backlog;
+    return mock_grid_floor_value;
+}
+
+static void mock_grid_skip_commit(void *ctx, uint64_t from, uint64_t to)
+{
+    (void)ctx;
+    mock_grid_commit_calls++;
+    mock_grid_commit_from = from;
+    mock_grid_commit_to = to;
+}
+
+static void grid_skip_bench(void)
+{
+    uint8_t payload[64], setup = ENF_REPLAY_VERSION;
+    uint16_t n;
+    int i, found = 0, rc;
+    uint64_t dropped_before;
+
+    /* ---- 1. the floor exists: skip, count, keep running ---------------- */
+    dev_reset();
+    engine_attach_wide();
+    mock_port.engine_freeze64 = mock_engine_freeze64;
+    mock_port.engine_retention_samples = mock_retention_samples;
+    mock_port.grid_skip_floor = mock_grid_skip_floor;
+    mock_port.grid_skip_commit = mock_grid_skip_commit;
+    mock_grid_floor_calls = 0;
+    mock_grid_commit_calls = 0;
+    mock_grid_floor_backlog = 6000u;
+    mock_now_us = 1000ull;
+    n = doc_cfg_payload(payload);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 92u, payload, n);
+    feed_cmd(ENF_CMD_REPLAY_SETUP, 93u, &setup, 1u);
+    feed_cmd(ENF_CMD_START, 94u, NULL, 0u);
+    capture_reset();
+    eng_w64_val = 6500u;                 /* 79% of an 8192 ring: past 3/4 */
+    mock_grid_floor_value = 5999u;       /* oldest position still readable  */
+    dropped_before = dev.dropped;
+    ENF_Poll(&dev);
+    check("R284: a floor-bearing port SKIPS instead of stopping the Run",
+          dev.streaming == 1u && dev.adc_capacity_stopped == 0u
+          && mock_freeze_calls == 0
+          && dev.pack_pos == dev.produced   /* skipped, then drained */
+          && dev.dropped == dropped_before + 5999u
+          && dev.grid_skipped == 5999u
+          && dev.grid_skip_events == 1u
+          && dev.grid_skip_last == 5999u
+          && dev.grid_skip_high_water == 6000u);
+    check("R284: the skip is committed to the port with its exact span",
+          mock_grid_commit_calls == 1
+          && mock_grid_commit_from == 0u && mock_grid_commit_to == 5999u);
+    for (i = 0; i < 12; i++) {
+        if (dev.streaming == 0u) break;
+        ENF_Poll(&dev);
+    }
+    for (i = 0; i < dg_count; i++) {
+        if (dg_store[i][12] == ENF_CH_EVENT && dg_store[i][15] == ENF_EV_GRID_SKIP) {
+            /* [header][count][event][u64 skipped][u32 this][u32 high] */
+            /* payload starts right after ENFS(12)+chunk(3)+event(1) = 16 */
+            const uint8_t *pl = dg_store[i] + 16;
+            uint64_t tot = 0u;
+            uint32_t only = 0u;
+            int b;
+            for (b = 7; b >= 0; b--) tot = (tot << 8) | (uint64_t)pl[b];
+            for (b = 3; b >= 0; b--) only = (only << 8) | (uint32_t)pl[8 + b];
+            if (tot == 5999u && only == 5999u) found = 1;
+        }
+    }
+    check("R284: the continuity gap is STATED while the Run is still alive",
+          found == 1 && dev.grid_skipped == 5999u);
+
+    /* ---- 2. no floor: the old freeze law, byte for byte ---------------- */
+    mock_port.grid_skip_floor = NULL;
+    mock_port.grid_skip_commit = NULL;
+    dev_reset();
+    engine_attach_wide();
+    mock_port.engine_freeze64 = mock_engine_freeze64;
+    mock_port.engine_retention_samples = mock_retention_samples;
+    mock_freeze_fail = 0;
+    mock_freeze_calls = 0;
+    mock_now_us = 2000ull;
+    n = doc_cfg_payload(payload);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 92u, payload, n);
+    feed_cmd(ENF_CMD_REPLAY_SETUP, 93u, &setup, 1u);
+    feed_cmd(ENF_CMD_START, 94u, NULL, 0u);
+    capture_reset();
+    eng_w64_val = 6500u;
+    ENF_Poll(&dev);
+    check("R284: a port without a floor keeps the old freeze-then-stop law",
+          dev.adc_capacity_stopped == 1u && mock_freeze_calls == 1
+          && dev.grid_skipped == 0u && dev.grid_skip_events == 0u);
+
+    /* ---- 3. a sloppy floor is refused, never followed ------------------ */
+    mock_port.grid_skip_floor = mock_grid_skip_floor;
+    mock_port.grid_skip_commit = mock_grid_skip_commit;
+    mock_grid_floor_value = 7000u;       /* ahead of produced: a wild cursor */
+    mock_grid_floor_calls = 0;
+    mock_grid_commit_calls = 0;
+    dev_reset();
+    engine_attach_wide();
+    mock_port.engine_freeze64 = mock_engine_freeze64;
+    mock_port.engine_retention_samples = mock_retention_samples;
+    mock_freeze_fail = 0;
+    mock_freeze_calls = 0;
+    mock_now_us = 3000ull;
+    n = doc_cfg_payload(payload);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 92u, payload, n);
+    feed_cmd(ENF_CMD_REPLAY_SETUP, 93u, &setup, 1u);
+    feed_cmd(ENF_CMD_START, 94u, NULL, 0u);
+    capture_reset();
+    eng_w64_val = 6500u;
+    ENF_Poll(&dev);
+    check("R284: a floor ahead of produced is refused (freeze, not a wild cursor)",
+          mock_grid_floor_calls == 1
+          && dev.adc_capacity_stopped == 1u
+          && mock_freeze_calls == 1
+          && dev.grid_skipped == 0u
+          && mock_grid_commit_calls == 0
+          && dev.dropped == 0u);
+
+    /* A floor more than one ring revolution behind `produced` is outside the
+     * window this law is about at all — refused, because a cursor that far
+     * back would re-serve samples the ring has already overwritten. */
+    mock_grid_floor_value = 1000u;
+    mock_grid_floor_calls = 0;
+    mock_grid_commit_calls = 0;
+    dev_reset();
+    engine_attach_wide();
+    mock_port.engine_freeze64 = mock_engine_freeze64;
+    mock_port.engine_retention_samples = mock_retention_samples;
+    mock_freeze_fail = 0;
+    mock_freeze_calls = 0;
+    mock_now_us = 4000ull;
+    n = doc_cfg_payload(payload);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 92u, payload, n);
+    feed_cmd(ENF_CMD_REPLAY_SETUP, 93u, &setup, 1u);
+    feed_cmd(ENF_CMD_START, 94u, NULL, 0u);
+    capture_reset();
+    eng_w64_val = 20000u;                /* floor 1000 is 19000 back > 8192 */
+    ENF_Poll(&dev);
+    check("R284: a floor outside one ring revolution is refused",
+          mock_grid_floor_calls == 1
+          && dev.adc_capacity_stopped == 1u
+          && mock_freeze_calls == 1
+          && dev.grid_skipped == 0u);
+
+    /* ---- 5. R284: the steady state, and the notice that does not eat
+     * the link ----------------------------------------------------------
+     * When the link is permanently slower than the pacer, the floor sits a
+     * whole ring behind the writer and a skip happens on EVERY poll. The
+     * decision must still be taken every time (that is the data), while the
+     * NOTICE is rate-limited (that is the wire). One notice per 250 ms, and
+     * the first gap of a session is always published. */
+    mock_port.grid_skip_floor = mock_grid_skip_floor;
+    mock_port.grid_skip_commit = mock_grid_skip_commit;
+    mock_grid_floor_backlog = 8191u;
+    mock_grid_floor_calls = 0;
+    mock_grid_commit_calls = 0;
+    dev_reset();
+    engine_attach_wide();
+    mock_port.engine_freeze64 = mock_engine_freeze64;
+    mock_port.engine_retention_samples = mock_retention_samples;
+    mock_freeze_fail = 0;
+    mock_freeze_calls = 0;
+    mock_now_us = 1000000ull;
+    n = doc_cfg_payload(payload);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 92u, payload, n);
+    feed_cmd(ENF_CMD_REPLAY_SETUP, 93u, &setup, 1u);
+    feed_cmd(ENF_CMD_START, 94u, NULL, 0u);
+    capture_reset();
+    {
+        int notices = 0;
+        /* poll 1: a whole ring is behind -> the first gap is announced.
+         * The floor starts at 1, not 0: the port's 0 means "I cannot say",
+         * and a cursor cannot land on it. */
+        eng_w64_val = 8192u;
+        mock_grid_floor_value = 1u;
+        ENF_Poll(&dev);
+        for (i = 0; i < dg_count; i++)
+            if (dg_store[i][12] == ENF_CH_EVENT && dg_store[i][15] == ENF_EV_GRID_SKIP) notices++;
+        check("R284: the first continuity gap of a session is always published",
+              notices == 1 && dev.streaming == 1u && dev.grid_skip_events == 1u);
+        /* polls 2 and 3 inside the same 250 ms: the SKIP happens every time
+         * (that is the data), the NOTICE does not (that is the wire). Each
+         * floor is 8190 ahead of the cursor and leaves 8190 behind `produced`
+         * -- the steady shape described in enf_device.c. */
+        mock_grid_floor_value = 16382u;
+        eng_w64_val = 24572u;
+        mock_now_us += 20000ull;
+        ENF_Poll(&dev);
+        mock_grid_floor_value = 32762u;
+        eng_w64_val = 40952u;
+        mock_now_us += 20000ull;
+        ENF_Poll(&dev);
+        check("R284: the skip decision runs every poll; the notice does not",
+              dev.streaming == 1u && dev.grid_skip_events == 3u
+              && dev.grid_skip_last == 8190u
+              && dev.grid_skipped >= 16381u
+              && dev.grid_skip_high_water == 8191u);
+        /* 250 ms later: exactly the next notice, carrying the running total */
+        mock_grid_floor_value = 40954u;   /* ahead of the drained cursor */
+        eng_w64_val = 49144u;
+        mock_now_us += 260000ull;
+        capture_reset();
+        ENF_Poll(&dev);
+        notices = 0;
+        for (i = 0; i < dg_count; i++)
+            if (dg_store[i][12] == ENF_CH_EVENT && dg_store[i][15] == ENF_EV_GRID_SKIP) notices++;
+                        check("R284: the next notice waits 250 ms and then carries the total",
+              notices == 1 && dev.grid_skip_events == 4u
+              && dev.grid_skip_last == 2u
+              && dev.streaming == 1u && dev.adc_capacity_stopped == 0u);
+    }
+
+    mock_port.grid_skip_floor = NULL;
+    mock_port.grid_skip_commit = NULL;
+    mock_port.engine_retention_samples = NULL;
+    mock_port.engine_freeze64 = NULL;
+    engine_detach_wide();
+    (void)rc;
 }
 
 static uint64_t terminal_u64(const uint8_t *p)
@@ -7932,10 +8195,10 @@ int main(void)
                     check("info: TCP window tag carries the port's own knobs",
                           (uint32_t)(b[off + 2] | (b[off + 3] << 8)
                               | ((uint32_t)b[off + 4] << 16)
-                              | ((uint32_t)b[off + 5] << 24)) == 8192u
+                              | ((uint32_t)b[off + 5] << 24)) == 32768u
                           && (uint32_t)(b[off + 6] | (b[off + 7] << 8)
                               | ((uint32_t)b[off + 8] << 16)
-                              | ((uint32_t)b[off + 9] << 24)) == 8192u);
+                              | ((uint32_t)b[off + 9] << 24)) == 32768u);
                     break;
                 }
                 off = (uint16_t)(off + 2 + b[off + 1]);
@@ -10693,6 +10956,7 @@ int main(void)
     r617_poll_gap_tests();
     r658_poll_bound_tests();
     r659_retention_tests();
+    grid_skip_bench();
     r660_census_tests();
     xfer_live_progress_regressions();
     r604_packed_wire_tests();

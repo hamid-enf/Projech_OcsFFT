@@ -727,6 +727,19 @@ static err_t port_tcp_poll(void *arg, struct tcp_pcb *pcb)
     return ERR_OK;
 }
 
+/* The MSS the peer sees is TCP_MSS from lwipopts.h; keep the boot line honest
+ * when that header is not the documented one. */
+#ifdef TCP_MSS
+#define ENF_TCP_MSS_REPORT TCP_MSS
+#else
+#define ENF_TCP_MSS_REPORT 0
+#endif
+#ifdef TCP_WND
+#define ENF_TCP_WND_REPORT TCP_WND
+#else
+#define ENF_TCP_WND_REPORT 0u
+#endif
+
 static err_t port_tcp_accept(void *arg, struct tcp_pcb *newpcb, err_t err)
 {
     (void)arg;
@@ -744,6 +757,16 @@ static err_t port_tcp_accept(void *arg, struct tcp_pcb *newpcb, err_t err)
         tcp_abort(old);
     }
     tcp_peer_pcb = newpcb;
+    /* R284: say the window out loud at the moment a run becomes possible.
+     * The two numbers decide whether the link can carry the configured load
+     * at all, and they are compile-time constants of a header that lives
+     * outside this repository — so the boot log is the only place a bench can
+     * prove which build it is holding. A value still at 8192 is an unfixed
+     * bench, stated by the firmware itself, before any Run is started. */
+    printf("DBG net: TCP SND_BUF=%lu B  WND=%lu B  MSS=%u\r\n",
+           (unsigned long)TCP_SND_BUF,
+           (unsigned long)ENF_TCP_WND_REPORT,
+           (unsigned)ENF_TCP_MSS_REPORT);
     tcp_arg(newpcb, newpcb);
     tcp_recv(newpcb, port_tcp_recv);
     tcp_err(newpcb, port_tcp_err);
@@ -915,8 +938,21 @@ static int port_stream_send_tcp(const uint8_t *dgram, uint16_t len)
      * the wire for the accepted path) and simply stops paying for
      * records that can never be sent. */
     if (tcp_sndbuf(pcb) < record_len) {
-        ENF_PROF_END(t0, ENF_PROF_STREAM_SEND);
-        return -1;
+        /* R284 (the other half of the TCP fix): a refusal used to return
+         * without touching the stack at all. tcp_sndbuf() counts only the
+         * bytes lwIP has queued and NOT yet handed to the MAC, and that queue
+         * is drained by ACKs — which come back only while a segment is in
+         * flight. A queue that filled between two polls can therefore sit
+         * full for a whole RTT with nothing to free it, and the sample cursor
+         * pays for it in stage backlog. One tcp_output() is the documented way
+         * to push the tail, it copies nothing, and the re-test is free. The
+         * verdict is still tcp_sndbuf()'s alone — no admission rule changed,
+         * only the chance that a second look succeeds. */
+        (void)tcp_output(pcb);
+        if (tcp_sndbuf(pcb) < record_len) {
+            ENF_PROF_END(t0, ENF_PROF_STREAM_SEND);
+            return -1;
+        }
     }
     record[0] = (uint8_t)(len & 0xFFu);
     record[1] = (uint8_t)(len >> 8);
@@ -1797,18 +1833,70 @@ static void engine_disarm(int i)
     }
 }
 
-/* Power-of-two SDRAM staging ring per ADC (3 x 1,048,576 x 2 B = 6 MiB).
- * At 3 MS/s this is ~350 ms of burst headroom per channel, not a guarantee
- * against sustained network/consumer underspeed. Keep the DMA front-end's
- * 16,384-sample RAM_D2 ring and its cache-coherent copy path unchanged.
- * The stage is a section tenant: the linker must place .sdram inside the
- * board's actual 32 MiB FMC region (see enf_sdram.ld). */
-#define ENF_ADC_STAGE_RING  1048576u
+/* ---- R284: THE STAGING RING OWNS THE BANK ----------------------------
+ * His order: «بافر SDRAM 32 مگابایت، صرفا 55% ازش استفاده شده … از بقیه‌اش هم
+ * استفاده کن برای اینکه جلوی هدر رفتن داده‌ها رو بگیری». The bank was 55% used:
+ * 6 MiB ADC stage + 11.62 MiB replay. The replay ring had served ZERO requests
+ * in 800 s of bench (replayReq=0 in every one of 758 TELEM lines across four
+ * runs, with worst host queue depth 1.7% of its capacity). It is NOT deleted,
+ * though: over UDP it is the only thing that can answer the host's "resend
+ * dseq N", so it stays at 4096 slots (5.81 MiB, 58x the worst backlog ever
+ * observed) and the stage takes what is left:
+ *
+ *     4,194,304 samples per channel         instead of 1,048,576
+ *     8,388,608 B per channel = 24 MiB       instead of 6 MiB
+ *
+ * WHAT THAT BUYS, in samples the law can skip instead of stopping on:
+ *   old: 3/4 x 1,048,576        = 786,432  -> 0.31 s of runway at 2.50 MS/s
+ *   new: 3/4 x 4,194,304        = 3,145,728 -> 1.26 s at 2.50 MS/s
+ *                                          -> 1.05 s at 3.00 MS/s
+ * i.e. 4x, and it is the SAME law with a bigger ring: the trip point, the
+ * skip decision and the accounting are untouched.
+ *
+ * WHY 2 B PER SAMPLE EVEN ON THE 8-BIT PATH: the ADC's native code IS 16-bit
+ * and `ENF_DeviceSample` publishes the left-aligned i16 at every resolution,
+ * so narrowing the store would have to shift on every read — that is a change
+ * to the DATA PATH, not to a buffer, and it belongs to its own bench, not to
+ * the round that is trying to stop the Run from ending itself. The honest
+ * 4x is free; the extra 2x from an 8-bit store is a separate, measurable step.
+ *
+ * The +1 MiB the linker template is short (the repo template still says
+ * ORIGIN 0xC0100000, see docs/HW_TEMPLATE_REVIEW.md §6) is why this stops at
+ * 24 MiB rather than 28: 24 + 5.81 = 29.81 MiB of 32, i.e. 93% of the bank,
+ * and still inside a 31 MiB window with 1.19 MiB to spare. The asserts below
+ * are against the REAL OBJECTS, so a future tenant cannot silently push this
+ * past the bank.
+ *
+ * Keep the DMA front-end's 16,384-sample RAM_D2 ring and its cache-coherent
+ * copy path unchanged. The stage is a section tenant: the linker must place
+ * .sdram inside the board's actual 32 MiB FMC region (see enf_sdram.ld).
+ */
+#define ENF_ADC_STAGE_RING  4194304u
 #define ENF_ADC_STAGE_MASK  (ENF_ADC_STAGE_RING - 1u)
 #define ENF_ADC_STAGE_BYTES (3u * ENF_ADC_STAGE_RING * 2u)
-static uint16_t adc_stage[3][ENF_ADC_STAGE_RING] ENF_SECTION_SDRAM;
-ENF_STATIC_ASSERT(sizeof(adc_stage) == ENF_ADC_STAGE_BYTES,
-                  adc_stage_is_6mib_in_sdram);
+/* The ring is BYTES, not uint16_t[]. Every writer and reader addresses it
+ * through ENF_ADC_STAGE_MASK on a sample index, so declaring it as bytes makes
+ * the size a knob that a link-time assert can check against the bank; a typed
+ * array would have to be re-declared (and its memset/copy sites re-typed) to
+ * move it. Nothing here takes the address of an element. */
+static uint8_t  adc_stage_raw[3][ENF_ADC_STAGE_BYTES / 3u] ENF_SECTION_SDRAM;
+ENF_STATIC_ASSERT(sizeof(adc_stage_raw) == ENF_ADC_STAGE_BYTES,
+                  adc_stage_is_24mib_in_sdram);
+
+static inline uint16_t *adc_stage_slot(int ch)
+{
+    return (uint16_t *)(void *)adc_stage_raw[ch];
+}
+
+/* Aliases so every existing call site keeps its meaning exactly: the staged
+ * ring for one channel is still `uint16_t *` at the same addresses.
+ *
+ * `adc_stage` used to be the OBJECT; it is now the accessor. The two places
+ * that need the object rather than a channel pointer say so explicitly:
+ * `sizeof` is spelled ENF_ADC_STAGE_BYTES, and the boot placement probe takes
+ * `&adc_stage_raw[0][0]` (same address, no cast). */
+#define adc_stage(ch)  adc_stage_slot(ch)
+#define adc_stage_ptr  ((uint16_t *)(void *)&adc_stage_raw[0][0])
 static uint8_t  adc_stage_on;
 static uint8_t  adc_stage_force;
 static uint8_t  adc_stage_diag_flags;
@@ -1829,7 +1917,7 @@ static void adc_stage_copy_span(int ch, uint32_t w_from, uint32_t count)
 {
     uint32_t prof_start = DWT->CYCCNT;
     volatile uint16_t *src = enf_hw[ch].ring;
-    uint16_t *dst = adc_stage[ch];
+    uint16_t *dst = adc_stage(ch);
     if (count > ENF_ADC_RING) {
         w_from += (count - ENF_ADC_RING);
         count = ENF_ADC_RING;
@@ -2146,7 +2234,7 @@ static int adc_stage_mdma_begin(int ch, uint64_t w_from, uint32_t count,
         chunk &= ~(ENF_ADC_STAGE_MDMA_ALIGN_SAMPLES - 1u);
         if (chunk == 0u) break;
         job->src[segments] = (uint32_t)(uintptr_t)(enf_hw[ch].ring + si);
-        job->dst[segments] = (uint32_t)(uintptr_t)(adc_stage[ch] + di);
+        job->dst[segments] = (uint32_t)(uintptr_t)(adc_stage(ch) + di);
         job->bytes[segments] = chunk * (uint32_t)sizeof(uint16_t);
         segments++;
         cursor += chunk;
@@ -2216,7 +2304,7 @@ static void adc_stage_mdma_finish_callback(MDMA_HandleTypeDef *hmdma,
         uint32_t di = job->tail_w & ENF_ADC_STAGE_MASK;
         uint32_t k;
         volatile uint16_t *src = enf_hw[ch].ring + si;
-        uint16_t *dst = adc_stage[ch] + di;
+        uint16_t *dst = adc_stage(ch) + di;
         for (k = 0u; k < job->tail_count; k++) dst[k] = src[k];
     }
     job->end_cycles = DWT->CYCCNT;
@@ -2369,7 +2457,113 @@ static int adc_stage_mdma_wait_all(uint32_t timeout_us)
         }
     }
 }
+
 #endif /* ENF_ADC_STAGE_USE_MDMA */
+
+/* ---- R284: THE FLOOR, NOT A FREEZE ------------------------------------
+ * His order: the acquisition must not stop itself. This is the port's half of
+ * that bargain: it names the LOWEST absolute grid position it can still hand
+ * back, so the session can decimate only the span that is about to be
+ * overwritten by the ring it is writing into, keep the paced clock, and stay
+ * running.
+ *
+ * WHERE THE FLOOR COMES FROM — two sources, whichever is HIGHER:
+ *
+ *   w - CAP + 1   for every ACTIVE channel. `w` is that channel's absolute
+ *                 write cursor, so the sample about to be overwritten is
+ *                 w - CAP + 1. The maximum over channels is the first
+ *                 position ALL of them can still read (the datagram carries
+ *                 every active channel on one common grid, so the slowest one
+ *                 decides — the same law the poll already uses).
+ *
+ *   stage_valid_from
+ *                 for the staging ring. A span below it was recorded while a
+ *                 DMA cursor was unresolved and is already known-lossy; a
+ *                 skip that lands on it would be claiming samples that were
+ *                 never valid to begin with.
+ *
+ * FROZEN means the ADC is not being written any more (a STOP is in flight):
+ * the floor becomes the frozen cursor itself, which yields a span of zero and
+ * therefore no skip. That is deliberate — a skip must never invent a gap in a
+ * capture that already ended.
+ *
+ * CHANNELS ARE ACTIVE, NOT "RUNNING". During the stop path `running` is
+ * already cleared while the ring is still authoritative; treating that as
+ * "nothing to say" would silently disable the floor exactly when the last
+ * drain matters. The channel mask decides, and the mask is what the hardware
+ * was actually armed with.
+ */
+static uint64_t port_engine_grid_skip_floor(void *ctx, uint64_t read_pos,
+                                            uint32_t *backlog)
+{
+    uint32_t cap = (adc_stage_on != 0u) ? ENF_ADC_STAGE_RING : ENF_ADC_RING;
+    uint64_t floor_pos = 0u;
+    uint64_t lowest_w = 0u;
+    int have_w = 0;
+    int ch;
+    (void)ctx;
+    if (backlog != NULL) *backlog = 0u;
+    for (ch = 0; ch < 3; ch++) {
+        if ((adc_ch_mask & (uint8_t)(1u << ch)) == 0u) continue;
+        {
+            uint64_t w = enf_eng[ch].w;
+            if (have_w == 0 || w < lowest_w) {
+                lowest_w = w;
+                have_w = 1;
+            }
+        }
+    }
+    if (have_w == 0) return 0u;         /* no active channel: nothing to say */
+    if (backlog != NULL) {
+        uint64_t pending = (lowest_w > read_pos) ? (lowest_w - read_pos) : 0u;
+        *backlog = pending > 0xFFFFFFFFull ? 0xFFFFFFFFu : (uint32_t)pending;
+    }
+    /* The oldest position EVERY active channel can still serve. */
+    floor_pos = (lowest_w >= cap) ? (lowest_w - cap + 1u) : 0u;
+    if (adc_stage_on != 0u && enf_eng[0].stage_valid_from > floor_pos) {
+        uint64_t v = enf_eng[0].stage_valid_from;
+        uint32_t i;
+        for (i = 1u; i < 3u; i++) {
+            if ((adc_ch_mask & (uint8_t)(1u << i)) == 0u) continue;
+            if (enf_eng[i].stage_valid_from > v) v = enf_eng[i].stage_valid_from;
+        }
+        floor_pos = v;
+    }
+    return floor_pos;
+}
+
+/* ---- R284: MAKE THE HARDWARE AGREE -------------------------------------
+ * The session has already advanced its cursor and counted the span, so this
+ * hook cannot fail and must not block long: its job is to leave the port in a
+ * state that AGREES with a decision already taken.
+ *
+ * Why so little is needed — the write discipline makes a skip safe by
+ * construction. Staged bytes are always written at `w_from & MASK` and `w_from`
+ * only grows with the DMA cursor, so a span strictly BELOW `w` can never be
+ * written again until the staging ring has wrapped a whole revolution — at
+ * which point those positions receive fresh samples that legitimately replace
+ * them. Nothing stale can be handed back as live data, because the cursor that
+ * would have read it has already moved past.
+ *
+ * The one asynchronous writer is MDMA: a job started before the decision is
+ * still copying ring bytes for a span the session no longer claims. That is
+ * harmless for the same reason (it writes the span that was skipped), but a
+ * NEW job must not be started on top of it. `adc_stage_mdma_wait_all` is the
+ * port's own bounded settle primitive — START uses it with a 10 ms guard — so
+ * one causal, bounded wait here keeps the poll loop from becoming an MDMA
+ * supervisor. A job that will not settle inside the guard is left to the
+ * existing guard/fallback path exactly as START leaves it.
+ */
+static void port_engine_grid_skip_commit(void *ctx, uint64_t from, uint64_t to)
+{
+    (void)ctx;
+#if defined(ENF_ADC_STAGE_USE_MDMA)
+    if (adc_stage_on == 0u) return;      /* D2 ring path: no staged writer */
+    (void)adc_stage_mdma_wait_all(1000u);
+#endif
+    (void)from;
+    (void)to;
+}
 
 static int arm_shared_tim6(uint32_t arr, uint8_t resolution)
 {
@@ -2493,7 +2687,7 @@ static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
      * (e.g. 240 MHz / 86 -> 2790698 Hz -> floor divisor 85). Recover the
      * nearest divisor, exactly as ENF_ResolveRate does for a request. */
     arr = (uint32_t)(((uint64_t)ENF_TIM_CLK * 2u + rate) / (2ull * rate)) - 1u;
-    adc_stage_on = (ENF_IN_SDRAM(adc_stage) || adc_stage_force != 0u) ? 1u : 0u;
+    adc_stage_on = (ENF_IN_SDRAM(adc_stage_ptr) || adc_stage_force != 0u) ? 1u : 0u;
 #if !defined(ENF_PROF_DISABLE)
     /* One observation per START, after profile reset and pending-job drain.
      * Values are diagnostic codes/masks, not elapsed cycle measurements. */
@@ -3109,7 +3303,7 @@ static int16_t port_engine_sample(uint8_t ch, uint32_t n, uint8_t resolution)
         return 0;                           /* unreachable: the mask law */
     }
     raw = (adc_stage_on != 0u)
-            ? adc_stage[ch][n & ENF_ADC_STAGE_MASK]
+            ? adc_stage(ch)[n & ENF_ADC_STAGE_MASK]
             : enf_hw[ch].ring[n & (ENF_ADC_RING - 1u)];
     /* R264: the native code is RIGHT-ALIGNED in the halfword (an 8-bit
      * conversion reads 0..255). Shift it into the 16-bit scale FIRST, so
@@ -3283,13 +3477,13 @@ static void port_engine_sample_raw_block(uint8_t ch, uint64_t n_from,
             if (tc1 != d2_tc0 || adv_during >= 1536u || e->running == 0u
                 || (e->w - n_from) + (uint64_t)d2_adv0 + adv_during > ENF_ADC_RING - 512u
                 || !adc_direct_time_safe(e, now, e->w - n_from, ENF_ADC_RING - 512u)) {
-                port_engine_sample_raw_block_copy(adc_stage[ch],
+                port_engine_sample_raw_block_copy(adc_stage(ch),
                                                   ENF_ADC_STAGE_MASK,
                                                   n_from, count, resolution, dst);
             }
         }
     } else {
-        port_engine_sample_raw_block_copy(adc_stage[ch], ENF_ADC_STAGE_MASK,
+        port_engine_sample_raw_block_copy(adc_stage(ch), ENF_ADC_STAGE_MASK,
                                           n_from, count, resolution, dst);
     }
     ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_ADC_RAW_BLOCK,
@@ -5374,10 +5568,10 @@ static void la_pool_probe(void)
     uint32_t pool_at = (uint32_t)(uintptr_t)la_pool;
     uint32_t rlew_at = (uint32_t)(uintptr_t)la_rle_word;
     uint32_t rler_at = (uint32_t)(uintptr_t)la_rle_run;
-    uint32_t adc_at  = (uint32_t)(uintptr_t)adc_stage;
+    uint32_t adc_at  = (uint32_t)(uintptr_t)adc_stage_ptr;
     uint32_t pat_at  = (uint32_t)(uintptr_t)pat_buf;
     uint32_t awg_at  = (uint32_t)(uintptr_t)awg_dma_buf;
-    int adc_here = ENF_IN_SDRAM(adc_stage) ? 1 : 0;
+    int adc_here = ENF_IN_SDRAM(adc_stage_ptr) ? 1 : 0;
     int pat_d1   = ENF_IN_RAM_D1(pat_buf) ? 1 : 0;
     int pat_sd   = ENF_IN_SDRAM(pat_buf) ? 1 : 0;
     int awg_d1   = ENF_IN_RAM_D1(awg_dma_buf) ? 1 : 0;
@@ -5417,21 +5611,21 @@ static void la_pool_probe(void)
         offs[1] = ENF_ADC_STAGE_RING / 2u;
         offs[2] = ENF_ADC_STAGE_RING - 16u;
         for (k = 0u; k < 3u; k++) {
-            adc_stage[0][offs[k]] = want[k];
+            adc_stage(0)[offs[k]] = want[k];
         }
         for (k = 0u; k < 3u; k++) {
-            SCB_CleanInvalidateDCache_by_Addr((uint32_t *)(uintptr_t)&adc_stage[0][offs[k]],
+            SCB_CleanInvalidateDCache_by_Addr((uint32_t *)(uintptr_t)&adc_stage(0)[offs[k]],
                                               32);
         }
         for (k = 0u; k < 3u; k++) {
-            if (adc_stage[0][offs[k]] != want[k]) {
+            if (adc_stage(0)[offs[k]] != want[k]) {
                 ok = 0;
             }
         }
         for (k = 0u; k < 3u; k++) {
-            adc_stage[0][offs[k]] = 0u;
+            adc_stage(0)[offs[k]] = 0u;
         }
-        SCB_CleanInvalidateDCache_by_Addr((uint32_t *)(uintptr_t)&adc_stage[0][0], 32);
+        SCB_CleanInvalidateDCache_by_Addr((uint32_t *)(uintptr_t)&adc_stage(0)[0], 32);
         adc_stage_diag_flags = (uint8_t)(0x03u | (ok ? 0x04u : 0u) | (linked ? 0x08u : 0u));
         adc_stage_diag_address = adc_at;
         printf("DBG mem: adc_stage @%08lX = SDRAM (%lu KB)  write/read %s\r\n",
@@ -5616,12 +5810,19 @@ static uint64_t la_stream_last_us;
  * awg_dma_buf moved to internal RAM_D1 .dma_buffer_d1). If a pool is added,
  * grown or removed without updating ENF_SDRAM_TENANTS_BYTES in enf.h, this
  * stops compiling - which is the point. */
-ENF_STATIC_ASSERT(sizeof(adc_stage) + ENF_REPLAY_BYTES
+ENF_STATIC_ASSERT(sizeof(adc_stage_raw) + ENF_REPLAY_BYTES
                   == ENF_SDRAM_TENANTS_BYTES, sdram_tenancy_matches_objects);
 ENF_STATIC_ASSERT(ENF_SDRAM_TENANTS_BYTES < ENF_SDRAM_BYTES,
                   sdram_tenancy_fits_the_bank);
-ENF_STATIC_ASSERT(ENF_SDRAM_FREE_BYTES >= 14u * 1024u * 1024u,
-                  sdram_retention_leaves_14mib_headroom);
+/* R284: the stage took the space this headroom used to reserve. What must
+ * survive is the linker template's 1 MiB shortfall (SDRAM ORIGIN is one
+ * megabyte high, docs/HW_TEMPLATE_REVIEW.md section 6): the tenancy has to fit
+ * inside 31 MiB and not 32 before the template is corrected. 24 + 2.90 =
+ * 29.81 MiB (93%), so this is 1.19 MiB of proof rather than a promise. */
+ENF_STATIC_ASSERT(ENF_SDRAM_TENANTS_BYTES + 1024u * 1024u <= ENF_SDRAM_BYTES,
+                  sdram_tenancy_fits_the_short_template);
+ENF_STATIC_ASSERT(ENF_SDRAM_FREE_BYTES >= 2u * 1024u * 1024u,
+                  sdram_retention_leaves_2mib_headroom);
 
 /* ---- R1 region 6 (R682e): the bank's SIZE is now its GEOMETRY.
  * `32 MiB` used to be a literal in enf.h that nothing compared to the
@@ -7424,7 +7625,9 @@ static const ENF_Port stm32_port = {
     port_set_stream_transport,
     port_stream_tx_session_start,    /* GET_STATUS: reset TCP send-buffer run peaks */
     port_stream_tx_diagnostics,
-    port_tcp_window_bytes            /* R282-round2: TCP_SND_BUF/TCP_WND facts */
+    port_tcp_window_bytes,           /* R282-round2: TCP_SND_BUF/TCP_WND facts */
+    port_engine_grid_skip_floor,     /* R284: name the oldest surviving grid position */
+    port_engine_grid_skip_commit     /* R284: make the staged bytes agree with a skip */
 };
 
 const ENF_Port *ENF_STM32_Port(void)

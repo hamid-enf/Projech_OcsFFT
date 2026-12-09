@@ -61,21 +61,48 @@ end of the file (survives regeneration; the heap-pointer line does NOT —
 re-apply it after every regen):
 
 ```c
-#define MEM_SIZE (16*1024)
+/* R284: the window sizes below were 8192/8192 until this round, and 8192 was
+ * not a generous default -- it WAS the bulk-transfer ceiling. 8192 bytes in
+ * flight over the bench's measured ~1.1 ms round trip is ~59 Mbps, and three
+ * channels at 2.4 MS/s RAW-8 with ~3% framing need ~59.3. Zero margin: the
+ * stage filled at 2,875 samples/s of drift and the firmware stopped the ADC on
+ * its own 3/4 retention mark (that stop is gone as of R284, but a ceiling is a
+ * ceiling). 32 KiB over the same RTT is ~238 Mbps, i.e. 4x the load.
+ *
+ * In-flight bytes are not free: they are heap. MEM_SIZE carries the TCP
+ * retransmission queue (TCP_SND_BUF), so it must grow with it, and
+ * MEMP_NUM_TCP_SEG / TCP_SND_QUEUELEN must hold SND_BUF/TCP_MSS segments.
+ * 32768/1460 = 23 segments in flight; 32 queue slots and 64 segments leave
+ * the accounting non-tight. PBUF_POOL carries the RECEIVE path (control
+ * commands), so it is raised with the MTU rate, not with the window.
+ *
+ * The firmware reports both numbers (TELEM TXBUF capacity + the boot line
+ * "TCP window ..."), so a bench can prove from its own log which build it is
+ * running instead of trusting this file. */
+#define MEM_SIZE (48*1024)
 #define MEMP_NUM_PBUF 32
 #define MEMP_NUM_UDP_PCB 8
 #define MEMP_NUM_TCP_PCB 24
 #define MEMP_NUM_TCP_PCB_LISTEN 8
-#define MEMP_NUM_TCP_PCB_SEG 32
+#define MEMP_NUM_TCP_SEG 64
 #define MEMP_NUM_SYS_TIMEOUT 16
-#define PBUF_POOL_SIZE 32
-#define TCP_WND 8192
-#define TCP_SND_BUF 8192
-#define TCP_SND_QUEUELEN 16
+#define PBUF_POOL_SIZE 64
+#define TCP_WND 32768
+#define TCP_SND_BUF 32768
+#define TCP_SND_QUEUELEN 32
 #define TCP_MSS 1460
 #define CHECKSUM_BY_HARDWARE 1
 #define ARP_QUEUEING 1
 ```
+
+**(c) the heap must actually hold the window.** `MEM_SIZE` is the pool that
+`tcp_write(pcb, ..., TCP_WRITE_FLAG_COPY)` copies each record into until it is
+ACKed, so it can never be smaller than `TCP_SND_BUF` — a 32 KiB window with a
+16 KiB heap just moves the ceiling from the window to the heap. 48 KiB leaves
+16 KiB of slack for pbufs and control. It is taken from RAM_D2 at
+`LWIP_RAM_HEAP_POINTER` (step 2a): confirm on the map file that the heap's
+48 KiB ends before the next RAM_D2 tenant, and keep the runtime print below —
+it is the only thing that proves the layout on the actual board.
 
 ### Step 3 — `main.c` init order (USER CODE 2)
 

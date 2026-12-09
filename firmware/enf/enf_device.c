@@ -227,45 +227,144 @@ void ENF_Poll(ENF_Device *dev)
                 && dev->port->engine_freeze64 != NULL
                 && dev->port->engine_retention_samples != NULL) {
                 uint32_t cap = dev->port->engine_retention_samples(dev->port->ctx);
-                /* The ADC is unpausable without creating a new physical
-                 * acquisition boundary. Stop it BEFORE the stage laps;
-                 * draining a frozen prefix can then take as long as the
-                 * link needs. This is an explicit early end of Run, not
-                 * an invented continuous capture at an impossible rate. */
+                /* ---- R284: THE RUN DOES NOT END ITSELF -------------------
+                 * His order: no self-stop. This block used to freeze here and
+                 * publish an EOS — an honest answer to "the ring is about to
+                 * lap", and the wrong trade: on his bench it ended 42-second
+                 * Runs at 2.50 MS/s over a 0.75% link shortfall while the
+                 * hardware counters said dropped=0, dmaOverruns=0, adcOvr=0.
+                 * A ring position that is about to be overwritten is not a
+                 * reason to stop the ADC; it is a reason to STOP CLAIMING
+                 * samples that no longer exist.
+                 *
+                 * Three outcomes, in strict order of preference:
+                 *   1. WITHIN THE LAW  — nothing to do (the common case).
+                 *   2. STATED SKIP     — a port that can name the lowest
+                 *      surviving grid position lets us decimate only the span
+                 *      the ring will overwrite anyway, count it, publish it,
+                 *      and KEEP RUNNING on the same paced clock.
+                 *   3. FREEZE          — a port that cannot name it keeps the
+                 *      old law byte for byte: freeze, EOS, end the Run. This
+                 *      is the ONE remaining self-stop, and it exists because
+                 *      an unstoppable capture whose data silently became
+                 *      fiction is worse than an honest early end.
+                 *
+                 * The threshold is unchanged (3/4 of the ring). It is a good
+                 * one: it leaves a quarter of the ring as the runway the
+                 * drain needs, so the skip never has to happen at all unless
+                 * the link is genuinely behind. */
                 if (cap >= 4096u && dev->produced - dev->pack_pos >= 3u * (uint64_t)(cap / 4u)) {
-                    uint64_t frozen = 0u, frozen_lost = 0u, live_common;
-                    if (dev->port->engine_freeze64(dev->port->ctx, dev->pack_pos,
-                                                   &frozen, &frozen_lost) != 0
-                        || frozen < dev->produced) {
-                        dev->engine_freeze_fault = 1u;
-                        dev->streaming = 0u;
-                        dev->eos_pending = 0u;
-#if !defined(ENF_PROF_DISABLE)
-                        profile_poll_end(dev, profile_poll, profile_start);
-#endif
-                        /* Task 4: same freeze-path failure class as
-                         * stop_session's FREEZE_FAULT, at capacity-detection
-                         * time. Marked and documented in the task report. */
-                        enf_note_stop_reason_public(ENF_STOP_REASON_FREEZE_FAULT);
-                        return; /* physical state unknown: STOP must retry */
-                    }
-                    live_common = frozen > dev->pack_pos ? frozen - dev->pack_pos : 0u;
-                    if (frozen_lost > live_common) frozen_lost = live_common;
-                    if (frozen_lost != 0u) {
-                        dev->pack_pos += frozen_lost;
-                        dev->dropped += frozen_lost;
-                        dev->dma_overruns += frozen_lost;
-                        if (!dev->overflow_evented) {
-                            dev->overflow_evented = 1u;
-                            (void)ENF_EmitOverflowEvent(dev);
+                    uint64_t skip_to = 0u;
+                    uint32_t backlog = 0u;
+                    int can_skip = 0;
+                    if (dev->port->grid_skip_floor != NULL) {
+                        skip_to = dev->port->grid_skip_floor(dev->port->ctx,
+                                                             dev->pack_pos, &backlog);
+                        /* The floor must be a real position:
+                         *   - strictly AHEAD of the cursor, or nothing is
+                         *     gained and the same decision would repeat
+                         *     forever (a port that answers its own read_pos
+                         *     is not describing a ring, it is echoing us);
+                         *   - not ahead of what has been produced, or it would
+                         *     claim samples that do not exist yet;
+                         *   - inside one ring revolution behind `produced`, or
+                         *     the cursor would land outside the window this
+                         *     law is about at all.
+                         * Anything else gets the safe path, never a wild
+                         * cursor: a wrong skip loses data the ring still had,
+                         * which is worse than the early stop it replaced.
+                         *
+                         * NOTE the shape of the steady state, because it looks
+                         * alarming and is not: when the link is permanently
+                         * slower than the pacer, the floor sits a whole ring
+                         * behind the writer, so every poll skips exactly the
+                         * samples produced since the last one and the backlog
+                         * stays AT the ring. That is the minimum possible
+                         * loss — a fixed latency behind the source — and it is
+                         * the whole point: the newest data keeps flowing and
+                         * the oldest is the part that goes. */
+                        if (skip_to > dev->pack_pos && skip_to <= dev->produced
+                            && dev->produced - skip_to < (uint64_t)cap
+                            && dev->produced - skip_to < 0xFFFFFFFFull) {
+                            can_skip = 1;
                         }
                     }
-                    dev->produced = frozen;
-                    dev->adc_capacity_stopped = 1u;
-                    /* Task 4 (B3): the retention-capacity stop is a real
-                     * physical acquisition boundary — record it so the
-                     * terminal diagnostics can name it. */
-                    enf_note_stop_reason_public(ENF_STOP_REASON_CAPACITY);
+                    if (can_skip != 0) {
+                        uint64_t span = skip_to - dev->pack_pos;
+                        uint32_t this_skip = span > 0xFFFFFFFFull
+                                             ? 0xFFFFFFFFu : (uint32_t)span;
+                        uint64_t from = dev->pack_pos;
+                        /* Charge the span to BOTH integers the host already
+                         * reads: `dropped` (its existing loss total, which is
+                         * what its ledger reconciles against) and
+                         * `grid_skipped` (the part of it that was a continuity
+                         * gap). dma_overruns is NOT touched: the port's own lap
+                         * accounting owns that word, and double counting there
+                         * would make the host's "unaccounted" figure go
+                         * negative — the one thing the ledger must never do. */
+                        dev->pack_pos = skip_to;
+                        dev->dropped += span;
+                        dev->grid_skipped += span;
+                        dev->grid_skip_events++;
+                        dev->grid_skip_last = this_skip;
+                        if (backlog > dev->grid_skip_high_water)
+                            dev->grid_skip_high_water = backlog;
+                        /* Make the hardware agree that [from, skip_to) is
+                         * gone. Best-effort by contract: the cursor has moved,
+                         * so a port that cannot drop a stale job must still
+                         * never hand back those samples as if they were live. */
+                        if (dev->port->grid_skip_commit != NULL) {
+                            dev->port->grid_skip_commit(dev->port->ctx, from, skip_to);
+                        }
+                        /* The notice is rate-limited, never the DECISION: in
+                         * the steady state above a skip happens on every poll
+                         * (tens of thousands per second), and publishing each
+                         * one would spend the very link capacity the gap
+                         * exists to save. One notice per 250 ms carries the
+                         * running total, so a host that reads them can still
+                         * place every gap; a host that ignores them still
+                         * reconciles the same integer in `dropped`. The FIRST
+                         * gap of a session is always published. */
+                        if (dev->grid_skip_events == 1u
+                            || (now - dev->grid_skip_last_us) >= 250000u) {
+                            dev->grid_skip_last_us = now;
+                            (void)ENF_EmitGridSkipEvent(dev, this_skip);
+                        }
+                    } else {
+                        uint64_t frozen = 0u, frozen_lost = 0u, live_common;
+                        if (dev->port->engine_freeze64(dev->port->ctx, dev->pack_pos,
+                                                       &frozen, &frozen_lost) != 0
+                            || frozen < dev->produced) {
+                            dev->engine_freeze_fault = 1u;
+                            dev->streaming = 0u;
+                            dev->eos_pending = 0u;
+    #if !defined(ENF_PROF_DISABLE)
+                            profile_poll_end(dev, profile_poll, profile_start);
+    #endif
+                            /* Task 4: same freeze-path failure class as
+                             * stop_session's FREEZE_FAULT, at capacity-detection
+                             * time. Marked and documented in the task report. */
+                            enf_note_stop_reason_public(ENF_STOP_REASON_FREEZE_FAULT);
+                            return; /* physical state unknown: STOP must retry */
+                        }
+                        live_common = frozen > dev->pack_pos ? frozen - dev->pack_pos : 0u;
+                        if (frozen_lost > live_common) frozen_lost = live_common;
+                        if (frozen_lost != 0u) {
+                            dev->pack_pos += frozen_lost;
+                            dev->dropped += frozen_lost;
+                            dev->dma_overruns += frozen_lost;
+                            if (!dev->overflow_evented) {
+                                dev->overflow_evented = 1u;
+                                (void)ENF_EmitOverflowEvent(dev);
+                            }
+                        }
+                        dev->produced = frozen;
+                        dev->adc_capacity_stopped = 1u;
+                        /* Task 4 (B3): the retention-capacity stop is a real
+                         * physical acquisition boundary — record it so the
+                         * terminal diagnostics can name it. */
+                        enf_note_stop_reason_public(ENF_STOP_REASON_CAPACITY);
+                    }
                 }
             }
             if (dev->produced > dev->pack_pos) {

@@ -95,6 +95,18 @@ int ENF_ReplayFetch(ENF_Device *dev, uint8_t sid, uint32_t dseq)
     if (replay_prepared == 0u || replay_epoch == 0u ||
         replay_tags[dseq & (ENF_REPLAY_SLOTS - 1u)] != replay_epoch ||
         slot->len == 0u) {
+        /* R284: a full revolution of NEWER datagrams has landed in this slot,
+         * so the epoch tag is a genuine tag — "this slot was rewritten" — and
+         * must be reported as such. The tenant counter had been left alone on
+         * this path since the cache was 8192 slots and the fixture never got
+         * that far; it is exactly the case a small cache reaches often, so it
+         * is counted here, next to the mismatch below, and not folded into
+         * EMPTY (which means "never had it"). */
+#if !defined(ENF_PROF_DISABLE)
+        if (slot->len != 0u) {
+            ENF_ProfAdd(&dev->prof, ENF_PROF_REPLAY_SLOT_MISMATCH, 0u);
+        }
+#endif
 #if !defined(ENF_PROF_DISABLE)
         ENF_ProfAdd(&dev->prof, ENF_PROF_REPLAY_EMPTY, 0u);
 #endif
@@ -337,8 +349,35 @@ int ENF_EmitEndOfSession(ENF_Device *dev)
     }
 }
 
-int ENF_EmitOverflowEvent(ENF_Device *dev)
+/* ---- R284: THE GRID-SKIP NOTICE ----------------------------------------
+ * Published from the poll that took the decision, so the host learns about a
+ * continuity gap while it is still filling, not when the Run ends. The Run
+ * itself is NOT ended here — that was the whole point of the round.
+ *
+ * Refusal is harmless and never retried: the skip has already been charged to
+ * `dropped`/`grid_skipped` and the grid cursor has already moved. A lost
+ * notice costs the host's early warning, never a sample, and STOP's finals
+ * still carry the same totals. That is deliberate: an event that cannot
+ * change the data must never be allowed to block the data path. */
+int ENF_EmitGridSkipEvent(ENF_Device *dev, uint32_t this_skip)
 {
+    static const uint64_t zero64 = 0u;
+    uint8_t p[16];
+    uint16_t h;
+    h = dgram_header(0, 0x0000u, dev->ctl_dseq, &zero64, &zero64, dev->dg);
+    wr64(p, dev->grid_skipped);
+    wr32(p + 8, this_skip);
+    wr32(p + 12, dev->grid_skip_high_water);
+    dev->dg[h] = ENF_CH_EVENT;
+    wr16(dev->dg + h + 1, (uint16_t)(1u + sizeof(p)));
+    dev->dg[h + 3] = ENF_EV_GRID_SKIP;
+    memcpy(dev->dg + h + 4, p, sizeof(p));
+    /* dseq is stamped by enf_tx on acceptance only (R659): a refused notice
+     * publishes no sequence number and the next attempt rebuilds it fresh. */
+    return enf_tx(dev, dev->dg, (uint16_t)(h + 4u + sizeof(p)));
+}
+
+int ENF_EmitOverflowEvent(ENF_Device *dev){
     uint8_t ctx[24];
     uint16_t o = 0;
     uint16_t h;
