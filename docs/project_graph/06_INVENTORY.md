@@ -955,7 +955,7 @@ here it is not tracked by git.
 | firmware/enf/enf_crc.c | translation unit | 69 | 3 | enf_crc.c — CRC-16/MODBUS (poly 0x8005 reflected 0xA001, init 0xFFFF, |
 | firmware/enf/enf_ctl.c | translation unit | 1,998 | 18 | enf_ctl.c — the ENF-CTL v1.1 command plane: the buffer-scan parser and |
 | firmware/enf/enf_dac.c | translation unit | 376 | 4 | enf_dac.c — R282m: the AWG command core (the portable half of his |
-| firmware/enf/enf_device.c | translation unit | 580 | 8 | enf_device.c — ENF_Init + ENF_Poll: the main-loop heartbeat. |
+| firmware/enf/enf_device.c | translation unit | 581 | 8 | enf_device.c — ENF_Init + ENF_Poll: the main-loop heartbeat. |
 | firmware/enf/enf_fft.c | translation unit | 166 | 5 | enf_fft.c — R280: the on-board FFT channel's PROTOCOL layer. |
 | firmware/enf/enf_fft_engine.c | translation unit | 285 | 2 | enf_fft_engine.c — R280: the on-board FFT COMPUTE (the FFTA glue). |
 | firmware/enf/enf_internal.h | header | 189 | 1 | enf_internal.h — shared internals of the ENF library (not for users). |
@@ -983,7 +983,7 @@ here it is not tracked by git.
 | firmware/enf/tests/stubs/test_port_stub.c | translation unit (test) | 4,321 | 5 | test_port_stub.c — the HOST smoke tests for the STM32 adapter |
 | firmware/enf/tests/stubs/usart.h | header (test) | 12 | 0 | usart.h — HOST-TEST STUB for Cube's Core/Inc/usart.h. |
 | firmware/enf/tests/test_ffta_parity.c | translation unit (test) | 1,778 | 48 | test_ffta_parity.c — R280: the hardware-FFT parity battery. |
-| firmware/enf/tests/test_host.c | translation unit (test) | 11,695 | 143 | test_host.c — the host-side C unit tests for firmware/enf (P0). |
+| firmware/enf/tests/test_host.c | translation unit (test) | 11,700 | 143 | test_host.c — the host-side C unit tests for firmware/enf (P0). |
 | firmware/enf/tests/test_mdma_host.c | translation unit (test) | 605 | 16 | Compile the ACTUAL STM32 adapter with a fake MDMA HAL. No STM32 timing, |
 
 ## 3. Libraries
@@ -1024,7 +1024,7 @@ Its documentation set:
 
 ## 4. Documentation
 
-511 files under `docs/`.
+512 files under `docs/`.
 
 ### ledgers
 

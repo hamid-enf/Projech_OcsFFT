@@ -42,7 +42,7 @@
       "label": "Embedded firmware (C99)",
       "files": 54,
       "text_files": 51,
-      "lines": 43405,
+      "lines": 43411,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -194,14 +194,14 @@
     {
       "id": "docs",
       "label": "Engineering documentation",
-      "files": 511,
-      "text_files": 490,
-      "lines": 124748,
+      "files": 512,
+      "text_files": 491,
+      "lines": 125069,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
           "ext": "md",
-          "files": 431
+          "files": 432
         },
         {
           "ext": "log",
@@ -10512,7 +10512,7 @@
       },
       {
         "path": "firmware/enf/enf_device.c",
-        "lines": 580,
+        "lines": 581,
         "kind": "translation unit",
         "is_test": false,
         "functions": 8,
@@ -10736,7 +10736,7 @@
       },
       {
         "path": "firmware/enf/tests/test_host.c",
-        "lines": 11695,
+        "lines": 11700,
         "kind": "translation unit",
         "is_test": true,
         "functions": 143,
@@ -12241,7 +12241,7 @@
     ]
   },
   "docs": {
-    "total": 511,
+    "total": 512,
     "families": {
       "ledgers": [
         "docs/OPTIMIZATION_LEDGER.md",
@@ -12637,7 +12637,7 @@
         "kind": "firmware_unit",
         "label": "enf_device.c",
         "functions": 8,
-        "lines": 580,
+        "lines": 581,
         "path": "firmware/enf/enf_device.c"
       },
       {
@@ -14325,9 +14325,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4253,
+    "tracked_files": 4254,
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "75b601de136ac3a14ae4275f5593811e9f4efdf7b229a093c3928f992ae956cf"
+  "content_hash": "99862414ead8e9cf02d2db99594fc74c2bd4c1c0a57d92121a5bef354d39ac6e"
 }
