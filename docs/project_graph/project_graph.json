@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 981,
       "text_files": 971,
-      "lines": 539546,
+      "lines": 539605,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -9089,7 +9089,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 29,
-        "cs_lines": 26799,
+        "cs_lines": 26858,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -9317,7 +9317,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedEnfBoard.cs",
-            "lines": 1029,
+            "lines": 1068,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "SimulatedEnfBoard"
@@ -9325,7 +9325,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedEnfBoardSelfTest.cs",
-            "lines": 927,
+            "lines": 947,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "SimulatedEnfBoardSelfTest"
@@ -13042,7 +13042,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Transport",
         "cs_files": 29,
-        "cs_lines": 26799,
+        "cs_lines": 26858,
         "lang_version": [
           "latest"
         ],
@@ -13341,7 +13341,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Transport / (root)",
         "files": 29,
-        "lines": 26799,
+        "lines": 26858,
         "public_types": 77
       },
       {
@@ -14371,5 +14371,5 @@
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "3abbffe25976bed1d33aa378d68b0c9460ca9716b168e03744e8ca019a8ed710"
+  "content_hash": "d6ed7d28efe349a51033568df8fc65d85b60739d5d84b9343aef7f34b7f1deae"
 }

@@ -717,14 +717,23 @@ namespace Enf.OcsFFT.Transport
                 dev.Configure(request);
                 dev.Start();
 
-                // Wait for the simulator to have emitted at least 200 windows
-                // (200 x 478 = 95,600 samples per channel), then stop. A fixed
-                // window count rather than a fixed sleep: the run length is
-                // then the same on a fast machine and a slow one.
+                // RUN LONG ENOUGH TO BE A MEASUREMENT, in DIAL time.
+                //
+                // A fixed WINDOW COUNT does not do that: 200 windows is 4.3 ms
+                // at 30 MS/s and 9.6 ms at 10 MS/s, and a rate divided by four
+                // milliseconds measures the garbage collector. His run reported
+                // 2.6 MS/s on the 10 MS/s dial for exactly that reason, with a
+                // wall clock six times the dial span. So the run is sized in
+                // DIAL SECONDS -- 150 ms, about 9,400 windows at 30 MS/s and
+                // 3,100 at 10 -- and the paced span is checked to have actually
+                // covered it before any rate is asserted.
+                const double DialRunSeconds = 0.150;
+                long wantedWindows = (long)Math.Ceiling(
+                    DialRunSeconds * rateHz / SimulatedEnfWire.MaxSamplesPerDatagram(3, 1));
                 var deadline = Stopwatch.StartNew();
-                while (board.WindowsSent < 200 && deadline.ElapsedMilliseconds < 5000)
+                while (board.WindowsSent < wantedWindows && deadline.ElapsedMilliseconds < 6000)
                 {
-                    Thread.Sleep(2);
+                    Thread.Sleep(1);
                 }
                 // SNAPSHOT THE RATE BEFORE STOPPING. board.ElapsedSeconds keeps
                 // running until the process ends, so a rate read after the drain
@@ -741,6 +750,7 @@ namespace Enf.OcsFFT.Transport
                 // paced figure is what the dial is answerable for.
                 double pacedSeconds = board.PacedSeconds;
                 double firstWindowSeconds = runSeconds - pacedSeconds;
+                double dialSpanSeconds = board.PacedWindowSeconds;
                 dev.Stop();
                 Thread.Sleep(120);   // let the frame pipeline drain
 
@@ -748,8 +758,10 @@ namespace Enf.OcsFFT.Transport
                 long hostFirst;
                 lock (gate) { hostSamples = framed; hostFirst = firstFramed; }
 
-                SelfTestHost.Check(emittedWindows >= 200,
-                    "SIM [" + label + "]: the sender emitted the windows it was asked for within 5 s",
+                SelfTestHost.Check(emittedWindows >= wantedWindows,
+                    "SIM [" + label + "]: the sender emitted " + wantedWindows
+                    + " windows (" + (DialRunSeconds * 1000).ToString("0", CultureInfo.InvariantCulture)
+                    + " ms of dial time) within 6 s",
                     emittedWindows + " windows in " + deadline.ElapsedMilliseconds + " ms");
                 SelfTestHost.Check(hostSamples > 0,
                     "SIM [" + label + "]: the HOST's planar pipeline produced frames from the simulated board",
@@ -808,6 +820,14 @@ namespace Enf.OcsFFT.Transport
                 //     claim would fail on a busy WPF process for a reason that
                 //     has nothing to do with the pacing law, and his last two
                 //     runs are the evidence: 4.8 then 7.7 MS/s on the same 30.
+                // The span has to be long enough for the sentence to MEAN
+                // something: below 100 ms of dial time, what is being measured
+                // is the runtime's scheduling granularity, not the pacing law.
+                SelfTestHost.Check(dialSpanSeconds >= 0.100,
+                    "SIM [" + label + "]: the run covered at least 100 ms of dial time, so its "
+                    + "rate is a measurement and not a scheduling artefact",
+                    dialSpanSeconds.ToString("0.000", CultureInfo.InvariantCulture) + " s of dial time ("
+                    + pacedSeconds.ToString("0.000", CultureInfo.InvariantCulture) + " s of wall clock)");
                 if (requireDial)
                 {
                     SelfTestHost.Check(achieved > rateHz * 0.75,

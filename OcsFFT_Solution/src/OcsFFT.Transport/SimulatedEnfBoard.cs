@@ -102,6 +102,7 @@ namespace Enf.OcsFFT.Transport
         private volatile bool _senderStop;
         private readonly Stopwatch _clock = new Stopwatch();
         private double _firstWindowAtSeconds = -1.0;
+        private double _lastWindowMicros;
         private long _windowsSent;
         private long _bytesSent;
         private long _handlerFaults;
@@ -140,9 +141,37 @@ namespace Enf.OcsFFT.Transport
             get
             {
                 double first;
-                lock (_gate) first = _firstWindowAtSeconds;
+                long windows;
+                lock (_gate) { first = _firstWindowAtSeconds; windows = _windowsSent; }
                 if (first < 0.0) return 0.0;
-                return Math.Max(0.0, _clock.Elapsed.TotalSeconds - first);
+                double elapsed = Math.Max(0.0, _clock.Elapsed.TotalSeconds - first);
+                // THE PACED WINDOW MUST ITSELF BE LONG ENOUGH TO MEAN SOMETHING.
+                // Window k is due (k-1) x microsPerWindow after window 1, so the
+                // span covering N windows is (N-1) x window time. With a short
+                // run that span is a few milliseconds, and anything the runtime
+                // does inside it -- a GC, a contention spike -- is measured as if
+                // it were the instrument's rate. His run said 2.6 MS/s on 10 and
+                // its wall clock was six times the dial time it was asked for.
+                // Rather than invent a floor here (a floor would be a number no
+                // one can justify), expose the SPAN so the caller can demand a
+                // run long enough to be a measurement -- see PacedWindowSeconds.
+                return elapsed;
+            }
+        }
+
+        /// <summary>The paced span the last run actually covered, in DIAL time:
+        /// (windows - 1) x window time. This is the shortest honest interval a
+        /// rate may be divided by, and it is what <see cref="PacedSeconds"/>
+        /// must be compared against before anyone calls the difference a
+        /// defect.</summary>
+        public double PacedWindowSeconds
+        {
+            get
+            {
+                long windows;
+                lock (_gate) windows = _windowsSent;
+                if (windows < 2 || _lastWindowMicros <= 0.0) return 0.0;
+                return (windows - 1) * _lastWindowMicros / 1000000.0;
             }
         }
 
@@ -869,6 +898,7 @@ namespace Enf.OcsFFT.Transport
             }
 
             double microsPerWindow = samplesPerWindow * 1000000.0 / rate;
+            _lastWindowMicros = microsPerWindow;
             long window = 0;
             var burstClock = new Stopwatch();
 
@@ -885,18 +915,27 @@ namespace Enf.OcsFFT.Transport
                 // accumulated. At 30 MS/s with 478-sample windows a window is
                 // due every 15.9 us, so most iterations emit several.
                 long due = (long)(_clock.Elapsed.TotalMilliseconds * 1000.0 / microsPerWindow);
-                // ONE DIAL WINDOW IS THE CATCH-UP CEILING. Without it, a host
-                // that momentarily stalls the writer leaves the deadline far
-                // behind the emitted count, and the previous bound (only the
-                // 5 s deadline) then let a SINGLE burst try to close the gap.
-                // His build log is the measurement: 30 MS/s ran at a recorded
-                // 4.756 MS/s -- a sixth -- because every burst was one huge
-                // attempt instead of ten paced ones, and a handful of them
-                // consumed the whole run. Clamping the debt changes nothing on a
-                // healthy bench (the deadline is never more than a window ahead)
-                // and keeps a slow one honest instead of trading the rate for a
-                // spike.
-                if (due > window + 1) due = window + 1;
+                // THE CATCH-UP CEILING, AND WHY IT IS 64 AND NOT 1.
+                //
+                // Unbounded, a host stall long enough to leave the deadline
+                // seconds behind turns the next iteration into ONE burst that
+                // tries to close the whole gap: his log measured 30 MS/s running
+                // at 4.756 -- a sixth -- because a handful of such bursts ate
+                // the run.
+                //
+                // Bounded at ONE window, the other extreme is just as wrong and
+                // his next run proved it: 10 MS/s reported 2.604. The first
+                // windows after thread start and JIT are slow, and a sender that
+                // may only ever close ONE window of debt can never recover that
+                // time -- so the whole run inherits the cost of its worst few
+                // milliseconds, permanently.
+                //
+                // 64 windows (30.6k samples at 3 ch / 8 bit, ~3 ms at 10 MS/s)
+                // is the debt a short hiccup creates and a healthy sender can
+                // genuinely repay. Past that the gap is not a hiccup, and
+                // pretending to close it is how a burst manufactures a stall.
+                const long MaxCatchUpWindows = 64;
+                if (due > window + MaxCatchUpWindows) due = window + MaxCatchUpWindows;
                 if (Unpaced) due = window + 1;
                 if (due <= window)
                 {
