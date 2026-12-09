@@ -38,6 +38,13 @@ class VerificationSafetyTests(unittest.TestCase):
     def test_triage_scratch_preserves_a_preexisting_fixed_name(self):
         with tempfile.TemporaryDirectory(prefix="enf-triage-collision-") as temp:
             root = Path(temp)
+            # R285/R286: check_r166 now also reads the SDRAM/RAM_D1 fragments
+            # R718 introduced and the ledger they are counted in. A fixture that
+            # copies a FIXED list goes stale the moment a check learns one more
+            # file -- that is exactly the failure this test reported (it was
+            # reading the real enf.h and failing on R166's stage size, not on
+            # anything the test is about). So: the named files, plus every
+            # firmware/enf and docs fragment the check can reach, copied whole.
             for path in (
                 "firmware/enf/enf.h", "firmware/enf/enf_stm32_port.c", "firmware/enf/enf_sdram.ld",
                 "OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs",
@@ -45,6 +52,10 @@ class VerificationSafetyTests(unittest.TestCase):
                 "tools/triage_log.py", "tools/cs_member_model.py",
             ):
                 copy_into(root, path)
+            for extra in sorted((ROOT / "firmware" / "enf").glob("*.ld")) \
+                    + sorted((ROOT / "firmware" / "enf").glob("*.c")) \
+                    + sorted((ROOT / "firmware" / "enf").glob("*.h")):
+                copy_into(root, str(extra.relative_to(ROOT)))
             mirror = root / "tools/mirrors/mirror_r166_sdram_section.py"
             mirror.parent.mkdir(parents=True, exist_ok=True)
             mirror.write_text("# This unrelated firmware check is mocked in this focused test.\n", encoding="utf-8")

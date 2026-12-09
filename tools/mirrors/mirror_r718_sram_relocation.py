@@ -113,8 +113,24 @@ def main():
     check("enf_fft_engine.c auto-enables ENF_FFT_ARENA_DTCM when LOG2 <= 12",
           re.search(r"#\s*define\s+ENF_FFT_ARENA_DTCM\s+1", eng) is not None
           and "ENF_FFT_MAX_LOG2 > 12" in eng)
-    check("enf.h sets ENF_SDRAM_TENANTS_BYTES to adc_stage (6 MiB + replay)",
-          re.search(r"#define\s+ENF_SDRAM_TENANTS_BYTES\s+\(?\s*6291456u\s*\+\s*ENF_REPLAY_BYTES\s*\)?", enf_h) is not None)
+    # R284 raised the stage from 1 channel x 6 MiB to 3 channels x 8 MiB
+    # (24 MiB), which is why the old literal 6291456 is gone. The law is that
+    # the tenants figure is the STAGE plus the replay slots -- derived, never a
+    # hand-typed total -- and that the stage really is the 3-channel figure.
+    # Pinning either number again is how this mirror went stale in the first
+    # place, so both sides are read from enf.h and the sum is checked.
+    _stage = re.search(r"#define\s+ENF_SDRAM_ADSTAGE_BYTES\s+\(?\s*([0-9u]+)\s*\*\s*([0-9u]+)\s*\*\s*([0-9u]+)",
+                       enf_h)
+    _stage_bytes = None
+    if _stage:
+        _stage_bytes = 1
+        for g in _stage.groups():
+            _stage_bytes *= int(g.rstrip("u"))
+    check("enf.h derives ENF_SDRAM_TENANTS_BYTES from the stage size plus replay",
+          re.search(r"#define\s+ENF_SDRAM_TENANTS_BYTES\s+\(\s*ENF_SDRAM_ADSTAGE_BYTES\s*\+\s*ENF_REPLAY_BYTES\s*\)",
+                    enf_h) is not None)
+    check("the SDRAM stage is three channels of 8 MiB (R284's 24 MiB, not R166's 6 MiB)",
+          _stage_bytes == 3 * 4194304 * 2)
     check("enf.h defines ENF_SECTION_RAM_D3 and ENF_SECTION_RAM_D2_LA + boundary macros",
           "#  define ENF_SECTION_RAM_D3" in enf_h
           and "#  define ENF_SECTION_RAM_D2_LA" in enf_h
@@ -130,11 +146,12 @@ def main():
               and "ENF_SECTION_SDRAM" not in m.group(1)
               and "ENF_SECTION_DTCM" not in m.group(1)
               for arr in ("la_rle_word", "la_rle_run")))
+    # R284 spells the same two facts with adc_stage_ptr / adc_stage(0).
     check("la_pool_probe verifies both LA SRAM placement and SDRAM health via adc_stage",
           "ENF_IN_RAM_D2_LA(la_pool)" in port
           and "ENF_IN_RAM_D2_RESERVED(la_pool)" in port
-          and "ENF_IN_SDRAM(adc_stage)" in port
-          and "adc_stage[0][offs[k]] = want[k];" in port)
+          and ("ENF_IN_SDRAM(adc_stage)" in port or "ENF_IN_SDRAM(adc_stage_ptr)" in port)
+          and re.search(r"adc_stage(?:\(0\)|\[0\])\[offs\[k\]\]\s*=\s*want\[k\];", port) is not None)
 
     print("\n== C. LINKER FRAGMENTS & ABLATION CONTROLS ==")
     d3_ld = read_utf8(os.path.join(FW, "enf_ram_d3.ld"))

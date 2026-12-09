@@ -14448,7 +14448,9 @@ def check_r166_sdram_section():
     for token, why in (("_ssdram",
                         "a weak reference to the fragment's symbol (no link error "
                         "when it is missing, but the truth is still knowable)"),
-                       ("ENF_IN_SDRAM(adc_stage)", "adc_stage's real SDRAM address"),
+                       # R284's pointer spelling (adc_stage_ptr / adc_stage(0))
+                       # is the same law: compare the real address, not a name.
+                       ("ENF_IN_SDRAM(adc_stage", "adc_stage's real SDRAM address"),
                        ("ENF_IN_RAM_D1(pat_buf)", "the tables' real internal RAM_D1 address"),
                        ("no .sdram in the linker script (paste firmware/enf/enf_sdram.ld)",
                         "the named fallback (never silent)"),
@@ -23974,8 +23976,21 @@ def check_r718_sram_relocation():
         problems.append("R718: enf.h must keep ENF_FFT_MAX_LOG2 12u (4096-pt DTCM fit)")
     if not re.search(r"#\s*define\s+ENF_FFT_ARENA_DTCM\s+1", eng):
         problems.append("R718: enf_fft_engine.c must default ENF_FFT_ARENA_DTCM when LOG2 <= 12")
-    if not re.search(r"#\s*define\s+ENF_SDRAM_TENANTS_BYTES\s+\(?\s*6291456u\s*\+\s*ENF_REPLAY_BYTES\s*\)?", enf_h):
-        problems.append("R718/R719: enf.h ENF_SDRAM_TENANTS_BYTES must match 6 MiB adc_stage + ENF_REPLAY_BYTES")
+    # R284 raised the stage from 1 x 6 MiB to 3 x 8 MiB (24 MiB). Pinning the
+    # old literal here is how this check went red for three rounds without
+    # anyone touching memory: the LAW is "the tenants figure is the stage plus
+    # the replay slots, both derived", so both sides are read from enf.h.
+    _stage = re.search(r"#\s*define\s+ENF_SDRAM_ADSTAGE_BYTES\s+\(?\s*([0-9u]+)\s*\*\s*([0-9u]+)\s*\*\s*([0-9u]+)", enf_h)
+    if not re.search(r"#\s*define\s+ENF_SDRAM_TENANTS_BYTES\s+\(\s*ENF_SDRAM_ADSTAGE_BYTES\s*\+\s*ENF_REPLAY_BYTES\s*\)", enf_h):
+        problems.append("R718/R719: enf.h ENF_SDRAM_TENANTS_BYTES must be ENF_SDRAM_ADSTAGE_BYTES + "
+                        "ENF_REPLAY_BYTES (derived, not a hand-typed total)")
+    if not _stage:
+        problems.append("R718/R719: enf.h must declare ENF_SDRAM_ADSTAGE_BYTES as a product of "
+                        "channels x bytes-per-channel x stages, so the tenants figure can be read")
+    elif [int(g.rstrip("u")) for g in _stage.groups()] != [3, 4194304, 2]:
+        problems.append("R284: the SDRAM stage is 3 channels x 8 MiB = 24 MiB, but enf.h says "
+                        "%s -- the tenants figure would be wrong for every traffic model that "
+                        "reads it" % " x ".join(_stage.groups()))
     if "pat_buf[PAT_POOL][ENF_PAT_MAX_POINTS] ENF_SECTION_RAM_D1" not in port:
         problems.append("R719: pat_buf must reside in internal zero-wait-state RAM_D1 (.dma_buffer_d1), not SDRAM")
     for sym in ("words_scan", "stream_scan", "decode_scan"):

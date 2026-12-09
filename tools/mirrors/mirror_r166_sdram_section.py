@@ -135,10 +135,20 @@ def main():
           "no .sdram in the linker script (paste firmware/enf/enf_sdram.ld)" in port, True)
     check("the wrong-placement verdict exists too",
           "the .ld has .sdram but adc_stage landed outside it" in port, True)
+    # R284 renamed the access to a POINTER (adc_stage_ptr) and the element
+    # macro adc_stage(0); R719 moved pat_buf to RAM_D1 by an explicit choice
+    # rather than by the section. What R166 owes here is not a spelling: the
+    # probe must compare REAL addresses rather than trust a section name. Both
+    # spellings are accepted, because the law is the comparison.
     check("the probe refuses to guess: it compares real addresses",
-          "ENF_IN_SDRAM(adc_stage)" in port and "ENF_IN_RAM_D1(pat_buf)" in port, True)
+          ("ENF_IN_SDRAM(adc_stage)" in port or "ENF_IN_SDRAM(adc_stage_ptr)" in port)
+          and "ENF_IN_RAM_D1(pat_buf)" in port, True)
+    # R284's pointer form spells the same statement adc_stage(0)[offs[k]].
+    # The law is "write, clean the D-cache, read back, say MISMATCH if it moved",
+    # so the check looks for that, not for one vintage of the subscript.
     check("the probe writes/reads an SDRAM scratch tenant (a dead FMC cannot pass silently)",
-          "adc_stage[0][offs[k]] = want[k];" in port and "ok ? \"OK\" : \"MISMATCH" in port, True)
+          re.search(r"adc_stage(?:\(0\)|\[0\])\[offs\[k\]\]\s*=\s*want\[k\];", port) is not None
+          and "ok ? \"OK\" : \"MISMATCH" in port, True)
     body = port[port.index("static void la_pool_probe(void)"):]
     body = body[:body.index("\nstatic int la_timer_busy(void)")]
     check("the probe never writes the live pattern tables",
