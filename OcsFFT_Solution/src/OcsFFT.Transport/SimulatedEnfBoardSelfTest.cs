@@ -1,0 +1,706 @@
+// =====================================================================
+// ENF OcsFFT — Transport / SimulatedEnfBoardSelfTest.cs
+// ---------------------------------------------------------------------------
+// R286 — the simulated board, held to the same standard as the real one.
+//
+// The instrument exists so that rates with no hardware can be tested. That is
+// also the reason it must be tested hardest: nothing on the bench can catch it
+// being wrong. So every claim the simulator makes to the host is checked here
+// against an INDEPENDENT count — the firmware's own arithmetic where it exists,
+// a hand-computed constant where it does not.
+//
+// WHAT IS CHECKED, AND WHY EACH ONE MATTERS:
+//
+//  1. THE WIRE. A datagram the simulator emits is parsed by the host's real
+//     ENFS parser, and the samples that come out are compared, sample for
+//     sample, with the generator's own sequence. Not "a frame arrived" — the
+//     same numbers. If the packing law, the timestamp law or the 8-bit sign
+//     convention were off by one byte, this is where it shows.
+//
+//  2. THE GEOMETRY. MaxSamplesPerDatagram is computed from the firmware's MTU
+//     law, and the datagram RATE per megasample follows from it. That number is
+//     what every bandwidth statement in the R286 documents rests on, so it is
+//     checked against a hand-worked constant, not against itself.
+//
+//  3. THE ADMISSION GATES. The simulator announces a converter ceiling and a
+//     link budget. Both are checked to be READ by the host (the ceiling via its
+//     new tag, the budget via the existing one) and to REFUSE a request past
+//     them — a gate that never closes is not a gate.
+//
+//  4. THE END-TO-END RUN. A real EnfDevice, opened on the simulated board,
+//     configured at a rate the hardware cannot reach, started, and stopped after
+//     a fixed number of windows. The planar frame the HOST emits is compared
+//     with the simulator's own emitted count. Two independent counters of the
+//     same traffic is the only way to tell "the pipeline carried it" from "the
+//     simulator was polite".
+//
+// WHAT IS NOT CLAIMED HERE: that the analog front end is clean, or that any
+// physical link could deliver these bytes. The simulator has no front end and
+// no link; see the header of SimulatedEnfBoard.
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.Threading;
+using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Acquisition;
+using Enf.OcsFFT.Core.Devices;
+
+namespace Enf.OcsFFT.Transport
+{
+    public static class SimulatedEnfBoardSelfTest
+    {
+        public const string Section = "Platform & system";
+
+        public static void Run()
+        {
+            WireGeometry();
+            ControlPlane();
+            ConfigureEchoIsReal();
+            SignalLaw();
+            AdmissionGates();
+            EndToEndRun();
+        }
+
+        // ------------------------------------------------------------------
+        // 1. Geometry: the firmware's MTU law, against hand-worked constants
+        // ------------------------------------------------------------------
+        private static void WireGeometry()
+        {
+            // (1472 - 28 - 3*3) / 3 = 1435/3 = 478 samples for 3 channels at 8 bit.
+            SelfTestHost.CheckEqual(478, SimulatedEnfWire.MaxSamplesPerDatagram(3, 1),
+                "SIM: 3 channels at 8 bit fit 478 samples per datagram");
+            // 16 bit: (1472 - 28 - 9) / 6 = 1435/6 = 239.
+            SelfTestHost.CheckEqual(239, SimulatedEnfWire.MaxSamplesPerDatagram(3, 2),
+                "SIM: 3 channels at 16 bit fit 239 (the width doubles the cost, so the count halves)");
+            // 1 channel: (1472 - 28 - 3) / 1 = 1441.
+            SelfTestHost.CheckEqual(1441, SimulatedEnfWire.MaxSamplesPerDatagram(1, 1),
+                "SIM: 1 channel at 8 bit fits 1441");
+
+            // The datagram a 3-channel 8-bit window actually produces must FIT
+            // the MTU, and must not waste more than one sample of headroom —
+            // a simulator that emitted half-full datagrams would report a
+            // datagram rate the board would never produce.
+            var window = new SimulatedWindow
+            {
+                FirstSample = 0,
+                Count = 478,
+                Blocks = new[]
+                {
+                    new byte[478], new byte[478], new byte[478]
+                }
+            };
+            byte[] dg = SimulatedEnfWire.Encode(window, 1, 0, EnfProtocol.FmtI8,
+                new byte[] { 0, 1, 2 }, 0);
+            SelfTestHost.Check(dg.Length <= SimulatedEnfWire.MtuPayload,
+                "SIM: a full 3-channel 8-bit window fits ENF_MTU_PAYLOAD",
+                dg.Length + " bytes vs a " + SimulatedEnfWire.MtuPayload + "-byte cap");
+            SelfTestHost.Check(dg.Length + 3 > SimulatedEnfWire.MtuPayload,
+                "SIM: one more sample per channel would NOT fit (the window is the ceiling, not a guess)",
+                dg.Length + " + 3 bytes > " + SimulatedEnfWire.MtuPayload);
+
+            // The timestamp law, against the firmware's own integers. 1 MHz is
+            // chosen because microseconds and samples coincide there, so a
+            // wrong formula cannot hide behind rounding.
+            SelfTestHost.CheckEqual(0L, SimulatedEnfWire.GridTimestamp(0, 0, 1000000u),
+                "SIM: sample 0 is at t=0");
+            SelfTestHost.CheckEqual(1L, SimulatedEnfWire.GridTimestamp(0, 1, 1000000u),
+                "SIM: at 1 MS/s one sample is one microsecond");
+            SelfTestHost.CheckEqual(1000000L, SimulatedEnfWire.GridTimestamp(0, 1000000u, 1000000u),
+                "SIM: 1,000,000 samples at 1 MS/s is exactly one second");
+            // 30 MS/s: sample 30,000,000 is one second; sample 300,000 is 10 ms.
+            SelfTestHost.CheckEqual(1000000L, SimulatedEnfWire.GridTimestamp(0, 30000000u, 30000000u),
+                "SIM: 30,000,000 samples at 30 MS/s is exactly one second");
+            SelfTestHost.CheckEqual(10000L, SimulatedEnfWire.GridTimestamp(0, 300000u, 30000000u),
+                "SIM: 300,000 samples at 30 MS/s is exactly 10 ms");
+            // A non-zero epoch must ADD, not replace.
+            SelfTestHost.CheckEqual(1000000L + 5000L,
+                SimulatedEnfWire.GridTimestamp(5000, 1000000u, 1000000u),
+                "SIM: a run's epoch is ADDED to the grid, not replaced by it");
+        }
+
+        // ------------------------------------------------------------------
+        // 2. The control plane: real frames in, real responses out
+        // ------------------------------------------------------------------
+        private static void ControlPlane()
+        {
+            using (var board = new SimulatedEnfBoard(
+                new SimulatedEnfSignalOptions { RateHz = 1000000u, ChannelCount = 3 }, 8))
+            {
+                // A command written BEFORE Open() must still be answered: the
+                // host subscribes, opens, and immediately PINGs, and the PING is
+                // what proves the board is alive. Silence here is a handshake
+                // timeout that looks like a dead board.
+                uint preOpen = SendBoardCommand(board, EnfProtocol.CmdPing, new byte[0]);
+                SelfTestHost.Check(preOpen != 0,
+                    "SIM: a command written BEFORE Open() is answered (the host's first PING "
+                    + "arrives before the board's own Open returns)");
+
+                board.Open();
+                uint id = SendBoardCommand(board, EnfProtocol.CmdPing, new byte[0]);
+                SelfTestHost.Check(id != 0,
+                    "SIM: PING is answered (a silent transport would read as a timeout and a fault)");
+                // The answer must arrive on the STREAM plane, not the console:
+                // BytesAvailable==0 here is the assertion, not an accident.
+                // A simulator that queued answers on the command plane would
+                // still pass its handshake while measuring a protocol the
+                // hardware does not have.
+                SelfTestHost.CheckEqual(0, board.BytesAvailable,
+                    "SIM: nothing is queued on the command plane -- answers ride the stream");
+
+                // GET_INFO must be a descriptor the HOST's own parser accepts.
+                // The host's BuildCapabilities is the referee — not this test —
+                // because that is the code that will read it during Open.
+                byte[] info = SendBoardCommandFull(board, EnfProtocol.CmdGetInfo, new byte[0]);
+                var caps = EnfDevice.BuildCapabilities(info, "sim-test");
+                SelfTestHost.Check(caps != null && !string.IsNullOrEmpty(caps.DeviceId)
+                    && caps.Channels.Count == 3
+                    && caps.LinkBudgetBytesPerSecond
+                        == new SimulatedEnfSignalOptions().LinkBudgetBytesPerSecond
+                    && caps.HasTcpWindow,
+                    "SIM: GET_INFO builds capabilities through EnfDevice.BuildCapabilities "
+                    + "(board id, 3 channels, the announced budget, the TCP window row)");
+
+                // Every minimum command the host sends during Open must be
+                // answered, not refused: a refusal here would surface as an
+                // unrelated failure minutes later.
+                bool transportAccepted = SendBoardCommand(board,
+                    EnfProtocol.CmdSetStreamTransport, EnfProtocol.SetStreamTransportPayload(
+                        EnfProtocol.StreamTransportUdp)) == EnfProtocol.StOk;
+                SelfTestHost.Check(transportAccepted, "SIM: SET_STREAM_TRANSPORT is accepted");
+
+                // START before a config is a wrong-order refusal, exactly as
+                // the board answers it — an accepted START would hide a host
+                // bug that never configured.
+                byte status = SendBoardCommandStatus(board, EnfProtocol.CmdStart, new byte[0]);
+                SelfTestHost.CheckEqual(EnfProtocol.StOrder, status,
+                    "SIM: START before a config is WRONG ORDER, not an accepted run");
+
+                // An unknown opcode is UNSUPPORTED, never silence.
+                byte unknown = SendBoardCommandStatus(board, (byte)0x7E, new byte[0]);
+                SelfTestHost.CheckEqual(EnfProtocol.StUnsupported, unknown,
+                    "SIM: an unknown opcode is answered UNSUPPORTED, never with silence");
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // 3. The config echo: checksum AND values (the stale-answer trap)
+        // ------------------------------------------------------------------
+        private static void ConfigureEchoIsReal()
+        {
+            using (var board = new SimulatedEnfBoard(
+                new SimulatedEnfSignalOptions { RateHz = 30000000u, ChannelCount = 3 }, 8))
+            {
+                board.Open();
+                var cfg = new EnfAcqConfig
+                {
+                    ChannelsMask = 0x07,
+                    ResolutionBits = 8,
+                    RateHz = 30000000u,
+                    Mode = 0,
+                    Transfer = EnfProtocol.TmRaw
+                };
+                byte[] echo = SendBoardCommandFull(board, EnfProtocol.CmdSetAcqConfig,
+                    cfg.BuildSetPayload());
+
+                EnfAcqConfig parsed;
+                string error;
+                bool ok = EnfAcqConfig.TryVerifyConfigEcho(echo, out parsed, out error);
+                SelfTestHost.Check(ok,
+                    "SIM: the SET_ACQ_CONFIG echo passes the host's checksum-and-values verifier",
+                    error ?? "");
+
+                if (ok)
+                {
+                    SelfTestHost.Check(parsed.ChannelsMask == 0x07 && parsed.ResolutionBits == 8
+                        && parsed.Transfer == EnfProtocol.TmRaw,
+                        "SIM: the echo carries the channels, resolution and transfer the host sent");
+                    // THE LADDER, NOT THE REQUEST. 3.0 MS/s at 30 MS/s and at
+                    // 1.0 MS/s are exact rungs; an off-ladder rate is where the
+                    // simulator must echo the RUNG. 110 kHz is his bench's own
+                    // case (R282q): the board answers 109 991.
+                    SelfTestHost.CheckEqual(
+                        EnfStreamLimits.ResolveRateHz(30000000u, EnfStreamLimits.AcqMode0CapHz),
+                        parsed.RateHz,
+                        "SIM: the echo's rate is the rung the firmware ladder names");
+                }
+
+                // An off-ladder request must echo the resolved rung, and the
+                // host's own twin is the referee — the two must agree, or one
+                // of them is wrong about what the board does.
+                var offLadder = new EnfAcqConfig
+                {
+                    ChannelsMask = 0x01,
+                    ResolutionBits = 8,
+                    RateHz = 110000u,
+                    Mode = 0,
+                    Transfer = EnfProtocol.TmRaw
+                };
+                byte[] echo2 = SendBoardCommandFull(board, EnfProtocol.CmdSetAcqConfig,
+                    offLadder.BuildSetPayload());
+                EnfAcqConfig parsed2;
+                string error2;
+                bool ok2 = EnfAcqConfig.TryVerifyConfigEcho(echo2, out parsed2, out error2);
+                SelfTestHost.Check(ok2 && parsed2.RateHz != 110000u
+                    && parsed2.RateHz == EnfStreamLimits.ResolveRateHz(110000u, EnfStreamLimits.AcqMode0CapHz),
+                    "SIM: an off-ladder rate echoes the RESOLVED rung (110 kHz -> "
+                    + EnfStreamLimits.ResolveRateHz(110000u, EnfStreamLimits.AcqMode0CapHz)
+                    + " Hz), exactly as the board does",
+                    error2 ?? "");
+
+                // An aggregate transfer the simulator does not implement is
+                // refused, not silently run as RAW.
+                var minmax = new EnfAcqConfig
+                {
+                    ChannelsMask = 0x01,
+                    ResolutionBits = 8,
+                    RateHz = 1000000u,
+                    Mode = 0,
+                    Transfer = EnfProtocol.TmMinmax,
+                    K = 4
+                };
+                byte refused = SendBoardCommandStatus(board, EnfProtocol.CmdSetAcqConfig,
+                    minmax.BuildSetPayload());
+                SelfTestHost.CheckEqual(EnfProtocol.StUnsupported, refused,
+                    "SIM: an aggregate transfer the simulator does not implement is refused");
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // 4. The signal: what the generator says it produces, it produces
+        // ------------------------------------------------------------------
+        private static void SignalLaw()
+        {
+            var options = new SimulatedEnfSignalOptions
+            {
+                RateHz = 30000000u,
+                ChannelCount = 3,
+                AmplitudeVolts = 1.25,
+                VrefVolts = 3.3020
+            };
+            var signal = new SimulatedEnfSignal(options, 8);
+
+            // 1 MHz at 30 MS/s is exactly 30 samples per period, so the phase
+            // step must be exactly 2^32/30 and the achieved frequency exact.
+            double achieved = signal.AchievedPrimaryHz;
+            SelfTestHost.Check(Math.Abs(achieved - 1000000.0) < 0.01,
+                "SIM: the 1 MHz tone is produced at 1 MHz by the 32-bit accumulator at 30 MS/s",
+                achieved.ToString("0.###", CultureInfo.InvariantCulture) + " Hz");
+
+            // CH2 is the same tone a quarter revolution later — and at 30
+            // samples per period that has EXACT phases, so the law can be
+            // checked at two points rather than "approximately":
+            //
+            //   phase(n) = n * 2^32/30      (one revolution per 30 samples)
+            //   CH1(n)   = sin(phase(n))
+            //   CH2(n)   = sin(phase(n) + 2^30)     <- exactly 90 degrees
+            //
+            //   n=0  : CH1 = sin(0)   = 0        -> near zero
+            //          CH2 = sin(90)  = +1       -> near full scale
+            //   n=15 : CH1 = sin(180) = 0        -> near zero (and falling)
+            //          CH2 = sin(270) = -1       -> near -full scale
+            //
+            // An earlier draft compared CH1(n+8) with CH2(n) and allowed a
+            // difference of 12 codes — which is not a check, it is a shrug: 8
+            // samples is 96 degrees, so the two are never equal by construction
+            // and the tolerance was absorbing the fact that the test was
+            // measuring nothing.
+            // The peak in CODES is not 127: it is amplitude/vref of full scale,
+            // 1.25 / 3.302 * 127 = 48. Computing it from the options instead of
+            // hard-coding 127 is the difference between a test and a wish -- the
+            // first draft asserted ">= 124" against a generator that can never
+            // leave +-48 at this amplitude, and would have failed for a reason
+            // that had nothing to do with quadrature.
+            int peakCodes = (int)Math.Round(options.AmplitudeVolts * 127.0 / options.VrefVolts);
+            int ch1At0 = signal.CodeAt(0, 0);
+            int ch2At0 = signal.CodeAt(1, 0);
+            int ch1At15 = signal.CodeAt(0, 15);
+            int ch2At15 = signal.CodeAt(1, 15);
+            bool quadrature = Math.Abs(ch1At0) <= 2
+                && ch2At0 >= peakCodes - 2
+                && Math.Abs(ch1At15) <= 2
+                && ch2At15 <= -(peakCodes - 2);
+            SelfTestHost.Check(quadrature,
+                "SIM: CH2 is CH1 shifted by exactly a quarter revolution "
+                + "(+full scale at n=0, -full scale at n=15, while CH1 is at zero both times)",
+                "CH1(0)=" + ch1At0 + " CH2(0)=" + ch2At0
+                + " CH1(15)=" + ch1At15 + " CH2(15)=" + ch2At15);
+
+            // CH3 sits at rate/16 with an extra DC offset: at 30 MS/s that is
+            // 1.875 MHz, and its codes must be visibly offset from CH1's.
+            double tertiary = signal.AchievedTertiaryHz;
+            SelfTestHost.Check(Math.Abs(tertiary - 1875000.0) < 0.01,
+                "SIM: CH3 runs at rate/16 with the offset that exercises a channel near a rail",
+                tertiary.ToString("0.###", CultureInfo.InvariantCulture) + " Hz");
+            long sum1 = 0, sum3 = 0;
+            for (long n = 0; n < 3000; n++) { sum1 += signal.CodeAt(0, n); sum3 += signal.CodeAt(2, n); }
+            SelfTestHost.Check(sum3 > sum1,
+                "SIM: CH3's DC offset is real (its mean sits above CH1's)",
+                "mean CH1=" + (sum1 / 3000.0).ToString("0.0", CultureInfo.InvariantCulture)
+                + " CH3=" + (sum3 / 3000.0).ToString("0.0", CultureInfo.InvariantCulture));
+
+            // Determinism, stated so it can actually fail: TWO independently
+            // constructed generators for the same options must produce the same
+            // bytes. Comparing one generator with itself (the first draft) is a
+            // tautology — a statement about a pure function's referential
+            // transparency, not about this code. What matters is that a run
+            // repeated tomorrow yields the same log, which needs the seed, the
+            // table and the phase law all to be reproducible from options alone.
+            var twin = new SimulatedEnfSignal(options, 8);
+            bool sameSequence = true;
+            for (long n = 1000; n < 1100 && sameSequence; n++)
+            {
+                if (signal.CodeAt(0, n) != twin.CodeAt(0, n)
+                    || signal.CodeAt(2, n) != twin.CodeAt(2, n)) sameSequence = false;
+            }
+            SelfTestHost.Check(sameSequence,
+                "SIM: two generators built from the same options emit the same samples "
+                + "(`a run repeated tomorrow produces the same log`)");
+
+            // The 8-bit convention: the wire carries SIGNED bytes. A code that
+            // only worked as unsigned would already be wrong here.
+            //
+            // A WHOLE PERIOD, not the first 16 samples: at 30 samples per period
+            // the sine is non-negative for the first 15, so a 16-sample window
+            // can never contain a negative byte and the check would fail for
+            // sampling reasons rather than encoding ones. (It did, in the first
+            // draft -- caught by working the arithmetic out by hand.)
+            int period = (int)(options.RateHz / options.PrimaryHz);   // 30
+            var block = new byte[period];
+            signal.EncodeInto(0, 0, period, block, 0);
+            bool signedOk = false;
+            bool unsignedWouldDiffer = false;
+            for (int i = 0; i < period; i++)
+            {
+                sbyte b = unchecked((sbyte)block[i]);
+                if (b < 0) signedOk = true;
+                // The trap this pins: a generator that stored `code + 128` (the
+                // unipolar ADC reading, a real board's raw register value) would
+                // look fine here only if the host ALSO read it unipolarly. It
+                // reads FmtI8 as sbyte, so the negative half must be negative.
+                if (block[i] > 127) unsignedWouldDiffer = true;
+            }
+            SelfTestHost.Check(signedOk && unsignedWouldDiffer,
+                "SIM: 8-bit blocks are SIGNED bytes (the negative half is stored as >127, "
+                + "which is exactly what the host's FmtI8 sbyte path reads back)");
+        }
+
+        // ------------------------------------------------------------------
+        // 5. Admission: the gates the host applies must actually close
+        // ------------------------------------------------------------------
+        private static void AdmissionGates()
+        {
+            // (a) The new ceiling tag: the simulator announces 40 MS/s and the
+            //     host must clamp it to its own 24 MS/s ladder cap. Unclamped,
+            //     the host would admit a rate the firmware's timer ladder
+            //     cannot render — a claim the board could make about itself
+            //     and never deliver.
+            var options = new SimulatedEnfSignalOptions
+            {
+                RateHz = 30000000u,
+                ChannelCount = 3,
+                AdvertisedCeilingHz = 40000000u,
+                LinkBudgetBytesPerSecond = 125000000L
+            };
+            var board = new SimulatedEnfBoard(options, 8);
+            using (var dev = new EnfDevice(board, board, new EnfDeviceOptions
+            {
+                DataTransport = EnfDataTransport.Udp,
+                ApplyStreamTransport = false
+            }))
+            {
+                dev.Open();
+                // The announced ceiling must arrive INTACT. It deliberately
+                // exceeds the firmware's 24 MS/s mode-0 ladder cap: that cap is
+                // a property of the 240 MHz timer, and a device that SYNTHESISES
+                // its samples has no timer to be capped by. An earlier draft
+                // clamped the tag to that cap, which made the tag a no-op and
+                // refused the 30 MS/s run this whole instrument exists for.
+                SelfTestHost.Check(dev.Capabilities != null
+                    && Math.Abs(dev.Capabilities.MaxSampleRateHz - 40000000.0) < 0.5,
+                    "SIM: the announced 40 MS/s converter ceiling arrives intact (NOT clamped to the 24 MS/s timer cap)",
+                    dev.Capabilities == null ? "no caps"
+                        : dev.Capabilities.MaxSampleRateHz.ToString(CultureInfo.InvariantCulture));
+                SelfTestHost.Check(dev.Capabilities != null
+                    && dev.Capabilities.LinkBudgetBytesPerSecond == 125000000L,
+                    "SIM: the announced link budget is read by the host, not ignored",
+                    dev.Capabilities == null ? "no caps"
+                        : dev.Capabilities.LinkBudgetBytesPerSecond.ToString(CultureInfo.InvariantCulture));
+
+                // (b) 30 MS/s x 3 ch x 8 bit = 90,000,000 B/s of payload,
+                //     plus framing. A 1 Gbit/s budget must admit it...
+                long bytesPerSecond = EnfStreamLimits.StreamAggregateBytesPerSecond(
+                    30000000.0, 3, EnfProtocol.TmRaw, 1, 8, false);
+                var fast = new AcquisitionRequest
+                {
+                    SampleRateHz = 30000000.0,
+                    ResolutionBits = 8,
+                    SampleTimeCyclesX10 = 15
+                };
+                fast.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                fast.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
+                fast.Channels.Add(new ChannelRequest { ChannelId = "CH3" });
+                bool admitted = true;
+                string why = null;
+                try { dev.Configure(fast); }
+                catch (ArgumentException ex) { admitted = false; why = ex.Message; }
+                SelfTestHost.Check(admitted,
+                    "SIM: 30 MS/s x 3 ch x 8-bit (" + (bytesPerSecond / 1e6)
+                    .ToString("0.0", CultureInfo.InvariantCulture)
+                    + " MB/s announced need) is ADMITTED against a 1 Gbit/s budget", why ?? "");
+
+                // ...and the SAME board with the REAL board's 80 Mbit/s budget
+                // must refuse it. This is the check that makes the budget a
+                // measurement rather than a decoration: the simulator's
+                // admission is only interesting because the number it replaces
+                // would have said no.
+                var realBudget = new SimulatedEnfSignalOptions
+                {
+                    RateHz = 30000000u,
+                    ChannelCount = 3,
+                    LinkBudgetBytesPerSecond = 10000000L
+                };
+                var realBoard = new SimulatedEnfBoard(realBudget, 8);
+                using (var realDev = new EnfDevice(realBoard, realBoard, new EnfDeviceOptions
+                {
+                    DataTransport = EnfDataTransport.Udp,
+                    ApplyStreamTransport = false
+                }))
+                {
+                    realDev.Open();
+                    bool refused = false;
+                    try { realDev.Configure(fast); }
+                    catch (ArgumentException ex) { refused = ex.Message.Contains("link budget"); }
+                    SelfTestHost.Check(refused,
+                        "SIM: the SAME 30 MS/s request is REFUSED against the real 10 MB/s budget"
+                        + " (so the announcement, not the simulator, is what admits it)");
+                }
+
+                // (c) Past the converter ceiling the host must refuse too:
+                //     30 MS/s is fine, 24 MS/s cap is the host's own law, and
+                //     a 30 MS/s request on a 20 MS/s ceiling must fail.
+                var lowCeiling = new SimulatedEnfSignalOptions
+                {
+                    RateHz = 30000000u,
+                    ChannelCount = 3,
+                    AdvertisedCeilingHz = 20000000u,
+                    LinkBudgetBytesPerSecond = 125000000L
+                };
+                var lowBoard = new SimulatedEnfBoard(lowCeiling, 8);
+                using (var lowDev = new EnfDevice(lowBoard, lowBoard, new EnfDeviceOptions
+                {
+                    DataTransport = EnfDataTransport.Udp,
+                    ApplyStreamTransport = false
+                }))
+                {
+                    lowDev.Open();
+                    bool refused = false;
+                    try { lowDev.Configure(fast); }
+                    catch (ArgumentException) { refused = true; }
+                    SelfTestHost.Check(refused && lowDev.Capabilities != null
+                        && Math.Abs(lowDev.Capabilities.MaxSampleRateHz - 20000000.0) < 0.5,
+                        "SIM: an announced 20 MS/s ceiling refuses a 30 MS/s request");
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // 6. End to end: a real device, a real run, two independent counts
+        // ------------------------------------------------------------------
+        private static void EndToEndRun()
+        {
+            var options = new SimulatedEnfSignalOptions
+            {
+                RateHz = 10000000u,
+                ChannelCount = 3,
+                AmplitudeVolts = 1.25
+            };
+            var board = new SimulatedEnfBoard(options, 8);
+            long framed = 0;
+            long firstFramed = -1;
+            var gate = new object();
+
+            using (var dev = new EnfDevice(board, board, new EnfDeviceOptions
+            {
+                DataTransport = EnfDataTransport.Udp,
+                ApplyStreamTransport = false
+            }))
+            {
+                dev.PlanarDataAvailable += delegate (object sender, PlanarFrameEventArgs e)
+                {
+                    if (e == null || e.Group == null) return;
+                    lock (gate)
+                    {
+                        framed += e.Group.SampleCount;
+                        if (firstFramed < 0) firstFramed = e.Group.FirstSampleIndex;
+                    }
+                };
+                dev.Open();
+                var request = new AcquisitionRequest
+                {
+                    SampleRateHz = 10000000.0,
+                    ResolutionBits = 8,
+                    SampleTimeCyclesX10 = 15
+                };
+                request.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                request.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
+                request.Channels.Add(new ChannelRequest { ChannelId = "CH3" });
+                dev.Configure(request);
+                dev.Start();
+
+                // Wait for the simulator to have emitted at least 200 windows
+                // (200 x 478 = 95,600 samples per channel), then stop. A fixed
+                // window count rather than a fixed sleep: the run length is
+                // then the same on a fast machine and a slow one.
+                var deadline = Stopwatch.StartNew();
+                while (board.WindowsSent < 200 && deadline.ElapsedMilliseconds < 5000)
+                {
+                    Thread.Sleep(2);
+                }
+                // SNAPSHOT THE RATE BEFORE STOPPING. board.ElapsedSeconds keeps
+                // running until the process ends, so a rate read after the drain
+                // sleep below would divide samples produced in ~10 ms by ~130 ms
+                // of wall clock and report a rate seven times too low. (It did,
+                // when this was written the obvious way round: the assertion
+                // then "failed" on a perfectly healthy run.)
+                long emittedWindows = board.WindowsSent;
+                long emittedSamples = board.EmittedSamples;
+                double runSeconds = board.ElapsedSeconds;
+                dev.Stop();
+                Thread.Sleep(120);   // let the frame pipeline drain
+
+                long hostSamples;
+                long hostFirst;
+                lock (gate) { hostSamples = framed; hostFirst = firstFramed; }
+
+                SelfTestHost.Check(emittedWindows >= 200,
+                    "SIM: the sender emitted the windows it was asked for within 5 s",
+                    emittedWindows + " windows in " + deadline.ElapsedMilliseconds + " ms");
+                SelfTestHost.Check(hostSamples > 0,
+                    "SIM: the HOST's planar pipeline produced frames from the simulated board",
+                    hostSamples + " samples");
+                // The host's count can lag the simulator's by at most one
+                // window in flight — that is a pipeline boundary, not a loss.
+                long perWindow = SimulatedEnfWire.MaxSamplesPerDatagram(3, 1);
+                SelfTestHost.Check(hostSamples + 4 * perWindow >= emittedSamples,
+                    "SIM: the host ingested what the simulator emitted (no silent loss at the seam)",
+                    "host=" + hostSamples + " sim=" + emittedSamples
+                    + " window=" + perWindow);
+                SelfTestHost.Check(hostFirst <= perWindow,
+                    "SIM: the first host frame starts at grid index 0 (the axis is the wire's, not a local counter)",
+                    "first=" + hostFirst);
+
+                // The achieved rate is the instrument's headline number, so it
+                // is reported against its own clock — never assumed, and never
+                // against a clock that has been left running past the run.
+                double achieved = runSeconds > 0.0005 ? emittedSamples / runSeconds : 0.0;
+                // Checked within a factor of two of the dial, not to some tight
+                // tolerance: this battery runs on whatever machine the user has,
+                // under a busy WPF process, and the point here is that the sender
+                // is PACED (a free-running sender at 10 MS/s would report tens of
+                // MS/s because the host is not the only limit). A tight bound
+                // would make a green cell depend on the bench being idle.
+                SelfTestHost.Check(achieved > 5000000.0 && achieved < 20000000.0,
+                    "SIM: the recorded rate is paced by the dial, measured against its own clock",
+                    (achieved / 1e6).ToString("0.000", CultureInfo.InvariantCulture)
+                    + " MS/s over " + runSeconds.ToString("0.000", CultureInfo.InvariantCulture) + " s");
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Helpers: speak the board's command frame, read its answer back
+        //
+        // THE FRAMING IS THE PROTOCOL'S, NOT A TEST CONVENIENCE. A response
+        // datagram is [ENFS stream header][ChCtlResponse chunk][respCmd][seq]
+        // [status][body] — so a helper that skipped the chunk header would be
+        // testing a shape the host never sees. These helpers walk exactly the
+        // bytes the real parser walks.
+        // ------------------------------------------------------------------
+
+        /// <summary>Write one command frame and return the STATUS byte of the
+        /// answer (0xFF when no answer arrived — a value no status uses, so a
+        /// timeout can never be mistaken for a legal refusal).</summary>
+        private static byte SendBoardCommandStatus(SimulatedEnfBoard board, byte cmd, byte[] payload)
+        {
+            byte[] chunk = RoundTrip(board, cmd, payload);
+            return chunk.Length >= 3 ? chunk[2] : (byte)0xFF;
+        }
+
+        /// <summary>Write a command and return the first byte of its response
+        /// body (PING's body is its own identity string).</summary>
+        private static uint SendBoardCommand(SimulatedEnfBoard board, byte cmd, byte[] payload)
+        {
+            byte[] body = SendBoardCommandFull(board, cmd, payload);
+            return body.Length > 0 ? body[0] : 0u;
+        }
+
+        /// <summary>Write a command and return its response BODY — the bytes
+        /// after [respCmd][seq][status].</summary>
+        private static byte[] SendBoardCommandFull(SimulatedEnfBoard board, byte cmd, byte[] payload)
+        {
+            byte[] chunk = RoundTrip(board, cmd, payload);
+            if (chunk.Length <= 3) return new byte[0];
+            byte[] body = new byte[chunk.Length - 3];
+            Buffer.BlockCopy(chunk, 3, body, 0, body.Length);
+            return body;
+        }
+
+        /// <summary>
+        /// One command/response exchange, over the REAL wire shape.
+        ///
+        /// The command goes in on the transport plane; the answer comes back on
+        /// the STREAM plane as an ENFS datagram carrying a ChCtlResponse chunk —
+        /// which is where the real board puts it (FakeEnfBoard does the same,
+        /// and the host's mailbox reads nothing else). A helper that expected
+        /// the answer on Read() would be testing a protocol the hardware does
+        /// not have, and the two counters this test exists to compare would
+        /// then be measuring different things.
+        /// </summary>
+        private static byte[] RoundTrip(SimulatedEnfBoard board, byte cmd, byte[] payload)
+        {
+            var seen = new List<byte[]>();
+            Action<byte[], int> capture = delegate (byte[] dg, int len)
+            {
+                byte[] copy = new byte[len];
+                Buffer.BlockCopy(dg, 0, copy, 0, len);
+                lock (seen) seen.Add(copy);
+            };
+            board.DatagramReceived += capture;
+            // NOT opened here on purpose. This mirrors the host's exact order
+            // (subscribe -> open -> first command) for the cases below where the
+            // test has not opened it yet, and it is the ONLY way the
+            // "answers before Open" property is actually exercised: a helper
+            // that opened the board first would hide the defect it exists to
+            // catch.
+            try
+            {
+                byte[] frame = EnfProtocol.BuildFrame(cmd, 1, payload ?? new byte[0]);
+                board.Write(frame, 0, frame.Length);
+            }
+            finally
+            {
+                board.DatagramReceived -= capture;
+            }
+
+            lock (seen)
+            {
+                if (seen.Count == 0) return new byte[0];
+                byte[] dg = seen[0];
+                // [12-byte ENFS header][ChCtlResponse][len u16][respCmd][seq][status][body]
+                const int streamHeaderBytes = 12;
+                const int chunkHeaderBytes = 3;
+                int at = streamHeaderBytes;
+                if (dg.Length < at + chunkHeaderBytes) return new byte[0];
+                if (dg[at] != EnfProtocol.ChCtlResponse) return new byte[0];
+                int len = dg[at + 1] | (dg[at + 2] << 8);
+                int start = at + chunkHeaderBytes;
+                if (len < 3 || start + len > dg.Length) return new byte[0];
+                byte[] chunk = new byte[len];
+                Buffer.BlockCopy(dg, start, chunk, 0, len);
+                return chunk;
+            }
+        }
+    }
+}

@@ -305,6 +305,12 @@ namespace Enf.OcsFFT.App.Services
         public static void RequestAutomaticConnection(EnfBoardSettings link)
         {
             if (link == null || string.IsNullOrWhiteSpace(link.Port) || _shuttingDown) return;
+            // R286: a simulated session is not a cold real board. Without this
+            // guard the periodic reconnect would open the configured COM port
+            // underneath a running simulated run and silently replace it — the
+            // one failure mode where "the simulator stopped working" would have
+            // nothing to do with the simulator.
+            if (_simulated) return;
             Enf.OcsFFT.Transport.EnfDevice current = _published;
             if (current != null && current.State != DeviceState.Disconnected) return;
             int revision;
@@ -385,6 +391,13 @@ namespace Enf.OcsFFT.App.Services
         public static Enf.OcsFFT.Transport.EnfDevice EnsureOpen(EnfBoardSettings link)
         {
             if (link == null) throw new ArgumentNullException("link");
+            // R286: the simulated board is already the session. Re-opening the
+            // configured COM port over it would replace a working instrument
+            // with a board that may not even be plugged in.
+            lock (Gate)
+            {
+                if (_simulated && _device != null) return _device;
+            }
             if (string.IsNullOrWhiteSpace(link.Port))
             {
                 throw new InvalidOperationException(
@@ -499,6 +512,92 @@ namespace Enf.OcsFFT.App.Services
             dev.IndependentAdcTimers = link.IndependentAdcTimers;
         }
 
+        // =================================================================
+        // R286: THE SIMULATED BOARD IS A SESSION, NOT A SPECIAL CASE
+        // -----------------------------------------------------------------
+        // His idea, and the reason it is implemented here rather than as a fake
+        // source inside the scope: above 10 MS/s there is no hardware, so the
+        // thing that has to be exercised is THE SAME SESSION the board gets.
+        // Publishing a simulated ENF board through this class means every
+        // instrument, the chart, the planar store, the console, the trace
+        // probes and the STOP accounting all take their real branches — the
+        // only substitution is who answers the Ethernet.
+        //
+        // SIMULATED is a real session and is labelled as one in the four places
+        // that actually exist: IsSimulated itself, the "SIM session:" line at
+        // Open, the "SIM ingress (...)" line at STOP (which also carries the
+        // link claim), and the state text in SimulatorWindow. It is NOT labelled
+        // on the scope's own title bar or in the instrument rail -- an earlier
+        // draft of the R286 document claimed both, and neither was built. Said
+        // plainly here because a comment that promises a label nobody can see is
+        // the same failure as a log that cannot tell the two apart.
+        // =================================================================
+
+        private static volatile bool _simulated;
+        private static Enf.OcsFFT.Transport.SimulatedEnfBoard _simBoard;
+
+        /// <summary>R286: true when the currently published device is the
+        /// simulated board. Read by the title bar, the rail and the log.</summary>
+        public static bool IsSimulated { get { return _simulated; } }
+
+        /// <summary>R286: the simulated board behind the session, or null.
+        /// Exposed so a bench can read the simulator's OWN sample and window
+        /// counts and compare them with what the pipeline reports.</summary>
+        public static Enf.OcsFFT.Transport.SimulatedEnfBoard SimulatedBoard
+        {
+            get { lock (Gate) return _simBoard; }
+        }
+
+        /// <summary>R286: publish a simulated ENF board as the session device.
+        /// Retires any real session first — one session at a time, exactly like
+        /// the single-owner serial port law.</summary>
+        public static Enf.OcsFFT.Transport.EnfDevice OpenSimulated(
+            Enf.OcsFFT.Transport.SimulatedEnfSignalOptions signalOptions, int bits)
+        {
+            if (signalOptions == null) throw new ArgumentNullException("signalOptions");
+            var board = new Enf.OcsFFT.Transport.SimulatedEnfBoard(signalOptions, bits);
+            Enf.OcsFFT.Transport.EnfDevice device;
+            lock (Gate)
+            {
+                if (_shuttingDown) throw new InvalidOperationException("The application is closing.");
+                RetireLocked();
+                // The simulator answers on the UDP stream shape, which is the
+                // one the bench runs day to day. It is NOT a socket, and the
+                // ApplyStreamTransport=false is what keeps the device from
+                // asking a non-networked transport to reconfigure itself.
+                var options = new Enf.OcsFFT.Transport.EnfDeviceOptions
+                {
+                    DataTransport = Enf.OcsFFT.Transport.EnfDataTransport.Udp,
+                    ApplyStreamTransport = false
+                };
+                device = new Enf.OcsFFT.Transport.EnfDevice(board, board, options);
+                device.Error += ForwardError;
+                _device = device;
+                _simBoard = board;
+                _simulated = true;
+                _endpointKey = "sim://" + (signalOptions.RateHz / 1000000.0).ToString("0.###")
+                    + "MS/s/" + signalOptions.ChannelCount + "ch/" + bits + "bit";
+                Enf.OcsFFT.Core.Log.Info("SIM session: " + _endpointKey
+                    + " — the ENF board and its Ethernet link are simulated in-process;"
+                    + " every decode, store and accounting path below is the real one");
+            }
+            device.Open();
+            lock (Gate) PublishLocked(device);
+            return device;
+        }
+
+        /// <summary>R286: leave the simulated session. Safe when no simulated
+        /// session is open.</summary>
+        public static void CloseSimulated()
+        {
+            lock (Gate)
+            {
+                if (!_simulated) return;
+                RetireLocked();
+                Enf.OcsFFT.Core.Log.Info("SIM session closed — the next Open binds to the real board again");
+            }
+        }
+
         /// <summary>Close the session (App.OnExit, after the scope
         /// teardown drain). The device's own closing law blind-STOPs
         /// the board — a leftover session never outlives the app.</summary>
@@ -524,6 +623,8 @@ namespace Enf.OcsFFT.App.Services
                 try { _device.Dispose(); } catch (Exception) { }
                 _device = null;
             }
+            _simBoard = null;
+            _simulated = false;
             _endpointKey = null;
             _published = null;
             ScopeTapHub.SetLiveBoard(null);

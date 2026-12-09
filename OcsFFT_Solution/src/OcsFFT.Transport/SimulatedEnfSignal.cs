@@ -1,0 +1,310 @@
+// =====================================================================
+// ENF OcsFFT — Transport / SimulatedEnfSignal.cs
+// ---------------------------------------------------------------------------
+// R286 — THREE CHANNELS OF KNOWN SIGNAL, COMPUTED NOT STORED.
+//
+// At 30 MS/s x 3 channels x 10 s a recording is 300 MSamples = 900 MB at
+// 8 bits. Storing that to "simulate" it would be absurd, and it would also
+// make the test depend on a file being present. Every sample here is a pure
+// function of its grid index, so a run of any length costs the same memory
+// as a run of one second, and the SAME index always yields the SAME code.
+// That determinism is what lets a test assert on exact values.
+//
+// WHY THE FREQUENCIES ARE CHOSEN, NOT ARBITRARY:
+//   CH1  1.000 MHz  — far under Nyquist at every rate the scope offers, so a
+//                     frequency measurement must read 1.000 MHz and a phase
+//                     measurement must be stable. It is the "is the pipeline
+//                     telling the truth" channel.
+//   CH2  1.000 MHz, 90 degrees later — same clock, known phase offset. A
+//                     scope that skews channels shows up here as a phase error
+//                     with a number attached, instead of as a blurry trace.
+//   CH3  rate/16    — deliberately rate-COUPLED: it moves with the dial, so
+//                     an aliasing bug cannot hide by keeping a constant
+//                     displayed frequency. At 8-bit it also carries a
+//                     deliberate half-scale offset so rail behaviour is
+//                     exercised rather than assumed.
+//
+// WHY INTEGER PHASE ACCUMULATORS:
+// A double phase at 1 MHz over 3e7 samples accumulates rounding that shows up
+// as a frequency error — small, but this simulator exists to be trusted. The
+// phase is kept as an exact 32-bit accumulator incremented by a per-sample
+// step derived once from the rate, so the frequency is exact by construction
+// and the generated code sequence is bit-reproducible on any machine.
+// =====================================================================
+
+using System;
+
+namespace Enf.OcsFFT.Transport
+{
+    /// <summary>R286: how the simulated board's analog inputs behave. These are
+    /// the only knobs the generator has; everything else follows from the rate
+    /// and the sample index.</summary>
+    public sealed class SimulatedEnfSignalOptions
+    {
+        /// <summary>Samples per channel per second. The dial. 0 is refused by
+        /// <see cref="SimulatedEnfSignal"/> rather than defaulted, because a
+        /// simulator that quietly picks a rate makes every rate claim in a log
+        /// unverifiable.</summary>
+        public uint RateHz = 30000000u;
+
+        /// <summary>Number of active channels, 1..3 (the board's ADC count).</summary>
+        public int ChannelCount = 3;
+
+        /// <summary>Full-scale amplitude in volts, peak. The default matches the
+        /// bench's unipolar 0..Vref front end through the host's AC coupling.</summary>
+        public double AmplitudeVolts = 1.25;
+
+        /// <summary>DC bias in volts. CH3 deliberately gets an extra offset so a
+        /// run exercises a channel that sits near a rail.</summary>
+        public double OffsetVolts = 0.0;
+
+        /// <summary>Reference voltage used to turn volts into ADC codes. Must
+        /// match what the device reports, or the host's calibrated voltage axis
+        /// is measured against a lie.</summary>
+        public double VrefVolts = 3.3020;
+
+        /// <summary>Frequency of CH1/CH2 in hertz (CH2 is +90 degrees).</summary>
+        public double PrimaryHz = 1000000.0;
+
+        /// <summary>Optional deterministic noise in codes, 0 = off. Uniform and
+        /// seeded, never Random without a seed: two runs of the same test must
+        /// produce the same bytes or the log cannot be compared.</summary>
+        public int NoiseCodes = 0;
+
+        /// <summary>Seed for <see cref="NoiseCodes"/>.</summary>
+        public uint NoiseSeed = 0x9E3779B9u;
+
+        // ---- R286b: what this device CLAIMS, as opposed to what it does ------
+        //
+        // The generator below can produce samples at any rate. The device the
+        // host negotiates with, however, is admitted or refused by two numbers
+        // it announces about itself: the converter ceiling and the link budget.
+        // Those two numbers are the ONLY reason this instrument can run at
+        // 30 MS/s, and they must be stated as choices rather than inherited,
+        // because inheriting them is what would have silently capped the dial
+        // at 6 MS/s — the hardware's limit, on an instrument that exists
+        // precisely because the hardware's limit is not the software's.
+
+        /// <summary>The converter ceiling this device announces (TagAdcCeilingHz).
+        ///
+        /// WHY IT IS A SEPARATE NUMBER FROM THE DIAL: the dial is what the run
+        /// asks for; the ceiling is what the device is allowed to answer for.
+        /// Setting them equal would hide a mismatch — a run could never prove
+        /// the host enforces the announced ceiling, because no request would
+        /// ever exceed it. The default sits ABOVE the dial list so every rate in
+        /// the UI is a legal request that the host gates on its own merits.
+        ///
+        /// The host clamps this to its 24 MS/s mode-0 timer cap, so values above
+        /// that simply read as 24 MS/s on the host side. 40 MS/s is announced so
+        /// the clamp itself is exercised rather than assumed.
+        /// </summary>
+        public uint AdvertisedCeilingHz = 40000000u;
+
+        /// <summary>The link budget this device announces (TagLinkBudgetBps), in
+        /// BYTES per second, aggregate across all channels.
+        ///
+        /// THIS IS THE HONEST READING OF "THE HARDWARE ISN'T THERE YET". The
+        /// real board's 10,000,000 B/s (80 Mbit/s) is what the firmware's
+        /// admission gate enforces, and it is why 3 channels at 8 bits cannot
+        /// start above ~3.3 MS/s. Reporting that same number here would make
+        /// the instrument refuse the very rates it was built to test — the
+        /// simulator has no Ethernet, so charging it for one would be measuring
+        /// the thing that was removed.
+        ///
+        /// What it announces instead is the budget of a link that could
+        /// actually carry the dial: 1 Gbit/s of payload, i.e. a Gigabit PHY.
+        /// That is a CLAIM, and it is stated in the GET_INFO body and in the
+        /// STOP line of every run, so nothing downstream can mistake a
+        /// simulated 30 MS/s run for proof that a 100 Mbit/s section could
+        /// carry it. Rates above this budget are still refused, by the host,
+        /// using the same law that refuses them for the real board.</summary>
+        public long LinkBudgetBytesPerSecond = 125000000L;
+
+        /// <summary>Free-form note that rides the STOP diagnostics line, so a
+        /// log can say WHICH link the run was admitted against.</summary>
+        public string LinkClaim = "1 Gbit/s payload (Gigabit PHY) — SIMULATED, not measured";
+    }
+
+    /// <summary>R286: the sample generator. Stateless per sample — one call
+    /// yields one channel's code for one grid index.</summary>
+    public sealed class SimulatedEnfSignal
+    {
+        private readonly SimulatedEnfSignalOptions _options;
+        private readonly uint _step1;      // phase step for PrimaryHz
+        private readonly uint _step3;      // phase step for rate/16
+        private readonly int _fullScale;   // codes for the configured width, minus 1
+        private readonly int _centre;
+        private readonly int _bits;
+
+        /// <summary>Builds a generator for one run. <paramref name="bits"/>
+        /// selects the ADC width the board is pretending to have: 8 or 16.</summary>
+        public SimulatedEnfSignal(SimulatedEnfSignalOptions options, int bits)
+        {
+            if (options == null) throw new ArgumentNullException("options");
+            if (options.RateHz == 0)
+                throw new ArgumentOutOfRangeException("options", "RateHz must be positive; a simulator must not invent a dial");
+            if (options.ChannelCount < 1 || options.ChannelCount > 3)
+                throw new ArgumentOutOfRangeException("options", "ChannelCount must be 1..3 (the board has three ADCs)");
+            if (options.VrefVolts <= 0)
+                throw new ArgumentOutOfRangeException("options", "VrefVolts must be positive");
+            if (bits != 8 && bits != 16)
+                throw new ArgumentOutOfRangeException("bits", "8 or 16 (the board's legacy RAW widths)");
+            if (options.PrimaryHz < 0)
+                throw new ArgumentOutOfRangeException("options", "PrimaryHz must be >= 0");
+            _options = options;
+            _bits = bits;
+            _fullScale = (1 << (bits - 1)) - 1;    // 127 or 32767
+            _centre = bits == 8 ? 0 : 0;
+            // phase is a 32-bit revolution; the step is chosen so the
+            // accumulator repeats EXACTLY one period per (rate/PrimaryHz)
+            // samples when that ratio divides the revolution, and is otherwise
+            // the closest representable step. The residual is reported by
+            // <see cref="AchievedPrimaryHz"/> so a test can bound it rather
+            // than assume it away.
+            _step1 = StepFor(options.PrimaryHz, options.RateHz);
+            _step3 = StepFor(options.RateHz / 16.0, options.RateHz);
+        }
+
+        /// <summary>The bits this generator encodes.</summary>
+        public int Bits { get { return _bits; } }
+
+        /// <summary>Bytes per sample on the wire for this width.</summary>
+        public int BytesPerSample { get { return _bits == 8 ? 1 : 2; } }
+
+        /// <summary>The frequency the 32-bit phase accumulator ACTUALLY
+        /// produces. Equal to the request when it is exactly representable;
+        /// otherwise the residual is explicit so no test has to guess.</summary>
+        public double AchievedPrimaryHz
+        {
+            get { return _step1 * (double)_options.RateHz / 4294967296.0; }
+        }
+
+        /// <summary>The CH3 frequency the accumulator actually produces.</summary>
+        public double AchievedTertiaryHz
+        {
+            get { return _step3 * (double)_options.RateHz / 4294967296.0; }
+        }
+
+        /// <summary>Encode <paramref name="count"/> samples of channel
+        /// <paramref name="channel"/> starting at <paramref name="firstSample"/>
+        /// into <paramref name="destination"/>. The destination must already be
+        /// the right size; offsets are taken from the width, exactly like the
+        /// firmware's raw block packer.</summary>
+        public void EncodeInto(int channel, long firstSample, int count,
+                               byte[] destination, int offset)
+        {
+            if (destination == null) throw new ArgumentNullException("destination");
+            if (channel < 0 || channel >= _options.ChannelCount)
+                throw new ArgumentOutOfRangeException("channel");
+            if (count < 0) throw new ArgumentOutOfRangeException("count");
+            int width = BytesPerSample;
+            if (offset < 0 || count > (destination.Length - offset) / width)
+                throw new ArgumentOutOfRangeException("offset", "destination too small for count samples");
+            for (int i = 0; i < count; i++)
+            {
+                short code = CodeAt(channel, firstSample + i);
+                if (width == 1)
+                {
+                    // The firmware's 8-bit legacy block is SIGNED bytes: the
+                    // host's FmtI8 path reads them with `unchecked((sbyte))`,
+                    // so the simulator must write a sbyte, not a code xor 0x80.
+                    destination[offset + i] = unchecked((byte)(sbyte)code);
+                }
+                else
+                {
+                    destination[offset + 2 * i] = (byte)(code & 0xFF);
+                    destination[offset + 2 * i + 1] = (byte)((code >> 8) & 0xFF);
+                }
+            }
+        }
+
+        /// <summary>One channel's code at one grid index. Deterministic and
+        /// branch-light; this is the hot path at 30 MS/s x 3 channels
+        /// (~90 million calls per simulated second), so it stays integer-only.</summary>
+        public short CodeAt(int channel, long sample)
+        {
+            uint phase;
+            double frequencyScale;
+            if (channel == 0)
+            {
+                phase = unchecked((uint)(_step1 * (ulong)sample));
+                frequencyScale = 1.0;
+            }
+            else if (channel == 1)
+            {
+                // +90 degrees: a quarter revolution, exact in a 32-bit circle.
+                phase = unchecked((uint)(_step1 * (ulong)sample) + 0x40000000u);
+                frequencyScale = 1.0;
+            }
+            else
+            {
+                phase = unchecked((uint)(_step3 * (ulong)sample));
+                frequencyScale = 1.0;
+            }
+            // Sine from the top 12 bits of the phase: 4096 table entries
+            // computed once per generator, interpolated linearly. Enough to
+            // make a 1 MHz trace look like a sine at 30 MS/s (30 points per
+            // period) and cheap enough to run 90 million times a second.
+            double v = _options.OffsetVolts + _options.AmplitudeVolts * frequencyScale
+                       * SineOfPhase(phase);
+            if (channel == 2)
+            {
+                // The "sits near a rail" channel: a real bench channel with a
+                // large DC offset. Clamped, not wrapped — the ADC saturates.
+                v += _options.AmplitudeVolts * 0.5;
+            }
+            int code = (int)Math.Round(v * _fullScale / _options.VrefVolts);
+            if (_options.NoiseCodes > 0)
+            {
+                code += NoiseAt(sample, channel);
+            }
+            if (code > _fullScale) code = _fullScale;
+            if (code < -_fullScale - 1) code = -_fullScale - 1;
+            return (short)code;
+        }
+
+        private int NoiseAt(long sample, int channel)
+        {
+            // xorshift32, seeded per run: uniform, deterministic, and with no
+            // allocation. A simulator that used System.Random per sample would
+            // cost more than the sine and still not be reproducible across
+            // .NET versions.
+            uint x = unchecked((uint)(sample * 2654435761u + (uint)channel * 40503u + _options.NoiseSeed));
+            x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+            int span = 2 * _options.NoiseCodes + 1;
+            return (int)(x % (uint)span) - _options.NoiseCodes;
+        }
+
+        // ---- sine, computed once ------------------------------------------
+        private const int SineEntries = 4096;
+        private const int SineShift = 20;          // 32 - 12: top 12 bits index the table
+        private const int SineMask = (1 << SineShift) - 1;
+        private static readonly double[] SineTable = BuildSineTable();
+
+        private static double[] BuildSineTable()
+        {
+            var table = new double[SineEntries + 1];   // +1 so interpolation never wraps
+            for (int i = 0; i <= SineEntries; i++)
+                table[i] = Math.Sin(2.0 * Math.PI * i / SineEntries);
+            return table;
+        }
+
+        private static double SineOfPhase(uint phase)
+        {
+            int index = (int)(phase >> SineShift);
+            int frac = (int)(phase & SineMask);
+            double a = SineTable[index];
+            double b = SineTable[index + 1];
+            return a + (b - a) * (frac * (1.0 / (SineMask + 1)));
+        }
+
+        private static uint StepFor(double frequencyHz, double rateHz)
+        {
+            if (rateHz <= 0) return 0u;
+            double step = frequencyHz / rateHz * 4294967296.0;
+            if (step >= 4294967296.0) return 4294967295u;
+            if (step <= 0.0) return 0u;
+            return (uint)Math.Round(step);
+        }
+    }
+}

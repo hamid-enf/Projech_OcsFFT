@@ -173,6 +173,24 @@ namespace Enf.OcsFFT.Transport
         /// R151. The two never collided on the wire because tags are scoped to their
         /// message body, but one literal for two facts is a trap. See enf.h.</summary>
         public const byte TagTcpWindow = 0x6A;
+
+        /// <summary>R286: the CONVERTER CEILING the GET_INFO descriptor advertises,
+        /// in Hz, as a u32 — the silicon ceiling this device claims, separate
+        /// from the identity-derived default.
+        ///
+        /// WHY IT EXISTS. Until this tag, the host's own rate ceiling came from
+        /// the BOARD ID string: anything carrying "H743" is an STM32H743 and
+        /// gets 6.0 MS/s, anything else gets the 24 MS/s timer cap. That is the
+        /// correct conservative default for an unknown board, but it makes a
+        /// device with a genuinely faster ADC impossible to describe — which is
+        /// exactly what the simulated board is, and what the next real front end
+        /// will be. Guessed by nobody: an older flash simply omits it and the
+        /// identity default stands, so the tag is purely additive.
+        ///
+        /// The host clamps this to its own 24 MS/s mode-0 timer cap, so the tag
+        /// can describe a faster ADC but cannot unlock a rate the firmware's rate
+        /// ladder cannot produce.</summary>
+        public const byte TagAdcCeilingHz = 0x6B;
         /// <summary>Optional GET_INFO descriptor [version=1][width flags: 10/12/14].</summary>
         public const byte TagPackedRawCaps = 0x60;
         /// <summary>Optional GET_INFO u32 silicon revision; no tag on old firmware/FPGA.</summary>
@@ -3141,6 +3159,18 @@ namespace Enf.OcsFFT.Transport
         /// (24 MHz), allowing full 8-bit 6.0 MS/s and future faster ADCs while
         /// preserving exact 240 MHz timer ladder rounding.</summary>
         public const uint AcqMode0CapHz = 24000000;
+
+        /// <summary>R286: the highest converter ceiling a device may ADVERTISE
+        /// through TagAdcCeilingHz, in Hz.
+        ///
+        /// This is not a product limit and not a rate any current link can
+        /// carry — 1 Gbit/s of payload buys ~125 MS/s on three 8-bit channels,
+        /// so 200 MS/s is comfortably past anything this architecture claims.
+        /// Its job is arithmetic hygiene: the tag is a device's own claim, and a
+        /// corrupt or hostile value must not be able to overflow the sample
+        /// accounting downstream (uint x rate x channels). A ceiling above this
+        /// is treated as this value, and the boot log says so.</summary>
+        public const double MaxAdvertisedSampleRateHz = 200000000.0;
 
         /// <summary>The host-side twin of ENF_ResolveRate — the rung the
         /// board's echo will name for a request. Integer math throughout

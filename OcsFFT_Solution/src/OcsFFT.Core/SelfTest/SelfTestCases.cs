@@ -8788,7 +8788,10 @@ namespace Enf.OcsFFT.Core
             // Aetherion rail/menu entry; their legacy IDs remain redirects.
             // DSP Lab is split into two visible destinations, while the old
             // combined/filter/audio IDs continue resolving to Digital Lab.
-            SelfTestHost.CheckEqual(28, WorkbenchInstruments.All.Length, "instrument catalogue has 28 entries including the unified Aetherion and split DSP laboratories");
+            // R286: 29. The new entry is the simulated ENF board ("board-simulator"),
+            // an instrument that stands in for the board AND its Ethernet so the
+            // scope can run above 10 MS/s where the bench has no hardware.
+            SelfTestHost.CheckEqual(29, WorkbenchInstruments.All.Length, "instrument catalogue has 29 entries including the simulated ENF board (R286)");
             var ids = new HashSet<string>();
             bool unique = true, labeled = true, consoleFirst = WorkbenchInstruments.All[0].Id == WorkbenchInstruments.Console;
             foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)

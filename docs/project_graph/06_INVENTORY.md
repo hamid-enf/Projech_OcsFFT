@@ -11,11 +11,11 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (129 files, 163,226 lines)
+### OcsFFT.App (129 files, 163,337 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
-| OcsFFT.App/App.xaml.cs | 521 | App |
+| OcsFFT.App/App.xaml.cs | 529 | App |
 | OcsFFT.App/Controls/DetachableHost.xaml.cs | 237 | DetachableHost |
 | OcsFFT.App/Controls/EngineeringNumericInput.cs | 127 | EngineeringNumericInput |
 | OcsFFT.App/Controls/InstrumentRailIcons.cs | 176 | InstrumentRailIcons |
@@ -49,11 +49,11 @@ here it is not tracked by git.
 | OcsFFT.App/Dialogs/SettingsDialog.xaml.cs | 262 | SettingsDialog |
 | OcsFFT.App/LanguageHelper.cs | 46 | LanguageHelper |
 | OcsFFT.App/Loc.cs | 30 | Loc |
-| OcsFFT.App/MainWindow.xaml.cs | 2,034 | MainWindow |
+| OcsFFT.App/MainWindow.xaml.cs | 2,036 | MainWindow |
 | OcsFFT.App/Robotics/RoboticsMesh3DBuilder.cs | 394 | RoboticsMesh3DBuilder |
 | OcsFFT.App/Robotics/WpfRobotRenderers.cs | 469 | CanvasRobot2DRenderer, Viewport3DRobotRenderer |
 | OcsFFT.App/SelfTest/NativeChartingTests.cs | 5,567 | NativeChartingTests |
-| OcsFFT.App/Services/BoardSession.cs | 550 | BoardSession |
+| OcsFFT.App/Services/BoardSession.cs | 651 | BoardSession |
 | OcsFFT.App/Services/DspLabBridge.cs | 122 | DspLabBridge, DspLabStimulusPayload, FftWaveHandoffPayload |
 | OcsFFT.App/Services/FirewallGate.cs | 252 | FirewallGate |
 | OcsFFT.App/Services/FirewallHelper.cs | 102 | FirewallHelper |
@@ -223,7 +223,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (672 files, 302,903 lines)
+### OcsFFT.Core (672 files, 302,917 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -626,7 +626,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/SeamGridBatteryTests.cs | 106 | SeamGridBatteryTests |
 | OcsFFT.Core/SelfTest/SeamRunsTests.cs | 107 | SeamRunsTests |
 | OcsFFT.Core/SelfTest/SeamSafeRowsTests.cs | 130 | SeamSafeRowsTests |
-| OcsFFT.Core/SelfTest/SelfTestCases.cs | 48,930 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AgentV14NewLogicTests, AggregatorTests, AppendPointCapTests, ... |
+| OcsFFT.Core/SelfTest/SelfTestCases.cs | 48,933 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AgentV14NewLogicTests, AggregatorTests, AppendPointCapTests, ... |
 | OcsFFT.Core/SelfTest/SelfTestHost.cs | 832 | SelfTestHost, SelfTestResult, TestSectionMapTests |
 | OcsFFT.Core/SelfTest/SequencerIsolatedTests.cs | 61 | SequencerIsolatedSuite, SequencerIsolatedTests |
 | OcsFFT.Core/SelfTest/SequencerProMarketTests.cs | 94 | SequencerProMarketTests |
@@ -897,7 +897,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Units/ChannelQuantity.cs | 226 | ChannelQuantity, QuantityKind, ShuntWizardAssessment |
 | OcsFFT.Core/Units/ChannelUnits.cs | 48 | ChannelUnits |
 | OcsFFT.Core/Units/EngineeringFormat.cs | 169 | EngineeringFormat |
-| OcsFFT.Core/Workbench.cs | 508 | BusyChangedEventArgs, Instrument, Workbench, WorkbenchHub, WorkbenchInstrumentTier, WorkbenchInstruments, ... |
+| OcsFFT.Core/Workbench.cs | 519 | BusyChangedEventArgs, Instrument, Workbench, WorkbenchHub, WorkbenchInstrumentTier, WorkbenchInstruments, ... |
 | OcsFFT.Core/Xmodem.cs | 543 | IXmodemWire, Xmodem, XmodemResult, XmodemStatus |
 
 ### OcsFFT.Core.Tests (2 files, 332 lines)
@@ -916,7 +916,7 @@ here it is not tracked by git.
 | OcsFFT.Licensing/LicenseManager.cs | 286 | DevLicenseProvider, FreeDefaultProvider, ILicenseProvider, LicenseInfo, LicenseManager |
 | OcsFFT.Licensing/LicensingSelfTest.cs | 198 | LicensingSelfTest |
 
-### OcsFFT.Transport (25 files, 24,232 lines)
+### OcsFFT.Transport (25 files, 24,331 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -925,11 +925,11 @@ here it is not tracked by git.
 | OcsFFT.Transport/EnfDevice.EncoderSync.cs | 218 | EnfDevice |
 | OcsFFT.Transport/EnfDevice.Logic.cs | 1,720 | EnfDevice, EnfLogicCapture, EnfLogicEcho, LogicStopUnconfirmedException |
 | OcsFFT.Transport/EnfDevice.ReliableUdp.cs | 566 | EnfDevice, UdpReplayPolicy |
-| OcsFFT.Transport/EnfDevice.cs | 7,276 | EnfDevice, EnfDeviceOptions, EnfFaultCounters, EnfFftResultsEventArgs, EnfPackedWireObservation, EnfRawAdcEventArgs, ... |
+| OcsFFT.Transport/EnfDevice.cs | 7,345 | EnfDevice, EnfDeviceOptions, EnfFaultCounters, EnfFftResultsEventArgs, EnfPackedWireObservation, EnfRawAdcEventArgs, ... |
 | OcsFFT.Transport/EnfDeviceSelfTest.cs | 5,843 | DirectDatagramSource, EnfDeviceSelfTest, EnfTestBytes, FakeEnfBoard |
 | OcsFFT.Transport/EnfDualDatagramSource.cs | 197 | EnfDualDatagramSource |
 | OcsFFT.Transport/EnfPackedAdc.cs | 63 | EnfPackedAdc |
-| OcsFFT.Transport/EnfProtocol.cs | 3,215 | EnfAcqConfig, EnfCtlResponse, EnfDacEcho, EnfDacWave, EnfDatagramInfo, EnfEncoderCaps, ... |
+| OcsFFT.Transport/EnfProtocol.cs | 3,245 | EnfAcqConfig, EnfCtlResponse, EnfDacEcho, EnfDacWave, EnfDatagramInfo, EnfEncoderCaps, ... |
 | OcsFFT.Transport/EnfProtocolSelfTest.cs | 1,122 | EnfProtocolSelfTest |
 | OcsFFT.Transport/EnfReportRemediationSelfTest.cs | 376 | EnfReportRemediationSelfTest |
 | OcsFFT.Transport/EnfRunContinuationPolicy.cs | 133 | EnfRunContinuationPolicy, RunContinuationAction, RunContinuationDecision, RunContinuationFacts |
@@ -950,7 +950,7 @@ here it is not tracked by git.
 
 | File | Kind | Lines | Functions | Summary |
 |---|---|---:|---:|---|
-| firmware/enf/enf.h | header | 2,821 | 2 | enf.h — the ENF acquisition library for STM32H743 (P0: the wire protocols). |
+| firmware/enf/enf.h | header | 2,832 | 2 | enf.h — the ENF acquisition library for STM32H743 (P0: the wire protocols). |
 | firmware/enf/enf_config.c | translation unit | 424 | 12 | enf_config.c — the effective-config model: defaults, atomic apply with |
 | firmware/enf/enf_crc.c | translation unit | 69 | 3 | enf_crc.c — CRC-16/MODBUS (poly 0x8005 reflected 0xA001, init 0xFFFF, |
 | firmware/enf/enf_ctl.c | translation unit | 1,998 | 18 | enf_ctl.c — the ENF-CTL v1.1 command plane: the buffer-scan parser and |

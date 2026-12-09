@@ -1371,6 +1371,8 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.RoboticsLabWindow();
                 case WorkbenchInstruments.NativeChartLab:
                     return new Enf.OcsFFT.App.Views.NativeChartLabWindow();
+                case WorkbenchInstruments.Simulator:
+                    return new Enf.OcsFFT.App.Views.SimulatorWindow();
                 default:
                     return null;   // the console lives in this window
             }

@@ -127,11 +127,11 @@ file named beside it every time this page is generated.
 | Constant | Value | Unit | Site | Governs |
 |---|---|---|---|---|
 | `ENF_MTU_PAYLOAD` | **1472** | bytes | `firmware/enf/enf.h:48` | UDP payload ceiling - one datagram, never fragmented |
-| `ENF_LOGIC_STREAM_MAX_PAIRS` | **340u** | pairs | `firmware/enf/enf.h:1115` | LA stream slice, firmware side |
-| `ENF_LOGIC_BLOCK_MAX_PAIRS` | **240u** | pairs | `firmware/enf/enf.h:1113` | LA block reply |
-| `ENF_LOGIC_STREAM_READ_MAX_PAIRS` | **236u** | pairs | `firmware/enf/enf.h:1133` | LA stream read reply |
-| `ENF_LOGIC_BLOCK_SCAN_MAX` | **8192u** | samples | `firmware/enf/enf.h:1162` | bounded scan inside one block |
-| `ENF_LOGIC_POLL_MAX_BLOCKS` | **64u** | blocks | `firmware/enf/enf.h:1161` | poll-mode drain budget |
+| `ENF_LOGIC_STREAM_MAX_PAIRS` | **340u** | pairs | `firmware/enf/enf.h:1126` | LA stream slice, firmware side |
+| `ENF_LOGIC_BLOCK_MAX_PAIRS` | **240u** | pairs | `firmware/enf/enf.h:1124` | LA block reply |
+| `ENF_LOGIC_STREAM_READ_MAX_PAIRS` | **236u** | pairs | `firmware/enf/enf.h:1144` | LA stream read reply |
+| `ENF_LOGIC_BLOCK_SCAN_MAX` | **8192u** | samples | `firmware/enf/enf.h:1173` | bounded scan inside one block |
+| `ENF_LOGIC_POLL_MAX_BLOCKS` | **64u** | blocks | `firmware/enf/enf.h:1172` | poll-mode drain budget |
 | `LA_DIRECT_MAX_RATE` | **2000000u** | samples/second | `firmware/enf/enf_stm32_port.c:5848` | MODE SWITCH: at or below -> direct path; strictly above -> FIFO path + hold-back |
 | `LogicLaws.MinRateHz` | **1000** | Hz | `OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicLaws.cs:20` | slowest legal LA rate |
 | `LogicLaws.StandardMinRateHz` | **10000** | Hz | `OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicLaws.cs:21` | slowest rate in standard mode |

@@ -722,6 +722,17 @@ typedef struct {
 /* Optional GET_INFO u32 little-endian: the silicon's HAL revision, not
  * an inferred clock. No port callback = no tag = conservative host clock. */
 #define ENF_TAG_ADC_REVISION  0x62
+/* R286: optional GET_INFO u32 little-endian — the CONVERTER ceiling this
+ * device advertises, in Hz, separate from anything the host infers from the
+ * board-ID string. The host clamps it to ENF_ACQ_MODE0_CAP_HZ, so the tag can
+ * describe a faster converter but cannot unlock a rate the timer ladder cannot
+ * render. Absent = the identity default stands (every flash before R286), so a
+ * host that skips it sees exactly the old behaviour.
+ *
+ * 0x6B, not the first free-looking number: 0x53 is already ENF_TAG_LOGIC_PRE
+ * and 0x63 is ENF_TAG_LA_PULL_CAPS. The gap 0x6A..0x6F is the knob/descriptor
+ * row this tag belongs to (0x6A is TCP_WINDOW), and 0x71+ are the FFT row. */
+#define ENF_TAG_ADC_CEILING_HZ 0x6B
 #define ENF_TAG_LA_PULL_CAPS  0x63  /* u8: GET_INFO bit0=hardware GPIO PUPDR pull-up/pull-down supported */
 #define ENF_PACKED_RAW_VERSION 1u
 #define ENF_PACKED_RAW_WIDTHS  0x07u

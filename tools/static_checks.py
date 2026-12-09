@@ -24740,8 +24740,23 @@ def check_dsp_lab_domain_split():
         problems.append("the command palette must offer both DSP destinations")
     if "Click=\"OnDspAnalogLab\"" not in menu or "Click=\"OnDspDigitalLab\"" not in menu:
         problems.append("the main menu must expose separate Analog and Digital DSP entries")
-    if "CheckEqual(28, WorkbenchInstruments.All.Length" not in self_test:
-        problems.append("the instrument catalogue self-test must count both DSP entries")
+    # R286: the pin must EQUAL the shipped count, not a literal that ages.
+    # The original law here was "the self-test counts 28", written when 28 was
+    # the count; it went stale the moment a 29th instrument existed and had to
+    # be edited in two places instead of one. This reads both numbers and
+    # compares them, which is the property the R191b catalogue check already
+    # enforces -- stated here too because this block is what a future edit to
+    # the registry is most likely to break.
+    shipped_instruments = len(re.findall(r"new\s+Instrument\s*\(", workbench))
+    pin = re.search(r"CheckEqual\((\d+),\s*WorkbenchInstruments\.All\.Length",
+                    self_test)
+    if not pin:
+        problems.append("the instrument catalogue self-test no longer pins "
+                        "WorkbenchInstruments.All.Length")
+    elif int(pin.group(1)) != shipped_instruments:
+        problems.append("the instrument catalogue self-test pins %s but the registry ships "
+                        "%d entries -- one number, updated in one place"
+                        % (pin.group(1), shipped_instruments))
     if "CountInTier(WorkbenchInstrumentTier.HardwareBoard) == 11" not in self_test:
         problems.append("the R175 tier pin must include both hardware-connected DSP labs")
     for token in ("BadgeOf(WorkbenchInstruments.DspAnalogLab) == \"HW\"",
@@ -24852,6 +24867,214 @@ def check_r282_round1_admission_before_copy():
                             "StopRequested/ContinueDegraded" % site)
     return problems
 
+
+def _r286_tags():
+    """Every ENF TLV tag number, from both sides, with its name."""
+    enf_h = read_text(os.path.join(FIRMWARE, "enf.h")).decode("utf-8-sig")
+    proto = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport", "EnfProtocol.cs")).decode("utf-8-sig")
+    fw = []
+    for m in re.finditer(r"#define\s+(ENF_TAG_\w+)\s+0[xX]([0-9A-Fa-f]{2})", enf_h):
+        fw.append((int(m.group(2), 16), m.group(1)))
+    cs = []
+    for m in re.finditer(r"public const byte (Tag\w+)\s*=\s*0[xX]([0-9A-Fa-f]{2})", proto):
+        cs.append((int(m.group(2), 16), m.group(1)))
+    return fw, cs
+
+
+def check_r286_simulated_board_at_the_ethernet_seam():
+    """R286 — the simulator must sit at the seam, and must be able to say so.
+
+    His order was specific: the simulated data has to enter where the Ethernet
+    data would have entered, NOT through a shortcut. A simulation that is
+    inserted above the parser proves the chart can draw; only one inserted
+    below it proves the pipeline can carry the bytes. So this check pins the
+    structural facts, because they are the ones a later refactor would quietly
+    undo:
+
+      1. SimulatedEnfBoard implements BOTH planes (ITransport for commands,
+         IEnfDatagramSource for the stream) -- that is what "at the seam",
+         rather than "beside the seam", means.
+      2. EnfDevice routes it onto the SAME delivery path as the socket sources
+         (_useFrameOutputQueue). A separate path would make the test measure
+         something the hardware never does.
+      3. The stream it emits is framed by the firmware's own law. The MTU and
+         the data-header width are read from EnfProtocol, not duplicated, so
+         they cannot drift.
+      4. The device can DECLARE its converter ceiling (TagAdcCeilingHz), the
+         host READS it, and the host CLAMPS it to the mode-0 ladder cap. Without
+         all three, every rate this instrument exists to test is refused by a
+         board-ID string before a byte moves.
+      5. The config echo carries its checksum. EnfProtocol.TryVerifyConfigEcho
+         checks the CRC before it reads a single value, so an echo without one
+         is not a weaker answer -- it is a refused one, at the FIRST SET.
+      6. No tag number is claimed twice. (This check found its own author:
+         TagAdcCeilingHz was written as 0x53, which is ENF_TAG_LOGIC_PRE.)
+    """
+    problems = []
+    tdir = os.path.join(SOLUTION, "src", "OcsFFT.Transport")
+    sim = read_text(os.path.join(tdir, "SimulatedEnfBoard.cs")).decode("utf-8-sig")
+    sig = read_text(os.path.join(tdir, "SimulatedEnfSignal.cs")).decode("utf-8-sig")
+    wire = read_text(os.path.join(tdir, "SimulatedEnfBoard.Datagrams.cs")).decode("utf-8-sig")
+    dev = read_text(os.path.join(tdir, "EnfDevice.cs")).decode("utf-8-sig")
+    proto = read_text(os.path.join(tdir, "EnfProtocol.cs")).decode("utf-8-sig")
+    session = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Services",
+                                     "BoardSession.cs")).decode("utf-8-sig")
+    app = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "App.xaml.cs")).decode("utf-8-sig")
+    test = read_text(os.path.join(tdir, "SimulatedEnfBoardSelfTest.cs")).decode("utf-8-sig")
+
+    # 1. both planes
+    m = re.search(r"class\s+SimulatedEnfBoard\s*:\s*([^\n{]+)", sim)
+    if not m:
+        problems.append("SimulatedEnfBoard no longer declares its interfaces; "
+                        "the seam it sits on cannot be checked")
+    else:
+        ifaces = m.group(1)
+        for needed in ("ITransport", "IEnfDatagramSource"):
+            if needed not in ifaces:
+                problems.append("SimulatedEnfBoard stopped implementing %s -- it is no longer "
+                                "at the Ethernet seam, it is beside it" % needed)
+
+    # 2a. control answers ride the STREAM plane, as the board's do.
+    #
+    #     The real board's serial link is a debug console; PING/GET_INFO/the
+    #     SET echo/START's sid all arrive as ChCtlResponse chunks inside ENFS
+    #     datagrams. A simulator that answered them on the command plane would
+    #     still pass the host's handshake -- so nothing would LOOK wrong -- while
+    #     the test measured a protocol the hardware does not have.
+    #     Pinned by the BUILDER, not by the word: a comment mentioning
+    #     ChCtlResponse satisfies a naive substring check while the answer
+    #     quietly goes back to the command plane. (It did, when this check was
+    #     negative-tested: the mutation survived the first draft.)
+    if "EnfProtocol.CtlResponseChunk" not in sim or "RaiseDatagram(dg)" not in sim:
+        problems.append("the simulated board no longer answers through an ENFS stream "
+                        "datagram (EnfProtocol.CtlResponseChunk raised via RaiseDatagram): "
+                        "its control plane would take a path the real board does not have")
+    if re.search(r"public\s+int\s+Read\s*\(\s*byte\[\]\s*\w+\s*,\s*int\s+\w+\s*,"
+                 r"\s*int\s+\w+\s*,\s*int\s+\w+\s*\)", sim):
+        problems.append("SimulatedEnfBoard declares a FOUR-argument Read(int timeoutMs); "
+                        "ITransport's Read is (buffer, offset, count) and the 4-arg overload "
+                        "would satisfy nothing -- EnfDevice would not compile against it")
+    for member in ("PurgeBuffers", "Dtr", "Rts"):
+        if member not in sim:
+            problems.append("SimulatedEnfBoard does not implement ITransport.%s -- the "
+                            "interface is one contract for every transport" % member)
+
+    # 2b. the same delivery path as the sockets
+    if "streamPlane is SimulatedEnfBoard" not in dev:
+        problems.append("EnfDevice._useFrameOutputQueue no longer admits SimulatedEnfBoard: the "
+                        "simulated run would take a DIFFERENT delivery path from the hardware's, "
+                        "which is the one thing a stand-in test must not do")
+
+    # 3. the wire geometry comes from EnfProtocol, not from a local copy
+    if "EnfProtocol" not in wire:
+        problems.append("SimulatedEnfWire no longer references EnfProtocol; the firmware's "
+                        "frame law is being duplicated instead of shared")
+    for cname, why in (("MtuPayload", "1472-byte ENF_MTU_PAYLOAD"),
+                       ("DataHeaderBytes", "28-byte DATA header")):
+        if cname not in wire:
+            problems.append("SimulatedEnfWire lost %s (%s)" % (cname, why))
+
+    # 4. declare / read / clamp -- all three
+    if "TagAdcCeilingHz" not in proto:
+        problems.append("EnfProtocol has no TagAdcCeilingHz: a device cannot declare its own "
+                        "converter ceiling, so a faster-than-H743 front end is describable only "
+                        "by lying about its board id")
+    if "TagAdcCeilingHz" not in sim:
+        problems.append("the simulated board no longer advertises TagAdcCeilingHz: the host "
+                        "falls back to the board-ID default (24 MS/s) and every rate above it "
+                        "is refused before a byte moves")
+    if "TagAdcCeilingHz" not in dev:
+        problems.append("EnfDevice no longer READS TagAdcCeilingHz: the tag would be published "
+                        "and ignored (the exact R285 shape of defect)")
+    # The ceiling is taken at face value, bounded only by arithmetic hygiene.
+    # The clamp to AcqMode0CapHz was the FIRST draft and it was wrong: it made
+    # the tag a no-op (40 MS/s still admitted nothing above 24) and refused the
+    # 30 MS/s run the instrument exists for. This pins the corrected law so a
+    # later "tighten it up" cannot silently reintroduce it.
+    if "advertisedCeilingHz" not in dev:
+        problems.append("EnfDevice no longer reads the advertised ceiling into a variable")
+    if "MaxAdvertisedSampleRateHz" not in dev:
+        problems.append("EnfDevice no longer bounds TagAdcCeilingHz by "
+                        "EnfStreamLimits.MaxAdvertisedSampleRateHz: the tag is a device's own "
+                        "claim and needs an arithmetic bound")
+    if re.search(r"boardMaxRateHz\s*=\s*Math\.Min\(\s*advertisedCeilingHz\s*,\s*"
+                 r"\(double\)\s*EnfStreamLimits\.AcqMode0CapHz", dev):
+        problems.append("EnfDevice clamps TagAdcCeilingHz to the 24 MS/s mode-0 timer cap again: "
+                        "that cap belongs to the firmware's 240 MHz timer, and a device that "
+                        "synthesises its samples has none -- the clamp makes the tag a no-op and "
+                        "refuses the 30 MS/s run this tag was added for")
+
+    # 5. the echo checksum
+    if "Crc16" not in sim:
+        problems.append("the simulated SET_ACQ_CONFIG echo no longer carries a CRC: "
+                        "TryVerifyConfigEcho checks it FIRST, so every Configure would be "
+                        "refused as 'echo corrupt or stale'")
+    if "ResolveRateHz" not in sim:
+        problems.append("the simulated board echoes its request instead of the RESOLVED rung: "
+                        "the host's ladder check would pass for a board that could never run "
+                        "the rate (the R282q 110 kHz defect, re-created in the simulator)")
+
+    # 6. the new tag must not collide INSIDE its own message.
+    #
+    #    A blanket "no TLV number twice" law is FALSE for this protocol and
+    #    writing one would have been an overclaim: 17 numbers are legitimately
+    #    shared between an echo row and a stat row (0x31..0x34 DAC echo vs STAT,
+    #    0x47..0x49 PWM echo vs LA/budget), because a tag is scoped to the
+    #    MESSAGE BODY it rides, not to the protocol. R285 already recorded that
+    #    distinction when it moved TCP_WINDOW off 0x4A.
+    #
+    #    So the law that IS true, and the only one worth enforcing: a GET_INFO
+    #    DESCRIPTOR tag must be unique among the descriptor tags, because they
+    #    all ride the same body. That is the row 0x6B joins.
+    fw, cs = _r286_tags()
+    # The GET_INFO descriptor row, exactly: the tags that can only ever ride a
+    # GET_INFO body. 0x47..0x49 are deliberately NOT here -- those numbers are
+    # shared with the PWM echo row (ENF_TAG_PWM_E_OUTPUT/PSC/ARR), which is the
+    # legitimate message-scoped reuse described above, and counting them as
+    # descriptor-exclusive would report a defect that is not one. (It did, on
+    # the first draft of this check: six problems, all false.)
+    descriptor_row = {}
+    for value, name in fw + cs:
+        if value in (0x01, 0x02, 0x03, 0x04, 0x05, 0x40, 0x41, 0x42, 0x43,
+                     0x44, 0x45, 0x46, 0x60, 0x62, 0x63, 0x6A, 0x70, 0x6B):
+            descriptor_row.setdefault(value, []).append(name)
+    ceiling_names = descriptor_row.get(0x6B, [])
+    if len(ceiling_names) < 2:
+        problems.append("tag 0x6B is not mirrored by both sides (found %s); the device "
+                        "publishes a ceiling the host has no name for, or the reverse"
+                        % (", ".join(ceiling_names) or "neither"))
+    # Two names on the SAME side, in the GET_INFO body, is the real defect.
+    for value, names in sorted(descriptor_row.items()):
+        for side, prefix in (("enf.h", "ENF_TAG_"), ("EnfProtocol.cs", "Tag")):
+            same = [n for n in names if n.startswith(prefix)]
+            if len(same) > 1:
+                problems.append("GET_INFO descriptor tag 0x%02X is claimed twice in %s (%s): "
+                                "both ride the same body, so one of them can never be read"
+                                % (value, side, " and ".join(same)))
+    if not any(n == "ENF_TAG_ADC_CEILING_HZ" for _, n in fw):
+        problems.append("enf.h does not define ENF_TAG_ADC_CEILING_HZ; the firmware side of the "
+                        "ceiling would have no number to publish")
+
+    # 7. the instrument is reachable, and it is not a second scope
+    if "SimulatedEnfBoardSelfTest" not in app:
+        problems.append("the R286 battery is not registered in App.xaml.cs -- an unregistered "
+                        "self-test is a comment")
+    if "simulated ENF board" not in test.lower() and "SIM:" not in test:
+        problems.append("SimulatedEnfBoardSelfTest has no assertions")
+    if "OpenSimulated" not in session:
+        problems.append("BoardSession has no OpenSimulated: the simulator would have to be a "
+                        "source inside the scope, which is the shortcut he ruled out")
+    board = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                  "SimulatorWindow.xaml.cs")).decode("utf-8-sig")
+    if "BoardSession.OpenSimulated" not in board:
+        problems.append("SimulatorWindow does not publish the session through BoardSession: "
+                        "the other instruments would not see the simulated board")
+    return problems
+
+
+CHECKS.append(("R286 simulated ENF board sits at the Ethernet seam, can declare its "
+               "ceiling, and no TLV number is claimed twice",
+               check_r286_simulated_board_at_the_ethernet_seam))
 
 CHECKS.append(("R282-round1 TCP admit-before-copy and RUN_DECISION log volume "
                "(healthy verdict to Deep, all others stay Info)",

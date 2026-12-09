@@ -1302,7 +1302,13 @@ namespace Enf.OcsFFT.Transport
             _stream = streamPlane;
             _useFrameOutputQueue = streamPlane is UdpDatagramSource
                 || streamPlane is TcpStreamSource
-                || streamPlane is EnfDualDatagramSource;
+                || streamPlane is EnfDualDatagramSource
+                // R286: a simulated board is a real transport as far as this
+                // decision is concerned. Excluding it would quietly run the
+                // >10 MS/s architecture test on a DIFFERENT delivery path from
+                // the one the hardware uses — which is the one thing a test
+                // that stands in for hardware must not do.
+                || streamPlane is SimulatedEnfBoard;
             _options = options ?? new EnfDeviceOptions();
         }
 
@@ -1420,8 +1426,20 @@ namespace Enf.OcsFFT.Transport
         private IEnfRunIngressDiagnostics GetActiveRunIngressDiagnostics()
         {
             if (GetSelectedStreamTransport() == EnfProtocol.StreamTransportUdp)
-                return GetUdpIngressSource();
-            return GetTcpIngressSource();
+            {
+                UdpDatagramSource udp = GetUdpIngressSource();
+                if (udp != null) return udp;
+            }
+            else
+            {
+                TcpStreamSource tcp = GetTcpIngressSource();
+                if (tcp != null) return tcp;
+            }
+            // R286: any OTHER stream plane that keeps its own ingress books.
+            // The simulated board is the first one — and without this it would
+            // be the only Run in the log with no ingress line at all, i.e. the
+            // one run a bench could not compare with the hardware ones.
+            return _stream as IEnfRunIngressDiagnostics;
         }
 
         private int GetStreamDispatchQueueDepth()
@@ -2158,6 +2176,23 @@ namespace Enf.OcsFFT.Transport
                         Enf.OcsFFT.Core.Log.Info("ENF TCP ceiling: not reported by this firmware"
                             + " (tag 0x6A absent or zero) — the window is unknown, not assumed");
                     }
+                }
+                // R286b: the two numbers the host itself will gate every
+                // Configure against. Printing them here is the difference
+                // between a run that says WHY it was admitted at 30 MS/s and
+                // one that just happens to work: the ceiling is the converter
+                // the host believes is behind the protocol, the budget is what
+                // it will refuse to exceed. Both are the BOARD's claims, and a
+                // log that does not restate them cannot be audited later.
+                if (_caps != null)
+                {
+                    Enf.OcsFFT.Core.Log.Info("ENF admission: converter ceiling="
+                        + _caps.MaxSampleRateHz.ToString("0", System.Globalization.CultureInfo.InvariantCulture)
+                        + " Hz, link budget="
+                        + _caps.LinkBudgetBytesPerSecond.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        + " B/s (" + (_caps.LinkBudgetBytesPerSecond * 8 / 1000000.0)
+                            .ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
+                        + " Mbit/s claim) — the device's own numbers, not the host's assumption");
                 }
                 lock (_gate) _sampleTimeControlSupported = null;
                 // The revision cache is process-wide. An earlier board's
@@ -6963,9 +6998,43 @@ namespace Enf.OcsFFT.Transport
                     }
                 }
             }
+            // R286: a device may DECLARE its own converter ceiling instead of
+            // being classified by its name string. The identity defaults above
+            // stay the conservative answer for a board that says nothing (every
+            // flash before R286, and every STM32 board), so this is additive: a
+            // tag that is absent changes no existing behaviour.
+            double advertisedCeilingHz = 0.0;
+            if (EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagAdcCeilingHz, out v)
+                && v.Length >= 4)
+            {
+                advertisedCeilingHz = ReadU32(v, 0);
+            }
             double boardMaxRateHz = stmBoard
                 ? EnfDeviceOptions.RateCeilingHz
                 : (double)EnfStreamLimits.AcqMode0CapHz;
+            if (advertisedCeilingHz > 0.0)
+            {
+                // TAKEN AT FACE VALUE, and that is the deliberate choice.
+                //
+                // The obvious alternative — clamp it to the firmware's 24 MS/s
+                // mode-0 timer-ladder cap — was written first and is WRONG: the
+                // ladder is a property of the FIRMWARE's 240 MHz timer, and the
+                // one class of device that has nothing to do with that ladder is
+                // the device that synthesises its samples (the R286 simulated
+                // board, and any future DMA front end). Clamping turned the tag
+                // into a no-op: a 40 MS/s ceiling still admitted nothing above
+                // 24 MS/s, so the instrument built to test 30 MS/s could not
+                // start one.
+                //
+                // What replaces the clamp is the same discipline the link budget
+                // already uses (see TagLinkBudgetBps): the number is the DEVICE's
+                // claim, it is restated in the boot log by name, and a device
+                // that lies gets a wrong admission that the log makes auditable.
+                // The one hard bound left is arithmetic hygiene — a corrupt or
+                // hostile tag must not overflow the rate maths downstream.
+                boardMaxRateHz = Math.Min(advertisedCeilingHz,
+                    EnfStreamLimits.MaxAdvertisedSampleRateHz);
+            }
             // Do not stamp an explicitly different future board with an
             // STM32 identity: its advertised LA width would then be clamped
             // to the current H-only profile. Missing identity remains the

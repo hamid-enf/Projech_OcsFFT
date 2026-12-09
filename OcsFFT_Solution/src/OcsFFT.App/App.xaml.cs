@@ -201,6 +201,14 @@ namespace Enf.OcsFFT.App
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
                 "Transport/ENF device (R248)", "Platform & system",
                 Enf.OcsFFT.Transport.EnfDeviceSelfTest.Run);
+            // R286: the simulated ENF board — the instrument that stands in for
+            // the board AND its Ethernet, so rates with no hardware (10-30 MS/s,
+            // 3 channels) can be put through the real decode, store and chart.
+            // Its battery is registered here for the same composition reason as
+            // the two above: Core never references Transport.
+            Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
+                "Transport/simulated ENF board (R286)", "Platform & system",
+                Enf.OcsFFT.Transport.SimulatedEnfBoardSelfTest.Run);
             // Report remediation §13 (H/C/G/B): the continuation authority,
             // the three loss-counter classes, epoch provenance and the
             // byte/time dispatch budgets — pure/loopback, no board needed.

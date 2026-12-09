@@ -98,6 +98,12 @@ namespace Enf.OcsFFT.Core
         public const string Impedance = "impedance";
         /// <summary>R196 (B4): the Morlet scalogram window.</summary>
         public const string Scalogram = "scalogram";
+        /// <summary>R286: the simulated ENF board. It sits under ENF Chart Lab
+        /// because it belongs to the same family — an instrument that stands in
+        /// for hardware so the software can be tested without it — but it plays
+        /// a different role: Chart Lab is synthetic DATA, this is a synthetic
+        /// BOARD (control protocol, stream format, rate and all).</summary>
+        public const string Simulator = "board-simulator";
 
         /// <summary>One rail entry.</summary>
         public sealed class Instrument
@@ -155,6 +161,10 @@ namespace Enf.OcsFFT.Core
             new Instrument(LabPlayer, "Lab Player"),
             new Instrument(RoboticsLab, "Robotics Lab (2D/3D/AR)"),
             new Instrument(NativeChartLab, "ENF Chart Lab"),
+            // R286 (his order): a second synthetic instrument under Chart Lab,
+            // this one standing in for the board and its Ethernet so the scope
+            // can be run above 10 MS/s where the bench has no hardware.
+            new Instrument(Simulator, "ENF Simulated Board"),
         };
 
         public static bool IsKnown(string id)
@@ -217,6 +227,7 @@ namespace Enf.OcsFFT.Core
 
                 case RoboticsLab:
                 case NativeChartLab:
+                case Simulator:
                     return WorkbenchInstrumentTier.DevelopmentLab;
 
                 case FraBode:

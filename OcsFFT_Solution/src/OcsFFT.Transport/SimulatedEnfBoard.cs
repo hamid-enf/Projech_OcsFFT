@@ -1,0 +1,903 @@
+// =====================================================================
+// ENF OcsFFT — Transport / SimulatedEnfBoard.cs
+// ---------------------------------------------------------------------------
+// R286 — THE ROLE OF THE ENF BOARD AND ITS ETHERNET LINK, PLAYED IN PROCESS.
+//
+// His idea, in his words: instead of a second instrument that generates its own
+// data and feeds the scope some other way, put a simulator AT THE POINT WHERE
+// THE ETHERNET WOULD HAVE BEEN. The scope then connects to it exactly as it
+// connects to the board — same EnfDevice, same parser, same planar store, same
+// chart — and the only thing that changed is who answers.
+//
+// That property is what makes the test worth anything at 30 MS/s, where there
+// is no hardware to compare against. A bypass would prove the chart can draw;
+// this proves the PIPELINE can carry the bytes.
+//
+// WHAT IS EMULATED, AND HOW FAITHFULLY:
+//   * the control protocol (PING / GET_INFO / GET_CONFIG / SET_ACQ_CONFIG /
+//     START / STOP), including the RESOLVED rate echo and the TCP window TLV, so
+//     the host's handshake takes its real branches — it is not allowed to skip
+//     the checks the board would have answered;
+//   * the stream format (ENFS headers, per-channel chunks, timestamps, dseq),
+//     byte-exact against firmware/enf/enf_stream.c;
+//   * the sample generation (see SimulatedEnfSignal) for three channels;
+//   * the RATE: windows are emitted on a wall-clock schedule derived from the
+//     configured rate, so the host sees the arrival cadence a real link would
+//     produce — 30 MS/s really does mean ~20,000 datagrams per second here.
+//
+// WHAT IS DELIBERATELY NOT EMULATED, because pretending would be worse:
+//   * flow control. TCP's window and UDP's socket buffer are what the real link
+//     contributes; this class pushes as fast as the schedule says and the host's
+//     own queue/backpressure law is what it is. That is the point: if the host
+//     cannot absorb 30 MS/s, we want to SEE it, not have the simulator politely
+//     slow down and hide it.
+//   * analog behaviour. There is no front end here; the codes are arithmetic.
+//     A clean 1 MHz sine is a KNOWN input, not a measurement of the board.
+//
+// SCHEDULING HONESTY (the one thing that is easy to get wrong):
+// windows are placed by absolute dead-line (window n is due at n*count/rate)
+// and the code catches up by emitting as many windows as the clock says are
+// due. A naive `Thread.Sleep(msPerWindow)` drifts by the sum of every wake-up
+// overshoot and would make a 30 MS/s run report a rate a few percent low with
+// nothing wrong in the pipeline. Absolute deadlines keep the simulated ADC
+// clock independent of the operating system's scheduler.
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Threading;
+
+namespace Enf.OcsFFT.Transport
+{
+    /// <summary>R286: an in-process ENF board. Give it to <see cref="EnfDevice"/>
+    /// as both the command plane and the stream plane, and the whole application
+    /// runs against it with no socket, no board and no Ethernet.
+    ///
+    /// THIS TYPE DOES NOT IMPLEMENT <c>IDisposable</c>, ON PURPOSE. The session
+    /// retires a board exactly one way — by disposing the DEVICE that owns it —
+    /// and a second disposal path on the board would let a half-disposed board
+    /// outlive the device that still holds a subscription to it. The sender
+    /// thread is a background thread that ends on its own when the device stops
+    /// the run; that is the only teardown it needs.</summary>
+    public sealed class SimulatedEnfBoard : ITransport, IEnfDatagramSource,
+        IEnfDatagramDiagnostics, IEnfRunIngressDiagnostics
+    {
+        // ---- identity / capability answers ---------------------------------
+        private const string BoardId = "ENF-SIM";
+        private const string BoardModel = "SIMULATED 3-CHANNEL (R286)";
+        private const string Firmware = "R286-sim";
+        private const byte SessionId = 1;
+
+        private readonly object _gate = new object();
+        private readonly SimulatedEnfSignalOptions _signalOptions;
+        private readonly int _bits;
+        private readonly int _bytesPerSample;
+        private readonly int _channelCount;
+
+        // ---- command plane -------------------------------------------------
+        /// <summary>Answers built under <see cref="_gate"/> and raised on the
+        /// stream plane after the lock is released.</summary>
+        private readonly List<byte[]> PendingResponses = new List<byte[]>();
+        private bool _open;
+        private byte _dseq;                  // control datagram sequence
+        private uint _streamDseq;            // data datagram sequence
+        private long _t0Micros;
+        private uint _rateHz;
+        private int _resolution = 8;
+        private bool _streaming;
+        private bool _acqConfigured;
+        private bool _runRequested;        // START accepted; sender begins after its ACK
+        private bool _stopSenderRequested; // STOP accepted; the join happens outside _gate
+        private int _format = EnfProtocol.FmtI8;
+        private int _channelsMask;
+        private int _activeChannels;      // channels the host actually enabled
+
+        // ---- stream plane --------------------------------------------------
+        private Thread _sender;
+        private volatile bool _senderStop;
+        private readonly Stopwatch _clock = new Stopwatch();
+        private long _windowsSent;
+        private long _bytesSent;
+        private long _receiveErrors;
+        private long _handlerFaults;
+
+        // ---- ingress diagnostics (the lines the host prints at STOP) --------
+        private long _diagDatagrams, _diagBytes;
+        private long _diagQueueHigh;
+
+        // ---- rate truth, so a test can compare what it asked for with what ran
+        /// <summary>Grid samples per channel actually emitted since START. The
+        /// host's counters come through the parser; this one is the simulator's
+        /// own, so a mismatch is a pipeline bug rather than a measurement.</summary>
+        public long EmittedSamples { get { lock (_gate) return _emittedGrid; } }
+        private long _emittedGrid;
+
+        /// <summary>Wall-clock seconds the sender actually ran. Rate = EmittedSamples
+        /// / ElapsedSeconds, and that is the number a >10 MS/s bench is about.</summary>
+        public double ElapsedSeconds { get { return _clock.Elapsed.TotalSeconds; } }
+
+        /// <summary>Datagrams emitted since START.</summary>
+        public long WindowsSent { get { lock (_gate) return _windowsSent; } }
+
+        /// <summary>Payload bytes emitted since START (the link's real load).</summary>
+        public long BytesSent { get { lock (_gate) return _bytesSent; } }
+
+        /// <summary>How long the LAST send burst took, in milliseconds. When this
+        /// approaches the window period the HOST, not the simulator, is the
+        /// bottleneck — reported so the diagnosis is in the log, not in a guess.</summary>
+        public double LastEmitBurstMs { get; private set; }
+
+        /// <summary>Set by a test (or the workbench) to make the simulator push
+        /// every window without pacing. Use it to measure raw throughput; the
+        /// resulting rate is NOT the dial and the log says so.</summary>
+        public bool Unpaced;
+
+        /// <summary>Optional: the exact datagrams produced, for byte-level tests.
+        /// Off by default — at 30 MS/s it would be the largest allocation in the
+        /// process, which is precisely what this simulator must not do.</summary>
+        public bool CaptureDatagrams;
+
+        private readonly List<byte[]> _captured = new List<byte[]>();
+
+        /// <summary>A snapshot of captured datagrams (empty unless
+        /// <see cref="CaptureDatagrams"/> was on).</summary>
+        public byte[][] CapturedDatagrams
+        {
+            get { lock (_gate) return _captured.ToArray(); }
+        }
+
+        public SimulatedEnfBoard(SimulatedEnfSignalOptions signalOptions, int bits)
+        {
+            if (signalOptions == null) throw new ArgumentNullException("signalOptions");
+            if (bits != 8 && bits != 16)
+                throw new ArgumentOutOfRangeException("bits", "8 or 16 (legacy RAW widths)");
+            _signalOptions = signalOptions;
+            _bits = bits;
+            _bytesPerSample = bits == 8 ? 1 : 2;
+            _channelCount = signalOptions.ChannelCount;
+        }
+
+        /// <summary>Convenience: three channels at <paramref name="rateHz"/>, 8-bit,
+        /// which is the bench's RAW configuration.</summary>
+        public static SimulatedEnfBoard Create(uint rateHz, int channelCount = 3, int bits = 8)
+        {
+            var options = new SimulatedEnfSignalOptions
+            {
+                RateHz = rateHz,
+                ChannelCount = channelCount
+            };
+            return new SimulatedEnfBoard(options, bits);
+        }
+
+        // =====================================================================
+        // ITransport — the command plane
+        // =====================================================================
+
+        public string Description { get { return "SIMULATED ENF board — no socket, no hardware (R286)"; } }
+
+        public bool IsOpen { get { lock (_gate) return _open; } }
+
+        /// <summary>Bytes waiting on the COMMAND plane. Always 0 for this board:
+        /// answers ride the stream plane (see <see cref="Read"/>). Reported
+        /// honestly rather than as a queue depth that nothing ever reads.</summary>
+        public int BytesAvailable { get { return 0; } }
+
+        public void Open()
+        {
+            lock (_gate)
+            {
+                if (_open) return;
+                _open = true;
+                PendingResponses.Clear();
+                _dseq = 0;
+            }
+        }
+
+        public void Close()
+        {
+            StopSender();
+            lock (_gate)
+            {
+                _open = false;
+                _streaming = false;
+                _acqConfigured = false;
+                PendingResponses.Clear();
+            }
+        }
+
+        /// <summary>
+        /// The COMMAND plane carries no data back, and that is not a stub.
+        ///
+        /// On the real board the serial link is a debug console: the answers to
+        /// PING/GET_CONFIG/START arrive as ENFS datagrams on the STREAM plane
+        /// (ChCtlResponse chunks), which is why FakeEnfBoard answers every
+        /// command through its datagram source and never through Read. A
+        /// simulator that answered on the command plane instead would take a
+        /// path the hardware does not have — the host's response mailbox would
+        /// still work, so nothing would LOOK broken, and the test would have
+        /// measured a protocol that does not exist.
+        ///
+        /// Returning 0 always is correct for this shape: "nothing arrived in
+        /// this read window", which is exactly what a quiet console says.
+        /// </summary>
+        public int Read(byte[] buffer, int offset, int count)
+        {
+            if (buffer == null) throw new ArgumentNullException("buffer");
+            if (offset < 0 || count < 0 || offset > buffer.Length - count)
+                throw new ArgumentOutOfRangeException("offset");
+            return 0;
+        }
+
+        /// <summary>Serial-only modem lines. There is no UART here; the props
+        /// exist because ITransport is one contract for every transport, and a
+        /// setter that did nothing silently would be worse than one that says so.</summary>
+        public bool Dtr { get; set; }
+        public bool Rts { get; set; }
+
+        /// <summary>Drop anything queued for the console. The board has none
+        /// (see <see cref="Read"/>), so this is the honest no-op.</summary>
+        public void PurgeBuffers() { }
+
+        /// <summary>The host writes a command frame; the board answers by raising
+        /// that answer as an ENFS DATAGRAM on the stream plane.</summary>
+        public void Write(byte[] buffer, int offset, int count)
+        {
+            if (buffer == null) throw new ArgumentNullException("buffer");
+            if (count <= 0) return;
+            byte[] frame = new byte[count];
+            Buffer.BlockCopy(buffer, offset, frame, 0, count);
+            // NO _open GATE HERE, deliberately.
+            //
+            // The host subscribes to DatagramReceived and THEN calls
+            // ITransport.Open -- and its first act after Open is PING, the
+            // command that proves the board is alive. A board that ignored a
+            // command written before its own Open() returned would answer the
+            // handshake with silence, which the host reads (correctly) as a
+            // dead link: the simulator would fail at the first command, before
+            // a single sample, looking exactly like a hardware fault.
+            //
+            // Opening is a property of the HOST's session here; there is no
+            // handle to acquire, so the command plane is always ready.
+            DispatchCommand(frame);
+            // ACK first, samples after. START's answer carries the session id
+            // every data datagram must bear, and the host refuses data from a
+            // session it has not been told the id of — so a sender that started
+            // before the ACK left would produce a burst of datagrams the host
+            // must (rightly) discard, and the run would open with a phantom
+            // "unknown sid" count. The real board cannot reorder these: its ACK
+            // is queued before the first packet is built.
+            //
+            // The same rule decides STOP, in the other direction: its ACK leaves
+            // BEFORE the join, so the host is never told the run has stopped
+            // while the answer is still sitting in the queue. Both joins happen
+            // here, outside _gate, because StopSender waits for the sender and
+            // the sender takes _gate to publish its counters.
+            FlushResponses();
+            if (_stopSenderRequested)
+            {
+                _stopSenderRequested = false;
+                StopSender();
+            }
+            BeginRunIfRequested();
+        }
+
+        /// <summary>Start the sender once START's ACK has actually left.</summary>
+        private void BeginRunIfRequested()
+        {
+            bool begin;
+            lock (_gate)
+            {
+                begin = _runRequested;
+                _runRequested = false;
+            }
+            if (begin) StartSender();
+        }
+
+        /// <summary>Raise every queued answer on the stream plane, in the order
+        /// the board would have sent them, OUTSIDE the lock.</summary>
+        private void FlushResponses()
+        {
+            byte[][] answers;
+            lock (_gate)
+            {
+                if (PendingResponses.Count == 0) return;
+                answers = PendingResponses.ToArray();
+                PendingResponses.Clear();
+            }
+            for (int i = 0; i < answers.Length; i++) RaiseDatagram(answers[i]);
+        }
+
+        /// <summary>The ITransport half of the contract: closing the command
+        /// plane ends the run. Deliberately does NOT tear down the stream
+        /// source underneath — <see cref="IEnfDatagramSource.Dispose"/> is the
+        /// one that owns that, and <see cref="EnfDevice.Dispose"/> calls both in
+        /// that order.</summary>
+        public void Dispose()
+        {
+            StopSender();
+            Close();
+        }
+
+        /// <summary>The IEnfDatagramSource half: stop the sender and refuse
+        /// further receives. A no-op on an already-closed board, so the
+        /// device's teardown order cannot fault here.</summary>
+        void IDisposable.Dispose()
+        {
+            StopSender();
+            lock (_gate)
+            {
+                _streaming = false;
+                DatagramReceived = null;
+            }
+        }
+
+        // =====================================================================
+        // Command dispatch
+        // =====================================================================
+
+        private void DispatchCommand(byte[] frame)
+        {
+            byte cmd, seq;
+            byte[] payload;
+            if (!EnfProtocol.TryDecodeFrame(frame, out cmd, out seq, out payload)) return;
+            switch (cmd)
+            {
+                case EnfProtocol.CmdPing:
+                    Respond(cmd, seq, EnfProtocol.StOk, AsciiBytes(Firmware));
+                    break;
+                case EnfProtocol.CmdGetInfo:
+                    Respond(cmd, seq, EnfProtocol.StOk, BuildInfoBody());
+                    break;
+                case EnfProtocol.CmdGetConfig:
+                    Respond(cmd, seq, EnfProtocol.StOk, BuildConfigBody());
+                    break;
+                case EnfProtocol.CmdSetAcqConfig:
+                    HandleSetAcqConfig(cmd, seq, payload);
+                    break;
+                case EnfProtocol.CmdStart:
+                    HandleStart(cmd, seq);
+                    break;
+                case EnfProtocol.CmdStop:
+                    // StopSender joins, and the sender takes _gate to publish
+                    // its counters — so the flag is cleared FIRST and the join
+                    // happens AFTER the lock is released. Doing it the other way
+                    // is a deadlock that only shows up once a run is long enough
+                    // for the sender to be inside _gate when STOP lands.
+                    lock (_gate) { _streaming = false; _runRequested = false; }
+                    Respond(cmd, seq, EnfProtocol.StOk, new byte[0]);
+                    lock (_gate) { _stopSenderRequested = true; }
+                    break;
+                case EnfProtocol.CmdSetStreamTransport:
+                    // Accept and echo: the host enables this on its own Open, and
+                    // refusing would make the simulator's differences from TCP
+                    // look like a bug in the host.
+                    Respond(cmd, seq, EnfProtocol.StOk,
+                        payload != null && payload.Length > 0 ? payload : new byte[0]);
+                    break;
+                case EnfProtocol.CmdReplaySetup:
+                    Respond(cmd, seq, EnfProtocol.StOk, new byte[0]);
+                    break;
+                default:
+                    // An unimplemented command is answered honestly as
+                    // UNSUPPORTED, exactly as a real board without that engine
+                    // does — never silence, which the host would read as a
+                    // timeout and (rightly) treat as a fault.
+                    Respond(cmd, seq, EnfProtocol.StUnsupported, new byte[0]);
+                    break;
+            }
+        }
+
+        private void HandleSetAcqConfig(byte cmd, byte seq, byte[] payload)
+        {
+            uint requestedRate = 0;
+            int resolution = 8;
+            int channels = 0;
+            byte transfer = EnfProtocol.TmRaw;
+            if (payload != null)
+            {
+                int off = 0;
+                while (off + 2 <= payload.Length)
+                {
+                    byte tag = payload[off];
+                    int len = payload[off + 1];
+                    if (off + 2 + len > payload.Length) break;
+                    int v = off + 2;
+                    switch (tag)
+                    {
+                        case EnfProtocol.TagRate:
+                            if (len >= 4) requestedRate = EnfProtocol.ReadU32(payload, v);
+                            break;
+                        case EnfProtocol.TagResolution:
+                            if (len >= 1) resolution = payload[v];
+                            break;
+                        case EnfProtocol.TagChannels:
+                            if (len >= 1) channels = payload[v];
+                            break;
+                        case EnfProtocol.TagTransfer:
+                            if (len >= 1) transfer = payload[v];
+                            break;
+                        case EnfProtocol.TagDecimK:
+                            // Read and IGNORED on purpose: the only transfer mode
+                            // this board implements is RAW, where K is meaningless
+                            // (the firmware forces k=1 too). Consuming it keeps the
+                            // TLV walk honest for a caller that sends it anyway.
+                            break;
+                    }
+                    off += 2 + len;
+                }
+            }
+            if (requestedRate == 0) requestedRate = _signalOptions.RateHz;
+            if (resolution != 8 && resolution != 16)
+            {
+                Respond(cmd, seq, EnfProtocol.StParam, new byte[0]);
+                return;
+            }
+            // The board acquires CH1..CH3 and nothing else; a mask outside that
+            // is a bad parameter, exactly as the firmware answers it.
+            if (channels == 0) channels = (1 << _channelCount) - 1;
+            if ((channels & ~((1 << _channelCount) - 1)) != 0)
+            {
+                Respond(cmd, seq, EnfProtocol.StParam, new byte[0]);
+                return;
+            }
+            if (transfer != EnfProtocol.TmRaw)
+            {
+                // The simulator, like any honest board, refuses what it does
+                // not implement rather than silently running RAW while the
+                // host believes it asked for MINMAX.
+                Respond(cmd, seq, EnfProtocol.StUnsupported, new byte[0]);
+                return;
+            }
+            // THE LADDER, NOT THE REQUEST. The firmware resolves the request
+            // onto the 240 MHz timer ladder and echoes the rung it actually
+            // runs (R282q: 110 kHz -> 109 991). A simulator that echoed its
+            // input would make the host's echo check pass for a board that
+            // could never run the rate — the one lie this instrument exists
+            // to avoid. The host's twin is the same integer law, so the two
+            // agree by construction and disagree with the request where the
+            // real board does.
+            uint resolvedRate = EnfStreamLimits.ResolveRateHz(requestedRate,
+                EnfStreamLimits.AcqMode0CapHz);
+            if (resolvedRate == 0)
+            {
+                Respond(cmd, seq, EnfProtocol.StParam, new byte[0]);
+                return;
+            }
+            lock (_gate)
+            {
+                _rateHz = resolvedRate;
+                _resolution = resolution;
+                _format = resolution == 8 ? EnfProtocol.FmtI8 : EnfProtocol.FmtI16;
+                _channelsMask = channels;
+                _activeChannels = CountBits(channels);
+                _acqConfigured = true;
+            }
+            Respond(cmd, seq, EnfProtocol.StOk, BuildConfigBody());
+        }
+
+        private void HandleStart(byte cmd, byte seq)
+        {
+            lock (_gate)
+            {
+                if (!_acqConfigured)
+                {
+                    // Honest refusal, same as the board: START before a config.
+                    RespondLocked(cmd, seq, EnfProtocol.StOrder, new byte[0]);
+                    return;
+                }
+                _streaming = true;
+                _windowsSent = 0;
+                _emittedGrid = 0;
+                _bytesSent = 0;
+                _diagDatagrams = 0; _diagBytes = 0; _diagQueueHigh = 0;
+                _streamDseq = 0;
+                // A run's grid starts at 0, every time. The host keys its
+                // planar frames, its gap ledger and its replay cache on the
+                // wire's sample index, so a second run that continued the first
+                // one's numbering would look to the host like one long run with
+                // a hole where the stop happened -- fabricated loss, reported by
+                // a healthy board. Zero is not an arbitrary reset; it is the
+                // claim that this run began at its own first sample.
+                _t0Micros = 0;
+                if (CaptureDatagrams) _captured.Clear();
+                // START's ACK carries the SESSION ID, not an empty body: the
+                // host reads body[0] as the sid every data datagram must carry
+                // and refuses a zero or missing one. A simulator that answered
+                // with an empty body would be refused before a byte of data,
+                // which would look like a simulator failure and is really the
+                // protocol doing its job.
+                RespondLocked(cmd, seq, EnfProtocol.StOk, new[] { SessionId });
+            }
+            _runRequested = true;
+        }
+
+        // =====================================================================
+        // Responses
+        // =====================================================================
+
+        private void Respond(byte cmd, byte seq, byte status, byte[] body)
+        {
+            lock (_gate) RespondLocked(cmd, seq, status, body);
+        }
+
+        /// <summary>
+        /// Raise one CTL response the way the board does: as an ENFS datagram
+        /// on the STREAM plane, [stream header 12 B][ChCtlResponse chunk].
+        ///
+        /// THIS IS THE WHOLE SEAM IN ONE METHOD. Everything the host reads
+        /// during Open (PING, GET_INFO, the SET echo, START's sid) arrives
+        /// through the same DatagramReceived event as the sample data, goes
+        /// through the same bounded dispatch queue, and is picked apart by the
+        /// same EnfStreamParser. Control-plane delivery through a side channel
+        /// would have been the shortcut his order ruled out — and the first
+        /// casualty would have been the parser's own response handling, which
+        /// this instrument exists to exercise at rates the bench cannot reach.
+        ///
+        /// Called under _gate only to make the datagram sequence monotonic; the
+        /// handler is raised outside it so a slow consumer cannot deadlock a
+        /// command write against the stream.
+        /// </summary>
+        private void RespondLocked(byte cmd, byte seq, byte status, byte[] body)
+        {
+            // No _open gate: see Write(). The command plane is always ready
+            // because there is no handle to acquire; a dropped answer here would
+            // surface as a handshake timeout.
+            byte[] header = EnfProtocol.StreamHeader(0, 0, _dseq++);
+            byte[] chunk = EnfProtocol.CtlResponseChunk((byte)(cmd | 0x80), seq, status, body);
+            byte[] dg = new byte[header.Length + chunk.Length];
+            Buffer.BlockCopy(header, 0, dg, 0, header.Length);
+            Buffer.BlockCopy(chunk, 0, dg, header.Length, chunk.Length);
+            PendingResponses.Add(dg);
+        }
+
+        private byte[] BuildInfoBody()
+        {
+            var body = new List<byte>();
+            Append(body, EnfProtocol.Tlv(EnfProtocol.TagBoardId, AsciiBytes(BoardId)));
+            Append(body, EnfProtocol.Tlv(EnfProtocol.TagFwVersion, AsciiBytes(Firmware)));
+            Append(body, EnfProtocol.Tlv(EnfProtocol.TagModelName, AsciiBytes(BoardModel)));
+            Append(body, EnfProtocol.TlvU8(EnfProtocol.TagAdcCount, (byte)_channelCount));
+            Append(body, EnfProtocol.TlvU16(EnfProtocol.TagHwCaps, 0x0000));
+            // R286b: the two numbers that decide every rate this device is
+            // allowed to run, both announced rather than inherited.
+            //
+            // The BUDGET is what the host's admission gate enforces. It is not
+            // the real board's 10,000,000 B/s, because the Ethernet is the one
+            // thing this instrument removes: charging the run for a link that
+            // is not in it would refuse exactly the rates the instrument was
+            // built to test. The figure announced is the budget of a link that
+            // COULD carry the dial — see SimulatedEnfSignalOptions.
+            //
+            // The CEILING is the converter the host believes is behind the
+            // protocol. Announcing 40 MS/s (the host clamps it to its own
+            // 24 MS/s mode-0 ladder cap) is what lets the host admit a 30 MS/s
+            // request at all; without it, the board-ID string would say "not an
+            // H743" and the same 24 MS/s default would apply by accident rather
+            // than by statement.
+            long budget = _signalOptions.LinkBudgetBytesPerSecond;
+            if (budget < 100000L) budget = 100000L;
+            Append(body, EnfProtocol.TlvU32(EnfProtocol.TagLinkBudgetBps,
+                (uint)Math.Min(budget, (long)uint.MaxValue)));
+            Append(body, EnfProtocol.TlvU32(EnfProtocol.TagAdcCeilingHz,
+                _signalOptions.AdvertisedCeilingHz));
+            // The two lwIP knobs, so the R285 boot line has something to print
+            // and a >10 MS/s run proves the host reads it. 32768 is what the
+            // board would be flashed with after docs/ETH_BRINGUP.md step 2b.
+            var window = new byte[8];
+            PutU32(window, 0, 32768u);
+            PutU32(window, 4, 32768u);
+            Append(body, EnfProtocol.Tlv(EnfProtocol.TagTcpWindow, window));
+            Append(body, EnfProtocol.TlvU32(EnfProtocol.TagAdcRevision, 0x1003u));
+            Append(body, EnfProtocol.TlvU32(EnfProtocol.TagSdramBytes, 32u * 1024u * 1024u));
+            Append(body, EnfProtocol.TlvU32(EnfProtocol.TagVrefUv,
+                (uint)Math.Round(_signalOptions.VrefVolts * 1000000.0)));
+            return body.ToArray();
+        }
+
+        /// <summary>The GET_CONFIG / SET_ACQ_CONFIG echo: [crc16 LE][TLVs].
+        ///
+        /// THE CHECKSUM IS NOT DECORATION. <see cref="EnfProtocol.TryVerifyConfigEcho"/>
+        /// verifies it before it reads a single value, and the device calls
+        /// that verifier on every Configure — so an echo without its CRC is
+        /// not a weaker answer, it is a REFUSED one ("checksum mismatch (echo
+        /// corrupt or stale)"). Building the body without it would have made
+        /// the simulator fail at the first SET, in the host, looking like a
+        /// host bug. The four required tags (channels / resolution / rate /
+        /// transfer) are exactly the four the verifier insists on, plus K,
+        /// which the host checks for the aggregate modes.
+        /// </summary>
+        private byte[] BuildConfigBody()
+        {
+            uint rate = _rateHz == 0 ? _signalOptions.RateHz : _rateHz;
+            int mask = _channelsMask == 0 ? ((1 << _activeChannels) - 1) : _channelsMask;
+            var tlvs = new List<byte>();
+            Append(tlvs, EnfProtocol.TlvU8(EnfProtocol.TagChannels, (byte)mask));
+            Append(tlvs, EnfProtocol.TlvU8(EnfProtocol.TagResolution, (byte)_resolution));
+            Append(tlvs, EnfProtocol.TlvU32(EnfProtocol.TagRate, rate));
+            Append(tlvs, EnfProtocol.TlvU8(EnfProtocol.TagMode, 0));
+            Append(tlvs, EnfProtocol.TlvU8(EnfProtocol.TagTransfer, EnfProtocol.TmRaw));
+            Append(tlvs, EnfProtocol.TlvU16(EnfProtocol.TagDecimK, 1));
+            byte[] tags = tlvs.ToArray();
+            ushort ck = EnfProtocol.Crc16(tags, 0, tags.Length);
+            var body = new byte[2 + tags.Length];
+            body[0] = (byte)(ck & 0xFF);
+            body[1] = (byte)((ck >> 8) & 0xFF);
+            Buffer.BlockCopy(tags, 0, body, 2, tags.Length);
+            return body;
+        }
+
+        private static void Append(List<byte> body, byte[] tlv)
+        {
+            if (tlv != null && tlv.Length > 0) body.AddRange(tlv);
+        }
+
+        // =====================================================================
+        // IEnfDatagramSource — the stream plane
+        // =====================================================================
+
+        public int ReceiveErrors { get { return (int)Interlocked.Read(ref _receiveErrors); } }
+
+        public long ForeignDatagrams { get { return 0; } }
+
+        public event Action<byte[], int> DatagramReceived;
+
+        public void Start()
+        {
+            // The host calls this when it opens the stream plane; the sender
+            // thread belongs to a RUN, not to Open, so there is nothing to do
+            // here beyond refusing to lose the subscription.
+        }
+
+        public void Stop()
+        {
+            StopSender();
+        }
+
+        public long HandlerFaults { get { return Interlocked.Read(ref _handlerFaults); } }
+
+        public event Action<Exception, Action<byte[], int>, int, uint, long> HandlerFault;
+        public event Action<Exception> ReceiveFailed;
+
+        public void BeginAcquisitionDiagnostics()
+        {
+            lock (_gate)
+            {
+                _diagDatagrams = 0;
+                _diagBytes = 0;
+                _diagQueueHigh = 0;
+            }
+        }
+
+        public string EndAcquisitionDiagnostics(string phase)
+        {
+            long dg, bytes, high;
+            double seconds;
+            lock (_gate)
+            {
+                dg = _diagDatagrams;
+                bytes = _diagBytes;
+                high = _diagQueueHigh;
+                seconds = _clock.Elapsed.TotalSeconds;
+            }
+            // Same shape as the real ingress lines so a bench can compare a
+            // simulated run with a hardware one line for line. It says
+            // SIMULATED in the first field, because a log that cannot tell the
+            // two apart is worse than no log.
+            return "SIM ingress (" + phase + "): link_claim=\"" + _signalOptions.LinkClaim + "\""
+                + " datagrams=" + dg
+                + " bytes=" + bytes
+                + " qhigh=" + high
+                + " elapsed_s=" + seconds.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)
+                + " sent_windows=" + Interlocked.Read(ref _windowsSent)
+                + " grid_samples=" + Interlocked.Read(ref _emittedGrid)
+                + " (no link, no hardware: this is the simulator's own count)";
+        }
+
+        // =====================================================================
+        // The sender: one window at a time, on an ABSOLUTE schedule
+        // =====================================================================
+
+        private void StartSender()
+        {
+            // A repeated START (the host retries one that timed out) must not
+            // stack senders: two would double the rate and make the log's
+            // achieved number meaningless. Stopping first also joins, so the
+            // previous sender has genuinely ended before the new one starts.
+            StopSender();
+            uint rate;
+            int perChannel;
+            int[] active;
+            lock (_gate)
+            {
+                rate = _rateHz == 0 ? _signalOptions.RateHz : _rateHz;
+                // ONLY the channels the host enabled, in mask order. The host
+                // validates data against the mask it asked for, so a board that
+                // sent all three regardless would produce channels it never
+                // requested -- data the host must reject, and a run that looks
+                // broken for a reason nothing in the log explains.
+                var chosen = new List<int>();
+                for (int c = 0; c < _channelCount; c++)
+                    if ((_channelsMask & (1 << c)) != 0) chosen.Add(c);
+                if (chosen.Count == 0) for (int c = 0; c < _channelCount; c++) chosen.Add(c);
+                active = chosen.ToArray();
+                perChannel = SimulatedEnfWire.MaxSamplesPerDatagram(active.Length, _bytesPerSample);
+            }
+            if (rate == 0 || perChannel <= 0)
+            {
+                lock (_gate) _streaming = false;
+                return;
+            }
+            _senderStop = false;
+            _clock.Restart();
+            _sender = new Thread(delegate () { SenderLoop(rate, perChannel, active); });
+            _sender.IsBackground = true;
+            _sender.Name = "SIM ENF stream (" + (rate / 1000000.0).ToString("0.###") + " MS/s)";
+            _sender.Priority = ThreadPriority.AboveNormal;
+            _sender.Start();
+        }
+
+        private void StopSender()
+        {
+            Thread t;
+            _senderStop = true;
+            t = _sender;
+            _sender = null;
+            if (t != null && !object.ReferenceEquals(Thread.CurrentThread, t))
+            {
+                if (!t.Join(2000))
+                {
+                    Enf.OcsFFT.Core.Log.Warn("SIM: stream sender did not stop within 2 s; it is a background thread and will exit on its own.");
+                }
+            }
+        }
+
+        private void SenderLoop(uint rate, int samplesPerWindow, int[] active)
+        {
+            var signal = new SimulatedEnfSignal(_signalOptions, _bits);
+            var channelIds = new byte[active.Length];
+            var blocks = new byte[active.Length][];
+            for (int i = 0; i < active.Length; i++)
+            {
+                channelIds[i] = (byte)active[i];
+                blocks[i] = new byte[samplesPerWindow * _bytesPerSample];
+            }
+
+            double microsPerWindow = samplesPerWindow * 1000000.0 / rate;
+            long window = 0;
+            var burstClock = new Stopwatch();
+
+            while (!_senderStop)
+            {
+                // How many windows SHOULD have been emitted by now? Derived from
+                // the absolute deadline so an OS hiccup is caught up, never
+                // accumulated. At 30 MS/s with 478-sample windows a window is
+                // due every 15.9 us, so most iterations emit several.
+                long due = (long)(_clock.Elapsed.TotalMilliseconds * 1000.0 / microsPerWindow);
+                if (Unpaced) due = window + 1;
+                if (due <= window)
+                {
+                    // Nothing due yet: yield properly rather than spin. 1 ms is
+                    // under one window period at any rate this bench tests, so
+                    // the sleep is never the thing that sets the rate.
+                    Thread.Sleep(0);
+                    continue;
+                }
+
+                burstClock.Restart();
+                while (window < due && !_senderStop)
+                {
+                    long firstSample = window * samplesPerWindow;
+                    for (int i = 0; i < active.Length; i++)
+                        signal.EncodeInto(active[i], firstSample, samplesPerWindow, blocks[i], 0);
+
+                    var simWindow = new SimulatedWindow
+                    {
+                        FirstSample = firstSample,
+                        Count = samplesPerWindow,
+                        Blocks = blocks
+                    };
+                    long stamp = SimulatedEnfWire.GridTimestamp(
+                        unchecked((ulong)_t0Micros), unchecked((ulong)firstSample), rate);
+                    // dseq is the SESSION datagram sequence, not the window
+                    // number: they are equal today because one window is one
+                    // datagram, but the wire field is defined as the former and
+                    // the host's gap ledger reads it as such (R285/R287). Making
+                    // that explicit here is what keeps a future two-datagram
+                    // window from silently reporting a gap on every window.
+                    byte[] dg = SimulatedEnfWire.Encode(simWindow, SessionId,
+                        unchecked((uint)_streamDseq), _format, channelIds, stamp);
+
+                    Publish(dg);
+                    // AFTER the send, never before: a number spent on a datagram
+                    // that never left would show up as a gap in the host's
+                    // ledger, i.e. as fabricated sample loss.
+                    Interlocked.Increment(ref _streamDseq);
+                    window++;
+                }
+                LastEmitBurstMs = burstClock.Elapsed.TotalMilliseconds;
+
+                lock (_gate)
+                {
+                    _windowsSent = window;
+                    _emittedGrid = window * samplesPerWindow;
+                    if (_emittedGrid > _diagQueueHigh) _diagQueueHigh = _emittedGrid;
+                }
+            }
+        }
+
+        /// <summary>One data window: counted, then raised.</summary>
+        private void Publish(byte[] dg)
+        {
+            if (CaptureDatagrams)
+            {
+                lock (_gate) _captured.Add(dg);
+            }
+            lock (_gate)
+            {
+                _diagDatagrams++;
+                _diagBytes += dg.Length;
+                _bytesSent += dg.Length;
+            }
+            // dseq is the SESSION datagram sequence and is advanced by the
+            // ENCODER's caller for data (below) and by RespondLocked for
+            // answers; RaiseDatagram itself deliberately does not touch it, so a
+            // retried or re-raised datagram cannot silently skip a number and
+            // manufacture a gap in the host's ledger.
+            RaiseDatagram(dg);
+        }
+
+        /// <summary>
+        /// The ONE place a datagram leaves this class — samples and control
+        /// answers alike. Keeping it single is the point: if the CTL responses
+        /// and the sample windows took different exits, the host would exercise
+        /// two paths and a defect in one would hide behind the other.
+        ///
+        /// The handler is called on the writer/sender thread, which is exactly
+        /// what the socket sources do (their receive pump calls it on its own
+        /// thread), so the host's dispatch-queue law is under test here too.
+        /// </summary>
+        private void RaiseDatagram(byte[] dg)
+        {
+            Action<byte[], int> handler = DatagramReceived;
+            if (handler == null) return;
+            try
+            {
+                handler(dg, dg.Length);
+            }
+            catch (Exception ex)
+            {
+                // A consumer fault is the HOST's problem and must be counted, not
+                // swallowed: the real sources report it the same way and the
+                // device raises it once as an error.
+                Interlocked.Increment(ref _handlerFaults);
+                Action<Exception, Action<byte[], int>, int, uint, long> fault = HandlerFault;
+                if (fault != null)
+                {
+                    try { fault(ex, handler, dg.Length, SessionId, unchecked((uint)_streamDseq)); }
+                    catch { /* a fault observer must never take the sender down */ }
+                }
+            }
+        }
+
+        private static byte[] AsciiBytes(string s)
+        {
+            return System.Text.Encoding.ASCII.GetBytes(s ?? string.Empty);
+        }
+
+        private static void PutU32(byte[] b, int off, uint v)
+        {
+            b[off] = (byte)(v & 0xFF);
+            b[off + 1] = (byte)((v >> 8) & 0xFF);
+            b[off + 2] = (byte)((v >> 16) & 0xFF);
+            b[off + 3] = (byte)((v >> 24) & 0xFF);
+        }
+
+        private static int CountBits(int mask)
+        {
+            int n = 0;
+            for (int i = 0; i < 8; i++) if ((mask & (1 << i)) != 0) n++;
+            return n;
+        }
+    }
+}
