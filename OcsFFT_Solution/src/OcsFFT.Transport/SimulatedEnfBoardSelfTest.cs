@@ -591,7 +591,7 @@ namespace Enf.OcsFFT.Transport
                         "SIM: " + (rate / 1e6).ToString("0", CultureInfo.InvariantCulture)
                         + " MS/s x 3 ch is " + (shouldAdmit ? "ADMITTED" : "REFUSED")
                         + " (" + (need / 1e6).ToString("0.0", CultureInfo.InvariantCulture)
-                        + " MB/s against a 125 MB/s budget and a 40 MS/s ceiling)")
+                        + " MB/s against a 125 MB/s budget and a 40 MS/s ceiling)"
                         + (why == null ? "" : " -- " + why));
                 }
 

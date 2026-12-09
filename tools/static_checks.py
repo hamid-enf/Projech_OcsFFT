@@ -25232,6 +25232,52 @@ def check_r286e_own_self_test_section():
     return problems
 
 
+def check_paren_and_bracket_balance():
+    """A '; expected' the battery could not see.
+
+    His build stopped on SimulatedEnfBoardSelfTest.cs(595,60) -- CS1002 --
+    because a multi-line SelfTestHost.CheckEqual(...) had ONE paren closed
+    early: the '+' continuation sat outside the argument list. The file
+    lexes to brace depth 0, so the existing brace law was satisfied, and
+    cs_member_model parses members rather than statements. Every tool here
+    read that file and none of them could say 'this call does not close'.
+
+    So: braces, parentheses and brackets are walked together. Leaving the
+    line with a NEGATIVE depth means a closer with no opener, which is the
+    exact shape of the bug -- and it is cheap, exact, and needs no parser.
+    C#'s interpolation is why scan_csharp is used rather than a bare scan:
+    a '$"{...}"' contains real code inside a string, and a naive stripper
+    would report a false negative on it.
+    """
+    problems = []
+    roots = [os.path.join(SOLUTION, "src"), os.path.join(SOLUTION, "tests")]
+    for root in roots:
+        for path in sorted(iter_files(root, {".cs"})):
+            text = read_text(path).decode("utf-8-sig", "replace")
+            code = "".join(" " if kind != "code" else ch
+                            for kind, ch in scan_csharp(text))
+            depth = 0
+            for index, line in enumerate(code.split("\n"), 1):
+                for ch in line:
+                    if ch in "([{":
+                        depth += 1
+                    elif ch in ")]}":
+                        depth -= 1
+                if depth < 0:
+                    problems.append("%s:%d closes a bracket it never opened -- the shape of "
+                                    "CS1002 '; expected' (a multi-line call with one paren "
+                                    "closed early)" % (os.path.relpath(path, ROOT), index))
+                    depth = 0
+            if depth != 0:
+                problems.append("%s ends with %d unclosed bracket(s) -- CS1513"
+                                % (os.path.relpath(path, ROOT), depth))
+    return problems
+
+
+CHECKS.append(("brackets balance per line (the CS1002 shape no other tool here could see)",
+               check_paren_and_bracket_balance))
+
+
 CHECKS.append(("R286e the simulated board owns a self-test section that is reachable from the "
                "window, the console runner and the canonical menu",
                check_r286e_own_self_test_section))

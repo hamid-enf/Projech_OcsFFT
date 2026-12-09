@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1757,
       "text_files": 1756,
-      "lines": 359009,
+      "lines": 359055,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -194,14 +194,14 @@
     {
       "id": "docs",
       "label": "Engineering documentation",
-      "files": 513,
-      "text_files": 492,
-      "lines": 125265,
+      "files": 514,
+      "text_files": 493,
+      "lines": 125440,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
           "ext": "md",
-          "files": 433
+          "files": 434
         },
         {
           "ext": "log",
@@ -11510,7 +11510,7 @@
   "verification": {
     "mirror_files": 452,
     "static_checks_file": "tools/static_checks.py",
-    "static_check_functions": 350,
+    "static_check_functions": 351,
     "mirrors_named_by_battery": 157,
     "mirrors_named_by_nothing": 295,
     "wiring_measure": "textual reference from tools/static_checks.py; the authoritative wired/unwired/retired split comes from running tools/mirror_coverage.py",
@@ -12283,7 +12283,7 @@
     ]
   },
   "docs": {
-    "total": 513,
+    "total": 514,
     "families": {
       "ledgers": [
         "docs/OPTIMIZATION_LEDGER.md",
@@ -13393,7 +13393,7 @@
         "id": "gate.static_battery",
         "kind": "gate",
         "label": "static battery",
-        "checks": 350,
+        "checks": 351,
         "path": "tools/static_checks.py"
       },
       {
@@ -14367,9 +14367,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4261,
+    "tracked_files": 4262,
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "188386cb2f2e89f52fb9213876f2c9b60b22c148083c990c7f31dbfc6120d2ba"
+  "content_hash": "9e5ba69400f7fbe18a6664584cdb2fbcebf8b67627699181161a5dadbec9997e"
 }
