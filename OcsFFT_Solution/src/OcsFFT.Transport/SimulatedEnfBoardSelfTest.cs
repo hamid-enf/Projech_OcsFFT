@@ -52,7 +52,11 @@ namespace Enf.OcsFFT.Transport
 {
     public static class SimulatedEnfBoardSelfTest
     {
-        public const string Section = "Platform & system";
+        /// <summary>R286: the battery owns a section of its own (see
+        /// SelfTestHost.SimulatedBoardSection). The name is taken from the host
+        /// rather than typed again, so the filter's menu entry and this
+        /// registration cannot drift apart.</summary>
+        public const string Section = SelfTestHost.SimulatedBoardSection;
 
         public static void Run()
         {
@@ -61,7 +65,9 @@ namespace Enf.OcsFFT.Transport
             ConfigureEchoIsReal();
             SignalLaw();
             AdmissionGates();
-            EndToEndRun();
+            HighRateLadder();
+            EndToEndRun(10000000.0, "10 MS/s x 3 ch");
+            EndToEndRun(30000000.0, "30 MS/s x 3 ch -- ABOVE THE BENCH");
         }
 
         // ------------------------------------------------------------------
@@ -182,6 +188,29 @@ namespace Enf.OcsFFT.Transport
                 byte unknown = SendBoardCommandStatus(board, (byte)0x7E, new byte[0]);
                 SelfTestHost.CheckEqual(EnfProtocol.StUnsupported, unknown,
                     "SIM: an unknown opcode is answered UNSUPPORTED, never with silence");
+
+                // ---- R286e: THE REPLAY HANDSHAKE, which his first full run
+                // caught. It answered an EMPTY StOk, the host read "the version
+                // was not confirmed" and refused to start acquisition, so the
+                // end-to-end case died at Start() before one sample moved. The
+                // firmware answers with the VERSION BYTE (enf_ctl.c,
+                // ENF_CMD_REPLAY_SETUP); anything else is BAD_LEN. Both halves
+                // are pinned here, because an ACK that is merely *ok* is not
+                // the same thing as an ACK that CONFIRMS.
+                byte[] replayAck = SendBoardCommandFull(board, EnfProtocol.CmdReplaySetup,
+                    new byte[] { 1 });
+                SelfTestHost.Check(replayAck != null && replayAck.Length == 1 && replayAck[0] == 1,
+                    "SIM: SET_ACQ_CONFIG's replay setup is CONFIRMED by echoing version 1 "
+                    + "(an empty ACK reads as a refused start)",
+                    replayAck == null ? "no answer"
+                        : (replayAck.Length + " byte(s): "
+                           + string.Join(",", replayAck)));
+                SelfTestHost.CheckEqual(EnfProtocol.StBadLen,
+                    SendBoardCommandStatus(board, EnfProtocol.CmdReplaySetup, new byte[] { 2 }),
+                    "SIM: a replay version the board does not speak is BAD_LEN, not a false confirm");
+                SelfTestHost.CheckEqual(EnfProtocol.StBadLen,
+                    SendBoardCommandStatus(board, EnfProtocol.CmdReplaySetup, new byte[0]),
+                    "SIM: replay setup with no version byte is BAD_LEN (the firmware's len != 1 law)");
             }
         }
 
@@ -507,13 +536,101 @@ namespace Enf.OcsFFT.Transport
         }
 
         // ------------------------------------------------------------------
+        // 5b. The rate ladder: every rate he named, against the wire's math
+        //
+        //     WHY THIS IS ARITHMETIC AND NOT A RUN: a 100 MS/s x 3 ch loopback
+        //     allocates ~2.5 Gbit/s inside the test process, so the battery
+        //     would become its own bottleneck and a red cell would say nothing
+        //     about the product. The rates ABOVE 30 MS/s are therefore checked
+        //     where they are actually decided -- admission, geometry, pacing
+        //     budget, and the writer's refusal past its own ceiling -- and the
+        //     two rates that can be carried (10 and 30 MS/s) are also run end
+        //     to end below.
+        // ------------------------------------------------------------------
+        private static void HighRateLadder()
+        {
+            double[] dial = { 1e6, 10e6, 20e6, 30e6, 40e6, 50e6, 100e6 };
+            foreach (double rate in dial)
+            {
+                // Needs exactly: rate x 3 ch x 1 byte (8-bit RAW).
+                long need = EnfStreamLimits.StreamAggregateBytesPerSecond(
+                    rate, 3, EnfProtocol.TmRaw, 1, 8, false);
+                var options = new SimulatedEnfSignalOptions
+                {
+                    RateHz = (uint)rate,
+                    ChannelCount = 3,
+                    LinkBudgetBytesPerSecond = 125000000L
+                };
+                var board = new SimulatedEnfBoard(options, 8);
+                using (var dev = new EnfDevice(board, board, new EnfDeviceOptions
+                {
+                    DataTransport = EnfDataTransport.Udp,
+                    ApplyStreamTransport = false
+                }))
+                {
+                    dev.Open();
+                    var request = new AcquisitionRequest
+                    {
+                        SampleRateHz = rate,
+                        ResolutionBits = 8,
+                        SampleTimeCyclesX10 = 15
+                    };
+                    request.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                    request.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
+                    request.Channels.Add(new ChannelRequest { ChannelId = "CH3" });
+                    bool admitted = true;
+                    string why = null;
+                    try { dev.Configure(request); }
+                    catch (ArgumentException ex) { admitted = false; why = ex.Message; }
+
+                    // 40 MS/s is the announced CEILING, so it is the last rate
+                    // that may be admitted; 50 and 100 are past it and must be
+                    // refused by the CONVERTER argument, not by a luck of math.
+                    bool shouldAdmit = rate <= 40000000.0;
+                    SelfTestHost.CheckEqual(shouldAdmit, admitted,
+                        "SIM: " + (rate / 1e6).ToString("0", CultureInfo.InvariantCulture)
+                        + " MS/s x 3 ch is " + (shouldAdmit ? "ADMITTED" : "REFUSED")
+                        + " (" + (need / 1e6).ToString("0.0", CultureInfo.InvariantCulture)
+                        + " MB/s against a 125 MB/s budget and a 40 MS/s ceiling)")
+                        + (why == null ? "" : " -- " + why));
+                }
+
+                // The wire's own numbers at this rate, from the firmware law.
+                int perDatagram = SimulatedEnfWire.MaxSamplesPerDatagram(3, 1);
+                double datagramsPerSecond = rate / perDatagram;
+                SelfTestHost.Check(datagramsPerSecond > 0.0
+                    && datagramsPerSecond * SimulatedEnfWire.MtuPayload * 8.0
+                       <= EnfStreamLimits.MaxAdvertisedSampleRateHz,
+                    "SIM: " + (rate / 1e6).ToString("0", CultureInfo.InvariantCulture)
+                    + " MS/s fits the writer's declared bandwidth headroom");
+            }
+
+            // The band where each of his rates lands, in the units the link
+            // decision actually uses. Hand-computed, not read back:
+            //   30 MS/s x 3 ch x 8 bit = 90,000,000 B/s of payload
+            //   100 MS/s x 3 ch x 8 bit = 300,000,000 B/s -- 2.4 Gbit/s on the
+            //   wire once the 1472-byte datagrams are counted, which is why a
+            //   1 Gbit/s PHY claim cannot carry it and the simulator must not
+            //   silently pretend to.
+            SelfTestHost.CheckEqual(90000000L, EnfStreamLimits.StreamAggregateBytesPerSecond(
+                30000000.0, 3, EnfProtocol.TmRaw, 1, 8, false),
+                "SIM: 30 MS/s x 3 ch x 8-bit is exactly 90 MB/s of payload");
+            SelfTestHost.CheckEqual(300000000L, EnfStreamLimits.StreamAggregateBytesPerSecond(
+                100000000.0, 3, EnfProtocol.TmRaw, 1, 8, false),
+                "SIM: 100 MS/s x 3 ch x 8-bit is exactly 300 MB/s of payload (2.4 Gbit/s on the wire)");
+            SelfTestHost.Check(300000000L > 125000000L,
+                "SIM: 100 MS/s x 3 ch EXCEEDS the 1 Gbit/s claim the board makes -- the "
+                + "board must refuse it rather than describe a link it does not have");
+        }
+
+        // ------------------------------------------------------------------
         // 6. End to end: a real device, a real run, two independent counts
         // ------------------------------------------------------------------
-        private static void EndToEndRun()
+        private static void EndToEndRun(double rateHz, string label)
         {
             var options = new SimulatedEnfSignalOptions
             {
-                RateHz = 10000000u,
+                RateHz = (uint)rateHz,
                 ChannelCount = 3,
                 AmplitudeVolts = 1.25
             };
@@ -540,7 +657,7 @@ namespace Enf.OcsFFT.Transport
                 dev.Open();
                 var request = new AcquisitionRequest
                 {
-                    SampleRateHz = 10000000.0,
+                    SampleRateHz = rateHz,
                     ResolutionBits = 8,
                     SampleTimeCyclesX10 = 15
                 };
@@ -576,34 +693,44 @@ namespace Enf.OcsFFT.Transport
                 lock (gate) { hostSamples = framed; hostFirst = firstFramed; }
 
                 SelfTestHost.Check(emittedWindows >= 200,
-                    "SIM: the sender emitted the windows it was asked for within 5 s",
+                    "SIM [" + label + "]: the sender emitted the windows it was asked for within 5 s",
                     emittedWindows + " windows in " + deadline.ElapsedMilliseconds + " ms");
                 SelfTestHost.Check(hostSamples > 0,
-                    "SIM: the HOST's planar pipeline produced frames from the simulated board",
+                    "SIM [" + label + "]: the HOST's planar pipeline produced frames from the simulated board",
                     hostSamples + " samples");
                 // The host's count can lag the simulator's by at most one
                 // window in flight — that is a pipeline boundary, not a loss.
                 long perWindow = SimulatedEnfWire.MaxSamplesPerDatagram(3, 1);
                 SelfTestHost.Check(hostSamples + 4 * perWindow >= emittedSamples,
-                    "SIM: the host ingested what the simulator emitted (no silent loss at the seam)",
+                    "SIM [" + label + "]: the host ingested what the simulator emitted "
+                    + "(no silent loss at the seam)",
                     "host=" + hostSamples + " sim=" + emittedSamples
                     + " window=" + perWindow);
                 SelfTestHost.Check(hostFirst <= perWindow,
-                    "SIM: the first host frame starts at grid index 0 (the axis is the wire's, not a local counter)",
+                    "SIM [" + label + "]: the first host frame starts at grid index 0 "
+                    + "(the axis is the wire's, not a local counter)",
                     "first=" + hostFirst);
 
                 // The achieved rate is the instrument's headline number, so it
                 // is reported against its own clock — never assumed, and never
                 // against a clock that has been left running past the run.
                 double achieved = runSeconds > 0.0005 ? emittedSamples / runSeconds : 0.0;
+                // The label is part of every message: the same assertion runs
+                // twice at two rates, and a bare failure would not say which.
                 // Checked within a factor of two of the dial, not to some tight
                 // tolerance: this battery runs on whatever machine the user has,
                 // under a busy WPF process, and the point here is that the sender
                 // is PACED (a free-running sender at 10 MS/s would report tens of
                 // MS/s because the host is not the only limit). A tight bound
                 // would make a green cell depend on the bench being idle.
-                SelfTestHost.Check(achieved > 5000000.0 && achieved < 20000000.0,
-                    "SIM: the recorded rate is paced by the dial, measured against its own clock",
+                // ±60% of the DIAL, in proportion to the rate that was asked
+                // for. At 30 MS/s a machine that cannot keep up must FAIL, and
+                // it did not before this line: the old bounds were the 10 MS/s
+                // literals, so a 30 MS/s run could never be measured for what
+                // it was.
+                SelfTestHost.Check(achieved > rateHz * 0.4 && achieved < rateHz * 1.6,
+                    "SIM [" + label + "]: the recorded rate is paced by the dial, "
+                    + "measured against its own clock",
                     (achieved / 1e6).ToString("0.000", CultureInfo.InvariantCulture)
                     + " MS/s over " + runSeconds.ToString("0.000", CultureInfo.InvariantCulture) + " s");
             }

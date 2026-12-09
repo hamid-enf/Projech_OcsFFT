@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 981,
       "text_files": 971,
-      "lines": 539193,
+      "lines": 539415,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1757,
       "text_files": 1756,
-      "lines": 358920,
+      "lines": 359009,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 513,
       "text_files": 492,
-      "lines": 125264,
+      "lines": 125265,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 130,
-        "cs_lines": 163566,
+        "cs_lines": 163575,
         "xaml_files": 57,
         "xaml_lines": 22793,
         "namespaces": [
@@ -325,7 +325,7 @@
         "files": [
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/App.xaml.cs",
-            "lines": 529,
+            "lines": 533,
             "namespace": "Enf.OcsFFT.App",
             "public_types": [
               "App"
@@ -580,7 +580,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Dialogs/SelfTestWindow.xaml.cs",
-            "lines": 246,
+            "lines": 251,
             "namespace": "Enf.OcsFFT.App.Dialogs",
             "public_types": [
               "SelfTestWindow"
@@ -2073,7 +2073,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 672,
-        "cs_lines": 302917,
+        "cs_lines": 302950,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -6045,7 +6045,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-            "lines": 48933,
+            "lines": 48944,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "AccuracyTests",
@@ -6224,7 +6224,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestHost.cs",
-            "lines": 832,
+            "lines": 854,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "SelfTestHost",
@@ -9089,7 +9089,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 29,
-        "cs_lines": 26527,
+        "cs_lines": 26668,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -9317,7 +9317,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedEnfBoard.cs",
-            "lines": 978,
+            "lines": 992,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "SimulatedEnfBoard"
@@ -9325,7 +9325,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedEnfBoardSelfTest.cs",
-            "lines": 706,
+            "lines": 833,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "SimulatedEnfBoardSelfTest"
@@ -9456,7 +9456,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 2,
-        "cs_lines": 332,
+        "cs_lines": 371,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -9476,7 +9476,7 @@
           },
           {
             "path": "OcsFFT_Solution/tests/OcsFFT.Core.Tests/Program.cs",
-            "lines": 271,
+            "lines": 310,
             "namespace": "Enf.OcsFFT.Core.Tests",
             "public_types": [
               "LicensingTests",
@@ -11510,12 +11510,12 @@
   "verification": {
     "mirror_files": 452,
     "static_checks_file": "tools/static_checks.py",
-    "static_check_functions": 349,
+    "static_check_functions": 350,
     "mirrors_named_by_battery": 157,
     "mirrors_named_by_nothing": 295,
     "wiring_measure": "textual reference from tools/static_checks.py; the authoritative wired/unwired/retired split comes from running tools/mirror_coverage.py",
     "self_test_file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-    "self_test_lines": 48934,
+    "self_test_lines": 48945,
     "self_test_classes": 169,
     "self_test_entry_points": 165,
     "self_test_assertions": 3218,
@@ -12967,7 +12967,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 130,
-        "cs_lines": 163566,
+        "cs_lines": 163575,
         "lang_version": [
           "latest"
         ],
@@ -13012,7 +13012,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 672,
-        "cs_lines": 302917,
+        "cs_lines": 302950,
         "lang_version": [
           "latest"
         ],
@@ -13042,7 +13042,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Transport",
         "cs_files": 29,
-        "cs_lines": 26527,
+        "cs_lines": 26668,
         "lang_version": [
           "latest"
         ],
@@ -13070,7 +13070,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core.Tests",
         "cs_files": 2,
-        "cs_lines": 332,
+        "cs_lines": 371,
         "lang_version": [
           "latest"
         ],
@@ -13245,7 +13245,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 120,
-        "lines": 87147,
+        "lines": 87180,
         "public_types": 294
       },
       {
@@ -13293,7 +13293,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / (root)",
         "files": 4,
-        "lines": 2641,
+        "lines": 2645,
         "public_types": 4
       },
       {
@@ -13309,7 +13309,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Dialogs",
         "files": 9,
-        "lines": 1236,
+        "lines": 1241,
         "public_types": 11
       },
       {
@@ -13341,7 +13341,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Transport / (root)",
         "files": 29,
-        "lines": 26527,
+        "lines": 26668,
         "public_types": 77
       },
       {
@@ -13393,7 +13393,7 @@
         "id": "gate.static_battery",
         "kind": "gate",
         "label": "static battery",
-        "checks": 349,
+        "checks": 350,
         "path": "tools/static_checks.py"
       },
       {
@@ -14371,5 +14371,5 @@
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "135072584a6828ce455a676fff756e145d92abac184d1750bd1cfb64997bac04"
+  "content_hash": "188386cb2f2e89f52fb9213876f2c9b60b22c148083c990c7f31dbfc6120d2ba"
 }

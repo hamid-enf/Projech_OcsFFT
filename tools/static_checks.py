@@ -25148,6 +25148,95 @@ def check_r286_simulated_board_at_the_ethernet_seam():
     return problems
 
 
+def check_r286e_own_self_test_section():
+    """R286e — the simulator's battery is its OWN section, and it is reachable.
+
+    His order: "I do not want to check the whole project every time." A section
+    that exists in the host's menu but is never REGISTERED is a filter that runs
+    zero cases and passes -- and a section registered by an external but not
+    DECLARED in the canonical array is one the window's combo cannot show. Both
+    halves are pinned, because either alone is the failure: R213's meta case
+    reports the first as a failure of the map (in 'Platform & system', by a case
+    that has nothing to do with the simulator), and the second is silent.
+
+    Also pinned: the runner's --section flag, so the section can be run WITHOUT
+    the window at all, and the window->section mapping, so pressing Run from the
+    simulator runs the simulator.
+    """
+    problems = []
+    host = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                                  "SelfTestHost.cs")).decode("utf-8-sig")
+    app = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "App.xaml.cs")).decode("utf-8-sig")
+    runner = read_text(os.path.join(SOLUTION, "tests", "OcsFFT.Core.Tests",
+                                    "Program.cs")).decode("utf-8-sig")
+    window = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Dialogs",
+                                    "SelfTestWindow.xaml.cs")).decode("utf-8-sig")
+    sim = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                 "SimulatedEnfBoardSelfTest.cs")).decode("utf-8-sig")
+
+    # 1. declared ONCE, as a constant, and listed in the canonical menu.
+    decl = re.search(r'public const string SimulatedBoardSection\s*=\s*"([^"]+)"', host)
+    if not decl:
+        problems.append("SelfTestHost has no SimulatedBoardSection constant: the section name "
+                        "would be typed at every call site and could drift")
+        return problems
+    name = decl.group(1)
+    menu = host.split("public static readonly string[] Sections")[1]
+    menu = menu[:menu.index("};")]
+    if "SimulatedBoardSection" not in menu:
+        problems.append("the simulator section '%s' is not in the canonical Sections array: the "
+                        "self-test window's combo cannot offer it" % name)
+
+    # 2. an EXTERNAL that owns a section must call RegisterSection, or the
+    #    targeted run's section map is empty and the meta case fails.
+    run_external = host.split("private static void RunExternal(")[1]
+    run_external = run_external[:run_external.index("\n        }")]
+    if "RegisterSection(section)" not in run_external:
+        problems.append("RunExternal does not register its section: a targeted run of an "
+                        "external-only section reports 'carried at least one case' as a FAILURE "
+                        "of the battery it just ran")
+
+    # 3. registered by the App AND by the console runner, under that name.
+    for label, text in (("App.xaml.cs", app), ("OcsFFT.Core.Tests/Program.cs", runner)):
+        if "SimulatedEnfBoardSelfTest.Run" not in text:
+            problems.append("%s never registers SimulatedEnfBoardSelfTest: the section would be "
+                            "empty in that host" % label)
+        elif "SimulatedBoardSection" not in text:
+            problems.append("%s registers the simulated board WITHOUT the section constant -- "
+                            "the registration and the menu entry can drift apart" % label)
+
+    # 4. the shell must be able to run it without the window.
+    if "--section" not in runner:
+        problems.append("the console runner has no --section flag: running one section would "
+                        "require launching the WPF window")
+
+    # 5. the window maps to it, so Run-from-the-simulator means Run-the-simulator.
+    if re.search(r'case "SimulatorWindow":\s*\n\s*return SelfTestHost\.SimulatedBoardSection;',
+                 window) is None:
+        problems.append("SelfTestWindow does not map SimulatorWindow to the simulator section: "
+                        "Run pressed on the simulated board would run the window's old section")
+
+    # 6. the battery must not claim a section the host does not declare.
+    sec = re.search(r'public const string Section\s*=\s*([^;]+);', sim)
+    if not sec or "SimulatedBoardSection" not in sec.group(1):
+        problems.append("SimulatedEnfBoardSelfTest.Section must BE SelfTestHost.SimulatedBoardSection, "
+                        "not a second spelling of it")
+
+    # 7. the battery must actually run the rates it claims.
+    for needle, why in (("HighRateLadder", "the 10-100 MS/s admission sweep"),
+                        ("EndToEndRun(30000000.0", "a real 30 MS/s x 3 ch run, not only 10 MS/s"),
+                        ("CmdReplaySetup", "the replay confirmation the first full run caught")):
+        if needle not in sim:
+            problems.append("SimulatedEnfBoardSelfTest lost %s (%s)" % (needle, why))
+
+    return problems
+
+
+CHECKS.append(("R286e the simulated board owns a self-test section that is reachable from the "
+               "window, the console runner and the canonical menu",
+               check_r286e_own_self_test_section))
+
+
 CHECKS.append(("R286 simulated ENF board sits at the Ethernet seam, can declare its "
                "ceiling, and no TLV number is claimed twice",
                check_r286_simulated_board_at_the_ethernet_seam))

@@ -139,6 +139,11 @@ namespace Enf.OcsFFT.App.Dialogs
                 case "LabPlayerWindow":
                 case "KeyboardMapWindow":
                     return "Platform & system";
+                // R286: the simulator window maps to its own section, so
+                // "Run" from the board simulator runs the simulator's battery
+                // and nothing else -- the reason the section exists.
+                case "SimulatorWindow":
+                    return SelfTestHost.SimulatedBoardSection;
                 default:
                     return null;
             }

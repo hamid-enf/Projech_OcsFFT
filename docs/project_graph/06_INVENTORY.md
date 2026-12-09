@@ -11,11 +11,11 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (130 files, 163,566 lines)
+### OcsFFT.App (130 files, 163,575 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
-| OcsFFT.App/App.xaml.cs | 529 | App |
+| OcsFFT.App/App.xaml.cs | 533 | App |
 | OcsFFT.App/Controls/DetachableHost.xaml.cs | 237 | DetachableHost |
 | OcsFFT.App/Controls/EngineeringNumericInput.cs | 127 | EngineeringNumericInput |
 | OcsFFT.App/Controls/InstrumentRailIcons.cs | 176 | InstrumentRailIcons |
@@ -45,7 +45,7 @@ here it is not tracked by git.
 | OcsFFT.App/Dialogs/KeyboardMapWindow.xaml.cs | 76 | KeyboardMapWindow |
 | OcsFFT.App/Dialogs/ProfileDialog.xaml.cs | 193 | ProfileDialog, ProfileRow |
 | OcsFFT.App/Dialogs/RfMeasurementInputDialog.xaml.cs | 118 | RfMeasurementInputDialog |
-| OcsFFT.App/Dialogs/SelfTestWindow.xaml.cs | 246 | SelfTestWindow |
+| OcsFFT.App/Dialogs/SelfTestWindow.xaml.cs | 251 | SelfTestWindow |
 | OcsFFT.App/Dialogs/SettingsDialog.xaml.cs | 262 | SettingsDialog |
 | OcsFFT.App/LanguageHelper.cs | 46 | LanguageHelper |
 | OcsFFT.App/Loc.cs | 30 | Loc |
@@ -224,7 +224,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (672 files, 302,917 lines)
+### OcsFFT.Core (672 files, 302,950 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -627,8 +627,8 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/SeamGridBatteryTests.cs | 106 | SeamGridBatteryTests |
 | OcsFFT.Core/SelfTest/SeamRunsTests.cs | 107 | SeamRunsTests |
 | OcsFFT.Core/SelfTest/SeamSafeRowsTests.cs | 130 | SeamSafeRowsTests |
-| OcsFFT.Core/SelfTest/SelfTestCases.cs | 48,933 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AgentV14NewLogicTests, AggregatorTests, AppendPointCapTests, ... |
-| OcsFFT.Core/SelfTest/SelfTestHost.cs | 832 | SelfTestHost, SelfTestResult, TestSectionMapTests |
+| OcsFFT.Core/SelfTest/SelfTestCases.cs | 48,944 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AgentV14NewLogicTests, AggregatorTests, AppendPointCapTests, ... |
+| OcsFFT.Core/SelfTest/SelfTestHost.cs | 854 | SelfTestHost, SelfTestResult, TestSectionMapTests |
 | OcsFFT.Core/SelfTest/SequencerIsolatedTests.cs | 61 | SequencerIsolatedSuite, SequencerIsolatedTests |
 | OcsFFT.Core/SelfTest/SequencerProMarketTests.cs | 94 | SequencerProMarketTests |
 | OcsFFT.Core/SelfTest/SignalLabMathContractTests.cs | 74 | SignalLabMathContractTests |
@@ -901,12 +901,12 @@ here it is not tracked by git.
 | OcsFFT.Core/Workbench.cs | 519 | BusyChangedEventArgs, Instrument, Workbench, WorkbenchHub, WorkbenchInstrumentTier, WorkbenchInstruments, ... |
 | OcsFFT.Core/Xmodem.cs | 543 | IXmodemWire, Xmodem, XmodemResult, XmodemStatus |
 
-### OcsFFT.Core.Tests (2 files, 332 lines)
+### OcsFFT.Core.Tests (2 files, 371 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
 | OcsFFT.Core.Tests/PlanarRearmApiContract.cs | 61 | PlanarRearmApiContract |
-| OcsFFT.Core.Tests/Program.cs | 271 | LicensingTests, LoopbackTests, Program |
+| OcsFFT.Core.Tests/Program.cs | 310 | LicensingTests, LoopbackTests, Program |
 
 ### OcsFFT.Licensing (4 files, 825 lines)
 
@@ -917,7 +917,7 @@ here it is not tracked by git.
 | OcsFFT.Licensing/LicenseManager.cs | 286 | DevLicenseProvider, FreeDefaultProvider, ILicenseProvider, LicenseInfo, LicenseManager |
 | OcsFFT.Licensing/LicensingSelfTest.cs | 198 | LicensingSelfTest |
 
-### OcsFFT.Transport (29 files, 26,527 lines)
+### OcsFFT.Transport (29 files, 26,668 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -942,8 +942,8 @@ here it is not tracked by git.
 | OcsFFT.Transport/RunEndFacts.cs | 139 | RunEndFacts |
 | OcsFFT.Transport/SerialPortTransport.cs | 245 | SerialPortTransport |
 | OcsFFT.Transport/SimulatedEnfBoard.Datagrams.cs | 193 | SimulatedEnfWire, SimulatedWindow |
-| OcsFFT.Transport/SimulatedEnfBoard.cs | 978 | SimulatedEnfBoard |
-| OcsFFT.Transport/SimulatedEnfBoardSelfTest.cs | 706 | SimulatedEnfBoardSelfTest |
+| OcsFFT.Transport/SimulatedEnfBoard.cs | 992 | SimulatedEnfBoard |
+| OcsFFT.Transport/SimulatedEnfBoardSelfTest.cs | 833 | SimulatedEnfBoardSelfTest |
 | OcsFFT.Transport/SimulatedEnfSignal.cs | 315 | SimulatedEnfSignal, SimulatedEnfSignalOptions |
 | OcsFFT.Transport/TcpStreamSource.cs | 683 | EnfTcpRecordDecoder, EnfTcpRecordFraming, TcpStreamSource |
 | OcsFFT.Transport/WireDevice.cs | 321 | WireDevice |

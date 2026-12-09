@@ -27,7 +27,7 @@ namespace Enf.OcsFFT.Core.Tests
         private static int _passed;
         private static int _failed;
 
-        private static int Main()
+        private static int Main(string[] args)
         {
             Console.WriteLine("ENF Instrument Studio — full test suite (core self-test + licensing/transport integration)");
             Console.WriteLine();
@@ -41,10 +41,49 @@ namespace Enf.OcsFFT.Core.Tests
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
                 "Transport/ENF device (R248)", "Platform & system",
                 EnfDeviceSelfTest.Run);
+            // R286: the simulated ENF board, in its own section -- the whole
+            // point of that section is that checking the simulator does not
+            // cost a 9,000-case master run.
+            Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
+                "Transport/simulated ENF board (R286)",
+                Enf.OcsFFT.Core.SelfTestHost.SimulatedBoardSection,
+                SimulatedEnfBoardSelfTest.Run);
+
+            // R286 (his order): "--section <name>" runs ONE workbench section.
+            // Unknown names are refused by the host itself (a filter that
+            // matches nothing must never look like a pass).
+            string sectionFilter = null;
+            for (int i = 0; args != null && i < args.Length; i++)
+            {
+                if (string.Equals(args[i], "--section", StringComparison.OrdinalIgnoreCase)
+                    && i + 1 < args.Length)
+                {
+                    sectionFilter = args[i + 1];
+                }
+                else if (args[i].StartsWith("--section=", StringComparison.OrdinalIgnoreCase))
+                {
+                    sectionFilter = args[i].Substring("--section=".Length);
+                }
+                else if (string.Equals(args[i], "--sim", StringComparison.OrdinalIgnoreCase))
+                {
+                    sectionFilter = Enf.OcsFFT.Core.SelfTestHost.SimulatedBoardSection;
+                }
+            }
 
             DisableConsoleQuickEdit();
 
-            SelfTestResult core = SelfTestHost.RunAll(Console.WriteLine);
+            SelfTestResult core = SelfTestHost.RunAll(Console.WriteLine, sectionFilter);
+            if (sectionFilter != null)
+            {
+                // A targeted run is the whole job: the runner's extra
+                // integration cases describe plans/licensing/loopback, not the
+                // section asked for, and running them would make the answer
+                // ambiguous. Exit on the section's own verdict.
+                Console.WriteLine();
+                Console.WriteLine("Targeted section '" + sectionFilter + "' — Passed: "
+                                  + core.Passed + "   Failed: " + core.Failed);
+                return core.Failed == 0 ? 0 : 1;
+            }
 
             try
             {

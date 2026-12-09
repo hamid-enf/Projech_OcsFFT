@@ -46482,7 +46482,17 @@ steps:
                 // pins the SIZE of the set. Grepping for a deleted member's
                 // NAME cannot find the pins that will break -- grep for the
                 // COUNT, and for the tier names, as well.
-                SelfTestHost.Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.DevelopmentLab) == 2
+                // R286 raced this pin: the new simulated-board instrument made
+                // the Development Lab tier 2 -> 3, and the failure surfaced in
+                // "The lock meter (GPT-F15)" -- a section that has nothing to do
+                // with ENF, because the assertion lives inside that case. The
+                // tier law below is written as a MEMBER LIST, not a size: a size
+                // breaks on every addition, and the section it breaks in says
+                // nothing about the thing that changed.
+                SelfTestHost.Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.DevelopmentLab) == 3
+                    && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.Simulator) == "LAB"
+                    && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.Simulator)
+                        == WorkbenchInstruments.Simulator
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.RoboticsLab) == "LAB"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.NativeChartLab) == "LAB"
                     && !WorkbenchInstruments.IsSimulationOnly(WorkbenchInstruments.RoboticsLab)
@@ -46490,7 +46500,8 @@ steps:
                     && Array.FindIndex(WorkbenchInstruments.All, item => item.Id == WorkbenchInstruments.RoboticsLab) >= 0
                     && Array.FindIndex(WorkbenchInstruments.All, item => item.Id == WorkbenchInstruments.NativeChartLab)
                         == Array.FindIndex(WorkbenchInstruments.All, item => item.Id == WorkbenchInstruments.RoboticsLab) + 1,
-                    "Robotics Lab & Chart Lab have LAB provenance (AudioAnalyzer retired into DspLab Tab 9)");
+                    "Robotics Lab, Chart Lab and the R286 simulated board have LAB provenance "
+                    + "(AudioAnalyzer retired into DspLab Tab 9)");
 
                 // ---- R174.3: what a pattern really plays
                 // His doubt: is the frequency on the screen the frequency on

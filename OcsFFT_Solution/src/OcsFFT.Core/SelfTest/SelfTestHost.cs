@@ -66,8 +66,19 @@ namespace Enf.OcsFFT.Core
             "Logic analyzer & decoders", "CAN bus", "Power & machines",
             "Audio & acoustics", "RF, modulation & FRA", "Automation",
             "Console & serial", "Capture & session", "Platform & system",
-            "Sequencer"
+            "Sequencer",
+            // R286 (his order): the simulated ENF board is its own section, so
+            // a run of the simulator never requires the 9,000-case master
+            // suite. It sits LAST because its subject is an INSTRUMENT, not a
+            // measurement, and because a section header is the last thing a
+            // reader wants inserted in the middle of a bench run.
+            SimulatedBoardSection
         };
+
+        /// <summary>The R286 section's name, in one place: the App registers
+        /// its battery with it, the window's combo lists it, and a static
+        /// check pins that the string is spelled the same at all three.</summary>
+        public const string SimulatedBoardSection = "Simulated ENF board";
 
         private static string _area = "";
         private static string _sectionFilter;
@@ -508,13 +519,16 @@ namespace Enf.OcsFFT.Core
             Area("Sequencer");
             RunCase("Sequencer/isolated battery (standalone)", SequencerIsolatedTests.Run);
             RunCase("Sequencer/pro market isolated", SequencerProMarketTests.Run);
-            Area("Platform & system");
-            RunCase("The test-section map (R213)", TestSectionMapTests.Run);
-
             // R113 (E2.2): the registered external sections (Licensing's
             // policy suite, the transport wire device) run under the same
             // per-case crash guard. R213: they declare their section too —
             // the filter applies to them exactly as to the core cases.
+            //
+            // R286: they run BEFORE the section-map case, not after it. The map
+            // case reads the run's own section set, so an external that owns a
+            // section (the simulated board) would be invisible to it — and the
+            // failure would be reported against the map, in "Platform & system",
+            // by a case about sections, for a battery registered elsewhere.
             List<ExternalCase> externals;
             lock (ExternalGate)
             {
@@ -524,6 +538,9 @@ namespace Enf.OcsFFT.Core
             {
                 RunExternal(external.Name, external.Section, external.Run);
             }
+
+            Area("Platform & system");
+            RunCase("The test-section map (R213)", TestSectionMapTests.Run);
 
             var result = new SelfTestResult
             {
@@ -634,6 +651,11 @@ namespace Enf.OcsFFT.Core
                 _skippedCases++;
                 return;
             }
+            // R286: an external that owns a section of its own must REGISTER
+            // it, or the targeted run's section map is empty and the meta case
+            // reports "the targeted section carried at least one case" as a
+            // failure of the very battery it just ran.
+            RegisterSection(section);
             _log("  [RUN] external " + section + "/" + name);
             Stopwatch watch = Stopwatch.StartNew();
             try

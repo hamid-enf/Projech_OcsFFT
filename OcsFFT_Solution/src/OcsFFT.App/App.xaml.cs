@@ -206,8 +206,12 @@ namespace Enf.OcsFFT.App
             // 3 channels) can be put through the real decode, store and chart.
             // Its battery is registered here for the same composition reason as
             // the two above: Core never references Transport.
+            // R286 (his order, second pass): its OWN section, not a case inside
+            // "Platform & system". He should not have to run 9,000 cases to
+            // find out whether the simulator still works.
             Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
-                "Transport/simulated ENF board (R286)", "Platform & system",
+                "Transport/simulated ENF board (R286)",
+                Enf.OcsFFT.Core.SelfTestHost.SimulatedBoardSection,
                 Enf.OcsFFT.Transport.SimulatedEnfBoardSelfTest.Run);
             // Report remediation §13 (H/C/G/B): the continuation authority,
             // the three loss-counter classes, epoch provenance and the

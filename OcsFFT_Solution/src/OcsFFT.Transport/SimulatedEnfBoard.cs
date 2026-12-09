@@ -68,6 +68,10 @@ namespace Enf.OcsFFT.Transport
         private const string BoardModel = "SIMULATED 3-CHANNEL (R286)";
         private const string Firmware = "R286-sim";
         private const byte SessionId = 1;
+        /// <summary>The replay protocol revision this board confirms (enf.h
+        /// ENF_REPLAY_VERSION = 1u). It is echoed in the SETUP ACK because the
+        /// host treats an unconfirmed version as a refused start.</summary>
+        private const byte EnfReplayVersion = 1;
 
         private readonly object _gate = new object();
         private readonly SimulatedEnfSignalOptions _signalOptions;
@@ -382,7 +386,17 @@ namespace Enf.OcsFFT.Transport
                         payload != null && payload.Length > 0 ? payload : new byte[0]);
                     break;
                 case EnfProtocol.CmdReplaySetup:
-                    Respond(cmd, seq, EnfProtocol.StOk, new byte[0]);
+                    // The ACK body is the CONFIRMED VERSION, not empty: the host
+                    // refuses to start acquisition unless it reads back the byte
+                    // it asked for (EnfDevice.Start: "replay version was not
+                    // confirmed"). An empty StOk therefore read as a broken board
+                    // and the R286 end-to-end case died before its first sample.
+                    // Firmware law, enf_ctl.c ENF_CMD_REPLAY_SETUP: exactly one
+                    // payload byte, equal to ENF_REPLAY_VERSION, else BAD_LEN.
+                    if (payload == null || payload.Length != 1 || payload[0] != EnfReplayVersion)
+                        Respond(cmd, seq, EnfProtocol.StBadLen, new byte[0]);
+                    else
+                        Respond(cmd, seq, EnfProtocol.StOk, new[] { EnfReplayVersion });
                     break;
                 default:
                     // An unimplemented command is answered honestly as
