@@ -265,14 +265,18 @@ namespace Enf.OcsFFT.Transport
                     SelfTestHost.Check(parsed.ChannelsMask == 0x07 && parsed.ResolutionBits == 8
                         && parsed.Transfer == EnfProtocol.TmRaw,
                         "SIM: the echo carries the channels, resolution and transfer the host sent");
-                    // THE LADDER, NOT THE REQUEST. 3.0 MS/s at 30 MS/s and at
-                    // 1.0 MS/s are exact rungs; an off-ladder rate is where the
-                    // simulator must echo the RUNG. 110 kHz is his bench's own
-                    // case (R282q): the board answers 109 991.
-                    SelfTestHost.CheckEqual(
-                        EnfStreamLimits.ResolveRateHz(30000000u, EnfStreamLimits.AcqMode0CapHz),
-                        parsed.RateHz,
-                        "SIM: the echo's rate is the rung the firmware ladder names");
+                    // THE LADDER, NOT THE REQUEST -- and the ladder's CAP is
+                    // this device's announced ceiling, NOT the STM32's 24 MS/s
+                    // timer cap. R286q: this assertion used to demand
+                    // ResolveRateHz(30 MS/s, AcqMode0CapHz) = 24 MS/s, i.e. it
+                    // PINNED THE BUG. His log (`dial 40.00 M · grid 24.00 M`)
+                    // is what that pin protected: the host admitted 40, the
+                    // device echoed 24, and nothing said so. 30 MS/s is an
+                    // exact rung of the 240 MHz ladder, so a device that
+                    // announces 40 MS/s must echo 30 000 000.
+                    SelfTestHost.CheckEqual(30000000u, parsed.RateHz,
+                        "SIM: a 30 MS/s request echoes 30 MS/s, not the STM32's 24 MS/s timer cap "
+                        + "(his `dial 40.00 M · grid 24.00 M` bug)");
                 }
 
                 // An off-ladder request must echo the resolved rung, and the
@@ -291,10 +295,13 @@ namespace Enf.OcsFFT.Transport
                 EnfAcqConfig parsed2;
                 string error2;
                 bool ok2 = EnfAcqConfig.TryVerifyConfigEcho(echo2, out parsed2, out error2);
+                // Off-ladder quantisation SURVIVES the cap change: 110 kHz is
+                // below every cap in play, so the answer is still 109 991 --
+                // the 240 MHz integer ladder the host's twin shares.
                 SelfTestHost.Check(ok2 && parsed2.RateHz != 110000u
-                    && parsed2.RateHz == EnfStreamLimits.ResolveRateHz(110000u, EnfStreamLimits.AcqMode0CapHz),
+                    && parsed2.RateHz == EnfStreamLimits.ResolveRateHz(110000u, 40000000u),
                     "SIM: an off-ladder rate echoes the RESOLVED rung (110 kHz -> "
-                    + EnfStreamLimits.ResolveRateHz(110000u, EnfStreamLimits.AcqMode0CapHz)
+                    + EnfStreamLimits.ResolveRateHz(110000u, 40000000u)
                     + " Hz), exactly as the board does",
                     error2 ?? "");
 

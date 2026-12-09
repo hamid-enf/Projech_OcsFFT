@@ -25329,6 +25329,55 @@ def check_r286h_announced_budget_not_the_constant():
     return problems
 
 
+def check_r286q_ladder_cap_is_the_announced_ceiling():
+    """R286q -- the bug HIS LOG found, and no test did.
+
+    `Run start ... dial 40.00 M · grid 24.00 M`. The host admitted 40 MS/s at
+    the device's announced 40 MS/s ceiling; the device then resolved the
+    request against AcqMode0CapHz -- the STM32's 24 MS/s timer cap -- echoed
+    24, and the run proceeded at 24 while the operator believed 40. The
+    class comment at AdvertisedCeilingHz says the cap "belongs to the STM32's
+    240 MHz rate ladder; this device synthesises its samples and has no
+    ladder", and the call site contradicted it.
+
+    Worse, a self-test ASSERTION pinned the defect:
+    CheckEqual(ResolveRateHz(30 MS/s, AcqMode0CapHz), parsed.RateHz) demands
+    the echo be 24. A pin that encodes the bug cannot fail while the bug is
+    present, which is why 152 green cells meant nothing here.
+
+    So: the resolution cap in SimulatedEnfBoard must be the ANNOUNCED
+    ceiling, and no assertion about the echoed rate may resolve against
+    AcqMode0CapHz.
+    """
+    problems = []
+    board = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                   "SimulatedEnfBoard.cs")).decode("utf-8-sig")
+    sim = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                 "SimulatedEnfBoardSelfTest.cs")).decode("utf-8-sig")
+    if not re.search(r"ResolveRateHz\s*\(\s*requestedRate\s*,\s*ladderCap\s*\)", board):
+        problems.append("SimulatedEnfBoard no longer resolves the requested rate against "
+                        "ladderCap; if that call is back on AcqMode0CapHz the device will "
+                        "echo 24 MS/s for a 40 MS/s request (his `grid 24.00 M`)")
+    if not re.search(r"AdvertisedCeilingHz\s*>\s*0", board):
+        problems.append("ladderCap no longer reads the ANNOUNCED ceiling -- the device's own "
+                        "number is what its echo may be capped by")
+    # Comments are stripped first: the fix's own explanatory comment names the
+    # OLD call, and a checker that reads prose as code reports the lesson as
+    # the defect. (This fired on the first run -- kept, because it is the same
+    # class of mistake as the pin it is replacing.)
+    sim_code = re.sub(r"//[^\n]*", "", sim)
+    for match in re.finditer(r"ResolveRateHz\s*\([^;]*?AcqMode0CapHz\s*\)", sim_code):
+        line = sim_code.count("\n", 0, match.start()) + 1
+        problems.append("SimulatedEnfBoardSelfTest.cs:%d resolves a rate against the STM32's "
+                        "24 MS/s cap -- a pin that encodes the bug can never fail while the "
+                        "bug is present" % line)
+    # And the one assertion that named it must stay named after the fix.
+    if "30000000u, parsed.RateHz" not in sim.replace(" ", " "):
+        problems.append("the 30 MS/s echo assertion (CheckEqual(30000000u, parsed.RateHz)) is "
+                        "gone: that is the cell that would have caught `grid 24.00 M`")
+    return problems
+
+
 def check_sdiv_slider_bound_matches_ladder():
     """R286p — the time/div slider bound must equal the ladder's last index.
 
@@ -25429,6 +25478,11 @@ def check_collection_addrange_types():
 
 CHECKS.append(("collection AddRange takes the LIST's element type (the CS1503 shape "
                "no member model here could see)", check_collection_addrange_types))
+
+
+CHECKS.append(("R286q the simulator's ladder cap is its ANNOUNCED ceiling, not the STM32's "
+               "24 MS/s timer cap (his `dial 40.00 M / grid 24.00 M`)",
+               check_r286q_ladder_cap_is_the_announced_ceiling))
 
 
 CHECKS.append(("R286p the time/div slider bound equals the ladder's last index, and the "

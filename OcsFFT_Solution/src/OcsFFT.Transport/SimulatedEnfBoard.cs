@@ -586,16 +586,30 @@ namespace Enf.OcsFFT.Transport
                 Respond(cmd, seq, EnfProtocol.StUnsupported, new byte[0]);
                 return;
             }
-            // THE LADDER, NOT THE REQUEST. The firmware resolves the request
-            // onto the 240 MHz timer ladder and echoes the rung it actually
-            // runs (R282q: 110 kHz -> 109 991). A simulator that echoed its
-            // input would make the host's echo check pass for a board that
-            // could never run the rate — the one lie this instrument exists
-            // to avoid. The host's twin is the same integer law, so the two
-            // agree by construction and disagree with the request where the
-            // real board does.
-            uint resolvedRate = EnfStreamLimits.ResolveRateHz(requestedRate,
-                EnfStreamLimits.AcqMode0CapHz);
+            // THE LADDER, NOT THE REQUEST -- but THE LADDER'S CAP IS THIS
+            // DEVICE'S OWN, NOT THE STM32'S.
+            //
+            // R286q (found in HIS log, not in any test): `Run start ... dial
+            // 40.00 M · grid 24.00 M`. The host admitted 40 MS/s, the device
+            // echoed 24 MS/s, and the run proceeded at 24 with the operator
+            // believing it was at 40. The cause was this line: it resolved
+            // against AcqMode0CapHz -- the 24 MS/s cap of the STM32's 240 MHz
+            // timer. That cap is a property of a piece of silicon this device
+            // is not; it synthesises its samples and has no timer to be capped
+            // by. The class comment at AdvertisedCeilingHz says exactly this,
+            // and this call site contradicted it.
+            //
+            // What survives is the part that is genuinely shared: the 240 MHz
+            // LADDER QUANTISATION (110 kHz still echoes 109 991, because the
+            // host's twin applies the same integer law). What changes is only
+            // the CAP the ladder is searched against. A device that announced
+            // 40 MS/s must be able to run 40 MS/s, or its announcement is the
+            // lie -- and then the host's echo check reports what it always
+            // should have: a request the device could not honour.
+            uint ladderCap = _signalOptions != null && _signalOptions.AdvertisedCeilingHz > 0
+                ? _signalOptions.AdvertisedCeilingHz
+                : EnfStreamLimits.AcqMode0CapHz;
+            uint resolvedRate = EnfStreamLimits.ResolveRateHz(requestedRate, ladderCap);
             if (resolvedRate == 0)
             {
                 Respond(cmd, seq, EnfProtocol.StParam, new byte[0]);
