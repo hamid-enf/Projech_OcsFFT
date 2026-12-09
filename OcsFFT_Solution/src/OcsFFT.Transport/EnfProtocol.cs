@@ -187,9 +187,13 @@ namespace Enf.OcsFFT.Transport
         /// will be. Guessed by nobody: an older flash simply omits it and the
         /// identity default stands, so the tag is purely additive.
         ///
-        /// The host clamps this to its own 24 MS/s mode-0 timer cap, so the tag
-        /// can describe a faster ADC but cannot unlock a rate the firmware's rate
-        /// ladder cannot produce.</summary>
+        /// TAKEN AT FACE VALUE, not clamped to the mode-0 cap. The cap is a
+        /// property of the STM32's 240 MHz rate ladder; a device that
+        /// synthesises its samples (the R286 simulated board, a future DMA
+        /// front end) has no such ladder, and clamping made the tag a no-op --
+        /// a 40 MS/s ceiling still admitted nothing above 24 MS/s. The tag is a
+        /// CLAIM, restated in the boot log by name, bounded only for arithmetic
+        /// hygiene by <see cref="EnfStreamLimits.MaxAdvertisedSampleRateHz"/>.</summary>
         public const byte TagAdcCeilingHz = 0x6B;
         /// <summary>Optional GET_INFO descriptor [version=1][width flags: 10/12/14].</summary>
         public const byte TagPackedRawCaps = 0x60;

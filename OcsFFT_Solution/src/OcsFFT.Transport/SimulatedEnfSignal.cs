@@ -94,9 +94,14 @@ namespace Enf.OcsFFT.Transport
         /// ever exceed it. The default sits ABOVE the dial list so every rate in
         /// the UI is a legal request that the host gates on its own merits.
         ///
-        /// The host clamps this to its 24 MS/s mode-0 timer cap, so values above
-        /// that simply read as 24 MS/s on the host side. 40 MS/s is announced so
-        /// the clamp itself is exercised rather than assumed.
+        /// TAKEN AT FACE VALUE by the host -- there is NO clamp to the 24 MS/s
+        /// mode-0 timer cap. That cap belongs to the STM32's 240 MHz rate ladder;
+        /// this device synthesises its samples and has no ladder, so clamping
+        /// would leave the announced ceiling a decorative number [the whole
+        /// point of R286 is that the scope can be exercised above 10 MS/s].
+        /// 40 MS/s is announced because it is a legal, reachable request here,
+        /// and the host must gate it on its own merits rather than on a constant
+        /// borrowed from hardware this instrument is not.
         /// </summary>
         public uint AdvertisedCeilingHz = 40000000u;
 
