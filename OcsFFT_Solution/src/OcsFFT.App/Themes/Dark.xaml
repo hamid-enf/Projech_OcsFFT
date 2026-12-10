@@ -1,4 +1,4 @@
-<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:sys="clr-namespace:System;assembly=mscorlib">
 
@@ -38,6 +38,34 @@
     <SolidColorBrush x:Key="Brush.Success" Color="#FF5FBF87" />
     <SolidColorBrush x:Key="Brush.Warning" Color="#FFE0B458" />
 
+    <!-- ==================================================================
+         R292: THE PROTOCOL PALETTE.
+
+         Eight hues chosen so that ANY TWO of them are separable on this
+         charcoal, including for the most common forms of colour blindness:
+         the set deliberately mixes a warm, a cool and a mid for each of the
+         three rough lightness bands, so hue is never the only cue; the
+         legend and the lane label carry the name as well. These are ONLY
+         for identifying a lane's owner; nothing in the signal path uses
+         them, so a re-theme cannot change a measurement.
+         ================================================================== -->
+    <SolidColorBrush x:Key="Brush.Proto0" Color="#FF4EC9D4" />
+    <SolidColorBrush x:Key="Brush.Proto1" Color="#FFF0B458" />
+    <SolidColorBrush x:Key="Brush.Proto2" Color="#FFB48CE8" />
+    <SolidColorBrush x:Key="Brush.Proto3" Color="#FF6FCF97" />
+    <SolidColorBrush x:Key="Brush.Proto4" Color="#FFE3788E" />
+    <SolidColorBrush x:Key="Brush.Proto5" Color="#FF7EB3FF" />
+    <SolidColorBrush x:Key="Brush.Proto6" Color="#FFD8C36B" />
+    <SolidColorBrush x:Key="Brush.Proto7" Color="#FF9AA6B8" />
+
+    <!-- The slider's own surfaces. A track needs three values, not one:
+         what is before the thumb, what is after it, and the rail both ride
+         on. Using the same brush for all three is why a default WPF slider
+         reads as a grey bar rather than as a value. -->
+    <SolidColorBrush x:Key="Brush.Slider.Rail" Color="#FF14151A" />
+    <SolidColorBrush x:Key="Brush.Slider.Fill" Color="#400F62C9" />
+    <SolidColorBrush x:Key="Brush.Slider.ThumbRing" Color="#FF0F1015" />
+
     <!-- Controls -->
     <SolidColorBrush x:Key="Brush.Input.Background" Color="#FF1B1C21" />
     <SolidColorBrush x:Key="Brush.Input.Border" Color="#FF3A3D48" />
@@ -49,6 +77,109 @@
     <SolidColorBrush x:Key="Brush.ScrollBar.Track" Color="#FF1E1F24" />
     <SolidColorBrush x:Key="Brush.ScrollBar.Thumb" Color="#FF43464F" />
     <SolidColorBrush x:Key="Brush.ScrollBar.ThumbHover" Color="#FF53565F" />
+
+
+    <!-- ==================================================================
+         R292: THE SLIDER. One template, used everywhere.
+
+         A default WPF slider is a grey bar with a grey dot: it tells you
+         WHERE the value is and nothing else. This one is a control:
+
+           * a dark RAIL so the unselected range recedes ·
+           * a FILLED range up to the thumb in accent-soft, so the value
+             reads at a glance from across the bench ·
+           * a 14 px thumb with a dark ring, so it never merges into the
+             fill at either extreme ·
+           * a brighten+hover halo, and a grow to 16 px while dragging ·
+           * keyboard focus draws an accent ring rather than the default
+             dotted rectangle.
+
+         The template is bound ONLY to Value/Minimum/Maximum, so the same
+         style serves the decade slider (integer steps), the mantissa knob
+         (0.1 steps) and every channel field. A style that assumed a range
+         would have to be duplicated per control, which is how a panel ends
+         up with six visually different sliders.
+         ================================================================== -->
+    <Style x:Key="BenchSliderStyle" TargetType="Slider">
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Height" Value="20" />
+        <Setter Property="MinWidth" Value="60" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Slider">
+                    <Grid x:Name="Root" Background="Transparent">
+                        <Border x:Name="Rail" Height="6" CornerRadius="3"
+                                VerticalAlignment="Center"
+                                Background="{DynamicResource Brush.Slider.Rail}"
+                                BorderBrush="{DynamicResource Brush.Border}"
+                                BorderThickness="1" />
+                        <Track x:Name="PART_Track">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Command="Slider.DecreaseLarge" Focusable="False">
+                                    <RepeatButton.Template>
+                                        <ControlTemplate TargetType="RepeatButton">
+                                            <Border Height="6" CornerRadius="3"
+                                                    VerticalAlignment="Center"
+                                                    Background="{DynamicResource Brush.Slider.Fill}"
+                                                    SnapsToDevicePixels="True" />
+                                        </ControlTemplate>
+                                    </RepeatButton.Template>
+                                </RepeatButton>
+                            </Track.DecreaseRepeatButton>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Command="Slider.IncreaseLarge" Focusable="False">
+                                    <RepeatButton.Template>
+                                        <ControlTemplate TargetType="RepeatButton">
+                                            <Border Background="Transparent" />
+                                        </ControlTemplate>
+                                    </RepeatButton.Template>
+                                </RepeatButton>
+                            </Track.IncreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb x:Name="PART_Thumb" Width="14" Height="14">
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Grid x:Name="ThumbRoot">
+                                                <Ellipse x:Name="Halo" Fill="#00000000" />
+                                                <Ellipse x:Name="Disc"
+                                                         Fill="{DynamicResource Brush.Accent}"
+                                                         Stroke="{DynamicResource Brush.Slider.ThumbRing}"
+                                                         StrokeThickness="2" />
+                                            </Grid>
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Track.Thumb>
+                        </Track>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Rail" Property="BorderBrush"
+                                    Value="{DynamicResource Brush.BorderStrong}" />
+                        </Trigger>
+                        <Trigger Property="Thumb.IsDragging" Value="True">
+                            <Setter TargetName="Rail" Property="BorderBrush"
+                                    Value="{DynamicResource Brush.Accent}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Rail" Property="BorderBrush"
+                                    Value="{DynamicResource Brush.Accent}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Rail" Property="Opacity" Value="0.4" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="BenchSliderCompactStyle" TargetType="Slider"
+           BasedOn="{StaticResource BenchSliderStyle}">
+        <Setter Property="Height" Value="16" />
+        <Setter Property="MinWidth" Value="52" />
+    </Style>
 
     <!-- ================================================================
          Base control styles

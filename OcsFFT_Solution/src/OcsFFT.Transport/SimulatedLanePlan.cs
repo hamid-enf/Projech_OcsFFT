@@ -50,7 +50,32 @@ namespace Enf.OcsFFT.Transport
         /// <summary>A walking one across the group's lanes.</summary>
         WalkingOne = 7,
         /// <summary>A seeded random pattern across the group's lanes.</summary>
-        Random = 8
+        Random = 8,
+
+        // ---- R292: EVERY PROTOCOL THE ANALYZER CAN DECODE -----------------
+        //
+        // His order: the bench must be able to produce whatever the analyzer
+        // can read, so the whole catalogue is here. The list is NOT maintained
+        // by hand in two places: SimulatedProtocolCatalog owns the widths, the
+        // pin roles and the sample-rate floors, and the values below are only
+        // the identities. A test walks the catalogue and fails if a decoder in
+        // Core has no role here.
+        ModbusRtu = 9,
+        ModbusAscii = 10,
+        Smbus = 11,
+        Lin = 12,
+        Dmx512 = 13,
+        Ps2 = 14,
+        NecIr = 15,
+        Manchester = 16,
+        OneWire = 17,
+        I2s = 18,
+        Jtag = 19,
+        /// <summary>Kept because the analyzer has the decoder, but NOT generated:
+        /// see SimulatedProtocolCatalog for why the CRC makes it dishonest.</summary>
+        CanFd = 20,
+        /// <summary>Analyzer feature only: costs more pins than it is worth here.</summary>
+        ParallelBus = 21
     }
 
     /// <summary>R291: one engine driving one run of lanes, at its own bit rate.</summary>
@@ -71,20 +96,42 @@ namespace Enf.OcsFFT.Transport
         /// so the panel and the composer cannot disagree about the wiring.</summary>
         public int LanesNeeded { get { return LanesFor(Role); } }
 
+        /// <summary>How many lanes a role occupies.
+        ///
+        /// R292: the widths come from SimulatedProtocolCatalog, which is also what
+        /// the panel renders and what the analyzer's pin map is checked against.
+        /// The generic sources stay here because they are not protocols and have no
+        /// decoder: they exist to exercise the analyzer's own edge counting.</summary>
         public static int LanesFor(SimulatedLaneRole role)
         {
             switch (role)
             {
-                case SimulatedLaneRole.Spi: return 3;
-                case SimulatedLaneRole.I2c: return 2;
                 case SimulatedLaneRole.Counter:
                 case SimulatedLaneRole.WalkingOne:
                 case SimulatedLaneRole.Random: return 8;
-                default: return 1;
+                default: return SimulatedProtocolCatalog.LanesFor(role);
             }
         }
 
         public bool IsActive { get { return Role != SimulatedLaneRole.Idle; } }
+
+        /// <summary>R292: the four generic sources are not protocols: they exist so
+        /// the analyzer's own edge counting and rate measurement can be exercised.
+        /// They are driven by SimulatedDigitalEngine rather than by a wire encoder,
+        /// because there is no wire format to be faithful to.</summary>
+        public static bool IsGenericSource(SimulatedLaneRole role)
+        {
+            switch (role)
+            {
+                case SimulatedLaneRole.Clock:
+                case SimulatedLaneRole.Counter:
+                case SimulatedLaneRole.WalkingOne:
+                case SimulatedLaneRole.Random:
+                    return true;
+                default:
+                    return false;
+            }
+        }
 
         public SimulatedLaneGroup Clone()
         {
@@ -110,9 +157,14 @@ namespace Enf.OcsFFT.Transport
         public const int LaneCount = 8;
 
         private readonly SimulatedLaneGroup[] _groups;
+        /// <summary>Engines for the generic sources (clock, counter, walking one,
+        /// random). Protocol roles go through SimulatedProtocolWire instead; the
+        /// two families are told apart by <see cref="_usesWire"/>.</summary>
         private readonly SimulatedDigitalEngine[] _engines;
+        private readonly bool[] _usesWire;
         private readonly int[] _shifts;
         private readonly uint[] _masks;
+        private readonly double _rate;
 
         public SimulatedLanePlan(IEnumerable<SimulatedLaneGroup> groups, double sampleRateHz,
             out string refusal)
@@ -121,6 +173,7 @@ namespace Enf.OcsFFT.Transport
             double rate = sampleRateHz > 0.0 ? sampleRateHz : 1.0;
             var built = new List<SimulatedLaneGroup>();
             var engines = new List<SimulatedDigitalEngine>();
+            var usesWire = new List<bool>();
             var shifts = new List<int>();
             var masks = new List<uint>();
             // Occupancy, so an overlap is refused BY NAME rather than silently
@@ -174,20 +227,36 @@ namespace Enf.OcsFFT.Transport
                             + "that fight rather than a bench.";
                         return;
                     }
+                    // R292: A ROLE THAT CANNOT HONESTLY BE GENERATED IS REFUSED HERE,
+                    // at placement time, by name. Drawing an empty lane under a card
+                    // that says "CAN FD" would be the worst of the three options: the
+                    // operator would believe a frame was on the wire, the decoder would
+                    // show nothing, and neither would say why.
+                    if (!SimulatedProtocolCatalog.CanGenerate(group.Role)
+                        && !SimulatedLaneGroup.IsGenericSource(group.Role))
+                    {
+                        SimulatedProtocolInfo info = SimulatedProtocolCatalog.ForRole(group.Role);
+                        refusal = group.Role + " cannot be generated on this bench. "
+                            + (info == null ? "No catalogue entry describes it." : info.Note);
+                        return;
+                    }
                     occupied |= span;
 
-                    var options = new SimulatedDigitalOptions
-                    {
-                        // The engine's own idea of an "all lanes" pattern writes all
-                        // eight; the mask below trims it to this group's span.
-                        LineCount = LaneCount,
-                        Pattern = ToPattern(group.Role),
-                        BitRateHz = group.BitRateHz,
-                        Payload = group.Payload,
-                        Seed = group.Seed
-                    };
                     built.Add(group.Clone());
-                    engines.Add(new SimulatedDigitalEngine(options, rate));
+                    bool generic = SimulatedLaneGroup.IsGenericSource(group.Role);
+                    usesWire.Add(!generic);
+                    if (generic)
+                    {
+                        engines.Add(new SimulatedDigitalEngine(new SimulatedDigitalOptions
+                        {
+                            LineCount = LaneCount,
+                            Pattern = ToPattern(group.Role),
+                            BitRateHz = group.BitRateHz,
+                            Payload = group.Payload,
+                            Seed = group.Seed
+                        }, rate));
+                    }
+                    else engines.Add(null);
                     shifts.Add(group.StartLane);
                     // THE MASK IS IN THE ENGINE'S OWN LANE SPACE, NOT THE BUS'S.
                     //
@@ -204,8 +273,10 @@ namespace Enf.OcsFFT.Transport
 
             _groups = built.ToArray();
             _engines = engines.ToArray();
+            _usesWire = usesWire.ToArray();
             _shifts = shifts.ToArray();
             _masks = masks.ToArray();
+            _rate = rate;
         }
 
         /// <summary>The groups that were accepted, in placement order.</summary>
@@ -232,17 +303,23 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
-        /// <summary>The eight lane levels at one sample, bit k = lane k.</summary>
+        /// <summary>The eight lane levels at one sample, bit k = lane k.
+        ///
+        /// R292: each group is asked for its OWN lane word by the wire encoder for
+        /// its protocol, then trimmed to its span and shifted onto its pins. Still a
+        /// pure function of the index: no buffer, no accumulator, so two captures of
+        /// the same plan are byte-identical.</summary>
         public byte LinesAt(long sample)
         {
             uint lanes = 0;
-            for (int i = 0; i < _engines.Length; i++)
+            for (int i = 0; i < _groups.Length; i++)
             {
-                // The group's engine speaks in ITS lane 0..n; shift it onto the
-                // pins the group was placed on. The mask trims anything the engine
-                // wrote outside its own span (Counter and Random write all eight).
+                byte word = _usesWire[i]
+                    ? SimulatedProtocolWire.LinesAt(_groups[i].Role, sample, _rate,
+                        _groups[i].BitRateHz, _groups[i].Payload)
+                    : _engines[i].LinesAt(sample);
                 // Trim to the group's own span (local), then shift onto its pins.
-                uint local = (uint)(_engines[i].LinesAt(sample) & _masks[i]);
+                uint local = (uint)(word & _masks[i]);
                 lanes |= _shifts[i] == 0 ? local : (local << _shifts[i]);
             }
             return (byte)(lanes & 0xFFu);

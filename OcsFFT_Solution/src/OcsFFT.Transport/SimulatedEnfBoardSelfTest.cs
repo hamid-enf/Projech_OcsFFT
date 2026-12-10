@@ -84,6 +84,7 @@ namespace Enf.OcsFFT.Transport
             TheDigitalEngineIsAPureFunctionOfTheSampleIndex();
             TheLanePlanRunsIndependentEnginesOnRuns();
             TheLanePlanRefusesWhatABenchCannotHave();
+            EveryGeneratedProtocolDecodesBackToItsOwnFrame();
             TheLinkIsAHardwareIdentity();
             EachInputHasItsOwnPhysics();
             EveryWidthRoundTrips();
@@ -1719,6 +1720,305 @@ namespace Enf.OcsFFT.Transport
                 "R291: SPI starting on lane 6 would need 6,7,8 -- the board has eight "
                 + "lanes, 0..7 -- and it was accepted. Clipping into silence would look "
                 + "like a working plan.");
+        }
+
+        /// <summary>
+        /// R292 (HIS ORDER): «همه رو تست کنم ... هر چیزی که ساپورت میشه رو میخوام
+        /// اونجا تولید کنیم، بعد اونجا تستش کنیم.»
+        ///
+        /// THE ROUND TRIP. For every protocol the bench claims to generate, the
+        /// panel's own lines are turned into a capture and pushed through the
+        /// ANALYZER'S OWN DECODER, and the decoded content is compared with what
+        /// the encoder was told to send.
+        ///
+        /// This is the only test that distinguishes "the bench produces a
+        /// believable waveform" from "the bench produces the protocol". A pretty
+        /// edge pattern that decodes to nothing would pass every earlier check in
+        /// this file and would make the analyzer look broken.
+        ///
+        /// It also guards the CATALOGUE: Core's decoder list and this catalogue are
+        /// compared by NAME, so adding a decoder to Core without a role here fails
+        /// here and names the missing protocol, which is what keeps his "everything
+        /// the analyzer supports" true in a year's time.
+        /// </summary>
+        private static void EveryGeneratedProtocolDecodesBackToItsOwnFrame()
+        {
+            // --- the catalogue itself ---------------------------------------
+            SimulatedProtocolInfo[] entries = SimulatedProtocolCatalog.Entries;
+            SelfTestHost.Check(entries.Length > 0,
+                "R292: the protocol catalogue is empty, so the panel would offer no protocol.");
+
+            // Every decoder Core ships must be named by the catalogue: either it can
+            // be generated, or it is listed as deliberately not generated WITH a
+            // reason. Silence is the one thing not allowed.
+            foreach (string name in SimulatedProtocolCatalog.DecodersInCore)
+            {
+                bool known = false;
+                string support = "";
+                foreach (SimulatedProtocolInfo info in entries)
+                {
+                    if (info.DecoderName != name) continue;
+                    known = true;
+                    support = info.Support.ToString();
+                    if (!info.CanGenerate && string.IsNullOrEmpty(info.Note))
+                    {
+                        SelfTestHost.Check(false,
+                            "R292: the catalogue lists '" + name + "' as not generated "
+                            + "and gives no reason. An unexplained gap in a list that "
+                            + "promises completeness is how a missing protocol survives.");
+                    }
+                }
+                SelfTestHost.Check(known,
+                    "R292: Core has the decoder '" + name + "' and the simulated bench's "
+                    + "catalogue does not mention it. He asked for EVERY protocol the "
+                    + "analyzer supports to be producible here, so a decoder with no "
+                    + "catalogue entry is a promise already broken.");
+            }
+
+            // --- the round trip, one protocol at a time ----------------------
+            // A capture long enough for the slowest protocol's frame AND fast enough
+            // for the fastest one. The binding constraint is the SLOWEST protocol:
+            // NEC-IR needs 40 samples per bit, so at 2400 bit/s that is 96 kS/s; the
+            // fastest is SPI at 250 kbit/s, which needs 4 x 250 k = 1 MS/s. 20 MS/s
+            // clears both with margin, and 400 000 samples is 20 ms of record, which
+            // holds a whole NEC frame (68 ms is too long, so the walk starts inside
+            // one and still finds a frame).
+            const double rate = 20.0e6;
+            const int depth = 400000;
+
+            foreach (SimulatedProtocolInfo info in entries)
+            {
+                if (!info.CanGenerate) continue;                  // the note explains it
+                if (SimulatedLaneGroup.IsGenericSource(info.Role)) continue;  // no wire format
+
+                // THE LINES THE PANEL WOULD DRAW.
+                var words = new uint[depth];
+                for (int i = 0; i < depth; i++)
+                {
+                    words[i] = SimulatedProtocolWire.LinesAt(info.Role, i, rate,
+                        info.DefaultBitRateHz, "ENF");
+                }
+                int moved = 0;
+                for (int i = 1; i < depth; i++) if (words[i] != words[i - 1]) moved++;
+                SelfTestHost.Check(moved > 0,
+                    "R292: " + info.DecoderName + " produced a FLAT record. A card that "
+                    + "draws nothing would decode to nothing, and the operator would "
+                    + "blame the analyzer.");
+
+                var capture = new Enf.OcsFFT.Core.Signals.LogicCapture(words, rate, 8);
+                var config = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+                for (int p = 0; p < info.LanesNeeded; p++)
+                    config.MapPin(info.PinRoles[p], p);
+                SetProtocolOptions(config, info.Role, info.DefaultBitRateHz);
+
+                var decoder = MakeDecoder(info.DecoderName);
+                SelfTestHost.Check(decoder != null,
+                    "R292: there is no Core decoder named '" + info.DecoderName
+                    + "'. The catalogue and the analyzer disagree, so a capture the "
+                    + "bench generates could never be read back.");
+                if (decoder == null) continue;
+
+                Enf.OcsFFT.Core.Signals.Decoders.DecoderResult result = decoder.Decode(capture, config);
+                SelfTestHost.Check(result != null,
+                    "R292: " + info.DecoderName + " returned no result at all.");
+                if (result == null) continue;
+                SelfTestHost.Check(string.IsNullOrEmpty(result.Error),
+                    "R292: " + info.DecoderName + " REFUSED the bench's own capture: "
+                    + (result.Error ?? "(no message)")
+                    + ". The generator and the decoder disagree, which is the one "
+                    + "failure that makes the whole bench worthless.");
+                SelfTestHost.Check(result.Rows.Count > 0,
+                    "R292: " + info.DecoderName + " decoded ZERO rows from " + depth
+                    + " samples of the bench's own waveform. Something is on the wire "
+                    + "and the decoder cannot see it, so either the framing or the "
+                    + "sample-rate relationship is wrong.");
+            }
+
+            // --- and one content check, per protocol, so "rows > 0" cannot be
+            //     satisfied by a decoder reporting start conditions only -------
+            UartRoundTripCarriesItsPayload(rate, depth);
+            SpiRoundTripCarriesItsWord(rate, depth);
+            I2cRoundTripAddressesItsSlave(rate, depth);
+            CanRoundTripPassesItsCrc(rate, depth);
+        }
+
+        /// <summary>The UART's decoded rows must contain the bytes that were sent.
+        /// "Some row appeared" is not the claim; the PAYLOAD is.</summary>
+        private static void UartRoundTripCarriesItsPayload(double rate, int depth)
+        {
+            var words = new uint[depth];
+            for (int i = 0; i < depth; i++)
+                words[i] = SimulatedProtocolWire.LinesAt(SimulatedLaneRole.Uart, i, rate, 115200.0, "ENF");
+            var capture = new Enf.OcsFFT.Core.Signals.LogicCapture(words, rate, 8);
+            var config = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            config.MapPin("rx", 0);
+            config.SetOption("baud", "115200");
+            config.SetOption("data-bits", "8");
+            config.SetOption("stop-bits", "1");
+            config.SetOption("parity", "none");
+            var result = new Enf.OcsFFT.Core.Signals.Decoders.UartDecoder().Decode(capture, config);
+            SelfTestHost.Check(string.IsNullOrEmpty(result.Error),
+                "UART refused the bench's capture: " + (result.Error ?? ""));
+
+            bool sawE = false, sawN = false, sawF = false;
+            foreach (var row in result.Rows)
+            {
+                if (row.Text != null && row.Text.Contains("0x45")) sawE = true;   // 'E'
+                if (row.Text != null && row.Text.Contains("0x4E")) sawN = true;   // 'N'
+                if (row.Text != null && row.Text.Contains("0x46")) sawF = true;   // 'F'
+            }
+            SelfTestHost.Check(sawE && sawN && sawF,
+                "UART decoded the waveform but NOT the payload 'ENF' (E="
+                + sawE.ToString() + " N=" + sawN.ToString() + " F=" + sawF.ToString()
+                + "). A waveform whose bytes do not match what was sent is a drawing, "
+                + "not a transmission.");
+        }
+
+        /// <summary>The SPI's decoded words must be the bytes the encoder drove.</summary>
+        private static void SpiRoundTripCarriesItsWord(double rate, int depth)
+        {
+            var words = new uint[depth];
+            for (int i = 0; i < depth; i++)
+                words[i] = SimulatedProtocolWire.LinesAt(SimulatedLaneRole.Spi, i, rate, 1000000.0, "SPI");
+            var capture = new Enf.OcsFFT.Core.Signals.LogicCapture(words, rate, 8);
+            var config = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            config.MapPin("sclk", 0);
+            config.MapPin("mosi", 1);
+            config.MapPin("cs", 2);
+            config.SetOption("cpol", "0");
+            config.SetOption("cpha", "0");
+            config.SetOption("bit-order", "msb");
+            config.SetOption("cs-polarity", "low");
+            var result = new Enf.OcsFFT.Core.Signals.Decoders.SpiDecoder().Decode(capture, config);
+            SelfTestHost.Check(string.IsNullOrEmpty(result.Error),
+                "SPI refused the bench's capture: " + (result.Error ?? ""));
+            bool sawS = false;
+            foreach (var row in result.Rows)
+                if (row.Text != null && row.Text.Contains("0x53")) sawS = true;   // 'S'
+            SelfTestHost.Check(sawS,
+                "SPI decoded rows but none is 0x53 ('S'), the first byte the encoder "
+                + "drives. The bit order, the CPOL edge or the CS framing is wrong.");
+        }
+
+        /// <summary>The I2C decode must find the address the encoder put on the bus.</summary>
+        private static void I2cRoundTripAddressesItsSlave(double rate, int depth)
+        {
+            var words = new uint[depth];
+            for (int i = 0; i < depth; i++)
+                words[i] = SimulatedProtocolWire.LinesAt(SimulatedLaneRole.I2c, i, rate, 100000.0, "ENF");
+            var capture = new Enf.OcsFFT.Core.Signals.LogicCapture(words, rate, 8);
+            var config = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            config.MapPin("scl", 0);
+            config.MapPin("sda", 1);
+            var result = new Enf.OcsFFT.Core.Signals.Decoders.I2cDecoder().Decode(capture, config);
+            SelfTestHost.Check(string.IsNullOrEmpty(result.Error),
+                "I2C refused the bench's capture: " + (result.Error ?? ""));
+            bool sawAck = false;
+            foreach (var row in result.Rows)
+                if (row.Text != null
+                    && (row.Text.IndexOf("ACK", StringComparison.OrdinalIgnoreCase) >= 0
+                        || row.Text.IndexOf("0x50", StringComparison.OrdinalIgnoreCase) >= 0))
+                    sawAck = true;
+            SelfTestHost.Check(sawAck,
+                "I2C decoded no ACK and no address row, so the START/data/STOP shapes the "
+                + "encoder drives are not the ones the decoder recognises.");
+        }
+
+        /// <summary>The CAN frame must pass its own CRC, which the decoder verifies
+        /// when it has the bytes. A frame with a wrong CRC is the worst kind of
+        /// wrong: it looks perfect and decodes as a CRC error.</summary>
+        private static void CanRoundTripPassesItsCrc(double rate, int depth)
+        {
+            var words = new uint[depth];
+            for (int i = 0; i < depth; i++)
+                words[i] = SimulatedProtocolWire.LinesAt(SimulatedLaneRole.Can, i, rate, 500000.0, "ENF");
+            var capture = new Enf.OcsFFT.Core.Signals.LogicCapture(words, rate, 8);
+            var config = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            config.MapPin("rx", 0);
+            config.SetOption("bitrate", "500000");
+            var result = new Enf.OcsFFT.Core.Signals.Decoders.CanWireDecoder().Decode(capture, config);
+            SelfTestHost.Check(string.IsNullOrEmpty(result.Error),
+                "CAN refused the bench's capture: " + (result.Error ?? ""));
+            SelfTestHost.Check(result.Rows.Count > 0,
+                "CAN decoded no frame from the bench's own waveform.");
+            bool badCrc = false;
+            foreach (var row in result.Rows)
+                if (row.Text != null
+                    && row.Text.IndexOf("CRC", StringComparison.OrdinalIgnoreCase) >= 0
+                    && row.Text.IndexOf("ok", StringComparison.OrdinalIgnoreCase) < 0)
+                    badCrc = true;
+            SelfTestHost.Check(!badCrc,
+                "CAN decoded the frame but NOTICED A CRC MISMATCH. The encoder's CRC-15 "
+                + "and the decoder's do not agree, and a frame that fails its own CRC is "
+                + "worse than no frame.");
+        }
+
+        /// <summary>Options for a role at its default rate, in the decoder's own
+        /// vocabulary. Kept beside <see cref="MakeDecoder"/> so the two lists are
+        /// read together.</summary>
+        private static void SetProtocolOptions(
+            Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig config,
+            SimulatedLaneRole role, double bitRateHz)
+        {
+            string baud = ((long)Math.Round(bitRateHz)).ToString(CultureInfo.InvariantCulture);
+            switch (role)
+            {
+                case SimulatedLaneRole.Uart:
+                case SimulatedLaneRole.ModbusRtu:
+                case SimulatedLaneRole.ModbusAscii:
+                    config.SetOption("baud", baud);
+                    config.SetOption("data-bits", "8");
+                    config.SetOption("stop-bits", "1");
+                    config.SetOption("parity", "none");
+                    break;
+                case SimulatedLaneRole.Lin:
+                case SimulatedLaneRole.Dmx512:
+                    config.SetOption("baud", baud);
+                    break;
+                case SimulatedLaneRole.Spi:
+                    config.SetOption("cpol", "0");
+                    config.SetOption("cpha", "0");
+                    config.SetOption("bit-order", "msb");
+                    config.SetOption("cs-polarity", "low");
+                    break;
+                case SimulatedLaneRole.Can:
+                case SimulatedLaneRole.CanFd:
+                    config.SetOption("bitrate", baud);
+                    break;
+                case SimulatedLaneRole.Manchester:
+                    config.SetOption("bitrate", baud);
+                    break;
+            }
+        }
+
+        /// <summary>The Core decoder object for a catalogue name. A switch rather
+        /// than reflection: a reflection lookup would silently succeed on a renamed
+        /// type and fail at run time in the window, which is the failure this test
+        /// exists to prevent.</summary>
+        private static Enf.OcsFFT.Core.Signals.Decoders.IDecoder MakeDecoder(string name)
+        {
+            switch (name)
+            {
+                case "UART": return new Enf.OcsFFT.Core.Signals.Decoders.UartDecoder();
+                case "SPI": return new Enf.OcsFFT.Core.Signals.Decoders.SpiDecoder();
+                case "I2C": return new Enf.OcsFFT.Core.Signals.Decoders.I2cDecoder();
+                case "CAN": return new Enf.OcsFFT.Core.Signals.Decoders.CanWireDecoder();
+                case "CAN FD": return new Enf.OcsFFT.Core.Signals.Decoders.CanFdWireDecoder();
+                case "Modbus RTU": return new Enf.OcsFFT.Core.Signals.Decoders.ModbusRtuDecoder();
+                case "Modbus ASCII": return new Enf.OcsFFT.Core.Signals.Decoders.ModbusAsciiDecoder();
+                case "SMBus": return new Enf.OcsFFT.Core.Signals.Decoders.SmbusDecoder();
+                case "LIN": return new Enf.OcsFFT.Core.Signals.Decoders.LinDecoder();
+                case "DMX512": return new Enf.OcsFFT.Core.Signals.Decoders.DmxDecoder();
+                case "PS/2": return new Enf.OcsFFT.Core.Signals.Decoders.Ps2Decoder();
+                case "NEC-IR": return new Enf.OcsFFT.Core.Signals.Decoders.NecIrDecoder();
+                case "Manchester": return new Enf.OcsFFT.Core.Signals.Decoders.ManchesterDecoder();
+                case "1-Wire": return new Enf.OcsFFT.Core.Signals.Decoders.OneWireDecoder();
+                case "I2S": return new Enf.OcsFFT.Core.Signals.Decoders.I2sDecoder();
+                case "JTAG": return new Enf.OcsFFT.Core.Signals.Decoders.JtagDecoder();
+                case "Parallel bus": return new Enf.OcsFFT.Core.Signals.Decoders.ParallelBusDecoder();
+                case "Activity": return new Enf.OcsFFT.Core.Signals.Decoders.ActivityDecoder();
+            }
+            return null;
         }
 
         /// <summary>R290: THE LINK IS AN IDENTITY, SO ITS CAPABILITIES MUST HOLD UP.

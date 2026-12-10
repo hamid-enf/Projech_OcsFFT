@@ -209,99 +209,141 @@
                 </ScrollViewer>
             </TabItem>
 
-            <!-- == 3. DIGITAL == -->
-            <TabItem Header="Digital lines">
+            <!-- == 3. PROTOCOLS + LINES == -->
+            <!--
+                 R292 (HIS ORDER): «یه چیزی یو آی خلاقانه درست کن ... خود انکودرهایی
+                 که اینجا هستن برای دیجیتال لاین باید معادل همون چیزایی باشن که توی
+                 لاجیک آنالایزر میتونیم داشته باشیم ... همه رو میخوام تست کنم.»
+
+                 THE TAB IS A TRANSMIT PATCH, NOT A WAVE.
+
+                 A bench operator thinks in terms of WHAT IS PLUGGED INTO WHICH PIN.
+                 So the top is a patch: every protocol the analyzer can decode, as a
+                 chip you drop onto a run of lanes. Under it is the bus: eight lanes
+                 drawn as a real timeline, with the DECODED WORDS written under each
+                 lane in the protocol's own colour. The bottom is the per-lane
+                 settings.
+
+                 Two things were explicitly removed at his instruction:
+                   * the bit-rate SLIDER on each card. A bit rate is a number you
+                     know (115200, 500k, 250k); a slider that can land on 117043 is
+                     a worse instrument than a box. The box remains, and the RATE
+                     DIAL (decade x mantissa) is the only slider on this tab.
+                   * the empty chart area above the lanes. It showed nothing and he
+                     said so.
+            -->
+            <TabItem Header="Protocols &amp; lines">
                 <Grid Margin="0,10,0,0">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <TextBlock Grid.Row="0" Text="EIGHT LINES, INDEPENDENT ENGINE RUNS"
-                               FontSize="10.5" FontWeight="Bold"
-                               Foreground="{DynamicResource Brush.Accent}"
-                               Margin="2,0,0,4" />
-                    <TextBlock Grid.Row="1" FontSize="10.5" TextWrapping="Wrap"
-                               Margin="2,0,0,10"
-                               Foreground="{DynamicResource Brush.TextDim}"
-                               Text="Assign a role to a RUN of lanes and it gets its OWN bit rate. SPI on lanes 0-2 while a UART runs on 4, each at its own rate, is the point — a real bench has separate engines driving separate pins, not one pattern smeared across all eight. Overlapping assignments are refused by name." />
-
-                    <!-- THE GRAPH: one row per lane, the group's span drawn beneath
-                         it, and the waveform rendered to scale at the chosen rate.
-                         This replaces the ASCII 'pattern on all eight lines' block
-                         he called «مزخرف». -->
-                    <Border Grid.Row="2" CornerRadius="7" Padding="12,10"
+                    <!-- ============ THE PATCH ============ -->
+                    <Border Grid.Row="0" CornerRadius="8" Padding="12,10"
                             Background="{DynamicResource Brush.Surface}"
                             BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Orientation="Horizontal">
+                                    <Border Width="4" Height="16" CornerRadius="2" Margin="0,0,8,0"
+                                            Background="{DynamicResource Brush.Accent}" />
+                                    <TextBlock Text="TRANSMIT PATCH" FontSize="10.5" FontWeight="Bold"
+                                               VerticalAlignment="Center"
+                                               Foreground="{DynamicResource Brush.Accent}" />
+                                </StackPanel>
+                                <TextBlock Grid.Column="1" FontSize="10" Margin="14,0,0,0"
+                                           VerticalAlignment="Center" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource Brush.TextDim}"
+                                           Text="Pick a protocol, give it a starting lane, and it drives that run at its own rate. Everything the logic analyzer can decode is here; the ones that cannot be generated honestly say why in their chip." />
+                                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                                    <TextBlock Text="CHIP WIDTH" FontSize="9" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource Brush.TextFaint}" />
+                                    <Slider x:Name="PatchZoomSlider" Width="70" Margin="6,0,0,0"
+                                            Minimum="0.7" Maximum="1.4" Value="1"
+                                            Style="{DynamicResource BenchSliderCompactStyle}"
+                                            ValueChanged="OnPatchZoomChanged" />
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- The chips are built in code from SimulatedProtocolCatalog, so
+                                 a decoder added to Core cannot be missing from here. -->
+                            <WrapPanel x:Name="PatchPanel" Margin="0,10,0,0" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- ============ THE BUS ============ -->
+                    <Border Grid.Row="1" CornerRadius="8" Margin="0,8,0,0"
+                            Background="{DynamicResource Brush.Window}"
+                            BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
                         <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
 
-                            <StackPanel Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="2"
-                                        Orientation="Horizontal" Margin="0,0,0,8">
-                                <TextBlock Text="Window" FontSize="10" VerticalAlignment="Center"
-                                           Foreground="{DynamicResource Brush.TextDim}" />
-                                <Slider x:Name="DigitalWindowSlider" Width="150" Margin="8,0,0,0"
-                                        Minimum="8" Maximum="400" Value="96"
-                                        TickFrequency="8" IsSnapToTickEnabled="True"
-                                        VerticalAlignment="Center"
-                                        ValueChanged="OnDigitalViewChanged" />
-                                <TextBlock x:Name="DigitalWindowText" FontSize="10"
-                                           VerticalAlignment="Center" Margin="8,0,0,0"
-                                           Foreground="{DynamicResource Brush.Text}" />
-                                <TextBlock Text="Timebase" FontSize="10" Margin="20,0,0,0"
+                            <!-- the timebase strip -->
+                            <Grid Grid.Row="0" Grid.ColumnSpan="2" Margin="10,8,10,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="SPAN" FontSize="9"
                                            VerticalAlignment="Center"
-                                           Foreground="{DynamicResource Brush.TextDim}" />
-                                <!-- Sized to the widest ITEM, not to the strip:
-                                     "16 bits" is the longest thing it will ever
-                                     show, so that is what the width is for. -->
-                                <ComboBox x:Name="DigitalTimebaseBox" Margin="8,0,0,0"
-                                          MinWidth="92"
-                                          HorizontalAlignment="Left"
-                                          VerticalAlignment="Center"
-                                          SelectionChanged="OnDigitalViewChanged">
-                                    <ComboBoxItem Content="1 bit" />
-                                    <ComboBoxItem Content="4 bits" />
-                                    <ComboBoxItem Content="16 bits" />
-                                </ComboBox>
-                            </StackPanel>
+                                           Foreground="{DynamicResource Brush.TextFaint}" />
+                                <Slider Grid.Column="1" x:Name="DigitalWindowSlider" Width="170"
+                                        Margin="6,0,0,0"
+                                        Minimum="40" Maximum="4000" Value="480"
+                                        Style="{DynamicResource BenchSliderCompactStyle}"
+                                        ValueChanged="OnDigitalSpanChanged" />
+                                <TextBlock Grid.Column="2" x:Name="DigitalWindowText" FontSize="10"
+                                           VerticalAlignment="Center" Margin="8,0,0,0"
+                                           FontFamily="Consolas"
+                                           Foreground="{DynamicResource Brush.Text}" />
+                                <StackPanel Grid.Column="4" Orientation="Horizontal">
+                                    <CheckBox x:Name="DecodeWordsCheck" Content="decoded words"
+                                              IsChecked="True" FontSize="10" VerticalAlignment="Center"
+                                              Checked="OnDigitalViewChanged" Unchecked="OnDigitalViewChanged" />
+                                    <CheckBox x:Name="GridLinesCheck" Content="grid"
+                                              IsChecked="True" FontSize="10" Margin="12,0,0,0"
+                                              VerticalAlignment="Center"
+                                              Checked="OnDigitalViewChanged" Unchecked="OnDigitalViewChanged" />
+                                </StackPanel>
+                            </Grid>
 
-                            <!-- The lane canvas. A Canvas, not a chart: these are
-                                 digital levels, and a chart would invite the axis
-                                 machinery that turns a square wave into a
-                                 sawtooth. -->
+                            <!-- the ruler + lanes -->
+                            <Canvas Grid.Row="1" Grid.Column="0" x:Name="DigitalRulerCanvas"
+                                    Width="132" ClipToBounds="True"
+                                    Background="Transparent" SizeChanged="OnDigitalCanvasSized" />
                             <Canvas Grid.Row="1" Grid.Column="1" x:Name="DigitalCanvas"
-                                    Background="Transparent" ClipToBounds="True"
-                                    SizeChanged="OnDigitalCanvasSized"
-                                    MinHeight="260" />
+                                    ClipToBounds="True" Background="Transparent"
+                                    SizeChanged="OnDigitalCanvasSized" MinHeight="300" />
 
-                            <!-- Lane labels and role chips live in their own column
-                                 so the waveform's pixel scale is never squeezed by
-                                 a long role name. -->
-                            <StackPanel Grid.Row="1" Grid.Column="0" x:Name="LaneLabelPanel"
-                                        Margin="0,0,10,0" MinWidth="120" />
+                            <!-- the legend: which colour belongs to which card -->
+                            <WrapPanel Grid.Row="2" Grid.ColumnSpan="2" x:Name="DigitalLegendPanel"
+                                       Margin="12,6,12,10" />
                         </Grid>
                     </Border>
 
-                    <!-- The per-group editors, built in code: one card per group,
-                         each with its own role, bit rate and payload. -->
-                    <StackPanel Grid.Row="3" x:Name="LaneGroupPanel" Margin="0,10,0,0" />
-
-                    <!-- Row 4, not 3: the hint sat on top of the group cards and
-                         would have covered their payload boxes. -->
-                    <TextBlock x:Name="DigitalHint" Grid.Row="4" Margin="2,8,0,0"
-                               FontSize="10.5" TextWrapping="Wrap"
-                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <!-- ============ THE CARDS ============ -->
+                    <ScrollViewer Grid.Row="2" MaxHeight="220" VerticalScrollBarVisibility="Auto"
+                                  Margin="0,8,0,0">
+                        <StackPanel x:Name="LaneGroupPanel" />
+                    </ScrollViewer>
                 </Grid>
             </TabItem>
 

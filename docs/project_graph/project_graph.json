@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 985,
       "text_files": 975,
-      "lines": 546855,
+      "lines": 548111,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1757,
       "text_files": 1756,
-      "lines": 360607,
+      "lines": 360686,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 514,
       "text_files": 493,
-      "lines": 126303,
+      "lines": 126352,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -306,9 +306,9 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 130,
-        "cs_lines": 165488,
+        "cs_lines": 166077,
         "xaml_files": 57,
-        "xaml_lines": 23054,
+        "xaml_lines": 23344,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -1372,7 +1372,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/SimulatorWindow.xaml.cs",
-            "lines": 1895,
+            "lines": 2484,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "SimulatorWindow"
@@ -9089,7 +9089,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 33,
-        "cs_lines": 31934,
+        "cs_lines": 32311,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -9335,7 +9335,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedEnfBoardSelfTest.cs",
-            "lines": 2944,
+            "lines": 3244,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "SimulatedEnfBoardSelfTest"
@@ -9362,7 +9362,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedLanePlan.cs",
-            "lines": 300,
+            "lines": 377,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "SimulatedLaneGroup",
@@ -11550,7 +11550,7 @@
   "verification": {
     "mirror_files": 452,
     "static_checks_file": "tools/static_checks.py",
-    "static_check_functions": 376,
+    "static_check_functions": 377,
     "mirrors_named_by_battery": 157,
     "mirrors_named_by_nothing": 295,
     "wiring_measure": "textual reference from tools/static_checks.py; the authoritative wired/unwired/retired split comes from running tools/mirror_coverage.py",
@@ -13007,7 +13007,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 130,
-        "cs_lines": 165488,
+        "cs_lines": 166077,
         "lang_version": [
           "latest"
         ],
@@ -13082,7 +13082,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Transport",
         "cs_files": 33,
-        "cs_lines": 31934,
+        "cs_lines": 32311,
         "lang_version": [
           "latest"
         ],
@@ -13373,7 +13373,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 79,
-        "lines": 132988,
+        "lines": 133577,
         "public_types": 91
       },
       {
@@ -13381,7 +13381,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Transport / (root)",
         "files": 33,
-        "lines": 31934,
+        "lines": 32311,
         "public_types": 89
       },
       {
@@ -13433,7 +13433,7 @@
         "id": "gate.static_battery",
         "kind": "gate",
         "label": "static battery",
-        "checks": 376,
+        "checks": 377,
         "path": "tools/static_checks.py"
       },
       {
@@ -14411,5 +14411,5 @@
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "c089debfdfd9bb87e595023b11aacd59a16bb8a8343abf23262d50dd823f44e4"
+  "content_hash": "4cb22949cc784b87dd07503342052019fe2c92ed7bbc81c7f1b4e3154ec5d37b"
 }

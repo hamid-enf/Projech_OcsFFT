@@ -11810,37 +11810,36 @@ def check_r674_build_stamp_freshness():
 # ---------------------------------------------------------------------------
 
 def check_r291_the_frequency_is_two_sliders():
-    """R291: «فرکانسشون رو میخوام اسلایدری کنی، ولی ۲ تا اسلایدر».
+    """R292: «مثل دو اسلایدری بود که توی اسیلوسکوپ گذاشته بودیم ... یک اسلایدر
+    ضریب 10 باشه که اسلایدر ضریب 1 باشه که ضربشون بره توی خروجی.»
 
-    The law is not "a slider exists". It is that the ordered range
-    1 MHz .. 10 GHz is reachable AT ALL, and that the fine trim is a
-    SEPARATE control rather than a zoom of the coarse one. A single
-    logarithmic slider over four decades has a step of about 2.3 % per
-    pixel, so "set 10.00 MHz" would be unreachable without the fine
-    control -- that is the reason there are two, and the reason this
-    check exists.
+    The law is the OSCILLOSCOPE'S DIAL: a decade stair multiplied by a
+    mantissa, with the product as the frequency. R291 shipped two ABSOLUTE
+    sliders (coarse + a percentage trim) and he rejected it by name.
+
+    Three things make it the right instrument and each is checked:
+      * a DECADE slider over 1 MHz .. 10 GHz (decades 6..10);
+      * a MANTISSA slider x1 .. x9.95;
+      * the PRODUCT is what goes out, and a typed number moves the dial.
     """
     problems = []
     src = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
                                  "SimulatorWindow.xaml.cs")).decode("utf-8-sig")
     code = re.sub(r"//[^\n]*", "", src)
-    for name in ("SliderField Frequency", "SliderField FrequencyFine"):
+    for name in ("FrequencyDecade", "FrequencyMantissa", "FrequencyBox"):
         if name not in code:
-            problems.append("ChannelWidgets has no `%s`; his order was TWO "
-                            "stacked sliders for frequency, coarse and fine" % name)
-    if "MinToneHz = 1e6" not in code:
-        problems.append("the tone range does not start at 1 MHz. He named the "
-                        "range: 1 MHz .. 10 GHz")
-    if "EngineGenerationHzTop" not in code:
-        problems.append("the coarse slider does not reach the engine's own "
-                        "10 GHz top, so the stated range is not expressible")
-    # The fine control must be a trim in PERCENT of the coarse value, not a
-    # second absolute frequency: two absolute boxes is a way to disagree with
-    # yourself, which is not what he asked for.
-    if "fine % of coarse" not in src:
-        problems.append("the fine frequency control is not expressed as a trim "
-                        "of the coarse one; two absolute frequency fields could "
-                        "contradict each other")
+            problems.append("the frequency dial has no `%s`. He asked for the "
+                            "oscilloscope's decade x mantissa pair, not two "
+                            "absolute sliders" % name)
+    if "Math.Pow(10.0, decadeSlider.Value) * mantissaSlider.Value" not in code:
+        problems.append("the frequency is not the PRODUCT of a decade and a "
+                        "mantissa, so the dial is not the shape he asked for")
+    if "MinDecade = 6" not in code or "MaxDecade = 10" not in code:
+        problems.append("the decade stair does not span 1 MHz .. 10 GHz "
+                        "(decades 6..10), which is the range he named")
+    if "FrequencyFine" in code:
+        problems.append("the OLD fine-trim slider is still present; he rejected "
+                        "that shape by name")
     return problems
 
 
@@ -11893,9 +11892,12 @@ def check_r291_controls_are_sized_to_content():
     if "Width = 82" in src:
         problems.append("the slider value box is a fixed 82 px again; it must "
                         "derive its width from the range it can show")
-    if 'hz.ToString("0.###", CultureInfo.InvariantCulture);' in src:
-        problems.append("a frequency is printed as a raw number again. 10000000 "
-                        "is not read, it is counted -- 10 MHz is read")
+    # The BOX may hold the raw Hz -- it is the typed authority and 10000000 in an
+    # editable field is a number an operator can correct. What must never be raw is
+    # a READOUT, so the check looks for the readout going through the formatter.
+    if "readout.Text = DescribeToneHz(hz)" not in src:
+        problems.append("the frequency readout does not go through the unit "
+                        "formatter, so it prints 10000000 where 10 MHz belongs")
     return problems
 
 
@@ -11939,9 +11941,85 @@ def check_r291_lanes_are_independent_engines():
     if "LaneGroupRow" not in ui:
         problems.append("the simulator panel has no per-group editor, so a "
                         "run of lanes cannot be assigned")
-    if "RefreshLaneView" not in ui:
+    if "RefreshDigitalView" not in ui:
         problems.append("the panel does not DRAW the lanes; he asked for a "
                         "graphical arrangement, not eight equal rows of text")
+    return problems
+
+
+def check_r292_every_decoder_has_a_generator():
+    """R292: «هر چیزی که ساپورت میشه رو میخوام اونجا تولید کنیم، بعد اونجا
+    تستش کنیم.»
+
+    THE LAW: every decoder Core ships is either GENERATED by the bench or
+    listed as deliberately not generated WITH A REASON. Nothing may be
+    silently absent, because a silently absent protocol is indistinguishable
+    from an unsupported one.
+
+    This check reads Core's decoder directory and compares the Name of each
+    decoder against the catalogue, so adding a decoder to Core fails here and
+    names the protocol that has no generator. The catalogue carries its own
+    copy in DecodersInCore, and the SELF-TEST compares the two lists; this
+    check is what makes the mismatch a build-time complaint rather than a
+    surprise in a window.
+    """
+    problems = []
+    core_dir = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "Decoders")
+    names = []
+    for entry in sorted(os.listdir(core_dir)):
+        if not entry.endswith(".cs"):
+            continue
+        text = read_text(os.path.join(core_dir, entry)).decode("utf-8-sig")
+        for match in re.finditer(r'public string Name\s*\{\s*get\s*\{\s*return\s*"([^"]+)"',
+                                 text):
+            names.append((match.group(1), entry))
+    if not names:
+        return ["no decoder names were found in Core/Signals/Decoders, so this "
+                "check cannot say anything about coverage"]
+
+    cat_path = os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                            "SimulatedProtocolCatalog.cs")
+    if not os.path.exists(cat_path):
+        return ["SimulatedProtocolCatalog.cs is gone: the bench no longer knows "
+                "which protocols it can produce"]
+    catalog = read_text(cat_path).decode("utf-8-sig")
+    code = re.sub(r"//[^\n]*", "", catalog)
+
+    # THE MATCH MUST BE ON AN ASSIGNMENT, NOT ON THE NAME ANYWHERE.
+    #
+    # The first draft tested `"JTAG" in code`, and the catalogue's own
+    # DecodersInCore array contains that string -- so renaming the JTAG
+    # ENTRY's decoder name to something Core has never heard of still passed.
+    # Caught by injection. Only `DecoderName = "X"` proves an entry exists.
+    entry_names = set(m.group(1) for m in
+                      re.finditer(r'DecoderName\s*=\s*"([^"]+)"', code))
+    for name, entry in names:
+        if name not in entry_names:
+            problems.append("Core ships the decoder \"%s\" (%s) and no catalogue "
+                            "ENTRY names it. He asked for EVERY supported protocol "
+                            "to be producible here; the bare name list does not "
+                            "count, an entry with a width and a pin map does."
+                            % (name, entry))
+    # And a decoder the bench refuses must say why.
+    for match in re.finditer(r'DecoderName = "([^"]+)"[\s\S]{0,700}?Support = SimulatedProtocolSupport\.NotGenerated[\s\S]{0,400}?Note = ""',
+                             code):
+        problems.append("the catalogue marks %s as not generated and gives no "
+                        "reason" % match.group(1))
+
+    # The generators must be wired, not merely catalogued.
+    wire = os.path.join(SOLUTION, "src", "OcsFFT.Transport", "SimulatedProtocolWire.cs")
+    if not os.path.exists(wire):
+        problems.append("SimulatedProtocolWire.cs is gone, so no protocol has an "
+                        "encoder and the catalogue describes something that does "
+                        "not exist")
+    else:
+        wire_code = read_text(wire).decode("utf-8-sig")
+        for role in ("Uart", "Spi", "I2c", "Can", "ModbusRtu", "ModbusAscii",
+                     "Smbus", "Lin", "Dmx512", "Ps2", "NecIr", "Manchester",
+                     "OneWire", "I2s", "Jtag"):
+            if ("case SimulatedLaneRole." + role + ":") not in wire_code:
+                problems.append("the wire encoder has no case for %s, so that "
+                                "protocol is catalogued but never emitted" % role)
     return problems
 
 
@@ -16483,6 +16561,7 @@ CHECKS.extend([
     ("R291 the analog fields are sliders", check_r291_the_analog_fields_are_sliders),
     ("R291 controls are sized to content", check_r291_controls_are_sized_to_content),
     ("R291 lanes are independent engines", check_r291_lanes_are_independent_engines),
+    ("R292 every decoder has a generator", check_r292_every_decoder_has_a_generator),
     ("R279 the console-debt round (the three stale R248 goldens + the self-contradictory settling monotone law + the CI harness that RUNS the suite)", check_r279_round),
 ])
 CHECKS.extend([
