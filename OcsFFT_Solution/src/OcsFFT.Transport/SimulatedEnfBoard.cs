@@ -537,6 +537,12 @@ namespace Enf.OcsFFT.Transport
         {
             if (_signalOptions == null) return 0u;
             uint announced = _signalOptions.AdvertisedCeilingHz;
+            // A device that declares nothing must not be given a made-up ceiling
+            // by this helper: 0 means "not stated" and each caller falls back to
+            // the conservative STM32 constant itself (the rate ladder) or emits
+            // the tag as-is (the INFO body). Silently substituting a number here
+            // is how a device ends up resolved against a cap it never published.
+            if (!(_signalOptions.AdvertisedCeilingHz > 0)) return 0u;
             double wireGrid = _signalOptions.RateHz;
             if (_signalOptions.EffectiveOrderedRateHz > wireGrid && announced < wireGrid)
             {
