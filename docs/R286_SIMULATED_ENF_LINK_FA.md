@@ -485,6 +485,8 @@ var signal = new SimulatedEnfSignal(_signalOptions, _bits);   // ← نرخِ س
 
 ### (د) متر
 
+**باتریِ کاملِ استاتیک: `all 360 checks passed` (خروج ۰).**
+
 سه جهش، هر سه قرمز و بازگردانده (نرخِ ران از سازنده · `AdvertisedCeilingHz` از پنجره · `EffectivePrimaryHz` ← `FrequencyOf`) + تستِ `TheSampleRateIsVisibleInTheSignal()` با پنج assert.
 
 **یک نکتهٔ محیطی، نه کد:** این سندباکس `numpy` نداشت و دوازده چکِ mirror با جزئیاتِ خالی قرمز می‌شدند — همان حالتی که `tools/requirements.txt` دقیقاً توصیفش کرده. نصب شد، ربطی به کد نداشت.
