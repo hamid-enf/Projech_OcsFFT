@@ -183,13 +183,71 @@ namespace Enf.OcsFFT.Transport
 
         /// <summary>R287: the phase offset for this channel, in the same 32-bit
         /// revolution. A quarter turn is exact, a degree is not, so the residual
-        /// is kept by <see cref="SimulatedEnfSignal"/> and reported.</summary>
-        internal uint PhaseOffset()
+        /// is kept by <see cref="SimulatedEnfSignal"/> and reported.
+        ///
+        /// R294 (HIS BUG, AND IT IS THE NEGATIVE-DOMAIN ONE HE NAMED):
+        /// «به نظرم فاز تو حوزه منفی درست اعمال نمیشه ... تو حوزه مثبتش اوکی»
+        /// -- phase is wrong in the negative domain and fine in the positive.
+        ///
+        /// This method did:
+        ///
+        ///     unchecked((uint)Math.Round(turns * 4294967296.0))
+        ///
+        /// For a POSITIVE phase the double lies inside uint's range and the
+        /// conversion is well defined. For EVERY NEGATIVE phase it lies OUTSIDE
+        /// it -- and C# leaves that conversion UNSPECIFIED (spec 6.2.1: "if the
+        /// value is outside the range of the destination type, the result is
+        /// unspecified"). It is not an error, it is not a wrap the language
+        /// promises, and it is not required to give the mathematically correct
+        /// 2^32 + x that a ring would. It happens to do that on x64 today, which
+        /// is why the positive and negative halves looked merely "uneven" rather
+        /// than obviously broken -- and why tiered compilation, a different JIT,
+        /// or an inlined call site could make the same number change under him.
+        ///
+        /// A number the instrument shows must be a number the language DEFINES.
+        /// So the wrap is done where it is exact: floor the turn into the
+        /// [0, 2^32) ring in DOUBLE first (Math.Floor, not Round -- the ring is
+        /// not symmetric about zero, and rounding a negative and then wrapping
+        /// is the very confusion being removed), then convert a value that is
+        /// already in range.
+        ///
+        /// The residual is what makes this more than a cast fix: a 32-bit
+        /// revolution cannot hold every degree exactly, so the achieved phase is
+        /// reported back instead of the requested one being pretended.
+        /// </summary>
+        internal uint PhaseOffset(out double achievedDegrees)
         {
+            achievedDegrees = 0.0;
             double degrees = PhaseDegrees;
             if (double.IsNaN(degrees) || degrees == 0.0) return 0u;
+
+            // Fold into one revolution FIRST, in double, where negatives are
+            // exact. -90 -> 270, -180 -> 180, 370 -> 10, -370 -> 350.
+            const double Turn = 4294967296.0;
             double turns = degrees / 360.0;
-            return unchecked((uint)Math.Round(turns * 4294967296.0));
+            double ring = turns - Math.Floor(turns);            // [0, 1)
+            double quantised = Math.Round(ring * Turn);          // [0, 2^32]
+            // Math.Round of ring<Turn cannot reach Turn, but guard anyway: a
+            // value of exactly 2^32 is outside uint and would repeat the bug in
+            // its subtler form (0 vs a full turn are the same ANGLE but not the
+            // same reported residual).
+            if (quantised >= Turn) quantised -= Turn;
+            if (quantised < 0.0) quantised = 0.0;               // paranoia, defined
+            uint offset = (uint)quantised;                      // now in range
+
+            // Report what the 32-bit field can actually carry, in the same
+            // [-180, 180) the control uses, so the panel cannot claim a phase
+            // the generator does not produce.
+            double effective = quantised / Turn * 360.0;
+            if (effective >= 180.0) effective -= 360.0;
+            achievedDegrees = effective;
+            return offset;
+        }
+
+        internal uint PhaseOffset()
+        {
+            double ignored;
+            return PhaseOffset(out ignored);
         }
 
         internal double GainFactor { get { return 1.0 + GainErrorPercent / 100.0; } }

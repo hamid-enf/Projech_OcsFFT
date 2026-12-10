@@ -1018,7 +1018,20 @@ namespace Enf.OcsFFT.App.Views
                     widgets.Options.PhaseDegrees, " deg", false,
                     delegate (double v)
                     {
-                        return "relative to CH1 at " + v.ToString("0.#", CultureInfo.InvariantCulture) + " deg";
+                        // R294: the phase lives in a 32-bit revolution, so only
+                        // 2^32 angles are exactly representable. Saying so here is
+                        // the whole point of the simulator: the number the panel
+                        // shows is the number the generator CAN produce.
+                        // Negative angles are folded into the same revolution as
+                        // their positive twins (-90 is 270 on the ring), which is
+                        // why the readout names both rather than pretending the
+                        // ring has a sign.
+                        string ring = "";
+                        if (v < 0.0)
+                            ring = " (= " + (v + 360.0).ToString("0.#", CultureInfo.InvariantCulture)
+                                + " deg on the ring)";
+                        return "relative to CH1 at " + v.ToString("0.#", CultureInfo.InvariantCulture)
+                            + " deg" + ring + "; 32-bit revolution";
                     });
                 widgets.GainError = AddChannelSlider(stack, "Gain error", -20.0, 20.0,
                     widgets.Options.GainErrorPercent, " %", false,

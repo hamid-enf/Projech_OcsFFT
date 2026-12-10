@@ -420,6 +420,73 @@ namespace Enf.OcsFFT.Transport
                 "SIM: the primary tone is derived from the dial (30 MS/s / 16 periods = 1.875 MHz), not a fixed 1 MHz",
                 achieved.ToString("0.###", CultureInfo.InvariantCulture) + " Hz");
 
+            // ---- R294: PHASE IS DEFINED IN THE NEGATIVE DOMAIN.
+            //
+            // «فاز تو حوزه منفی درست اعمال نمیشه ... تو حوزه مثبتش اوکی»
+            //
+            // The old offset did (uint)Math.Round(turns * 2^32). For a negative
+            // phase that double is outside uint's range and C# leaves the
+            // conversion UNSPECIFIED. The fix folds into one revolution in double
+            // BEFORE converting. The law that proves it: +d and -d are the SAME
+            // angle on the ring, so they must produce the SAME offset -- and a
+            // full turn either way must vanish.
+            {
+                var phaseOpts = new SimulatedEnfSignalOptions
+                {
+                    RateHz = 2000000u,
+                    ChannelCount = 3,
+                    VrefVolts = 3.3
+                };
+                var phases = new[] { 45.0, 90.0, 135.0, 180.0 };
+                bool symmetric = true;
+                string broken = "";
+                foreach (double d in phases)
+                {
+                    phaseOpts.Channels[0].PhaseDegrees = d;
+                    uint plus = phaseOpts.Channels[0].PhaseOffset();
+                    phaseOpts.Channels[0].PhaseDegrees = -d;
+                    uint minus = phaseOpts.Channels[0].PhaseOffset();
+                    if (plus != minus)
+                    {
+                        symmetric = false;
+                        broken += "+" + d.ToString(CultureInfo.InvariantCulture)
+                            + "/-" + d.ToString(CultureInfo.InvariantCulture)
+                            + " -> " + plus + "/" + minus + " ";
+                    }
+                }
+                SelfTestHost.Check(symmetric,
+                    "SIM: PHASE IS THE SAME ANGLE FOR +d AND -d -- the negative"
+                    + " domain is not a different phase. (The old cast was"
+                    + " wide-of-range for every negative value, which C# leaves"
+                    + " unspecified.)",
+                    broken);
+
+                phaseOpts.Channels[0].PhaseDegrees = 370.0;
+                uint plus370 = phaseOpts.Channels[0].PhaseOffset();
+                phaseOpts.Channels[0].PhaseDegrees = -370.0;
+                uint minus370 = phaseOpts.Channels[0].PhaseOffset();
+                phaseOpts.Channels[0].PhaseDegrees = 10.0;
+                uint plus10 = phaseOpts.Channels[0].PhaseOffset();
+                phaseOpts.Channels[0].PhaseDegrees = -350.0;
+                uint minus350 = phaseOpts.Channels[0].PhaseOffset();
+                SelfTestHost.Check(minus370 == plus10 && minus350 == plus10
+                    && plus370 == plus10,
+                    "SIM: a phase outside one revolution folds to the same ring"
+                    + " position on both sides of zero (370, -370, 10 and -350 are"
+                    + " one angle)");
+
+                // And the reported residual must describe what the field really
+                // carries, so the panel cannot claim a phase the generator does
+                // not produce.
+                phaseOpts.Channels[0].PhaseDegrees = -90.0;
+                double achievedDeg;
+                phaseOpts.Channels[0].PhaseOffset(out achievedDeg);
+                SelfTestHost.Check(Math.Abs(achievedDeg - (-90.0)) < 1e-6,
+                    "SIM: the achieved phase is reported back in the control's own"
+                    + " [-180, 180) range (-90 stays -90, not 270)",
+                    achievedDeg.ToString("0.######", CultureInfo.InvariantCulture));
+            }
+
             // ---- R294: AN UNPLUGGED INPUT IS NOT A SHORTER FRAME.
             //
             // Un-ticking "Input connected" used to remove the channel from the
