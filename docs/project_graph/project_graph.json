@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 984,
       "text_files": 974,
-      "lines": 545464,
+      "lines": 545500,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 130,
-        "cs_lines": 164639,
+        "cs_lines": 164675,
         "xaml_files": 57,
         "xaml_lines": 23082,
         "namespaces": [
@@ -1372,7 +1372,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/SimulatorWindow.xaml.cs",
-            "lines": 1088,
+            "lines": 1124,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "SimulatorWindow"
@@ -12997,7 +12997,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 130,
-        "cs_lines": 164639,
+        "cs_lines": 164675,
         "lang_version": [
           "latest"
         ],
@@ -13363,7 +13363,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 79,
-        "lines": 132165,
+        "lines": 132201,
         "public_types": 91
       },
       {
@@ -14401,5 +14401,5 @@
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "0c061a935855505c5e5fbe78f6ac8e4f57b058d9e6644e05766cb475b82f0549"
+  "content_hash": "fb3c81b7a4e773f790ea5335eb4cfcf87b6f82e6953077057d746d9a3f5d5802"
 }
