@@ -12121,7 +12121,70 @@ def check_r293_the_protocol_tab_is_a_studio():
                             "and ignored" % field)
     return problems
 
+
+def check_r293b_every_control_the_tab_uses_exists_in_its_xaml():
+    """R293b: the failure that reached his build, as a law.
+
+    I rebuilt the Protocols tab's XAML and dropped DigitalCanvas,
+    DigitalRulerCanvas and DigitalLegendPanel while the code-behind kept
+    drawing into them: SEVENTEEN CS0103s, one build cycle.
+
+    The general defect is "a control the code dereferences is not declared in
+    its XAML", and it is mechanically checkable: collect every identifier the
+    code uses with a dot that LOOKS like a control, and require each to be
+    either an x:Name or something the code truly declares itself (a local, a
+    parameter, a field, a BCL type).
+
+    The subtlety that let the original slip past my first attempt: a catch-all
+    token sweep declares EVERYTHING, because a name appearing anywhere looks
+    "declared". The declaration patterns below are therefore strict, and the
+    remaining allow-list is BCL types only -- if a control name ever lands
+    there, it means the XAML no longer provides it.
+    """
+    problems = []
+    views = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views")
+    xaml_path = os.path.join(views, "SimulatorWindow.xaml")
+    parts = [os.path.join(views, f) for f in
+             ("SimulatorWindow.xaml.cs", "SimulatorWindow.ProtocolStudio.cs")]
+    if not os.path.exists(xaml_path) or any(not os.path.exists(p) for p in parts):
+        return ["R293b: the simulator window's parts are missing"]
+
+    xaml = read_text(xaml_path).decode("utf-8-sig")
+    xaml = re.sub(r"<!--.*?-->", "", xaml, flags=re.S)
+    names = set(re.findall(r'x:Name="([A-Za-z_]\w*)"', xaml))
+    code = "".join(read_text(p).decode("utf-8-sig") for p in parts)
+    code = re.sub(r"//[^\n]*", "", code)
+
+    declared = set()
+    declared |= set(re.findall(
+        r"\b(?:private|public|internal|protected)\s+(?:static\s+)?(?:readonly\s+)?"
+        r"[\w<>\[\],\.\?]+\s+(\w+)\s*[;=({]", code, re.M))
+    declared |= set(re.findall(r"\b(?:var|const)\s+(\w+)\s*=", code))
+    declared |= set(re.findall(r"\b(?:class|enum|struct|interface)\s+(\w+)", code))
+    for grp in re.findall(r"\(([^)]*)\)\s*\{", code):
+        for m in re.findall(r"(?:^|,)\s*[\w<>\[\],\.\?]+\s+(\w+)", grp):
+            declared.add(m)
+    declared |= set(re.findall(r"\bforeach\s*\([^)]*\b(\w+)\s+in\b", code))
+    declared |= set(re.findall(r"\bfor\s*\(\s*\w+\s+(\w+)\s*=", code))
+
+    # BCL types that legitimately wear a control-ish name.
+    bcl = {"DockPanel", "MessageBox", "MessageBoxButton", "Canvas", "TextBlock",
+           "ComboBox", "CheckBox", "StackPanel", "WrapPanel", "UniformGrid", "Grid"}
+
+    used = set(re.findall(
+        r"(?<![\.\w])([A-Z][A-Za-z0-9_]*(?:Canvas|Panel|Slider|Box|Text|Combo|Button|"
+        r"Check|Grid|Led|Hint|Readout|Chip|View|Ruler|Legend))\s*\.", code))
+    missing = sorted(u for u in used
+                     if u not in names and u not in declared and u not in bcl)
+    for m in missing:
+        problems.append("the code uses the control '%s' but SimulatorWindow.xaml does "
+                        "not declare it with x:Name, and the code does not declare it "
+                        "either. This is CS0103 at build time: the tab draws into a "
+                        "control that is not there" % m)
+    return problems
+
 CHECKS = [
+    ("R293b: every control the protocol tab draws into exists in its XAML", check_r293b_every_control_the_tab_uses_exists_in_its_xaml),
     ("R293: the protocol tab is a studio, per-protocol framing and a real pin map", check_r293_the_protocol_tab_is_a_studio),
     ("XAML contains no '--'", check_xaml_text),
     ("XAML markup extensions open with one brace (E-1a MC3074)", check_xaml_markup_extensions),

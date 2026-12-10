@@ -307,11 +307,12 @@
                         </Grid>
                     </Border>
 
-                    <!-- ===== the two stacked studios ===== -->
+                    <!-- ===== the three stacked sections ===== -->
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
                         <!-- CARD 1: the protocol palette -->
@@ -340,15 +341,48 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- CARD 2: the placed engines -->
-                        <Border Grid.Row="1" CornerRadius="5" Padding="11,9,11,6"
+                        <!-- CARD 2: THE BUS. The lanes themselves, drawn.
+                             Without this the card above is a form; with it the
+                             form is an instrument: you see the levels the
+                             engines actually drive, at the sample they change,
+                             with the decoded word under each run. -->
+                        <Border Grid.Row="1" CornerRadius="5" Padding="11,9,11,9"
+                                Margin="0,0,0,8"
+                                Background="{DynamicResource Brush.Window}"
+                                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Top" Margin="0,0,0,6"
+                                           FontSize="10.5" FontWeight="Bold" FontFamily="Consolas"
+                                           Foreground="{DynamicResource Brush.Accent}"
+                                           Text="2 · THE BUS" />
+                                <WrapPanel DockPanel.Dock="Bottom" x:Name="DigitalLegendPanel"
+                                           Margin="0,7,0,0" />
+                                <Grid MinHeight="240">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Canvas Grid.Column="0" x:Name="DigitalRulerCanvas"
+                                            Width="132" ClipToBounds="True"
+                                            Background="Transparent"
+                                            SizeChanged="OnDigitalCanvasSized" />
+                                    <Canvas Grid.Column="1" x:Name="DigitalCanvas"
+                                            ClipToBounds="True" Background="Transparent"
+                                            MinHeight="240"
+                                            SizeChanged="OnDigitalCanvasSized" />
+                                </Grid>
+                            </DockPanel>
+                        </Border>
+
+                        <!-- CARD 3: the placed engines -->
+                        <Border Grid.Row="2" CornerRadius="5" Padding="11,9,11,6"
                                 Background="{DynamicResource Brush.Surface}"
                                 BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
                             <DockPanel>
                                 <TextBlock DockPanel.Dock="Top" Margin="0,0,0,8"
                                            FontSize="10.5" FontWeight="Bold" FontFamily="Consolas"
                                            Foreground="{DynamicResource Brush.Accent}"
-                                           Text="2 · PLACED ON THE BUS" />
+                                           Text="3 · PLACED ON THE BUS" />
                                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                                               HorizontalScrollBarVisibility="Disabled">
                                     <StackPanel x:Name="LaneGroupPanel" />

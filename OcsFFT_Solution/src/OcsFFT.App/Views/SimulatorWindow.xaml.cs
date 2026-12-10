@@ -1491,7 +1491,6 @@ namespace Enf.OcsFFT.App.Views
         {
             public Enf.OcsFFT.Transport.SimulatedLaneGroup Group;
             public Enf.OcsFFT.Transport.SimulatedProtocolInfo Info;
-            public ComboBox Role;
             /// <summary>One box per WIRE ROLE, holding the physical lane it is
             /// mapped to. Index matches Info.PinRoles.</summary>
             public TextBox[] PinLanes;
