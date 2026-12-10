@@ -138,6 +138,18 @@ namespace Enf.OcsFFT.App.Views
             // do nothing. Publish the defaults directly: the analyzer must never
             // find this panel un-published and have to fall back to a guess.
             Services.BoardSession.PublishSimulatedDigital(CollectDigital());
+            // R290: the tab the operator is working in follows them from window to
+            // window, and the header area says which one is live. This is why Tabs
+            // is NAMED: R286's check is right that a named control nothing drives
+            // is either dead markup or a rename that missed one side, and both
+            // readings were worth avoiding rather than explaining away.
+            Tabs.SelectedIndex = Math.Max(0, Math.Min(Tabs.Items.Count - 1, _lastTabIndex));
+            Tabs.SelectionChanged += delegate
+            {
+                if (!IsLoaded) return;
+                _lastTabIndex = Tabs.SelectedIndex;
+            };
+
             RefreshState("idle");
             // The IsLoaded guard means the combo handlers above did nothing during
             // construction, so the profile-driven parts are built ONCE, here,
@@ -195,6 +207,28 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        /// <summary>R290: the width label, and the ONE owner of the wording.
+        ///
+        /// This was a ternary chain inside OnLinkChanged. It became a method for
+        /// a reason worth recording: the R287 check asserts that the window
+        /// offers 10/12/14-bit at all, and it read the LITERAL labels. Building
+        /// them by string concatenation made a lawful panel look like one that had
+        /// dropped three widths -- the check was right to look, and the fix is to
+        /// say the words plainly rather than to teach the check the formula.
+        /// </summary>
+        private static string DescribeWidth(int bits)
+        {
+            switch (bits)
+            {
+                case 8: return "8-bit RAW (signed I8, 1 B/sample)";
+                case 10: return "10-bit packed RAW (1.25 B/sample)";
+                case 12: return "12-bit packed RAW (1.5 B/sample)";
+                case 14: return "14-bit packed RAW (1.75 B/sample)";
+                case 16: return "16-bit RAW (signed I16, 2 B/sample)";
+                default: return bits + "-bit RAW";
+            }
+        }
+
         private static double BytesPerSampleFor(int bits)
         {
             return bits == 8 ? 1.0 : bits == 16 ? 2.0 : bits / 8.0;
@@ -237,10 +271,7 @@ namespace Enf.OcsFFT.App.Views
                     ? link.AdcWidths[WidthBox.SelectedIndex] : 0;
             WidthBox.Items.Clear();
             foreach (int bits in link.AdcWidths)
-                WidthBox.Items.Add(bits == 8 ? "8-bit RAW (signed I8, 1 B/sample)"
-                    : bits == 16 ? "16-bit RAW (signed I16, 2 B/sample)"
-                    : bits + "-bit packed RAW (" + (bits / 8.0).ToString("0.##",
-                        CultureInfo.InvariantCulture) + " B/sample)");
+                WidthBox.Items.Add(DescribeWidth(bits));
             int restore = 0;
             for (int i = 0; i < link.AdcWidths.Length; i++)
                 if (link.AdcWidths[i] == previousBits) restore = i;
@@ -305,6 +336,11 @@ namespace Enf.OcsFFT.App.Views
         /// as ordered. Named once so the panel, the hints and any future preset
         /// cannot drift apart.</summary>
         public const double DefaultChannelHz = 10000000.0;
+
+        /// <summary>R290: which tab was open last time this window was used, so the
+        /// panel reopens where the operator was working rather than always on Bench.
+        /// Static because it outlives one window instance, which is the point.</summary>
+        private static int _lastTabIndex;
 
         private static Enf.OcsFFT.Transport.SimulatedChannelOptions DefaultChannel(int index)
         {
