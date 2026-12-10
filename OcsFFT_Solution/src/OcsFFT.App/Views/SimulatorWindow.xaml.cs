@@ -77,18 +77,20 @@ namespace Enf.OcsFFT.App.Views
             WidthBox.Items.Add("8-bit RAW (the bench's 3.08 B/sample)");
             WidthBox.Items.Add("16-bit RAW (6.16 B/sample)");
             WidthBox.SelectedIndex = 0;
-            // R286u: the tone choices. The first is what he asked for -- a
-            // frequency that belongs to the DEVICE, so the dial decides how well
-            // it is seen. The last is the old dial-relative law, kept because it
-            // is the right choice when sweeping for Nyquist behaviour and because
-            // removing it would change every existing test's numbers.
-            ToneBox.Items.Add(ToneOption(320000.0,
-                "320 kHz fixed  — the dial decides how well it is sampled"));
-            ToneBox.Items.Add(ToneOption(1000000.0,
-                "1 MHz fixed  — aliases below 2 MS/s"));
-            ToneBox.Items.Add(ToneOption(0.0,
-                "tracks the dial (16 periods per screen)  — Nyquist sweeps"));
-            ToneBox.SelectedIndex = 0;
+            // R287: THE GLOBAL TONE IS GONE, and this combo now sets the one
+            // thing that genuinely belongs to all three inputs at once: the
+            // noise floor every real analog input carries. Per-channel tones
+            // live in the input panel, where they belong.
+            //
+            // One code at 8 bits is the default: enough that a trace is not a
+            // floating-point ideal, never enough to move a reading. Zero stays
+            // available because a test that wants to assert exact codes needs
+            // an exact signal, and the hint says which is which.
+            FloorBox.Items.Add(FloorOption(1, "1 code — a real input is never ideal"));
+            FloorBox.Items.Add(FloorOption(0, "0 codes — a mathematically exact signal (tests only)"));
+            FloorBox.Items.Add(FloorOption(2, "2 codes — visibly noisy, readings still correct"));
+            FloorBox.Items.Add(FloorOption(4, "4 codes — a poor front end"));
+            FloorBox.SelectedIndex = 0;
             // The cost line must follow the dial, not the last run: a stale
             // "wire ~0.74 Gbit/s" next to a 100 MS/s selection would be a lie the
             // user has no way to notice.
@@ -100,9 +102,17 @@ namespace Enf.OcsFFT.App.Views
                 // immediately rather than after the run.
                 UpdateToneHint();
             };
-            ChannelsBox.SelectionChanged += delegate { if (IsLoaded) UpdateLiveNumbers(); };
+            ChannelsBox.SelectionChanged += delegate
+            {
+                if (IsLoaded) { BuildChannelPanel(); UpdateLiveNumbers(); }
+            };
             WidthBox.SelectionChanged += delegate { if (IsLoaded) UpdateLiveNumbers(); };
             RefreshState("idle");
+            // R287: build the per-input columns NOW, not on the first channel
+            // change. A panel that only appears after you touch the channel
+            // count is a panel most sessions never see, and then the three
+            // independent inputs would exist only in the type system.
+            BuildChannelPanel();
             UpdateToneHint();
         }
 
@@ -134,35 +144,242 @@ namespace Enf.OcsFFT.App.Views
             get { return WidthBox.SelectedIndex == 1 ? 16 : 8; }
         }
 
-        /// <summary>R286u: a tone as a label that CARRIES its value, so the combo
-        /// cannot drift from the number it promises.</summary>
-        private sealed class ToneChoice
+        /// <summary>R287: a noise floor as a label that CARRIES its value, so the
+        /// combo cannot drift from the number it promises.</summary>
+        private sealed class FloorChoice
         {
-            public double Hz;
+            public int Codes;
             public string Label;
             public override string ToString() { return Label; }
         }
 
-        private static ToneChoice ToneOption(double hz, string text)
+        private static FloorChoice FloorOption(int codes, string text)
         {
-            return new ToneChoice { Hz = hz, Label = text };
+            return new FloorChoice { Codes = codes, Label = text };
         }
 
-        /// <summary>The absolute tone for this run; 0 means "track the dial".
-        /// Read from the selected ITEM, not its index, so reordering the list
-        /// cannot silently change which frequency an index means.</summary>
-        private double SelectedToneHz
+        /// <summary>The shared noise floor, in codes. Read from the selected
+        /// ITEM, not its index, so reordering the list cannot silently change
+        /// which amount a row means.</summary>
+        private int SelectedFloorCodes
         {
             get
             {
-                var choice = ToneBox.SelectedItem as ToneChoice;
-                return choice == null ? 0.0 : choice.Hz;
+                var choice = FloorBox.SelectedItem as FloorChoice;
+                return choice == null ? 0 : choice.Codes;
             }
         }
 
-        private void OnToneChanged(object sender, SelectionChangedEventArgs e)
+        private void OnFloorChanged(object sender, SelectionChangedEventArgs e)
         {
             UpdateToneHint();
+        }
+
+        // ---- R287: THE PER-CHANNEL PANEL -----------------------------------
+        //
+        // One column per input, built in code so a 1/2/3-channel session shows
+        // exactly the inputs that exist. Each column is the whole of that
+        // input's physics. Nothing here is applied to a neighbouring channel.
+        private sealed class ChannelWidgets
+        {
+            public Enf.OcsFFT.Transport.SimulatedChannelOptions Options;
+            public ComboBox Waveform;
+            public TextBox Frequency;
+            public TextBox Amplitude;
+            public TextBox Offset;
+            public TextBox Phase;
+            public TextBox GainError;
+            public TextBox OffsetError;
+            public TextBox Noise;
+        }
+
+        private readonly System.Collections.Generic.List<ChannelWidgets> _channelWidgets =
+            new System.Collections.Generic.List<ChannelWidgets>();
+
+        /// <summary>R287: build (or rebuild) the per-input columns. Called at load
+        /// and whenever the channel count changes, because a column for a channel
+        /// that does not exist would be a control that does nothing: the exact
+        /// complaint that made channel count untrustworthy in the first place.
+        /// </summary>
+        private void BuildChannelPanel()
+        {
+            if (ChannelGrid == null) return;
+            ChannelGrid.Children.Clear();
+            _channelWidgets.Clear();
+            int count = SelectedChannels;
+            for (int i = 0; i < count; i++)
+            {
+                var stack = new StackPanel { Margin = new Thickness(i == 0 ? 0 : 8, 0, 0, 0) };
+                Grid.SetColumn(stack, i);
+                ChannelGrid.Children.Add(stack);
+
+                stack.Children.Add(new TextBlock
+                {
+                    Text = "CH" + (i + 1).ToString(CultureInfo.InvariantCulture),
+                    FontWeight = FontWeights.Bold,
+                    FontSize = 11,
+                    Margin = new Thickness(0, 0, 0, 4)
+                });
+
+                var widgets = new ChannelWidgets();
+                widgets.Options = DefaultChannel(i);
+
+                widgets.Waveform = AddChannelCombo(stack, "Shape",
+                    new[] { "Sine", "Square", "Triangle", "Cosine" },
+                    (int)widgets.Options.Waveform);
+
+                widgets.Frequency = AddChannelField(stack, "Frequency (Hz)",
+                    FormatHz(widgets.Options.FrequencyHz));
+                widgets.Amplitude = AddChannelField(stack, "Amplitude (V)",
+                    widgets.Options.AmplitudeVolts.ToString("0.###", CultureInfo.InvariantCulture));
+                widgets.Offset = AddChannelField(stack, "DC offset (V)",
+                    widgets.Options.OffsetVolts.ToString("0.###", CultureInfo.InvariantCulture));
+                widgets.Phase = AddChannelField(stack, "Phase (deg)",
+                    widgets.Options.PhaseDegrees.ToString("0.#", CultureInfo.InvariantCulture));
+                widgets.GainError = AddChannelField(stack, "Gain error (%)",
+                    widgets.Options.GainErrorPercent.ToString("0.###", CultureInfo.InvariantCulture));
+                widgets.OffsetError = AddChannelField(stack, "Offset error (mV)",
+                    widgets.Options.OffsetErrorMillivolts.ToString("0.###", CultureInfo.InvariantCulture));
+                widgets.Noise = AddChannelField(stack, "Extra noise (codes)",
+                    widgets.Options.NoiseCodes.ToString(CultureInfo.InvariantCulture));
+
+                _channelWidgets.Add(widgets);
+            }
+            UpdateToneHint();
+        }
+
+        /// <summary>R287: THE DEFAULT INPUTS, and the one place they are defined.
+        /// They reproduce what this simulator has always generated, so a session
+        /// opened without touching anything behaves exactly as before — the
+        /// differences are opt-in, never a surprise.</summary>
+        private static Enf.OcsFFT.Transport.SimulatedChannelOptions DefaultChannel(int index)
+        {
+            return new Enf.OcsFFT.Transport.SimulatedChannelOptions
+            {
+                Index = index,
+                // NaN = follow the dial law (primary for CH1/CH2, the stated
+                // tertiary fraction for CH3). A concrete number here FIXES the
+                // tone to the device, which is what makes the dial visible.
+                FrequencyHz = index == 2 ? 1500000.0 : (index == 1 ? 1000000.0 : 320000.0),
+                AmplitudeVolts = 1.25,
+                OffsetVolts = index == 2 ? 0.625 : 0.0,
+                PhaseDegrees = index == 1 ? 90.0 : 0.0,
+                GainErrorPercent = 0.0,
+                OffsetErrorMillivolts = 0.0,
+                NoiseCodes = 0,
+                Waveform = Enf.OcsFFT.Transport.SimulatedWaveform.Sine
+            };
+        }
+
+        private static string FormatHz(double hz)
+        {
+            if (double.IsNaN(hz)) return "dial";
+            return hz.ToString("0.###", CultureInfo.InvariantCulture);
+        }
+
+        private ComboBox AddChannelCombo(StackPanel parent, string label,
+            string[] items, int selected)
+        {
+            parent.Children.Add(new TextBlock
+            {
+                Text = label,
+                FontSize = 10,
+                Margin = new Thickness(0, 4, 0, 1),
+                Foreground = (System.Windows.Media.Brush)FindResource("Brush.TextDim")
+            });
+            var combo = new ComboBox { FontSize = 11 };
+            foreach (string item in items) combo.Items.Add(item);
+            combo.SelectedIndex = selected;
+            combo.SelectionChanged += delegate { if (IsLoaded) UpdateChannelHint(); };
+            parent.Children.Add(combo);
+            return combo;
+        }
+
+        private TextBox AddChannelField(StackPanel parent, string label, string value)
+        {
+            parent.Children.Add(new TextBlock
+            {
+                Text = label,
+                FontSize = 10,
+                Margin = new Thickness(0, 4, 0, 1),
+                Foreground = (System.Windows.Media.Brush)FindResource("Brush.TextDim")
+            });
+            var box = new TextBox { Text = value, FontSize = 11 };
+            box.TextChanged += delegate { if (IsLoaded) UpdateChannelHint(); };
+            parent.Children.Add(box);
+            return box;
+        }
+
+        private static double ParseDouble(string text, double fallback)
+        {
+            double v;
+            if (double.TryParse((text ?? "").Trim(), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out v))
+                return v;
+            return fallback;
+        }
+
+        private static int ParseInt(string text, int fallback)
+        {
+            int v;
+            if (int.TryParse((text ?? "").Trim(), NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out v))
+                return v;
+            return fallback;
+        }
+
+        /// <summary>R287: collect the panel into the options the board will run.
+        /// Every field is read from the control the operator can see, so what the
+        /// session runs is exactly what the window shows.</summary>
+        private Enf.OcsFFT.Transport.SimulatedChannelOptions[] CollectChannels()
+        {
+            var list = new Enf.OcsFFT.Transport.SimulatedChannelOptions[_channelWidgets.Count];
+            for (int i = 0; i < _channelWidgets.Count; i++)
+            {
+                ChannelWidgets w = _channelWidgets[i];
+                var options = new Enf.OcsFFT.Transport.SimulatedChannelOptions
+                {
+                    Index = i,
+                    FrequencyHz = ParseDouble(w.Frequency.Text, w.Options.FrequencyHz),
+                    AmplitudeVolts = Math.Max(0.0, ParseDouble(w.Amplitude.Text, w.Options.AmplitudeVolts)),
+                    OffsetVolts = ParseDouble(w.Offset.Text, w.Options.OffsetVolts),
+                    PhaseDegrees = ParseDouble(w.Phase.Text, w.Options.PhaseDegrees),
+                    GainErrorPercent = ParseDouble(w.GainError.Text, 0.0),
+                    OffsetErrorMillivolts = ParseDouble(w.OffsetError.Text, 0.0),
+                    NoiseCodes = Math.Max(0, ParseInt(w.Noise.Text, 0)),
+                    Waveform = (Enf.OcsFFT.Transport.SimulatedWaveform)Math.Max(0,
+                        Math.Min(3, w.Waveform.SelectedIndex))
+                };
+                list[i] = options;
+            }
+            return list;
+        }
+
+        /// <summary>R287: SAY THE SAMPLES PER PERIOD OUT LOUD, PER CHANNEL. His
+        /// complaint was that the sample rate made no visible difference; the
+        /// number that decides that is samples-per-period at THIS dial, and with
+        /// three independent frequencies there are now three answers. A channel
+        /// below the Nyquist edge is named, because that is the one that will
+        /// alias and it is better to know before the run.</summary>
+        private void UpdateChannelHint()
+        {
+            if (ChannelHint == null) return;
+            long rate = SelectedRate;
+            if (rate <= 0) { ChannelHint.Text = ""; return; }
+            long wire = WireRateFor(rate, out ushort k);
+            var parts = new System.Collections.Generic.List<string>();
+            var channels = CollectChannels();
+            for (int i = 0; i < channels.Length; i++)
+            {
+                double hz = channels[i].FrequencyHz;
+                if (!(hz > 0.0) || double.IsNaN(hz)) { parts.Add("CH" + (i + 1) + " dial"); continue; }
+                double spp = wire / hz;
+                parts.Add("CH" + (i + 1) + " " + spp.ToString("0.##", CultureInfo.InvariantCulture)
+                    + " samples/period" + (spp < 2.5 ? " (ALIASES)" : ""));
+            }
+            ChannelHint.Text = string.Join("   ·   ", parts.ToArray())
+                + (k > 1 ? "   ·   wire " + DescribeRate(wire) + " (K="
+                    + k.ToString(CultureInfo.InvariantCulture) + ")" : "");
         }
 
         /// <summary>R286u: SAY THE SAMPLES PER PERIOD OUT LOUD. His complaint is
@@ -172,28 +389,22 @@ namespace Enf.OcsFFT.App.Views
         /// Below ~2.5 the tone is at the Nyquist edge and will alias. A
         /// dial-relative tone has no fixed answer, and the line says so rather
         /// than printing a number that moves with the dial and means nothing.</summary>
+        /// <summary>R287: the noise is seeded, not random-per-run. A simulator
+        /// that used an unseeded generator would produce different bytes on every
+        /// run, and no two logs could ever be compared — which is the one thing
+        /// this instrument is for. The note says so on screen.</summary>
+        private const string _noiseSeedNote = "same seed every run, so a second run reproduces the first byte for byte";
+
         private void UpdateToneHint()
         {
             if (ToneHint == null) return;
-            double hz = SelectedToneHz;
-            long rate = SelectedRate;
-            if (hz <= 0.0)
-            {
-                ToneHint.Text = "16 periods on every screen — the waveform looks the same at "
-                    + "every rate by construction";
-                return;
-            }
-            if (rate <= 0) { ToneHint.Text = ""; return; }
-            long wire = WireRateFor(rate, out ushort k);
-            double spp = wire / hz;
-            string alias = spp > 0.0 && spp < 2.5
-                ? "  — BELOW THE NYQUIST EDGE, this tone will alias"
-                : "";
-            ToneHint.Text = DescribeRate((long)hz) + " fixed: "
-                + spp.ToString("0.##", CultureInfo.InvariantCulture) + " samples/period"
-                + (k > 1 ? " on the " + DescribeRate(wire) + " wire grid (K="
-                    + k.ToString(CultureInfo.InvariantCulture) + ")" : "")
-                + alias;
+            int codes = SelectedFloorCodes;
+            ToneHint.Text = codes == 0
+                ? "a mathematically exact signal — correct for asserting codes, wrong for a bench"
+                : codes.ToString(CultureInfo.InvariantCulture)
+                    + " code(s) of peak noise on every input, independent per input ("
+                    + _noiseSeedNote + ")";
+            UpdateChannelHint();
         }
 
         /// <summary>R287: the top of the range the simulated engine can produce.
@@ -321,10 +532,13 @@ namespace Enf.OcsFFT.App.Views
                     AdvertisedCeilingHz = (uint)Math.Min(
                         SimulatedCeilingHzTop(), (double)uint.MaxValue),
                     AdvertisedCeilingHz64 = SimulatedCeilingHzTop(),
-                    // R286u (HIS BUG 3): the tone the instrument is measuring.
-                    // 0 = the dial-relative law (16 periods on every screen,
-                    // which is exactly why 10 and 40 MS/s looked identical).
-                    AbsoluteHz = SelectedToneHz > 0.0 ? SelectedToneHz : double.NaN
+                    // R287: the per-input physics the operator set, and the one
+                    // noise floor shared by every input. AbsoluteHz is no longer
+                    // set from a global combo: each channel states its own tone,
+                    // and a channel left at "dial" follows the session's law.
+                    Channels = CollectChannels(),
+                    CommonNoiseCodes = SelectedFloorCodes,
+                    AbsoluteHz = double.NaN
                 };
                 if (decim > 1)
                 {

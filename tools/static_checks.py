@@ -25494,6 +25494,75 @@ def _is_number(token):
         return False
 
 
+def check_r287_each_input_has_its_own_physics():
+    """R287 -- HIS ORDER: «تنظیمات هر چنل برای خودش باید تفکیک باشه» and
+    «سینگلتونش یه چیز مسخره است، باید بره از بینش ببره».
+
+    The generator modelled ONE channel and drew it three times: one frequency
+    law, one amplitude, one offset, one noise amount, and five `if (channel
+    == N)` branches inside the per-sample loop. Three inputs on a board with an
+    ADC front end each do not behave that way, and a test built on such a
+    signal cannot tell a channel bug from a solver bug.
+
+    What must hold, and what this check pins:
+
+      - the per-channel type exists and carries frequency, amplitude, offset,
+        phase, gain error, offset error, noise and waveform;
+      - the generator resolves them ONCE, outside the loop (the R286j rule:
+        anything derivable outside the hot loop belongs outside it);
+      - the encode loop and the point law read the SAME kernels, because two
+        descriptions of one board is how this file's last five defects arose;
+      - the single global tone control is gone, and so is the code behind it.
+    """
+    problems = []
+    signal = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                    "SimulatedEnfSignal.cs")).decode("utf-8-sig")
+    window = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                    "SimulatorWindow.xaml.cs")).decode("utf-8-sig")
+    xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                  "SimulatorWindow.xaml")).decode("utf-8-sig")
+
+    for field in ("FrequencyHz", "AmplitudeVolts", "OffsetVolts", "PhaseDegrees",
+                  "GainErrorPercent", "OffsetErrorMillivolts", "NoiseCodes", "Waveform"):
+        if field not in signal:
+            problems.append("SimulatedChannelOptions is missing the per-channel field %r: "
+                            "a channel that cannot state it does not have its own physics"
+                            % field)
+
+    if "enum SimulatedWaveform" not in signal:
+        problems.append("the four shapes he asked for (sine/square/triangle/cosine) are "
+                        "not a per-channel property")
+
+    # The kernels must be resolved once and shared by both laws.
+    if "EnsureChannelsForGeneration" not in signal:
+        problems.append("the generator does not build its per-channel kernels anywhere: "
+                        "a per-sample option lookup is the cost R286j already removed once")
+    encode = signal.find("public void EncodeInto")
+    point = signal.find("public short CodeAt")
+    if encode < 0 or point < 0:
+        problems.append("EncodeInto and/or CodeAt could not be located")
+    else:
+        encode_body = signal[encode:point]
+        point_body = signal[point:point + 4000]
+        for name, body in (("EncodeInto", encode_body), ("CodeAt", point_body)):
+            if "_kernels" not in body:
+                problems.append("%s does not read the per-channel kernels, so the block law "
+                                "and the point law can describe different boards" % name)
+
+    # The single-tone control he told us to delete must be gone from BOTH halves.
+    if "ToneBox" in xaml:
+        problems.append("SimulatorWindow.xaml still has the single global tone control "
+                        "(his order: it should stop existing)")
+    if "ToneBox" in window or "SelectedToneHz" in window:
+        problems.append("SimulatorWindow.xaml.cs still drives a single global tone; the "
+                        "per-channel panel is the only place a tone is set now")
+
+    if "CommonNoiseCodes" not in signal:
+        problems.append("there is no shared noise floor -- he asked for two noises: one "
+                        "tiny floor on every input and one per channel")
+    return problems
+
+
 def check_r287_the_ceiling_is_a_capability_not_the_dial():
     """R287 -- HIS BUG 1, THIRD APPEARANCE. His 2026-12-10 log:
 
@@ -25925,6 +25994,11 @@ CHECKS.append(("R286t-correction the announced link budget is the CONFIGURED num
 CHECKS.append(("R286u2 the SET_ACQ_CONFIG echo is verified against the DEVICE's ceiling, "
                "not the STM32's 24 MS/s timer cap (his 80000000 vs 24000000)",
                check_r286u2_the_echo_is_verified_against_the_device))
+
+
+CHECKS.append(("R287 each input has its own physics, and the single global tone is gone "
+               "(his order: per-channel settings, and no single-tone control)",
+               check_r287_each_input_has_its_own_physics))
 
 
 CHECKS.append(("R287 the announced ceiling is a CAPABILITY, not the dial -- a session opened "

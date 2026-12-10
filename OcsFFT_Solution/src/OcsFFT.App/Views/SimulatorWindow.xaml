@@ -15,6 +15,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <Border Grid.Row="0" Padding="10,7" Margin="0,0,0,10"
@@ -62,18 +63,20 @@
                 <ComboBox Grid.Row="2" Grid.Column="1" x:Name="WidthBox"
                           HorizontalAlignment="Stretch" />
 
-                <!-- R286u (HIS BUG 3): the tone the simulated instrument is
-                     MEASURING. A dial-relative tone puts 16 periods on screen at
-                     every rate, so 10 MS/s and 40 MS/s look identical by
-                     construction and there is nothing to see. A FIXED tone is a
-                     property of the device under test, so the same 320 kHz is 31
-                     samples per period at 10 MS/s and 125 at 40: the trace, the
-                     interpolation and the measurement all move when the dial
-                     moves, exactly as on real hardware. -->
-                <TextBlock Grid.Row="3" Grid.Column="0" Text="Signal tone" VerticalAlignment="Center"
+                <!-- R287 (HIS ORDER): THE SINGLE-TONE CONTROL IS GONE.
+                     The single tone selector for a three-input board modelled
+                     one channel, not three. Each input now carries its own
+                     frequency, amplitude, offset, phase, gain error, offset
+                     error, waveform and noise, configured in the per-channel
+                     panel just below, so there is nothing left for a single
+                     global tone to mean.
+
+                     What stays global is the one thing that IS global on the
+                     hardware: the noise floor every input carries. -->
+                <TextBlock Grid.Row="3" Grid.Column="0" Text="Noise floor" VerticalAlignment="Center"
                            Foreground="{DynamicResource Brush.Text}" />
-                <ComboBox Grid.Row="3" Grid.Column="1" x:Name="ToneBox"
-                          HorizontalAlignment="Stretch" SelectionChanged="OnToneChanged" />
+                <ComboBox Grid.Row="3" Grid.Column="1" x:Name="FloorBox"
+                          HorizontalAlignment="Stretch" SelectionChanged="OnFloorChanged" />
                 <TextBlock Grid.Row="3" Grid.Column="2" x:Name="ToneHint" Margin="10,0,0,0"
                            VerticalAlignment="Center" FontSize="10.5" TextWrapping="Wrap"
                            Foreground="{DynamicResource Brush.TextDim}" />
@@ -89,7 +92,32 @@
                     Click="OnRefreshNumbers" />
         </StackPanel>
 
-        <Border Grid.Row="3" Padding="10" Margin="0,0,0,10"
+        <!-- R287 (HIS ORDER): EACH INPUT HAS ITS OWN PHYSICS.
+             «تنظیمات هر چنل برای خودش باید تفکیک باشه». Three columns, one per
+             input, so the differences between channels are visible side by
+             side instead of buried in one shared setting. -->
+        <Border Grid.Row="4" Padding="10" Margin="0,0,0,10"
+                Background="{DynamicResource Brush.Surface}"
+                BorderBrush="{DynamicResource Brush.Border}"
+                BorderThickness="1" CornerRadius="7">
+            <StackPanel>
+                <TextBlock Text="INPUTS — ONE SET OF PHYSICS PER CHANNEL"
+                           FontSize="10.5" FontWeight="Bold"
+                           Foreground="{DynamicResource Brush.Accent}" Margin="0,0,0,6" />
+                <Grid x:Name="ChannelGrid">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                </Grid>
+                <TextBlock x:Name="ChannelHint" Margin="0,6,0,0" FontSize="10.5"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+            </StackPanel>
+        </Border>
+
+        <Border Grid.Row="5" Padding="10" Margin="0,0,0,10"
                 Background="{DynamicResource Brush.Surface}"
                 BorderBrush="{DynamicResource Brush.Border}"
                 BorderThickness="1" CornerRadius="7">
@@ -105,7 +133,7 @@
             </StackPanel>
         </Border>
 
-        <TextBlock Grid.Row="4" FontSize="10.5" TextWrapping="Wrap"
+        <TextBlock Grid.Row="5" FontSize="10.5" TextWrapping="Wrap"
                    VerticalAlignment="Bottom"
                    Foreground="{DynamicResource Brush.TextDim}"
                    Text="This instrument replaces the ENF board AND its Ethernet link with an in-process simulator, at the same seam the socket occupies. Everything above that seam is the real software: the same parser, the same planar store, the same chart, the same STOP accounting. Above 10 MS/s there is no hardware on the bench, so this is what makes the architecture testable at 10-30 MS/s today. It proves the SOFTWARE chain can carry the load; it does not and cannot prove a link could, which is why every run prints its own byte and bit rate." />

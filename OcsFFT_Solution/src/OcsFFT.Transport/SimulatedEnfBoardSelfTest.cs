@@ -72,6 +72,7 @@ namespace Enf.OcsFFT.Transport
             TheSampleRateIsVisibleInTheSignal();
             TheEchoIsVerifiedAgainstTheDevice();
             TheCeilingIsACapabilityNotTheDial();
+            EachInputHasItsOwnPhysics();
             AdmissionGates();
             HighRateLadder();
             // PACING IS MEASURED WHERE THE BENCH CAN MEASURE IT.
@@ -1142,6 +1143,111 @@ namespace Enf.OcsFFT.Transport
                     "R287: the capability is a real bound, not an infinity (100 GS/s is above it)",
                     (announced / 1e9).ToString("0.###", CultureInfo.InvariantCulture) + " GS/s");
             }
+        }
+
+        /// <summary>R287 -- HIS ORDER: «تنظیمات هر چنل برای خودش باید تفکیک باشه».
+        ///
+        /// The old generator modelled ONE channel and drew it three times: the
+        /// same step for CH1 and CH2, a single amplitude, a single offset, and a
+        /// shared noise amount. Three connectors on a board where each has its
+        /// own ADC front end do not behave that way, and a test built on such a
+        /// signal cannot tell a channel bug from a solver bug.
+        ///
+        /// This section pins the four things that make three inputs three:
+        /// frequencies that differ, phases that differ, gains/offsets that
+        /// differ, and noises that differ -- then checks that the same channel
+        /// is reproducible, because a simulator whose noise changes run to run
+        /// would make every log incomparable.
+        /// </summary>
+        private static void EachInputHasItsOwnPhysics()
+        {
+            var options = new SimulatedEnfSignalOptions
+            {
+                RateHz = 10000000u,
+                ChannelCount = 3,
+                CommonNoiseCodes = 0,
+                LinkBudgetBytesPerSecond = 125000000L
+            };
+            options.Channels[0].FrequencyHz = 320000.0;
+            options.Channels[1].FrequencyHz = 1000000.0;
+            options.Channels[2].FrequencyHz = 1500000.0;
+            options.Channels[0].PhaseDegrees = 0.0;
+            options.Channels[1].PhaseDegrees = 90.0;
+            options.Channels[2].PhaseDegrees = 0.0;
+
+            var signal = new SimulatedEnfSignal(options, 8, 10000000.0);
+            SelfTestHost.Check(
+                Math.Abs(signal.AchievedHz(0) - 320000.0) < 1.0
+                && Math.Abs(signal.AchievedHz(1) - 1000000.0) < 2.0
+                && Math.Abs(signal.AchievedHz(2) - 1500000.0) < 3.0,
+                "R287: three inputs carry three different tones (320 kHz / 1 MHz / 1.5 MHz)",
+                signal.AchievedHz(0).ToString("0", CultureInfo.InvariantCulture) + " / "
+                + signal.AchievedHz(1).ToString("0", CultureInfo.InvariantCulture) + " / "
+                + signal.AchievedHz(2).ToString("0", CultureInfo.InvariantCulture));
+
+            // Frequency is only half of "independent". Amplitude and DC offset
+            // are the fields a per-channel front end actually gets wrong.
+            // Vref is the peak code reference: 1.25 V of a 3.302 V reference is
+            // 48 codes of a 127-code full scale. CH2 is cut to a quarter of that
+            // so the two peaks cannot be confused by rounding or by the noise
+            // floor, and the offset stays inside the range so CH2 is not simply
+            // clamped into looking like CH1.
+            options.Channels[1].AmplitudeVolts = 0.3125;   // 12 codes
+            options.Channels[1].OffsetVolts = 0.25;
+            var scaled = new SimulatedEnfSignal(options, 8, 10000000.0);
+            int peak1 = 0, peak2 = 0;
+            for (long i = 0; i < 4000; i++)
+            {
+                int c1 = Math.Abs((int)scaled.CodeAt(0, i));
+                int c2 = Math.Abs((int)scaled.CodeAt(1, i));
+                if (c1 > peak1) peak1 = c1;
+                if (c2 > peak2) peak2 = c2;
+            }
+            SelfTestHost.Check(peak1 > peak2 + 15,
+                "R287: CH2's own amplitude reaches CH2 (a shared generator could not do this)",
+                "CH1 peak " + peak1.ToString(CultureInfo.InvariantCulture)
+                + " vs CH2 peak " + peak2.ToString(CultureInfo.InvariantCulture));
+
+            // The waveform is per channel: a square has only two distinct codes
+            // away from its edges, a sine has many. That is a cheap, exact test
+            // that the shape actually reached the encoder.
+            options.Channels[0].Waveform = SimulatedWaveform.Square;
+            options.Channels[0].FrequencyHz = 100000.0;
+            var square = new SimulatedEnfSignal(options, 8, 10000000.0);
+            var seen = new System.Collections.Generic.HashSet<int>();
+            for (long i = 0; i < 200; i++) seen.Add((int)square.CodeAt(0, i));
+            SelfTestHost.Check(seen.Count <= 3,
+                "R287: CH1 set to square produces a two-level trace (a sine could never)",
+                seen.Count.ToString(CultureInfo.InvariantCulture) + " distinct codes in 200 samples");
+
+            // The two noises he asked for: a floor every channel carries, and a
+            // per-channel amount on top. With the floor at zero and no per-channel
+            // noise, two runs must be BIT-IDENTICAL -- determinism is the property
+            // that makes a log comparable, and a noise model that broke it would
+            // make every measurement in this file unfalsifiable.
+            var a = new SimulatedEnfSignal(options, 8, 10000000.0);
+            var b = new SimulatedEnfSignal(options, 8, 10000000.0);
+            bool identical = true;
+            for (long i = 0; i < 500; i++)
+            {
+                if (a.CodeAt(2, i) != b.CodeAt(2, i)) { identical = false; break; }
+            }
+            SelfTestHost.Check(identical,
+                "R287: the same settings produce the same codes twice (the seed is fixed)",
+                identical ? "identical" : "DIVERGED");
+
+            // And the noise DOES change the samples when it is on. A floor that
+            // changed nothing would be decoration.
+            options.CommonNoiseCodes = 4;
+            var noisy = new SimulatedEnfSignal(options, 8, 10000000.0);
+            int differing = 0;
+            for (long i = 0; i < 500; i++)
+            {
+                if (noisy.CodeAt(2, i) != a.CodeAt(2, i)) differing++;
+            }
+            SelfTestHost.Check(differing > 100,
+                "R287: the noise floor reaches the samples (a floor that changes nothing is decoration)",
+                differing.ToString(CultureInfo.InvariantCulture) + " of 500 samples differ");
         }
 
         private static void AdmissionGates()

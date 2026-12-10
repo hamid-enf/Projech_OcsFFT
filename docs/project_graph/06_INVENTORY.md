@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (130 files, 163,954 lines)
+### OcsFFT.App (130 files, 164,168 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -140,7 +140,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/SignalLabWindow.NativeTime.cs | 76 | SignalLabWindow |
 | OcsFFT.App/Views/SignalLabWindow.RecipePreview.cs | 210 | SignalLabWindow |
 | OcsFFT.App/Views/SignalLabWindow.xaml.cs | 5,276 | SignalLabWindow |
-| OcsFFT.App/Views/SimulatorWindow.xaml.cs | 501 | SimulatorWindow |
+| OcsFFT.App/Views/SimulatorWindow.xaml.cs | 715 | SimulatorWindow |
 | OcsFFT.App/Views/SpectrogramWindow.xaml.cs | 3,272 | SpectrogramWindow |
 | OcsFFT.App/Views/TerminalView.xaml.cs | 596 | TerminalView |
 | OcsFFT.App/Views/TestSequenceWindow.xaml.cs | 566 | TestSequenceWindow |
@@ -917,7 +917,7 @@ here it is not tracked by git.
 | OcsFFT.Licensing/LicenseManager.cs | 286 | DevLicenseProvider, FreeDefaultProvider, ILicenseProvider, LicenseInfo, LicenseManager |
 | OcsFFT.Licensing/LicensingSelfTest.cs | 198 | LicensingSelfTest |
 
-### OcsFFT.Transport (29 files, 28,385 lines)
+### OcsFFT.Transport (29 files, 28,790 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -943,8 +943,8 @@ here it is not tracked by git.
 | OcsFFT.Transport/SerialPortTransport.cs | 245 | SerialPortTransport |
 | OcsFFT.Transport/SimulatedEnfBoard.Datagrams.cs | 193 | SimulatedEnfWire, SimulatedWindow |
 | OcsFFT.Transport/SimulatedEnfBoard.cs | 1,258 | SimulatedEnfBoard |
-| OcsFFT.Transport/SimulatedEnfBoardSelfTest.cs | 1,736 | SimulatedEnfBoardSelfTest |
-| OcsFFT.Transport/SimulatedEnfSignal.cs | 622 | SimulatedEnfSignal, SimulatedEnfSignalOptions |
+| OcsFFT.Transport/SimulatedEnfBoardSelfTest.cs | 1,842 | SimulatedEnfBoardSelfTest |
+| OcsFFT.Transport/SimulatedEnfSignal.cs | 921 | SimulatedChannelOptions, SimulatedEnfSignal, SimulatedEnfSignalOptions, SimulatedWaveform |
 | OcsFFT.Transport/TcpStreamSource.cs | 683 | EnfTcpRecordDecoder, EnfTcpRecordFraming, TcpStreamSource |
 | OcsFFT.Transport/WireDevice.cs | 321 | WireDevice |
 | OcsFFT.Transport/WireProtocol.cs | 92 | WireProtocol |

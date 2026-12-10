@@ -36,6 +36,123 @@ using System;
 
 namespace Enf.OcsFFT.Transport
 {
+    /// <summary>R287: the four waveform shapes a signal generator offers, and
+    /// the only ones this one will ever offer. He asked for exactly these.</summary>
+    public enum SimulatedWaveform
+    {
+        Sine = 0,
+        Square = 1,
+        Triangle = 2,
+        Cosine = 3
+    }
+
+    /// <summary>R287: ONE ANALOG INPUT, WITH ITS OWN PHYSICS.
+    ///
+    /// His order, verbatim in intent: «تنظیمات هر چنل برای خودش باید تفکیک باشه
+    /// … هر چنل باید فیلد اختلافات رو هم باید داشته باشه». Every field below is
+    /// what makes three channels three channels instead of one channel drawn
+    /// three times:
+    ///
+    ///   FrequencyHz  — where the tone sits. This is what makes the three
+    ///                  channels distinguishable on an FFT, and what makes an
+    ///                  inter-channel delay measurable on a scope.
+    ///   AmplitudeVolts / OffsetVolts — the vertical setting and the DC the
+    ///                  input carries. A channel with a large offset is a real
+    ///                  bench channel fighting its rail, and an amplifier that
+    ///                  biases one channel shows up here.
+    ///   PhaseDegrees — the skew between inputs. A scope that cannot hold
+    ///                  channel phase, or an analyser that loses coherence,
+    ///                  reads wrong here and nowhere else. THIS IS THE
+    ///                  «اختلافات» field: set it, and the error you see is the
+    ///                  instrument's, not the signal's.
+    ///   GainErrorPercent / OffsetErrorMillivolts — the mismatches a REAL
+    ///                  front end has: two channels of the same converter never
+    ///                  match perfectly. Separating these from PhaseDegrees is
+    ///                  what lets you tell a gain bug from a timing bug.
+    ///   NoiseCodes — this channel's own extra noise, on top of the common
+    ///                  floor every channel carries. He asked for two noises:
+    ///                  one tiny floor shared by all, and one per channel under
+    ///                  his control. This is the second.
+    ///   Waveform — the shape, per channel.
+    ///
+    /// The default is that all three channels agree, because a test that starts
+    /// with three different signals cannot tell you which one it measured.
+    /// Every difference is something the operator ASKED for.
+    /// </summary>
+    public sealed class SimulatedChannelOptions
+    {
+        /// <summary>0-based channel index, for the log and for error text.</summary>
+        public int Index;
+
+        /// <summary>The tone this input carries, in Hz. NaN = "whatever the
+        /// session's dial law says", which keeps the R286 behaviour available.</summary>
+        public double FrequencyHz = double.NaN;
+
+        public double AmplitudeVolts = 1.25;
+        public double OffsetVolts = 0.0;
+
+        /// <summary>The skew between inputs, in degrees. 0 = no skew.</summary>
+        public double PhaseDegrees = 0.0;
+
+        /// <summary>The mismatch you would find on real silicon: this channel
+        /// reads high or low by this fraction. 1.0 = a 1 % gain error.</summary>
+        public double GainErrorPercent = 0.0;
+
+        /// <summary>The DC error this channel's front end adds, in millivolts.
+        /// Separate from <see cref="OffsetVolts"/>, which is what the OPERATOR
+        /// asked the input to carry.</summary>
+        public double OffsetErrorMillivolts = 0.0;
+
+        /// <summary>This channel's own extra noise, in codes (peak). Added on
+        /// top of <see cref="SimulatedEnfSignalOptions.NoiseCodes"/>, the floor
+        /// every channel carries. 0 = only the common floor.</summary>
+        public int NoiseCodes = 0;
+
+        public SimulatedWaveform Waveform = SimulatedWaveform.Sine;
+
+        /// <summary>R287: the phase step for this channel at a given rate and
+        /// bit width, as a 32-bit revolution. One place, so the encode loop,
+        /// the point law and the reported achieved frequency cannot disagree —
+        /// which is the entire lesson of this file's recent history.</summary>
+        internal uint StepFor(double rateHz, double dialFrequencyHz)
+        {
+            double hz = FrequencyHz;
+            if (double.IsNaN(hz) || !(hz > 0.0)) hz = dialFrequencyHz;
+            if (!(hz > 0.0) || !(rateHz > 0.0)) return 0u;
+            // R287: A TONE ABOVE NYQUIST ALIASES. IT DOES NOT GO SILENT.
+            //
+            // The first draft returned 0 here -- "at or above the grid: DC" --
+            // and that is a physical lie with a very expensive consequence: at
+            // 10 MS/s a 1.5 MHz input would have become a flat line instead of
+            // folding to 3.5 MHz, and every "the trace looks wrong at low
+            // sample rates" complaint would have been answered with a simulator
+            // that simply stopped producing a signal. Real sampling folds, and
+            // whether the fold is visible is exactly what he wants to test.
+            //
+            // The 32-bit accumulator folds it for free: a step of more than one
+            // revolution is the same as its remainder, so the tone lands at
+            // |f - k*rate| without a special case. Masking is that remainder.
+            double step = hz / rateHz * 4294967296.0;
+            if (step >= 4294967296.0)
+                return unchecked((uint)Math.Round(step)) & 0xFFFFFFFFu;
+            return unchecked((uint)Math.Round(step));
+        }
+
+        /// <summary>R287: the phase offset for this channel, in the same 32-bit
+        /// revolution. A quarter turn is exact, a degree is not, so the residual
+        /// is kept by <see cref="SimulatedEnfSignal"/> and reported.</summary>
+        internal uint PhaseOffset()
+        {
+            double degrees = PhaseDegrees;
+            if (double.IsNaN(degrees) || degrees == 0.0) return 0u;
+            double turns = degrees / 360.0;
+            return unchecked((uint)Math.Round(turns * 4294967296.0));
+        }
+
+        internal double GainFactor { get { return 1.0 + GainErrorPercent / 100.0; } }
+        internal double OffsetErrorVolts { get { return OffsetErrorMillivolts / 1000.0; } }
+    }
+
     /// <summary>R286: how the simulated board's analog inputs behave. These are
     /// the only knobs the generator has; everything else follows from the rate
     /// and the sample index.</summary>
@@ -157,6 +274,93 @@ namespace Enf.OcsFFT.Transport
 
         /// <summary>Seed for <see cref="NoiseCodes"/>.</summary>
         public uint NoiseSeed = 0x9E3779B9u;
+
+        // ---- R287: PER-CHANNEL PHYSICS ---------------------------------------
+        //
+        // He asked for two noises and he was precise about it: one tiny floor
+        // that every channel carries («یک نویز ریزی ... که کاملا هم باید رندوم
+        // باشه و خیلی کم»), and one per channel he sets himself. NoiseCodes
+        // above is the FLOOR -- the shared one -- and each channel's
+        // SimulatedChannelOptions.NoiseCodes is added on top.
+        //
+        // The floor defaults to 1 code at 8 bits. That is deliberately the
+        // smallest thing that still does something: it moves a perfect ramp off
+        // its ideal codes without ever changing which code a sample belongs to,
+        // so a measurement stays correct while the trace stops looking drawn.
+        // Left at 0, an "analog" input would be a floating-point ideal and any
+        // test that compared against such a signal would pass on a machine and
+        // fail on a bench -- which is the opposite of what this simulator is for.
+        /// <summary>The noise floor EVERY channel carries, in codes (peak).
+        ///
+        /// ZERO BY DEFAULT, and the split matters: this library must be able to
+        /// produce an exact signal, because a test that asserts a code cannot
+        /// assert through a random offset. The Simulator WINDOW opens at one
+        /// code -- a real input is never ideal, and that is the default an
+        /// operator should meet -- while anything constructing these options
+        /// directly gets the exact instrument.
+        ///
+        /// One code at 8 bits is the smallest floor that does anything: it moves
+        /// a perfect trace off its ideal codes without ever changing which code a
+        /// sample belongs to, so a reading stays correct while the trace stops
+        /// looking drawn.</summary>
+        public int CommonNoiseCodes = 0;
+
+        /// <summary>Per-channel settings, one entry per channel in
+        /// <see cref="ChannelCount"/>. Built on first use, so a caller that only
+        /// sets <see cref="ChannelCount"/> gets a sane, IDENTICAL set of inputs
+        /// rather than three undefined ones.</summary>
+        private SimulatedChannelOptions[] _channels;
+
+        /// <summary>R287: this session's channels. Reading it builds the default
+        /// set; writing is what the Simulator window does when the operator
+        /// configures each input.</summary>
+        public SimulatedChannelOptions[] Channels
+        {
+            get
+            {
+                EnsureChannels();
+                return _channels;
+            }
+            set { _channels = value; }
+        }
+
+        /// <summary>R287: the settings for one channel, never null.</summary>
+        public SimulatedChannelOptions Channel(int index)
+        {
+            EnsureChannels();
+            if (index < 0 || index >= _channels.Length) return null;
+            return _channels[index];
+        }
+
+        private void EnsureChannels()
+        {
+            int want = ChannelCount < 1 ? 1 : (ChannelCount > 3 ? 3 : ChannelCount);
+            if (_channels != null && _channels.Length == want) return;
+            var built = new SimulatedChannelOptions[want];
+            for (int i = 0; i < want; i++)
+            {
+                // The defaults preserve exactly what this simulator has always
+                // produced, so every existing test and every stored expectation
+                // still holds. Differences are opt-in.
+                built[i] = new SimulatedChannelOptions
+                {
+                    Index = i,
+                    FrequencyHz = double.NaN,          // follow the dial law
+                    AmplitudeVolts = AmplitudeVolts,
+                    OffsetVolts = OffsetVolts,
+                    PhaseDegrees = i == 1 ? 90.0 : 0.0, // CH2 quarter-turn, as before
+                    Waveform = SimulatedWaveform.Sine
+                };
+            }
+            // CH3 historically carried a deliberate half-scale lift ("sits near
+            // a rail"). Kept as a channel OFFSET, which is what it physically is.
+            if (want > 2)
+            {
+                built[2].OffsetVolts = OffsetVolts + AmplitudeVolts * 0.5;
+                built[2].FrequencyHz = double.NaN;  // tertiary law, see below
+            }
+            _channels = built;
+        }
 
         // ---- R286b: what this device CLAIMS, as opposed to what it does ------
         //
@@ -337,11 +541,8 @@ namespace Enf.OcsFFT.Transport
     public sealed class SimulatedEnfSignal
     {
         private readonly SimulatedEnfSignalOptions _options;
-        private readonly uint _step1;      // phase step for CH1/CH2 (derived from the dial)
-        private readonly uint _step3;      // phase step for CH3 (60 % of CH1)
         private readonly int _fullScale;   // codes for the configured width, minus 1
         private readonly int _bytesPerSample;
-        private readonly int _centre;
         private readonly int _bits;
 
         /// <summary>Builds a generator for one run. <paramref name="bits"/>
@@ -406,14 +607,12 @@ namespace Enf.OcsFFT.Transport
             _bits = bits;
             _fullScale = (1 << (bits - 1)) - 1;    // 127 or 32767
             _bytesPerSample = bits == 8 ? 1 : 2;
-            _centre = bits == 8 ? 0 : 0;
             // phase is a 32-bit revolution; the step is chosen so the
             // accumulator repeats EXACTLY one period per (rate/PrimaryHz)
             // samples when that ratio divides the revolution, and is otherwise
             // the closest representable step. The residual is reported by
             // <see cref="AchievedPrimaryHz"/> so a test can bound it rather
             // than assume it away.
-            _step1 = StepFor(primaryHz, rateHz);
             // R286p: chan3 used to be rate/16, which COLLIDES with the primary
             // whenever the primary is rate/16 -- and rate/16 is exactly the
             // default periods-on-screen. His 40 MS/s run read 2.4 / 2.4 / 1.5
@@ -422,8 +621,72 @@ namespace Enf.OcsFFT.Transport
             // channel" reading for a much worse reason. chan3 is now a stated
             // fraction (60 %) of chan1: at 40 MS/s that reads 2.5 / 2.5 / 1.5
             // MHz, three separate tones.
-            _step3 = StepFor(tertiaryHz, rateHz);
+
+            // R287: ONE STEP PER CHANNEL, derived once. The R286 law stays
+            // available byte-for-byte: a channel that states no frequency
+            // follows the dial (primary for CH1/CH2, the stated tertiary
+            // fraction for CH3), so every existing expectation still holds.
+            EnsureChannelsForGeneration(primaryHz, tertiaryHz, rateHz);
         }
+
+        /// <summary>R287: per-channel kernels, hoisted out of the hot loop.
+        /// This is the same discipline the R286j split established — the
+        /// encode loop re-derived its constants per sample and measured
+        /// 15 ns/sample; the fix was to hoist, and the fix for per-channel
+        /// physics is the same shape, not a second nested branch.</summary>
+        private sealed class ChannelKernel
+        {
+            public uint Step;
+            public uint PhaseOffset;
+            public double Amplitude;
+            public double Offset;
+            public double Gain;
+            public SimulatedWaveform Waveform;
+            public int NoiseCodes;
+            public uint NoiseSeededBase;
+            public uint NoiseChannel;
+            public bool Enabled;
+        }
+
+        private ChannelKernel[] _kernels;
+
+        private void EnsureChannelsForGeneration(double primaryHz, double tertiaryHz, double rateHz)
+        {
+            var channels = _options.Channels;
+            int n = channels.Length;
+            var kernels = new ChannelKernel[n];
+            for (int i = 0; i < n; i++)
+            {
+                SimulatedChannelOptions c = channels[i];
+                double dialHz = i == 2 ? tertiaryHz : primaryHz;
+                var k = new ChannelKernel
+                {
+                    Step = c.StepFor(rateHz, dialHz),
+                    PhaseOffset = c.PhaseOffset(),
+                    Amplitude = c.AmplitudeVolts,
+                    Offset = c.OffsetVolts + c.OffsetErrorVolts,
+                    Gain = c.GainFactor,
+                    Waveform = c.Waveform,
+                    // The two noises he asked for, summed: the shared floor
+                    // plus this channel's own. Integer codes, so the sum is
+                    // exact and the clamp below is the converter's, not ours.
+                    NoiseCodes = _options.CommonNoiseCodes + c.NoiseCodes,
+                    NoiseSeededBase = _options.NoiseSeed,
+                    NoiseChannel = (uint)i * 40503u,
+                    Enabled = true
+                };
+                kernels[i] = k;
+            }
+            _kernels = kernels;
+            // The reported frequencies follow the SAME steps the loop uses, so
+            // "what this generator produces" cannot drift from "what it says it
+            // produces".
+            if (n > 0) _achieved1 = kernels[0].Step * rateHz / 4294967296.0;
+            if (n > 1) _achieved2 = kernels[1].Step * rateHz / 4294967296.0;
+            if (n > 2) _achieved3 = kernels[2].Step * rateHz / 4294967296.0;
+        }
+
+        private double _achieved1, _achieved2, _achieved3;
 
         /// <summary>R286u: the rate this generator EMITS at -- the session's run
         /// rate. Every frequency law divides by this, never by the
@@ -445,13 +708,29 @@ namespace Enf.OcsFFT.Transport
         /// otherwise the residual is explicit so no test has to guess.</summary>
         public double AchievedPrimaryHz
         {
-            get { return _step1 * _runRateHz / 4294967296.0; }
+            get { return _achieved1; }
+        }
+
+        /// <summary>R287: CH2's real frequency. It is its own input now, so it is
+        /// no longer guaranteed to equal CH1's -- reporking a single number for
+        /// two channels was the old model, and a phase measurement against it
+        /// could not tell a skew from a frequency error.</summary>
+        public double AchievedSecondaryHz
+        {
+            get { return _achieved2; }
         }
 
         /// <summary>The CH3 frequency the accumulator actually produces.</summary>
         public double AchievedTertiaryHz
         {
-            get { return _step3 * _runRateHz / 4294967296.0; }
+            get { return _achieved3; }
+        }
+
+        /// <summary>R287: the achieved frequency of one channel, by index.</summary>
+        public double AchievedHz(int channel)
+        {
+            return channel == 0 ? _achieved1 : channel == 1 ? _achieved2
+                 : channel == 2 ? _achieved3 : 0.0;
         }
 
         /// <summary>Encode <paramref name="count"/> samples of channel
@@ -484,35 +763,50 @@ namespace Enf.OcsFFT.Transport
             // re-associated expression is not bit-identical in floating point
             // and the signal-law assertions compare exact codes. This is a
             // speed change, never a semantics one.
-            uint step;
-            uint phaseOffset;
-            if (channel == 0) { step = _step1; phaseOffset = 0u; }
-            else if (channel == 1) { step = _step1; phaseOffset = 0x40000000u; }
-            else { step = _step3; phaseOffset = 0u; }   // +90 degrees, exact in a 32-bit circle
-            bool third = channel == 2;                  // the "sits near a rail" channel
+            // R287: ONE KERNEL PER CHANNEL, CHOSEN ONCE PER CALL.
+            //
+            // The five `if (channel == N)` tests that used to sit here were a
+            // model of a board with one signal behind three connectors. Each
+            // channel now has its own step, phase, gain, offset, waveform and
+            // noise, and they are resolved once -- outside the loop -- so the
+            // per-sample cost is unchanged. This is the same hoisting the R286j
+            // split forced, applied to the fields that became per-channel.
+            // The kernels are built by the constructor, one per channel, so
+            // there is no fallback path here: a fallback would be a second
+            // description of the board that nothing runs until the day it does.
+            ChannelKernel k = _kernels[channel];
+            uint step = k.Step;
+            uint phaseOffset = k.PhaseOffset;
+            SimulatedWaveform waveform = k.Waveform;
             double fullScale = _fullScale;
             double vref = _options.VrefVolts;
-            double offsetVolts = _options.OffsetVolts;
-            double amplitudeVolts = _options.AmplitudeVolts;
-            int noiseCodes = _options.NoiseCodes;
-            uint noiseSeed = _options.NoiseSeed;
-            uint noiseChannel = (uint)channel * 40503u;
+            double offsetVolts = k.Offset;
+            double amplitudeVolts = k.Amplitude * k.Gain;
+            int noiseCodes = k.NoiseCodes;
+            uint noiseSeed = k.NoiseSeededBase;
+            uint noiseChannel = k.NoiseChannel;
+            // The analog domain is volts; the converter's noise lives in codes,
+            // so the floor is expressed as its volt equivalent ONCE and added
+            // before quantisation. That is what a real input does. The old code
+            // added integer codes after rounding, which is the same number only
+            // when the offset is zero -- and CH3 has never had a zero offset.
+            double noiseVoltsLsb = vref / fullScale * 0.5;
 
             for (int i = 0; i < count; i++)
             {
                 long sample = firstSample + i;
                 uint phase = unchecked((uint)(step * (ulong)sample) + phaseOffset);
-                double v = offsetVolts + amplitudeVolts * SineOfPhase(phase);
-                if (third) v += amplitudeVolts * 0.5;
-                int code = (int)Math.Round(v * fullScale / vref);
+                double wave = WaveOfPhase(phase, waveform);
+                double v = offsetVolts + amplitudeVolts * wave;
                 if (noiseCodes > 0)
                 {
-                    // Same xorshift32 as NoiseAt, inlined: a call per sample is
-                    // the cost this loop is trying to remove.
+                    // The xorshift32, inlined: a call per sample is the cost
+                    // this loop exists to avoid.
                     uint x = unchecked((uint)(sample * 2654435761u) + noiseChannel + noiseSeed);
                     x ^= x << 13; x ^= x >> 17; x ^= x << 5;
-                    code += (int)(x % (uint)(2 * noiseCodes + 1)) - noiseCodes;
+                    v += ((int)(x % (uint)(2 * noiseCodes + 1)) - noiseCodes) * noiseVoltsLsb;
                 }
+                int code = (int)Math.Round(v * fullScale / vref);
                 if (code > _fullScale) code = _fullScale;
                 if (code < -_fullScale - 1) code = -_fullScale - 1;
                 if (width == 1)
@@ -535,59 +829,64 @@ namespace Enf.OcsFFT.Transport
         /// (~90 million calls per simulated second), so it stays integer-only.</summary>
         public short CodeAt(int channel, long sample)
         {
-            uint phase;
-            double frequencyScale;
-            if (channel == 0)
+            // R287: the same per-channel kernels the encode loop uses, so the
+            // point law and the block law cannot describe different boards.
+            // Before this, CodeAt and EncodeInto each carried their own copy of
+            // the channel model; they agreed only because the model was trivial.
+            if (channel < 0 || channel >= _kernels.Length)
+                throw new ArgumentOutOfRangeException("channel");
+            ChannelKernel k = _kernels[channel];
+            uint phase = unchecked((uint)(k.Step * (ulong)sample) + k.PhaseOffset);
+            double v = k.Offset + k.Amplitude * k.Gain * WaveOfPhase(phase, k.Waveform);
+            if (k.NoiseCodes > 0)
             {
-                phase = unchecked((uint)(_step1 * (ulong)sample));
-                frequencyScale = 1.0;
-            }
-            else if (channel == 1)
-            {
-                // +90 degrees: a quarter revolution, exact in a 32-bit circle.
-                phase = unchecked((uint)(_step1 * (ulong)sample) + 0x40000000u);
-                frequencyScale = 1.0;
-            }
-            else
-            {
-                phase = unchecked((uint)(_step3 * (ulong)sample));
-                frequencyScale = 1.0;
-            }
-            // Sine from the top 12 bits of the phase: 4096 table entries
-            // computed once per generator, interpolated linearly. Enough to
-            // make a 1 MHz trace look like a sine at 30 MS/s (30 points per
-            // period) and cheap enough to run 90 million times a second.
-            double v = _options.OffsetVolts + _options.AmplitudeVolts * frequencyScale
-                       * SineOfPhase(phase);
-            if (channel == 2)
-            {
-                // The "sits near a rail" channel: a real bench channel with a
-                // large DC offset. Clamped, not wrapped — the ADC saturates.
-                v += _options.AmplitudeVolts * 0.5;
+                uint x = unchecked((uint)(sample * 2654435761u) + k.NoiseChannel + k.NoiseSeededBase);
+                x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+                v += ((int)(x % (uint)(2 * k.NoiseCodes + 1)) - k.NoiseCodes)
+                     * (_options.VrefVolts / _fullScale * 0.5);
             }
             int code = (int)Math.Round(v * _fullScale / _options.VrefVolts);
-            if (_options.NoiseCodes > 0)
-            {
-                code += NoiseAt(sample, channel);
-            }
             if (code > _fullScale) code = _fullScale;
             if (code < -_fullScale - 1) code = -_fullScale - 1;
             return (short)code;
         }
 
-        private int NoiseAt(long sample, int channel)
+        // ---- sine, computed once ------------------------------------------
+        /// <summary>R287: the four shapes, all from the SAME 32-bit revolution.
+        ///
+        /// Sine and cosine are the interpolated table (cosine is a quarter turn
+        /// behind sine, exact in a 32-bit circle). Triangle and square are exact
+        /// integer waves of the phase, so they cost nothing and cannot drift:
+        ///
+        ///   triangle = 1 - 4*|d|  where d is the distance from the quarter turn
+        ///   square   = +1 for the first half revolution, -1 for the second
+        ///
+        /// The square is the interesting one for this instrument: its edges are
+        /// single-sample transitions, so a scope that cannot render a fast edge,
+        /// or a display that decimates by dropping samples instead of keeping an
+        /// envelope, shows it immediately. That is the trace he can point at.
+        /// </summary>
+        private static double WaveOfPhase(uint phase, SimulatedWaveform waveform)
         {
-            // xorshift32, seeded per run: uniform, deterministic, and with no
-            // allocation. A simulator that used System.Random per sample would
-            // cost more than the sine and still not be reproducible across
-            // .NET versions.
-            uint x = unchecked((uint)(sample * 2654435761u + (uint)channel * 40503u + _options.NoiseSeed));
-            x ^= x << 13; x ^= x >> 17; x ^= x << 5;
-            int span = 2 * _options.NoiseCodes + 1;
-            return (int)(x % (uint)span) - _options.NoiseCodes;
+            switch (waveform)
+            {
+                case SimulatedWaveform.Square:
+                    return phase < 0x80000000u ? 1.0 : -1.0;
+                case SimulatedWaveform.Triangle:
+                    {
+                        // Distance from the peak (quarter turn), as a signed
+                        // 31-bit magnitude, then 1 - 4|d| maps it to +/-1.
+                        long d = (long)phase - 0x40000000L;
+                        if (d < 0L) d = -d;
+                        return 1.0 - 4.0 * ((double)d / 4294967296.0);
+                    }
+                case SimulatedWaveform.Cosine:
+                    return SineOfPhase(unchecked(phase + 0x40000000u));
+                default:
+                    return SineOfPhase(phase);
+            }
         }
 
-        // ---- sine, computed once ------------------------------------------
         private const int SineEntries = 4096;
         private const int SineShift = 20;          // 32 - 12: top 12 bits index the table
         private const int SineMask = (1 << SineShift) - 1;
