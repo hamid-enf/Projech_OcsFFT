@@ -35,12 +35,6 @@ namespace Enf.OcsFFT.Transport
     public static class SimulatedProtocolWire
     {
         /// <summary>
-        /// The lane word (bit j = the group's lane j) at one sample.
-        ///
-        /// Returns 0 for a role the bench does not generate, so an unsupported
-        /// card can never silently draw invented traffic.
-        /// </summary>
-        /// <summary>
         /// How long ONE frame of this protocol occupies the wire, in seconds, at
         /// the given bit rate and payload. Zero when the role has no fixed frame
         /// (a clock, a counter, noise).
@@ -58,7 +52,7 @@ namespace Enf.OcsFFT.Transport
             {
                 case SimulatedLaneRole.Uart:
                 {
-                    byte[] bits = UartBits(payload);
+                    bool[] bits = UartBits(payload);
                     return bits.Length * cell;
                 }
                 case SimulatedLaneRole.Can: return CanFrameBits().Length * cell;
@@ -79,17 +73,32 @@ namespace Enf.OcsFFT.Transport
                 }
                 case SimulatedLaneRole.Ps2: return Ps2Frame().Length * cell;
                 case SimulatedLaneRole.I2s: return 0.0;          // continuous stream
-                case SimulatedLaneRole.I2c:
-                case SimulatedLaneRole.Smbus:
+                // THE SEGMENT-TABLE PROTOCOLS DO HAVE A LENGTH, and returning 0
+                // for them would tell the bench "no fixed frame" -- so it would
+                // never size a record for them and a long one would fail exactly
+                // the way NEC did. Their tables are built the same way the
+                // generator builds them, so the count is the same truth.
                 case SimulatedLaneRole.Spi:
-                case SimulatedLaneRole.Jtag:
+                    return SpiTable(PayloadBytes(payload, "SPI")).Length * cell;
+                case SimulatedLaneRole.I2c: return I2cTable(false).Length * cell;
+                case SimulatedLaneRole.Smbus: return I2cTable(true).Length * cell;
+                case SimulatedLaneRole.Jtag: return _jtagTable.Length * cell;
+                // I2C-family and JTAG tables are 64/32-bit walks per transaction;
+                // they are short (a few hundred cells), so the floor record covers
+                // them -- but the number is real rather than a guess.
                 case SimulatedLaneRole.ModbusRtu:
                 case SimulatedLaneRole.ModbusAscii:
-                    return 0.0;                                  // segment tables; sized below
+                    return 0.0;                                  // streamed, not framed
                 default: return 0.0;
             }
         }
 
+        /// <summary>
+        /// The lane word (bit j = the group's lane j) at one sample.
+        ///
+        /// Returns 0 for a role the bench does not generate, so an unsupported
+        /// card can never silently draw invented traffic.
+        /// </summary>
         public static byte LinesAt(SimulatedLaneRole role, double sample, double sampleRateHz,
             double bitRateHz, string payload)
         {
