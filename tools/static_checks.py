@@ -15973,6 +15973,74 @@ def check_r290_the_impairments_reach_the_hot_loop():
     return problems
 
 
+def check_r290_no_bit_law_returns_a_count():
+    """R290 -- THE SIX ERRORS HIS COMPILER FOUND, TURNED INTO A CHECK.
+
+    The build reported:
+
+        SimulatedDigitalEngine.cs(252): CS1503 cannot convert 'long' to 'int'
+        SimulatedDigitalEngine.cs(253): CS1503 cannot convert 'long' to 'int'
+        SimulatedDigitalEngine.cs(295,299,300,304): CS0029
+            Cannot implicitly convert type 'bool' to 'int'
+
+    Both classes are the same mistake wearing two faces: a method that produces
+    ONE BIT was typed as if it produced a NUMBER. `CanBitAt` returned int and
+    handed back 0/1 in some branches and a BitOf(...) in others -- legal C# right
+    up until the first branch that returned the bool directly. `I2cAt` typed a
+    bit-slot INDEX long because it fell out of a long division.
+
+    A legal-but-wrong type is invisible to cs_member_model (it resolves NAMES,
+    not types) and invisible to every string-matching check in this battery. It
+    is exactly the class his compiler exists to catch and mine does not -- so the
+    least this project can do is stop REGENERATING it.
+
+    THE LAW: in this engine every method that names a bit returns bool; no
+    bit-producing method returns an integer that the caller then masks.
+    """
+    problems = []
+    engine = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                   "SimulatedDigitalEngine.cs")).decode("utf-8-sig")
+    code = re.sub(r"//[^\n]*", "", engine)
+
+    # 1. The bit methods are bool. Named, because these are the four that exist.
+    for name in ("UartBitAt", "CanBitAt", "BitOf"):
+        if not re.search(r"private (?:static )?bool %s\(" % name, code):
+            found = re.search(r"private (?:static )?(\w+) %s\(" % name, code)
+            problems.append("%s returns %s, not bool. A method that produces ONE "
+                            "BIT must return bool: an integer return is how 0/1 "
+                            "gets written in some branches and a genuine bool in "
+                            "others, which is the CS0029 that broke his build"
+                            % (name, found.group(1) if found else "nothing"))
+
+    # 2. No caller masks a bit law. `X & 0x01` on a bool-returning method is the
+    #    fingerprint of the old shape and would not compile anyway -- but the
+    #    reverse, a bit law still returning an int, WOULD, silently.
+    for m in re.finditer(r"(UartBitAt|CanBitAt)\(([^)]*)\)\s*&\s*0x01", code):
+        line = code.count("\n", 0, m.start()) + 1
+        problems.append("SimulatedDigitalEngine.cs:%d masks %s(...) with & 0x01. "
+                        "The method returns a bit; masking it is the integer habit "
+                        "this check exists to stop" % (line, m.group(1)))
+
+    # 3. No bit-slot index is a long. The pattern that produced the CS1503s.
+    for m in re.finditer(r"\blong\s+(slot|bitIndex|bit)\s*=", code):
+        # bitIndex IS legitimately long in UartBitAt/CanBitAt (it counts bits in a
+        # record and is never handed to BitOf); `slot` never is.
+        if m.group(1) == "slot":
+            line = code.count("\n", 0, m.start()) + 1
+            problems.append("SimulatedDigitalEngine.cs:%d types the bit SLOT as a "
+                            "long. A slot is an index into a frame, it is handed to "
+                            "BitOf(int,int), and long is what produced both CS1503s"
+                            % line)
+
+    # 4. And the engine still drives all eight lanes -- a refactor that made the
+    #    types tidy by deleting a pattern would pass 1-3 while breaking the point.
+    for pattern in ("Counter", "WalkingOne", "Random", "Uart", "I2c", "Spi", "Can", "Pwm"):
+        if pattern not in code:
+            problems.append("the %s pattern is gone from the engine, so tidying the "
+                            "bit types silently removed a source" % pattern)
+    return problems
+
+
 def check_r290_the_digital_engine_is_one_engine():
     """R290 -- HIS ORDER: a digital engine beside the analogue one, EIGHT lanes.
 
@@ -16197,6 +16265,7 @@ CHECKS.extend([
     ("R289 the link budget is a real, chosen constraint", check_r289_the_link_budget_is_a_real_constraint),
     ("R290 the impairments reach the hot loop", check_r290_the_impairments_reach_the_hot_loop),
     ("R290 the digital engine is ONE engine", check_r290_the_digital_engine_is_one_engine),
+    ("R290 no bit law returns a count", check_r290_no_bit_law_returns_a_count),
     ("R290 the link is the bench, not a number", check_r290_the_link_is_the_bench_not_a_number),
     ("R279 the console-debt round (the three stale R248 goldens + the self-contradictory settling monotone law + the CI harness that RUNS the suite)", check_r279_round),
 ])

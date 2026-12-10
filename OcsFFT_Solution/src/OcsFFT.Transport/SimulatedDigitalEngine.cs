@@ -1,4 +1,4 @@
-// ENF OcsFFT — Transport / SimulatedDigitalEngine.cs
+﻿// ENF OcsFFT — Transport / SimulatedDigitalEngine.cs
 //
 // R290 (HIS ORDER): «موتور دیجیتال رو هم بهش اضافه بکنیم که بتونیم لاجیک
 // آنالایزر رو هم ازش تست بگیریم ... 8 تا خط در نظر بگیر»
@@ -178,7 +178,7 @@ namespace Enf.OcsFFT.Transport
                 }
 
                 case SimulatedDigitalPattern.Uart:
-                    return (byte)(UartBitAt(sample) & 0x01);
+                    return (byte)(UartBitAt(sample) ? 0x01 : 0x00);
 
                 case SimulatedDigitalPattern.I2c:
                     return I2cAt(sample);
@@ -187,7 +187,7 @@ namespace Enf.OcsFFT.Transport
                     return SpiAt(sample);
 
                 case SimulatedDigitalPattern.Can:
-                    return (byte)(CanBitAt(sample) & 0x01);
+                    return (byte)(CanBitAt(sample) ? 0x01 : 0x00);
             }
             return 0;
         }
@@ -209,17 +209,23 @@ namespace Enf.OcsFFT.Transport
         /// LSB first, one high stop bit. Frames repeat back to back with one idle
         /// bit between, which is what a transmitter does when it is told to send
         /// continuously.</summary>
-        private int UartBitAt(long sample)
+        private bool UartBitAt(long sample)
         {
-            if (_uartBits.Length == 0) return 1;
+            // Returns a BIT, so it returns bool. It was an int handing back 0/1,
+            // which the caller masked with & 0x01 -- legal C#, and a lie about
+            // what the method produces. The compiler caught the same shape in
+            // CanBitAt as four CS0029s; this one it would have let through
+            // silently, which is why the whole file was re-read rather than just
+            // the lines the build pointed at.
+            if (_uartBits.Length == 0) return true;       // no payload: line idle high
             long bitIndex = (long)(sample / _samplesPerBit);
             long frameLength = 10;                        // start + 8 data + stop
             long withGap = frameLength + 1;               // one idle bit between frames
             long frame = bitIndex / withGap;
             long within = bitIndex % withGap;
-            if (within >= frameLength) return 1;          // idle gap
+            if (within >= frameLength) return true;       // idle gap
             int offset = (int)((frame * frameLength + within) % _uartBits.Length);
-            return _uartBits[offset];
+            return _uartBits[offset] != 0;
         }
 
         private static byte[] BuildUartBits(string payload)
@@ -247,8 +253,11 @@ namespace Enf.OcsFFT.Transport
             long sclPeriod = (long)Math.Max(2.0, _samplesPerBit * 4.0);
             long phase = (sample % sclPeriod) * 4 / sclPeriod;
             bool sclHigh = phase >= 2;
-            // Nine bit slots: address byte (8) + ACK, then data byte (8) + ACK.
-            long slot = (sample / sclPeriod) % 20;
+            // The bit slots are an INDEX, not a count: my first version typed this
+            // long because it fell out of a long division, and BitOf takes an int.
+            // Narrowing at the declaration says what the value IS instead of
+            // scattering casts through the condition.
+            int slot = (int)((sample / sclPeriod) % 20);
             bool dataBit = slot > 0 && slot <= 8 ? BitOf(0x50 << 1, 8 - slot)
                           : slot > 10 && slot <= 18 ? BitOf(0xA5, 18 - slot)
                           : slot == 9 || slot == 19;          // ACK driven low
@@ -279,7 +288,7 @@ namespace Enf.OcsFFT.Transport
         /// decoder that relies on stuffed bits would be tested against a source
         /// that never stuffs, which is exactly the kind of gap this file exists to
         /// make visible.</summary>
-        private int CanBitAt(long sample)
+        private bool CanBitAt(long sample)
         {
             long bitIndex = (long)(sample / _samplesPerBit);
             const int id = 0x123;
@@ -289,23 +298,27 @@ namespace Enf.OcsFFT.Transport
             // + 1(CRCdel) + 1(ACK) + 1(ACKdel) + 7(EOF) = 60
             const int frameBits = 60;
             long within = bitIndex % (frameBits + 8);   // inter-frame space
-            if (within >= frameBits) return 1;
+            if (within >= frameBits) return true;        // inter-frame: recessive
             int b = (int)within;
-            if (b == 0) return 0;                        // SOF, dominant
+            // THIS METHOD RETURNS A BIT, so it returns bool. It used to return int
+            // and hand back 0/1 half the time and a BitOf(...) the other half --
+            // which is both a lie about the type and a lie about the meaning: 0/1
+            // read as "dominant/recessive" where they were written as numbers.
+            if (b == 0) return false;                    // SOF, dominant
             if (b >= 1 && b <= 11) return BitOf(id, 11 - b);
-            if (b == 12) return 0;                       // RTR dominant (data frame)
-            if (b == 13) return 0;                       // IDE dominant (standard)
-            if (b == 14) return 0;                       // r0 reserved
+            if (b == 12) return false;                   // RTR dominant (data frame)
+            if (b == 13) return false;                   // IDE dominant (standard)
+            if (b == 14) return false;                   // r0 reserved
             if (b >= 15 && b <= 18) return BitOf(dlc, 18 - b);
             if (b >= 19 && b <= 34) return BitOf(data, 34 - b);
             // CRC is a fixed constant here rather than computed: a wrong CRC would
             // make every decoder report an error frame, and a RIGHT one requires
             // the polynomial plus stuffing. Stated, not faked as correct.
             if (b >= 35 && b <= 49) return BitOf(0x3A5C, 49 - b);
-            if (b == 50) return 1;                       // CRC delimiter, recessive
-            if (b == 51) return 1;                       // ACK slot (no other node) ...
-            if (b == 52) return 1;                       // ACK delimiter
-            return 1;                                    // EOF, recessive
+            if (b == 50) return true;                    // CRC delimiter, recessive
+            if (b == 51) return true;                    // ACK slot (no other node) ...
+            if (b == 52) return true;                    // ACK delimiter
+            return true;                                 // EOF, recessive
         }
 
         private static bool BitOf(int value, int fromMsbIndex)
