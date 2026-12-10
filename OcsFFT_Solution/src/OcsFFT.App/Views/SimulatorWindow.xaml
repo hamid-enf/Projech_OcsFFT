@@ -307,12 +307,31 @@
                         </Grid>
                     </Border>
 
-                    <!-- ===== the three stacked sections ===== -->
+                    <!-- ===== the three stacked sections =====
+                         HIS COMPLAINT: «این چیزایی که اضافه میکنیم میرن زیر هم
+                         دیگه، بعضا اسکرول نیاز داره، ولی میرن پایین و پیدا
+                         نمیشن.»
+
+                         He is right, and the cause was a sizing bug rather
+                         than a lack of scrolling: the card list lived in an
+                         AUTO row, which asks for its full desired height, so
+                         the ScrollViewer inside it never received a bounded
+                         height and never scrolled. It just grew past the
+                         bottom of the window, and the cards were unreachable.
+
+                         The layout is now a real instrument layout: every
+                         section has a bounded share, each has its OWN
+                         scrollbar, and a splitter lets the operator give space
+                         to whichever part they are working in. Nothing can
+                         grow past the window again.
+                    -->
                     <Grid>
                         <Grid.RowDefinitions>
+                            <RowDefinition Height="2*" MinHeight="120" />
                             <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
+                            <RowDefinition Height="3*" MinHeight="140" />
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="2*" MinHeight="120" />
                         </Grid.RowDefinitions>
 
                         <!-- CARD 1: the protocol palette -->
@@ -336,17 +355,32 @@
                                                Foreground="{DynamicResource Brush.Accent}"
                                                Text="1 · PICK A PROTOCOL" />
                                 </DockPanel>
-                                <!-- built in code from SimulatedProtocolCatalog -->
-                                <WrapPanel x:Name="PatchPanel" />
+                                <!-- built in code from SimulatedProtocolCatalog.
+                                     Bounded and scrollable: fourteen cards at a
+                                     narrow window would otherwise push the two
+                                     sections below off the bottom. -->
+                                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled">
+                                    <WrapPanel x:Name="PatchPanel" />
+                                </ScrollViewer>
                             </StackPanel>
                         </Border>
+
+                        <GridSplitter Grid.Row="1" Height="6" Margin="0,1,0,1"
+                                      HorizontalAlignment="Stretch"
+                                      VerticalAlignment="Center"
+                                      Background="Transparent"
+                                      ResizeBehavior="PreviousAndNext"
+                                      ResizeDirection="Rows"
+                                      Cursor="SizeNS"
+                                      ToolTip="Drag to give the palette or the bus more room" />
 
                         <!-- CARD 2: THE BUS. The lanes themselves, drawn.
                              Without this the card above is a form; with it the
                              form is an instrument: you see the levels the
                              engines actually drive, at the sample they change,
                              with the decoded word under each run. -->
-                        <Border Grid.Row="1" CornerRadius="5" Padding="11,9,11,9"
+                        <Border Grid.Row="2" CornerRadius="5" Padding="11,9,11,9"
                                 Margin="0,0,0,8"
                                 Background="{DynamicResource Brush.Window}"
                                 BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
@@ -374,8 +408,17 @@
                             </DockPanel>
                         </Border>
 
+                        <GridSplitter Grid.Row="3" Height="6" Margin="0,1,0,1"
+                                      HorizontalAlignment="Stretch"
+                                      VerticalAlignment="Center"
+                                      Background="Transparent"
+                                      ResizeBehavior="PreviousAndNext"
+                                      ResizeDirection="Rows"
+                                      Cursor="SizeNS"
+                                      ToolTip="Drag to give the bus or the engine cards more room" />
+
                         <!-- CARD 3: the placed engines -->
-                        <Border Grid.Row="2" CornerRadius="5" Padding="11,9,11,6"
+                        <Border Grid.Row="4" CornerRadius="5" Padding="11,9,11,6"
                                 Background="{DynamicResource Brush.Surface}"
                                 BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
                             <DockPanel>
@@ -383,7 +426,8 @@
                                            FontSize="10.5" FontWeight="Bold" FontFamily="Consolas"
                                            Foreground="{DynamicResource Brush.Accent}"
                                            Text="3 · PLACED ON THE BUS" />
-                                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                <ScrollViewer x:Name="LaneGroupScroller"
+                                              VerticalScrollBarVisibility="Auto"
                                               HorizontalScrollBarVisibility="Disabled">
                                     <StackPanel x:Name="LaneGroupPanel" />
                                 </ScrollViewer>

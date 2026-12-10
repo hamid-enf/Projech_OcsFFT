@@ -244,7 +244,19 @@ namespace Enf.OcsFFT.Transport
                 Carries = "a run-test-idle reset, then TMS stepping through the 16-state machine",
                 LanesNeeded = 4, PinRoles = new[] { "tck", "tms", "tdi", "tdo" },
                 LaneNames = new[] { "TCK", "TMS", "TDI", "TDO" },
-                MinimumSamplesPerBit = 6.0, DefaultBitRateHz = 1000000.0,
+                // THE FLOOR IS THE DECODER'S, AND THE DECODER MEASURES THE TCK.
+                //
+                // JtagDecoder refuses a capture when the TCK PERIOD spans fewer
+                // than 4 samples, and its period is rising-edge to rising-edge
+                // = ONE bit cell. So the honest floor is 4 samples per bit, not
+                // the 6 I had declared -- and the default rate has to clear it at
+                // the bench's own rate.
+                //
+                // 1 Mbit/s was wrong twice over: at 2 MS/s it is 2 samples per
+                // period (the decoder's exact error message), and no real JTAG
+                // adapter clocks a TAP at 1 MHz without a bit-bang. 250 kbit/s is
+                // 8 samples at 2 MS/s, a normal JTAG clock, and 4x the floor.
+                MinimumSamplesPerBit = 4.0, DefaultBitRateHz = 250000.0,
                 Support = SimulatedProtocolSupport.Generated, Note = ""
             },
             new SimulatedProtocolInfo

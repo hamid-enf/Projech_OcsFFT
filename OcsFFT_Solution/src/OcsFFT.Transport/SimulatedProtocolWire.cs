@@ -565,23 +565,43 @@ namespace Enf.OcsFFT.Transport
         // TMS must be stable before the rise and change after it.
         // ------------------------------------------------------------------
 
-        /// <summary>The TMS walk for a reset then a shift.
+        /// <summary>One DR shift's worth of TCK edges, as TMS decisions.
         ///
-        /// Five TMS=1 in a row return the TAP to Test-Logic-Reset from anywhere,
-        /// then 0,0,1 steps Run-Test/Idle, Select-DR, Capture-DR, and 0,0 enters
-        /// Shift-DR. The order matters: it is the state machine, not a pattern, and
-        /// a walk that skips a state makes the decoder report a transition the
-        /// bench never made.</summary>
+        /// The TAP path is a STATE MACHINE and the decoder runs it, so this has
+        /// to be a legal walk, not a plausible-looking one:
+        ///
+        ///   5 x TMS=1      -> Test-Logic-Reset (from any state)
+        ///   TMS=0          -> Run-Test/Idle
+        ///   TMS=1,0,0      -> Select-DR, Capture-DR, Shift-DR
+        ///   k x TMS=0      -> stay in Shift-DR for k edges (this is the SHIFT)
+        ///   TMS=1          -> Exit1-DR, the edge that shifts the LAST bit
+        ///   TMS=0          -> Update-DR
+        ///   TMS=0          -> Run-Test/Idle
+        ///
+        /// WHAT WAS WRONG: I entered Shift-DR and shifted exactly two bits, then
+        /// jumped to reset with five 1s. A five-1 run leaves Shift-DR on its
+        /// FIRST edge, so the shift window was two edges long and the decoder --
+        /// which needs a contiguous Run of zero-TMS edges to call a shift at all
+        /// -- saw a state walk with no transaction in it and produced no rows.
+        ///
+        /// Eight shift bits here: a plausible IR/DR byte, and enough that the
+        /// window is unambiguous.
+        /// </summary>
+        public const int JtagShiftBits = 8;
+
         public static bool[] JtagTms()
         {
-            return new[]
-            {
-                true, true, true, true, true,          // -> Test-Logic-Reset
-                false,                                  // -> Run-Test/Idle
-                false, false, true,                     // Select-DR, Capture-DR, Shift-DR
-                false, false,                           // stay in Shift-DR
-                true, true, true, true, true            // back to reset
-            };
+            var tms = new List<bool>(32);
+            for (int i = 0; i < 5; i++) tms.Add(true);      // -> Test-Logic-Reset
+            tms.Add(false);                                  // -> Run-Test/Idle
+            tms.Add(true);                                   // -> Select-DR
+            tms.Add(false);                                  // -> Capture-DR
+            tms.Add(false);                                  // -> Shift-DR
+            for (int i = 0; i < JtagShiftBits; i++) tms.Add(false);  // SHIFT
+            tms.Add(true);                                   // -> Exit1-DR (last bit)
+            tms.Add(false);                                   // -> Update-DR
+            tms.Add(false);                                   // -> Run-Test/Idle
+            return tms.ToArray();
         }
 
         private static readonly Seg[] _jtagTable = BuildJtagTable();

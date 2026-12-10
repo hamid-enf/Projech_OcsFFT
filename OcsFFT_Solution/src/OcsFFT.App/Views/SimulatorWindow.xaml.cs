@@ -2070,6 +2070,17 @@ namespace Enf.OcsFFT.App.Views
             LaneGroupPanel.Children.Add(card);
             SyncRepeatState(row);
             UpdateCardLive(row);
+            // HIS COMPLAINT: a new card landed below the fold and could not be
+            // found. Scrolling to it is the behavioural half of the fix -- the
+            // layout half is the bounded rows and the splitter in the XAML.
+            // Deferred, because the card has no size until it has been laid out.
+            if (LaneGroupScroller != null)
+            {
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    LaneGroupScroller.ScrollToEnd();
+                }), System.Windows.Threading.DispatcherPriority.Loaded);
+            }
         }
 
         /// <summary>Grey the repeat controls when the mode cannot use them.

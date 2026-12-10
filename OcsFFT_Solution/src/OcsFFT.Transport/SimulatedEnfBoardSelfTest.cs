@@ -1881,11 +1881,14 @@ namespace Enf.OcsFFT.Transport
         {
             var words = new uint[depth];
             for (int i = 0; i < depth; i++)
-                words[i] = SimulatedProtocolWire.LinesAt(SimulatedLaneRole.Uart, i, rate, 115200.0, "ENF");
+                words[i] = SimulatedProtocolWire.LinesAt(SimulatedLaneRole.Uart, i, rate,
+                    SimulatedProtocolCatalog.ForRole(SimulatedLaneRole.Uart).DefaultBitRateHz, "ENF");
             var capture = new Enf.OcsFFT.Core.Signals.LogicCapture(words, rate, 8);
             var config = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
             config.MapPin("rx", 0);
-            config.SetOption("baud", "115200");
+            config.SetOption("baud", ((long)Math.Round(
+                SimulatedProtocolCatalog.ForRole(SimulatedLaneRole.Uart).DefaultBitRateHz))
+                .ToString(CultureInfo.InvariantCulture));
             config.SetOption("data-bits", "8");
             config.SetOption("stop-bits", "1");
             config.SetOption("parity", "none");
@@ -1911,8 +1914,16 @@ namespace Enf.OcsFFT.Transport
         private static void SpiRoundTripCarriesItsWord(double rate, int depth)
         {
             var words = new uint[depth];
+            // THE RATE COMES FROM THE CATALOGUE, NOT FROM A LITERAL.
+            //
+            // This said 1 Mbit/s while the catalogue generates SPI at 250 kbit
+            // and the bench samples at 2 MS/s -- so the capture carried a clock
+            // that toggled every 2 samples, the decoder could not find its edges,
+            // and it reported bytes that were not the ones on the wire. The test
+            // had quietly stopped testing the generator.
+            double spiRate = SimulatedProtocolCatalog.ForRole(SimulatedLaneRole.Spi).DefaultBitRateHz;
             for (int i = 0; i < depth; i++)
-                words[i] = SimulatedProtocolWire.LinesAt(SimulatedLaneRole.Spi, i, rate, 1000000.0, "SPI");
+                words[i] = SimulatedProtocolWire.LinesAt(SimulatedLaneRole.Spi, i, rate, spiRate, "SPI");
             var capture = new Enf.OcsFFT.Core.Signals.LogicCapture(words, rate, 8);
             var config = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
             config.MapPin("sclk", 0);
@@ -1938,7 +1949,8 @@ namespace Enf.OcsFFT.Transport
         {
             var words = new uint[depth];
             for (int i = 0; i < depth; i++)
-                words[i] = SimulatedProtocolWire.LinesAt(SimulatedLaneRole.I2c, i, rate, 100000.0, "ENF");
+                words[i] = SimulatedProtocolWire.LinesAt(SimulatedLaneRole.I2c, i, rate,
+                    SimulatedProtocolCatalog.ForRole(SimulatedLaneRole.I2c).DefaultBitRateHz, "ENF");
             var capture = new Enf.OcsFFT.Core.Signals.LogicCapture(words, rate, 8);
             var config = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
             config.MapPin("scl", 0);
@@ -1964,11 +1976,14 @@ namespace Enf.OcsFFT.Transport
         {
             var words = new uint[depth];
             for (int i = 0; i < depth; i++)
-                words[i] = SimulatedProtocolWire.LinesAt(SimulatedLaneRole.Can, i, rate, 500000.0, "ENF");
+                words[i] = SimulatedProtocolWire.LinesAt(SimulatedLaneRole.Can, i, rate,
+                    SimulatedProtocolCatalog.ForRole(SimulatedLaneRole.Can).DefaultBitRateHz, "ENF");
             var capture = new Enf.OcsFFT.Core.Signals.LogicCapture(words, rate, 8);
             var config = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
             config.MapPin("rx", 0);
-            config.SetOption("bitrate", "500000");
+            config.SetOption("bitrate", ((long)Math.Round(
+                SimulatedProtocolCatalog.ForRole(SimulatedLaneRole.Can).DefaultBitRateHz))
+                .ToString(CultureInfo.InvariantCulture));
             var result = new Enf.OcsFFT.Core.Signals.Decoders.CanWireDecoder().Decode(capture, config);
             SelfTestHost.Check(string.IsNullOrEmpty(result.Error),
                 "CAN refused the bench's capture: " + (result.Error ?? ""));

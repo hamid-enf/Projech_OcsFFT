@@ -11882,10 +11882,17 @@ def check_r291_controls_are_sized_to_content():
                                   "SimulatorWindow.xaml")).decode("utf-8-sig")
     src = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
                                  "SimulatorWindow.xaml.cs")).decode("utf-8-sig")
-    if 'HorizontalAlignment="Stretch"' in xaml:
-        problems.append("a control is still Stretch-aligned. His first order "
-                        "this round was that nothing is sized because there is "
-                        "space")
+    # A GridSplitter is the ONE control that must stretch: its whole job is to
+    # span the row so it can be grabbed anywhere along it. Excluding it keeps
+    # the rule honest instead of making the splitter an exception the check
+    # cannot see. Every OTHER Stretch is still refused.
+    for m in re.finditer(r'<([A-Za-z][\w\.]*)\b[^>]*HorizontalAlignment="Stretch"', xaml):
+        if m.group(1) == "GridSplitter":
+            continue
+        problems.append("the <%s> is Stretch-aligned. His first order this round "
+                        "was that nothing is sized because there is space; only "
+                        "a GridSplitter may stretch" % m.group(1))
+        break
     if "MeasureComboWidth" not in src:
         problems.append("combos are not sized from their longest item, so they "
                         "are either guessed wide or clipped")
