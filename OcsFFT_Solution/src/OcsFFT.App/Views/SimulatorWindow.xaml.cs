@@ -1668,10 +1668,9 @@ namespace Enf.OcsFFT.App.Views
                 PublishLanePlan();
                 return;
             }
-            if (DigitalHint != null)
-                DigitalHint.Text = info.DecoderName + " needs " + lanes.ToString(CultureInfo.InvariantCulture)
-                    + (lanes == 1 ? " free lane" : " free lanes in a row")
-                    + " and there is no such run left. Remove a card, or give one fewer lanes.";
+            SetDigitalHint(info.DecoderName + " needs " + lanes.ToString(CultureInfo.InvariantCulture)
+                + (lanes == 1 ? " free lane" : " free lanes in a row")
+                + " and there is no such run left. Remove a card, or give one fewer lanes.", true);
         }
 
         private void OnPatchZoomChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -2011,7 +2010,7 @@ namespace Enf.OcsFFT.App.Views
                     Margin = new Thickness(12, 12, 12, 0),
                     Foreground = (Brush)FindResource("Brush.Error")
                 });
-                if (DigitalHint != null) DigitalHint.Text = refusal;
+                SetDigitalHint(refusal, true);
                 return;
             }
 
@@ -2177,7 +2176,7 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
 
-            if (DigitalHint != null) DigitalHint.Text = BusVerdict(plan);
+            SetDigitalHint(BusVerdict(plan), false);
         }
 
         /// <summary>The card that owns a lane, or null for an idle pin.</summary>
@@ -2286,6 +2285,21 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>The one sentence about the bus as a whole.</summary>
+        /// <summary>
+        /// Set the tab's status line, and colour its LED by WHETHER THE MESSAGE IS
+        /// A REFUSAL. A refusal is something the user must act on (no free run of
+        /// lanes, a plan that will not build); a verdict is a report of what is
+        /// running. Colouring them the same made a real block read as a caption.
+        /// </summary>
+        private void SetDigitalHint(string text, bool isRefusal)
+        {
+            if (DigitalHint != null) DigitalHint.Text = text;
+            if (DigitalHintLed == null) return;
+            DigitalHintLed.Background = (Brush)FindResource(isRefusal ? "Brush.Error" : "Brush.Success");
+            if (DigitalHint != null)
+                DigitalHint.Foreground = (Brush)FindResource(isRefusal ? "Brush.Error" : "Brush.TextDim");
+        }
+
         private string BusVerdict(Enf.OcsFFT.Transport.SimulatedLanePlan plan)
         {
             if (plan.Groups.Length == 0)

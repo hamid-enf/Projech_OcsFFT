@@ -238,6 +238,7 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
                     <!-- ============ THE PATCH ============ -->
@@ -344,6 +345,30 @@
                                   Margin="0,8,0,0">
                         <StackPanel x:Name="LaneGroupPanel" />
                     </ScrollViewer>
+
+                    <!-- ============ THE STATUS LINE ============
+                         Everything this tab needs to TELL you goes here: which runs
+                         are occupied, why a chip cannot land, why a plan was refused.
+                         It is a labelled row rather than a bare sentence so that a
+                         refusal cannot be mistaken for a caption. -->
+                    <Border Grid.Row="3" Margin="0,8,0,0" CornerRadius="6" Padding="10,7"
+                            Background="{DynamicResource Brush.SurfaceAlt}"
+                            BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" x:Name="DigitalHintLed" Width="6" Height="6"
+                                    CornerRadius="3" Margin="0,0,9,0"
+                                    VerticalAlignment="Center"
+                                    Background="{DynamicResource Brush.Success}" />
+                            <TextBlock Grid.Column="1" x:Name="DigitalHint" FontSize="10.5"
+                                       TextWrapping="Wrap" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource Brush.TextDim}"
+                                       Text="Ready." />
+                        </Grid>
+                    </Border>
                 </Grid>
             </TabItem>
 
