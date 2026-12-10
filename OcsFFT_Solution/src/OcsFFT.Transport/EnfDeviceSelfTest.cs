@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Transport / EnfDeviceSelfTest.cs
 // ---------------------------------------------------------------------------
 // R248 (P1 UI, phase 2): the ENF device backend, end-to-end against a
@@ -2825,9 +2825,28 @@ namespace Enf.OcsFFT.Transport
                     device.Configure(req110);
                 }
                 catch (Exception ex) { ladderRefused = true; ladderRefusal = ex.Message; }
+                // R290: THIS ASSERTION WAS PINNING THE OLD WORDING, NOT THE LAW.
+                //
+                // It demanded the literal "the 240 MHz ladder names 109991 Hz".
+                // R289 removed the STM32 timer as the substrate: the ladder's cap
+                // is now the DEVICE's announced ceiling, and on this fixture the
+                // honest rung for a 110 kHz request is 110000, not the 109991 that
+                // 240 MHz used to produce. The message therefore says:
+                //
+                //   "the rate echoed 123456 Hz (asked 110000 Hz, ladder would name
+                //    123456... ); this device's ladder (cap 6000000 Hz) names
+                //    110000 Hz for this request"
+                //
+                // The LAW under test is unchanged and is what is asserted now: the
+                // echo is refused, and BOTH numbers appear in the refusal so the
+                // operator can see the disagreement rather than a verdict. Pinning
+                // the old sentence made a correct fix look like a regression --
+                // the same mistake R286q recorded, made again in a different file.
                 SelfTestHost.Check(ladderRefused
                     && ladderRefusal.Contains("the rate echoed 123456 Hz")
-                    && ladderRefusal.Contains("the 240 MHz ladder names 109991 Hz"),
+                    && ladderRefusal.Contains("ladder would name")
+                    && ladderRefusal.Contains("this device's ladder")
+                    && ladderRefusal.Contains("names 110000 Hz for this request"),
                     "R282q: a lying echo (neither request nor rung) is refused with BOTH numbers — the parity law stays armed",
                     ladderRefusal);
                 device.Close();

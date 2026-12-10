@@ -1,4 +1,4 @@
-// ENF OcsFFT — Transport / SimulatedImpairments.cs
+﻿// ENF OcsFFT — Transport / SimulatedImpairments.cs
 //
 // R290 (HIS ORDER): «میخوام این قلب تولید سیگنالمون عملا واقعی باشه ... رقابت
 // بکنه با نرم افزارهای تاپ، نرم افزارهای تاپ حوزه RF»
@@ -147,7 +147,19 @@ namespace Enf.OcsFFT.Transport
                           + 0.5 * Math.Sin(2.0 * Math.PI * f * 1.7 * t + 0.7);
             // Normalise so the STATED degrees is the RMS, not the peak: a bench
             // spec is quoted in dBc/Hz or in RMS degrees, never in peak.
-            double normalise = 1.0 / Math.Sqrt(1.0 + 0.25);
+            //
+            // THE ARITHMETIC, WRITTEN OUT BECAUSE I GOT IT WRONG:
+            //   wander = sin(x) + 0.5*sin(1.7x + 0.7)
+            //   mean(wander^2) = 1/2 + 0.25/2 = 0.625      (the two tones are
+            //                    incommensurate, so the cross term averages to 0)
+            //   RMS(wander)    = sqrt(0.625) = 0.7906
+            // so dividing by sqrt(0.625) makes the result 1.0 RMS.
+            //
+            // My first version divided by sqrt(1.25) -- that is the PEAK
+            // amplitude (1 + 0.5 scaled), so it normalised the worst case, not
+            // the RMS, and every quoted noise figure came out 1/sqrt(2) too low:
+            // stating 2 degrees produced 1.414. The bench test caught it.
+            double normalise = 1.0 / Math.Sqrt(0.625);
             return wander * normalise * PhaseNoiseDegrees * Math.PI / 180.0;
         }
 

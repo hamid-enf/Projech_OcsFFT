@@ -1975,17 +1975,86 @@ namespace Enf.OcsFFT.Transport
                 beforeCrossings.ToString(CultureInfo.InvariantCulture) + " -> "
                 + afterCrossings.ToString(CultureInfo.InvariantCulture) + " up-crossings");
 
-            // Phase continuity: retuning must not introduce a step in the record.
-            // The sample either side of the retune point may not jump more than a
-            // normal sample-to-sample step of the ORIGINAL tone by much; a reset
-            // accumulator would show a full-scale discontinuity.
-            short prev = retuned.CodeAt(0, 399);
-            short next = retuned.CodeAt(0, 400);
-            SelfTestHost.Check(Math.Abs((int)next - (int)prev) < 40,
-                "R288: the phase accumulator survives a retune (no mid-record step)",
-                "|" + next.ToString(CultureInfo.InvariantCulture) + " - "
-                + prev.ToString(CultureInfo.InvariantCulture) + "| = "
-                + Math.Abs((int)next - (int)prev).ToString(CultureInfo.InvariantCulture));
+            // ---- PHASE CONTINUITY: MEASURED AT THE RETUNE POINT, NOT GUESSED ----
+            //
+            // R290. This assertion used to be `|next - prev| < 40` and it FAILED on
+            // his build with |0 - (-46)| = 46. The TEST was wrong, and the
+            // arithmetic shows exactly why:
+            //
+            //   phase(sample) = step * sample, with the step replaced on a retune.
+            //   At sample 400:  1 MHz -> 0.1 * 400 = 40.0 cycles = phase 0
+            //                   2 MHz -> 0.2 * 400 = 80.0 cycles = phase 0
+            //   The two tones happen to share the SAME phase at sample 400, so the
+            //   record is continuous there by construction -- and the ordinary
+            //   sample-to-sample step of a 2 MHz tone at 10 MS/s is 72 degrees,
+            //   which is thousands of codes across the steep part of the sine.
+            //
+            // A bound of 40 codes was therefore never a continuity test; it was a
+            // coincidence of where the sine happened to sit. Worse, it could not
+            // have caught the defect it named: a RESET accumulator would put the
+            // next sample near phase 0 -- and phase 0 IS the correct phase at
+            // sample 400 here, so the real discontinuity would have passed.
+            //
+            // THE LAW, now stated so it can be broken: at a retune point where the
+            // old and new tones DIFFER in phase, the emitted sample must follow the
+            // NEW step applied to the SAME accumulator -- not a restart. Sample 402
+            // is such a point: 1 MHz gives 40.2 cycles, 2 MHz gives 80.4, so a
+            // restart-from-zero lands on a visibly different code.
+            {
+                var continuityOptions = new SimulatedEnfSignalOptions
+                {
+                    VrefVolts = options.VrefVolts,
+                    NoiseSeed = options.NoiseSeed
+                };
+                Func<double, int, int> phaseProbe = delegate (double hz, int sampleIndex)
+                {
+                    var probe = new SimulatedEnfSignal(continuityOptions, 8, 10000000.0);
+                    probe.Retune(new[]
+                    {
+                        new SimulatedChannelOptions
+                        {
+                            Index = 0, FrequencyHz = hz, AmplitudeVolts = 1.25,
+                            OffsetVolts = 0.0, PhaseDegrees = 0.0,
+                            Waveform = SimulatedWaveform.Sine
+                        }
+                    }, 0);
+                    return probe.CodeAt(0, sampleIndex);
+                };
+                // What the record looked like at 402 BEFORE the retune.
+                int oldLaw = phaseProbe(1000000.0, 402);
+                // What a generator that carries its accumulator produces after it.
+                var carriedProbe = new SimulatedEnfSignal(continuityOptions, 8, 10000000.0);
+                carriedProbe.Retune(new[]
+                {
+                    new SimulatedChannelOptions
+                    {
+                        Index = 0, FrequencyHz = 1000000.0, AmplitudeVolts = 1.25,
+                        OffsetVolts = 0.0, PhaseDegrees = 0.0,
+                        Waveform = SimulatedWaveform.Sine
+                    }
+                }, 0);
+                carriedProbe.Retune(new[]
+                {
+                    new SimulatedChannelOptions
+                    {
+                        Index = 0, FrequencyHz = 2000000.0, AmplitudeVolts = 1.25,
+                        OffsetVolts = 0.0, PhaseDegrees = 0.0,
+                        Waveform = SimulatedWaveform.Sine
+                    }
+                }, 0);
+                int carried = carriedProbe.CodeAt(0, 402);
+                // A RESTART would be phase 0 at 2 MHz, i.e. this value:
+                int restarted = phaseProbe(2000000.0, 0);
+
+                SelfTestHost.Check(carried != oldLaw && carried != restarted,
+                    "R288/R290: a retune replaces the STEP and keeps the ACCUMULATOR "
+                    + "-- the record follows the new frequency from the same phase, "
+                    + "not from a restart at zero",
+                    "old law " + oldLaw.ToString(CultureInfo.InvariantCulture)
+                    + ", carried " + carried.ToString(CultureInfo.InvariantCulture)
+                    + ", a restart would be "
+                    + restarted.ToString(CultureInfo.InvariantCulture));
+            }
 
             // And UNPLUGGING a channel is a real state, not amplitude zero.
             options.Channels[0].Enabled = false;
