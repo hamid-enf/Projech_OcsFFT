@@ -559,6 +559,25 @@ namespace Enf.OcsFFT.Transport
             return chunk;
         }
 
+        /// <summary>R287: a u64 TLV. EnfProtocol had ReadU64 but no WRITER for
+        /// INFO bodies, and the ceiling tag is the first field that needs one --
+        /// a u32 tag cannot state a GS/s converter without wrapping.
+        ///
+        /// It lives here, beside <see cref="Tlv"/> and <see cref="TlvU32"/>, and
+        /// NOT near the rate constants: the first draft put it inside
+        /// EnfStreamLimits, so EnfProtocol.TlvU64 did not exist and the board's
+        /// call would not have compiled. The R248-2 guard named it.
+        /// </summary>
+        public static byte[] TlvU64(byte tag, ulong value)
+        {
+            var v = new byte[8];
+            v[0] = (byte)(value & 0xFF); v[1] = (byte)((value >> 8) & 0xFF);
+            v[2] = (byte)((value >> 16) & 0xFF); v[3] = (byte)((value >> 24) & 0xFF);
+            v[4] = (byte)((value >> 32) & 0xFF); v[5] = (byte)((value >> 40) & 0xFF);
+            v[6] = (byte)((value >> 48) & 0xFF); v[7] = (byte)((value >> 56) & 0xFF);
+            return Tlv(tag, v);
+        }
+
         /// <summary>A CTL_RESPONSE chunk body: [respCmd][seq][status][body].</summary>
         public static byte[] CtlResponseChunk(byte respCmd, byte seq, byte status,
                                               byte[] body)
@@ -3311,19 +3330,6 @@ namespace Enf.OcsFFT.Transport
         /// keeps the session inside the protocol while the analyser runs at the
         /// full ordered rate — see SimulatedEnfSignalOptions.OrderedRateHzCap.</summary>
         public const double MaxAdvertisedSampleRateHz = 100e9;
-
-        /// <summary>R287: write a u64 TLV. EnfProtocol had ReadU64 but no writer
-        /// for INFO bodies, and the ceiling tag is the first field that needs
-        /// one — a u32 tag cannot state a GS/s converter without wrapping.</summary>
-        public static byte[] TlvU64(byte tag, ulong value)
-        {
-            var v = new byte[8];
-            v[0] = (byte)(value & 0xFF); v[1] = (byte)((value >> 8) & 0xFF);
-            v[2] = (byte)((value >> 16) & 0xFF); v[3] = (byte)((value >> 24) & 0xFF);
-            v[4] = (byte)((value >> 32) & 0xFF); v[5] = (byte)((value >> 40) & 0xFF);
-            v[6] = (byte)((value >> 48) & 0xFF); v[7] = (byte)((value >> 56) & 0xFF);
-            return Tlv(tag, v);
-        }
 
         /// <summary>R286t: the largest rate the ENF rate FIELD can carry, because
         /// <c>TagRateHz</c> and every echo of it are u32. A session above this
