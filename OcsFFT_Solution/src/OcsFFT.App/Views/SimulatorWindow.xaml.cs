@@ -477,6 +477,36 @@ namespace Enf.OcsFFT.App.Views
             return list;
         }
 
+        /// <summary>R287/R290: The WIDGETS of one channel column, so the panel can be
+        /// read back without walking the visual tree.
+        ///
+        /// This class and the list below it were BOTH lost in the R290 rewrite --
+        /// the same text-splice that took BuildChannelPanel and FloorOption. His
+        /// compiler found them as seven errors (CS0246 for the type, CS0103 for
+        /// the list). They belong together because the list is the only owner of
+        /// the instances: rebuilding the panel clears it, and CollectChannels reads
+        /// exactly the columns that are on screen.
+        /// </summary>
+        private sealed class ChannelWidgets
+        {
+            public Enf.OcsFFT.Transport.SimulatedChannelOptions Options;
+            public CheckBox Enabled;
+            public ComboBox Waveform;
+            public TextBox Frequency;
+            public TextBox Amplitude;
+            public TextBox Offset;
+            public TextBox Phase;
+            public TextBox GainError;
+            public TextBox OffsetError;
+            public TextBox Noise;
+            public TextBox Drift;
+        }
+
+        /// <summary>The live column widgets, in channel order. Cleared and rebuilt by
+        /// BuildChannelPanel; never edited from anywhere else.</summary>
+        private readonly System.Collections.Generic.List<ChannelWidgets> _channelWidgets =
+            new System.Collections.Generic.List<ChannelWidgets>();
+
         /// <summary>R287: a noise floor as a label that CARRIES its value, so the
         /// combo cannot drift from the number it promises.</summary>
         private sealed class FloorChoice

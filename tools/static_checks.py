@@ -15973,6 +15973,70 @@ def check_r290_the_impairments_reach_the_hot_loop():
     return problems
 
 
+def check_r290_unnamed_identifiers_resolve():
+    """R290 -- THE MISTAKE I MADE TWICE, TURNED INTO A GUARD.
+
+    Both times a text splice removed more than I intended, and both times HIS
+    COMPILER was the only thing that noticed:
+
+        (1) BuildChannelPanel / FloorOption deleted   -> CS0103
+        (2) ChannelWidgets / _channelWidgets deleted  -> CS0246 + CS0103 x6
+
+    cs_member_model saw neither, and the reason is worth recording rather than
+    patching around: it resolves MEMBERS ON VARIABLES (`x.Member`), and both of
+    these were FREE NAMES -- a type after `new`, and a field used as a receiver.
+    A free name that resolves nowhere is a different lookup, so it needs its own
+    check.
+
+    THE LAW, narrow on purpose: every `_field`-looking identifier a window
+    mentions must be declared SOMEWHERE IN THAT PARTIAL CLASS. Partials matter:
+    LogicAnalyzerWindow declares a dozen fields in sibling files, and a check
+    that looked at one file would fire on all of them. This is not C# name
+    resolution and does not try to be -- it is the smallest check that would have
+    stopped both deletions, and it cannot fire on a field that exists.
+    """
+    problems = []
+    targets = ("SimulatorWindow", "LogicAnalyzerWindow")
+    for target in targets:
+        files = []
+        for path in iter_files(os.path.join("OcsFFT_Solution", "src", "OcsFFT.App"),
+                               {".cs"}):
+            try:
+                text = read_text(path).decode("utf-8-sig")
+            except Exception:
+                continue
+            if re.search(r"\bclass\s+" + target + r"\b", text):
+                files.append((path, text))
+        if not files:
+            continue
+        # Every _field declared in ANY part of this class.
+        declared = set()
+        for _path, text in files:
+            code = _r290_strip(text)
+            declared |= set(re.findall(r"\b(_[a-z][A-Za-z0-9_]*)\s*(?=[;=,)])", code))
+        for path, text in files:
+            code = _r290_strip(text)
+            used = set(re.findall(r"(?<![\w.])(_[a-z][A-Za-z0-9_]*)\b", code))
+            for name in sorted(used - declared):
+                problems.append("%s mentions %s but no part of class %s declares it. "
+                                "That is the CS0103 his compiler found twice: a "
+                                "splice or rename removed the declaration and left "
+                                "the uses behind. cs_member_model cannot see this -- "
+                                "it resolves members on variables, not free names"
+                                % (os.path.relpath(path, ROOT), name, target))
+    return problems
+
+
+def _r290_strip(text):
+    """Remove comments and literals so a name inside a MESSAGE cannot resurrect
+    a field that was deleted."""
+    code = re.sub(r"//[^\n]*", "", text)
+    code = re.sub(r"/\*.*?\*/", "", code, flags=re.S)
+    code = re.sub(r'@?"(?:[^"]|"")*"', '""', code)
+    code = re.sub(r"'(?:\\.|[^'\\])'", "'x'", code)
+    return code
+
+
 def check_r290_no_bit_law_returns_a_count():
     """R290 -- THE SIX ERRORS HIS COMPILER FOUND, TURNED INTO A CHECK.
 
@@ -16266,6 +16330,7 @@ CHECKS.extend([
     ("R290 the impairments reach the hot loop", check_r290_the_impairments_reach_the_hot_loop),
     ("R290 the digital engine is ONE engine", check_r290_the_digital_engine_is_one_engine),
     ("R290 no bit law returns a count", check_r290_no_bit_law_returns_a_count),
+    ("R290 every underscore identifier resolves", check_r290_unnamed_identifiers_resolve),
     ("R290 the link is the bench, not a number", check_r290_the_link_is_the_bench_not_a_number),
     ("R279 the console-debt round (the three stale R248 goldens + the self-contradictory settling monotone law + the CI harness that RUNS the suite)", check_r279_round),
 ])
