@@ -30,6 +30,7 @@
 using System;
 using System.Globalization;
 using System.Windows;
+using System.Windows.Controls;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -76,13 +77,33 @@ namespace Enf.OcsFFT.App.Views
             WidthBox.Items.Add("8-bit RAW (the bench's 3.08 B/sample)");
             WidthBox.Items.Add("16-bit RAW (6.16 B/sample)");
             WidthBox.SelectedIndex = 0;
+            // R286u: the tone choices. The first is what he asked for -- a
+            // frequency that belongs to the DEVICE, so the dial decides how well
+            // it is seen. The last is the old dial-relative law, kept because it
+            // is the right choice when sweeping for Nyquist behaviour and because
+            // removing it would change every existing test's numbers.
+            ToneBox.Items.Add(ToneOption(320000.0,
+                "320 kHz fixed  — the dial decides how well it is sampled"));
+            ToneBox.Items.Add(ToneOption(1000000.0,
+                "1 MHz fixed  — aliases below 2 MS/s"));
+            ToneBox.Items.Add(ToneOption(0.0,
+                "tracks the dial (16 periods per screen)  — Nyquist sweeps"));
+            ToneBox.SelectedIndex = 0;
             // The cost line must follow the dial, not the last run: a stale
             // "wire ~0.74 Gbit/s" next to a 100 MS/s selection would be a lie the
             // user has no way to notice.
-            RateBox.SelectionChanged += delegate { if (IsLoaded) UpdateLiveNumbers(); };
+            RateBox.SelectionChanged += delegate
+            {
+                if (IsLoaded) UpdateLiveNumbers();
+                // R286u: samples-per-period is the number that decides whether a
+                // chosen tone is visible at a chosen rate, so it follows the dial
+                // immediately rather than after the run.
+                UpdateToneHint();
+            };
             ChannelsBox.SelectionChanged += delegate { if (IsLoaded) UpdateLiveNumbers(); };
             WidthBox.SelectionChanged += delegate { if (IsLoaded) UpdateLiveNumbers(); };
             RefreshState("idle");
+            UpdateToneHint();
         }
 
         private static string RateLabel(long rate)
@@ -111,6 +132,84 @@ namespace Enf.OcsFFT.App.Views
         private int SelectedBits
         {
             get { return WidthBox.SelectedIndex == 1 ? 16 : 8; }
+        }
+
+        /// <summary>R286u: a tone as a label that CARRIES its value, so the combo
+        /// cannot drift from the number it promises.</summary>
+        private sealed class ToneChoice
+        {
+            public double Hz;
+            public string Label;
+            public override string ToString() { return Label; }
+        }
+
+        private static ToneChoice ToneOption(double hz, string text)
+        {
+            return new ToneChoice { Hz = hz, Label = text };
+        }
+
+        /// <summary>The absolute tone for this run; 0 means "track the dial".
+        /// Read from the selected ITEM, not its index, so reordering the list
+        /// cannot silently change which frequency an index means.</summary>
+        private double SelectedToneHz
+        {
+            get
+            {
+                var choice = ToneBox.SelectedItem as ToneChoice;
+                return choice == null ? 0.0 : choice.Hz;
+            }
+        }
+
+        private void OnToneChanged(object sender, SelectionChangedEventArgs e)
+        {
+            UpdateToneHint();
+        }
+
+        /// <summary>R286u: SAY THE SAMPLES PER PERIOD OUT LOUD. His complaint is
+        /// that the sample rate made no visible difference; the number that
+        /// decides that is samples-per-period at THIS dial, and it belongs in
+        /// front of the operator before Run rather than discovered afterwards.
+        /// Below ~2.5 the tone is at the Nyquist edge and will alias. A
+        /// dial-relative tone has no fixed answer, and the line says so rather
+        /// than printing a number that moves with the dial and means nothing.</summary>
+        private void UpdateToneHint()
+        {
+            if (ToneHint == null) return;
+            double hz = SelectedToneHz;
+            long rate = SelectedRate;
+            if (hz <= 0.0)
+            {
+                ToneHint.Text = "16 periods on every screen — the waveform looks the same at "
+                    + "every rate by construction";
+                return;
+            }
+            if (rate <= 0) { ToneHint.Text = ""; return; }
+            long wire = WireRateFor(rate, out ushort k);
+            double spp = wire / hz;
+            string alias = spp > 0.0 && spp < 2.5
+                ? "  — BELOW THE NYQUIST EDGE, this tone will alias"
+                : "";
+            ToneHint.Text = DescribeRate((long)hz) + " fixed: "
+                + spp.ToString("0.##", CultureInfo.InvariantCulture) + " samples/period"
+                + (k > 1 ? " on the " + DescribeRate(wire) + " wire grid (K="
+                    + k.ToString(CultureInfo.InvariantCulture) + ")" : "")
+                + alias;
+        }
+
+        /// <summary>R286u: the wire rate for a dial and its decimation, extracted
+        /// so the start path and the hint cannot disagree about the number.</summary>
+        private static long WireRateFor(long rate, out ushort decim)
+        {
+            const double fieldMax = Enf.OcsFFT.Transport.EnfStreamLimits.MaxProtocolRateHz;
+            decim = 1;
+            double wire = rate;
+            if (rate > fieldMax)
+            {
+                double kk = Math.Ceiling(rate / fieldMax);
+                decim = (ushort)Math.Min(kk, 64.0);
+                wire = rate / decim;
+            }
+            return (long)Math.Round(wire);
         }
 
         private void OnStartSimulation(object sender, RoutedEventArgs e)
@@ -186,7 +285,30 @@ namespace Enf.OcsFFT.App.Views
                     ChannelCount = channels,
                     WireDecimation = decim,
                     OrderedRateHz = rate,
-                    LinkBudgetBytesPerSecond = budget
+                    LinkBudgetBytesPerSecond = budget,
+                    // R286u (HIS BUG 1: "the scope will not start above 40 MS/s
+                    // no matter what I do, even with channels disabled"). THE
+                    // CEILING IS THE DIAL.
+                    //
+                    // This window never set AdvertisedCeilingHz, so it kept the
+                    // 40 MS/s bench default. The device therefore announced a
+                    // 40 MS/s converter whatever rung the operator picked, and
+                    // the host -- correctly, on the device's own claim -- refused
+                    // every request above 40. A rung list running to 100 GS/s
+                    // behind a 40 MS/s announcement is a wall, not a range.
+                    //
+                    // His channel observation is explained by the same fact:
+                    // disabling channels could not help, because the wall was the
+                    // converter ceiling, not the link budget. Channels consume
+                    // budget; only the ceiling closes above 40.
+                    //
+                    // The ceiling is the WIRE grid, because that is the grid the
+                    // analyser sees after K.
+                    AdvertisedCeilingHz = (uint)Math.Min(Math.Max(wireRate, 1.0), uint.MaxValue),
+                    // R286u (HIS BUG 3): the tone the instrument is measuring.
+                    // 0 = the dial-relative law (16 periods on every screen,
+                    // which is exactly why 10 and 40 MS/s looked identical).
+                    AbsoluteHz = SelectedToneHz > 0.0 ? SelectedToneHz : double.NaN
                 };
                 if (decim > 1)
                 {

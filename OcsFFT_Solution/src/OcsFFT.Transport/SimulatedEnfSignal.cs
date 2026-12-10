@@ -84,6 +84,43 @@ namespace Enf.OcsFFT.Transport
         /// primary is 2.5 MHz against a 20 MHz limit and chan3 is 1.5 MHz.</summary>
         public double PeriodsOnScreen = 16.0;
 
+        /// <summary>R286u -- THE SETTING THAT HID THE SAMPLE RATE FROM HIM.
+        ///
+        /// His words: "whether I run at 10 MS/s or 40 MS/s I see no real
+        /// difference in the signal; when I sample slower the waveform has to
+        /// lose quality." He is describing exactly what a dial-relative
+        /// generator does: rate/16 always puts SIXTEEN periods on the screen, so
+        /// the picture is identical at every rate BY CONSTRUCTION. The screen
+        /// cannot show a difference because there is none to show -- the
+        /// generator moved its own tone along with the timebase.
+        ///
+        /// A real bench does not do that. The signal is a property of the DEVICE
+        /// UNDER TEST; the dial is how fast you LOOK at it. This field carries a
+        /// frequency that does NOT follow the dial, so a slower rate genuinely
+        /// shows fewer samples per period and a fast one shows more.
+        ///
+        /// 0 or NaN means "use the dial-relative law", so nothing changes for
+        /// existing callers and tests.</summary>
+        public double AbsoluteHz = double.NaN;
+
+        /// <summary>R286u: effective CH1/CH2 frequency for a run at
+        /// <paramref name="rateHz"/>: the absolute tone when one is set, else the
+        /// dial-relative law.</summary>
+        public double EffectivePrimaryHz(double rateHz)
+        {
+            if (!double.IsNaN(AbsoluteHz) && AbsoluteHz > 0.0) return AbsoluteHz;
+            return FrequencyOf(rateHz);
+        }
+
+        /// <summary>R286u: samples per period of the effective CH1 tone at this
+        /// rate -- the number that decides whether the sample rate is visible.
+        /// Below ~2.5 the tone sits at the Nyquist edge and aliases.</summary>
+        public double SamplesPerPeriod(double rateHz)
+        {
+            double hz = EffectivePrimaryHz(rateHz);
+            return hz > 0.0 ? rateHz / hz : 0.0;
+        }
+
         /// <summary>CH3 as a fraction of CH1. 0.6 is chosen so a mis-tuning of
         /// either channel is visible: chan3 is NOT rate/16 any more, because
         /// rate/16 collided with the primary whenever the primary was rate/16
@@ -275,8 +312,37 @@ namespace Enf.OcsFFT.Transport
         /// <summary>Builds a generator for one run. <paramref name="bits"/>
         /// selects the ADC width the board is pretending to have: 8 or 16.</summary>
         public SimulatedEnfSignal(SimulatedEnfSignalOptions options, int bits)
+            : this(options, bits, 0.0)
+        {
+        }
+
+        /// <summary>R286u: THE GENERATOR RUNS AT THE RUN'S RATE, NOT THE ONE THE
+        /// OPTIONS HAPPEN TO CARRY.
+        ///
+        /// This constructor takes the rate the SESSION is actually streaming at
+        /// and derives the phase step from THAT. The old code derived the step
+        /// from <c>options.RateHz</c> -- the rate the simulator was built with,
+        /// set once when the window opened -- while the board streamed windows at
+        /// <c>_rateHz</c>, the rate THIS RUN agreed on. Those are different
+        /// numbers the moment anything re-tunes the session, and the tone then
+        /// reads wrong by exactly the ratio.
+        ///
+        /// His report: "I ran the simulator at 10 MS/s and the metric says 2.5
+        /// MHz." 2.5 MHz is exactly what a step built for a 10 MS/s engine
+        /// produces when its samples are emitted at 40 MS/s: 10/16 = 625 kHz
+        /// x 4 = 2.5 MHz. The engine and the run were four times apart.
+        ///
+        /// <paramref name="runRateHz"/> = 0 keeps the old behaviour, so every
+        /// existing caller and test reads exactly as before.</summary>
+        public SimulatedEnfSignal(SimulatedEnfSignalOptions options, int bits, double runRateHz)
         {
             if (options == null) throw new ArgumentNullException("options");
+            // The rate the samples are emitted at. This is the ONLY rate the
+            // signal law may use, because it is the rate the host's time axis
+            // divides by when it measures the tone.
+            double rateHz = runRateHz > 0.0 ? runRateHz : (double)options.RateHz;
+            if (rateHz <= 0.0)
+                throw new ArgumentOutOfRangeException("options", "the run rate must be positive");
             if (options.RateHz == 0)
                 throw new ArgumentOutOfRangeException("options", "RateHz must be positive; a simulator must not invent a dial");
             if (options.ChannelCount < 1 || options.ChannelCount > 3)
@@ -293,11 +359,15 @@ namespace Enf.OcsFFT.Transport
             // 10 MS/s and a 3-period blur on a fast one. Derived locally, never
             // written back into the caller's options -- mutating an argument is
             // how one run silently changes the next.
-            double primaryHz = options.FrequencyOf(options.RateHz);
+            double primaryHz = options.EffectivePrimaryHz(rateHz);
             double tertiaryHz = double.IsNaN(options.TertiaryHz)
-                ? options.TertiaryOfRate(options.RateHz)
+                ? options.TertiaryOfRate(rateHz)
                 : options.TertiaryHz;
             _options = options;
+            // The rate this generator emits at. Kept so Achieved*Hz reports the
+            // tone the HOST will measure rather than the one this object was
+            // asked for.
+            _runRateHz = rateHz;
             _bits = bits;
             _fullScale = (1 << (bits - 1)) - 1;    // 127 or 32767
             _bytesPerSample = bits == 8 ? 1 : 2;
@@ -308,7 +378,7 @@ namespace Enf.OcsFFT.Transport
             // the closest representable step. The residual is reported by
             // <see cref="AchievedPrimaryHz"/> so a test can bound it rather
             // than assume it away.
-            _step1 = StepFor(primaryHz, options.RateHz);
+            _step1 = StepFor(primaryHz, rateHz);
             // R286p: chan3 used to be rate/16, which COLLIDES with the primary
             // whenever the primary is rate/16 -- and rate/16 is exactly the
             // default periods-on-screen. His 40 MS/s run read 2.4 / 2.4 / 1.5
@@ -317,8 +387,16 @@ namespace Enf.OcsFFT.Transport
             // channel" reading for a much worse reason. chan3 is now a stated
             // fraction (60 %) of chan1: at 40 MS/s that reads 2.5 / 2.5 / 1.5
             // MHz, three separate tones.
-            _step3 = StepFor(tertiaryHz, options.RateHz);
+            _step3 = StepFor(tertiaryHz, rateHz);
         }
+
+        /// <summary>R286u: the rate this generator EMITS at -- the session's run
+        /// rate. Every frequency law divides by this, never by the
+        /// construction-time option.</summary>
+        private readonly double _runRateHz;
+
+        /// <summary>The rate this generator emits at, in Hz.</summary>
+        public double RunRateHz { get { return _runRateHz; } }
 
         /// <summary>The bits this generator encodes.</summary>
         public int Bits { get { return _bits; } }
@@ -332,13 +410,13 @@ namespace Enf.OcsFFT.Transport
         /// otherwise the residual is explicit so no test has to guess.</summary>
         public double AchievedPrimaryHz
         {
-            get { return _step1 * (double)_options.RateHz / 4294967296.0; }
+            get { return _step1 * _runRateHz / 4294967296.0; }
         }
 
         /// <summary>The CH3 frequency the accumulator actually produces.</summary>
         public double AchievedTertiaryHz
         {
-            get { return _step3 * (double)_options.RateHz / 4294967296.0; }
+            get { return _step3 * _runRateHz / 4294967296.0; }
         }
 
         /// <summary>Encode <paramref name="count"/> samples of channel

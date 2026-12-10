@@ -1003,7 +1003,13 @@ namespace Enf.OcsFFT.Transport
 
         private void SenderLoopCore(uint rate, int samplesPerWindow, int[] active)
         {
-            var signal = new SimulatedEnfSignal(_signalOptions, _bits);
+            // R286u: THE ENGINE RUNS AT THE RATE THIS RUN AGREED ON. The old call
+            // passed only the options, so the generator derived its phase step
+            // from the rate the simulator was BUILT with while the loop below
+            // emitted at `rate` -- and every tone came out multiplied by the
+            // ratio. That is his "10 MS/s run, metric says 2.5 MHz": a step built
+            // for a 10 MS/s engine, emitted at 40 MS/s, reads 4x high.
+            var signal = new SimulatedEnfSignal(_signalOptions, _bits, (double)rate);
             var channelIds = new byte[active.Length];
             var blocks = new byte[active.Length][];
             for (int i = 0; i < active.Length; i++)

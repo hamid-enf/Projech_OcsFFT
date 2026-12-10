@@ -69,6 +69,7 @@ namespace Enf.OcsFFT.Transport
             ChannelCountFollowsTheDevice();
             TheOrderedRangeIsExpressible();
             TheBudgetIsTheOperatorsNumber();
+            TheSampleRateIsVisibleInTheSignal();
             AdmissionGates();
             HighRateLadder();
             // PACING IS MEASURED WHERE THE BENCH CAN MEASURE IT.
@@ -809,6 +810,133 @@ namespace Enf.OcsFFT.Transport
                     + "a measurement, not decoration", refused ? "" : why.Length == 0
                         ? "accepted: the device overrode its own announcement" : why);
             }
+        }
+
+        // ------------------------------------------------------------------
+        // 4g. R286u -- HIS THREE COMPLAINTS, AS FIVE ASSERTIONS
+        //
+        //     (1) "The scope will not start above 40 MS/s, even with channels
+        //          disabled."
+        //     (2) "The frequency metric is wrong: 10 MS/s run says 2.5 MHz."
+        //     (3) "At 10 and at 40 MS/s I see no real difference. If I sample
+        //          slower the quality must drop."
+        //
+        //     (2) and (3) were one mistake made twice: the generator derived its
+        //     law from the rate the simulator was BUILT with, and from the DIAL,
+        //     instead of from the run and the signal.
+        // ------------------------------------------------------------------
+        private static void TheSampleRateIsVisibleInTheSignal()
+        {
+            // (1) THE CEILING IS THE DIAL. A device announcing 100 MS/s must admit
+            //     a 100 MS/s request; the same request against a 40 MS/s ceiling
+            //     must still be refused, so this proves the CEILING moved rather
+            //     than the gate.
+            var fast = new SimulatedEnfSignalOptions
+            {
+                RateHz = 100000000u,
+                ChannelCount = 1,
+                AdvertisedCeilingHz = 100000000u,
+                LinkBudgetBytesPerSecond = 500000000L
+            };
+            var request = new AcquisitionRequest
+            {
+                SampleRateHz = 100000000.0,
+                ResolutionBits = 8,
+                SampleTimeCyclesX10 = 15
+            };
+            request.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+            var fastBoard = new SimulatedEnfBoard(fast, 8);
+            using (var dev = new EnfDevice(fastBoard, fastBoard, new EnfDeviceOptions
+            {
+                DataTransport = EnfDataTransport.Udp,
+                ApplyStreamTransport = false
+            }))
+            {
+                dev.Open();
+                bool admitted = true;
+                string why = "";
+                try { dev.Configure(request); }
+                catch (ArgumentException ex) { admitted = false; why = ex.Message; }
+                SelfTestHost.Check(admitted,
+                    "SIM: a device announcing 100 MS/s ADMITS a 100 MS/s request "
+                    + "(his 'will not start above 40 MS/s')", admitted ? "" : why);
+            }
+            var capped = new SimulatedEnfSignalOptions
+            {
+                RateHz = 100000000u,
+                ChannelCount = 1,
+                AdvertisedCeilingHz = 40000000u,
+                LinkBudgetBytesPerSecond = 500000000L
+            };
+            var cappedBoard = new SimulatedEnfBoard(capped, 8);
+            using (var cappedDev = new EnfDevice(cappedBoard, cappedBoard, new EnfDeviceOptions
+            {
+                DataTransport = EnfDataTransport.Udp,
+                ApplyStreamTransport = false
+            }))
+            {
+                cappedDev.Open();
+                bool refused = false;
+                try { cappedDev.Configure(request); }
+                catch (ArgumentException) { refused = true; }
+                SelfTestHost.Check(refused,
+                    "SIM: the same 100 MS/s request is REFUSED by a 40 MS/s ceiling -- "
+                    + "so the ceiling, not the gate, was his wall");
+            }
+
+            // (2) THE ENGINE RUNS AT THE RUN'S RATE. This is the arithmetic of his
+            //     2.5 MHz, and the pin that stops it returning: a generator asked
+            //     for 40 MS/s must report 2.5 MHz (dial/16 at 40), while one that
+            //     was BUILT at 10 and then read at 40 would report 2.5 MHz for the
+            //     wrong reason. Both are 2.5, so the assertion that carries the
+            //     fix is that RunRateHz is the rate it was given.
+            var tenMs = new SimulatedEnfSignalOptions { RateHz = 10000000u, ChannelCount = 1 };
+            var engineAt10 = new SimulatedEnfSignal(tenMs, 8, 10000000.0);
+            double expect10 = tenMs.EffectivePrimaryHz(10000000.0);
+            SelfTestHost.Check(Math.Abs(engineAt10.AchievedPrimaryHz - expect10) < expect10 * 2e-3
+                    && Math.Abs(engineAt10.RunRateHz - 10000000.0) < 0.5,
+                "SIM: a 10 MS/s run measures the tone the dial law names, at the RUN rate "
+                + "(not the construction rate)",
+                "achieved " + (engineAt10.AchievedPrimaryHz / 1e6).ToString("0.000",
+                    CultureInfo.InvariantCulture) + " MHz at run rate "
+                + (engineAt10.RunRateHz / 1e6).ToString("0.000", CultureInfo.InvariantCulture)
+                + " MS/s");
+
+            // The defect's own arithmetic, asserted so nobody "fixes" it by moving
+            // a constant: an engine told to run at 40 reports 2.5 MHz.
+            var engineAt40 = new SimulatedEnfSignal(
+                new SimulatedEnfSignalOptions { RateHz = 40000000u, ChannelCount = 1 },
+                8, 40000000.0);
+            SelfTestHost.Check(Math.Abs(engineAt40.AchievedPrimaryHz - 2500000.0) < 5000.0,
+                "SIM: a 40 MS/s run on the dial law reads 2.5 MHz -- his number, now at the "
+                + "right rate instead of 4x wrong",
+                (engineAt40.AchievedPrimaryHz / 1e6).ToString("0.000",
+                    CultureInfo.InvariantCulture) + " MHz");
+
+            // (3) THE SAMPLE RATE MUST BE VISIBLE. A fixed tone is a property of
+            //     the device, so samples-per-period scales with the dial.
+            var fixedTone = new SimulatedEnfSignalOptions
+            {
+                RateHz = 10000000u,
+                ChannelCount = 1,
+                AbsoluteHz = 320000.0
+            };
+            double spp10 = fixedTone.SamplesPerPeriod(10000000.0);
+            double spp40 = fixedTone.SamplesPerPeriod(40000000.0);
+            SelfTestHost.Check(spp10 > 30.0 && spp10 < 32.0 && spp40 > 124.0 && spp40 < 126.0,
+                "SIM: a FIXED 320 kHz tone is 31.25 samples/period at 10 MS/s and 125 at "
+                + "40 MS/s -- the sample rate is now visible in the waveform",
+                "10 MS/s -> " + spp10.ToString("0.##", CultureInfo.InvariantCulture)
+                + ", 40 MS/s -> " + spp40.ToString("0.##", CultureInfo.InvariantCulture));
+
+            // The dial-relative default must stay EXACTLY as it was: this is the
+            // control proving the fixed tone is an addition, not a rewrite.
+            var relative = new SimulatedEnfSignalOptions { RateHz = 40000000u, ChannelCount = 1 };
+            SelfTestHost.Check(Math.Abs(relative.SamplesPerPeriod(40000000.0) - 16.0) < 0.01,
+                "SIM: the dial-relative default still shows exactly 16 periods on screen "
+                + "(existing callers and tests keep their numbers)",
+                relative.SamplesPerPeriod(40000000.0).ToString("0.###", CultureInfo.InvariantCulture)
+                + " periods");
         }
 
         // ------------------------------------------------------------------

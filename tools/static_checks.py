@@ -25543,6 +25543,68 @@ def _no_comments_local(src):
     return re.sub(r"//[^\n]*", "", src)
 
 
+def check_r286u_the_run_rate_is_the_engine_rate():
+    """R286u -- HIS THREE COMPLAINTS, two of them one mistake made twice.
+
+    (1) "The scope will not start above 40 MS/s no matter what, even with
+         channels disabled."
+    (2) "The frequency metric is wrong: I ran the simulator at 10 MS/s and it
+         says 2.5 MHz."
+    (3) "At 10 MS/s and 40 MS/s I see no real difference. If I sample slower the
+         quality must drop."
+
+    (1) was SimulatorWindow never setting AdvertisedCeilingHz, so the device kept
+    announcing the 40 MS/s bench default however high the dial went -- and the
+    host refused on the device's own claim. His channel observation follows from
+    the same fact: the wall was the converter ceiling, not the link budget.
+
+    (2) was the generator deriving its phase step from `options.RateHz` -- the
+    rate the simulator was BUILT with -- while the loop emitted at the run's
+    rate. 10/16 = 625 kHz x (40/10) = exactly the 2.5 MHz he measured.
+
+    (3) was the dial-relative tone putting SIXTEEN periods on every screen, so
+    the picture is identical at every rate BY CONSTRUCTION. There was nothing for
+    him to see because the generator moved its own tone with the timebase.
+    """
+    problems = []
+    win = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                 "SimulatorWindow.xaml.cs")).decode("utf-8-sig")
+    if "AdvertisedCeilingHz" not in _no_comments_local(win):
+        problems.append(
+            "SimulatorWindow never sets AdvertisedCeilingHz: the device announces the "
+            "40 MS/s default however high the dial goes -- his 'will not start above "
+            "40 MS/s no matter what I do'")
+    board = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                   "SimulatedEnfBoard.cs")).decode("utf-8-sig")
+    m = re.search(r"new SimulatedEnfSignal\(([^)]*)\)", board)
+    if m is None:
+        problems.append("the sender's SimulatedEnfSignal construction could not be found")
+    elif m.group(1).count(",") < 2:
+        problems.append(
+            "the sender builds SimulatedEnfSignal WITHOUT the run rate (`new "
+            "SimulatedEnfSignal(%s)`): the generator then derives its phase step from "
+            "the construction-time options while the loop emits at another rate, which "
+            "is his 10 MS/s run reading 2.5 MHz" % m.group(1).strip())
+    sig = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                 "SimulatedEnfSignal.cs")).decode("utf-8-sig")
+    if "EffectivePrimaryHz" not in _no_comments_local(sig):
+        problems.append(
+            "SimulatedEnfSignalOptions has no absolute-tone law: a dial-relative tone "
+            "puts 16 periods on every screen, so 10 and 40 MS/s look identical and the "
+            "sample rate is invisible (his third complaint)")
+    m2 = re.search(r"double primaryHz\s*=\s*([^;]+);", _no_comments_local(sig))
+    if m2 is None:
+        problems.append("the primary frequency derivation could not be found")
+    elif "EffectivePrimaryHz" not in m2.group(1):
+        problems.append(
+            "the generator's primary tone does not read EffectivePrimaryHz: an absolute "
+            "tone would be accepted and then ignored")
+    if "PeriodsOnScreen = 16.0" not in sig:
+        problems.append("the dial-relative default (PeriodsOnScreen = 16) was changed: "
+                        "every existing caller and test depends on its numbers")
+    return problems
+
+
 def check_r286s_channel_list_follows_the_announcement():
     """R286s -- "channels make no difference", which was a BUG.
 
@@ -25748,6 +25810,11 @@ CHECKS.append(("collection AddRange takes the LIST's element type (the CS1503 sh
 CHECKS.append(("R286t-correction the announced link budget is the CONFIGURED number, "
                "never inflated by the device (his 125,000,000 -> 125,999,999)",
                check_r286t_budget_is_announced_not_inflated))
+
+
+CHECKS.append(("R286u the run rate is the engine's rate, the ceiling is the dial, and a "
+               "fixed tone makes the sample rate visible (his three complaints)",
+               check_r286u_the_run_rate_is_the_engine_rate))
 
 
 CHECKS.append(("R286s the host's channel list follows the device's TagAdcCount, and a refusal "

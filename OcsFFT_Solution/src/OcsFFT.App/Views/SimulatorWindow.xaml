@@ -44,6 +44,7 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
                 <TextBlock Grid.Row="0" Grid.Column="0" Text="Sample rate" Margin="0,0,0,8"
@@ -60,6 +61,22 @@
                            Foreground="{DynamicResource Brush.Text}" />
                 <ComboBox Grid.Row="2" Grid.Column="1" x:Name="WidthBox"
                           HorizontalAlignment="Stretch" />
+
+                <!-- R286u (HIS BUG 3): the tone the simulated instrument is
+                     MEASURING. A dial-relative tone puts 16 periods on screen at
+                     every rate, so 10 MS/s and 40 MS/s look identical by
+                     construction and there is nothing to see. A FIXED tone is a
+                     property of the device under test, so the same 320 kHz is 31
+                     samples per period at 10 MS/s and 125 at 40: the trace, the
+                     interpolation and the measurement all move when the dial
+                     moves, exactly as on real hardware. -->
+                <TextBlock Grid.Row="3" Grid.Column="0" Text="Signal tone" VerticalAlignment="Center"
+                           Foreground="{DynamicResource Brush.Text}" />
+                <ComboBox Grid.Row="3" Grid.Column="1" x:Name="ToneBox"
+                          HorizontalAlignment="Stretch" SelectionChanged="OnToneChanged" />
+                <TextBlock Grid.Row="3" Grid.Column="2" x:Name="ToneHint" Margin="10,0,0,0"
+                           VerticalAlignment="Center" FontSize="10.5" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Brush.TextDim}" />
             </Grid>
         </Border>
 
