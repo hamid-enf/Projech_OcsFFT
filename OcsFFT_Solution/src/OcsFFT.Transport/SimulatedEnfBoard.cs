@@ -190,7 +190,75 @@ namespace Enf.OcsFFT.Transport
             // Mask changes still end the run honestly when they are real ones --
             // that decision now lives only where the mask is actually set (a new
             // START with a different channel count), not in a per-sample field.
+            // R294 (HIS BUG): «زمانی که اسکوپ رو استارت میکنم انگار اون برمیگرده
+            // به تنظیمات دیفالتی که سیمولیشن بورد داشته.»
+            //
+            // Start appeared to revert the board to its defaults although he had
+            // not left them.
+            //
+            // It did exactly that, and the mechanism was structural: every START
+            // builds a FRESH generator from `_signalOptions` -- the options frozen
+            // when the session was opened -- so any live retune he had made (a
+            // typed frequency, a shape, an amplitude, an unplug) was discarded and
+            // the next run came up on the session's opening values. A retune that
+            // does not survive a start is a setting that was never really changed.
+            //
+            // The live values are now RECORDED here, at the one place every live
+            // change passes through, and the sender builds from them. Two copies of
+            // "what the board is set to" is how the panel and the wire disagree, so
+            // this is the only record.
+            _appliedChannels = CloneChannelSet(channels);
+            lock (_gate) _appliedCommonNoiseCodes = commonNoiseCodes;
             return "retuned";
+        }
+
+        /// <summary>R294: the channel set the next START must build from -- the
+        /// last thing ApplyLive accepted, or the session's own options if nothing
+        /// has been applied yet.</summary>
+        private SimulatedChannelOptions[] _appliedChannels;
+        private int _appliedCommonNoiseCodes = int.MinValue;
+
+        private SimulatedChannelOptions[] EffectiveChannels()
+        {
+            SimulatedChannelOptions[] applied = _appliedChannels;
+            if (applied != null) return CloneChannelSet(applied);
+            return _signalOptions.Channels;
+        }
+
+        private int EffectiveCommonNoiseCodes()
+        {
+            int applied;
+            lock (_gate) applied = _appliedCommonNoiseCodes;
+            return applied == int.MinValue ? _signalOptions.CommonNoiseCodes : applied;
+        }
+
+        /// <summary>A copy, because the panel re-reads its own objects on every
+        /// keystroke and the sender must not be encoding from an array the UI
+        /// thread is rewriting (the same copy-on-write law the kernels use).</summary>
+        private static SimulatedChannelOptions[] CloneChannelSet(SimulatedChannelOptions[] src)
+        {
+            if (src == null) return null;
+            var copy = new SimulatedChannelOptions[src.Length];
+            for (int i = 0; i < src.Length; i++)
+            {
+                SimulatedChannelOptions c = src[i];
+                if (c == null) { copy[i] = null; continue; }
+                copy[i] = new SimulatedChannelOptions
+                {
+                    Index = c.Index,
+                    Enabled = c.Enabled,
+                    FrequencyHz = c.FrequencyHz,
+                    AmplitudeVolts = c.AmplitudeVolts,
+                    OffsetVolts = c.OffsetVolts,
+                    PhaseDegrees = c.PhaseDegrees,
+                    GainErrorPercent = c.GainErrorPercent,
+                    OffsetErrorMillivolts = c.OffsetErrorMillivolts,
+                    NoiseCodes = c.NoiseCodes,
+                    DriftCodes = c.DriftCodes,
+                    Waveform = c.Waveform
+                };
+            }
+            return copy;
         }
 
         /// <summary>R288: the generator the sender thread is currently running.
@@ -1288,6 +1356,18 @@ namespace Enf.OcsFFT.Transport
             // ratio. That is his "10 MS/s run, metric says 2.5 MHz": a step built
             // for a 10 MS/s engine, emitted at 40 MS/s, reads 4x high.
             var signal = new SimulatedEnfSignal(_signalOptions, _bits, (double)rate);
+            // R294: THE RUN STARTS FROM WHAT THE BOARD IS SET TO NOW, NOT FROM
+            // WHAT IT WAS SET TO AT OPEN.
+            //
+            // Without this, every Start rebuilt the generator from the session's
+            // opening options and threw away anything he had changed live -- which
+            // is exactly the "it goes back to the simulation board's defaults"
+            // he reported. The retune is applied through the SAME entry point the
+            // live path uses, so a start and a live change cannot describe
+            // different boards.
+            SimulatedChannelOptions[] appliedChannels = EffectiveChannels();
+            if (_appliedChannels != null)
+                signal.Retune(appliedChannels, EffectiveCommonNoiseCodes());
             // R290: the chain the operator set BEFORE pressing Start applies to
             // this run. Without this line the impairment fields would only work
             // during a live run, i.e. the panel would appear to ignore them until

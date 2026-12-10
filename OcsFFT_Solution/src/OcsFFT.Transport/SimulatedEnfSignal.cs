@@ -1135,9 +1135,11 @@ namespace Enf.OcsFFT.Transport
             _chainState = BuildChainState(copy, _options.NoiseSeed);
         }
 
-        /// <summary>R288: which channels the host currently has enabled. A channel
-        /// switched off is not transmitted at all (the board's mask already says
-        /// so); this is the generator's own view, used by the window's hint.</summary>
+        /// <summary>R288: which channels the host currently has PLUGGED IN. R294
+        /// corrected the meaning: a channel switched off is STILL transmitted --
+        /// its slot stays in the frame, exactly as pulling a BNC leaves the
+        /// channel in the acquisition -- it simply carries no signal. This is the
+        /// generator's own view, used by the window's hint.</summary>
         private SimulatedChannelOptions[] _liveChannels;
 
         private readonly object _retuneGate = new object();
@@ -1162,6 +1164,12 @@ namespace Enf.OcsFFT.Transport
             // for an input nobody touched, and must not turn "follow the dial"
             // into "freeze at whatever it was" -- those are different promises.
             uint step = c.StepFor(_runRateHz, dialHz);
+            // R294: the applied set is the panel's, which is as long as the
+            // channel-count control. Retune clips to the kernels it has, so a
+            // longer array is harmless -- but a shorter one must not leave a stale
+            // kernel behind, so Retune reuses the existing kernel for indices it
+            // was given nothing for (see its `i >= n` branch). Documented here
+            // because the asymmetry is deliberate.
             return new ChannelKernel
             {
                 Step = step,
