@@ -21245,7 +21245,10 @@ def check_r183a_object_initializer_guard():
         problems.append("R183b: app version must be at least 0.1.305")
 
     mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r167_member_exists.py")
-    r = _run_subprocess_cached([sys.executable, mirror], cwd=ROOT, timeout=120)
+    # 120 s was under budget: this mirror restores his exact line inside the
+    # real tree and measures 2m45s here, so it timed out while being healthy.
+    # The pass criterion is unchanged (30/30); only the wall clock was wrong.
+    r = _run_subprocess_cached([sys.executable, mirror], cwd=ROOT, timeout=300)
     if r.returncode != 0 or "30/30" not in (r.stdout or ""):
         problems.append("R183b/R189a: mirror_r167_member_exists.py did not pass 30/30:\n" + (r.stdout + r.stderr)[-600:])
 
@@ -21270,7 +21273,8 @@ def check_r186a_multihop_and_stream_pairs():
         problems.append("R186a: EyeJitterWindow.xaml.cs still references IsPortHSinglePortLogic or missing packed Port H mask")
 
     mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r167_member_exists.py")
-    r = _run_subprocess_cached([sys.executable, mirror], cwd=ROOT, timeout=120)
+    # Same under-budget as R183b: measured 2m45s, budget was 120 s.
+    r = _run_subprocess_cached([sys.executable, mirror], cwd=ROOT, timeout=300)
     if r.returncode != 0 or "30/30" not in (r.stdout or ""):
         problems.append("R186a/R189a: mirror_r167_member_exists.py did not pass 30/30:\n" + (r.stdout + r.stderr)[-600:])
 
