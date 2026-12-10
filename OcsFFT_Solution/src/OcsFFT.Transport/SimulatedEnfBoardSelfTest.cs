@@ -82,6 +82,8 @@ namespace Enf.OcsFFT.Transport
             TheDigitalEngineProducesEightConsistentLanes();
             TheDigitalEngineRefusesAnUnderSampledCapture();
             TheDigitalEngineIsAPureFunctionOfTheSampleIndex();
+            TheLanePlanRunsIndependentEnginesOnRuns();
+            TheLanePlanRefusesWhatABenchCannotHave();
             TheLinkIsAHardwareIdentity();
             EachInputHasItsOwnPhysics();
             EveryWidthRoundTrips();
@@ -1562,6 +1564,143 @@ namespace Enf.OcsFFT.Transport
                 "sample 1234 changed after other samples were read, so the engine "
                 + "is not closed-form. The whole simulator rests on a sample being "
                 + "a function of its index.");
+        }
+
+        /// <summary>
+        /// R291 (HIS ORDER): INDEPENDENT ENGINES ON RUNS OF LANES.
+        ///
+        /// «روی خط D0 D1 D2 فلان انکودر باشه ... روی خط ۴ و ۵ UART ... هر کدوم
+        /// ریت خودش رو داره.»
+        ///
+        /// The claim to prove is not "the plan exists". It is that the two engines
+        /// are INDEPENDENT in both senses that matter on a bench:
+        ///
+        /// 1. SPACE -- what one engine puts on its lanes does not appear on the
+        ///    other's, at any sample. This is checked over a window far longer than
+        ///    either engine's period, which is the only span over which "does not
+        ///    appear" means anything.
+        /// 2. TIME -- the two bit clocks are not the same clock. If they were, a
+        ///    single rate would have done and his objection would be cosmetic.
+        ///
+        /// A test that only checked "LinesAt returns bytes" would pass on the old
+        /// one-pattern-on-all-eight model, which is exactly what he rejected.
+        /// </summary>
+        private static void TheLanePlanRunsIndependentEnginesOnRuns()
+        {
+            const double rate = 10e6;
+            var spi = new SimulatedLaneGroup
+            {
+                StartLane = 0, Role = SimulatedLaneRole.Spi, BitRateHz = 500000.0
+            };
+            var uart = new SimulatedLaneGroup
+            {
+                StartLane = 4, Role = SimulatedLaneRole.Uart, BitRateHz = 115200.0,
+                Payload = "ENF"
+            };
+            string refusal;
+            var plan = new SimulatedLanePlan(new[] { spi, uart }, rate, out refusal);
+            SelfTestHost.Check(refusal == null,
+                "R291: two engines on disjoint lanes (SPI 0-2, UART 4) were refused: "
+                + (refusal ?? "(no reason given)"));
+
+            // 1. SPACE. SPI owns 0..2, UART owns 4. Lane 3 and 5..7 belong to nobody
+            // and must stay at zero -- not "usually zero", at zero at every sample.
+            int spiLanes = spi.LanesNeeded;
+            int uartLanes = uart.LanesNeeded;
+            uint spiMask = 0, uartMask = 0;
+            for (int i = 0; i < spiLanes; i++) spiMask |= 1u << (spi.StartLane + i);
+            for (int i = 0; i < uartLanes; i++) uartMask |= 1u << (uart.StartLane + i);
+
+            uint idleMask = 0xFFu & ~(spiMask | uartMask);
+            int spiMoved = 0, uartMoved = 0, idleMoved = 0, cross = 0;
+            for (int i = 0; i < 20000; i++)
+            {
+                byte line = plan.LinesAt(i);
+                if ((line & spiMask) != 0) spiMoved++;
+                if ((line & uartMask) != 0) uartMoved++;
+                if ((line & idleMask) != 0) idleMoved++;
+                // Independent: what UART drives must be a function of UART alone.
+                var uartAlone = new SimulatedDigitalEngine(new SimulatedDigitalOptions
+                {
+                    Pattern = SimulatedDigitalPattern.Uart,
+                    BitRateHz = uart.BitRateHz,
+                    Payload = uart.Payload
+                }, rate);
+                if ((line & uartMask) != (uartAlone.LinesAt(i) & 0x01u) << uart.StartLane) cross++;
+            }
+            SelfTestHost.Check(spiMoved > 0,
+                "R291: SPI on 0-2 never moved in 20000 samples. An assigned role that "
+                + "never toggles would draw a flat line and decode nothing.");
+            SelfTestHost.Check(uartMoved > 0,
+                "R291: UART on lane 4 never moved in 20000 samples.");
+            SelfTestHost.Check(idleMoved == 0,
+                "R291: a lane with NO role assigned moved on " + idleMoved.ToString(CultureInfo.InvariantCulture)
+                + " samples. Two engines are bleeding into lanes nobody gave them, "
+                + "so the picture would claim a signal where there is none.");
+            SelfTestHost.Check(cross == 0,
+                "R291: the UART lane did not match UART-from-samples alone on "
+                + cross.ToString(CultureInfo.InvariantCulture) + " samples, so the lane "
+                + "is not driven by its own engine alone -- the composition is wrong "
+                + "and a decoder would be reading the other motor's output.");
+
+            // 2. TIME. The rates are genuinely different, and the plan reports it.
+            double spiSpb = plan.SamplesPerBitOf(spi, rate);
+            double uartSpb = plan.SamplesPerBitOf(uart, rate);
+            SelfTestHost.Check(Math.Abs(spiSpb - 20.0) < 1e-9,
+                "R291: SPI at 500 kbit/s on a 10 MS/s capture should be 20 samples per "
+                + "bit, reported " + spiSpb.ToString("0.####", CultureInfo.InvariantCulture));
+            SelfTestHost.Check(spiSpb != uartSpb,
+                "R291: both engines report the same samples per bit. Then they are one "
+                + "clock, which is the model he rejected.");
+            SelfTestHost.Check(Math.Abs(plan.WorstSamplesPerBit(rate) - uartSpb) < 1e-9,
+                "R291: the plan's worst-case is not the SLOWEST engine's. Under-sampling "
+                + "is judged by the most demanding role, and reporting any other number "
+                + "would let a capture through that cannot decode.");
+        }
+
+        /// <summary>R291: AND IT REFUSES WHAT A BENCH CANNOT HAVE.
+        ///
+        /// Two engines on one pin is not a configuration; it is a short. The old
+        /// model could not even express the conflict, so it could not refuse it --
+        /// it simply overwrote. A refusal that names the two roles is the whole
+        /// value: "overlap" alone sends the operator hunting.</summary>
+        private static void TheLanePlanRefusesWhatABenchCannotHave()
+        {
+            var a = new SimulatedLaneGroup
+            {
+                StartLane = 0, Role = SimulatedLaneRole.Spi, BitRateHz = 500000.0
+            };
+            var b = new SimulatedLaneGroup
+            {
+                // SPI needs 0-2, so 2 is a genuine short and not an edge case.
+                StartLane = 2, Role = SimulatedLaneRole.Uart, BitRateHz = 115200.0
+            };
+            string refusal;
+            new SimulatedLanePlan(new[] { a, b }, 10e6, out refusal);
+            SelfTestHost.Check(refusal != null,
+                "R291: SPI on 0-2 and a UART starting on lane 2 were BOTH accepted. "
+                + "Two engines on one pin is a short, and accepting it means the "
+                + "picture would show one of them and the decoder would read the other.");
+            if (refusal != null)
+            {
+                SelfTestHost.Check(refusal.IndexOf("Spi", StringComparison.OrdinalIgnoreCase) >= 0
+                                && refusal.IndexOf("Uart", StringComparison.OrdinalIgnoreCase) >= 0,
+                    "R291: the overlap refusal does not name both roles, so the operator "
+                    + "has to guess which two cards collide. It said: " + refusal);
+            }
+
+            // And running off the end of the eight lanes is refused for the same
+            // reason: the board has eight, and a role that needs nine is a design
+            // mistake worth naming rather than clipping into silence.
+            var wide = new SimulatedLaneGroup
+            {
+                StartLane = 6, Role = SimulatedLaneRole.Spi, BitRateHz = 500000.0
+            };
+            new SimulatedLanePlan(new[] { wide }, 10e6, out refusal);
+            SelfTestHost.Check(refusal != null,
+                "R291: SPI starting on lane 6 would need 6,7,8 -- the board has eight "
+                + "lanes, 0..7 -- and it was accepted. Clipping into silence would look "
+                + "like a working plan.");
         }
 
         /// <summary>R290: THE LINK IS AN IDENTITY, SO ITS CAPABILITIES MUST HOLD UP.

@@ -11805,6 +11805,146 @@ def check_r674_build_stamp_freshness():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# R291 -- HIS LAYOUT AND DIGITAL-LINE ORDER
+# ---------------------------------------------------------------------------
+
+def check_r291_the_frequency_is_two_sliders():
+    """R291: «فرکانسشون رو میخوام اسلایدری کنی، ولی ۲ تا اسلایدر».
+
+    The law is not "a slider exists". It is that the ordered range
+    1 MHz .. 10 GHz is reachable AT ALL, and that the fine trim is a
+    SEPARATE control rather than a zoom of the coarse one. A single
+    logarithmic slider over four decades has a step of about 2.3 % per
+    pixel, so "set 10.00 MHz" would be unreachable without the fine
+    control -- that is the reason there are two, and the reason this
+    check exists.
+    """
+    problems = []
+    src = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                 "SimulatorWindow.xaml.cs")).decode("utf-8-sig")
+    code = re.sub(r"//[^\n]*", "", src)
+    for name in ("SliderField Frequency", "SliderField FrequencyFine"):
+        if name not in code:
+            problems.append("ChannelWidgets has no `%s`; his order was TWO "
+                            "stacked sliders for frequency, coarse and fine" % name)
+    if "MinToneHz = 1e6" not in code:
+        problems.append("the tone range does not start at 1 MHz. He named the "
+                        "range: 1 MHz .. 10 GHz")
+    if "EngineGenerationHzTop" not in code:
+        problems.append("the coarse slider does not reach the engine's own "
+                        "10 GHz top, so the stated range is not expressible")
+    # The fine control must be a trim in PERCENT of the coarse value, not a
+    # second absolute frequency: two absolute boxes is a way to disagree with
+    # yourself, which is not what he asked for.
+    if "fine % of coarse" not in src:
+        problems.append("the fine frequency control is not expressed as a trim "
+                        "of the coarse one; two absolute frequency fields could "
+                        "contradict each other")
+    return problems
+
+
+def check_r291_the_analog_fields_are_sliders():
+    """R291: offset, phase, gain error, offset error, noise and drift are all
+    SLIDERS, and amplitude is NOT.
+
+    Both halves are his order. A checklist that only asserts "sliders exist"
+    would pass on a panel where amplitude had also been turned into one,
+    which he explicitly did not want.
+    """
+    problems = []
+    src = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                 "SimulatorWindow.xaml.cs")).decode("utf-8-sig")
+    code = re.sub(r"//[^\n]*", "", src)
+    for field in ("Offset", "Phase", "GainError", "OffsetError", "Noise", "Drift"):
+        if ("SliderField " + field) not in code:
+            problems.append("ChannelWidgets.%s is not a SliderField. His order: "
+                            "offset, phase, gain error, offset error, noise and "
+                            "drift all become sliders because they change in "
+                            "real time" % field)
+    if "TextBox Amplitude" not in code:
+        problems.append("amplitude is no longer a plain field. He said "
+                        "explicitly that amplitude does NOT need a slider")
+    return problems
+
+
+def check_r291_controls_are_sized_to_content():
+    """R291: «فیلدها به اندازه خودشون باشن، نه به اندازه فضا».
+
+    Four ways the panel had been sized by the space instead of the content,
+    all of which this rejects: a Stretch combo, a fixed-width slider box, a
+    text field that fills its column, and a raw-Hz number in a frequency
+    hint. The check is deliberately about the MECHANISM (content-derived
+    width) rather than a pixel count, because a pixel count is the thing
+    that goes stale.
+    """
+    problems = []
+    xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                  "SimulatorWindow.xaml")).decode("utf-8-sig")
+    src = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                 "SimulatorWindow.xaml.cs")).decode("utf-8-sig")
+    if 'HorizontalAlignment="Stretch"' in xaml:
+        problems.append("a control is still Stretch-aligned. His first order "
+                        "this round was that nothing is sized because there is "
+                        "space")
+    if "MeasureComboWidth" not in src:
+        problems.append("combos are not sized from their longest item, so they "
+                        "are either guessed wide or clipped")
+    if "Width = 82" in src:
+        problems.append("the slider value box is a fixed 82 px again; it must "
+                        "derive its width from the range it can show")
+    if 'hz.ToString("0.###", CultureInfo.InvariantCulture);' in src:
+        problems.append("a frequency is printed as a raw number again. 10000000 "
+                        "is not read, it is counted -- 10 MHz is read")
+    return problems
+
+
+def check_r291_lanes_are_independent_engines():
+    """R291: his digital-line order, as a law rather than a picture.
+
+    The rejected model was ONE pattern on all eight lines. The accepted one
+    is a SET of engines on RUNS, each with its own rate. Three things make
+    that real and each is checked: the plan exists, a group can start on a
+    lane other than 0 (otherwise the "runs" claim is cosmetic), and the
+    local trim mask is not the bus mask (the bug that made a UART placed on
+    lane 4 output nothing at all).
+    """
+    problems = []
+    path = os.path.join(SOLUTION, "src", "OcsFFT.Transport", "SimulatedLanePlan.cs")
+    if not os.path.exists(path):
+        return ["SimulatedLanePlan.cs is gone; the digital source is a single "
+                "pattern again, which is the model he rejected"]
+    plan = read_text(path).decode("utf-8-sig")
+    code = re.sub(r"//[^\n]*", "", plan)
+    if "StartLane" not in code:
+        problems.append("a lane group has no start lane, so every role would "
+                        "have to begin at 0 -- the runs he asked for")
+    if "BitRateHz" not in code:
+        problems.append("a lane group has no bit rate of its own; his example "
+                        "was SPI and a UART running at DIFFERENT rates")
+    # Match the LOCAL name too: the injected-bug test proved that looking only
+    # for `_masks` let a `masks.Add((uint)span)` regression through silently,
+    # which is a check passing for the wrong reason.
+    if re.search(r"\w*masks\.Add\(\(uint\)span\)", code):
+        problems.append("the group is trimmed with the SHIFTED bus mask. "
+                        "A UART speaks on its local bit 0, so `& 0x10` erases "
+                        "it and the lane is silently flat. This exact bug was "
+                        "caught by the R291 self-test")
+    if "overlaps" not in code:
+        problems.append("overlapping groups are not refused. Two engines on "
+                        "one pin is a short, not a configuration")
+    # And the UI must actually offer it.
+    ui = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                "SimulatorWindow.xaml.cs")).decode("utf-8-sig")
+    if "LaneGroupRow" not in ui:
+        problems.append("the simulator panel has no per-group editor, so a "
+                        "run of lanes cannot be assigned")
+    if "RefreshLaneView" not in ui:
+        problems.append("the panel does not DRAW the lanes; he asked for a "
+                        "graphical arrangement, not eight equal rows of text")
+    return problems
+
+
 CHECKS = [
     ("XAML contains no '--'", check_xaml_text),
     ("XAML markup extensions open with one brace (E-1a MC3074)", check_xaml_markup_extensions),
@@ -16139,10 +16279,17 @@ def check_r290_the_digital_engine_is_one_engine():
     analyzer = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
                                       "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
     a_code = re.sub(r"//[^\n]*", "", analyzer)
-    if "SimulatedDigitalEngine" not in a_code:
+    # R291: the analyzer no longer names the ENGINE directly -- it composes from
+    # the panel's lane plan, which is the stronger form of the same law (it asks
+    # for the panel's own picture instead of instantiating a generator).
+    if ("CurrentLanePlan" not in a_code and "SimulatedDigitalEngine" not in a_code):
         problems.append("the logic analyzer has no simulated capture path, so a "
                         "student with no board cannot run the decoders at all")
-    if "BoardSession.TryGetSimulatedDigital" not in a_code:
+    # R291: the handoff is now the LANE PLAN -- the panel's picture of which
+    # engine drives which run of lanes. The law is unchanged (ask the panel, do
+    # not build a second generator); only the object it asks for has changed.
+    if ("BoardSession.CurrentLanePlan" not in a_code
+            and "BoardSession.TryGetSimulatedDigital" not in a_code):
         problems.append("the analyzer builds its SIMULATED capture without asking "
                         "the simulator panel for its settings. That is a second "
                         "generator: it agrees with the panel only by luck, and he "
@@ -16332,6 +16479,10 @@ CHECKS.extend([
     ("R290 no bit law returns a count", check_r290_no_bit_law_returns_a_count),
     ("R290 every underscore identifier resolves", check_r290_unnamed_identifiers_resolve),
     ("R290 the link is the bench, not a number", check_r290_the_link_is_the_bench_not_a_number),
+    ("R291 frequency is two stacked sliders", check_r291_the_frequency_is_two_sliders),
+    ("R291 the analog fields are sliders", check_r291_the_analog_fields_are_sliders),
+    ("R291 controls are sized to content", check_r291_controls_are_sized_to_content),
+    ("R291 lanes are independent engines", check_r291_lanes_are_independent_engines),
     ("R279 the console-debt round (the three stale R248 goldens + the self-contradictory settling monotone law + the CI harness that RUNS the suite)", check_r279_round),
 ])
 CHECKS.extend([

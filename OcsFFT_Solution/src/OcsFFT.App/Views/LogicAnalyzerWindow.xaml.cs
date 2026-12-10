@@ -4391,39 +4391,54 @@ namespace Enf.OcsFFT.App.Views
         private uint[] BuildSimulatedDigitalCapture(int depth, out string sourceName)
         {
             sourceName = "";
-            Enf.OcsFFT.Transport.SimulatedDigitalOptions options = null;
-            Services.BoardSession.TryGetSimulatedDigital(out options);
-            if (options == null)
+            // R291: THE PLAN THE SIMULATOR PANEL DRAWS, not a pattern of our own.
+            // His model is a set of independent engines on runs of lanes, so the
+            // analyzer composes from that plan; a second generator here would agree
+            // with the panel only until somebody moved a lane.
+            var plan = Services.BoardSession.CurrentLanePlan;
+            if (plan == null)
             {
-                options = new Enf.OcsFFT.Transport.SimulatedDigitalOptions();
-                sourceName = "simulated digital \u2014 the simulator panel is not running, "
-                    + "so these are its DEFAULT pattern and bit rate; open the simulator "
-                    + "to set them";
-            }
-            var engine = new Enf.OcsFFT.Transport.SimulatedDigitalEngine(options, Fs);
-            if (engine.IsUnderSampled)
-            {
-                // Refuse rather than hand back a record that decodes as noise: the
-                // engine is telling the truth about the rate, and a capture that
-                // cannot decode is worse than a named refusal.
-                HintText.Text = "UNDER-SAMPLED: " + engine.SamplesPerBit.ToString("0.##",
-                        System.Globalization.CultureInfo.InvariantCulture)
-                    + " samples per bit at " + Fs.ToString("0.###",
-                        System.Globalization.CultureInfo.InvariantCulture)
-                    + " S/s and a " + options.BitRateHz.ToString("0.###",
-                        System.Globalization.CultureInfo.InvariantCulture)
-                    + " bit/s pattern. Raise the rate or lower the bit rate \u2014 a capture "
-                    + "here would decode as garbage, and returning it would be the lie.";
+                HintText.Text = "the simulator panel has published no valid lane plan. "
+                    + "Open the simulated bench and give a role to at least one lane "
+                    + "— capturing from a plan of my own would be a second generator "
+                    + "and would disagree with the picture you are looking at.";
                 return null;
             }
+
+            double worst = plan.WorstSamplesPerBit(Fs);
+            if (worst > 0.0 && worst < 2.0)
+            {
+                // Refuse rather than hand back a record that decodes as noise. The
+                // plan is telling the truth about its own bit rate, and a capture
+                // that cannot decode is worse than a named refusal.
+                HintText.Text = "UNDER-SAMPLED: the slowest engine in the panel's plan has "
+                    + worst.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)
+                    + " samples per bit at " + Fs.ToString("0.###",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " S/s. Raise the rate or lower that bit rate — a capture here "
+                    + "would decode as garbage, and returning it would be the lie.";
+                return null;
+            }
+
             var words = new uint[depth];
             for (int i = 0; i < depth; i++)
-                words[i] = engine.LinesAt(i);
-            string pattern = options.Pattern.ToString();
-            sourceName = "simulated digital \u2014 " + pattern + " at "
-                + options.BitRateHz.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
-                + " bit/s, " + engine.SamplesPerBit.ToString("0.##",
-                    System.Globalization.CultureInfo.InvariantCulture) + " samples per bit";
+                words[i] = plan.LinesAt(i);
+
+            var sb = new StringBuilder();
+            sb.Append("simulated digital — ")
+              .Append(plan.Groups.Length.ToString(System.Globalization.CultureInfo.InvariantCulture))
+              .Append(" engine(s) from the bench panel: ");
+            for (int g = 0; g < plan.Groups.Length; g++)
+            {
+                if (g > 0) sb.Append(" · ");
+                var group = plan.Groups[g];
+                sb.Append(group.Role).Append(" on D").Append(group.StartLane);
+                int extra = group.LanesNeeded - 1;
+                if (extra > 0) sb.Append("-D").Append(group.StartLane + extra);
+                sb.Append(" at ").Append(group.BitRateHz.ToString("0.###",
+                    System.Globalization.CultureInfo.InvariantCulture)).Append(" bit/s");
+            }
+            sourceName = sb.ToString();
             return words;
         }
 

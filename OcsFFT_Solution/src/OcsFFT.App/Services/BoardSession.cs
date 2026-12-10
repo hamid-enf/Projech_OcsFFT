@@ -577,6 +577,32 @@ namespace Enf.OcsFFT.App.Services
 
         private static Enf.OcsFFT.Transport.SimulatedDigitalOptions _simDigital;
 
+        /// <summary>
+        /// R291: the LANE PLAN the simulator panel draws.
+        ///
+        /// The analyzer captures with this, not with a pattern of its own, so what
+        /// it decodes is what that panel shows. Null means the panel has no valid
+        /// plan (an overlap, or a role running off the end), and the analyzer must
+        /// then say so rather than fall back to a guess.
+        /// </summary>
+        public static void PublishSimulatedLanePlan(
+            Enf.OcsFFT.Transport.SimulatedLanePlan plan)
+        {
+            lock (Gate) _simLanePlan = plan;
+        }
+
+        // NOT named SimulatedLanePlan: a property with the same name as its own
+        // type shadows the type at every use site inside a class that has one,
+        // and the R162a check rightly treats `BoardSession.SimulatedLanePlan(...)`
+        // as a property being invoked. The distinction between "the plan" and
+        // "the transport type" is worth a word in the name.
+        public static Enf.OcsFFT.Transport.SimulatedLanePlan CurrentLanePlan
+        {
+            get { lock (Gate) return _simLanePlan; }
+        }
+
+        private static Enf.OcsFFT.Transport.SimulatedLanePlan _simLanePlan;
+
         /// <summary>R286: publish a simulated ENF board as the session device.
         /// Retires any real session first — one session at a time, exactly like
         /// the single-owner serial port law.</summary>

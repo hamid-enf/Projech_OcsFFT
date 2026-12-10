@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 984,
       "text_files": 974,
-      "lines": 545500,
+      "lines": 546536,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1757,
       "text_files": 1756,
-      "lines": 360322,
+      "lines": 360607,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 514,
       "text_files": 493,
-      "lines": 126255,
+      "lines": 126303,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -306,9 +306,9 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 130,
-        "cs_lines": 164675,
+        "cs_lines": 165487,
         "xaml_files": 57,
-        "xaml_lines": 23082,
+        "xaml_lines": 23054,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -645,7 +645,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Services/BoardSession.cs",
-            "lines": 707,
+            "lines": 733,
             "namespace": "Enf.OcsFFT.App.Services",
             "public_types": [
               "BoardSession"
@@ -1063,7 +1063,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
-            "lines": 13111,
+            "lines": 13126,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "DecodeRowItem",
@@ -1372,7 +1372,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/SimulatorWindow.xaml.cs",
-            "lines": 1124,
+            "lines": 1895,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "SimulatorWindow"
@@ -9089,7 +9089,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 32,
-        "cs_lines": 31364,
+        "cs_lines": 31616,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -9170,7 +9170,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfDeviceSelfTest.cs",
-            "lines": 5843,
+            "lines": 5862,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "DirectDatagramSource",
@@ -9308,7 +9308,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedDigitalEngine.cs",
-            "lines": 329,
+            "lines": 342,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "SimulatedDigitalEngine",
@@ -9335,7 +9335,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedEnfBoardSelfTest.cs",
-            "lines": 2718,
+            "lines": 2926,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "SimulatedEnfBoardSelfTest"
@@ -9354,7 +9354,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedImpairments.cs",
-            "lines": 212,
+            "lines": 224,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "SimulatedImpairments"
@@ -11398,7 +11398,7 @@
       "label": "AutoResumeMaxSamples",
       "value": "2000000",
       "unit": "samples",
-      "site": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:11426",
+      "site": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:11441",
       "status": "ok",
       "governs": "a COUNT of samples - NOT the firmware's 2 MS/s rate switch"
     },
@@ -11540,7 +11540,7 @@
   "verification": {
     "mirror_files": 452,
     "static_checks_file": "tools/static_checks.py",
-    "static_check_functions": 370,
+    "static_check_functions": 376,
     "mirrors_named_by_battery": 157,
     "mirrors_named_by_nothing": 295,
     "wiring_measure": "textual reference from tools/static_checks.py; the authoritative wired/unwired/retired split comes from running tools/mirror_coverage.py",
@@ -12997,7 +12997,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 130,
-        "cs_lines": 164675,
+        "cs_lines": 165487,
         "lang_version": [
           "latest"
         ],
@@ -13072,7 +13072,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Transport",
         "cs_files": 32,
-        "cs_lines": 31364,
+        "cs_lines": 31616,
         "lang_version": [
           "latest"
         ],
@@ -13355,7 +13355,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Services",
         "files": 13,
-        "lines": 5694,
+        "lines": 5720,
         "public_types": 32
       },
       {
@@ -13363,7 +13363,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 79,
-        "lines": 132201,
+        "lines": 132987,
         "public_types": 91
       },
       {
@@ -13371,7 +13371,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Transport / (root)",
         "files": 32,
-        "lines": 31364,
+        "lines": 31616,
         "public_types": 86
       },
       {
@@ -13423,7 +13423,7 @@
         "id": "gate.static_battery",
         "kind": "gate",
         "label": "static battery",
-        "checks": 370,
+        "checks": 376,
         "path": "tools/static_checks.py"
       },
       {
@@ -14401,5 +14401,5 @@
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "fb3c81b7a4e773f790ea5335eb4cfcf87b6f82e6953077057d746d9a3f5d5802"
+  "content_hash": "ec9faff2ae4f1ee911cd498ac9fb9ce93edafe52a531a226a6fa9cd3367b68bd"
 }

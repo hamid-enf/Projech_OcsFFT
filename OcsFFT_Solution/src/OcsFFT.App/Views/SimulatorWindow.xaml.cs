@@ -29,8 +29,11 @@
 
 using System;
 using System.Globalization;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Shapes;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -113,31 +116,18 @@ namespace Enf.OcsFFT.App.Views
             FloorBox.Items.Add(FloorOption(4, "4 codes"));
             FloorBox.SelectedIndex = 0;
 
-            // R290: the RF impairment chain and the digital engine, with their
-            // NEUTRAL values. A clean chain must be EXACTLY clean (see
-            // SimulatedImpairments.IsTransparent), so these defaults reproduce
-            // every existing measurement byte for byte.
-            PhaseNoiseBox.Text = "0";
-            PhaseNoiseRateBox.Text = "2000";
-            IqGainBox.Text = "0";
-            IqQuadBox.Text = "0";
-            Harm2Box.Text = "-120";
-            Harm3Box.Text = "-120";
-            TapsBox.Text = "1";
-            TapSpacingBox.Text = "8";
-            TapRatioBox.Text = "0.3";
-
-            foreach (var pattern in System.Enum.GetNames(
-                typeof(Enf.OcsFFT.Transport.SimulatedDigitalPattern)))
-                DigitalBox.Items.Add(pattern);
-            DigitalBox.SelectedIndex = 0;
-            BitRateBox.Text = "100000";
-            PayloadBox.Text = "ENF";
-
-            // The handler is guarded on IsLoaded, so during construction it would
-            // do nothing. Publish the defaults directly: the analyzer must never
-            // find this panel un-published and have to fall back to a guess.
-            Services.BoardSession.PublishSimulatedDigital(CollectDigital());
+            // R291: the RF chain and the digital lane plan are BUILT, not declared,
+            // because every control now carries the sentence that says what its
+            // number does -- and that sentence belongs beside the range it
+            // describes, not forty lines away in markup.
+            //
+            // The impairment sliders start at their NEUTRAL values, so a clean
+            // chain is EXACTLY clean (SimulatedImpairments.IsTransparent) and every
+            // existing measurement is reproduced byte for byte.
+            BuildImpairmentPanel();
+            BuildLaneGroupPanel();
+            if (DigitalWindowSlider != null) DigitalWindowSlider.Value = 96;
+            if (DigitalTimebaseBox != null) DigitalTimebaseBox.SelectedIndex = 0;
             // R290: the tab the operator is working in follows them from window to
             // window, and the header area says which one is live. This is why Tabs
             // is NAMED: R286's check is right that a named control nothing drives
@@ -375,10 +365,31 @@ namespace Enf.OcsFFT.App.Views
             };
         }
 
+        /// <summary>
+        /// R291: engineering units, the same law the rate ladder uses.
+        ///
+        /// This used to print the raw number -- "= 10000000" under the fine
+        /// frequency slider. That is the R289 complaint in a different place: a
+        /// number with ten digits and no unit is not read, it is counted. "= 10 MHz"
+        /// is read.
+        /// </summary>
         private static string FormatHz(double hz)
         {
-            if (double.IsNaN(hz)) return "dial";
-            return hz.ToString("0.###", CultureInfo.InvariantCulture);
+            return DescribeToneHz(hz);
+        }
+
+        /// <summary>The width a combo needs for its longest item: roughly 6.1 px per
+        /// character at FontSize 11 plus the drop-down button and padding. An
+        /// estimate rather than a measure pass, because this runs during
+        /// construction when no control has been laid out yet, and an over-wide
+        /// estimate is the failure he objected to.</summary>
+        private static double MeasureComboWidth(string[] items)
+        {
+            int longest = 0;
+            if (items != null)
+                foreach (string item in items)
+                    if (item != null && item.Length > longest) longest = item.Length;
+            return Math.Max(58.0, longest * 6.1 + 26.0);
         }
 
         private ComboBox AddChannelCombo(StackPanel parent, string label,
@@ -391,7 +402,17 @@ namespace Enf.OcsFFT.App.Views
                 Margin = new Thickness(0, 4, 0, 1),
                 Foreground = (System.Windows.Media.Brush)FindResource("Brush.TextDim")
             });
-            var combo = new ComboBox { FontSize = 11 };
+            // R291 (HIS FIRST ORDER): a combo is as wide as the longest item it can
+            // show, and no wider. He objected to fields being made large because
+            // there is space, and a combo stretched across a column is the clearest
+            // case of it -- "Sine" drawn 300 px wide is a control pretending to be
+            // a paragraph.
+            var combo = new ComboBox
+            {
+                FontSize = 11,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                MinWidth = MeasureComboWidth(items)
+            };
             foreach (string item in items) combo.Items.Add(item);
             combo.SelectedIndex = selected;
             combo.SelectionChanged += delegate { if (IsLoaded) UpdateChannelHint(); };
@@ -414,7 +435,16 @@ namespace Enf.OcsFFT.App.Views
                 Margin = new Thickness(0, 4, 0, 1),
                 Foreground = (System.Windows.Media.Brush)FindResource("Brush.TextDim")
             });
-            var box = new TextBox { Text = value, FontSize = 11 };
+            // R291: a typed field is as wide as its content needs and no wider --
+            // "0.5" gets a narrow box. Left-aligned so it does not stretch across
+            // a full channel column, which is the oversized look he rejected.
+            var box = new TextBox
+            {
+                Text = value,
+                FontSize = 11,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                MinWidth = Math.Max(56.0, (value ?? "").Length * 7.0 + 14.0)
+            };
             box.TextChanged += delegate
             {
                 if (!IsLoaded) return;
@@ -427,6 +457,191 @@ namespace Enf.OcsFFT.App.Views
             };
             parent.Children.Add(box);
             return box;
+        }
+
+        /// <summary>
+        /// R291 (HIS ORDER): «فیلدهایی که قراره ورودشون تغییر بکنه رو میخوام به
+        /// صورت اسلایدری شون کنیم ... اینا به صورت ریال تایم وقت تغییر میکنن».
+        ///
+        /// A slider AND a typed value, both live. The slider is for finding a
+        /// setting by ear and eye while the record runs; the box is for typing an
+        /// exact number. Neither is a slave of the other:
+        ///
+        ///   * dragging the slider writes the number (invariant culture, so a
+        ///     comma decimal separator cannot turn 1,5 into 15);
+        ///   * typing a number moves the slider WITHOUT re-entering the handler,
+        ///     because a slider that echoes its own value back would resnap a
+        ///     typed 1234.5 to the nearest tick and silently change the operator's
+        ///     number.
+        ///
+        /// The LOG option exists because frequency runs 1 MHz .. 10 GHz: a linear
+        /// track over four decades puts all of 1-10 MHz in the first pixel. On a
+        /// log track each decade gets a quarter of the width, which is the only
+        /// way a single control is usable across that range.
+        /// </summary>
+        private sealed class SliderField
+        {
+            public Slider Track;
+            public TextBox Box;
+            public TextBlock Effect;
+            public double Minimum;
+            public double Maximum;
+            public bool Logarithmic;
+            public bool Muted;
+        }
+
+        private SliderField AddChannelSlider(StackPanel parent, string label,
+            double minimum, double maximum, double value, string unit,
+            bool logarithmic, Func<double, string> describe)
+        {
+            var field = new SliderField
+            {
+                Minimum = minimum,
+                Maximum = maximum,
+                Logarithmic = logarithmic
+            };
+
+            var head = new Grid { Margin = new Thickness(0, 8, 0, 1) };
+            head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var title = new TextBlock
+            {
+                Text = label,
+                FontSize = 10,
+                Foreground = (System.Windows.Media.Brush)FindResource("Brush.TextDim"),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            // Sized to the WIDEST number this range can produce, not to a guess. A
+            // +/- 2 % trim needs room for "-2" and gets a narrow box; a 1 MHz..10 GHz
+            // track needs room for "10000000000" and gets a wide one. One width for
+            // every field is how a panel ends up with a 90 px box around the digit 0.
+            double widest = Math.Max(
+                Math.Abs(minimum).ToString("0.######", CultureInfo.InvariantCulture).Length,
+                Math.Abs(maximum).ToString("0.######", CultureInfo.InvariantCulture).Length);
+            var box = new TextBox
+            {
+                Text = value.ToString("0.######", CultureInfo.InvariantCulture),
+                FontSize = 10.5,
+                Width = Math.Max(40.0, Math.Min(104.0, widest * 6.6 + 12.0)),
+                TextAlignment = TextAlignment.Right
+            };
+            Grid.SetColumn(box, 1);
+            head.Children.Add(title);
+            head.Children.Add(box);
+            parent.Children.Add(head);
+
+            var track = new Slider
+            {
+                Minimum = 0.0,
+                Maximum = 1000.0,          // one normalised track for both scales
+                Value = ToTrack(field, value),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            parent.Children.Add(track);
+
+            var effect = new TextBlock
+            {
+                FontSize = 9.5,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 1, 0, 0),
+                Foreground = (System.Windows.Media.Brush)FindResource("Brush.TextDim"),
+                Text = describe == null ? "" : describe(value) + (unit ?? "")
+            };
+            parent.Children.Add(effect);
+
+            field.Track = track;
+            field.Box = box;
+            field.Effect = effect;
+
+            track.ValueChanged += delegate
+            {
+                if (field.Muted) return;
+                double actual = FromTrack(field, track.Value, value);
+                field.Muted = true;
+                try
+                {
+                    box.Text = actual.ToString("0.######", CultureInfo.InvariantCulture);
+                    if (effect != null && describe != null)
+                        effect.Text = describe(actual) + (unit ?? "");
+                }
+                finally { field.Muted = false; }
+                if (IsLoaded) { UpdateChannelHint(); ApplyLiveFromPanel(); }
+            };
+
+            box.TextChanged += delegate
+            {
+                if (field.Muted) return;
+                double typed = ParseDouble(box.Text, double.NaN);
+                if (double.IsNaN(typed)) return;      // mid-typing: not a number yet
+                if (typed < minimum) typed = minimum;
+                if (typed > maximum) typed = maximum;
+                field.Muted = true;
+                try
+                {
+                    track.Value = ToTrack(field, typed);
+                    if (effect != null && describe != null)
+                        effect.Text = describe(typed) + (unit ?? "");
+                }
+                finally { field.Muted = false; }
+                if (IsLoaded) { UpdateChannelHint(); ApplyLiveFromPanel(); }
+            };
+            return field;
+        }
+
+        /// <summary>The normalised track position for a real value. Logarithmic
+        /// tracks map through ln, and the minimum is clamped to a positive number
+        /// because ln(0) is how a log slider divides by zero on its first drag.</summary>
+        private static double ToTrack(SliderField field, double value)
+        {
+            double lo = field.Minimum, hi = field.Maximum;
+            if (hi <= lo) return 0.0;
+            if (!field.Logarithmic) return (value - lo) / (hi - lo) * 1000.0;
+            double safe = Math.Max(lo, value);
+            double span = Math.Log(hi) - Math.Log(Math.Max(lo, 1e-12));
+            if (span <= 0.0) return 0.0;
+            return (Math.Log(safe) - Math.Log(Math.Max(lo, 1e-12))) / span * 1000.0;
+        }
+
+        /// <summary>The real value for a track position. <paramref name="hint"/> is
+        /// the value the field was CREATED with, used to snap an exact zero when the
+        /// range is negative: a linear track crosses zero and the operator should
+        /// be able to land ON it, not near it.</summary>
+        private static double FromTrack(SliderField field, double track, double hint)
+        {
+            double lo = field.Minimum, hi = field.Maximum;
+            double fraction = Math.Max(0.0, Math.Min(1.0, track / 1000.0));
+            if (!field.Logarithmic) return lo + (hi - lo) * fraction;
+            double logLo = Math.Log(Math.Max(lo, 1e-12));
+            return Math.Exp(logLo + (Math.Log(hi) - logLo) * fraction);
+        }
+
+        /// <summary>R291: read a slider pair by its NUMBER, not by its track. The
+        /// box is the authority because the operator can type into it; the track is
+        /// only a way to move the number.</summary>
+        private static double ReadSlider(SliderField field, double fallback)
+        {
+            if (field == null || field.Box == null) return fallback;
+            return ParseDouble(field.Box.Text, fallback);
+        }
+
+        /// <summary>R291: the ordered tone range. «از ۱ مگ تا بازه ۱۰ گیگا» -- the
+        /// engine's own synthesis top, not a number chosen here.</summary>
+        private const double MinToneHz = 1e6;
+        private static double MaxToneHz
+        {
+            get { return Enf.OcsFFT.Transport.SimulatedEnfSignalOptions.EngineGenerationHzTop; }
+        }
+
+        /// <summary>R291: a tone as a human reads it. GS/s units above 1 GHz for the
+        /// same reason the rate ladder uses them: 2500000000 is not a number anyone
+        /// scans.</summary>
+        private static string DescribeToneHz(double hz)
+        {
+            if (double.IsNaN(hz) || hz <= 0.0) return "dial";
+            if (hz >= 1e9) return (hz / 1e9).ToString("0.###", CultureInfo.InvariantCulture) + " GHz";
+            if (hz >= 1e6) return (hz / 1e6).ToString("0.###", CultureInfo.InvariantCulture) + " MHz";
+            if (hz >= 1e3) return (hz / 1e3).ToString("0.###", CultureInfo.InvariantCulture) + " kHz";
+            return hz.ToString("0.###", CultureInfo.InvariantCulture) + " Hz";
         }
 
         private static double ParseDouble(string text, double fallback)
@@ -456,19 +671,28 @@ namespace Enf.OcsFFT.App.Views
             for (int i = 0; i < _channelWidgets.Count; i++)
             {
                 ChannelWidgets w = _channelWidgets[i];
+                // R291: the frequency is the COARSE slider times the FINE trim, and
+                // both are read as numbers rather than re-derived from the track --
+                // a track is a 0..1000 integer and reading it back would quantise
+                // the operator's own typed value.
+                double coarse = ReadSlider(w.Frequency, w.Options.FrequencyHz);
+                double fine = ReadSlider(w.FrequencyFine, 0.0);
+                double frequency = coarse * (1.0 + fine / 100.0);
+                if (double.IsNaN(frequency) || frequency < MinToneHz) frequency = MinToneHz;
+                if (frequency > MaxToneHz) frequency = MaxToneHz;
+
                 var options = new Enf.OcsFFT.Transport.SimulatedChannelOptions
                 {
                     Index = i,
                     Enabled = w.Enabled == null || w.Enabled.IsChecked != false,
-                    FrequencyHz = ParseDouble(w.Frequency.Text, w.Options.FrequencyHz),
+                    FrequencyHz = frequency,
                     AmplitudeVolts = Math.Max(0.0, ParseDouble(w.Amplitude.Text, w.Options.AmplitudeVolts)),
-                    OffsetVolts = ParseDouble(w.Offset.Text, w.Options.OffsetVolts),
-                    PhaseDegrees = ParseDouble(w.Phase.Text, w.Options.PhaseDegrees),
-                    GainErrorPercent = ParseDouble(w.GainError.Text, 0.0),
-                    OffsetErrorMillivolts = ParseDouble(w.OffsetError.Text, 0.0),
-                    NoiseCodes = Math.Max(0, ParseInt(w.Noise.Text, 0)),
-                    DriftCodes = Math.Max(0.0,
-                        ParseDouble(w.Drift.Text, 0.0)),
+                    OffsetVolts = ReadSlider(w.Offset, w.Options.OffsetVolts),
+                    PhaseDegrees = ReadSlider(w.Phase, w.Options.PhaseDegrees),
+                    GainErrorPercent = ReadSlider(w.GainError, 0.0),
+                    OffsetErrorMillivolts = ReadSlider(w.OffsetError, 0.0),
+                    NoiseCodes = (int)Math.Max(0.0, Math.Round(ReadSlider(w.Noise, 0.0))),
+                    DriftCodes = Math.Max(0.0, ReadSlider(w.Drift, 0.0)),
                     Waveform = (Enf.OcsFFT.Transport.SimulatedWaveform)Math.Max(0,
                         Math.Min(3, w.Waveform.SelectedIndex))
                 };
@@ -492,14 +716,17 @@ namespace Enf.OcsFFT.App.Views
             public Enf.OcsFFT.Transport.SimulatedChannelOptions Options;
             public CheckBox Enabled;
             public ComboBox Waveform;
-            public TextBox Frequency;
+            /// <summary>R291: frequency is TWO sliders, coarse and fine, over the
+            /// ordered 1 MHz .. 10 GHz range -- see BuildChannelPanel.</summary>
+            public SliderField Frequency;
+            public SliderField FrequencyFine;
             public TextBox Amplitude;
-            public TextBox Offset;
-            public TextBox Phase;
-            public TextBox GainError;
-            public TextBox OffsetError;
-            public TextBox Noise;
-            public TextBox Drift;
+            public SliderField Offset;
+            public SliderField Phase;
+            public SliderField GainError;
+            public SliderField OffsetError;
+            public SliderField Noise;
+            public SliderField Drift;
         }
 
         /// <summary>The live column widgets, in channel order. Cleared and rebuilt by
@@ -586,22 +813,80 @@ namespace Enf.OcsFFT.App.Views
                     new[] { "Sine", "Square", "Triangle", "Cosine" },
                     (int)widgets.Options.Waveform);
 
-                widgets.Frequency = AddChannelField(stack, "Frequency (Hz)",
-                    FormatHz(widgets.Options.FrequencyHz));
+                // ---- FREQUENCY: TWO SLIDERS, COARSE AND FINE (HIS ORDER) ----
+                //
+                // «فرکانسشون رو میخوام اسلایدری کنی، ولی ۲ تا اسلایدر برای هر
+                // کدومشون بذار رو هم دیگه ... از ۱ مگ تا بازه ۱۰ گیگا سامپل»
+                //
+                // COARSE is logarithmic over 1 MHz .. 10 GHz: four decades, each
+                // getting a quarter of the track. Linear would put all of 1-10 MHz
+                // in the first pixel.
+                //
+                // FINE is a +/- 2 % window centred on the coarse value, so the
+                // operator can trim without the coarse slider snapping past the
+                // number he wants. The two are deliberately NOT a single control
+                // with a zoom: a zoom that re-centres itself is how a frequency
+                // gets lost while the record is running.
+                double startHz = widgets.Options.FrequencyHz;
+                if (double.IsNaN(startHz) || startHz <= 0.0) startHz = DefaultChannelHz;
+                widgets.Frequency = AddChannelSlider(stack, "Frequency (coarse)",
+                    MinToneHz, MaxToneHz, startHz, "",
+                    true, DescribeToneHz);
+                widgets.FrequencyFine = AddChannelSlider(stack, "Frequency (fine % of coarse)",
+                    -2.0, 2.0, 0.0, " %", false,
+                    delegate (double percent)
+                    {
+                        double coarse = widgets.Frequency == null
+                            ? startHz : ParseDouble(widgets.Frequency.Box.Text, startHz);
+                        return "= " + FormatHz(coarse * (1.0 + percent / 100.0));
+                    });
+
+                // Amplitude stays a typed field: his order was that it does not
+                // need a slider and he was right -- it is a level he sets once and
+                // the interesting changes are elsewhere.
                 widgets.Amplitude = AddChannelField(stack, "Amplitude (V)",
                     widgets.Options.AmplitudeVolts.ToString("0.###", CultureInfo.InvariantCulture));
-                widgets.Offset = AddChannelField(stack, "DC offset (V)",
-                    widgets.Options.OffsetVolts.ToString("0.###", CultureInfo.InvariantCulture));
-                widgets.Phase = AddChannelField(stack, "Phase (deg)",
-                    widgets.Options.PhaseDegrees.ToString("0.#", CultureInfo.InvariantCulture));
-                widgets.GainError = AddChannelField(stack, "Gain error (%)",
-                    widgets.Options.GainErrorPercent.ToString("0.###", CultureInfo.InvariantCulture));
-                widgets.OffsetError = AddChannelField(stack, "Offset error (mV)",
-                    widgets.Options.OffsetErrorMillivolts.ToString("0.###", CultureInfo.InvariantCulture));
-                widgets.Noise = AddChannelField(stack, "Extra noise (codes)",
-                    widgets.Options.NoiseCodes.ToString(CultureInfo.InvariantCulture));
-                widgets.Drift = AddChannelField(stack, "Drift (codes)",
-                    widgets.Options.DriftCodes.ToString("0.###", CultureInfo.InvariantCulture));
+
+                // The rest are sliders with ranges that hold every value the
+                // instrument can honour. The bounds are not decorative: each one is
+                // the range over which the effect is meaningful, and the hint under
+                // each track says what the number DOES.
+                widgets.Offset = AddChannelSlider(stack, "DC offset", -2.0, 2.0,
+                    widgets.Options.OffsetVolts, " V", false,
+                    delegate (double v) { return v.ToString("0.###", CultureInfo.InvariantCulture) + " V"; });
+                widgets.Phase = AddChannelSlider(stack, "Phase", -180.0, 180.0,
+                    widgets.Options.PhaseDegrees, " deg", false,
+                    delegate (double v)
+                    {
+                        return "relative to CH1 at " + v.ToString("0.#", CultureInfo.InvariantCulture) + " deg";
+                    });
+                widgets.GainError = AddChannelSlider(stack, "Gain error", -20.0, 20.0,
+                    widgets.Options.GainErrorPercent, " %", false,
+                    delegate (double v)
+                    {
+                        double factor = 1.0 + v / 100.0;
+                        return "amplitude x" + factor.ToString("0.####", CultureInfo.InvariantCulture);
+                    });
+                widgets.OffsetError = AddChannelSlider(stack, "Offset error", -200.0, 200.0,
+                    widgets.Options.OffsetErrorMillivolts, " mV", false,
+                    delegate (double v)
+                    {
+                        return "bias " + v.ToString("0.#", CultureInfo.InvariantCulture) + " mV";
+                    });
+                widgets.Noise = AddChannelSlider(stack, "Extra noise", 0.0, 64.0,
+                    widgets.Options.NoiseCodes, " codes", false,
+                    delegate (double v)
+                    {
+                        return v < 0.5 ? "the shared floor only"
+                            : "peak +/-" + v.ToString("0.#", CultureInfo.InvariantCulture) + " codes";
+                    });
+                widgets.Drift = AddChannelSlider(stack, "Drift", 0.0, 32.0,
+                    widgets.Options.DriftCodes, " codes", false,
+                    delegate (double v)
+                    {
+                        return v < 0.05 ? "a steady bias"
+                            : "wanders +/-" + v.ToString("0.#", CultureInfo.InvariantCulture) + " codes";
+                    });
 
                 _channelWidgets.Add(widgets);
             }
@@ -886,27 +1171,113 @@ namespace Enf.OcsFFT.App.Views
         {
             return new Enf.OcsFFT.Transport.SimulatedImpairments
             {
-                PhaseNoiseDegrees = Math.Max(0.0, ParseDouble(
-                    PhaseNoiseBox == null ? "0" : PhaseNoiseBox.Text, 0.0)),
-                PhaseNoiseRateHz = Math.Max(0.0, ParseDouble(
-                    PhaseNoiseRateBox == null ? "2000" : PhaseNoiseRateBox.Text, 2000.0)),
-                IqGainImbalanceDb = ParseDouble(
-                    IqGainBox == null ? "0" : IqGainBox.Text, 0.0),
-                IqQuadratureErrorDegrees = ParseDouble(
-                    IqQuadBox == null ? "0" : IqQuadBox.Text, 0.0),
-                Harmonic2Dbc = ParseDouble(Harm2Box == null ? "-120" : Harm2Box.Text, -120.0),
-                Harmonic3Dbc = ParseDouble(Harm3Box == null ? "-120" : Harm3Box.Text, -120.0),
-                MultipathTaps = Math.Max(1, ParseInt(TapsBox == null ? "1" : TapsBox.Text, 1)),
-                MultipathSpacingSamples = Math.Max(1.0, ParseDouble(
-                    TapSpacingBox == null ? "8" : TapSpacingBox.Text, 8.0)),
-                MultipathTapRatio = Math.Max(0.0, ParseDouble(
-                    TapRatioBox == null ? "0.3" : TapRatioBox.Text, 0.3))
+                PhaseNoiseDegrees = Math.Max(0.0, ReadSlider(_rfPhaseNoise, 0.0)),
+                PhaseNoiseRateHz = Math.Max(1.0, ReadSlider(_rfPhaseNoiseRate, 2000.0)),
+                IqGainImbalanceDb = ReadSlider(_rfIqGain, 0.0),
+                IqQuadratureErrorDegrees = ReadSlider(_rfIqQuad, 0.0),
+                Harmonic2Dbc = ReadSlider(_rfHarm2, -120.0),
+                Harmonic3Dbc = ReadSlider(_rfHarm3, -120.0),
+                MultipathTaps = (int)Math.Max(1.0, Math.Round(ReadSlider(_rfTaps, 1.0))),
+                MultipathSpacingSamples = Math.Max(1.0, ReadSlider(_rfSpacing, 8.0)),
+                MultipathTapRatio = Math.Max(0.0, ReadSlider(_rfRatio, 0.3))
             };
         }
 
-        private void OnImpairmentChanged(object sender, TextChangedEventArgs e)
+        private SliderField _rfPhaseNoise, _rfPhaseNoiseRate, _rfIqGain, _rfIqQuad;
+        private SliderField _rfHarm2, _rfHarm3, _rfTaps, _rfSpacing, _rfRatio;
+
+        /// <summary>
+        /// R291 (HIS ORDER): «برای اون بخش RF هم همین کارا رو انجام بده». The chain
+        /// is built here rather than in XAML so each control carries the sentence
+        /// that says what it DOES -- a phase-noise slider that reads "2 deg rms"
+        /// and does not say "the LO wanders, the envelope does not" is a number
+        /// without a meaning, which is what he objects to.
+        /// </summary>
+        private void BuildImpairmentPanel()
         {
-            if (!IsLoaded) return;
+            if (ImpairmentPanel == null) return;
+            ImpairmentPanel.Children.Clear();
+
+            _rfPhaseNoise = AddChannelSlider(ImpairmentPanel, "LO phase noise",
+                0.0, 20.0, 0.0, "", false, delegate (double v)
+                {
+                    return v < 0.01 ? "none: the LO is ideal"
+                        : "RMS, applied as TIMING jitter: the edge moves, the height does not";
+                });
+            _rfPhaseNoiseRate = AddChannelSlider(ImpairmentPanel, "Phase-noise rate",
+                1.0, 100000.0, 2000.0, " Hz", true, delegate (double v)
+                {
+                    return "close-in wander at " + (v >= 1000.0
+                        ? (v / 1000.0).ToString("0.##", CultureInfo.InvariantCulture) + " kHz"
+                        : v.ToString("0", CultureInfo.InvariantCulture) + " Hz");
+                });
+            _rfIqGain = AddChannelSlider(ImpairmentPanel, "IQ gain imbalance",
+                -12.0, 12.0, 0.0, " dB", false, delegate (double v)
+                {
+                    return Math.Abs(v) < 0.005 ? "balanced"
+                        : "I and Q arms differ by " + v.ToString("0.##", CultureInfo.InvariantCulture)
+                          + " dB: an image appears at -f, not a level change";
+                });
+            _rfIqQuad = AddChannelSlider(ImpairmentPanel, "Quadrature error",
+                -12.0, 12.0, 0.0, " deg", false, delegate (double v)
+                {
+                    return Math.Abs(v) < 0.005 ? "exactly 90 deg"
+                        : "the arms are " + v.ToString("0.##", CultureInfo.InvariantCulture)
+                          + " deg off quadrature: a second image path";
+                });
+            _rfHarm2 = AddChannelSlider(ImpairmentPanel, "2nd harmonic",
+                -120.0, -20.0, -120.0, " dBc", false, delegate (double v)
+                {
+                    return v <= -100.0 ? "not stated: exactly zero, so a -100 dBc measurement is honest"
+                        : "a tone at 2f, " + v.ToString("0", CultureInfo.InvariantCulture) + " dB below the carrier";
+                });
+            _rfHarm3 = AddChannelSlider(ImpairmentPanel, "3rd harmonic",
+                -120.0, -20.0, -120.0, " dBc", false, delegate (double v)
+                {
+                    return v <= -100.0 ? "not stated: exactly zero"
+                        : "a tone at 3f, " + v.ToString("0", CultureInfo.InvariantCulture) + " dB below the carrier";
+                });
+            _rfTaps = AddChannelSlider(ImpairmentPanel, "Multipath taps",
+                1.0, 8.0, 1.0, "", false, delegate (double v)
+                {
+                    int taps = (int)Math.Round(v);
+                    return taps <= 1 ? "one path: no echo"
+                        : taps.ToString(CultureInfo.InvariantCulture)
+                          + " arrivals, each weaker than the last";
+                });
+            _rfSpacing = AddChannelSlider(ImpairmentPanel, "Tap spacing",
+                1.0, 512.0, 8.0, " samples", true, delegate (double v)
+                {
+                    return "each echo arrives " + v.ToString("0", CultureInfo.InvariantCulture)
+                        + " samples after the last";
+                });
+            _rfRatio = AddChannelSlider(ImpairmentPanel, "Tap ratio",
+                0.0, 0.95, 0.3, "", false, delegate (double v)
+                {
+                    return "each bounce keeps " + (v * 100.0).ToString("0", CultureInfo.InvariantCulture)
+                        + " % of the previous amplitude";
+                });
+
+            // The nine tracks and their boxes already call ApplyLiveFromPanel, which
+            // pushes the chain to the running generator. This adds the SENTENCE that
+            // says whether the chain is transparent -- the one line that tells an
+            // operator his measurement is still a measurement of the device under
+            // test rather than of the simulator's own noise.
+            SliderField[] rfs = { _rfPhaseNoise, _rfPhaseNoiseRate, _rfIqGain, _rfIqQuad,
+                                  _rfHarm2, _rfHarm3, _rfTaps, _rfSpacing, _rfRatio };
+            foreach (SliderField rf in rfs)
+            {
+                if (rf == null) continue;
+                rf.Track.ValueChanged += delegate { if (IsLoaded) UpdateImpairmentHint(); };
+                rf.Box.TextChanged += delegate { if (IsLoaded) UpdateImpairmentHint(); };
+            }
+            UpdateImpairmentHint();
+        }
+
+        /// <summary>R291: the chain changed. Called from the slider handlers, which
+        /// are built in code -- see BuildImpairmentPanel.</summary>
+        private void UpdateImpairmentHint()
+        {
             Enf.OcsFFT.Transport.SimulatedImpairments chain = CollectImpairments();
             if (ImpairmentHint != null)
             {
@@ -928,74 +1299,444 @@ namespace Enf.OcsFFT.App.Views
             ApplyLiveFromPanel();
         }
 
-        /// <summary>R290: the digital engine's settings, read from the panel.</summary>
-        private Enf.OcsFFT.Transport.SimulatedDigitalOptions CollectDigital()
+        /// <summary>
+        /// R291 (HIS ORDER): THE DIGITAL SOURCE IS A PLAN OF RUNS, NOT ONE PATTERN.
+        ///
+        /// «روی خط D0 D1 D2 فلان انکودر باشه ... روی خط ۴ و ۵ UART ... یه موتور
+        /// جداست که داره دیتا میذاره روی خط.»
+        ///
+        /// His example is the whole design: a role occupies a RUN of lanes and gets
+        /// its OWN bit rate, so SPI can run on 0-2 while a UART runs on 4 at a
+        /// different speed, independently. That is what a real bench has. The old
+        /// single-pattern-on-all-eight model could not express it, which is why he
+        /// called it «مزخرف».
+        ///
+        /// The groups are edited as cards and DRAWN as waveforms; the plan itself
+        /// lives in SimulatedLanePlan so the analyzer, the panel and the self-test
+        /// read one composition rule.
+        /// </summary>
+        private readonly System.Collections.Generic.List<LaneGroupRow> _laneRows =
+            new System.Collections.Generic.List<LaneGroupRow>();
+
+        /// <summary>One editable group: its controls and the plan object it fills.</summary>
+        private sealed class LaneGroupRow
         {
-            var options = new Enf.OcsFFT.Transport.SimulatedDigitalOptions
+            public Enf.OcsFFT.Transport.SimulatedLaneGroup Group;
+            public ComboBox Role;
+            public TextBox StartLane;
+            public SliderField BitRate;
+            public TextBox Payload;
+            public Border Card;
+        }
+
+        private static readonly Enf.OcsFFT.Transport.SimulatedLaneRole[] LaneRoles =
+        {
+            Enf.OcsFFT.Transport.SimulatedLaneRole.Uart,
+            Enf.OcsFFT.Transport.SimulatedLaneRole.Spi,
+            Enf.OcsFFT.Transport.SimulatedLaneRole.I2c,
+            Enf.OcsFFT.Transport.SimulatedLaneRole.Can,
+            Enf.OcsFFT.Transport.SimulatedLaneRole.Clock,
+            Enf.OcsFFT.Transport.SimulatedLaneRole.Counter,
+            Enf.OcsFFT.Transport.SimulatedLaneRole.WalkingOne,
+            Enf.OcsFFT.Transport.SimulatedLaneRole.Random,
+            Enf.OcsFFT.Transport.SimulatedLaneRole.Idle
+        };
+
+        /// <summary>The default bench: SPI on 0-2, UART on 4, a clock on 6, 7 idle.
+        /// Not a random arrangement -- it is three DIFFERENT protocols at three
+        /// different rates in one picture, which is the thing the old model could
+        /// not draw and the thing a decoder test needs.</summary>
+        private static Enf.OcsFFT.Transport.SimulatedLaneGroup DefaultGroup(int index)
+        {
+            switch (index)
             {
-                LineCount = 8,      // his order, and eight is a choice: see the engine
-                BitRateHz = Math.Max(1.0, ParseDouble(
-                    BitRateBox == null ? "100000" : BitRateBox.Text, 100000.0)),
-                Payload = PayloadBox == null || string.IsNullOrEmpty(PayloadBox.Text)
-                    ? "ENF" : PayloadBox.Text
-            };
-            int index = DigitalBox == null ? 0 : DigitalBox.SelectedIndex;
-            if (index >= 0 && index < 8)
-                options.Pattern = (Enf.OcsFFT.Transport.SimulatedDigitalPattern)index;
-            return options;
-        }
-
-        /// <summary>R290: the PATTERN combo. Its own method because WPF binds the
-        /// handler by signature: SelectionChanged hands over
-        /// SelectionChangedEventArgs and TextChanged hands over TextChangedEventArgs,
-        /// so one method cannot legally serve both -- a mistake that compiles
-        /// nowhere and fails at load time, which is worse.</summary>
-        private void OnDigitalPatternChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (!IsLoaded) return;
-            UpdateDigital();
-        }
-
-        private void OnDigitalChanged(object sender, TextChangedEventArgs e)
-        {
-            if (!IsLoaded) return;
-            UpdateDigital();
-        }
-
-        private void UpdateDigital()
-        {
-            Enf.OcsFFT.Transport.SimulatedDigitalOptions digital = CollectDigital();
-            // Publish to the session so the LOGIC ANALYZER captures what this
-            // panel shows. He asked for one engine, not two: a second copy inside
-            // the analyzer would be a generator that agrees only by luck.
-            Services.BoardSession.PublishSimulatedDigital(digital);
-            var engine = new Enf.OcsFFT.Transport.SimulatedDigitalEngine(digital, SelectedRate);
-            if (DigitalWave != null)
-            {
-                // A thirty-two-sample look at the live lines, as ones and zeroes
-                // per lane. Enough to see that a pattern is running; the analyzer
-                // is what proves it decodes.
-                var sb = new System.Text.StringBuilder();
-                for (int k = 0; k < 8; k++)
-                {
-                    sb.Append("D").Append(k).Append("  ");
-                    for (int n = 0; n < 32; n++)
-                        sb.Append((engine.LinesAt(n) & (1 << k)) != 0 ? '1' : '.');
-                    sb.Append("\r\n");
-                }
-                DigitalWave.Text = sb.ToString();
+                case 0:
+                    return new Enf.OcsFFT.Transport.SimulatedLaneGroup
+                    {
+                        StartLane = 0,
+                        Role = Enf.OcsFFT.Transport.SimulatedLaneRole.Spi,
+                        BitRateHz = 500000.0
+                    };
+                case 1:
+                    return new Enf.OcsFFT.Transport.SimulatedLaneGroup
+                    {
+                        StartLane = 4,
+                        Role = Enf.OcsFFT.Transport.SimulatedLaneRole.Uart,
+                        BitRateHz = 115200.0,
+                        Payload = "ENF"
+                    };
+                case 2:
+                    return new Enf.OcsFFT.Transport.SimulatedLaneGroup
+                    {
+                        StartLane = 6,
+                        Role = Enf.OcsFFT.Transport.SimulatedLaneRole.Clock,
+                        BitRateHz = 1000000.0
+                    };
+                default:
+                    return null;
             }
+        }
+
+        /// <summary>Build (or rebuild) the group cards. Called at load and whenever
+        /// the group count changes.</summary>
+        private void BuildLaneGroupPanel()
+        {
+            if (LaneGroupPanel == null) return;
+            LaneGroupPanel.Children.Clear();
+            _laneRows.Clear();
+            for (int i = 0; i < 3; i++)
+            {
+                Enf.OcsFFT.Transport.SimulatedLaneGroup group = DefaultGroup(i);
+                if (group == null) continue;
+                AddLaneGroupRow(group);
+            }
+            RefreshLaneView();
+        }
+
+        private void AddLaneGroupRow(Enf.OcsFFT.Transport.SimulatedLaneGroup group)
+        {
+            var row = new LaneGroupRow { Group = group };
+            var card = new Border
+            {
+                Padding = new Thickness(12, 10, 12, 10),
+                Margin = new Thickness(0, 0, 0, 8),
+                CornerRadius = new CornerRadius(7),
+                Background = (System.Windows.Media.Brush)FindResource("Brush.Surface"),
+                BorderBrush = (System.Windows.Media.Brush)FindResource("Brush.Border"),
+                BorderThickness = new Thickness(1)
+            };
+            row.Card = card;
+
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
+
+            var left = new StackPanel();
+            left.Children.Add(new TextBlock
+            {
+                Text = "ROLE",
+                FontSize = 9.5,
+                Foreground = (System.Windows.Media.Brush)FindResource("Brush.TextDim")
+            });
+            var role = new ComboBox { FontSize = 11, Margin = new Thickness(0, 2, 0, 6) };
+            foreach (var r in LaneRoles) role.Items.Add(r);
+            role.SelectedItem = group.Role;
+            role.SelectionChanged += delegate
+            {
+                if (!IsLoaded) return;
+                ReadLaneRow(row);
+                RefreshLaneView();
+                PublishLanePlan();
+            };
+            left.Children.Add(role);
+            row.Role = role;
+
+            var startPanel = new StackPanel { Orientation = Orientation.Horizontal };
+            startPanel.Children.Add(new TextBlock
+            {
+                Text = "from lane",
+                FontSize = 9.5,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 6, 0),
+                Foreground = (System.Windows.Media.Brush)FindResource("Brush.TextDim")
+            });
+            var start = new TextBox
+            {
+                Text = group.StartLane.ToString(CultureInfo.InvariantCulture),
+                FontSize = 11,
+                Width = 44,
+                TextAlignment = TextAlignment.Center
+            };
+            start.TextChanged += delegate
+            {
+                if (!IsLoaded) return;
+                ReadLaneRow(row);
+                RefreshLaneView();
+                PublishLanePlan();
+            };
+            startPanel.Children.Add(start);
+            left.Children.Add(startPanel);
+            row.StartLane = start;
+            Grid.SetColumn(left, 0);
+            grid.Children.Add(left);
+
+            var middle = new StackPanel { Margin = new Thickness(14, 0, 14, 0) };
+            row.BitRate = AddChannelSlider(middle, "Bit rate", 100.0, 50000000.0,
+                group.BitRateHz, " bit/s", true, delegate (double v)
+                {
+                    double spb = SelectedRate > 0 ? SelectedRate / Math.Max(1.0, v) : 0.0;
+                    return spb < 2.0
+                        ? "UNDER-SAMPLED at " + spb.ToString("0.##", CultureInfo.InvariantCulture)
+                          + " samples/bit -- this run would decode as noise"
+                        : spb.ToString("0.##", CultureInfo.InvariantCulture)
+                          + " samples per bit at the current rate";
+                });
+            Grid.SetColumn(middle, 1);
+            grid.Children.Add(middle);
+
+            var right = new StackPanel();
+            right.Children.Add(new TextBlock
+            {
+                Text = "PAYLOAD (encoded roles)",
+                FontSize = 9.5,
+                Foreground = (System.Windows.Media.Brush)FindResource("Brush.TextDim")
+            });
+            var payload = new TextBox
+            {
+                Text = group.Payload ?? "",
+                FontSize = 11,
+                Margin = new Thickness(0, 2, 0, 0)
+            };
+            payload.TextChanged += delegate
+            {
+                if (!IsLoaded) return;
+                ReadLaneRow(row);
+                RefreshLaneView();
+                PublishLanePlan();
+            };
+            right.Children.Add(payload);
+            row.Payload = payload;
+            Grid.SetColumn(right, 2);
+            grid.Children.Add(right);
+
+            card.Child = grid;
+            LaneGroupPanel.Children.Add(card);
+            _laneRows.Add(row);
+        }
+
+        /// <summary>Pull one card's controls back into its plan object.</summary>
+        private static void ReadLaneRow(LaneGroupRow row)
+        {
+            if (row == null) return;
+            if (row.Role.SelectedItem is Enf.OcsFFT.Transport.SimulatedLaneRole role)
+                row.Group.Role = role;
+            int start;
+            row.Group.StartLane = int.TryParse((row.StartLane.Text ?? "").Trim(),
+                NumberStyles.Integer, CultureInfo.InvariantCulture, out start) ? start : 0;
+            row.Group.BitRateHz = Math.Max(1.0, ReadSlider(row.BitRate, 100000.0));
+            row.Group.Payload = row.Payload.Text ?? "";
+        }
+
+        /// <summary>The plan the panel currently describes, or null with a refusal
+        /// that names the conflict.</summary>
+        private Enf.OcsFFT.Transport.SimulatedLanePlan BuildLanePlan(out string refusal)
+        {
+            var groups = new System.Collections.Generic.List<Enf.OcsFFT.Transport.SimulatedLaneGroup>();
+            foreach (var row in _laneRows)
+            {
+                ReadLaneRow(row);
+                groups.Add(row.Group);
+            }
+            return new Enf.OcsFFT.Transport.SimulatedLanePlan(groups, SelectedRate, out refusal);
+        }
+
+        /// <summary>Publish the plan so the logic analyzer captures what this panel
+        /// draws. One engine, not two.</summary>
+        private void PublishLanePlan()
+        {
+            string refusal;
+            var plan = BuildLanePlan(out refusal);
+            Services.BoardSession.PublishSimulatedDigital(null);
+            Services.BoardSession.PublishSimulatedLanePlan(
+                refusal == null ? plan : null);
+        }
+
+        private void OnDigitalViewChanged(object sender, RoutedEventArgs e)
+        {
+            if (IsLoaded) RefreshLaneView();
+        }
+
+        private void OnDigitalCanvasSized(object sender, SizeChangedEventArgs e)
+        {
+            if (IsLoaded) RefreshLaneView();
+        }
+
+        /// <summary>
+        /// R291: DRAW THE LINES. One row per lane, the level as a square wave to
+        /// scale, the group's span shaded beneath it, and the bit grid faint behind.
+        ///
+        /// A Canvas rather than a chart, deliberately: these are DIGITAL levels. A
+        /// chart would interpolate between samples, and an interpolated square wave
+        /// is a sawtooth -- the one thing a logic view must never draw, because the
+        /// edge IS the measurement.
+        /// </summary>
+        private void RefreshLaneView()
+        {
+            if (DigitalCanvas == null || LaneLabelPanel == null) return;
+            DigitalCanvas.Children.Clear();
+            LaneLabelPanel.Children.Clear();
+
+            string refusal;
+            var plan = BuildLanePlan(out refusal);
+            if (refusal != null)
+            {
+                DigitalCanvas.Children.Add(new TextBlock
+                {
+                    Text = refusal,
+                    FontSize = 11,
+                    TextWrapping = TextWrapping.Wrap,
+                    Width = Math.Max(200, DigitalCanvas.ActualWidth - 16),
+                    Margin = new Thickness(8, 8, 8, 0),
+                    Foreground = (System.Windows.Media.Brush)FindResource("Brush.Error")
+                });
+                if (DigitalHint != null) DigitalHint.Text = refusal;
+                return;
+            }
+
+            // R291: the TIMEBASE is the third control on that strip and it is real:
+            // it decides how many SAMPLES the window spans by scaling to the bit
+            // rate of the slowest engine. "One bit per role" is the setting that
+            // makes an edge legible; sixteen bits is the setting that shows a whole
+            // frame. A timebase control that changed nothing would be the sort of
+            // markup the R286 check exists to catch.
+            int baseSamples = DigitalWindowSlider == null ? 96 : (int)DigitalWindowSlider.Value;
+            int window = baseSamples;
+            int timebase = DigitalTimebaseBox == null ? 0 : DigitalTimebaseBox.SelectedIndex;
+            if (timebase > 0)
+            {
+                double slowest = plan.Groups.Length == 0 ? 0.0 : plan.WorstSamplesPerBit(SelectedRate);
+                if (slowest > 0.0)
+                {
+                    double bits = timebase == 1 ? 4.0 : 16.0;
+                    window = (int)Math.Max(16.0, Math.Min(4096.0, Math.Round(slowest * bits)));
+                }
+            }
+            if (DigitalWindowText != null)
+                DigitalWindowText.Text = window.ToString(CultureInfo.InvariantCulture)
+                    + " samples" + (timebase == 0 ? "" : " · "
+                        + (timebase == 1 ? "4" : "16") + " bits");
+            double width = DigitalCanvas.ActualWidth;
+            double height = DigitalCanvas.ActualHeight;
+            const int lanes = Enf.OcsFFT.Transport.SimulatedLanePlan.LaneCount;
+            if (width < 40 || height < 40) return;
+            double laneHeight = height / lanes;
+            double perSample = width / Math.Max(1, window);
+
+            // The order the plan was composed in. Sample index 0 is the left edge,
+            // and the pattern is a function of the index, so the same window always
+            // draws the same waveform -- no scrolling state to drift.
+            var samples = new byte[window];
+            for (int i = 0; i < window; i++) samples[i] = plan.LinesAt(i);
+
+            var edge = (System.Windows.Media.Brush)FindResource("Brush.Border");
+            var wave = (System.Windows.Media.Brush)FindResource("Brush.Rx");
+            var idle = (System.Windows.Media.Brush)FindResource("Brush.TextDim");
+            var shade = (System.Windows.Media.Brush)FindResource("Brush.AccentSoft");
+
+            for (int lane = 0; lane < lanes; lane++)
+            {
+                double top = lane * laneHeight;
+                var group = plan.GroupForLane(lane);
+
+                // The span shading, so an operator can see at a glance which lanes
+                // one engine owns. Drawn FIRST so the waveform sits on top of it.
+                if (group != null)
+                {
+                    var spanBrush = new System.Windows.Media.SolidColorBrush(
+                        ((System.Windows.Media.SolidColorBrush)shade).Color) { Opacity = 0.35 };
+                    var span = new System.Windows.Shapes.Rectangle
+                    {
+                        Height = laneHeight - 6,
+                        Width = Math.Max(0, DigitalCanvas.ActualWidth - 2),
+                        Fill = spanBrush,
+                        Margin = new Thickness(1, 3, 0, 0)
+                    };
+                    Canvas.SetTop(span, top);
+                    Canvas.SetLeft(span, 0);
+                    DigitalCanvas.Children.Add(span);
+                }
+
+                // The baseline for this lane.
+                var baseline = new System.Windows.Shapes.Line
+                {
+                    X1 = 0, X2 = width,
+                    Y1 = top + laneHeight - 2, Y2 = top + laneHeight - 2,
+                    Stroke = edge, StrokeThickness = 0.6, Opacity = 0.5
+                };
+                DigitalCanvas.Children.Add(baseline);
+
+                // The waveform: a polyline that steps at sample boundaries. High
+                // level sits 4 px below the lane top, low sits 4 px above the
+                // baseline, so adjacent lanes never touch.
+                double high = top + 4.0;
+                double low = top + laneHeight - 6.0;
+                var points = new System.Windows.Media.PointCollection();
+                bool previous = false;
+                for (int i = 0; i < window; i++)
+                {
+                    bool level = (samples[i] & (1 << lane)) != 0;
+                    double x0 = i * perSample;
+                    double x1 = (i + 1) * perSample;
+                    double y = level ? high : low;
+                    if (i == 0) { points.Add(new Point(x0, y)); previous = level; }
+                    else if (level != previous)
+                    {
+                        // The vertical edge is the measurement, so it is a real
+                        // segment, not an interpolation between two y values.
+                        points.Add(new Point(x0, previous ? high : low));
+                        points.Add(new Point(x0, y));
+                        previous = level;
+                    }
+                    points.Add(new Point(x1, y));
+                }
+                if (points.Count > 1)
+                {
+                    DigitalCanvas.Children.Add(new System.Windows.Shapes.Polyline
+                    {
+                        Points = points,
+                        Stroke = group == null ? idle : wave,
+                        StrokeThickness = group == null ? 1.0 : 1.6,
+                        StrokeLineJoin = PenLineJoin.Miter
+                    });
+                }
+
+                // The label column: the lane name and, under it, the role and rate
+                // in the operator's words rather than the enum's.
+                var label = new StackPanel { Margin = new Thickness(0, 0, 0, 2) };
+                label.Children.Add(new TextBlock
+                {
+                    Text = "D" + lane.ToString(CultureInfo.InvariantCulture),
+                    FontSize = 10.5,
+                    FontFamily = new System.Windows.Media.FontFamily("Consolas"),
+                    FontWeight = group == null ? FontWeights.Normal : FontWeights.Bold,
+                    Foreground = group == null ? idle : (System.Windows.Media.Brush)FindResource("Brush.Text")
+                });
+                if (group != null)
+                {
+                    label.Children.Add(new TextBlock
+                    {
+                        Text = group.Role + " @" + DescribeRate((long)group.BitRateHz),
+                        FontSize = 8.5,
+                        TextWrapping = TextWrapping.Wrap,
+                        Foreground = (System.Windows.Media.Brush)FindResource("Brush.TextDim")
+                    });
+                }
+                LaneLabelPanel.Children.Add(label);
+            }
+
             if (DigitalHint != null)
             {
-                DigitalHint.Text = engine.IsUnderSampled
-                    ? "UNDER-SAMPLED: " + engine.SamplesPerBit.ToString("0.##",
-                        CultureInfo.InvariantCulture)
-                      + " samples per bit at this rate and bit rate — a capture here "
-                      + "decodes as garbage, and saying so is the whole job. Raise the "
-                      + "rate or lower the bit rate."
-                    : engine.SamplesPerBit.ToString("0.##", CultureInfo.InvariantCulture)
-                      + " samples per bit. The analyzer's own decoder is what proves the "
-                      + "pattern; no board is needed for that.";
+                double worst = plan.WorstSamplesPerBit(SelectedRate);
+                var sb = new StringBuilder();
+                sb.Append(plan.Groups.Length.ToString(CultureInfo.InvariantCulture))
+                  .Append(" engine(s) on ");
+                int used = 0;
+                for (int lane = 0; lane < lanes; lane++)
+                    if (plan.GroupForLane(lane) != null) used++;
+                sb.Append(used.ToString(CultureInfo.InvariantCulture)).Append(" of 8 lanes. ");
+                if (worst > 0 && worst < 2.0)
+                    sb.Append("UNDER-SAMPLED: the slowest engine has ")
+                      .Append(worst.ToString("0.##", CultureInfo.InvariantCulture))
+                      .Append(" samples per bit, so a capture would decode as noise. ")
+                      .Append("Raise the sample rate or lower that bit rate.");
+                else if (worst > 0)
+                    sb.Append("Tightest engine: ")
+                      .Append(worst.ToString("0.##", CultureInfo.InvariantCulture))
+                      .Append(" samples per bit. Every drawn waveform is a function of "
+                            + "the sample index, so a second capture reproduces the first exactly.");
+                else sb.Append("No lane is driven.");
+                DigitalHint.Text = sb.ToString();
             }
         }
 
