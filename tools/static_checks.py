@@ -25494,6 +25494,110 @@ def _is_number(token):
         return False
 
 
+def check_r287_every_width_has_an_encoder():
+    """R287 -- HIS ORDER: "8, 10, 12, 14 or 16 bits".
+
+    The simulator accepted only 8 and 16, and the reason was concrete rather
+    than a missing UI option: the packed RAW codec had a DECODER (used by the
+    host since P3) and NO ENCODER. The firmware has always carried packed RAW;
+    nothing on the device side could WRITE it, so a 12-bit input was not
+    "unsupported", it was UNWRITABLE.
+
+    A width that the board accepts but cannot encode is the same class of defect
+    as a ceiling that cannot be announced: the capability is real, the path to
+    it is not. This check pins the whole path, because any one link missing
+    makes the other four decorative:
+
+      generator accepts the width -> board accepts it -> an encoder exists ->
+      the FORMAT chosen is packed for 10/12/14 -> the board ANNOUNCES
+      TagPackedRawCaps (without it the host never chooses packed) -> the window
+      offers the width -> the datagram ceiling is width-aware.
+    """
+    problems = []
+    packed = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                   "EnfPackedAdc.cs")).decode("utf-8-sig")
+    board = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                   "SimulatedEnfBoard.cs")).decode("utf-8-sig")
+    datagrams = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                       "SimulatedEnfBoard.Datagrams.cs")).decode("utf-8-sig")
+    signal = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                    "SimulatedEnfSignal.cs")).decode("utf-8-sig")
+    window = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                    "SimulatorWindow.xaml.cs")).decode("utf-8-sig")
+
+    # 1. the encoder, and its tail-padding contract
+    if "internal static void EncodeInto(int bits" not in packed:
+        problems.append("EnfPackedAdc has no encoder: the board cannot produce packed RAW "
+                        "at all, which is why 10/12/14-bit were refused")
+    if "internal static int EncodedLength(int bits" not in packed:
+        problems.append("there is no EncodedLength, so the block size at 10/12/14 bits "
+                        "would have to be guessed (samples*2 is wrong: 12 bits is 1.5 B)")
+    # 2. one shared legal-width set
+    if "IsLegalWidth" not in board or "IsLegalWidth" not in signal:
+        problems.append("the legal width set is not shared, so the generator and the board "
+                        "can disagree about which widths exist")
+    # 3. format selection
+    if "FmtPackedRaw" not in board:
+        problems.append("the board never selects FmtPackedRaw, so 10/12/14 would ride a "
+                        "16-bit container and be rounded by the transport")
+    # 4. the ANNOUNCEMENT -- without this the host never picks packed.
+    #    Comments are stripped first: the fix's own explanatory comment names
+    #    the tag, and a checker that reads prose as code reports the lesson as
+    #    the defect (this fired on the first run). Same class as the R286q pin.
+    board_code = re.sub(r"//[^\n]*", "", board)
+    if not re.search(r"Tlv\(\s*EnfProtocol\.TagPackedRawCaps", board_code):
+        problems.append("the board does not EMIT TagPackedRawCaps (only mention it), so "
+                        "EnfDevice can never choose packed RAW and 10/12/14 stay unreachable")
+    # 5. width-aware datagram ceiling
+    if "MaxSamplesPerDatagramForWidth" not in datagrams:
+        problems.append("the datagram ceiling is not width-aware, so a 12-bit datagram "
+                        "would be a quarter emptier and the reported rate would be fiction")
+    if "MaxSamplesPerDatagramForWidth" not in board:
+        problems.append("the sender does not use the width-aware ceiling")
+    # 6. the window offers them
+    for label in ("10-bit", "12-bit", "14-bit"):
+        if label not in window:
+            problems.append("SimulatorWindow does not offer %s: a width the engine supports "
+                            "but the operator cannot select is not implemented" % label)
+    if "BytesPerSampleFor" not in window:
+        problems.append("the window still computes bytes-per-sample as 8-or-16 only, which "
+                        "turns a 12-bit stream into a 16-bit budget")
+    return problems
+
+
+def check_r287_drift_is_distinct_from_noise():
+    """R287: a real front end wanders slowly, and that is NOT the noise floor.
+
+    He asked for two noises and for the inter-channel differences; the slow
+    wander is the third imperfection a bench input actually has, and it is the
+    one that cannot be averaged away. A drift model that is really noise in
+    disguise would answer "my input wanders" with a raised noise floor -- the
+    wrong diagnosis -- so this check pins that the two are separate parameters
+    AND that drift reaches both generation laws.
+    """
+    problems = []
+    signal = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                    "SimulatedEnfSignal.cs")).decode("utf-8-sig")
+    if "DriftCodes" not in signal:
+        problems.append("there is no per-channel drift parameter (the slow wander a real "
+                        "input has, which averaging cannot remove)")
+    encode = signal.find("public void EncodeInto")
+    point = signal.find("public short CodeAt")
+    if encode < 0 or point < 0:
+        problems.append("EncodeInto/CodeAt could not be located")
+    else:
+        body = signal[point:point + 6000]
+        if "DriftVolts" not in body:
+            problems.append("the point law ignores drift, so the two descriptions of this "
+                            "board disagree about the input")
+        if "DriftVolts" not in signal[encode:point]:
+            problems.append("the block law ignores drift")
+    if "DriftCodes" not in read_text(os.path.join(
+            SOLUTION, "src", "OcsFFT.App", "Views", "SimulatorWindow.xaml.cs")).decode("utf-8-sig"):
+        problems.append("the window has no drift field, so the operator cannot ask for it")
+    return problems
+
+
 def check_r287_each_input_has_its_own_physics():
     """R287 -- HIS ORDER: «تنظیمات هر چنل برای خودش باید تفکیک باشه» and
     «سینگلتونش یه چیز مسخره است، باید بره از بینش ببره».
@@ -25994,6 +26098,16 @@ CHECKS.append(("R286t-correction the announced link budget is the CONFIGURED num
 CHECKS.append(("R286u2 the SET_ACQ_CONFIG echo is verified against the DEVICE's ceiling, "
                "not the STM32's 24 MS/s timer cap (his 80000000 vs 24000000)",
                check_r286u2_the_echo_is_verified_against_the_device))
+
+
+CHECKS.append(("R287 every width (8/10/12/14/16) has an encoder, a format, an announcement "
+               "and a window row -- not just a legal-set entry",
+               check_r287_every_width_has_an_encoder))
+
+
+CHECKS.append(("R287 the slow drift of a real input is its own parameter, distinct from "
+               "noise, and reaches both generation laws",
+               check_r287_drift_is_distinct_from_noise))
 
 
 CHECKS.append(("R287 each input has its own physics, and the single global tone is gone "

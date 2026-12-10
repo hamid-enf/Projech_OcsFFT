@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (130 files, 164,168 lines)
+### OcsFFT.App (130 files, 164,202 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -140,7 +140,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/SignalLabWindow.NativeTime.cs | 76 | SignalLabWindow |
 | OcsFFT.App/Views/SignalLabWindow.RecipePreview.cs | 210 | SignalLabWindow |
 | OcsFFT.App/Views/SignalLabWindow.xaml.cs | 5,276 | SignalLabWindow |
-| OcsFFT.App/Views/SimulatorWindow.xaml.cs | 715 | SimulatorWindow |
+| OcsFFT.App/Views/SimulatorWindow.xaml.cs | 749 | SimulatorWindow |
 | OcsFFT.App/Views/SpectrogramWindow.xaml.cs | 3,272 | SpectrogramWindow |
 | OcsFFT.App/Views/TerminalView.xaml.cs | 596 | TerminalView |
 | OcsFFT.App/Views/TestSequenceWindow.xaml.cs | 566 | TestSequenceWindow |
@@ -917,7 +917,7 @@ here it is not tracked by git.
 | OcsFFT.Licensing/LicenseManager.cs | 286 | DevLicenseProvider, FreeDefaultProvider, ILicenseProvider, LicenseInfo, LicenseManager |
 | OcsFFT.Licensing/LicensingSelfTest.cs | 198 | LicensingSelfTest |
 
-### OcsFFT.Transport (29 files, 28,790 lines)
+### OcsFFT.Transport (29 files, 29,206 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -929,7 +929,7 @@ here it is not tracked by git.
 | OcsFFT.Transport/EnfDevice.cs | 7,431 | EnfDevice, EnfDeviceOptions, EnfFaultCounters, EnfFftResultsEventArgs, EnfPackedWireObservation, EnfRawAdcEventArgs, ... |
 | OcsFFT.Transport/EnfDeviceSelfTest.cs | 5,843 | DirectDatagramSource, EnfDeviceSelfTest, EnfTestBytes, FakeEnfBoard |
 | OcsFFT.Transport/EnfDualDatagramSource.cs | 197 | EnfDualDatagramSource |
-| OcsFFT.Transport/EnfPackedAdc.cs | 63 | EnfPackedAdc |
+| OcsFFT.Transport/EnfPackedAdc.cs | 151 | EnfPackedAdc |
 | OcsFFT.Transport/EnfProtocol.cs | 3,404 | EnfAcqConfig, EnfCtlResponse, EnfDacEcho, EnfDacWave, EnfDatagramInfo, EnfEncoderCaps, ... |
 | OcsFFT.Transport/EnfProtocolSelfTest.cs | 1,122 | EnfProtocolSelfTest |
 | OcsFFT.Transport/EnfReportRemediationSelfTest.cs | 376 | EnfReportRemediationSelfTest |
@@ -941,10 +941,10 @@ here it is not tracked by git.
 | OcsFFT.Transport/PortEnumerator.cs | 158 | PortEnumerator, PortInfo |
 | OcsFFT.Transport/RunEndFacts.cs | 139 | RunEndFacts |
 | OcsFFT.Transport/SerialPortTransport.cs | 245 | SerialPortTransport |
-| OcsFFT.Transport/SimulatedEnfBoard.Datagrams.cs | 193 | SimulatedEnfWire, SimulatedWindow |
-| OcsFFT.Transport/SimulatedEnfBoard.cs | 1,258 | SimulatedEnfBoard |
-| OcsFFT.Transport/SimulatedEnfBoardSelfTest.cs | 1,842 | SimulatedEnfBoardSelfTest |
-| OcsFFT.Transport/SimulatedEnfSignal.cs | 921 | SimulatedChannelOptions, SimulatedEnfSignal, SimulatedEnfSignalOptions, SimulatedWaveform |
+| OcsFFT.Transport/SimulatedEnfBoard.Datagrams.cs | 213 | SimulatedEnfWire, SimulatedWindow |
+| OcsFFT.Transport/SimulatedEnfBoard.cs | 1,338 | SimulatedEnfBoard |
+| OcsFFT.Transport/SimulatedEnfBoardSelfTest.cs | 1,987 | SimulatedEnfBoardSelfTest |
+| OcsFFT.Transport/SimulatedEnfSignal.cs | 1,004 | SimulatedChannelOptions, SimulatedEnfSignal, SimulatedEnfSignalOptions, SimulatedWaveform |
 | OcsFFT.Transport/TcpStreamSource.cs | 683 | EnfTcpRecordDecoder, EnfTcpRecordFraming, TcpStreamSource |
 | OcsFFT.Transport/WireDevice.cs | 321 | WireDevice |
 | OcsFFT.Transport/WireProtocol.cs | 92 | WireProtocol |

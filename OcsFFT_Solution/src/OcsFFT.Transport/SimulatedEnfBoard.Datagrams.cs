@@ -97,6 +97,26 @@ namespace Enf.OcsFFT.Transport
             return usable / (channelCount * bytesPerSample);
         }
 
+        /// <summary>R287: the same ceiling for a CONVERTER WIDTH, packed or not.
+        ///
+        /// At 10/12/14 bits a sample costs 10/12/14 BITS, so the count is
+        /// floor(usable * 8 / (channels * bits)) -- sharing one packing rule with
+        /// <see cref="EnfPackedAdc.EncodedLength"/>, which is what decides the
+        /// chunk length on the wire. Using the 8/16-bit function here would
+        /// under-fill a 12-bit datagram by a quarter and make the simulator
+        /// report a datagram rate the firmware would never produce.
+        /// </summary>
+        public static int MaxSamplesPerDatagramForWidth(int channelCount, int bits)
+        {
+            if (channelCount <= 0) throw new ArgumentOutOfRangeException("channelCount");
+            if (bits != 8 && bits != 10 && bits != 12 && bits != 14 && bits != 16)
+                throw new ArgumentOutOfRangeException("bits");
+            int usable = MtuPayload - DataHeaderBytes - channelCount * 3;
+            if (usable < MinChunkPayload * channelCount) return 0;
+            long bitsAvailable = (long)usable * 8L;
+            return (int)(bitsAvailable / ((long)channelCount * bits));
+        }
+
         /// <summary>Encode one window as the board would. <paramref name="dseq"/>
         /// is the session datagram sequence; <paramref name="sid"/> the session
         /// id; <paramref name="format"/> one of <see cref="EnfProtocol.FmtI8"/>,

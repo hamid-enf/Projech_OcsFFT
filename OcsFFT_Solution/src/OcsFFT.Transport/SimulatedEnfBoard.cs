@@ -277,8 +277,11 @@ namespace Enf.OcsFFT.Transport
         public SimulatedEnfBoard(SimulatedEnfSignalOptions signalOptions, int bits)
         {
             if (signalOptions == null) throw new ArgumentNullException("signalOptions");
-            if (bits != 8 && bits != 16)
-                throw new ArgumentOutOfRangeException("bits", "8 or 16 (legacy RAW widths)");
+            // R287: 8/10/12/14/16, the H7's own set. 10/12/14 ride packed RAW;
+            // 8 and 16 keep the legacy signed formats they always used.
+            if (!SimulatedEnfSignalOptions.IsLegalWidth(bits))
+                throw new ArgumentOutOfRangeException("bits",
+                    "8, 10, 12, 14 or 16 (the H7's native converter widths)");
             _signalOptions = signalOptions;
             _bits = bits;
             _bytesPerSample = bits == 8 ? 1 : 2;
@@ -674,7 +677,16 @@ namespace Enf.OcsFFT.Transport
             {
                 _rateHz = resolvedRate;
                 _resolution = resolution;
-                _format = resolution == 8 ? EnfProtocol.FmtI8 : EnfProtocol.FmtI16;
+                // R287: the WIDTH decides the format, exactly as the firmware
+                // does. 8 and 16 ride the legacy signed formats they always
+                // used; 10/12/14 ride packed RAW, because the firmware has no
+                // legacy 12-bit format and a board that "supported 12 bits"
+                // through a 16-bit container would be rounding in the transport
+                // -- the kind of quiet lie this simulator exists to expose.
+                _format = resolution == 8 ? EnfProtocol.FmtI8
+                    : SimulatedEnfSignalOptions.UsesPackedRaw(resolution)
+                        ? EnfProtocol.FmtPackedRaw
+                        : EnfProtocol.FmtI16;
                 _channelsMask = channels;
                 _activeChannels = CountBits(channels);
                 _acqConfigured = true;
@@ -832,6 +844,17 @@ namespace Enf.OcsFFT.Transport
             Append(body, EnfProtocol.Tlv(EnfProtocol.TagTcpWindow, window));
             Append(body, EnfProtocol.TlvU32(EnfProtocol.TagAdcRevision, 0x1003u));
             Append(body, EnfProtocol.TlvU32(EnfProtocol.TagSdramBytes, 32u * 1024u * 1024u));
+            // R287: DECLARE THE PACKED WIDTHS, OR 10/12/14 BITS CAN NEVER BE USED.
+            //
+            // EnfDevice only chooses FmtPackedRaw when TagPackedRawCaps says the
+            // width is available (_packedRawWidths & widthFlag). This board never
+            // sent the tag, so it announced three ADCs that could only ever be 8
+            // or 16 bits wide -- and the host was right to refuse the rest. The
+            // tag is [version][width mask] with bits 0/1/2 = 10/12/14, exactly as
+            // ReadPackedRawWidths parses it. 16-bit packed remains the lossless
+            // escape the parser already understands.
+            Append(body, EnfProtocol.Tlv(EnfProtocol.TagPackedRawCaps,
+                new byte[] { EnfProtocol.PackedRawVersion, 0x07 }));
             Append(body, EnfProtocol.TlvU32(EnfProtocol.TagVrefUv,
                 (uint)Math.Round(_signalOptions.VrefVolts * 1000000.0)));
             return body.ToArray();
@@ -978,7 +1001,9 @@ namespace Enf.OcsFFT.Transport
                     if ((_channelsMask & (1 << c)) != 0) chosen.Add(c);
                 if (chosen.Count == 0) for (int c = 0; c < _channelCount; c++) chosen.Add(c);
                 active = chosen.ToArray();
-                perChannel = SimulatedEnfWire.MaxSamplesPerDatagram(active.Length, _bytesPerSample);
+                // R287: the window size follows the WIDTH, so a 12-bit datagram
+                // is as full as an 8-bit one instead of a quarter emptier.
+                perChannel = SimulatedEnfWire.MaxSamplesPerDatagramForWidth(active.Length, _bits);
             }
             if (rate == 0 || perChannel <= 0)
             {
@@ -1060,6 +1085,25 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
+        /// <summary>R287: a reusable 16-bit code window. The generator writes
+        /// little-endian int16 into <see cref="Bytes"/>; the packer needs those
+        /// same values as shorts. Reinterpreting a byte[] as a short[] would need
+        /// an unsafe cast, so the read-back is explicit and allocation-free —
+        /// which matters because it runs once per channel per window.
+        /// </summary>
+        private sealed class CodeBuffer
+        {
+            public short[] Codes;
+            public byte[] Bytes;
+            public void ReadBack(int count)
+            {
+                byte[] b = Bytes;
+                short[] c = Codes;
+                for (int i = 0, j = 0; i < count; i++, j += 2)
+                    c[i] = unchecked((short)(b[j] | (b[j + 1] << 8)));
+            }
+        }
+
         private void SenderLoopCore(uint rate, int samplesPerWindow, int[] active)
         {
             // R286u: THE ENGINE RUNS AT THE RATE THIS RUN AGREED ON. The old call
@@ -1071,11 +1115,28 @@ namespace Enf.OcsFFT.Transport
             var signal = new SimulatedEnfSignal(_signalOptions, _bits, (double)rate);
             var channelIds = new byte[active.Length];
             var blocks = new byte[active.Length][];
+            // R287: THE BLOCK IS THE WIDTH'S SIZE, NOT A GUESS. At 10/12/14 bits
+            // the wire carries packed samples, so a 478-sample block is ceil(478
+            // x 12 / 8) = 717 bytes, not 956. Sizing it from samples x 2 would
+            // announce chunk lengths the host then rejects as malformed -- which
+            // is exactly how a width that "exists" ends up unusable.
+            bool packed = SimulatedEnfSignalOptions.UsesPackedRaw(_bits);
+            int blockBytes = packed
+                ? EnfPackedAdc.EncodedLength(_bits, samplesPerWindow)
+                : samplesPerWindow * _bytesPerSample;
             for (int i = 0; i < active.Length; i++)
             {
                 channelIds[i] = (byte)active[i];
-                blocks[i] = new byte[samplesPerWindow * _bytesPerSample];
+                blocks[i] = new byte[blockBytes];
             }
+            // The scratch the packer reads: one window of signed 16-bit codes and
+            // the byte view of it, allocated ONCE so the hot loop allocates
+            // nothing per window. EncodeInto writes little-endian int16, which is
+            // exactly the signed value the packer narrows.
+            var codes = packed ? new short[samplesPerWindow] : null;
+            var codeBytes = packed ? new byte[samplesPerWindow * 2] : null;
+            var codeScratch = packed
+                ? new CodeBuffer { Codes = codes, Bytes = codeBytes } : null;
 
             double microsPerWindow = samplesPerWindow * 1000000.0 / rate;
             _lastWindowMicros = microsPerWindow;
@@ -1133,8 +1194,27 @@ namespace Enf.OcsFFT.Transport
                 {
                     long firstSample = window * samplesPerWindow;
                     long stageStart = Stopwatch.GetTimestamp();
-                    for (int i = 0; i < active.Length; i++)
-                        signal.EncodeInto(active[i], firstSample, samplesPerWindow, blocks[i], 0);
+                    if (packed)
+                    {
+                        // The generator writes signed 16-bit codes; the packer
+                        // narrows them to the converter's width. Both halves are
+                        // the same law EnfPackedAdc.DecodeSegmentInto applies in
+                        // reverse on the host, and the self-test asserts the round
+                        // trip at every legal width.
+                        for (int i = 0; i < active.Length; i++)
+                        {
+                            signal.EncodeInto(active[i], firstSample, samplesPerWindow,
+                                codeScratch.Bytes, 0);
+                            codeScratch.ReadBack(samplesPerWindow);
+                            EnfPackedAdc.EncodeInto(_bits, codeScratch.Codes, 0,
+                                samplesPerWindow, blocks[i], 0);
+                        }
+                    }
+                    else
+                    {
+                        for (int i = 0; i < active.Length; i++)
+                            signal.EncodeInto(active[i], firstSample, samplesPerWindow, blocks[i], 0);
+                    }
                     long afterSignal = Stopwatch.GetTimestamp();
 
                     var simWindow = new SimulatedWindow

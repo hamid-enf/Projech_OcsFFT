@@ -73,6 +73,7 @@ namespace Enf.OcsFFT.Transport
             TheEchoIsVerifiedAgainstTheDevice();
             TheCeilingIsACapabilityNotTheDial();
             EachInputHasItsOwnPhysics();
+            EveryWidthRoundTrips();
             AdmissionGates();
             HighRateLadder();
             // PACING IS MEASURED WHERE THE BENCH CAN MEASURE IT.
@@ -1248,6 +1249,150 @@ namespace Enf.OcsFFT.Transport
             SelfTestHost.Check(differing > 100,
                 "R287: the noise floor reaches the samples (a floor that changes nothing is decoration)",
                 differing.ToString(CultureInfo.InvariantCulture) + " of 500 samples differ");
+
+            // R287: DRIFT IS NOT NOISE, and the difference is measurable.
+            //
+            // Noise is fast and zero-mean: averaging a block removes it. Drift is
+            // slow and correlated: averaging a block does NOT remove it, and the
+            // BLOCK MEANS WALK. That is exactly the reading an operator uses to
+            // tell "my input wanders" from "my analyser is noisy", so it is the
+            // property this test measures.
+            //
+            // The first draft compared two halves of a 4 ms record -- and came
+            // back with a shift of 0.02 codes even with drift ON, because 4 ms is
+            // 0.05 % of a 7.7 s wander. The test was measuring nothing. It now
+            // spans 0.32 s in 32 blocks, which is long enough for the wander to
+            // actually move.
+            options.CommonNoiseCodes = 0;
+            options.Channels[0].Waveform = SimulatedWaveform.Sine;
+            options.Channels[0].FrequencyHz = 100000.0;
+            options.Channels[0].DriftCodes = 10.0;   // ten codes of wander
+            var drifting = new SimulatedEnfSignal(options, 8, 10000000.0);
+            options.Channels[0].DriftCodes = 0.0;
+            var steady = new SimulatedEnfSignal(options, 8, 10000000.0);
+
+            double driftSpread = BlockMeanSpread(drifting, 0, 32, 100000);
+            double steadySpread = BlockMeanSpread(steady, 0, 32, 100000);
+            SelfTestHost.Check(driftSpread > 3.0 && steadySpread < 1.0,
+                "R287: drift walks the block means of a 0.32 s record; a perfect signal does not "
+                + "(that is what separates a wandering input from a noisy analyser)",
+                "drift spread " + driftSpread.ToString("0.00", CultureInfo.InvariantCulture)
+                + " vs steady " + steadySpread.ToString("0.00", CultureInfo.InvariantCulture));
+
+            // And it is reproducible: a slow wander that changed between runs
+            // would make every long-record comparison meaningless.
+            options.Channels[0].DriftCodes = 5.0;
+            var driftAgain = new SimulatedEnfSignal(options, 8, 10000000.0);
+            bool driftSame = true;
+            for (long i = 0; i < 2000; i++)
+            {
+                if (driftAgain.CodeAt(0, i) != drifting.CodeAt(0, i)) { driftSame = false; break; }
+            }
+            SelfTestHost.Check(driftSame,
+                "R287: the drift law is reproducible from the sample index (a second run matches the first)",
+                driftSame ? "identical" : "DIVERGED");
+        }
+
+        /// <summary>R287 -- HIS ORDER: "8, 10, 12, 14 or 16 bits".
+        ///
+        /// The simulator accepted only 8 and 16, and the reason was concrete:
+        /// the packed RAW codec had a DECODER and no ENCODER. The firmware has
+        /// carried packed RAW since P3, the host has parsed it since day one, and
+        /// nothing on the device side could produce it -- so a 12-bit input was
+        /// not "unsupported", it was UNWRITABLE.
+        ///
+        /// This section asserts the shape that makes the claim real:
+        ///   1. every width the board accepts produces a chunk whose length is
+        ///      exactly ceil(bits*count/8) -- not samples*2, which is what a
+        ///      "just call it 16-bit" board would emit;
+        ///   2. the packer's bytes decode back to the SAME codes it was given,
+        ///      through the host's own decoder, at every width;
+        ///   3. the tail padding is zero, because the host's decoder THROWS on
+        ///      nonzero padding. A width whose last byte the host rejects is a
+        ///      width that does not work.
+        /// </summary>
+        private static void EveryWidthRoundTrips()
+        {
+            foreach (int bits in new[] { 8, 10, 12, 14, 16 })
+            {
+                SelfTestHost.Check(SimulatedEnfSignalOptions.IsLegalWidth(bits),
+                    "R287: " + bits.ToString(CultureInfo.InvariantCulture)
+                    + "-bit is a width the board accepts",
+                    SimulatedEnfSignalOptions.IsLegalWidth(bits) ? "legal" : "refused");
+
+                // Codes the converter can actually produce at this width: every
+                // representable step, so nothing is rounded into looking correct.
+                int step = 1 << (16 - bits);
+                int count = 200;
+                var codes = new short[count];
+                for (int i = 0; i < count; i++)
+                    codes[i] = (short)(-32768 + ((i * 37) % (1 << bits)) * step);
+
+                int expected = (bits * count + 7) / 8;
+                SelfTestHost.CheckEqual(expected, EnfPackedAdc.EncodedLength(bits, count),
+                    "R287: a " + bits.ToString(CultureInfo.InvariantCulture)
+                    + "-bit chunk of " + count.ToString(CultureInfo.InvariantCulture)
+                    + " samples is ceil(bits*count/8) bytes");
+
+                byte[] payload = EnfPackedAdc.Encode(bits, codes, count);
+                SelfTestHost.CheckEqual(expected, payload.Length,
+                    "R287: the " + bits.ToString(CultureInfo.InvariantCulture)
+                    + "-bit encoder emits exactly that many bytes");
+
+                // The host's own decoder, unchanged: if the packer and the parser
+                // disagree the wire is wrong, and the parser is the law.
+                bool same = true;
+                try
+                {
+                    short[] back = EnfPackedAdc.Decode(bits, count, payload);
+                    for (int i = 0; i < count; i++)
+                        if (back[i] != codes[i]) { same = false; break; }
+                }
+                catch (FormatException)
+                {
+                    // A nonzero tail pad is the one thing the decoder refuses,
+                    // so a throw here IS the finding, not an escape hatch.
+                    same = false;
+                }
+                SelfTestHost.Check(same,
+                    "R287: " + bits.ToString(CultureInfo.InvariantCulture)
+                    + "-bit packs and decodes back to the same codes (the host's own parser)",
+                    same ? "identical" : "MISMATCH");
+            }
+
+            // The wire geometry follows the width too: a 12-bit datagram must be
+            // as full as an 8-bit one, or the reported datagram rate is fiction.
+            int eightBit = SimulatedEnfWire.MaxSamplesPerDatagramForWidth(3, 8);
+            int twelveBit = SimulatedEnfWire.MaxSamplesPerDatagramForWidth(3, 12);
+            SelfTestHost.Check(twelveBit < eightBit && twelveBit > eightBit * 3 / 4,
+                "R287: a 12-bit window carries fewer samples than an 8-bit one, but fills the MTU",
+                "8-bit " + eightBit.ToString(CultureInfo.InvariantCulture)
+                + " vs 12-bit " + twelveBit.ToString(CultureInfo.InvariantCulture));
+        }
+
+        /// <summary>R287: the spread of per-block means over one channel's
+        /// record. A slow wander shows up here; zero-mean noise averages out; a
+        /// periodic tone averages out over many periods. Sampled every 11th point
+        /// so the block mean is cheap and still statistically complete.</summary>
+        private static double BlockMeanSpread(SimulatedEnfSignal signal, int channel,
+            int blocks, int blockLength)
+        {
+            double lowest = double.MaxValue, highest = double.MinValue;
+            for (int b = 0; b < blocks; b++)
+            {
+                long first = (long)b * blockLength;
+                double sum = 0.0;
+                int n = 0;
+                for (long i = 0; i < blockLength; i += 11)
+                {
+                    sum += signal.CodeAt(channel, first + i);
+                    n++;
+                }
+                double mean = sum / n;
+                if (mean < lowest) lowest = mean;
+                if (mean > highest) highest = mean;
+            }
+            return highest - lowest;
         }
 
         private static void AdmissionGates()

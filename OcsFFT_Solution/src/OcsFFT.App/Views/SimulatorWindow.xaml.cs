@@ -74,8 +74,14 @@ namespace Enf.OcsFFT.App.Views
             ChannelsBox.Items.Add("2 channels");
             ChannelsBox.Items.Add("3 channels");
             ChannelsBox.SelectedIndex = 2;
-            WidthBox.Items.Add("8-bit RAW (the bench's 3.08 B/sample)");
-            WidthBox.Items.Add("16-bit RAW (6.16 B/sample)");
+            // R287 (HIS ORDER): "8, 10, 12, 14 or 16 bits". 8 and 16 ride the
+            // legacy signed formats; 10/12/14 ride packed RAW, which is what the
+            // firmware does and why they needed a packer on the device side.
+            WidthBox.Items.Add("8-bit RAW (legacy signed I8, 1 B/sample)");
+            WidthBox.Items.Add("10-bit packed RAW (1.25 B/sample)");
+            WidthBox.Items.Add("12-bit packed RAW (1.5 B/sample)");
+            WidthBox.Items.Add("14-bit packed RAW (1.75 B/sample)");
+            WidthBox.Items.Add("16-bit RAW (legacy signed I16, 2 B/sample)");
             WidthBox.SelectedIndex = 0;
             // R287: THE GLOBAL TONE IS GONE, and this combo now sets the one
             // thing that genuinely belongs to all three inputs at once: the
@@ -139,9 +145,28 @@ namespace Enf.OcsFFT.App.Views
             get { return Math.Max(1, ChannelsBox.SelectedIndex + 1); }
         }
 
+        /// <summary>R287: the SELECTED ITEM is the width, not an index lookup.
+        /// Five widths share two index slots' worth of meaning otherwise, and an
+        /// index-based map is how a 12-bit selection silently becomes 16.</summary>
+        private static readonly int[] WidthChoices = { 8, 10, 12, 14, 16 };
+
         private int SelectedBits
         {
-            get { return WidthBox.SelectedIndex == 1 ? 16 : 8; }
+            get
+            {
+                int i = WidthBox.SelectedIndex;
+                return (i < 0 || i >= WidthChoices.Length) ? 8 : WidthChoices[i];
+            }
+        }
+
+        /// <summary>R287: the wire bytes one sample of THIS width costs, as a
+        /// fraction. 8 and 16 are whole bytes; 10/12/14 are packed, so 12 bits is
+        /// 1.5 bytes — and the old `bits == 8 ? 1 : 2` turned a 12-bit stream into
+        /// a 16-bit one everywhere it was used, which is precisely the lie a
+        /// width selector is supposed to rule out.</summary>
+        private static double BytesPerSampleFor(int bits)
+        {
+            return bits == 8 ? 1.0 : bits == 16 ? 2.0 : bits / 8.0;
         }
 
         /// <summary>R287: a noise floor as a label that CARRIES its value, so the
@@ -191,6 +216,7 @@ namespace Enf.OcsFFT.App.Views
             public TextBox GainError;
             public TextBox OffsetError;
             public TextBox Noise;
+            public TextBox Drift;
         }
 
         private readonly System.Collections.Generic.List<ChannelWidgets> _channelWidgets =
@@ -242,6 +268,8 @@ namespace Enf.OcsFFT.App.Views
                     widgets.Options.OffsetErrorMillivolts.ToString("0.###", CultureInfo.InvariantCulture));
                 widgets.Noise = AddChannelField(stack, "Extra noise (codes)",
                     widgets.Options.NoiseCodes.ToString(CultureInfo.InvariantCulture));
+                widgets.Drift = AddChannelField(stack, "Drift (codes)",
+                    widgets.Options.DriftCodes.ToString("0.###", CultureInfo.InvariantCulture));
 
                 _channelWidgets.Add(widgets);
             }
@@ -267,6 +295,10 @@ namespace Enf.OcsFFT.App.Views
                 GainErrorPercent = 0.0,
                 OffsetErrorMillivolts = 0.0,
                 NoiseCodes = 0,
+                // A real front end wanders slightly. Zero by default, because a
+                // test that asserts a DC level must not be fighting a moving bias;
+                // the field is here so the operator can ask for it deliberately.
+                DriftCodes = 0.0,
                 Waveform = Enf.OcsFFT.Transport.SimulatedWaveform.Sine
             };
         }
@@ -347,6 +379,8 @@ namespace Enf.OcsFFT.App.Views
                     GainErrorPercent = ParseDouble(w.GainError.Text, 0.0),
                     OffsetErrorMillivolts = ParseDouble(w.OffsetError.Text, 0.0),
                     NoiseCodes = Math.Max(0, ParseInt(w.Noise.Text, 0)),
+                    DriftCodes = Math.Max(0.0,
+                        ParseDouble(w.Drift.Text, 0.0)),
                     Waveform = (Enf.OcsFFT.Transport.SimulatedWaveform)Math.Max(0,
                         Math.Min(3, w.Waveform.SelectedIndex))
                 };
@@ -485,7 +519,7 @@ namespace Enf.OcsFFT.App.Views
                 // given, and the host enforces exactly that. A budget chosen
                 // behind the operator's back is the defect; a budget chosen with
                 // a logged statement is a claim that can be falsified.
-                double wireBytesPerSecond = wireRate * channels * (bits == 8 ? 1.0 : 2.0) * 1.4;
+                double wireBytesPerSecond = wireRate * channels * BytesPerSampleFor(bits) * 1.4;
                 long budget = Enf.OcsFFT.Transport.SimulatedEnfSignalOptions.DefaultLinkBudgetBytesPerSecond;
                 if (wireBytesPerSecond > budget)
                 {
@@ -560,7 +594,7 @@ namespace Enf.OcsFFT.App.Views
                 // 24 Tbit/s figure for a session that is really running 4.29 GS/s
                 // -- a number that cannot be falsified because it describes
                 // nothing. The ordered rate is already stated on its own line.
-                double bytesPerSample = channels * (bits == 8 ? 1.0 : 2.0);
+                double bytesPerSample = channels * BytesPerSampleFor(bits);
                 double payloadBytesPerSecond = wireRate * bytesPerSample;
                 double wireBitsPerSecond = payloadBytesPerSecond * 1.04 * 8.0;  // ~4% framing
                 Enf.OcsFFT.Core.Log.Info(

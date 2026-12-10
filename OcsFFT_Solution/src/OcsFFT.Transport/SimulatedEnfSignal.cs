@@ -110,6 +110,26 @@ namespace Enf.OcsFFT.Transport
 
         public SimulatedWaveform Waveform = SimulatedWaveform.Sine;
 
+        /// <summary>R287: the SLOW WANDER every real analog front end has, in
+        /// CODES of peak deviation -- the same unit as the noise floor, because
+        /// both are converter-referred imperfections.
+        ///
+        /// Why this is not the same as <see cref="NoiseCodes"/>: noise is
+        /// fast and zero-mean, so averaging removes it and an FFT sees it as a
+        /// raised floor. Drift is slow and correlated, so averaging does NOT
+        /// remove it -- it walks the trace away over seconds, it appears as a
+        /// skirt near DC on an FFT, and it breaks any measurement that assumes a
+        /// stable DC level. A scope with a long record and a DC-coupled input
+        /// shows it; an AC-coupled one hides it. Being able to ask for it is the
+        /// difference between "the analyser has a DC problem" and "my input
+        /// wanders".
+        ///
+        /// Implemented as a sum of two slow sinusoids (not a random walk), so it
+        /// is reproducible from the sample index like every other law here and a
+        /// second run reproduces the first exactly.
+        /// </summary>
+        public double DriftCodes = 0.0;
+
         /// <summary>R287: the phase step for this channel at a given rate and
         /// bit width, as a 32-bit revolution. One place, so the encode loop,
         /// the point law and the reported achieved frequency cannot disagree —
@@ -158,6 +178,21 @@ namespace Enf.OcsFFT.Transport
     /// and the sample index.</summary>
     public sealed class SimulatedEnfSignalOptions
     {
+        /// <summary>R287: the H7's native converter widths. 8 and 16 use the
+        /// legacy signed formats; 10, 12 and 14 use packed RAW (EnfPackedAdc),
+        /// exactly as the firmware does. One predicate, so the generator, the
+        /// board and the window cannot disagree about which widths exist.</summary>
+        public static bool IsLegalWidth(int bits)
+        {
+            return bits == 8 || bits == 10 || bits == 12 || bits == 14 || bits == 16;
+        }
+
+        /// <summary>R287: packed RAW is the wire format for 10/12/14 bits.</summary>
+        public static bool UsesPackedRaw(int bits)
+        {
+            return bits == 10 || bits == 12 || bits == 14;
+        }
+
         /// <summary>Samples per channel per second. The dial. 0 is refused by
         /// <see cref="SimulatedEnfSignal"/> rather than defaulted, because a
         /// simulator that quietly picks a rate makes every rate claim in a log
@@ -585,8 +620,13 @@ namespace Enf.OcsFFT.Transport
                 throw new ArgumentOutOfRangeException("options", "ChannelCount must be 1..3 (the board has three ADCs)");
             if (options.VrefVolts <= 0)
                 throw new ArgumentOutOfRangeException("options", "VrefVolts must be positive");
-            if (bits != 8 && bits != 16)
-                throw new ArgumentOutOfRangeException("bits", "8 or 16 (the board's legacy RAW widths)");
+            // R287: the converter widths he named -- "8, 10, 12, 14 or 16".
+            // 8 and 16 ride the legacy signed I8/I16 formats; 10/12/14 ride
+            // packed RAW, which is why these three needed the encoder that did
+            // not exist (see EnfPackedAdc.EncodeInto).
+            if (!SimulatedEnfSignalOptions.IsLegalWidth(bits))
+                throw new ArgumentOutOfRangeException("bits",
+                    "8, 10, 12, 14 or 16 (the H7's native set; the board's real widths)");
             if (options.PrimaryHz < 0)
                 throw new ArgumentOutOfRangeException("options", "PrimaryHz must be >= 0 (NaN = derive from the dial)");
             // The dial is the physics here: a simulator whose signal does not
@@ -605,7 +645,12 @@ namespace Enf.OcsFFT.Transport
             // asked for.
             _runRateHz = rateHz;
             _bits = bits;
-            _fullScale = (1 << (bits - 1)) - 1;    // 127 or 32767
+            // The converter's own full scale: 2^(bits-1) - 1. At 8 bits that is
+            // 127, at 16 it is 32767, and at 10/12/14 it is the real half-span of
+            // that converter rather than a rescaled 8- or 16-bit value. This is
+            // what makes a 12-bit input show 2048 codes instead of a 16-bit
+            // number wearing a 12-bit label.
+            _fullScale = (1 << (bits - 1)) - 1;
             _bytesPerSample = bits == 8 ? 1 : 2;
             // phase is a 32-bit revolution; the step is chosen so the
             // accumulator repeats EXACTLY one period per (rate/PrimaryHz)
@@ -645,6 +690,12 @@ namespace Enf.OcsFFT.Transport
             public int NoiseCodes;
             public uint NoiseSeededBase;
             public uint NoiseChannel;
+            /// <summary>R287: drift amplitude in VOLTS and the two slow rates that
+            /// combine into the wander. Hoisted so the loop multiplies, never
+            /// branches.</summary>
+            public double DriftVolts;
+            public double DriftRate1;
+            public double DriftRate2;
             public bool Enabled;
         }
 
@@ -673,6 +724,17 @@ namespace Enf.OcsFFT.Transport
                     NoiseCodes = _options.CommonNoiseCodes + c.NoiseCodes,
                     NoiseSeededBase = _options.NoiseSeed,
                     NoiseChannel = (uint)i * 40503u,
+                    // Two incommensurate slow rates (0.13 Hz and 0.31 Hz) so the
+                    // wander does not repeat on a short record and cannot be
+                    // mistaken for a periodic component. Amplitude is a fraction
+                    // of the channel's own amplitude, then converted to volts.
+                    // Codes -> volts at THIS width, so 5 codes of drift is 5
+                    // codes at 8 bits and 5 at 16: the same physical wander seen
+                    // on a different converter, not a different wander wearing a
+                    // bigger number.
+                    DriftVolts = c.DriftCodes * (_options.VrefVolts / _fullScale),
+                    DriftRate1 = 0.13,
+                    DriftRate2 = 0.31,
                     Enabled = true
                 };
                 kernels[i] = k;
@@ -791,6 +853,10 @@ namespace Enf.OcsFFT.Transport
             // added integer codes after rounding, which is the same number only
             // when the offset is zero -- and CH3 has never had a zero offset.
             double noiseVoltsLsb = vref / fullScale * 0.5;
+            double driftVolts = k != null && k.Enabled ? k.DriftVolts : 0.0;
+            double driftRate1 = k != null ? k.DriftRate1 : 0.0;
+            double driftRate2 = k != null ? k.DriftRate2 : 0.0;
+            double runRate = _runRateHz > 0.0 ? _runRateHz : 1.0;
 
             for (int i = 0; i < count; i++)
             {
@@ -798,6 +864,16 @@ namespace Enf.OcsFFT.Transport
                 uint phase = unchecked((uint)(step * (ulong)sample) + phaseOffset);
                 double wave = WaveOfPhase(phase, waveform);
                 double v = offsetVolts + amplitudeVolts * wave;
+                // R287: the slow wander, in the analog domain, BEFORE the
+                // converter. It is a function of the sample index and the run
+                // rate, so it is reproducible; it is added to the DC term because
+                // that is physically what it is -- a bias that moves.
+                if (driftVolts != 0.0)
+                {
+                    double t = sample / runRate;
+                    v += driftVolts * (Math.Sin(2.0 * Math.PI * driftRate1 * t)
+                        + 0.6 * Math.Sin(2.0 * Math.PI * driftRate2 * t));
+                }
                 if (noiseCodes > 0)
                 {
                     // The xorshift32, inlined: a call per sample is the cost
@@ -838,6 +914,13 @@ namespace Enf.OcsFFT.Transport
             ChannelKernel k = _kernels[channel];
             uint phase = unchecked((uint)(k.Step * (ulong)sample) + k.PhaseOffset);
             double v = k.Offset + k.Amplitude * k.Gain * WaveOfPhase(phase, k.Waveform);
+            if (k.DriftVolts != 0.0)
+            {
+                double runRate = _runRateHz > 0.0 ? _runRateHz : 1.0;
+                double t = sample / runRate;
+                v += k.DriftVolts * (Math.Sin(2.0 * Math.PI * k.DriftRate1 * t)
+                    + 0.6 * Math.Sin(2.0 * Math.PI * k.DriftRate2 * t));
+            }
             if (k.NoiseCodes > 0)
             {
                 uint x = unchecked((uint)(sample * 2654435761u) + k.NoiseChannel + k.NoiseSeededBase);
