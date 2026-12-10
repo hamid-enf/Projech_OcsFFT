@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 514,
       "text_files": 493,
-      "lines": 125906,
+      "lines": 125940,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -14373,5 +14373,5 @@
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "45c165b0d5f6556d5aea51ed2e27412fdc9bbbf56fe83f7f48d263396f82ad17"
+  "content_hash": "80c14769e75f6b6ca85a87b4971712292f72ad903919579c423fca7f50d2a375"
 }
