@@ -211,6 +211,45 @@ namespace Enf.OcsFFT.Transport
                     "SIM: GET_INFO builds capabilities through EnfDevice.BuildCapabilities "
                     + "(board id, 3 channels, the announced budget, the TCP window row)");
 
+                // ---- R294: A u32 THAT SATURATES IS NOT A CAPABILITY.
+                //
+                // TagLinkBudgetBps (0x49) tops out at 4,294,967,295 B/s. His log
+                // showed a 100 Gbit link (12.5 GB/s) announced as 4.29 GB/s, and
+                // the host -- enforcing the announcement -- refused 2 GS/s x 3 ch
+                // while the link could carry twice that. TagAdcCeilingHz already
+                // had a u64 twin (0x6C) for exactly this reason; the budget did
+                // not. It does now (0x6D), and it must come back through the
+                // host's own BuildCapabilities, not this test's arithmetic.
+                {
+                    var wide = new SimulatedEnfSignalOptions
+                    {
+                        RateHz = 200000000u,
+                        ChannelCount = 3,
+                        LinkBudgetBytesPerSecond = 12500000000L   // 100 Gbit payload
+                    };
+                    var wideBoard = new SimulatedEnfBoard(wide);
+                    byte[] wideInfo = SendBoardCommandFull(wideBoard,
+                        EnfProtocol.CmdGetInfo, new byte[0]);
+                    var wideCaps = EnfDevice.BuildCapabilities(wideInfo, "sim-wide");
+                    SelfTestHost.Check(wideCaps != null
+                        && wideCaps.LinkBudgetBytesPerSecond == 12500000000L,
+                        "SIM: a 100 Gbit link announces 12.5 GB/s through 0x6D, not the"
+                        + " 4.29 GB/s the u32 tag can only carry -- so 2 GS/s x 3 ch is"
+                        + " not refused by a field's ceiling");
+                    // And the u32 tag must still be present and still be the
+                    // conservative number, so a host that reads only 0x49 gets a
+                    // smaller claim rather than zero.
+                    var wideTlvs = new List<KeyValuePair<byte, byte[]>>();
+                    bool wideParsed = EnfProtocol.TryParseTlvs(wideInfo, 0, wideInfo.Length, wideTlvs);
+                    SelfTestHost.Check(
+                        wideParsed
+                        && EnfProtocol.TryFindTlv(wideTlvs, EnfProtocol.TagLinkBudgetBps, out byte[] u32v)
+                        && u32v.Length >= 4
+                        && EnfProtocol.ReadU32(u32v, 0) == uint.MaxValue,
+                        "SIM: 0x49 keeps announcing the u32-safe 4,294,967,295 B/s beside"
+                        + " 0x6D, so an older host still reads a floor rather than nothing");
+                }
+
                 // Every minimum command the host sends during Open must be
                 // answered, not refused: a refusal here would surface as an
                 // unrelated failure minutes later.

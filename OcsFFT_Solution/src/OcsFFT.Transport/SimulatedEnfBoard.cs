@@ -956,6 +956,15 @@ namespace Enf.OcsFFT.Transport
             // which is where a >4.29 GB/s claim is auditable.
             Append(body, EnfProtocol.TlvU32(EnfProtocol.TagLinkBudgetBps,
                 (uint)Math.Min(budget, (long)uint.MaxValue)));
+            // R294: AND THE TRUE FIGURE, AS u64 -- exactly as 0x6C does for the
+            // ceiling. Without this, a 100 Gbit link (12.5 GB/s) announced
+            // 4.29 GB/s, the host enforced the announcement, and 2 GS/s x 3 ch
+            // was refused by a link that could carry twice it. The saturation is
+            // a FIELD limit, and a field limit must never become a capability.
+            if (budget > (long)uint.MaxValue)
+            {
+                Append(body, EnfProtocol.TlvU64(EnfProtocol.TagLinkBudgetBps64, (ulong)budget));
+            }
             // R286t: THE CEILING MUST COVER THE DIAL, INCLUDING THE ORDERED RANGE.
             //
             // AdvertisedCeilingHz defaults to 40 MS/s, which is right for the

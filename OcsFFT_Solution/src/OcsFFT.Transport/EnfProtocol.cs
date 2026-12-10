@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Transport / EnfProtocol.cs
 // ---------------------------------------------------------------------------
 // R248 (P1 UI, phase 1): the ENF acquisition wire protocol — the C# twin
@@ -195,6 +195,24 @@ namespace Enf.OcsFFT.Transport
         /// CLAIM, restated in the boot log by name, bounded only for arithmetic
         /// hygiene by <see cref="EnfStreamLimits.MaxAdvertisedSampleRateHz"/>.</summary>
         public const byte TagAdcCeilingHz = 0x6B;
+        /// <summary>
+        /// R294: THE LINK BUDGET AS u64, for the same reason 0x6C exists for the
+        /// ceiling.
+        ///
+        /// TagLinkBudgetBps (0x49) is a u32, so it saturates at 4,294,967,295 B/s
+        /// = 4.29 GB/s = 34.4 Gbit/s. A 100 Gbit link is 12.5 GB/s, so the tag
+        /// could only carry a THIRD of the link it was describing -- and the host,
+        /// reading the tag as the device's claim, refused 2 GS/s x 3 ch x 8 bit
+        /// while the link he had selected could carry twice that.
+        ///
+        /// His own arithmetic in the report was right: 100 Gbit / 8 = 12.5 GB/s,
+        /// / 3 channels / 1 byte = ~4 GS/s, not 1.3.
+        ///
+        /// Same contract as 0x6C: a host that reads only 0x49 gets the smaller,
+        /// conservative number; a host that reads both gets the truth. Absent
+        /// means "this device has no wider figure", never zero.
+        /// </summary>
+        public const byte TagLinkBudgetBps64 = 0x6D;
         /// <summary>R287: the ORDERED ceiling, as u64 Hz. TagAdcCeilingHz is a
         /// u32 and therefore cannot express a GS/s converter (4.29 GS/s is the
         /// absolute top of a u32 field). The simulated board is ordered to run

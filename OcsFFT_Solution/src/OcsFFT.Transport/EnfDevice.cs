@@ -7037,6 +7037,19 @@ namespace Enf.OcsFFT.Transport
                 uint bps = (uint)(v[0] | (v[1] << 8) | (v[2] << 16) | (v[3] << 24));
                 if (bps >= 100000u) linkBudgetBps = (long)bps;
             }
+            // R294: A SATURATED u32 IS NOT A CAPABILITY.
+            //
+            // 0x49 maxes at 4.29 GB/s (34.4 Gbit/s). A 100 Gbit link is 12.5 GB/s,
+            // so on any link above ~34 Gbit the u32 is not a figure at all -- it
+            // is the field's ceiling, and reading it as the device's claim refused
+            // runs the link could carry. When 0x6D is present it is the truth, and
+            // it wins over the saturated tag. Absent (old firmware, or a genuinely
+            // smaller link) keeps the u32, which is then the correct number.
+            if (EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagLinkBudgetBps64, out v) && v.Length >= 8)
+            {
+                ulong wide = EnfProtocol.ReadU64(v, 0);
+                if (wide >= 100000u && wide <= long.MaxValue) linkBudgetBps = (long)wide;
+            }
             // R285: read back the TCP ceiling the firmware publishes. Until now the
             // board emitted tag 0x6A and no host code looked for it, so the "TCP
             // ceiling is visible in the boot log" claim had no reader behind it.
