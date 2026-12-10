@@ -12059,10 +12059,24 @@ def check_r293_the_protocol_tab_is_a_studio():
     both = studio + code
     bare = re.sub(r"//[^\n]*", "", both)
 
-    # 1. numbered cards with a badge
-    if "MakeStudioCard" not in bare:
-        problems.append("the protocol tab has no numbered studio card helper, so "
-                        "it is the flat strip again")
+    # 1. numbered cards with a badge.
+    #
+    # Check the STRUCTURE, not a helper name. My first draft required a
+    # `MakeStudioCard` helper -- then I inlined the cards and the check went
+    # red on a correct change. A check that insists on an implementation
+    # detail is a check that has to be edited every time the code improves.
+    # What actually matters: the XAML numbers the cards ("1 .", "2 ."), and
+    # the code builds a card per protocol and a card per placed engine.
+    xaml = read_text(os.path.join(views, "SimulatorWindow.xaml")).decode("utf-8-sig")
+    if "1 \u00b7" not in xaml and "1 ·" not in xaml:
+        problems.append("the protocol tab has no numbered card captions, so it "
+                        "reads as an unnumbered form rather than the studio "
+                        "he pointed at")
+    if "BuildProtocolCard" not in bare:
+        problems.append("the palette is not built as cards, so it is the flat "
+                        "strip again")
+    if "AddLaneRow" not in bare:
+        problems.append("there is no per-engine card builder")
     if "StudioBadge" not in bare or "BadgeText" not in bare:
         problems.append("no live badge: the Encoders tab's cards each report the "
                         "machine's current opinion, and this tab must too")

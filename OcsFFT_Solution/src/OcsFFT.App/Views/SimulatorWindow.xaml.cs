@@ -1651,7 +1651,7 @@ namespace Enf.OcsFFT.App.Views
                     + (WireRoles(info).Length == 1 ? " lane" : " lanes") : "n/a",
                 FontFamily = MonoFamily,
                 FontSize = 8.5,
-                Foreground = StudioBrush(StudioCaption),
+                Foreground = StudioBrush(StudioCaptionColor),
                 VerticalAlignment = VerticalAlignment.Center
             };
             DockPanel.SetDock(pins, Dock.Right);
@@ -1661,7 +1661,7 @@ namespace Enf.OcsFFT.App.Views
                 Text = info.ShortName,
                 FontSize = 11.5,
                 FontWeight = live ? FontWeights.SemiBold : FontWeights.Normal,
-                Foreground = live ? StudioBrush(StudioValue) : StudioBrush(StudioCaption),
+                Foreground = live ? StudioBrush(StudioValue) : StudioBrush(StudioCaptionColor),
                 TextTrimming = TextTrimming.CharacterEllipsis
             });
             body.Children.Add(head);
@@ -1675,7 +1675,7 @@ namespace Enf.OcsFFT.App.Views
                 MaxWidth = 126,
                 TextWrapping = TextWrapping.Wrap,
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                Foreground = StudioBrush(StudioCaption),
+                Foreground = StudioBrush(StudioCaptionColor),
                 Opacity = live ? 0.9 : 0.75
             });
 
@@ -1836,7 +1836,7 @@ namespace Enf.OcsFFT.App.Views
                 Height = 20,
                 Padding = new Thickness(0),
                 ToolTip = "Remove this engine",
-                Foreground = StudioBrush(StudioCaption),
+                Foreground = StudioBrush(StudioCaptionColor),
                 Background = Brushes.Transparent,
                 BorderBrush = Brushes.Transparent
             };
@@ -1872,7 +1872,7 @@ namespace Enf.OcsFFT.App.Views
                 FontSize = 9.2,
                 Margin = new Thickness(9, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
-                Foreground = StudioBrush(StudioCaption)
+                Foreground = StudioBrush(StudioCaptionColor)
             };
             titleStack.Children.Add(row.LanesText);
             header.Children.Add(titleStack);
@@ -1893,7 +1893,7 @@ namespace Enf.OcsFFT.App.Views
                         Text = roleName.ToUpperInvariant(),
                         FontFamily = MonoFamily,
                         FontSize = 9,
-                        Foreground = required ? StudioBrush(StudioValue) : StudioBrush(StudioCaption),
+                        Foreground = required ? StudioBrush(StudioValue) : StudioBrush(StudioCaptionColor),
                         ToolTip = required ? "Required wire role" : "Optional wire role"
                     });
                     TextBox laneBox = StudioBox(
@@ -1937,7 +1937,7 @@ namespace Enf.OcsFFT.App.Views
                 FontFamily = MonoFamily,
                 FontSize = 9.5,
                 Margin = new Thickness(0, 0, 0, 4),
-                Foreground = StudioBrush(StudioCaption)
+                Foreground = StudioBrush(StudioCaptionColor)
             };
             consequence.Children.Add(row.SamplesPerBitText);
             var pillRow = new WrapPanel();
@@ -2041,7 +2041,7 @@ namespace Enf.OcsFFT.App.Views
                         Text = framing[f][0],
                         FontFamily = MonoFamily,
                         FontSize = 8.8,
-                        Foreground = StudioBrush(StudioCaption)
+                        Foreground = StudioBrush(StudioCaptionColor)
                     });
                     var options = new string[framing[f].Length - 1];
                     Array.Copy(framing[f], 1, options, 0, options.Length);
@@ -2059,7 +2059,7 @@ namespace Enf.OcsFFT.App.Views
                     Text = "no framing options \u00b7 this protocol has none to set",
                     FontSize = 9,
                     FontStyle = FontStyles.Italic,
-                    Foreground = StudioBrush(StudioCaption),
+                    Foreground = StudioBrush(StudioCaptionColor),
                     Opacity = 0.7
                 });
             }

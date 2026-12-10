@@ -56,9 +56,8 @@ namespace Enf.OcsFFT.App.Views
         // ------------------------------------------------------------------
         private static readonly Color StudioCardBg = Color.FromRgb(0x18, 0x1C, 0x25);
         private static readonly Color StudioCardBorder = Color.FromRgb(0x32, 0x39, 0x4A);
-        private static readonly Color StudioTitle = Color.FromRgb(0x6C, 0xC6, 0xFF);
         private static readonly Color StudioBadge = Color.FromRgb(0x7E, 0xE7, 0x87);
-        private static readonly Color StudioCaption = Color.FromRgb(0x93, 0xA4, 0xBE);
+        private static readonly Color StudioCaptionColor = Color.FromRgb(0x93, 0xA4, 0xBE);
         private static readonly Color StudioValue = Color.FromRgb(0xC6, 0xD2, 0xE4);
 
         private static SolidColorBrush StudioBrush(Color c)
@@ -70,57 +69,13 @@ namespace Enf.OcsFFT.App.Views
 
         private static FontFamily MonoFamily { get { return new FontFamily("Consolas"); } }
 
-        /// <summary>One numbered studio card: mono title, optional live badge.
-        /// This is MakeEncoderCard's shape, kept deliberately identical.</summary>
-        private static Border MakeStudioCard(string title, string badgeText, out TextBlock badgeOut)
-        {
-            badgeOut = null;
-            var outer = new Border
-            {
-                BorderBrush = StudioBrush(StudioCardBorder),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(5),
-                Padding = new Thickness(11, 9, 11, 11),
-                Margin = new Thickness(0, 0, 0, 8),
-                Background = StudioBrush(StudioCardBg)
-            };
-            var stack = new StackPanel();
-            var hdr = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
-            if (badgeText != null)
-            {
-                var b = new TextBlock
-                {
-                    Text = badgeText,
-                    FontFamily = MonoFamily,
-                    FontSize = 9.5,
-                    Foreground = StudioBrush(StudioBadge),
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                DockPanel.SetDock(b, Dock.Right);
-                hdr.Children.Add(b);
-                badgeOut = b;
-            }
-            hdr.Children.Add(new TextBlock
-            {
-                Text = title,
-                FontFamily = MonoFamily,
-                FontSize = 10.5,
-                FontWeight = FontWeights.Bold,
-                Foreground = StudioBrush(StudioTitle),
-                VerticalAlignment = VerticalAlignment.Center
-            });
-            stack.Children.Add(hdr);
-            outer.Child = stack;
-            return outer;
-        }
-
         private static TextBlock StudioCaption(string text)
         {
             return new TextBlock
             {
                 Text = text,
                 FontSize = 9.8,
-                Foreground = StudioBrush(StudioCaption),
+                Foreground = StudioBrush(StudioCaptionColor),
                 Margin = new Thickness(0, 0, 0, 3)
             };
         }
