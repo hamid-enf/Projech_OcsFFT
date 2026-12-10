@@ -158,6 +158,17 @@ namespace Enf.OcsFFT.Transport
         public string ApplyLive(SimulatedChannelOptions[] channels, int commonNoiseCodes)
         {
             if (channels == null) return "idle";
+            // R294: RECORD FIRST, BEFORE ANY EARLY RETURN.
+            //
+            // The recording used to sit at the bottom of the live path, so an
+            // edit made while the run was STOPPED returned "idle" without being
+            // remembered -- and the next Start came up on the session's opening
+            // values. That is the same "Start goes back to defaults" bug in its
+            // other half: he can change a field while stopped and the change has
+            // to survive the Start that follows. Where the value is stored and
+            // where it is applied are different questions.
+            _appliedChannels = CloneChannelSet(channels);
+            lock (_gate) _appliedCommonNoiseCodes = commonNoiseCodes;
             SimulatedEnfSignal live = _liveSignal;
             bool running;
             lock (_gate) running = _streaming;
@@ -190,25 +201,6 @@ namespace Enf.OcsFFT.Transport
             // Mask changes still end the run honestly when they are real ones --
             // that decision now lives only where the mask is actually set (a new
             // START with a different channel count), not in a per-sample field.
-            // R294 (HIS BUG): «زمانی که اسکوپ رو استارت میکنم انگار اون برمیگرده
-            // به تنظیمات دیفالتی که سیمولیشن بورد داشته.»
-            //
-            // Start appeared to revert the board to its defaults although he had
-            // not left them.
-            //
-            // It did exactly that, and the mechanism was structural: every START
-            // builds a FRESH generator from `_signalOptions` -- the options frozen
-            // when the session was opened -- so any live retune he had made (a
-            // typed frequency, a shape, an amplitude, an unplug) was discarded and
-            // the next run came up on the session's opening values. A retune that
-            // does not survive a start is a setting that was never really changed.
-            //
-            // The live values are now RECORDED here, at the one place every live
-            // change passes through, and the sender builds from them. Two copies of
-            // "what the board is set to" is how the panel and the wire disagree, so
-            // this is the only record.
-            _appliedChannels = CloneChannelSet(channels);
-            lock (_gate) _appliedCommonNoiseCodes = commonNoiseCodes;
             return "retuned";
         }
 
@@ -217,6 +209,14 @@ namespace Enf.OcsFFT.Transport
         /// has been applied yet.</summary>
         private SimulatedChannelOptions[] _appliedChannels;
         private int _appliedCommonNoiseCodes = int.MinValue;
+
+        /// <summary>R294: what the NEXT start will build from. Public so a test --
+        /// and his own panel -- can ask the board instead of guessing, which is
+        /// the only way "Start does not revert" is checkable at all.</summary>
+        public SimulatedChannelOptions[] EffectiveChannelsSnapshot()
+        {
+            return EffectiveChannels();
+        }
 
         private SimulatedChannelOptions[] EffectiveChannels()
         {

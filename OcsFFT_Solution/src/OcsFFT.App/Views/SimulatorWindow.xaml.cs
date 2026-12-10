@@ -1266,6 +1266,20 @@ namespace Enf.OcsFFT.App.Views
                         + DescribeRate((long)fieldMax));
                 }
                 Services.BoardSession.OpenSimulated(signal, bits);
+                // R294: THE PANEL IS THE AUTHORITY, AND IT IS PUSHED AT OPEN.
+                //
+                // `signal` already carries CollectChannels(), so a fresh session
+                // starts from the panel. This extra push matters for the case his
+                // report describes: he edits, Start builds a NEW board, and the
+                // board must be told what the panel currently says rather than
+                // what the previous session's record held. It is the same entry
+                // point the live path uses, so there is still one record.
+                var openedBoard = Services.BoardSession.SimulatedBoard;
+                if (openedBoard != null)
+                {
+                    openedBoard.ApplyLive(CollectChannels(), SelectedFloorCodes);
+                    openedBoard.SetImpairments(CollectImpairments());
+                }
 
                 // State the load in the log in the units that decide it. A rate
                 // alone says nothing about whether a link could carry it; bytes

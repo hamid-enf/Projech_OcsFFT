@@ -563,6 +563,52 @@ namespace Enf.OcsFFT.Transport
                     swingPulled.ToString(CultureInfo.InvariantCulture) + " codes");
             }
 
+            // ---- R294: START MUST NOT REVERT THE BOARD.
+            //
+            // «زمانی که اسکوپ رو استارت میکنم انگار اون برمیگرده به تنظیمات
+            // دیفالتی که سیمولیشن بورد داشته.» Every START rebuilt the generator
+            // from the options frozen at OPEN, so a live edit was forgotten. The
+            // record now lives on the board and the next start builds from it --
+            // including an edit made while the run was STOPPED, which used to
+            // return "idle" without remembering anything.
+            {
+                var persistOpts = new SimulatedEnfSignalOptions
+                {
+                    RateHz = 2000000u,
+                    ChannelCount = 3,
+                    VrefVolts = 3.3
+                };
+                var persistBoard = new SimulatedEnfBoard(persistOpts, 8);
+                var edited = persistBoard.EffectiveChannelsSnapshot();
+                edited[0].FrequencyHz = 1234567.0;
+                edited[1].PhaseDegrees = -72.5;
+                edited[2].Enabled = false;
+                // No run is active: this is the "changed it while stopped" case.
+                string mode = persistBoard.ApplyLive(edited, 4);
+                SelfTestHost.CheckEqual("idle", mode,
+                    "SIM: an edit while no run is live is still accepted (mode=idle)");
+
+                var next = persistBoard.EffectiveChannelsSnapshot();
+                SelfTestHost.Check(next != null && next.Length >= 3
+                    && Math.Abs(next[0].FrequencyHz - 1234567.0) < 1e-9
+                    && Math.Abs(next[1].PhaseDegrees - (-72.5)) < 1e-9
+                    && next[2].Enabled == false,
+                    "SIM: the NEXT start builds from what the board is set to NOW --"
+                    + " frequency, a negative phase and an unplug all survive Start, so"
+                    + " it does not revert to the session's opening defaults",
+                    next == null ? "null" : next[0].FrequencyHz.ToString("0.###", CultureInfo.InvariantCulture)
+                        + " Hz / " + next[1].PhaseDegrees.ToString("0.###", CultureInfo.InvariantCulture)
+                        + " deg / ch3 enabled=" + next[2].Enabled);
+
+                // A copy, not a reference: the panel rewrites its own objects on
+                // every keystroke and must not be able to reach into the sender.
+                next[0].FrequencyHz = 1.0;
+                var again = persistBoard.EffectiveChannelsSnapshot();
+                SelfTestHost.Check(Math.Abs(again[0].FrequencyHz - 1234567.0) < 1e-9,
+                    "SIM: the recorded set is a COPY -- writing to the snapshot cannot"
+                    + " change what the next start will use");
+            }
+
             // CH2 is the same tone a quarter revolution later — and at 16
             // samples per period a quarter revolution is EXACTLY 4 samples, so
             // the law can be checked at two points rather than "approximately":
