@@ -111,11 +111,26 @@ namespace Enf.OcsFFT.Transport
         public SimulatedWaveform Waveform = SimulatedWaveform.Sine;
 
         /// <summary>R288 (HIS ORDER): «اصلا قطع وصلش بکنم اون چنل رو» — the source
-        /// can be unplugged while the run continues. A disabled channel is not
-        /// transmitted, so the board's mask carries two channels and the host's
-        /// arithmetic follows it -- exactly what pulling a BNC does. It is NOT an
-        /// amplitude of zero: a grounded input would still occupy a channel slot
-        /// and still cost wire bandwidth, which is the opposite of unplugging.</summary>
+        /// can be unplugged while the run continues.
+        ///
+        /// R294 (HIS BUG REPORT, AND THIS COMMENT WAS THE BUG): the first
+        /// implementation read "not enabled" as "not transmitted", shrank the
+        /// board's mask, and -- because a datagram's channel count is part of the
+        /// frame -- ENDED THE RUN. His log shows it at 23:47:10.448 and the scope
+        /// frozen at 184025088 samples forever after, which is exactly the
+        /// "no new acquisition, the page stops updating" he described.
+        ///
+        /// That is not what pulling a BNC does. The input's SLOT stays; the wire
+        /// keeps carrying three channels; only the SIGNAL goes. So this flag is
+        /// now purely ANALOGUE -- it zeroes the wave and leaves the bias, the
+        /// noise floor and the channel slot alone -- and it can therefore change
+        /// on a live run like every other field he turns. The frame's channel
+        /// count is a separate wire decision made at START (see
+        /// SimulatedEnfBoard.ApplyLive, which no longer derives a mask from it).
+        ///
+        /// It is still NOT an amplitude of zero: zero amplitude would also kill
+        /// the noise and the drift, and an open input is the NOISIEST thing on a
+        /// bench, not the quietest.</summary>
         public bool Enabled = true;
 
         /// <summary>R287: the SLOW WANDER every real analog front end has, in
@@ -794,6 +809,26 @@ namespace Enf.OcsFFT.Transport
             public double DriftRate1;
             public double DriftRate2;
             public bool Enabled;
+            /// <summary>
+            /// R294: THE INPUT IS UNPLUGGED, WHICH IS NOT THE SAME AS THE CHANNEL
+            /// BEING SWITCHED OFF.
+            ///
+            /// These were one field, and that conflation is what wedged his run:
+            /// un-ticking "Input connected" made the channel leave the mask, the
+            /// mask is part of a datagram's channel count, and so the board had to
+            /// END THE RUN to change it. His scope then sat frozen at
+            /// 184025088 samples while the board kept producing, with
+            /// PlanarIngressWedgedAutoStopSuppressed in the log -- a pulled BNC
+            /// stopping the instrument.
+            ///
+            /// A real board does not do that. The slot stays in the frame and the
+            /// ADC digitises what the open input presents: a biased noise floor,
+            /// no signal. So `Enabled` now means "this channel is in the mask"
+            /// (a wire decision, made at start) and `Unplugged` means "nothing is
+            /// driving this input" (an analogue fact, changeable mid-run, exactly
+            /// like every other field he turns on a live run).
+            /// </summary>
+            public bool Unplugged;
         }
 
         private ChannelKernel[] _kernels;
@@ -1083,7 +1118,13 @@ namespace Enf.OcsFFT.Transport
                 DriftVolts = c.DriftCodes * (_options.VrefVolts / _fullScale),
                 DriftRate1 = 0.13,
                 DriftRate2 = 0.31,
-                Enabled = c.Enabled
+                Enabled = c.Enabled,
+                // An unplugged input still has full-scale noise to give: the ADC is
+                // digitising an open, biased input. If the operator set no floor of
+                // their own, an open input reads at least one code of dither -- a
+                // perfectly flat line would be a synthetic giveaway that no real
+                // bench ever shows.
+                Unplugged = !c.Enabled
             };
         }
 
@@ -1175,7 +1216,14 @@ namespace Enf.OcsFFT.Transport
             // added integer codes after rounding, which is the same number only
             // when the offset is zero -- and CH3 has never had a zero offset.
             double noiseVoltsLsb = vref / fullScale * 0.5;
-            double driftVolts = k != null && k.Enabled ? k.DriftVolts : 0.0;
+            // R294: an unplugged input has no signal, but it is still IN THE
+            // FRAME and still digitised -- so it keeps its bias and its noise and
+            // loses only the wave. Hoisted: the loop multiplies a flag, as with
+            // every other per-channel constant here.
+            double amplitudeLive = k.Unplugged ? 0.0 : amplitudeVolts;
+            // Drift is a property of the SOURCE, so it stops when the source is
+            // unplugged -- but the input's own bias noise does not.
+            double driftVolts = k != null && !k.Unplugged ? k.DriftVolts : 0.0;
             double driftRate1 = k != null ? k.DriftRate1 : 0.0;
             double driftRate2 = k != null ? k.DriftRate2 : 0.0;
             double runRate = _runRateHz > 0.0 ? _runRateHz : 1.0;
@@ -1189,7 +1237,7 @@ namespace Enf.OcsFFT.Transport
                 long sample = firstSample + i;
                 uint phase = unchecked((uint)(step * (ulong)sample) + phaseOffset);
                 double wave = WaveOfPhase(phase, waveform);
-                double v = offsetVolts + amplitudeVolts * wave;
+                double v = offsetVolts + amplitudeLive * wave;
                 if (chainState != null && chainState.Active)
                 {
                     // R290: ONE copy of the chain arithmetic, shared with CodeAt.
@@ -1247,6 +1295,10 @@ namespace Enf.OcsFFT.Transport
             ChannelKernel k = _kernels[channel];
             uint phase = unchecked((uint)(k.Step * (ulong)sample) + k.PhaseOffset);
             double amplitudeVolts = k.Amplitude * k.Gain;
+            // R294: THE POINT LAW AND THE BLOCK LAW MUST AGREE ABOUT AN UNPLUGGED
+            // INPUT, which is this project's oldest lesson restated. An open input
+            // has no wave -- and no chain response to a wave that is not there.
+            if (k.Unplugged) amplitudeVolts = 0.0;
             double wave = WaveOfPhase(phase, k.Waveform);
             double v = k.Offset + amplitudeVolts * wave;
             // R290: THE POINT LAW APPLIES THE CHAIN TOO. R287's lesson, repeated:

@@ -1314,8 +1314,8 @@ namespace Enf.OcsFFT.App.Views
                 LiveText.Text = mode == "retuned"
                     ? "LIVE — the running source has this change from the next sample"
                     : mode == "restart"
-                        ? "CHANNEL SET CHANGED — a datagram cannot change its channel count mid-stream;"
-                          + " this run was ended at a window boundary. Press Start to run the new set."
+                        ? "CHANNEL SET CHANGED — the frame's channel count is a wire fact;"
+                          + " this run was ended at a boundary. Press Start to run the new set."
                         : "idle — the next Start uses these settings";
             }
             catch (Exception ex)

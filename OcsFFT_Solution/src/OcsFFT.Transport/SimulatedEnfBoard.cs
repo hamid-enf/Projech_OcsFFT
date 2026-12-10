@@ -163,19 +163,34 @@ namespace Enf.OcsFFT.Transport
             lock (_gate) running = _streaming;
             if (live == null || !running) return "idle";
             live.Retune(channels, commonNoiseCodes);
-            // The MASK is the one thing a datagram cannot change mid-stream: its
-            // channel count is part of the frame. Everything else is analogue and
-            // travels with the very next sample.
-            byte wanted = 0;
-            for (int i = 0; i < channels.Length && i < 8; i++)
-                if (channels[i] != null && channels[i].Enabled) wanted |= (byte)(1 << i);
-            bool maskChanged;
-            lock (_gate)
-            {
-                maskChanged = wanted != 0 && wanted != _channelsMask;
-                if (maskChanged) _restartRequested = true;
-            }
-            return maskChanged ? "restart" : "retuned";
+            // R294 (HIS BUG, AND IT WAS A RUN-STOPPING ONE): AN UNPLUGGED INPUT
+            // IS NOT A SHORTER FRAME.
+            //
+            // This block used to derive the mask from each channel's `Enabled`
+            // flag and, when that disagreed with the running mask, end the run:
+            //
+            //     SIM: the channel mask changed while the run was live -- the run
+            //     was ended at a window boundary ...
+            //
+            // His log shows exactly that at 23:47:10.448, the instant after he
+            // un-ticked "Input connected" on one channel. From then on the scope's
+            // counters froze at 184025088 samples while the board kept producing,
+            // and the host reported "no new acquisition frames for 10.4 s"
+            // (PlanarIngressWedgedAutoStopSuppressed) -- his page stopped updating,
+            // which is precisely what he described.
+            //
+            // The derived mask was also simply WRONG: the wire's channel count is
+            // the channel-count control, set once at START, and `_channelsMask`
+            // already holds it. Nothing about pulling a BNC changes how many
+            // channels a datagram carries -- a real board keeps the slot and
+            // digitises an open input. So an unplug is ANALOGUE: it travels with
+            // the very next sample like frequency, gain or offset, and the frame
+            // is untouched.
+            //
+            // Mask changes still end the run honestly when they are real ones --
+            // that decision now lives only where the mask is actually set (a new
+            // START with a different channel count), not in a per-sample field.
+            return "retuned";
         }
 
         /// <summary>R288: the generator the sender thread is currently running.
@@ -1446,6 +1461,13 @@ namespace Enf.OcsFFT.Transport
             // next start. The alternative -- silently dropping a channel's
             // datagrams under a fixed mask -- would show up in the host as
             // fabricated loss on a healthy link.
+            //
+            // R294: NOTHING SETS _restartRequested ANY MORE, AND THAT IS THE
+            // POINT. Its only setter was ApplyLive's per-channel mask derivation,
+            // which mistook "unplugged an input" for "the frame got shorter" and
+            // stopped his run. The machinery stays because a REAL mask change
+            // would still need exactly this honest stop; it is now reached only
+            // by whoever genuinely changes the frame's channel count.
             bool restart;
             lock (_gate) restart = _restartRequested;
             if (restart)

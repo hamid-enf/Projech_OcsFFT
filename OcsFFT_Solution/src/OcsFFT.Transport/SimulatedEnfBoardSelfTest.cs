@@ -420,6 +420,82 @@ namespace Enf.OcsFFT.Transport
                 "SIM: the primary tone is derived from the dial (30 MS/s / 16 periods = 1.875 MHz), not a fixed 1 MHz",
                 achieved.ToString("0.###", CultureInfo.InvariantCulture) + " Hz");
 
+            // ---- R294: AN UNPLUGGED INPUT IS NOT A SHORTER FRAME.
+            //
+            // Un-ticking "Input connected" used to remove the channel from the
+            // mask, and because a datagram's channel count is part of the frame,
+            // the board then ENDED HIS RUN -- after which the scope sat frozen
+            // while the board kept producing, which is the "no new acquisition
+            // frames" wedge he reported. A real board keeps the slot and digitises
+            // an open input. The wave must go; the bias and the noise must stay;
+            // the channel count must not move.
+            {
+                var pluggedOpts = new SimulatedEnfSignalOptions
+                {
+                    RateHz = 2000000u,
+                    ChannelCount = 3,
+                    VrefVolts = 3.3
+                };
+                pluggedOpts.Channels[0].AmplitudeVolts = 1.0;
+                pluggedOpts.Channels[0].FrequencyHz = 250000.0;   // 8 samples/period
+                var plugged = new SimulatedEnfSignal(pluggedOpts, 8);
+                int swingPlugged = 0;
+                short lo = short.MaxValue, hi = short.MinValue;
+                for (int n = 0; n < 64; n++)
+                {
+                    short c = plugged.CodeAt(0, n);
+                    if (c < lo) lo = c;
+                    if (c > hi) hi = c;
+                }
+                swingPlugged = hi - lo;
+
+                // Same board, same slot, input pulled.
+                var pulledOpts = new SimulatedEnfSignalOptions
+                {
+                    RateHz = 2000000u,
+                    ChannelCount = 3,
+                    VrefVolts = 3.3
+                };
+                pulledOpts.Channels[0].AmplitudeVolts = 1.0;
+                pulledOpts.Channels[0].FrequencyHz = 250000.0;
+                var pulled = new SimulatedEnfSignal(pulledOpts, 8);
+                var pulledChannels = new SimulatedChannelOptions[3];
+                for (int i = 0; i < 3; i++)
+                {
+                    SimulatedChannelOptions src = pulledOpts.Channels[i];
+                    pulledChannels[i] = new SimulatedChannelOptions
+                    {
+                        Index = src.Index,
+                        Enabled = src.Enabled,
+                        FrequencyHz = src.FrequencyHz,
+                        AmplitudeVolts = src.AmplitudeVolts,
+                        OffsetVolts = src.OffsetVolts,
+                        PhaseDegrees = src.PhaseDegrees,
+                        Waveform = src.Waveform,
+                        NoiseCodes = src.NoiseCodes
+                    };
+                }
+                pulledChannels[0].Enabled = false;      // the checkbox
+                pulled.Retune(pulledChannels, 0);
+                short plo = short.MaxValue, phi = short.MinValue;
+                for (int n = 0; n < 64; n++)
+                {
+                    short c = pulled.CodeAt(0, n);
+                    if (c < plo) plo = c;
+                    if (c > phi) phi = c;
+                }
+                int swingPulled = phi - plo;
+
+                SelfTestHost.Check(swingPlugged > 64,
+                    "SIM: a connected 1 V input swings across most of full scale",
+                    swingPlugged.ToString(CultureInfo.InvariantCulture) + " codes");
+                SelfTestHost.Check(swingPulled < 8,
+                    "SIM: an UNPLUGGED input goes quiet on the same channel slot --"
+                    + " the wave is gone, the slot is not, so the frame's channel count"
+                    + " never changes and the run is never ended",
+                    swingPulled.ToString(CultureInfo.InvariantCulture) + " codes");
+            }
+
             // CH2 is the same tone a quarter revolution later — and at 16
             // samples per period a quarter revolution is EXACTLY 4 samples, so
             // the law can be checked at two points rather than "approximately":
