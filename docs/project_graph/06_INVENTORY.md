@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (130 files, 165,487 lines)
+### OcsFFT.App (130 files, 165,488 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -102,7 +102,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/LogicAnalyzerWindow.DecodedGate.cs | 915 | LogicAnalyzerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.FrozenGuides.cs | 301 | LogicAnalyzerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.NativePreview.cs | 92 | LogicAnalyzerWindow |
-| OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | 13,126 | DecodeRowItem, LogicAnalyzerWindow |
+| OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | 13,127 | DecodeRowItem, LogicAnalyzerWindow |
 | OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs | 2,684 | MeasurementSuiteWindow |
 | OcsFFT.App/Views/MixedSignalWindow.NativeTime.cs | 100 | MixedSignalWindow |
 | OcsFFT.App/Views/MixedSignalWindow.xaml.cs | 4,257 | MixedSignalWindow |
@@ -917,7 +917,7 @@ here it is not tracked by git.
 | OcsFFT.Licensing/LicenseManager.cs | 286 | DevLicenseProvider, FreeDefaultProvider, ILicenseProvider, LicenseInfo, LicenseManager |
 | OcsFFT.Licensing/LicensingSelfTest.cs | 198 | LicensingSelfTest |
 
-### OcsFFT.Transport (32 files, 31,616 lines)
+### OcsFFT.Transport (33 files, 31,934 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -944,9 +944,10 @@ here it is not tracked by git.
 | OcsFFT.Transport/SimulatedDigitalEngine.cs | 342 | SimulatedDigitalEngine, SimulatedDigitalOptions, SimulatedDigitalPattern |
 | OcsFFT.Transport/SimulatedEnfBoard.Datagrams.cs | 213 | SimulatedEnfWire, SimulatedWindow |
 | OcsFFT.Transport/SimulatedEnfBoard.cs | 1,519 | SimulatedEnfBoard |
-| OcsFFT.Transport/SimulatedEnfBoardSelfTest.cs | 2,926 | SimulatedEnfBoardSelfTest |
+| OcsFFT.Transport/SimulatedEnfBoardSelfTest.cs | 2,944 | SimulatedEnfBoardSelfTest |
 | OcsFFT.Transport/SimulatedEnfSignal.cs | 1,358 | SimulatedChannelOptions, SimulatedEnfSignal, SimulatedEnfSignalOptions, SimulatedWaveform |
 | OcsFFT.Transport/SimulatedImpairments.cs | 224 | SimulatedImpairments |
+| OcsFFT.Transport/SimulatedLanePlan.cs | 300 | SimulatedLaneGroup, SimulatedLanePlan, SimulatedLaneRole |
 | OcsFFT.Transport/SimulatedLink.cs | 300 | SimulatedLinkProfile, SimulatedLinks, SimulatedWireKind |
 | OcsFFT.Transport/TcpStreamSource.cs | 683 | EnfTcpRecordDecoder, EnfTcpRecordFraming, TcpStreamSource |
 | OcsFFT.Transport/WireDevice.cs | 321 | WireDevice |

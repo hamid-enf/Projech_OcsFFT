@@ -1613,20 +1613,28 @@ namespace Enf.OcsFFT.Transport
 
             uint idleMask = 0xFFu & ~(spiMask | uartMask);
             int spiMoved = 0, uartMoved = 0, idleMoved = 0, cross = 0;
+
+            // Built ONCE, outside the loop: the engine derives its whole UART bit
+            // string in its constructor, so constructing it 20000 times would
+            // rebuild that string 20000 times and turn a point check into a
+            // pointless allocation bench.
+            var uartAlone = new SimulatedDigitalEngine(new SimulatedDigitalOptions
+            {
+                Pattern = SimulatedDigitalPattern.Uart,
+                BitRateHz = uart.BitRateHz,
+                Payload = uart.Payload
+            }, rate);
+
             for (int i = 0; i < 20000; i++)
             {
                 byte line = plan.LinesAt(i);
                 if ((line & spiMask) != 0) spiMoved++;
                 if ((line & uartMask) != 0) uartMoved++;
                 if ((line & idleMask) != 0) idleMoved++;
-                // Independent: what UART drives must be a function of UART alone.
-                var uartAlone = new SimulatedDigitalEngine(new SimulatedDigitalOptions
-                {
-                    Pattern = SimulatedDigitalPattern.Uart,
-                    BitRateHz = uart.BitRateHz,
-                    Payload = uart.Payload
-                }, rate);
-                if ((line & uartMask) != (uartAlone.LinesAt(i) & 0x01u) << uart.StartLane) cross++;
+                // Independent: what the UART's lane carries must be a function of
+                // the UART engine ALONE, shifted to where the group was placed.
+                uint expected = (uartAlone.LinesAt(i) & 0x01u) << uart.StartLane;
+                if ((line & uartMask) != expected) cross++;
             }
             SelfTestHost.Check(spiMoved > 0,
                 "R291: SPI on 0-2 never moved in 20000 samples. An assigned role that "
@@ -1652,10 +1660,20 @@ namespace Enf.OcsFFT.Transport
             SelfTestHost.Check(spiSpb != uartSpb,
                 "R291: both engines report the same samples per bit. Then they are one "
                 + "clock, which is the model he rejected.");
-            SelfTestHost.Check(Math.Abs(plan.WorstSamplesPerBit(rate) - uartSpb) < 1e-9,
-                "R291: the plan's worst-case is not the SLOWEST engine's. Under-sampling "
-                + "is judged by the most demanding role, and reporting any other number "
-                + "would let a capture through that cannot decode.");
+            // The TIGHTEST engine is the one with the FEWEST samples per bit -- the
+            // fastest bit rate -- because that is the one closest to the sampling
+            // limit. Here that is the SPI at 20, not the UART at 86.8. Getting this
+            // backwards would make the panel judge under-sampling by the most
+            // forgiving engine and quietly let an undecodable capture through.
+            SelfTestHost.Check(Math.Abs(plan.WorstSamplesPerBit(rate) - spiSpb) < 1e-9,
+                "R291: the plan's worst-case is not the TIGHTEST engine's (fewest "
+                + "samples per bit). It reported "
+                + plan.WorstSamplesPerBit(rate).ToString("0.####", CultureInfo.InvariantCulture)
+                + " where the fastest role needs " + spiSpb.ToString("0.####", CultureInfo.InvariantCulture)
+                + ". Under-sampling must be judged by the most demanding role.");
+            SelfTestHost.Check(plan.WorstSamplesPerBit(rate) <= uartSpb,
+                "R291: the plan reports a samples-per-bit WORSE than its slowest engine, "
+                + "which means the minimum is not being taken at all.");
         }
 
         /// <summary>R291: AND IT REFUSES WHAT A BENCH CANNOT HAVE.

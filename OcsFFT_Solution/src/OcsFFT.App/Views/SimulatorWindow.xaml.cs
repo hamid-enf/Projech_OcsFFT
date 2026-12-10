@@ -1726,7 +1726,7 @@ namespace Enf.OcsFFT.App.Views
                     if (plan.GroupForLane(lane) != null) used++;
                 sb.Append(used.ToString(CultureInfo.InvariantCulture)).Append(" of 8 lanes. ");
                 if (worst > 0 && worst < 2.0)
-                    sb.Append("UNDER-SAMPLED: the slowest engine has ")
+                    sb.Append("UNDER-SAMPLED: the tightest engine (fewest samples per bit) has ")
                       .Append(worst.ToString("0.##", CultureInfo.InvariantCulture))
                       .Append(" samples per bit, so a capture would decode as noise. ")
                       .Append("Raise the sample rate or lower that bit rate.");

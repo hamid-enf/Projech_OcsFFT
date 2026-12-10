@@ -6,14 +6,14 @@
     {
       "id": "solution",
       "label": "Desktop solution (C# / WPF)",
-      "files": 984,
-      "text_files": 974,
-      "lines": 546536,
+      "files": 985,
+      "text_files": 975,
+      "lines": 546855,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "cs",
-          "files": 903
+          "files": 904
         },
         {
           "ext": "xaml",
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 130,
-        "cs_lines": 165487,
+        "cs_lines": 165488,
         "xaml_files": 57,
         "xaml_lines": 23054,
         "namespaces": [
@@ -1063,7 +1063,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
-            "lines": 13126,
+            "lines": 13127,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "DecodeRowItem",
@@ -9088,16 +9088,16 @@
         ],
         "framework_references": [],
         "binary_references": [],
-        "cs_files": 32,
-        "cs_lines": 31616,
+        "cs_files": 33,
+        "cs_lines": 31934,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
           "Enf.OcsFFT.Transport"
         ],
         "public_type_counts": {
-          "class": 67,
-          "enum": 6,
+          "class": 69,
+          "enum": 7,
           "interface": 4,
           "struct": 5
         },
@@ -9335,7 +9335,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedEnfBoardSelfTest.cs",
-            "lines": 2926,
+            "lines": 2944,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "SimulatedEnfBoardSelfTest"
@@ -9358,6 +9358,16 @@
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "SimulatedImpairments"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedLanePlan.cs",
+            "lines": 300,
+            "namespace": "Enf.OcsFFT.Transport",
+            "public_types": [
+              "SimulatedLaneGroup",
+              "SimulatedLanePlan",
+              "SimulatedLaneRole"
             ]
           },
           {
@@ -11398,7 +11408,7 @@
       "label": "AutoResumeMaxSamples",
       "value": "2000000",
       "unit": "samples",
-      "site": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:11441",
+      "site": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:11442",
       "status": "ok",
       "governs": "a COUNT of samples - NOT the firmware's 2 MS/s rate switch"
     },
@@ -12997,7 +13007,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 130,
-        "cs_lines": 165487,
+        "cs_lines": 165488,
         "lang_version": [
           "latest"
         ],
@@ -13071,8 +13081,8 @@
         "id": "asm.OcsFFT.Transport",
         "kind": "assembly",
         "label": "OcsFFT.Transport",
-        "cs_files": 32,
-        "cs_lines": 31616,
+        "cs_files": 33,
+        "cs_lines": 31934,
         "lang_version": [
           "latest"
         ],
@@ -13363,16 +13373,16 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 79,
-        "lines": 132987,
+        "lines": 132988,
         "public_types": 91
       },
       {
         "id": "sub.OcsFFT.Transport.root",
         "kind": "subsystem",
         "label": "OcsFFT.Transport / (root)",
-        "files": 32,
-        "lines": 31616,
-        "public_types": 86
+        "files": 33,
+        "lines": 31934,
+        "public_types": 89
       },
       {
         "id": "sub.OcsFFT.Charting.Views",
@@ -14397,9 +14407,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4265,
+    "tracked_files": 4266,
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "ec9faff2ae4f1ee911cd498ac9fb9ce93edafe52a531a226a6fa9cd3367b68bd"
+  "content_hash": "c089debfdfd9bb87e595023b11aacd59a16bb8a8343abf23262d50dd823f44e4"
 }

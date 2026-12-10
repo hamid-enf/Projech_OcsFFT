@@ -4411,7 +4411,8 @@ namespace Enf.OcsFFT.App.Views
                 // Refuse rather than hand back a record that decodes as noise. The
                 // plan is telling the truth about its own bit rate, and a capture
                 // that cannot decode is worse than a named refusal.
-                HintText.Text = "UNDER-SAMPLED: the slowest engine in the panel's plan has "
+                HintText.Text = "UNDER-SAMPLED: the tightest engine in the panel's plan "
+                    + "(the one with the fewest samples per bit) has "
                     + worst.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)
                     + " samples per bit at " + Fs.ToString("0.###",
                         System.Globalization.CultureInfo.InvariantCulture)
