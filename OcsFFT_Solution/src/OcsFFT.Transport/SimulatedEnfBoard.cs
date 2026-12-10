@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Transport / SimulatedEnfBoard.cs
 // ---------------------------------------------------------------------------
 // R286 — THE ROLE OF THE ENF BOARD AND ITS ETHERNET LINK, PLAYED IN PROCESS.
@@ -79,6 +79,16 @@ namespace Enf.OcsFFT.Transport
         private readonly int _bytesPerSample;
         private readonly int _channelCount;
 
+        /// <summary>R288: does this device produce its own samples, or digitise
+        /// pins with a timer? It is the difference between "the rate you asked
+        /// for" and "the rung your request lands on", and it is the fact that
+        /// was applied to the CEILING in R286q but never to the QUANTISER --
+        /// which is why every dial above 240 MS/s ran at 240 MS/s.
+        ///
+        /// True here by definition, and stated once so the echo, the ladder and
+        /// the host's twin cannot each decide differently.</summary>
+        internal const bool SynthesisesItsSamples = true;
+
         // ---- command plane -------------------------------------------------
         /// <summary>Answers built under <see cref="_gate"/> and raised on the
         /// stream plane after the lock is released.</summary>
@@ -121,6 +131,81 @@ namespace Enf.OcsFFT.Transport
         private long _windowsSent;
         private long _bytesSent;
         private long _handlerFaults;
+
+        /// <summary>R288: set when the operator changed a setting that the WIRE
+        /// cannot carry mid-run (the channel mask). The sender ends the run
+        /// honestly at the next window boundary instead of lying about the frame.</summary>
+        private bool _restartRequested;
+
+        /// <summary>R288 (HIS ORDER): retune the live source, or unplug a channel.
+        ///
+        /// `channels` is the whole panel, not a delta: the window reads its
+        /// controls and hands over the truth it is showing. A delta would need
+        /// this class to keep a second copy of the operator's settings, and two
+        /// copies of one truth is the defect every round of this project has
+        /// closed at least once.
+        ///
+        /// Returns what actually happened, so the caller can say it out loud
+        /// rather than assume:
+        ///   "retuned"  -- the running generator took the new physics at the next
+        ///                 sample; frequency, shape, amplitude, offset, noise and a
+        ///                 channel being switched ON all travel this way.
+        ///   "restart"  -- the set of live channels changed, which the wire cannot
+        ///                 represent mid-run; the run was ended at a boundary and
+        ///                 the next start carries the new mask.
+        ///   "idle"     -- no run; the next start will use these settings anyway.
+        /// </summary>
+        public string ApplyLive(SimulatedChannelOptions[] channels, int commonNoiseCodes)
+        {
+            if (channels == null) return "idle";
+            SimulatedEnfSignal live = _liveSignal;
+            bool running;
+            lock (_gate) running = _streaming;
+            if (live == null || !running) return "idle";
+            live.Retune(channels, commonNoiseCodes);
+            // The MASK is the one thing a datagram cannot change mid-stream: its
+            // channel count is part of the frame. Everything else is analogue and
+            // travels with the very next sample.
+            byte wanted = 0;
+            for (int i = 0; i < channels.Length && i < 8; i++)
+                if (channels[i] != null && channels[i].Enabled) wanted |= (byte)(1 << i);
+            bool maskChanged;
+            lock (_gate)
+            {
+                maskChanged = wanted != 0 && wanted != _channelsMask;
+                if (maskChanged) _restartRequested = true;
+            }
+            return maskChanged ? "restart" : "retuned";
+        }
+
+        /// <summary>R288: the generator the sender thread is currently running.
+        /// Held so a retune reaches the SAME instance the loop is encoding from --
+        /// building a second generator would produce a second board.</summary>
+        private volatile SimulatedEnfSignal _liveSignal;
+
+        private void RequestRestartNow()
+        {
+            // Inside _gate: the flag and the stop are one decision. Outside it,
+            // StopSender JOINS the sender -- joining while holding the lock the
+            // sender takes per window is a deadlock, which is the kind of fix
+            // that turns a live-retune into an application hang.
+            bool stop;
+            lock (_gate)
+            {
+                stop = _restartRequested;
+                _restartRequested = false;
+                if (stop) _streaming = false;
+            }
+            if (stop)
+            {
+                StopSender();
+                Enf.OcsFFT.Core.Log.Warn(
+                    "SIM: the channel mask changed while the run was live -- the run was "
+                    + "ended at a window boundary, because a datagram cannot change its "
+                    + "channel count mid-stream. Start again to run the new mask; this is "
+                    + "what a real bench does with a pulled BNC, not a fault.");
+            }
+        }
 
         // ---- ingress diagnostics (the lines the host prints at STOP) --------
         private long _diagDatagrams, _diagBytes;
@@ -680,7 +765,37 @@ namespace Enf.OcsFFT.Transport
             // One derivation, used by both, is the only shape that cannot drift.
             uint ladderCap = AnnouncedCeilingHz();
             if (ladderCap == 0) ladderCap = EnfStreamLimits.AcqMode0CapHz;
-            uint resolvedRate = EnfStreamLimits.ResolveRateHz(requestedRate, ladderCap);
+            // R288 (HIS 2026-12-7 REPORT): THE 240 MHz LADDER IS THE STM32'S
+            // TIMER, AND THIS DEVICE HAS NO TIMER.
+            //
+            // His log, 25 runs: `dial 800.00 M - grid 240.00 M`. Every rate he
+            // dialled above 240 MS/s ran at exactly 240 MS/s, so from 300 MS/s
+            // to 1.3 GS/s the waveform did not change by one sample -- "from
+            // 500 MS/s up I see no improvement". At 10 GS/s it ran at 240 MS/s
+            // too: a 2.4 % lie, and 40 GS/s the same.
+            //
+            // The cause is the one this file's own comment keeps promising to
+            // avoid and then doing anyway: ResolveRateHz quantises onto
+            // floor(240 MHz / div), so the cap is irrelevant -- ANY request
+            // above 240 MHz lands on 240 MHz. The ladder belongs to the 240 MHz
+            // timer (ENF_TIM_CLK) of the silicon this instrument is not. R286q
+            // removed the 24 MS/s CAP and left the ladder underneath it, which
+            // is why the bug survived three rounds of ceiling fixes: the
+            // ceiling was fixed and the quantiser was never touched.
+            //
+            // A synthesised device emits the rate it was ASKED for. The host
+            // verifies the echo against its own twin, so that twin must agree --
+            // see EnfDevice's echo verifier, which applies the same rule.
+            if (SynthesisesItsSamples)
+            {
+                if (requestedRate < 1u) requestedRate = 1u;
+                // The u32 rate field is the only real limit here, and the window
+                // already keeps the ORDERED rate inside it by decimating (K).
+                if (requestedRate > ladderCap) requestedRate = ladderCap;
+            }
+            uint resolvedRate = SynthesisesItsSamples
+                ? requestedRate
+                : EnfStreamLimits.ResolveRateHz(requestedRate, ladderCap);
             if (resolvedRate == 0)
             {
                 Respond(cmd, seq, EnfProtocol.StParam, new byte[0]);
@@ -1056,6 +1171,9 @@ namespace Enf.OcsFFT.Transport
         {
             Thread t;
             _senderStop = true;
+            // The generator dies with the sender; a retune arriving afterwards
+            // must not reach a thread that has ended.
+            _liveSignal = null;
             t = _sender;
             _sender = null;
             if (t != null && !object.ReferenceEquals(Thread.CurrentThread, t))
@@ -1126,6 +1244,10 @@ namespace Enf.OcsFFT.Transport
             // ratio. That is his "10 MS/s run, metric says 2.5 MHz": a step built
             // for a 10 MS/s engine, emitted at 40 MS/s, reads 4x high.
             var signal = new SimulatedEnfSignal(_signalOptions, _bits, (double)rate);
+            // R288: THE SENDER'S GENERATOR IS THE ONE A RETUNE REACHES. Published
+            // before the first window so a live change can never land on an
+            // instance that is not the one emitting.
+            _liveSignal = signal;
             var channelIds = new byte[active.Length];
             var blocks = new byte[active.Length][];
             // R287: THE BLOCK IS THE WIDTH'S SIZE, NOT A GUESS. At 10/12/14 bits
@@ -1277,6 +1399,25 @@ namespace Enf.OcsFFT.Transport
         /// <summary>One data window: counted, then raised.</summary>
         private void Publish(byte[] dg)
         {
+            // R288 (HIS ORDER): A CHANNEL CAN BE UNPLUGGED WHILE THE RUN IS LIVE.
+            //
+            // The host keeps its mask fixed for the run (it validates every
+            // datagram's channel count against it), so changing the mask mid-run
+            // would make the two ends disagree about the wire format -- the one
+            // thing a real board cannot do either. What a real bench does instead
+            // is STOP AND RESTART, and so does this: the request is queued here
+            // and the run is ended honestly, with the new mask applied to the
+            // next start. The alternative -- silently dropping a channel's
+            // datagrams under a fixed mask -- would show up in the host as
+            // fabricated loss on a healthy link.
+            bool restart;
+            lock (_gate) restart = _restartRequested;
+            if (restart)
+            {
+                RaiseDatagram(dg);
+                RequestRestartNow();
+                return;
+            }
             if (CaptureDatagrams)
             {
                 lock (_gate) _captured.Add(dg);

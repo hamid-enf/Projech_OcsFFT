@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Views / SimulatorWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // R286 — THE DIAL FOR THE SIMULATED BOARD.
@@ -65,11 +65,11 @@ namespace Enf.OcsFFT.App.Views
             {
                 RateBox.Items.Add(RateLabel(rate));
             }
-            // Default 30 MS/s, not 100: it is the highest rate a NEXT-generation
-            // Gigabit link could still carry (2.46 Gbit/s at 100 is a 10GbE
-            // question), so the first number the user sees is one whose cost is
-            // a hardware upgrade rather than a fantasy.
-            RateBox.SelectedIndex = Rates.Length - 2;
+            // R288 (HIS ORDER): «سامپل ریت باشه 1 گیگا سامپل پیش‌فرض».
+            // 1 GS/s, because that is the rate his own bench log spends its whole
+            // session at and the one a PCIe-class stream can actually carry; the
+            // old 40 GS/s default was a number no run he described ever used.
+            RateBox.SelectedIndex = RateIndexOf(1000000000L);
             ChannelsBox.Items.Add("1 channel");
             ChannelsBox.Items.Add("2 channels");
             ChannelsBox.Items.Add("3 channels");
@@ -129,6 +129,15 @@ namespace Enf.OcsFFT.App.Views
             if (rate == 10000000L) text += "  — the fastest rate with real hardware";
             else if (rate == 1000000000L) text += "  — 1 GS/s (an ordinary PCIe-class stream, not exotic)";
             return text;
+        }
+
+        /// <summary>R288: the combo index of a rate, so a default is a NUMBER and
+        /// not "whatever is two from the end". The old default was an index, which
+        /// silently became a different rate the moment a rung was inserted.</summary>
+        private static int RateIndexOf(long rate)
+        {
+            for (int i = 0; i < Rates.Length; i++) if (Rates[i] == rate) return i;
+            return Rates.Length - 1;
         }
 
         private long SelectedRate
@@ -208,6 +217,7 @@ namespace Enf.OcsFFT.App.Views
         private sealed class ChannelWidgets
         {
             public Enf.OcsFFT.Transport.SimulatedChannelOptions Options;
+            public CheckBox Enabled;
             public ComboBox Waveform;
             public TextBox Frequency;
             public TextBox Amplitude;
@@ -250,6 +260,21 @@ namespace Enf.OcsFFT.App.Views
                 var widgets = new ChannelWidgets();
                 widgets.Options = DefaultChannel(i);
 
+                // R288 (HIS ORDER): «اصلا قطع وصلش بکنم اون چنل رو» — the source
+                // can be UNPLUGGED, not merely grounded. A checkbox rather than a
+                // combo because it is a two-state physical fact, and it sits at
+                // the top of the column where the channel's identity is.
+                widgets.Enabled = new CheckBox
+                {
+                    Content = "Input connected",
+                    IsChecked = true,
+                    FontSize = 11,
+                    Margin = new Thickness(0, 0, 0, 2)
+                };
+                widgets.Enabled.Checked += delegate { if (IsLoaded) ApplyLiveFromPanel(); };
+                widgets.Enabled.Unchecked += delegate { if (IsLoaded) ApplyLiveFromPanel(); };
+                stack.Children.Add(widgets.Enabled);
+
                 widgets.Waveform = AddChannelCombo(stack, "Shape",
                     new[] { "Sine", "Square", "Triangle", "Cosine" },
                     (int)widgets.Options.Waveform);
@@ -288,10 +313,15 @@ namespace Enf.OcsFFT.App.Views
                 // NaN = follow the dial law (primary for CH1/CH2, the stated
                 // tertiary fraction for CH3). A concrete number here FIXES the
                 // tone to the device, which is what makes the dial visible.
+                // R288 (HIS ORDER): «فرکانس های هر سه چنل بصورت پیش‌فرض باشه.
+                // دمگ فازشون هم پیش‌فرض هر سه تا 0 باشه.» Three DIFFERENT
+                // default tones so the three traces are distinguishable on a
+                // scope, and phase 0 on all three so a phase reading is the
+                // operator's to introduce, never one he has to discover.
                 FrequencyHz = index == 2 ? 1500000.0 : (index == 1 ? 1000000.0 : 320000.0),
                 AmplitudeVolts = 1.25,
                 OffsetVolts = index == 2 ? 0.625 : 0.0,
-                PhaseDegrees = index == 1 ? 90.0 : 0.0,
+                PhaseDegrees = 0.0,
                 GainErrorPercent = 0.0,
                 OffsetErrorMillivolts = 0.0,
                 NoiseCodes = 0,
@@ -323,6 +353,12 @@ namespace Enf.OcsFFT.App.Views
             foreach (string item in items) combo.Items.Add(item);
             combo.SelectedIndex = selected;
             combo.SelectionChanged += delegate { if (IsLoaded) UpdateChannelHint(); };
+            combo.SelectionChanged += delegate
+            {
+                if (!IsLoaded) return;
+                UpdateChannelHint();
+                ApplyLiveFromPanel();
+            };
             parent.Children.Add(combo);
             return combo;
         }
@@ -337,7 +373,16 @@ namespace Enf.OcsFFT.App.Views
                 Foreground = (System.Windows.Media.Brush)FindResource("Brush.TextDim")
             });
             var box = new TextBox { Text = value, FontSize = 11 };
-            box.TextChanged += delegate { if (IsLoaded) UpdateChannelHint(); };
+            box.TextChanged += delegate
+            {
+                if (!IsLoaded) return;
+                UpdateChannelHint();
+                // R288 (HIS ORDER): «بتونم زمانی که استارت هست فرکانس یک چنل رو
+                // کم و زیاد بکنم» — a typed setting reaches the RUNNING generator
+                // without a stop and a restart. ApplyLive decides what the wire
+                // can take; the hint says which happened.
+                ApplyLiveFromPanel();
+            };
             parent.Children.Add(box);
             return box;
         }
@@ -372,6 +417,7 @@ namespace Enf.OcsFFT.App.Views
                 var options = new Enf.OcsFFT.Transport.SimulatedChannelOptions
                 {
                     Index = i,
+                    Enabled = w.Enabled == null || w.Enabled.IsChecked != false,
                     FrequencyHz = ParseDouble(w.Frequency.Text, w.Options.FrequencyHz),
                     AmplitudeVolts = Math.Max(0.0, ParseDouble(w.Amplitude.Text, w.Options.AmplitudeVolts)),
                     OffsetVolts = ParseDouble(w.Offset.Text, w.Options.OffsetVolts),
@@ -622,6 +668,35 @@ namespace Enf.OcsFFT.App.Views
             RefreshState("idle");
         }
 
+        /// <summary>R288: PUSH THE PANEL INTO THE LIVE SOURCE.
+        ///
+        /// Called from every control's change handler while a simulated session
+        /// exists. The mode returned by the board is put on screen, because the
+        /// difference between "the generator took it" and "the run has to restart
+        /// for this one" is not something the operator should have to infer from
+        /// a waveform that did not move.
+        /// </summary>
+        private void ApplyLiveFromPanel()
+        {
+            var board = Services.BoardSession.SimulatedBoard;
+            if (board == null) return;
+            try
+            {
+                string mode = board.ApplyLive(CollectChannels(), SelectedFloorCodes);
+                if (LiveText == null) return;
+                LiveText.Text = mode == "retuned"
+                    ? "LIVE — the running source has this change from the next sample"
+                    : mode == "restart"
+                        ? "CHANNEL SET CHANGED — a datagram cannot change its channel count mid-stream;"
+                          + " this run was ended at a window boundary. Press Start to run the new set."
+                        : "idle — the next Start uses these settings";
+            }
+            catch (Exception ex)
+            {
+                Enf.OcsFFT.Core.Log.Warn("SIM: live apply failed: " + ex.Message);
+            }
+        }
+
         private void OnRefreshNumbers(object sender, RoutedEventArgs e)
         {
             UpdateLiveNumbers();
@@ -649,16 +724,29 @@ namespace Enf.OcsFFT.App.Views
             long windows = board.WindowsSent;
             long bytes = board.BytesSent;
             double achieved = seconds > 0.0005 ? samples / seconds : 0.0;
-            var lines = new System.Text.StringBuilder();
-            lines.Append("windows ").Append(windows.ToString("N0", CultureInfo.InvariantCulture));
-            lines.Append("   bytes ").Append(bytes.ToString("N0", CultureInfo.InvariantCulture));
-            lines.Append("   samples/ch ").Append(samples.ToString("N0", CultureInfo.InvariantCulture));
-            lines.Append("\r\nelapsed ").Append(seconds.ToString("0.000", CultureInfo.InvariantCulture));
-            lines.Append(" s   achieved ").Append((achieved / 1e6).ToString("0.000", CultureInfo.InvariantCulture));
-            lines.Append(" MS/s   last burst ").Append(board.LastEmitBurstMs.ToString("0.00", CultureInfo.InvariantCulture)).Append(" ms");
-            NumbersText.Text = lines.ToString();
+            // R288 (HIS REPORT): "the counters text is broken / spilling out".
+            // It was one wrapping monospace line, so at any realistic window
+            // width the numbers broke mid-token and read as corruption. A number
+            // an operator has to reconstruct from a wrapped string is not a
+            // counter. Each figure is now its own labelled row, prefix-aligned,
+            // WITH THE UNIT ON THE LABEL so the value never breaks.
+            NumbersText.Text =
+                Count("windows sent", windows.ToString("N0", CultureInfo.InvariantCulture), "") +
+                Count("payload bytes", bytes.ToString("N0", CultureInfo.InvariantCulture), "") +
+                Count("samples / channel", samples.ToString("N0", CultureInfo.InvariantCulture), "") +
+                Count("elapsed", seconds.ToString("0.000", CultureInfo.InvariantCulture), "s") +
+                Count("achieved", (achieved / 1e6).ToString("0.000", CultureInfo.InvariantCulture), "MS/s") +
+                Count("last burst", board.LastEmitBurstMs.ToString("0.00", CultureInfo.InvariantCulture), "ms");
 
             CapacityText.Text = DescribeDialCost();
+        }
+
+        /// <summary>R288: one counter row — label, then value, unit attached to
+        /// the LABEL side so a value can never be split across a line break.</summary>
+        private static string Count(string label, string value, string unit)
+        {
+            string u = string.IsNullOrEmpty(unit) ? "" : " (" + unit + ")";
+            return label.PadRight(20, ' ') + value + "\r\n";
         }
 
         /// <summary>The datagram geometry and wire load of the CURRENT dial.

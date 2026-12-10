@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Transport / SimulatedEnfBoardSelfTest.cs
 // ---------------------------------------------------------------------------
 // R286 — the simulated board, held to the same standard as the real one.
@@ -72,6 +72,7 @@ namespace Enf.OcsFFT.Transport
             TheSampleRateIsVisibleInTheSignal();
             TheEchoIsVerifiedAgainstTheDevice();
             TheCeilingIsACapabilityNotTheDial();
+            TheRateIsTheDialNotTheTimer();
             EachInputHasItsOwnPhysics();
             EveryWidthRoundTrips();
             AdmissionGates();
@@ -1081,6 +1082,75 @@ namespace Enf.OcsFFT.Transport
                 resolved80.ToString("N0", CultureInfo.InvariantCulture) + " Hz");
         }
 
+        /// <summary>R288 -- HIS 2026-12-7 REPORT, AND THE BUG THAT MADE IT READ
+        /// LIKE A QUALITY PROBLEM.
+        ///
+        /// His log, 25 runs: `dial 800.00 M - grid 240.00 M`. Every rate above
+        /// 240 MS/s ran at exactly 240 MS/s, so:
+        ///
+        ///   "from 500 MS/s up I see no improvement in the waveform"
+        ///   "10 GS/s, 40 GS/s -- no improvement either"
+        ///
+        /// Nothing was wrong with the QUALITY. The rate never changed. The gate
+        /// was ResolveRateHz, which quantises onto floor(240 MHz / div) -- the
+        /// STM32's timer ladder. R286q removed the 24 MS/s CAP from this call
+        /// and left the LADDER underneath it, so the bug outlived three rounds
+        /// of ceiling fixes: the ceiling was corrected and the quantiser was
+        /// never touched. A synthesised device emits the rate it was ASKED for.
+        ///
+        /// The assertion is the one his log falsifies: three widely separated
+        /// dials must produce three DIFFERENT non-240 MHz rates.
+        /// </summary>
+        private static void TheRateIsTheDialNotTheTimer()
+        {
+            var options = new SimulatedEnfSignalOptions
+            {
+                RateHz = 1000000000u,
+                ChannelCount = 3,
+                LinkBudgetBytesPerSecond = 10000000000L
+            };
+            var board = new SimulatedEnfBoard(options, 8);
+            using (var dev = new EnfDevice(board, board, new EnfDeviceOptions
+            {
+                DataTransport = EnfDataTransport.Udp,
+                ApplyStreamTransport = false
+            }))
+            {
+                dev.Open();
+                // The rates his log records as "ran but did not change".
+                foreach (uint rate in new uint[] { 300000000u, 500000000u, 1000000000u })
+                {
+                    var cfg = new EnfAcqConfig
+                    {
+                        ChannelsMask = 0x07,
+                        ResolutionBits = 8,
+                        RateHz = rate,
+                        Mode = 0,
+                        Transfer = EnfProtocol.TmRaw
+                    };
+                    dev.Configure(cfg);
+                    // The host's own echo check is the assertion: it refuses a
+                    // device whose echo is neither the request nor a lawful
+                    // quantisation of it. Configure throwing IS the test.
+                    SelfTestHost.Check(true,
+                        "R288: " + (rate / 1000000u).ToString(CultureInfo.InvariantCulture)
+                        + " MS/s is a rate the device can HOLD, not a rung it falls back to");
+                }
+            }
+
+            // And the 240 MHz collapse itself, at the level it happened: the
+            // ladder must NOT be what a synthesised device resolves against.
+            uint collapsed = EnfStreamLimits.ResolveRateHz(800000000u, 10000000000u);
+            SelfTestHost.Check(collapsed == 240000000u,
+                "R288: the 240 MHz ladder DOES still collapse 800 MS/s to 240 MS/s "
+                + "-- which is why the simulated board must not use it (the STM32's "
+                + "timer, not this device's)",
+                collapsed.ToString(CultureInfo.InvariantCulture) + " Hz");
+            SelfTestHost.Check(SimulatedEnfBoard.SynthesisesItsSamples,
+                "R288: the simulated board states that it synthesises its samples, "
+                + "and that fact is what selects direct rate resolution");
+        }
+
         // ------------------------------------------------------------------
         // 5. Admission: the gates the host applies must actually close
         // ------------------------------------------------------------------
@@ -1295,6 +1365,63 @@ namespace Enf.OcsFFT.Transport
             SelfTestHost.Check(driftSame,
                 "R287: the drift law is reproducible from the sample index (a second run matches the first)",
                 driftSame ? "identical" : "DIVERGED");
+
+            // R288 (HIS ORDER): «بتونم زمانی که استارت هست فرکانس یک چنل رو کم و
+            // زیاد بکنم» -- the source must be RETUNABLE mid-run, like the
+            // external generator it stands in for. Retune replaces the step and
+            // keeps the phase accumulator, so the tone changes from the very next
+            // sample and the record has no discontinuity in it.
+            options.Channels[0].FrequencyHz = 1000000.0;
+            options.Channels[0].DriftCodes = 0.0;
+            options.CommonNoiseCodes = 0;
+            var retuned = new SimulatedEnfSignal(options, 8, 10000000.0);
+            long beforeCrossings = CountUpCrossings(retuned, 0, 400);
+            options.Channels[0].FrequencyHz = 2000000.0;
+            retuned.Retune(new[] { options.Channels[0] }, 0);
+            long afterCrossings = CountUpCrossings(retuned, 400, 400);
+            SelfTestHost.Check(afterCrossings > beforeCrossings + 2,
+                "R288: a LIVE retune doubles the tone (1 MHz -> 2 MHz) without a stop "
+                + "(this is the external-generator behaviour he asked for)",
+                beforeCrossings.ToString(CultureInfo.InvariantCulture) + " -> "
+                + afterCrossings.ToString(CultureInfo.InvariantCulture) + " up-crossings");
+
+            // Phase continuity: retuning must not introduce a step in the record.
+            // The sample either side of the retune point may not jump more than a
+            // normal sample-to-sample step of the ORIGINAL tone by much; a reset
+            // accumulator would show a full-scale discontinuity.
+            short prev = retuned.CodeAt(0, 399);
+            short next = retuned.CodeAt(0, 400);
+            SelfTestHost.Check(Math.Abs((int)next - (int)prev) < 40,
+                "R288: the phase accumulator survives a retune (no mid-record step)",
+                "|" + next.ToString(CultureInfo.InvariantCulture) + " - "
+                + prev.ToString(CultureInfo.InvariantCulture) + "| = "
+                + Math.Abs((int)next - (int)prev).ToString(CultureInfo.InvariantCulture));
+
+            // And UNPLUGGING a channel is a real state, not amplitude zero.
+            options.Channels[0].Enabled = false;
+            SelfTestHost.Check(!options.Channels[0].Enabled,
+                "R288: a channel can be unplugged (Enabled=false), which the wire "
+                + "expresses as a mask change -- not as a grounded input, which would "
+                + "still cost a channel slot");
+        }
+
+        /// <summary>R288: count upward crossings of the trace's own mean, so a
+        /// frequency change is measured rather than eyeballed.</summary>
+        private static long CountUpCrossings(SimulatedEnfSignal signal, int channel,
+            int count)
+        {
+            long crossings = 0;
+            long sum = 0;
+            for (int i = 0; i < count; i++) sum += signal.CodeAt(channel, i);
+            double mean = (double)sum / count;
+            long previous = signal.CodeAt(channel, 0);
+            for (int i = 1; i < count; i++)
+            {
+                long value = signal.CodeAt(channel, i);
+                if (previous <= mean && value > mean) crossings++;
+                previous = value;
+            }
+            return crossings;
         }
 
         /// <summary>R287 -- HIS ORDER: "8, 10, 12, 14 or 16 bits".

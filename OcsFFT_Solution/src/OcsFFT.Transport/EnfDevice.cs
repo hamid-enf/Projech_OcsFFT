@@ -2499,11 +2499,36 @@ namespace Enf.OcsFFT.Transport
             double echoCapHz = _caps != null && _caps.MaxSampleRateHz > 0.0
                 ? _caps.MaxSampleRateHz
                 : EnfStreamLimits.AcqMode0CapHz;
-            uint resolvedRate = EnfStreamLimits.ResolveRateHz(config.RateHz,
+            // R288: AND THE TWIN APPLIES THE SAME TWO-LAW MODEL AS THE DEVICE.
+            //
+            // The quantiser belongs to the 240 MHz timer. Resolving the echo
+            // against it unconditionally is how `dial 800 M - grid 240 M` was
+            // accepted as correct for 25 runs in a row: the device quantised,
+            // the host expected exactly that quantisation, so the echo matched
+            // and NOTHING in the log could ever report the lie.
+            //
+            // A device that synthesises its samples (the simulated board) echoes
+            // the rate it was asked for; a device that digitises pins echoes the
+            // rung. Both are checked, because the host cannot always know which
+            // it is talking to -- and accepting EITHER is strictly safer than the
+            // old rule, which accepted only the quantised one and would have
+            // called an honest synthesised echo stale.
+            uint ladderRung = EnfStreamLimits.ResolveRateHz(config.RateHz,
                 (uint)Math.Min(echoCapHz, uint.MaxValue));
+            uint directRate = config.RateHz < 1u ? 1u
+                : (config.RateHz > (uint)Math.Min(echoCapHz, uint.MaxValue)
+                    ? (uint)Math.Min(echoCapHz, uint.MaxValue)
+                    : config.RateHz);
+            uint resolvedRate = directRate;
+            bool rateEchoAcceptable(EnfAcqConfig e)
+            {
+                return e.RateHz == config.RateHz
+                    || e.RateHz == directRate
+                    || e.RateHz == ladderRung;
+            }
             if (!EnfAcqConfig.TryVerifyConfigEcho(response.Body, out echoed, out echoError)
                 || echoed.ChannelsMask != config.ChannelsMask
-                || (echoed.RateHz != config.RateHz && echoed.RateHz != resolvedRate)
+                || !rateEchoAcceptable(echoed)
                 || echoed.ResolutionBits != config.ResolutionBits
                 || echoed.Transfer != config.Transfer
                 // R282: K verifies with the aggregate modes (a RAW session
@@ -2511,12 +2536,15 @@ namespace Enf.OcsFFT.Transport
                 || (config.Transfer != EnfProtocol.TmRaw && echoed.K != config.K))
             {
                 string why = echoError;
-                if (why == null && echoed != null
-                    && echoed.RateHz != config.RateHz && echoed.RateHz != resolvedRate)
+                if (why == null && echoed != null && !rateEchoAcceptable(echoed))
                 {
                     why = "the rate echoed " + echoed.RateHz.ToString(
                               System.Globalization.CultureInfo.InvariantCulture)
-                        + " Hz; this device's ladder (cap "
+                        + " Hz (asked " + config.RateHz.ToString(
+                              System.Globalization.CultureInfo.InvariantCulture)
+                        + " Hz, ladder would name " + ladderRung.ToString(
+                              System.Globalization.CultureInfo.InvariantCulture)
+                        + " Hz at this cap); this device's ladder (cap "
                         + ((long)echoCapHz).ToString(
                               System.Globalization.CultureInfo.InvariantCulture)
                         + " Hz) names " + resolvedRate.ToString(

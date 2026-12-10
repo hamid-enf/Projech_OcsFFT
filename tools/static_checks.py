@@ -1,4 +1,4 @@
-# =====================================================================
+﻿# =====================================================================
 # ENF Instrument Studio — tools/static_checks.py
 # ---------------------------------------------------------------------------
 # The repository static check suite. Re-established in run round 16 and
@@ -15857,10 +15857,75 @@ def check_r174_10_rate_range():
 
 
 
+def check_r288_the_rate_is_the_dial_not_the_timer():
+    """R288 -- HIS 2026-12-7 REPORT, AND THE ONE LINE THAT EXPLAINS ALL OF IT.
+
+    His log, 25 runs, four sessions:
+
+        dial 800.00 M - grid 240.00 M
+        dial 1000.00 M - grid 240.00 M
+        dial 1300.00 M - grid 240.00 M
+        (and 10 GS/s and 40 GS/s both ran at 240 MS/s)
+
+    He read that as a QUALITY problem -- "from 500 MS/s up I see no
+    improvement". The quality was fine. The rate never changed:
+    ResolveRateHz quantises onto floor(240 MHz / div), and 240 MHz is
+    ENF_TIM_CLK, the STM32's timer. R286q removed the 24 MS/s CAP from that
+    call and left the LADDER underneath it, so every ceiling fix since then
+    left the collapse in place.
+
+    The law: a device that SYNTHESISES its samples resolves the rate it was
+    asked for; only a device that digitises pins may land on a rung. Two
+    readers must agree -- the board's echo and the host's verifier -- or the
+    host calls an honest echo stale.
+    """
+    problems = []
+    board = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                   "SimulatedEnfBoard.cs")).decode("utf-8-sig")
+    host = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                  "EnfDevice.cs")).decode("utf-8-sig")
+    sim_code = re.sub(r"//[^\n]*", "", board)
+    if "SynthesisesItsSamples" not in sim_code:
+        problems.append("SimulatedEnfBoard no longer states that it synthesises its "
+                        "samples; without that fact the rate falls back to the 240 MHz "
+                        "timer ladder and every dial above 240 MS/s runs at 240")
+    else:
+        # THE LAW IS THE RESOLUTION ITSELF, not merely that the flag appears in
+        # an `if`. The first version of this check matched `if (Synthesises...)`
+        # and stayed GREEN when the resolvedRate expression was reverted to the
+        # plain ladder -- because an earlier `if` block still mentioned the flag.
+        # A check that accepts the flag's PRESENCE reports the lesson, not the code.
+        if not re.search(r"resolvedRate\s*=\s*SynthesisesItsSamples\s*\?\s*requestedRate",
+                         sim_code):
+            problems.append("the resolved rate is no longer 'the request when this device "
+                            "synthesises its samples'; that expression IS the fix -- reverting "
+                            "it puts every dial above 240 MS/s back on 240 MS/s (his "
+                            "'dial 800.00 M - grid 240.00 M')")
+    # The echo must accept the direct rate as well as the rung.
+    host_code = re.sub(r"//[^\n]*", "", host)
+    if "rateEchoAcceptable" not in host_code:
+        problems.append("EnfDevice's echo verifier only accepts the quantised rung; a "
+                        "synthesised device echoing the rate it was asked for would be "
+                        "reported as a stale answer")
+    else:
+        body = re.search(r"bool rateEchoAcceptable\([^)]*\)\s*\{(.*?)\n            \}",
+                         host_code, re.S)
+        if body and "directRate" not in body.group(1):
+            problems.append("rateEchoAcceptable no longer accepts directRate -- the "
+                            "host's twin has drifted from the device's law")
+    # And the 240 MHz collapse must still be a FALSIFIABLE fact, not a claim.
+    if "240000000ul" not in read_text(os.path.join(
+            SOLUTION, "src", "OcsFFT.Transport", "EnfProtocol.cs")).decode("utf-8-sig"):
+        problems.append("ENF_TIM_CLK is gone from EnfProtocol; the ladder this check "
+                        "depends on no longer exists")
+    return problems
+
+
 CHECKS.extend([
     ("R273 the window-invariance round (the SNR power ratio - the A07 confirmation)", check_r273_snr_power_law),
     ("R276 the wire-swap round (the reference-adaptation law + the fixed cadence + the flat-window silence)", check_r276_wire_swap_round),
     ("R277 the FFT technical audit (the doc + the computed-evidence mirror + the no-code-change discipline)", check_r277_fft_audit),
+    ("R288 the rate is the dial, not the STM32 timer", check_r288_the_rate_is_the_dial_not_the_timer),
     ("R279 the console-debt round (the three stale R248 goldens + the self-contradictory settling monotone law + the CI harness that RUNS the suite)", check_r279_round),
 ])
 CHECKS.extend([
@@ -25839,7 +25904,12 @@ def check_r286u2_the_echo_is_verified_against_the_device():
     problems = []
     code = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
                                  "EnfDevice.cs")).decode("utf-8-sig")
-    m = re.search(r"uint resolvedRate\s*=\s*EnfStreamLimits\.ResolveRateHz\(([^;]+)\);",
+    # R288: the verifier now keeps the LADDER RUNG and the DIRECT RATE apart,
+    # because a device that synthesises its samples echoes the rate it was asked
+    # for while a pin-digitising board echoes the rung. Both are computed from
+    # the DEVICE'S announced ceiling -- the R286u2 law survives verbatim; only
+    # the variable it lands in changed name.
+    m = re.search(r"uint ladderRung\s*=\s*EnfStreamLimits\.ResolveRateHz\(([^;]+)\);",
                   _no_comments_local(code))
     if m is None:
         return ["the echo verifier's ladder resolution could not be found"]
@@ -25854,6 +25924,14 @@ def check_r286u2_the_echo_is_verified_against_the_device():
         problems.append(
             "the echo verifier does not consult the device's own capabilities, so it "
             "cannot know what ladder the connected device would use")
+    # R288: AND THE DIRECT RATE MUST BE CHECKED TOO, or an honest synthesised
+    # echo is still thrown out as stale. This is the same failure R286u2 named,
+    # from the other side.
+    if "directRate" not in _no_comments_local(code):
+        problems.append(
+            "the echo verifier accepts only the quantised rung: a device that "
+            "synthesises its samples and echoes the rate it was ASKED for (his "
+            "800 MS/s, 1 GS/s, 10 GS/s runs) would be reported as a stale answer")
     # The simulator's ladder cap and its announced ceiling must be ONE derivation.
     board = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
                                    "SimulatedEnfBoard.cs")).decode("utf-8-sig")

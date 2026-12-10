@@ -1,8 +1,8 @@
-<Window x:Class="Enf.OcsFFT.App.Views.SimulatorWindow"
+﻿<Window x:Class="Enf.OcsFFT.App.Views.SimulatorWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="ENF Instrument Studio — Simulated ENF Board (above 10 MS/s)"
-        Width="720" Height="560" MinWidth="600" MinHeight="480"
+        Width="1020" Height="760" MinWidth="860" MinHeight="620"
         WindowStartupLocation="CenterOwner"
         Style="{DynamicResource WindowStyle}">
     <!-- R286: the dial for the simulated board. The session it publishes is the
@@ -15,6 +15,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
@@ -92,6 +93,17 @@
                     Click="OnRefreshNumbers" />
         </StackPanel>
 
+        <!-- R288 (HIS ORDER): the source is an EXTERNAL SIGNAL GENERATOR, so
+             retuning it must not require stopping the run. This line says which
+             of the two things just happened, because they are not the same and
+             the difference is not visible on a waveform: an analogue change
+             reaches the next sample, a channel-set change cannot (a datagram's
+             channel count is part of its frame). -->
+        <TextBlock Grid.Row="3" x:Name="LiveText" Margin="0,0,0,10" FontSize="10.5"
+                   TextWrapping="Wrap"
+                   Foreground="{DynamicResource Brush.TextDim}"
+                   Text="idle — every control below is live: change a frequency, shape or amplitude while the run is live and the next sample carries it." />
+
         <!-- R287 (HIS ORDER): EACH INPUT HAS ITS OWN PHYSICS.
              «تنظیمات هر چنل برای خودش باید تفکیک باشه». Three columns, one per
              input, so the differences between channels are visible side by
@@ -104,6 +116,13 @@
                 <TextBlock Text="INPUTS — ONE SET OF PHYSICS PER CHANNEL"
                            FontSize="10.5" FontWeight="Bold"
                            Foreground="{DynamicResource Brush.Accent}" Margin="0,0,0,6" />
+                <!-- R288: the columns hold nine controls each; a ScrollViewer
+                     keeps the panel from forcing the whole window taller than the
+                     screen. The inputs row is the only '*' row, so this is where
+                     the extra space belongs. -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              MaxHeight="330">
                 <Grid x:Name="ChannelGrid">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -111,6 +130,7 @@
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                 </Grid>
+                </ScrollViewer>
                 <TextBlock x:Name="ChannelHint" Margin="0,6,0,0" FontSize="10.5"
                            TextWrapping="Wrap"
                            Foreground="{DynamicResource Brush.TextDim}" />
@@ -133,8 +153,13 @@
             </StackPanel>
         </Border>
 
-        <TextBlock Grid.Row="5" FontSize="10.5" TextWrapping="Wrap"
-                   VerticalAlignment="Bottom"
+        <!-- R288 (HIS REPORT): "the simulator counters text is broken or
+             spilling out". It was not the text: this block and the counters
+             Border above it BOTH declared Grid.Row="5", so the two were laid on
+             top of each other. A duplicate row index is invisible in the
+             designer and always fails the same way. The note is now row 6 and
+             the grid has a row for it. -->
+        <TextBlock Grid.Row="6" Margin="0,0,0,0" FontSize="10.5" TextWrapping="Wrap"
                    Foreground="{DynamicResource Brush.TextDim}"
                    Text="This instrument replaces the ENF board AND its Ethernet link with an in-process simulator, at the same seam the socket occupies. Everything above that seam is the real software: the same parser, the same planar store, the same chart, the same STOP accounting. Above 10 MS/s there is no hardware on the bench, so this is what makes the architecture testable at 10-30 MS/s today. It proves the SOFTWARE chain can carry the load; it does not and cannot prove a link could, which is why every run prints its own byte and bit rate." />
     </Grid>

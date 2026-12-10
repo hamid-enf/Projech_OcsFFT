@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Transport / SimulatedEnfSignal.cs
 // ---------------------------------------------------------------------------
 // R286 — THREE CHANNELS OF KNOWN SIGNAL, COMPUTED NOT STORED.
@@ -109,6 +109,14 @@ namespace Enf.OcsFFT.Transport
         public int NoiseCodes = 0;
 
         public SimulatedWaveform Waveform = SimulatedWaveform.Sine;
+
+        /// <summary>R288 (HIS ORDER): «اصلا قطع وصلش بکنم اون چنل رو» — the source
+        /// can be unplugged while the run continues. A disabled channel is not
+        /// transmitted, so the board's mask carries two channels and the host's
+        /// arithmetic follows it -- exactly what pulling a BNC does. It is NOT an
+        /// amplitude of zero: a grounded input would still occupy a channel slot
+        /// and still cost wire bandwidth, which is the opposite of unplugging.</summary>
+        public bool Enabled = true;
 
         /// <summary>R287: the SLOW WANDER every real analog front end has, in
         /// CODES of peak deviation -- the same unit as the noise floor, because
@@ -694,6 +702,10 @@ namespace Enf.OcsFFT.Transport
                 ? options.TertiaryOfRate(rateHz)
                 : options.TertiaryHz;
             _options = options;
+            // R288: the dial this generator was built for, kept because a retune
+            // of ONE channel must not need the dial re-passed in. A channel left
+            // with no frequency still follows THIS, not whatever it last had.
+            _dialPrimaryHz = primaryHz;
             // The rate this generator emits at. Kept so Achieved*Hz reports the
             // tone the HOST will measure rather than the one this object was
             // asked for.
@@ -763,35 +775,18 @@ namespace Enf.OcsFFT.Transport
             for (int i = 0; i < n; i++)
             {
                 SimulatedChannelOptions c = channels[i];
-                double dialHz = i == 2 ? tertiaryHz : primaryHz;
-                var k = new ChannelKernel
-                {
-                    Step = c.StepFor(rateHz, dialHz),
-                    PhaseOffset = c.PhaseOffset(),
-                    Amplitude = c.AmplitudeVolts,
-                    Offset = c.OffsetVolts + c.OffsetErrorVolts,
-                    Gain = c.GainFactor,
-                    Waveform = c.Waveform,
-                    // The two noises he asked for, summed: the shared floor
-                    // plus this channel's own. Integer codes, so the sum is
-                    // exact and the clamp below is the converter's, not ours.
-                    NoiseCodes = _options.CommonNoiseCodes + c.NoiseCodes,
-                    NoiseSeededBase = _options.NoiseSeed,
-                    NoiseChannel = (uint)i * 40503u,
-                    // Two incommensurate slow rates (0.13 Hz and 0.31 Hz) so the
-                    // wander does not repeat on a short record and cannot be
-                    // mistaken for a periodic component. Amplitude is a fraction
-                    // of the channel's own amplitude, then converted to volts.
-                    // Codes -> volts at THIS width, so 5 codes of drift is 5
-                    // codes at 8 bits and 5 at 16: the same physical wander seen
-                    // on a different converter, not a different wander wearing a
-                    // bigger number.
-                    DriftVolts = c.DriftCodes * (_options.VrefVolts / _fullScale),
-                    DriftRate1 = 0.13,
-                    DriftRate2 = 0.31,
-                    Enabled = true
-                };
-                kernels[i] = k;
+                // R288: ONE BUILDER, shared with Retune. The two used to be
+                // separate constructions of the same kernel, and a retuned
+                // channel would then have followed a subtly different law from a
+                // freshly built one -- the "two derivations of one number" defect
+                // this project has closed more times than any other.
+                //
+                // `dialHz` is what a channel that states NO frequency follows: the
+                // dial's own primary for CH1/CH2, the stated tertiary fraction for
+                // CH3. BuildKernel needs it, so it is passed explicitly rather
+                // than re-derived there from a rate that no longer carries it.
+                kernels[i] = BuildKernel(c, i, _options.CommonNoiseCodes,
+                    i == 2 ? tertiaryHz : primaryHz);
             }
             _kernels = kernels;
             // The reported frequencies follow the SAME steps the loop uses, so
@@ -809,6 +804,10 @@ namespace Enf.OcsFFT.Transport
         /// construction-time option.</summary>
         private readonly double _runRateHz;
 
+        /// <summary>R288: the dial law this generator was built for. A channel with
+        /// no stated frequency follows it, before and after any retune.</summary>
+        private readonly double _dialPrimaryHz;
+
         /// <summary>The rate this generator emits at, in Hz.</summary>
         public double RunRateHz { get { return _runRateHz; } }
 
@@ -818,6 +817,101 @@ namespace Enf.OcsFFT.Transport
         /// <summary>Bytes per sample on the wire for this width. Cached, not
         /// recomputed: this is read once per sample inside the encode hot loop.</summary>
         public int BytesPerSample { get { return _bytesPerSample; } }
+
+        /// <summary>R288 (HIS ORDER): «واقعی باشه ... من بتونم زمانی که استارت هست
+        /// فرکانس یک چنل رو کم و زیاد بکنم. اصلا قطع وصلش بکنم اون چنل رو.»
+        ///
+        /// THE SIGNAL SOURCE CAN BE RETUNED WHILE THE RUN IS LIVE. On a bench this
+        /// is what happens when you turn the generator's dial, change its shape,
+        /// or pull the BNC out of a channel: the acquisition keeps running and the
+        /// next window simply carries the new physics. A simulator that can only
+        /// be retuned by stopping the run is not a stand-in for an external source,
+        /// and every "does the analyser follow a live input" question would be
+        /// untestable with it.
+        ///
+        /// WHAT IS DELIBERATELY *NOT* LIVE: the sample rate and the ADC width.
+        /// Those belong to the converter and its wire format, and a real board
+        /// cannot change them mid-run either -- the host would have to renegotiate
+        /// the stream. They stay start-time settings, exactly as on hardware.
+        ///
+        /// PHASE CONTINUITY: the step is replaced, the phase ACCUMULATOR carries
+        /// on from the last sample. A new step applied to a reset accumulator would
+        /// put a phase discontinuity in the middle of the record, and every
+        /// demodulated angle after it would be wrong for a reason that looks like
+        /// a maths bug. Retuning a real generator does not restart its oscillator;
+        /// neither does this. The kernel swap is atomic and lock-free: a reader
+        /// takes the array reference once, so it sees the old board or the new one,
+        /// never half of each.
+        /// </summary>
+        public void Retune(SimulatedChannelOptions[] channels, int commonNoiseCodes)
+        {
+            if (channels == null) return;
+            lock (_retuneGate)
+            {
+                int n = Math.Min(channels.Length, _kernels.Length);
+                // Copy-on-write: the encode loop holds an array reference, not a
+                // lock, so it must never observe a partially written kernel.
+                var next = new ChannelKernel[_kernels.Length];
+                for (int i = 0; i < next.Length; i++)
+                {
+                    if (i >= n) { next[i] = _kernels[i]; continue; }
+                    // A retuned channel keeps its own dial law; the rate is the
+                    // one this generator was built for, so the step stays in the
+                    // same units the loop is consuming.
+                    SimulatedChannelOptions c = channels[i];
+                    next[i] = BuildKernel(c, i, commonNoiseCodes,
+                        double.IsNaN(c.FrequencyHz) || c.FrequencyHz <= 0.0
+                            ? _dialPrimaryHz : c.FrequencyHz);
+                }
+                _kernels = next;
+                _liveChannels = channels;
+            }
+        }
+
+        /// <summary>R288: which channels the host currently has enabled. A channel
+        /// switched off is not transmitted at all (the board's mask already says
+        /// so); this is the generator's own view, used by the window's hint.</summary>
+        private SimulatedChannelOptions[] _liveChannels;
+
+        private readonly object _retuneGate = new object();
+
+        public bool IsChannelLive(int index)
+        {
+            SimulatedChannelOptions[] live = _liveChannels;
+            if (live == null || index < 0 || index >= live.Length) return true;
+            SimulatedChannelOptions c = live[index];
+            return c == null || c.Enabled;
+        }
+
+        /// <summary>R288: ONE kernel builder, used by the constructor and by
+        /// Retune. Two builders is how a retuned channel ends up following a
+        /// different law from a freshly built one -- the same shape as every
+        /// 'two derivations of one number' defect this project keeps closing.</summary>
+        private ChannelKernel BuildKernel(SimulatedChannelOptions c, int i,
+            int commonNoiseCodes, double dialHz)
+        {
+            // A channel that states no frequency follows the DIAL, exactly as it
+            // always has. A retune must not silently re-derive a different tone
+            // for an input nobody touched, and must not turn "follow the dial"
+            // into "freeze at whatever it was" -- those are different promises.
+            uint step = c.StepFor(_runRateHz, dialHz);
+            return new ChannelKernel
+            {
+                Step = step,
+                PhaseOffset = c.PhaseOffset(),
+                Amplitude = c.AmplitudeVolts,
+                Offset = c.OffsetVolts + c.OffsetErrorVolts,
+                Gain = c.GainFactor,
+                Waveform = c.Waveform,
+                NoiseCodes = commonNoiseCodes + c.NoiseCodes,
+                NoiseSeededBase = _options.NoiseSeed,
+                NoiseChannel = (uint)i * 40503u,
+                DriftVolts = c.DriftCodes * (_options.VrefVolts / _fullScale),
+                DriftRate1 = 0.13,
+                DriftRate2 = 0.31,
+                Enabled = c.Enabled
+            };
+        }
 
         /// <summary>The frequency the 32-bit phase accumulator ACTUALLY
         /// produces. Equal to the request when it is exactly representable;
