@@ -195,6 +195,21 @@ namespace Enf.OcsFFT.Transport
         /// CLAIM, restated in the boot log by name, bounded only for arithmetic
         /// hygiene by <see cref="EnfStreamLimits.MaxAdvertisedSampleRateHz"/>.</summary>
         public const byte TagAdcCeilingHz = 0x6B;
+        /// <summary>R287: the ORDERED ceiling, as u64 Hz. TagAdcCeilingHz is a
+        /// u32 and therefore cannot express a GS/s converter (4.29 GS/s is the
+        /// absolute top of a u32 field). The simulated board is ordered to run
+        /// 10 MS/s -> 10 GS/s, i.e. the whole range where an analogue front end
+        /// and a wire decimation are what decide what can be carried — and the
+        /// rate arithmetic downstream is done at RAW rate, before K.
+        ///
+        /// So the device states its converter in two fields, exactly as the rate
+        /// itself is stated: 0x6B carries the u32-safe figure, 0x6C carries the
+        /// true one. A host that reads only 0x6B gets the smaller number, which
+        /// is the conservative answer; a host that reads both gets the truth.
+        /// Absent on real H743 firmware, which is why absence must mean "this
+        /// device has no wider figure", not "zero".
+        /// </summary>
+        public const byte TagAdcCeilingHz64 = 0x6C;
         /// <summary>Optional GET_INFO descriptor [version=1][width flags: 10/12/14].</summary>
         public const byte TagPackedRawCaps = 0x60;
         /// <summary>Optional GET_INFO u32 silicon revision; no tag on old firmware/FPGA.</summary>
@@ -3296,6 +3311,19 @@ namespace Enf.OcsFFT.Transport
         /// keeps the session inside the protocol while the analyser runs at the
         /// full ordered rate — see SimulatedEnfSignalOptions.OrderedRateHzCap.</summary>
         public const double MaxAdvertisedSampleRateHz = 100e9;
+
+        /// <summary>R287: write a u64 TLV. EnfProtocol had ReadU64 but no writer
+        /// for INFO bodies, and the ceiling tag is the first field that needs
+        /// one — a u32 tag cannot state a GS/s converter without wrapping.</summary>
+        public static byte[] TlvU64(byte tag, ulong value)
+        {
+            var v = new byte[8];
+            v[0] = (byte)(value & 0xFF); v[1] = (byte)((value >> 8) & 0xFF);
+            v[2] = (byte)((value >> 16) & 0xFF); v[3] = (byte)((value >> 24) & 0xFF);
+            v[4] = (byte)((value >> 32) & 0xFF); v[5] = (byte)((value >> 40) & 0xFF);
+            v[6] = (byte)((value >> 48) & 0xFF); v[7] = (byte)((value >> 56) & 0xFF);
+            return Tlv(tag, v);
+        }
 
         /// <summary>R286t: the largest rate the ENF rate FIELD can carry, because
         /// <c>TagRateHz</c> and every echo of it are u32. A session above this

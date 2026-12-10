@@ -196,6 +196,14 @@ namespace Enf.OcsFFT.App.Views
                 + alias;
         }
 
+        /// <summary>R287: the top of the range the simulated engine can produce.
+        /// One number, read by the announcement and by the Open-time refusal, so
+        /// they cannot disagree.</summary>
+        private static double SimulatedCeilingHzTop()
+        {
+            return Enf.OcsFFT.Transport.SimulatedEnfSignalOptions.AdvertisedCeilingHzTop;
+        }
+
         /// <summary>R286u: the wire rate for a dial and its decimation, extracted
         /// so the start path and the hint cannot disagree about the number.</summary>
         private static long WireRateFor(long rate, out ushort decim)
@@ -302,9 +310,17 @@ namespace Enf.OcsFFT.App.Views
                     // converter ceiling, not the link budget. Channels consume
                     // budget; only the ceiling closes above 40.
                     //
-                    // The ceiling is the WIRE grid, because that is the grid the
-                    // analyser sees after K.
-                    AdvertisedCeilingHz = (uint)Math.Min(Math.Max(wireRate, 1.0), uint.MaxValue),
+                    // R287: AND A CEILING IS A CAPABILITY, NOT THE DIAL. Tying it
+                    // to the selected rung (R286u) fixed the 40 MS/s wall by
+                    // creating its mirror image: his log opens a session at
+                    // sim://10MS/s and then every 20/30/40 MS/s request is refused,
+                    // correctly, on the device's own claim of 10. The announcement
+                    // must not depend on where the dial happens to sit at Open.
+                    // It states what the engine can produce; the host then gates
+                    // each request on its merits.
+                    AdvertisedCeilingHz = (uint)Math.Min(
+                        SimulatedCeilingHzTop(), (double)uint.MaxValue),
+                    AdvertisedCeilingHz64 = SimulatedCeilingHzTop(),
                     // R286u (HIS BUG 3): the tone the instrument is measuring.
                     // 0 = the dial-relative law (16 periods on every screen,
                     // which is exactly why 10 and 40 MS/s looked identical).

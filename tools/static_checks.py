@@ -25494,6 +25494,63 @@ def _is_number(token):
         return False
 
 
+def check_r287_the_ceiling_is_a_capability_not_the_dial():
+    """R287 -- HIS BUG 1, THIRD APPEARANCE. His 2026-12-10 log:
+
+        SIM session: sim://10MS/s/3ch/8bit
+        Run refused (rolling): ENF board: 40.00 MS/s at 8-bit exceeds the
+        board's acquisition ceiling (10.00 MS/s).
+
+    R286u had set the announced ceiling to the WIRE GRID of the selected rung.
+    Because the announcement happens once, at Open, that made the ceiling equal
+    to wherever the dial happened to be -- so a session opened at 10 MS/s
+    refused everything above 10 forever. The previous fix and the bug it fixed
+    were the same mistake: the ceiling was derived from the dial.
+
+    A ceiling is a CAPABILITY. It is stated once, it does not move when the
+    operator turns a knob, and every request is then gated on its own merits.
+
+    This check pins the SHAPE, because the site has now moved three times:
+    the assignment from the dial is gone, and the announcement reads the
+    capability field.
+    """
+    problems = []
+    window = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                    "SimulatorWindow.xaml.cs")).decode("utf-8-sig")
+    signal = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                    "SimulatedEnfSignal.cs")).decode("utf-8-sig")
+    board = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                   "SimulatedEnfBoard.cs")).decode("utf-8-sig")
+
+    # The defect, named exactly: `AdvertisedCeilingHz = ... wireRate ...`
+    for match in re.finditer(r"AdvertisedCeilingHz\s*=\s*([^,\n]+)", window):
+        expr = match.group(1)
+        if "wireRate" in expr or "rate" in expr.replace("SimulatedCeilingHzTop", ""):
+            line = window.count("\n", 0, match.start()) + 1
+            problems.append(
+                "SimulatorWindow.xaml.cs:%d derives the announced ceiling from the DIAL "
+                "(`%s`). That is his 2026-12-10 log: a session opened at 10 MS/s announced "
+                "10 MS/s and refused every 20/30/40 MS/s request. A ceiling is a capability; "
+                "it may not move with the knob." % (line, expr.strip()))
+    if "SimulatedCeilingHzTop" not in window:
+        problems.append("SimulatorWindow no longer announces a stated capability -- the "
+                        "ceiling is the top of the engine's range, not the selected rung")
+    if "AdvertisedCeilingHz64" not in signal:
+        problems.append("SimulatedEnfSignal.cs has no AdvertisedCeilingHz64 capability field")
+    if "AdvertisedCeilingHzTop" not in signal:
+        problems.append("the capability's top must live in ONE place (AdvertisedCeilingHzTop), "
+                        "or the announcement and the Open-time refusal can disagree")
+    # The u32 tag cannot hold a GS/s converter; the wide tag must be emitted.
+    if "TagAdcCeilingHz64" not in board:
+        problems.append("SimulatedEnfBoard does not emit the u64 ceiling tag: TagAdcCeilingHz "
+                        "is u32 and saturates at 4.29 GS/s, below the 10 GS/s capability")
+    if "TagAdcCeilingHz64" not in read_text(os.path.join(
+            SOLUTION, "src", "OcsFFT.Transport", "EnfDevice.cs")).decode("utf-8-sig"):
+        problems.append("EnfDevice does not READ the u64 ceiling tag, so the wide capability "
+                        "would be announced and then ignored")
+    return problems
+
+
 def check_r286t_budget_is_announced_not_inflated():
     """R286t correction -- HIS core self-test caught my regression, twice.
 
@@ -25868,6 +25925,11 @@ CHECKS.append(("R286t-correction the announced link budget is the CONFIGURED num
 CHECKS.append(("R286u2 the SET_ACQ_CONFIG echo is verified against the DEVICE's ceiling, "
                "not the STM32's 24 MS/s timer cap (his 80000000 vs 24000000)",
                check_r286u2_the_echo_is_verified_against_the_device))
+
+
+CHECKS.append(("R287 the announced ceiling is a CAPABILITY, not the dial -- a session opened "
+               "at 10 MS/s must still admit 20/30/40 MS/s (his 2026-12-10 log)",
+               check_r287_the_ceiling_is_a_capability_not_the_dial))
 
 
 CHECKS.append(("R286u the run rate is the engine's rate, the ceiling is the dial, and a "

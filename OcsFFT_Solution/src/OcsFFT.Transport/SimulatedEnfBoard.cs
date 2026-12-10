@@ -533,23 +533,41 @@ namespace Enf.OcsFFT.Transport
         /// range is in play (a GS/s dial whose rate/K is above the bench default),
         /// because a device that will stream faster than it announced would be
         /// refused by the host for exceeding its own claim.</summary>
+        /// <summary>R287: THE ANNOUNCED CEILING IS A CAPABILITY, STATED ONCE.
+        ///
+        /// Three shapes have now been tried and only this one is not a lie:
+        ///   1. the 40 MS/s bench default  — a 10 GS/s order was refused by a
+        ///      40 MS/s announcement (his bug 1, R286u);
+        ///   2. the selected rung's wire grid — a session opened at 10 MS/s
+        ///      announced 10 MS/s and refused every later 20/30/40 MS/s request
+        ///      (his 2026-12-10 log, line 7: "40.00 MS/s ... exceeds the board's
+        ///      acquisition ceiling (10.00 MS/s)");
+        ///   3. this: the top of the range the engine can produce, independent
+        ///      of the dial, so every request is gated on its own merits.
+        ///
+        /// Note what is NOT done here any more: the ceiling is not silently
+        /// raised to whichever grid is busiest. That was a derivation of the
+        /// number that the device never published.
+        /// </summary>
+        private double AnnouncedCeilingHzExact()
+        {
+            if (_signalOptions == null) return 0.0;
+            double stated = _signalOptions.AdvertisedCeilingHz64;
+            if (!(stated > 0.0)) stated = _signalOptions.AdvertisedCeilingHz;
+            return stated > 0.0 ? stated : 0.0;
+        }
+
         private uint AnnouncedCeilingHz()
         {
-            if (_signalOptions == null) return 0u;
-            uint announced = _signalOptions.AdvertisedCeilingHz;
-            // A device that declares nothing must not be given a made-up ceiling
-            // by this helper: 0 means "not stated" and each caller falls back to
-            // the conservative STM32 constant itself (the rate ladder) or emits
-            // the tag as-is (the INFO body). Silently substituting a number here
-            // is how a device ends up resolved against a cap it never published.
-            if (!(_signalOptions.AdvertisedCeilingHz > 0)) return 0u;
-            double wireGrid = _signalOptions.RateHz;
-            if (_signalOptions.EffectiveOrderedRateHz > wireGrid && announced < wireGrid)
-            {
-                announced = wireGrid > uint.MaxValue
-                    ? uint.MaxValue : (uint)Math.Round(wireGrid);
-            }
-            return announced;
+            // 0 means "the device stated nothing", and it must stay 0: each caller
+            // then falls back to the conservative STM32 constant itself (the rate
+            // ladder) or emits the tag as-is. Substituting a number here is how a
+            // device ends up resolved against a cap it never published -- the
+            // exact class R286q and R286u2 both closed.
+            double exact = AnnouncedCeilingHzExact();
+            if (!(exact > 0.0) || !(_signalOptions.AdvertisedCeilingHz > 0))
+                return 0u;
+            return exact >= uint.MaxValue ? uint.MaxValue : (uint)Math.Round(exact);
         }
 
         private void HandleSetAcqConfig(byte cmd, byte seq, byte[] payload)
@@ -794,6 +812,17 @@ namespace Enf.OcsFFT.Transport
             // ceiling saturates and the log says so rather than wrapping to a
             // small number that would refuse every run.
             Append(body, EnfProtocol.TlvU32(EnfProtocol.TagAdcCeilingHz, announcedCeiling));
+            // R287: the true figure, as u64. The u32 tag above saturates at
+            // 4.29 GS/s; the simulated converter is stated to 10 GS/s, and a tag
+            // that wraps to a small number would refuse every run above it. Old
+            // firmware never sends 0x6C and the host treats absence as "no wider
+            // figure", so this is additive on the wire.
+            double exactCeiling = AnnouncedCeilingHzExact();
+            if (exactCeiling > 0.0)
+            {
+                Append(body, EnfProtocol.TlvU64(EnfProtocol.TagAdcCeilingHz64,
+                    exactCeiling >= 1.8446744e19 ? ulong.MaxValue : (ulong)Math.Round(exactCeiling)));
+            }
             // The two lwIP knobs, so the R285 boot line has something to print
             // and a >10 MS/s run proves the host reads it. 32768 is what the
             // board would be flashed with after docs/ETH_BRINGUP.md step 2b.

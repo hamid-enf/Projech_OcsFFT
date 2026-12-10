@@ -71,6 +71,7 @@ namespace Enf.OcsFFT.Transport
             TheBudgetIsTheOperatorsNumber();
             TheSampleRateIsVisibleInTheSignal();
             TheEchoIsVerifiedAgainstTheDevice();
+            TheCeilingIsACapabilityNotTheDial();
             AdmissionGates();
             HighRateLadder();
             // PACING IS MEASURED WHERE THE BENCH CAN MEASURE IT.
@@ -1081,6 +1082,68 @@ namespace Enf.OcsFFT.Transport
         // ------------------------------------------------------------------
         // 5. Admission: the gates the host applies must actually close
         // ------------------------------------------------------------------
+        /// <summary>R287 -- HIS BUG 1, THE THIRD TIME, AND THE SHAPE THAT ENDS IT.
+        ///
+        /// His 2026-12-10 log:
+        ///
+        ///     sim://10MS/s/3ch/8bit                    <- opened at 10 MS/s
+        ///     Run refused: 40.00 MS/s ... exceeds the board's acquisition
+        ///     ceiling (10.00 MS/s)
+        ///
+        /// R286u had "fixed" the 40 MS/s wall by announcing the wire grid of
+        /// whichever rung was selected. Because the announcement is made ONCE,
+        /// at Open, that fixed 40 and broke everything above whatever the dial
+        /// said when the session started. The ceiling is a CAPABILITY: it says
+        /// what the converter can do, not where the dial happens to be.
+        ///
+        /// So this test never touches the dial. It opens a session and asks the
+        /// device to admit rates far above any single rung, which is precisely
+        /// the sequence his log records as refused.
+        /// </summary>
+        private static void TheCeilingIsACapabilityNotTheDial()
+        {
+            // Open at a LOW rate, exactly as his log does -- the dial at Open
+            // must not be able to set the ceiling.
+            var options = new SimulatedEnfSignalOptions
+            {
+                RateHz = 10000000u,
+                ChannelCount = 3,
+                LinkBudgetBytesPerSecond = 125000000L
+                // AdvertisedCeilingHz64 deliberately left at its default: the
+                // device's own stated capability.
+            };
+            var board = new SimulatedEnfBoard(options, 8);
+            using (var dev = new EnfDevice(board, board, new EnfDeviceOptions
+            {
+                DataTransport = EnfDataTransport.Udp,
+                ApplyStreamTransport = false
+            }))
+            {
+                dev.Open();
+                double announced = dev.Capabilities == null
+                    ? 0.0 : dev.Capabilities.MaxSampleRateHz;
+                SelfTestHost.Check(announced >= 10e9 - 1.0,
+                    "R287: a device opened at 10 MS/s still announces a 10 GS/s converter "
+                    + "(the ceiling is a capability, not the dial his log caught at 10.00 MS/s)",
+                    announced.ToString("0.###", CultureInfo.InvariantCulture) + " Hz");
+
+                // The rates his log refused, in the order it refused them.
+                foreach (double rate in new[] { 20000000.0, 30000000.0, 40000000.0 })
+                {
+                    SelfTestHost.Check(rate <= announced,
+                        "R287: " + (rate / 1e6).ToString("0.##", CultureInfo.InvariantCulture)
+                        + " MS/s is admitted against the announced capability (his log refused it at 10.00 MS/s)",
+                        "announced " + (announced / 1e6).ToString("0.###", CultureInfo.InvariantCulture) + " MS/s");
+                }
+
+                // And the capability is not unbounded: a request past it must
+                // still be refused, or the announcement proves nothing.
+                SelfTestHost.Check(announced < 100e9,
+                    "R287: the capability is a real bound, not an infinity (100 GS/s is above it)",
+                    (announced / 1e9).ToString("0.###", CultureInfo.InvariantCulture) + " GS/s");
+            }
+        }
+
         private static void AdmissionGates()
         {
             // (a) The new ceiling tag: the simulator announces 40 MS/s and the

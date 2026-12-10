@@ -189,6 +189,41 @@ namespace Enf.OcsFFT.Transport
         /// </summary>
         public uint AdvertisedCeilingHz = 40000000u;
 
+        /// <summary>R287: THE CEILING IS A CAPABILITY, AND A CAPABILITY IS NOT THE
+        /// DIAL.
+        ///
+        /// R286u "fixed" the 40 MS/s wall by setting the announcement equal to the
+        /// wire grid of whatever rung the operator had selected. That is the same
+        /// bug wearing the opposite coat: his log shows a session opened as
+        /// <c>sim://10MS/s/3ch/8bit</c>, and every later request for 20, 30 and
+        /// 40 MS/s was refused — correctly, by the host, on the device's own
+        /// claim — because the device had announced 10 MS/s. The announcement
+        /// was the rate he happened to be sitting on when he pressed Open.
+        ///
+        /// A real converter does not do that. A board that can convert a billion
+        /// samples a second says so before you dial anything, and admits or
+        /// refuses each request on its merits. This field is that number: the top
+        /// of the range the simulated engine can actually produce, stated once at
+        /// Open and never again. The host's gate is exercised on every request
+        /// instead of being satisfied by construction.
+        ///
+        /// Raw converter rate, BEFORE wire decimation: the arithmetic downstream
+        /// (per-channel byte totals, the ADC ceiling test) is done at RAW rate and
+        /// only then divided by K, so an ordered 10 GS/s at K=3 is a 10 GS/s
+        /// conversation that happens to ride a 3.33 GS/s wire grid. 10 GS/s is the
+        /// simulator's stated top (he kept it at 10 G while the scope displays to
+        /// 100 G), and it fits a u32 (4.29 GS/s does NOT), which is why the u64
+        /// tag <see cref="EnfProtocol.TagAdcCeilingHz64"/> exists.
+        /// </summary>
+        public double AdvertisedCeilingHz64 = 10e9;
+
+        /// <summary>R287: the largest ordered rate the simulated engine will run
+        /// to, and the number the ceiling is stated in. Kept in one place so the
+        /// announcement and the refusal at Open cannot disagree -- the R286t
+        /// review's law: two derivations of one number is how a device resolves
+        /// against a cap it never published.</summary>
+        public static readonly double AdvertisedCeilingHzTop = 10e9;
+
         /// <summary>The link budget this device announces (TagLinkBudgetBps), in
         /// BYTES per second, aggregate across all channels.
         ///

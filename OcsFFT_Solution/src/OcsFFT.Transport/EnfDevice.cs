@@ -7052,6 +7052,19 @@ namespace Enf.OcsFFT.Transport
             {
                 advertisedCeilingHz = ReadU32(v, 0);
             }
+            // R287: the u32 ceiling tag cannot state a GS/s converter (4.29 GS/s
+            // is the field's top). A device that runs past it states the truth in
+            // 0x6C as u64; when present it WINS, because it is the same claim
+            // made in a field wide enough to hold it. A device that omits 0x6C is
+            // a real H743 whose converter is far below 4.29 GS/s anyway, so
+            // absence is simply "no wider figure was stated".
+            if (EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagAdcCeilingHz64, out v)
+                && v.Length >= 8)
+            {
+                ulong wide = ReadU64(v, 0);
+                if (wide > 0UL && wide > (ulong)advertisedCeilingHz)
+                    advertisedCeilingHz = (double)wide;
+            }
             double boardMaxRateHz = stmBoard
                 ? EnfDeviceOptions.RateCeilingHz
                 : (double)EnfStreamLimits.AcqMode0CapHz;
