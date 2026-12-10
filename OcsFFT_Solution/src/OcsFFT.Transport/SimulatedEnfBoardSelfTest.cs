@@ -609,6 +609,59 @@ namespace Enf.OcsFFT.Transport
                     + " change what the next start will use");
             }
 
+            // ---- R294: THE FRONT END HAS A BANDWIDTH.
+            //
+            // His analog-audit order. Before this the chain had phase noise, IQ
+            // imbalance, harmonics and multipath and NO ROLLOFF AT ALL -- an
+            // infinitely wide front end, which no instrument has, and which made a
+            // 40 MHz tone arrive exactly as clean as a 1 MHz one.
+            {
+                var fe = new SimulatedImpairments { BandwidthHz = 100000000.0, BandwidthOrder = 1 };
+                double mag, phase;
+                fe.BandwidthGain(100000000.0, out mag, out phase);
+                SelfTestHost.Check(Math.Abs(20.0 * Math.Log10(mag) - (-3.0103)) < 0.01,
+                    "SIM: a 1-pole front end is -3.01 dB AT its corner, not at some other"
+                    + " frequency -- the textbook number, which is the only defence against"
+                    + " a plausible-looking wrong constant",
+                    (20.0 * Math.Log10(mag)).ToString("0.####", CultureInfo.InvariantCulture) + " dB");
+
+                SelfTestHost.Check(Math.Abs(phase - (-Math.PI / 4.0)) < 1e-9,
+                    "SIM: and it is 45 deg LATE at the corner, because a low-pass DELAYS."
+                    + " Frequency-dependent delay is why a two-channel phase reading moves"
+                    + " as the input goes up, and a magnitude-only model would miss it");
+
+                fe.BandwidthGain(1000000.0, out mag, out phase);
+                SelfTestHost.Check(Math.Abs(20.0 * Math.Log10(mag)) < 0.01
+                    && Math.Abs(phase) < 0.01,
+                    "SIM: a tone two decades BELOW the corner is essentially untouched --"
+                    + " the filter must not cost the low-frequency measurements anything");
+
+                var fe4 = new SimulatedImpairments { BandwidthHz = 100000000.0, BandwidthOrder = 4 };
+                double mag4, phase4;
+                fe4.BandwidthGain(400000000.0, out mag4, out phase4);
+                double db1, db4;
+                fe.BandwidthGain(400000000.0, out mag, out phase);
+                db1 = 20.0 * Math.Log10(mag);
+                db4 = 20.0 * Math.Log10(mag4);
+                SelfTestHost.Check(db4 < db1 - 30.0,
+                    "SIM: the ORDER decides how far above the corner a harmonic survives"
+                    + " (4 poles kill 400 MHz far harder than 1), so the order is a real"
+                    + " control rather than a label",
+                    "1-pole " + db1.ToString("0.0", CultureInfo.InvariantCulture)
+                        + " dB vs 4-pole " + db4.ToString("0.0", CultureInfo.InvariantCulture) + " dB");
+
+                // 0 Hz means UNLIMITED, the pre-R294 behaviour, so a panel nobody
+                // has touched changes nothing.
+                var open = new SimulatedImpairments { BandwidthHz = 0.0 };
+                open.BandwidthGain(700000000.0, out mag, out phase);
+                SelfTestHost.Check(mag == 1.0 && phase == 0.0,
+                    "SIM: BandwidthHz = 0 means UNLIMITED -- the pre-R294 model, so an"
+                    + " untouched panel models exactly what it always did");
+                SelfTestHost.Check(open.IsTransparent && !fe.IsTransparent,
+                    "SIM: a bandwidth stage makes the chain NON-transparent, so the hot"
+                    + " loop takes the analog path only when there is something to do");
+            }
+
             // CH2 is the same tone a quarter revolution later — and at 16
             // samples per period a quarter revolution is EXACTLY 4 samples, so
             // the law can be checked at two points rather than "approximately":

@@ -1366,12 +1366,18 @@ namespace Enf.OcsFFT.App.Views
                 Harmonic3Dbc = ReadSlider(_rfHarm3, -120.0),
                 MultipathTaps = (int)Math.Max(1.0, Math.Round(ReadSlider(_rfTaps, 1.0))),
                 MultipathSpacingSamples = Math.Max(1.0, ReadSlider(_rfSpacing, 8.0)),
-                MultipathTapRatio = Math.Max(0.0, ReadSlider(_rfRatio, 0.3))
+                MultipathTapRatio = Math.Max(0.0, ReadSlider(_rfRatio, 0.3)),
+                // R294: the front-end corner. 0 = unlimited, which is the
+                // pre-R294 behaviour, so a panel nobody has touched models what
+                // it always modelled.
+                BandwidthHz = Math.Max(0.0, ReadSlider(_rfBandwidth, 0.0)),
+                BandwidthOrder = (int)Math.Max(1.0, Math.Round(ReadSlider(_rfBandwidthOrder, 1.0)))
             };
         }
 
         private SliderField _rfPhaseNoise, _rfPhaseNoiseRate, _rfIqGain, _rfIqQuad;
         private SliderField _rfHarm2, _rfHarm3, _rfTaps, _rfSpacing, _rfRatio;
+        private SliderField _rfBandwidth, _rfBandwidthOrder;
 
         /// <summary>
         /// R291 (HIS ORDER): «برای اون بخش RF هم همین کارا رو انجام بده». The chain
@@ -1445,13 +1451,58 @@ namespace Enf.OcsFFT.App.Views
                         + " % of the previous amplitude";
                 });
 
-            // The nine tracks and their boxes already call ApplyLiveFromPanel, which
+            // ---- R294: THE FRONT END HAS A BANDWIDTH. -------------------
+            //
+            // His audit order: make the analog parameters what they would really
+            // be, so the simulator can be trusted. The chain had phase noise, IQ
+            // imbalance, harmonics and multipath and NO ROLLOFF -- every input was
+            // infinitely wide, which no instrument is. It is also the most likely
+            // explanation for «۳۰ مگاهرتز ۴۰ مگاهرتز دیگه اینجا کیفیت به هم
+            // میخوره»: with no corner there is no reason for a high tone to look
+            // any different from a low one.
+            //
+            // The box is the authority (typed Hz), the track moves it: the corner
+            // spans four decades and a log track is the only honest way to reach
+            // 100 MHz as easily as 1 MHz.
+            _rfBandwidth = AddChannelSlider(ImpairmentPanel, "Front-end bandwidth",
+                0.0, 1e9, 0.0, " Hz", true, delegate (double v)
+                {
+                    if (v < 1.0) return "unlimited: the pre-R294 model, a front end with no corner";
+                    double mag, phaseRadians;
+                    // State the consequence at HIS tone, not an abstraction: the
+                    // corner alone does not tell an operator what happened to the
+                    // 10 MHz he is looking at.
+                    new Enf.OcsFFT.Transport.SimulatedImpairments
+                    {
+                        BandwidthHz = v,
+                        BandwidthOrder = (int)Math.Max(1.0,
+                            Math.Round(ReadSlider(_rfBandwidthOrder, 1.0)))
+                    }.BandwidthGain(10000000.0, out mag, out phaseRadians);
+                    return "-3 dB at " + (v >= 1e6
+                            ? (v / 1e6).ToString("0.###", CultureInfo.InvariantCulture) + " MHz"
+                            : v.ToString("0", CultureInfo.InvariantCulture) + " Hz")
+                        + "; a 10 MHz tone comes back "
+                        + (20.0 * Math.Log10(mag) < -0.05
+                            ? (20.0 * Math.Log10(mag)).ToString("0.0#", CultureInfo.InvariantCulture) + " dB, "
+                                + (phaseRadians * 180.0 / Math.PI).ToString("0.0", CultureInfo.InvariantCulture) + " deg late"
+                            : "essentially untouched");
+                });
+            _rfBandwidthOrder = AddChannelSlider(ImpairmentPanel, "Rolloff order",
+                1.0, 6.0, 1.0, "", false, delegate (double v)
+                {
+                    return "1 pole = 6 dB/octave (a passive probe); higher = an active filter."
+                        + " " + v.ToString("0", CultureInfo.InvariantCulture)
+                        + " pole(s) = " + (6.0 * v).ToString("0", CultureInfo.InvariantCulture) + " dB/octave";
+                });
+
+            // The tracks and their boxes already call ApplyLiveFromPanel, which
             // pushes the chain to the running generator. This adds the SENTENCE that
             // says whether the chain is transparent -- the one line that tells an
             // operator his measurement is still a measurement of the device under
             // test rather than of the simulator's own noise.
             SliderField[] rfs = { _rfPhaseNoise, _rfPhaseNoiseRate, _rfIqGain, _rfIqQuad,
-                                  _rfHarm2, _rfHarm3, _rfTaps, _rfSpacing, _rfRatio };
+                                  _rfHarm2, _rfHarm3, _rfTaps, _rfSpacing, _rfRatio,
+                                  _rfBandwidth, _rfBandwidthOrder };
             foreach (SliderField rf in rfs)
             {
                 if (rf == null) continue;
@@ -1479,7 +1530,12 @@ namespace Enf.OcsFFT.App.Views
                       + chain.Harmonic2Dbc.ToString("0", CultureInfo.InvariantCulture) + "/"
                       + chain.Harmonic3Dbc.ToString("0", CultureInfo.InvariantCulture)
                       + " dBc, multipath " + chain.MultipathTaps
-                      + " taps. Everything is a function of the sample index, so a "
+                      + " taps, front end "
+                      + (chain.HasBandwidth
+                          ? "-3 dB at " + (chain.BandwidthHz / 1e6).ToString("0.###", CultureInfo.InvariantCulture)
+                              + " MHz (" + chain.BandwidthOrder + " pole)"
+                          : "unlimited")
+                      + ". Everything is a function of the sample index, so a "
                       + "second run reproduces the first exactly.";
             }
             // Live: the running generator takes the new chain at the next window.

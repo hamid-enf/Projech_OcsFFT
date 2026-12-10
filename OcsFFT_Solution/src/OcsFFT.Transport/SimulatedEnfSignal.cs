@@ -887,6 +887,24 @@ namespace Enf.OcsFFT.Transport
             /// like every other field he turns on a live run).
             /// </summary>
             public bool Unplugged;
+            /// <summary>R294: the front-end low-pass, evaluated at THIS channel's
+            /// fundamental. The filter is a linear time-invariant stage, so for
+            /// the tone the generator actually produces its whole effect is a
+            /// complex gain -- magnitude AND phase. Precomputed per channel
+            /// because that is also the only form that keeps CodeAt's random
+            /// access honest: a stateful IIR would make the value at sample N
+            /// depend on how many samples were evaluated before it, and this
+            /// generator's contract (deterministic from the sample index, which
+            /// every test and the whole live-retune model rely on) forbids that.
+            ///
+            /// The phase half is not decoration: a low-pass DELAYS, and it
+            /// delays different frequencies unequally. That is precisely why a
+            /// two-channel phase reading moves as the input frequency rises, and
+            /// modelling only the magnitude would answer his phase question with
+            /// a filter no circuit implements.</summary>
+            public double BandwidthGain = 1.0;
+            public double BandwidthPhaseTurns = 0.0;   // fraction of a revolution
+            public uint BandwidthPhaseStep = 0u;       // that fraction as 2^32 units
         }
 
         private ChannelKernel[] _kernels;
@@ -1133,6 +1151,50 @@ namespace Enf.OcsFFT.Transport
             // a reader sees the old state whole or the new state whole, never a
             // half-filled pair. That is the same copy-on-write law the kernels use.
             _chainState = BuildChainState(copy, _options.NoiseSeed);
+            // R294: THE BANDWIDTH LIVES ON THE KERNELS, so changing it has to
+            // re-derive them -- otherwise turning the corner down on a live run
+            // would change nothing until the next retune, which is the one-way
+            // control this project has already been bitten by.
+            RecomputeBandwidth();
+        }
+
+        /// <summary>R294: re-evaluate the front-end response for every channel at
+        /// its current step. Copy-on-write, like every other kernel update: the
+        /// encode loop must never see a half-updated array.</summary>
+        private void RecomputeBandwidth()
+        {
+            lock (_retuneGate)
+            {
+                ChannelKernel[] current = _kernels;
+                if (current == null) return;
+                var next = new ChannelKernel[current.Length];
+                for (int i = 0; i < current.Length; i++)
+                {
+                    ChannelKernel k = current[i];
+                    // The kernels are replaced wholesale rather than mutated,
+                    // because CodeAt may already hold a reference to one.
+                    var copy = new ChannelKernel
+                    {
+                        Step = k.Step,
+                        PhaseOffset = k.PhaseOffset,
+                        Amplitude = k.Amplitude,
+                        Offset = k.Offset,
+                        Gain = k.Gain,
+                        Waveform = k.Waveform,
+                        NoiseCodes = k.NoiseCodes,
+                        NoiseSeededBase = k.NoiseSeededBase,
+                        NoiseChannel = k.NoiseChannel,
+                        DriftVolts = k.DriftVolts,
+                        DriftRate1 = k.DriftRate1,
+                        DriftRate2 = k.DriftRate2,
+                        Enabled = k.Enabled,
+                        Unplugged = k.Unplugged
+                    };
+                    ApplyBandwidthTo(copy, copy.Step, _runRateHz);
+                    next[i] = copy;
+                }
+                _kernels = next;
+            }
         }
 
         /// <summary>R288: which channels the host currently has PLUGGED IN. R294
@@ -1170,7 +1232,7 @@ namespace Enf.OcsFFT.Transport
             // kernel behind, so Retune reuses the existing kernel for indices it
             // was given nothing for (see its `i >= n` branch). Documented here
             // because the asymmetry is deliberate.
-            return new ChannelKernel
+            var kernel = new ChannelKernel
             {
                 Step = step,
                 PhaseOffset = c.PhaseOffset(),
@@ -1192,6 +1254,37 @@ namespace Enf.OcsFFT.Transport
                 // bench ever shows.
                 Unplugged = !c.Enabled
             };
+            ApplyBandwidthTo(kernel, step, _runRateHz);
+            return kernel;
+        }
+
+        /// <summary>R294: evaluate the front-end low-pass at the tone this kernel
+        /// actually produces and store the complex gain on it. Called from the ONE
+        /// kernel builder, so a freshly built channel and a retuned one get the
+        /// same treatment -- the same rule every other constant here follows.</summary>
+        private void ApplyBandwidthTo(ChannelKernel kernel, uint step, double rateHz)
+        {
+            kernel.BandwidthGain = 1.0;
+            kernel.BandwidthPhaseTurns = 0.0;
+            kernel.BandwidthPhaseStep = 0u;
+            // The chain is not necessarily set yet: the constructor builds kernels
+            // and the BOARD applies impairments afterwards. So this reads whatever
+            // is current, and SetImpairments re-runs it (see there) -- which is
+            // why the bandwidth lives on the kernel rather than being recomputed
+            // per sample.
+            SimulatedImpairments chain = _chain;
+            if (chain == null || !chain.HasBandwidth) return;
+            // The tone as EMITTED, read back from the step: aliasing is already in
+            // it, so the filter is evaluated at the frequency that reaches the
+            // converter rather than the one that was asked for.
+            double emittedHz = rateHz > 0.0 ? step * rateHz / 4294967296.0 : 0.0;
+            if (!(emittedHz > 0.0)) return;
+            double magnitude, phaseRadians;
+            chain.BandwidthGain(emittedHz, out magnitude, out phaseRadians);
+            kernel.BandwidthGain = magnitude;
+            kernel.BandwidthPhaseTurns = phaseRadians / (2.0 * Math.PI);
+            kernel.BandwidthPhaseStep = unchecked((uint)Math.Round(
+                kernel.BandwidthPhaseTurns * 4294967296.0));
         }
 
         /// <summary>The frequency the 32-bit phase accumulator ACTUALLY
@@ -1286,7 +1379,12 @@ namespace Enf.OcsFFT.Transport
             // FRAME and still digitised -- so it keeps its bias and its noise and
             // loses only the wave. Hoisted: the loop multiplies a flag, as with
             // every other per-channel constant here.
-            double amplitudeLive = k.Unplugged ? 0.0 : amplitudeVolts;
+            // R294: THE FRONT END ATTENUATES AND DELAYS. Both are folded into the
+            // amplitude and the phase accumulator, so the per-sample cost is one
+            // multiply and one add that were already happening -- a filter that
+            // cost a pow/atan per sample would not survive 12.5 GS/s.
+            double amplitudeLive = k.Unplugged ? 0.0 : amplitudeVolts * k.BandwidthGain;
+            uint bandwidthPhase = k.Unplugged ? 0u : k.BandwidthPhaseStep;
             // Drift is a property of the SOURCE, so it stops when the source is
             // unplugged -- but the input's own bias noise does not.
             double driftVolts = k != null && !k.Unplugged ? k.DriftVolts : 0.0;
@@ -1301,7 +1399,7 @@ namespace Enf.OcsFFT.Transport
             for (int i = 0; i < count; i++)
             {
                 long sample = firstSample + i;
-                uint phase = unchecked((uint)(step * (ulong)sample) + phaseOffset);
+                uint phase = unchecked((uint)(step * (ulong)sample) + phaseOffset + bandwidthPhase);
                 double wave = WaveOfPhase(phase, waveform);
                 double v = offsetVolts + amplitudeLive * wave;
                 if (chainState != null && chainState.Active)
@@ -1365,6 +1463,13 @@ namespace Enf.OcsFFT.Transport
             // INPUT, which is this project's oldest lesson restated. An open input
             // has no wave -- and no chain response to a wave that is not there.
             if (k.Unplugged) amplitudeVolts = 0.0;
+            else
+            {
+                // R294: and the same front-end gain/phase the block law applies.
+                // Both laws, one law.
+                amplitudeVolts *= k.BandwidthGain;
+                phase = unchecked(phase + k.BandwidthPhaseStep);
+            }
             double wave = WaveOfPhase(phase, k.Waveform);
             double v = k.Offset + amplitudeVolts * wave;
             // R290: THE POINT LAW APPLIES THE CHAIN TOO. R287's lesson, repeated:

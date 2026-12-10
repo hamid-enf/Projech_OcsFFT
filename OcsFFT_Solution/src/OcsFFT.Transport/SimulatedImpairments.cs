@@ -97,6 +97,73 @@ namespace Enf.OcsFFT.Transport
         /// as a linear ratio. 0.3 is a typical single strong reflection.</summary>
         public double MultipathTapRatio = 0.3;
 
+        // ---- FRONT-END BANDWIDTH (R294) -----------------------------------
+        //
+        // HIS AUDIT ORDER: «یه دیباگ ممیزی هم روی کیفیت این سیمولیشن بوردمون تو
+        // آنالاگ انجام بده که پارامتراش واقعا تا جای ممکن ... یک شبیه‌ساز که
+        // شبیه واقعیت عمل میکنه.»
+        //
+        // The chain had phase noise, IQ imbalance, harmonics and multipath -- and
+        // NO BANDWIDTH AT ALL. Every input was infinitely wide, so a 40 MHz tone
+        // at 200 MS/s arrived at the converter exactly as it left the generator.
+        // No real instrument behaves that way: the analog front end is a
+        // low-pass, and its corner is what decides which of his tones come back
+        // attenuated and phase-shifted.
+        //
+        // This is also very likely what he saw: «۳۰ مگاهرتز ۴۰ مگاهرتز دیگه
+        // اینجا کیفیت به هم میخوره.» With no rolloff, a high tone has no reason
+        // to look different from a low one at the same samples-per-period -- and
+        // a simulator whose high-frequency behaviour is identical to its
+        // low-frequency behaviour cannot be trusted for a bandwidth question.
+        //
+        // 0 means "no bandwidth limit" -- the old behaviour -- so every existing
+        // test and his default panel are unchanged until he asks for one.
+        /// <summary>-3 dB corner of the front-end low-pass, in Hz. 0 = unlimited
+        /// (the pre-R294 behaviour). A real 8-bit scope front end feeding a
+        /// 12.5 GS/s converter sits in the hundreds of MHz; a 100 MHz probe tip
+        /// is a common bench limit and the default the panel offers.</summary>
+        public double BandwidthHz = 0.0;
+
+        /// <summary>Order of the front-end rolloff. A single pole is 6 dB/oct and
+        /// is what a passive probe does; 2-4 are what an active front end's
+        /// filter looks like. Not a decoration: the ORDER is what decides how far
+        /// above the corner a harmonic survives, so a 1-pole model with a 100 MHz
+        /// corner attenuates 400 MHz by only 12 dB while a 4-pole attenuates it
+        /// by 48 dB. Choosing one silently would make every "how much harmonic
+        /// got through" answer depend on a number he never saw.</summary>
+        public int BandwidthOrder = 1;
+
+        /// <summary>
+        /// THE FRONT-END RESPONSE: magnitude and phase at a frequency, as a
+        /// complex gain for a cascade of <see cref="BandwidthOrder"/> identical
+        /// single poles at <see cref="BandwidthHz"/>.
+        ///
+        /// Why phase and not just magnitude: a low-pass does NOT merely attenuate
+        /// a tone, it DELAYS it, and the delay differs by frequency. That is the
+        /// whole reason a two-channel phase measurement changes as the input goes
+        /// up in frequency, and it is the piece his negative-phase investigation
+        /// would have run into next. Reporting magnitude alone would model a
+        /// filter that no circuit implements.
+        /// </summary>
+        public void BandwidthGain(double frequencyHz, out double magnitude, out double phaseRadians)
+        {
+            magnitude = 1.0;
+            phaseRadians = 0.0;
+            if (!(BandwidthHz > 0.0) || !(frequencyHz > 0.0)) return;
+            // H(w) = 1 / (1 + j*w/wc) per pole; the cascade is that to the Nth.
+            double ratio = frequencyHz / BandwidthHz;
+            double magPerPole = 1.0 / Math.Sqrt(1.0 + ratio * ratio);
+            double phasePerPole = -Math.Atan(ratio);
+            int order = BandwidthOrder < 1 ? 1 : BandwidthOrder;
+            magnitude = Math.Pow(magPerPole, order);
+            phaseRadians = phasePerPole * order;
+        }
+
+        /// <summary>Does the bandwidth stage do anything? Separate from
+        /// <see cref="IsTransparent"/> so the hot loop can ask the cheap question
+        /// without a pow/atan on every sample.</summary>
+        public bool HasBandwidth { get { return BandwidthHz > 0.0; } }
+
         public SimulatedImpairments Clone()
         {
             return new SimulatedImpairments
@@ -109,7 +176,14 @@ namespace Enf.OcsFFT.Transport
                 Harmonic3Dbc = Harmonic3Dbc,
                 MultipathTaps = MultipathTaps,
                 MultipathSpacingSamples = MultipathSpacingSamples,
-                MultipathTapRatio = MultipathTapRatio
+                MultipathTapRatio = MultipathTapRatio,
+                // R294: A CLONE THAT FORGETS A FIELD IS A SETTING THAT DOES NOT
+                // WORK. These were added to the class and not to this method for
+                // as long as it took to notice -- which is the exact shape of
+                // defect this project keeps paying for. New fields belong here in
+                // the same edit that declares them.
+                BandwidthHz = BandwidthHz,
+                BandwidthOrder = BandwidthOrder
             };
         }
 
@@ -124,7 +198,8 @@ namespace Enf.OcsFFT.Transport
                     && !(IqGainImbalanceDb != 0.0)
                     && !(IqQuadratureErrorDegrees != 0.0)
                     && Harmonic2Dbc <= -100.0 && Harmonic3Dbc <= -100.0
-                    && MultipathTaps <= 1;
+                    && MultipathTaps <= 1
+                    && !(BandwidthHz > 0.0);
             }
         }
 
