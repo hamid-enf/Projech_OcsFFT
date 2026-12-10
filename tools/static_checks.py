@@ -25362,9 +25362,29 @@ def check_r286q_ladder_cap_is_the_announced_ceiling():
         problems.append("SimulatedEnfBoard no longer resolves the requested rate against "
                         "ladderCap; if that call is back on AcqMode0CapHz the device will "
                         "echo 24 MS/s for a 40 MS/s request (his `grid 24.00 M`)")
-    if not re.search(r"AdvertisedCeilingHz\s*>\s*0", board):
-        problems.append("ladderCap no longer reads the ANNOUNCED ceiling -- the device's own "
-                        "number is what its echo may be capped by")
+    # R287c: the law is that BOTH readers share ONE derivation. Matching the
+    # bare string "AdvertisedCeilingHz > 0" was too weak -- it stayed green
+    # while the u32 reader carried a SECOND gate on the same field, so INFO
+    # announced 10 GS/s and the ladder resolved against 24 MS/s (his R286q
+    # "dial 40.00 M - grid 24.00 M", one layer down).
+    if not re.search(r"uint\s+ladderCap\s*=\s*AnnouncedCeilingHz\s*\(\s*\)", board):
+        problems.append("ladderCap no longer comes from AnnouncedCeilingHz() -- the device's "
+                        "announcement and its echo cap must be ONE derivation, or it "
+                        "announces a ceiling it then refuses to run at")
+    # And the u32 reader must be ONLY a saturation of the exact figure.
+    wide = re.search(r"private uint AnnouncedCeilingHz\(\)\s*\{(.*?)\n        \}", board,
+                     re.S)
+    if not wide:
+        problems.append("could not read the u32 ceiling reader -- the saturation law is unchecked")
+    else:
+        body = re.sub(r"//[^\n]*", "", wide.group(1))
+        if "AdvertisedCeilingHz > 0" in body:
+            problems.append("the u32 ceiling reader gates on AdvertisedCeilingHz > 0 again: that "
+                            "second gate returns 0 for a caller who stated nothing, so INFO "
+                            "announces the engine's top and the ladder resolves against the "
+                            "24 MS/s STM32 cap -- R286q reborn")
+        if "AnnouncedCeilingHzExact()" not in body:
+            problems.append("the u32 ceiling reader no longer saturates the exact figure")
     # Comments are stripped first: the fix's own explanatory comment names the
     # OLD call, and a checker that reads prose as code reports the lesson as
     # the defect. (This fired on the first run -- kept, because it is the same

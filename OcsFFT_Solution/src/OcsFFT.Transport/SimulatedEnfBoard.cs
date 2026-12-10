@@ -557,19 +557,32 @@ namespace Enf.OcsFFT.Transport
             // ONE derivation, on the options, so the window, the ladder and the
             // INFO body cannot each decide differently which field wins.
             if (_signalOptions == null) return 0.0;
+            // R287c: a caller who stated nothing gets the engine's own top, not
+            // 0. Announcing 0 here would tell the host "this device has no
+            // converter", and the host would then fall back to its conservative
+            // STM32 constant -- refusing the rates the simulator exists for.
+            // The option's AnnouncedCeilingHz is still the single place that
+            // decides WHICH field wins; this only supplies the missing default,
+            // and it is the same constant the ladder and the window use.
+            if (!(_signalOptions.AnnouncedCeilingHz > 0.0))
+                return SimulatedEnfSignalOptions.AdvertisedCeilingHzTop;
             return _signalOptions.AnnouncedCeilingHz;
         }
 
         private uint AnnouncedCeilingHz()
         {
-            // 0 means "the device stated nothing", and it must stay 0: each caller
-            // then falls back to the conservative STM32 constant itself (the rate
-            // ladder) or emits the tag as-is. Substituting a number here is how a
-            // device ends up resolved against a cap it never published -- the
-            // exact class R286q and R286u2 both closed.
+            // R286q: the ladder cap is the ANNOUNCED ceiling, and there must be
+            // only ONE of it. R287c found the second gate this method used to
+            // carry (`&& !(_signalOptions.AdvertisedCeilingHz > 0) -> return 0`):
+            // with the u32 default now meaning "said nothing", that gate made
+            // this method return 0 while AnnouncedCeilingHzExact returned the
+            // engine's 10 GS/s. INFO would have announced 10 GS/s and the rate
+            // ladder would have resolved against the conservative 24 MS/s
+            // constant -- HIS R286q BUG ("dial 40.00 M - grid 24.00 M"), one
+            // layer down. So this is now nothing but a saturation: the exact
+            // figure, made to fit the u32 tag. 0 still means "no device".
             double exact = AnnouncedCeilingHzExact();
-            if (!(exact > 0.0) || !(_signalOptions.AdvertisedCeilingHz > 0))
-                return 0u;
+            if (!(exact > 0.0)) return 0u;
             return exact >= uint.MaxValue ? uint.MaxValue : (uint)Math.Round(exact);
         }
 

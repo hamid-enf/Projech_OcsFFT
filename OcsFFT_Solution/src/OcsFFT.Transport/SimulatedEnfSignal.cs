@@ -426,7 +426,24 @@ namespace Enf.OcsFFT.Transport
         /// and the host must gate it on its own merits rather than on a constant
         /// borrowed from hardware this instrument is not.
         /// </summary>
-        public uint AdvertisedCeilingHz = 40000000u;
+        /// R287c: 0 means "the caller said nothing", exactly as it does for the
+        /// wide field. This default used to be 40000000u, and that one number
+        /// was the LAST of his three ceiling reds:
+        ///
+        ///   [FAIL] a device opened at 10 MS/s still announces a 10 GS/s
+        ///          converter -- 40000000 Hz
+        ///
+        /// Because AnnouncedCeilingHz resolves "wide if set, else u32", a silent
+        /// caller fell to this 40 MS/s bench constant while the engine's real
+        /// top is 10 GS/s. The board then correctly announced 40 -- and a 40
+        /// MS/s claim under a 10 GS/s engine refuses every rate this instrument
+        /// exists for. The default was a number nobody published, which is the
+        /// same defect class as R286q/R286u2 with my own bench constant as the
+        /// liar. The board now falls back to its own stated capability
+        /// (AdvertisedCeilingHzTop); a caller who SETS a narrower figure still
+        /// gets exactly that figure back, so every admission test below is
+        /// untouched.
+        public uint AdvertisedCeilingHz = 0u;
 
         /// <summary>R287: THE CEILING IS A CAPABILITY, AND A CAPABILITY IS NOT THE
         /// DIAL.
