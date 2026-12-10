@@ -7061,7 +7061,11 @@ namespace Enf.OcsFFT.Transport
             if (EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagAdcCeilingHz64, out v)
                 && v.Length >= 8)
             {
-                ulong wide = ReadU64(v, 0);
+                // EnfProtocol.ReadU64 by name. There is a SECOND ReadU64, private
+                // to EnfStreamParser, and an unqualified call here binds to that
+                // one -- a CS0103 his compiler would have caught and the static
+                // check did, because this sandbox cannot compile.
+                ulong wide = EnfProtocol.ReadU64(v, 0);
                 if (wide > 0UL && wide > (ulong)advertisedCeilingHz)
                     advertisedCeilingHz = (double)wide;
             }
