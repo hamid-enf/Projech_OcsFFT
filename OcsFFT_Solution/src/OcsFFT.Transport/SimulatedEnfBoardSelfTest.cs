@@ -1281,7 +1281,11 @@ namespace Enf.OcsFFT.Transport
 
             // And it is reproducible: a slow wander that changed between runs
             // would make every long-record comparison meaningless.
-            options.Channels[0].DriftCodes = 5.0;
+            // 10.0, the SAME number `drifting` was built with. The first draft
+            // set 5.0 here and then compared against a generator built at 10 --
+            // so the two could never agree, and the check reported a divergence
+            // that was entirely its own arithmetic. His run caught it.
+            options.Channels[0].DriftCodes = 10.0;
             var driftAgain = new SimulatedEnfSignal(options, 8, 10000000.0);
             bool driftSame = true;
             for (long i = 0; i < 2000; i++)
@@ -1362,12 +1366,22 @@ namespace Enf.OcsFFT.Transport
 
             // The wire geometry follows the width too: a 12-bit datagram must be
             // as full as an 8-bit one, or the reported datagram rate is fiction.
-            int eightBit = SimulatedEnfWire.MaxSamplesPerDatagramForWidth(3, 8);
-            int twelveBit = SimulatedEnfWire.MaxSamplesPerDatagramForWidth(3, 12);
-            SelfTestHost.Check(twelveBit < eightBit && twelveBit > eightBit * 3 / 4,
-                "R287: a 12-bit window carries fewer samples than an 8-bit one, but fills the MTU",
-                "8-bit " + eightBit.ToString(CultureInfo.InvariantCulture)
-                + " vs 12-bit " + twelveBit.ToString(CultureInfo.InvariantCulture));
+            // The law is about BYTES, not sample counts. My first version demanded
+            // "12-bit carries more than 3/4 of 8-bit's samples" -- 318 against 358
+            // -- which is wrong arithmetic: 8/12 of 478 is 319, so 318 is exactly
+            // right and the assertion was unachievable. What actually matters is
+            // that neither datagram wastes the MTU, because that is what makes the
+            // reported datagram rate the board's own.
+            foreach (int bits in new[] { 8, 10, 12, 14, 16 })
+            {
+                int perChannel = SimulatedEnfWire.MaxSamplesPerDatagramForWidth(3, bits);
+                int chunk = EnfPackedAdc.EncodedLength(bits, perChannel);
+                int datagram = 28 + 3 * 3 + 3 * chunk;
+                SelfTestHost.Check(datagram <= 1472 && datagram > 1472 - 3 * 8,
+                    "R287: a " + bits.ToString(CultureInfo.InvariantCulture)
+                    + "-bit datagram fills the MTU without overflowing it",
+                    datagram.ToString(CultureInfo.InvariantCulture) + " B of 1472");
+            }
         }
 
         /// <summary>R287: the spread of per-block means over one channel's

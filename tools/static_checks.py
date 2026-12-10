@@ -25710,6 +25710,26 @@ def check_r287_the_ceiling_is_a_capability_not_the_dial():
                         "ceiling is the top of the engine's range, not the selected rung")
     if "AdvertisedCeilingHz64" not in signal:
         problems.append("SimulatedEnfSignal.cs has no AdvertisedCeilingHz64 capability field")
+    # R287b (HIS SELF-TEST, three reds): the wide field carried a 10 GS/s
+    # DEFAULT, so it silently overrode any ceiling a caller set on the u32 field.
+    # A device told 20 MS/s announced 10 GS/s. The default must be NaN -- "not
+    # stated" -- and the single resolution law must prefer the wide field only
+    # when a caller actually set it.
+    m_wide = re.search(r"AdvertisedCeilingHz64\s*=\s*([^;]+);", signal)
+    if m_wide is None:
+        problems.append("AdvertisedCeilingHz64 has no initialiser, so its default is whatever "
+                        "the field's type gives -- not a stated decision")
+    elif "double.NaN" not in m_wide.group(1):
+        problems.append(
+            "AdvertisedCeilingHz64 defaults to `%s` instead of NaN: it will override every "
+            "AdvertisedCeilingHz a caller sets. That is exactly his three reds -- a 40 MS/s "
+            "ceiling arriving as 10000000000, a 20 MS/s ceiling refusing nothing, and the "
+            "same 80 MS/s request no longer refused by a 40 MS/s ceiling. A capability "
+            "nobody declared is not a capability." % m_wide.group(1).strip())
+    if "public double AnnouncedCeilingHz" not in signal:
+        problems.append("there is no single AnnouncedCeilingHz resolution law on the options, "
+                        "so the window, the ladder and the INFO body can each pick a "
+                        "different field -- the class every ceiling bug this round closed")
     if "AdvertisedCeilingHzTop" not in signal:
         problems.append("the capability's top must live in ONE place (AdvertisedCeilingHzTop), "
                         "or the announcement and the Open-time refusal can disagree")

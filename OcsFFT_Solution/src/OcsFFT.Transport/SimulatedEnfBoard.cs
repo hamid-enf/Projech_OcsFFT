@@ -554,10 +554,10 @@ namespace Enf.OcsFFT.Transport
         /// </summary>
         private double AnnouncedCeilingHzExact()
         {
+            // ONE derivation, on the options, so the window, the ladder and the
+            // INFO body cannot each decide differently which field wins.
             if (_signalOptions == null) return 0.0;
-            double stated = _signalOptions.AdvertisedCeilingHz64;
-            if (!(stated > 0.0)) stated = _signalOptions.AdvertisedCeilingHz;
-            return stated > 0.0 ? stated : 0.0;
+            return _signalOptions.AnnouncedCeilingHz;
         }
 
         private uint AnnouncedCeilingHz()

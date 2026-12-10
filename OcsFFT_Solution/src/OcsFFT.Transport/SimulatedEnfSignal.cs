@@ -454,7 +454,44 @@ namespace Enf.OcsFFT.Transport
         /// 100 G), and it fits a u32 (4.29 GS/s does NOT), which is why the u64
         /// tag <see cref="EnfProtocol.TagAdcCeilingHz64"/> exists.
         /// </summary>
-        public double AdvertisedCeilingHz64 = 10e9;
+        public double AdvertisedCeilingHz64 = double.NaN;
+
+        /// <summary>R287b: THE TWO CEILING FIELDS, AND WHICH WINS.
+        ///
+        /// My first draft defaulted AdvertisedCeilingHz64 to 10 GS/s so the
+        /// capability was always stated. His self-test then went red three times
+        /// over, and every one was the same defect from a different angle:
+        ///
+        ///   [FAIL] the announced 40 MS/s converter ceiling arrives intact — 10000000000
+        ///   [FAIL] an announced 20 MS/s ceiling refuses a 30 MS/s request
+        ///   [FAIL] the same 80 MS/s request is REFUSED by a 40 MS/s ceiling
+        ///
+        /// A caller who set AdvertisedCeilingHz = 20 MS/s had their number
+        /// silently overridden by the 10 GS/s default, so the device announced
+        /// 10 GS/s no matter what it was told. That is the SAME class as every
+        /// ceiling bug this round has closed — a device resolving against a
+        /// number nobody published — this time with my own default as the liar.
+        ///
+        /// NaN now means "not stated, use the u32 field". It is only set where a
+        /// caller genuinely means "my converter is wider than a u32 can hold",
+        /// which today is the SimulatorWindow announcing the engine's top.
+        /// </summary>
+        public bool HasWideCeiling
+        {
+            get { return AdvertisedCeilingHz64 > 0.0; }
+        }
+
+        /// <summary>R287b: the ONE number this device announces -- the wide field
+        /// when it was set, otherwise the u32 field. Both the announcement and the
+        /// rate ladder read this, so they cannot disagree.</summary>
+        public double AnnouncedCeilingHz
+        {
+            get
+            {
+                if (AdvertisedCeilingHz64 > 0.0) return AdvertisedCeilingHz64;
+                return AdvertisedCeilingHz > 0 ? (double)AdvertisedCeilingHz : 0.0;
+            }
+        }
 
         /// <summary>R287: the largest ordered rate the simulated engine will run
         /// to, and the number the ceiling is stated in. Kept in one place so the
