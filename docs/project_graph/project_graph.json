@@ -6,14 +6,14 @@
     {
       "id": "solution",
       "label": "Desktop solution (C# / WPF)",
-      "files": 985,
-      "text_files": 975,
-      "lines": 548111,
+      "files": 987,
+      "text_files": 977,
+      "lines": 549417,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "cs",
-          "files": 904
+          "files": 906
         },
         {
           "ext": "xaml",
@@ -9088,16 +9088,16 @@
         ],
         "framework_references": [],
         "binary_references": [],
-        "cs_files": 33,
-        "cs_lines": 32311,
+        "cs_files": 35,
+        "cs_lines": 33617,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
           "Enf.OcsFFT.Transport"
         ],
         "public_type_counts": {
-          "class": 69,
-          "enum": 7,
+          "class": 72,
+          "enum": 8,
           "interface": 4,
           "struct": 5
         },
@@ -9378,6 +9378,24 @@
               "SimulatedLinkProfile",
               "SimulatedLinks",
               "SimulatedWireKind"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedProtocolCatalog.cs",
+            "lines": 369,
+            "namespace": "Enf.OcsFFT.Transport",
+            "public_types": [
+              "SimulatedProtocolCatalog",
+              "SimulatedProtocolInfo",
+              "SimulatedProtocolSupport"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedProtocolWire.cs",
+            "lines": 937,
+            "namespace": "Enf.OcsFFT.Transport",
+            "public_types": [
+              "SimulatedProtocolWire"
             ]
           },
           {
@@ -13081,8 +13099,8 @@
         "id": "asm.OcsFFT.Transport",
         "kind": "assembly",
         "label": "OcsFFT.Transport",
-        "cs_files": 33,
-        "cs_lines": 32311,
+        "cs_files": 35,
+        "cs_lines": 33617,
         "lang_version": [
           "latest"
         ],
@@ -13380,9 +13398,9 @@
         "id": "sub.OcsFFT.Transport.root",
         "kind": "subsystem",
         "label": "OcsFFT.Transport / (root)",
-        "files": 33,
-        "lines": 32311,
-        "public_types": 89
+        "files": 35,
+        "lines": 33617,
+        "public_types": 93
       },
       {
         "id": "sub.OcsFFT.Charting.Views",
@@ -14407,9 +14425,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4266,
+    "tracked_files": 4268,
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "4cb22949cc784b87dd07503342052019fe2c92ed7bbc81c7f1b4e3154ec5d37b"
+  "content_hash": "691287fcaac826ac843669e150c414d81126707fa15c6fb8aafce392bb969349"
 }

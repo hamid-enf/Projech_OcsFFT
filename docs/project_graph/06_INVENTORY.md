@@ -917,7 +917,7 @@ here it is not tracked by git.
 | OcsFFT.Licensing/LicenseManager.cs | 286 | DevLicenseProvider, FreeDefaultProvider, ILicenseProvider, LicenseInfo, LicenseManager |
 | OcsFFT.Licensing/LicensingSelfTest.cs | 198 | LicensingSelfTest |
 
-### OcsFFT.Transport (33 files, 32,311 lines)
+### OcsFFT.Transport (35 files, 33,617 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -949,6 +949,8 @@ here it is not tracked by git.
 | OcsFFT.Transport/SimulatedImpairments.cs | 224 | SimulatedImpairments |
 | OcsFFT.Transport/SimulatedLanePlan.cs | 377 | SimulatedLaneGroup, SimulatedLanePlan, SimulatedLaneRole |
 | OcsFFT.Transport/SimulatedLink.cs | 300 | SimulatedLinkProfile, SimulatedLinks, SimulatedWireKind |
+| OcsFFT.Transport/SimulatedProtocolCatalog.cs | 369 | SimulatedProtocolCatalog, SimulatedProtocolInfo, SimulatedProtocolSupport |
+| OcsFFT.Transport/SimulatedProtocolWire.cs | 937 | SimulatedProtocolWire |
 | OcsFFT.Transport/TcpStreamSource.cs | 683 | EnfTcpRecordDecoder, EnfTcpRecordFraming, TcpStreamSource |
 | OcsFFT.Transport/WireDevice.cs | 321 | WireDevice |
 | OcsFFT.Transport/WireProtocol.cs | 92 | WireProtocol |

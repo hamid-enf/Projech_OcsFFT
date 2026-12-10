@@ -413,20 +413,51 @@ namespace Enf.OcsFFT.Transport
         // change must lead the rise, not coincide with it.
         // ------------------------------------------------------------------
 
+        /// <summary>One PS/2 device-to-host frame: start(0), eight data bits LSB
+        /// first, odd parity, stop(1). Eleven bits, the device protocol's own
+        /// width.</summary>
+        public static bool[] Ps2Frame()
+        {
+            const int value = 0x1C;                             // any byte; a "make" code
+            var bits = new List<bool>(11);
+            bits.Add(false);                                    // start
+            int ones = 0;
+            for (int b = 0; b < 8; b++)
+            {
+                bool bit = ((value >> b) & 1) != 0;
+                if (bit) ones++;
+                bits.Add(bit);                                  // LSB first
+            }
+            bits.Add((ones & 1) == 0);                          // odd parity
+            bits.Add(true);                                     // stop
+            return bits.ToArray();
+        }
+
         private static readonly Seg[] _ps2Table = BuildPs2Table();
 
         private static Seg[] BuildPs2Table()
         {
-            var table = new List<Seg>(80);
-            table.Add(new Seg(2.0, 0x03));                       // idle: clock and data high
-            foreach (bool bit in Ps2Frame())
+            // THE DECODER SAMPLES ON THE FALLING CLOCK EDGE, and flags a data
+            // change coincident with that edge as UNCERTAIN. A device changes its
+            // data during the low phase, so the value a falling edge reads is the
+            // bit that has been held through the preceding high phase.
+            //
+            // So each bit is: clock HIGH with this bit's data (the decoder will
+            // read it at the next fall), then clock LOW, then the data moves to the
+            // NEXT bit while the clock is still low. Nothing changes at an edge.
+            bool[] bits = Ps2Frame();
+            var table = new List<Seg>(bits.Length * 3 + 4);
+            table.Add(new Seg(3.0, 0x03));                       // idle: both high
+            for (int i = 0; i < bits.Length; i++)
             {
-                // Clock low with the data already set, then clock high: the rise
-                // samples the data, exactly as the device protocol requires.
-                table.Add(new Seg(0.5, (byte)(bit ? 0x02 : 0x00)));
-                table.Add(new Seg(0.5, (byte)((bit ? 0x02 : 0x00) | 0x01)));
+                bool bit = bits[i];
+                bool next = bits[(i + 1) % bits.Length];
+                byte level = (byte)(bit ? 0x02 : 0x00);
+                table.Add(new Seg(0.4, (byte)(level | 0x01)));    // clock high: held, read at the fall
+                table.Add(new Seg(0.3, level));                  // clock low: data still stable
+                table.Add(new Seg(0.3, (byte)(next ? 0x02 : 0x00)));  // move to the next bit, mid-low
             }
-            table.Add(new Seg(2.0, 0x03));
+            table.Add(new Seg(3.0, 0x03));
             return table.ToArray();
         }
 
@@ -774,8 +805,16 @@ namespace Enf.OcsFFT.Transport
         private static bool[] BuildManchesterBits(string payload)
         {
             var bits = new List<bool>();
-            // Preamble: alternating 1s (which in Manchester means low-then-high).
-            for (int i = 0; i < 6; i++) bits.Add(true);
+            // PREAMBLE: SIXTEEN 1s, NOT SIX.
+            //
+            // Manchester has no byte delimiter, so the decoder establishes phase
+            // from the FIRST mid-cell transition it meets and then counts. A
+            // preamble that is not a whole number of BYTES shifts every byte
+            // boundary by its remainder: six preamble bits put 'E' 1.5 bytes out
+            // and no framing offset recovers the payload (measured: every offset
+            // 0..7 gave something that was not 0x45). Sixteen is two whole bytes,
+            // so the payload starts on a boundary.
+            for (int i = 0; i < 16; i++) bits.Add(true);
             string text = string.IsNullOrEmpty(payload) ? "ENF" : payload;
             for (int i = 0; i < text.Length; i++)
             {
@@ -798,7 +837,15 @@ namespace Enf.OcsFFT.Transport
             double inCell = sample - index * cell;
             bool second = inCell >= cell * 0.5;
             bool bit = bits[(int)(index % bits.Length)];
-            return bit ? !second : second;                      // 1 = low then high
+            // IEEE 802.3: a 0 is HIGH then LOW, a 1 is LOW then HIGH.
+            //
+            // This line was INVERTED (`bit ? !second : second`, which gives a 0
+            // low-then-high) and the mistake is worth recording because it is
+            // invisible on the wire: the waveform is a perfectly legal Manchester
+            // stream, every edge is in the right place, and the only symptom is
+            // that the decoder reads ZERO for every bit it was sent. Sixteen
+            // preamble 1s came back as sixteen 0s -- measured, not guessed.
+            return bit ? second : !second;                      // 1 = low then high
         }
 
         // ------------------------------------------------------------------
@@ -811,14 +858,24 @@ namespace Enf.OcsFFT.Transport
 
         private static bool OneWireBit(double sample, double spb)
         {
-            // One slot is 60 us; a bit cell at 16 kbit/s is 62.5 us, close enough
-            // that the card's rate is the slot length. Reset and presence are
-            // expressed as multiples of a slot.
+            // THE DECODER'S THRESHOLDS ARE IN MICROSECONDS, and that is the
+            // authority: reset >= 480 us low, presence >= 15 us, a '1' slot 15 us
+            // and a '0' slot 60 us. So the frame is laid out in microseconds and
+            // converted through the card's own slot length, instead of assuming a
+            // slot happens to be 60 us at whatever rate the card was given.
+            //
+            // The card's bit rate IS the slot rate: 16 kbit/s means one slot is
+            // 62.5 us, which the decoder accepts (its slot option defaults to 60
+            // and the tests use a tolerance), and the reset then needs 480/62.5
+            // slots. Expressing it this way keeps every threshold met.
             double cell = Math.Max(1.0, spb);
             double t = sample / cell;
-            const double ResetLow = 8.0;    // 480 us / 60 us
-            const double ResetHigh = 8.0;
-            const double Presence = 2.0;    // the slave's 120 us pulse
+            // 480 us at 62.5 us per slot is 7.68 slots; the release must last at
+            // least as long before the slave answers, and the presence pulse is
+            // 120 us (1.92 slots).
+            const double ResetLow = 7.7;
+            const double ResetHigh = 7.7;
+            const double Presence = 1.95;
             if (t < ResetLow) return false;
             t -= ResetLow;
             if (t < ResetHigh) return true;
