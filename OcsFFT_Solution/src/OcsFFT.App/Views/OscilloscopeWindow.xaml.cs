@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Views / OscilloscopeWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Phase 4 analog instrument, stage 2: a real scope front-end.
@@ -17097,10 +17097,47 @@ namespace Enf.OcsFFT.App.Views
 
         private void NoteDegradedMetrics(bool anyDegraded)
         {
-            if (_degradedMetricsActive == anyDegraded) { if (anyDegraded) ApplyDegradedBadge(); return; }
-            _degradedMetricsActive = anyDegraded;
+            // R294 (HIS REPORT): «پیامی که میده رو نمیتونم بخونم ... ثابت نمیمونه»
+            // -- from 400 MS/s up a degradation warning appeared and he could not
+            // read it because it did not sit still.
+            //
+            // This tick runs ~once a second and toggled the badge on and off with
+            // it: one tick had a stale metric cell, the next did not (the gap
+            // moved into a frame that was whole), so the banner strobed. A
+            // warning that blinks is not readable and, worse, is not a warning.
+            //
+            // A degradation notice must DWELL. Once shown it stays up for a
+            // minimum period even if the next tick is clean, and the latch is
+            // refreshed while the condition persists. The first appearance is
+            // recorded so the text can say when it began, which is the thing he
+            // actually needs to read after the fact.
+            if (anyDegraded)
+            {
+                if (!_degradedMetricsActive)
+                {
+                    _degradedMetricsActive = true;
+                    _degradedMetricsSinceUtc = DateTime.UtcNow;
+                }
+                ApplyDegradedBadge();
+                return;
+            }
+            if (_degradedMetricsActive
+                && DateTime.UtcNow - _degradedMetricsSinceUtc < DegradedBadgeMinDwell)
+            {
+                // A clean tick inside the dwell window does NOT clear it: the
+                // operator has not had time to read it yet.
+                ApplyDegradedBadge();
+                return;
+            }
+            _degradedMetricsActive = false;
             ApplyDegradedBadge();
         }
+
+        /// <summary>R294: how long a DEGRADED notice stays up once shown. Long
+        /// enough to read a sentence, short enough that a transient does not
+        /// brand a healthy run.</summary>
+        private static readonly TimeSpan DegradedBadgeMinDwell = TimeSpan.FromSeconds(3.0);
+        private DateTime _degradedMetricsSinceUtc;
 
         private void ApplyDegradedBadge()
         {
@@ -17114,8 +17151,22 @@ namespace Enf.OcsFFT.App.Views
             }
             string detail = _degradedWireLatch ? _degradedWireDetail
                 : "gap-aware measurement shown (partial or held window)";
+            // R294: say WHEN it started. He could not read the notice because it
+            // strobed; the second half of that complaint is that even when he
+            // caught a glimpse it did not say what had happened. A duration is
+            // the cheapest honest answer and it is the fact a bench log wants.
+            string since = "";
+            if (_degradedMetricsActive && _degradedMetricsSinceUtc != default(DateTime))
+            {
+                double secs = (DateTime.UtcNow - _degradedMetricsSinceUtc).TotalSeconds;
+                if (secs >= 1.0)
+                    since = " (since " + secs.ToString("0", CultureInfo.InvariantCulture)
+                        + " s ago; held for at least "
+                        + DegradedBadgeMinDwell.TotalSeconds.ToString("0", CultureInfo.InvariantCulture)
+                        + " s so it can be read)";
+            }
             DegradedRunBadge.Text = "DEGRADED — acquisition continues with marked gaps"
-                + (string.IsNullOrEmpty(detail) ? "" : ": " + detail);
+                + (string.IsNullOrEmpty(detail) ? "" : ": " + detail) + since;
             DegradedRunBadge.ToolTip = "The run is continuing with known, marked data loss — never silently. "
                 + "Wire gaps are kept as observed holes and excluded from measurements; "
                 + "FastMetrics over gap-crossing windows shows gap-aware values dimmed, never invented precision. "
@@ -17132,6 +17183,7 @@ namespace Enf.OcsFFT.App.Views
             _degradedWireLatch = false;
             _degradedWireDetail = null;
             _degradedMetricsActive = false;
+            _degradedMetricsSinceUtc = default(DateTime);
             _stoppedFmEwmaMs = null;
             _stoppedFmP99Ms = null;
             _stoppedFmCycles = null;
