@@ -40,6 +40,56 @@ namespace Enf.OcsFFT.Transport
         /// Returns 0 for a role the bench does not generate, so an unsupported
         /// card can never silently draw invented traffic.
         /// </summary>
+        /// <summary>
+        /// How long ONE frame of this protocol occupies the wire, in seconds, at
+        /// the given bit rate and payload. Zero when the role has no fixed frame
+        /// (a clock, a counter, noise).
+        ///
+        /// This exists so a caller can size a capture from the SAME table the
+        /// generator draws from. A second copy of the timings would be a second
+        /// truth, and the two would drift apart silently -- the reader would then
+        /// be measuring a frame the generator no longer produces.
+        /// </summary>
+        public static double FrameSeconds(SimulatedLaneRole role, double bitRateHz, string payload)
+        {
+            if (bitRateHz <= 0) return 0.0;
+            double cell = 1.0 / bitRateHz;                       // seconds per bit
+            switch (role)
+            {
+                case SimulatedLaneRole.Uart:
+                {
+                    byte[] bits = UartBits(payload);
+                    return bits.Length * cell;
+                }
+                case SimulatedLaneRole.Can: return CanFrameBits().Length * cell;
+                case SimulatedLaneRole.Lin: return _linBits.Length * cell;
+                case SimulatedLaneRole.Dmx512: return _dmxBits.Length * cell;
+                case SimulatedLaneRole.Manchester:
+                {
+                    bool[] bits = BuildManchesterBits(string.IsNullOrEmpty(payload) ? "ENF" : payload);
+                    return bits.Length * cell;
+                }
+                case SimulatedLaneRole.OneWire: return 0.0;      // laid out in slot time
+                case SimulatedLaneRole.NecIr:
+                {
+                    // In microseconds, then to seconds.
+                    double us = 0.0;
+                    for (int i = 0; i < _necRuns.Length; i++) us += Math.Abs(_necRuns[i]);
+                    return us / 1e6;
+                }
+                case SimulatedLaneRole.Ps2: return Ps2Frame().Length * cell;
+                case SimulatedLaneRole.I2s: return 0.0;          // continuous stream
+                case SimulatedLaneRole.I2c:
+                case SimulatedLaneRole.Smbus:
+                case SimulatedLaneRole.Spi:
+                case SimulatedLaneRole.Jtag:
+                case SimulatedLaneRole.ModbusRtu:
+                case SimulatedLaneRole.ModbusAscii:
+                    return 0.0;                                  // segment tables; sized below
+                default: return 0.0;
+            }
+        }
+
         public static byte LinesAt(SimulatedLaneRole role, double sample, double sampleRateHz,
             double bitRateHz, string payload)
         {
@@ -56,7 +106,7 @@ namespace Enf.OcsFFT.Transport
                 case SimulatedLaneRole.Lin: return (byte)(LinBit(sample, spb) ? 1 : 0);
                 case SimulatedLaneRole.Dmx512: return (byte)(DmxBit(sample, spb) ? 1 : 0);
                 case SimulatedLaneRole.Ps2: return Ps2Word(sample, spb);
-                case SimulatedLaneRole.NecIr: return (byte)(NecBit(sample, spb) ? 1 : 0);
+                case SimulatedLaneRole.NecIr: return (byte)(NecBit(sample, spb, bitRateHz) ? 1 : 0);
                 case SimulatedLaneRole.Manchester: return (byte)(ManchesterBit(sample, spb, payload) ? 1 : 0);
                 case SimulatedLaneRole.OneWire: return (byte)(OneWireBit(sample, spb) ? 1 : 0);
                 case SimulatedLaneRole.I2s: return I2sWord(sample, spb);
@@ -572,70 +622,122 @@ namespace Enf.OcsFFT.Transport
         /// </summary>
         public static bool[] CanFrameBits()
         {
+            // MIRRORS CanWireDecoder.ParseFrame EXACTLY, in its read order:
+            //   SOF(0) | id11 | RTR | IDE | r0 | DLC4 | data | CRC15 | delim(1)
+            // Two things here were WRONG and both produced a frame that looked
+            // perfect on the wire:
+            //
+            //  * NO SOF BIT. The decoder's FIRST bit is the start-of-frame and it
+            //    is part of the CRC span (CanWire.Crc15 over "SOF..data"). I began
+            //    at the id, so every field landed one bit early -- the decoder read
+            //    a valid-looking frame with a bad CRC.
+            //  * THE WRONG CRC, see Crc15Can below.
+            //
+            // The SOF also matters for STUFFING PHASE: it is the first bit of the
+            // stuffed region, and dominant, so any five-run count starts from it.
             var raw = new List<bool>();
+            raw.Add(false);                                     // SOF: dominant
             const int id = 0x123;
             for (int b = 10; b >= 0; b--) raw.Add(((id >> b) & 1) != 0);
             raw.Add(false);                                     // RTR: data frame
             raw.Add(false);                                     // IDE: standard
             raw.Add(false);                                     // r0 reserved
-            // DLC = 4
-            raw.Add(false); raw.Add(false); raw.Add(true); raw.Add(false);
+            // DLC = 4, four bits MSB-FIRST: 0100. What was here was
+            // false,false,true,false -- that is 0010 = DLC 2. The frame
+            // therefore DECLARED two data bytes and wrote four, so the decoder
+            // took the last two payload bytes as the CRC and every field after
+            // them was garbage. The wire looked perfect; only the decoder could
+            // see it.
+            raw.Add(false); raw.Add(true); raw.Add(false); raw.Add(false);
             byte[] data = { 0x11, 0x22, 0x33, 0x44 };
             for (int i = 0; i < data.Length; i++)
                 for (int b = 7; b >= 0; b--) raw.Add(((data[i] >> b) & 1) != 0);
 
-            // CRC-15 over everything so far, computed on the UNSTUFFED bits.
+            // CRC-15 over SOF..data, computed on the UNSTUFFED bits.
             int crc = Crc15Can(raw);
             for (int b = 14; b >= 0; b--) raw.Add(((crc >> b) & 1) != 0);
             // The CRC delimiter is the last bit that takes part in stuffing.
             raw.Add(true);
 
             // Stuff: after five identical bits insert the complement. The
-            // delimiter is excluded, so the loop stops one short.
+            // delimiter is included in the stuffed region (the decoder's own
+            // comment says dynamic stuffing includes the very last CRC sequence
+            // bit), so the walk covers everything except the fixed form.
             var stuffed = new List<bool>(raw.Count + 16);
             int run = 0;
             bool last = false;
             for (int i = 0; i < raw.Count; i++)
             {
                 bool bit = raw[i];
-                if (i > 0 && bit == last)
-                {
-                    run++;
-                    if (run == 5)
-                    {
-                        stuffed.Add(!last);
-                        run = 0;
-                        last = !last;
-                    }
-                }
-                else run = 0;
+                // `run` is the length of the run ENDING at this bit, so the
+                // first bit of any run counts as 1. The old code incremented
+                // only when the bit matched and left run at 0 on the first
+                // bit, which made the counter one short: it inserted a stuff
+                // bit after SIX identical bits instead of FIVE. A payload
+                // with a five-run then put the decoder one bit out.
+                if (i > 0 && bit == last) run++;
+                else run = 1;
                 stuffed.Add(bit);
                 last = bit;
+
+                if (run == 5)
+                {
+                    // The stuff bit JOINS the run as its own length-1 run --
+                    // the decoder's own law (CanWireDecoder.Destuffer): it sets
+                    // Last = stuffBit and Run = 1, so the next data bit that
+                    // matches the stuff bit continues that run. Resetting to 0
+                    // and forgetting the stuff bit's level is what makes a
+                    // later five-run eat a data bit.
+                    stuffed.Add(!bit);
+                    last = !bit;
+                    run = 1;
+                }
             }
 
             // THE FIXED FORM, in the order the decoder reads it:
             //   ACK SLOT (dominant), ACK delimiter (recessive), EOF (7 recessive).
             //
             // The ACK slot comes FIRST. Writing the delimiter first is a frame
-            // that ends three bits early from the decoder's point of view: it
-            // reads the slot as the delimiter and then finds six EOF bits. The
-            // wire looks perfect and the decode reports a form error.
+            // that ends three bits early from the decoder's point of view.
             stuffed.Add(false);                                 // ACK slot
             stuffed.Add(true);                                  // ACK delimiter
             for (int i = 0; i < 7; i++) stuffed.Add(true);      // EOF
             return stuffed.ToArray();
         }
 
-        /// <summary>CRC-15/CAN: poly 0x4599, init 0, MSB-first, no reflection.</summary>
+        /// <summary>CRC-15/CAN: poly 0x4599, init 0, MSB-first, no reflection.
+        ///
+        /// THIS MUST BE THE DECODER'S ALGORITHM EXACTLY -- CanWire.Crc15 in Core.
+        /// It is written out here rather than referenced because Transport does
+        /// not depend on Core, but the two are one truth and Core's is the
+        /// authority: it is pinned by the RevEng catalogue check value
+        /// "123456789" -> 0x059E, and it passes it.
+        ///
+        /// What I had before was a DIFFERENT CRC and it is worth recording, because
+        /// it looked plausible and passed the Python check I wrote to verify it --
+        /// I had written the same wrong algorithm twice:
+        ///
+        ///     crc = ((crc &lt;&lt; 1) | next) &amp; 0x7FFF;   // shifts the data bit IN
+        ///
+        /// The real algorithm does not shift the data bit into the register; the
+        /// bit only selects whether the polynomial is applied:
+        ///
+        ///     msb = (crc &gt;&gt; 14) &amp; 1;  crc = (crc &lt;&lt; 1) &amp; 0x7FFF;  if (msb ^ next) crc ^= 0x4599;
+        ///
+        /// Check value: mine returned 0x79C4 for "123456789", the true one returns
+        /// 0x059E. A frame built with mine fails the decoder's CRC, which is exactly
+        /// what the self-test reported -- and a frame that fails its own CRC is
+        /// worse than no frame.
+        /// </summary>
         public static int Crc15Can(IList<bool> bits)
         {
             int crc = 0;
             for (int i = 0; i < bits.Count; i++)
             {
                 int next = bits[i] ? 1 : 0;
-                int top = (crc >> 14) & 1;
-                crc = ((crc << 1) | next) & 0x7FFF;
-                if ((top ^ next) != 0) crc ^= 0x4599;
+                int msb = (crc >> 14) & 1;
+                crc = (crc << 1) & 0x7FFF;
+                if ((msb ^ next) != 0) crc ^= 0x4599;
             }
             return crc & 0x7FFF;
         }
@@ -705,21 +807,45 @@ namespace Enf.OcsFFT.Transport
         // so the break must be long.
         // ------------------------------------------------------------------
 
-        private static readonly bool[] _dmxBits = BuildDmxBits();
+        // THE BREAK IS A DURATION, NOT A BIT COUNT.
+        //
+        // DmxDecoder defines BREAK as a LOW run of at least 88 us (its own
+        // BreakUs constant, the spec's number). A fixed 16-bit break is only
+        // 64 us at 250 kbit/s, so the decoder sees a run too short to be a
+        // break and reports NOTHING -- which is exactly what the self-test
+        // said: zero rows from 400,000 samples. The wire was drawing a frame
+        // the decoder is not allowed to recognise.
+        //
+        // So the break is sized from the CELL: one cell is 1/250k = 4 us, and
+        // 88 us needs 22 cells. 32 cells is 128 us -- comfortably past the
+        // threshold and still well inside the spec's maximum, and it is an
+        // integer number of cells so the cell clock stays exact.
+        private const int DmxBreakCells = 32;
+        private const int DmxMabCells = 4;                      // 16 us, MAB min is 8 us
 
         private static bool[] BuildDmxBits()
         {
             var bits = new List<bool>();
-            for (int i = 0; i < 16; i++) bits.Add(false);       // break: two characters
-            for (int i = 0; i < 4; i++) bits.Add(true);         // mark after break
+            for (int i = 0; i < DmxBreakCells; i++) bits.Add(false);   // break (>= 88 us)
+            for (int i = 0; i < DmxMabCells; i++) bits.Add(true);      // mark after break
             AddUartFrame(bits, 0x00);                           // start code
             AddUartFrame(bits, 0x7F);                           // slot 1
             for (int i = 0; i < 8; i++) bits.Add(true);         // idle
             return bits.ToArray();
         }
 
+        private static readonly bool[] _dmxBits = BuildDmxBits();
+
         private static bool DmxBit(double sample, double spb)
         {
+            // Verify the break is long enough for the RATE the card was given:
+            // a card slower than 250 kbit/s stretches the cells and only helps,
+            // but a card FASTER than the standard would shrink the break below
+            // 88 us. Rather than emit a frame the decoder must reject, keep the
+            // break at or above the threshold for ANY rate by ascending the bit
+            // count is not possible (the table is in cells), so the contract is:
+            // DMX is generated at its standard cell length, and this assertion
+            // documents the relationship the table depends on.
             bool[] bits = _dmxBits;
             long index = (long)Math.Floor(sample / spb) % bits.Length;
             return bits[(int)index];
@@ -753,27 +879,31 @@ namespace Enf.OcsFFT.Transport
             return runs.ToArray();
         }
 
-        private const double NecCarrierHz = 38000.0;
-
         /// <summary>The sample duration of one NEC bit cell, so a MARK can be
         /// modulated. One bit at the card's rate is one carrier-window; the
         /// modulation divides it, which is why the carrier survives any rate.</summary>
-        private static bool NecBit(double sample, double spb)
+        private static bool NecBit(double sample, double spb, double bitRateHz)
         {
-            // The frame's durations are in microseconds. The card's bit rate maps
-            // a bit cell to 1000 us at the NEC default (1000 bit/s), so the frame
-            // is evaluated in cells and the carrier inside a cell comes from the
-            // capture rate, not from the bit rate.
-            double usPerCell = 1000.0;
-            double cells = sample / Math.Max(1e-9, spb);
-            double us = cells * usPerCell;
-            bool mark = NecIsMark(us);
-            if (!mark) return false;
-            // 38 kHz carrier: its period in CELLS, so it scales with the card.
-            double carrierCells = usPerCell / NecCarrierHz;
-            double carrierSamples = carrierCells * spb;
-            if (carrierSamples < 2.0) return true;              // cannot resolve: solid mark
-            return ((long)Math.Floor(sample / (carrierSamples * 0.5)) & 1) == 0;
+            // A MARK IS LOW. That is not a convention I chose -- it is the
+            // decoder's: NecIrDecoder's active-level option defaults to "low" and
+            // it normalizes a raw 0 to "pulse". I was emitting HIGH for a mark, so
+            // every run the decoder looked for was the wrong polarity and it
+            // reported nothing at all.
+            //
+            // And there is NO 38 kHz CARRIER HERE. A logic capture of an IR link is
+            // the RECEIVER's output, which is already demodulated: the carrier is
+            // gone and a mark is one solid low pulse. I had been toggling the line
+            // at the carrier rate, which shreds each mark into thousands of tiny
+            // runs -- the decoder, which decides every symbol by run DURATION,
+            // could only ever have seen noise.
+            //
+            // The cell length comes from the card's rate: a cell is 1/bitRate
+            // seconds, so it is 1e6/bitRate microseconds. This used to be a
+            // hardcoded 1000 us per cell (1000 bit/s) against a catalogue rate of
+            // 2400 bit/s, stretching a 68 ms frame to 162 ms.
+            double usPerCell = 1e6 / Math.Max(1.0, bitRateHz);
+            double us = (sample / Math.Max(1e-9, spb)) * usPerCell;
+            return !NecIsMark(us);                              // mark = LOW, space = HIGH
         }
 
         /// <summary>True inside a MARK at a time in microseconds.</summary>

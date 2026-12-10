@@ -1619,22 +1619,25 @@ namespace Enf.OcsFFT.Transport
             // string in its constructor, so constructing it 20000 times would
             // rebuild that string 20000 times and turn a point check into a
             // pointless allocation bench.
-            var uartAlone = new SimulatedDigitalEngine(new SimulatedDigitalOptions
-            {
-                Pattern = SimulatedDigitalPattern.Uart,
-                BitRateHz = uart.BitRateHz,
-                Payload = uart.Payload
-            }, rate);
-
+            // ORACLE: SimulatedProtocolWire, not SimulatedDigitalEngine.
+            //
+            // R292 replaced the one-pattern engine with the protocol wire: the
+            // plan now fills a protocol lane from SimulatedProtocolWire.LinesAt.
+            // This check still asked the OLD engine what the lane should be, and
+            // the two are different generators, so it compared a correct plan
+            // against a generator nothing uses any more. A stale oracle is worse
+            // than no oracle: it reports the composition as broken.
+            //
+            // The claim is unchanged and still the right one -- the UART lane must
+            // be a function of the UART wire ALONE, shifted to its group's lane.
             for (int i = 0; i < 20000; i++)
             {
                 byte line = plan.LinesAt(i);
                 if ((line & spiMask) != 0) spiMoved++;
                 if ((line & uartMask) != 0) uartMoved++;
                 if ((line & idleMask) != 0) idleMoved++;
-                // Independent: what the UART's lane carries must be a function of
-                // the UART engine ALONE, shifted to where the group was placed.
-                uint expected = (uartAlone.LinesAt(i) & 0x01u) << uart.StartLane;
+                uint expected = (SimulatedProtocolWire.LinesAt(SimulatedLaneRole.Uart,
+                    i, rate, uart.BitRateHz, uart.Payload) & 0x01u) << uart.StartLane;
                 if ((line & uartMask) != expected) cross++;
             }
             SelfTestHost.Check(spiMoved > 0,
@@ -1776,20 +1779,43 @@ namespace Enf.OcsFFT.Transport
             }
 
             // --- the round trip, one protocol at a time ----------------------
-            // A capture long enough for the slowest protocol's frame AND fast enough
-            // for the fastest one. The binding constraint is the SLOWEST protocol:
-            // NEC-IR needs 40 samples per bit, so at 2400 bit/s that is 96 kS/s; the
-            // fastest is SPI at 250 kbit/s, which needs 4 x 250 k = 1 MS/s. 20 MS/s
-            // clears both with margin, and 400 000 samples is 20 ms of record, which
-            // holds a whole NEC frame (68 ms is too long, so the walk starts inside
-            // one and still finds a frame).
-            const double rate = 20.0e6;
-            const int depth = 400000;
+            //
+            // EACH PROTOCOL GETS A CAPTURE SIZED TO ITS OWN FRAME. One compromise
+            // record cannot serve them all, and pretending it can is how NEC-IR
+            // reported zero rows: a NEC frame is 68 MILLISECONDS (it is a slow,
+            // long-format remote-control protocol), while 400 000 samples at
+            // 20 MS/s is 20 ms -- a third of a frame. No framing logic recovers a
+            // frame from a third of one, so the test was asking for the
+            // impossible and calling the hardware wrong.
+            //
+            // The rate still has to clear every samples-per-bit floor. 2 MS/s is
+            // the bench's own working rate and clears all of them (SPI at
+            // 250 kbit/s is the tightest at 8 samples per bit against a floor of
+            // 4), so the rate is fixed there and the RECORD is what varies:
+            //
+            //   depth = 3 x (frame seconds) x rate, floor 400 000 samples
+            //
+            // which gives at least two whole frames plus the inter-frame gap, so
+            // the decoder starts from a clean boundary rather than mid-frame.
+            const double rate = 2.0e6;
+            const int floorDepth = 400000;
 
             foreach (SimulatedProtocolInfo info in entries)
             {
                 if (!info.CanGenerate) continue;                  // the note explains it
                 if (SimulatedLaneGroup.IsGenericSource(info.Role)) continue;  // no wire format
+
+                // How long is one of this protocol's frames on the wire? The wire
+                // is the authority: derive it from the same table the generator
+                // uses rather than from a second copy of the timings.
+                double frameSeconds = SimulatedProtocolWire.FrameSeconds(
+                    info.Role, info.DefaultBitRateHz, "ENF");
+                int depth = floorDepth;
+                if (frameSeconds > 0)
+                {
+                    int need = (int)Math.Ceiling(frameSeconds * 3.0 * rate);
+                    if (need > depth) depth = need;
+                }
 
                 // THE LINES THE PANEL WOULD DRAW.
                 var words = new uint[depth];
@@ -1835,11 +1861,18 @@ namespace Enf.OcsFFT.Transport
             }
 
             // --- and one content check, per protocol, so "rows > 0" cannot be
-            //     satisfied by a decoder reporting start conditions only -------
-            UartRoundTripCarriesItsPayload(rate, depth);
-            SpiRoundTripCarriesItsWord(rate, depth);
-            I2cRoundTripAddressesItsSlave(rate, depth);
-            CanRoundTripPassesItsCrc(rate, depth);
+            //     satisfied by a decoder reporting start conditions only.
+            //
+            // These four got their own records too: there is no shared `depth`
+            // any more, because a shared record was the bug. The record is wide
+            // enough for any of these four (all of them are single digits of
+            // milliseconds) and the per-protocol sizing above is what covers the
+            // long ones.
+            const int contentDepth = 400000;
+            UartRoundTripCarriesItsPayload(rate, contentDepth);
+            SpiRoundTripCarriesItsWord(rate, contentDepth);
+            I2cRoundTripAddressesItsSlave(rate, contentDepth);
+            CanRoundTripPassesItsCrc(rate, contentDepth);
         }
 
         /// <summary>The UART's decoded rows must contain the bytes that were sent.
