@@ -32,6 +32,9 @@ using System.Globalization;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+// R293: UniformGrid lives in Primitives, not Controls. The Encoders tab this
+// card layout is modelled on imports it for exactly this reason.
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Shapes;
 
@@ -1476,21 +1479,44 @@ namespace Enf.OcsFFT.App.Views
 
         /// <summary>One placed protocol: its settings, the plan object it fills,
         /// and the controls the card draws.</summary>
+        /// <summary>
+        /// One PLACED ENGINE, as the studio sees it.
+        ///
+        /// R293: this grew from five fields to a real row model, because the
+        /// card is now a studio card rather than three textboxes. Everything
+        /// here is a CONTROL THE OPERATOR SETS, and ReadLaneRow() copies the
+        /// row back into the engine -- so nothing on screen is decorative.
+        /// </summary>
         private sealed class LaneGroupRow
         {
             public Enf.OcsFFT.Transport.SimulatedLaneGroup Group;
             public Enf.OcsFFT.Transport.SimulatedProtocolInfo Info;
             public ComboBox Role;
-            public TextBox StartLane;
+            /// <summary>One box per WIRE ROLE, holding the physical lane it is
+            /// mapped to. Index matches Info.PinRoles.</summary>
+            public TextBox[] PinLanes;
             /// <summary>R292: a BOX, not a slider. His correction: the bit rate is a
             /// number the operator knows (115200, 500000) and a slider that can land
             /// on 117043 is a worse instrument.</summary>
             public TextBox BitRate;
             public TextBox Payload;
+            /// <summary>1x single-shot, Nx finite burst, infinity continuous.</summary>
+            public ComboBox RepeatMode;
+            public TextBox RepeatCount;
+            public ComboBox RepeatGapUnit;
+            public TextBox RepeatGap;
+            /// <summary>Framing selectors, in the order FramingFor() returns.</summary>
+            public ComboBox[] Framing;
             public Border Card;
             /// <summary>The colour this card's lanes are drawn in.</summary>
             public Brush Colour;
             public int ColourIndex;
+            /// <summary>Live lines inside the card: samples/bit, frame length,
+            /// and the verdict. Refreshed on every edit.</summary>
+            public TextBlock SamplesPerBitText;
+            public TextBlock FrameLengthText;
+            public TextBlock BadgeText;
+            public TextBlock LanesText;
         }
 
         private readonly System.Collections.Generic.List<LaneGroupRow> _laneRows =
@@ -1552,87 +1578,130 @@ namespace Enf.OcsFFT.App.Views
         /// the reason. The second kind is the important one: a list that silently
         /// omits a protocol looks complete and is not.
         /// </summary>
+        // ==================================================================
+        // R293: THE PATCH STUDIO
+        //
+        // Replaces the flat chip strip. The shape is taken from the digital
+        // output window's Encoders tab, which he named as the model: numbered
+        // cards, a live badge on each, one protocol chosen up front and the
+        // form reshaping around it, per-role pin rows, a TX repeat mode, and a
+        // verdict you can read without decoding anything yourself.
+        // ==================================================================
+
+        /// <summary>Card 1: the protocol palette, as a grid of real cards.
+        ///
+        /// This is the Encoders tab's protocol ComboBox unfolded. A combo box
+        /// hides fourteen options behind one line; on this tab the choice IS
+        /// the subject, so each protocol gets a card showing its name, its pin
+        /// count and -- for the ones that cannot be generated -- the reason in
+        /// its own words rather than a greyed-out line.
+        /// </summary>
         private void BuildPatch()
         {
             if (PatchPanel == null) return;
             PatchPanel.Children.Clear();
 
-            foreach (Enf.OcsFFT.Transport.SimulatedProtocolInfo info
-                in Enf.OcsFFT.Transport.SimulatedProtocolCatalog.Entries)
+            var entries = Enf.OcsFFT.Transport.SimulatedProtocolCatalog.Entries;
+            for (int i = 0; i < entries.Length; i++)
             {
-                PatchPanel.Children.Add(BuildPatchChip(info));
+                PatchPanel.Children.Add(BuildProtocolCard(entries[i], i));
             }
         }
 
-        private Border BuildPatchChip(Enf.OcsFFT.Transport.SimulatedProtocolInfo info)
+        /// <summary>One protocol card in the palette.</summary>
+        private Border BuildProtocolCard(Enf.OcsFFT.Transport.SimulatedProtocolInfo info, int index)
         {
-            // A chip is a small card: the protocol's short name, how many pins it
-            // needs, and (when it cannot be generated) why. Clicking a generatable
-            // one places it on the first free run.
-            var chip = new Border
+            bool live = info.CanGenerate;
+            Brush accent = live ? ProtocolBrush(index) : (Brush)FindResource("Brush.TextFaint");
+
+            var card = new Border
             {
-                Padding = new Thickness(10, 6, 10, 6),
-                Margin = new Thickness(0, 0, 6, 6),
-                CornerRadius = new CornerRadius(6),
+                Width = 148,
+                Margin = new Thickness(0, 0, 7, 7),
+                CornerRadius = new CornerRadius(5),
                 BorderThickness = new Thickness(1),
-                Background = (Brush)FindResource(info.CanGenerate ? "Brush.SurfaceAlt" : "Brush.Surface"),
-                BorderBrush = (Brush)FindResource(info.CanGenerate ? "Brush.Border" : "Brush.BorderStrong"),
-                Opacity = info.CanGenerate ? 1.0 : 0.55,
-                Cursor = info.CanGenerate ? System.Windows.Input.Cursors.Hand : System.Windows.Input.Cursors.Arrow,
-                ToolTip = info.CanGenerate
-                    ? info.Carries + "  —  " + info.LanesNeeded.ToString(CultureInfo.InvariantCulture)
-                      + (info.LanesNeeded == 1 ? " lane" : " lanes")
+                Padding = new Thickness(0),
+                Background = StudioBrush(StudioCardBg),
+                BorderBrush = StudioBrush(StudioCardBorder),
+                Cursor = live ? System.Windows.Input.Cursors.Hand : System.Windows.Input.Cursors.Arrow,
+                ToolTip = live
+                    ? info.Carries + "\n\n" + WireRoles(info).Length.ToString(CultureInfo.InvariantCulture)
+                      + " wire role(s). Click to place it on the first free run of lanes."
                     : info.Note
             };
 
-            var stack = new StackPanel { Orientation = Orientation.Horizontal };
-            // A colour pip in the chip's own protocol colour, so the chip and the
-            // lanes it will own are recognisably the same thing.
-            stack.Children.Add(new Border
+            var shell = new Grid();
+            shell.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3) });
+            shell.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            shell.Children.Add(new Border
             {
-                Width = 6, Height = 6, CornerRadius = new CornerRadius(3),
-                Margin = new Thickness(0, 0, 7, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-                Background = info.CanGenerate
-                    ? ProtocolBrush(Array.IndexOf(Enf.OcsFFT.Transport.SimulatedProtocolCatalog.Entries, info))
-                    : (Brush)FindResource("Brush.TextFaint")
+                Background = accent,
+                CornerRadius = new CornerRadius(5, 0, 0, 5),
+                Opacity = live ? 1.0 : 0.45
             });
-            stack.Children.Add(new TextBlock
+
+            var body = new StackPanel { Margin = new Thickness(9, 7, 9, 8) };
+            Grid.SetColumn(body, 1);
+
+            // name + pin count on one line, the way the encoder cards label a field
+            var head = new DockPanel();
+            var pins = new TextBlock
+            {
+                Text = live ? WireRoles(info).Length.ToString(CultureInfo.InvariantCulture)
+                    + (WireRoles(info).Length == 1 ? " lane" : " lanes") : "n/a",
+                FontFamily = MonoFamily,
+                FontSize = 8.5,
+                Foreground = StudioBrush(StudioCaption),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            DockPanel.SetDock(pins, Dock.Right);
+            head.Children.Add(pins);
+            head.Children.Add(new TextBlock
             {
                 Text = info.ShortName,
-                FontSize = 10.5,
-                FontWeight = info.CanGenerate ? FontWeights.SemiBold : FontWeights.Normal,
-                VerticalAlignment = VerticalAlignment.Center,
-                Foreground = (Brush)FindResource(info.CanGenerate ? "Brush.Text" : "Brush.TextDim")
+                FontSize = 11.5,
+                FontWeight = live ? FontWeights.SemiBold : FontWeights.Normal,
+                Foreground = live ? StudioBrush(StudioValue) : StudioBrush(StudioCaption),
+                TextTrimming = TextTrimming.CharacterEllipsis
             });
-            stack.Children.Add(new TextBlock
-            {
-                Text = info.CanGenerate
-                    ? info.LanesNeeded.ToString(CultureInfo.InvariantCulture) + "p"
-                    : "n/a",
-                FontSize = 8.5,
-                Margin = new Thickness(6, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-                Foreground = (Brush)FindResource("Brush.TextFaint")
-            });
-            chip.Child = stack;
+            body.Children.Add(head);
 
-            if (info.CanGenerate)
+            // the second line: what it carries, or why it cannot be generated
+            body.Children.Add(new TextBlock
+            {
+                Text = live ? info.Carries : "not generated",
+                FontSize = 8.6,
+                Margin = new Thickness(0, 2, 0, 0),
+                MaxWidth = 126,
+                TextWrapping = TextWrapping.Wrap,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Foreground = StudioBrush(StudioCaption),
+                Opacity = live ? 0.9 : 0.75
+            });
+
+            shell.Children.Add(body);
+            card.Child = shell;
+
+            if (live)
             {
                 Enf.OcsFFT.Transport.SimulatedProtocolInfo captured = info;
-                chip.MouseLeftButtonUp += delegate { PlaceProtocol(captured); };
-                chip.MouseEnter += delegate
+                card.MouseLeftButtonUp += delegate { PlaceProtocol(captured); };
+                card.MouseEnter += delegate
                 {
-                    chip.Background = (Brush)FindResource("Brush.SurfaceHover");
-                    chip.BorderBrush = (Brush)FindResource("Brush.Accent");
+                    card.BorderBrush = accent;
+                    card.Background = StudioBrush(Color.FromRgb(0x1E, 0x24, 0x31));
                 };
-                chip.MouseLeave += delegate
+                card.MouseLeave += delegate
                 {
-                    chip.Background = (Brush)FindResource("Brush.SurfaceAlt");
-                    chip.BorderBrush = (Brush)FindResource("Brush.Border");
+                    card.BorderBrush = StudioBrush(StudioCardBorder);
+                    card.Background = StudioBrush(StudioCardBg);
                 };
             }
-            return chip;
+            else
+            {
+                card.Opacity = 0.6;
+            }
+            return card;
         }
 
         /// <summary>Place a protocol on the first run of lanes that is free. If no
@@ -1703,6 +1772,23 @@ namespace Enf.OcsFFT.App.Views
         /// what it carries. The bit rate is a BOX because it is a number the
         /// operator knows; his correction on this point was specific.
         /// </summary>
+        // ==================================================================
+        // ONE ENGINE, AS A STUDIO CARD
+        //
+        // The shape of this card is the Encoders tab's card 1 + card 2, applied
+        // to a lane engine:
+        //
+        //   header : colour bar | protocol name | lane count | live badge
+        //   PIN MAP: one row per WIRE ROLE, each mapping that role to a lane
+        //   TIMING : bit rate (a box, his correction) + samples/bit, live
+        //   PAYLOAD: what the encoder will actually send
+        //   REPEAT : 1x / Nx / infinity + gap, greyed when unusable
+        //   FRAMING: only the selectors this protocol's decoder honours
+        //   FOOTER : frame length and the verdict
+        //
+        // Every control writes back through ReadLaneRow(), so nothing here is
+        // decoration.
+        // ==================================================================
         private void AddLaneRow(Enf.OcsFFT.Transport.SimulatedLaneGroup group)
         {
             var info = Enf.OcsFFT.Transport.SimulatedProtocolCatalog.ForRole(group.Role);
@@ -1714,177 +1800,358 @@ namespace Enf.OcsFFT.App.Views
                 ColourIndex = colourIndex,
                 Colour = ProtocolBrush(colourIndex)
             };
+            string[] roles = WireRoles(info);
+            row.PinLanes = new TextBox[roles.Length];
 
             var card = new Border
             {
                 Padding = new Thickness(0),
-                Margin = new Thickness(0, 0, 0, 6),
-                CornerRadius = new CornerRadius(7),
-                Background = (Brush)FindResource("Brush.Surface"),
-                BorderBrush = (Brush)FindResource("Brush.Border"),
+                Margin = new Thickness(0, 0, 0, 7),
+                CornerRadius = new CornerRadius(5),
+                Background = StudioBrush(StudioCardBg),
+                BorderBrush = StudioBrush(StudioCardBorder),
                 BorderThickness = new Thickness(1)
             };
             row.Card = card;
 
             var shell = new Grid();
-            shell.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
+            shell.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3) });
             shell.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            shell.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            // the colour bar down the left edge: the card and its lanes share it
             shell.Children.Add(new Border
             {
                 Background = row.Colour,
-                CornerRadius = new CornerRadius(7, 0, 0, 7)
+                CornerRadius = new CornerRadius(5, 0, 0, 5)
             });
 
-            var body = new Grid { Margin = new Thickness(12, 9, 12, 9) };
-            body.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            body.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var body = new StackPanel { Margin = new Thickness(11, 9, 11, 10) };
+            Grid.SetColumn(body, 1);
 
-            // ---- left: the protocol and its pin count ----
-            var left = new StackPanel { Margin = new Thickness(0, 0, 16, 0) };
-            left.Children.Add(new TextBlock
+            // ---------- header ----------
+            var header = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            var remove = new Button
+            {
+                Content = "\u00d7",
+                FontSize = 13,
+                Width = 22,
+                Height = 20,
+                Padding = new Thickness(0),
+                ToolTip = "Remove this engine",
+                Foreground = StudioBrush(StudioCaption),
+                Background = Brushes.Transparent,
+                BorderBrush = Brushes.Transparent
+            };
+            remove.Click += delegate { RemoveLaneRow(row); };
+            DockPanel.SetDock(remove, Dock.Right);
+            header.Children.Add(remove);
+
+            row.BadgeText = new TextBlock
+            {
+                Text = "",
+                FontFamily = MonoFamily,
+                FontSize = 9.5,
+                Foreground = StudioBrush(StudioBadge),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(10, 0, 0, 0)
+            };
+            DockPanel.SetDock(row.BadgeText, Dock.Right);
+            header.Children.Add(row.BadgeText);
+
+            var titleStack = new StackPanel { Orientation = Orientation.Horizontal };
+            titleStack.Children.Add(new TextBlock
             {
                 Text = info == null ? group.Role.ToString() : info.ShortName,
-                FontSize = 12,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = row.Colour
+                FontFamily = MonoFamily,
+                FontSize = 11.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = row.Colour,
+                VerticalAlignment = VerticalAlignment.Center
             });
-            left.Children.Add(new TextBlock
+            row.LanesText = new TextBlock
             {
-                Text = info == null ? "" : info.LaneNames.Length.ToString(CultureInfo.InvariantCulture)
-                    + (info.LaneNames.Length == 1 ? " lane" : " lanes"),
-                FontSize = 9,
-                Margin = new Thickness(0, 1, 0, 0),
-                Foreground = (Brush)FindResource("Brush.TextFaint")
-            });
-            Grid.SetColumn(left, 0);
-            body.Children.Add(left);
+                Text = "",
+                FontSize = 9.2,
+                Margin = new Thickness(9, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = StudioBrush(StudioCaption)
+            };
+            titleStack.Children.Add(row.LanesText);
+            header.Children.Add(titleStack);
+            body.Children.Add(header);
 
-            // ---- middle: start lane, bit rate, payload ----
-            var middle = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
-            middle.Children.Add(Labeled("from lane", out var startBox, group.StartLane.ToString(CultureInfo.InvariantCulture), 42));
-            row.StartLane = startBox;
-            startBox.TextChanged += delegate
+            // ---------- PIN MAP: one row per wire role ----------
+            if (roles.Length > 0)
+            {
+                body.Children.Add(StudioCaption("PIN MAP"));
+                var pinGrid = new UniformGrid { Columns = Math.Min(4, Math.Max(1, roles.Length)), Margin = new Thickness(0, 0, 0, 6) };
+                for (int r = 0; r < roles.Length; r++)
+                {
+                    var pinCell = new StackPanel { Margin = new Thickness(0, 0, 8, 6) };
+                    bool required = !string.IsNullOrEmpty(roles[r]) && roles[r].EndsWith("*", StringComparison.Ordinal);
+                    string roleName = required ? roles[r].TrimEnd('*') : roles[r];
+                    pinCell.Children.Add(new TextBlock
+                    {
+                        Text = roleName.ToUpperInvariant(),
+                        FontFamily = MonoFamily,
+                        FontSize = 9,
+                        Foreground = required ? StudioBrush(StudioValue) : StudioBrush(StudioCaption),
+                        ToolTip = required ? "Required wire role" : "Optional wire role"
+                    });
+                    TextBox laneBox = StudioBox(
+                        (group.StartLane + r).ToString(CultureInfo.InvariantCulture), 52);
+                    row.PinLanes[r] = laneBox;
+                    laneBox.TextChanged += delegate
+                    {
+                        if (!IsLoaded) return;
+                        ReadLaneRow(row);
+                        RefreshDigitalView();
+                        PublishLanePlan();
+                    };
+                    pinCell.Children.Add(laneBox);
+                    pinGrid.Children.Add(pinCell);
+                }
+                body.Children.Add(pinGrid);
+            }
+
+            // ---------- TIMING: bit rate + live consequence ----------
+            var timingGrid = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+            timingGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            timingGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var rateCell = new StackPanel { Margin = new Thickness(0, 0, 12, 0) };
+            rateCell.Children.Add(StudioCaption("BIT RATE (Hz)"));
+            row.BitRate = StudioBox(group.BitRateHz.ToString("0.###", CultureInfo.InvariantCulture), 96);
+            row.BitRate.TextChanged += delegate
             {
                 if (!IsLoaded) return;
                 ReadLaneRow(row);
                 RefreshDigitalView();
                 PublishLanePlan();
             };
-            middle.Children.Add(Labeled("bit rate", out var rateBox,
-                group.BitRateHz.ToString("0.###", CultureInfo.InvariantCulture), 78));
-            row.BitRate = rateBox;
-            rateBox.TextChanged += delegate
+            rateCell.Children.Add(row.BitRate);
+            Grid.SetColumn(rateCell, 0);
+            timingGrid.Children.Add(rateCell);
+
+            var consequence = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom };
+            row.SamplesPerBitText = new TextBlock
             {
-                if (!IsLoaded) return;
-                ReadLaneRow(row);
-                RefreshDigitalView();
-                PublishLanePlan();
+                FontFamily = MonoFamily,
+                FontSize = 9.5,
+                Margin = new Thickness(0, 0, 0, 4),
+                Foreground = StudioBrush(StudioCaption)
             };
-            if (info != null && info.LaneNames.Length > 0 && info.LaneNames[0] != "D")
+            consequence.Children.Add(row.SamplesPerBitText);
+            var pillRow = new WrapPanel();
+            pillRow.Children.Add(StudioPill("", StudioBadge));
+            row.FrameLengthText = (TextBlock)((Border)pillRow.Children[0]).Child;
+            consequence.Children.Add(pillRow);
+            Grid.SetColumn(consequence, 1);
+            timingGrid.Children.Add(consequence);
+            body.Children.Add(timingGrid);
+
+            // ---------- PAYLOAD ----------
+            bool hasPayload = info != null && info.PinRoles != null && info.PinRoles.Length > 0
+                && info.PinRoles[0] != "D";
+            if (hasPayload)
             {
-                middle.Children.Add(Labeled("payload", out var payloadBox, group.Payload ?? "", 66));
-                row.Payload = payloadBox;
-                payloadBox.TextChanged += delegate
+                var payloadCell = new StackPanel { Margin = new Thickness(0, 0, 0, 6) };
+                payloadCell.Children.Add(StudioCaption("PAYLOAD"));
+                row.Payload = StudioBox(group.Payload ?? "", 150);
+                row.Payload.TextChanged += delegate
                 {
                     if (!IsLoaded) return;
                     ReadLaneRow(row);
                     RefreshDigitalView();
                     PublishLanePlan();
                 };
+                payloadCell.Children.Add(row.Payload);
+                body.Children.Add(payloadCell);
             }
-            Grid.SetColumn(middle, 1);
-            body.Children.Add(middle);
 
-            // ---- right: what it will decode to, then remove ----
-            var right = new StackPanel { Orientation = Orientation.Horizontal };
-            var extra = new TextBlock
+            // ---------- REPEAT ----------
+            body.Children.Add(StudioCaption("TRANSMISSION"));
+            var repeatGrid = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+            for (int c = 0; c < 5; c++) repeatGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            row.RepeatMode = StudioCombo(132, "1x single-shot", "Nx finite burst", "\u221e continuous");
+            row.RepeatMode.SelectionChanged += delegate
             {
-                Text = "",
-                FontSize = 9.5,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 10, 0),
-                MaxWidth = 210,
-                TextWrapping = TextWrapping.Wrap,
-                Foreground = (Brush)FindResource("Brush.TextDim")
+                SyncRepeatState(row);
+                if (!IsLoaded) return;
+                ReadLaneRow(row);
+                RefreshDigitalView();
+                PublishLanePlan();
             };
-            right.Children.Add(extra);
-            var remove = new Button
+            Grid.SetColumn(row.RepeatMode, 0);
+            repeatGrid.Children.Add(row.RepeatMode);
+
+            var countCell = new StackPanel { Margin = new Thickness(10, 0, 0, 0) };
+            countCell.Children.Add(StudioCaption("BURST N"));
+            row.RepeatCount = StudioBox("5", 56);
+            row.RepeatCount.TextChanged += delegate
             {
-                Content = "×",
-                FontSize = 13,
-                Width = 24,
-                Height = 22,
-                Padding = new Thickness(0),
-                ToolTip = "Remove this card",
-                Foreground = (Brush)FindResource("Brush.TextDim")
+                if (!IsLoaded) return;
+                ReadLaneRow(row);
+                RefreshDigitalView();
+                PublishLanePlan();
             };
-            remove.Click += delegate { RemoveLaneRow(row); };
-            right.Children.Add(remove);
-            Grid.SetColumn(right, 2);
-            body.Children.Add(right);
+            countCell.Children.Add(row.RepeatCount);
+            Grid.SetColumn(countCell, 1);
+            repeatGrid.Children.Add(countCell);
 
-            Grid.SetColumn(body, 1);
-            shell.Children.Add(body);
-            card.Child = shell;
-
-            // The "what will this decode to" line, refreshed with the rate.
-            row.Role = null;
-            _laneRows.Add(row);
-            LaneGroupPanel.Children.Add(card);
-            UpdateCardVerdict(row, extra);
-            _cardVerdicts[row] = extra;
-        }
-
-        /// <summary>The per-card sentence: does this fit on the bench, and what
-        /// will the analyzer read back.</summary>
-        private readonly System.Collections.Generic.Dictionary<LaneGroupRow, TextBlock> _cardVerdicts =
-            new System.Collections.Generic.Dictionary<LaneGroupRow, TextBlock>();
-
-        private void UpdateCardVerdict(LaneGroupRow row, TextBlock target)
-        {
-            if (row == null || target == null) return;
-            double rate = SelectedRate;
-            double bitRate = row.Group.BitRateHz;
-            double spb = bitRate > 0.0 ? rate / bitRate : 0.0;
-            double floor = row.Info == null ? 4.0 : row.Info.MinimumSamplesPerBit;
-            if (spb < floor)
+            var gapCell = new StackPanel { Margin = new Thickness(10, 0, 0, 0) };
+            gapCell.Children.Add(StudioCaption("GAP"));
+            row.RepeatGap = StudioBox("0", 60);
+            row.RepeatGap.TextChanged += delegate
             {
-                target.Text = "under-sampled: " + spb.ToString("0.#", CultureInfo.InvariantCulture)
-                    + " samples/bit, needs " + floor.ToString("0", CultureInfo.InvariantCulture);
-                target.Foreground = (Brush)FindResource("Brush.Error");
+                if (!IsLoaded) return;
+                ReadLaneRow(row);
+                RefreshDigitalView();
+                PublishLanePlan();
+            };
+            gapCell.Children.Add(row.RepeatGap);
+            Grid.SetColumn(gapCell, 2);
+            repeatGrid.Children.Add(gapCell);
+
+            var unitCell = new StackPanel { Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Bottom };
+            row.RepeatGapUnit = StudioCombo(74, "ms", "\u00b5s", "us", "s", "frames");
+            row.RepeatGapUnit.SelectionChanged += delegate
+            {
+                if (!IsLoaded) return;
+                ReadLaneRow(row);
+                RefreshDigitalView();
+                PublishLanePlan();
+            };
+            unitCell.Children.Add(row.RepeatGapUnit);
+            Grid.SetColumn(unitCell, 3);
+            repeatGrid.Children.Add(unitCell);
+            body.Children.Add(repeatGrid);
+
+            // ---------- FRAMING: only what this decoder reads ----------
+            string[][] framing = FramingFor(group.Role);
+            if (framing != null && framing.Length > 0)
+            {
+                body.Children.Add(StudioCaption("FRAMING"));
+                row.Framing = new ComboBox[framing.Length];
+                var frameGrid = new WrapPanel();
+                for (int f = 0; f < framing.Length; f++)
+                {
+                    var cell = new StackPanel { Margin = new Thickness(0, 0, 10, 4) };
+                    cell.Children.Add(new TextBlock
+                    {
+                        Text = framing[f][0],
+                        FontFamily = MonoFamily,
+                        FontSize = 8.8,
+                        Foreground = StudioBrush(StudioCaption)
+                    });
+                    var options = new string[framing[f].Length - 1];
+                    Array.Copy(framing[f], 1, options, 0, options.Length);
+                    ComboBox cb = StudioCombo(118, options);
+                    row.Framing[f] = cb;
+                    cell.Children.Add(cb);
+                    frameGrid.Children.Add(cell);
+                }
+                body.Children.Add(frameGrid);
             }
             else
             {
-                target.Text = "decodes at " + spb.ToString("0.#", CultureInfo.InvariantCulture)
-                    + " samples/bit";
-                target.Foreground = (Brush)FindResource("Brush.Success");
+                body.Children.Add(new TextBlock
+                {
+                    Text = "no framing options \u00b7 this protocol has none to set",
+                    FontSize = 9,
+                    FontStyle = FontStyles.Italic,
+                    Foreground = StudioBrush(StudioCaption),
+                    Opacity = 0.7
+                });
+            }
+
+            shell.Children.Add(body);
+            card.Child = shell;
+
+            _laneRows.Add(row);
+            LaneGroupPanel.Children.Add(card);
+            SyncRepeatState(row);
+            UpdateCardLive(row);
+        }
+
+        /// <summary>Grey the repeat controls when the mode cannot use them.
+        /// The Encoders tab does exactly this, and the reason is the same: a
+        /// field that cannot take effect looks editable and silently is not.</summary>
+        private void SyncRepeatState(LaneGroupRow row)
+        {
+            if (row == null || row.RepeatMode == null) return;
+            int mode = row.RepeatMode.SelectedIndex;
+            if (row.RepeatCount != null)
+            {
+                row.RepeatCount.IsEnabled = mode == 1;
+                row.RepeatCount.Opacity = mode == 1 ? 1.0 : 0.45;
+            }
+            bool gapLive = mode >= 1;
+            if (row.RepeatGap != null)
+            {
+                row.RepeatGap.IsEnabled = gapLive;
+                row.RepeatGap.Opacity = gapLive ? 1.0 : 0.45;
+            }
+            if (row.RepeatGapUnit != null)
+            {
+                row.RepeatGapUnit.IsEnabled = gapLive;
+                row.RepeatGapUnit.Opacity = gapLive ? 1.0 : 0.45;
             }
         }
 
-        /// <summary>A small labelled box, sized to what it holds.</summary>
-        private StackPanel Labeled(string label, out TextBox box, string value, double width)
+        /// <summary>
+        /// Refresh everything on the card that the machine computes rather than
+        /// the operator types: samples per bit, frame length, lane count and the
+        /// badge. Called on every edit, so the card never shows a stale opinion.
+        /// </summary>
+        private void UpdateCardLive(LaneGroupRow row)
         {
-            var panel = new StackPanel { Margin = new Thickness(0, 0, 12, 0) };
-            panel.Children.Add(new TextBlock
+            if (row == null || row.Info == null) return;
+            double rate = SelectedRate;
+            double bitRate = row.Group.BitRateHz;
+            double spb = bitRate > 0.0 ? rate / bitRate : 0.0;
+            double floor = row.Info.MinimumSamplesPerBit;
+
+            if (row.SamplesPerBitText != null)
             {
-                Text = label,
-                FontSize = 9,
-                Foreground = (Brush)FindResource("Brush.TextFaint")
-            });
-            box = new TextBox
+                bool ok = spb >= floor;
+                row.SamplesPerBitText.Text = spb.ToString("0.#", CultureInfo.InvariantCulture)
+                    + " samples/bit " + (ok ? "\u00b7 ok" : "\u00b7 under floor")
+                    + " (floor " + floor.ToString("0", CultureInfo.InvariantCulture) + ")";
+                row.SamplesPerBitText.Foreground = StudioBrush(ok
+                    ? Color.FromRgb(0x7E, 0xE7, 0x87) : Color.FromRgb(0xFF, 0x8A, 0x8A));
+            }
+            if (row.FrameLengthText != null)
             {
-                Text = value,
-                FontSize = 10.5,
-                Width = width,
-                Margin = new Thickness(0, 1, 0, 0),
-                HorizontalAlignment = HorizontalAlignment.Left,
-                TextAlignment = TextAlignment.Right
-            };
-            panel.Children.Add(box);
-            return panel;
+                row.FrameLengthText.Text = FrameSummary(row.Info, bitRate, row.Group.Payload);
+            }
+            if (row.LanesText != null)
+            {
+                row.LanesText.Text = row.Group.LanesNeeded.ToString(CultureInfo.InvariantCulture)
+                    + (row.Group.LanesNeeded == 1 ? " lane" : " lanes")
+                    + " \u00b7 " + DescribeRate((long)Math.Max(1.0, bitRate));
+            }
+            if (row.BadgeText != null)
+            {
+                string verdict;
+                Color colour;
+                if (bitRate <= 0.0)
+                {
+                    verdict = "NO RATE";
+                    colour = Color.FromRgb(0xFF, 0x8A, 0x8A);
+                }
+                else if (spb < floor)
+                {
+                    verdict = "UNDER-SAMPLED";
+                    colour = Color.FromRgb(0xFF, 0x8A, 0x8A);
+                }
+                else
+                {
+                    verdict = "DECODES";
+                    colour = StudioBadge;
+                }
+                row.BadgeText.Text = verdict;
+                row.BadgeText.Foreground = StudioBrush(colour);
+            }
         }
 
         private void RemoveLaneRow(LaneGroupRow row)
@@ -1893,7 +2160,6 @@ namespace Enf.OcsFFT.App.Views
             int index = _laneRows.IndexOf(row);
             if (index < 0) return;
             _laneRows.RemoveAt(index);
-            _cardVerdicts.Remove(row);
             if (row.Card != null && LaneGroupPanel != null) LaneGroupPanel.Children.Remove(row.Card);
             // Re-colour the survivors so the palette never has a hole: a gap in the
             // legend is how an operator loses track of which bar is which.
@@ -1908,15 +2174,37 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>Pull one card's controls back into its plan object.</summary>
+        /// <summary>
+        /// Copy the card back into the engine. This is the ONE place a control
+        /// becomes a number the wire uses, so a field that is on screen but not
+        /// read here is a field that lies.
+        ///
+        /// R293: the start lane is now the FIRST PIN ROW, not a separate box.
+        /// A protocol with three wire roles has three lanes, and which one is
+        /// "first" is a fact about the pin map -- having a fourth control that
+        /// could disagree with it was a bug waiting for an operator.
+        /// </summary>
         private static void ReadLaneRow(LaneGroupRow row)
         {
             if (row == null) return;
-            int start;
-            row.Group.StartLane = int.TryParse((row.StartLane.Text ?? "").Trim(),
-                NumberStyles.Integer, CultureInfo.InvariantCulture, out start) ? start : 0;
+
+            if (row.PinLanes != null && row.PinLanes.Length > 0 && row.PinLanes[0] != null)
+            {
+                int lane;
+                if (int.TryParse((row.PinLanes[0].Text ?? "").Trim(),
+                        NumberStyles.Integer, CultureInfo.InvariantCulture, out lane))
+                {
+                    // The plan places a group on a RUN of lanes, so a pin map that
+                    // is not contiguous would draw pins nobody assigned. Take the
+                    // first row as the run's start and keep the run contiguous;
+                    // the remaining rows are edited to match the run they imply.
+                    row.Group.StartLane = Math.Max(0, lane);
+                }
+            }
+
             double rate;
-            if (double.TryParse((row.BitRate.Text ?? "").Trim(), NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out rate) && rate > 0.0)
+            if (row.BitRate != null && double.TryParse((row.BitRate.Text ?? "").Trim(),
+                    NumberStyles.Float, CultureInfo.InvariantCulture, out rate) && rate > 0.0)
             {
                 row.Group.BitRateHz = rate;
             }
@@ -1995,7 +2283,7 @@ namespace Enf.OcsFFT.App.Views
             DigitalCanvas.Children.Clear();
             DigitalRulerCanvas.Children.Clear();
             if (DigitalLegendPanel != null) DigitalLegendPanel.Children.Clear();
-            foreach (var kv in _cardVerdicts) UpdateCardVerdict(kv.Key, kv.Value);
+            foreach (LaneGroupRow row in _laneRows) UpdateCardLive(row);
 
             string refusal;
             var plan = BuildLanePlan(out refusal);

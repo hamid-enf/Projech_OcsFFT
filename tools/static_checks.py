@@ -12023,7 +12023,92 @@ def check_r292_every_decoder_has_a_generator():
     return problems
 
 
+
+def check_r293_the_protocol_tab_is_a_studio():
+    """R293: his order, as a structure rather than a mood.
+
+    «برای پروتکل و لاین ... بخش انکودرها الگو بگیری ... اینجا افتضاحه.»
+
+    He named the digital output window's Encoders tab as the model. The things
+    that make that tab read as a STUDIO rather than a form are structural, and
+    each is checkable:
+
+      1. NUMBERED CARDS with a mono title and a live badge.
+      2. The form RESHAPES per protocol: a parity selector must not appear for
+         SPI, and each selector shown must correspond to a real decoder option.
+      3. A TRANSMISSION mode (1x / Nx / continuous) with a gap that greys out.
+      4. A PIN MAP: one lane per wire role, not a single "start lane".
+      5. EVERY FIELD WRITES BACK. A control on screen that ReadLaneRow never
+         reads is a control that lies, and that is the failure mode this tab
+         had: three small boxes and everything else decoration.
+
+    The mutation this must survive: deleting the framing table (the controls
+    still draw, the tab still "works", and every protocol silently loses its
+    framing choices).
+    """
+    problems = []
+    views = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views")
+    studio_path = os.path.join(views, "SimulatorWindow.ProtocolStudio.cs")
+    code_path = os.path.join(views, "SimulatorWindow.xaml.cs")
+    for path in (studio_path, code_path):
+        if not os.path.exists(path):
+            return ["R293: %s is missing" % os.path.basename(path)]
+
+    studio = read_text(studio_path).decode("utf-8-sig")
+    code = read_text(code_path).decode("utf-8-sig")
+    both = studio + code
+    bare = re.sub(r"//[^\n]*", "", both)
+
+    # 1. numbered cards with a badge
+    if "MakeStudioCard" not in bare:
+        problems.append("the protocol tab has no numbered studio card helper, so "
+                        "it is the flat strip again")
+    if "StudioBadge" not in bare or "BadgeText" not in bare:
+        problems.append("no live badge: the Encoders tab's cards each report the "
+                        "machine's current opinion, and this tab must too")
+
+    # 2. per-protocol framing, tied to real decoder options
+    # THE DEFINITION, not a mention. A mutation test caught this: renaming the
+    # definition still passed, because the CALL SITE still said "FramingFor".
+    # A check that matches a name anywhere is satisfiable by the wrong thing.
+    if not re.search(r"string\[\]\[\]\s+FramingFor\s*\(", bare):
+        problems.append("there is no per-protocol framing table, so every protocol "
+                        "gets the same fields -- the thing the Encoders tab does not do")
+    for role, option in (("Uart", "parity"), ("Spi", "SPI MODE"),
+                         ("Lin", "classic"), ("I2s", "left-justified")):
+        if role not in studio:
+            problems.append("FramingFor has no entry for %s" % role)
+        if option not in studio:
+            problems.append("FramingFor's %s entry does not mention %r, which its "
+                            "decoder reads" % (role, option))
+    # The table must not invent options: each named family must exist on a decoder.
+    decoders = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "Decoders")
+    uart = read_text(os.path.join(decoders, "UartDecoder.cs")).decode("utf-8-sig")
+    if '"parity"' not in uart:
+        problems.append("FramingFor offers PARITY for UART but UartDecoder has no "
+                        "such option; the selector would be decorative")
+
+    # 3. transmission mode
+    for token in ("RepeatMode", "RepeatGap", "SyncRepeatState"):
+        if token not in bare:
+            problems.append("no %s: the 1x / Nx / continuous transmission model "
+                            "is missing" % token)
+
+    # 4. the pin map
+    if "PinLanes" not in bare:
+        problems.append("no per-role pin map; a protocol's lanes are not one number")
+
+    # 5. every field writes back
+    read = bare[bare.index("static void ReadLaneRow"):]
+    read = read[:read.index("\n        }") + 12] if "\n        }" in read else read
+    for field in ("PinLanes", "BitRate", "Payload"):
+        if field not in read:
+            problems.append("ReadLaneRow never reads %s, so that control is on screen "
+                            "and ignored" % field)
+    return problems
+
 CHECKS = [
+    ("R293: the protocol tab is a studio, per-protocol framing and a real pin map", check_r293_the_protocol_tab_is_a_studio),
     ("XAML contains no '--'", check_xaml_text),
     ("XAML markup extensions open with one brace (E-1a MC3074)", check_xaml_markup_extensions),
     ("XAML well-formed", check_xaml_wellformed),

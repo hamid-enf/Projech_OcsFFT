@@ -233,125 +233,61 @@
                      said so.
             -->
             <TabItem Header="Protocols &amp; lines">
-                <Grid Margin="0,10,0,0">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
+                <!--
+                    R293 (HIS ORDER): «برای پروتکل و لاین ... بخش انکودرها الگو
+                    بگیری ... اینجا افتضاحه.»
+                    
+                    Modelled on the digital output window's Encoders tab: a
+                    numbered sequence of cards, each with a mono caption and a
+                    live badge. The numbering is the point: it says read this
+                    order: pick a protocol, place it, watch it decode.
+                    
+                    The palette and the engine cards are built in code from
+                    SimulatedProtocolCatalog, so a decoder added to Core cannot
+                    be missing from here.
+                -->
+                <DockPanel Margin="0,8,0,0">
 
-                    <!-- ============ THE PATCH ============ -->
-                    <Border Grid.Row="0" CornerRadius="8" Padding="12,10"
+                    <!-- ===== shared span / decode controls, above the cards ===== -->
+                    <Border DockPanel.Dock="Top" CornerRadius="5" Padding="11,7"
+                            Margin="0,0,0,8"
                             Background="{DynamicResource Brush.Surface}"
                             BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
-                        <StackPanel>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" Orientation="Horizontal">
-                                    <Border Width="4" Height="16" CornerRadius="2" Margin="0,0,8,0"
-                                            Background="{DynamicResource Brush.Accent}" />
-                                    <TextBlock Text="TRANSMIT PATCH" FontSize="10.5" FontWeight="Bold"
-                                               VerticalAlignment="Center"
-                                               Foreground="{DynamicResource Brush.Accent}" />
-                                </StackPanel>
-                                <TextBlock Grid.Column="1" FontSize="10" Margin="14,0,0,0"
-                                           VerticalAlignment="Center" TextWrapping="Wrap"
-                                           Foreground="{DynamicResource Brush.TextDim}"
-                                           Text="Pick a protocol, give it a starting lane, and it drives that run at its own rate. Everything the logic analyzer can decode is here; the ones that cannot be generated honestly say why in their chip." />
-                                <StackPanel Grid.Column="2" Orientation="Horizontal">
-                                    <TextBlock Text="CHIP WIDTH" FontSize="9" VerticalAlignment="Center"
-                                               Foreground="{DynamicResource Brush.TextFaint}" />
-                                    <Slider x:Name="PatchZoomSlider" Width="70" Margin="6,0,0,0"
-                                            Minimum="0.7" Maximum="1.4" Value="1"
-                                            Style="{DynamicResource BenchSliderCompactStyle}"
-                                            ValueChanged="OnPatchZoomChanged" />
-                                </StackPanel>
-                            </Grid>
-
-                            <!-- The chips are built in code from SimulatedProtocolCatalog, so
-                                 a decoder added to Core cannot be missing from here. -->
-                            <WrapPanel x:Name="PatchPanel" Margin="0,10,0,0" />
-                        </StackPanel>
-                    </Border>
-
-                    <!-- ============ THE BUS ============ -->
-                    <Border Grid.Row="1" CornerRadius="8" Margin="0,8,0,0"
-                            Background="{DynamicResource Brush.Window}"
-                            BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
                         <Grid>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="*" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-
-                            <!-- the timebase strip -->
-                            <Grid Grid.Row="0" Grid.ColumnSpan="2" Margin="10,8,10,4">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="SPAN" FontSize="9"
-                                           VerticalAlignment="Center"
-                                           Foreground="{DynamicResource Brush.TextFaint}" />
-                                <Slider Grid.Column="1" x:Name="DigitalWindowSlider" Width="170"
-                                        Margin="6,0,0,0"
-                                        Minimum="40" Maximum="4000" Value="480"
-                                        Style="{DynamicResource BenchSliderCompactStyle}"
-                                        ValueChanged="OnDigitalSpanChanged" />
-                                <TextBlock Grid.Column="2" x:Name="DigitalWindowText" FontSize="10"
-                                           VerticalAlignment="Center" Margin="8,0,0,0"
-                                           FontFamily="Consolas"
-                                           Foreground="{DynamicResource Brush.Text}" />
-                                <StackPanel Grid.Column="4" Orientation="Horizontal">
-                                    <CheckBox x:Name="DecodeWordsCheck" Content="decoded words"
-                                              IsChecked="True" FontSize="10" VerticalAlignment="Center"
-                                              Checked="OnDigitalViewChanged" Unchecked="OnDigitalViewChanged" />
-                                    <CheckBox x:Name="GridLinesCheck" Content="grid"
-                                              IsChecked="True" FontSize="10" Margin="12,0,0,0"
-                                              VerticalAlignment="Center"
-                                              Checked="OnDigitalViewChanged" Unchecked="OnDigitalViewChanged" />
-                                </StackPanel>
-                            </Grid>
-
-                            <!-- the ruler + lanes -->
-                            <Canvas Grid.Row="1" Grid.Column="0" x:Name="DigitalRulerCanvas"
-                                    Width="132" ClipToBounds="True"
-                                    Background="Transparent" SizeChanged="OnDigitalCanvasSized" />
-                            <Canvas Grid.Row="1" Grid.Column="1" x:Name="DigitalCanvas"
-                                    ClipToBounds="True" Background="Transparent"
-                                    SizeChanged="OnDigitalCanvasSized" MinHeight="300" />
-
-                            <!-- the legend: which colour belongs to which card -->
-                            <WrapPanel Grid.Row="2" Grid.ColumnSpan="2" x:Name="DigitalLegendPanel"
-                                       Margin="12,6,12,10" />
+                            <TextBlock Grid.Column="0" Text="SPAN" FontSize="9"
+                                       VerticalAlignment="Center"
+                                       FontFamily="Consolas"
+                                       Foreground="{DynamicResource Brush.TextFaint}" />
+                            <Slider Grid.Column="1" x:Name="DigitalWindowSlider" Width="180"
+                                    Margin="8,0,0,0"
+                                    Minimum="40" Maximum="4000" Value="480"
+                                    Style="{DynamicResource BenchSliderCompactStyle}"
+                                    ValueChanged="OnDigitalSpanChanged" />
+                            <TextBlock Grid.Column="2" x:Name="DigitalWindowText" FontSize="10"
+                                       VerticalAlignment="Center" Margin="10,0,0,0"
+                                       FontFamily="Consolas"
+                                       Foreground="{DynamicResource Brush.Text}" />
+                            <StackPanel Grid.Column="4" Orientation="Horizontal">
+                                <CheckBox x:Name="DecodeWordsCheck" Content="decoded words"
+                                          IsChecked="True" FontSize="10" VerticalAlignment="Center"
+                                          Checked="OnDigitalViewChanged" Unchecked="OnDigitalViewChanged" />
+                                <CheckBox x:Name="GridLinesCheck" Content="grid"
+                                          IsChecked="True" FontSize="10" Margin="14,0,0,0"
+                                          VerticalAlignment="Center"
+                                          Checked="OnDigitalViewChanged" Unchecked="OnDigitalViewChanged" />
+                            </StackPanel>
                         </Grid>
                     </Border>
 
-                    <!-- ============ THE CARDS ============ -->
-                    <ScrollViewer Grid.Row="2" MaxHeight="220" VerticalScrollBarVisibility="Auto"
-                                  Margin="0,8,0,0">
-                        <StackPanel x:Name="LaneGroupPanel" />
-                    </ScrollViewer>
-
-                    <!-- ============ THE STATUS LINE ============
-                         Everything this tab needs to TELL you goes here: which runs
-                         are occupied, why a chip cannot land, why a plan was refused.
-                         It is a labelled row rather than a bare sentence so that a
-                         refusal cannot be mistaken for a caption. -->
-                    <Border Grid.Row="3" Margin="0,8,0,0" CornerRadius="6" Padding="10,7"
+                    <!-- ===== the status line: everything the tab must TELL you ===== -->
+                    <Border DockPanel.Dock="Bottom" Margin="0,8,0,0" CornerRadius="5" Padding="11,7"
                             Background="{DynamicResource Brush.SurfaceAlt}"
                             BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
                         <Grid>
@@ -365,14 +301,64 @@
                                     Background="{DynamicResource Brush.Success}" />
                             <TextBlock Grid.Column="1" x:Name="DigitalHint" FontSize="10.5"
                                        TextWrapping="Wrap" VerticalAlignment="Center"
+                                       FontFamily="Consolas"
                                        Foreground="{DynamicResource Brush.TextDim}"
                                        Text="Ready." />
                         </Grid>
                     </Border>
-                </Grid>
+
+                    <!-- ===== the two stacked studios ===== -->
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <!-- CARD 1: the protocol palette -->
+                        <Border Grid.Row="0" CornerRadius="5" Padding="11,9,11,4"
+                                Margin="0,0,0,8"
+                                Background="{DynamicResource Brush.Surface}"
+                                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,8">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                        <TextBlock Text="CARD SIZE" FontSize="9" VerticalAlignment="Center"
+                                                   FontFamily="Consolas"
+                                                   Foreground="{DynamicResource Brush.TextFaint}" />
+                                        <Slider x:Name="PatchZoomSlider" Width="80" Margin="8,0,0,0"
+                                                Minimum="0.7" Maximum="1.4" Value="1"
+                                                Style="{DynamicResource BenchSliderCompactStyle}"
+                                                ValueChanged="OnPatchZoomChanged" />
+                                    </StackPanel>
+                                    <TextBlock FontSize="10.5" FontWeight="Bold" FontFamily="Consolas"
+                                               VerticalAlignment="Center"
+                                               Foreground="{DynamicResource Brush.Accent}"
+                                               Text="1 · PICK A PROTOCOL" />
+                                </DockPanel>
+                                <!-- built in code from SimulatedProtocolCatalog -->
+                                <WrapPanel x:Name="PatchPanel" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- CARD 2: the placed engines -->
+                        <Border Grid.Row="1" CornerRadius="5" Padding="11,9,11,6"
+                                Background="{DynamicResource Brush.Surface}"
+                                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Top" Margin="0,0,0,8"
+                                           FontSize="10.5" FontWeight="Bold" FontFamily="Consolas"
+                                           Foreground="{DynamicResource Brush.Accent}"
+                                           Text="2 · PLACED ON THE BUS" />
+                                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled">
+                                    <StackPanel x:Name="LaneGroupPanel" />
+                                </ScrollViewer>
+                            </DockPanel>
+                        </Border>
+                    </Grid>
+                </DockPanel>
             </TabItem>
 
-            <!-- == 4. METERS == -->
             <TabItem Header="Meters">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="2,10,2,2">
                     <StackPanel>
