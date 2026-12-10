@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 981,
       "text_files": 971,
-      "lines": 541161,
+      "lines": 541346,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1757,
       "text_files": 1756,
-      "lines": 359624,
+      "lines": 359678,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 514,
       "text_files": 493,
-      "lines": 125801,
+      "lines": 125834,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -9089,7 +9089,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 29,
-        "cs_lines": 28026,
+        "cs_lines": 28211,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -9151,7 +9151,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs",
-            "lines": 7396,
+            "lines": 7418,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "EnfDevice",
@@ -9317,7 +9317,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedEnfBoard.cs",
-            "lines": 1199,
+            "lines": 1223,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "SimulatedEnfBoard"
@@ -9325,7 +9325,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedEnfBoardSelfTest.cs",
-            "lines": 1534,
+            "lines": 1673,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "SimulatedEnfBoardSelfTest"
@@ -11510,7 +11510,7 @@
   "verification": {
     "mirror_files": 452,
     "static_checks_file": "tools/static_checks.py",
-    "static_check_functions": 360,
+    "static_check_functions": 361,
     "mirrors_named_by_battery": 157,
     "mirrors_named_by_nothing": 295,
     "wiring_measure": "textual reference from tools/static_checks.py; the authoritative wired/unwired/retired split comes from running tools/mirror_coverage.py",
@@ -13042,7 +13042,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Transport",
         "cs_files": 29,
-        "cs_lines": 28026,
+        "cs_lines": 28211,
         "lang_version": [
           "latest"
         ],
@@ -13341,7 +13341,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Transport / (root)",
         "files": 29,
-        "lines": 28026,
+        "lines": 28211,
         "public_types": 77
       },
       {
@@ -13393,7 +13393,7 @@
         "id": "gate.static_battery",
         "kind": "gate",
         "label": "static battery",
-        "checks": 360,
+        "checks": 361,
         "path": "tools/static_checks.py"
       },
       {
@@ -14371,5 +14371,5 @@
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "7d33f4be06b69a4baf078a8e3e8d8bcde970e817d6e7ede76da12eebf2b74980"
+  "content_hash": "d9d99914c1f492559e6d92edc8b72404110aea67c90b919193966feaa6867d78"
 }

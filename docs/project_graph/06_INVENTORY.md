@@ -917,7 +917,7 @@ here it is not tracked by git.
 | OcsFFT.Licensing/LicenseManager.cs | 286 | DevLicenseProvider, FreeDefaultProvider, ILicenseProvider, LicenseInfo, LicenseManager |
 | OcsFFT.Licensing/LicensingSelfTest.cs | 198 | LicensingSelfTest |
 
-### OcsFFT.Transport (29 files, 28,026 lines)
+### OcsFFT.Transport (29 files, 28,211 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -926,7 +926,7 @@ here it is not tracked by git.
 | OcsFFT.Transport/EnfDevice.EncoderSync.cs | 218 | EnfDevice |
 | OcsFFT.Transport/EnfDevice.Logic.cs | 1,720 | EnfDevice, EnfLogicCapture, EnfLogicEcho, LogicStopUnconfirmedException |
 | OcsFFT.Transport/EnfDevice.ReliableUdp.cs | 566 | EnfDevice, UdpReplayPolicy |
-| OcsFFT.Transport/EnfDevice.cs | 7,396 | EnfDevice, EnfDeviceOptions, EnfFaultCounters, EnfFftResultsEventArgs, EnfPackedWireObservation, EnfRawAdcEventArgs, ... |
+| OcsFFT.Transport/EnfDevice.cs | 7,418 | EnfDevice, EnfDeviceOptions, EnfFaultCounters, EnfFftResultsEventArgs, EnfPackedWireObservation, EnfRawAdcEventArgs, ... |
 | OcsFFT.Transport/EnfDeviceSelfTest.cs | 5,843 | DirectDatagramSource, EnfDeviceSelfTest, EnfTestBytes, FakeEnfBoard |
 | OcsFFT.Transport/EnfDualDatagramSource.cs | 197 | EnfDualDatagramSource |
 | OcsFFT.Transport/EnfPackedAdc.cs | 63 | EnfPackedAdc |
@@ -942,8 +942,8 @@ here it is not tracked by git.
 | OcsFFT.Transport/RunEndFacts.cs | 139 | RunEndFacts |
 | OcsFFT.Transport/SerialPortTransport.cs | 245 | SerialPortTransport |
 | OcsFFT.Transport/SimulatedEnfBoard.Datagrams.cs | 193 | SimulatedEnfWire, SimulatedWindow |
-| OcsFFT.Transport/SimulatedEnfBoard.cs | 1,199 | SimulatedEnfBoard |
-| OcsFFT.Transport/SimulatedEnfBoardSelfTest.cs | 1,534 | SimulatedEnfBoardSelfTest |
+| OcsFFT.Transport/SimulatedEnfBoard.cs | 1,223 | SimulatedEnfBoard |
+| OcsFFT.Transport/SimulatedEnfBoardSelfTest.cs | 1,673 | SimulatedEnfBoardSelfTest |
 | OcsFFT.Transport/SimulatedEnfSignal.cs | 587 | SimulatedEnfSignal, SimulatedEnfSignalOptions |
 | OcsFFT.Transport/TcpStreamSource.cs | 683 | EnfTcpRecordDecoder, EnfTcpRecordFraming, TcpStreamSource |
 | OcsFFT.Transport/WireDevice.cs | 321 | WireDevice |

@@ -25543,6 +25543,55 @@ def _no_comments_local(src):
     return re.sub(r"//[^\n]*", "", src)
 
 
+def check_r286u2_the_echo_is_verified_against_the_device():
+    """R286u2 -- THE HOST REFUSED ITS OWN DEVICE ON A BORROWED CONSTANT.
+
+    His self-test caught this in a test I wrote:
+
+      [FAIL] UNCAUGHT ... SET_ACQ_CONFIG echo mismatch (the rate echoed 80000000
+             Hz; the 240 MHz ladder names 24000000 Hz for this request)
+
+    The 24000000 was the DIAGNOSIS. EnfDevice.ConfigureCore verified the device's
+    echo against EnfStreamLimits.AcqMode0CapHz -- the STM32's 24 MS/s TIMER cap --
+    so a device that announced and honoured 80 MS/s had a correct answer thrown
+    out as "a stale cached answer is suspected".
+
+    This is the THIRD appearance of one class in this round: the board's rate
+    ladder (R286q), the announced ceiling (R286t), and now the echo verifier.
+    Every time the fix is the same shape -- read what the DEVICE said -- and
+    every time a constant borrowed from hardware the instrument is not had crept
+    back in. So this check pins the shape, not just the site.
+    """
+    problems = []
+    code = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                 "EnfDevice.cs")).decode("utf-8-sig")
+    m = re.search(r"uint resolvedRate\s*=\s*EnfStreamLimits\.ResolveRateHz\(([^;]+)\);",
+                  _no_comments_local(code))
+    if m is None:
+        return ["the echo verifier's ladder resolution could not be found"]
+    args = m.group(1)
+    if "AcqMode0CapHz" in args and "MaxSampleRateHz" not in args and "_caps" not in args:
+        problems.append(
+            "the SET_ACQ_CONFIG echo is verified against AcqMode0CapHz (the STM32's "
+            "24 MS/s timer cap) instead of the device's announced ceiling: a device "
+            "that announced 80 MS/s then has its correct echo rejected as stale -- "
+            "his 80000000 vs 24000000")
+    if "_caps" not in args and "MaxSampleRateHz" not in args and "echoCapHz" not in args:
+        problems.append(
+            "the echo verifier does not consult the device's own capabilities, so it "
+            "cannot know what ladder the connected device would use")
+    # The simulator's ladder cap and its announced ceiling must be ONE derivation.
+    board = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                   "SimulatedEnfBoard.cs")).decode("utf-8-sig")
+    clean = _no_comments_local(board)
+    if clean.count("AnnouncedCeilingHz()") < 2:
+        problems.append(
+            "SimulatedEnfBoard derives its ladder cap and its announced ceiling "
+            "separately: two derivations of one number is how the device ends up "
+            "resolving against a cap it never published")
+    return problems
+
+
 def check_r286u_the_run_rate_is_the_engine_rate():
     """R286u -- HIS THREE COMPLAINTS, two of them one mistake made twice.
 
@@ -25810,6 +25859,11 @@ CHECKS.append(("collection AddRange takes the LIST's element type (the CS1503 sh
 CHECKS.append(("R286t-correction the announced link budget is the CONFIGURED number, "
                "never inflated by the device (his 125,000,000 -> 125,999,999)",
                check_r286t_budget_is_announced_not_inflated))
+
+
+CHECKS.append(("R286u2 the SET_ACQ_CONFIG echo is verified against the DEVICE's ceiling, "
+               "not the STM32's 24 MS/s timer cap (his 80000000 vs 24000000)",
+               check_r286u2_the_echo_is_verified_against_the_device))
 
 
 CHECKS.append(("R286u the run rate is the engine's rate, the ceiling is the dial, and a "

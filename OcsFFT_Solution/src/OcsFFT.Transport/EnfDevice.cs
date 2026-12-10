@@ -2480,8 +2480,27 @@ namespace Enf.OcsFFT.Transport
             // (an older flash echoing verbatim) — a stale cached echo
             // still fails (it carries the PREVIOUS config's values), and
             // every rate below reads the ECHO, never the request.
+            // R286u (HIS SELF-TEST CAUGHT IT): THE ECHO IS VERIFIED AGAINST THIS
+            // DEVICE'S OWN LADDER CAP, NOT THE STM32'S 24 MS/s TIMER CAP.
+            //
+            // This line hard-coded AcqMode0CapHz. That is the 240 MHz timer
+            // ladder of the STM32 -- a property of a piece of silicon the
+            // SIMULATOR IS NOT -- so an 80 MS/s echo was checked against what a
+            // 24 MS/s board would have named, and a perfectly correct answer was
+            // reported as "a stale cached answer is suspected". The simulator
+            // announced 80, echoed 80, and the HOST refused its own device.
+            //
+            // This is the third time this exact class has appeared in this round
+            // (the board's rate ladder, the announced ceiling, and now the echo
+            // verifier): a constant borrowed from hardware the instrument is not.
+            // The ladder cap here must come from what the connected device
+            // announced, and fall back to the STM32 constant only when the device
+            // has not said -- which is the conservative answer for a real board.
+            double echoCapHz = _caps != null && _caps.MaxSampleRateHz > 0.0
+                ? _caps.MaxSampleRateHz
+                : EnfStreamLimits.AcqMode0CapHz;
             uint resolvedRate = EnfStreamLimits.ResolveRateHz(config.RateHz,
-                EnfStreamLimits.AcqMode0CapHz);
+                (uint)Math.Min(echoCapHz, uint.MaxValue));
             if (!EnfAcqConfig.TryVerifyConfigEcho(response.Body, out echoed, out echoError)
                 || echoed.ChannelsMask != config.ChannelsMask
                 || (echoed.RateHz != config.RateHz && echoed.RateHz != resolvedRate)
@@ -2497,7 +2516,10 @@ namespace Enf.OcsFFT.Transport
                 {
                     why = "the rate echoed " + echoed.RateHz.ToString(
                               System.Globalization.CultureInfo.InvariantCulture)
-                        + " Hz; the 240 MHz ladder names " + resolvedRate.ToString(
+                        + " Hz; this device's ladder (cap "
+                        + ((long)echoCapHz).ToString(
+                              System.Globalization.CultureInfo.InvariantCulture)
+                        + " Hz) names " + resolvedRate.ToString(
                               System.Globalization.CultureInfo.InvariantCulture)
                         + " Hz for this request";
                 }

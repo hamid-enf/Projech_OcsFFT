@@ -70,6 +70,7 @@ namespace Enf.OcsFFT.Transport
             TheOrderedRangeIsExpressible();
             TheBudgetIsTheOperatorsNumber();
             TheSampleRateIsVisibleInTheSignal();
+            TheEchoIsVerifiedAgainstTheDevice();
             AdmissionGates();
             HighRateLadder();
             // PACING IS MEASURED WHERE THE BENCH CAN MEASURE IT.
@@ -831,16 +832,34 @@ namespace Enf.OcsFFT.Transport
             //     a 100 MS/s request; the same request against a 40 MS/s ceiling
             //     must still be refused, so this proves the CEILING moved rather
             //     than the gate.
+            // THE RATE IS 40 AND 80, NOT 100, AND THE REASON MATTERS.
+            //
+            // The ENF rate LADDER is the 240 MHz timer: rung(div) = floor(240e6/div + .5),
+            // so its exact rungs are 240, 120, 80, 60, 48 ... 40 ... and 100 MS/s
+            // resolves to 80. That is a real quantisation of the pacing law, not a
+            // defect, and asserting "100 is admitted as 100" would be asserting
+            // something the protocol cannot express. My first version of this test
+            // did exactly that and his self-test caught it:
+            //
+            //   [FAIL] SET_ACQ_CONFIG echo mismatch (the rate echoed 80000000 Hz;
+            //          the 240 MHz ladder names 24000000 Hz for this request)
+            //
+            // The 24000000 in that message was the DIAGNOSIS: the HOST was still
+            // verifying the echo against the STM32's 24 MS/s cap (see
+            // EnfDevice.ConfigureCore), so a correct 80 MS/s echo was rejected as
+            // stale. Both halves are fixed: the host now verifies against the
+            // connected device's announced ceiling, and this test asks for a rate
+            // the ladder can actually produce.
             var fast = new SimulatedEnfSignalOptions
             {
-                RateHz = 100000000u,
+                RateHz = 80000000u,
                 ChannelCount = 1,
-                AdvertisedCeilingHz = 100000000u,
+                AdvertisedCeilingHz = 80000000u,
                 LinkBudgetBytesPerSecond = 500000000L
             };
             var request = new AcquisitionRequest
             {
-                SampleRateHz = 100000000.0,
+                SampleRateHz = 80000000.0,
                 ResolutionBits = 8,
                 SampleTimeCyclesX10 = 15
             };
@@ -858,12 +877,20 @@ namespace Enf.OcsFFT.Transport
                 try { dev.Configure(request); }
                 catch (ArgumentException ex) { admitted = false; why = ex.Message; }
                 SelfTestHost.Check(admitted,
-                    "SIM: a device announcing 100 MS/s ADMITS a 100 MS/s request "
+                    "SIM: a device announcing 80 MS/s ADMITS an 80 MS/s request "
                     + "(his 'will not start above 40 MS/s')", admitted ? "" : why);
+                // And the echo must have been VERIFIED against this device's own
+                // ladder, not the STM32's: the effective grid is what the run
+                // will actually stream at.
+                SelfTestHost.Check(dev.EffectiveSampleRateHz > 79000000.0
+                        && dev.EffectiveSampleRateHz < 81000000.0,
+                    "SIM: the host verified the echo against the DEVICE's announced "
+                    + "ceiling, so an 80 MS/s grid survives Configure",
+                    dev.EffectiveSampleRateHz.ToString("0", CultureInfo.InvariantCulture) + " Hz");
             }
             var capped = new SimulatedEnfSignalOptions
             {
-                RateHz = 100000000u,
+                RateHz = 80000000u,
                 ChannelCount = 1,
                 AdvertisedCeilingHz = 40000000u,
                 LinkBudgetBytesPerSecond = 500000000L
@@ -880,7 +907,7 @@ namespace Enf.OcsFFT.Transport
                 try { cappedDev.Configure(request); }
                 catch (ArgumentException) { refused = true; }
                 SelfTestHost.Check(refused,
-                    "SIM: the same 100 MS/s request is REFUSED by a 40 MS/s ceiling -- "
+                    "SIM: the same 80 MS/s request is REFUSED by a 40 MS/s ceiling -- "
                     + "so the ceiling, not the gate, was his wall");
             }
 
@@ -937,6 +964,118 @@ namespace Enf.OcsFFT.Transport
                 + "(existing callers and tests keep their numbers)",
                 relative.SamplesPerPeriod(40000000.0).ToString("0.###", CultureInfo.InvariantCulture)
                 + " periods");
+        }
+
+        // ------------------------------------------------------------------
+        // 4h. R286u2 -- THE HOST VERIFIED THE ECHO AGAINST SILICON IT IS NOT
+        //
+        //     His self-test caught this in my OWN test:
+        //
+        //       [FAIL] UNCAUGHT ... SET_ACQ_CONFIG echo mismatch (the rate echoed
+        //              80000000 Hz; the 240 MHz ladder names 24000000 Hz for this
+        //              request)
+        //
+        //     The 24000000 in that message was the diagnosis, not the symptom.
+        //     EnfDevice.ConfigureCore verified the device's echo against
+        //     AcqMode0CapHz -- the STM32's 24 MS/s TIMER cap -- so a device that
+        //     announced and honoured 80 MS/s had its correct answer rejected as
+        //     "a stale cached answer is suspected". The host refused its own
+        //     device on a constant borrowed from hardware the simulator is not.
+        //
+        //     That makes three appearances of one class in one round: the board's
+        //     rate ladder (R286q), the announced ceiling (R286t), and now the echo
+        //     verifier. Each time the fix is the same shape -- read what the DEVICE
+        //     said. This case pins it so a fourth cannot hide.
+        // ------------------------------------------------------------------
+        private static void TheEchoIsVerifiedAgainstTheDevice()
+        {
+            // An 80 MS/s device: 80 is an EXACT rung of the 240 MHz ladder
+            // (floor(240e6/3 + .5) = 80e6), so a correct echo must agree with the
+            // request exactly and Configure must succeed.
+            var options = new SimulatedEnfSignalOptions
+            {
+                RateHz = 80000000u,
+                ChannelCount = 1,
+                AdvertisedCeilingHz = 80000000u,
+                LinkBudgetBytesPerSecond = 500000000L
+            };
+            var board = new SimulatedEnfBoard(options, 8);
+            using (var dev = new EnfDevice(board, board, new EnfDeviceOptions
+            {
+                DataTransport = EnfDataTransport.Udp,
+                ApplyStreamTransport = false
+            }))
+            {
+                dev.Open();
+                var request = new AcquisitionRequest
+                {
+                    SampleRateHz = 80000000.0,
+                    ResolutionBits = 8,
+                    SampleTimeCyclesX10 = 15
+                };
+                request.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                bool configured = true;
+                string why = "";
+                try { dev.Configure(request); }
+                catch (InvalidOperationException ex) { configured = false; why = ex.Message; }
+                catch (ArgumentException ex) { configured = false; why = ex.Message; }
+                SelfTestHost.Check(configured,
+                    "SIM: an 80 MS/s echo is ACCEPTED -- the host verifies it against the "
+                    + "device's announced ceiling, not the STM32's 24 MS/s timer cap",
+                    configured ? "" : why);
+                SelfTestHost.Check(configured
+                        && Math.Abs(dev.EffectiveSampleRateHz - 80000000.0) < 1.0,
+                    "SIM: and the verified grid is the 80 MS/s the run will stream at",
+                    dev.EffectiveSampleRateHz.ToString("0", CultureInfo.InvariantCulture) + " Hz");
+
+                // The SAME device below a 40 MS/s announcement must still work:
+                // this is the control proving nothing was loosened. 40 is also an
+                // exact rung.
+                var low = new SimulatedEnfSignalOptions
+                {
+                    RateHz = 40000000u,
+                    ChannelCount = 1,
+                    AdvertisedCeilingHz = 40000000u,
+                    LinkBudgetBytesPerSecond = 500000000L
+                };
+                var lowBoard = new SimulatedEnfBoard(low, 8);
+                using (var lowDev = new EnfDevice(lowBoard, lowBoard, new EnfDeviceOptions
+                {
+                    DataTransport = EnfDataTransport.Udp,
+                    ApplyStreamTransport = false
+                }))
+                {
+                    lowDev.Open();
+                    var lowRequest = new AcquisitionRequest
+                    {
+                        SampleRateHz = 40000000.0,
+                        ResolutionBits = 8,
+                        SampleTimeCyclesX10 = 15
+                    };
+                    lowRequest.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                    bool lowOk = true;
+                    try { lowDev.Configure(lowRequest); }
+                    catch (Exception) { lowOk = false; }
+                    SelfTestHost.Check(lowOk,
+                        "SIM: a 40 MS/s device still configures normally (the fix did not "
+                        + "loosen the echo check, it pointed it at the right number)");
+                }
+            }
+
+            // And the ladder's own quantisation is stated, not discovered: 100 MS/s
+            // is NOT a rung (the nearest at or below is 80), so a test that asserts
+            // "100 is admitted as 100" would be asserting something the protocol
+            // cannot express. That was my first version of this case, and his
+            // self-test caught it -- so the arithmetic is pinned here by name.
+            uint resolved100 = EnfStreamLimits.ResolveRateHz(100000000u, 100000000u);
+            SelfTestHost.Check(resolved100 == 80000000u,
+                "SIM: 100 MS/s quantises to the 80 MS/s rung of the 240 MHz ladder "
+                + "(floor(240e6/3+.5)=80e6) -- a real limit, stated rather than assumed",
+                resolved100.ToString("N0", CultureInfo.InvariantCulture) + " Hz");
+            uint resolved80 = EnfStreamLimits.ResolveRateHz(80000000u, 80000000u);
+            SelfTestHost.Check(resolved80 == 80000000u,
+                "SIM: 80 MS/s IS an exact rung, which is why it is the rate this case uses",
+                resolved80.ToString("N0", CultureInfo.InvariantCulture) + " Hz");
         }
 
         // ------------------------------------------------------------------

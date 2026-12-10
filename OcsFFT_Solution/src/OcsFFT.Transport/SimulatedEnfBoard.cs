@@ -525,6 +525,27 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
+        /// <summary>R286u: THE ONE CEILING THIS NODE ANNOUNCES, used by the INFO
+        /// body AND by the rate ladder, so the number the host verifies against
+        /// and the cap the device resolves with cannot drift apart.
+        ///
+        /// The configured ceiling is raised to the WIRE grid only when the ordered
+        /// range is in play (a GS/s dial whose rate/K is above the bench default),
+        /// because a device that will stream faster than it announced would be
+        /// refused by the host for exceeding its own claim.</summary>
+        private uint AnnouncedCeilingHz()
+        {
+            if (_signalOptions == null) return 0u;
+            uint announced = _signalOptions.AdvertisedCeilingHz;
+            double wireGrid = _signalOptions.RateHz;
+            if (_signalOptions.EffectiveOrderedRateHz > wireGrid && announced < wireGrid)
+            {
+                announced = wireGrid > uint.MaxValue
+                    ? uint.MaxValue : (uint)Math.Round(wireGrid);
+            }
+            return announced;
+        }
+
         private void HandleSetAcqConfig(byte cmd, byte seq, byte[] payload)
         {
             uint requestedRate = 0;
@@ -606,9 +627,19 @@ namespace Enf.OcsFFT.Transport
             // 40 MS/s must be able to run 40 MS/s, or its announcement is the
             // lie -- and then the host's echo check reports what it always
             // should have: a request the device could not honour.
-            uint ladderCap = _signalOptions != null && _signalOptions.AdvertisedCeilingHz > 0
-                ? _signalOptions.AdvertisedCeilingHz
-                : EnfStreamLimits.AcqMode0CapHz;
+            // R286u: THE LADDER CAP IS THE CEILING THIS NODE ACTUALLY ANNOUNCES.
+            //
+            // These were two separate derivations and that is how they drift: the
+            // INFO body announced a ceiling that could be raised to the wire grid
+            // (see BuildInfoBody), while this call site resolved against the bare
+            // AdvertisedCeilingHz field. A request between the two would be
+            // resolved against a cap the device never published, and the host --
+            // verifying against what WAS published -- would see a ladder rate it
+            // did not expect and call the correct echo stale.
+            //
+            // One derivation, used by both, is the only shape that cannot drift.
+            uint ladderCap = AnnouncedCeilingHz();
+            if (ladderCap == 0) ladderCap = EnfStreamLimits.AcqMode0CapHz;
             uint resolvedRate = EnfStreamLimits.ResolveRateHz(requestedRate, ladderCap);
             if (resolvedRate == 0)
             {
@@ -751,14 +782,7 @@ namespace Enf.OcsFFT.Transport
             // the announced ceiling is the ceiling of the WIRE grid (rate/K),
             // which is the rate the protocol actually carries and the rate the
             // analyser's decimated grid is built on.
-            uint announcedCeiling = _signalOptions.AdvertisedCeilingHz;
-            double wireGrid = _signalOptions.RateHz;
-            if (_signalOptions.EffectiveOrderedRateHz > wireGrid
-                && announcedCeiling < wireGrid)
-            {
-                announcedCeiling = wireGrid > uint.MaxValue
-                    ? uint.MaxValue : (uint)Math.Round(wireGrid);
-            }
+            uint announcedCeiling = AnnouncedCeilingHz();
             // The u32 tag cannot express a GS/s ceiling either (it can: u32 holds
             // 4.29 G, so a 4.29 GS/s wire grid fits exactly). Beyond that the
             // ceiling saturates and the log says so rather than wrapping to a
