@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (130 files, 164,202 lines)
+### OcsFFT.App (130 files, 164,639 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -53,7 +53,7 @@ here it is not tracked by git.
 | OcsFFT.App/Robotics/RoboticsMesh3DBuilder.cs | 394 | RoboticsMesh3DBuilder |
 | OcsFFT.App/Robotics/WpfRobotRenderers.cs | 469 | CanvasRobot2DRenderer, Viewport3DRobotRenderer |
 | OcsFFT.App/SelfTest/NativeChartingTests.cs | 5,567 | NativeChartingTests |
-| OcsFFT.App/Services/BoardSession.cs | 678 | BoardSession |
+| OcsFFT.App/Services/BoardSession.cs | 707 | BoardSession |
 | OcsFFT.App/Services/DspLabBridge.cs | 122 | DspLabBridge, DspLabStimulusPayload, FftWaveHandoffPayload |
 | OcsFFT.App/Services/FirewallGate.cs | 252 | FirewallGate |
 | OcsFFT.App/Services/FirewallHelper.cs | 102 | FirewallHelper |
@@ -102,7 +102,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/LogicAnalyzerWindow.DecodedGate.cs | 915 | LogicAnalyzerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.FrozenGuides.cs | 301 | LogicAnalyzerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.NativePreview.cs | 92 | LogicAnalyzerWindow |
-| OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | 13,042 | DecodeRowItem, LogicAnalyzerWindow |
+| OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | 13,111 | DecodeRowItem, LogicAnalyzerWindow |
 | OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs | 2,684 | MeasurementSuiteWindow |
 | OcsFFT.App/Views/MixedSignalWindow.NativeTime.cs | 100 | MixedSignalWindow |
 | OcsFFT.App/Views/MixedSignalWindow.xaml.cs | 4,257 | MixedSignalWindow |
@@ -140,7 +140,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/SignalLabWindow.NativeTime.cs | 76 | SignalLabWindow |
 | OcsFFT.App/Views/SignalLabWindow.RecipePreview.cs | 210 | SignalLabWindow |
 | OcsFFT.App/Views/SignalLabWindow.xaml.cs | 5,276 | SignalLabWindow |
-| OcsFFT.App/Views/SimulatorWindow.xaml.cs | 749 | SimulatorWindow |
+| OcsFFT.App/Views/SimulatorWindow.xaml.cs | 1,088 | SimulatorWindow |
 | OcsFFT.App/Views/SpectrogramWindow.xaml.cs | 3,272 | SpectrogramWindow |
 | OcsFFT.App/Views/TerminalView.xaml.cs | 596 | TerminalView |
 | OcsFFT.App/Views/TestSequenceWindow.xaml.cs | 566 | TestSequenceWindow |
@@ -917,7 +917,7 @@ here it is not tracked by git.
 | OcsFFT.Licensing/LicenseManager.cs | 286 | DevLicenseProvider, FreeDefaultProvider, ILicenseProvider, LicenseInfo, LicenseManager |
 | OcsFFT.Licensing/LicensingSelfTest.cs | 198 | LicensingSelfTest |
 
-### OcsFFT.Transport (29 files, 29,267 lines)
+### OcsFFT.Transport (32 files, 31,364 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -926,7 +926,7 @@ here it is not tracked by git.
 | OcsFFT.Transport/EnfDevice.EncoderSync.cs | 218 | EnfDevice |
 | OcsFFT.Transport/EnfDevice.Logic.cs | 1,720 | EnfDevice, EnfLogicCapture, EnfLogicEcho, LogicStopUnconfirmedException |
 | OcsFFT.Transport/EnfDevice.ReliableUdp.cs | 566 | EnfDevice, UdpReplayPolicy |
-| OcsFFT.Transport/EnfDevice.cs | 7,435 | EnfDevice, EnfDeviceOptions, EnfFaultCounters, EnfFftResultsEventArgs, EnfPackedWireObservation, EnfRawAdcEventArgs, ... |
+| OcsFFT.Transport/EnfDevice.cs | 7,476 | EnfDevice, EnfDeviceOptions, EnfFaultCounters, EnfFftResultsEventArgs, EnfPackedWireObservation, EnfRawAdcEventArgs, ... |
 | OcsFFT.Transport/EnfDeviceSelfTest.cs | 5,843 | DirectDatagramSource, EnfDeviceSelfTest, EnfTestBytes, FakeEnfBoard |
 | OcsFFT.Transport/EnfDualDatagramSource.cs | 197 | EnfDualDatagramSource |
 | OcsFFT.Transport/EnfPackedAdc.cs | 151 | EnfPackedAdc |
@@ -941,10 +941,13 @@ here it is not tracked by git.
 | OcsFFT.Transport/PortEnumerator.cs | 158 | PortEnumerator, PortInfo |
 | OcsFFT.Transport/RunEndFacts.cs | 139 | RunEndFacts |
 | OcsFFT.Transport/SerialPortTransport.cs | 245 | SerialPortTransport |
+| OcsFFT.Transport/SimulatedDigitalEngine.cs | 329 | SimulatedDigitalEngine, SimulatedDigitalOptions, SimulatedDigitalPattern |
 | OcsFFT.Transport/SimulatedEnfBoard.Datagrams.cs | 213 | SimulatedEnfWire, SimulatedWindow |
-| OcsFFT.Transport/SimulatedEnfBoard.cs | 1,338 | SimulatedEnfBoard |
-| OcsFFT.Transport/SimulatedEnfBoardSelfTest.cs | 2,001 | SimulatedEnfBoardSelfTest |
-| OcsFFT.Transport/SimulatedEnfSignal.cs | 1,041 | SimulatedChannelOptions, SimulatedEnfSignal, SimulatedEnfSignalOptions, SimulatedWaveform |
+| OcsFFT.Transport/SimulatedEnfBoard.cs | 1,519 | SimulatedEnfBoard |
+| OcsFFT.Transport/SimulatedEnfBoardSelfTest.cs | 2,718 | SimulatedEnfBoardSelfTest |
+| OcsFFT.Transport/SimulatedEnfSignal.cs | 1,358 | SimulatedChannelOptions, SimulatedEnfSignal, SimulatedEnfSignalOptions, SimulatedWaveform |
+| OcsFFT.Transport/SimulatedImpairments.cs | 212 | SimulatedImpairments |
+| OcsFFT.Transport/SimulatedLink.cs | 300 | SimulatedLinkProfile, SimulatedLinks, SimulatedWireKind |
 | OcsFFT.Transport/TcpStreamSource.cs | 683 | EnfTcpRecordDecoder, EnfTcpRecordFraming, TcpStreamSource |
 | OcsFFT.Transport/WireDevice.cs | 321 | WireDevice |
 | OcsFFT.Transport/WireProtocol.cs | 92 | WireProtocol |

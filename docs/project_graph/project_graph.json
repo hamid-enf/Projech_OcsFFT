@@ -6,14 +6,14 @@
     {
       "id": "solution",
       "label": "Desktop solution (C# / WPF)",
-      "files": 981,
-      "text_files": 971,
-      "lines": 542694,
+      "files": 984,
+      "text_files": 974,
+      "lines": 545464,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "cs",
-          "files": 900
+          "files": 903
         },
         {
           "ext": "xaml",
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1757,
       "text_files": 1756,
-      "lines": 359952,
+      "lines": 360322,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 514,
       "text_files": 493,
-      "lines": 125940,
+      "lines": 126255,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -306,9 +306,9 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 130,
-        "cs_lines": 164202,
+        "cs_lines": 164639,
         "xaml_files": 57,
-        "xaml_lines": 22846,
+        "xaml_lines": 23082,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -645,7 +645,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Services/BoardSession.cs",
-            "lines": 678,
+            "lines": 707,
             "namespace": "Enf.OcsFFT.App.Services",
             "public_types": [
               "BoardSession"
@@ -1063,7 +1063,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
-            "lines": 13042,
+            "lines": 13111,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "DecodeRowItem",
@@ -1372,7 +1372,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/SimulatorWindow.xaml.cs",
-            "lines": 749,
+            "lines": 1088,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "SimulatorWindow"
@@ -9088,16 +9088,16 @@
         ],
         "framework_references": [],
         "binary_references": [],
-        "cs_files": 29,
-        "cs_lines": 29267,
+        "cs_files": 32,
+        "cs_lines": 31364,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
           "Enf.OcsFFT.Transport"
         ],
         "public_type_counts": {
-          "class": 62,
-          "enum": 4,
+          "class": 67,
+          "enum": 6,
           "interface": 4,
           "struct": 5
         },
@@ -9151,7 +9151,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs",
-            "lines": 7435,
+            "lines": 7476,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "EnfDevice",
@@ -9307,6 +9307,16 @@
             ]
           },
           {
+            "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedDigitalEngine.cs",
+            "lines": 329,
+            "namespace": "Enf.OcsFFT.Transport",
+            "public_types": [
+              "SimulatedDigitalEngine",
+              "SimulatedDigitalOptions",
+              "SimulatedDigitalPattern"
+            ]
+          },
+          {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedEnfBoard.Datagrams.cs",
             "lines": 213,
             "namespace": "Enf.OcsFFT.Transport",
@@ -9317,7 +9327,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedEnfBoard.cs",
-            "lines": 1338,
+            "lines": 1519,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "SimulatedEnfBoard"
@@ -9325,7 +9335,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedEnfBoardSelfTest.cs",
-            "lines": 2001,
+            "lines": 2718,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "SimulatedEnfBoardSelfTest"
@@ -9333,13 +9343,31 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedEnfSignal.cs",
-            "lines": 1041,
+            "lines": 1358,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "SimulatedChannelOptions",
               "SimulatedEnfSignal",
               "SimulatedEnfSignalOptions",
               "SimulatedWaveform"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedImpairments.cs",
+            "lines": 212,
+            "namespace": "Enf.OcsFFT.Transport",
+            "public_types": [
+              "SimulatedImpairments"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Transport/SimulatedLink.cs",
+            "lines": 300,
+            "namespace": "Enf.OcsFFT.Transport",
+            "public_types": [
+              "SimulatedLinkProfile",
+              "SimulatedLinks",
+              "SimulatedWireKind"
             ]
           },
           {
@@ -11370,7 +11398,7 @@
       "label": "AutoResumeMaxSamples",
       "value": "2000000",
       "unit": "samples",
-      "site": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:11357",
+      "site": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:11426",
       "status": "ok",
       "governs": "a COUNT of samples - NOT the firmware's 2 MS/s rate switch"
     },
@@ -11378,7 +11406,7 @@
       "label": "LiveChartMaxTailSamples",
       "value": "1L << 20",
       "unit": "samples",
-      "site": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:536",
+      "site": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:540",
       "status": "ok",
       "governs": "live chart tail window"
     },
@@ -11512,7 +11540,7 @@
   "verification": {
     "mirror_files": 452,
     "static_checks_file": "tools/static_checks.py",
-    "static_check_functions": 365,
+    "static_check_functions": 370,
     "mirrors_named_by_battery": 157,
     "mirrors_named_by_nothing": 295,
     "wiring_measure": "textual reference from tools/static_checks.py; the authoritative wired/unwired/retired split comes from running tools/mirror_coverage.py",
@@ -12969,7 +12997,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 130,
-        "cs_lines": 164202,
+        "cs_lines": 164639,
         "lang_version": [
           "latest"
         ],
@@ -13043,8 +13071,8 @@
         "id": "asm.OcsFFT.Transport",
         "kind": "assembly",
         "label": "OcsFFT.Transport",
-        "cs_files": 29,
-        "cs_lines": 29267,
+        "cs_files": 32,
+        "cs_lines": 31364,
         "lang_version": [
           "latest"
         ],
@@ -13327,7 +13355,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Services",
         "files": 13,
-        "lines": 5665,
+        "lines": 5694,
         "public_types": 32
       },
       {
@@ -13335,16 +13363,16 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 79,
-        "lines": 131757,
+        "lines": 132165,
         "public_types": 91
       },
       {
         "id": "sub.OcsFFT.Transport.root",
         "kind": "subsystem",
         "label": "OcsFFT.Transport / (root)",
-        "files": 29,
-        "lines": 29267,
-        "public_types": 79
+        "files": 32,
+        "lines": 31364,
+        "public_types": 86
       },
       {
         "id": "sub.OcsFFT.Charting.Views",
@@ -13395,7 +13423,7 @@
         "id": "gate.static_battery",
         "kind": "gate",
         "label": "static battery",
-        "checks": 365,
+        "checks": 370,
         "path": "tools/static_checks.py"
       },
       {
@@ -14369,9 +14397,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4262,
+    "tracked_files": 4265,
     "nodes": 145,
     "edges": 159
   },
-  "content_hash": "0b689e1ac432dee9f67c1541b8ce1f52be8a1666342579140468cce212b6ce26"
+  "content_hash": "0c061a935855505c5e5fbe78f6ac8e4f57b058d9e6644e05766cb475b82f0549"
 }
