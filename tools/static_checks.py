@@ -15857,6 +15857,224 @@ def check_r174_10_rate_range():
 
 
 
+def check_r290_the_impairments_reach_the_hot_loop():
+    """R290 -- HIS ORDER: "the signal heart must stand with top RF software."
+
+    The failure mode this guards is the one that looks finished: a full panel of
+    phase-noise / IQ / harmonic / multipath fields, a hint that describes them,
+    and a generator that reads NONE of them. Every field would be stored, every
+    hint would be true about the stored value, and not one code would change --
+    a simulator that describes its physics instead of applying it.
+
+    So the check demands three separate things, because any one alone is
+    satisfiable by a decorative feature:
+
+      1. the chain is APPLIED inside the sample loop (not merely parsed);
+      2. the loop is GUARDED so a transparent chain is free -- otherwise every
+         existing measurement pays for a feature it is not using;
+      3. a neutral chain is EXACTLY a no-op -- otherwise every measurement taken
+         before this feature existed becomes unverifiable, which is the real cost
+         of getting it wrong.
+
+    It also pins the two laws that are easy to get backwards and impossible to
+    notice on a trace: the image must land at -f (a term at +f reads as a gain
+    error) and the phase noise must be a TIMING error (a rotation reads as one).
+    """
+    problems = []
+    signal = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                    "SimulatedEnfSignal.cs")).decode("utf-8-sig")
+    code = re.sub(r"//[^\n]*", "", signal)
+
+    # 1. THE CHAIN IS IN THE LOOP. Anchor on the multipath tap, because that is
+    #    the term that cannot exist anywhere except at sample generation time --
+    #    a post-pass could add harmonics, but a tap needs the index.
+    if "WaveOfPhase(unchecked(0u - phase)" not in code:
+        problems.append("the IQ image is not built from the MIRROR wave "
+                        "(WaveOfPhase(0u - phase)). A term at +f is the same "
+                        "frequency as the carrier and reads as a GAIN error, which "
+                        "is the wrong diagnosis from a plausible-looking trace")
+    if "state.Taps > 1" not in code:
+        problems.append("SimulatedEnfSignal does not apply the multipath taps, so "
+                        "the field on the panel is stored and never used")
+    if "PhaseNoiseRadians(sample, sampleRateHz" not in code:
+        problems.append("the hot loop does not call the phase-noise law, so the LO "
+                        "noise field is decorative")
+
+    # 1b. BOTH LAWS SHARE ONE COPY. R287's lesson, and it is the defect that is
+    #     invisible in a trace: EncodeInto and CodeAt carrying their own chain
+    #     arithmetic agrees only while the arithmetic is trivial, and then
+    #     diverges the moment one of them is edited.
+    if code.count("ApplyChain(chainState") < 2:
+        problems.append("only %d caller(s) of ApplyChain: the block law (EncodeInto) "
+                        "and the point law (CodeAt) must share ONE copy of the chain "
+                        "arithmetic, or they describe different boards -- exactly the "
+                        "defect R287 closed for the channel model"
+                        % code.count("ApplyChain(chainState"))
+
+    # 2. THE GUARD. A chain that is transparent must cost one bool.
+    if not re.search(r"if \(chain == null \|\| chain\.IsTransparent\) return state;", code):
+        problems.append("BuildChainState does not short-circuit a transparent chain into "
+                        "an inactive state. Either the chain is applied "
+                        "unconditionally (so a clean generator pays for it) or the "
+                        "test is recomputed per sample (so the hot path pays for a "
+                        "property that never changes within a block)")
+    if "ChainState chainState = _chainState;" not in code:
+        problems.append("the sample loop does not hoist the chain state out of the "
+                        "loop, so every sample re-derives constants that change only "
+                        "when the operator touches a field")
+
+    # 3. THE NEUTRAL LAW, both halves.
+    if "!chain.IsTransparent ? chain.Clone() : null" not in code:
+        problems.append("SetImpairments does not normalise a transparent chain to "
+                        "NULL. Keeping the object means the fast-path test runs on "
+                        "every block and, worse, a chain whose fields were edited "
+                        "back to neutral is one field edit away from silently "
+                        "re-activating")
+    if "IsTransparent" not in signal:
+        problems.append("the generator cannot even ask whether its chain is "
+                        "transparent, so 'exactly clean at zero' is unverifiable")
+
+    # The panel must actually PUBLISH the chain to the board, and the board must
+    # hand it to the generator that is running -- not to a new one.
+    window = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                    "SimulatorWindow.xaml.cs")).decode("utf-8-sig")
+    if "board.SetImpairments(CollectImpairments())" not in window:
+        problems.append("the simulator panel collects the impairment fields and "
+                        "never sends them to the running board, so every field on "
+                        "that tab is a control that does nothing")
+    board = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                   "SimulatedEnfBoard.cs")).decode("utf-8-sig")
+    if "live.SetImpairments(_pendingImpairments)" not in board:
+        problems.append("SimulatedEnfBoard stores the chain but does not push it to "
+                        "the RUNNING generator, so a knob turned mid-run would only "
+                        "take effect on the next Start")
+    if "signal.SetImpairments(pending)" not in board:
+        problems.append("SimulatedEnfBoard never applies the stored chain to a NEW "
+                        "run, so the impairment fields would appear to be ignored "
+                        "until a run was already in progress")
+
+    # The handler must exist for every field the XAML wires, and WPF binds by
+    # SIGNATURE: one method cannot serve both SelectionChanged and TextChanged.
+    xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                  "SimulatorWindow.xaml")).decode("utf-8-sig")
+    for handler, signature in (("OnImpairmentChanged", "TextChangedEventArgs"),
+                               ("OnDigitalChanged", "TextChangedEventArgs"),
+                               ("OnDigitalPatternChanged", "SelectionChangedEventArgs"),
+                               ("OnFloorChanged", "SelectionChangedEventArgs")):
+        if handler not in xaml:
+            continue
+        pattern = r"private void %s\(object sender, %s" % (handler, signature)
+        if not re.search(pattern, window):
+            problems.append("SimulatorWindow.xaml wires %s but the code-behind has no "
+                            "method with the matching (object, %s) signature. WPF "
+                            "binds handlers by signature, so this fails at LOAD time "
+                            "with a XamlParseException rather than at compile time"
+                            % (handler, signature))
+    return problems
+
+
+def check_r290_the_digital_engine_is_one_engine():
+    """R290 -- HIS ORDER: a digital engine beside the analogue one, EIGHT lanes.
+
+    He asked for eight lines and noted that the analyzer shows seven. Both
+    numbers are right and they mean different things, so this check pins BOTH:
+    the engine produces eight, the analyzer's panel exposes the board's seven,
+    and the difference is a decision rather than an accident.
+
+    The failure this guards is a SECOND GENERATOR. The obvious way to add a
+    simulated capture source to the analyzer is to write a generator inside the
+    analyzer -- it compiles, it captures, it decodes, and it agrees with the
+    simulator panel only until somebody edits a field. He asked for one engine.
+    """
+    problems = []
+    engine = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                    "SimulatedDigitalEngine.cs")).decode("utf-8-sig")
+    code = re.sub(r"//[^\n]*", "", engine)
+    if "public int LineCount = 8" not in code:
+        problems.append("the digital engine's line count is not 8; eight was ordered, "
+                        "and the analyzer's seven is a statement about the board's "
+                        "Port H, not a reason to shrink the engine")
+    # Closed form: no buffer, no state. A buffered generator silently loses the
+    # property that makes two captures comparable.
+    if "LinesAt" not in code:
+        problems.append("the digital engine has no LinesAt(long) point law, so a "
+                        "capture cannot be a pure function of the sample index")
+    if "IsUnderSampled" not in code:
+        problems.append("the digital engine does not report under-sampling, so the "
+                        "analyzer would capture a record that decodes as noise "
+                        "instead of refusing it by name")
+
+    analyzer = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                      "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
+    a_code = re.sub(r"//[^\n]*", "", analyzer)
+    if "SimulatedDigitalEngine" not in a_code:
+        problems.append("the logic analyzer has no simulated capture path, so a "
+                        "student with no board cannot run the decoders at all")
+    if "BoardSession.TryGetSimulatedDigital" not in a_code:
+        problems.append("the analyzer builds its SIMULATED capture without asking "
+                        "the simulator panel for its settings. That is a second "
+                        "generator: it agrees with the panel only by luck, and he "
+                        "asked for one engine")
+    # The board's source index must NOT move: renumbering would change what a
+    # saved session captures, silently.
+    if "private const int BoardSourceIndex = 19;" not in a_code:
+        problems.append("BoardSourceIndex is no longer 19. Every existing index has "
+                        "to keep its meaning -- a saved session would otherwise "
+                        "capture a different source than it was saved against")
+    if "private const int SimulatedSourceIndex = 20;" not in a_code:
+        problems.append("the simulated source has no own index, so it may be "
+                        "sharing the board's and quietly replacing the real capture")
+    return problems
+
+
+def check_r290_the_link_is_the_bench_not_a_number():
+    """R290 -- HIS CORRECTION: the link choice is an INSTRUMENT IDENTITY.
+
+    He first ordered a selectable budget; then corrected the idea itself -- the
+    choice should name WHICH HARDWARE the instrument is attached to, and that
+    hardware brings its ceiling, its channel count and its ADC depths. The
+    simulator has no business inventing capacity.
+
+    The failure this guards is the old shape in new clothes: a budget combo that
+    still lets the panel offer a rate the attached bench cannot digitise, a
+    channel count it does not have, or a bit depth it does not support.
+    """
+    problems = []
+    link = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                  "SimulatedLink.cs")).decode("utf-8-sig")
+    for field in ("ConverterCeilingHz", "Channels", "AdcWidths", "Wire"):
+        if field not in link:
+            problems.append("SimulatedLinkProfile does not carry %s, so the link is a "
+                            "byte count again and the panel has to invent the rest"
+                            % field)
+    if "PcieDma" not in link:
+        problems.append("no PCIe wire format in the catalogue. He asked for PCIe by "
+                        "name: it is the ordinary way a high-rate digit card is "
+                        "attached, and leaving it out makes the list a network-only "
+                        "toy")
+
+    window = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                    "SimulatorWindow.xaml.cs")).decode("utf-8-sig")
+    code = re.sub(r"//[^\n]*", "", window)
+    # The widths must come FROM the profile, not from a table in the window.
+    if "foreach (int bits in link.AdcWidths)" not in code:
+        problems.append("the panel does not build its ADC-width list from the "
+                        "attached bench's AdcWidths, so it offers depths the "
+                        "hardware does not have")
+    if re.search(r"WidthChoices\s*\[\s*\]\s*=\s*\{", code) or "WidthChoices" in code:
+        problems.append("WidthChoices[] is back in the window. A second width table "
+                        "beside the profile's is how the panel and the hardware "
+                        "start disagreeing -- the profile is the only owner")
+    if "SimulatedLinks.All" not in code:
+        problems.append("the panel does not populate its bench list from "
+                        "SimulatedLinks.All, so the catalogue and the UI can drift")
+    if "Math.Min(3, link.Channels)" not in code:
+        problems.append("the channel list is not bounded by the attached bench's "
+                        "count, so a 3-channel run could be started against a "
+                        "1-channel card")
+    return problems
+
+
 def check_r289_the_link_budget_is_a_real_constraint():
     """R289 -- HIS CORRECTION: "a budget that raises itself is not a budget."
 
@@ -15882,7 +16100,11 @@ def check_r289_the_link_budget_is_a_real_constraint():
     window = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
                                     "SimulatorWindow.xaml.cs")).decode("utf-8-sig")
     code = re.sub(r"//[^\n]*", "", window)
-    if "SelectedLinkBudgetBytesPerSecond" not in code:
+    # R290: the property is now SelectedLink.PayloadBytesPerSecond. The IDENTITY
+    # moved, the LAW did not: the budget is still the chosen bench's, never a
+    # constant in the window and never fitted to the traffic.
+    if ("SelectedLink.PayloadBytesPerSecond" not in code
+            and "SelectedLinkBudgetBytesPerSecond" not in code):
         problems.append("the simulator window no longer reads a CHOSEN link budget; a "
                         "hard-coded one is the 1 GbE assumption he objected to")
     # THE FIX ITSELF: nothing may assign the budget from the wire.
@@ -15973,6 +16195,9 @@ CHECKS.extend([
     ("R277 the FFT technical audit (the doc + the computed-evidence mirror + the no-code-change discipline)", check_r277_fft_audit),
     ("R288 the rate is the dial, not the STM32 timer", check_r288_the_rate_is_the_dial_not_the_timer),
     ("R289 the link budget is a real, chosen constraint", check_r289_the_link_budget_is_a_real_constraint),
+    ("R290 the impairments reach the hot loop", check_r290_the_impairments_reach_the_hot_loop),
+    ("R290 the digital engine is ONE engine", check_r290_the_digital_engine_is_one_engine),
+    ("R290 the link is the bench, not a number", check_r290_the_link_is_the_bench_not_a_number),
     ("R279 the console-debt round (the three stale R248 goldens + the self-contradictory settling monotone law + the CI harness that RUNS the suite)", check_r279_round),
 ])
 CHECKS.extend([

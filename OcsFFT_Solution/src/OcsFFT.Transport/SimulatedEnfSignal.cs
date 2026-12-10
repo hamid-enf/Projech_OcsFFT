@@ -318,6 +318,17 @@ namespace Enf.OcsFFT.Transport
         /// <summary>Seed for <see cref="NoiseCodes"/>.</summary>
         public uint NoiseSeed = 0x9E3779B9u;
 
+        /// <summary>R290 (HIS ORDER): THE RF IMPAIRMENT CHAIN.
+        ///
+        /// The physics between the ideal wave and the converter -- LO phase noise,
+        /// IQ imbalance, harmonic distortion and multipath. Left null (or given a
+        /// transparent chain) it costs ONE branch per encode call and changes not
+        /// a single code, which is what keeps every existing measurement valid.
+        ///
+        /// See SimulatedImpairments for what is modelled and, just as importantly,
+        /// what is NOT and why.</summary>
+        public SimulatedImpairments Impairments;
+
         // ---- R287: PER-CHANNEL PHYSICS ---------------------------------------
         //
         // He asked for two noises and he was precise about it: one tiny floor
@@ -718,6 +729,10 @@ namespace Enf.OcsFFT.Transport
                 ? options.TertiaryOfRate(rateHz)
                 : options.TertiaryHz;
             _options = options;
+            // R290: the chain is captured ONCE, so a transparent chain costs the
+            // loop a single bool and a null chain costs one reference read.
+            _chain = options.Impairments != null ? options.Impairments.Clone() : null;
+            _chainState = BuildChainState(_chain, options.NoiseSeed);
             // R288: the dial this generator was built for, kept because a retune
             // of ONE channel must not need the dial re-passed in. A channel left
             // with no frequency still follows THIS, not whatever it last had.
@@ -824,6 +839,125 @@ namespace Enf.OcsFFT.Transport
         /// no stated frequency follows it, before and after any retune.</summary>
         private readonly double _dialPrimaryHz;
 
+        /// <summary>R290: the RF impairment chain this generator applies, or null.
+        /// Held as a field so the hot loop reads ONE reference instead of walking
+        /// into the options object per sample.</summary>
+        private SimulatedImpairments _chain;
+
+        /// <summary>
+        /// R290: the chain's per-block CONSTANTS, derived once when the chain
+        /// changes.
+        ///
+        /// This exists for the same reason R287 pulled the channel model into
+        /// shared kernels: EncodeInto and CodeAt must not each carry their own
+        /// arithmetic for the chain, or the block law and the point law describe
+        /// different boards and agree only by luck. Both read this one carrier.
+        /// It also keeps the per-sample cost to field reads rather than
+        /// Math.Pow / Math.Log / Math.Atan2 calls.
+        /// </summary>
+        private sealed class ChainState
+        {
+            public SimulatedImpairments Chain;
+            public bool Active;
+            public double Harmonic2;
+            public double Harmonic3;
+            public double IqDirect = 1.0;
+            public double IqImage;
+            public double IqImagePhase;
+            public bool HasPhaseNoise;
+            public int Taps = 1;
+            public double TapSpacing = 1.0;
+            public double TapRatio;
+            public uint Seed;
+        }
+
+        private volatile ChainState _chainState;
+
+        private static ChainState BuildChainState(SimulatedImpairments chain, uint seed)
+        {
+            var state = new ChainState { Chain = chain, Seed = seed };
+            if (chain == null || chain.IsTransparent) return state;   // Active stays false
+            state.Active = true;
+            state.Harmonic2 = chain.HarmonicAmplitude(2);
+            state.Harmonic3 = chain.HarmonicAmplitude(3);
+            chain.IqAt(0.0, out double direct, out double image, out double imagePhase);
+            state.IqDirect = direct;
+            state.IqImage = image;
+            state.IqImagePhase = imagePhase;
+            state.HasPhaseNoise = chain.PhaseNoiseDegrees > 0.0;
+            state.Taps = Math.Max(1, chain.MultipathTaps);
+            state.TapSpacing = chain.MultipathSpacingSamples > 0.0
+                ? chain.MultipathSpacingSamples : 1.0;
+            state.TapRatio = chain.MultipathTapRatio;
+            return state;
+        }
+
+        /// <summary>
+        /// R290: apply the chain to one sample. THE ONLY COPY OF THIS ARITHMETIC.
+        ///
+        /// Called from both EncodeInto and CodeAt so the block law and the point
+        /// law cannot disagree. It takes the already-evaluated wave and phase
+        /// because those differ in how each caller obtains them, and returns the
+        /// volts the converter sees.
+        /// </summary>
+        private static double ApplyChain(ChainState state, double v, double wave,
+            double amplitudeVolts, double offsetVolts, uint phase, uint step,
+            long sample, double sampleRateHz, SimulatedWaveform waveform)
+        {
+            // 1. MULTIPATH -- the signal arrives more than once. Closed form on the
+            //    phase accumulator, so it stays a function of the sample index and
+            //    works for the first samples of a record where i-n is negative.
+            if (state.Taps > 1)
+            {
+                double echoed = 0.0;
+                double gain = state.TapRatio;
+                for (int k = 1; k < state.Taps; k++)
+                {
+                    long delaySamples = (long)(k * state.TapSpacing);
+                    uint delayedPhase = unchecked(phase - (uint)(step * (ulong)delaySamples));
+                    echoed += gain * WaveOfPhase(delayedPhase, waveform);
+                    gain *= state.TapRatio;
+                }
+                v += amplitudeVolts * echoed;
+            }
+            // 2. HARMONICS -- from the WAVE, so a DC offset does not manufacture
+            //    harmonics of itself. A real amplifier's distortion follows the
+            //    signal, not the bias.
+            if (state.Harmonic2 > 0.0 || state.Harmonic3 > 0.0)
+            {
+                double v2 = state.Harmonic2 > 0.0
+                    ? WaveOfPhase(unchecked(phase * 2u), waveform) : 0.0;
+                double v3 = state.Harmonic3 > 0.0
+                    ? WaveOfPhase(unchecked(phase * 3u), waveform) : 0.0;
+                v += amplitudeVolts * (state.Harmonic2 * v2 + state.Harmonic3 * v3);
+            }
+            // 3. IQ IMBALANCE -- a MIRROR at -f. The only construction that lands at
+            //    -f is WaveOfPhase(-phase); a term at +f is the carrier's own
+            //    frequency and reads as a gain error.
+            if (state.IqImage > 0.0 || Math.Abs(state.IqDirect - 1.0) > 1e-12)
+            {
+                double mirror = WaveOfPhase(unchecked(0u - phase), waveform);
+                v = v * state.IqDirect
+                  + amplitudeVolts * state.IqImage * Math.Cos(state.IqImagePhase) * mirror;
+            }
+            // 4. PHASE NOISE -- JITTER on the sampling instant, so a phase OFFSET on
+            //    the wave, not a rotation of the sample (which would be an amplitude
+            //    change wearing phase noise's name).
+            if (state.HasPhaseNoise)
+            {
+                double radians = state.Chain.PhaseNoiseRadians(sample, sampleRateHz,
+                    state.Seed);
+                uint offset = unchecked((uint)(radians / (2.0 * Math.PI) * 4294967296.0));
+                double jittered = WaveOfPhase(unchecked(phase + offset), waveform);
+                v += amplitudeVolts * (jittered - wave);
+            }
+            return v;
+        }
+
+        // R290: PhaseNoiseAt() lived here for one edit; the law already exists as
+        // SimulatedImpairments.PhaseNoiseRadians, and two copies of a noise law is
+        // exactly how a hint and a generator end up disagreeing. One owner only.
+
         /// <summary>The rate this generator emits at, in Hz.</summary>
         public double RunRateHz { get { return _runRateHz; } }
 
@@ -882,6 +1016,30 @@ namespace Enf.OcsFFT.Transport
                 _kernels = next;
                 _liveChannels = channels;
             }
+        }
+
+        /// <summary>
+        /// R290: replace the RF impairment chain on a RUNNING generator.
+        ///
+        /// This is the live path he asked for: he can raise the phase noise or
+        /// open an IQ imbalance while the record is running and watch the trace
+        /// respond, exactly as he would turning a knob on a generator. The swap is
+        /// one reference write; the loop reads `_chain` once per block, so a
+        /// reader sees the old chain or the new one and never a half-built pair.
+        ///
+        /// The clone matters: the caller's object belongs to the panel and will be
+        /// re-read on the next keystroke. Without the copy, the loop could be
+        /// mid-block on an object the UI thread is still filling in.
+        /// </summary>
+        public void SetImpairments(SimulatedImpairments chain)
+        {
+            SimulatedImpairments copy =
+                chain != null && !chain.IsTransparent ? chain.Clone() : null;
+            _chain = copy;
+            // ONE reference write, and the derived constants are built BEFORE it:
+            // a reader sees the old state whole or the new state whole, never a
+            // half-filled pair. That is the same copy-on-write law the kernels use.
+            _chainState = BuildChainState(copy, _options.NoiseSeed);
         }
 
         /// <summary>R288: which channels the host currently has enabled. A channel
@@ -1021,6 +1179,10 @@ namespace Enf.OcsFFT.Transport
             double driftRate1 = k != null ? k.DriftRate1 : 0.0;
             double driftRate2 = k != null ? k.DriftRate2 : 0.0;
             double runRate = _runRateHz > 0.0 ? _runRateHz : 1.0;
+            // R290: the chain's constants, derived ONCE when the chain changed.
+            // Reading one reference per block is the whole per-sample cost of a
+            // chain that is turned off.
+            ChainState chainState = _chainState;
 
             for (int i = 0; i < count; i++)
             {
@@ -1028,6 +1190,13 @@ namespace Enf.OcsFFT.Transport
                 uint phase = unchecked((uint)(step * (ulong)sample) + phaseOffset);
                 double wave = WaveOfPhase(phase, waveform);
                 double v = offsetVolts + amplitudeVolts * wave;
+                if (chainState != null && chainState.Active)
+                {
+                    // R290: ONE copy of the chain arithmetic, shared with CodeAt.
+                    // See ApplyChain for the order and why it is that order.
+                    v = ApplyChain(chainState, v, wave, amplitudeVolts, offsetVolts,
+                        phase, step, sample, runRate, waveform);
+                }
                 // R287: the slow wander, in the analog domain, BEFORE the
                 // converter. It is a function of the sample index and the run
                 // rate, so it is reproducible; it is added to the DC term because
@@ -1077,7 +1246,17 @@ namespace Enf.OcsFFT.Transport
                 throw new ArgumentOutOfRangeException("channel");
             ChannelKernel k = _kernels[channel];
             uint phase = unchecked((uint)(k.Step * (ulong)sample) + k.PhaseOffset);
-            double v = k.Offset + k.Amplitude * k.Gain * WaveOfPhase(phase, k.Waveform);
+            double amplitudeVolts = k.Amplitude * k.Gain;
+            double wave = WaveOfPhase(phase, k.Waveform);
+            double v = k.Offset + amplitudeVolts * wave;
+            // R290: THE POINT LAW APPLIES THE CHAIN TOO. R287's lesson, repeated:
+            // EncodeInto and CodeAt carrying separate arithmetic for the same
+            // physics is how two laws start describing different boards. They
+            // agreed before only because the model was trivial.
+            ChainState chainState = _chainState;
+            if (chainState != null && chainState.Active)
+                v = ApplyChain(chainState, v, wave, amplitudeVolts, k.Offset, phase,
+                    k.Step, sample, _runRateHz > 0.0 ? _runRateHz : 1.0, k.Waveform);
             if (k.DriftVolts != 0.0)
             {
                 double runRate = _runRateHz > 0.0 ? _runRateHz : 1.0;
@@ -1113,6 +1292,17 @@ namespace Enf.OcsFFT.Transport
         /// or a display that decimates by dropping samples instead of keeping an
         /// envelope, shows it immediately. That is the trace he can point at.
         /// </summary>
+        /// <summary>R290: the wave law, exposed to the same assembly's self-test.
+        ///
+        /// The impairment tests have to correlate a captured code stream against
+        /// +f and -f, and doing that against a COPY of the wave law would prove
+        /// only that two copies agree. This is the one owner, read by the tests.
+        /// </summary>
+        internal static double WaveOfPhaseForTest(uint phase, SimulatedWaveform waveform)
+        {
+            return WaveOfPhase(phase, waveform);
+        }
+
         private static double WaveOfPhase(uint phase, SimulatedWaveform waveform)
         {
             switch (waveform)

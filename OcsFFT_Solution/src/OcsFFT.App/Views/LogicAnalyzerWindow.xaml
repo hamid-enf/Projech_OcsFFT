@@ -1,4 +1,4 @@
-<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.LogicAnalyzerWindow"
+﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.LogicAnalyzerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
@@ -161,6 +161,15 @@
                              No board / no engine = a named refusal, never a fake
                              capture. -->
                         <ComboBoxItem Content="Board capture — live, the logic engine" />
+                        <!-- R290 (HIS ORDER): «یک موتور دیجیتال کنار آنالوگ».
+                             The simulator's digital engine, so a student with no
+                             board can run every decoder in this list. It produces
+                             EIGHT lanes; this analyzer shows seven, because seven
+                             is what the board's Port H has and the panel must not
+                             claim otherwise. The eighth lane exists for the engine
+                             (and for the scope's digital view) and is simply not
+                             drawn here. -->
+                        <ComboBoxItem Content="Simulated capture — eight lanes, no board" />
                     </ComboBox>
                     <!-- Hardware-group information is a read-only capture
                          detail, not a live command. Keep it with Source. -->

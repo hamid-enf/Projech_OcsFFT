@@ -44,161 +44,122 @@ namespace Enf.OcsFFT.App.Views
         // in one place with the bottom. What each rung COSTS is printed beside
         // it, and what the system can actually DELIVER is measured, not
         // promised -- see DescribeDialCost.
-        /// <summary>R289 (HIS ORDER): THE LINK IS A REAL CAPACITY, NOT A CONSTANT.
-        ///
-        /// "ما اترنت 1 گیگابیتی داریم، اترنت 10 گیگابیتی هم داریم و حتی اترنت
-        /// 100 گیگابیتی ... حداقل 10 گیگابیتی رو که میتونم برسم."
-        ///
-        /// He is right, and the old code was worse than wrong: it did not even
-        /// use ONE capacity, it raised its own claim until the wire fitted. These
-        /// are the links a bench actually has, in the order they arrive. The
-        /// byte figure is PAYLOAD (line rate x 0.8 for 8b/10b-era framing, and
-        /// the same discipline for the faster ones), stated so the arithmetic is
-        /// auditable rather than implied.
-        /// </summary>
-        private sealed class LinkChoice
-        {
-            public string Label;
-            public long BytesPerSecond;
-            public override string ToString() { return Label; }
-        }
-
-        private static readonly LinkChoice[] Links =
-        {
-            new LinkChoice { Label = "100 Mbit Ethernet — 10 MB/s (the H743's own PHY)", BytesPerSecond = 10000000L },
-            new LinkChoice { Label = "1 Gbit Ethernet — 125 MB/s", BytesPerSecond = 125000000L },
-            new LinkChoice { Label = "2.5 Gbit Ethernet — 312 MB/s", BytesPerSecond = 312500000L },
-            new LinkChoice { Label = "5 Gbit Ethernet — 625 MB/s", BytesPerSecond = 625000000L },
-            new LinkChoice { Label = "10 Gbit Ethernet — 1.25 GB/s", BytesPerSecond = 1250000000L },
-            new LinkChoice { Label = "25 Gbit Ethernet — 3.12 GB/s", BytesPerSecond = 3125000000L },
-            new LinkChoice { Label = "40 Gbit Ethernet — 5.00 GB/s", BytesPerSecond = 5000000000L },
-            new LinkChoice { Label = "100 Gbit Ethernet — 12.5 GB/s", BytesPerSecond = 12500000000L },
-            new LinkChoice { Label = "USB 3.2 Gen 2x1 — 1.21 GB/s (10 Gbit)", BytesPerSecond = 1210000000L },
-            new LinkChoice { Label = "USB 3.2 Gen 2x2 — 2.42 GB/s (20 Gbit)", BytesPerSecond = 2420000000L },
-            new LinkChoice { Label = "USB4 / Thunderbolt 4 — 3.94 GB/s (40 Gbit)", BytesPerSecond = 3940000000L }
-        };
-
-        private long SelectedLinkBudgetBytesPerSecond
-        {
-            get
-            {
-                int i = LinkBox == null ? 0 : LinkBox.SelectedIndex;
-                if (i < 0 || i >= Links.Length) return Links[1].BytesPerSecond;
-                return Links[i].BytesPerSecond;
-            }
-        }
-
+        // ---- THE RATE LADDER (R286t .. R289) ------------------------------
+        // 10 MS/s is the last rate a real board can be checked against; the top
+        // is the converter's sampling ceiling. LABELS switch to GS/s at 1 GS/s
+        // (his order) because "10000 MS/s" is a number nobody reads.
         private static readonly long[] Rates =
         {
             1000000L, 2500000L,
             10000000L,                       // the real bench's top
             12500000L, 16000000L, 20000000L, 25000000L, 30000000L,
-            50000000L, 100000000L,           // beyond any current link
-            200000000L, 500000000L,          // 0.2 / 0.5 GS/s
-            1000000000L,                     // 1 GS/s  -- the old "forget this" rung
-            2500000000L,                     // 2.5 GS/s
-            5000000000L,                     // 5 GS/s
-            10000000000L,                    // 10 GS/s -- THE ENGINE'S SYNTHESIS TOP
-            12500000000L,                    // 12.5 GS/s
-            25000000000L,                    // 25 GS/s
-            40000000000L,                    // 40 GS/s
-            50000000000L,                    // 50 GS/s
-            100000000000L                    // 100 GS/s -- THE CONVERTER'S SAMPLING TOP
+            50000000L, 100000000L,
+            200000000L, 500000000L,
+            1000000000L,                     // 1 GS/s
+            2500000000L, 5000000000L,
+            10000000000L,                    // 10 GS/s -- the ENGINE's synthesis top
+            12500000000L, 25000000000L,
+            40000000000L, 50000000000L,
+            100000000000L                    // 100 GS/s -- the CONVERTER's sampling top
         };
 
         public SimulatorWindow()
         {
             InitializeComponent();
-            foreach (long rate in Rates)
+
+            foreach (long rate in Rates) RateBox.Items.Add(RateLabel(rate));
+
+            // R290: the BENCH first. The link is a hardware identity, so it is
+            // the first thing on the panel and the thing that raises or lowers
+            // everything else.
+            foreach (var link in Enf.OcsFFT.Transport.SimulatedLinks.All)
+                LinkBox.Items.Add(link);
+            LinkBox.SelectedIndex = 0;         // the real H743 bench: his own default
+            LinkBox.SelectionChanged += delegate
             {
-                RateBox.Items.Add(RateLabel(rate));
-            }
-            // R288 (HIS ORDER): «سامپل ریت باشه 1 گیگا سامپل پیش‌فرض».
-            // 1 GS/s, because that is the rate his own bench log spends its whole
-            // session at and the one a PCIe-class stream can actually carry; the
-            // old 40 GS/s default was a number no run he described ever used.
-            RateBox.SelectedIndex = RateIndexOf(1000000000L);
-            // R289: the LINK, as a real capacity. Default 10 GbE -- his words:
-            // "حداقل 10 گیگابیتی رو که میتونم برسم".
-            foreach (LinkChoice link in Links) LinkBox.Items.Add(link);
-            LinkBox.SelectedIndex = 4;   // 10 Gbit Ethernet
-            LinkBox.SelectionChanged += delegate { if (IsLoaded) UpdateLiveNumbers(); };
+                if (!IsLoaded) return;
+                OnLinkChanged();
+            };
+
+            RateBox.SelectedIndex = RateIndexOf(1000000000L);   // his ordered default: 1 GS/s
+            RateBox.SelectionChanged += delegate
+            {
+                if (!IsLoaded) return;
+                UpdateLiveNumbers();
+                UpdateToneHint();
+                UpdateLinkDetail();
+            };
+
             ChannelsBox.Items.Add("1 channel");
             ChannelsBox.Items.Add("2 channels");
             ChannelsBox.Items.Add("3 channels");
             ChannelsBox.SelectedIndex = 2;
-            // R287 (HIS ORDER): "8, 10, 12, 14 or 16 bits". 8 and 16 ride the
-            // legacy signed formats; 10/12/14 ride packed RAW, which is what the
-            // firmware does and why they needed a packer on the device side.
-            WidthBox.Items.Add("8-bit RAW (legacy signed I8, 1 B/sample)");
-            WidthBox.Items.Add("10-bit packed RAW (1.25 B/sample)");
-            WidthBox.Items.Add("12-bit packed RAW (1.5 B/sample)");
-            WidthBox.Items.Add("14-bit packed RAW (1.75 B/sample)");
-            WidthBox.Items.Add("16-bit RAW (legacy signed I16, 2 B/sample)");
-            WidthBox.SelectedIndex = 0;
-            // R287: THE GLOBAL TONE IS GONE, and this combo now sets the one
-            // thing that genuinely belongs to all three inputs at once: the
-            // noise floor every real analog input carries. Per-channel tones
-            // live in the input panel, where they belong.
-            //
-            // One code at 8 bits is the default: enough that a trace is not a
-            // floating-point ideal, never enough to move a reading. Zero stays
-            // available because a test that wants to assert exact codes needs
-            // an exact signal, and the hint says which is which.
-            FloorBox.Items.Add(FloorOption(1, "1 code — a real input is never ideal"));
-            FloorBox.Items.Add(FloorOption(0, "0 codes — a mathematically exact signal (tests only)"));
-            FloorBox.Items.Add(FloorOption(2, "2 codes — visibly noisy, readings still correct"));
-            FloorBox.Items.Add(FloorOption(4, "4 codes — a poor front end"));
-            FloorBox.SelectedIndex = 0;
-            // The cost line must follow the dial, not the last run: a stale
-            // "wire ~0.74 Gbit/s" next to a 100 MS/s selection would be a lie the
-            // user has no way to notice.
-            RateBox.SelectionChanged += delegate
-            {
-                if (IsLoaded) UpdateLiveNumbers();
-                // R286u: samples-per-period is the number that decides whether a
-                // chosen tone is visible at a chosen rate, so it follows the dial
-                // immediately rather than after the run.
-                UpdateToneHint();
-            };
             ChannelsBox.SelectionChanged += delegate
             {
-                if (IsLoaded) { BuildChannelPanel(); UpdateLiveNumbers(); }
+                if (IsLoaded) { BuildChannelPanel(); UpdateLiveNumbers(); UpdateLinkDetail(); }
             };
-            WidthBox.SelectionChanged += delegate { if (IsLoaded) UpdateLiveNumbers(); };
+
+            // The widths are NOT filled here: they belong to the attached bench,
+            // so OnLinkChanged() builds them from the profile. Filling them twice
+            // is how a panel ends up offering a depth the hardware lacks.
+            WidthBox.SelectionChanged += delegate
+            {
+                if (IsLoaded) { UpdateLiveNumbers(); UpdateLinkDetail(); }
+            };
+
+            FloorBox.Items.Add(FloorOption(1, "1 code — a real input is never ideal"));
+            FloorBox.Items.Add(FloorOption(0, "0 codes — mathematically exact"));
+            FloorBox.Items.Add(FloorOption(2, "2 codes"));
+            FloorBox.Items.Add(FloorOption(4, "4 codes"));
+            FloorBox.SelectedIndex = 0;
+
+            // R290: the RF impairment chain and the digital engine, with their
+            // NEUTRAL values. A clean chain must be EXACTLY clean (see
+            // SimulatedImpairments.IsTransparent), so these defaults reproduce
+            // every existing measurement byte for byte.
+            PhaseNoiseBox.Text = "0";
+            PhaseNoiseRateBox.Text = "2000";
+            IqGainBox.Text = "0";
+            IqQuadBox.Text = "0";
+            Harm2Box.Text = "-120";
+            Harm3Box.Text = "-120";
+            TapsBox.Text = "1";
+            TapSpacingBox.Text = "8";
+            TapRatioBox.Text = "0.3";
+
+            foreach (var pattern in System.Enum.GetNames(
+                typeof(Enf.OcsFFT.Transport.SimulatedDigitalPattern)))
+                DigitalBox.Items.Add(pattern);
+            DigitalBox.SelectedIndex = 0;
+            BitRateBox.Text = "100000";
+            PayloadBox.Text = "ENF";
+
+            // The handler is guarded on IsLoaded, so during construction it would
+            // do nothing. Publish the defaults directly: the analyzer must never
+            // find this panel un-published and have to fall back to a guess.
+            Services.BoardSession.PublishSimulatedDigital(CollectDigital());
             RefreshState("idle");
-            // R287: build the per-input columns NOW, not on the first channel
-            // change. A panel that only appears after you touch the channel
-            // count is a panel most sessions never see, and then the three
-            // independent inputs would exist only in the type system.
-            BuildChannelPanel();
-            UpdateToneHint();
+            // The IsLoaded guard means the combo handlers above did nothing during
+            // construction, so the profile-driven parts are built ONCE, here,
+            // explicitly. Relying on a synthetic event during the ctor is how a
+            // panel ships with an empty width list.
+            OnLinkChanged();
         }
 
         private static string RateLabel(long rate)
         {
-            // R289 (HIS ORDER): «هر جایی که داره به مرز گیگا سامپل میرسه اون
-            // واحدا رو به حسب گیگا سامپل نشون بده که من گیج نشم.»
-            //
-            // 10000000000 printed as "10000 MS/s" is a number nobody reads at a
-            // glance. From 1 GS/s up the unit CHANGES, and the two structural
-            // boundaries are named rather than left to be inferred.
             string text = rate >= 1000000000L
-                ? (rate / 1e9).ToString(rate % 1000000000L == 0L ? "0.###" : "0.###",
-                    CultureInfo.InvariantCulture) + " GS/s"
-                : (rate / 1000000.0).ToString(rate % 1000000L == 0L ? "0" : "0.###",
+                ? (rate / 1e9).ToString("0.###", CultureInfo.InvariantCulture) + " GS/s"
+                : (rate / 1e6).ToString(rate % 1000000L == 0L ? "0" : "0.###",
                     CultureInfo.InvariantCulture) + " MS/s";
             if (rate == 10000000L) text += "  — the fastest rate with real hardware";
             else if (rate == 1000000000L) text += "  — 1 GS/s (an ordinary PCIe-class stream)";
             else if (rate == 10000000000L) text += "  — the ENGINE's synthesis top (it GENERATES to here)";
             else if (rate == 100000000000L) text += "  — the CONVERTER's sampling top (it SAMPLES to here)";
-            else if (rate > 10000000000L) text += "  — beyond what the engine can generate: decimated, and said so";
+            else if (rate > 10000000000L) text += "  — above what the engine generates: decimated, and said so";
             return text;
         }
 
-        /// <summary>R288: the combo index of a rate, so a default is a NUMBER and
-        /// not "whatever is two from the end". The old default was an index, which
-        /// silently became a different rate the moment a rung was inserted.</summary>
         private static int RateIndexOf(long rate)
         {
             for (int i = 0; i < Rates.Length; i++) if (Rates[i] == rate) return i;
@@ -210,7 +171,7 @@ namespace Enf.OcsFFT.App.Views
             get
             {
                 int i = RateBox.SelectedIndex;
-                return (i < 0 || i >= Rates.Length) ? 30000000L : Rates[i];
+                return (i < 0 || i >= Rates.Length) ? 1000000000L : Rates[i];
             }
         }
 
@@ -219,157 +180,132 @@ namespace Enf.OcsFFT.App.Views
             get { return Math.Max(1, ChannelsBox.SelectedIndex + 1); }
         }
 
-        /// <summary>R287: the SELECTED ITEM is the width, not an index lookup.
-        /// Five widths share two index slots' worth of meaning otherwise, and an
-        /// index-based map is how a 12-bit selection silently becomes 16.</summary>
-        private static readonly int[] WidthChoices = { 8, 10, 12, 14, 16 };
+        // R290: WidthChoices[] used to live here. It is GONE on purpose -- the
+        // ADC depths now come from the attached bench's profile, and a second
+        // table beside it is how the panel and the hardware disagree.
 
         private int SelectedBits
         {
             get
             {
-                int i = WidthBox.SelectedIndex;
-                return (i < 0 || i >= WidthChoices.Length) ? 8 : WidthChoices[i];
+                int[] widths = SelectedLink.AdcWidths;
+                int i = WidthBox == null ? -1 : WidthBox.SelectedIndex;
+                if (i < 0 || i >= widths.Length) return widths.Length > 0 ? widths[0] : 8;
+                return widths[i];
             }
         }
 
-        /// <summary>R287: the wire bytes one sample of THIS width costs, as a
-        /// fraction. 8 and 16 are whole bytes; 10/12/14 are packed, so 12 bits is
-        /// 1.5 bytes — and the old `bits == 8 ? 1 : 2` turned a 12-bit stream into
-        /// a 16-bit one everywhere it was used, which is precisely the lie a
-        /// width selector is supposed to rule out.</summary>
         private static double BytesPerSampleFor(int bits)
         {
             return bits == 8 ? 1.0 : bits == 16 ? 2.0 : bits / 8.0;
         }
 
-        /// <summary>R287: a noise floor as a label that CARRIES its value, so the
-        /// combo cannot drift from the number it promises.</summary>
-        private sealed class FloorChoice
+        /// <summary>R290: the bench changed. Everything the link owns follows.</summary>
+        private void OnLinkChanged()
         {
-            public int Codes;
-            public string Label;
-            public override string ToString() { return Label; }
+            Enf.OcsFFT.Transport.SimulatedLinkProfile link = SelectedLink;
+
+            // THE CHANNEL LIST IS FIXED AT ONE, TWO, THREE AND THE BENCH ENABLES
+            // WHAT IT HAS. Two reasons, and the second is the one that matters:
+            //
+            //  * adding and removing items makes the combo's index move under the
+            //    operator, so a link change could silently change the channel count;
+            //  * a PCIe digitiser has FOUR or EIGHT channels and this instrument
+            //    models THREE. The catalogue must stay truthful about the card, so
+            //    the clamp belongs HERE, where the panel says what it can use —
+            //    not in the profile, which would then be lying about the hardware.
+            int usable = Math.Max(1, Math.Min(3, link.Channels));
+            var channelItems = ChannelsBox.Items;
+            while (channelItems.Count < 3)
+                channelItems.Add(channelItems.Count == 0 ? "1 channel"
+                    : (channelItems.Count + 1).ToString(CultureInfo.InvariantCulture)
+                      + " channels");
+            for (int i = 0; i < channelItems.Count; i++)
+            {
+                var item = channelItems[i] as ComboBoxItem;
+                if (item != null) item.IsEnabled = i < usable;
+            }
+            if (ChannelsBox.SelectedIndex < 0 || ChannelsBox.SelectedIndex >= usable)
+                ChannelsBox.SelectedIndex = usable - 1;
+
+            // R290: the WIDTHS are the bench's too. A 16-bit depth on a card that
+            // digitises 12 is a control that lies, so the list is rebuilt from the
+            // profile -- his rule was that the hardware presents its capabilities
+            // and the panel must not invent any.
+            int previousBits = WidthBox.SelectedIndex >= 0
+                && WidthBox.SelectedIndex < link.AdcWidths.Length
+                    ? link.AdcWidths[WidthBox.SelectedIndex] : 0;
+            WidthBox.Items.Clear();
+            foreach (int bits in link.AdcWidths)
+                WidthBox.Items.Add(bits == 8 ? "8-bit RAW (signed I8, 1 B/sample)"
+                    : bits == 16 ? "16-bit RAW (signed I16, 2 B/sample)"
+                    : bits + "-bit packed RAW (" + (bits / 8.0).ToString("0.##",
+                        CultureInfo.InvariantCulture) + " B/sample)");
+            int restore = 0;
+            for (int i = 0; i < link.AdcWidths.Length; i++)
+                if (link.AdcWidths[i] == previousBits) restore = i;
+            WidthBox.SelectedIndex = restore;
+
+            BuildChannelPanel();
+            UpdateLiveNumbers();
+            UpdateLinkDetail();
         }
 
-        private static FloorChoice FloorOption(int codes, string text)
+        /// <summary>R290: what the attached bench means, in one paragraph. The
+        /// ceiling on this line is the HARDWARE's, taken from the profile -- it is
+        /// not raised to whatever the dial happens to say.</summary>
+        private void UpdateLinkDetail()
         {
-            return new FloorChoice { Codes = codes, Label = text };
+            if (LinkDetail == null) return;
+            Enf.OcsFFT.Transport.SimulatedLinkProfile link = SelectedLink;
+            double dial = SelectedRate;
+            double engineTop = Enf.OcsFFT.Transport.SimulatedEnfSignalOptions.EngineGenerationHzTop;
+            var sb = new System.Text.StringBuilder();
+            sb.Append(link.Description);
+            sb.Append("   ·   converter ceiling ").Append(DescribeRate((long)link.ConverterCeilingHz));
+            sb.Append("   ·   ").Append(link.Wire.ToString());
+            if (dial > link.ConverterCeilingHz)
+            {
+                sb.Append("\r\nTHIS DIAL EXCEEDS THE BENCH: ").Append(DescribeRate((long)dial))
+                  .Append(" against a ").Append(DescribeRate((long)link.ConverterCeilingHz))
+                  .Append(" converter. It is an ORDER, and the instrument will refuse it — "
+                        + "which is the point of attaching a bench rather than a number.");
+            }
+            if (dial > engineTop)
+            {
+                sb.Append("\r\nAbove ").Append(DescribeRate((long)engineTop))
+                  .Append(" the ENGINE is the limit, not the link: it cannot synthesise "
+                        + "faster than that with the signal still sane (his 1:10 rule).");
+            }
+            LinkDetail.Text = sb.ToString();
         }
 
-        /// <summary>The shared noise floor, in codes. Read from the selected
-        /// ITEM, not its index, so reordering the list cannot silently change
-        /// which amount a row means.</summary>
-        private int SelectedFloorCodes
+        /// <summary>R290 (HIS CORRECTION): THE LINK IS A HARDWARE IDENTITY.
+        ///
+        /// It was a byte count he picked. He then asked the better question --
+        /// what does the number MEAN -- and answered it himself: the choice
+        /// should identify WHICH HARDWARE the instrument is attached to, and that
+        /// hardware brings its own ceiling, channel count and wire format. The
+        /// catalogue lives in SimulatedLink.cs so the panel, the board and the
+        /// self-test read ONE table.
+        /// </summary>
+        private Enf.OcsFFT.Transport.SimulatedLinkProfile SelectedLink
         {
             get
             {
-                var choice = FloorBox.SelectedItem as FloorChoice;
-                return choice == null ? 0 : choice.Codes;
+                int i = LinkBox == null ? 0 : LinkBox.SelectedIndex;
+                Enf.OcsFFT.Transport.SimulatedLinkProfile[] all =
+                    Enf.OcsFFT.Transport.SimulatedLinks.All;
+                if (i < 0 || i >= all.Length) return Enf.OcsFFT.Transport.SimulatedLinks.Default;
+                return all[i];
             }
         }
 
-        private void OnFloorChanged(object sender, SelectionChangedEventArgs e)
-        {
-            UpdateToneHint();
-        }
+        /// <summary>R290: the one default tone every channel starts at. 10 MHz,
+        /// as ordered. Named once so the panel, the hints and any future preset
+        /// cannot drift apart.</summary>
+        public const double DefaultChannelHz = 10000000.0;
 
-        // ---- R287: THE PER-CHANNEL PANEL -----------------------------------
-        //
-        // One column per input, built in code so a 1/2/3-channel session shows
-        // exactly the inputs that exist. Each column is the whole of that
-        // input's physics. Nothing here is applied to a neighbouring channel.
-        private sealed class ChannelWidgets
-        {
-            public Enf.OcsFFT.Transport.SimulatedChannelOptions Options;
-            public CheckBox Enabled;
-            public ComboBox Waveform;
-            public TextBox Frequency;
-            public TextBox Amplitude;
-            public TextBox Offset;
-            public TextBox Phase;
-            public TextBox GainError;
-            public TextBox OffsetError;
-            public TextBox Noise;
-            public TextBox Drift;
-        }
-
-        private readonly System.Collections.Generic.List<ChannelWidgets> _channelWidgets =
-            new System.Collections.Generic.List<ChannelWidgets>();
-
-        /// <summary>R287: build (or rebuild) the per-input columns. Called at load
-        /// and whenever the channel count changes, because a column for a channel
-        /// that does not exist would be a control that does nothing: the exact
-        /// complaint that made channel count untrustworthy in the first place.
-        /// </summary>
-        private void BuildChannelPanel()
-        {
-            if (ChannelGrid == null) return;
-            ChannelGrid.Children.Clear();
-            _channelWidgets.Clear();
-            int count = SelectedChannels;
-            for (int i = 0; i < count; i++)
-            {
-                var stack = new StackPanel { Margin = new Thickness(i == 0 ? 0 : 8, 0, 0, 0) };
-                Grid.SetColumn(stack, i);
-                ChannelGrid.Children.Add(stack);
-
-                stack.Children.Add(new TextBlock
-                {
-                    Text = "CH" + (i + 1).ToString(CultureInfo.InvariantCulture),
-                    FontWeight = FontWeights.Bold,
-                    FontSize = 11,
-                    Margin = new Thickness(0, 0, 0, 4)
-                });
-
-                var widgets = new ChannelWidgets();
-                widgets.Options = DefaultChannel(i);
-
-                // R288 (HIS ORDER): «اصلا قطع وصلش بکنم اون چنل رو» — the source
-                // can be UNPLUGGED, not merely grounded. A checkbox rather than a
-                // combo because it is a two-state physical fact, and it sits at
-                // the top of the column where the channel's identity is.
-                widgets.Enabled = new CheckBox
-                {
-                    Content = "Input connected",
-                    IsChecked = true,
-                    FontSize = 11,
-                    Margin = new Thickness(0, 0, 0, 2)
-                };
-                widgets.Enabled.Checked += delegate { if (IsLoaded) ApplyLiveFromPanel(); };
-                widgets.Enabled.Unchecked += delegate { if (IsLoaded) ApplyLiveFromPanel(); };
-                stack.Children.Add(widgets.Enabled);
-
-                widgets.Waveform = AddChannelCombo(stack, "Shape",
-                    new[] { "Sine", "Square", "Triangle", "Cosine" },
-                    (int)widgets.Options.Waveform);
-
-                widgets.Frequency = AddChannelField(stack, "Frequency (Hz)",
-                    FormatHz(widgets.Options.FrequencyHz));
-                widgets.Amplitude = AddChannelField(stack, "Amplitude (V)",
-                    widgets.Options.AmplitudeVolts.ToString("0.###", CultureInfo.InvariantCulture));
-                widgets.Offset = AddChannelField(stack, "DC offset (V)",
-                    widgets.Options.OffsetVolts.ToString("0.###", CultureInfo.InvariantCulture));
-                widgets.Phase = AddChannelField(stack, "Phase (deg)",
-                    widgets.Options.PhaseDegrees.ToString("0.#", CultureInfo.InvariantCulture));
-                widgets.GainError = AddChannelField(stack, "Gain error (%)",
-                    widgets.Options.GainErrorPercent.ToString("0.###", CultureInfo.InvariantCulture));
-                widgets.OffsetError = AddChannelField(stack, "Offset error (mV)",
-                    widgets.Options.OffsetErrorMillivolts.ToString("0.###", CultureInfo.InvariantCulture));
-                widgets.Noise = AddChannelField(stack, "Extra noise (codes)",
-                    widgets.Options.NoiseCodes.ToString(CultureInfo.InvariantCulture));
-                widgets.Drift = AddChannelField(stack, "Drift (codes)",
-                    widgets.Options.DriftCodes.ToString("0.###", CultureInfo.InvariantCulture));
-
-                _channelWidgets.Add(widgets);
-            }
-            UpdateToneHint();
-        }
-
-        /// <summary>R287: THE DEFAULT INPUTS, and the one place they are defined.
-        /// They reproduce what this simulator has always generated, so a session
-        /// opened without touching anything behaves exactly as before — the
-        /// differences are opt-in, never a surprise.</summary>
         private static Enf.OcsFFT.Transport.SimulatedChannelOptions DefaultChannel(int index)
         {
             return new Enf.OcsFFT.Transport.SimulatedChannelOptions
@@ -378,14 +314,19 @@ namespace Enf.OcsFFT.App.Views
                 // NaN = follow the dial law (primary for CH1/CH2, the stated
                 // tertiary fraction for CH3). A concrete number here FIXES the
                 // tone to the device, which is what makes the dial visible.
-                // R288 (HIS ORDER): «فرکانس های هر سه چنل بصورت پیش‌فرض باشه.
-                // دمگ فازشون هم پیش‌فرض هر سه تا 0 باشه.» Three DIFFERENT
-                // default tones so the three traces are distinguishable on a
-                // scope, and phase 0 on all three so a phase reading is the
-                // operator's to introduce, never one he has to discover.
-                FrequencyHz = index == 2 ? 1500000.0 : (index == 1 ? 1000000.0 : 320000.0),
+                // R290 (HIS ORDER, THE THIRD TIME -- I had this wrong twice):
+                // «فیلدهاش مقادیرشون همه یکسان باشه به صورت پیش‌فرض. فرکانس
+                // عرض چنل باشه 10 مگاهرتز. فازهاشون هم پیش‌فرض صفر باشه.»
+                //
+                // ALL THREE IDENTICAL: 10 MHz, phase 0, same amplitude, same
+                // offset, same everything. He is building a controlled bench:
+                // three signals that start IDENTICAL, so that any difference he
+                // then measures is one he introduced. Distinct defaults made the
+                // baseline ambiguous -- a 320 kHz/1 MHz/1.5 MHz spread means a
+                // phase-difference reading has no reference to be right against.
+                FrequencyHz = DefaultChannelHz,
                 AmplitudeVolts = 1.25,
-                OffsetVolts = index == 2 ? 0.625 : 0.0,
+                OffsetVolts = 0.0,
                 PhaseDegrees = 0.0,
                 GainErrorPercent = 0.0,
                 OffsetErrorMillivolts = 0.0,
@@ -498,6 +439,107 @@ namespace Enf.OcsFFT.App.Views
                 list[i] = options;
             }
             return list;
+        }
+
+        /// <summary>R287: a noise floor as a label that CARRIES its value, so the
+        /// combo cannot drift from the number it promises.</summary>
+        private sealed class FloorChoice
+        {
+            public int Codes;
+            public string Label;
+            public override string ToString() { return Label; }
+        }
+
+        private static FloorChoice FloorOption(int codes, string text)
+        {
+            return new FloorChoice { Codes = codes, Label = text };
+        }
+
+        /// <summary>The shared noise floor, in codes. Read from the selected
+        /// ITEM, not its index, so reordering the list cannot silently change
+        /// which amount a row means.</summary>
+        private int SelectedFloorCodes
+        {
+            get
+            {
+                var choice = FloorBox == null ? null : FloorBox.SelectedItem as FloorChoice;
+                return choice == null ? 0 : choice.Codes;
+            }
+        }
+
+        /// <summary>R287b: build one column per enabled channel. R290: the columns
+        /// are rebuilt whenever the CHANNEL COUNT changes, and every field in them
+        /// is live — his order was that any field of any channel can be edited
+        /// while the record runs, so each widget's handler ends at the same
+        /// ApplyLiveFromPanel() the start path uses.</summary>
+        private void BuildChannelPanel()
+        {
+            if (ChannelGrid == null) return;
+            ChannelGrid.Children.Clear();
+            ChannelGrid.ColumnDefinitions.Clear();
+            _channelWidgets.Clear();
+            int count = SelectedChannels;
+            for (int c = 0; c < count; c++)
+                ChannelGrid.ColumnDefinitions.Add(new ColumnDefinition
+                {
+                    Width = new GridLength(1, GridUnitType.Star)
+                });
+            for (int i = 0; i < count; i++)
+            {
+                var stack = new StackPanel { Margin = new Thickness(i == 0 ? 0 : 8, 0, 0, 0) };
+                Grid.SetColumn(stack, i);
+                ChannelGrid.Children.Add(stack);
+
+                stack.Children.Add(new TextBlock
+                {
+                    Text = "CH" + (i + 1).ToString(CultureInfo.InvariantCulture),
+                    FontWeight = FontWeights.Bold,
+                    FontSize = 11,
+                    Margin = new Thickness(0, 0, 0, 4)
+                });
+
+                var widgets = new ChannelWidgets();
+                widgets.Options = DefaultChannel(i);
+
+                // R288 (HIS ORDER): «اصلا قطع وصلش بکنم اون چنل رو» — the source
+                // can be UNPLUGGED, not merely grounded. A checkbox rather than a
+                // combo because it is a two-state physical fact, and it sits at
+                // the top of the column where the channel's identity is.
+                widgets.Enabled = new CheckBox
+                {
+                    Content = "Input connected",
+                    IsChecked = true,
+                    FontSize = 11,
+                    Margin = new Thickness(0, 0, 0, 2)
+                };
+                widgets.Enabled.Checked += delegate { if (IsLoaded) ApplyLiveFromPanel(); };
+                widgets.Enabled.Unchecked += delegate { if (IsLoaded) ApplyLiveFromPanel(); };
+                stack.Children.Add(widgets.Enabled);
+
+                widgets.Waveform = AddChannelCombo(stack, "Shape",
+                    new[] { "Sine", "Square", "Triangle", "Cosine" },
+                    (int)widgets.Options.Waveform);
+
+                widgets.Frequency = AddChannelField(stack, "Frequency (Hz)",
+                    FormatHz(widgets.Options.FrequencyHz));
+                widgets.Amplitude = AddChannelField(stack, "Amplitude (V)",
+                    widgets.Options.AmplitudeVolts.ToString("0.###", CultureInfo.InvariantCulture));
+                widgets.Offset = AddChannelField(stack, "DC offset (V)",
+                    widgets.Options.OffsetVolts.ToString("0.###", CultureInfo.InvariantCulture));
+                widgets.Phase = AddChannelField(stack, "Phase (deg)",
+                    widgets.Options.PhaseDegrees.ToString("0.#", CultureInfo.InvariantCulture));
+                widgets.GainError = AddChannelField(stack, "Gain error (%)",
+                    widgets.Options.GainErrorPercent.ToString("0.###", CultureInfo.InvariantCulture));
+                widgets.OffsetError = AddChannelField(stack, "Offset error (mV)",
+                    widgets.Options.OffsetErrorMillivolts.ToString("0.###", CultureInfo.InvariantCulture));
+                widgets.Noise = AddChannelField(stack, "Extra noise (codes)",
+                    widgets.Options.NoiseCodes.ToString(CultureInfo.InvariantCulture));
+                widgets.Drift = AddChannelField(stack, "Drift (codes)",
+                    widgets.Options.DriftCodes.ToString("0.###", CultureInfo.InvariantCulture));
+
+                _channelWidgets.Add(widgets);
+            }
+            UpdateToneHint();
         }
 
         /// <summary>R287: SAY THE SAMPLES PER PERIOD OUT LOUD, PER CHANNEL. His
@@ -647,7 +689,7 @@ namespace Enf.OcsFFT.App.Views
                 // link and the host enforces exactly that, so a rate that does not
                 // fit is REFUSED with the arithmetic -- which is the only way the
                 // channel count can be felt.
-                long budget = SelectedLinkBudgetBytesPerSecond;
+                long budget = (long)SelectedLink.PayloadBytesPerSecond;
                 var signal = new Enf.OcsFFT.Transport.SimulatedEnfSignalOptions
                 {
                     RateHz = (uint)Math.Round(wireRate),
@@ -752,6 +794,10 @@ namespace Enf.OcsFFT.App.Views
             if (board == null) return;
             try
             {
+                // R290: the impairment chain rides the same live path as every
+                // other field, so a knob turned mid-run reaches the running
+                // generator instead of the next one.
+                board.SetImpairments(CollectImpairments());
                 string mode = board.ApplyLive(CollectChannels(), SelectedFloorCodes);
                 if (LiveText == null) return;
                 LiveText.Text = mode == "retuned"
@@ -765,6 +811,134 @@ namespace Enf.OcsFFT.App.Views
             {
                 Enf.OcsFFT.Core.Log.Warn("SIM: live apply failed: " + ex.Message);
             }
+        }
+
+        /// <summary>R290: the RF impairment chain, read from the panel. Zero is
+        /// EXACTLY zero -- a clean chain must not perturb a single code, or every
+        /// existing measurement becomes suspect.</summary>
+        private Enf.OcsFFT.Transport.SimulatedImpairments CollectImpairments()
+        {
+            return new Enf.OcsFFT.Transport.SimulatedImpairments
+            {
+                PhaseNoiseDegrees = Math.Max(0.0, ParseDouble(
+                    PhaseNoiseBox == null ? "0" : PhaseNoiseBox.Text, 0.0)),
+                PhaseNoiseRateHz = Math.Max(0.0, ParseDouble(
+                    PhaseNoiseRateBox == null ? "2000" : PhaseNoiseRateBox.Text, 2000.0)),
+                IqGainImbalanceDb = ParseDouble(
+                    IqGainBox == null ? "0" : IqGainBox.Text, 0.0),
+                IqQuadratureErrorDegrees = ParseDouble(
+                    IqQuadBox == null ? "0" : IqQuadBox.Text, 0.0),
+                Harmonic2Dbc = ParseDouble(Harm2Box == null ? "-120" : Harm2Box.Text, -120.0),
+                Harmonic3Dbc = ParseDouble(Harm3Box == null ? "-120" : Harm3Box.Text, -120.0),
+                MultipathTaps = Math.Max(1, ParseInt(TapsBox == null ? "1" : TapsBox.Text, 1)),
+                MultipathSpacingSamples = Math.Max(1.0, ParseDouble(
+                    TapSpacingBox == null ? "8" : TapSpacingBox.Text, 8.0)),
+                MultipathTapRatio = Math.Max(0.0, ParseDouble(
+                    TapRatioBox == null ? "0.3" : TapRatioBox.Text, 0.3))
+            };
+        }
+
+        private void OnImpairmentChanged(object sender, TextChangedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            Enf.OcsFFT.Transport.SimulatedImpairments chain = CollectImpairments();
+            if (ImpairmentHint != null)
+            {
+                ImpairmentHint.Text = chain.IsTransparent
+                    ? "chain is TRANSPARENT: every code is exactly what the ideal wave says, so "
+                      + "a measurement taken now is a measurement of the device under test"
+                    : "chain is ACTIVE — phase noise "
+                      + chain.PhaseNoiseDegrees.ToString("0.###", CultureInfo.InvariantCulture)
+                      + "° rms, IQ " + chain.IqGainImbalanceDb.ToString("0.###", CultureInfo.InvariantCulture)
+                      + " dB / " + chain.IqQuadratureErrorDegrees.ToString("0.###", CultureInfo.InvariantCulture)
+                      + "°, harmonics "
+                      + chain.Harmonic2Dbc.ToString("0", CultureInfo.InvariantCulture) + "/"
+                      + chain.Harmonic3Dbc.ToString("0", CultureInfo.InvariantCulture)
+                      + " dBc, multipath " + chain.MultipathTaps
+                      + " taps. Everything is a function of the sample index, so a "
+                      + "second run reproduces the first exactly.";
+            }
+            // Live: the running generator takes the new chain at the next window.
+            ApplyLiveFromPanel();
+        }
+
+        /// <summary>R290: the digital engine's settings, read from the panel.</summary>
+        private Enf.OcsFFT.Transport.SimulatedDigitalOptions CollectDigital()
+        {
+            var options = new Enf.OcsFFT.Transport.SimulatedDigitalOptions
+            {
+                LineCount = 8,      // his order, and eight is a choice: see the engine
+                BitRateHz = Math.Max(1.0, ParseDouble(
+                    BitRateBox == null ? "100000" : BitRateBox.Text, 100000.0)),
+                Payload = PayloadBox == null || string.IsNullOrEmpty(PayloadBox.Text)
+                    ? "ENF" : PayloadBox.Text
+            };
+            int index = DigitalBox == null ? 0 : DigitalBox.SelectedIndex;
+            if (index >= 0 && index < 8)
+                options.Pattern = (Enf.OcsFFT.Transport.SimulatedDigitalPattern)index;
+            return options;
+        }
+
+        /// <summary>R290: the PATTERN combo. Its own method because WPF binds the
+        /// handler by signature: SelectionChanged hands over
+        /// SelectionChangedEventArgs and TextChanged hands over TextChangedEventArgs,
+        /// so one method cannot legally serve both -- a mistake that compiles
+        /// nowhere and fails at load time, which is worse.</summary>
+        private void OnDigitalPatternChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            UpdateDigital();
+        }
+
+        private void OnDigitalChanged(object sender, TextChangedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            UpdateDigital();
+        }
+
+        private void UpdateDigital()
+        {
+            Enf.OcsFFT.Transport.SimulatedDigitalOptions digital = CollectDigital();
+            // Publish to the session so the LOGIC ANALYZER captures what this
+            // panel shows. He asked for one engine, not two: a second copy inside
+            // the analyzer would be a generator that agrees only by luck.
+            Services.BoardSession.PublishSimulatedDigital(digital);
+            var engine = new Enf.OcsFFT.Transport.SimulatedDigitalEngine(digital, SelectedRate);
+            if (DigitalWave != null)
+            {
+                // A thirty-two-sample look at the live lines, as ones and zeroes
+                // per lane. Enough to see that a pattern is running; the analyzer
+                // is what proves it decodes.
+                var sb = new System.Text.StringBuilder();
+                for (int k = 0; k < 8; k++)
+                {
+                    sb.Append("D").Append(k).Append("  ");
+                    for (int n = 0; n < 32; n++)
+                        sb.Append((engine.LinesAt(n) & (1 << k)) != 0 ? '1' : '.');
+                    sb.Append("\r\n");
+                }
+                DigitalWave.Text = sb.ToString();
+            }
+            if (DigitalHint != null)
+            {
+                DigitalHint.Text = engine.IsUnderSampled
+                    ? "UNDER-SAMPLED: " + engine.SamplesPerBit.ToString("0.##",
+                        CultureInfo.InvariantCulture)
+                      + " samples per bit at this rate and bit rate — a capture here "
+                      + "decodes as garbage, and saying so is the whole job. Raise the "
+                      + "rate or lower the bit rate."
+                    : engine.SamplesPerBit.ToString("0.##", CultureInfo.InvariantCulture)
+                      + " samples per bit. The analyzer's own decoder is what proves the "
+                      + "pattern; no board is needed for that.";
+            }
+        }
+
+        private void OnFloorChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            UpdateToneHint();
+            // The floor is a global analog setting, so a live session takes it too.
+            ApplyLiveFromPanel();
         }
 
         private void OnRefreshNumbers(object sender, RoutedEventArgs e)
@@ -846,7 +1020,7 @@ namespace Enf.OcsFFT.App.Views
             // only ever say "above 1 GbE", which is exactly the constant he
             // objected to -- a bench with 10 GbE or USB4 is not "above 1 GbE",
             // it is INSIDE the link it actually has.
-            double chosenBytes = SelectedLinkBudgetBytesPerSecond;
+            double chosenBytes = SelectedLink.PayloadBytesPerSecond;
             double needsBytes = wireBitsPerSecond / 8.0;
             string verdict;
             if (needsBytes <= chosenBytes)

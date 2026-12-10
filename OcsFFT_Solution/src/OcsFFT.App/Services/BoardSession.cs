@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Services / BoardSession.cs
 // ---------------------------------------------------------------------------
 // R152 (his verdict: «چرا باید به روشن بودن اسکوپ ربط داشته باشه؟!»):
@@ -547,6 +547,35 @@ namespace Enf.OcsFFT.App.Services
         {
             get { lock (Gate) return _simBoard; }
         }
+
+        /// <summary>
+        /// R290: the simulator panel's CURRENT digital settings, for the logic
+        /// analyzer. The panel is the owner -- it writes here every time a field
+        /// changes -- so the analyzer reads what the panel shows rather than
+        /// keeping a second copy that could drift.
+        ///
+        /// Returns false when the panel has never published anything, and the
+        /// caller must then say so out loud instead of inventing a pattern.
+        /// </summary>
+        public static bool TryGetSimulatedDigital(
+            out Enf.OcsFFT.Transport.SimulatedDigitalOptions options)
+        {
+            lock (Gate)
+            {
+                options = _simDigital != null ? _simDigital.Clone() : null;
+                return options != null;
+            }
+        }
+
+        /// <summary>R290: publish the panel's digital settings. Called by the
+        /// simulator window; the analyzer only ever reads.</summary>
+        public static void PublishSimulatedDigital(
+            Enf.OcsFFT.Transport.SimulatedDigitalOptions options)
+        {
+            lock (Gate) _simDigital = options != null ? options.Clone() : null;
+        }
+
+        private static Enf.OcsFFT.Transport.SimulatedDigitalOptions _simDigital;
 
         /// <summary>R286: publish a simulated ENF board as the session device.
         /// Retires any real session first — one session at a time, exactly like

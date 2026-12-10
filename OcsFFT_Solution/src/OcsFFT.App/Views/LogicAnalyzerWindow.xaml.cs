@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Views / LogicAnalyzerWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Phase 6 stage 6.1: the LOGIC ANALYZER view. A FINITE capture from one of
@@ -272,6 +272,10 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>Where the board source sits in SourceCombo (the item is
         /// LAST on purpose: the index is the switch key in OnCapture).</summary>
         private const int BoardSourceIndex = 19;
+        /// <summary>R290: the simulator's digital engine. Its OWN index, after the
+        /// board's, so every existing index keeps its meaning -- renumbering the
+        /// list would have silently changed what a saved session captures.</summary>
+        private const int SimulatedSourceIndex = 20;
 
         /// <summary>R171.1: the decoder dock's width while it is OPEN (the
         /// column is set to 0 when the panel is closed, so the chart takes the
@@ -4338,6 +4342,16 @@ namespace Enf.OcsFFT.App.Views
                     }
                     StartAsyncBoardCapture(depth);
                     return;
+                case SimulatedSourceIndex:
+                    // R290 (HIS ORDER): the simulator's OWN digital engine, so a
+                    // student with no board can run every decoder above. It is the
+                    // same engine the simulator panel configures -- pattern, bit
+                    // rate, payload and seed all come from there -- so what the
+                    // analyzer captures is what that panel says it is generating,
+                    // not a second, private generator that happens to look alike.
+                    words = BuildSimulatedDigitalCapture(depth, out sourceName);
+                    if (words == null) return;
+                    break;
                 default:
                     words = new DigitalBusGenerator(Fs, DigitalBusPattern.WalkingOne).Generate(depth);
                     sourceName = "walking one";
@@ -4356,6 +4370,61 @@ namespace Enf.OcsFFT.App.Views
                 boardLaneExtent = lanes;
             }
             await FinishTriggeredPublish(words, depth, sourceName, boardLaneExtent);
+        }
+
+        /// <summary>
+        /// R290: capture from the simulator's digital engine.
+        ///
+        /// The engine is CLOSED-FORM -- LinesAt(long) is a pure function of the
+        /// sample index -- so this walks the record once and packs each sample's
+        /// eight lanes into the analyzer's word layout. Nothing is buffered
+        /// between captures and the same index always gives the same byte, which
+        /// is the property the whole simulator rests on: a second capture at the
+        /// same settings must decode identically or no log is comparable.
+        ///
+        /// EIGHT lanes come out, SEVEN are drawn. That is deliberate and he asked
+        /// for both numbers: the engine has eight (it is a general digital block),
+        /// the analyzer's panel has seven because that is what the board's Port H
+        /// exposes, and the eighth is simply not shown rather than being quietly
+        /// dropped from the engine.
+        /// </summary>
+        private uint[] BuildSimulatedDigitalCapture(int depth, out string sourceName)
+        {
+            sourceName = "";
+            Enf.OcsFFT.Transport.SimulatedDigitalOptions options = null;
+            Services.BoardSession.TryGetSimulatedDigital(out options);
+            if (options == null)
+            {
+                options = new Enf.OcsFFT.Transport.SimulatedDigitalOptions();
+                sourceName = "simulated digital \u2014 the simulator panel is not running, "
+                    + "so these are its DEFAULT pattern and bit rate; open the simulator "
+                    + "to set them";
+            }
+            var engine = new Enf.OcsFFT.Transport.SimulatedDigitalEngine(options, Fs);
+            if (engine.IsUnderSampled)
+            {
+                // Refuse rather than hand back a record that decodes as noise: the
+                // engine is telling the truth about the rate, and a capture that
+                // cannot decode is worse than a named refusal.
+                HintText.Text = "UNDER-SAMPLED: " + engine.SamplesPerBit.ToString("0.##",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " samples per bit at " + Fs.ToString("0.###",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " S/s and a " + options.BitRateHz.ToString("0.###",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " bit/s pattern. Raise the rate or lower the bit rate \u2014 a capture "
+                    + "here would decode as garbage, and returning it would be the lie.";
+                return null;
+            }
+            var words = new uint[depth];
+            for (int i = 0; i < depth; i++)
+                words[i] = engine.LinesAt(i);
+            string pattern = options.Pattern.ToString();
+            sourceName = "simulated digital \u2014 " + pattern + " at "
+                + options.BitRateHz.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
+                + " bit/s, " + engine.SamplesPerBit.ToString("0.##",
+                    System.Globalization.CultureInfo.InvariantCulture) + " samples per bit";
+            return words;
         }
 
         private async System.Threading.Tasks.Task FinishTriggeredPublish(uint[] words, int depth, string sourceName, int? recordLanes = null)

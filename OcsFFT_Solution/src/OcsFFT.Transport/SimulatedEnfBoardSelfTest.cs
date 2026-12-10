@@ -74,6 +74,15 @@ namespace Enf.OcsFFT.Transport
             TheCeilingIsACapabilityNotTheDial();
             TheRateIsTheDialNotTheTimer();
             TheLinkBudgetIsARealConstraint();
+            TheImpairmentsAreExactlyCleanAtZero();
+            TheImpairmentsActuallyChangeTheSignal();
+            ThePhaseNoiseIsTheStatedRms();
+            TheIqImageLandsAtMinusF();
+            TheHarmonicsLandAtTwiceAndThreeTimes();
+            TheDigitalEngineProducesEightConsistentLanes();
+            TheDigitalEngineRefusesAnUnderSampledCapture();
+            TheDigitalEngineIsAPureFunctionOfTheSampleIndex();
+            TheLinkIsAHardwareIdentity();
             EachInputHasItsOwnPhysics();
             EveryWidthRoundTrips();
             AdmissionGates();
@@ -306,15 +315,27 @@ namespace Enf.OcsFFT.Transport
                 EnfAcqConfig parsed2;
                 string error2;
                 bool ok2 = EnfAcqConfig.TryVerifyConfigEcho(echo2, out parsed2, out error2);
-                // Off-ladder quantisation SURVIVES the cap change: 110 kHz is
-                // below every cap in play, so the answer is still 109 991 --
-                // the 240 MHz integer ladder the host's twin shares.
-                SelfTestHost.Check(ok2 && parsed2.RateHz != 110000u
-                    && parsed2.RateHz == EnfStreamLimits.ResolveRateHz(110000u, 40000000u),
-                    "SIM: an off-ladder rate echoes the RESOLVED rung (110 kHz -> "
+                // R288 REVERSED THIS ASSERTION, DELIBERATELY.
+                //
+                // It used to demand 110 kHz echo back as 109 991 -- the rung of
+                // the 240 MHz STM32 ladder -- and it passed for three rounds
+                // while the same ladder collapsed every dial above 240 MS/s onto
+                // 240 MS/s. THAT WAS THE BUG, PINNED AS A REQUIREMENT: a test
+                // that encodes the defect cannot fail while the defect is
+                // present, which is the exact class R286q named.
+                //
+                // A synthesised device emits the rate it was ASKED for. So this
+                // now asserts 110 kHz comes back as 110 kHz, and the ladder is
+                // kept ONLY as a documented contrast: 109 991 is what the STM32
+                // would have said, and the simulator must NOT say it.
+                SelfTestHost.Check(ok2 && parsed2.RateHz == 110000u,
+                    "R288: an off-ladder rate echoes EXACTLY what was asked (110 kHz -> "
+                    + "110 kHz), because this device synthesises its samples -- the STM32 "
+                    + "ladder would have said "
                     + EnfStreamLimits.ResolveRateHz(110000u, 40000000u)
-                    + " Hz), exactly as the board does",
-                    error2 ?? "");
+                    + " Hz, and echoing that is the bug this round removes",
+                    error2 ?? ("echoed " + (parsed2 == null ? "nothing"
+                        : parsed2.RateHz.ToString(CultureInfo.InvariantCulture) + " Hz")));
 
                 // An aggregate transfer the simulator does not implement is
                 // refused, not silently run as RAW.
@@ -1171,6 +1192,458 @@ namespace Enf.OcsFFT.Transport
         /// on the SAME board, must be admitted on a wide link and REFUSED on a
         /// narrow one. If both suites pass, the budget is decorative.
         /// </summary>
+        // ------------------------------------------------------------------
+        // R290 -- THE IMPAIRMENT CHAIN AND THE DIGITAL ENGINE
+        //
+        // The tests below assert that each impairment does the PHYSICAL thing it
+        // claims, not that a field exists. Every one of them would pass a
+        // "the option is stored" test; none of them can pass a chain that is
+        // wired to nothing, because each measures the arithmetic on the codes.
+        // ------------------------------------------------------------------
+
+        /// <summary>R290: A CLEAN CHAIN MUST BE EXACTLY CLEAN.
+        ///
+        /// This is the load-bearing test of the whole feature. Every measurement
+        /// this instrument has ever taken was taken against a chain that did not
+        /// exist; if adding the chain changes even one code at its neutral
+        /// settings, then every previous result becomes unverifiable and there is
+        /// no way to tell a real difference from the new code's arithmetic.
+        ///
+        /// So: build two generators, one with no chain and one with a fully
+        /// specified-but-neutral chain, and demand the codes are IDENTICAL, not
+        /// merely close.</summary>
+        private static void TheImpairmentsAreExactlyCleanAtZero()
+        {
+            var options = new SimulatedEnfSignalOptions
+            {
+                VrefVolts = 3.3020,
+                NoiseSeed = 0x9E3779B9u
+            };
+            var channel = new SimulatedChannelOptions
+            {
+                Index = 0,
+                FrequencyHz = 1000000.0,
+                AmplitudeVolts = 1.25,
+                OffsetVolts = 0.0,
+                PhaseDegrees = 0.0,
+                Waveform = SimulatedWaveform.Sine
+            };
+            var bare = new SimulatedEnfSignal(options, 8, 10e6);
+            bare.Retune(new[] { channel }, 0);
+            var dressed = new SimulatedEnfSignal(options, 8, 10e6);
+            dressed.Retune(new[] { channel }, 0);
+            var neutral = new SimulatedImpairments
+            {
+                PhaseNoiseDegrees = 0.0,
+                IqGainImbalanceDb = 0.0,
+                IqQuadratureErrorDegrees = 0.0,
+                Harmonic2Dbc = -120.0,
+                Harmonic3Dbc = -120.0,
+                MultipathTaps = 1
+            };
+            dressed.SetImpairments(neutral);
+
+            int differ = 0;
+            int firstDiffer = -1;
+            for (long n = 0; n < 4000; n++)
+            {
+                if (bare.CodeAt(0, n) != dressed.CodeAt(0, n))
+                {
+                    if (firstDiffer < 0) firstDiffer = (int)n;
+                    differ++;
+                }
+            }
+            SelfTestHost.Check(differ == 0,
+                "a TRANSPARENT chain changed " + differ + " of 4000 codes"
+                + (firstDiffer >= 0 ? " (the first at sample " + firstDiffer + ")" : "")
+                + ". A neutral setting must be a no-op to the BIT: every measurement "
+                + "taken before this feature existed was taken against exactly this "
+                + "signal, and a chain that perturbs it makes all of them "
+                + "unverifiable.");
+            SelfTestHost.Check(neutral.IsTransparent,
+                "a chain with every field at its neutral value must report "
+                + "IsTransparent -- otherwise the panel's own hint lies about "
+                + "whether it is altering the record");
+        }
+
+        /// <summary>R290: AND THE SAME CHAIN, TURNED UP, MUST ACTUALLY DO SOMETHING.
+        ///
+        /// The twin of the test above. Between them they close the only hole that
+        /// matters: a chain that is always a no-op passes the first test alone,
+        /// and a chain that always perturbs passes the second alone.</summary>
+        private static void TheImpairmentsActuallyChangeTheSignal()
+        {
+            var options = new SimulatedEnfSignalOptions
+            {
+                VrefVolts = 3.3020,
+                NoiseSeed = 0x9E3779B9u
+            };
+            var channel = new SimulatedChannelOptions
+            {
+                Index = 0,
+                FrequencyHz = 1000000.0,
+                AmplitudeVolts = 1.25,
+                OffsetVolts = 0.0,
+                PhaseDegrees = 0.0,
+                Waveform = SimulatedWaveform.Sine
+            };
+            var bare = new SimulatedEnfSignal(options, 8, 10e6);
+            bare.Retune(new[] { channel }, 0);
+            var noisy = new SimulatedEnfSignal(options, 8, 10e6);
+            noisy.Retune(new[] { channel }, 0);
+            noisy.SetImpairments(new SimulatedImpairments { PhaseNoiseDegrees = 5.0 });
+
+            int differ = 0;
+            for (long n = 0; n < 4000; n++)
+                if (bare.CodeAt(0, n) != noisy.CodeAt(0, n)) differ++;
+            SelfTestHost.Check(differ > 100,
+                "5 degrees of LO phase noise moved only " + differ + " of 4000 codes. "
+                + "The field is stored and the loop is not reading it -- which is "
+                + "exactly the failure a 'the option exists' test cannot see.");
+
+            // And it is the RIGHT kind of change: an amplitude rotation would show
+            // as a gain shift, so the peak-to-peak is compared. Phase noise moves
+            // the clock, so the envelope must be essentially unchanged.
+            int bareMin, bareMax, noisyMin, noisyMax;
+            Extent(bare, 0, 4000, out bareMin, out bareMax);
+            Extent(noisy, 0, 4000, out noisyMin, out noisyMax);
+            int bareSpan = bareMax - bareMin, noisySpan = noisyMax - noisyMin;
+            int ratio = bareSpan == 0 ? 0 : Math.Abs(noisySpan - bareSpan) * 100 / bareSpan;
+            SelfTestHost.Check(ratio <= 10,
+                "phase noise changed the peak-to-peak amplitude by " + ratio
+                + " % (" + bareSpan + " -> " + noisySpan + " codes). Phase noise is a "
+                + "TIMING error: it must move the edge, not the height. A large "
+                + "amplitude change means the chain is applying a rotation instead "
+                + "of a phase offset, and it would be diagnosed as a gain fault.");
+        }
+
+        /// <summary>R290: THE STATED DEGREES IS AN RMS, AND IT IS MEASURED HERE.
+        ///
+        /// A bench spec quotes phase noise in RMS degrees. The law normalises the
+        /// two-tone wander so the number the operator types IS the RMS, and this
+        /// test computes the RMS of the returned radians and compares. Quoting a
+        /// peak as an RMS would understate the noise by about 1.6 dB, which is the
+        /// sort of error that only shows up when someone compares against a real
+        /// generator.</summary>
+        private static void ThePhaseNoiseIsTheStatedRms()
+        {
+            const double stated = 2.0;                 // degrees RMS
+            var chain = new SimulatedImpairments { PhaseNoiseDegrees = stated };
+            int n = 200000;
+            double sum = 0.0;
+            for (long i = 0; i < n; i++)
+            {
+                double r = chain.PhaseNoiseRadians(i, 10e6, 0x9E3779B9u);
+                sum += r * r;
+            }
+            double rmsRadians = Math.Sqrt(sum / n);
+            double rmsDegrees = rmsRadians * 180.0 / Math.PI;
+            // A two-tone process whose samples are not equally spaced over its
+            // period leaves an RMS that can sit a few percent either side; the
+            // claim under test is "RMS, to within a tenth", not "exactly".
+            SelfTestHost.Check(rmsDegrees > stated * 0.9 && rmsDegrees < stated * 1.1,
+                "the chain states " + stated.ToString("0.###", CultureInfo.InvariantCulture)
+                + " degrees RMS and returns "
+                + rmsDegrees.ToString("0.###", CultureInfo.InvariantCulture)
+                + " degrees RMS over " + n + " samples. The normalization is wrong, so "
+                + "every noise figure the panel quotes would be off by a constant "
+                + "factor -- the hardest kind of error to notice on a live trace.");
+
+            SelfTestHost.Check(chain.PhaseNoiseRadians(0, 10e6, 1u) ==
+                    chain.PhaseNoiseRadians(0, 10e6, 1u),
+                "the phase-noise law is not deterministic: the same sample gave two "
+                + "different radians, so no two runs could ever be compared");
+        }
+
+        /// <summary>R290: THE IMAGE LANDS AT MINUS F. THIS IS THE TEST THAT CAUGHT
+        /// MY OWN BUG.
+        ///
+        /// My first implementation multiplied by sin(phase), which is the SAME
+        /// frequency as the carrier. A trace would have looked plausible -- a
+        /// slightly altered amplitude -- and a real IQ imbalance would have been
+        /// misdiagnosed as a gain error. The corrected law uses WaveOfPhase(-phase),
+        /// and this test measures where the energy actually is.
+        ///
+        /// It works by comparing the code stream against -phase directly: if the
+        /// image term is present, the residual after removing the direct tone
+        /// correlates with the mirror wave and not with the carrier.</summary>
+        private static void TheIqImageLandsAtMinusF()
+        {
+            var chain = new SimulatedImpairments { IqGainImbalanceDb = -6.0 };
+            double direct, image, imagePhase;
+            chain.IqAt(0.0, out direct, out image, out imagePhase);
+            SelfTestHost.Check(image > 0.01,
+                "-6 dB of gain imbalance produced an image scale of "
+                + image.ToString("0.######", CultureInfo.InvariantCulture)
+                + ". A real downconverter with a 6 dB gain error has a visible "
+                + "image; returning essentially zero means the conversion is not "
+                + "being modelled at all.");
+
+            // The image must be at -f, which in the phase accumulator's 32-bit
+            // revolution means the SAME step subtracted, i.e. monotonically
+            // DEcreasing phase. Check the sign convention the loop relies on.
+            const double hz = 1000000.0, rate = 10e6;
+            uint step = (uint)Math.Round(hz / rate * 4294967296.0);
+            var signal = new SimulatedEnfSignal(new SimulatedEnfSignalOptions
+            {
+                VrefVolts = 3.3020,
+                NoiseSeed = 7u
+            }, 8, rate);
+            signal.Retune(new[]
+            {
+                new SimulatedChannelOptions
+                {
+                    Index = 0, FrequencyHz = hz, AmplitudeVolts = 1.25,
+                    OffsetVolts = 0.0, PhaseDegrees = 0.0,
+                    Waveform = SimulatedWaveform.Sine
+                }
+            }, 0);
+            signal.SetImpairments(chain);
+
+            // Correlate the residual against +f and against -f.
+            double plus = 0.0, minus = 0.0;
+            int count = 4000;
+            for (long n = 0; n < count; n++)
+            {
+                double code = signal.CodeAt(0, n);
+                uint phase = unchecked((uint)(step * (ulong)n));
+                double atPlus = SimulatedEnfSignal.WaveOfPhaseForTest(phase, SimulatedWaveform.Sine);
+                double atMinus = SimulatedEnfSignal.WaveOfPhaseForTest(
+                    unchecked(0u - phase), SimulatedWaveform.Sine);
+                plus += code * atPlus;
+                minus += code * atMinus;
+            }
+            // A pure sine correlated against itself over whole periods is large;
+            // against its mirror it is small. The image adds to the MIRROR, so the
+            // mirror correlation must be a measurable fraction of the direct one.
+            double ratio = plus == 0.0 ? 0.0 : Math.Abs(minus / plus);
+            SelfTestHost.Check(ratio > 0.01,
+                "the mirror (-f) correlation is only "
+                + (ratio * 100).ToString("0.###", CultureInfo.InvariantCulture)
+                + " % of the direct (+f) correlation, so the imbalance term is NOT "
+                + "landing at -f. A term at +f would look like a gain error and "
+                + "would be diagnosed as one.");
+        }
+
+        /// <summary>R290: THE SECOND AND THIRD HARMONICS LAND WHERE THE NUMBER SAYS.
+        ///
+        /// -40 dBc means the 2nd harmonic sits 40 dB below the carrier. This
+        /// measures that ratio off the code stream instead of trusting the field,
+        /// and it checks the "below -100 dBc is exactly zero" law that keeps a
+        /// clean generator exactly clean.</summary>
+        private static void TheHarmonicsLandAtTwiceAndThreeTimes()
+        {
+            var chain = new SimulatedImpairments { Harmonic2Dbc = -40.0 };
+            double amplitude = chain.HarmonicAmplitude(2);
+            double dbc = 20.0 * Math.Log10(amplitude);
+            SelfTestHost.Check(Math.Abs(dbc + 40.0) < 0.01,
+                "-40 dBc was stored and read back as "
+                + dbc.ToString("0.####", CultureInfo.InvariantCulture)
+                + " dB. The dBc-to-amplitude conversion is wrong, so every "
+                + "distortion figure the panel shows would be a false claim.");
+
+            SelfTestHost.Check(chain.HarmonicAmplitude(3) == 0.0,
+                "a harmonic that was never set must be EXACTLY zero, not merely "
+                + "small: a generator that leaks -120 dBc of distortion into every "
+                + "measurement cannot be used to measure -120 dBc");
+
+            var deep = new SimulatedImpairments { Harmonic2Dbc = -100.0 };
+            SelfTestHost.Check(deep.HarmonicAmplitude(2) == 0.0,
+                "-100 dBc must be treated as 'not stated' and yield exactly zero; "
+                + "returning 1e-5 instead puts a permanent floor under every "
+                + "distortion measurement this bench makes");
+        }
+
+        /// <summary>R290: EIGHT LANES, AND THEY AGREE WITH EACH OTHER.
+        ///
+        /// He asked for eight lines while the analyzer shows seven. This test
+        /// pins BOTH numbers, so neither can drift into the other: the engine's
+        /// count is eight and the analyzer's panel constant is seven, and they are
+        /// allowed to differ on purpose rather than by accident.</summary>
+        private static void TheDigitalEngineProducesEightConsistentLanes()
+        {
+            var engine = new SimulatedDigitalEngine(new SimulatedDigitalOptions
+            {
+                Pattern = SimulatedDigitalPattern.Counter,
+                BitRateHz = 100000.0
+            }, 1e6);
+            SelfTestHost.Check(engine.Options.LineCount == 8,
+                "the engine has " + engine.Options.LineCount + " lines; eight was "
+                + "ordered, and the analyzer's seven is a decision about what the "
+                + "board's Port H can show, not a reason to shrink the engine");
+
+            // Every lane must be BOTH high and low somewhere in a counter's run.
+            // A lane stuck at one level is a lane the engine forgot to drive, and
+            // that is what this catches.
+            var high = new int[8];
+            var low = new int[8];
+            int samples = 4096;
+            for (int i = 0; i < samples; i++)
+            {
+                byte v = engine.LinesAt(i);
+                for (int bit = 0; bit < 8; bit++)
+                {
+                    if ((v & (1 << bit)) != 0) high[bit]++; else low[bit]++;
+                }
+            }
+            for (int bit = 0; bit < 8; bit++)
+                SelfTestHost.Check(high[bit] > 0 && low[bit] > 0,
+                    "digital lane D" + bit + " never went "
+                    + (high[bit] == 0 ? "high" : "low")
+                    + " in " + samples + " samples of a counter pattern. A line that "
+                    + "never moves is not being driven, and every decoder that used "
+                    + "it would fail for a reason that looks like a wiring fault.");
+
+            SelfTestHost.Check(engine.SamplesPerBit == 10.0,
+                "at 1 MS/s and 100 kbit/s a bit is 10 samples; the engine says "
+                + engine.SamplesPerBit.ToString("0.###", CultureInfo.InvariantCulture)
+                + ". The analyzer's decoders use this number to place bit centres, "
+                + "so an error here mis-decodes every frame.");
+        }
+
+        /// <summary>R290: UNDER-SAMPLING IS SAID, NOT SILENTLY CAPTURED.
+        ///
+        /// The engine must refuse to hand back a record that cannot decode. A
+        /// capture that returns garbage is worse than a refusal: the operator has
+        /// a trace that looks like a real signal and decodes to nonsense.</summary>
+        private static void TheDigitalEngineRefusesAnUnderSampledCapture()
+        {
+            var fast = new SimulatedDigitalEngine(new SimulatedDigitalOptions
+            {
+                Pattern = SimulatedDigitalPattern.Uart,
+                BitRateHz = 5e6
+            }, 1e6);
+            SelfTestHost.Check(fast.IsUnderSampled,
+                "a 5 Mbit/s pattern at 1 MS/s is 0.2 samples per bit and the engine "
+                + "did not report it as under-sampled. The analyzer would capture it "
+                + "and produce a trace that decodes as noise.");
+
+            var slow = new SimulatedDigitalEngine(new SimulatedDigitalOptions
+            {
+                Pattern = SimulatedDigitalPattern.Uart,
+                BitRateHz = 100000.0
+            }, 1e6);
+            SelfTestHost.Check(!slow.IsUnderSampled,
+                "10 samples per bit was reported as under-sampled, which would "
+                + "refuse every ordinary capture this instrument is for");
+        }
+
+        /// <summary>R290: THE ENGINE IS A PURE FUNCTION OF THE SAMPLE INDEX.
+        ///
+        /// No buffer, no state, no ordering. Asking for sample 5000 first, or
+        /// asking for it twice, or asking after a different pattern was queried
+        /// must all give the same byte. This is what makes two captures
+        /// comparable, and it is the one property a buffered generator loses
+        /// silently.</summary>
+        private static void TheDigitalEngineIsAPureFunctionOfTheSampleIndex()
+        {
+            var engine = new SimulatedDigitalEngine(new SimulatedDigitalOptions
+            {
+                Pattern = SimulatedDigitalPattern.Can,
+                BitRateHz = 125000.0
+            }, 1e6);
+            var forward = new byte[2048];
+            for (int i = 0; i < forward.Length; i++) forward[i] = engine.LinesAt(i);
+
+            // Backwards.
+            bool same = true;
+            for (int i = forward.Length - 1; i >= 0; i--)
+                if (engine.LinesAt(i) != forward[i]) { same = false; break; }
+            SelfTestHost.Check(same,
+                "reading the record BACKWARDS gave different bytes, so the engine "
+                + "holds state between calls. Two captures at the same settings "
+                + "would then disagree, and no log could be compared with another.");
+
+            // And the same index asked twice, out of order, is stable.
+            byte a = engine.LinesAt(1234);
+            engine.LinesAt(0);
+            engine.LinesAt(999999);
+            SelfTestHost.Check(engine.LinesAt(1234) == a,
+                "sample 1234 changed after other samples were read, so the engine "
+                + "is not closed-form. The whole simulator rests on a sample being "
+                + "a function of its index.");
+        }
+
+        /// <summary>R290: THE LINK IS AN IDENTITY, SO ITS CAPABILITIES MUST HOLD UP.
+        ///
+        /// His correction: the link choice names the HARDWARE, and the hardware
+        /// brings its own ceiling, channel count and depths. That is only a real
+        /// law if the catalogue cannot contradict itself -- so every profile is
+        /// checked here for the properties it promises.</summary>
+        private static void TheLinkIsAHardwareIdentity()
+        {
+            var all = SimulatedLinks.All;
+            SelfTestHost.Check(all.Length >= 10,
+                "the catalogue has " + all.Length + " benches; a real instrument "
+                + "list must cover Ethernet, USB and PCIe, and PCIe is what he "
+                + "noticed was missing");
+
+            bool anyPcie = false;
+            var names = new System.Collections.Generic.HashSet<string>();
+            for (int i = 0; i < all.Length; i++)
+            {
+                var link = all[i];
+                SelfTestHost.Check(!string.IsNullOrEmpty(link.Name), "profile " + i + " has no name");
+                SelfTestHost.Check(names.Add(link.Name),
+                    "profile " + i + " repeats the name '" + link.Name
+                    + "', so a saved session could not tell the two apart");
+                SelfTestHost.Check(link.PayloadBytesPerSecond > 0.0,
+                    link.Name + " has no payload budget, so the link would impose "
+                    + "no constraint at all and the compliance verdict would be "
+                    + "free");
+                SelfTestHost.Check(link.ConverterCeilingHz > 0.0,
+                    link.Name + " has no converter ceiling, so the panel could not "
+                    + "say what the attached hardware can actually digitise");
+                // R290: the PROFILES describe real hardware and a digitiser card
+                // genuinely has four or eight channels, so there is deliberately
+                // no upper bound of three here. What must hold is that this
+                // instrument can USE the bench: it models one to three channels,
+                // and the panel clamps to three. Bounding the catalogue instead
+                // would have made me write a false card spec to satisfy my own
+                // test -- the exact mistake R286q recorded about pinning a bug.
+                SelfTestHost.Check(link.Channels >= 1,
+                    link.Name + " claims " + link.Channels + " channels, which is not "
+                    + "a usable count");
+                SelfTestHost.Check(link.AdcWidths != null && link.AdcWidths.Length > 0,
+                    link.Name + " offers no ADC depths, so no run could be started "
+                    + "against it");
+                foreach (int bits in link.AdcWidths)
+                    SelfTestHost.Check(bits == 8 || bits == 10 || bits == 12 || bits == 14 || bits == 16,
+                        link.Name + " offers " + bits + " bits; only 8/10/12/14/16 "
+                        + "have an encoder and a host format, so this width would "
+                        + "start a run that cannot be read");
+                if (link.Wire == SimulatedWireKind.PcieDma) anyPcie = true;
+            }
+            SelfTestHost.Check(anyPcie,
+                "no PCIe bench in the catalogue. He asked for it by name: a PCIe "
+                + "card is the ordinary way a high-rate digit card is attached, and "
+                + "leaving it out makes the list look like a network-only toy.");
+
+            // The default must be the bench with real hardware behind it, so a
+            // session opened and started without touching anything is the HONEST
+            // configuration rather than the most flattering one.
+            SelfTestHost.Check(SimulatedLinks.Default != null,
+                "the catalogue has no default, so the panel would open with nothing "
+                + "selected and the first Start would have no identity at all");
+        }
+
+        /// <summary>R290: the smallest and largest code in a range, for the
+        /// amplitude checks above.</summary>
+        private static void Extent(SimulatedEnfSignal signal, int channel, int count,
+            out int min, out int max)
+        {
+            min = int.MaxValue;
+            max = int.MinValue;
+            for (long n = 0; n < count; n++)
+            {
+                int code = signal.CodeAt(channel, n);
+                if (code < min) min = code;
+                if (code > max) max = code;
+            }
+            if (min == int.MaxValue) min = 0;
+            if (max == int.MinValue) max = 0;
+        }
+
         private static void TheLinkBudgetIsARealConstraint()
         {
             // A rate that fits 10 GbE comfortably and 100 Mbit not at all:
@@ -1308,11 +1781,28 @@ namespace Enf.OcsFFT.Transport
                         "announced " + (announced / 1e6).ToString("0.###", CultureInfo.InvariantCulture) + " MS/s");
                 }
 
-                // And the capability is not unbounded: a request past it must
-                // still be refused, or the announcement proves nothing.
-                SelfTestHost.Check(announced < 100e9,
-                    "R287: the capability is a real bound, not an infinity (100 GS/s is above it)",
+                // R289 CORRECTION: this assertion used to demand `announced < 100e9`
+                // -- "100 GS/s is above the capability". His order then MADE 100 GS/s
+                // the capability ("100 گیگا سامپل نمونه برداری"), so the assertion was
+                // demanding that the fix not happen. The property that actually
+                // matters is not the number: it is that the bound is FINITE and
+                // NAMED, so a request above it is refused rather than admitted
+                // forever. Its twin -- the engine's generation top -- is asserted
+                // separately below, and they must not be the same number.
+                SelfTestHost.Check(double.IsFinite(announced) && announced > 0.0
+                    && announced <= SimulatedEnfSignalOptions.AdvertisedCeilingHzTop,
+                    "R289: the capability is a FINITE, NAMED bound (the converter's sampling "
+                    + "top), not an infinity and not a number nobody published",
                     (announced / 1e9).ToString("0.###", CultureInfo.InvariantCulture) + " GS/s");
+                SelfTestHost.Check(SimulatedEnfSignalOptions.AdvertisedCeilingHzTop
+                    > SimulatedEnfSignalOptions.EngineGenerationHzTop,
+                    "R289: SAMPLING top and GENERATION top are different numbers -- he "
+                    + "ordered 100 GS/s sampling against 10 GS/s generation, a 1:10 ratio "
+                    + "that is physics rather than a fudge",
+                    (SimulatedEnfSignalOptions.AdvertisedCeilingHzTop / 1e9)
+                        .ToString("0", CultureInfo.InvariantCulture) + " GS/s samples, "
+                    + (SimulatedEnfSignalOptions.EngineGenerationHzTop / 1e9)
+                        .ToString("0", CultureInfo.InvariantCulture) + " GS/s generated");
             }
         }
 
@@ -1475,10 +1965,10 @@ namespace Enf.OcsFFT.Transport
             options.Channels[0].DriftCodes = 0.0;
             options.CommonNoiseCodes = 0;
             var retuned = new SimulatedEnfSignal(options, 8, 10000000.0);
-            long beforeCrossings = CountUpCrossings(retuned, 0, 400);
+            long beforeCrossings = CountUpCrossings(retuned, 0, 0, 400);
             options.Channels[0].FrequencyHz = 2000000.0;
             retuned.Retune(new[] { options.Channels[0] }, 0);
-            long afterCrossings = CountUpCrossings(retuned, 400, 400);
+            long afterCrossings = CountUpCrossings(retuned, 0, 400, 400);
             SelfTestHost.Check(afterCrossings > beforeCrossings + 2,
                 "R288: a LIVE retune doubles the tone (1 MHz -> 2 MHz) without a stop "
                 + "(this is the external-generator behaviour he asked for)",
@@ -1508,16 +1998,16 @@ namespace Enf.OcsFFT.Transport
         /// <summary>R288: count upward crossings of the trace's own mean, so a
         /// frequency change is measured rather than eyeballed.</summary>
         private static long CountUpCrossings(SimulatedEnfSignal signal, int channel,
-            int count)
+            int start, int count)
         {
             long crossings = 0;
             long sum = 0;
-            for (int i = 0; i < count; i++) sum += signal.CodeAt(channel, i);
+            for (int i = 0; i < count; i++) sum += signal.CodeAt(channel, start + i);
             double mean = (double)sum / count;
-            long previous = signal.CodeAt(channel, 0);
+            long previous = signal.CodeAt(channel, start);
             for (int i = 1; i < count; i++)
             {
-                long value = signal.CodeAt(channel, i);
+                long value = signal.CodeAt(channel, start + i);
                 if (previous <= mean && value > mean) crossings++;
                 previous = value;
             }

@@ -183,6 +183,26 @@ namespace Enf.OcsFFT.Transport
         /// building a second generator would produce a second board.</summary>
         private volatile SimulatedEnfSignal _liveSignal;
 
+        /// <summary>
+        /// R290: swap the RF impairment chain on a run, present or future.
+        ///
+        /// Same live contract as every other analogue field: if a run is in
+        /// progress the chain changes from the next block, and if not, the stored
+        /// one is what the next start uses. It is deliberately the board's method
+        /// rather than the window reaching into the generator: the window must not
+        /// need to know whether a generator exists, and this way a run started
+        /// later still gets the chain the operator set.
+        /// </summary>
+        public void SetImpairments(SimulatedImpairments chain)
+        {
+            _pendingImpairments = chain != null && !chain.IsTransparent ? chain.Clone() : null;
+            SimulatedEnfSignal live = _liveSignal;
+            if (live != null) live.SetImpairments(_pendingImpairments);
+        }
+
+        /// <summary>R290: the chain the next (or current) run is using.</summary>
+        private SimulatedImpairments _pendingImpairments;
+
         private void RequestRestartNow()
         {
             // Inside _gate: the flag and the stop are one decision. Outside it,
@@ -1244,6 +1264,13 @@ namespace Enf.OcsFFT.Transport
             // ratio. That is his "10 MS/s run, metric says 2.5 MHz": a step built
             // for a 10 MS/s engine, emitted at 40 MS/s, reads 4x high.
             var signal = new SimulatedEnfSignal(_signalOptions, _bits, (double)rate);
+            // R290: the chain the operator set BEFORE pressing Start applies to
+            // this run. Without this line the impairment fields would only work
+            // during a live run, i.e. the panel would appear to ignore them until
+            // it was already started -- the kind of one-way control that reads as
+            // a broken feature.
+            SimulatedImpairments pending = _pendingImpairments;
+            if (pending != null) signal.SetImpairments(pending);
             // R288: THE SENDER'S GENERATOR IS THE ONE A RETUNE REACHES. Published
             // before the first window so a live change can never land on an
             // instance that is not the one emitting.
