@@ -73,6 +73,7 @@ namespace Enf.OcsFFT.Transport
             TheEchoIsVerifiedAgainstTheDevice();
             TheCeilingIsACapabilityNotTheDial();
             TheRateIsTheDialNotTheTimer();
+            TheLinkBudgetIsARealConstraint();
             EachInputHasItsOwnPhysics();
             EveryWidthRoundTrips();
             AdmissionGates();
@@ -1120,15 +1121,20 @@ namespace Enf.OcsFFT.Transport
                 // The rates his log records as "ran but did not change".
                 foreach (uint rate in new uint[] { 300000000u, 500000000u, 1000000000u })
                 {
-                    var cfg = new EnfAcqConfig
+                    // Configure takes a DEVICE-neutral AcquisitionRequest, not the
+                    // wire's EnfAcqConfig. My first draft passed the wire struct --
+                    // CS1503, and the compiler said so, which is more than the
+                    // static checks could have done.
+                    var want = new AcquisitionRequest
                     {
-                        ChannelsMask = 0x07,
+                        SampleRateHz = rate,
                         ResolutionBits = 8,
-                        RateHz = rate,
-                        Mode = 0,
-                        Transfer = EnfProtocol.TmRaw
+                        SampleTimeCyclesX10 = 15
                     };
-                    dev.Configure(cfg);
+                    want.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                    want.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
+                    want.Channels.Add(new ChannelRequest { ChannelId = "CH3" });
+                    dev.Configure(want);
                     // The host's own echo check is the assertion: it refuses a
                     // device whose echo is neither the request nor a lawful
                     // quantisation of it. Configure throwing IS the test.
@@ -1140,7 +1146,9 @@ namespace Enf.OcsFFT.Transport
 
             // And the 240 MHz collapse itself, at the level it happened: the
             // ladder must NOT be what a synthesised device resolves against.
-            uint collapsed = EnfStreamLimits.ResolveRateHz(800000000u, 10000000000u);
+            // ResolveRateHz takes a u32 cap: the rate FIELD's top, not the
+            // engine's u64 width. Passing 1e10 as a literal narrowed it -- CS1503.
+            uint collapsed = EnfStreamLimits.ResolveRateHz(800000000u, uint.MaxValue);
             SelfTestHost.Check(collapsed == 240000000u,
                 "R288: the 240 MHz ladder DOES still collapse 800 MS/s to 240 MS/s "
                 + "-- which is why the simulated board must not use it (the STM32's "
@@ -1149,6 +1157,98 @@ namespace Enf.OcsFFT.Transport
             SelfTestHost.Check(SimulatedEnfBoard.SynthesisesItsSamples,
                 "R288: the simulated board states that it synthesises its samples, "
                 + "and that fact is what selects direct rate resolution");
+        }
+
+        /// <summary>R289 -- HIS CORRECTION: "a budget that raises itself until the
+        /// wire fits is not a budget."
+        ///
+        /// He is right, and the consequence was the thing HE REPORTED: with an
+        /// announced budget that followed the wire, disabling a channel changed
+        /// nothing, because the link was never the constraint. A budget only
+        /// means something if a rate can EXCEED it.
+        ///
+        /// This is the assertion in the only form that can fail: the SAME rate,
+        /// on the SAME board, must be admitted on a wide link and REFUSED on a
+        /// narrow one. If both suites pass, the budget is decorative.
+        /// </summary>
+        private static void TheLinkBudgetIsARealConstraint()
+        {
+            // A rate that fits 10 GbE comfortably and 100 Mbit not at all:
+            // 3 ch x 8 bit x 300 MS/s = 900 MB/s payload.
+            const uint rate = 300000000u;
+            var narrow = new SimulatedEnfSignalOptions
+            {
+                RateHz = rate,
+                ChannelCount = 3,
+                LinkBudgetBytesPerSecond = 10000000L      // 100 Mbit
+            };
+            var wide = new SimulatedEnfSignalOptions
+            {
+                RateHz = rate,
+                ChannelCount = 3,
+                LinkBudgetBytesPerSecond = 1250000000L    // 10 Gbit
+            };
+
+            bool refused = ConfigureThreeChannels(narrow, rate, out string narrowWhy);
+            SelfTestHost.Check(refused,
+                "R289: 300 MS/s x 3 ch is REFUSED on a 100 Mbit link (the budget bites)",
+                narrowWhy);
+
+            bool admitted = !ConfigureThreeChannels(wide, rate, out string wideWhy);
+            SelfTestHost.Check(admitted,
+                "R289: the SAME rate is ADMITTED on a 10 Gbit link -- so the budget, "
+                + "not a hidden constant, is what decides", wideWhy);
+
+            // And the channel count must move the ANSWER, which is exactly what he
+            // measured as broken ("I turned a channel off and it made no
+            // difference"). 7 MS/s is the rate where the two differ on a 100 Mbit
+            // link: 1 ch = 7.15 MB/s (fits), 3 ch = 21.54 MB/s (does not).
+            //
+            // My first draft used the same 300 MS/s for this and it was WRONG
+            // ARITHMETIC, not a wrong idea: one channel at 300 MS/s still needs
+            // 306 MB/s, which misses 10 MB/s by 30x. The test would have failed
+            // and reported the simulator as broken while the simulator was right.
+            // Computed here rather than assumed.
+            const uint channelRate = 7000000u;
+            bool threeNarrow = ConfigureChannels(narrow, channelRate, 3, out string threeWhy);
+            bool oneNarrow = !ConfigureChannels(narrow, channelRate, 1, out string oneWhy);
+            SelfTestHost.Check(threeNarrow && oneNarrow,
+                "R289: at 7 MS/s on a 100 Mbit link, THREE channels are refused and ONE "
+                + "is admitted -- disabling a channel has to be felt, and this is the "
+                + "measurement that says it is",
+                "3ch " + (threeNarrow ? "refused" : "ADMITTED") + " / 1ch "
+                + (oneNarrow ? "admitted" : "REFUSED") + "; " + threeWhy);
+        }
+
+        private static bool ConfigureThreeChannels(SimulatedEnfSignalOptions options,
+            uint rate, out string why)
+        {
+            return ConfigureChannels(options, rate, 3, out why);
+        }
+
+        private static bool ConfigureChannels(SimulatedEnfSignalOptions options,
+            uint rate, int channels, out string why)
+        {
+            why = "";
+            var board = new SimulatedEnfBoard(options, 8);
+            using (var dev = new EnfDevice(board, board, new EnfDeviceOptions
+            {
+                DataTransport = EnfDataTransport.Udp,
+                ApplyStreamTransport = false
+            }))
+            {
+                dev.Open();
+                var want = new AcquisitionRequest
+                {
+                    SampleRateHz = rate,
+                    ResolutionBits = 8,
+                    SampleTimeCyclesX10 = 15
+                };
+                for (int i = 1; i <= channels; i++)
+                    want.Channels.Add(new ChannelRequest { ChannelId = "CH" + i });
+                try { dev.Configure(want); return false; }
+                catch (Exception ex) { why = ex.Message; return true; }
+            }
         }
 
         // ------------------------------------------------------------------

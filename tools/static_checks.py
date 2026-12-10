@@ -15857,6 +15857,52 @@ def check_r174_10_rate_range():
 
 
 
+def check_r289_the_link_budget_is_a_real_constraint():
+    """R289 -- HIS CORRECTION: "a budget that raises itself is not a budget."
+
+    The window used to do this:
+
+        long budget = DefaultLinkBudgetBytesPerSecond;   // 125 MB/s
+        if (wireBytesPerSecond > budget) budget = wireBytesPerSecond;
+
+    So the announced budget FOLLOWED the wire, unbounded. Two things he
+    reported are consequences, not separate bugs:
+      * "I turned a channel off and it made no difference" -- the link was
+        never the constraint, so removing a channel removed nothing;
+      * the admission gate could not refuse, so "does it fit" was decorative.
+
+    He also corrected the CONSTANT itself: a bench has 1 GbE, 10 GbE, 100 GbE,
+    USB 3.2 -- "at least 10 Gbit I can reach". One hard-coded Gigabit figure is
+    a hardware assumption, not a measurement.
+
+    The law: the budget is CHOSEN from real capacities, and nothing in the run
+    path may raise it to fit.
+    """
+    problems = []
+    window = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                    "SimulatorWindow.xaml.cs")).decode("utf-8-sig")
+    code = re.sub(r"//[^\n]*", "", window)
+    if "SelectedLinkBudgetBytesPerSecond" not in code:
+        problems.append("the simulator window no longer reads a CHOSEN link budget; a "
+                        "hard-coded one is the 1 GbE assumption he objected to")
+    # THE FIX ITSELF: nothing may assign the budget from the wire.
+    for m in re.finditer(r"budget\s*=\s*([^;]+);", code):
+        expr = m.group(1)
+        if "wireBytesPerSecond" in expr or "wireRate" in expr:
+            line = code.count("\n", 0, m.start()) + 1
+            problems.append("SimulatorWindow.xaml.cs:%d raises the announced budget from the "
+                            "wire ('%s'): a budget that fits itself to the traffic cannot "
+                            "refuse anything, which is why his channel toggling had no "
+                            "effect" % (line, expr.strip()[:60]))
+    # The capacities must be REAL link figures, not a made-up ladder.
+    if "1000000000" not in code and "1250000000L" not in code:
+        problems.append("the link list lost its Gigabit/10Gbit entries")
+    if "10000000000L" not in window and "12500000000L" not in window:
+        problems.append("the link list does not reach 10 Gbit or beyond -- his own words: "
+                        "'at least 10 Gbit I can reach'")
+    return problems
+
+
 def check_r288_the_rate_is_the_dial_not_the_timer():
     """R288 -- HIS 2026-12-7 REPORT, AND THE ONE LINE THAT EXPLAINS ALL OF IT.
 
@@ -15926,6 +15972,7 @@ CHECKS.extend([
     ("R276 the wire-swap round (the reference-adaptation law + the fixed cadence + the flat-window silence)", check_r276_wire_swap_round),
     ("R277 the FFT technical audit (the doc + the computed-evidence mirror + the no-code-change discipline)", check_r277_fft_audit),
     ("R288 the rate is the dial, not the STM32 timer", check_r288_the_rate_is_the_dial_not_the_timer),
+    ("R289 the link budget is a real, chosen constraint", check_r289_the_link_budget_is_a_real_constraint),
     ("R279 the console-debt round (the three stale R248 goldens + the self-contradictory settling monotone law + the CI harness that RUNS the suite)", check_r279_round),
 ])
 CHECKS.extend([

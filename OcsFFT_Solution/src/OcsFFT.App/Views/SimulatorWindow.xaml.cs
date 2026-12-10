@@ -44,6 +44,50 @@ namespace Enf.OcsFFT.App.Views
         // in one place with the bottom. What each rung COSTS is printed beside
         // it, and what the system can actually DELIVER is measured, not
         // promised -- see DescribeDialCost.
+        /// <summary>R289 (HIS ORDER): THE LINK IS A REAL CAPACITY, NOT A CONSTANT.
+        ///
+        /// "ما اترنت 1 گیگابیتی داریم، اترنت 10 گیگابیتی هم داریم و حتی اترنت
+        /// 100 گیگابیتی ... حداقل 10 گیگابیتی رو که میتونم برسم."
+        ///
+        /// He is right, and the old code was worse than wrong: it did not even
+        /// use ONE capacity, it raised its own claim until the wire fitted. These
+        /// are the links a bench actually has, in the order they arrive. The
+        /// byte figure is PAYLOAD (line rate x 0.8 for 8b/10b-era framing, and
+        /// the same discipline for the faster ones), stated so the arithmetic is
+        /// auditable rather than implied.
+        /// </summary>
+        private sealed class LinkChoice
+        {
+            public string Label;
+            public long BytesPerSecond;
+            public override string ToString() { return Label; }
+        }
+
+        private static readonly LinkChoice[] Links =
+        {
+            new LinkChoice { Label = "100 Mbit Ethernet — 10 MB/s (the H743's own PHY)", BytesPerSecond = 10000000L },
+            new LinkChoice { Label = "1 Gbit Ethernet — 125 MB/s", BytesPerSecond = 125000000L },
+            new LinkChoice { Label = "2.5 Gbit Ethernet — 312 MB/s", BytesPerSecond = 312500000L },
+            new LinkChoice { Label = "5 Gbit Ethernet — 625 MB/s", BytesPerSecond = 625000000L },
+            new LinkChoice { Label = "10 Gbit Ethernet — 1.25 GB/s", BytesPerSecond = 1250000000L },
+            new LinkChoice { Label = "25 Gbit Ethernet — 3.12 GB/s", BytesPerSecond = 3125000000L },
+            new LinkChoice { Label = "40 Gbit Ethernet — 5.00 GB/s", BytesPerSecond = 5000000000L },
+            new LinkChoice { Label = "100 Gbit Ethernet — 12.5 GB/s", BytesPerSecond = 12500000000L },
+            new LinkChoice { Label = "USB 3.2 Gen 2x1 — 1.21 GB/s (10 Gbit)", BytesPerSecond = 1210000000L },
+            new LinkChoice { Label = "USB 3.2 Gen 2x2 — 2.42 GB/s (20 Gbit)", BytesPerSecond = 2420000000L },
+            new LinkChoice { Label = "USB4 / Thunderbolt 4 — 3.94 GB/s (40 Gbit)", BytesPerSecond = 3940000000L }
+        };
+
+        private long SelectedLinkBudgetBytesPerSecond
+        {
+            get
+            {
+                int i = LinkBox == null ? 0 : LinkBox.SelectedIndex;
+                if (i < 0 || i >= Links.Length) return Links[1].BytesPerSecond;
+                return Links[i].BytesPerSecond;
+            }
+        }
+
         private static readonly long[] Rates =
         {
             1000000L, 2500000L,
@@ -52,10 +96,14 @@ namespace Enf.OcsFFT.App.Views
             50000000L, 100000000L,           // beyond any current link
             200000000L, 500000000L,          // 0.2 / 0.5 GS/s
             1000000000L,                     // 1 GS/s  -- the old "forget this" rung
-            2500000000L,                     // 2.5 GS/s -- the protocol field's edge
-            10000000000L,                    // 10 GS/s
+            2500000000L,                     // 2.5 GS/s
+            5000000000L,                     // 5 GS/s
+            10000000000L,                    // 10 GS/s -- THE ENGINE'S SYNTHESIS TOP
+            12500000000L,                    // 12.5 GS/s
+            25000000000L,                    // 25 GS/s
             40000000000L,                    // 40 GS/s
-            100000000000L                    // 100 GS/s -- the order's top
+            50000000000L,                    // 50 GS/s
+            100000000000L                    // 100 GS/s -- THE CONVERTER'S SAMPLING TOP
         };
 
         public SimulatorWindow()
@@ -70,6 +118,11 @@ namespace Enf.OcsFFT.App.Views
             // session at and the one a PCIe-class stream can actually carry; the
             // old 40 GS/s default was a number no run he described ever used.
             RateBox.SelectedIndex = RateIndexOf(1000000000L);
+            // R289: the LINK, as a real capacity. Default 10 GbE -- his words:
+            // "حداقل 10 گیگابیتی رو که میتونم برسم".
+            foreach (LinkChoice link in Links) LinkBox.Items.Add(link);
+            LinkBox.SelectedIndex = 4;   // 10 Gbit Ethernet
+            LinkBox.SelectionChanged += delegate { if (IsLoaded) UpdateLiveNumbers(); };
             ChannelsBox.Items.Add("1 channel");
             ChannelsBox.Items.Add("2 channels");
             ChannelsBox.Items.Add("3 channels");
@@ -124,10 +177,22 @@ namespace Enf.OcsFFT.App.Views
 
         private static string RateLabel(long rate)
         {
-            string text = (rate / 1000000.0).ToString(rate % 1000000u == 0u ? "0" : "0.###",
-                CultureInfo.InvariantCulture) + " MS/s";
+            // R289 (HIS ORDER): «هر جایی که داره به مرز گیگا سامپل میرسه اون
+            // واحدا رو به حسب گیگا سامپل نشون بده که من گیج نشم.»
+            //
+            // 10000000000 printed as "10000 MS/s" is a number nobody reads at a
+            // glance. From 1 GS/s up the unit CHANGES, and the two structural
+            // boundaries are named rather than left to be inferred.
+            string text = rate >= 1000000000L
+                ? (rate / 1e9).ToString(rate % 1000000000L == 0L ? "0.###" : "0.###",
+                    CultureInfo.InvariantCulture) + " GS/s"
+                : (rate / 1000000.0).ToString(rate % 1000000L == 0L ? "0" : "0.###",
+                    CultureInfo.InvariantCulture) + " MS/s";
             if (rate == 10000000L) text += "  — the fastest rate with real hardware";
-            else if (rate == 1000000000L) text += "  — 1 GS/s (an ordinary PCIe-class stream, not exotic)";
+            else if (rate == 1000000000L) text += "  — 1 GS/s (an ordinary PCIe-class stream)";
+            else if (rate == 10000000000L) text += "  — the ENGINE's synthesis top (it GENERATES to here)";
+            else if (rate == 100000000000L) text += "  — the CONVERTER's sampling top (it SAMPLES to here)";
+            else if (rate > 10000000000L) text += "  — beyond what the engine can generate: decimated, and said so";
             return text;
         }
 
@@ -565,19 +630,24 @@ namespace Enf.OcsFFT.App.Views
                 // given, and the host enforces exactly that. A budget chosen
                 // behind the operator's back is the defect; a budget chosen with
                 // a logged statement is a claim that can be falsified.
-                double wireBytesPerSecond = wireRate * channels * BytesPerSampleFor(bits) * 1.4;
-                long budget = Enf.OcsFFT.Transport.SimulatedEnfSignalOptions.DefaultLinkBudgetBytesPerSecond;
-                if (wireBytesPerSecond > budget)
-                {
-                    budget = wireBytesPerSecond >= 9.0e18 ? long.MaxValue : (long)wireBytesPerSecond;
-                    Enf.OcsFFT.Core.Log.Info("SIM: link budget ANNOUNCED as "
-                        + DescribeBytes(budget) + " for this session (the "
-                        + DescribeBytes(Enf.OcsFFT.Transport.SimulatedEnfSignalOptions
-                            .DefaultLinkBudgetBytesPerSecond)
-                        + " default could not carry " + DescribeRate(rate)
-                        + " at " + channels.ToString(CultureInfo.InvariantCulture)
-                        + " ch). The host enforces THIS number, not a constant.");
-                }
+                // R289 (HIS CORRECTION, AND HE IS RIGHT): A BUDGET THAT RAISES
+                // ITSELF IS NOT A BUDGET.
+                //
+                // The old code did this: if the wire needed more than the 1 Gbit/s
+                // default, the window simply ANNOUNCED MORE -- unbounded. Two
+                // consequences, both of which he reported as bugs:
+                //   * disabling a channel changed nothing, because the link was
+                //     never the constraint -- the announcement followed the wire;
+                //   * the admission gate could not refuse anything, so the whole
+                //     "does this fit the link" question was decorative.
+                //
+                // The budget is now a LINK THE OPERATOR CHOOSES, from real
+                // capacities: 100 Mbit (the H743's own PHY), 1 GbE, 2.5/5/10 GbE,
+                // 100 GbE and USB 3.2. The device announces exactly the chosen
+                // link and the host enforces exactly that, so a rate that does not
+                // fit is REFUSED with the arithmetic -- which is the only way the
+                // channel count can be felt.
+                long budget = SelectedLinkBudgetBytesPerSecond;
                 var signal = new Enf.OcsFFT.Transport.SimulatedEnfSignalOptions
                 {
                     RateHz = (uint)Math.Round(wireRate),
@@ -771,24 +841,31 @@ namespace Enf.OcsFFT.App.Views
             // only says "above 1 GbE" for every rung from 50 MS/s to 100 GS/s
             // tells him nothing about which of them a machine could ever carry,
             // so the class is named.
+            // R289 (HIS CORRECTION): judge the dial against THE LINK HE PICKED,
+            // not against a hard-coded 1 GbE assumption. The old verdict could
+            // only ever say "above 1 GbE", which is exactly the constant he
+            // objected to -- a bench with 10 GbE or USB4 is not "above 1 GbE",
+            // it is INSIDE the link it actually has.
+            double chosenBytes = SelectedLinkBudgetBytesPerSecond;
+            double needsBytes = wireBitsPerSecond / 8.0;
             string verdict;
-            if (wireBitsPerSecond > 1.0e12)
-                verdict = "  ·  needs a "
-                    + (wireBitsPerSecond / 1.0e12).ToString("0.00", CultureInfo.InvariantCulture)
-                    + " Tbit/s interconnect — NOT a link that exists; a data-path test of the"
-                    + " decode/store/metrology stages at this ordered rate";
-            else if (wireBitsPerSecond > 400.0e9)
-                verdict = "  ·  needs "
-                    + (wireBitsPerSecond / 1.0e9).ToString("0", CultureInfo.InvariantCulture)
-                    + " Gbit/s (800G/1.6T class)";
-            else if (wireBitsPerSecond > 100.0e9)
-                verdict = "  ·  needs a 200G/400G-class stream";
-            else if (wireBitsPerSecond > 10.0e9)
-                verdict = "  ·  needs a 25G/100G-class stream";
-            else if (wireBitsPerSecond > 1.0e9)
-                verdict = "  ·  ABOVE 1 GbE — a software test, not a link claim";
+            if (needsBytes <= chosenBytes)
+            {
+                verdict = "  ·  FITS the selected link ("
+                    + (needsBytes / chosenBytes * 100.0).ToString("0", CultureInfo.InvariantCulture)
+                    + "% of " + DescribeBytes(chosenBytes) + ")";
+            }
             else
-                verdict = "  ·  inside 1 GbE";
+            {
+                // Name the SMALLEST capacity that would carry it, so the answer is
+                // an action ("buy a 25G NIC") rather than a shrug.
+                string needed = needsBytes >= 1.25e10 ? DescribeBytes(needsBytes)
+                    : needsBytes > 125e6 ? "10 GbE or better"
+                    : needsBytes > 125e6 / 2.5 ? "2.5 GbE or better"
+                    : "1 GbE or better";
+                verdict = "  ·  DOES NOT FIT: needs " + DescribeBytes(needsBytes)
+                    + " — " + needed + " (or fewer channels / narrower ADC)";
+            }
             return "geometry: " + perWindow + " samples/channel per "
                 + Enf.OcsFFT.Transport.SimulatedEnfWire.MtuPayload + "-byte payload"
                 + "  ·  " + datagramsPerSecond.ToString("N0", CultureInfo.InvariantCulture)

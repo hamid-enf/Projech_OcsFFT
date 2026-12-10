@@ -518,12 +518,28 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
-        /// <summary>R287: the largest ordered rate the simulated engine will run
-        /// to, and the number the ceiling is stated in. Kept in one place so the
-        /// announcement and the refusal at Open cannot disagree -- the R286t
-        /// review's law: two derivations of one number is how a device resolves
-        /// against a cap it never published.</summary>
-        public static readonly double AdvertisedCeilingHzTop = 10e9;
+        /// <summary>R289 (HIS CORRECTION): THE TWO NUMBERS THIS DEVICE OWNS, AND
+        /// THEY ARE NOT THE SAME NUMBER.
+        ///
+        /// "سیمولیشن رو مثلا اینجوری در نظر بگیریم که میتونه 100 گیگا سامپل
+        /// نمونه برداری بکنه و 10 گیگا سامپل رو تولید بکنه."
+        ///
+        ///   CONVERTER (sampling gate)  = 100 GS/s  -- what the acquisition side
+        ///                                  can clock, and what the scope may be
+        ///                                  asked to display.
+        ///   ENGINE    (synthesis top)  =  10 GS/s  -- what this thing can actually
+        ///                                  GENERATE with the signal still sane.
+        ///
+        /// Genuine 1:10 ratio, and it is physics rather than a fudge: one
+        /// synthesised sample cannot honestly stand for more than ten the
+        /// "converter" asked for without inventing content. Conflating the two is
+        /// what let his 40 GS/s session "run" at 240 MS/s and look unchanged.
+        /// </summary>
+        public static readonly double AdvertisedCeilingHzTop = 100e9;
+
+        /// <summary>R289: the engine's own synthesis top -- the rate above which
+        /// the ADVERTISED converter cannot be fed honestly. 10 GS/s.</summary>
+        public static readonly double EngineGenerationHzTop = 10e9;
 
         /// <summary>The link budget this device announces (TagLinkBudgetBps), in
         /// BYTES per second, aggregate across all channels.

@@ -47,6 +47,7 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
                 <TextBlock Grid.Row="0" Grid.Column="0" Text="Sample rate" Margin="0,0,0,8"
@@ -81,6 +82,19 @@
                 <TextBlock Grid.Row="3" Grid.Column="2" x:Name="ToneHint" Margin="10,0,0,0"
                            VerticalAlignment="Center" FontSize="10.5" TextWrapping="Wrap"
                            Foreground="{DynamicResource Brush.TextDim}" />
+
+                <!-- R289 (HIS CORRECTION): THE LINK IS A REAL CAPACITY, PICKED.
+                     A budget that raised itself to fit the wire was not a
+                     constraint, so channels could not be felt and the admission
+                     gate proved nothing. This is the bench's actual link. -->
+                <TextBlock Grid.Row="4" Grid.Column="0" Text="Link" Margin="0,8,0,0"
+                           VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text}" />
+                <ComboBox Grid.Row="4" Grid.Column="1" x:Name="LinkBox" Margin="0,8,0,0"
+                          HorizontalAlignment="Stretch" />
+                <TextBlock Grid.Row="4" Grid.Column="2" Margin="10,8,0,0" FontSize="10.5"
+                           TextWrapping="Wrap" VerticalAlignment="Center"
+                           Foreground="{DynamicResource Brush.TextDim}"
+                           Text="the wire the session must fit — a rate that does not fit is REFUSED, which is what makes the channel count mean something" />
             </Grid>
         </Border>
 

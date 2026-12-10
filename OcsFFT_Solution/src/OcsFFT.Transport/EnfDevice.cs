@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Transport / EnfDevice.cs
 // ---------------------------------------------------------------------------
 // R248 (P1 UI, phase 2): the STM32H7 ENF board as an IAcquisitionDevice.
@@ -7097,6 +7097,19 @@ namespace Enf.OcsFFT.Transport
                 if (wide > 0UL && wide > (ulong)advertisedCeilingHz)
                     advertisedCeilingHz = (double)wide;
             }
+            // R289 (HIS DIAGNOSIS, AND HE WAS RIGHT): "زیرساخت پروژه روی
+            // محدودیت‌های STM32 بنا شده ... این باید هوشمند عمل بکنه."
+            //
+            // Two STM32 constants used to decide the ceiling for every device:
+            // RateCeilingHz (6 MS/s) and AcqMode0CapHz (24 MS/s). That is the
+            // wrong SHAPE, not the wrong number: a device's ceiling is a
+            // CAPABILITY IT REPORTS, and the host's job is to READ it. The
+            // constants survive only as the conservative last resort for a board
+            // that reported nothing -- old firmware, or a device still in bring-up.
+            //
+            // The order is now: what the DEVICE said > what we can infer from its
+            // identity > the conservative STM32 constant. Only the last is a
+            // hard-coded number, and it is reached only when nothing was said.
             double boardMaxRateHz = stmBoard
                 ? EnfDeviceOptions.RateCeilingHz
                 : (double)EnfStreamLimits.AcqMode0CapHz;
