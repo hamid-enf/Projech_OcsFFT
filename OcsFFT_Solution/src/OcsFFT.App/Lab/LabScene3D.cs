@@ -66,7 +66,7 @@ namespace Enf.OcsFFT.App.Lab
     /// The scene. One `Model3DGroup`, one map from mesh to identity, and no
     /// geometry that is not backed by a placed component.
     /// </summary>
-    public sealed class LabScene3D
+    public sealed partial class LabScene3D
     {
         // ---- real dimensions, in metres -----------------------------------
         private const double ResistorBodyLength = 6.3e-3;   // 1/4 W axial
@@ -132,39 +132,18 @@ namespace Enf.OcsFFT.App.Lab
         /// </summary>
         public void SetCamera(LabCameraPreset preset, double yawDegrees)
         {
-            var target = new Point3D(0, 0, 0);
-            double w = BreadboardWidth;
-            double d = BreadboardDepth;
-
+            Point3D target = new Point3D(0, 0, 0.012);
             if (preset == LabCameraPreset.Top)
             {
-                _viewport.Camera = new PerspectiveCamera(
-                    new Point3D(0, 0, 0.28),
-                    new Vector3D(0, 0, -1),
-                    new Vector3D(0, 1, 0),
-                    45);
+                ApplyCameraPose(target, 0.48, yawDegrees, 88.0);
                 return;
             }
             if (preset == LabCameraPreset.Front)
             {
-                _viewport.Camera = new PerspectiveCamera(
-                    new Point3D(0, -0.22, 0.055),
-                    new Vector3D(0, 1, -0.16),
-                    new Vector3D(0, 0, 1),
-                    45);
+                ApplyCameraPose(target, 0.55, -90.0, 9.0);
                 return;
             }
-
-            double rad = yawDegrees * Math.PI / 180.0;
-            double dist = Math.Max(w, d) * 1.35;
-            var eye = new Point3D(dist * Math.Cos(rad), dist * Math.Sin(rad), dist * 0.95);
-            var look = new Vector3D(target.X - eye.X, target.Y - eye.Y, target.Z - eye.Z);
-            _viewport.Camera = new PerspectiveCamera(eye, look, new Vector3D(0, 0, 1), 45);
-            if (_viewport.Camera is PerspectiveCamera pc)
-            {
-                pc.NearPlaneDistance = 1e-3;   // 1 mm
-                pc.FarPlaneDistance = 10.0;    // 10 m
-            }
+            ApplyCameraPose(target, 0.72, yawDegrees, 34.0);
         }
 
         // =================================================================
@@ -200,7 +179,9 @@ namespace Enf.OcsFFT.App.Lab
             _scene.Children.Add(new DirectionalLight(Color.FromRgb(90, 100, 120),
                 new Vector3D(0.6, -0.4, -0.5)));
 
-            AddBoard();
+            // The physical bench and instruments are a cached static scene;
+            // only the circuit geometry is rebuilt after an edit.
+            AddStaticEnvironment();
 
             for (int i = 0; i < graph.Components.Count; i++)
             {
@@ -214,7 +195,12 @@ namespace Enf.OcsFFT.App.Lab
                 AddComponentBody(c, place);
                 for (int p = 0; p < c.Pins.Count; p++)
                     AddPin(c.Id, c.Pins[p].Name, place, p, c.Pins.Count);
+                AddComponentDetails(c, place);
             }
+
+            // Visible conductors are derived from the same graph as the
+            // solver. Placement is still presentation; it never creates nets.
+            AddCircuitWires(graph, placements);
         }
 
         /// <summary>The breadboard slab and its tie strips. This is scenery:
@@ -289,8 +275,13 @@ namespace Enf.OcsFFT.App.Lab
             }
             else if (def.StartsWith("diode", StringComparison.Ordinal))
             {
-                mesh = Cylinder(1.7e-3, 3.6e-3, 12, CentreOf(place), place.RotationRadians);
+                mesh = Cylinder(1.7e-3, 3.6e-3, 16, CentreOf(place), place.RotationRadians);
                 colour = Color.FromRgb(40, 40, 44);      // black epoxy
+            }
+            else if (def.StartsWith("source", StringComparison.Ordinal))
+            {
+                mesh = Cylinder(2.3e-3, 6.3e-3, 24, CentreOf(place), place.RotationRadians);
+                colour = Color.FromRgb(62, 70, 76);      // compact source module
             }
             else
             {
@@ -327,11 +318,18 @@ namespace Enf.OcsFFT.App.Lab
 
             double cos = Math.Cos(place.RotationRadians);
             double sin = Math.Sin(place.RotationRadians);
-            var pos = new Point3D(CentreOf(place).X + along * cos,
-                                  CentreOf(place).Y + along * sin,
-                                  CentreOf(place).Z);
+            // A terminal extends from the lead end down into the breadboard
+            // contact plane. The horizontal lead and vertical drop overlap at
+            // place.Z, so no visible or electrical-looking gap is left.
+            var bodyEnd = new Point3D(CentreOf(place).X + along * cos,
+                                      CentreOf(place).Y + along * sin,
+                                      CentreOf(place).Z);
+            var pos = new Point3D(bodyEnd.X, bodyEnd.Y, 0.00017);
+            var pinMetal = new DiffuseMaterial(new SolidColorBrush(Color.FromRgb(173, 180, 184)));
+            var shaftPath = new List<Point3D> { bodyEnd, pos };
+            AddDynamicMesh(CreateTubePath(shaftPath, 2.0e-4, 7), pinMetal);
 
-            var mesh = Sphere(4.0e-4, 8, pos);
+            var mesh = Sphere(3.6e-4, 10, pos);
             var material = new DiffuseMaterial(new SolidColorBrush(Color.FromRgb(205, 180, 90)));
             var model = new GeometryModel3D
             {

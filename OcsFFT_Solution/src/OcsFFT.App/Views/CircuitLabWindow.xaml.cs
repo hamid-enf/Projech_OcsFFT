@@ -120,6 +120,7 @@ namespace Enf.OcsFFT.App.Views
             InitializeComponent();
 
             _scene = new LabScene3D(LabViewport);
+            _scene.FitWorkbench();
 
             foreach (ProbeLoadingMode m in Enum.GetValues(typeof(ProbeLoadingMode)))
                 ProbeModeCombo.Items.Add(m.ToString());
