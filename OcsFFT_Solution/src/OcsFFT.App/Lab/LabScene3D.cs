@@ -359,7 +359,23 @@ namespace Enf.OcsFFT.App.Lab
             var bodyEnd = new Point3D(CentreOf(place).X + along * cos,
                                       CentreOf(place).Y + along * sin,
                                       leadExitZ);
-            var pos = new Point3D(bodyEnd.X, bodyEnd.Y, 0.00017);
+            // An unseated lead hovers just above the plastic board. Once
+            // CircuitGraph assigns it to the physical contact beneath it,
+            // the gold tip is lowered into the hole; no coordinate alone can
+            // create that connection.
+            double pinTipZ = 0.00082;
+            if (_activeGraph != null)
+            {
+                NetId assignedNet = _activeGraph.NetOf(PinId.Of(owner, pinName));
+                NetId physicalContact;
+                if (template != null
+                    && !assignedNet.IsEmpty
+                    && assignedNet.Value.StartsWith("bb.", StringComparison.Ordinal)
+                    && BreadboardLayout.TryGetContactNetId(bodyEnd.X, bodyEnd.Y, out physicalContact))
+                    pinTipZ = 0.00017;
+            }
+
+            var pos = new Point3D(bodyEnd.X, bodyEnd.Y, pinTipZ);
             var pinMetal = new DiffuseMaterial(new SolidColorBrush(Color.FromRgb(173, 180, 184)));
             var shaftPath = new List<Point3D> { bodyEnd, pos };
             AddDynamicMesh(CreateTubePath(shaftPath, 2.0e-4, 7), pinMetal);

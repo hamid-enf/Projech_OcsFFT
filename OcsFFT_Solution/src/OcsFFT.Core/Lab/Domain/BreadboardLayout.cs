@@ -1,13 +1,18 @@
 // =====================================================================
 // ENF OcsFFT — Core / Lab / Domain / BreadboardLayout.cs
 // ---------------------------------------------------------------------
-// Shared 2.54 mm geometry for the 830-point solderless breadboard.
-// The workbench renderer, package placement and tests must agree on this
-// grid. This class answers only where package leads can physically land;
-// it does not create electrical nets or infer connectivity from pixels.
+// Shared 2.54 mm geometry and copper-contact topology for the 830-point
+// solderless breadboard. This is the one geometric contract used by package
+// snapping, pin insertion, the scene and self-tests.
+//
+// The map is NOT a second circuit graph. It gives each physical copper group
+// a stable NetId; actual connectivity and bridging are still stored only in
+// CircuitGraph. A wire that bridges two groups merges their graph nets, and
+// the surviving contact identity can later be recovered through seated pins.
 // =====================================================================
 
 using System;
+using System.Globalization;
 
 namespace Enf.OcsFFT.Core.Lab.Domain
 {
@@ -16,15 +21,19 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public const double PitchM = 2.54e-3;
         public const int TerminalColumns = 63;
         public const int RowsPerField = 5;
+        public const int RailColumns = 50;
+
         public const double FirstColumnXM = -(TerminalColumns - 1) * PitchM / 2.0;
         public const double FirstRowYM = 5.08e-3;
+        public const double FirstRailColumnXM = -(RailColumns - 1) * PitchM / 2.0;
+        public const double RailTopPlusYM = 20.32e-3;
+        public const double RailTopMinusYM = 22.86e-3;
         public const double HoleToleranceM = 35.0e-6;
 
         /// <summary>
-        /// Finds the nearest valid placement for a two-pin through-hole
-        /// footprint. Both lead centres must fall on real holes. A 90-degree
-        /// rotation is supported when the package pitch fits the row spacing;
-        /// arbitrary angles are refused instead of drawing leads between holes.
+        /// Finds the nearest valid centre for a two-terminal through-hole
+        /// package. Both lead centres must fall on real holes. The candidate
+        /// search includes the 630 terminal-field holes and all 200 rail holes.
         /// </summary>
         public static bool TrySnapPlacement(Placement proposed, PartFootprint footprint,
             out Placement snapped)
@@ -36,9 +45,6 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             double halfPitch = footprint.PinPitchM * 0.5;
             double c = Math.Cos(proposed.RotationRadians);
             double s = Math.Sin(proposed.RotationRadians);
-
-            // The first terminal is the package's negative-X lead. Rotate its
-            // local offset into the board plane before searching contact holes.
             double firstOffsetX = -halfPitch * c;
             double firstOffsetY = -halfPitch * s;
             double secondOffsetX = halfPitch * c;
@@ -51,32 +57,35 @@ namespace Enf.OcsFFT.Core.Lab.Domain
 
             for (int column = 0; column < TerminalColumns; column++)
             {
-                double holeX = FirstColumnXM + column * PitchM;
+                double x = FirstColumnXM + column * PitchM;
                 for (int field = -1; field <= 1; field += 2)
                 {
                     for (int row = 0; row < RowsPerField; row++)
                     {
-                        double holeY = field * (FirstRowYM + row * PitchM);
-                        double centreX = holeX - firstOffsetX;
-                        double centreY = holeY - firstOffsetY;
-
-                        double secondX = centreX + secondOffsetX;
-                        double secondY = centreY + secondOffsetY;
-                        if (!IsTerminalHole(secondX, secondY))
-                            continue;
-
-                        double dx = centreX - proposed.X;
-                        double dy = centreY - proposed.Y;
-                        double distance = dx * dx + dy * dy;
-                        if (distance < bestDistance)
-                        {
-                            bestDistance = distance;
-                            bestX = centreX;
-                            bestY = centreY;
-                            found = true;
-                        }
+                        double y = field * (FirstRowYM + row * PitchM);
+                        ConsiderHole(x, y, proposed, firstOffsetX, firstOffsetY,
+                            secondOffsetX, secondOffsetY, ref bestDistance,
+                            ref bestX, ref bestY, ref found);
                     }
                 }
+            }
+
+            // Four continuous rails, fifty contacts per rail.
+            for (int column = 0; column < RailColumns; column++)
+            {
+                double x = FirstRailColumnXM + column * PitchM;
+                ConsiderHole(x, RailTopPlusYM, proposed, firstOffsetX, firstOffsetY,
+                    secondOffsetX, secondOffsetY, ref bestDistance,
+                    ref bestX, ref bestY, ref found);
+                ConsiderHole(x, RailTopMinusYM, proposed, firstOffsetX, firstOffsetY,
+                    secondOffsetX, secondOffsetY, ref bestDistance,
+                    ref bestX, ref bestY, ref found);
+                ConsiderHole(x, -RailTopPlusYM, proposed, firstOffsetX, firstOffsetY,
+                    secondOffsetX, secondOffsetY, ref bestDistance,
+                    ref bestX, ref bestY, ref found);
+                ConsiderHole(x, -RailTopMinusYM, proposed, firstOffsetX, firstOffsetY,
+                    secondOffsetX, secondOffsetY, ref bestDistance,
+                    ref bestX, ref bestY, ref found);
             }
 
             if (!found)
@@ -84,6 +93,36 @@ namespace Enf.OcsFFT.Core.Lab.Domain
 
             snapped = new Placement(bestX, bestY, proposed.Z, proposed.RotationRadians);
             return true;
+        }
+
+        private static void ConsiderHole(double firstHoleX, double firstHoleY,
+            Placement proposed, double firstOffsetX, double firstOffsetY,
+            double secondOffsetX, double secondOffsetY,
+            ref double bestDistance, ref double bestX, ref double bestY,
+            ref bool found)
+        {
+            double centreX = firstHoleX - firstOffsetX;
+            double centreY = firstHoleY - firstOffsetY;
+            double secondX = centreX + secondOffsetX;
+            double secondY = centreY + secondOffsetY;
+            if (!IsBoardHole(secondX, secondY))
+                return;
+
+            double dx = centreX - proposed.X;
+            double dy = centreY - proposed.Y;
+            double distance = dx * dx + dy * dy;
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                bestX = centreX;
+                bestY = centreY;
+                found = true;
+            }
+        }
+
+        public static bool IsBoardHole(double x, double y)
+        {
+            return IsTerminalHole(x, y) || IsRailHole(x, y);
         }
 
         public static bool IsTerminalHole(double x, double y)
@@ -110,6 +149,78 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             }
 
             return false;
+        }
+
+        public static bool IsRailHole(double x, double y)
+        {
+            if (!IsFinite(x) || !IsFinite(y))
+                return false;
+
+            double column = Math.Round((x - FirstRailColumnXM) / PitchM);
+            if (column < 0 || column >= RailColumns)
+                return false;
+
+            double expectedX = FirstRailColumnXM + column * PitchM;
+            if (Math.Abs(x - expectedX) > HoleToleranceM)
+                return false;
+
+            return Math.Abs(y - RailTopPlusYM) <= HoleToleranceM
+                || Math.Abs(y - RailTopMinusYM) <= HoleToleranceM
+                || Math.Abs(y + RailTopPlusYM) <= HoleToleranceM
+                || Math.Abs(y + RailTopMinusYM) <= HoleToleranceM;
+        }
+
+        /// <summary>
+        /// Maps a physical hole to its copper group. Five terminal holes in a
+        /// column share one node, while the four fifty-hole power rails each
+        /// have an independent root. Rail breaks are not modelled by this
+        /// standard continuous-rail profile.
+        /// </summary>
+        public static bool TryGetContactNetId(double x, double y, out NetId contact)
+        {
+            contact = default(NetId);
+            if (!IsFinite(x) || !IsFinite(y))
+                return false;
+
+            double terminalColumn = Math.Round((x - FirstColumnXM) / PitchM);
+            if (terminalColumn >= 0 && terminalColumn < TerminalColumns
+                && Math.Abs(x - (FirstColumnXM + terminalColumn * PitchM)) <= HoleToleranceM)
+            {
+                for (int row = 0; row < RowsPerField; row++)
+                {
+                    double yPositive = FirstRowYM + row * PitchM;
+                    if (Math.Abs(y - yPositive) <= HoleToleranceM)
+                    {
+                        contact = new NetId("bb.tl."
+                            + ((int)terminalColumn).ToString("D2", CultureInfo.InvariantCulture));
+                        return true;
+                    }
+                    if (Math.Abs(y + yPositive) <= HoleToleranceM)
+                    {
+                        contact = new NetId("bb.tr."
+                            + ((int)terminalColumn).ToString("D2", CultureInfo.InvariantCulture));
+                        return true;
+                    }
+                }
+            }
+
+            double railColumn = Math.Round((x - FirstRailColumnXM) / PitchM);
+            if (railColumn < 0 || railColumn >= RailColumns
+                || Math.Abs(x - (FirstRailColumnXM + railColumn * PitchM)) > HoleToleranceM)
+                return false;
+
+            if (Math.Abs(y - RailTopPlusYM) <= HoleToleranceM)
+                contact = new NetId("bb.rail.top.plus");
+            else if (Math.Abs(y - RailTopMinusYM) <= HoleToleranceM)
+                contact = new NetId("bb.rail.top.minus");
+            else if (Math.Abs(y + RailTopPlusYM) <= HoleToleranceM)
+                contact = new NetId("bb.rail.bottom.plus");
+            else if (Math.Abs(y + RailTopMinusYM) <= HoleToleranceM)
+                contact = new NetId("bb.rail.bottom.minus");
+            else
+                return false;
+
+            return true;
         }
 
         private static bool IsFinite(double value)

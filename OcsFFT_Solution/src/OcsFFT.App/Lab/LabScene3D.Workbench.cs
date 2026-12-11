@@ -425,6 +425,54 @@ namespace Enf.OcsFFT.App.Lab
             {
                 Net net = graph.Nets[n];
                 if (net.Pins.Count < 2) continue;
+
+                // A five-hole strip or a power rail is already a physical
+                // conductor. Do not draw an artificial jumper when every pin
+                // on this net is seated in that same copper contact. If the
+                // graph joins multiple physical contacts, or an off-board pin,
+                // the visible curved conductor represents the bridge.
+                if (net.Id.Value.StartsWith("bb.", StringComparison.Ordinal))
+                {
+                    string commonContact = null;
+                    bool allInOneContact = true;
+                    bool oneComponentOnly = true;
+                    string firstOwner = net.Pins[0].Owner.Value;
+
+                    for (int p = 0; p < net.Pins.Count; p++)
+                    {
+                        if (!string.Equals(firstOwner, net.Pins[p].Owner.Value,
+                            StringComparison.Ordinal))
+                            oneComponentOnly = false;
+
+                        Point3D pinPoint;
+                        NetId physicalContact;
+                        if (!TryGetPinPosition(graph, placements, net.Pins[p], out pinPoint)
+                            || !BreadboardLayout.TryGetContactNetId(
+                                pinPoint.X, pinPoint.Y, out physicalContact))
+                        {
+                            allInOneContact = false;
+                            break;
+                        }
+
+                        if (commonContact == null)
+                            commonContact = physicalContact.Value;
+                        else if (!string.Equals(commonContact, physicalContact.Value,
+                            StringComparison.Ordinal))
+                        {
+                            allInOneContact = false;
+                            break;
+                        }
+                    }
+
+                    // The jumper package body is itself the visible bridge
+                    // between its two terminals; do not draw a second wire over it.
+                    if (oneComponentOnly)
+                        continue;
+
+                    if (allInOneContact)
+                        continue;
+                }
+
                 Point3D start;
                 if (!TryGetPinPosition(graph, placements, net.Pins[0], out start)) continue;
 

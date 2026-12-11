@@ -51,6 +51,7 @@ namespace Enf.OcsFFT.Core
             DiodeSeriesResistanceIsPartOfTheTerminalEquation();
             DiodeSeriesResistanceJacobianMatchesTheTerminalSlope();
             EveryPackageCanLandBothLeadsOnRealBreadboardHoles();
+            BreadboardContactGroupsMatchThePhysicalCopper();
         }
 
         private static LabProject DividerWithValues()
@@ -224,6 +225,92 @@ namespace Enf.OcsFFT.Core
                 && led.NewValue().Primary != null && led.NewValue().Source != null
                 && led.NewValue().SeriesResistance != null,
                 "parts: LED value stores Is, emission coefficient and series resistance");
+        }
+
+        private static void BreadboardContactGroupsMatchThePhysicalCopper()
+        {
+            SelfTestHost.CheckEqual(830,
+                BreadboardLayout.TerminalColumns * BreadboardLayout.RowsPerField * 2
+                    + BreadboardLayout.RailColumns * 4,
+                "breadboard: the model exposes exactly 630 terminal and 200 power-rail holes");
+
+            for (int column = 0; column < BreadboardLayout.TerminalColumns; column++)
+            {
+                string upper = null;
+                string lower = null;
+                double x = BreadboardLayout.FirstColumnXM + column * BreadboardLayout.PitchM;
+                for (int row = 0; row < BreadboardLayout.RowsPerField; row++)
+                {
+                    double y = BreadboardLayout.FirstRowYM + row * BreadboardLayout.PitchM;
+                    NetId upperContact;
+                    NetId lowerContact;
+                    bool upperOk = BreadboardLayout.TryGetContactNetId(x, y, out upperContact);
+                    bool lowerOk = BreadboardLayout.TryGetContactNetId(x, -y, out lowerContact);
+                    SelfTestHost.Check(upperOk && lowerOk,
+                        "breadboard: every five-hole terminal column maps to a copper group");
+                    if (!upperOk || !lowerOk) continue;
+
+                    if (upper == null) upper = upperContact.Value;
+                    if (lower == null) lower = lowerContact.Value;
+                    SelfTestHost.CheckEqual(upper, upperContact.Value,
+                        "breadboard: five upper holes in one column share one contact net");
+                    SelfTestHost.CheckEqual(lower, lowerContact.Value,
+                        "breadboard: five lower holes in one column share one contact net");
+                }
+                SelfTestHost.Check(upper != lower,
+                    "breadboard: terminal groups above and below the centre trench are isolated");
+            }
+
+            string[] railNames =
+            {
+                "bb.rail.top.plus",
+                "bb.rail.top.minus",
+                "bb.rail.bottom.plus",
+                "bb.rail.bottom.minus"
+            };
+            double[] railY =
+            {
+                BreadboardLayout.RailTopPlusYM,
+                BreadboardLayout.RailTopMinusYM,
+                -BreadboardLayout.RailTopPlusYM,
+                -BreadboardLayout.RailTopMinusYM
+            };
+
+            for (int rail = 0; rail < railNames.Length; rail++)
+            {
+                string common = null;
+                for (int column = 0; column < BreadboardLayout.RailColumns; column++)
+                {
+                    double x = BreadboardLayout.FirstRailColumnXM
+                        + column * BreadboardLayout.PitchM;
+                    NetId net;
+                    bool found = BreadboardLayout.TryGetContactNetId(x, railY[rail], out net);
+                    SelfTestHost.Check(found,
+                        "breadboard: every hole in a power rail resolves to a copper group");
+                    if (!found) continue;
+                    if (common == null) common = net.Value;
+                    SelfTestHost.CheckEqual(railNames[rail], net.Value,
+                        "breadboard: all fifty holes in one power rail share one electrical root");
+                }
+                SelfTestHost.CheckEqual(railNames[rail], common,
+                    "breadboard: power-rail group id is stable and explicit");
+            }
+
+            NetId offGrid;
+            bool falseContact = BreadboardLayout.TryGetContactNetId(
+                BreadboardLayout.FirstColumnXM + 0.00037,
+                BreadboardLayout.FirstRowYM, out offGrid);
+            SelfTestHost.Check(!falseContact,
+                "breadboard: a coordinate between physical holes cannot become an electrical contact");
+
+            NetId terminal;
+            NetId rail;
+            BreadboardLayout.TryGetContactNetId(
+                BreadboardLayout.FirstColumnXM, BreadboardLayout.FirstRowYM, out terminal);
+            BreadboardLayout.TryGetContactNetId(
+                BreadboardLayout.FirstRailColumnXM, BreadboardLayout.RailTopPlusYM, out rail);
+            SelfTestHost.Check(!terminal.Equals(rail),
+                "breadboard: terminal strips and power rails are electrically independent by default");
         }
 
         private static void EveryPackageCanLandBothLeadsOnRealBreadboardHoles()

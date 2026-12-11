@@ -614,6 +614,12 @@ namespace Enf.OcsFFT.App.Views
         private void MoveSelectedBy(double dx, double dy)
         {
             if (_lastPicked.IsEmpty) return;
+            if (HasBreadboardInsertedPins(_lastPicked))
+            {
+                SelectionLine.Text = "This component has a terminal inserted into the breadboard. "
+                    + "Disconnect its seated terminal(s) before moving it.";
+                return;
+            }
             Placement place;
             if (!_placements.TryGetValue(_lastPicked, out place)) return;
             place.X += dx;
@@ -652,8 +658,17 @@ namespace Enf.OcsFFT.App.Views
             }
             if (_editor == null) return;
 
+            NetId existingNet = _graph.NetOf(_lastPin);
+            NetId targetNet = new NetId(netName);
+            if (IsBreadboardNet(existingNet) && !existingNet.Equals(targetNet))
+            {
+                SelectionLine.Text = "This terminal is seated in a breadboard contact. "
+                    + "Disconnect it from the board before assigning it to another net.";
+                return;
+            }
+
             string before = _editor.ConnectivityFingerprint(ElementsWithProbe());
-            EditResult wire = _editor.Rewire(_lastPin, new NetId(netName));
+            EditResult wire = _editor.Rewire(_lastPin, targetNet);
             if (wire.Ok) RefreshAfterConnectivityEdit();
             string after = _editor.ConnectivityFingerprint(ElementsWithProbe());
 
@@ -1372,6 +1387,10 @@ namespace Enf.OcsFFT.App.Views
             for (int i = 0; i < _graph.Nets.Count; i++)
             {
                 Net net = _graph.Nets[i];
+                // Breadboard contact groups are selected by physical pin
+                // insertion, not from the generic logical-net selector.
+                if (net.Id.Value.StartsWith("bb.", StringComparison.Ordinal))
+                    continue;
                 string name = net.Id.ToString();
                 NetChoiceCombo.Items.Add(name);
                 if (name == keep) select = NetChoiceCombo.Items.Count - 1;
