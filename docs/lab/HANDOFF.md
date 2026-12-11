@@ -202,6 +202,43 @@ Is = 1e-12 → 0.5742 V. All three report "Converged", all three pass a residual
 test, and one of them is 17 % wrong. **Always assert the answer against an
 independent computation, never only the convergence.**
 
+## 2e. T10 — "the resonant peak matches Q" is three different claims
+
+The audit's step-6 acceptance is *"series RLC resonant peak matches Q by hand"*.
+That sentence conflates three quantities, and one of them is **false**. Measured
+for R = 10 Ω, L = 1 mH, C = 1 µF (f0 = 5032.9212 Hz, Q = 3.16227766):
+
+| claim | true? | measured |
+|---|---|---|
+| `|V_C(f0)| = Q` | **yes, exactly** | 3.162277660168380 vs Q 3.162277660168380, Δ = 4.4e-16 |
+| "the PEAK of `|V_C|` is Q" | **no** | peak is 3.202563 at **4905.48 Hz**, 1.27 % above Q |
+| "bandwidth is f0/Q" | yes, but for **`|V_R|`** | 1591.5494 for V_R; **not** for V_C |
+
+The closed forms, both checked numerically to 1e-10:
+
+```
+f_peak = f0·√(1 − 1/(2Q²))          height = Q/√(1 − 1/(4Q²))
+bandwidth = f0/Q   with  fl·fh = f0²  (exactly, for |V_R|)
+```
+
+**A test written as "the peak height equals Q" fails against a correct
+implementation.** That is the failure mode to avoid here: it trains the next
+agent to "fix" the code until a wrong assertion passes.
+
+Other things pinned in this round:
+
+- **AC reuses the same stamping as DC**, with jωC and jωL in place of the
+  companion model. The complex system is solved by embedding it in a real system
+  of twice the order, so a singular AC circuit fails through the *same*
+  `DenseLu` and reports the same way. Checked against the analytic
+  `(1/jωC)/(R + jωL + 1/jωC)` at six frequencies: max error 8.9e-16.
+- **Phase is asserted, not just magnitude.** Reverse the capacitor and `|H|` is
+  unchanged; only the phase moves. `−90.000000000°` at f0, `−0.1812°` at f0/100.
+- **A DC sweep uses continuation** (each step starts from the previous answer)
+  and a failed step is recorded with the source value that broke it, not
+  silently dropped. Diode clipper: 0 V → 0, 1 V → 0.629146854, 2 V → 0.662312171,
+  5 V → 0.692543627 (bisection at every point).
+
 ## 3. Phase 1 execution order
 
 Follow the order; each step has an acceptance test in `PHASE0_AUDIT` §6.
@@ -219,7 +256,10 @@ Follow the order; each step has an acceptance test in `PHASE0_AUDIT` §6.
    `pnjlim` junction limiting, backtracking line search, Gmin stepping, source
    stepping. Test: the diode clipper converges from every start and the residual
    falls at every iteration (see T9).
-6. `Core/Lab/Analysis/*` — DC op, DC sweep, transient, AC, FFT.
+6. ◐ `Core/Lab/Analysis/*` — ✅ DC op + DC sweep (`OperatingPoint.cs`),
+   ✅ AC by complex MNA (`AcAnalysis.cs`), ✅ transient (`TransientSolver.cs`,
+   step 4). ⬜ FFT view over a transient (deferred: the project already has a
+   verified FftEngine, so this is a presentation adapter, not new maths).
 7. `Core/Lab/Adapters/ProbeModel.cs` — the three loading modes from handbook D4.
 8. `Core/Lab/Adapters/MeasurementAdapter.cs` → existing scope.
 9. `App/Views/AnalogLabWindow.*` — breadboard + palette + scope, one graph.
