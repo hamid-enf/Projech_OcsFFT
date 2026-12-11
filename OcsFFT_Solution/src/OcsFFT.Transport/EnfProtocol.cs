@@ -213,6 +213,44 @@ namespace Enf.OcsFFT.Transport
         /// means "this device has no wider figure", never zero.
         /// </summary>
         public const byte TagLinkBudgetBps64 = 0x6D;
+        /// <summary>
+        /// R295: THE ORDERED (DIALED) RATE, as u64 Hz -- the third member of the
+        /// family whose first two are TagAdcCeilingHz64 (0x6C) and
+        /// TagLinkBudgetBps64 (0x6D), and for the same reason.
+        ///
+        /// TagRate (0x30) is a u32, so the acquisition grid tops out at
+        /// 4.294967295 GS/s. His log shows exactly that and nothing said so:
+        ///
+        ///   dial 6000.00 M  grid 4294.97 M
+        ///   dial 20000.00 M grid 4294.97 M
+        ///
+        /// THIS TAG IS THE DIAL, NOT THE GRID. It exists so a readout can say
+        /// "you ordered 20 GS/s; the instrument is genuinely generating and
+        /// delivering X" in one sentence, instead of an operator comparing a
+        /// dial he set against a grid he cannot reconcile.
+        ///
+        /// It must NEVER be used to relabel the grid. The simulated board really
+        /// does synthesise at the wire rate (<c>SenderLoopCore</c> builds its
+        /// generator at that rate), so painting a 20 GS/s figure onto data
+        /// sampled at 4.29 GS/s would make every frequency, period and duty
+        /// reading wrong by the decimation factor. That is the loudest lie this
+        /// project has been paying for; it is not the fix for the quiet one.
+        /// </summary>
+        public const byte TagOrderedRateHz64 = 0x6E;
+
+        /// <summary>
+        /// R295: THE TIMEBASE THE SAMPLES ARE ACTUALLY ON, as u64 Hz.
+        ///
+        /// This is the honest companion to 0x6E. When a session is ordered above
+        /// the u32 rate field it rides K decimation, and the samples arrive on
+        /// the WIRE grid, not the ordered one. 0x30 already carries that number;
+        /// this tag exists so the fact that it is the REDUCED grid can be stated
+        /// on the wire rather than left to be inferred from K.
+        ///
+        /// Absent = the device has no decimated session and 0x30 is both the
+        /// order and the grid (a real H743, and every rate at or below 4.29 GS/s).
+        /// </summary>
+        public const byte TagGenerationRateHz64 = 0x6F;
         /// <summary>R287: the ORDERED ceiling, as u64 Hz. TagAdcCeilingHz is a
         /// u32 and therefore cannot express a GS/s converter (4.29 GS/s is the
         /// absolute top of a u32 field). The simulated board is ordered to run
@@ -1904,6 +1942,20 @@ namespace Enf.OcsFFT.Transport
         /// <summary>R185: 0 = Shared TIM6_TRGO across ADC1..ADC3 (default, omitted on wire for golden parity); 1 = Independent TIM6/TIM8/TIM3.</summary>
         public byte AdcPacing;
         public bool AdcPacingEchoed;
+        /// <summary>
+        /// R295: the ORDERED rate, as the device stated it in u64 (0x6E).
+        /// 0 = the device did not widen the figure, and then RateHz IS the rate.
+        ///
+        /// This exists because RateHz above is a u32 and therefore cannot name
+        /// 4.294967296 GS/s or anything above it. A simulated board ordered to
+        /// 20 GS/s used to answer "4294967295" and the scope believed it; the
+        /// operator's own log shows that wall repeated at every dial above 4.29.
+        /// </summary>
+        public double OrderedRateHz;
+        /// <summary>R295: the rate the samples are actually generated on, when
+        /// the device states it (0x6F). 0 = same as RateHz. Never use this to
+        /// relabel an axis -- it IS the axis.</summary>
+        public double GenerationRateHz;
 
         /// <summary>The SET_ACQ_CONFIG payload (the six value
         /// TLVs — the R278 TagSampleTime rides last).</summary>
@@ -2043,6 +2095,35 @@ namespace Enf.OcsFFT.Transport
             {
                 cfg.AdcPacing = v[0];
                 cfg.AdcPacingEchoed = true;
+            }
+            // R295: OPTIONAL, like TagSampleTime and TagAdcPacing above -- a
+            // device that cannot order more than a u32 has no wider figure to
+            // state, and its silence is correct, not a version skew to report.
+            if (EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagOrderedRateHz64, out v)
+                && v.Length >= 8)
+            {
+                ulong wide = (ulong)v[0]
+                    | ((ulong)v[1] << 8)
+                    | ((ulong)v[2] << 16)
+                    | ((ulong)v[3] << 24)
+                    | ((ulong)v[4] << 32)
+                    | ((ulong)v[5] << 40)
+                    | ((ulong)v[6] << 48)
+                    | ((ulong)v[7] << 56);
+                cfg.OrderedRateHz = wide;
+            }
+            if (EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagGenerationRateHz64, out v)
+                && v.Length >= 8)
+            {
+                ulong gen = (ulong)v[0]
+                    | ((ulong)v[1] << 8)
+                    | ((ulong)v[2] << 16)
+                    | ((ulong)v[3] << 24)
+                    | ((ulong)v[4] << 32)
+                    | ((ulong)v[5] << 40)
+                    | ((ulong)v[6] << 48)
+                    | ((ulong)v[7] << 56);
+                cfg.GenerationRateHz = gen;
             }
             parsed = cfg;
             return true;

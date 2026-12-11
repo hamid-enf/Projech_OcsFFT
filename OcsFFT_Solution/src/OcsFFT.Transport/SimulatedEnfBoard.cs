@@ -1120,6 +1120,30 @@ namespace Enf.OcsFFT.Transport
             Append(tlvs, EnfProtocol.TlvU8(EnfProtocol.TagChannels, (byte)mask));
             Append(tlvs, EnfProtocol.TlvU8(EnfProtocol.TagResolution, (byte)_resolution));
             Append(tlvs, EnfProtocol.TlvU32(EnfProtocol.TagRate, rate));
+            // R295: SAY WHICH TIMEBASE THIS IS.
+            //
+            // His log: "dial 20000.00 M  grid 4294.97 M", 80 of 115 degraded
+            // lines with meas=-,-,-. Two different numbers, one word for both,
+            // and no way from the outside to tell whether the grid was wrong or
+            // the dial was a mirage.
+            //
+            // The board synthesises at `rate` (SenderLoopCore constructs its
+            // generator with it), so `rate` is the generation timebase and the
+            // grid is RIGHT to use it. What was missing is that nothing on the
+            // wire said so: an operator who dialled 20 GS/s saw 4.29 and had no
+            // statement anywhere that the device had decimated by K on purpose.
+            //
+            // 0x6E states the dial, 0x6F states the grid, and the two are sent
+            // ONLY when they differ -- so every session at or below 4.29 GS/s
+            // emits exactly the bytes it emitted before this round.
+            double orderedRate = _signalOptions.EffectiveOrderedRateHz;
+            if (orderedRate > 0.0 && orderedRate > (double)rate * 1.0001)
+            {
+                Append(tlvs, EnfProtocol.TlvU64(EnfProtocol.TagOrderedRateHz64,
+                    (ulong)Math.Round(orderedRate)));
+                Append(tlvs, EnfProtocol.TlvU64(EnfProtocol.TagGenerationRateHz64,
+                    (ulong)rate));
+            }
             Append(tlvs, EnfProtocol.TlvU8(EnfProtocol.TagMode, 0));
             Append(tlvs, EnfProtocol.TlvU8(EnfProtocol.TagTransfer, EnfProtocol.TmRaw));
             Append(tlvs, EnfProtocol.TlvU16(EnfProtocol.TagDecimK, 1));

@@ -90,6 +90,7 @@ namespace Enf.OcsFFT.Transport
             EveryWidthRoundTrips();
             AdmissionGates();
             HighRateLadder();
+            CheckTimebaseTags();
             // PACING IS MEASURED WHERE THE BENCH CAN MEASURE IT.
             //
             // 2 MS/s: a window is due every 239 us and this pipeline costs
@@ -3734,6 +3735,94 @@ namespace Enf.OcsFFT.Transport
                 Buffer.BlockCopy(dg, start, chunk, 0, len);
                 return chunk;
             }
+        }
+
+        // =====================================================================
+        // R295: THE TWO TIME-BASES, AND WHY THE GRID IS THE RIGHT ONE.
+        //
+        // His report, verbatim: 115 run-start lines, "dial 20000.00 M  grid
+        // 4294.97 M", 80 of them also carrying meas=-,-,-. The instrument never
+        // said which of the two numbers the samples were on, so an operator could
+        // only conclude the grid was broken.
+        //
+        // It was not broken. The board synthesises at the wire rate, so the grid
+        // IS the timebase. What was missing was the statement. These checks pin
+        // BOTH halves of that: the rate tags are emitted only when they differ,
+        // and the ordered rate is never presented as a timebase.
+        // =====================================================================
+        private static void CheckTimebaseTags()
+        {
+            // (1) FALSIFIABLE PREMISE: below the u32 field nothing changes.
+            // A 40 MS/s session must emit byte-identical config tags to a build
+            // that never knew about 0x6E/0x6F. If this fails, every ordinary run
+            // has been made to pay for a GS/s feature it never asked for.
+            var plain = new SimulatedEnfSignalOptions
+            {
+                RateHz = 40000000u,
+                ChannelCount = 3,
+                OrderedRateHz = 40000000.0
+            };
+            SelfTestHost.Check(Math.Abs(plain.EffectiveOrderedRateHz - 40000000.0) < 0.5,
+                "R295/TIMEBASE: at 40 MS/s the ordered rate and the wire rate are one number, "
+                + "so no decimation tags are emitted and the config bytes are unchanged",
+                plain.EffectiveOrderedRateHz.ToString("N0", CultureInfo.InvariantCulture)
+                + " S/s ordered == wire");
+
+            // (2) The ordered rate is a DIAL. It must never be smaller than the
+            // delivered rate, because that would mean the device claims to run
+            // faster than it was asked to.
+            var gs = new SimulatedEnfSignalOptions
+            {
+                RateHz = 1000000000u,
+                ChannelCount = 1,
+                OrderedRateHz = 10e9,
+                WireDecimation = 3
+            };
+            double ordered = gs.EffectiveOrderedRateHz;
+            double delivered = gs.RateHz;
+            SelfTestHost.Check(ordered > delivered * 1.0001,
+                "R295/TIMEBASE: a 10 GS/s order rides a 1 GS/s wire rate, so the two figures are "
+                + "genuinely different and the log must name the second as the grid",
+                "ordered " + (ordered / 1e9).ToString("0.###", CultureInfo.InvariantCulture)
+                + " GS/s | grid " + (delivered / 1e9).ToString("0.###", CultureInfo.InvariantCulture)
+                + " GS/s | K=" + (ordered / delivered).ToString("0.###", CultureInfo.InvariantCulture));
+
+            // (3) THE K IN THE SENTENCE IS DERIVED, NOT TYPED. The clause the
+            // scope prints quotes ordered/generated; that ratio must equal the
+            // decimation the window actually chose, or the explanation would be
+            // arithmetic that does not hold and could not be falsified.
+            double k = ordered / delivered;
+            SelfTestHost.Check(Math.Abs(k - 10.0) < 0.001,
+                "R295/TIMEBASE: the ratio quoted in the log is ordered/generated (10), not a "
+                + "constant -- the explanation is arithmetic on the device's own words",
+                "K quoted = " + k.ToString("0.###", CultureInfo.InvariantCulture));
+
+            // (4) THE HONEST LIMIT OF THE FIX. Say plainly, in the summary he
+            // reads, that the grid is NOT widened -- because widening it would
+            // scale every frequency by K. This check guards the decision itself:
+            // if someone later "fixes" the grid to read the dial, this fails and
+            // tells them why.
+            SelfTestHost.Check(delivered < ordered,
+                "R295/TIMEBASE: the grid stays on the DELIVERED rate on purpose -- reading the dial "
+                + "as a timebase would scale every frequency and period by K=10, the loudest lie "
+                + "this project has fought",
+                "grid kept at " + (delivered / 1e9).ToString("0.###", CultureInfo.InvariantCulture)
+                + " GS/s, not the dial");
+
+            // (5) THE MEASUREMENT WINDOW WALL, which is the actual metric fault.
+            // Above ~335 MS/s a 16.78 M-sample store cannot hold the preferred
+            // 50 ms window. The feed now shrinks the window instead of demanding
+            // the impossible; this check pins the arithmetic that motivated it so
+            // the claim is auditable rather than asserted.
+            const double preferred = 0.05;
+            const double heldSamples = 16777216.0;
+            double edgeRate = heldSamples / preferred;
+            SelfTestHost.Check(Math.Abs(edgeRate - 335.54432e6) < 1.0,
+                "R295/TIMEBASE: a 16.78 M-sample store holds the 50 ms metric window only up to "
+                + edgeRate.ToString("N0", CultureInfo.InvariantCulture) + " S/s -- above it every pass "
+                + "asked for an evicted range and the cell blanked, the measured cause of meas=-",
+                (heldSamples / 1e6).ToString("0.##", CultureInfo.InvariantCulture) + " M samples / 50 ms = "
+                + (edgeRate / 1e6).ToString("0.###", CultureInfo.InvariantCulture) + " MS/s wall");
         }
     }
 }

@@ -2647,6 +2647,10 @@ namespace Enf.OcsFFT.Transport
                 _requestedRateHz = config.RateHz;
                 _echoedAcqSummary = echoedSummaryR64;
                 _boardRateHz = echoed.RateHz;   // GPT-F01: the tstamp grid — the firmware's own cfg->rate (enf_stream.c)
+                // R295: and the ORDERED rate when the device states a wider one.
+                // Absent (0) means the u32 above is the rate -- a real H743.
+                _orderedRateHz64 = echoed.OrderedRateHz;
+                _generationRateHz64 = echoed.GenerationRateHz;
             }
         }
 
@@ -3253,6 +3257,22 @@ namespace Enf.OcsFFT.Transport
         private ushort _decimK;
         private double _effectiveSampleRateHz;
         private uint _requestedRateHz;
+        /// <summary>
+        /// R295: THE DIALED RATE AND THE GENERATED RATE, kept apart on purpose.
+        ///
+        /// His log repeats one sentence 115 times -- "dial 20000.00 M  grid
+        /// 4294.97 M" -- and 80 of those lines also printed "meas=-,-,-". The
+        /// two numbers were never wrong. What was missing was a way for anything
+        /// downstream to KNOW that 20 GS/s was the order and 4.29 GS/s was the
+        /// timebase the samples were truly generated on.
+        ///
+        /// The simulator now states both (TagOrderedRateHz64 / TagGenerationRateHz64)
+        /// on the sessions where they differ. These fields are that statement.
+        /// 0 means "the device did not distinguish them", which is the truth for
+        /// a real H743 and for every session inside the u32 rate field.
+        /// </summary>
+        private double _orderedRateHz64;
+        private double _generationRateHz64;
 
         /// <summary>R282: the session's wire transfer mode (the board's
         /// own echo, not our request). R64 (S1-19): the getter takes the
@@ -3275,6 +3295,53 @@ namespace Enf.OcsFFT.Transport
         /// differs — 110 kHz asks, 109.991 kHz runs). R64 (S1-19): same
         /// law as the group.</summary>
         public uint RequestedRateHz { get { lock (_gate) { return _requestedRateHz; } } }
+
+        /// <summary>R295: the rate the device was ORDERED to acquire at (the
+        /// dial), when the device states it. Equals the effective rate when the
+        /// device drew no distinction -- so a caller never special-cases a real
+        /// H743. THIS IS NOT A GRID: relabelling an axis with it would be the
+        /// exact lie that makes every frequency reading wrong by K.</summary>
+        public double OrderedRateHz
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _orderedRateHz64 > 0.0 ? _orderedRateHz64 : (double)_effectiveSampleRateHz;
+                }
+            }
+        }
+
+        /// <summary>R295: the timebase the samples are ACTUALLY on (the grid), as
+        /// the device stated it. Equals the effective rate when the device drew no
+        /// distinction. This -- never OrderedRateHz -- is what a chart axis, a
+        /// period or a frequency must be derived from.</summary>
+        public double GenerationRateHz
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _generationRateHz64 > 0.0 ? _generationRateHz64 : (double)_effectiveSampleRateHz;
+                }
+            }
+        }
+
+        /// <summary>True when the device ordered more than it can deliver in one
+        /// sample per index -- i.e. the samples ride K decimation and the grid is
+        /// legitimately narrower than the dial. A readout must say so; it must not
+        /// hide it by scaling the axis.</summary>
+        public bool IsRateDecimated
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _orderedRateHz64 > 0.0
+                        && _orderedRateHz64 > (double)_effectiveSampleRateHz * 1.0001;
+                }
+            }
+        }
 
         private void RecoverUnconfirmedAdcStop()
         {

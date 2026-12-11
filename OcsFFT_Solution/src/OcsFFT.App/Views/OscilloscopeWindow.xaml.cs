@@ -7114,6 +7114,22 @@ namespace Enf.OcsFFT.App.Views
                 + selectedStreamToken
                 + " · dial " + FormatRate(SelectedSampleRate())
                 + " · grid " + FormatRate(_activeSampleRate)
+                // R295: WHEN THE DIAL AND THE GRID DISAGREE, SAY SO IN THE SAME
+                // BREATH.
+                //
+                // His log repeated "dial 20000.00 M · grid 4294.97 M" 115 times
+                // and never once said why, so 80 lines carrying meas=-,-,- read
+                // as an instrument contradicting itself. The two figures are both
+                // true: 20 GS/s is what he ORDERED, 4.29 GS/s is the timebase the
+                // device genuinely synthesises and delivers (it decimates by K on
+                // purpose, and the scope must measure on the delivered grid or
+                // every frequency would be wrong by K).
+                //
+                // The defect was never the numbers -- it was that the gap between
+                // them was undocumented. This makes the line self-explanatory
+                // instead of printing two numbers and leaving the operator to
+                // reconcile them.
+                + RunTimebaseNote()
                 + _runAcqCensusToken
                 + " · win " + KnobFormat.Engineering(_rollingWindowSeconds, "s")
                 + " · mirror " + FormatRate(RollingMirrorTarget()) + "S/ch"
@@ -12926,8 +12942,43 @@ namespace Enf.OcsFFT.App.Views
                                         boardEffGrid * Enf.OcsFFT.App.Views.PlanarFastMetricsFeed.MinWindowSeconds * 1.15)
                                         + Enf.OcsFFT.Core.Acquisition.PlanarAcquisitionStore.PageSamples;
                                     long rollingNeed = Math.Max(1048576L, measurementSamples);
-                                    long requestedRetention = Math.Min(16777216L,
-                                        Math.Max(rollingNeed, trigWindowNeed));
+                                    // R295: THE 16.78 M HARD CEILING WAS STARVING THE
+                                    // METRICS IT WAS BUILT TO FEED.
+                                    //
+                                    // R286r raised the floor so the store could hold the
+                                    // 50 ms measurement window -- and left a hard 16.78 M
+                                    // CEILING above it. The two cannot both hold the line:
+                                    //
+                                    //   40 MS/s  needs 2.3 M    fits under the ceiling
+                                    //  335 MS/s  needs 19.3 M   ABOVE the ceiling
+                                    //    1 GS/s  needs 57.5 M   ABOVE the ceiling
+                                    //  4.29 GS/s needs 247 M    ABOVE the ceiling
+                                    //  (needs = grid x 0.05 s x 1.15 headroom + a page)
+                                    //
+                                    // So exactly the ranges this instrument exists for
+                                    // could never satisfy the window, the request was
+                                    // clamped to a number smaller than the measurement,
+                                    // and the cell blanked -- the 16.78 M cap was causing
+                                    // the very meas=- it was supposed to prevent.
+                                    //
+                                    // The ceiling is now the PAYLOAD BUDGET, which is the
+                                    // real constraint (256 MiB of ring+pyramid) and already
+                                    // refuses honestly with LimitedByBudget. That is a limit
+                                    // of memory, which is true, instead of a limit of memory
+                                    // pretending to be a limit of measurement.
+                                    long requestedRetention = Math.Max(rollingNeed, trigWindowNeed);
+                                    // The planner REFUSES (throws) anything above the
+                                    // store's 2^32-sample addressable maximum, and a
+                                    // throw here aborts the run rather than shortening
+                                    // a window. At the 100 GS/s top of the ordered
+                                    // ladder a 50 ms window asks for 5.75 G samples,
+                                    // which is above that maximum -- so the clamp is
+                                    // load-bearing, not decorative. What follows is a
+                                    // run at the largest retention the store can address;
+                                    // the feed then measures the window that retention
+                                    // actually holds.
+                                    if (requestedRetention > Enf.OcsFFT.Core.Acquisition.PlanarAcquisitionStore.MaxRetentionSamples)
+                                        requestedRetention = Enf.OcsFFT.Core.Acquisition.PlanarAcquisitionStore.MaxRetentionSamples;
                                     var retentionPlan = Enf.OcsFFT.Core.Acquisition.PlanarRetentionPlanner.Choose(
                                         scopePlanes.Length, planarFormat, requestedRetention,
                                         Enf.OcsFFT.Core.Acquisition.PlanarRetentionPlanner.DefaultPayloadBudgetBytes);
@@ -16925,6 +16976,38 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>R282-WO4: the per-channel measurement state beside meas=
         /// in the second-census — without it, a blink is indistinguishable
         /// from a NaN epoch in the log. One line per second, never throws.</summary>
+        /// <summary>
+        /// R295: one clause that reconciles "dial" and "grid" when the device
+        /// ordered a rate its u32 rate field cannot carry.
+        ///
+        /// Returns a STANDING clause only when the device states a distinction
+        /// (TagOrderedRateHz64 / TagGenerationRateHz64 present, i.e. a decimated
+        /// session). On every ordinary run -- a real H743, or anything at or
+        /// below 4.294967295 GS/s -- this returns the empty string and the log
+        /// line above is byte-for-byte what it was before this round.
+        ///
+        /// The K in the sentence is the real K: the ratio the device reported,
+        /// not a number derived from what the operator typed.
+        /// </summary>
+        private string RunTimebaseNote()
+        {
+            try
+            {
+                var dev = _runDevice as Enf.OcsFFT.Transport.EnfDevice;
+                if (dev == null || !dev.IsRateDecimated) return string.Empty;
+                double ordered = dev.OrderedRateHz;
+                double generated = dev.GenerationRateHz;
+                if (!(ordered > 0.0) || !(generated > 0.0)) return string.Empty;
+                double k = ordered / generated;
+                return " · timebase ORDERED " + FormatRate(ordered) + "S/s delivered as "
+                    + FormatRate(generated) + "S/s (÷" + k.ToString("0.###", CultureInfo.InvariantCulture)
+                    + ") — the scope measures the delivered grid on purpose;"
+                    + " reading the dial as a timebase would scale every frequency by "
+                    + k.ToString("0.###", CultureInfo.InvariantCulture);
+            }
+            catch { return string.Empty; }
+        }
+
         private void LogFastMetricsMstat()
         {
             try
@@ -23329,6 +23412,30 @@ namespace Enf.OcsFFT.App.Views
                     // so they converge instead of starving; mode=trg names it).
                     System.Text.StringBuilder meas =
                         new System.Text.StringBuilder("meas=");
+                    // R295: STATE THE WINDOW WHEN IT IS NOT THE PREFERRED ONE.
+                    //
+                    // The feed now shortens its window on any rate whose store
+                    // cannot hold 50 ms (above ~335 MS/s), which turns a
+                    // permanently-blank cell into a shorter honest measurement.
+                    // A shortened window is a WEAKER frequency read -- fewer
+                    // cycles observed -- so it must be visible in the line that
+                    // carries the numbers, not swallowed where he cannot see it.
+                    // Absent clause = the full window, which is every rate at or
+                    // below 40 MS/s and every ordinary run.
+                    if (_fastMetricsFeed != null)
+                    {
+                        double effWin = _fastMetricsFeed.EffectiveWindowSeconds;
+                        if (effWin > 0.0
+                            && effWin < Enf.OcsFFT.App.Views.PlanarFastMetricsFeed.MinWindowSeconds * 0.999)
+                        {
+                            meas.Append("win=")
+                                .Append((effWin * 1000.0).ToString("0.##", CultureInfo.InvariantCulture))
+                                .Append("ms/")
+                                .Append((effWin / Enf.OcsFFT.App.Views.PlanarFastMetricsFeed.MinWindowSeconds * 100.0)
+                                    .ToString("0", CultureInfo.InvariantCulture))
+                                .Append("% ");
+                        }
+                    }
                     for (int ch = 0; ch < _sources.Length; ch++)
                     {
                         if (_sources[ch] == null) continue;

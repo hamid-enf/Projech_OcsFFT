@@ -26,6 +26,16 @@ namespace Enf.OcsFFT.App.Views
         // ~40 Hz tone is the floor below which frequency honestly reads
         // as "not observed" (NaN -> the panel prints an em dash).
         internal const double MinWindowSeconds = 0.05;
+        // R295: the SHORTEST window this feed will still ask for, once it has
+        // accepted that the store cannot hold the preferred one. Below this the
+        // window is not a measurement -- and the feed prefers an honest
+        // unavailable over a frequency read off three samples. 2 ms at 20 GS/s is
+        // 40 000 samples: a full cycle of a 500 Hz tone, which is the floor at
+        // which an edge can be called an edge.
+        internal const double MinObservedWindowSeconds = 0.002;
+        // R295: the share of the retained span a measurement may claim. The rest
+        // is margin against a moving retention window and a live write head.
+        internal const double RetainedWindowFraction = 0.75;
         // 10 Hz background recompute cadence; UI always returns immediately.
         internal const double RecomputeIntervalSeconds = 0.10;
         private const long RecomputeIntervalMs = (long)(RecomputeIntervalSeconds * 1000.0);
@@ -53,7 +63,6 @@ namespace Enf.OcsFFT.App.Views
         private volatile AcquireMode _acquireMode = AcquireMode.Sample;
         private volatile int _decimFactor = 1;
         private volatile int _avgCount = 1;
-
         // Phase 1 bottleneck instrumentation
         private double _lastComputeMs;
         private long _maxComputeMsBits;
@@ -91,6 +100,20 @@ namespace Enf.OcsFFT.App.Views
         }
 
         public double LastComputeMs { get { return Volatile.Read(ref _lastComputeMs); } }
+
+        /// <summary>R295: the measurement window in seconds the last completed or
+        /// attempted pass used. 0 before the first pass. Equal to the preferred
+        /// window on every rate that can afford it; shorter where the store
+        /// cannot hold it, and the census says so.</summary>
+        public double EffectiveWindowSeconds
+        {
+            get
+            {
+                long bits = Interlocked.Read(ref _effectiveWindowSecondsBits);
+                return bits == 0L ? 0.0 : BitConverter.Int64BitsToDouble(bits);
+            }
+        }
+        private long _effectiveWindowSecondsBits = BitConverter.DoubleToInt64Bits(0.0);
         public double MaxComputeMs { get { return BitConverter.Int64BitsToDouble(Volatile.Read(ref _maxComputeMsBits)); } }
         public double TakeMaxComputeMs()
         {
@@ -238,6 +261,34 @@ namespace Enf.OcsFFT.App.Views
             });
         }
 
+        /// <summary>
+        /// R295: how many seconds the store can actually still hand back, right
+        /// now -- the span between FirstValidG and PublishedG on the live
+        /// boundary, divided by the rate those samples are on.
+        ///
+        /// Returns 0 when the boundary is not yet usable (unseeded run, no rate
+        /// yet), and the caller then keeps the preferred window instead of
+        /// shrinking to nothing. This asks the STORE rather than predicting it
+        /// from retention settings, because the planner caps retention and the
+        /// admitter can refuse a plan -- only the live boundary knows.
+        /// </summary>
+        private double RetainedSeconds()
+        {
+            try
+            {
+                var store = _session.Store;
+                if (store == null) return 0.0;
+                long firstValidG, publishedG;
+                double rateHz;
+                store.GetPublishedSpan(out firstValidG, out publishedG, out rateHz);
+                if (!(rateHz > 0.0) || double.IsNaN(rateHz) || double.IsInfinity(rateHz)) return 0.0;
+                long span = publishedG - firstValidG;
+                if (span <= 0L) return 0.0;
+                return span / rateHz;
+            }
+            catch { return 0.0; }
+        }
+
         private void RecomputeOffUi()
         {
             double windowSeconds;
@@ -246,6 +297,72 @@ namespace Enf.OcsFFT.App.Views
             if (!(windowSeconds > 0.0) || double.IsNaN(windowSeconds) || double.IsInfinity(windowSeconds)
                 || windowSeconds < MinWindowSeconds)
                 windowSeconds = MinWindowSeconds;
+
+            // R295 (HIS COMPLAINT: "the metrics jump and switch themselves on and
+            // off; drive that weakness down"). THIS WINDOW WAS THE CAUSE, NOT THE
+            // METRICS.
+            //
+            // The window came from the ROLLING knob (_rollingWindowSeconds) and was
+            // then floored at 50 ms. The wall and the store disagree, and the store
+            // is smaller:
+            //
+            //    rate   50 ms needs   held @16.78 M cap   held after R295 (3ch i16)
+            //    1 MS/s      50 K          16.7 s              16.7 s     fine
+            //    40 MS/s    2.0 M           419 ms              839 ms     fine
+            //    335 MS/s   16.8 M          50.1 ms             100 ms     fine
+            //    1 GS/s     50 M            16.8 ms             33.6 ms    SHORT
+            //    4.29 GS/s  215 M            3.9 ms              7.8 ms    SHORT
+            //    20 GS/s    1.0 G            0.8 ms              1.7 ms    SHORT
+            //
+            // R295 also lifted the hard 16.78 M retention CEILING in the window
+            // (see the Run path), so the middle column is gone and the right one
+            // is what is held now. It is still not 50 ms at GS/s -- 256 MiB of
+            // ring+pyramid cannot hold 215 M samples per channel -- which is why
+            // the adaptive window below is the part that actually fixes the blink.
+            //
+            // With the old fixed request, above ~335 MS/s every pass measured a
+            // window the store had already evicted, the
+            // IsSnapshotRangeStillRetained guard tripped, TryMeasurePlanes broke
+            // out, and the published snapshot carried no data. TryGetFastMetricSnapshot
+            // then aged the cell past HeldFastSnapMaxStaleMs and the census printed
+            // meas=-. That is the blink: a request nobody could ever meet, retried
+            // ten times a second, failing for a reason that never changed.
+            //
+            // 50 ms stays the PREFERENCE, because two cycles of a ~40 Hz tone is a
+            // real observability floor. What changes is that the feed now asks for
+            // the longest window the store can actually still hold, and records
+            // that it had to settle for less -- so a frequency read on a short
+            // window is DIM (the honest "few cycles observed" state this feed
+            // already has for exactly that case) instead of a blanked cell.
+            //
+            // Nothing here touches a rate at or below 40 MS/s: windowSeconds is
+            // already short enough there and the clamp below never fires.
+            double retainedSeconds = RetainedSeconds();
+            if (retainedSeconds > 0.0 && !double.IsNaN(retainedSeconds)
+                && !double.IsInfinity(retainedSeconds))
+            {
+                // NOT the whole retained span: retention is a MOVING window, so a
+                // measurement whose start sits exactly on the eviction boundary
+                // loses its oldest samples between CaptureConditioningBoundary and
+                // IsSnapshotRangeStillRetained -- the same SnapshotChanged refusal,
+                // just rarer. Three quarters of what is held leaves the measurement
+                // a quarter of a buffer of margin, so it cannot be chasing the write
+                // head either.
+                double affordable = retainedSeconds * RetainedWindowFraction;
+                if (affordable < windowSeconds) windowSeconds = affordable;
+                if (windowSeconds < MinObservedWindowSeconds) windowSeconds = MinObservedWindowSeconds;
+                // AND NEVER ABOVE WHAT IS HELD. The floor above is a quality
+                // preference, not a licence to ask for more than the store has:
+                // at the extreme end (a 4.29 GS/s grid on three 16-bit channels,
+                // ~7.8 ms retained) the 2 ms floor is comfortable, but a larger
+                // channel count or a narrower format can put retention below it,
+                // and asking past the edge is precisely the failure this whole
+                // block exists to stop. A held-but-short window is a weaker
+                // reading; a window that does not exist is a blank cell.
+                if (windowSeconds > retainedSeconds) windowSeconds = retainedSeconds;
+            }
+
+            Interlocked.Exchange(ref _effectiveWindowSecondsBits, BitConverter.DoubleToInt64Bits(windowSeconds));
 
             long t0 = Stopwatch.GetTimestamp();
             // Freeze the observed values for the complete worker pass and
