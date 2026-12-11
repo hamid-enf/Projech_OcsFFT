@@ -87,7 +87,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public ParameterSpec Default { get; private set; }
         public bool IsSource { get; private set; }
         public bool IsDiode { get; private set; }
-        public ElementKind Kind { get; private set; }
+        public Solver.ElementKind Kind { get; private set; }
         public string ReferencePrefix { get; private set; }
         public IList<PinDefinition> Pins { get; private set; }
         public PartCategory Category { get; private set; }
@@ -157,8 +157,6 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             var copy = new ParameterSpec(source.Name, source.Unit,
                 source.Min, source.Typ, source.Max, source.Provenance);
             if (source.Validity != null) copy.Validity = source.Validity;
-            if (source.FrequencyValidity != null)
-                copy.FrequencyValidity = source.FrequencyValidity;
             return copy;
         }
 
