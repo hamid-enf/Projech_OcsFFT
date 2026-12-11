@@ -1,0 +1,115 @@
+# Analog Laboratory — Registration & Handoff
+
+**For the agent that picks this up next.** Read this file first, then
+`docs/lab/LAB_ARCHITECTURE.md`, then run the checks. Everything here is a decision
+already made; do not re-litigate it without new evidence.
+
+---
+
+## 0. Current position
+
+| Item | Value |
+|---|---|
+| Branch | `arena/53376ff1-projech-ocsfft` |
+| Phase 0 | **complete** — see `docs/lab/PHASE0_AUDIT_2026-12-06.md` |
+| Architecture | **frozen** — see `docs/lab/LAB_ARCHITECTURE.md` |
+| Code written | **none yet** |
+| Self-test baseline | 9956 / 0 (his run, 2026-12-06) |
+| Static checks | 383 checks, 28 known failures |
+
+**No laboratory code exists.** The tree contains thirteen solver-shaped fragments
+under `Core/Signals/` and none of them is the laboratory. Do not extend them; build
+`Core/Lab/` as `LAB_ARCHITECTURE.md` §2 specifies.
+
+---
+
+## 1. Read these before writing a line
+
+1. `docs/lab/PHASE0_AUDIT_2026-12-06.md` — what exists and why it is not enough.
+2. `docs/lab/LAB_ARCHITECTURE.md` — the contract. Laws 1–3 are not negotiable.
+3. The handbook, `OcsFFT_Analog_Digital_Laboratory_Physics_Memory_Modeling_Handbook_v3.md`.
+   §28 (red lines) and §22 (test levels) matter more than the phase lists.
+4. `docs/PERSIAN_WRITING_RULES.md` — mandatory for any Persian doc or message.
+
+---
+
+## 2. The traps in this repository
+
+Every one of these has already cost a round. They are recorded so they cost no more.
+
+**T1 — A file name is not a capability.** `DspPhaseAH1ZeroGapEngine.cs` really is an
+N×N MNA. `DspPhaseT2StandardEngine.cs` is named "Free-Form MNA" and its transient is a
+single RC closed form (line 148). Before trusting any engine, open it and read the
+stamp loop. A class named after a physics phenomenon may compute `tanh(H + cos θ)`.
+
+**T2 — There is no compiler in the sandbox.** Verify with
+`tools/static_checks.py` and hand arithmetic. A dead local assigned once is CS0219 and
+nothing in the static battery catches it — only the build does. So *remove* variables
+you do not use rather than leaving them for the compiler to mention.
+
+**T3 — The self-test count is pinned in several places.** Adding an instrument breaks
+`SelfTestCases.cs:8794` (`CheckEqual(29, …)`). Update it deliberately, with a comment
+saying why the number changed.
+
+**T4 — Comments are not code.** The audit found a comment that says
+"Jiles-Atherton Core B-H Hysteresis Loop" above a `tanh`. A stale comment is how the
+next agent fools himself. If the code changes, the comment changes in the same edit.
+
+**T5 — `read_text()` in `tools/static_checks.py` returns `bytes`, not `str`.** Decode
+it. Its `_strip_comments_strings()` returns a string and blank comments — use it,
+because a mention of a variable in a comment is not a use of that variable.
+
+**T6 — Do not run two `static_checks.py` instances at once.** It takes ~23 minutes and
+nested mirror subprocesses; parallel runs corrupt each other's output. Run it in the
+background to a file and wait.
+
+---
+
+## 3. Phase 1 execution order
+
+Follow the order; each step has an acceptance test in `PHASE0_AUDIT` §6.
+
+1. `Core/Lab/Domain/CircuitGraph.cs` — nets own connectivity, nothing else does.
+2. `Core/Lab/Domain/LabProject.cs` — versioned JSON + `Migrate_n_to_m` chain.
+3. `Core/Lab/Solver/DenseLu.cs` — pivoted LU. Test: solve a 3×3 by hand and match.
+4. `Core/Lab/Solver/MnaAssembler.cs` — R, C, L companion, **branch-current voltage
+   sources**. Test: RC step at one tau = 63.21 %.
+5. `Core/Lab/Solver/NewtonSolver.cs` — Jacobian, Gmin stepping, source stepping.
+   Test: diode clipper converges and the residual falls every iteration.
+6. `Core/Lab/Analysis/*` — DC op, DC sweep, transient, AC, FFT.
+7. `Core/Lab/Adapters/ProbeModel.cs` — the three loading modes from handbook D4.
+8. `Core/Lab/Adapters/MeasurementAdapter.cs` → existing scope.
+9. `App/Views/AnalogLabWindow.*` — breadboard + palette + scope, one graph.
+10. Register the instrument; update the pinned count to 30.
+
+**Do not** start at step 9. A window over a fake solver is exactly what this audit
+found nine times over.
+
+---
+
+## 4. Definition of done for Phase 1
+
+From handbook §25, made checkable:
+
+- [ ] A user can place R, C, L and a source on a breadboard, connect them, and see the
+      node waveform in the **existing** OcsFFT scope.
+- [ ] Moving a component on the board does not change the simulation.
+- [ ] Adding a wire does change the simulation, and the netlist shows the new net.
+- [ ] The RC step test passes at 63.21 % ± 0.1 % and the energy balance to 1e-9.
+- [ ] Ideal and realistic probe differ by the predicted amount, and the run header
+      says which was used.
+- [ ] A model with `Estimated` provenance cannot display a better tier.
+- [ ] Save → load → re-run reproduces the waveform bit-for-bit.
+- [ ] Self-test count updated, and no new static-check failure.
+
+---
+
+## 5. What not to do
+
+- Do not delete or rewrite anything under `Core/Signals/`. It is out of scope and it is
+  load-bearing for existing labs. The audit documents it; the laboratory bypasses it.
+- Do not add a 3D library. `Native3DSceneViewport.cs` is the renderer (handbook D1).
+- Do not build a sparse solver, Gear integration or an ngspice adapter in Phase 1
+  (handbook D2).
+- Do not call a model "memory" unless it has a real state variable (Law 2).
+- Do not let a human-typed label set a quality tier (Law 3).
