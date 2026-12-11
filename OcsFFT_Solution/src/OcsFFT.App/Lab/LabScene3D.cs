@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Lab / LabScene3D.cs
 // ---------------------------------------------------------------------
 // R297 Phase 1: the Circuit Laboratory's 3D scene, on the ONE graph.
@@ -35,6 +35,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
 using Enf.OcsFFT.Core.Lab.Domain;
