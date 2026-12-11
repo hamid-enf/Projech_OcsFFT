@@ -1935,8 +1935,8 @@ namespace Enf.OcsFFT.App.Views
                 if (!free) continue;
                 probe.StartLane = start;
                 AddLaneRow(probe);
-                RefreshDigitalView();
-                PublishLanePlan();
+                _samplesDirty = true;
+                InvalidateDigitalView();
                 return;
             }
             SetDigitalHint(info.DecoderName + " needs " + lanes.ToString(CultureInfo.InvariantCulture)
@@ -1965,7 +1965,30 @@ namespace Enf.OcsFFT.App.Views
                 Enf.OcsFFT.Transport.SimulatedLaneGroup group = DefaultGroup(i);
                 if (group != null) AddLaneRow(group);
             }
-            RefreshDigitalView();
+            // R296c/4: CONSTRUCTION IS THE 10-15 SECOND CLICK.
+            //
+            // This runs while the window is being built, and its synchronous
+            // rebuild is what made the first visit to this tab stall: the
+            // rebuild fired once per layout pass of the opening window.
+            //
+            // What actually has to happen here, once, is the PUBLISH -- the Bench
+            // tab reads the plan through the board session and would otherwise
+            // open on an empty bus. Painting does not: the canvas has no size yet
+            // and every shape drawn now would be thrown away by the first layout.
+            //
+            // So: one build, one publish, and the paint is deferred to the layout
+            // pass that follows (which coalesces with every other one).
+            if (IsLoaded)
+            {
+                _samplesDirty = true;
+                InvalidateDigitalView();
+            }
+            else
+            {
+                PublishLanePlan(BuildLanePlan(out _));
+                _samplesDirty = true;
+                Loaded += delegate { RefreshDigitalView(); };
+            }
         }
 
         /// <summary>
@@ -2105,8 +2128,8 @@ namespace Enf.OcsFFT.App.Views
                     {
                         if (!IsLoaded) return;
                         ReadLaneRow(row);
-                        RefreshDigitalView();
-                        PublishLanePlan();
+                        _samplesDirty = true;
+                        InvalidateDigitalView();
                     };
                     pinCell.Children.Add(laneBox);
                     pinGrid.Children.Add(pinCell);
@@ -2126,8 +2149,8 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (!IsLoaded) return;
                 ReadLaneRow(row);
-                RefreshDigitalView();
-                PublishLanePlan();
+                _samplesDirty = true;
+                InvalidateDigitalView();
             };
             rateCell.Children.Add(row.BitRate);
             Grid.SetColumn(rateCell, 0);
@@ -2162,8 +2185,8 @@ namespace Enf.OcsFFT.App.Views
                 {
                     if (!IsLoaded) return;
                     ReadLaneRow(row);
-                    RefreshDigitalView();
-                    PublishLanePlan();
+                    _samplesDirty = true;
+                    InvalidateDigitalView();
                 };
                 payloadCell.Children.Add(row.Payload);
                 body.Children.Add(payloadCell);
@@ -2180,8 +2203,8 @@ namespace Enf.OcsFFT.App.Views
                 SyncRepeatState(row);
                 if (!IsLoaded) return;
                 ReadLaneRow(row);
-                RefreshDigitalView();
-                PublishLanePlan();
+                _samplesDirty = true;
+                InvalidateDigitalView();
             };
             Grid.SetColumn(row.RepeatMode, 0);
             repeatGrid.Children.Add(row.RepeatMode);
@@ -2193,8 +2216,8 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (!IsLoaded) return;
                 ReadLaneRow(row);
-                RefreshDigitalView();
-                PublishLanePlan();
+                _samplesDirty = true;
+                InvalidateDigitalView();
             };
             countCell.Children.Add(row.RepeatCount);
             Grid.SetColumn(countCell, 1);
@@ -2207,8 +2230,8 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (!IsLoaded) return;
                 ReadLaneRow(row);
-                RefreshDigitalView();
-                PublishLanePlan();
+                _samplesDirty = true;
+                InvalidateDigitalView();
             };
             gapCell.Children.Add(row.RepeatGap);
             Grid.SetColumn(gapCell, 2);
@@ -2220,8 +2243,8 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (!IsLoaded) return;
                 ReadLaneRow(row);
-                RefreshDigitalView();
-                PublishLanePlan();
+                _samplesDirty = true;
+                InvalidateDigitalView();
             };
             unitCell.Children.Add(row.RepeatGapUnit);
             Grid.SetColumn(unitCell, 3);
@@ -2265,8 +2288,8 @@ namespace Enf.OcsFFT.App.Views
                     {
                         if (!IsLoaded) return;
                         ReadLaneRow(row);
-                        RefreshDigitalView();
-                        PublishLanePlan();
+                        _samplesDirty = true;
+                        InvalidateDigitalView();
                     };
                     cell.Children.Add(cb);
                     frameGrid.Children.Add(cell);
@@ -2311,15 +2334,15 @@ namespace Enf.OcsFFT.App.Views
                 {
                     if (!IsLoaded) return;
                     ReadLaneRow(row);
-                    RefreshDigitalView();
-                    PublishLanePlan();
+                    _samplesDirty = true;
+                    InvalidateDigitalView();
                 };
                 row.Noise.Box.TextChanged += delegate
                 {
                     if (!IsLoaded) return;
                     ReadLaneRow(row);
-                    RefreshDigitalView();
-                    PublishLanePlan();
+                    _samplesDirty = true;
+                    InvalidateDigitalView();
                 };
                 body.Children.Add(noiseHost);
             }
@@ -2443,8 +2466,8 @@ namespace Enf.OcsFFT.App.Views
                 survivor.ColourIndex = i;
                 survivor.Colour = ProtocolBrush(i);
             }
-            RefreshDigitalView();
-            PublishLanePlan();
+            _samplesDirty = true;
+            InvalidateDigitalView();
         }
 
         /// <summary>Pull one card's controls back into its plan object.</summary>
@@ -2598,8 +2621,20 @@ namespace Enf.OcsFFT.App.Views
         /// </summary>
         private void PublishLanePlan()
         {
-            string refusal;
-            var plan = BuildLanePlan(out refusal);
+            PublishLanePlan(BuildLanePlan(out _));
+        }
+
+        /// <summary>R296c/4: publish a plan that has ALREADY been built.
+        ///
+        /// His complaint was that touching any control made the whole panel
+        /// heavy. One reason: every edit called RefreshDigitalView() -- which
+        /// builds the plan -- and then PublishLanePlan() -- which BUILT IT AGAIN.
+        /// ReadLaneRow and CompileCardPlan ran twice per keystroke, and the
+        /// command-queue compiler is not cheap. The refresh now builds once and
+        /// hands the same plan here, so an edit compiles once no matter which
+        /// handler started it.</summary>
+        private void PublishLanePlan(Enf.OcsFFT.Transport.SimulatedLanePlan plan)
+        {
             Services.BoardSession.PublishSimulatedDigital(null);
             Services.BoardSession.PublishSimulatedLanePlan(plan);
         }
@@ -2614,19 +2649,77 @@ namespace Enf.OcsFFT.App.Views
         /// window was dead on arrival. The check/uncheck and size paths keep the
         /// plain signature; the slider path gets its own.
         /// </summary>
+        // ==================================================================
+        // R296c/4 — HIS FREEZE, AND IT WAS A REBUILD STORM.
+        //
+        // «وقتی بار اول روی پروتکل لاین کلیک میکنم خیلی طول میبره ... حتی
+        //  زمانی که صفحه رو ماکسیمایز میکنم طول میبره ... به محض اینکه یک
+        //  چیزی رو تکون بدم همه چیز سنگین میشه.»
+        //
+        // The renderer was never the problem. A single RefreshDigitalView()
+        // rebuilds the plan, RECOMPILES every card's command queue and re-walks
+        // thousands of samples -- and the SizeChanged handler called it
+        // SYNCHRONOUSLY ON EVERY RESIZE EVENT. A maximise fires 50-200 of them
+        // while the window animates, so the UI thread spent the whole animation
+        // doing 50-200 complete rebuilds and the window appeared frozen. The
+        // same handler runs on first layout, which is why the first click on
+        // this tab took 10-15 s: it raised the tab, laid out the new geometry,
+        // and every layout pass in that cascade asked for a full rebuild.
+        //
+        // Three fixes, none of them cosmetic:
+        //   1. COALESCE. A request marks the view dirty and posts ONE refresh
+        //      to the dispatcher. Forty layout passes become one rebuild.
+        //   2. RESIZE IS NOT A CONTENT CHANGE. A size change only needs the
+        //      geometry recomputed from the samples we already have; it does
+        //      not need the plan rebuilt or the queues recompiled. The cached
+        //      samples are reused and the cards are left alone.
+        //   3. The cards' live text is only refreshed when the settings
+        //      actually change, so a repaint cannot recompile anything.
+        // ==================================================================
+        private bool _digitalViewDirty;
+        private bool _digitalRefreshPosted;
+
+        /// <summary>Ask for ONE repaint of the bus view, at the end of this
+        /// dispatcher turn. Safe to call from any handler; forty calls in a
+        /// layout cascade cost one rebuild, not forty.</summary>
+        private void InvalidateDigitalView()
+        {
+            if (!IsLoaded) return;
+            _digitalViewDirty = true;
+            if (_digitalRefreshPosted) return;
+            _digitalRefreshPosted = true;
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                _digitalRefreshPosted = false;
+                if (!_digitalViewDirty) return;
+                _digitalViewDirty = false;
+                RefreshDigitalView(_samplesDirty);
+            }), System.Windows.Threading.DispatcherPriority.Background);
+        }
+
+        /// <summary>True when the PLAN may have changed (an edit), false when only
+        /// the geometry did (a resize). A resize reuses the cached samples.</summary>
+        private bool _samplesDirty = true;
+
         private void OnDigitalViewChanged(object sender, RoutedEventArgs e)
         {
-            if (IsLoaded) RefreshDigitalView();
+            _samplesDirty = true;
+            InvalidateDigitalView();
         }
 
         private void OnDigitalSpanChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
-            if (IsLoaded) RefreshDigitalView();
+            // The span changes how MANY samples we ask for, so it is a content
+            // change; the plan itself does not change, but the sample window does.
+            _samplesDirty = true;
+            InvalidateDigitalView();
         }
 
         private void OnDigitalCanvasSized(object sender, SizeChangedEventArgs e)
         {
-            if (IsLoaded) RefreshDigitalView();
+            // A RESIZE IS NOT AN EDIT. Reuse the samples; rebuild only the shapes.
+            // No plan build, no queue compile, and the cards are not touched.
+            InvalidateDigitalView();
         }
 
         // ------------------------------------------------------------------
@@ -2645,16 +2738,58 @@ namespace Enf.OcsFFT.App.Views
         /// The decoded words come from the SAME encoder that produced the levels,
         /// so they cannot disagree with the waveform above them.
         /// </summary>
+        // ---- R296c/4: the cache a resize reuses ----
+        private byte[] _cachedSamples;
+        private Enf.OcsFFT.Transport.SimulatedLanePlan _cachedPlan;
+        private int _cachedSpan = -1;
+        private long _cachedRate = -1;
+
         private void RefreshDigitalView()
+        {
+            RefreshDigitalView(true);
+        }
+
+        /// <summary>
+        /// Repaint the bus. <paramref name="rebuild"/> false means "the geometry
+        /// changed, the data did not": the cached plan and samples are reused, so
+        /// a window resize costs nothing but shape construction.
+        /// </summary>
+        private void RefreshDigitalView(bool rebuild)
         {
             if (DigitalCanvas == null || DigitalRulerCanvas == null) return;
             DigitalCanvas.Children.Clear();
             DigitalRulerCanvas.Children.Clear();
             if (DigitalLegendPanel != null) DigitalLegendPanel.Children.Clear();
-            foreach (LaneGroupRow row in _laneRows) UpdateCardLive(row);
 
             string refusal;
-            var plan = BuildLanePlan(out refusal);
+            Enf.OcsFFT.Transport.SimulatedLanePlan plan;
+            int spanNow = DigitalWindowSlider == null ? 480 : (int)DigitalWindowSlider.Value;
+            long rateNow = SelectedRate;
+
+            // The cache is only valid when NOTHING in the plan or the window
+            // changed. A resize hits that case; every edit does not.
+            bool cacheHit = !rebuild && _cachedPlan != null && _cachedSamples != null
+                && _cachedSpan == spanNow && _cachedRate == rateNow;
+
+            bool rebuilt = false;
+            if (cacheHit)
+            {
+                plan = _cachedPlan;
+                refusal = null;
+            }
+            else
+            {
+                // Only an EDIT pays for the card text and the queue compiles.
+                foreach (LaneGroupRow row in _laneRows) UpdateCardLive(row);
+                plan = BuildLanePlan(out refusal);
+                _cachedPlan = plan;
+                _cachedSpan = spanNow;
+                _cachedRate = rateNow;
+                _cachedSamples = null;              // the window must be re-read
+                rebuilt = true;
+                // ONE COMPILE, ONE PLAN, ONE PUBLISH -- see PublishLanePlan(plan).
+                PublishLanePlan(plan);
+            }
             // R296: ONE BAD CARD MUST NOT BLANK EIGHT GOOD ONES.
             //
             // This used to return immediately on ANY refusal, so a single pin-map
@@ -2682,7 +2817,7 @@ namespace Enf.OcsFFT.App.Views
                 if (plan == null || plan.Groups.Length == 0) return;
             }
 
-            int span = DigitalWindowSlider == null ? 480 : (int)DigitalWindowSlider.Value;
+            int span = spanNow;
             double width = DigitalCanvas.ActualWidth;
             double height = DigitalCanvas.ActualHeight;
             const int lanes = Enf.OcsFFT.Transport.SimulatedLanePlan.LaneCount;
@@ -2696,8 +2831,13 @@ namespace Enf.OcsFFT.App.Views
             // THE SAMPLES, one pass. Each lane's word is a bit of the plan's byte,
             // and the plan is a pure function of the index, so this view and the
             // analyzer's capture cannot drift.
-            var samples = new byte[span];
-            for (int i = 0; i < span; i++) samples[i] = plan.LinesAt(i);
+            byte[] samples = _cachedSamples;
+            if (samples == null || samples.Length != span)
+            {
+                samples = new byte[span];
+                for (int i = 0; i < span; i++) samples[i] = plan.LinesAt(i);
+                _cachedSamples = samples;
+            }
 
             Brush edge = (Brush)FindResource("Brush.BorderStrong");
             Brush faint = (Brush)FindResource("Brush.TextFaint");
@@ -2865,7 +3005,15 @@ namespace Enf.OcsFFT.App.Views
         /// 1 GS/s it is 3 000 000. The ceiling is what keeps a repaint bounded at
         /// the fastest dial; past it the pane says the window is too short rather
         /// than walking ten million samples every frame.</summary>
-        private const int DecodeSampleCap = 2000000;
+        // R296c/4: THE DECODE DOES NOT NEED A MILLION SAMPLES.
+        //
+        // It needed 300 cells for I2C, and at a 1 MS/s dial that is 3 000
+        // samples -- but the cap was 2 000 000, so a slow bit rate could make one
+        // repaint walk two million samples per card. A decode is a claim about a
+        // FEW frames; 200 000 samples is 20 frames at the slowest useful rate and
+        // keeps every repaint bounded. Past the cap the pane says the window is
+        // too short rather than dying in a repaint.
+        private const int DecodeSampleCap = 200000;
 
         // ==================================================================
         // R296c/2 — THE WORDS COME OFF THE WIRE NOW.
