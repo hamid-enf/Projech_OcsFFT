@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Views / PlanarFastMetricsFeed.cs
 // Phase 2 & 3: Off-UI background pyramid metrology feed over
 // PlanarLiveSession.TryMeasurePlanes (10 Hz single-flight worker).
@@ -26,16 +26,6 @@ namespace Enf.OcsFFT.App.Views
         // ~40 Hz tone is the floor below which frequency honestly reads
         // as "not observed" (NaN -> the panel prints an em dash).
         internal const double MinWindowSeconds = 0.05;
-        // R295: the SHORTEST window this feed will still ask for, once it has
-        // accepted that the store cannot hold the preferred one. Below this the
-        // window is not a measurement -- and the feed prefers an honest
-        // unavailable over a frequency read off three samples. 2 ms at 20 GS/s is
-        // 40 000 samples: a full cycle of a 500 Hz tone, which is the floor at
-        // which an edge can be called an edge.
-        internal const double MinObservedWindowSeconds = 0.002;
-        // R295: the share of the retained span a measurement may claim. The rest
-        // is margin against a moving retention window and a live write head.
-        internal const double RetainedWindowFraction = 0.75;
         // 10 Hz background recompute cadence; UI always returns immediately.
         internal const double RecomputeIntervalSeconds = 0.10;
         private const long RecomputeIntervalMs = (long)(RecomputeIntervalSeconds * 1000.0);
@@ -274,19 +264,30 @@ namespace Enf.OcsFFT.App.Views
         /// </summary>
         private double RetainedSeconds()
         {
+            double rateHz;
+            long span;
+            return RetainedSpan(out span, out rateHz) ? span / rateHz : 0.0;
+        }
+
+        /// <summary>R295: the live retained span (samples) and the rate they are
+        /// on, straight from the store boundary -- which already clamps FirstValidG
+        /// to the retention capacity, so this is what can still be read, not what
+        /// was once written. False when the boundary is not yet usable.</summary>
+        private bool RetainedSpan(out long span, out double rateHz)
+        {
+            span = 0L;
+            rateHz = 0.0;
             try
             {
                 var store = _session.Store;
-                if (store == null) return 0.0;
+                if (store == null) return false;
                 long firstValidG, publishedG;
-                double rateHz;
                 store.GetPublishedSpan(out firstValidG, out publishedG, out rateHz);
-                if (!(rateHz > 0.0) || double.IsNaN(rateHz) || double.IsInfinity(rateHz)) return 0.0;
-                long span = publishedG - firstValidG;
-                if (span <= 0L) return 0.0;
-                return span / rateHz;
+                if (!(rateHz > 0.0) || double.IsNaN(rateHz) || double.IsInfinity(rateHz)) return false;
+                span = publishedG - firstValidG;
+                return span > 0L;
             }
-            catch { return 0.0; }
+            catch { return false; }
         }
 
         private void RecomputeOffUi()
@@ -335,31 +336,45 @@ namespace Enf.OcsFFT.App.Views
             // window is DIM (the honest "few cycles observed" state this feed
             // already has for exactly that case) instead of a blanked cell.
             //
-            // Nothing here touches a rate at or below 40 MS/s: windowSeconds is
-            // already short enough there and the clamp below never fires.
+            // WHAT THIS DOES NOT CHANGE. When the store holds at least the
+            // requested window -- every ordinary run, and every rate at or below
+            // 40 MS/s -- the block below leaves windowSeconds EXACTLY as asked, so
+            // nothing that was once measurable becomes less so. The nine tests that
+            // failed on the first attempt were all of this shape: a store holding
+            // exactly the request, and a feed that quietly asked for less.
+            //
+            // MEASURE THE WINDOW THAT WAS ASKED FOR, BOUNDED ONLY BY WHAT EXISTS.
+            //
+            // The first attempt clamped to 75 % of the retained span "for
+            // headroom". It broke nine self-tests, and they were right to fail:
+            // a store holding exactly the request (150 000 samples at 3 MS/s is
+            // exactly 0.05 s) got 0.0375 s and reported an insufficient window. I
+            // had invented a shortage where there was none.
+            //
+            // The second attempt used a quarter-page margin (16 384 samples).
+            // Still wrong, for the same reason in different clothes: at 3 MS/s
+            // that is 5.5 ms, so a 50 ms request became 44.5 ms -- 133 616 samples
+            // instead of 150 000. ANY margin expressed in absolute samples eats a
+            // bite out of a small window and nothing out of a large one, which is
+            // backwards.
+            //
+            // The truth is simpler than both: SHRINK ONLY WHEN THE REQUEST IS
+            // BIGGER THAN WHAT EXISTS. If the store holds the window, measure that
+            // window, exactly -- that is what every existing test asserts and what
+            // every ordinary run does. If it does not (only above ~335 MS/s), ask
+            // for what is held, which is the case that used to blank.
+            //
+            // No headroom is subtracted, deliberately. The eviction race this was
+            // guarding against is already closed by TryMeasureWindow's own
+            // IsSnapshotRangeStillRetained check, which re-reads the boundary after
+            // the measurement and refuses a snapshot whose range moved -- a second
+            // buffer, a second source of empty cells, and not needed.
             double retainedSeconds = RetainedSeconds();
             if (retainedSeconds > 0.0 && !double.IsNaN(retainedSeconds)
-                && !double.IsInfinity(retainedSeconds))
+                && !double.IsInfinity(retainedSeconds)
+                && retainedSeconds < windowSeconds)
             {
-                // NOT the whole retained span: retention is a MOVING window, so a
-                // measurement whose start sits exactly on the eviction boundary
-                // loses its oldest samples between CaptureConditioningBoundary and
-                // IsSnapshotRangeStillRetained -- the same SnapshotChanged refusal,
-                // just rarer. Three quarters of what is held leaves the measurement
-                // a quarter of a buffer of margin, so it cannot be chasing the write
-                // head either.
-                double affordable = retainedSeconds * RetainedWindowFraction;
-                if (affordable < windowSeconds) windowSeconds = affordable;
-                if (windowSeconds < MinObservedWindowSeconds) windowSeconds = MinObservedWindowSeconds;
-                // AND NEVER ABOVE WHAT IS HELD. The floor above is a quality
-                // preference, not a licence to ask for more than the store has:
-                // at the extreme end (a 4.29 GS/s grid on three 16-bit channels,
-                // ~7.8 ms retained) the 2 ms floor is comfortable, but a larger
-                // channel count or a narrower format can put retention below it,
-                // and asking past the edge is precisely the failure this whole
-                // block exists to stop. A held-but-short window is a weaker
-                // reading; a window that does not exist is a blank cell.
-                if (windowSeconds > retainedSeconds) windowSeconds = retainedSeconds;
+                windowSeconds = retainedSeconds;
             }
 
             Interlocked.Exchange(ref _effectiveWindowSecondsBits, BitConverter.DoubleToInt64Bits(windowSeconds));
