@@ -227,7 +227,10 @@ namespace Enf.OcsFFT.Transport
                         ChannelCount = 3,
                         LinkBudgetBytesPerSecond = 12500000000L   // 100 Gbit payload
                     };
-                    var wideBoard = new SimulatedEnfBoard(wide);
+                    // R294 FIX: the board's constructor takes the ADC width as a
+                    // second argument. 8-bit is the width this whole 100 Gbit case
+                    // is about, so this is not a filler value.
+                    var wideBoard = new SimulatedEnfBoard(wide, 8);
                     byte[] wideInfo = SendBoardCommandFull(wideBoard,
                         EnfProtocol.CmdGetInfo, new byte[0]);
                     var wideCaps = EnfDevice.BuildCapabilities(wideInfo, "sim-wide");
@@ -239,8 +242,13 @@ namespace Enf.OcsFFT.Transport
                     // And the u32 tag must still be present and still be the
                     // conservative number, so a host that reads only 0x49 gets a
                     // smaller claim rather than zero.
-                    var wideTlvs = new List<KeyValuePair<byte, byte[]>>();
-                    bool wideParsed = EnfProtocol.TryParseTlvs(wideInfo, 0, wideInfo.Length, wideTlvs);
+                    // R294 FIX: TryParseTlvs fills its list THROUGH an out
+                    // parameter -- it assigns null to it and rebuilds inside -- so
+                    // an initialised list is not merely redundant, it does not
+                    // compile (CS1620).
+                    List<KeyValuePair<byte, byte[]>> wideTlvs;
+                    bool wideParsed = EnfProtocol.TryParseTlvs(
+                        wideInfo, 0, wideInfo.Length, out wideTlvs);
                     SelfTestHost.Check(
                         wideParsed
                         && EnfProtocol.TryFindTlv(wideTlvs, EnfProtocol.TagLinkBudgetBps, out byte[] u32v)
