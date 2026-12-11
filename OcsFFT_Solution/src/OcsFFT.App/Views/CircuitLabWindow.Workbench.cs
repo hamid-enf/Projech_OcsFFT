@@ -262,6 +262,10 @@ namespace Enf.OcsFFT.App.Views
                     RotateSelected(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? -90.0 : 90.0);
                     e.Handled = true;
                     break;
+                case Key.Delete:
+                    DeleteSelectedComponent();
+                    e.Handled = true;
+                    break;
                 case Key.F:
                     _scene.FitWorkbench();
                     e.Handled = true;
@@ -282,6 +286,71 @@ namespace Enf.OcsFFT.App.Views
                     e.Handled = true;
                     break;
             }
+        }
+
+        private void OnDeleteSelected(object sender, RoutedEventArgs e)
+        {
+            DeleteSelectedComponent();
+        }
+
+        /// <summary>
+        /// Deletes a physical component as one document edit: graph pins and
+        /// nets, value record, and board placement are all updated together.
+        /// The internal measurement probe is protected because it is owned by
+        /// the instrument, not by the user's circuit.
+        /// </summary>
+        private void DeleteSelectedComponent()
+        {
+            if (_lastPicked.IsEmpty)
+            {
+                SelectionLine.Text = "Select a component first.";
+                return;
+            }
+
+            if (_lastPicked.Equals(ProbeOwner))
+            {
+                SelectionLine.Text = "The internal ×10 probe is part of the measurement system and cannot be deleted here.";
+                return;
+            }
+
+            ComponentInstance component = _graph.Component(_lastPicked);
+            if (component == null)
+            {
+                SelectionLine.Text = "The selected component no longer exists.";
+                return;
+            }
+
+            MessageBoxResult answer = MessageBox.Show(this,
+                "Delete " + component.Reference + " (" + component.Id + ")?\n\n"
+                + "Its terminals will be disconnected, and its saved value and placement will be removed.",
+                "Delete circuit component",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning);
+            if (answer != MessageBoxResult.Yes)
+                return;
+
+            ComponentInstanceId removed = _lastPicked;
+            EditResult result = _editor.Remove(removed);
+            if (!result.Ok)
+            {
+                ResultBox.Text = "The component was not deleted.\n\n" + result;
+                return;
+            }
+
+            _placements.Remove(removed);
+            _values.Remove(removed);
+            _lastPicked = default(ComponentInstanceId);
+            _lastPin = default(PinId);
+
+            RefreshAfterConnectivityEdit();
+            ShowValue(default(ComponentInstanceId));
+            SelectionLine.Text = "Deleted " + component.Reference
+                + ". Its pins were disconnected and the circuit model was rebuilt.";
+            StatusLine.Text = "Removed " + component.Reference + " from the circuit and workbench.";
+            ResultBox.Text = "COMPONENT REMOVED\n" + result + "\n\n"
+                + NetlistText() + "\n"
+                + (_editor.IsClean() ? "Graph validation: clean."
+                    : "GRAPH ERRORS:\n" + ProblemsText());
         }
 
         /// <summary>
