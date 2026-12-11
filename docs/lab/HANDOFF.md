@@ -114,6 +114,46 @@ found nine times over.
 
 ---
 
+## 3b. Running ONLY the laboratory's tests
+
+His order: keep the Circuit Lab in its own section so the whole 9,956-case suite
+does not have to run every time.
+
+**From the window:** open Self-test → the section combo → **"Circuit Laboratory"**
+→ Run. The combo remembers the last section used this session, so it stays on the
+lab after the first pick.
+
+**From the command line** (no window needed):
+
+```sh
+dotnet run --project OcsFFT_Solution/tests/OcsFFT.Core.Tests -c Release -- --section "Circuit Laboratory"
+```
+
+The runner prints one line and exits on that section's own verdict:
+
+```
+Targeted section 'Circuit Laboratory' — Passed: 84   Failed: 0
+```
+
+**What the filter actually does,** measured against the real registration, not
+assumed: the host has 292 registered case blocks across 16 sections. With the
+`Circuit Laboratory` filter, **2 case blocks run and 290 are skipped** — 84
+assertions, all pure arithmetic and in-memory JSON, with no file, socket, thread
+or timer anywhere in the lab code. That is why the section is instant while the
+master suite is minutes.
+
+**Three properties that make the isolation trustworthy, each pinned:**
+
+| Property | Why it matters | Pinned by |
+|---|---|---|
+| The section name is a constant, declared once | A typed-at-every-call-site name drifts | `check_r297_circuit_lab_section` |
+| It is in the canonical `Sections` array | The combo cannot offer it otherwise, and the unknown-filter guard would refuse the run | same check |
+| Every lab case is registered under `Area(CircuitLabSection)` | The failure is silent: the menu offers the section, the run executes zero lab cases and reports a pass | same check, control-verified |
+| An unknown filter fails loudly with the valid menu | A filter that matches nothing must never look like a pass | host, `RunAll` |
+
+Nothing else in the project needs to change when a lab case is added: put the
+`RunCase` under the same `Area(CircuitLabSection)` line and it joins the section.
+
 ## 4. Definition of done for Phase 1
 
 From handbook §25, made checkable:

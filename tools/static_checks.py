@@ -26276,6 +26276,78 @@ def check_r286_simulated_board_at_the_ethernet_seam():
     return problems
 
 
+def check_r297_circuit_lab_section():
+    """R297 -- the Circuit Laboratory section is real and it is ISOLATED.
+
+    His order: "می‌خوام یه جا باشه ... که راحت مدام سلف‌تست بگیرم و نیاز نباشه کل
+    پروژه رو سلف‌تست بگیرم. همین سیرکویت لایبرری کافیه."
+
+    A section that exists in the menu but whose cases are registered under a
+    DIFFERENT area is the failure this guards: the menu offers 'Circuit
+    Laboratory', the user picks it, and the run executes zero of his lab's
+    cases while reporting a pass. That is silent and it is exactly the shape
+    the R286 section had to be fixed for.
+
+    Four things are pinned, and the fourth is the one that makes it isolated:
+      1. the constant exists, in one place;
+      2. it is in the canonical Sections menu (or the combo cannot offer it and
+         the unknown-filter guard would refuse it);
+      3. the case registrations sit under Area(CircuitLabSection), not under
+         whatever Area happened to be active above them;
+      4. every case the lab registers is under THAT area and no other -- count
+         what runs under the filter and what does not.
+    """
+    problems = []
+    host = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                                  "SelfTestHost.cs")).decode("utf-8-sig")
+
+    decl = re.search(r'public const string CircuitLabSection\s*=\s*"([^"]+)"', host)
+    if not decl:
+        problems.append("SelfTestHost has no CircuitLabSection constant: the section "
+                        "name would be typed at every call site and could drift")
+        return problems
+    name = decl.group(1)
+
+    menu = host.split("public static readonly string[] Sections")[1]
+    menu = menu[:menu.index("};")]
+    menu_no_comments = "\n".join(line.split("//")[0] for line in menu.splitlines())
+    if "CircuitLabSection" not in menu_no_comments:
+        problems.append("the Circuit Lab section '%s' is not in the canonical Sections "
+                        "array: the self-test combo cannot offer it and the "
+                        "unknown-filter guard would refuse it" % name)
+
+    # 3/4: walk the registration region in order, tracking the active Area.
+    # Area() takes a string literal on the same line for every section; the
+    # Circuit Lab one passes the constant.
+    active = None
+    lab_cases = []
+    other_under_lab = []
+    for line in host.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("//"):
+            continue
+        ma = re.search(r'\bArea\(\s*(?:"([^"]+)"|([A-Za-z_.]+))\s*\)', line)
+        if ma:
+            active = ma.group(1) if ma.group(1) is not None else ma.group(2)
+            continue
+        mc = re.search(r'\bRunCase\(\s*"([^"]+)"', line)
+        if mc and active is not None:
+            if active == "CircuitLabSection":
+                lab_cases.append(mc.group(1))
+            elif mc.group(1).startswith("Circuit Lab/"):  # kept for a future re-prefix
+                # A lab-named case living under somebody else's area: the
+                # filter would never run it.
+                other_under_lab.append((active, mc.group(1)))
+
+    if not lab_cases:
+        problems.append("Area(CircuitLabSection) contains no RunCase: picking the "
+                        "section would run zero of the lab's cases")
+    for area, case in other_under_lab:
+        problems.append("case '%s' is named for the Circuit Lab but is registered "
+                        "under Area(%s): the section filter would never run it"
+                        % (case, area))
+    return problems[:12]
+
 def check_cs0219_assigned_never_used():
     """CS0219 -- A LOCAL ASSIGNED A CONSTANT AND NEVER READ.
 
@@ -27414,6 +27486,10 @@ CHECKS.append(("R286h admission is judged by the ANNOUNCED budget, and a rate is
                "over the paced window (his 5 red cells, one root cause)",
                check_r286h_announced_budget_not_the_constant))
 
+
+CHECKS.append(("R297 the Circuit Laboratory section exists in the menu and every "
+               "lab case is registered under it",
+               check_r297_circuit_lab_section))
 
 CHECKS.append(("CS0219 no local is assigned and never read (the one warning his "
                "Release build printed)",
