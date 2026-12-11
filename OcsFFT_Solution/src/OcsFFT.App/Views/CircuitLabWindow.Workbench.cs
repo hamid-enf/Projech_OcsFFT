@@ -12,6 +12,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using Enf.OcsFFT.App.Lab;
 using Enf.OcsFFT.Core.Lab.Domain;
+using Enf.OcsFFT.Core.Lab.Editing;
 
 namespace Enf.OcsFFT.App.Views
 {
