@@ -189,6 +189,11 @@ namespace Enf.OcsFFT.App.Views
                 || (e.ChangedButton == MouseButton.Right && _workbenchGesture == WorkbenchGesture.Zoom);
             if (!isGestureButton) return;
 
+            if (e.ChangedButton == MouseButton.Left
+                && _workbenchGesture == WorkbenchGesture.MoveComponent
+                && _workbenchGestureStarted)
+                SnapSelectedToBreadboard();
+
             // A pin click only selects it. A pin drag that ends on a second pin
             // performs an actual CircuitGraph edit; scenery never implies a net.
             if (e.ChangedButton == MouseButton.Left
@@ -405,6 +410,55 @@ namespace Enf.OcsFFT.App.Views
             RefreshNetChoices();
             GraphLine.Text = _graph.NetCount + " nets, " + _graph.ComponentCount
                 + " components, " + _graph.PinConnectionCount + " connections";
+        }
+
+        /// <summary>
+        /// A dropped part is aligned to the physical 0.1-inch board grid.
+        /// This is a geometric placement aid only: it does not create or alter
+        /// a net. Electrical connection still requires an explicit wire gesture.
+        /// </summary>
+        private void SnapSelectedToBreadboard()
+        {
+            if (_lastPicked.IsEmpty) return;
+            Placement placement;
+            if (!_placements.TryGetValue(_lastPicked, out placement)) return;
+
+            const double halfPitch = 0.00127;
+            const double pitch = 0.00254;
+            double x = Math.Round(placement.X / halfPitch,
+                MidpointRounding.AwayFromZero) * halfPitch;
+
+            double bestY = placement.Y;
+            double bestDistance = double.MaxValue;
+            for (int row = 0; row < 5; row++)
+            {
+                double candidate = 0.00508 + row * pitch;
+                double upperDistance = Math.Abs(placement.Y - candidate);
+                if (upperDistance < bestDistance)
+                {
+                    bestDistance = upperDistance;
+                    bestY = candidate;
+                }
+                double lowerDistance = Math.Abs(placement.Y + candidate);
+                if (lowerDistance < bestDistance)
+                {
+                    bestDistance = lowerDistance;
+                    bestY = -candidate;
+                }
+            }
+
+            placement = new Placement(x, bestY, 0.003, placement.RotationRadians);
+            _placements[_lastPicked] = placement;
+            try
+            {
+                _scene.Rebuild(_graph, _placements);
+                SelectionLine.Text = "Snapped " + _lastPicked
+                    + " to the 2.54 mm breadboard grid. Electrical nets were not changed.";
+            }
+            catch (InvalidOperationException ex)
+            {
+                StatusLine.Text = ex.Message;
+            }
         }
 
         private void RotateSelected(double degrees)

@@ -304,23 +304,26 @@ namespace Enf.OcsFFT.App.Lab
 
         private void AddComponentDetails(ComponentInstance component, Placement placement)
         {
+            PartTemplate template = PartLibrary.Find(component.Definition);
+            if (template == null) return;
+            PartFootprint footprint = template.Footprint;
             string definition = component.Definition.Value ?? "";
             Material metal = MakeMaterial(Color.FromRgb(157, 164, 168),
                 Color.FromRgb(235, 238, 240), 76);
             Material copper = MakeMaterial(Color.FromRgb(165, 105, 58),
                 Color.FromRgb(232, 173, 105), 60);
 
-            double span = 3.906e-3;
-            double bodyLength = definition.StartsWith("resistor", StringComparison.Ordinal) ? 6.3e-3
-                : definition.StartsWith("diode", StringComparison.Ordinal) ? 3.6e-3
-                : definition.StartsWith("source", StringComparison.Ordinal) ? 6.3e-3
-                : 5.0e-3;
-            double leadLength = Math.Max(0.00035, span - bodyLength / 2.0);
+            double halfPitch = footprint.PinPitchM * 0.5;
+            double bodyHalf = footprint.Style == FootprintStyle.Axial
+                ? footprint.BodyLengthM * 0.5
+                : Math.Min(halfPitch * 0.82, footprint.BodyWidthM * 0.5);
+            double leadLength = Math.Max(0.00035, halfPitch - bodyHalf);
             for (int sign = -1; sign <= 1; sign += 2)
             {
-                double local = sign * (bodyLength / 2.0 + leadLength / 2.0);
-                AddDynamicCylinder(0.00022, leadLength, 12,
-                    AlongComponentAxis(placement, local, 0.0), placement.RotationRadians, metal);
+                double local = sign * (bodyHalf + leadLength * 0.5);
+                AddDynamicCylinder(footprint.LeadDiameterM * 0.5, leadLength, 12,
+                    AlongComponentAxis(placement, local, 0.0),
+                    placement.RotationRadians, metal);
             }
 
             if (definition.StartsWith("resistor", StringComparison.Ordinal))
@@ -332,32 +335,61 @@ namespace Enf.OcsFFT.App.Lab
                     Color.FromRgb(44, 48, 49),
                     Color.FromRgb(186, 144, 70)
                 };
-                double[] offsets = { -0.00155, -0.00055, 0.00055, 0.00155 };
+                double[] offsets =
+                {
+                    -footprint.BodyLengthM * 0.30,
+                    -footprint.BodyLengthM * 0.10,
+                    footprint.BodyLengthM * 0.10,
+                    footprint.BodyLengthM * 0.30
+                };
                 for (int i = 0; i < offsets.Length; i++)
-                    AddDynamicCylinder(0.00120, 0.00042, 14,
+                    AddDynamicCylinder(footprint.BodyWidthM * 0.51, 0.00040, 16,
                         AlongComponentAxis(placement, offsets[i], 0.0),
                         placement.RotationRadians, MakeMaterial(bands[i], null, 10));
             }
             else if (definition.StartsWith("diode", StringComparison.Ordinal))
             {
-                AddDynamicCylinder(0.00176, 0.00045, 14,
-                    AlongComponentAxis(placement, 0.00125, 0.0),
+                AddDynamicCylinder(footprint.BodyWidthM * 0.53, 0.00042, 16,
+                    AlongComponentAxis(placement, footprint.BodyLengthM * 0.24, 0.0),
                     placement.RotationRadians,
-                    MakeMaterial(Color.FromRgb(205, 205, 195), Color.FromRgb(245, 245, 240), 60));
+                    MakeMaterial(Color.FromRgb(213, 211, 199), Color.FromRgb(245, 245, 240), 60));
             }
             else if (definition.StartsWith("inductor", StringComparison.Ordinal))
             {
-                for (int i = -2; i <= 2; i++)
-                    AddDynamicCylinder(0.00292, 0.00042, 14,
-                        AlongComponentAxis(placement, i * 0.00078, 0.0),
+                double coilRadius = footprint.BodyWidthM * 0.56;
+                for (int turn = -2; turn <= 2; turn++)
+                    AddDynamicCylinder(coilRadius, 0.00042, 16,
+                        AlongComponentAxis(placement, turn * footprint.BodyLengthM * 0.13, 0.0),
                         placement.RotationRadians, copper);
             }
-            else if (definition.StartsWith("capacitor", StringComparison.Ordinal))
+            else if (template.Footprint.Style == FootprintStyle.LedRadial)
             {
-                AddDynamicCylinder(0.00024, 0.0010, 10,
-                    AlongComponentAxis(placement, -0.0003, 0.0),
-                    placement.RotationRadians, metal);
+                Color lens = Color.FromRgb(224, 52, 48);
+                AddDynamicMesh(Sphere(footprint.BodyWidthM * 0.42, 18,
+                    new Point3D(placement.X, placement.Y, placement.Z + footprint.BodyHeightM * 0.24)),
+                    MakeMaterial(lens, Color.FromRgb(255, 175, 160), 78));
             }
+            else if (template.Footprint.Style == FootprintStyle.RadialCan)
+            {
+                // A contrasting negative stripe on the can is a visual
+                // polarity cue; pin polarity remains the graph's identity.
+                AddDynamicBox(new Point3D(placement.X + footprint.BodyWidthM * 0.31,
+                    placement.Y, placement.Z), 0.00042,
+                    footprint.BodyWidthM * 0.18, footprint.BodyHeightM * 0.78,
+                    MakeMaterial(Color.FromRgb(210, 210, 205), null, 8));
+            }
+        }
+
+        private void AddDynamicBox(Point3D centre, double dx, double dy, double dz, Material material)
+        {
+            var model = new GeometryModel3D
+            {
+                Geometry = Box(centre, dx, dy, dz),
+                Material = material,
+                BackMaterial = material
+            };
+            FreezeGeometryAndMaterial(model);
+            _scene.Children.Add(model);
         }
 
         private void AddDynamicCylinder(double radius, double length, int segments,
@@ -442,10 +474,11 @@ namespace Enf.OcsFFT.App.Lab
                 }
             if (index < 0) return false;
 
-            const double span = 3.906e-3;
+            PartTemplate template = PartLibrary.Find(component.Definition);
+            double pitch = template == null ? 7.812e-3 : template.Footprint.PinPitchM;
             double t = component.Pins.Count <= 1 ? 0.0
                 : (index / (double)(component.Pins.Count - 1)) - 0.5;
-            double along = t * 2.0 * span;
+            double along = t * pitch;
             point = AlongComponentAxis(placement, along, 0.0);
             return true;
         }

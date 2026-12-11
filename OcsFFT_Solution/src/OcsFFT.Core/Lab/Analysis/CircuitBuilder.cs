@@ -77,9 +77,14 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         /// cannot model must not quietly become a 1 kΩ resistor.
         /// </summary>
         public static List<LabElement> Build(CircuitGraph graph, ValueMap values,
-                                             out BuildReport report)
+                                             out BuildReport report,
+                                             double temperatureKelvin = 300.0)
         {
             if (graph == null) throw new ArgumentNullException(nameof(graph));
+            if (double.IsNaN(temperatureKelvin) || double.IsInfinity(temperatureKelvin)
+                || !(temperatureKelvin > 0.0))
+                throw new ArgumentOutOfRangeException(nameof(temperatureKelvin),
+                    "the circuit temperature must be finite and above absolute zero");
             report = new BuildReport();
             var elements = new List<LabElement>();
             if (values == null) values = new ValueMap();
@@ -106,6 +111,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     continue;
                 }
 
+                PartTemplate known = PartLibrary.Find(part.Definition);
                 PartValue value;
                 bool fromDocument = values.TryGet(part.Id, out value);
                 if (!fromDocument)
@@ -122,7 +128,27 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     report.Defaulted.Add(part.Id);
                 }
 
-                PartTemplate known = PartLibrary.Find(part.Definition);
+                if (known != null && known.IsDiode)
+                {
+                    if (value.Primary == null || value.Source == null)
+                    {
+                        report.Skipped.Add(part.Id + " is a diode but its Is or n parameter is missing");
+                        continue;
+                    }
+
+                    try
+                    {
+                        var model = new DiodeModel(value.Primary, value.Source,
+                            value.SeriesResistance, temperatureKelvin);
+                        report.Diodes.Add(new DiodeElement(part.Id, a, b, model));
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        report.Skipped.Add(part.Id + " has an invalid diode model: " + ex.Message);
+                    }
+                    continue;
+                }
+
                 ElementKind kind;
                 if (known != null)
                 {

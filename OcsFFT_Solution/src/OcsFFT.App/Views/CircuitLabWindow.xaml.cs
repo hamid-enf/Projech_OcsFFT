@@ -56,6 +56,7 @@ namespace Enf.OcsFFT.App.Views
         /// circuit. SelectionChanged handlers run during initialisation, before
         /// the things they depend on exist; this is how they tell.</summary>
         private bool _built;
+        private double _ambientCelsius = 25.0;
 
         private PinId _lastPin;
         private static readonly ComponentInstanceId ProbeOwner = new ComponentInstanceId("probe1");
@@ -725,6 +726,7 @@ namespace Enf.OcsFFT.App.Views
                     .GetName().Version.ToString(),
                 Graph = _graph,
                 ProbeLoading = _probeMode.ToString(),
+                AmbientCelsius = _ambientCelsius,
                 State = null
             };
             foreach (KeyValuePair<ComponentInstanceId, Placement> pair in _placements)
@@ -796,6 +798,9 @@ namespace Enf.OcsFFT.App.Views
         private void AdoptProject(LabProject project)
         {
             _graph = project.Graph;
+            _ambientCelsius = project.AmbientCelsius;
+            if (AmbientTemperatureBox != null)
+                AmbientTemperatureBox.Text = Format(_ambientCelsius);
             _editor = new LabEditor(_graph);
             _placements = new Dictionary<ComponentInstanceId, Placement>();
 
@@ -872,7 +877,8 @@ namespace Enf.OcsFFT.App.Views
         private void RebuildElements()
         {
             BuildReport report;
-            _elements = CircuitBuilder.Build(_graph, _values, out report);
+            _elements = CircuitBuilder.Build(_graph, _values, out report,
+                273.15 + _ambientCelsius);
             _diodes = report.Diodes;
 
             if (report.UsedDefaults || report.Skipped.Count > 0)
@@ -903,13 +909,39 @@ namespace Enf.OcsFFT.App.Views
         // The palette, and the value editor
         // =================================================================
 
-        private void RefreshPalette()
+        private void RefreshPalette(string filter = null)
         {
             if (PaletteCombo == null) return;
+            string keep = (PaletteCombo.SelectedItem as PartTemplate)?.Definition.Value;
+            string query = (filter ?? "").Trim();
             PaletteCombo.Items.Clear();
+            int select = -1;
+
             for (int i = 0; i < PartLibrary.All.Length; i++)
-                PaletteCombo.Items.Add(PartLibrary.All[i].Label);
-            if (PaletteCombo.Items.Count > 0) PaletteCombo.SelectedIndex = 0;
+            {
+                PartTemplate template = PartLibrary.All[i];
+                bool matches = query.Length == 0
+                    || template.Label.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
+                    || template.Definition.Value.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
+                    || template.Category.ToString().IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+                if (!matches) continue;
+                PaletteCombo.Items.Add(template);
+                if (string.Equals(template.Definition.Value, keep, StringComparison.Ordinal))
+                    select = PaletteCombo.Items.Count - 1;
+            }
+
+            if (select < 0 && PaletteCombo.Items.Count > 0) select = 0;
+            PaletteCombo.SelectedIndex = select;
+            if (PaletteCountLine != null)
+                PaletteCountLine.Text = PaletteCombo.Items.Count + " matching models · "
+                    + PartLibrary.All.Length + " available";
+            if (PlacePartButton != null)
+                PlacePartButton.IsEnabled = PaletteCombo.SelectedItem != null;
+        }
+
+        private void OnPaletteSearchChanged(object sender, TextChangedEventArgs e)
+        {
+            RefreshPalette(PaletteSearchBox == null ? null : PaletteSearchBox.Text);
         }
 
         /// <summary>
@@ -921,9 +953,9 @@ namespace Enf.OcsFFT.App.Views
         /// </summary>
         private void OnPlacePart(object sender, RoutedEventArgs e)
         {
-            int index = PaletteCombo == null ? -1 : PaletteCombo.SelectedIndex;
-            if (index < 0 || index >= PartLibrary.All.Length) return;
-            PartTemplate template = PartLibrary.All[index];
+            PartTemplate template = PaletteCombo == null
+                ? null : PaletteCombo.SelectedItem as PartTemplate;
+            if (template == null) return;
 
             string reference = _editor.NextReference(template.ReferencePrefix);
             var id = new ComponentInstanceId(reference.ToLowerInvariant());
@@ -940,7 +972,7 @@ namespace Enf.OcsFFT.App.Views
             // A free spot: scan the board's existing placements for a gap so
             // two parts never land on top of each other, where the second
             // cannot be clicked.
-            _placements[id] = NextFreePlacement();
+            _placements[id] = NextFreePlacement(template);
 
             RebuildElements();
             try
@@ -969,21 +1001,55 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>A spot that is at least one part-width from every other
         /// part. Walked deterministically, so placing the same parts in the
         /// same order always produces the same board.</summary>
-        private Placement NextFreePlacement()
+        private Placement NextFreePlacement(PartTemplate template)
         {
-            const double pitchX = 0.0127;    // five breadboard columns
-            const double pitchY = 0.0127;
-            for (int row = 0; row < 8; row++)
+            const double pitch = 0.00254;
+            const double firstHoleX = -0.07874; // 63 terminal columns, centred
+            int leadSteps = Math.Max(1,
+                (int)Math.Round(template.Footprint.PinPitchM / pitch));
+            double newHalfX = Math.Max(template.Footprint.BodyLengthM,
+                template.Footprint.PinPitchM) / 2.0 + 0.0015;
+            double newHalfY = Math.Max(template.Footprint.BodyWidthM,
+                template.Footprint.BodyHeightM) / 2.0 + 0.0015;
+
+            // Ten rows in the two five-hole terminal fields. Candidate pin
+            // endpoints land on real 2.54 mm columns; the body is centred
+            // between the two lead holes for odd pitch counts.
+            for (int row = 0; row < 10; row++)
             {
-                for (int col = 0; col < 8; col++)
+                int localRow = row % 5;
+                double y = 0.00508 + localRow * pitch;
+                if (row >= 5) y = -y;
+
+                for (int col = 0; col + leadSteps < 63; col++)
                 {
-                    var candidate = new Placement(-0.05 + col * pitchX, -0.02 + row * pitchY,
-                                                  0.003, 0.0);
+                    double x1 = firstHoleX + col * pitch;
+                    double x2 = x1 + leadSteps * pitch;
+                    var candidate = new Placement((x1 + x2) * 0.5, y, 0.003, 0.0);
                     bool taken = false;
+
                     foreach (KeyValuePair<ComponentInstanceId, Placement> pair in _placements)
                     {
-                        if (Math.Abs(pair.Value.X - candidate.X) < pitchX * 0.9
-                            && Math.Abs(pair.Value.Y - candidate.Y) < pitchY * 0.9)
+                        ComponentInstance existing = _graph.Component(pair.Key);
+                        PartTemplate existingTemplate = existing == null
+                            ? null : PartLibrary.Find(existing.Definition);
+                        double oldHalfX = existingTemplate == null ? 0.005
+                            : Math.Max(existingTemplate.Footprint.BodyLengthM,
+                                existingTemplate.Footprint.PinPitchM) * 0.5 + 0.0015;
+                        double oldHalfY = existingTemplate == null ? 0.004
+                            : Math.Max(existingTemplate.Footprint.BodyWidthM,
+                                existingTemplate.Footprint.BodyHeightM) * 0.5 + 0.0015;
+
+                        bool rotated = Math.Abs(Math.Sin(pair.Value.RotationRadians)) > 0.707;
+                        if (rotated)
+                        {
+                            double swap = oldHalfX;
+                            oldHalfX = oldHalfY;
+                            oldHalfY = swap;
+                        }
+
+                        if (Math.Abs(pair.Value.X - candidate.X) < oldHalfX + newHalfX
+                            && Math.Abs(pair.Value.Y - candidate.Y) < oldHalfY + newHalfY)
                         {
                             taken = true;
                             break;
@@ -992,9 +1058,11 @@ namespace Enf.OcsFFT.App.Views
                     if (!taken) return candidate;
                 }
             }
-            // The board is full. Overlap is better than a part the user
-            // cannot find, and the status line already named the position.
-            return new Placement(0.0, 0.0, 0.003, 0.0);
+
+            // No free grid cell remains. Keep the placement explicit and let
+            // the status report identify the crowded board rather than hiding
+            // a new component under another one.
+            return new Placement(0.0, 0.01524, 0.003, 0.0);
         }
 
         /// <summary>Shows the selected part's value in the editor, with the
@@ -1020,7 +1088,9 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            ParameterSpec spec = value.Source ?? value.Primary;
+            PartTemplate template = PartLibrary.Find(part.Definition);
+            ParameterSpec spec = template != null && template.IsDiode
+                ? value.Primary : (value.Source ?? value.Primary);
             ValuePartLine.Text = part.Reference + " (" + part.Id + ") — "
                 + (spec == null ? "no parameter" : spec.Name);
             if (spec == null) { ValueBox.IsEnabled = false; return; }
@@ -1081,13 +1151,19 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            ParameterSpec current = value.Source ?? value.Primary;
+            ComponentInstance selectedPart = _graph.Component(_lastPicked);
+            PartTemplate selectedTemplate = selectedPart == null
+                ? null : PartLibrary.Find(selectedPart.Definition);
+            bool isDiode = selectedTemplate != null && selectedTemplate.IsDiode;
+            ParameterSpec current = isDiode
+                ? value.Primary : (value.Source ?? value.Primary);
             if (current == null) return;
 
             // A capacitor or inductor of exactly zero is not a limit the model
             // can take: it is an open or a short, and the solver refuses it
             // downstream. Refusing it here names the problem where it started.
-            bool needsPositive = current.Name == "C" || current.Name == "L";
+            bool needsPositive = current.Name == "C" || current.Name == "L"
+                || (isDiode && current.Name == "Is");
             if (needsPositive && !(entered > 0.0))
             {
                 ValueTierLine.Text = current.Name + " must be greater than zero; "
@@ -1101,7 +1177,9 @@ namespace Enf.OcsFFT.App.Views
                 "typed in the laboratory at " + DateTime.UtcNow.ToString("u",
                     CultureInfo.InvariantCulture));
             var updated = ParameterSpec.Exact(current.Name, current.Unit, entered, provenance);
-            if (current.Name == "C" || current.Name == "L" || current.Name == "R")
+            if (isDiode)
+                _values.Set(_lastPicked, new PartValue(updated, value.Source, value.SeriesResistance));
+            else if (current.Name == "C" || current.Name == "L" || current.Name == "R")
                 _values.Set(_lastPicked, new PartValue(updated, null, value.SeriesResistance));
             else
                 _values.Set(_lastPicked, new PartValue(null, updated, value.SeriesResistance));
@@ -1121,6 +1199,26 @@ namespace Enf.OcsFFT.App.Views
             if (abs >= 1e3) return (v / 1e3).ToString("G6", CultureInfo.InvariantCulture) + "e3";
             if (abs < 1e-3) return v.ToString("G6", CultureInfo.InvariantCulture);
             return v.ToString("G6", CultureInfo.InvariantCulture);
+        }
+
+        private void OnApplyEnvironment(object sender, RoutedEventArgs e)
+        {
+            double temperature;
+            if (!double.TryParse(AmbientTemperatureBox.Text, NumberStyles.Float,
+                CultureInfo.InvariantCulture, out temperature)
+                || double.IsNaN(temperature) || double.IsInfinity(temperature)
+                || temperature <= -273.15 || temperature > 2000.0)
+            {
+                EnvironmentNote.Text = "Temperature must be finite and between −273.15 °C and 2000 °C.";
+                AmbientTemperatureBox.Text = Format(_ambientCelsius);
+                return;
+            }
+
+            _ambientCelsius = temperature;
+            RebuildElements();
+            EnvironmentNote.Text = "Ambient/junction temperature: "
+                + Format(_ambientCelsius) + " °C. Diode saturation current and thermal voltage are recalculated.";
+            StatusLine.Text = "Environment updated. Re-run the analysis to calculate the circuit at the new temperature.";
         }
 
         private void OnWireToChosen(object sender, RoutedEventArgs e)

@@ -87,6 +87,7 @@ namespace Enf.OcsFFT.App.Lab
         /// <summary>Every pickable mesh, with the circuit identity it
         /// represents. The ONLY path from a pixel back to the circuit.</summary>
         private readonly List<MeshHit> _pickables = new List<MeshHit>();
+        private CircuitGraph _activeGraph;
 
         private readonly struct MeshHit
         {
@@ -172,6 +173,7 @@ namespace Enf.OcsFFT.App.Lab
 
             _scene.Children.Clear();
             _pickables.Clear();
+            _activeGraph = graph;
 
             _scene.Children.Add(new AmbientLight(Color.FromRgb(140, 140, 150)));
             var key = new DirectionalLight(Colors.White, new Vector3D(-0.5, 0.6, -1.0));
@@ -253,42 +255,56 @@ namespace Enf.OcsFFT.App.Lab
         /// </summary>
         private void AddComponentBody(ComponentInstance c, Placement place)
         {
-            string def = c.Definition.Value ?? "";
+            PartTemplate template = PartLibrary.Find(c.Definition);
+            PartFootprint footprint = template == null ? null : template.Footprint;
             MeshGeometry3D mesh;
             Color colour;
 
-            if (def.StartsWith("resistor", StringComparison.Ordinal))
+            if (footprint == null)
             {
-                mesh = Cylinder(ResistorBodyDiameter / 2, ResistorBodyLength, 16,
-                                CentreOf(place), place.RotationRadians);
-                colour = Color.FromRgb(196, 170, 120);   // carbon film beige
-            }
-            else if (def.StartsWith("capacitor", StringComparison.Ordinal))
-            {
-                mesh = Cylinder(2.5e-3, 1.2e-3, 20, CentreOf(place), place.RotationRadians);
-                colour = Color.FromRgb(120, 140, 190);   // ceramic disc blue
-            }
-            else if (def.StartsWith("inductor", StringComparison.Ordinal))
-            {
-                mesh = Cylinder(2.8e-3, 5.0e-3, 16, CentreOf(place), place.RotationRadians);
-                colour = Color.FromRgb(80, 120, 90);
-            }
-            else if (def.StartsWith("diode", StringComparison.Ordinal))
-            {
-                mesh = Cylinder(1.7e-3, 3.6e-3, 16, CentreOf(place), place.RotationRadians);
-                colour = Color.FromRgb(40, 40, 44);      // black epoxy
-            }
-            else if (def.StartsWith("source", StringComparison.Ordinal))
-            {
-                mesh = Cylinder(2.3e-3, 6.3e-3, 24, CentreOf(place), place.RotationRadians);
-                colour = Color.FromRgb(62, 70, 76);      // compact source module
+                mesh = Box(CentreOf(place), 0.006, 0.006, 0.003);
+                colour = Color.FromRgb(145, 150, 155);
             }
             else
             {
-                // An unknown definition gets a neutral box rather than a guess
-                // at its shape: a wrong shape is a false claim about the part.
-                mesh = Box(CentreOf(place), 5e-3, 5e-3, 3e-3);
-                colour = Color.FromRgb(150, 150, 150);
+                switch (footprint.Style)
+                {
+                    case FootprintStyle.Axial:
+                        mesh = Cylinder(footprint.BodyWidthM * 0.5,
+                            footprint.BodyLengthM, 32, CentreOf(place), place.RotationRadians);
+                        colour = c.Definition.Value.StartsWith("resistor", StringComparison.Ordinal)
+                            ? Color.FromRgb(196, 170, 120)
+                            : c.Definition.Value.StartsWith("diode", StringComparison.Ordinal)
+                                ? Color.FromRgb(38, 40, 43)
+                                : c.Definition.Value.StartsWith("inductor", StringComparison.Ordinal)
+                                    ? Color.FromRgb(75, 110, 82)
+                                    : Color.FromRgb(65, 73, 81);
+                        break;
+
+                    case FootprintStyle.RadialDisc:
+                        mesh = CylinderZ(footprint.BodyWidthM * 0.5,
+                            footprint.BodyHeightM, 28, CentreOf(place));
+                        colour = Color.FromRgb(71, 105, 169);
+                        break;
+
+                    case FootprintStyle.RadialCan:
+                        mesh = CylinderZ(footprint.BodyWidthM * 0.5,
+                            footprint.BodyHeightM, 32, CentreOf(place));
+                        colour = Color.FromRgb(53, 62, 72);
+                        break;
+
+                    case FootprintStyle.LedRadial:
+                        mesh = Sphere(footprint.BodyWidthM * 0.5, 20, CentreOf(place));
+                        colour = Color.FromRgb(185, 53, 47);
+                        break;
+
+                    case FootprintStyle.Module:
+                    default:
+                        mesh = Box(CentreOf(place), footprint.BodyLengthM,
+                            footprint.BodyWidthM, footprint.BodyHeightM);
+                        colour = Color.FromRgb(66, 75, 85);
+                        break;
+                }
             }
 
             var material = new DiffuseMaterial(new SolidColorBrush(colour));
@@ -311,10 +327,25 @@ namespace Enf.OcsFFT.App.Lab
         private void AddPin(ComponentInstanceId owner, string pinName, Placement place,
                             int index, int total)
         {
-            // Pins are laid out along the body axis, symmetric about the centre.
-            double span = ResistorBodyLength * 0.62;
+            // Lead positions come from the component's physical package,
+            // not from a single resistor-specific constant.
+            ComponentInstance part = null;
+            PartTemplate template = PartLibrary.Find(new ComponentDefinitionId("resistor.metal-film"));
+            double pitch = ResistorBodyLength * 1.24;
+            // The scene caller's owner is the stable key; resolve the definition
+            // through the graph-independent footprint registry by matching the
+            // graph component at Rebuild time.
+            if (_activeGraph != null)
+            {
+                part = _activeGraph.Component(owner);
+                if (part != null)
+                {
+                    template = PartLibrary.Find(part.Definition);
+                    if (template != null) pitch = template.Footprint.PinPitchM;
+                }
+            }
             double t = total <= 1 ? 0.0 : (index / (double)(total - 1)) - 0.5;
-            double along = t * 2.0 * span;
+            double along = t * pitch;
 
             double cos = Math.Cos(place.RotationRadians);
             double sin = Math.Sin(place.RotationRadians);
@@ -519,6 +550,45 @@ namespace Enf.OcsFFT.App.Lab
                 int a0 = i * 2, b0 = ((i + 1) % segments) * 2;
                 mesh.TriangleIndices.Add(capL); mesh.TriangleIndices.Add(a0); mesh.TriangleIndices.Add(b0);
                 mesh.TriangleIndices.Add(capR); mesh.TriangleIndices.Add(b0 + 1); mesh.TriangleIndices.Add(a0 + 1);
+            }
+            mesh.Freeze();
+            return mesh;
+        }
+
+        /// <summary>A vertical cylinder, for radial capacitors and cans.</summary>
+        private static MeshGeometry3D CylinderZ(double radius, double height, int segments,
+                                                  Point3D centre)
+        {
+            var mesh = new MeshGeometry3D();
+            double half = height * 0.5;
+            for (int i = 0; i < segments; i++)
+            {
+                double a = 2.0 * Math.PI * i / segments;
+                double x = radius * Math.Cos(a);
+                double y = radius * Math.Sin(a);
+                mesh.Positions.Add(new Point3D(centre.X + x, centre.Y + y, centre.Z - half));
+                mesh.Positions.Add(new Point3D(centre.X + x, centre.Y + y, centre.Z + half));
+            }
+            int capBottom = mesh.Positions.Count;
+            mesh.Positions.Add(new Point3D(centre.X, centre.Y, centre.Z - half));
+            int capTop = mesh.Positions.Count;
+            mesh.Positions.Add(new Point3D(centre.X, centre.Y, centre.Z + half));
+            for (int i = 0; i < segments; i++)
+            {
+                int a = i * 2;
+                int b = ((i + 1) % segments) * 2;
+                mesh.TriangleIndices.Add(a);
+                mesh.TriangleIndices.Add(b);
+                mesh.TriangleIndices.Add(a + 1);
+                mesh.TriangleIndices.Add(b);
+                mesh.TriangleIndices.Add(b + 1);
+                mesh.TriangleIndices.Add(a + 1);
+                mesh.TriangleIndices.Add(capBottom);
+                mesh.TriangleIndices.Add(b);
+                mesh.TriangleIndices.Add(a);
+                mesh.TriangleIndices.Add(capTop);
+                mesh.TriangleIndices.Add(a + 1);
+                mesh.TriangleIndices.Add(b + 1);
             }
             mesh.Freeze();
             return mesh;

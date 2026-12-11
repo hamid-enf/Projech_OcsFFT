@@ -78,10 +78,17 @@
                     <Border Style="{StaticResource LabCard}">
                         <StackPanel>
                             <TextBlock Text="COMPONENT LIBRARY" Style="{StaticResource LabSectionTitle}" />
-                            <TextBlock Text="Choose a component from the active model library."
+                            <TextBlock Text="Only parts connected to an implemented solver model appear here."
                                        Style="{StaticResource LabHint}" Margin="0,0,0,7" />
-                            <ComboBox x:Name="PaletteCombo" Margin="0,0,0,8" />
-                            <Button Content="Place component" MinHeight="32" Click="OnPlacePart" />
+                            <TextBox x:Name="PaletteSearchBox" Margin="0,0,0,7"
+                                     ToolTip="Search by part name, category or definition id"
+                                     TextChanged="OnPaletteSearchChanged" />
+                            <ComboBox x:Name="PaletteCombo" DisplayMemberPath="Label"
+                                      Margin="0,0,0,4" />
+                            <TextBlock x:Name="PaletteCountLine" Style="{StaticResource LabHint}"
+                                       Margin="0,0,0,8" />
+                            <Button x:Name="PlacePartButton" Content="Place component"
+                                    MinHeight="32" Click="OnPlacePart" />
                         </StackPanel>
                     </Border>
 
@@ -220,6 +227,23 @@
                                     MinHeight="31" Click="OnApplyValue" />
                             <TextBlock x:Name="ValueTierLine" Style="{StaticResource LabHint}"
                                        Margin="0,7,0,0" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource LabCard}">
+                        <StackPanel>
+                            <TextBlock Text="ENVIRONMENT" Style="{StaticResource LabSectionTitle}" />
+                            <TextBlock Text="Ambient / junction temperature" Style="{StaticResource LabHint}" />
+                            <DockPanel Margin="0,4,0,0">
+                                <TextBlock Text="°C" DockPanel.Dock="Right"
+                                           VerticalAlignment="Center" Margin="6,0,0,0" />
+                                <TextBox x:Name="AmbientTemperatureBox" Text="25" />
+                            </DockPanel>
+                            <Button Content="Apply environment" Margin="0,7,0,0"
+                                    MinHeight="30" Click="OnApplyEnvironment" />
+                            <TextBlock x:Name="EnvironmentNote"
+                                       Text="Applied to nonlinear junction models; thermal feedback is not yet coupled."
+                                       Style="{StaticResource LabHint}" Margin="0,6,0,0" />
                         </StackPanel>
                     </Border>
 

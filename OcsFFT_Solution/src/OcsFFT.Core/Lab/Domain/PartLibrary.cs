@@ -1,29 +1,14 @@
 // =====================================================================
-// ENF OcsFFT — Core / Lab / Domain/PartLibrary.cs
+// ENF OcsFFT — Core / Lab / Domain / PartLibrary.cs
 // ---------------------------------------------------------------------
-// The parts a person can place, with the pins and the default values that
-// make each one the part it claims to be.
+// A part definition binds three things that must never drift apart:
+//   1. its electrical model and provenance,
+//   2. its terminals and reference designator,
+//   3. its real-world package envelope and lead geometry.
 //
-// WHY A LIBRARY AND NOT A MENU IN THE WINDOW
-// ---------------------------------------------------------------------
-// A palette is a claim about reality: "this is a 1/4 W metal-film resistor,
-// 6.3 mm long, two terminals". If that claim lives in the window, the solver
-// knows a two-terminal element and the window knows a shape, and the two can
-// disagree. This file is the single place a part is described: definition id,
-// pin names with their electrical type, the parameter that matters and the
-// default value with its provenance. The scene reads it for geometry, the
-// editor reads it for pins, the solver reads it for numbers.
-//
-// WHAT IS DELIBERATELY ABSENT
-// ---------------------------------------------------------------------
-// No tolerance is invented. Every default carries `SourceKind.Estimated`
-// with a stated uncertainty, because that is the only honest provenance for
-// "the part you get in a bag" and the rules refuse an estimate that does not
-// state its uncertainty (Provenance.cs, D5). A part placed from this library
-// therefore reports a tier of Estimated until the user supplies a real
-// number, which is exactly what the model knows.
-//
-// Handbook: §15, §20.4. Audit: R297 §4 item 1.
+// The WPF scene consumes Footprint; CircuitBuilder consumes the electrical
+// model. The catalogue never claims a device is supported merely because a
+// renderer can draw its body.
 // =====================================================================
 
 using System;
@@ -31,118 +16,271 @@ using System.Collections.Generic;
 
 namespace Enf.OcsFFT.Core.Lab.Domain
 {
-    /// <summary>One placeable part.</summary>
+    public enum PartCategory
+    {
+        Sources = 0,
+        Passives = 1,
+        Semiconductors = 2
+    }
+
+    /// <summary>Geometry family used by the 1:1 workbench renderer.</summary>
+    public enum FootprintStyle
+    {
+        Axial = 0,
+        RadialDisc = 1,
+        RadialCan = 2,
+        LedRadial = 3,
+        Module = 4
+    }
+
+    /// <summary>
+    /// Physical through-hole package dimensions, in metres.
+    /// PinPitchM is the centre-to-centre distance of the first two terminals.
+    /// These dimensions drive both the rendered body and the lead endpoints.
+    /// </summary>
+    public sealed class PartFootprint
+    {
+        public string PackageId { get; private set; }
+        public FootprintStyle Style { get; private set; }
+        public double BodyLengthM { get; private set; }
+        public double BodyWidthM { get; private set; }
+        public double BodyHeightM { get; private set; }
+        public double PinPitchM { get; private set; }
+        public double LeadDiameterM { get; private set; }
+
+        public PartFootprint(string packageId, FootprintStyle style,
+            double bodyLengthM, double bodyWidthM, double bodyHeightM,
+            double pinPitchM, double leadDiameterM)
+        {
+            if (string.IsNullOrWhiteSpace(packageId))
+                throw new ArgumentException("a footprint needs a package id", nameof(packageId));
+            RequirePositive(bodyLengthM, nameof(bodyLengthM));
+            RequirePositive(bodyWidthM, nameof(bodyWidthM));
+            RequirePositive(bodyHeightM, nameof(bodyHeightM));
+            RequirePositive(pinPitchM, nameof(pinPitchM));
+            RequirePositive(leadDiameterM, nameof(leadDiameterM));
+
+            PackageId = packageId;
+            Style = style;
+            BodyLengthM = bodyLengthM;
+            BodyWidthM = bodyWidthM;
+            BodyHeightM = bodyHeightM;
+            PinPitchM = pinPitchM;
+            LeadDiameterM = leadDiameterM;
+        }
+
+        private static void RequirePositive(double value, string name)
+        {
+            if (double.IsNaN(value) || double.IsInfinity(value) || !(value > 0.0))
+                throw new ArgumentOutOfRangeException(name,
+                    "a physical package dimension must be finite and positive");
+        }
+    }
+
+    /// <summary>One placeable and electrically characterised part.</summary>
     public sealed class PartTemplate
     {
         public ComponentDefinitionId Definition { get; private set; }
-        /// <summary>What the palette calls it.</summary>
         public string Label { get; private set; }
-        /// <summary>R, C, L, V or I; the letter the user edits.</summary>
         public string Symbol { get; private set; }
-        /// <summary>Unit of the editable value: ohm, F, H, V, A.</summary>
         public string Unit { get; private set; }
-        /// <summary>The default value, with its provenance.</summary>
         public ParameterSpec Default { get; private set; }
-        /// <summary>True when Default is a source value rather than a primary.</summary>
         public bool IsSource { get; private set; }
-        /// <summary>The element kind the solver stamps.</summary>
-        public Solver.ElementKind Kind { get; private set; }
-        /// <summary>Reference prefix: "R" gives R1, R2, …</summary>
+        public bool IsDiode { get; private set; }
+        public ElementKind Kind { get; private set; }
         public string ReferencePrefix { get; private set; }
-        /// <summary>Pins in display order.</summary>
         public IList<PinDefinition> Pins { get; private set; }
+        public PartCategory Category { get; private set; }
+        public PartFootprint Footprint { get; private set; }
+
+        /// <summary>For a Shockley diode, Source stores emission coefficient n.</summary>
+        public ParameterSpec DiodeEmission { get; private set; }
+        /// <summary>For a Shockley diode, this is its series resistance.</summary>
+        public ParameterSpec DiodeSeriesResistance { get; private set; }
 
         public PartTemplate(ComponentDefinitionId definition, string label, string symbol,
                             string unit, ParameterSpec defaultValue, bool isSource,
                             Solver.ElementKind kind, string referencePrefix,
-                            IList<PinDefinition> pins)
+                            IList<PinDefinition> pins,
+                            PartCategory category = PartCategory.Passives,
+                            PartFootprint footprint = null,
+                            bool isDiode = false,
+                            ParameterSpec diodeEmission = null,
+                            ParameterSpec diodeSeriesResistance = null)
         {
+            if (definition.IsEmpty) throw new ArgumentException("a part needs a definition", nameof(definition));
+            if (string.IsNullOrWhiteSpace(label)) throw new ArgumentException("a part needs a label", nameof(label));
+            if (defaultValue == null) throw new ArgumentNullException(nameof(defaultValue));
+            if (pins == null || pins.Count != 2)
+                throw new ArgumentException("the current circuit solver supports exactly two terminals", nameof(pins));
+            if (isDiode && diodeEmission == null)
+                throw new ArgumentException("a diode needs an emission coefficient", nameof(diodeEmission));
+
             Definition = definition;
             Label = label;
-            Symbol = symbol;
-            Unit = unit;
+            Symbol = symbol ?? "";
+            Unit = unit ?? "";
             Default = defaultValue;
             IsSource = isSource;
+            IsDiode = isDiode;
             Kind = kind;
-            ReferencePrefix = referencePrefix;
+            ReferencePrefix = referencePrefix ?? "X";
             Pins = pins;
+            Category = category;
+            Footprint = footprint ?? new PartFootprint(
+                "GENERIC-THROUGH-HOLE", FootprintStyle.Module,
+                0.006, 0.006, 0.003, 0.00762, 0.0005);
+            DiodeEmission = diodeEmission;
+            DiodeSeriesResistance = diodeSeriesResistance;
+
+            if (isDiode && isSource)
+                throw new ArgumentException("a diode is not an independent source");
         }
 
         /// <summary>
-        /// The value this template gives a placed part. A fresh ParameterSpec
-        /// each time, because the user will edit it and a shared instance
-        /// would edit every copy at once.
+        /// Returns a fresh value set for one placed instance.
+        /// For a diode: Primary = Is, Source = n, SeriesResistance = Rs.
+        /// That reuses the versioned PartValue document format without
+        /// confusing a diode with an independent source in CircuitBuilder.
         /// </summary>
         public PartValue NewValue()
         {
-            ParameterSpec fresh = new ParameterSpec(Default.Name, Default.Unit,
-                Default.Min, Default.Typ, Default.Max, Default.Provenance);
-            if (Default.Validity != null) fresh.Validity = Default.Validity;
-            return IsSource
-                ? new PartValue(null, fresh)
-                : new PartValue(fresh);
+            ParameterSpec primary = Copy(Default);
+            if (IsDiode)
+                return new PartValue(primary, Copy(DiodeEmission), Copy(DiodeSeriesResistance));
+            return IsSource ? new PartValue(null, primary) : new PartValue(primary);
+        }
+
+        private static ParameterSpec Copy(ParameterSpec source)
+        {
+            if (source == null) return null;
+            var copy = new ParameterSpec(source.Name, source.Unit,
+                source.Min, source.Typ, source.Max, source.Provenance);
+            if (source.Validity != null) copy.Validity = source.Validity;
+            if (source.FrequencyValidity != null)
+                copy.FrequencyValidity = source.FrequencyValidity;
+            return copy;
         }
 
         public override string ToString() { return Label; }
     }
 
     /// <summary>
-    /// The parts the laboratory can place. Ordered for the palette: source,
-    /// then the three passives, then the two semiconductors.
+    /// Parts this build can actually place AND stamp.
     ///
-    /// The values are REAL part values, not round numbers chosen to make a
-    /// test pretty: 1 kΩ is the E12 5 % metal film, 100 nF is the X7R
-    /// ceramic in a 0603, 1 mH is a 1/4 W axial inductor. Each carries an
-    /// uncertainty because each is a part-from-a-bag.
+    /// Diode entries are deliberately restricted to the implemented Shockley
+    /// level-1 model. Reverse breakdown, charge storage, self-heating feedback,
+    /// LED optical output and switching recovery are not implied by these
+    /// definitions. Values marked Estimated are starting points, not vendor
+    /// models; users must replace them with manufacturer data for validation.
     /// </summary>
     public static class PartLibrary
     {
         private static readonly Provenance Estimated =
-            new Provenance(SourceKind.Estimated, "typical part from the shelf",
-                null, 5.0);          // 5 % — a resistor's own tolerance
-
+            new Provenance(SourceKind.Estimated, "typical part from the shelf", null, 5.0);
         private static readonly Provenance Estimated10 =
-            new Provenance(SourceKind.Estimated, "typical part from the shelf",
-                null, 10.0);         // 10 % — a ceramic capacitor's tolerance
-
+            new Provenance(SourceKind.Estimated, "typical part from the shelf", null, 10.0);
         private static readonly Provenance Estimated20 =
-            new Provenance(SourceKind.Estimated, "typical part from the shelf",
-                null, 20.0);         // 20 % — an inductor's tolerance
-
+            new Provenance(SourceKind.Estimated, "typical part from the shelf", null, 20.0);
         private static readonly Provenance Supply =
-            new Provenance(SourceKind.Estimated, "bench supply, set by hand",
-                null, 1.0);          // 1 % — a supply's own accuracy
+            new Provenance(SourceKind.Estimated, "bench supply, set by hand", null, 1.0);
+        private static readonly Provenance GenericDiode =
+            new Provenance(SourceKind.Estimated,
+                "generic silicon switching-diode starting model; not a manufacturer SPICE model",
+                null, 50.0);
+        private static readonly Provenance GenericLed =
+            new Provenance(SourceKind.Estimated,
+                "generic red LED junction starting model; not a manufacturer SPICE model",
+                null, 50.0);
 
-        /// <summary>The palette order, top to bottom.</summary>
+        private static readonly PartFootprint SourceModule =
+            new PartFootprint("ENF-SOURCE-MODULE-10", FootprintStyle.Module,
+                0.010, 0.008, 0.004, 0.01016, 0.0006);
+        private static readonly PartFootprint AxialResistor =
+            new PartFootprint("DIN0207-0.25W", FootprintStyle.Axial,
+                0.0063, 0.0023, 0.0023, 0.00762, 0.0005);
+        private static readonly PartFootprint CeramicDisc =
+            new PartFootprint("RADIAL-CERAMIC-5MM", FootprintStyle.RadialDisc,
+                0.0050, 0.0050, 0.0025, 0.00508, 0.0005);
+        private static readonly PartFootprint Electrolytic =
+            new PartFootprint("RADIAL-ELECTROLYTIC-5X11", FootprintStyle.RadialCan,
+                0.0050, 0.0050, 0.0110, 0.00254, 0.0005);
+        private static readonly PartFootprint AxialInductor =
+            new PartFootprint("AXIAL-INDUCTOR-5MM", FootprintStyle.Axial,
+                0.0070, 0.0045, 0.0045, 0.00762, 0.0005);
+        private static readonly PartFootprint AxialDiode =
+            new PartFootprint("DO-35", FootprintStyle.Axial,
+                0.0036, 0.0019, 0.0019, 0.00762, 0.00045);
+        private static readonly PartFootprint Led5mm =
+            new PartFootprint("LED-5MM-TH", FootprintStyle.LedRadial,
+                0.0050, 0.0050, 0.0080, 0.00254, 0.0005);
+
         public static readonly PartTemplate[] All =
         {
             new PartTemplate(new ComponentDefinitionId("source.dc.ideal"),
-                "DC source", "V", "V",
+                "DC voltage source · 10 V", "V", "V",
                 ParameterSpec.Symmetric("V", "V", 10.0, 1.0, Supply),
-                true, Solver.ElementKind.VoltageSource, "V", TwoPins("pos", "neg")),
+                true, Solver.ElementKind.VoltageSource, "V", TwoPins("pos", "neg"),
+                PartCategory.Sources, SourceModule),
+
+            new PartTemplate(new ComponentDefinitionId("source.current.ideal"),
+                "DC current source · 1 mA", "I", "A",
+                ParameterSpec.Symmetric("I", "A", 1e-3, 1.0, Supply),
+                true, Solver.ElementKind.CurrentSource, "I", TwoPins("pos", "neg"),
+                PartCategory.Sources, SourceModule),
 
             new PartTemplate(new ComponentDefinitionId("resistor.metal-film"),
-                "Resistor", "R", "ohm",
+                "Resistor · 1 kΩ metal film", "R", "ohm",
                 ParameterSpec.Symmetric("R", "ohm", 1e3, 5.0, Estimated),
-                false, Solver.ElementKind.Resistor, "R", TwoPins("1", "2")),
+                false, Solver.ElementKind.Resistor, "R", TwoPins("1", "2"),
+                PartCategory.Passives, AxialResistor),
+
+            new PartTemplate(new ComponentDefinitionId("resistor.carbon-film"),
+                "Resistor · 10 kΩ carbon film", "R", "ohm",
+                ParameterSpec.Symmetric("R", "ohm", 10e3, 5.0, Estimated),
+                false, Solver.ElementKind.Resistor, "R", TwoPins("1", "2"),
+                PartCategory.Passives, AxialResistor),
+
+            new PartTemplate(new ComponentDefinitionId("resistor.jumper.ideal"),
+                "0 Ω link · ideal jumper", "R", "ohm",
+                ParameterSpec.Exact("R", "ohm", 0.0, Estimated),
+                false, Solver.ElementKind.Resistor, "R", TwoPins("1", "2"),
+                PartCategory.Passives, AxialResistor),
 
             new PartTemplate(new ComponentDefinitionId("capacitor.ceramic.x7r"),
-                "Capacitor", "C", "F",
+                "Capacitor · 100 nF X7R (ideal C)", "C", "F",
                 ParameterSpec.Symmetric("C", "F", 100e-9, 10.0, Estimated10),
-                false, Solver.ElementKind.Capacitor, "C", TwoPins("1", "2")),
+                false, Solver.ElementKind.Capacitor, "C", TwoPins("1", "2"),
+                PartCategory.Passives, CeramicDisc),
+
+            new PartTemplate(new ComponentDefinitionId("capacitor.electrolytic.generic"),
+                "Capacitor · 10 µF electrolytic (ideal C)", "C", "F",
+                ParameterSpec.Symmetric("C", "F", 10e-6, 20.0, Estimated20),
+                false, Solver.ElementKind.Capacitor, "C", TwoPins("positive", "negative"),
+                PartCategory.Passives, Electrolytic),
 
             new PartTemplate(new ComponentDefinitionId("inductor.wirewound"),
-                "Inductor", "L", "H",
+                "Inductor · 1 mH wirewound", "L", "H",
                 ParameterSpec.Symmetric("L", "H", 1e-3, 20.0, Estimated20),
-                false, Solver.ElementKind.Inductor, "L", TwoPins("1", "2")),
-        };
+                false, Solver.ElementKind.Inductor, "L", TwoPins("1", "2"),
+                PartCategory.Passives, AxialInductor),
 
-        // NOTE: the diode is deliberately NOT in this palette yet. The solver
-        // models it through DiodeElement, which the element list cannot carry,
-        // and CircuitBuilder emits elements only. Offering it as a Resistor
-        // template would stamp its saturation current as a resistance -- 1e-12
-        // ohm, a short -- and the answer would be plausible and wrong. Add it
-        // here only together with a builder that emits a DiodeElement.
+            new PartTemplate(new ComponentDefinitionId("diode.switching.generic"),
+                "Silicon switching diode · generic Shockley", "D", "A",
+                ParameterSpec.Exact("Is", "A", 2.52e-9, GenericDiode),
+                false, Solver.ElementKind.Resistor, "D", TwoPins("anode", "cathode"),
+                PartCategory.Semiconductors, AxialDiode, true,
+                ParameterSpec.Exact("n", "", 1.752, GenericDiode),
+                ParameterSpec.Exact("Rs", "ohm", 0.568, GenericDiode)),
+
+            new PartTemplate(new ComponentDefinitionId("led.red.generic"),
+                "Red LED · generic Shockley junction", "D", "A",
+                ParameterSpec.Exact("Is", "A", 1e-20, GenericLed),
+                false, Solver.ElementKind.Resistor, "D", TwoPins("anode", "cathode"),
+                PartCategory.Semiconductors, Led5mm, true,
+                ParameterSpec.Exact("n", "", 2.0, GenericLed),
+                ParameterSpec.Exact("Rs", "ohm", 10.0, GenericLed))
+        };
 
         private static IList<PinDefinition> TwoPins(string first, string second)
         {
@@ -153,23 +291,13 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             };
         }
 
-        /// <summary>The template for a definition id, or null. Used by the
-        /// editor and by a loader that has a definition but no value.</summary>
         public static PartTemplate Find(ComponentDefinitionId definition)
         {
             for (int i = 0; i < All.Length; i++)
-            {
                 if (All[i].Definition.Equals(definition)) return All[i];
-            }
             return null;
         }
 
-        /// <summary>
-        /// A default value for a definition the library does not know. NOT a
-        /// guess at its shape: it returns null, and the caller must decide
-        /// what to do. Inventing a 1 kΩ for an unknown part is how a file
-        /// from a newer build becomes a silent wrong answer.
-        /// </summary>
         public static PartValue DefaultValueOrNull(ComponentDefinitionId definition)
         {
             PartTemplate template = Find(definition);

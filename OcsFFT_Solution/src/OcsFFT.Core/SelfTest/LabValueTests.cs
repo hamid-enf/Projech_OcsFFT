@@ -46,6 +46,8 @@ namespace Enf.OcsFFT.Core
             TheBuilderRefusesAPartItCannotModel();
             AUserTypedValueIsNeverADatasheetNumber();
             AChangedValueChangesTheAnswer();
+            TheExpandedLibraryHasPhysicalFootprintsAndSolverModels();
+            DiodePartsReachTheNonlinearSolverWithTheSelectedTemperature();
         }
 
         private static LabProject DividerWithValues()
@@ -126,6 +128,83 @@ namespace Enf.OcsFFT.Core
             PartValue b = resistor.NewValue();
             SelfTestHost.Check(!object.ReferenceEquals(a.Primary, b.Primary),
                 "parts: two placed resistors do not share one ParameterSpec");
+        }
+
+        private static void TheExpandedLibraryHasPhysicalFootprintsAndSolverModels()
+        {
+            SelfTestHost.CheckEqual(10, PartLibrary.All.Length,
+                "parts: ten explicitly modelled source, passive and semiconductor entries are available");
+
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < PartLibrary.All.Length; i++)
+            {
+                PartTemplate part = PartLibrary.All[i];
+                SelfTestHost.Check(ids.Add(part.Definition.Value),
+                    "parts: expanded definition ids are unique");
+                SelfTestHost.Check(part.Footprint != null
+                    && part.Footprint.BodyLengthM > 0.0
+                    && part.Footprint.BodyWidthM > 0.0
+                    && part.Footprint.BodyHeightM > 0.0
+                    && part.Footprint.PinPitchM > 0.0
+                    && part.Footprint.LeadDiameterM > 0.0,
+                    "parts: " + part.Label + " has complete physical package dimensions");
+                SelfTestHost.Check(part.Pins.Count == 2,
+                    "parts: " + part.Label + " matches the current two-terminal solver boundary");
+            }
+
+            PartTemplate current = PartLibrary.Find(new ComponentDefinitionId("source.current.ideal"));
+            SelfTestHost.Check(current != null && current.Kind == ElementKind.CurrentSource,
+                "parts: independent current source is wired to the current-source MNA stamp");
+
+            PartTemplate led = PartLibrary.Find(new ComponentDefinitionId("led.red.generic"));
+            SelfTestHost.Check(led != null && led.IsDiode
+                && led.NewValue().Primary != null && led.NewValue().Source != null
+                && led.NewValue().SeriesResistance != null,
+                "parts: LED value stores Is, emission coefficient and series resistance");
+        }
+
+        private static void DiodePartsReachTheNonlinearSolverWithTheSelectedTemperature()
+        {
+            PartTemplate diode = PartLibrary.Find(new ComponentDefinitionId("diode.switching.generic"));
+            var graph = new CircuitGraph();
+            var id = new ComponentInstanceId("d1");
+            graph.AddComponent(id, diode.Definition, "D1");
+            graph.SetPins(id, diode.Pins);
+            Net anode = graph.AddNet(new NetId("anode"), false);
+            Net cathode = graph.AddNet(new NetId("cathode"), true);
+            graph.Connect(PinId.Of(id, "anode"), anode.Id);
+            graph.Connect(PinId.Of(id, "cathode"), cathode.Id);
+
+            var values = new ValueMap();
+            values.Set(id, diode.NewValue());
+
+            BuildReport report;
+            List<LabElement> elements = CircuitBuilder.Build(graph, values,
+                out report, 313.15);
+
+            SelfTestHost.CheckEqual(0, elements.Count,
+                "diode: a nonlinear junction is not misrepresented as a linear LabElement");
+            SelfTestHost.CheckEqual(1, report.Diodes.Count,
+                "diode: the builder emits one nonlinear DiodeElement");
+            SelfTestHost.CheckEqual(0, report.Skipped.Count,
+                "diode: the generic junction is accepted by the implemented Shockley model");
+            if (report.Diodes.Count == 1)
+            {
+                SelfTestHost.CheckEqual(313.15, report.Diodes[0].Model.TemperatureKelvin,
+                    "diode: the requested junction temperature reaches DiodeModel");
+                SelfTestHost.Check(report.Diodes[0].Model.SaturationCurrentAt(313.15)
+                    > report.Diodes[0].Model.SaturationCurrentAt(300.0),
+                    "diode: saturation current responds to the selected temperature");
+            }
+
+            // A malformed saved diode cannot silently lose n and turn into
+            // an ideal/linear element. The builder names the missing model data.
+            var broken = new ValueMap();
+            broken.Set(id, new PartValue(diode.NewValue().Primary));
+            BuildReport invalid;
+            CircuitBuilder.Build(graph, broken, out invalid);
+            SelfTestHost.CheckEqual(1, invalid.Skipped.Count,
+                "diode: a saved diode missing its emission coefficient is refused");
         }
 
         private static void AValueSurvivesTheRoundTripWithItsProvenance()
