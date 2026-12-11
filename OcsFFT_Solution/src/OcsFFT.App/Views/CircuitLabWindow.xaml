@@ -166,6 +166,14 @@
                                     LostMouseCapture="OnWorkbenchLostMouseCapture"
                                     KeyDown="OnWorkbenchKeyDown" />
 
+                        <!-- A screen-space rubber band gives the user feedback
+                             while connecting two physical terminals. -->
+                        <Canvas x:Name="WirePreviewCanvas" IsHitTestVisible="False">
+                            <Line x:Name="WirePreviewLine"
+                                  Stroke="#FFE4B35D" StrokeThickness="2"
+                                  StrokeDashArray="4,2" Visibility="Collapsed" />
+                        </Canvas>
+
                         <Border VerticalAlignment="Bottom" HorizontalAlignment="Left"
                                 Margin="12" Padding="9,6"
                                 Background="#B8141A20" CornerRadius="5"

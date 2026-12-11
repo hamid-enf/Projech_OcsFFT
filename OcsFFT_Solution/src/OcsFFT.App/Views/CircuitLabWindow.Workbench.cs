@@ -65,6 +65,7 @@ namespace Enf.OcsFFT.App.Views
             if (e.ChangedButton != MouseButton.Left) return;
 
             Point point = e.GetPosition(LabViewport);
+            WirePreviewLine.Visibility = Visibility.Collapsed;
             PickedObject hit = _scene.PickAt(point,
                 new Size(LabViewport.ActualWidth, LabViewport.ActualHeight));
 
@@ -157,6 +158,11 @@ namespace Enf.OcsFFT.App.Views
                     break;
 
                 case WorkbenchGesture.ConnectPins:
+                    WirePreviewLine.X1 = _workbenchDownPointer.X;
+                    WirePreviewLine.Y1 = _workbenchDownPointer.Y;
+                    WirePreviewLine.X2 = point.X;
+                    WirePreviewLine.Y2 = point.Y;
+                    WirePreviewLine.Visibility = Visibility.Visible;
                     SelectionLine.Text = "Wiring from " + _workbenchConnectingPin
                         + " — release on another terminal to connect the two.";
                     break;
@@ -203,6 +209,7 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
 
+            WirePreviewLine.Visibility = Visibility.Collapsed;
             _workbenchGesture = WorkbenchGesture.None;
             _workbenchMovingComponent = default(ComponentInstanceId);
             _workbenchConnectingPin = default(PinId);
@@ -213,6 +220,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnWorkbenchLostMouseCapture(object sender, MouseEventArgs e)
         {
+            WirePreviewLine.Visibility = Visibility.Collapsed;
             _workbenchGesture = WorkbenchGesture.None;
             _workbenchMovingComponent = default(ComponentInstanceId);
             _workbenchConnectingPin = default(PinId);
