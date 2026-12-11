@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / SelfTest / NewtonSolverTests.cs
 // ---------------------------------------------------------------------
 // R297 Phase 1 step 5: the diode clipper, and the difference between
@@ -155,8 +155,12 @@ namespace Enf.OcsFFT.Core
             // decides the numbering, and here row 0 is "vin", not "node" --
             // starting the wrong unknown at 100 V would test nothing.
             int nodeRow = -1;
-            for (int r = 0; r < sys.NodeRows; r++)
-                if (sys.RowNet[r].Equals(new NetId("node"))) nodeRow = r;
+            // CS0136: a `for (int r ...)` here shadowed the NewtonResult `r`
+            // above. Renamed rather than reusing the outer name -- a loop
+            // index that means "solver result" is confusing even where C#
+            // would allow it.
+            for (int row = 0; row < sys.NodeRows; row++)
+                if (sys.RowNet[row].Equals(new NetId("node"))) nodeRow = row;
             SelfTestHost.Check(nodeRow >= 0, "newton: the clipper has a node row");
             if (nodeRow < 0) return;
 
@@ -205,8 +209,12 @@ namespace Enf.OcsFFT.Core
             if (!r.Ok) return;
 
             int nodeRow = -1;
-            for (int r = 0; r < sys.NodeRows; r++)
-                if (sys.RowNet[r].Equals(new NetId("node"))) nodeRow = r;
+            // CS0136: a `for (int r ...)` here shadowed the NewtonResult `r`
+            // above. Renamed rather than reusing the outer name -- a loop
+            // index that means "solver result" is confusing even where C#
+            // would allow it.
+            for (int row = 0; row < sys.NodeRows; row++)
+                if (sys.RowNet[row].Equals(new NetId("node"))) nodeRow = row;
             SelfTestHost.Check(nodeRow >= 0, "newton: the node row is found");
             if (nodeRow < 0) return;
             double vNode = r.X[nodeRow];

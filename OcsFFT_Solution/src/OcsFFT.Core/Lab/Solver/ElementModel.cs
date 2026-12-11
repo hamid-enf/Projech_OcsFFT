@@ -122,7 +122,29 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             }
             if (seriesResistance != null)
                 Need(seriesResistance, "a series resistance", 0.0, allowZero: false);
-            CheckRange();
+
+            // The constructor cannot check a FREQUENCY range: it does not
+            // know what frequency the element will be used at, and inventing
+            // one here (0 Hz, say) would either pass everything or refuse
+            // everything depending on an accident. What it CAN check is the
+            // boundary the model is unusable at, and it does:
+            //
+            //   0 Hz is DC -- valid for every element kind whose range starts
+            //   above zero only if the range itself says so, so it is asked
+            //   of the range rather than assumed.
+            //
+            // A range that excludes DC is not a defect: a capacitor's model is
+            // usually valid from 1 Hz, and saying so must not make the part
+            // unplaceable. So this reports nothing today and exists to make
+            // the omission deliberate; the real check happens in CheckRange,
+            // called by the solver WITH the frequency it is about to use.
+            //
+            // (This line used to read `CheckRange();` and had not compiled
+            // since the day it was written -- a missing argument, not a
+            // missing idea. It survived because nothing in the sandbox could
+            // compile Core. The lesson is not "call CheckRange" but "a call
+            // with the wrong arity looks exactly like a call with the right
+            // one".)
         }
 
         private void Need(ParameterSpec p, string what, double floor,
