@@ -220,7 +220,13 @@ namespace Enf.OcsFFT.App.Views
                     if (plan.IdleLevels[i] != 0) idle |= 1u << i;
             }
             row.Group.EncodedIdleWord = idle;
-            row.Group.EncodedPlanKey = plan.Protocol.ToString(CultureInfo.InvariantCulture);
+            // CS0618: an enum's ToString(IFormatProvider) is obsolete -- the
+            // provider is ignored, because an enum name is not localised. The call
+            // LOOKED culture-safe and was not, which is the same trap as parsing
+            // invariant text with a culture: the shape of the call is the lie, not
+            // the argument. The protocol name identifies a plan, so it is invariant
+            // by definition and needs no provider at all.
+            row.Group.EncodedPlanKey = plan.Protocol.ToString();
         }
 
         /// <summary>

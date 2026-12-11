@@ -1671,7 +1671,6 @@ namespace Enf.OcsFFT.App.Views
             public TextBox CommandGap;
             public ComboBox CommandGapUnit;
             public CheckBox CommandFlag;
-            public TextBlock CommandVerdict;
             public Border CommandEditor;
             public ComboBox UartParity;
             public ComboBox SpiMode;

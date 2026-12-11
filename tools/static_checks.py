@@ -1315,6 +1315,64 @@ def check_properties_not_invoked():
     return problems
 
 
+def check_enum_tostring_provider():
+    # R295e: CS0618 — an enum's ToString(IFormatProvider) is obsolete, because
+    # the provider is ignored: an enum name is not localised.
+    #
+    # It matters here for the reason the project already knows: a call that LOOKS
+    # culture-safe and is not is worse than one that plainly isn't. The pattern is
+    # mechanical, and the warning is easy to ignore in a build that already prints
+    # other warnings -- which is exactly how a warning becomes permanent.
+    #
+    # Narrow on purpose: only flags ToString(...) where the receiver is a KNOWN
+    # ENUM declared in this solution. A class ToString(provider) is legal and
+    # sometimes correct, and calling this on every ToString would be noise.
+    enums = set()
+    for path in list(iter_files("OcsFFT_Solution", {".cs"})):
+        try:
+            stripped = _scan_code(read_text(path).decode("utf-8-sig"))
+        except Exception:
+            continue
+        for match in re.finditer(r"\benum\s+(\w+)", stripped):
+            enums.add(match.group(1))
+    if not enums:
+        return []
+    problems = []
+    pattern = re.compile(r"\.ToString\s*\(\s*CultureInfo\s*\.\s*InvariantCulture\s*\)")
+    names = sorted(enums, key=len, reverse=True)
+    for path in list(iter_files("OcsFFT_Solution", {".cs"})):
+        try:
+            code = read_text(path).decode("utf-8-sig")
+        except Exception:
+            continue
+        stripped = _scan_code(code)
+        lines = code.split("\n")
+        for match in pattern.finditer(stripped):
+            head = stripped[max(0, match.start() - 120):match.start()]
+            head = head[head.rfind("\n") + 1:]
+            # last identifier before ".ToString" that is a known enum name
+            # The receiver must end in a KNOWN enum TYPE NAME for this to be
+            # certain. `SomeEnum.ToString(provider)` is decided on the text; a
+            # PROPERTY like `plan.Protocol.ToString(provider)` is not -- what
+            # type Protocol is takes the compiler, and this checker has no binder.
+            # That case is left to the build's own CS0618, deliberately: a check
+            # that guessed at property types would be the same guess that made
+            # two earlier versions of these checks useless.
+            # The receiver is whatever member-chain precedes ".ToString": e.g.
+            # "EncoderProtocolKind.I2c". Look for a known enum type name as the
+            # ROOT of that chain.
+            chain = re.search(r"([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*$", head)
+            if not chain:
+                continue
+            root = chain.group(1).split(".")[0]
+            if root not in enums:
+                continue
+            line_no = stripped.count("\n", 0, match.start()) + 1
+            problems.append("%s:%d  %s -- enum ToString takes no format provider"
+                            % (path, line_no, "ToString(CultureInfo.InvariantCulture)"))
+    return problems
+
+
 def check_inconsistent_accessibility():
     # R295d: CS0051, THE ERROR THAT HID BEHIND THE ONE BEFORE IT.
     #
@@ -12413,6 +12471,7 @@ CHECKS = [
     ("repo interface members are implemented (R163a)", check_interface_members_implemented),
     ("no members outside a type (early-closed class, R295c)", check_members_outside_a_type),
     ("no inconsistent accessibility (CS0051, R295d)", check_inconsistent_accessibility),
+    ("enum ToString takes no format provider (CS0618, R295e)", check_enum_tostring_provider),
     ("no duplicate field declarations in a type (R170a CS0102)", check_duplicate_fields),
     ("test-class helper invocations resolve in their own class (R175a CS0103)", check_test_class_helpers),
     ("plain string literals close before the line ends (R175b CS1010)", check_string_literals_close),
