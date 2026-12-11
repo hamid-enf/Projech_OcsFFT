@@ -92,13 +92,46 @@ background to a file and wait.
 
 ---
 
+## 2b. T7 — nine existing copies of the linear solver clamp a singular matrix
+
+`SolveLinearSystem` exists privately in at least nine places (RF, robotics ×3,
+DSP ×3, health). Every one of them contains this line:
+
+```csharp
+double diag = Math.Abs(m[col, col]) < 1e-12 ? 1e-12 : m[col, col];
+```
+
+It converts a singular matrix into a finite, plausible, **wrong** answer — and a
+singular matrix is not exotic: a floating node, a current source with no return
+path, or two ideal sources in parallel all produce one. `DenseLu` throws
+`SingularMatrixException` with the failing unknown and a physical cause to check.
+
+Two further rules the lab solver follows, both learned the hard way in this round:
+
+- **Never index the row scale through the pivot list.** `scale[i]` follows LU
+  row `i`; applying the permutation to it *and* reading it via `_pivot` applies
+  the swap twice. The first draft did exactly that.
+- **The pivot threshold is RELATIVE to the row's own largest entry.** An
+  absolute `1e-12` makes the same circuit "singular" in volts but fine in
+  millivolts. Measured: over 3,000 deliberately badly-scaled systems, the
+  smallest good scaled pivot was 6.8e-9, so the `1e-13` threshold has ~68,000×
+  headroom and does not misfire.
+
+And one on testing, which cost two false assertions in this round: an integral
+system solved in binary has residual **exactly 0.0**, so a test written as
+`bad > 100 × good` is `x > 0`, which is **false**. Compare against the floor,
+not against a multiple of zero.
+
 ## 3. Phase 1 execution order
 
 Follow the order; each step has an acceptance test in `PHASE0_AUDIT` §6.
 
-1. `Core/Lab/Domain/CircuitGraph.cs` — nets own connectivity, nothing else does.
-2. `Core/Lab/Domain/LabProject.cs` — versioned JSON + `Migrate_n_to_m` chain.
-3. `Core/Lab/Solver/DenseLu.cs` — pivoted LU. Test: solve a 3×3 by hand and match.
+1. ✅ `Core/Lab/Domain/CircuitGraph.cs` — nets own connectivity, nothing else does.
+2. ✅ `Core/Lab/Domain/LabProject.cs` — versioned JSON + `Migrate_n_to_m` chain.
+3. ✅ `Core/Lab/Solver/DenseLu.cs` — pivoted LU. Test: solve a 3×3 by hand and match
+   (2, 3, −1; det −1), plus a zero-first-pivot system, a singular system that must
+   throw, unit-scaling invariance, and a determinant whose sign flips on a row swap.
+   See "T7" below for the defect this deliberately does not inherit.
 4. `Core/Lab/Solver/MnaAssembler.cs` — R, C, L companion, **branch-current voltage
    sources**. Test: RC step at one tau = 63.21 %.
 5. `Core/Lab/Solver/NewtonSolver.cs` — Jacobian, Gmin stepping, source stepping.

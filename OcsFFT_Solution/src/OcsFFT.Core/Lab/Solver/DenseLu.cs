@@ -1,0 +1,443 @@
+// =====================================================================
+// ENF OcsFFT — Core / Lab / Solver / DenseLu.cs
+// ---------------------------------------------------------------------
+// R297 Phase 1 step 3: the only linear solver the laboratory uses.
+//
+// MNA produces A·x = b where A is square, mostly zero, and — at a good
+// operating point — non-singular. At a bad one it is singular for a real
+// physical reason: a floating node, a current source into nothing, two
+// ideal voltage sources shorted together. A normal circuit assembles that
+// anyway. What happens next decides whether the laboratory is honest.
+//
+// The codebase already contains nine private copies of this routine (RF,
+// robotics, DSP, health). Every one of them does this at the pivot:
+//
+//     double diag = Math.Abs(m[col, col]) < 1e-12 ? 1e-12 : m[col, col];
+//
+// which turns a singular matrix into a plausible finite answer and lets
+// the caller draw a confident, wrong waveform. That is the defect this
+// class exists to not have. A singular matrix here throws, naming the
+// pivot and the node row, because the only useful response to "this
+// circuit has no unique operating point" is to say so.
+//
+// Deliberate Phase 1 choices, per PHASE0_AUDIT D2:
+//   * dense LU with partial pivoting — node counts on a breadboard are
+//     small (≤64), and a sparse solver here would be an unbenchmarked
+//     guess;
+//   * scaled singularity threshold, so the answer does not depend on
+//     whether the caller works in volts/amps or millivolts/milliamps;
+//   * refactorisation is a real operation, because transient analysis
+//     solves the same pattern many times with one changing entry.
+//
+// Handbook: §12 (numerics), §20.4 (errors name the object), §28 (no
+// silent single-valued shortcuts).
+// =====================================================================
+
+using System;
+using System.Globalization;
+
+namespace Enf.OcsFFT.Core.Lab.Solver
+{
+    /// <summary>
+    /// Why a solve failed. Separatated from the exception so a caller can
+    /// decide policy (Newton retries with Gmin; the UI reports) without
+    /// catching and re-parsing a message.
+    /// </summary>
+    public enum SolveFailure
+    {
+        None = 0,
+        /// <summary>The matrix is singular: no unique solution exists.</summary>
+        Singular = 1,
+        /// <summary>Bad dimensions, non-finite input, or an unassembled system.</summary>
+        InvalidInput = 2
+    }
+
+    /// <summary>
+    /// Dense LU with partial (row) pivoting, scaling-aware singularity
+    /// detection and matrix-refactorisation support.
+    ///
+    /// Math, so the code below can be checked against it:
+    ///
+    ///   P·A = L·U   with L unit lower-triangular, U upper-triangular,
+    ///   P a row permutation recorded as a pivot list.
+    ///
+    ///   A·x = b  ⇒  L·U·x = P·b
+    ///             ⇒  L·y  = P·b   (forward substitution)
+    ///             ⇒  U·x  = y     (back substitution)
+    ///
+    /// Nothing is inverted. An inverse is never formed, because forming
+    /// one costs more and loses more accuracy than solving.
+    /// </summary>
+    public sealed class DenseLu
+    {
+        private readonly int _n;
+
+        /// <summary>L and U packed together: U on and above the diagonal,
+        /// the multipliers of L strictly below it. This is the standard
+        /// in-place factorisation, and it is why refactorisation is cheap.</summary>
+        private readonly double[] _lu;
+
+        /// <summary>pivot[i] is the row of the original matrix used as row i.</summary>
+        private readonly int[] _pivot;
+
+        private bool _factored;
+
+        /// <summary>Number of row exchanges performed by Factor(). The sign of
+        /// the determinant is (−1)^swaps; counting how many entries are out of
+        /// place is NOT the parity and would give the wrong sign.</summary>
+        private int _swaps;
+
+        /// <summary>Set when Factor() refused a singular matrix. Solve()
+        /// then throws rather than returning a plausible wrong answer.</summary>
+        private SolveFailure _failure;
+
+        /// <summary>Human-readable reason, for the exception and the log.</summary>
+        private string _failureDetail = "";
+
+        /// <summary>Row index that was singular, or -1. Kept so the error can
+        /// name the equation (in MNA, the node or branch row) at fault.</summary>
+        private int _singularRow = -1;
+
+        public DenseLu(int n)
+        {
+            if (n <= 0)
+                throw new ArgumentOutOfRangeException(nameof(n), n,
+                    "a linear system needs at least one unknown");
+            _n = n;
+            _lu = new double[n * n];
+            _pivot = new int[n];
+            for (int i = 0; i < n; i++) _pivot[i] = i;
+            _failure = SolveFailure.InvalidInput;
+            _failureDetail = "the matrix has not been assembled yet";
+        }
+
+        /// <summary>Order of the system: the number of unknowns.</summary>
+        public int Order => _n;
+
+        /// <summary>True when the last Factor() succeeded.</summary>
+        public bool IsFactored => _factored;
+
+        /// <summary>Why the last Factor() failed, or <see cref="SolveFailure.None"/>.</summary>
+        public SolveFailure Failure => _failure;
+
+        /// <summary>The 0-based row that made the matrix singular, or -1.</summary>
+        public int SingularRow => _singularRow;
+
+        /// <summary>Rows are the equations by default. MNA calls one row a
+        /// node voltage and another a branch current, so the label lets an
+        /// error say "row 7 (n_mid)" instead of "row 7".</summary>
+        public string[] RowLabels;
+
+        // =================================================================
+        // Assembly
+        // =================================================================
+
+        /// <summary>Fill the matrix row-major, overwriting everything.
+        /// Does not factor: a caller assembling a system usually fills it
+        /// once and factors once, and conflating the two hides which step
+        /// failed.</summary>
+        public void SetMatrix(double[,] a)
+        {
+            if (a == null) throw new ArgumentNullException(nameof(a));
+            if (a.GetLength(0) != _n || a.GetLength(1) != _n)
+                throw new ArgumentException(
+                    "matrix is " + a.GetLength(0) + "x" + a.GetLength(1)
+                    + ", but this solver was built for " + _n + "x" + _n, nameof(a));
+
+            for (int r = 0; r < _n; r++)
+                for (int c = 0; c < _n; c++)
+                {
+                    double v = a[r, c];
+                    if (double.IsNaN(v) || double.IsInfinity(v))
+                        throw new ArgumentException(
+                            "matrix entry [" + r + "," + c + "] is not a finite number",
+                            nameof(a));
+                    _lu[r * _n + c] = v;
+                }
+            _factored = false;
+            _failure = SolveFailure.InvalidInput;
+            _failureDetail = "the matrix has not been factored yet";
+            _singularRow = -1;
+        }
+
+        /// <summary>Read an entry back as the caller assembled it. Needed by
+        /// the MNA assembler to accumulate stamps, and by tests to prove the
+        /// matrix was not silently changed.</summary>
+        public double GetMatrix(int row, int col) => _lu[row * _n + col];
+
+        /// <summary>Change one entry of the assembled matrix and mark the
+        /// factors stale. A transient step changes only the companion-model
+        /// diagonals, and this keeps that visible.</summary>
+        public void SetEntry(int row, int col, double value)
+        {
+            if (double.IsNaN(value) || double.IsInfinity(value))
+                throw new ArgumentException("entry is not a finite number", nameof(value));
+            _lu[row * _n + col] = value;
+            _factored = false;
+            _failure = SolveFailure.InvalidInput;
+            _failureDetail = "an entry changed after the last factorisation";
+            _singularRow = -1;
+        }
+
+        // =================================================================
+        // Factorisation
+        // =================================================================
+
+        /// <summary>
+        /// Factor in place with partial pivoting. Throws when the matrix is
+        /// singular — see the class comment for why that is not a clamp.
+        ///
+        /// The singularity test is scaled: a pivot is small relative to the
+        /// largest entry of the vector it would divide (its row of U), not
+        /// relative to an absolute constant. An unscaled test would call a
+        /// perfectly good 1e-13 S conductance singular, and a scaled test
+        /// catches the real case, which is a pivot that vanished because two
+        /// equations became the same equation.
+        /// </summary>
+        public void Factor()
+        {
+            _factored = false;
+            _failure = SolveFailure.InvalidInput;
+            _singularRow = -1;
+            _failureDetail = "";
+            _swaps = 0;
+
+            // scale[i] = max |A[i,j]| over the original row i. Used to decide
+            // whether a pivot is small IN ITS OWN UNITS.
+            var scale = new double[_n];
+            for (int r = 0; r < _n; r++)
+            {
+                double m = 0.0;
+                int rowBase = r * _n;
+                for (int c = 0; c < _n; c++)
+                {
+                    double v = Math.Abs(_lu[rowBase + c]);
+                    if (v > m) m = v;
+                }
+                if (m == 0.0)
+                {
+                    _failure = SolveFailure.Singular;
+                    _singularRow = r;
+                    _failureDetail = "row " + r + Record(r)
+                        + " is entirely zero, so it contains no equation";
+                    throw new SingularMatrixException(_failureDetail, r, _failure);
+                }
+                scale[r] = m;
+            }
+
+            for (int k = 0; k < _n; k++)
+            {
+                // --- pivot: largest SCALED magnitude in column k, row >= k.
+                // scale[i] belongs to LU row i, so it is indexed by the row
+                // itself; _pivot[row] only says which original row lives
+                // there, and is used for error messages, never for scaling.
+                int pivRow = k;
+                double pivVal = Math.Abs(_lu[k * _n + k]) / scale[k];
+                for (int r = k + 1; r < _n; r++)
+                {
+                    double v = Math.Abs(_lu[r * _n + k]) / scale[r];
+                    if (v > pivVal) { pivVal = v; pivRow = r; }
+                }
+
+                // A zero-largest-scaled-entry means the whole column from k
+                // down is negligible relative to the rows it sits in.
+                if (!(pivVal > 1e-13) || double.IsNaN(pivVal))
+                {
+                    _failure = SolveFailure.Singular;
+                    _singularRow = k;
+                    _failureDetail = "the matrix is singular at unknown " + k
+                        + Record(k) + ": its pivot vanished after elimination, so"
+                        + " two equations are the same equation (or an equation is"
+                        + " empty). Check for a floating node, a current source with"
+                        + " no return path, or two ideal sources in parallel.";
+                    throw new SingularMatrixException(_failureDetail, k, _failure);
+                }
+
+                if (pivRow != k)
+                {
+                    int a = k * _n, b = pivRow * _n;
+                    for (int c = 0; c < _n; c++)
+                    {
+                        double t = _lu[a + c]; _lu[a + c] = _lu[b + c]; _lu[b + c] = t;
+                    }
+                    int p = _pivot[k]; _pivot[k] = _pivot[pivRow]; _pivot[pivRow] = p;
+                    double s = scale[k]; scale[k] = scale[pivRow]; scale[pivRow] = s;
+                    _swaps++;
+                }
+
+                // --- eliminate below the pivot
+                double diag = _lu[k * _n + k];
+                if (double.IsNaN(diag) || double.IsInfinity(diag))
+                {
+                    _failure = SolveFailure.Singular;
+                    _singularRow = k;
+                    _failureDetail = "the pivot at unknown " + k + Record(k)
+                        + " is not a finite number; an assembler produced inf or NaN";
+                    throw new SingularMatrixException(_failureDetail, k, _failure);
+                }
+                int kBase = k * _n;
+                for (int r = k + 1; r < _n; r++)
+                {
+                    int rBase = r * _n;
+                    double f = _lu[rBase + k] / diag;
+                    _lu[rBase + k] = f;                 // store the multiplier
+                    if (f == 0.0) continue;
+                    for (int c = k + 1; c < _n; c++)
+                        _lu[rBase + c] -= f * _lu[kBase + c];
+                }
+            }
+
+            _factored = true;
+            _failure = SolveFailure.None;
+            _failureDetail = "";
+        }
+
+        /// <summary>Appends the caller's label for a row, when it has one, so
+        /// an error can say "unknown 7 (n_mid)" rather than "unknown 7".</summary>
+        private string Record(int row)
+        {
+            if (RowLabels != null && row >= 0 && row < RowLabels.Length
+                && !string.IsNullOrEmpty(RowLabels[row]))
+                return " (" + RowLabels[row] + ")";
+            return "";
+        }
+
+        // =================================================================
+        // Solve
+        // =================================================================
+
+        /// <summary>
+        /// Solve A·x = b with the factors from the last Factor(). Does not
+        /// refactor: a caller that changed the matrix must say so, and
+        /// silently refactoring here would hide that it did.
+        ///
+        /// The input b is copied for the forward pass and never modified,
+        /// so a caller can reuse it (Newton reuses the RHS across a line
+        /// search).
+        /// </summary>
+        public double[] Solve(double[] b)
+        {
+            if (b == null) throw new ArgumentNullException(nameof(b));
+            if (b.Length != _n)
+                throw new ArgumentException(
+                    "right-hand side has " + b.Length + " entries, system has " + _n,
+                    nameof(b));
+            if (!_factored)
+                throw new InvalidOperationException(
+                    "Solve() was called before Factor();"
+                    + (_failureDetail.Length > 0 ? " last state: " + _failureDetail : ""));
+
+            // y = P·b : apply the pivot order.
+            var y = new double[_n];
+            for (int i = 0; i < _n; i++) y[i] = b[_pivot[i]];
+
+            // L·y = P·b, forward. L is unit-diagonal.
+            for (int r = 0; r < _n; r++)
+            {
+                double sum = y[r];
+                int baseR = r * _n;
+                for (int c = 0; c < r; c++) sum -= _lu[baseR + c] * y[c];
+                y[r] = sum;
+            }
+
+            // U·x = y, back.
+            var x = y;
+            for (int r = _n - 1; r >= 0; r--)
+            {
+                double sum = x[r];
+                int baseR = r * _n;
+                for (int c = r + 1; c < _n; c++) sum -= _lu[baseR + c] * x[c];
+                x[r] = sum / _lu[baseR + r];
+            }
+            return x;
+        }
+
+        /// <summary>Refactor after entries changed. Named separately from
+        /// Factor so a reader can see the caller knew the factors were stale.</summary>
+        public void Refactor() => Factor();
+
+        /// <summary>
+        /// det(A) = det(P)⁻¹ · Π U[i,i]. With partial pivoting det(P) is
+        /// ±1, recorded as the sign of the permutation. Returned because a
+        /// nodal admittance determinant is a real diagnostic: its sign flips
+        /// when an orientation is wrong.
+        /// </summary>
+        public double Determinant()
+        {
+            if (!_factored)
+                throw new InvalidOperationException("Determinant() needs Factor() first");
+            double det = 1.0;
+            for (int i = 0; i < _n; i++) det *= _lu[i * _n + i];
+            return (_swaps % 2 == 0) ? det : -det;
+        }
+
+        /// <summary>
+        /// The honest relative residual: max over rows of
+        /// |Σ A[i,j]·x[j] − b[i]|, divided by max|b[i]| so it is
+        /// dimensionless. The normaliser is max|b| ALONE, deliberately:
+        /// including |A·x| as well makes the divisor depend on the answer
+        /// being measured, which hides exactly the perturbation the caller
+        /// wants to see, and makes the number impossible to predict by hand.
+        /// Static because it must be computed from the ORIGINAL matrix —
+        /// reconstructing A from L and U would hide the very error measured.
+        /// </summary>
+        public static double ResidualNorm(double[,] a, double[] x, double[] b)
+        {
+            if (a == null) throw new ArgumentNullException(nameof(a));
+            if (x == null) throw new ArgumentNullException(nameof(x));
+            if (b == null) throw new ArgumentNullException(nameof(b));
+            int n = b.Length;
+            if (a.GetLength(0) != n || a.GetLength(1) != n || x.Length != n)
+                throw new ArgumentException("dimension mismatch");
+
+            double worst = 0.0, norm = 0.0;
+            for (int r = 0; r < n; r++)
+            {
+                double sum = 0.0;
+                for (int c = 0; c < n; c++) sum += a[r, c] * x[c];
+                double d = Math.Abs(sum - b[r]);
+                if (d > worst) worst = d;
+                double s = Math.Abs(b[r]);
+                if (s > norm) norm = s;
+            }
+            return norm == 0.0 ? worst : worst / norm;
+        }
+
+        /// <summary>Number of pivots that were not already in place — a
+        /// cheap indicator that the caller's row order is poor.</summary>
+        public int PivotCount()
+        {
+            if (!_factored) return 0;
+            int c = 0;
+            for (int i = 0; i < _n; i++) if (_pivot[i] != i) c++;
+            return c;
+        }
+
+        public string Describe()
+        {
+            return "DenseLu n=" + _n.ToString(CultureInfo.InvariantCulture)
+                + (_factored ? " factored" : " unfactored")
+                + (_failure == SolveFailure.None ? "" : " (" + _failureDetail + ")");
+        }
+    }
+
+    /// <summary>
+    /// A singular (or otherwise unsolvable) system. Thrown, not clamped:
+    /// see <see cref="DenseLu"/>. Carries the row and a kind so Newton can
+    /// branch on it.
+    /// </summary>
+    public sealed class SingularMatrixException : InvalidOperationException
+    {
+        public SingularMatrixException(string message, int row, SolveFailure failure)
+            : base(message)
+        {
+            Row = row;
+            Failure = failure;
+        }
+
+        /// <summary>The 0-based row that failed, for naming the node.</summary>
+        public int Row { get; }
+
+        public SolveFailure Failure { get; }
+    }
+}
