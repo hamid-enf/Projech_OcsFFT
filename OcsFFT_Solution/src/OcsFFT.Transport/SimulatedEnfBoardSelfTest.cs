@@ -74,6 +74,8 @@ namespace Enf.OcsFFT.Transport
             TheCeilingIsACapabilityNotTheDial();
             TheRateIsTheDialNotTheTimer();
             TheLinkBudgetIsARealConstraint();
+            TheHarmonicSeesItsOwnRolloff();
+            TheTwoLawsDescribeOneBoard();
             TheImpairmentsAreExactlyCleanAtZero();
             TheImpairmentsActuallyChangeTheSignal();
             ThePhaseNoiseIsTheStatedRms();
@@ -1652,6 +1654,245 @@ namespace Enf.OcsFFT.Transport
         // "the option is stored" test; none of them can pass a chain that is
         // wired to nothing, because each measures the arithmetic on the codes.
         // ------------------------------------------------------------------
+
+        // =====================================================================
+        // R296c — THE HARMONIC GETS THE ROLLOFF IT SAT ON, NOT THE ONE THE
+        // FUNDAMENTAL DID.
+        //
+        // The bandwidth card says its order is "how far above the corner a
+        // harmonic survives". Before this round the harmonics were generated
+        // AFTER the wave had been attenuated and were valued at the
+        // FUNDAMENTAL's gain, so that control did nothing to them at all: with a
+        // 120 kHz corner and a 250 kHz tone the 2nd harmonic came through at
+        // 0.433 instead of 0.233 (+7.6 dB) and the 3rd at 0.433 instead of 0.158
+        // (+8.8 dB). At order 3 the 2nd-harmonic error was 16 dB.
+        //
+        // The check is a RATIO test, so it does not depend on the amplitude, the
+        // offset or the quantiser -- only on the front end's own arithmetic.
+        // =====================================================================
+        private static void TheHarmonicSeesItsOwnRolloff()
+        {
+            // MEASURED OFF THE WIRE, not read back off a helper. The 2nd harmonic
+            // of a pure sine at f is a tone at 2f, and its amplitude is extracted
+            // by correlating the decoded stream against 2f -- the same operation
+            // the analyser performs. If the front end attenuated it by the
+            // fundamental's factor instead, that correlation comes out too large.
+            const double rate = 2000000.0;
+            const double tone = 250000.0;
+            const double corner = 120000.0;
+            // 8000 samples at 2 MS/s: f (250 kHz) and 2f (500 kHz) both complete a
+            // whole number of periods (1000 and 2000), so the correlation has no
+            // leakage to pay for.
+            const int samples = 8000;
+
+            Func<int, double> measureSecond = delegate(int order)
+            {
+                var opts = new SimulatedEnfSignalOptions
+                {
+                    RateHz = (uint)rate, ChannelCount = 3, VrefVolts = 3.3
+                };
+                opts.Channels[0].AmplitudeVolts = 1.0;
+                opts.Channels[0].FrequencyHz = tone;
+                var signal = new SimulatedEnfSignal(opts, 16);
+                signal.SetImpairments(new SimulatedImpairments
+                {
+                    // A loud 2nd harmonic, so the term under test dominates the
+                    // quantiser and the correlation is unambiguous.
+                    Harmonic2Dbc = -6.0,
+                    BandwidthHz = corner,
+                    BandwidthOrder = order
+                });
+                var block = new byte[samples * 2];
+                signal.EncodeInto(0, 0, samples, block, 0);
+                double iSum = 0.0, qSum = 0.0;
+                for (int n = 0; n < samples; n++)
+                {
+                    short code = unchecked((short)(block[2 * n] | (block[2 * n + 1] << 8)));
+                    double v = code / 32767.0;
+                    double w = 2.0 * Math.PI * (2.0 * tone) * n / rate;
+                    iSum += v * Math.Cos(w);
+                    qSum += v * Math.Sin(w);
+                }
+                // A sine of amplitude A correlates to A*N/2, so the amplitude in
+                // units of full scale is 2/N * |sum|.
+                return 2.0 * Math.Sqrt(iSum * iSum + qSum * qSum) / samples;
+            };
+
+            double h2 = measureSecond(1);
+            // The law being pinned: harmonic = 10^(dBc/20) * gain(2f).
+            double stated = Math.Pow(10.0, -6.0 / 20.0);
+            double ratio = 2.0 * tone / corner;
+            double expected = stated / Math.Sqrt(1.0 + ratio * ratio);
+            bool ok = Math.Abs(h2 - expected) <= 0.06 * expected;
+            SelfTestHost.Check(ok,
+                "R296c: a harmonic is attenuated at ITS OWN frequency. With a 120 kHz corner "
+                + "and a 250 kHz tone the 2nd harmonic must arrive at the stated level times "
+                + "the front end's gain AT 2f -- not times the fundamental's gain, which is "
+                + "what it used to do and is 7.6 dB too loud at order 1 (16 dB at order 3)",
+                h2.ToString("0.#####", CultureInfo.InvariantCulture) + " measured vs "
+                + expected.ToString("0.#####", CultureInfo.InvariantCulture) + " expected");
+        }
+
+        // =====================================================================
+        // R296c — THE ANALOGUE FIDELITY AUDIT.
+        //
+        // Two laws describe one board in this file:
+        //
+        //   EncodeInto  — the BLOCK law, used when the board streams a window;
+        //   CodeAt      — the POINT law, used by every single-sample read.
+        //
+        // They must produce the SAME code for the same channel and index, or the
+        // instrument has two descriptions of the same physics and the operator
+        // can be shown either depending on which path happened to run. The file's
+        // own comments have promised this for several rounds ("both laws, one
+        // law") and NOTHING EVER CHECKED IT -- a search for CodeAt against
+        // EncodeInto in this self-test returned no comparison at all.
+        //
+        // Writing that comparison immediately found a real divergence: with an
+        // input UNPLUGGED and drift dialled in, the block law stopped the drift
+        // (a source that is not there has no wander) while the point law kept
+        // applying it. Same board, two answers.
+        //
+        // This check exists so the NEXT divergence is found here rather than by
+        // him, and it runs the case that was actually wrong.
+        // =====================================================================
+        private static void TheTwoLawsDescribeOneBoard()
+        {
+            // Every impairment that is reproducible from the index is switched on
+            // at once, because a divergence between two laws is most likely to
+            // hide in the terms only one of them applies.
+            Func<int, bool, SimulatedEnfSignal> make = delegate(int waveform, bool unplugged)
+            {
+                var opts = new SimulatedEnfSignalOptions
+                {
+                    RateHz = 2000000u,
+                    ChannelCount = 3,
+                    VrefVolts = 3.3
+                };
+                opts.Channels[0].AmplitudeVolts = 1.1;
+                opts.Channels[0].OffsetVolts = 0.2;
+                opts.Channels[0].FrequencyHz = 250000.0;
+                opts.Channels[0].Waveform = (SimulatedWaveform)waveform;
+                opts.Channels[0].NoiseCodes = 3;
+                opts.Channels[0].DriftCodes = 40.0;     // the term that diverged
+                var signal = new SimulatedEnfSignal(opts, 16);
+                var channels = new SimulatedChannelOptions[3];
+                for (int i = 0; i < 3; i++)
+                {
+                    SimulatedChannelOptions src = opts.Channels[i];
+                    channels[i] = new SimulatedChannelOptions
+                    {
+                        Index = src.Index,
+                        Enabled = i == 0 ? !unplugged : src.Enabled,
+                        FrequencyHz = src.FrequencyHz,
+                        AmplitudeVolts = src.AmplitudeVolts,
+                        OffsetVolts = src.OffsetVolts,
+                        PhaseDegrees = src.PhaseDegrees,
+                        Waveform = src.Waveform,
+                        NoiseCodes = src.NoiseCodes,
+                        DriftCodes = src.DriftCodes
+                    };
+                }
+                signal.Retune(channels, 0);
+                // EVERY IMPAIRMENT THE CHAIN OWNS, switched on at once. ApplyChain
+                // scales multipath, harmonics, the IQ mirror and phase noise by the
+                // amplitude it is handed, so a chain that is TRANSPARENT hides the
+                // very divergence this check exists to find -- it did, on the first
+                // run: the drift bug was caught, this one was not.
+                signal.SetImpairments(new SimulatedImpairments
+                {
+                    Harmonic2Dbc = -40.0,
+                    Harmonic3Dbc = -46.0,
+                    IqGainImbalanceDb = 0.5,
+                    IqQuadratureErrorDegrees = 3.0,
+                    PhaseNoiseDegrees = 0.5,
+                    MultipathTaps = 3,
+                    MultipathSpacingSamples = 5.0,
+                    MultipathTapRatio = 0.25,
+                    BandwidthHz = 120000.0,
+                    BandwidthOrder = 1
+                });
+                return signal;
+            };
+
+            int worstMismatch = 0;
+            string worstCase = "";
+            foreach (bool unplugged in new[] { false, true })
+            {
+                foreach (int waveform in new[] { 0, 1, 2, 3 })
+                {
+                    SimulatedEnfSignal signal = make(waveform, unplugged);
+                    const int count = 512;
+                    const long first = 202000000L;   // 101 s in: drift is material here
+                    var block = new byte[count * 2];
+                    signal.EncodeInto(0, first, count, block, 0);
+                    int mismatches = 0;
+                    for (int n = 0; n < count; n++)
+                    {
+                        short fromBlock = unchecked((short)(block[2 * n] | (block[2 * n + 1] << 8)));
+                        short fromPoint = signal.CodeAt(0, first + n);
+                        if (fromBlock != fromPoint) mismatches++;
+                    }
+                    if (mismatches > worstMismatch)
+                    {
+                        worstMismatch = mismatches;
+                        worstCase = "waveform " + waveform + (unplugged ? ", UNPLUGGED" : ", connected");
+                    }
+                }
+            }
+            SelfTestHost.Check(worstMismatch == 0,
+                "R296c: the BLOCK law (EncodeInto, what the board streams) and the POINT law "
+                + "(CodeAt, what one sample reads) produce the SAME code for every channel and "
+                + "index -- with every reproducible impairment on at once, including the "
+                + "unplugged+drift case where they genuinely used to disagree",
+                worstMismatch == 0 ? "0 mismatches over 8 configurations x 512 samples"
+                                   : (worstMismatch + " mismatches at " + worstCase));
+
+            // AND THE UNPLUGGED CASE ON ITS OWN, because it is the one that was
+            // wrong and a regression there is worth naming rather than burying in
+            // an aggregate count.
+            //
+            // SAMPLED DEEP INTO THE RUN, and that part is not incidental: drift is
+            // the slowest term on the board (0.13 Hz + 0.31 Hz), so at the start of
+            // a run it is ZERO codes and this check would pass against a BROKEN law
+            // and prove nothing. The first draft sampled at sample 0 and did exactly
+            // that -- caught by working the arithmetic: 40 codes at t=128 us is
+            // 0.00 codes. At t=101 s the same 40 codes are 51 codes, which no
+            // rounding can hide.
+            const long driftProbeAt = 202000000L;   // 101 s at 2 MS/s
+            SimulatedEnfSignal pulled = make(0, true);
+            var pulledBlock = new byte[256 * 2];
+            pulled.EncodeInto(0, driftProbeAt, 256, pulledBlock, 0);
+            int driftSeen = 0;
+            int pointSwing = 0;
+            short plo = short.MaxValue, phi = short.MinValue;
+            for (int n = 0; n < 256; n++)
+            {
+                short fromBlock = unchecked((short)(pulledBlock[2 * n] | (pulledBlock[2 * n + 1] << 8)));
+                short fromPoint = pulled.CodeAt(0, driftProbeAt + n);
+                if (fromBlock != fromPoint) driftSeen++;
+                if (fromPoint < plo) plo = fromPoint;
+                if (fromPoint > phi) phi = fromPoint;
+            }
+            pointSwing = phi - plo;
+            SelfTestHost.Check(driftSeen == 0,
+                "R296c: an UNPLUGGED input has no source, so it has no WANDER -- drift is a "
+                + "property of the source and must stop with it, in BOTH laws (the point law "
+                + "kept applying it while the block law did not). Probed 101 s in, where the "
+                + "same drift would be ~51 codes and thus impossible to miss",
+                driftSeen == 0 ? "both laws agree at drift=40 codes, 101 s in"
+                               : (driftSeen + " differing samples"));
+
+            // The open input's own bias noise must REMAIN, though: an unplugged pin
+            // is still digitised, and a perfectly flat line would be a synthetic
+            // giveaway. This is the other half of the same promise, and it is the
+            // one that would be broken by "fixing" the drift bug too hard.
+            SelfTestHost.Check(pointSwing >= 1 && pointSwing <= 24,
+                "R296c: an unplugged input still dithers on its own bias noise -- the wave "
+                + "and the drift go, the floor stays (the documented intent in BOTH laws, "
+                + "not a shared bug)",
+                pointSwing.ToString(CultureInfo.InvariantCulture) + " codes of floor");
+        }
 
         /// <summary>R290: A CLEAN CHAIN MUST BE EXACTLY CLEAN.
         ///

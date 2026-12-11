@@ -903,6 +903,27 @@ namespace Enf.OcsFFT.Transport
             /// modelling only the magnitude would answer his phase question with
             /// a filter no circuit implements.</summary>
             public double BandwidthGain = 1.0;
+            /// <summary>
+            /// R296c: THE FRONT END AT 2f, 3f AND AT THE MIRROR.
+            ///
+            /// [0] = the 2nd harmonic, [1] = the 3rd, [2] = the IQ image at -f.
+            /// All three are REAL TONES the converter sees, and a low-pass does
+            /// not attenuate them like the fundamental. `BandwidthGain` above is
+            /// evaluated at f; these are evaluated at 2f, 3f and f respectively.
+            ///
+            /// THE BUG THIS FIXES, and it was a wrong number the operator could
+            /// dial up on purpose: the harmonics and the mirror are generated
+            /// AFTER the wave has been attenuated, and they were being valued at
+            /// the fundamental's gain. So with the corner at 120 kHz and the tone
+            /// at 250 kHz the 2nd harmonic came through at the SAME 0.433 as the
+            /// fundamental instead of 0.180 -- 7.6 dB too high, and every dB more
+            /// as the tone is raised. The rolloff order control, whose whole
+            /// documented purpose is "how far above the corner a harmonic
+            /// survives", had no effect on the harmonics at all.
+            /// </summary>
+            public double HarmonicGain2 = 1.0;
+            public double HarmonicGain3 = 1.0;
+            public double ImageGain = 1.0;
             public double BandwidthPhaseTurns = 0.0;   // fraction of a revolution
             public uint BandwidthPhaseStep = 0u;       // that fraction as 2^32 units
         }
@@ -1013,7 +1034,8 @@ namespace Enf.OcsFFT.Transport
         /// </summary>
         private static double ApplyChain(ChainState state, double v, double wave,
             double amplitudeVolts, double offsetVolts, uint phase, uint step,
-            long sample, double sampleRateHz, SimulatedWaveform waveform)
+            long sample, double sampleRateHz, SimulatedWaveform waveform,
+            ChannelKernel kernel)
         {
             // 1. MULTIPATH -- the signal arrives more than once. Closed form on the
             //    phase accumulator, so it stays a function of the sample index and
@@ -1040,7 +1062,13 @@ namespace Enf.OcsFFT.Transport
                     ? WaveOfPhase(unchecked(phase * 2u), waveform) : 0.0;
                 double v3 = state.Harmonic3 > 0.0
                     ? WaveOfPhase(unchecked(phase * 3u), waveform) : 0.0;
-                v += amplitudeVolts * (state.Harmonic2 * v2 + state.Harmonic3 * v3);
+                // R296c: each harmonic is a real tone the converter sees, so it
+                // gets the front end's gain AT ITS OWN FREQUENCY. Before this the
+                // harmonic was scaled by the fundamental's gain and the rolloff
+                // order control had no effect on it whatsoever.
+                double g2 = kernel != null ? kernel.HarmonicGain2 : 1.0;
+                double g3 = kernel != null ? kernel.HarmonicGain3 : 1.0;
+                v += amplitudeVolts * (state.Harmonic2 * g2 * v2 + state.Harmonic3 * g3 * v3);
             }
             // 3. IQ IMBALANCE -- a MIRROR at -f. The only construction that lands at
             //    -f is WaveOfPhase(-phase); a term at +f is the carrier's own
@@ -1048,8 +1076,13 @@ namespace Enf.OcsFFT.Transport
             if (state.IqImage > 0.0 || Math.Abs(state.IqDirect - 1.0) > 1e-12)
             {
                 double mirror = WaveOfPhase(unchecked(0u - phase), waveform);
+                // R296c: the mirror is a tone at -f, so it takes the front end's
+                // gain at f -- NOT the fundamental's already-applied factor, which
+                // is the same frequency but applied once as an attenuation and once
+                // as a coefficient. Valued here explicitly so the two cannot drift.
+                double gi = kernel != null ? kernel.ImageGain : 1.0;
                 v = v * state.IqDirect
-                  + amplitudeVolts * state.IqImage * Math.Cos(state.IqImagePhase) * mirror;
+                  + amplitudeVolts * state.IqImage * gi * Math.Cos(state.IqImagePhase) * mirror;
             }
             // 4. PHASE NOISE -- JITTER on the sampling instant, so a phase OFFSET on
             //    the wave, not a rotation of the sample (which would be an amplitude
@@ -1285,6 +1318,18 @@ namespace Enf.OcsFFT.Transport
             kernel.BandwidthPhaseTurns = phaseRadians / (2.0 * Math.PI);
             kernel.BandwidthPhaseStep = unchecked((uint)Math.Round(
                 kernel.BandwidthPhaseTurns * 4294967296.0));
+            // R296c: and the same evaluation at the tones the HARMONICS and the
+            // IMAGE actually land on. Magnitude only: the harmonic terms are
+            // additive corrections on the wave, not carriers with their own
+            // accumulators, so giving them their own phase would claim a
+            // delay-through-the-filter they do not carry.
+            double m2, m3, mi, unusedPhase;
+            chain.BandwidthGain(emittedHz * 2.0, out m2, out unusedPhase);
+            chain.BandwidthGain(emittedHz * 3.0, out m3, out unusedPhase);
+            chain.BandwidthGain(emittedHz, out mi, out unusedPhase);   // the mirror sits at f
+            kernel.HarmonicGain2 = m2;
+            kernel.HarmonicGain3 = m3;
+            kernel.ImageGain = mi;
         }
 
         /// <summary>The frequency the 32-bit phase accumulator ACTUALLY
@@ -1407,7 +1452,7 @@ namespace Enf.OcsFFT.Transport
                     // R290: ONE copy of the chain arithmetic, shared with CodeAt.
                     // See ApplyChain for the order and why it is that order.
                     v = ApplyChain(chainState, v, wave, amplitudeVolts, offsetVolts,
-                        phase, step, sample, runRate, waveform);
+                        phase, step, sample, runRate, waveform, k);
                 }
                 // R287: the slow wander, in the analog domain, BEFORE the
                 // converter. It is a function of the sample index and the run
@@ -1458,7 +1503,14 @@ namespace Enf.OcsFFT.Transport
                 throw new ArgumentOutOfRangeException("channel");
             ChannelKernel k = _kernels[channel];
             uint phase = unchecked((uint)(k.Step * (ulong)sample) + k.PhaseOffset);
-            double amplitudeVolts = k.Amplitude * k.Gain;
+            // R296c: the amplitude ApplyChain must be handed is the UNFILTERED one,
+            // because that is what the block law hoists and passes. It scales
+            // multipath, harmonics, the IQ mirror and the phase-noise term -- so
+            // handing it a value the front end had already attenuated made those
+            // four impairments weaker in the point law than in the block law. Same
+            // board, two answers, for the second time in one audit.
+            double chainAmplitudeVolts = k.Amplitude * k.Gain;
+            double amplitudeVolts = chainAmplitudeVolts;
             // R294: THE POINT LAW AND THE BLOCK LAW MUST AGREE ABOUT AN UNPLUGGED
             // INPUT, which is this project's oldest lesson restated. An open input
             // has no wave -- and no chain response to a wave that is not there.
@@ -1478,9 +1530,22 @@ namespace Enf.OcsFFT.Transport
             // agreed before only because the model was trivial.
             ChainState chainState = _chainState;
             if (chainState != null && chainState.Active)
-                v = ApplyChain(chainState, v, wave, amplitudeVolts, k.Offset, phase,
-                    k.Step, sample, _runRateHz > 0.0 ? _runRateHz : 1.0, k.Waveform);
-            if (k.DriftVolts != 0.0)
+                v = ApplyChain(chainState, v, wave, chainAmplitudeVolts, k.Offset, phase,
+                    k.Step, sample, _runRateHz > 0.0 ? _runRateHz : 1.0, k.Waveform, k);
+            // R296c (ANALOGUE FIDELITY AUDIT — A LIE THE SELF-TESTS COULD NOT SEE
+            // BECAUSE NOTHING TESTED AN UNPLUGGED INPUT WITH DRIFT):
+            //
+            // Drift is a property of the SOURCE, so it stops when the source is
+            // unplugged. EncodeInto has said so in a comment for two rounds and
+            // zeroes it; THIS law did not, and applied it anyway. So a channel run
+            // as a live block stream and the same channel sampled point-by-point
+            // produced different codes -- a bias that wandered by the drift
+            // amplitude in one and sat still in the other.
+            //
+            // That is the exact defect this file's own history warns about: two
+            // laws for one board. Both are now gated on Unplugged, which is what
+            // "an open input has no source" means.
+            if (k.DriftVolts != 0.0 && !k.Unplugged)
             {
                 double runRate = _runRateHz > 0.0 ? _runRateHz : 1.0;
                 double t = sample / runRate;
