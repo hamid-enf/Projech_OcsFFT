@@ -87,6 +87,19 @@
                     </StackPanel>
                 </Border>
 
+                <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="10" Margin="0,0,0,8">
+                    <StackPanel>
+                        <TextBlock Text="Wiring" Foreground="{DynamicResource Brush.Text}" FontWeight="SemiBold" Margin="0,0,0,6" />
+                        <TextBlock Text="Click a pin, then a net below. Arrow keys move the selected part; the circuit does not change."
+                                   Opacity="0.6" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6" />
+                        <UniformGrid Columns="3">
+                            <Button Content="vin" Margin="0,0,4,0" Click="OnWireToVin" />
+                            <Button Content="mid" Margin="2,0,2,0" Click="OnWireToMid" />
+                            <Button Content="gnd" Margin="4,0,0,0" Click="OnWireToGnd" />
+                        </UniformGrid>
+                    </StackPanel>
+                </Border>
+
                 <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="10">
                     <StackPanel>
                         <TextBlock Text="Result" Foreground="{DynamicResource Brush.Text}" FontWeight="SemiBold" Margin="0,0,0,6" />
@@ -118,6 +131,7 @@
 
                 <!-- The scene. Mouse events feed the picking path. -->
                 <Viewport3D x:Name="LabViewport" Grid.Row="1" ClipToBounds="True"
+                            Focusable="True" KeyDown="OnSceneKeyDown"
                             MouseLeftButtonDown="OnSceneMouseDown" />
             </Grid>
         </Border>

@@ -16,13 +16,17 @@ already made; do not re-litigate it without new evidence.
 | Branch | `arena/53376ff1-projech-ocsfft` |
 | Phase 0 | **complete** — see `docs/lab/PHASE0_AUDIT_2026-12-06.md` |
 | Architecture | **frozen** — see `docs/lab/LAB_ARCHITECTURE.md` |
-| Code written | **none yet** |
-| Self-test baseline | 9956 / 0 (his run, 2026-12-06) |
-| Static checks | 383 checks, 28 known failures |
+| Phase 1 steps | **1–10 complete** (see §3) |
+| Self-test baseline | 9956 / 0 before the lab; the lab adds its own section |
+| Static checks | 383 checks, 28 known failures — **do not run them; he tests** |
 
-**No laboratory code exists.** The tree contains thirteen solver-shaped fragments
-under `Core/Signals/` and none of them is the laboratory. Do not extend them; build
-`Core/Lab/` as `LAB_ARCHITECTURE.md` §2 specifies.
+**The laboratory exists and runs.** `Core/Lab/` holds the domain, the solver and
+the analysis; `App/Lab/` and `App/Views/CircuitLabWindow.*` hold the scene and the
+window; the instrument is registered as `circuit-lab` and launches from the rail.
+Anything below that says "none yet" was written before the code and is wrong now.
+
+The thirteen solver-shaped fragments under `Core/Signals/` are still NOT the
+laboratory and are still out of scope. Do not extend them; the lab bypasses them.
 
 ---
 
@@ -202,6 +206,64 @@ Is = 1e-12 → 0.5742 V. All three report "Converged", all three pass a residual
 test, and one of them is 17 % wrong. **Always assert the answer against an
 independent computation, never only the convergence.**
 
+## 2d-bis. T12 — an inductor at DC was stamped as an OPEN, and reported success
+
+Found while writing the editor tests for R297 Phase 1. This is the **twelfth**
+trap and the most dangerous kind: the code, the doc comment and the test all
+disagreed with each other and only the doc comment was right.
+
+`MnaAssembler.AssembleDc` says, in its own words:
+
+> Capacitors are OPEN at DC, inductors are SHORTS
+
+There was a `!transient` guard for the capacitor. There was **none for the
+inductor**, so its branch row was stamped with
+
+```
+req = L / h      with h = 0.0      =>  req = +Infinity
+```
+
+`StampBranch` then writes `+Inf` on the diagonal and `−Inf` on the off-diagonal,
+and the branch equation `vA − vB − req·i = 0` makes `i = vB/Inf = 0`. The
+inductor behaves as an **open**.
+
+Measured on 10 V → 100 Ω → node b → 1 mH → ground, which has a one-line hand
+answer:
+
+| | v(b) |
+|---|---|
+| correct (inductor = short) | **0 V** |
+| what the code produced (inductor = open) | **10 V** |
+
+The failing circuit reported `Ok = true` with a finite residual, because
+elimination produces `Inf − Inf = NaN` and the convergence test is
+`norm <= tolerance`, which is **false** for NaN, then `IsNaN` catches it on the
+NEXT iteration — but by then the answer had been produced. The failure is silent
+in the only sense that matters: nothing about the result says "this is wrong".
+
+**The fix, and the second bug the fix exposed.** The short is stamped as a
+conductance, using the same constant a zero-ohm resistor uses. That constant was
+a bare `1e12` literal inside `ElementModel.Conductance`, so it is now
+`IdealShort.Conductance`, declared once, with the reason recorded. Stamping the
+guard exposed a second defect: `branches` was built with a condition that did
+not match the stamping switch, so the inductor still got a **row** allocated
+at DC while nothing stamped it — an all-zero row, which is singular for a reason
+that has nothing to do with the circuit. The branch list now uses exactly the
+stamp's condition:
+
+```csharp
+if (e.Kind == ElementKind.VoltageSource
+    || (e.Kind == ElementKind.Inductor && transient))
+    branches.Add(e);
+```
+
+**The rule to carry.** When a component has two models (dynamic and
+operating-point), the *shape* of the matrix and the *stamping* of the entries
+must be decided by the same predicate. Two predicates in two places drift, and
+the symptom is a singular matrix or a plausible wrong answer, never a clear one.
+
+**AC was checked and is correct**: it stamps `jωL` and divides by nothing.
+
 ## 2e. T10 — "the resonant peak matches Q" is three different claims
 
 The audit's step-6 acceptance is *"series RLC resonant peak matches Q by hand"*.
@@ -309,6 +371,17 @@ Follow the order; each step has an acceptance test in `PHASE0_AUDIT` §6.
    Chart views inside the window (Bode / transient traces) are **⬜ deferred**:
    the analyses run and print their numbers, but they are not yet drawn. That
    keeps this step honest — nothing is drawn from a source other than Core.
+9b. ✅ `Core/Lab/Editing/LabEditor.cs` + `SelfTest/LabEditorTests.cs` — the
+    editing layer, which is what §4 items 1-3 actually ask for. The editor
+    owns wires and parts and NOT placements, and
+    `ConnectivityFingerprint()` is the mechanism that makes "moving a part does
+    not change the simulation" a test rather than a promise: the fingerprint is
+    built from nets, pin memberships and element values, and a placement is not
+    in it. The test asserts the fingerprint is **identical** after a move and
+    **different** after a wire — one function, both directions, so neither a
+    constant nor a random implementation can pass.
+    While writing it, T12 (§2d-bis) was found and fixed.
+
 10. ✅ Registered in `Workbench.cs` (`CircuitLab = "circuit-lab"`, label
     "Circuit Laboratory", tier `DevelopmentLab` — a laboratory, not a fake
     instrument), launched from `MainWindow.CreateInstrumentWindow`, and the two

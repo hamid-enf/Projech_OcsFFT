@@ -26,6 +26,7 @@ using System.Windows.Media.Media3D;
 using Enf.OcsFFT.App.Lab;
 using Enf.OcsFFT.Core.Lab.Analysis;
 using Enf.OcsFFT.Core.Lab.Domain;
+using Enf.OcsFFT.Core.Lab.Editing;
 using Enf.OcsFFT.Core.Lab.Solver;
 
 namespace Enf.OcsFFT.App.Views
@@ -43,6 +44,11 @@ namespace Enf.OcsFFT.App.Views
         /// mode says "realistic" those elements are in the matrix the solver
         /// sees. A mode that only changes a label would be a lie.</summary>
         private ProbeModel _probe;
+        /// <summary>Every structural change goes through the editor, so the
+        /// netlist cannot be edited by a path that skips validation.</summary>
+        private LabEditor _editor;
+        private ComponentInstanceId _lastPicked;
+        private PinId _lastPin;
         private static readonly ComponentInstanceId ProbeOwner = new ComponentInstanceId("probe1");
 
         // The nets are Core's, not the view's: a view that names its own nets
@@ -150,6 +156,7 @@ namespace Enf.OcsFFT.App.Views
             _elements = fixture.Elements;
             _diodes = fixture.Diodes;
             _placements = new Dictionary<ComponentInstanceId, Placement>();
+            _editor = new LabEditor(_graph);
 
             // Geometry only: metres, on a 2.54 mm pitch. The circuit itself is
             // Core's, so the self-test loads exactly this net list.
@@ -298,15 +305,123 @@ namespace Enf.OcsFFT.App.Views
 
             ComponentInstance c = _graph.Component(hit.Component);
             string name = c == null ? hit.Component.Value : c.Reference;
+            _lastPicked = hit.Component;
+            _lastPin = hit.Pin;
             if (hit.Pin.IsEmpty)
-                SelectionLine.Text = "Selected " + name + " (" + hit.Component + ")";
+                SelectionLine.Text = "Selected " + name + " (" + hit.Component
+                    + "). Arrow keys move it; a pin under the cursor can be wired.";
             else
-                SelectionLine.Text = "Selected pin " + hit.Pin + " of " + name;
+                SelectionLine.Text = "Selected pin " + hit.Pin + " of " + name
+                    + ". Click a net button to wire it.";
+        }
+
+        /// <summary>
+        /// Moving a part is a placement change and NOTHING else. This is the
+        /// definition of done's first claim, made structural: the method has no
+        /// access to the graph at all, so it cannot change the circuit even by
+        /// accident. The scene is rebuilt because the geometry moved; the
+        /// fingerprint is unchanged because the netlist did not.
+        /// </summary>
+        private void MoveSelectedBy(double dx, double dy)
+        {
+            if (_lastPicked.IsEmpty) return;
+            Placement place;
+            if (!_placements.TryGetValue(_lastPicked, out place)) return;
+            place.Centre = new Point3D(place.Centre.X + dx, place.Centre.Y + dy, place.Centre.Z);
+            _placements[_lastPicked] = place;
+
+            string before = _editor.ConnectivityFingerprint(ElementsWithProbe());
+            try
+            {
+                _scene.Rebuild(_graph, _placements);
+            }
+            catch (InvalidOperationException ex)
+            {
+                StatusLine.Text = ex.Message;
+                return;
+            }
+            string after = _editor.ConnectivityFingerprint(ElementsWithProbe());
+            SelectionLine.Text = "Moved " + _lastPicked + " to "
+                + place.Centre.X.ToString("F2", CultureInfo.InvariantCulture) + ", "
+                + place.Centre.Y.ToString("F2", CultureInfo.InvariantCulture) + " mm-position"
+                + ". The circuit is " + (before == after ? "UNCHANGED" : "CHANGED -- that is a bug");
+        }
+
+        /// <summary>
+        /// Draws a wire: moves the selected pin onto a named net through the
+        /// editor, then re-proves the invariant. A wiring change DOES change
+        /// the answer, and the result box says what changed rather than
+        /// leaving the user to guess.
+        /// </summary>
+        private void WireSelectedPin(string netName)
+        {
+            if (_lastPin.IsEmpty)
+            {
+                SelectionLine.Text = "Select a pin terminal first, then the net to wire it to.";
+                return;
+            }
+            if (_editor == null) return;
+
+            string before = _editor.ConnectivityFingerprint(ElementsWithProbe());
+            EditResult wire = _editor.Rewire(_lastPin, new NetId(netName));
+            string after = _editor.ConnectivityFingerprint(ElementsWithProbe());
+
+            ResultBox.Text = (wire.Ok ? "Wire accepted.\n" : "Wire refused.\n")
+                + wire + "\n\n"
+                + "The circuit is " + (before == after ? "unchanged" : "CHANGED")
+                + ", and the netlist now reads:\n"
+                + NetlistText() + "\n"
+                + (_editor.IsClean() ? "No graph errors." : "GRAPH ERRORS:\n" + ProblemsText());
+        }
+
+        private string NetlistText()
+        {
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < _graph.Nets.Count; i++)
+            {
+                Net net = _graph.Nets[i];
+                sb.Append(net.Id).Append(net.IsGround ? " (ground)" : "").Append(": ");
+                PinId[] pins = _graph.PinsOn(net.Id);
+                for (int p = 0; p < pins.Length; p++)
+                {
+                    if (p > 0) sb.Append(", ");
+                    sb.Append(pins[p]);
+                }
+                if (pins.Length == 0) sb.Append("(empty)");
+                sb.AppendLine();
+            }
+            return sb.ToString();
+        }
+
+        private string ProblemsText()
+        {
+            var errors = _editor == null ? new List<GraphProblem>() : _editor.Errors();
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < errors.Count; i++)
+                sb.Append("- ").Append(errors[i].Detail)
+                  .Append(" ").AppendLine(errors[i].Remedy);
+            return sb.ToString();
         }
 
         // =================================================================
         // Camera and probe mode
         // =================================================================
+
+        private void OnSceneKeyDown(object sender, KeyEventArgs e)
+        {
+            const double step = 2.54e-3;   // one breadboard pitch per press
+            switch (e.Key)
+            {
+                case Key.Left:  MoveSelectedBy(-step, 0); e.Handled = true; break;
+                case Key.Right: MoveSelectedBy(step, 0); e.Handled = true; break;
+                case Key.Up:    MoveSelectedBy(0, step); e.Handled = true; break;
+                case Key.Down:  MoveSelectedBy(0, -step); e.Handled = true; break;
+            }
+        }
+
+        private void OnWireToMid(object sender, RoutedEventArgs e) { WireSelectedPin("mid"); }
+        private void OnWireToVin(object sender, RoutedEventArgs e) { WireSelectedPin("vin"); }
+        private void OnWireToGnd(object sender, RoutedEventArgs e) { WireSelectedPin("gnd"); }
 
         private void OnCameraIsometric(object sender, RoutedEventArgs e)
             => _scene.SetCamera(LabScene3D.LabCameraPreset.Isometric, 55.0);

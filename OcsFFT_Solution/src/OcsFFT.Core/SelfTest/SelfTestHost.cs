@@ -540,6 +540,7 @@ namespace Enf.OcsFFT.Core
             RunCase("AC, the series RLC and the DC sweep (Phase 1 step 6)", AcAnalysisTests.Run);
             RunCase("probe loading and the scope adapter (steps 7-8)", ProbeAndAdapterTests.Run);
             RunCase("the window and its registration (steps 9-10)", LabRegistrationTests.Run);
+            RunCase("editing, and an inductor at DC", LabEditorTests.Run);
             // R113 (E2.2): the registered external sections (Licensing's
             // policy suite, the transport wire device) run under the same
             // per-case crash guard. R213: they declare their section too —

@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Lab/Solver/ElementModel.cs
 // ---------------------------------------------------------------------
 // R297 Phase 1: the primitive circuit elements, each with its numbers AND
@@ -45,6 +45,22 @@ namespace Enf.OcsFFT.Core.Lab.Solver
     {
         BackwardEuler = 0,
         Trapezoidal = 1
+    }
+
+    /// <summary>
+    /// The value that stands in for a perfect short. A zero-ohm resistor and an
+    /// inductor at its operating point are both shorts, and both must be
+    /// stamped with the SAME number: two different "very large" conductances
+    /// would make the two paths disagree by however much they differ, and the
+    /// disagreement would be invisible because both look infinite.
+    ///
+    /// It is finite on purpose. A true Infinity poisons the LU elimination
+    /// with Inf - Inf = NaN, and a NaN residual fails `NaN > tol` in IEEE,
+    /// which is to say a NaN solution can be reported as converged.
+    /// </summary>
+    public static class IdealShort
+    {
+        public const double Conductance = 1e12;
     }
 
     /// <summary>
@@ -155,7 +171,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 // conductance ONLY when the netlist explicitly contains it, and
                 // the value is reported, never silently substituted for a
                 // normal resistor.
-                return Primary.Typ == 0.0 ? 1e12 : 1.0 / Primary.Typ;
+                return Primary.Typ == 0.0 ? IdealShort.Conductance : 1.0 / Primary.Typ;
             }
         }
 

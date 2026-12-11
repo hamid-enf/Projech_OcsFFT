@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Lab/Solver/MnaAssembler.cs
 // ---------------------------------------------------------------------
 // R297 Phase 1 step 4: Modified Nodal Analysis.
@@ -174,7 +174,16 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             {
                 LabElement e = elements[i];
                 if (e == null) continue;
-                if (e.Kind == ElementKind.VoltageSource || e.Kind == ElementKind.Inductor)
+                // The branch list MUST use the same condition as the stamping
+                // switch. An inductor is a branch only during a transient; at
+                // an operating point it is a short, stamped as a conductance,
+                // and allocating a row for it would leave an all-zero row in
+                // the matrix -- singular, for a reason that has nothing to do
+                // with the circuit. R297: this mismatch was introduced by the
+                // DC guard and is fixed here rather than by making the guard
+                // stamp a dummy row.
+                if (e.Kind == ElementKind.VoltageSource
+                    || (e.Kind == ElementKind.Inductor && transient))
                     branches.Add(e);
                 Touch(e.NetA, nodeIndex, nodeNets, graph);
                 Touch(e.NetB, nodeIndex, nodeNets, graph);
@@ -253,6 +262,28 @@ namespace Enf.OcsFFT.Core.Lab.Solver
 
                     case ElementKind.Inductor:
                     {
+                        // R297: an inductor at an OPERATING POINT is a short,
+                        // and that is what the method's own doc comment says.
+                        // The companion branch below divides L by h, and h is
+                        // EXACTLY ZERO for AssembleDc -- so before this guard
+                        // existed the stamp was L/0 = +Infinity and the
+                        // "short" behaved as an OPEN: a 3-node circuit put the
+                        // node at the source voltage instead of at 0 V.
+                        //
+                        // The short is stamped the way a zero-ohm resistor is
+                        // (1e12 S, and ContainsIdealShort so the caller can
+                        // report that the answer rests on a limit). That is a
+                        // large finite conductance, not an Infinity: Infinity
+                        // poisons the LU elimination with Inf - Inf = NaN, and
+                        // NaN passing a residual test is the silent-pass shape
+                        // this whole audit exists to kill.
+                        if (!transient)
+                        {
+                            StampConductance(sys, nodeIndex, e.NetA, e.NetB,
+                                IdealShort.Conductance);
+                            sys.ContainsIdealShort = true;
+                            break;
+                        }
                         int br = nodeNets.Count + branches.IndexOf(e);
                         double l = e.Primary.Typ;
                         // BE: req = L/h, Veq = req·i(t)
