@@ -371,6 +371,43 @@ Follow the order; each step has an acceptance test in `PHASE0_AUDIT` §6.
    Chart views inside the window (Bode / transient traces) are **⬜ deferred**:
    the analyses run and print their numbers, but they are not yet drawn. That
    keeps this step honest — nothing is drawn from a source other than Core.
+9d. ✅ **Values became part of the document** (schema v3), and the palette
+    exists. This was the last silent substitution: `LabProject` stored
+    components, nets and placements and **no values**, so every load fell back
+    to numbers written into the window's source — 1 kΩ, 100 nF, 1 mH, 10 V. A
+    board saved with a 4.7 kΩ resistor reopened, simulated, and gave a correct
+    answer for a circuit the user had never built. Same shape as the missing
+    layout, the missing probe load and the inductor-as-open: **right answer,
+    wrong circuit**, and every number internally consistent.
+
+    | new file | what it owns |
+    |---|---|
+    | `Domain/PartValues.cs` | `PartValue` (primary / source / series) + `ValueMap`, with `Audit` for unvalued parts and ghosts |
+    | `Domain/PartLibrary.cs` | the placeable parts: pins, default value, provenance, element kind |
+    | `Analysis/CircuitBuilder.cs` | graph + values → elements, and a `BuildReport` naming every fallback and every skip |
+
+    `CircuitBuilder` **refuses** a part whose definition the library does not
+    know. It used to be impossible to say so, and an unknown part would have
+    become a resistor. Deciding a kind by prefix now returns `null` rather
+    than `Resistor`.
+
+    The palette is built from `PartLibrary` (not from XAML, where it would be a
+    second copy of the part list that can drift from the solver's). Placing a
+    part does all three things or none: component + pins into the graph, value
+    into the map, placement onto the board. Two of three is how a part appears
+    that cannot be solved, or solves but cannot be seen.
+
+    The value editor fails closed: an unparseable or negative number leaves the
+    old value and says why; a zero C or L is refused with the reason (it is an
+    open circuit, and the solver would say "disconnect it" much later). A typed
+    number is `UserSupplied` and can never be displayed as a datasheet figure.
+
+    **The diode is deliberately absent from the palette**, with the reason in
+    the file: the solver models it through `DiodeElement`, which the element
+    list cannot carry, so offering it as a template would stamp its saturation
+    current as a resistance — 1e-12 Ω, a short — and the answer would be
+    plausible and wrong.
+
 9c. ✅ The chart, and the net-naming bug it exposed. `NativeScopeChart` draws
     the Bode magnitude (log10(f) vs 20·log10|H|) and the transient (real
     seconds vs volts). **Writing it found a systematic bug:** the window had
@@ -488,6 +525,8 @@ From handbook §25, made checkable:
       by the layout. A v1 document migrates with an EMPTY placement map: it
       never contained a layout, and inventing one would be a claim the file
       did not make.
+- [x] Every part's value is in the document, saved and reloaded exactly, and
+      a part with no saved value falls back **by name** rather than silently.
 - [ ] Self-test count updated, and no new static-check failure.
       — he runs the checks; not measured in the sandbox.
 

@@ -48,6 +48,9 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>Every structural change goes through the editor, so the
         /// netlist cannot be edited by a path that skips validation.</summary>
         private LabEditor _editor;
+        /// <summary>What each part IS. The single source of element values;
+        /// the window never writes a number into a ParameterSpec itself.</summary>
+        private ValueMap _values = new ValueMap();
         private ComponentInstanceId _lastPicked;
         private PinId _lastPin;
         private static readonly ComponentInstanceId ProbeOwner = new ComponentInstanceId("probe1");
@@ -115,6 +118,7 @@ namespace Enf.OcsFFT.App.Views
                 ProbeModeCombo.Items.Add(m.ToString());
             ProbeModeCombo.SelectedIndex = (int)ProbeLoadingMode.Realistic;
 
+            RefreshPalette();
             LoadFixture();
         }
 
@@ -222,6 +226,7 @@ namespace Enf.OcsFFT.App.Views
             // Which net to measure is decided BEFORE the probe is attached:
             // a probe wired to a net chosen afterwards would be attached to
             // yesterday's circuit.
+            SeedMissingValues();
             ResolveMeasurementNets();
             BuildProbe();
 
@@ -558,6 +563,7 @@ namespace Enf.OcsFFT.App.Views
             string name = c == null ? hit.Component.Value : c.Reference;
             _lastPicked = hit.Component;
             _lastPin = hit.Pin;
+            ShowValue(_lastPicked);
             if (hit.Pin.IsEmpty)
                 SelectionLine.Text = "Selected " + name + " (" + hit.Component
                     + "). Arrow keys move it; a pin under the cursor can be wired.";
@@ -691,6 +697,11 @@ namespace Enf.OcsFFT.App.Views
             };
             foreach (KeyValuePair<ComponentInstanceId, Placement> pair in _placements)
                 project.Placements.Set(pair.Key, pair.Value);
+            foreach (ComponentInstanceId id in _values.Ids)
+            {
+                PartValue value;
+                if (_values.TryGet(id, out value)) project.Values.Set(id, value);
+            }
 
             var dialog = new Microsoft.Win32.SaveFileDialog
             {
@@ -756,10 +767,11 @@ namespace Enf.OcsFFT.App.Views
             _editor = new LabEditor(_graph);
             _placements = new Dictionary<ComponentInstanceId, Placement>();
 
-            // The elements are REBUILT from the loaded parts, because the
-            // document stores connectivity and values, not a solved state.
-            _elements = ElementsFromGraph(_graph);
-            _diodes = new List<DiodeElement>();
+            // The DOCUMENT's values, not the fixture's. This is the line that
+            // makes "reopen the board" mean the board and not a lookalike.
+            _values = project.Values ?? new ValueMap();
+            SeedMissingValues();
+            RebuildElements();
 
             // Measurement follows the LOADED circuit, not the fixture's names.
             // And the PROBE is rebuilt against the new nets, because a probe
@@ -819,73 +831,264 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>
-        /// Elements from a graph's parts. Values are the catalogue's defaults
-        /// today; this is the seam where a per-part value editor plugs in, and
-        /// it is deliberately the ONLY place that decides an element value, so
-        /// a loaded circuit and a built one cannot diverge.
+        /// Rebuilds the element list from the graph AND the values. This used
+        /// to write 1 kΩ and 100 nF into the source, so a loaded board
+        /// simulated correctly for a circuit nobody built. The numbers now
+        /// come from the document, and anything that had to fall back is
+        /// said out loud rather than substituted in silence.
         /// </summary>
-        private static List<LabElement> ElementsFromGraph(CircuitGraph graph)
+        private void RebuildElements()
         {
-            var prov = new Provenance(SourceKind.UserDefined, "loaded project");
-            var elements = new List<LabElement>();
-            for (int i = 0; i < graph.Components.Count; i++)
-            {
-                ComponentInstance c = graph.Components[i];
-                string def = c.Definition.Value ?? "";
-                PinId first = PinId.Of(c.Id, c.Pins.Count > 0 ? c.Pins[0].Name : "1");
-                PinId second = PinId.Of(c.Id, c.Pins.Count > 1 ? c.Pins[1].Name : "2");
-                NetId a = graph.NetOf(first);
-                NetId b = graph.NetOf(second);
-                if (a.IsEmpty || b.IsEmpty) continue;
+            BuildReport report;
+            _elements = CircuitBuilder.Build(_graph, _values, out report);
+            _diodes = report.Diodes;
 
-                if (def.StartsWith("source", StringComparison.Ordinal))
-                {
-                    elements.Add(new LabElement(c.Id, ElementKind.VoltageSource, a, b, null,
-                        ParameterSpec.Exact("V", "V", 10.0, prov)));
-                }
-                else if (def.StartsWith("resistor", StringComparison.Ordinal))
-                {
-                    elements.Add(new LabElement(c.Id, ElementKind.Resistor, a, b,
-                        ParameterSpec.Exact("R", "ohm", 1e3, prov)));
-                }
-                else if (def.StartsWith("capacitor", StringComparison.Ordinal))
-                {
-                    elements.Add(new LabElement(c.Id, ElementKind.Capacitor, a, b,
-                        ParameterSpec.Exact("C", "F", 100e-9, prov)));
-                }
-                else if (def.StartsWith("inductor", StringComparison.Ordinal))
-                {
-                    elements.Add(new LabElement(c.Id, ElementKind.Inductor, a, b,
-                        ParameterSpec.Exact("L", "H", 1e-3, prov)));
-                }
+            if (report.UsedDefaults || report.Skipped.Count > 0)
+            {
+                // Appended, not replacing: an analysis result is still on
+                // screen and the note explains it rather than erasing it.
+                if (ResultBox.Text.Length > 0) ResultBox.Text += "\n";
+                ResultBox.Text += "Note: " + report.Summary() + "\n";
             }
-            return elements;
+        }
+
+        /// <summary>Seeds the value map from the part library for every part
+        /// that has none, so a fresh fixture behaves like a freshly placed
+        /// board rather than one full of fallbacks.</summary>
+        private void SeedMissingValues()
+        {
+            for (int i = 0; i < _graph.Components.Count; i++)
+            {
+                ComponentInstance part = _graph.Components[i];
+                PartValue existing;
+                if (_values.TryGet(part.Id, out existing)) continue;
+                PartValue fresh = PartLibrary.DefaultValueOrNull(part.Definition);
+                if (fresh != null) _values.Set(part.Id, fresh);
+            }
+        }
+
+        // =================================================================
+        // The palette, and the value editor
+        // =================================================================
+
+        private void RefreshPalette()
+        {
+            if (PaletteCombo == null) return;
+            PaletteCombo.Items.Clear();
+            for (int i = 0; i < PartLibrary.All.Length; i++)
+                PaletteCombo.Items.Add(PartLibrary.All[i].Label);
+            if (PaletteCombo.Items.Count > 0) PaletteCombo.SelectedIndex = 0;
         }
 
         /// <summary>
-        /// Fills the net list from the CIRCUIT. Called after a load and after
-        /// a new net is declared, so the choice can never offer a net the
-        /// circuit does not have -- the defect the three fixed buttons had.
+        /// Places a part from the library. Three things must happen together
+        /// or the board and the circuit disagree: the component and its pins
+        /// go into the graph, its VALUE goes into the value map, and its
+        /// PLACEMENT goes into the board. Doing two of the three is how a part
+        /// appears that cannot be solved, or solves but cannot be seen.
         /// </summary>
-        private void RefreshNetChoices()
+        private void OnPlacePart(object sender, RoutedEventArgs e)
         {
-            if (NetChoiceCombo == null || _graph == null) return;
-            string previous = NetChoiceCombo.SelectedItem as string;
-            NetChoiceCombo.Items.Clear();
-            for (int i = 0; i < _graph.Nets.Count; i++)
+            int index = PaletteCombo == null ? -1 : PaletteCombo.SelectedIndex;
+            if (index < 0 || index >= PartLibrary.All.Length) return;
+            PartTemplate template = PartLibrary.All[index];
+
+            string reference = _editor.NextReference(template.ReferencePrefix);
+            var id = new ComponentInstanceId(reference.ToLowerInvariant());
+
+            EditResult placed = _editor.Place(id, template.Definition, reference, template.Pins);
+            if (!placed.Ok)
             {
-                Net net = _graph.Nets[i];
-                string label = net.Id.Value + (net.IsGround ? "  (ground)" : "");
-                NetChoiceCombo.Items.Add(net.Id.Value);
-                if (net.IsGround && previous == null) NetChoiceCombo.SelectedIndex = NetChoiceCombo.Items.Count - 1;
+                ResultBox.Text = "The part could not be placed.\n\n" + placed;
+                return;
             }
-            if (previous != null)
+
+            _values.Set(id, template.NewValue());
+
+            // A free spot: scan the board's existing placements for a gap so
+            // two parts never land on top of each other, where the second
+            // cannot be clicked.
+            _placements[id] = NextFreePlacement();
+
+            RebuildElements();
+            try
             {
-                int index = NetChoiceCombo.Items.IndexOf(previous);
-                if (index >= 0) NetChoiceCombo.SelectedIndex = index;
+                _scene.Rebuild(_graph, _placements);
             }
-            if (NetChoiceCombo.SelectedIndex < 0 && NetChoiceCombo.Items.Count > 0)
-                NetChoiceCombo.SelectedIndex = 0;
+            catch (InvalidOperationException ex)
+            {
+                ResultBox.Text = ex.Message;
+                return;
+            }
+
+            ResolveMeasurementNets();
+            RefreshNetChoices();
+            _lastPicked = id;
+            _lastPin = default(PinId);
+            ShowValue(id);
+
+            StatusLine.Text = "Placed " + reference + " (" + template.Label + ") at "
+                + (_placements[id].X * 1000.0).ToString("F1", CultureInfo.InvariantCulture)
+                + " mm. Wire its pins, then run an analysis.";
+            GraphLine.Text = _graph.NetCount + " nets, " + _graph.ComponentCount
+                + " components, " + _graph.PinConnectionCount + " connections";
+        }
+
+        /// <summary>A spot that is at least one part-width from every other
+        /// part. Walked deterministically, so placing the same parts in the
+        /// same order always produces the same board.</summary>
+        private Placement NextFreePlacement()
+        {
+            const double pitchX = 0.0127;    // five breadboard columns
+            const double pitchY = 0.0127;
+            for (int row = 0; row < 8; row++)
+            {
+                for (int col = 0; col < 8; col++)
+                {
+                    var candidate = new Placement(-0.05 + col * pitchX, -0.02 + row * pitchY,
+                                                  0.003, 0.0);
+                    bool taken = false;
+                    foreach (KeyValuePair<ComponentInstanceId, Placement> pair in _placements)
+                    {
+                        if (Math.Abs(pair.Value.X - candidate.X) < pitchX * 0.9
+                            && Math.Abs(pair.Value.Y - candidate.Y) < pitchY * 0.9)
+                        {
+                            taken = true;
+                            break;
+                        }
+                    }
+                    if (!taken) return candidate;
+                }
+            }
+            // The board is full. Overlap is better than a part the user
+            // cannot find, and the status line already named the position.
+            return new Placement(0.0, 0.0, 0.003, 0.0);
+        }
+
+        /// <summary>Shows the selected part's value in the editor, with the
+        /// tier the model can actually claim.</summary>
+        private void ShowValue(ComponentInstanceId id)
+        {
+            if (ValuePartLine == null) return;
+            ComponentInstance part = _graph == null ? null : _graph.Component(id);
+            if (part == null)
+            {
+                ValuePartLine.Text = "Nothing selected.";
+                ValueBox.Text = "";
+                ValueBox.IsEnabled = false;
+                ValueTierLine.Text = "";
+                return;
+            }
+
+            PartValue value;
+            if (!_values.TryGet(id, out value))
+            {
+                ValuePartLine.Text = part.Reference + " (" + part.Id + ") has no value.";
+                ValueBox.IsEnabled = false;
+                return;
+            }
+
+            ParameterSpec spec = value.Source ?? value.Primary;
+            ValuePartLine.Text = part.Reference + " (" + part.Id + ") — "
+                + (spec == null ? "no parameter" : spec.Name);
+            if (spec == null) { ValueBox.IsEnabled = false; return; }
+
+            ValueSymbol.Text = spec.Name;
+            ValueUnit.Text = spec.Unit;
+            ValueBox.IsEnabled = true;
+            // Typ, not the midpoint of min/max: the typ is the number the
+            // model uses and the one a user set. Showing anything else would
+            // put a value in the box that the solver is not using.
+            ValueBox.Text = FormatValue(spec.Typ);
+
+            QualityTier? tier = value.Tier();
+            ValueTierLine.Text =
+                (tier.HasValue ? "Tier: " + QualityTierRules.Describe(tier.Value)
+                               : "Tier: none — no parameter of this part is attributed")
+                + (spec.Provenance != null && spec.Provenance.UncertaintyPct.HasValue
+                    ? "  (±" + spec.Provenance.UncertaintyPct.Value
+                        .ToString("G3", CultureInfo.InvariantCulture) + " %)"
+                    : "");
+        }
+
+        /// <summary>
+        /// Applies a typed value. FAILS CLOSED: a number that cannot be parsed,
+        /// or that is not positive where positivity is required, leaves the
+        /// old value in place and says why. A value box that accepts anything
+        /// and then simulates something else is the class of bug this whole
+        /// file is about.
+        /// </summary>
+        private void OnApplyValue(object sender, RoutedEventArgs e)
+        {
+            if (_lastPicked.IsEmpty)
+            {
+                ValueTierLine.Text = "Select a part in the scene first.";
+                return;
+            }
+            PartValue value;
+            if (!_values.TryGet(_lastPicked, out value))
+            {
+                ValueTierLine.Text = "That part has no value to edit.";
+                return;
+            }
+
+            double entered;
+            if (!double.TryParse(ValueBox.Text, NumberStyles.Float,
+                                 CultureInfo.InvariantCulture, out entered))
+            {
+                ValueTierLine.Text = "\"" + ValueBox.Text + "\" is not a number. "
+                    + "The old value is unchanged.";
+                ShowValue(_lastPicked);
+                return;
+            }
+            if (double.IsNaN(entered) || double.IsInfinity(entered) || entered < 0.0)
+            {
+                ValueTierLine.Text = "A part value cannot be " + FormatValue(entered)
+                    + ". The old value is unchanged.";
+                ShowValue(_lastPicked);
+                return;
+            }
+
+            ParameterSpec current = value.Source ?? value.Primary;
+            if (current == null) return;
+
+            // A capacitor or inductor of exactly zero is not a limit the model
+            // can take: it is an open or a short, and the solver refuses it
+            // downstream. Refusing it here names the problem where it started.
+            bool needsPositive = current.Name == "C" || current.Name == "L";
+            if (needsPositive && !(entered > 0.0))
+            {
+                ValueTierLine.Text = current.Name + " must be greater than zero; "
+                    + "a zero " + (current.Name == "C" ? "capacitance" : "inductance")
+                    + " is an open circuit, which the model says with 'disconnect it'.";
+                ShowValue(_lastPicked);
+                return;
+            }
+
+            var provenance = new Provenance(SourceKind.UserDefined,
+                "typed in the laboratory at " + DateTime.UtcNow.ToString("u",
+                    CultureInfo.InvariantCulture));
+            var updated = ParameterSpec.Exact(current.Name, current.Unit, entered, provenance);
+            if (current.Name == "C" || current.Name == "L" || current.Name == "R")
+                _values.Set(_lastPicked, new PartValue(updated, null, value.SeriesResistance));
+            else
+                _values.Set(_lastPicked, new PartValue(null, updated, value.SeriesResistance));
+
+            RebuildElements();
+            ShowValue(_lastPicked);
+            StatusLine.Text = "Set " + _lastPicked + "." + current.Name + " = "
+                + FormatValue(entered) + " " + current.Unit
+                + ". Re-run an analysis to see its effect.";
+        }
+
+        private static string FormatValue(double v)
+        {
+            if (v == 0.0) return "0";
+            double abs = Math.Abs(v);
+            if (abs >= 1e6) return (v / 1e6).ToString("G6", CultureInfo.InvariantCulture) + "e6";
+            if (abs >= 1e3) return (v / 1e3).ToString("G6", CultureInfo.InvariantCulture) + "e3";
+            if (abs < 1e-3) return v.ToString("G6", CultureInfo.InvariantCulture);
+            return v.ToString("G6", CultureInfo.InvariantCulture);
         }
 
         private void OnWireToChosen(object sender, RoutedEventArgs e)

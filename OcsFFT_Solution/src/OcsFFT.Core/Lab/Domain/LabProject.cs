@@ -95,7 +95,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     {
         /// <summary>The schema this code writes. Bump it and add a
         /// Migrate_n_to_m -- never write a new field under an old number.</summary>
-        public const int CurrentSchemaVersion = 2;
+        public const int CurrentSchemaVersion = 3;
 
         /// <summary>Distinguishes our documents from any other JSON on disk.
         /// A file without it is refused as NotAProject rather than parsed into
@@ -128,6 +128,14 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         /// a separate collection rather than a field on ComponentInstance.
         /// </summary>
         public PlacementMap Placements = new PlacementMap();
+
+        /// <summary>
+        /// What each part IS: R, C, L, V or I, with provenance. Saved because
+        /// a board that reopens with every resistor back at 1 kΩ is a
+        /// different circuit that happens to look the same -- and it would
+        /// simulate perfectly.
+        /// </summary>
+        public ValueMap Values = new ValueMap();
 
         public IReadOnlyList<GraphProblem> Validate()
         {
@@ -217,6 +225,29 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                       .Append(Number(p.Y)).Append(", ")
                       .Append(Number(p.Z)).Append(", ")
                       .Append(Number(p.RotationRadians)).Append("]");
+                }
+                sb.Append(first ? "},\n" : "\n  },\n");
+            }
+
+            // --- values, sorted by component id. Each entry is an object of
+            // parameter records; a parameter with no provenance is written as
+            // null so a reader knows the number was never attributed rather
+            // than defaulting it to something trustworthy-looking.
+            sb.Append("  \"values\": {");
+            {
+                bool first = true;
+                foreach (ComponentInstanceId owner in Values.Ids)
+                {
+                    PartValue v;
+                    if (!Values.TryGet(owner, out v)) continue;
+                    sb.Append(first ? "\n" : ",\n");
+                    first = false;
+                    sb.Append("    ").Append(Quote(owner.Value)).Append(": {");
+                    bool firstField = true;
+                    firstField = AppendParameter(sb, "primary", v.Primary, firstField);
+                    firstField = AppendParameter(sb, "source", v.Source, firstField);
+                    AppendParameter(sb, "series", v.SeriesResistance, firstField);
+                    sb.Append(" }");
                 }
                 sb.Append(first ? "},\n" : "\n  },\n");
             }
@@ -473,6 +504,42 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 return true;
             }
 
+            // ---- v2 -> v3: values -----------------------------------------
+            // v2 had components, nets and placements but NO values, so every
+            // load fell back to the library defaults. The migration adds an
+            // EMPTY values map and touches nothing else: the file never said
+            // what the parts were, so inventing numbers here would put a
+            // fabricated 1 kΩ into a document and lose the fact that it was
+            // fabricated. The loader reports which ids fell back instead.
+            if (from == 2)
+            {
+                try
+                {
+                    using (JsonDocument document = JsonDocument.Parse(text))
+                    {
+                        JsonElement root = document.RootElement;
+                        JsonElement existing;
+                        if (root.TryGetProperty("values", out existing)
+                            && existing.ValueKind == JsonValueKind.Object)
+                        {
+                            upgraded = root.Clone();
+                        }
+                        else
+                        {
+                            string patched = InsertTopLevelObject(text, "values", "{}");
+                            using (JsonDocument patchedDocument = JsonDocument.Parse(patched))
+                                upgraded = patchedDocument.RootElement.Clone();
+                        }
+                    }
+                }
+                catch (JsonException ex)
+                {
+                    detail = "schema v2 document could not be migrated: " + ex.Message;
+                    return false;
+                }
+                return true;
+            }
+
             detail = "no migration path from schema v" + from.ToString(CultureInfo.InvariantCulture) + ".";
             return false;
         }
@@ -636,6 +703,31 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 }
             }
 
+            // Values. Absent is not an error -- a v1/v2 document predates the
+            // field, and the loader falls back to the part library's defaults
+            // while SAYING SO (LabProject reports which ids fell back), rather
+            // than silently substituting a number the file never contained.
+            JsonElement values;
+            if (root.TryGetProperty("values", out values)
+                && values.ValueKind == JsonValueKind.Object)
+            {
+                foreach (JsonProperty entry in values.EnumerateObject())
+                {
+                    if (entry.Value.ValueKind != JsonValueKind.Object)
+                        throw new ArgumentException(
+                            "value entry '" + entry.Name + "' is not an object.");
+                    ParameterSpec primary = ReadParameter(entry.Value, "primary", entry.Name);
+                    ParameterSpec source = ReadParameter(entry.Value, "source", entry.Name);
+                    ParameterSpec series = ReadParameter(entry.Value, "series", entry.Name);
+                    if (primary == null && source == null)
+                        throw new ArgumentException(
+                            "value entry '" + entry.Name + "' has neither a primary nor "
+                            + "a source parameter, so it describes no part.");
+                    project.Values.Set(new ComponentInstanceId(entry.Name),
+                        new PartValue(primary, source, series));
+                }
+            }
+
             JsonElement models;
             if (project.State != null
                 && root.TryGetProperty("modelVersions", out models)
@@ -684,6 +776,76 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         /// <summary>Round-trip-safe number text: "R" is the shortest string that
         /// parses back to the same double, so a save/load/save is byte-identical
         /// without a tolerance.</summary>
+        /// <summary>
+        /// Reads one parameter record, or null when absent. Every field is
+        /// required when the record exists: a half-written parameter is a
+        /// file that has been corrupted, and defaulting the missing half is
+        /// how a 0 min and a 0 max become "a 1 kΩ resistor".
+        /// </summary>
+        private static ParameterSpec ReadParameter(JsonElement parent, string name, string owner)
+        {
+            JsonElement record;
+            if (!parent.TryGetProperty(name, out record)) return null;
+            if (record.ValueKind != JsonValueKind.Object)
+                throw new ArgumentException(
+                    "value '" + owner + "'." + name + " is not an object.");
+
+            string parameter = ReadString(record, "name");
+            if (string.IsNullOrEmpty(parameter))
+                throw new ArgumentException(
+                    "value '" + owner + "'." + name + " has no parameter name.");
+
+            double min = ReadDouble(record, "min", double.NaN);
+            double typ = ReadDouble(record, "typ", double.NaN);
+            double max = ReadDouble(record, "max", double.NaN);
+            if (double.IsNaN(min) || double.IsNaN(typ) || double.IsNaN(max))
+                throw new ArgumentException(
+                    "value '" + owner + "'." + name + " is missing min, typ or max;"
+                    + " an unattributed number cannot be reconstructed");
+
+            string kind = ReadString(record, "source") ?? "Estimated";
+            SourceKind sourceKind;
+            if (!Enum.TryParse(kind, false, out sourceKind))
+                throw new ArgumentException(
+                    "value '" + owner + "'." + name + " names an unknown source kind '"
+                    + kind + "'.");
+
+            JsonElement uncertainty;
+            double? pct = null;
+            if (record.TryGetProperty("uncertaintyPct", out uncertainty)
+                && uncertainty.ValueKind == JsonValueKind.Number)
+                pct = uncertainty.GetDouble();
+
+            var provenance = new Provenance(sourceKind, ReadString(record, "reference") ?? "",
+                null, pct);
+            return new ParameterSpec(parameter, ReadString(record, "unit") ?? "",
+                min, typ, max, provenance);
+        }
+
+        /// <summary>
+        /// Writes one parameter record, or nothing when the parameter is
+        /// absent. `first` keeps the separating commas right without the
+        /// caller tracking them.
+        /// </summary>
+        private static bool AppendParameter(StringBuilder sb, string name,
+                                            ParameterSpec spec, bool first)
+        {
+            if (spec == null) return first;
+            sb.Append(first ? " " : ", ");
+            sb.Append(Quote(name)).Append(": { \"name\": ").Append(Quote(spec.Name))
+              .Append(", \"unit\": ").Append(Quote(spec.Unit))
+              .Append(", \"min\": ").Append(Number(spec.Min))
+              .Append(", \"typ\": ").Append(Number(spec.Typ))
+              .Append(", \"max\": ").Append(Number(spec.Max))
+              .Append(", \"source\": ").Append(Quote(spec.Provenance.Source.ToString()))
+              .Append(", \"reference\": ").Append(Quote(spec.Provenance.Reference ?? ""))
+              .Append(", \"uncertaintyPct\": ")
+              .Append(spec.Provenance.UncertaintyPct.HasValue
+                  ? Number(spec.Provenance.UncertaintyPct.Value) : "null")
+              .Append(" }");
+            return false;
+        }
+
         private static string Number(double value)
         {
             if (double.IsNaN(value) || double.IsInfinity(value))

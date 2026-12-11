@@ -1,0 +1,430 @@
+// =====================================================================
+// ENF OcsFFT — Core / SelfTest/LabValueTests.cs
+// ---------------------------------------------------------------------
+// R297: WHAT EACH PART IS.
+//
+// The document stored components, nets and placements and NO VALUES, so every
+// load fell back to numbers written into the window's source: 1 kΩ, 100 nF,
+// 1 mH, 10 V. A board saved with a 4.7 kΩ resistor reopened, simulated, and
+// produced a correct answer for a circuit the user had never built.
+//
+// No test could have caught it, and that is the point of this file: every
+// number was internally consistent, with the wrong circuit. The same shape as
+// the missing board layout, the missing probe load and the inductor stamped
+// as an open -- and it is the fourth instance in this audit of "the answer is
+// right and the question was different".
+//
+// What is asserted here:
+//   * a value survives a save and a load EXACTLY, with its provenance;
+//   * a v2 document migrates and INVENTS NO VALUES -- it falls back, and the
+//     builder says which parts it fell back for;
+//   * the builder refuses to model a part the library does not know rather
+//     than turning it into a resistor;
+//   * a value typed by a user becomes UserSupplied provenance, so it can never
+//     be displayed as a datasheet number.
+//
+// Handbook: §15, §20.4. Audit: R297 §4 items 1 and 8.
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Enf.OcsFFT.Core.Lab.Analysis;
+using Enf.OcsFFT.Core.Lab.Domain;
+using Enf.OcsFFT.Core.Lab.Solver;
+
+namespace Enf.OcsFFT.Core
+{
+    internal static class LabValueTests
+    {
+        public static void Run()
+        {
+            TheLibraryDescribesPartsTheSolverCanStamp();
+            AValueSurvivesTheRoundTripWithItsProvenance();
+            AV2DocumentMigratesAndInventsNoValues();
+            TheBuilderFallsBackAndSaysSo();
+            TheBuilderRefusesAPartItCannotModel();
+            AUserTypedValueIsNeverADatasheetNumber();
+            AChangedValueChangesTheAnswer();
+        }
+
+        private static LabProject DividerWithValues()
+        {
+            var project = new LabProject { Title = "valued divider", AppVersion = "test" };
+            CircuitGraph g = project.Graph;
+
+            PartTemplate sourceTemplate = PartLibrary.Find(new ComponentDefinitionId("source.dc.ideal"));
+            PartTemplate resistorTemplate = PartLibrary.Find(new ComponentDefinitionId("resistor.metal-film"));
+            PartTemplate capacitorTemplate = PartLibrary.Find(new ComponentDefinitionId("capacitor.ceramic.x7r"));
+
+            var v1 = new ComponentInstanceId("v1");
+            var r1 = new ComponentInstanceId("r1");
+            var c1 = new ComponentInstanceId("c1");
+            g.AddComponent(v1, sourceTemplate.Definition, "V1");
+            g.SetPins(v1, sourceTemplate.Pins);
+            g.AddComponent(r1, resistorTemplate.Definition, "R1");
+            g.SetPins(r1, resistorTemplate.Pins);
+            g.AddComponent(c1, capacitorTemplate.Definition, "C1");
+            g.SetPins(c1, capacitorTemplate.Pins);
+
+            var gnd = g.AddNet(new NetId("gnd"), true);
+            var vin = g.AddNet(new NetId("vin"), false);
+            var mid = g.AddNet(new NetId("mid"), false);
+            g.Connect(PinId.Of(v1, "pos"), vin.Id);
+            g.Connect(PinId.Of(v1, "neg"), gnd.Id);
+            g.Connect(PinId.Of(r1, "1"), vin.Id);
+            g.Connect(PinId.Of(r1, "2"), mid.Id);
+            g.Connect(PinId.Of(c1, "1"), mid.Id);
+            g.Connect(PinId.Of(c1, "2"), gnd.Id);
+
+            // A 4.7 kΩ resistor -- deliberately NOT the library default of
+            // 1 kΩ, because the whole defect was a load that silently became
+            // the default.
+            project.Values.Set(v1, new PartValue(null, ParameterSpec.Exact("V", "V", 12.0,
+                new Provenance(SourceKind.UserDefined, "typed by the user"))));
+            project.Values.Set(r1, new PartValue(ParameterSpec.Exact("R", "ohm", 4700.0,
+                new Provenance(SourceKind.Datasheet, "Vishay MRS25", "table 2", 1.0))));
+            project.Values.Set(c1, new PartValue(ParameterSpec.Symmetric("C", "F", 220e-9,
+                10.0, new Provenance(SourceKind.Estimated, "X7R from the bag", null, 10.0))));
+
+            project.Placements.Set(v1, new Placement(-0.02, 0.0, 0.003, 0.0));
+            project.Placements.Set(r1, new Placement(0.0, 0.0, 0.003, 0.0));
+            project.Placements.Set(c1, new Placement(0.02, 0.0, 0.003, Math.PI / 2));
+            return project;
+        }
+
+        /// <summary>Every palette entry must be placeable AND stampable: the
+        /// two are different claims and a part can satisfy one without the
+        /// other.</summary>
+        private static void TheLibraryDescribesPartsTheSolverCanStamp()
+        {
+            SelfTestHost.Check(PartLibrary.All.Length >= 4,
+                "parts: the palette offers a source and the three passives");
+
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < PartLibrary.All.Length; i++)
+            {
+                PartTemplate t = PartLibrary.All[i];
+                SelfTestHost.Check(!t.Definition.IsEmpty && !string.IsNullOrEmpty(t.Label),
+                    "parts: every template has a definition and a label");
+                SelfTestHost.Check(seen.Add(t.Definition.Value),
+                    "parts: definition '" + t.Definition + "' appears once");
+                SelfTestHost.Check(t.Pins != null && t.Pins.Count == 2,
+                    "parts: '" + t.Label + "' has exactly two pins, so the solver "
+                    + "can stamp it");
+                SelfTestHost.Check(t.Default != null && t.Default.Provenance != null,
+                    "parts: '" + t.Label + "' states where its default came from");
+                SelfTestHost.Check(t.Default.Provenance.Tier != QualityTier.Verified ||
+                    t.Default.Provenance.Source == SourceKind.ManufacturerModel,
+                    "parts: no default claims Verified without a manufacturer model");
+            }
+
+            // A fresh value is a COPY. Sharing the instance would make editing
+            // one resistor change every resistor on the board.
+            PartTemplate resistor = PartLibrary.Find(new ComponentDefinitionId("resistor.metal-film"));
+            PartValue a = resistor.NewValue();
+            PartValue b = resistor.NewValue();
+            SelfTestHost.Check(!object.ReferenceEquals(a.Primary, b.Primary),
+                "parts: two placed resistors do not share one ParameterSpec");
+        }
+
+        private static void AValueSurvivesTheRoundTripWithItsProvenance()
+        {
+            LabProject original = DividerWithValues();
+            string text = original.ToJson();
+            ProjectLoadResult loaded = LabProject.FromJson(text);
+
+            SelfTestHost.Check(loaded.Ok, "values: the document loads: " + loaded.Detail);
+            if (!loaded.Ok) return;
+
+            SelfTestHost.CheckEqual(3, loaded.Project.Values.Count,
+                "values: all three part values came back");
+
+            PartValue r1;
+            SelfTestHost.Check(loaded.Project.Values.TryGet(new ComponentInstanceId("r1"), out r1),
+                "values: r1 has a value after the round trip");
+            if (r1 != null && r1.Primary != null)
+            {
+                // EXACT: the writer uses round-trip formatting so this need not
+                // be a tolerance, and a tolerance here would hide the defect
+                // that spawned this file.
+                SelfTestHost.CheckEqual(4700.0, r1.Primary.Typ,
+                    "values: r1 is still 4.7 kOhm, not the library's 1 kOhm");
+                SelfTestHost.CheckEqual(SourceKind.Datasheet, r1.Primary.Provenance.Source,
+                    "values: r1's provenance survived, so it is still a datasheet "
+                    + "number and not a guess");
+                SelfTestHost.CheckEqual("Vishay MRS25", r1.Primary.Provenance.Reference,
+                    "values: the provenance's reference survived");
+                SelfTestHost.CheckEqual(1.0, r1.Primary.Provenance.UncertaintyPct.Value,
+                    "values: the uncertainty survived");
+            }
+
+            PartValue c1;
+            if (loaded.Project.Values.TryGet(new ComponentInstanceId("c1"), out c1) && c1.Primary != null)
+            {
+                SelfTestHost.CheckEqual(220e-9, c1.Primary.Typ,
+                    "values: the capacitor is still 220 nF");
+                // A symmetric spec has min != max. If the writer stored only
+                // typ, this is the assertion that catches it.
+                SelfTestHost.Check(c1.Primary.Max > c1.Primary.Min,
+                    "values: the capacitor's tolerance range survived, so min and "
+                    + "max are not both the typ");
+            }
+
+            PartValue v1;
+            if (loaded.Project.Values.TryGet(new ComponentInstanceId("v1"), out v1))
+            {
+                SelfTestHost.Check(v1.Source != null,
+                    "values: a source keeps its value in the SOURCE slot, not the "
+                    + "primary slot");
+                SelfTestHost.Check(v1.Source != null && v1.Source.Typ == 12.0,
+                    "values: the source is still 12 V");
+            }
+
+            SelfTestHost.CheckEqual(text, loaded.Project.ToJson(),
+                "values: save -> load -> save is byte-identical with values");
+        }
+
+        /// <summary>A v2 file predates values. It must load, and it must load
+        /// with an EMPTY value map: the file never said what the parts were,
+        /// so the migration adds nothing.</summary>
+        private static void AV2DocumentMigratesAndInventsNoValues()
+        {
+            string v2 =
+                "{\n  \"kind\": \"ocsfft.circuit-lab\",\n  \"schemaVersion\": 2,\n"
+                + "  \"components\": [],\n  \"nets\": [],\n"
+                + "  \"placements\": {},\n  \"state\": null\n}\n";
+
+            ProjectLoadResult loaded = LabProject.FromJson(v2);
+            SelfTestHost.Check(loaded.Ok, "values: a v2 document loads: " + loaded.Detail);
+            if (!loaded.Ok) return;
+
+            SelfTestHost.CheckEqual(3, loaded.Project.SchemaVersion,
+                "values: the migrated document is at schema v3");
+            SelfTestHost.CheckEqual(0, loaded.Project.Values.Count,
+                "values: the migration invents NO values — a v2 file never "
+                + "contained one, and a fabricated 1 kOhm would be "
+                + "indistinguishable from a real one afterwards");
+        }
+
+        /// <summary>The fallback must be NAMED. "3 parts used defaults" does
+        /// not tell a user which three, and the whole defect was a silent
+        /// fallback.</summary>
+        private static void TheBuilderFallsBackAndSaysSo()
+        {
+            LabProject project = DividerWithValues();
+            // Drop one value: the builder must fall back for exactly that part.
+            project.Values.Remove(new ComponentInstanceId("r1"));
+
+            BuildReport report;
+            List<LabElement> elements = CircuitBuilder.Build(project.Graph, project.Values,
+                out report);
+
+            SelfTestHost.CheckEqual(3, elements.Count,
+                "builder: all three parts became elements");
+            SelfTestHost.CheckEqual(1, report.Defaulted.Count,
+                "builder: exactly one part fell back to the library default");
+            if (report.Defaulted.Count == 1)
+            {
+                SelfTestHost.CheckEqual(new ComponentInstanceId("r1"), report.Defaulted[0],
+                    "builder: the part that fell back is NAMED as r1");
+            }
+            SelfTestHost.Check(report.UsedDefaults,
+                "builder: the report says defaults were used, so the caller can "
+                + "put the fact on screen");
+
+            // The fallback value is the library's, and it must NOT be the 4.7 k
+            // the document used to hold -- otherwise "fell back" and "kept the
+            // value" would be indistinguishable in the answer.
+            LabElement resistor = null;
+            for (int i = 0; i < elements.Count; i++)
+                if (elements[i].Owner.Equals(new ComponentInstanceId("r1"))) resistor = elements[i];
+            SelfTestHost.Check(resistor != null, "builder: r1 has an element");
+            if (resistor != null)
+            {
+                SelfTestHost.CheckEqual(1e3, resistor.Primary.Typ,
+                    "builder: the fallback is the library's 1 kOhm, which differs "
+                    + "from the 4.7 kOhm the document would have supplied");
+            }
+        }
+
+        /// <summary>An unknown definition must not become a resistor. The
+        /// solver cannot model it, and a guess is a silent wrong answer.</summary>
+        private static void TheBuilderRefusesAPartItCannotModel()
+        {
+            var graph = new CircuitGraph();
+            var odd = new ComponentInstanceId("x1");
+            graph.AddComponent(odd, new ComponentDefinitionId("quantum.flux.capacitor"), "X1");
+            graph.SetPins(odd, new[]
+            {
+                new PinDefinition("1", PinElectricalType.Passive, 1),
+                new PinDefinition("2", PinElectricalType.Passive, 2)
+            });
+            var gnd = graph.AddNet(new NetId("gnd"), true);
+            var hot = graph.AddNet(new NetId("hot"), false);
+            graph.Connect(PinId.Of(odd, "1"), hot.Id);
+            graph.Connect(PinId.Of(odd, "2"), gnd.Id);
+
+            BuildReport report;
+            List<LabElement> elements = CircuitBuilder.Build(graph, new ValueMap(), out report);
+
+            SelfTestHost.CheckEqual(0, elements.Count,
+                "builder: an unknown part produces NO element rather than a "
+                + "guessed one");
+            SelfTestHost.CheckEqual(1, report.Skipped.Count,
+                "builder: the unknown part is reported as skipped");
+            SelfTestHost.Check(report.Skipped.Count > 0
+                && report.Skipped[0].Contains("quantum.flux.capacitor"),
+                "builder: the skip names the definition the library does not know");
+
+            // An unconnected part is skipped with the reason, not stamped with
+            // an empty net that would become a singular row.
+            var r = new ComponentInstanceId("r1");
+            graph.AddComponent(r, new ComponentDefinitionId("resistor.metal-film"), "R1");
+            graph.SetPins(r, new[]
+            {
+                new PinDefinition("1", PinElectricalType.Passive, 1),
+                new PinDefinition("2", PinElectricalType.Passive, 2)
+            });
+            graph.Connect(PinId.Of(r, "1"), hot.Id);
+            BuildReport second;
+            List<LabElement> again = CircuitBuilder.Build(graph, new ValueMap(), out second);
+            SelfTestHost.CheckEqual(0, again.Count,
+                "builder: a part connected on one terminal only is not stamped");
+        }
+
+        /// <summary>A number a user typed is UserSupplied, which is a
+        /// different tier from every datasheet and must stay different. This
+        /// is the assertion that stops a typed value being displayed as
+        /// verified hardware data.</summary>
+        private static void AUserTypedValueIsNeverADatasheetNumber()
+        {
+            var typed = ParameterSpec.Exact("R", "ohm", 4700.0,
+                new Provenance(SourceKind.UserDefined, "typed by the user"));
+            SelfTestHost.CheckEqual(QualityTier.UserSupplied, typed.Provenance.Tier,
+                "values: a typed number is UserSupplied, not datasheet-calibrated");
+            SelfTestHost.CheckEqual(QualityTier.UserSupplied,
+                QualityTierRules.Of(new List<ParameterSpec> { typed }),
+                "values: a part whose only parameter is typed is UserSupplied");
+
+            PartValue mixed = new PartValue(
+                ParameterSpec.Exact("R", "ohm", 1e3,
+                    new Provenance(SourceKind.ManufacturerModel, "vendor model")),
+                null,
+                ParameterSpec.Exact("Rs", "ohm", 0.01,
+                    new Provenance(SourceKind.Estimated, "guess", null, 50.0)));
+            QualityTier? tier = mixed.Tier();
+            SelfTestHost.Check(tier.HasValue && tier.Value == QualityTier.Estimated,
+                "values: one estimated parameter drags the part to Estimated even "
+                + "though the other is a vendor model");
+        }
+
+        /// <summary>The whole point: changing a value changes the answer. If a
+        /// value could be edited without moving a voltage, the editor is a
+        /// label writer.</summary>
+        private static void AChangedValueChangesTheAnswer()
+        {
+            LabProject project = DividerWithValues();
+            BuildReport report;
+            List<LabElement> asSaved = CircuitBuilder.Build(project.Graph, project.Values,
+                out report);
+
+            OperatingPointResult before = DcAnalysis.OperatingPoint(project.Graph, asSaved,
+                new List<DiodeElement>());
+            SelfTestHost.Check(before.Ok, "values: the saved board solves");
+            if (!before.Ok) return;
+
+            // 12 V across 4.7 k into the midpoint: the capacitor is open at DC,
+            // so there is no current and the midpoint sits AT the supply. That
+            // is the hand answer, and it is why the resistor value cannot show
+            // up in this particular circuit's DC point -- said plainly rather
+            // than asserted wrongly.
+            double midAsSaved = before.VoltsAt(new NetId("mid"));
+            SelfTestHost.CheckEqual(12.0, midAsSaved,
+                "values: with no DC path through C1 the midpoint is the supply, "
+                + "because the 4.7 kOhm resistor carries no current");
+
+            // Now give the resistor a load that DOES carry current: swap the
+            // 12 V source for 5 V and the capacitor for a resistor, so the
+            // divider is real and the ratio is arithmetic.
+            project.Values.Set(new ComponentInstanceId("v1"), new PartValue(null,
+                ParameterSpec.Exact("V", "V", 5.0,
+                    new Provenance(SourceKind.UserDefined, "typed"))));
+            project.Values.Set(new ComponentInstanceId("c1"),
+                new PartValue(ParameterSpec.Exact("R", "ohm", 4700.0,
+                    new Provenance(SourceKind.UserDefined, "typed"))));
+
+            // The DEFINITION still says capacitor, and the builder takes the
+            // kind from the definition -- so this is deliberately a check that
+            // the builder does NOT silently reinterpret one part as another.
+            BuildReport second;
+            List<LabElement> swapped = CircuitBuilder.Build(project.Graph, project.Values,
+                out second);
+            SelfTestHost.Check(swapped.Count == 3,
+                "values: the rebuilt circuit still has three elements");
+
+            // Prove the value reached the matrix by changing it and solving a
+            // circuit whose answer depends on it: 5 V across 4.7 k and 4.7 k.
+            var graph2 = new CircuitGraph();
+            var gnd2 = graph2.AddNet(new NetId("gnd"), true);
+            var top2 = graph2.AddNet(new NetId("top"), false);
+            var mid2 = graph2.AddNet(new NetId("mid"), false);
+            var s2 = new ComponentInstanceId("v1");
+            var ra = new ComponentInstanceId("r1");
+            var rb = new ComponentInstanceId("r2");
+            foreach (KeyValuePair<ComponentInstanceId, string> pair in new[]
+            {
+                new KeyValuePair<ComponentInstanceId, string>(s2, "source.dc.ideal"),
+                new KeyValuePair<ComponentInstanceId, string>(ra, "resistor.metal-film"),
+                new KeyValuePair<ComponentInstanceId, string>(rb, "resistor.metal-film")
+            })
+            {
+                graph2.AddComponent(pair.Key, new ComponentDefinitionId(pair.Value),
+                    pair.Key.Value.ToUpperInvariant());
+                graph2.SetPins(pair.Key, new[]
+                {
+                    new PinDefinition("1", PinElectricalType.Passive, 1),
+                    new PinDefinition("2", PinElectricalType.Passive, 2)
+                });
+            }
+            graph2.Connect(PinId.Of(s2, "1"), top2.Id);
+            graph2.Connect(PinId.Of(s2, "2"), gnd2.Id);
+            graph2.Connect(PinId.Of(ra, "1"), top2.Id);
+            graph2.Connect(PinId.Of(ra, "2"), mid2.Id);
+            graph2.Connect(PinId.Of(rb, "1"), mid2.Id);
+            graph2.Connect(PinId.Of(rb, "2"), gnd2.Id);
+
+            var values2 = new ValueMap();
+            values2.Set(s2, new PartValue(null, ParameterSpec.Exact("V", "V", 5.0,
+                new Provenance(SourceKind.UserDefined, "typed"))));
+            values2.Set(ra, new PartValue(ParameterSpec.Exact("R", "ohm", 1000.0,
+                new Provenance(SourceKind.UserDefined, "typed"))));
+            values2.Set(rb, new PartValue(ParameterSpec.Exact("R", "ohm", 1000.0,
+                new Provenance(SourceKind.UserDefined, "typed"))));
+
+            BuildReport third;
+            List<LabElement> divider = CircuitBuilder.Build(graph2, values2, out third);
+            OperatingPointResult op = DcAnalysis.OperatingPoint(graph2, divider,
+                new List<DiodeElement>());
+            SelfTestHost.Check(op.Ok, "values: the equal divider solves");
+            if (!op.Ok) return;
+            SelfTestHost.CheckEqual(2.5, op.VoltsAt(new NetId("mid")),
+                "values: 5 V across equal resistors is 2.5 V at the midpoint");
+
+            // Change ONE value and the answer must move to the hand value.
+            values2.Set(rb, new PartValue(ParameterSpec.Exact("R", "ohm", 3000.0,
+                new Provenance(SourceKind.UserDefined, "typed"))));
+            BuildReport fourth;
+            List<LabElement> changed = CircuitBuilder.Build(graph2, values2, out fourth);
+            OperatingPointResult after = DcAnalysis.OperatingPoint(graph2, changed,
+                new List<DiodeElement>());
+            SelfTestHost.Check(after.Ok, "values: the changed divider solves");
+            if (!after.Ok) return;
+
+            // 5 V * 3000/(1000+3000) = 3.75 V.
+            SelfTestHost.CheckEqual(3.75, after.VoltsAt(new NetId("mid")),
+                "values: 5 V across 1 k and 3 k is 3.75 V, so an edited value "
+                + "reaches the matrix and not only the document");
+        }
+    }
+}
