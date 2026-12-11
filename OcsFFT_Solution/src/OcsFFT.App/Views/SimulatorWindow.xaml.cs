@@ -2771,7 +2771,6 @@ namespace Enf.OcsFFT.App.Views
             bool cacheHit = !rebuild && _cachedPlan != null && _cachedSamples != null
                 && _cachedSpan == spanNow && _cachedRate == rateNow;
 
-            bool rebuilt = false;
             if (cacheHit)
             {
                 plan = _cachedPlan;
@@ -2786,7 +2785,6 @@ namespace Enf.OcsFFT.App.Views
                 _cachedSpan = spanNow;
                 _cachedRate = rateNow;
                 _cachedSamples = null;              // the window must be re-read
-                rebuilt = true;
                 // ONE COMPILE, ONE PLAN, ONE PUBLISH -- see PublishLanePlan(plan).
                 PublishLanePlan(plan);
             }

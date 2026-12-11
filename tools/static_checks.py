@@ -26276,6 +26276,89 @@ def check_r286_simulated_board_at_the_ethernet_seam():
     return problems
 
 
+def check_cs0219_assigned_never_used():
+    """CS0219 -- A LOCAL ASSIGNED A CONSTANT AND NEVER READ.
+
+    His Release build printed exactly one warning:
+        SimulatorWindow.xaml.cs(2774,18): warning CS0219: The variable
+        'rebuilt' is assigned but its value is never used
+    -- a leftover from R296c/4. A build that always prints one warning is a
+    build where the next one is invisible, so the shape is worth pinning.
+
+    THREE WRONG VERSIONS OF THIS CHECK WERE THROWN AWAY, and the reason the
+    third was wrong is the reason this one is right:
+
+      1. A fixed lookahead. `wrappedTiles` is declared at line 1552 and used
+         27 819 characters later; the window called it unused. A scope is not
+         a character count.
+      2. Comments counted as uses. "the plan was rebuilt" kept a variable
+         called `rebuilt` alive from a comment.
+      3. Counting braces only forward from the declaration. A local declared
+         inside a method has no brace of its own, so the depth never opened
+         and the "scope" collapsed to the next closing brace.
+
+    But even with the scope right it reported dozens of locals across the
+    tree -- and his compiler reported ONE, in the one file that changed. The
+    missing rule is CS0219's own: THE INITIALISER MUST BE A CONSTANT. Assign
+    `Stopwatch.GetTimestamp()` or `a ? b : c` to a local and never read it,
+    and no warning is emitted; assign `false` and it is. So the initialiser is
+    matched against a constant shape, and that is what makes this agree with
+    the compiler instead of shouting at code he never touched.
+    """
+    problems = []
+    # A constant initialiser, and nothing else: bool, a bare number, a string
+    # or char literal, or null. Anything with a call, a name or an operator in
+    # it is not a constant and cannot raise CS0219.
+    constant = (r'(?:true|false|null|[-+]?\d[\d_]*(?:\.\d+)?[fFdDmMuUlL]*'
+                r'|"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)\')')
+    decl = re.compile(
+        r'^[ \t]*(?:bool|int|double|string|long|float|byte|short|char)\s+'
+        r'(?P<name>\w+)\s*=\s*' + constant + r'\s*;',
+        re.MULTILINE)
+    for root in (os.path.join(SOLUTION, "src"), os.path.join(SOLUTION, "tests")):
+        if not os.path.isdir(root):
+            continue
+        for path in glob.glob(os.path.join(root, "**", "*.cs"), recursive=True):
+            if (os.sep + "obj" + os.sep) in path or (os.sep + "bin" + os.sep) in path:
+                continue
+            raw = read_text(path).decode("utf-8-sig", "replace")
+            code = _strip_comments_strings(raw)
+            for m in decl.finditer(code):
+                name = m.group("name")
+                # The enclosing scope: back to the nearest unbalanced '{' ...
+                depth = 0
+                open_at = -1
+                for i in range(m.start(), -1, -1):
+                    ch = code[i]
+                    if ch == "}":
+                        depth += 1
+                    elif ch == "{":
+                        if depth == 0:
+                            open_at = i
+                            break
+                        depth -= 1
+                if open_at < 0:
+                    continue
+                # ... then forward to its partner.
+                depth = 0
+                end = len(code)
+                for i in range(open_at, len(code)):
+                    ch = code[i]
+                    if ch == "{":
+                        depth += 1
+                    elif ch == "}":
+                        depth -= 1
+                        if depth == 0:
+                            end = i
+                            break
+                if not re.search(r'\b' + re.escape(name) + r'\b', code[m.end():end]):
+                    line = code[:m.start()].count("\n") + 1
+                    problems.append("[%s:%d] local '%s' is assigned a constant and never "
+                                    "read (CS0219 -- the warning his Release build prints)"
+                                    % (os.path.relpath(path, ROOT), line, name))
+    return sorted(set(problems))[:12]
+
+
 def check_r286e_own_self_test_section():
     """R286e — the simulator's battery is its OWN section, and it is reachable.
 
@@ -27331,6 +27414,10 @@ CHECKS.append(("R286h admission is judged by the ANNOUNCED budget, and a rate is
                "over the paced window (his 5 red cells, one root cause)",
                check_r286h_announced_budget_not_the_constant))
 
+
+CHECKS.append(("CS0219 no local is assigned and never read (the one warning his "
+               "Release build printed)",
+               check_cs0219_assigned_never_used))
 
 CHECKS.append(("R286e the simulated board owns a self-test section that is reachable from the "
                "window, the console runner and the canonical menu",
