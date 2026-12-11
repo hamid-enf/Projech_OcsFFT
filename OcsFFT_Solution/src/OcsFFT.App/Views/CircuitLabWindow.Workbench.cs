@@ -499,12 +499,8 @@ namespace Enf.OcsFFT.App.Views
                     SelectionLine.Text = "The selected terminal's existing net no longer exists.";
                     return;
                 }
-                if (source.IsGround && target.IsGround)
-                {
-                    SelectionLine.Text = "Insertion refused: two ground reference nets cannot be merged.";
-                    return;
-                }
-
+                // If both roots are ground, merge them and keep the target
+                // contact as the single reference node.
                 bool sourceWasGround = source.IsGround;
                 var merge = _editor.MergeNets(existingNet, targetNet);
                 if (!merge.Ok)
@@ -531,6 +527,22 @@ namespace Enf.OcsFFT.App.Views
                     : "GRAPH ERRORS:\n" + ProblemsText());
         }
 
+        /// <summary>
+        /// An empty breadboard contact cannot keep acting as the circuit's
+        /// reference after its last attached terminal is removed. Ordinary
+        /// named ground nets are left alone because they may be deliberate
+        /// project reference nodes even when temporarily unpopulated.
+        /// </summary>
+        private void ClearUnusedBreadboardGroundRoots()
+        {
+            for (int i = 0; i < _graph.Nets.Count; i++)
+            {
+                Net net = _graph.Nets[i];
+                if (IsBreadboardNet(net.Id) && net.Pins.Count == 0 && net.IsGround)
+                    net.IsGround = false;
+            }
+        }
+
         private void DisconnectSelectedPin()
         {
             if (_lastPin.IsEmpty)
@@ -553,6 +565,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            ClearUnusedBreadboardGroundRoots();
             RefreshAfterConnectivityEdit();
             _lastPicked = _lastPin.Owner;
             SelectionLine.Text = "Disconnected " + _lastPin + " from " + previous
@@ -607,6 +620,7 @@ namespace Enf.OcsFFT.App.Views
 
             _placements.Remove(removed);
             _values.Remove(removed);
+            ClearUnusedBreadboardGroundRoots();
             _lastPicked = default(ComponentInstanceId);
             _lastPin = default(PinId);
 
