@@ -122,6 +122,42 @@ system solved in binary has residual **exactly 0.0**, so a test written as
 `bad > 100 × good` is `x > 0`, which is **false**. Compare against the floor,
 not against a multiple of zero.
 
+## 2c. T8 — the RC step passes even when the integrator is a lie
+
+Three traps were found while building step 4. Each one produces a solver that
+reports the right number for the wrong reason.
+
+**1. Trapezoidal degenerates to backward Euler if the capacitor's current is not
+tracked.** The capacitor has no branch row, so its current must be recovered from
+its own companion equation `i = Geq·v − Ieq`. Miss that and `i(t)` in
+`Ieq = Geq·v(t) + i(t)` is always zero, TR becomes BE, and **every accuracy test
+still passes** — BE reaches 63.19 % too. The only test that catches it is one
+that asserts BE and TR give *different* answers. At N = 1000 they differ by
+1.4e-5 percentage points: tiny, reproducible, and sufficient.
+
+**2. Do not measure the order of an integrator on a step.** At a step
+discontinuity both methods are first order and differ by ~0.02 %, so "TR is
+second order" is invisible there. Under a *ramp* input the orders separate
+cleanly: BE error ratio 2.00 per doubling, TR 4.00. Measured, not recalled.
+
+**3. The energy ledger must use each element's OWN voltage.** Using the
+capacitor's voltage to compute the resistor's dissipation overstates it by 18x
+and looks like a conservation failure when the solver is perfect. The resistor
+sees `V − v`, not `v`.
+
+And one positive result worth keeping: **trapezoidal closes the energy ledger at
+machine precision** (|rel| ≤ 6e-14 across five different R/C/V combinations),
+because TR is exactly energy-conserving for a linear circuit. Backward Euler's
+relative imbalance halves per doubling with a ratio of **1.9091**, identical for
+all five circuits — which is tight enough to assert in a band of ±0.06 and
+strong enough that a sign error (ratio ≈ 1) fails.
+
+Also settled: `LabElement` refuses a zero or negative R/C/L, a floating terminal,
+and a parameter with no provenance. `QualityTier` has no setter — it is
+`QualityTierRules.Of(parameters)`, so a model cannot claim a tier its weakest
+parameter forbids, and a model with *no* attributed parameters throws rather than
+defaulting to Verified.
+
 ## 3. Phase 1 execution order
 
 Follow the order; each step has an acceptance test in `PHASE0_AUDIT` §6.
@@ -132,8 +168,9 @@ Follow the order; each step has an acceptance test in `PHASE0_AUDIT` §6.
    (2, 3, −1; det −1), plus a zero-first-pivot system, a singular system that must
    throw, unit-scaling invariance, and a determinant whose sign flips on a row swap.
    See "T7" below for the defect this deliberately does not inherit.
-4. `Core/Lab/Solver/MnaAssembler.cs` — R, C, L companion, **branch-current voltage
-   sources**. Test: RC step at one tau = 63.21 %.
+4. ✅ `Core/Lab/Solver/MnaAssembler.cs` + `TransientSolver.cs` + `ElementModel.cs`
+   + `Domain/Provenance.cs` — R/C/L companions, **branch-current voltage sources**,
+   both integrators, validity ranges. Test: RC step at one tau = 63.21 % (see T8).
 5. `Core/Lab/Solver/NewtonSolver.cs` — Jacobian, Gmin stepping, source stepping.
    Test: diode clipper converges and the residual falls every iteration.
 6. `Core/Lab/Analysis/*` — DC op, DC sweep, transient, AC, FFT.

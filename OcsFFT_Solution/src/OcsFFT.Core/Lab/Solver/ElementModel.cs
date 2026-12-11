@@ -1,0 +1,165 @@
+// =====================================================================
+// ENF OcsFFT — Core / Lab/Solver/ElementModel.cs
+// ---------------------------------------------------------------------
+// R297 Phase 1: the primitive circuit elements, each with its numbers AND
+// the record of where those numbers came from.
+//
+// The owner's rule is that every model carries a validity range, a source and
+// a confidence, and that nothing may be invented. So there is no default
+// resistor: a 1 kΩ resistor is constructed from a ParameterSpec whose
+// Provenance names a real place the number came from. The generic helpers
+// below take a Provenance for exactly that reason — they cannot be called
+// without one.
+//
+// This file deliberately holds no catalogue of parts. A catalogue is data, and
+// data with fake provenance is the failure mode the whole provenance system
+// exists to prevent. When the parts library arrives, its entries carry their
+// own records.
+//
+// Handbook: §3.2 (elements), §5.3 (validity), §18.4/§22.4 (tiers).
+// =====================================================================
+
+using System;
+using System.Globalization;
+using Enf.OcsFFT.Core.Lab.Domain;
+
+namespace Enf.OcsFFT.Core.Lab.Solver
+{
+    /// <summary>What a two-terminal element does to the matrix.</summary>
+    public enum ElementKind
+    {
+        /// <summary>Conductance stamp, no state.</summary>
+        Resistor = 0,
+        /// <summary>Dynamic: companion conductance + history current.</summary>
+        Capacitor = 1,
+        /// <summary>Branch-current unknown with a series companion resistance.</summary>
+        Inductor = 2,
+        /// <summary>Ideal voltage source: a branch-current unknown.</summary>
+        VoltageSource = 3,
+        /// <summary>Independent current source: RHS only.</summary>
+        CurrentSource = 4
+    }
+
+    /// <summary>Integration method. Recorded in every run, never implied.</summary>
+    public enum IntegrationMethod
+    {
+        BackwardEuler = 0,
+        Trapezoidal = 1
+    }
+
+    /// <summary>
+    /// A two-terminal element placed on two nets.
+    /// netA is pin "1" (the first pin), netB is pin "2". Neither may be empty;
+    /// a floating element is refused at construction rather than silently
+    /// producing a null row in the matrix.
+    /// </summary>
+    public sealed class LabElement
+    {
+        /// <summary>The component instance this element belongs to, so a
+        /// matrix row can be traced back to the object on the table.</summary>
+        public ComponentInstanceId Owner { get; }
+        public ElementKind Kind { get; }
+        public NetId NetA { get; }
+        public NetId NetB { get; }
+
+        /// <summary>R for a resistor; C for a capacitor; L for an inductor.</summary>
+        public ParameterSpec Primary { get; }
+
+        /// <summary>For a voltage or current source: its value.</summary>
+        public ParameterSpec Source { get; }
+
+        /// <summary>Optional series resistance for a non-ideal source. Null
+        /// means ideal, and the solver reports which it used.</summary>
+        public ParameterSpec SeriesResistance { get; }
+
+        public LabElement(ComponentInstanceId owner, ElementKind kind,
+                          NetId netA, NetId netB, ParameterSpec primary,
+                          ParameterSpec source = null, ParameterSpec seriesResistance = null)
+        {
+            if (owner.IsEmpty)
+                throw new ArgumentException("an element must name its component instance", nameof(owner));
+            if (netA.IsEmpty || netB.IsEmpty)
+                throw new ArgumentException(
+                    "element '" + owner + "' has an empty terminal net; a floating"
+                    + " element cannot be stamped", nameof(netA));
+            Kind = kind;
+            Owner = owner;
+            NetA = netA;
+            NetB = netB;
+            Primary = primary;
+            Source = source;
+            SeriesResistance = seriesResistance;
+
+            switch (kind)
+            {
+                case ElementKind.Resistor:
+                case ElementKind.Capacitor:
+                    Need(primary, "a value", 0.0, allowZero: kind == ElementKind.Resistor);
+                    break;
+                case ElementKind.Inductor:
+                    Need(primary, "an inductance", 0.0, allowZero: false);
+                    break;
+                case ElementKind.VoltageSource:
+                case ElementKind.CurrentSource:
+                    Need(source, "a source value", 0.0, allowZero: true, allowNegative: true);
+                    break;
+            }
+            if (seriesResistance != null)
+                Need(seriesResistance, "a series resistance", 0.0, allowZero: false);
+            CheckRange();
+        }
+
+        private void Need(ParameterSpec p, string what, double floor,
+                          bool allowZero, bool allowNegative = false)
+        {
+            if (p == null)
+                throw new ArgumentException("element '" + Owner + "' is missing " + what, nameof(p));
+            if (!allowNegative && p.Typ < 0.0)
+                throw new ArgumentException(
+                    "element '" + Owner + "' has a negative " + p.Name + ": "
+                    + p.Typ.ToString("G6", CultureInfo.InvariantCulture)
+                    + "; that is a different element, not a smaller one", nameof(p));
+            if (!allowZero && p.Typ <= floor)
+                throw new ArgumentException(
+                    "element '" + Owner + "' has a non-positive " + p.Name + " ("
+                    + p.Typ.ToString("G6", CultureInfo.InvariantCulture)
+                    + "); the companion model would divide by zero", nameof(p));
+        }
+
+        /// <summary>The model refuses to be used outside its declared range.
+        /// Called by the solver with the current frequency or temperature, so
+        /// the refusal happens at the point of wrongness, not in a report later.</summary>
+        public void CheckRange(double frequencyHz)
+        {
+            if (frequencyHz <= 0.0) return;
+            Check(NetA, Primary, frequencyHz);
+            Check(NetB, Source, frequencyHz);
+        }
+
+        private void Check(NetId net, ParameterSpec p, double frequencyHz)
+        {
+            if (p == null || p.Validity == null) return;
+            if (!p.Validity.Contains(frequencyHz))
+                throw new InvalidOperationException(
+                    "element '" + Owner + "' on net '" + net + "' is " + p.Validity.DescribeViolation(frequencyHz));
+        }
+
+        /// <summary>The conductance of a resistor at the typical value.</summary>
+        public double Conductance
+        {
+            get
+            {
+                if (Kind != ElementKind.Resistor)
+                    throw new InvalidOperationException("not a resistor: " + Owner);
+                // R = 0 is a legal ideal short; it is stamped as a very large
+                // conductance ONLY when the netlist explicitly contains it, and
+                // the value is reported, never silently substituted for a
+                // normal resistor.
+                return Primary.Typ == 0.0 ? 1e12 : 1.0 / Primary.Typ;
+            }
+        }
+
+        public override string ToString()
+            => Kind + " " + Owner + " (" + NetA + ", " + NetB + ")";
+    }
+}

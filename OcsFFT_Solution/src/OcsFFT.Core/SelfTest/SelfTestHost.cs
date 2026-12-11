@@ -535,6 +535,7 @@ namespace Enf.OcsFFT.Core
             RunCase("the one graph (Phase 1 step 1)", CircuitGraphTests.Run);
             RunCase("the project document (Phase 1 step 2)", LabProjectTests.Run);
             RunCase("the linear solver (Phase 1 step 3)", DenseLuTests.Run);
+            RunCase("MNA and the RC step (Phase 1 step 4)", MnaAssemblerTests.Run);
             // R113 (E2.2): the registered external sections (Licensing's
             // policy suite, the transport wire device) run under the same
             // per-case crash guard. R213: they declare their section too —
