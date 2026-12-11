@@ -169,12 +169,28 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// the refusal happens at the point of wrongness, not in a report later.</summary>
         public void CheckRange(double frequencyHz)
         {
-            if (frequencyHz <= 0.0) return;
-            Check(NetA, Primary, frequencyHz);
-            Check(NetB, Source, frequencyHz);
+            CheckAt(NetA, Primary, frequencyHz);
+            CheckAt(NetB, Source, frequencyHz);
         }
 
-        private void Check(NetId net, ParameterSpec p, double frequencyHz)
+        /// <summary>
+        /// Ask both questions of one parameter, at one frequency.
+        ///
+        /// The two ranges answer different questions and take DIFFERENT
+        /// arguments, which is why they are not one comparison:
+        ///
+        ///   FrequencyValidity(frequencyHz) -- is the model a valid model HERE?
+        ///   Validity(p.Typ)               -- is the VALUE inside the range the
+        ///                                    part is characterised over?
+        ///
+        /// The value range used to be compared against frequencyHz. That is a
+        /// number in Hz checked against a range in ohms: for a resistor with
+        /// R = 1 kΩ and a range of 0 … 1e6, any frequency above zero looked
+        /// "in range" and any frequency above 1e6 looked "out of range", so the
+        /// check fired for the wrong reason and never for the right one. The
+        /// run showed it as an empty message: nothing was ever thrown.
+        /// </summary>
+        private void CheckAt(NetId net, ParameterSpec p, double frequencyHz)
         {
             if (p == null) return;
 
@@ -191,15 +207,21 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             // about 1e7 Hz was answered with a complaint about ohms. Both are
             // now checked, frequency first, because a model used outside its
             // band is the more specific complaint.
-            if (p.FrequencyValidity != null && !p.FrequencyValidity.Contains(frequencyHz))
+            // Frequency first: at 0 Hz there is no frequency to be outside of,
+            // and DC is a point every model is asked about.
+            if (p.FrequencyValidity != null && frequencyHz > 0.0
+                && !p.FrequencyValidity.Contains(frequencyHz))
                 throw new InvalidOperationException(
-                    "element '" + Owner + "' on net '" + net + "' is "
+                    "at " + frequencyHz.ToString("G6", CultureInfo.InvariantCulture)
+                    + " Hz, element '" + Owner + "' on net '" + net + "' is "
                     + p.FrequencyValidity.DescribeViolation(frequencyHz));
 
+            // Then the VALUE, against its own number.
             if (p.Validity == null) return;
-            if (!p.Validity.Contains(frequencyHz))
+            if (!p.Validity.Contains(p.Typ))
                 throw new InvalidOperationException(
-                    "element '" + Owner + "' on net '" + net + "' is " + p.Validity.DescribeViolation(frequencyHz));
+                    "element '" + Owner + "' on net '" + net + "' is "
+                    + p.Validity.DescribeViolation(p.Typ));
         }
 
         /// <summary>The conductance of a resistor at the typical value.</summary>

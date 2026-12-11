@@ -227,17 +227,15 @@ namespace Enf.OcsFFT.Core
                 // Distinguishing the two is the whole point. A check that
                 // cannot tell "not applicable" from "broken" reports the same
                 // thing for both, and gets ignored.
-                bool packaged = false;
-                foreach (Assembly candidate in AppDomain.CurrentDomain.GetAssemblies())
-                {
-                    if (candidate.GetName().Name == "Enf.OcsFFT.App"
-                        || candidate.GetName().Name == "OcsFFT.App") packaged = true;
-                }
+                // (A `packaged` flag was computed here and never read -- it
+                // cost a CS0219 on every build. If the loop above found the
+                // assembly at all we would not be in this branch, so the flag
+                // could only ever be false. Deleted rather than suppressed.)
                 SelfTestHost.Fail("the App assembly is not loaded, so the window's "
                     + "scene cannot be inspected",
                     "this run is a Core-only self-test; the scene checks execute "
                     + "in the packaged App. If this appears in the PACKAGED run, "
-                    + "the runner's startup changed.");
+                    "the runner's startup changed.");
                 return;
             }
 

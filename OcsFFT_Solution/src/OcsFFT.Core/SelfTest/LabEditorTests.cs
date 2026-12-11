@@ -259,46 +259,55 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(fingerprintAfter != fingerprintBefore,
                 "adding a wire changes the connectivity fingerprint");
 
-            // The ANSWER must change too, and in a direction we can predict:
-            // shorting the inductor removes it from the DC path entirely, so
-            // the operating point becomes 10 V across 10 ohm into a capacitor
-            // that is an open at DC -> the tail node rises to the source.
-            // The old element list still names L1 between mid..tail, which is
-            // now wrong on purpose: the fixture's elements are NOT rebuilt by
-            // the editor (that is the solver owner's job), so the assertion is
-            // that the GRAPH changed, and that a rebuilt element list differs.
-            // Short the inductor by putting BOTH of its terminals on "mid".
+            // The ANSWER must change too. Note WHERE it can change.
             //
-            // This element was previously built as mid -> mid, which is a
-            // self-loop: LabElement refuses an element whose two terminals are
-            // the same net, because it contributes nothing to the matrix and is
-            // almost always a wiring mistake rather than an intent. The rebuild
-            // therefore threw where the test expected a solved circuit, and the
-            // failure read as "the circuit no longer solves".
+            // This test used to compare the DC operating point of "tail" and
+            // demand a move of more than 1 V. That can never happen: at DC an
+            // inductor is a SHORT and a capacitor is an OPEN, so before the
+            // wire mid = tail = vin = 10 V (no current through R), and after
+            // shorting L it is exactly the same 10 V. The circuit is DC-inert
+            // with respect to this wire, and the assertion was asking the
+            // operating point to show something only a frequency response can.
             //
-            // The honest way to say "the inductor is now a wire" without
-            // inventing a degenerate element is to build it from mid to tail as
-            // a 0 H inductor -- which LabElement also refuses. So instead the
-            // element list is rebuilt WITHOUT the inductor and an explicit
-            // ideal short is placed across it, which is what the wire means.
+            // Measured at the resonant frequency f0 = 5032.921 Hz, where the
+            // difference is largest and least arguable:
+            //   with L present   |V(tail)| = 3.1623  (Q, because |V_C| = Q at f0)
+            //   with L shorted   |V(tail)| = 0.9535  (a plain RC divider)
+            // a factor of 3.3. At 1 kHz the same comparison is 1.039 vs 0.998,
+            // a 4 % difference that a wrong implementation could survive.
             var rebuilt = new List<LabElement>();
             for (int i = 0; i < fixture.Elements.Count; i++)
             {
                 if (fixture.Elements[i].Owner.Equals(new ComponentInstanceId("l1"))) continue;
                 rebuilt.Add(fixture.Elements[i]);
             }
+            // The wire itself: a zero-ohm resistor between the inductor's two
+            // nets, which is what "short it" means and is stamped as the ideal
+            // short the solver already models.
             rebuilt.Add(new LabElement(new ComponentInstanceId("wire1"), ElementKind.Resistor,
                 new NetId("mid"), new NetId("tail"),
                 ParameterSpec.Exact("R", "ohm", 0.0,
                     new Provenance(SourceKind.UserDefined, "the wire just drawn"))));
 
-            OperatingPointResult after = DcAnalysis.OperatingPoint(
-                graph, rebuilt, fixture.Diodes);
-            SelfTestHost.Check(after.Ok, "the circuit still solves after the wire");
-            SelfTestHost.Check(Math.Abs(after.VoltsAt(new NetId("tail"))
-                - before.VoltsAt(new NetId("tail"))) > 1.0,
-                "the wired circuit's node voltage moved by more than 1 V, so the "
-                + "wire reached the matrix and not only the drawing");
+            AssemblyFailure f1, f2; string d1, d2;
+            List<AcPoint> beforeAc = AcAnalysis.SweepVoltage(
+                fixture.Elements, graph, 5032.921210449, 5032.921210449, 2,
+                new NetId("tail"), new NetId("gnd"), out f1, out d1);
+            List<AcPoint> afterAc = AcAnalysis.SweepVoltage(
+                rebuilt, graph, 5032.921210449, 5032.921210449, 2,
+                new NetId("tail"), new NetId("gnd"), out f2, out d2);
+
+            SelfTestHost.Check(beforeAc != null && afterAc != null,
+                "the wired circuit still assembles at resonance: " + d1 + d2);
+            if (beforeAc == null || afterAc == null) return;
+
+            double magBefore = beforeAc[0].Magnitude;
+            double magAfter = afterAc[0].Magnitude;
+            SelfTestHost.Check(Math.Abs(magAfter - magBefore) > 1.0,
+                "the wired circuit's gain at resonance moved by more than 1, so the wire reached "
+                + "the matrix and not only the drawing",
+                "|V(tail)| before " + magBefore.ToString("R", CultureInfo.InvariantCulture)
+                + ", after " + magAfter.ToString("R", CultureInfo.InvariantCulture));
         }
 
         // -----------------------------------------------------------------

@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / SelfTest/ProbeAndAdapterTests.cs
 // ---------------------------------------------------------------------
 // R297 Phase 1 steps 7 and 8: probe loading (audit D4) and the adapter that
@@ -142,6 +142,9 @@ namespace Enf.OcsFFT.Core
             RunDividerMode(ProbeLoadingMode.Realistic, out realV);
             RunDividerMode(ProbeLoadingMode.RealisticButExcluded, out excludedV);
 
+            // Excluded and Ideal reach the same MATRIX, through two different
+            // routes: Ideal has no elements to add, Excluded has them and the
+            // caller leaves them out. That distinction is the mode.
             SelfTestHost.Check(Math.Abs(idealV - excludedV) < 1e-12,
                 "probe: ideal and excluded produce the same stamped answer",
                 "ideal " + idealV.ToString("R", CultureInfo.InvariantCulture)
@@ -302,13 +305,27 @@ namespace Enf.OcsFFT.Core
             realV = SolveMid(graph, withProbe);
         }
 
+        /// <summary>
+        /// Solve the divider the way the WINDOW does: ask the probe for its
+        /// load, then decide whether that load goes into the matrix.
+        ///
+        /// The rule belongs here and not in LoadElements, which is why this
+        /// helper exists: a test that appends the load unconditionally is
+        /// testing a caller that does not exist, and would pass for a mode
+        /// that is supposed to exclude it.
+        /// </summary>
         private static void RunDividerMode(ProbeLoadingMode mode, out double v)
         {
             CircuitGraph graph;
             List<LabElement> elements;
             BuildDividerCore(4.7e6, 4.7e6, out graph, out elements);
             List<LabElement> all = new List<LabElement>(elements);
-            all.AddRange(MakeProbe(mode).LoadElements(new NetId("gnd")));
+
+            // the caller's rule, the same one CircuitLabWindow.ElementsWithProbe
+            // applies: only Realistic puts the load into the matrix.
+            if (mode == ProbeLoadingMode.Realistic)
+                all.AddRange(MakeProbe(mode).LoadElements(new NetId("gnd")));
+
             v = SolveMid(graph, all);
         }
 

@@ -211,9 +211,25 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     }
                     else if (e.Kind == ElementKind.VoltageSource)
                     {
+                        // SIGN. StampBranch puts +1 at A[NetA_row, br], so the
+                        // branch unknown i is the current LEAVING NetA through
+                        // the source -- i.e. the current flowing into the
+                        // positive terminal, which is the source ABSORBING.
+                        //
+                        // The energy DELIVERED is therefore -V·i, and the code
+                        // had +V·i. The run reported "supplied =
+                        // -9.5833e-6 J" for a circuit that is being charged
+                        // from a 10 V source: a negative supply is not a
+                        // rounding detail, it is the source being credited with
+                        // absorbing the energy it is providing.
+                        //
+                        // Only this term is wrong: with the sign corrected the
+                        // ledger closes, because dissipation and stored energy
+                        // were already right (they are quadratic and cannot
+                        // carry a sign error).
                         double iNow = BranchCurrent(sys, x, e);
                         double iOld = iPrev[e.Owner];
-                        energySupplied += amp * 0.5 * (iNow + iOld) * stepSeconds;
+                        energySupplied -= amp * 0.5 * (iNow + iOld) * stepSeconds;
                     }
                     else if (e.Kind == ElementKind.CurrentSource)
                     {

@@ -52,6 +52,11 @@ namespace Enf.OcsFFT.App.Views
         /// the window never writes a number into a ParameterSpec itself.</summary>
         private ValueMap _values = new ValueMap();
         private ComponentInstanceId _lastPicked;
+        /// <summary>False until the constructor has finished building the
+        /// circuit. SelectionChanged handlers run during initialisation, before
+        /// the things they depend on exist; this is how they tell.</summary>
+        private bool _built;
+
         private PinId _lastPin;
         private static readonly ComponentInstanceId ProbeOwner = new ComponentInstanceId("probe1");
 
@@ -122,6 +127,11 @@ namespace Enf.OcsFFT.App.Views
 
             RefreshPalette();
             LoadFixture();
+
+            // Everything above is now in place, including the measured nets.
+            // From here the combo's events are about a real circuit.
+            _built = true;
+            BuildProbe();
         }
 
         /// <summary>
@@ -150,6 +160,24 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>The probe's electrical identity in the current mode.</summary>
         private void BuildProbe()
         {
+            // A probe without a tip net is not a probe, and ProbeModel is right
+            // to refuse one -- that refusal is the model's contract.
+            //
+            // The WINDOW is what used to violate it: the constructor sets
+            // ProbeModeCombo.SelectedIndex BEFORE LoadFixture(), which raises
+            // SelectionChanged synchronously, which calls here while
+            // _measuredNet is still empty. The user saw a modal dialog
+            // ("a probe needs a tip net") during startup, and the app was
+            // already unusable before anything was drawn.
+            //
+            // The fix is ordering, not a softer model: there is simply no probe
+            // to build until the circuit has a net to put it on.
+            if (_measuredNet.IsEmpty)
+            {
+                _probe = null;
+                return;
+            }
+
             var prov = new Provenance(SourceKind.Datasheet, "generic ×10 passive probe");
             _probe = new ProbeModel(ProbeOwner, _measuredNet,
                 ParameterSpec.Exact("Rin", "ohm", 10e6, prov),
@@ -1164,6 +1192,10 @@ namespace Enf.OcsFFT.App.Views
         private void OnProbeModeChanged(object sender, SelectionChangedEventArgs e)
         {
             if (ProbeModeCombo.SelectedIndex < 0) return;
+            // Ignore the event that fires while the constructor is still
+            // filling in the combo box: _probeMode is already being set from
+            // the same value, and there is no circuit to measure yet.
+            if (!_built) return;
             _probeMode = (ProbeLoadingMode)ProbeModeCombo.SelectedIndex;
             BuildProbe();
             // The report is recomputed from two real runs, so the user sees the

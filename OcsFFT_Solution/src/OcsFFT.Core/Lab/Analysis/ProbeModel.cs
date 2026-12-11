@@ -124,21 +124,22 @@ namespace Enf.OcsFFT.Core.Lab.Solver
 
             var list = new List<LabElement>();
 
-            // TWO modes stamp nothing, for different reasons, and both must.
-            //   Ideal              -- there is no load to stamp.
-            //   RealisticButExcluded -- the load EXISTS and is reported, and is
-            //                           deliberately not stamped, so the answer
-            //                           shows what the probe would read on an
-            //                           instrument that had already corrected
-            //                           for its own burden.
+            // Ideal is the ONLY mode with no load to build. Everything else
+            // builds its R and C, INCLUDING RealisticButExcluded -- because
+            // "excluded" is a statement about which matrix they go into, not
+            // about whether the load exists.
             //
-            // Only Ideal was checked here, so RealisticButExcluded fell through
-            // and stamped the 10 MΩ right along with Realistic -- the two modes
-            // were the same mode. The test that compares them then reported
-            // "ideal 5 vs excluded 4.0486", which reads like a probe bug and is
-            // actually this missing branch.
-            if (Mode == ProbeLoadingMode.Ideal
-                || Mode == ProbeLoadingMode.RealisticButExcluded) return list;
+            // I got this wrong in the previous round: I made this method return
+            // an empty list for Excluded as well, reasoning that it stamps
+            // nothing. But the caller is what stamps, and CircuitLabWindow's
+            // ElementsWithProbe() already skips these elements in that mode.
+            // Suppressing them here duplicated the decision one layer down and
+            // broke the mode's actual purpose: the exclusion is meant to be
+            // MEASURED (two runs, with and without) and then left out of the
+            // answer, so a caller that never receives the elements cannot
+            // measure what it is excluding.
+            if (Mode == ProbeLoadingMode.Ideal) return list;
+
             list.Add(new LabElement(Owner, ElementKind.Resistor,
                 Tip, ground, InputResistance, null, null));
             if (InputCapacitance != null && InputCapacitance.Typ > 0.0)
