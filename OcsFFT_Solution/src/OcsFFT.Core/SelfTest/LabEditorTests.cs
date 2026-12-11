@@ -289,20 +289,26 @@ namespace Enf.OcsFFT.Core
                 ParameterSpec.Exact("R", "ohm", 0.0,
                     new Provenance(SourceKind.UserDefined, "the wire just drawn"))));
 
+            // ONE frequency, so AcAnalysis.AtFrequency -- not SweepVoltage.
+            // A sweep requires 0 < fStart < fStop and refuses anything else,
+            // which is correct; passing the same value twice threw
+            // "AC sweep needs 0 < fStart < fStop" out of this test as an
+            // uncaught exception. The API was missing a way to ask a single
+            // question, not wrong to reject a degenerate range.
             AssemblyFailure f1, f2; string d1, d2;
-            List<AcPoint> beforeAc = AcAnalysis.SweepVoltage(
-                fixture.Elements, graph, 5032.921210449, 5032.921210449, 2,
+            AcPoint beforeAc = AcAnalysis.AtFrequency(
+                fixture.Elements, graph, 5032.921210449,
                 new NetId("tail"), new NetId("gnd"), out f1, out d1);
-            List<AcPoint> afterAc = AcAnalysis.SweepVoltage(
-                rebuilt, graph, 5032.921210449, 5032.921210449, 2,
+            AcPoint afterAc = AcAnalysis.AtFrequency(
+                rebuilt, graph, 5032.921210449,
                 new NetId("tail"), new NetId("gnd"), out f2, out d2);
 
             SelfTestHost.Check(beforeAc != null && afterAc != null,
                 "the wired circuit still assembles at resonance: " + d1 + d2);
             if (beforeAc == null || afterAc == null) return;
 
-            double magBefore = beforeAc[0].Magnitude;
-            double magAfter = afterAc[0].Magnitude;
+            double magBefore = beforeAc.Magnitude;
+            double magAfter = afterAc.Magnitude;
             SelfTestHost.Check(Math.Abs(magAfter - magBefore) > 1.0,
                 "the wired circuit's gain at resonance moved by more than 1, so the wire reached "
                 + "the matrix and not only the drawing",

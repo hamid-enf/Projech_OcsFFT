@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Lab/Analysis/AcAnalysis.cs
 // ---------------------------------------------------------------------
 // R297 Phase 1 step 6: small-signal AC analysis, by complex MNA.
@@ -197,6 +197,53 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 }
             }
             return sys;
+        }
+
+        /// <summary>
+        /// The response at ONE frequency, per volt of drive.
+        ///
+        /// SweepVoltage requires 0 &lt; fStart &lt; fStop because a sweep needs a
+        /// range, and it refuses anything else -- correctly. But "one point" is
+        /// a legitimate question and was previously inexpressible: a caller had
+        /// to pass a range and throw one of the two answers away, or pass
+        /// fStart == fStop and hit the refusal. This is the entry point that was
+        /// missing.
+        /// </summary>
+        public static AcPoint AtFrequency(
+            IList<LabElement> elements, CircuitGraph graph, double frequencyHz,
+            NetId measureA, NetId measureB, out AssemblyFailure failure, out string detail)
+        {
+            if (!(frequencyHz > 0.0))
+            {
+                failure = AssemblyFailure.None;
+                detail = "an AC response needs a frequency above 0 Hz; got "
+                    + frequencyHz.ToString("G6", CultureInfo.InvariantCulture) + " Hz";
+                return null;
+            }
+
+            AcSystem sys = Assemble(elements, graph, frequencyHz, out failure, out detail);
+            if (sys == null) return null;
+
+            double[] xr, xi;
+            try { SolveComplex(sys, out xr, out xi); }
+            catch (SingularMatrixException ex)
+            {
+                failure = AssemblyFailure.FloatingTerminal;
+                detail = "the AC system is singular at "
+                    + frequencyHz.ToString("G6", CultureInfo.InvariantCulture) + " Hz: " + ex.Message;
+                return null;
+            }
+
+            // Same accessor and same subtraction the sweep uses, so a single
+            // point and the corresponding point in a sweep cannot disagree.
+            double vr = NetReal(sys, xr, measureA) - NetReal(sys, xr, measureB);
+            double vi = NetReal(sys, xi, measureA) - NetReal(sys, xi, measureB);
+            return new AcPoint
+            {
+                FrequencyHz = frequencyHz,
+                Real = vr,
+                Imaginary = vi
+            };
         }
 
         /// <summary>Sweep a decade-spaced frequency list and return the

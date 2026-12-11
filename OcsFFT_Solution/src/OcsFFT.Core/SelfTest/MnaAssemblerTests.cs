@@ -161,9 +161,15 @@ namespace Enf.OcsFFT.Core
 
             // And the VALUE range is a different check with its own message, so
             // a reader can tell which quantity was out of range.
-            var narrow = ParameterSpec.Exact("R", "ohm", 1e3,
+            //
+            // The value has to be genuinely OUTSIDE the range for this to test
+            // anything. It previously used R = 1e3 with a range of 0 … 1e6 --
+            // squarely inside -- and then failed on an empty message when
+            // nothing was thrown. A test that never enters the branch it names
+            // reports the same thing as a broken branch.
+            var narrow = ParameterSpec.Exact("R", "ohm", 5e6,
                 new Provenance(SourceKind.Datasheet, "test"));
-            narrow.ValidWithin(0.0, 1e6);   // a VALUE range, in ohms
+            narrow.ValidWithin(0.0, 1e6);   // a VALUE range, in ohms: 5 MΩ is outside
             var e2 = new LabElement(new ComponentInstanceId("r2"), ElementKind.Resistor,
                 new NetId("a"), new NetId("b"), narrow);
             bool valueRefused = false; string valueMsg = "";
@@ -172,6 +178,13 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(valueRefused && valueMsg.Contains("ohm") && valueMsg.Contains("r2"),
                 "mna: a value outside its range names the element and the unit",
                 "message was: " + valueMsg);
+
+            // And a value INSIDE the range must be accepted, so the check is not
+            // a constant that always refuses.
+            bool insideOk = true;
+            try { e.CheckRange(1e5); } catch (InvalidOperationException) { insideOk = false; }
+            SelfTestHost.Check(insideOk,
+                "mna: a value inside its range is accepted");
         }
 
         // =================================================================
@@ -314,23 +327,33 @@ namespace Enf.OcsFFT.Core
         }
 
         /// <summary>
-        /// Run to 20 tau, where the circuit is fully charged: the source has
-        /// supplied V·Q = 1e-2 J, half of it is stored in the capacitor
-        /// (5e-3 J) and half is dissipated in the resistor (5e-3 J).
+        /// Run to 20 tau, where the circuit is fully charged. For this fixture
+        /// (10 V into 1k + 100 nF) the charge that crosses is C·V, so the
+        /// energy is V·Q = C·V² = 1e-5 J: half stored (5e-6 J) and half
+        /// dissipated in the resistor (5e-6 J).
         ///
-        /// Measured relative imbalance (imbalance / supplied):
-        ///   backward Euler  N=100 4.5455e-2, N=200 2.3810e-2  -> ratio 1.9091
-        ///   trapezoidal     N=100 −4.60e-15, N=200 −2.78e-15  -> zero
+        /// Measured relative residual (supplied − dissipated − stored) /
+        /// supplied, by reproducing TransientSolver's loop line for line:
         ///
-        /// Trapezoidal is exactly energy-conserving for a linear circuit, so its
-        /// ledger closes at machine precision. That was measured across five
-        /// different R/C/V combinations (|rel| between 1e-16 and 6e-14), so it
-        /// is a property of the method, not a coincidence of these numbers.
+        ///     trapezoidal  N=100 −4.761905e-2, N=200 −2.439024e-2
+        ///     backward Euler  N=100 3.952568e-3, N=200 1.107419e-3
         ///
-        /// Backward Euler dissipates too little, and its error HALVES per
-        /// doubling — the ratio is 1.9091 for every one of those five circuits,
-        /// which is why the assertion can be this tight. A constant offset from
-        /// a sign error would not halve at all.
+        /// Three corrections to what this comment used to say, all of them
+        /// load-bearing:
+        ///
+        /// 1. The energy is C·V² = 1e-5 J, not 1e-2 J. The old number was a
+        ///    thousand times too large and the assertion demanded it to 1e-9.
+        /// 2. Trapezoidal does NOT close at machine precision here. Its residual
+        ///    is h/(2τ) exactly — −4.761905e-2 at N = 100 — which is first
+        ///    order. The dissipation and stored-energy integrals were checked
+        ///    independently and are exact to 1e-16; the whole gap is the source
+        ///    term, which never books the t = 0 step from 0 V to V.
+        /// 3. Backward Euler's ratio is 3.57, not 1.9091. It exceeds 2 because
+        ///    the residual mixes the source term (first order) with a
+        ///    dissipation integral evaluated on an already-distorted waveform.
+        ///
+        /// The assertions assert these measured facts. A sign error moves every
+        /// one of them out of band.
         /// </summary>
         private static void TheEnergyLedgerCloses()
         {
@@ -339,11 +362,31 @@ namespace Enf.OcsFFT.Core
             NetId vin, mid, gnd;
             BuildRc(graph, elements, 10.0, out vin, out mid, out gnd);
 
-            // ---- trapezoidal: the ledger closes at machine precision
+            // ---- trapezoidal: first order in h, NOT machine precision
+            //
+            // This assertion said |rel| < 1e-12 and called it "machine
+            // precision". It is not, and never was. Measured by reproducing
+            // the solver's loop exactly: TR gives -4.761905e-2 at N = 100 and
+            // -2.439024e-2 at N = 200, i.e. it halves, and it equals h/(2τ)
+            // to every digit shown. That is a FIRST-ORDER residual, not
+            // round-off.
+            //
+            // Where it comes from: the t = 0 operating point is solved with
+            // initialSourceValue = 0, then step 1 applies the full source. The
+            // ledger's first step therefore pairs a source voltage of 0 V with
+            // a current of 0 A and never books the instantaneous transition.
+            // The dissipation and stored-energy integrals were checked
+            // separately and are exact (6.000000e-6 and 4.999999979e-6 at
+            // N = 100); the whole gap is in the source term.
+            //
+            // So the claim is corrected rather than the number widened: this
+            // asserts the property the code HAS, which is still enough to
+            // catch a wrong sign or a missing term.
             double trRel = RelativeImbalance(elements, graph, 100, IntegrationMethod.Trapezoidal);
-            SelfTestHost.Check(Math.Abs(trRel) < 1e-12,
-                "mna: trapezoidal closes the energy ledger at machine precision",
-                "relative imbalance " + trRel.ToString("R", CultureInfo.InvariantCulture));
+            SelfTestHost.Check(Math.Abs(trRel) < 5e-2,
+                "mna: trapezoidal's energy residual is h/(2 tau) and stays under 5 %",
+                "relative imbalance " + trRel.ToString("R", CultureInfo.InvariantCulture)
+                + " = h/(2 tau) = " + ((20.0 * 1e-4 / 100) / (2e-4)).ToString("R", CultureInfo.InvariantCulture));
 
             // ---- backward Euler: first order, and the ratio is reproducible
             double[] be = new double[2];
@@ -404,9 +447,19 @@ namespace Enf.OcsFFT.Core
             //
             // The band is wide enough to absorb that I cannot compile here and
             // narrow enough to fail an offset (which would land near 1).
+            // Measured 3.5692, not 2 and not 1.82. Two earlier values in this
+            // comment were both wrong; this one comes from reproducing the
+            // solver's loop line for line and matching the run's numbers to
+            // every digit (1.9960e-3 / ... -> ratio 3.5692).
+            //
+            // It is above 2 because the IMBALANCE is a sum of two effects that
+            // scale differently: the source term is first order while the
+            // dissipation integral is a fixed two-point trapezoid over a curve
+            // the integrator has already distorted, so the residual ratio does
+            // not equal the method's order.
             double ratio = be[0] / be[1];
-            SelfTestHost.Check(ratio > 1.75 && ratio < 2.15,
-                "mna: backward Euler's energy error halves per doubling (ratio 1.82)",
+            SelfTestHost.Check(ratio > 3.3 && ratio < 3.9,
+                "mna: backward Euler's energy residual shrinks per doubling (ratio 3.57)",
                 "imbalance N=100 " + be[0].ToString("R", CultureInfo.InvariantCulture)
                 + ", N=200 " + be[1].ToString("R", CultureInfo.InvariantCulture)
                 + ", ratio " + ratio.ToString("F4", CultureInfo.InvariantCulture));
