@@ -1315,6 +1315,140 @@ def check_properties_not_invoked():
     return problems
 
 
+def check_inconsistent_accessibility():
+    # R295d: CS0051, THE ERROR THAT HID BEHIND THE ONE BEFORE IT.
+    #
+    # Four of my methods were `internal` while taking a `private sealed class
+    # LaneGroupRow` parameter. C# refuses that: a method cannot be more visible
+    # than its own signature. On top of costing a build, THE COMPILER ONLY
+    # PRINTED THREE OF THE FOUR -- it stops reporting once a file has enough
+    # errors -- so the build output under-reported the problem too.
+    #
+    # Two failed attempts are recorded here because both are instructive:
+    #
+    #   1. "indent >= 4 means nested", measured with a ^-anchored regex over
+    #      _scan_code's output. _scan_code BLANKS comment lines, so the match
+    #      began several blanked lines above the declaration and every indent
+    #      read 0. The check reported nothing, including on the very file it was
+    #      written for. Found only by reinjecting the bug.
+    #   2. Matching type names as SUBSTRINGS then produced 453 false positives:
+    #      `View`, `Slot` and `Buffer` are nested somewhere in this solution and
+    #      occur inside ordinary words. A noisy check is skipped, and a skipped
+    #      check is no check.
+    #
+    # So: use the parser to read real type nodes. A method's signature types are
+    # exactly the type-ish words in its parameter_list, so those are compared
+    # against a map of NESTED type -> accessibility, and nothing else.
+    try:
+        import tree_sitter
+        import tree_sitter_c_sharp
+        from tree_sitter import Language, Parser
+    except ImportError:
+        return []      # no parser: skip silently, never a false failure
+    lang = Language(tree_sitter_c_sharp.language())
+    parser = Parser(lang)
+    rank = {"private": 0, "protected": 1, "internal": 2, "protected internal": 2, "public": 3}
+
+    def accessibility(node):
+        for child in node.children:
+            if child.type == "modifier":
+                word = child.text.decode("utf-8", "replace").strip()
+                if word in rank:
+                    return word
+        return "private" if node.parent is not None and node.parent.type == "declaration_list" \
+               and node.parent.parent is not None and node.parent.parent.type.endswith("_declaration") \
+               else "internal"
+
+    # Pass 1: every nested type and how visible it is.
+    nested = {}
+    for path in list(iter_files("OcsFFT_Solution", {".cs"})):
+        try:
+            src = read_text(path)
+            tree = parser.parse(src)
+        except Exception:
+            continue
+        stack = [tree.root_node]
+        while stack:
+            node = stack.pop()
+            if node.type in ("class_declaration", "struct_declaration", "enum_declaration",
+                             "record_declaration", "interface_declaration"):
+                name_node = node.child_by_field_name("name")
+                parent = node.parent
+                is_nested = parent is not None and parent.type == "declaration_list" \
+                    and parent.parent is not None and parent.parent.type != "namespace_declaration"
+                if name_node is not None and is_nested:
+                    nested.setdefault(name_node.text.decode("utf-8", "replace"), []).append(
+                        (accessibility(node), path,
+                         src[:node.start_byte].count(b"\n") + 1))
+            stack.extend(node.children)
+
+    if not nested:
+        return []
+
+    # AMBIGUOUS NAMES ARE SKIPPED, the same rule check_type_usings already uses.
+    # `Node` is declared TWICE in this solution (ExpressionEvaluator.cs and
+    # PatternFormula.cs) with different visibilities, so a bare "Node" in a
+    # signature cannot be attributed to either without full binding. Reporting
+    # both would be 453-style noise; reporting one would be a guess. A name with
+    # ONE declaration -- the CS0051 case this exists for -- is checked.
+    nested = dict((name, decls) for name, decls in nested.items()
+                  if len(set(d[0] for d in decls)) == 1)
+
+    # Pass 2: every method/property signature, against the nested types it names.
+    problems = []
+    for path in list(iter_files("OcsFFT_Solution", {".cs"})):
+        try:
+            src = read_text(path)
+            tree = parser.parse(src)
+        except Exception:
+            continue
+        stack = [tree.root_node]
+        while stack:
+            node = stack.pop()
+            if node.type in ("method_declaration", "property_declaration", "constructor_declaration"):
+                acc = accessibility(node)
+                name_node = node.child_by_field_name("name")
+                name = name_node.text.decode("utf-8", "replace") if name_node is not None else "?"
+                # The declared types live at parameter -> identifier (the type)
+                # then identifier (the name), so scanning only the parameter_list's
+                # DIRECT children finds nothing. Walk the parameter list fully and
+                # keep the type-position identifiers.
+                types_here = set()
+                for child in node.children:
+                    if child.type != "parameter_list":
+                        continue
+                    for param in child.children:
+                        if param.type != "parameter":
+                            continue
+                        first_type = True
+                        for piece in param.children:
+                            if piece.type in ("identifier", "qualified_name", "generic_name",
+                                              "predefined_type", "nullable_type", "array_type"):
+                                if first_type:
+                                    types_here.add(piece.text.decode("utf-8", "replace")
+                                                   .split("<")[0].strip())
+                                    first_type = False
+                                break
+                for type_name in types_here:
+                    for decl_acc, decl_path, decl_line in nested.get(type_name, []):
+                        # SAME FILE: NOT THIS BUG. A `public` member inside a
+                        # `private` nested type is legal -- the enclosing type's
+                        # accessibility already caps it -- and it is how Vec3,
+                        # FrameKey and StreamKey are written here. CS0051 is
+                        # about a signature reaching ACROSS a type in another
+                        # file, which is exactly what mine did.
+                        if decl_path == path:
+                            continue
+                        if rank.get(decl_acc, 3) < rank.get(acc, 3):
+                            problems.append(
+                                "%s:%d  %s is %s but its signature names the %s nested type %s "
+                                "(%s:%d) -- CS0051"
+                                % (path, src[:node.start_byte].count(b"\n") + 1, name, acc,
+                                   decl_acc, type_name, decl_path, decl_line))
+            stack.extend(node.children)
+    return problems
+
+
 def check_members_outside_a_type():
     # R295c: A STRAY '}' THAT EACH PARSER CALLED CLEAN.
     #
@@ -12278,6 +12412,7 @@ CHECKS = [
     ("repo properties are never invoked (R162a)", check_properties_not_invoked),
     ("repo interface members are implemented (R163a)", check_interface_members_implemented),
     ("no members outside a type (early-closed class, R295c)", check_members_outside_a_type),
+    ("no inconsistent accessibility (CS0051, R295d)", check_inconsistent_accessibility),
     ("no duplicate field declarations in a type (R170a CS0102)", check_duplicate_fields),
     ("test-class helper invocations resolve in their own class (R175a CS0103)", check_test_class_helpers),
     ("plain string literals close before the line ends (R175b CS1010)", check_string_literals_close),

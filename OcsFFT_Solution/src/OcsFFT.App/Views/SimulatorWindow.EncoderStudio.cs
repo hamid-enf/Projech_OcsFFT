@@ -147,7 +147,7 @@ namespace Enf.OcsFFT.App.Views
         /// of silently falling back to the old encoder. A silent fallback is how an
         /// operator measures the wrong wire and never finds out.
         /// </summary>
-        internal static string CompileCardPlan(LaneGroupRow row, out CompiledProtocolPlan plan)
+        private static string CompileCardPlan(LaneGroupRow row, out CompiledProtocolPlan plan)
         {
             plan = null;
             if (row == null) return "no card";
@@ -197,7 +197,7 @@ namespace Enf.OcsFFT.App.Views
         /// Both are stored, plus the idle word, so the group can park the wires
         /// between frames instead of drawing whatever the last word happened to be.
         /// </summary>
-        internal static void ApplyCardPlan(LaneGroupRow row, CompiledProtocolPlan plan)
+        private static void ApplyCardPlan(LaneGroupRow row, CompiledProtocolPlan plan)
         {
             if (row == null || row.Group == null) return;
             if (plan == null || plan.PreviewWords == null || plan.PreviewWords.Length == 0
@@ -232,7 +232,7 @@ namespace Enf.OcsFFT.App.Views
         /// queue is compiled this returns null so the caller can print the plan's
         /// own numbers instead.
         /// </summary>
-        internal static string CardPlanRefusal(LaneGroupRow row)
+        private static string CardPlanRefusal(LaneGroupRow row)
         {
             CompiledProtocolPlan plan;
             string refusal = CompileCardPlan(row, out plan);
@@ -242,7 +242,7 @@ namespace Enf.OcsFFT.App.Views
 
         /// <summary>R295: the sentence a compiled card shows: what the wire is,
         /// how long a frame is, and how many frames a second it carries.</summary>
-        internal static string DescribeCompiledPlan(CompiledProtocolPlan plan)
+        private static string DescribeCompiledPlan(CompiledProtocolPlan plan)
         {
             if (plan == null) return "";
             double frameSeconds = plan.SinglePassDurationSeconds;
