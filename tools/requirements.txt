@@ -15,3 +15,5 @@
 
 numpy          # ~35 mirrors: FFT, window, noise-floor and STFT laws
 matplotlib     # ~7 mirrors: the ones that render a figure as evidence
+tree_sitter           # tools/cs_value_null.py and the syntax passes
+tree_sitter_c_sharp   # the C# grammar those passes parse with
