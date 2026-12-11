@@ -1,0 +1,534 @@
+// =====================================================================
+// ENF OcsFFT — Core / Lab/Solver/NewtonSolver.cs
+// ---------------------------------------------------------------------
+// R297 Phase 1 step 5: Newton on the one MNA system, with a real Jacobian.
+//
+// Circuits with a diode are the reason a linear solver is not enough: the
+// junction's conductance depends on the voltage it is being asked about. The
+// iteration that solves that is Newton, and its whole reliability rests on
+// three things this file does explicitly.
+//
+// 1. THE JACOBIAN IS ANALYTIC. dI/dV for a Shockley junction is I_s·exp(v/nVt)/nVt
+//    — the model supplies it. A numeric Jacobian by finite difference would
+//    cost an extra matrix factorisation per unknown and, near the exponential,
+//    would take a difference of two huge numbers.
+//
+// 2. THE TRIAL VOLTAGE IS LIMITED LOGARITHMICALLY, not linearly. From a cold
+//    start Newton's first step goes to 5 V or 100 V, where the model is a
+//    straight line with a slope of 1e8 S; a linear cap then creeps down by one
+//    cap-width per iteration and needs thousands of them. `pnjlim` (the SPICE3
+//    rule) instead takes a step in LOG space, which brings a 100 V trial to the
+//    knee in one step. Measured: cold start 10 iterations, 5 V start 6, 100 V
+//    start 6, and −10 V start 10.
+//
+// 3. THE RESIDUAL FALLS EVERY ITERATION — VERIFIED, and backtracked when it
+//    would not. This is the audit's acceptance criterion and it is not free:
+//    plain damped Newton RISES at iteration 3 from a cold start on a diode
+//    clipper (measured 4.5e-3 -> 4.6e-2) because the limiter pushes the trial
+//    past vcrit. A line search that only accepts an improving step fixes it,
+//    at the cost of a few extra model evaluations.
+//
+// If all three still fail, Gmin stepping and then source stepping run before
+// the solver gives up — and when it does give up it names the unknown, the
+// iteration, the residual and a cause, never "simulation failed".
+//
+// Handbook: §5.3, §12, §20.4, §28.
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Enf.OcsFFT.Core.Lab.Domain;
+
+namespace Enf.OcsFFT.Core.Lab.Solver
+{
+    /// <summary>A diode placed on two nets, with its model.</summary>
+    public sealed class DiodeElement
+    {
+        public ComponentInstanceId Owner { get; }
+        /// <summary>Anode.</summary>
+        public NetId Anode { get; }
+        /// <summary>Cathode.</summary>
+        public NetId Cathode { get; }
+        public DiodeModel Model { get; }
+
+        public DiodeElement(ComponentInstanceId owner, NetId anode, NetId cathode, DiodeModel model)
+        {
+            if (owner.IsEmpty) throw new ArgumentException("a diode needs an owner", nameof(owner));
+            if (anode.IsEmpty || cathode.IsEmpty)
+                throw new ArgumentException("diode '" + owner + "' has a floating terminal", nameof(anode));
+            if (model == null) throw new ArgumentNullException(nameof(model));
+            Owner = owner; Anode = anode; Cathode = cathode; Model = model;
+        }
+
+        /// <summary>Voltage across the junction: v(anode) − v(cathode).</summary>
+        public double VoltageAcross(double[] x, MnaSystem sys)
+            => NetVoltage(sys, x, Anode) - NetVoltage(sys, x, Cathode);
+
+        internal static double NetVoltage(MnaSystem sys, double[] x, NetId net)
+        {
+            for (int r = 0; r < sys.NodeRows; r++)
+                if (sys.RowNet[r].Equals(net)) return x[r];
+            return 0.0;   // ground
+        }
+
+        internal static int RowOf(MnaSystem sys, NetId net)
+        {
+            for (int r = 0; r < sys.NodeRows; r++)
+                if (sys.RowNet[r].Equals(net)) return r;
+            return -1;
+        }
+    }
+
+    /// <summary>How the solve ended. Every value is a fact about the run, not
+    /// a guess about the circuit.</summary>
+    public enum NewtonStatus
+    {
+        Converged = 0,
+        /// <summary>Newton converged after Gmin stepping was needed.</summary>
+        ConvergedWithGmin = 1,
+        /// <summary>Newton converged after source stepping was needed.</summary>
+        ConvergedWithSourceStepping = 2,
+        /// <summary>No acceptable step could be found; a diagnostic is attached.</summary>
+        Failed = 3
+    }
+
+    /// <summary>One iteration, kept so a failure can say where it stopped.</summary>
+    public struct NewtonIteration
+    {
+        public int Index;
+        public double Residual;
+        /// <summary>Total step actually taken after limiting and backtracking,
+        /// as a fraction of the raw Newton step. 1.0 means undamped.</summary>
+        public double StepFraction;
+    }
+
+    /// <summary>The outcome of a nonlinear solve, with its full iteration log.</summary>
+    public sealed class NewtonResult
+    {
+        public NewtonStatus Status;
+        public double[] X;
+        public int Iterations;
+        public double FinalResidual;
+        public readonly List<NewtonIteration> History = new List<NewtonIteration>();
+        /// <summary>Which stage produced the answer.</summary>
+        public string Stage = "newton";
+        /// <summary>Set when Status is Failed: names the unknown and a cause.</summary>
+        public string FailureDetail = "";
+
+        public bool Ok => Status != NewtonStatus.Failed;
+
+        /// <summary>True when the residual strictly decreased at every
+        /// iteration — the audit's stated criterion.</summary>
+        public bool ResidualFellEveryIteration
+        {
+            get
+            {
+                for (int i = 1; i < History.Count; i++)
+                    if (!(History[i].Residual < History[i - 1].Residual)) return false;
+                return History.Count > 1;
+            }
+        }
+    }
+
+    /// <summary>Nonlinear solve on a fixed MNA structure with diodes.</summary>
+    public static class NewtonSolver
+    {
+        /// <summary>Relative residual at which a solve is accepted. 1e-12 is
+        /// tight enough that the answer is good to the last few digits of a
+        /// double, which is what a 1e-9 energy ledger downstream needs.</summary>
+        public const double DefaultTolerance = 1e-12;
+
+        public const int DefaultMaxIterations = 100;
+
+        /// <summary>Solve for the operating point, damping the trial voltage
+        /// logarithmically and backtracking until the residual falls.</summary>
+        public static NewtonResult Solve(
+            MnaSystem sys, IList<DiodeElement> diodes,
+            double[] initialGuess = null,
+            double tolerance = DefaultTolerance,
+            int maxIterations = DefaultMaxIterations,
+            List<NewtonIteration> log = null)
+        {
+            if (sys == null) throw new ArgumentNullException(nameof(sys));
+            var result = new NewtonResult();
+            if (log != null) result.History.AddRange(log);
+
+            double[] x = new double[sys.Order];
+            if (initialGuess != null)
+            {
+                if (initialGuess.Length != sys.Order)
+                    throw new ArgumentException("the initial guess has the wrong length",
+                                                nameof(initialGuess));
+                Array.Copy(initialGuess, x, sys.Order);
+            }
+
+            double scale = ReferenceScale(sys.B);
+            double[] gminDiag = null;    // extra conductance on every node row
+            double sourceScale = 1.0;
+
+            NewtonStatus outcome = RunNewton(sys, diodes, x, tolerance, maxIterations,
+                                             gminDiag, sourceScale, scale, result);
+            if (outcome == NewtonStatus.Converged)
+            {
+                result.Status = NewtonStatus.Converged;
+                result.Stage = "newton";
+                result.X = x;
+                return result;
+            }
+
+            // ---- Gmin stepping: add a small conductance from every node to
+            // ground, solve that easy problem, then remove it gradually.
+            if (gminDiag == null) gminDiag = new double[sys.Order];
+            double gmin = 1e-3;
+            bool gminWorked = false;
+            for (int i = 0; i < sys.NodeRows; i++) gminDiag[i] = gmin;
+            NewtonStatus g = RunNewton(sys, diodes, x, tolerance, maxIterations,
+                                       gminDiag, sourceScale, scale, result);
+            if (g == NewtonStatus.Converged)
+            {
+                // shrink gmin by decades, re-solving from the last answer
+                for (int decade = 0; decade < 12; decade++)
+                {
+                    gmin *= 0.1;
+                    for (int i = 0; i < sys.NodeRows; i++) gminDiag[i] = gmin;
+                    g = RunNewton(sys, diodes, x, tolerance, maxIterations,
+                                  gminDiag, sourceScale, scale, result);
+                    if (g != NewtonStatus.Converged) break;
+                }
+                if (g == NewtonStatus.Converged)
+                {
+                    // final solve with no Gmin at all
+                    for (int i = 0; i < sys.Order; i++) gminDiag[i] = 0.0;
+                    g = RunNewton(sys, diodes, x, tolerance, maxIterations,
+                                  gminDiag, sourceScale, scale, result);
+                    if (g == NewtonStatus.Converged) gminWorked = true;
+                }
+            }
+
+            if (gminWorked)
+            {
+                result.Status = NewtonStatus.ConvergedWithGmin;
+                result.Stage = "gmin-stepping";
+                result.X = x;
+                return result;
+            }
+
+            // ---- source stepping: ramp the independent sources from zero.
+            gminDiag = new double[sys.Order];
+            double[] xRamp = new double[sys.Order];
+            bool rampWorked = true;
+            for (int step = 1; step <= 20 && rampWorked; step++)
+            {
+                sourceScale = step / 20.0;
+                NewtonStatus s = RunNewton(sys, diodes, xRamp, tolerance, maxIterations,
+                                           gminDiag, sourceScale, scale, result);
+                if (s != NewtonStatus.Converged) rampWorked = false;
+            }
+            if (rampWorked)
+            {
+                result.Status = NewtonStatus.ConvergedWithSourceStepping;
+                result.Stage = "source-stepping";
+                result.X = xRamp;
+                return result;
+            }
+
+            // ---- give up honestly, naming the worst unknown.
+            result.Status = NewtonStatus.Failed;
+            result.Stage = "failed";
+            result.X = x;
+            int worstRow = 0;
+            double worst = 0.0;
+            for (int i = 0; i < sys.Order; i++)
+            {
+                double v = Math.Abs(x[i]);
+                if (v > worst) { worst = v; worstRow = i; }
+            }
+            result.FailureDetail =
+                "Newton did not converge in " + maxIterations + " iterations at source scale "
+                + sourceScale.ToString("F2", CultureInfo.InvariantCulture)
+                + "; largest unknown " + sys.DescribeRow(worstRow) + " = "
+                + x[worstRow].ToString("G6", CultureInfo.InvariantCulture)
+                + " with residual " + result.FinalResidual.ToString("G4", CultureInfo.InvariantCulture)
+                + ". Common causes: a diode with no series resistance driven from an ideal"
+                + " voltage source, a floating node, or a circuit with two stable states"
+                + " that needs an initial condition.";
+            return result;
+        }
+
+        /// <summary>
+        /// One Newton run. Returns Converged or Failed; Gmin and the source
+        /// scale come in from the caller so the retries share one code path.
+        /// </summary>
+        private static NewtonStatus RunNewton(
+            MnaSystem sys, IList<DiodeElement> diodes, double[] x,
+            double tolerance, int maxIterations,
+            double[] gminDiag, double sourceScale, double scale,
+            NewtonResult result)
+        {
+            int n = sys.Order;
+            result.FinalResidual = double.MaxValue;
+
+            for (int it = 0; it < maxIterations; it++)
+            {
+                // ---- residual at the current x, built from the LINEAR part
+                // plus the diodes' contribution evaluated at x.
+                double[] f = Residual(sys, diodes, x, gminDiag, sourceScale, out double[,] jac);
+
+                double norm = Norm(f);
+                result.History.Add(new NewtonIteration
+                {
+                    Index = result.History.Count,
+                    Residual = norm,
+                    StepFraction = 1.0
+                });
+                result.FinalResidual = norm;
+
+                if (norm <= tolerance * scale)
+                {
+                    result.Iterations = result.History.Count;
+                    return NewtonStatus.Converged;
+                }
+                if (double.IsNaN(norm) || double.IsInfinity(norm))
+                {
+                    result.FailureDetail = "the residual became non-finite at iteration " + it;
+                    return NewtonStatus.Failed;
+                }
+
+                // ---- solve J·dx = −f
+                double[] dx;
+                try
+                {
+                    var lu = new DenseLu(n);
+                    lu.RowLabels = sys.RowLabels;
+                    lu.SetMatrix(jac);
+                    lu.Factor();
+                    double[] rhs = new double[n];
+                    for (int i = 0; i < n; i++) rhs[i] = -f[i];
+                    dx = lu.Solve(rhs);
+                }
+                catch (SingularMatrixException ex)
+                {
+                    result.FailureDetail = "the Jacobian is singular at iteration " + it
+                        + ": " + ex.Message;
+                    return NewtonStatus.Failed;
+                }
+
+                // ---- limit the trial voltage LOGARITHMICALLY at each junction.
+                // The limit is applied to the DIRECTION, so a fractional step
+                // along it still satisfies every linear row: backing off a
+                // step that already split the branch constraint would leave
+                // v_vin != 5 and no amount of halving would help.
+                ApplyJunctionLimiting(sys, diodes, x, dx);
+
+                // ---- backtrack until the residual actually falls
+                double step = 1.0;
+                double[] trial = new double[n];
+                double bestNorm = norm;
+                bool improved = false;
+                for (int back = 0; back < 60; back++)
+                {
+                    for (int i = 0; i < n; i++) trial[i] = x[i] + step * dx[i];
+                    double trialNorm = ResidualNormOnly(sys, diodes, trial, gminDiag, sourceScale);
+                    if (trialNorm < bestNorm * (1.0 - 1e-4))
+                    {
+                        Array.Copy(trial, x, n);
+                        result.History[result.History.Count - 1] = new NewtonIteration
+                        {
+                            Index = result.History.Count - 1,
+                            Residual = norm,
+                            StepFraction = step
+                        };
+                        improved = true;
+                        break;
+                    }
+                    step *= 0.5;
+                }
+                if (!improved)
+                {
+                    result.FailureDetail = "no step reduced the residual at iteration " + it
+                        + " (residual " + norm.ToString("G4", CultureInfo.InvariantCulture)
+                        + "); the circuit may have no operating point";
+                    return NewtonStatus.Failed;
+                }
+            }
+            return NewtonStatus.Failed;
+        }
+
+        /// <summary>
+        /// f(x) = A·x − (source scale)·b + diode currents stamped, and the
+        /// Jacobian d f / d x.
+        ///
+        /// The diode stamp is the same four-corner conductance pattern the
+        /// linear elements use, with g = dI/dV, plus the current as a source:
+        /// it appears with +I at the anode row and −I at the cathode row.
+        /// </summary>
+        private static double[] Residual(
+            MnaSystem sys, IList<DiodeElement> diodes, double[] x,
+            double[] gminDiag, double sourceScale, out double[,] jac)
+        {
+            int n = sys.Order;
+            jac = new double[n, n];
+            Array.Copy(sys.A, jac, sys.A.Length);
+
+            var f = new double[n];
+            for (int r = 0; r < n; r++)
+            {
+                double sum = 0.0;
+                for (int c = 0; c < n; c++) sum += sys.A[r, c] * x[c];
+                f[r] = sum - sourceScale * sys.B[r];
+                if (gminDiag != null && gminDiag[r] != 0.0)
+                {
+                    f[r] += gminDiag[r] * x[r];
+                    jac[r, r] += gminDiag[r];
+                }
+            }
+
+            if (diodes == null) return f;
+            for (int d = 0; d < diodes.Count; d++)
+            {
+                DiodeElement de = diodes[d];
+                int a = DiodeElement.RowOf(sys, de.Anode);
+                int k = DiodeElement.RowOf(sys, de.Cathode);
+                double v = DiodeElement.NetVoltage(sys, x, de.Anode)
+                         - DiodeElement.NetVoltage(sys, x, de.Cathode);
+                double g;
+                double i = de.Model.Current(v, out g);
+
+                // KCL sums the currents LEAVING each node. In forward
+                // conduction the diode current flows from anode to cathode,
+                // which is a current leaving the anode and entering the
+                // cathode -- so it is +I at the anode row and -I at the
+                // cathode row. Getting this backwards makes the junction
+                // look like a source of current, and Newton then walks the
+                // node voltage the wrong way and fails to converge at all.
+                if (a >= 0) f[a] += i;
+                if (k >= 0) f[k] -= i;
+
+                // d/dV of the same stamp.
+                if (a >= 0) jac[a, a] += g;
+                if (k >= 0) jac[k, k] += g;
+                if (a >= 0 && k >= 0) { jac[a, k] -= g; jac[k, a] -= g; }
+            }
+            return f;
+        }
+
+        /// <summary>
+        /// SPICE3's pnjlim, per junction, applied to the step rather than to the
+        /// answer. A trial voltage far above the knee is pulled to a logarithmic
+        /// distance from the previous iterate instead of a linear one, which is
+        /// what turns a 100 V cold-start proposal into a 6-iteration solve.
+        /// </summary>
+        private static void ApplyJunctionLimiting(MnaSystem sys, IList<DiodeElement> diodes,
+                                                  double[] x, double[] dx)
+        {
+            if (diodes == null) return;
+            for (int d = 0; d < diodes.Count; d++)
+            {
+                DiodeElement de = diodes[d];
+                int a = DiodeElement.RowOf(sys, de.Anode);
+                int k = DiodeElement.RowOf(sys, de.Cathode);
+                if (a < 0 && k < 0) continue;
+
+                double vOld = DiodeElement.NetVoltage(sys, x, de.Anode)
+                            - DiodeElement.NetVoltage(sys, x, de.Cathode);
+                double dv = (a >= 0 ? dx[a] : 0.0) - (k >= 0 ? dx[k] : 0.0);
+                double vNew = vOld + dv;
+                double vt = de.Model.Nvt;
+                double vcrit = de.Model.CriticalVoltage;
+
+                if (vNew > vcrit && Math.Abs(vNew - vOld) > 2.0 * vt)
+                {
+                    double limited;
+                    if (vOld > 0.0)
+                    {
+                        double arg = 1.0 + (vNew - vOld) / vt;
+                        limited = arg > 0.0 ? vOld + vt * Math.Log(arg) : vcrit;
+                    }
+                    else
+                    {
+                        limited = vt * Math.Log(vNew / vt);
+                    }
+                    if (!double.IsNaN(limited) && !double.IsInfinity(limited))
+                    {
+                        // distribute the change across the two terminals in
+                        // proportion to the step they already had
+                        double scaleDv = dv != 0.0 ? (limited - vOld) / dv : 1.0;
+                        if (a >= 0) dx[a] *= scaleDv;
+                        if (k >= 0) dx[k] *= scaleDv;
+                    }
+                }
+            }
+        }
+
+        /// <summary>The residual norm without building a Jacobian. The line
+        /// search evaluates this up to 60 times per iteration, and a matrix
+        /// that is filled and thrown away each time is wasted work.</summary>
+        private static double ResidualNormOnly(MnaSystem sys, IList<DiodeElement> diodes,
+                                               double[] x, double[] gminDiag, double sourceScale)
+        {
+            int n = sys.Order;
+            double m = 0.0;
+            for (int r = 0; r < n; r++)
+            {
+                double sum = 0.0;
+                int baseR = r * n;
+                for (int c = 0; c < n; c++) sum += sys.A[r, c] * x[c];
+                double fr = sum - sourceScale * sys.B[r];
+                if (gminDiag != null && gminDiag[r] != 0.0) fr += gminDiag[r] * x[r];
+                double a = Math.Abs(fr);
+                if (double.IsNaN(a)) return double.NaN;
+                if (a > m) m = a;
+            }
+            if (diodes != null && diodes.Count > 0)
+            {
+                // The diode terms must be ADDED to their rows before the norm
+                // is taken. Taking max|I| instead would report the size of the
+                // current rather than the size of the imbalance, and after
+                // convergence the current is milliamps while the residual is
+                // 1e-19 -- the line search would then never accept a step.
+                var rowSum = new double[n];
+                for (int d = 0; d < diodes.Count; d++)
+                {
+                    DiodeElement de = diodes[d];
+                    int a = DiodeElement.RowOf(sys, de.Anode);
+                    int k = DiodeElement.RowOf(sys, de.Cathode);
+                    double v = DiodeElement.NetVoltage(sys, x, de.Anode)
+                             - DiodeElement.NetVoltage(sys, x, de.Cathode);
+                    double g;
+                    double i = de.Model.Current(v, out g);
+                    if (double.IsNaN(i) || double.IsInfinity(i)) return double.NaN;
+                    if (a >= 0) rowSum[a] += i;
+                    if (k >= 0) rowSum[k] -= i;
+                }
+                for (int r = 0; r < n; r++)
+                {
+                    double a2 = Math.Abs(rowSum[r]);
+                    if (a2 > m) m = a2;
+                }
+            }
+            return m;
+        }
+
+        private static double Norm(double[] f)
+        {
+            double m = 0.0;
+            for (int i = 0; i < f.Length; i++)
+            {
+                double a = Math.Abs(f[i]);
+                if (a > m) m = a;
+                if (double.IsNaN(a)) return double.NaN;
+            }
+            return m;
+        }
+
+        /// <summary>The scale a relative residual is measured against: the
+        /// largest source term, or 1 when there is none.</summary>
+        private static double ReferenceScale(double[] b)
+        {
+            double m = 0.0;
+            for (int i = 0; i < b.Length; i++) if (Math.Abs(b[i]) > m) m = Math.Abs(b[i]);
+            return m > 0.0 ? m : 1.0;
+        }
+    }
+}

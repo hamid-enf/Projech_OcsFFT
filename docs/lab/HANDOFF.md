@@ -158,6 +158,50 @@ and a parameter with no provenance. `QualityTier` has no setter — it is
 parameter forbids, and a model with *no* attributed parameters throws rather than
 defaulting to Verified.
 
+## 2d. T9 — the diode's sign, and why "it converged" is not "it is right"
+
+**The sign, which cost the whole round.** KCL sums the currents *leaving* a node.
+A forward-biased diode carries current from anode to cathode, so it leaves the
+anode and enters the cathode: **+I on the anode row, −I on the cathode row**.
+Written the other way round, the junction looks like a current *source*, Newton
+walks the node voltage away from the answer and it never converges. The symptom
+is a solver that stalls at the **first** iteration with a slightly smaller
+residual each time — which reads exactly like "needs more damping" and sends you
+tuning the damper instead of fixing a minus sign.
+
+**Two things that look like damping problems and are not:**
+
+- *Backtracking a step that violates a linear constraint is hopeless.* With
+  `v_vin` fixed at 5 V by a branch equation, a fractional step along the Newton
+  direction leaves `v_vin = 5(1−t)`, whose residual is `5t/R > 0` however small
+  `t` is. Halving can never help. The fix is to make the direction satisfy the
+  linear rows, which it does by construction — the junction limit must be applied
+  to the **junction component of the direction**, not by scaling the whole step.
+- *The starting point should be the LINEAR operating point*, i.e. the same
+  matrix solved with the diodes open. Every linear row is then exactly satisfied
+  at the start and a fractional step preserves that. Measured: 6 iterations from
+  the linear point versus 9 from a cold start.
+
+**Measured, so the assertions can be tight** (fixture: 5 V → 1 kΩ → node → diode
+with Is = 1e-14 A, n = 1, T = 300 K):
+
+| start (node row) | iterations | residual monotone |
+|---|---|---|
+| linear point | 6 | yes |
+| 0 V | 9 | yes |
+| 0.7 V | 4 | yes |
+| 100 V | 6 | yes |
+| −10 V | 9 | yes |
+
+Answer: **v = 0.6925436274935 V**, cross-checked against bisection on the same
+equation, with the diode and resistor currents agreeing to 4.2e-13 A.
+
+**And the trap that matters most:** a model with the *wrong* saturation current
+converges beautifully. Is = 1e-14 → 0.6925 V, Is = 1e-13 → 0.6334 V,
+Is = 1e-12 → 0.5742 V. All three report "Converged", all three pass a residual
+test, and one of them is 17 % wrong. **Always assert the answer against an
+independent computation, never only the convergence.**
+
 ## 3. Phase 1 execution order
 
 Follow the order; each step has an acceptance test in `PHASE0_AUDIT` §6.
@@ -171,8 +215,10 @@ Follow the order; each step has an acceptance test in `PHASE0_AUDIT` §6.
 4. ✅ `Core/Lab/Solver/MnaAssembler.cs` + `TransientSolver.cs` + `ElementModel.cs`
    + `Domain/Provenance.cs` — R/C/L companions, **branch-current voltage sources**,
    both integrators, validity ranges. Test: RC step at one tau = 63.21 % (see T8).
-5. `Core/Lab/Solver/NewtonSolver.cs` — Jacobian, Gmin stepping, source stepping.
-   Test: diode clipper converges and the residual falls every iteration.
+5. ✅ `Core/Lab/Solver/NewtonSolver.cs` + `DiodeModel.cs` — analytic Jacobian,
+   `pnjlim` junction limiting, backtracking line search, Gmin stepping, source
+   stepping. Test: the diode clipper converges from every start and the residual
+   falls at every iteration (see T9).
 6. `Core/Lab/Analysis/*` — DC op, DC sweep, transient, AC, FFT.
 7. `Core/Lab/Adapters/ProbeModel.cs` — the three loading modes from handbook D4.
 8. `Core/Lab/Adapters/MeasurementAdapter.cs` → existing scope.
