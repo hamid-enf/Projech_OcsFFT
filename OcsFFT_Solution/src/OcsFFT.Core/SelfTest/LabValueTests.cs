@@ -304,12 +304,12 @@ namespace Enf.OcsFFT.Core
                 "breadboard: a coordinate between physical holes cannot become an electrical contact");
 
             NetId terminal;
-            NetId rail;
+            NetId railContact;
             BreadboardLayout.TryGetContactNetId(
                 BreadboardLayout.FirstColumnXM, BreadboardLayout.FirstRowYM, out terminal);
             BreadboardLayout.TryGetContactNetId(
-                BreadboardLayout.FirstRailColumnXM, BreadboardLayout.RailTopPlusYM, out rail);
-            SelfTestHost.Check(!terminal.Equals(rail),
+                BreadboardLayout.FirstRailColumnXM, BreadboardLayout.RailTopPlusYM, out railContact);
+            SelfTestHost.Check(!terminal.Equals(railContact),
                 "breadboard: terminal strips and power rails are electrically independent by default");
         }
 
