@@ -1,6 +1,7 @@
 <Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.CircuitLabWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls"
         Title="Circuit Laboratory"
         Width="1280" Height="820"
         WindowStartupLocation="CenterOwner"
@@ -96,11 +97,15 @@
                         <TextBlock Text="Wiring" Foreground="{DynamicResource Brush.Text}" FontWeight="SemiBold" Margin="0,0,0,6" />
                         <TextBlock Text="Click a pin, then a net below. Arrow keys move the selected part; the circuit does not change."
                                    Opacity="0.6" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6" />
-                        <UniformGrid Columns="3">
-                            <Button Content="vin" Margin="0,0,4,0" Click="OnWireToVin" />
-                            <Button Content="mid" Margin="2,0,2,0" Click="OnWireToMid" />
-                            <Button Content="gnd" Margin="4,0,0,0" Click="OnWireToGnd" />
-                        </UniformGrid>
+                        <!--
+                            The nets are the LOADED circuit's, so they cannot
+                            be three buttons with fixed captions: "mid" is a
+                            name the opened project may not contain. The list
+                            is filled from the graph in RefreshNetChoices().
+                        -->
+                        <ComboBox x:Name="NetChoiceCombo" Margin="0,0,0,6" />
+                        <Button Content="Wire the selected pin to this net"
+                                Click="OnWireToChosen" />
                     </StackPanel>
                 </Border>
 
@@ -134,9 +139,33 @@
                 </StackPanel>
 
                 <!-- The scene. Mouse events feed the picking path. -->
-                <Viewport3D x:Name="LabViewport" Grid.Row="1" ClipToBounds="True"
-                            Focusable="True" KeyDown="OnSceneKeyDown"
-                            MouseLeftButtonDown="OnSceneMouseDown" />
+                <Grid Grid.Row="1">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="3*" />
+                        <RowDefinition Height="2*" />
+                    </Grid.RowDefinitions>
+
+                    <Viewport3D x:Name="LabViewport" Grid.Row="0" ClipToBounds="True"
+                                Focusable="True" KeyDown="OnSceneKeyDown"
+                                MouseLeftButtonDown="OnSceneMouseDown" />
+
+                    <!--
+                        The chart is the project's OWN scope control, not a new
+                        one: the same NativeScopeChart the oscilloscope draws
+                        with. It plots what Core returned; it computes nothing.
+                        Collapsed until there is a result, so an empty chart is
+                        never mistaken for a flat response.
+                    -->
+                    <Border Grid.Row="1" BorderBrush="{DynamicResource Brush.Border}"
+                            BorderThickness="0,1,0,0">
+                        <Grid>
+                            <controls:NativeScopeChart x:Name="LabChart" />
+                            <TextBlock x:Name="ChartHint" Text="Run an analysis to plot it."
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Opacity="0.5" IsHitTestVisible="False" />
+                        </Grid>
+                    </Border>
+                </Grid>
             </Grid>
         </Border>
     </Grid>

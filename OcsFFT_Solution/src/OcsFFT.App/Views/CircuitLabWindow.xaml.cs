@@ -28,6 +28,7 @@ using Enf.OcsFFT.Core.Lab.Analysis;
 using Enf.OcsFFT.Core.Lab.Domain;
 using Enf.OcsFFT.Core.Lab.Editing;
 using Enf.OcsFFT.Core.Lab.Solver;
+using Enf.OcsFFT.Charting.Views;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -53,9 +54,56 @@ namespace Enf.OcsFFT.App.Views
 
         // The nets are Core's, not the view's: a view that names its own nets
         // can measure a net the solver never stamped.
-        private static NetId Vin => LabFixtures.Vin;
-        private static NetId Mid => LabFixtures.Mid;
-        private static NetId Gnd => LabFixtures.Gnd;
+        //
+        // AND THEY ARE NOT THE FIXTURE'S. They used to be, when the window
+        // could only ever hold the built-in RC divider. Once a project can be
+        // opened, "mid" is an id the loaded circuit may not contain, and every
+        // analysis would refuse with a message about assembly that reads like
+        // a solver bug. These ask the circuit instead.
+        private static NetId Vin { get { return _measuredSupply; } }
+        private NetId Mid { get { return _measuredNet; } }
+        private static NetId Gnd { get { return _groundNet; } }
+
+        private NetId _measuredNet;
+        private NetId _groundNet;
+        private static NetId _measuredSupply;
+
+        /// <summary>
+        /// Chooses the net to measure: the ground is asked for by its FLAG, and
+        /// the measured net is the one with the most pins that is not ground
+        /// and not the supply -- which for a divider is the midpoint, for a
+        /// series chain is the joint, and for a one-part circuit is the only
+        /// candidate. Naming the choice is better than hardcoding "mid" and
+        /// failing on every other circuit.
+        /// </summary>
+        private void ResolveMeasurementNets()
+        {
+            _groundNet = default(NetId);
+            _measuredNet = default(NetId);
+            _measuredSupply = default(NetId);
+
+            for (int i = 0; i < _graph.Nets.Count; i++)
+                if (_graph.Nets[i].IsGround) { _groundNet = _graph.Nets[i].Id; break; }
+
+            // The supply is the net the voltage source's first pin sits on.
+            for (int i = 0; i < _elements.Count; i++)
+            {
+                if (_elements[i].Kind == ElementKind.VoltageSource)
+                {
+                    _measuredSupply = _elements[i].NetA;
+                    break;
+                }
+            }
+
+            int best = -1;
+            for (int i = 0; i < _graph.Nets.Count; i++)
+            {
+                Net net = _graph.Nets[i];
+                if (net.IsGround) continue;
+                if (!_measuredSupply.IsEmpty && net.Id.Equals(_measuredSupply)) continue;
+                if (net.Pins.Count > best) { best = net.Pins.Count; _measuredNet = net.Id; }
+            }
+        }
 
         public CircuitLabWindow()
         {
@@ -67,7 +115,6 @@ namespace Enf.OcsFFT.App.Views
                 ProbeModeCombo.Items.Add(m.ToString());
             ProbeModeCombo.SelectedIndex = (int)ProbeLoadingMode.Realistic;
 
-            BuildProbe();
             LoadFixture();
         }
 
@@ -89,15 +136,16 @@ namespace Enf.OcsFFT.App.Views
                 new PinDefinition("tip", PinElectricalType.Passive, 1),
                 new PinDefinition("ref", PinElectricalType.Passive, 2)
             });
-            _graph.Connect(PinId.Of(ProbeOwner, "tip"), LabFixtures.Mid);
-            _graph.Connect(PinId.Of(ProbeOwner, "ref"), LabFixtures.Gnd);
+            if (_measuredNet.IsEmpty || _groundNet.IsEmpty) return;   // nothing to probe yet
+            _graph.Connect(PinId.Of(ProbeOwner, "tip"), _measuredNet);
+            _graph.Connect(PinId.Of(ProbeOwner, "ref"), _groundNet);
         }
 
         /// <summary>The probe's electrical identity in the current mode.</summary>
         private void BuildProbe()
         {
             var prov = new Provenance(SourceKind.Datasheet, "generic ×10 passive probe");
-            _probe = new ProbeModel(ProbeOwner, LabFixtures.Mid,
+            _probe = new ProbeModel(ProbeOwner, _measuredNet,
                 ParameterSpec.Exact("Rin", "ohm", 10e6, prov),
                 ParameterSpec.Exact("Cin", "F", 15e-12, prov),
                 _probeMode);
@@ -114,7 +162,8 @@ namespace Enf.OcsFFT.App.Views
             var list = new List<LabElement>(_elements);
             if (_probe == null) return list;
             if (_probeMode == ProbeLoadingMode.RealisticButExcluded) return list;
-            list.AddRange(_probe.LoadElements(LabFixtures.Gnd));
+            if (_groundNet.IsEmpty) return list;
+            list.AddRange(_probe.LoadElements(_groundNet));
             return list;
         }
 
@@ -136,7 +185,7 @@ namespace Enf.OcsFFT.App.Views
             }
             if (!stamped.Ok || !bare.Ok) return null;
             return ProbeAnalysis.Measure(_probe, frequencyHz,
-                bare.VoltsAt(LabFixtures.Mid), stamped.VoltsAt(LabFixtures.Mid));
+                bare.VoltsAt(_measuredNet), stamped.VoltsAt(_measuredNet));
         }
 
         // =================================================================
@@ -170,6 +219,12 @@ namespace Enf.OcsFFT.App.Views
             _placements[ProbeOwner] =
                 new Placement(0.030, 0.020, 0.003, Math.PI / 2);
 
+            // Which net to measure is decided BEFORE the probe is attached:
+            // a probe wired to a net chosen afterwards would be attached to
+            // yesterday's circuit.
+            ResolveMeasurementNets();
+            BuildProbe();
+
             // The probe is a component of the circuit, so it is registered
             // before the scene is built -- otherwise it would exist in the
             // matrix and not on the table.
@@ -189,6 +244,7 @@ namespace Enf.OcsFFT.App.Views
 
             GraphLine.Text = _graph.NetCount + " nets, " + _graph.ComponentCount
                            + " components, " + _graph.PinConnectionCount + " connections";
+            RefreshNetChoices();
         }
 
         // =================================================================
@@ -197,6 +253,14 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunOperatingPoint(object sender, RoutedEventArgs e)
         {
+            if (_groundNet.IsEmpty && _graph.ComponentCount > 0)
+            {
+                ResultBox.Text = "This circuit has no ground.\n\n"
+                    + "It has no 0 V reference, so every voltage would be a guess. "
+                    + "Mark one net as ground.";
+                return;
+            }
+
             OperatingPointResult op = DcAnalysis.OperatingPoint(_graph, ElementsWithProbe(), _diodes);
             if (!op.Ok)
             {
@@ -205,8 +269,11 @@ namespace Enf.OcsFFT.App.Views
             }
             ResultBox.Text =
                 "DC operating point\n" +
-                "  v(mid) = " + Format(op.VoltsAt(Mid)) + " V\n" +
-                "  v(vin) = " + Format(op.VoltsAt(Vin)) + " V\n" +
+                // The LABEL is the net's real name. It used to read "v(mid)"
+                // while the net could be called anything after a load, which
+                // is a report that names a net the circuit does not have.
+                "  v(" + Mid + ") = " + Format(op.VoltsAt(Mid)) + " V\n" +
+                "  v(" + Vin + ") = " + Format(op.VoltsAt(Vin)) + " V\n" +
                 "  residual = " + op.Residual.ToString("G4", CultureInfo.InvariantCulture) + "\n" +
                 "  iterations = " + op.Iterations.ToString(CultureInfo.InvariantCulture) + "\n";
 
@@ -217,6 +284,15 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunAcSweep(object sender, RoutedEventArgs e)
         {
+            if (_measuredNet.IsEmpty || _groundNet.IsEmpty)
+            {
+                ResultBox.Text = "There is nothing to sweep.\n\n"
+                    + "This circuit has no measurable net yet: declare a net, give it "
+                    + "at least one part, and mark one net as ground.";
+                ClearChart();
+                return;
+            }
+
             double fStart = ParseOr(FStartBox.Text, 100.0);
             double fStop = ParseOr(FStopBox.Text, 1e5);
             if (!(fStop > fStart))
@@ -233,7 +309,7 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 sweep = AcAnalysis.SweepVoltage(ElementsWithProbe(), _graph,
-                    fStart, fStop, 61, LabFixtures.Mid, LabFixtures.Gnd, out failure, out detail);
+                    fStart, fStop, 61, _measuredNet, _groundNet, out failure, out detail);
             }
             catch (ArgumentException ex)
             {
@@ -260,27 +336,202 @@ namespace Enf.OcsFFT.App.Views
             ResultBox.Text = sb.ToString();
         }
 
+        /// <summary>
+        /// The voltage source to step and the part to observe. Both are asked
+        /// of the circuit. A capacitor is preferred because a step is what a
+        /// capacitor answers; a resistor is the fallback and the reason is
+        /// written down rather than silently plotted.
+        /// </summary>
+        private bool FindSourceAndObserver(out ComponentInstanceId source,
+                                           out ComponentInstanceId observed, out string why)
+        {
+            source = default(ComponentInstanceId);
+            observed = default(ComponentInstanceId);
+            why = "";
+
+            for (int i = 0; i < _elements.Count; i++)
+            {
+                if (_elements[i].Kind == ElementKind.VoltageSource) { source = _elements[i].Owner; break; }
+            }
+            if (source.IsEmpty)
+            {
+                why = "This circuit has no voltage source, so there is no step to apply.";
+                return false;
+            }
+
+            for (int i = 0; i < _elements.Count; i++)
+            {
+                if (_elements[i].Kind == ElementKind.Capacitor) { observed = _elements[i].Owner; break; }
+            }
+            if (observed.IsEmpty)
+            {
+                for (int i = 0; i < _elements.Count; i++)
+                {
+                    if (_elements[i].Kind == ElementKind.Resistor) { observed = _elements[i].Owner; break; }
+                }
+            }
+            if (observed.IsEmpty)
+            {
+                why = "This circuit has no capacitor or resistor to observe the step across.";
+                return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// The circuit's dominant time constant, estimated from its parts.
+        /// An estimate is honest here because it only chooses the WINDOW, and
+        /// the window is reported: a wrong estimate shows a curve that is
+        /// obviously too short or too flat, not a wrong number. NaN when no
+        /// pair of parts suggests one.
+        /// </summary>
+        private double EstimateTauSeconds()
+        {
+            double r = double.NaN, c = double.NaN, l = double.NaN;
+            for (int i = 0; i < _elements.Count; i++)
+            {
+                LabElement e = _elements[i];
+                if (e.Primary == null) continue;
+                if (e.Kind == ElementKind.Resistor) r = e.Primary.Typ;
+                else if (e.Kind == ElementKind.Capacitor) c = e.Primary.Typ;
+                else if (e.Kind == ElementKind.Inductor) l = e.Primary.Typ;
+            }
+            if (!double.IsNaN(r) && !double.IsNaN(c) && r > 0.0 && c > 0.0) return r * c;
+            if (!double.IsNaN(r) && !double.IsNaN(l) && r > 0.0 && l > 0.0) return l / r;
+            if (!double.IsNaN(l) && !double.IsNaN(c) && l > 0.0 && c > 0.0)
+                return 2.0 * Math.PI * Math.Sqrt(l * c);
+            return double.NaN;
+        }
+
+        // =================================================================
+        // Charting
+        // -----------------------------------------------------------------
+        // These methods COMPUTE NOTHING. They take a result Core produced and
+        // hand its arrays to the project's existing scope control. If a number
+        // appears on this chart that is not in the result object, that is a
+        // defect in this file.
+        // =================================================================
+
+        /// <summary>
+        /// Bode magnitude. The X axis carries log10(f) because the chart's
+        /// LogDecade tick style is exactly that convention -- putting 1e5 into
+        /// a linear axis would label the first and last point and nothing
+        /// between, which is a plot nobody can read a corner frequency from.
+        /// </summary>
+        private void PlotSweep(List<AcPoint> sweep, string title)
+        {
+            if (sweep == null || sweep.Count < 2) { ClearChart(); return; }
+
+            var logF = new double[sweep.Count];
+            var db = new double[sweep.Count];
+            for (int i = 0; i < sweep.Count; i++)
+            {
+                logF[i] = Math.Log10(sweep[i].FrequencyHz);
+                db[i] = 20.0 * Math.Log10(Math.Max(sweep[i].Magnitude, 1e-30));
+            }
+
+            LabChart.SetAxisStyle("frequency (log)", "|H| (dB)",
+                AxisTickStyle.LogDecade, AxisTickStyle.Plain);
+            LabChart.SetAxisAutoRange(true, true);
+            LabChart.SetLineVisible(0, true);
+            for (int line = 1; line < Enf.OcsFFT.App.Controls.NativeScopeChart.LineCount; line++)
+                LabChart.SetLineVisible(line, false);
+            // Parametric XY: the X array is log10(f), not sample index. Passing
+            // it as line data with a sample rate would put the points at the
+            // wrong X and the curve would look plausible and be wrong.
+            LabChart.SetParametricData(0, logF, db);
+            ChartHint.Text = title;
+            ChartHint.Visibility = Visibility.Collapsed;
+        }
+
+        /// <summary>
+        /// The transient of a chosen component, against real time. Time ticks
+        /// rather than samples: the user asked what the circuit does, not how
+        /// many steps it took.
+        /// </summary>
+        private void PlotTransient(TransientResult run, ComponentInstanceId probe, string title)
+        {
+            if (run == null || !run.Ok || run.Time.Length < 2) { ClearChart(); return; }
+            double[] volts = run.Voltage(probe);
+            if (volts.Length != run.Time.Length) { ClearChart(); return; }
+
+            LabChart.SetAxisStyle("time", "voltage (V)",
+                AxisTickStyle.Time, AxisTickStyle.Plain);
+            LabChart.SetAxisAutoRange(true, true);
+            LabChart.SetLineVisible(0, true);
+            for (int line = 1; line < Enf.OcsFFT.App.Controls.NativeScopeChart.LineCount; line++)
+                LabChart.SetLineVisible(line, false);
+            LabChart.SetParametricData(0, run.Time, volts);
+            ChartHint.Text = title;
+            ChartHint.Visibility = Visibility.Collapsed;
+        }
+
+        private void ClearChart()
+        {
+            for (int line = 0; line < Enf.OcsFFT.App.Controls.NativeScopeChart.LineCount; line++)
+                LabChart.SetLineVisible(line, false);
+            ChartHint.Text = "Nothing to plot.";
+            ChartHint.Visibility = Visibility.Visible;
+        }
+
         private void OnRunTransient(object sender, RoutedEventArgs e)
         {
+            // The source and the observed part are FOUND, not assumed. They
+            // were hardcoded to "v1" and "c1" while the window only ever held
+            // the built-in fixture; the moment a project can be opened, those
+            // ids may not exist and RunStep would be asked to step a source
+            // that is not in the circuit.
+            ComponentInstanceId source;
+            ComponentInstanceId observed;
+            string why;
+            if (!FindSourceAndObserver(out source, out observed, out why))
+            {
+                ResultBox.Text = "Nothing to step.\n\n" + why;
+                return;
+            }
+
+            // The step's size is chosen from the circuit, not fixed: 1000
+            // steps over one time constant is what makes the curve readable,
+            // and a fixed 1e-4 s would spend a microsecond on a nanosecond
+            // circuit and miss a second one entirely.
+            double tau = EstimateTauSeconds();
+            double horizon = tau > 0.0 && !double.IsNaN(tau) ? tau * 5.0 : 1e-4;
+            int steps = 1000;
+
             TransientResult run = TransientSolver.RunStep(_elements, _graph,
-                new ComponentInstanceId("v1"), 0.0, 10.0,
-                1e-4 / 1000.0, 1000, IntegrationMethod.Trapezoidal);
+                source, 0.0, 10.0, horizon / steps, steps, IntegrationMethod.Trapezoidal);
             if (!run.Ok)
             {
                 ResultBox.Text = "Transient failed.\n\n" + run.FailureDetail;
                 return;
             }
 
-            double atTau = run.ValueAt(new ComponentInstanceId("c1"), 1e-4);
+            // BOTH numbers, because they answer different questions and one
+            // of them is the check. The horizon says "the step finished (or
+            // did not)"; one tau says "the time constant is real", and 1-e^-1
+            // = 63.212 % is the number a reader compares against. Reporting
+            // only the horizon and calling it a percentage of the source is
+            // how a curve that is 5 tau long gets mistaken for a step that
+            // overshot.
+            double atHorizon = run.ValueAt(observed, horizon);
+            double atOneTau = double.IsNaN(tau) || tau <= 0.0
+                ? double.NaN : run.ValueAt(observed, tau);
             ResultBox.Text =
                 "Transient step, " + run.Method + ", h = " +
                 run.StepSeconds.ToString("G4", CultureInfo.InvariantCulture) + " s\n" +
-                "  v(c1) at 1 tau = " + Format(atTau) + " V  ("
-                + (atTau / 10.0 * 100.0).ToString("F5", CultureInfo.InvariantCulture) + " %)\n" +
+                "  horizon = " + (horizon * 1000.0).ToString("G4", CultureInfo.InvariantCulture)
+                + " ms (5 tau)\n" +
+                "  v(" + observed + ") at the horizon = " + Format(atHorizon) + " V  ("
+                + (atHorizon / 10.0 * 100.0).ToString("F4", CultureInfo.InvariantCulture) + " %)\n" +
+                (double.IsNaN(atOneTau) ? ""
+                    : "  v(" + observed + ") at 1 tau = " + Format(atOneTau) + " V  ("
+                      + (atOneTau / 10.0 * 100.0).ToString("F4", CultureInfo.InvariantCulture)
+                      + " %; the analytic RC value is 63.2121 %)\n") +
                 "  energy supplied   = " + run.EnergySupplied.ToString("G6", CultureInfo.InvariantCulture) + " J\n" +
                 "  energy dissipated = " + run.EnergyDissipated.ToString("G6", CultureInfo.InvariantCulture) + " J\n" +
                 "  energy stored     = " + run.EnergyStored.ToString("G6", CultureInfo.InvariantCulture) + " J\n" +
                 "  ledger imbalance  = " + run.EnergyImbalance.ToString("G3", CultureInfo.InvariantCulture) + " J\n";
+            PlotTransient(run, observed, "v(" + observed + ") during the step");
         }
 
         // =================================================================
@@ -510,6 +761,26 @@ namespace Enf.OcsFFT.App.Views
             _elements = ElementsFromGraph(_graph);
             _diodes = new List<DiodeElement>();
 
+            // Measurement follows the LOADED circuit, not the fixture's names.
+            // And the PROBE is rebuilt against the new nets, because a probe
+            // is a Model holding a Tip: leaving the old one in place is a
+            // measurement aimed at the previous project's net.
+            ResolveMeasurementNets();
+            _probe = null;
+            if (!_measuredNet.IsEmpty && !_groundNet.IsEmpty)
+            {
+                BuildProbe();
+                // The loaded document may not contain a probe part at all, so
+                // it is registered only when its id is free -- re-adding an
+                // existing component throws, and a document could legitimately
+                // have been saved from this very window with one in it.
+                if (_graph.Component(ProbeOwner) == null)
+                {
+                    _placements[ProbeOwner] = new Placement(0.030, 0.020, 0.003, Math.PI / 2);
+                    RegisterProbeComponent();
+                }
+            }
+
             List<ComponentInstanceId> unplaced, ghosts;
             project.Placements.Audit(_graph, out unplaced, out ghosts);
             foreach (ComponentInstanceId id in project.Placements.Ids)
@@ -544,6 +815,7 @@ namespace Enf.OcsFFT.App.Views
                 + ".";
             GraphLine.Text = _graph.NetCount + " nets, " + _graph.ComponentCount
                 + " components, " + _graph.PinConnectionCount + " connections";
+            RefreshNetChoices();
         }
 
         /// <summary>
@@ -590,9 +862,43 @@ namespace Enf.OcsFFT.App.Views
             return elements;
         }
 
-        private void OnWireToMid(object sender, RoutedEventArgs e) { WireSelectedPin("mid"); }
-        private void OnWireToVin(object sender, RoutedEventArgs e) { WireSelectedPin("vin"); }
-        private void OnWireToGnd(object sender, RoutedEventArgs e) { WireSelectedPin("gnd"); }
+        /// <summary>
+        /// Fills the net list from the CIRCUIT. Called after a load and after
+        /// a new net is declared, so the choice can never offer a net the
+        /// circuit does not have -- the defect the three fixed buttons had.
+        /// </summary>
+        private void RefreshNetChoices()
+        {
+            if (NetChoiceCombo == null || _graph == null) return;
+            string previous = NetChoiceCombo.SelectedItem as string;
+            NetChoiceCombo.Items.Clear();
+            for (int i = 0; i < _graph.Nets.Count; i++)
+            {
+                Net net = _graph.Nets[i];
+                string label = net.Id.Value + (net.IsGround ? "  (ground)" : "");
+                NetChoiceCombo.Items.Add(net.Id.Value);
+                if (net.IsGround && previous == null) NetChoiceCombo.SelectedIndex = NetChoiceCombo.Items.Count - 1;
+            }
+            if (previous != null)
+            {
+                int index = NetChoiceCombo.Items.IndexOf(previous);
+                if (index >= 0) NetChoiceCombo.SelectedIndex = index;
+            }
+            if (NetChoiceCombo.SelectedIndex < 0 && NetChoiceCombo.Items.Count > 0)
+                NetChoiceCombo.SelectedIndex = 0;
+        }
+
+        private void OnWireToChosen(object sender, RoutedEventArgs e)
+        {
+            string chosen = NetChoiceCombo == null ? null : NetChoiceCombo.SelectedItem as string;
+            if (string.IsNullOrEmpty(chosen))
+            {
+                SelectionLine.Text = "Declare a net first: there is nothing to wire to.";
+                return;
+            }
+            WireSelectedPin(chosen);
+            RefreshNetChoices();
+        }
 
         private void OnCameraIsometric(object sender, RoutedEventArgs e)
             => _scene.SetCamera(LabScene3D.LabCameraPreset.Isometric, 55.0);

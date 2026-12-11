@@ -371,6 +371,22 @@ Follow the order; each step has an acceptance test in `PHASE0_AUDIT` §6.
    Chart views inside the window (Bode / transient traces) are **⬜ deferred**:
    the analyses run and print their numbers, but they are not yet drawn. That
    keeps this step honest — nothing is drawn from a source other than Core.
+9c. ✅ The chart, and the net-naming bug it exposed. `NativeScopeChart` draws
+    the Bode magnitude (log10(f) vs 20·log10|H|) and the transient (real
+    seconds vs volts). **Writing it found a systematic bug:** the window had
+    the fixture's net names — `"mid"`, `"vin"`, `"gnd"` — hardcoded in five
+    places, and the component ids `"v1"`/`"c1"` in two more. Invisible while
+    the window could only hold the built-in divider; wrong the moment a
+    project can be opened, because the loaded circuit may contain none of
+    those names and every analysis would refuse with a message about assembly
+    that reads like a solver bug.
+    The rule now: ground by FLAG, supply from the source's own net, measured
+    net = the busiest remaining one. `LabMeasurementTargetTests` runs it on a
+    circuit where ground is called `"0"` and nothing is called `"mid"`, and
+    checks the answer appears on the chosen net (4.5 V for 9 V across 1k/1k).
+    The wiring buttons became a combo filled from the graph, because three
+    buttons with fixed captions is the same bug wearing a hat.
+
 9b. ✅ `Core/Lab/Editing/LabEditor.cs` + `SelfTest/LabEditorTests.cs` — the
     editing layer, which is what §4 items 1-3 actually ask for. The editor
     owns wires and parts and NOT placements, and
@@ -451,8 +467,12 @@ From handbook §25, made checkable:
 - [x] A user can place R, C, L and a source on a breadboard, connect them, and see the
       node waveform in the **existing** OcsFFT scope.
       — placing, wiring and solving are done and tested (`LabEditorTests`);
-      the **scope** half is done through `MeasurementAdapter` (step 8) but the
-      window does not yet draw a chart. ⬜ for the drawing only.
+      the drawing is the project's own `NativeScopeChart`, the same control the
+      oscilloscope uses. It plots `run.Time` against `run.Voltage(part)` with
+      `SetParametricData`, and the Bode plot feeds `log10(f)` so the chart's
+      `LogDecade` ticks mean what they say. `LabChartDataTests` reproduces both
+      conversions and asserts them against hand arithmetic (0.75 decades per
+      step, 20·log10, −3.0103 dB at the 1591.549 Hz corner).
 - [x] Moving a component on the board does not change the simulation.
       — `ConnectivityFingerprint` is identical after a move and different
       after a wire, asserted against the same function.
