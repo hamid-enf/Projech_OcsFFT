@@ -1663,6 +1663,11 @@ namespace Enf.OcsFFT.App.Views
             // the plain wire encoder", so every existing card is unchanged.
             public System.Collections.Generic.List<ProtocolQueueCommand> Commands =
                 new System.Collections.Generic.List<ProtocolQueueCommand>();
+            /// <summary>R296: set by ReadLaneRow when the pin-map boxes do not
+            /// describe one contiguous run. Null when they do. A card in conflict
+            /// is refused BY NAME at publish time instead of being silently placed
+            /// somewhere the panel is not showing.</summary>
+            public string PinMapConflict;
             /// <summary>The command list box, so edits can be read back.</summary>
             public ListBox CommandList;
             public TextBox CommandAddress;
@@ -2453,6 +2458,9 @@ namespace Enf.OcsFFT.App.Views
         private static void ReadLaneRow(LaneGroupRow row)
         {
             if (row == null) return;
+            // Cleared on every read: once the operator fixes the map, the refusal
+            // must be able to go away. A sticky error is its own defect.
+            row.PinMapConflict = null;
 
             if (row.PinLanes != null && row.PinLanes.Length > 0 && row.PinLanes[0] != null)
             {
@@ -2460,11 +2468,41 @@ namespace Enf.OcsFFT.App.Views
                 if (int.TryParse((row.PinLanes[0].Text ?? "").Trim(),
                         NumberStyles.Integer, CultureInfo.InvariantCulture, out lane))
                 {
-                    // The plan places a group on a RUN of lanes, so a pin map that
-                    // is not contiguous would draw pins nobody assigned. Take the
-                    // first row as the run's start and keep the run contiguous;
-                    // the remaining rows are edited to match the run they imply.
+                    // R296 (HIS "buggy from several angles"): THE LOWER PIN BOXES
+                    // WERE DECORATION.
+                    //
+                    // A group occupies a CONTIGUOUS run of lanes -- the plan says so,
+                    // the panel draws one box per wire role, and the operator can
+                    // type in every one of them. Only box 0 was ever read, and the
+                    // comment here promised the rest "are edited to match" when
+                    // nothing edited them. So typing 7 into SPI's CS box changed
+                    // nothing, the panel went on DISPLAYING 7, and the plan put CS
+                    // wherever the run landed. A control that shows a number the
+                    // engine never receives is the same defect as the dead
+                    // CommandVerdict field, with a worse consequence: it is an
+                    // address on a wire.
+                    //
+                    // The run is now DERIVED FROM EVERY BOX, and refused by name when
+                    // the boxes do not describe one run. Refusing is right: a gap in a
+                    // pin map is not a wiring a bench can have, and silently picking
+                    // box 0 for the operator is how the two descriptions diverged in
+                    // the first place.
                     row.Group.StartLane = Math.Max(0, lane);
+                    int first = row.Group.StartLane;
+                    for (int r = 1; r < row.PinLanes.Length && r < row.Group.LanesNeeded; r++)
+                    {
+                        if (row.PinLanes[r] == null) continue;
+                        int typed;
+                        if (!int.TryParse((row.PinLanes[r].Text ?? "").Trim(),
+                                NumberStyles.Integer, CultureInfo.InvariantCulture, out typed))
+                            continue;   // half-typed: leave the previous plan alone
+                        if (typed != first + r)
+                        {
+                            row.PinMapConflict = "lane " + (first + r) + " is needed for wire role "
+                                + (r + 1) + " of " + row.Group.Role + " but the pin map says " + typed
+                                + " — a group occupies a CONTIGUOUS run, so the card is not published";
+                        }
+                    }
                 }
             }
 
@@ -2491,6 +2529,13 @@ namespace Enf.OcsFFT.App.Views
 
         private Enf.OcsFFT.Transport.SimulatedLanePlan BuildLanePlan(out string refusal)
         {
+            // THE PIN-MAP CONFLICT CANNOT RIDE `refusal`, AND THAT IS NOT OBVIOUS:
+            // SimulatedLanePlan's constructor begins with `refusal = null;`, so an
+            // out-argument written before the call is ERASED by it. Keeping the
+            // conflict in its own local and merging afterwards is the only order
+            // that survives -- the same class of mistake as writing a field and
+            // never reading it, except the compiler is happy either way.
+            string pinMapRefusal = null;
             var groups = new System.Collections.Generic.List<Enf.OcsFFT.Transport.SimulatedLaneGroup>();
             foreach (LaneGroupRow row in _laneRows)
             {
@@ -2505,19 +2550,55 @@ namespace Enf.OcsFFT.App.Views
                 // An empty queue leaves the group's EncodedWords null, so the plain
                 // wire encoder still drives it exactly as before.
                 PublishCardPlan(row);
-                groups.Add(row.Group);
+                // R296: A CARD WHOSE PIN MAP DOES NOT DESCRIBE ONE RUN IS NOT
+                // PLACED AT ALL.
+                //
+                // Placing it "as best it fits" is how the panel and the plan came
+                // apart before: the boxes said 4..6, the engine took 4..6 only if
+                // they agreed, and when they did not the operator was shown a map
+                // nothing was using. Withholding the card means the wire carries
+                // what is genuinely assigned and the first refusal names the
+                // conflict -- which is what his "buggy from several angles"
+                // deserves: one stated reason, not a drawing that is quietly
+                // wrong.
+                if (row.PinMapConflict == null) groups.Add(row.Group);
+                else if (pinMapRefusal == null) pinMapRefusal = row.PinMapConflict;
             }
-            return new Enf.OcsFFT.Transport.SimulatedLanePlan(groups, SelectedRate, out refusal);
+            var plan = new Enf.OcsFFT.Transport.SimulatedLanePlan(groups, SelectedRate, out refusal);
+            // The construction refusal wins when both fire: it is about the run
+            // that was actually placed, and the pin map is drawn from the boxes.
+            if (refusal == null) refusal = pinMapRefusal;
+            return plan;
         }
 
         /// <summary>Publish the plan so the logic analyzer captures what this panel
-        /// draws. One engine, not two.</summary>
+        /// draws. One engine, not two.
+        ///
+        /// R296 (HIS "the protocol studio is buggy from several angles"): A
+        /// REFUSAL USED TO THROW THE WHOLE PLAN AWAY WHILE EVERY CARD KEPT ITS
+        /// COMPILED FRAME.
+        ///
+        /// BuildLanePlan() runs PublishCardPlan(row) for every card, which writes
+        /// EncodedWords into row.Group -- the SAME objects it returns. So by the
+        /// time a refusal could be raised, the queue work was already done and the
+        /// panel was already showing "QUEUE COMPILED ... N ticks ... X Hz" in green.
+        /// Publishing null then swapped the wire underneath that statement: the
+        /// analyzer drew the plain engine while the card claimed its queue was on
+        /// the pins. Two answers to one question, and the operator had no way to
+        /// tell which was live.
+        ///
+        /// The plan is now always published, refusals included. A refused card is
+        /// dropped by SimulatedLanePlan with its own named reason, so the wire
+        /// shows every group that DID fit and the hint names the one that did not.
+        /// The alternative -- publish nothing and say nothing -- is what made the
+        /// panel lie.
+        /// </summary>
         private void PublishLanePlan()
         {
             string refusal;
             var plan = BuildLanePlan(out refusal);
             Services.BoardSession.PublishSimulatedDigital(null);
-            Services.BoardSession.PublishSimulatedLanePlan(refusal == null ? plan : null);
+            Services.BoardSession.PublishSimulatedLanePlan(plan);
         }
 
         /// <summary>
@@ -2571,6 +2652,18 @@ namespace Enf.OcsFFT.App.Views
 
             string refusal;
             var plan = BuildLanePlan(out refusal);
+            // R296: ONE BAD CARD MUST NOT BLANK EIGHT GOOD ONES.
+            //
+            // This used to return immediately on ANY refusal, so a single pin-map
+            // conflict -- or one card placed where it does not fit -- turned the
+            // whole canvas into an error message. The other cards were still
+            // perfectly drawable, and the operator was left staring at a wall of red
+            // with no way to see what was working. That is the third angle of his
+            // "buggy from several angles", and the most visible one.
+            //
+            // The refusal is still stated, in full, at the top; the wire underneath
+            // now shows every card that DID fit. A bench with one broken probe does
+            // not switch off the other seven.
             if (refusal != null)
             {
                 DigitalCanvas.Children.Add(new TextBlock
@@ -2583,7 +2676,7 @@ namespace Enf.OcsFFT.App.Views
                     Foreground = (Brush)FindResource("Brush.Error")
                 });
                 SetDigitalHint(refusal, true);
-                return;
+                if (plan == null || plan.Groups.Length == 0) return;
             }
 
             int span = DigitalWindowSlider == null ? 480 : (int)DigitalWindowSlider.Value;

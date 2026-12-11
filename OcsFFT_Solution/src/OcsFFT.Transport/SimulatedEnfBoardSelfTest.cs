@@ -83,6 +83,7 @@ namespace Enf.OcsFFT.Transport
             TheDigitalEngineRefusesAnUnderSampledCapture();
             TheDigitalEngineIsAPureFunctionOfTheSampleIndex();
             TheLanePlanRunsIndependentEnginesOnRuns();
+            APanelAndItsWireCannotDisagree();
             TheLanePlanRefusesWhatABenchCannotHave();
             EveryGeneratedProtocolDecodesBackToItsOwnFrame();
             TheLinkIsAHardwareIdentity();
@@ -2134,6 +2135,71 @@ namespace Enf.OcsFFT.Transport
         /// model could not even express the conflict, so it could not refuse it --
         /// it simply overwrote. A refusal that names the two roles is the whole
         /// value: "overlap" alone sends the operator hunting.</summary>
+        // =====================================================================
+        // R296: THE TWO WAYS THE PANEL AND THE WIRE CAME APART.
+        //
+        // His report was not "a protocol draws wrong" but "the protocol studio
+        // is buggy from several angles". Two of those angles were structural,
+        // and neither needed a wrong bit to be wrong:
+        //
+        //   A. A REFUSAL THREW AWAY THE PLAN, BUT NOT THE CARDS' COMPILED QUEUES.
+        //      BuildLanePlan compiles every card's queue INTO the group objects it
+        //      returns; the caller then published null on refusal. The card kept
+        //      saying "QUEUE COMPILED, N ticks", the wire carried the plain
+        //      encoder, and nothing reconciled them.
+        //
+        //   B. THE PIN-MAP BOXES BELOW THE FIRST WERE NEVER READ. Only PinLanes[0]
+        //      reached StartLane, so typing 7 into CS changed nothing while the
+        //      panel went on DISPLAYING 7.
+        //
+        // A is a control-flow property and is checked here by exercising the
+        // refusal path that used to drop the plan. B is a UI-read property, and
+        // what can be checked in Transport is the rule it enforces: a group is
+        // placed on a contiguous run, so a plan built from groups never contains
+        // a gap inside a card's span.
+        // =====================================================================
+        private static void APanelAndItsWireCannotDisagree()
+        {
+            // A refused group is DROPPED BY NAME while the rest of the plan is
+            // kept. That is the behaviour PublishLanePlan now relies on instead of
+            // publishing null.
+            var groups = new List<SimulatedLaneGroup>
+            {
+                new SimulatedLaneGroup { StartLane = 0, Role = SimulatedLaneRole.Uart, BitRateHz = 115200 },
+                // runs off the end of an eight-lane bus
+                new SimulatedLaneGroup { StartLane = 6, Role = SimulatedLaneRole.Spi, BitRateHz = 1000000 }
+            };
+            string refusal;
+            var plan = new SimulatedLanePlan(groups, 1000000.0, out refusal);
+            SelfTestHost.Check(refusal != null && plan != null && plan.Groups.Length == 1,
+                "R296/A: a refusing card is DROPPED BY NAME and the rest of the plan still publishes "
+                + "-- the caller must never answer a refusal by publishing nothing, because the cards "
+                + "have already compiled their queues into this plan",
+                refusal == null ? "no refusal (WRONG)" : (plan.Groups.Length + " group kept; reason stated"));
+
+            // A group occupies a CONTIGUOUS run. If a plan ever came back with a
+            // hole inside one card's span, the panel would be drawing a pin map the
+            // engine is not using -- which is what the pin boxes used to cause by
+            // being ignored.
+            var contiguous = new List<SimulatedLaneGroup>
+            {
+                new SimulatedLaneGroup { StartLane = 4, Role = SimulatedLaneRole.Spi, BitRateHz = 1000000 }
+            };
+            string contigRefusal;
+            var contigPlan = new SimulatedLanePlan(contiguous, 1000000.0, out contigRefusal);
+            bool noHole = contigRefusal == null && contigPlan.Groups.Length == 1;
+            if (noHole)
+            {
+                for (int lane = 4; lane < 4 + contigPlan.Groups[0].LanesNeeded; lane++)
+                    if (contigPlan.GroupForLane(lane) == null) noHole = false;
+            }
+            SelfTestHost.Check(noHole,
+                "R296/B: a card owns a CONTIGUOUS run, so every lane in its span has a driver -- "
+                + "the panel may only draw lanes the engine is actually using",
+                noHole ? "lanes 4.." + (4 + contigPlan.Groups[0].LanesNeeded - 1) + " all driven"
+                       : "a lane inside the span had no group");
+        }
+
         private static void TheLanePlanRefusesWhatABenchCannotHave()
         {
             var a = new SimulatedLaneGroup
