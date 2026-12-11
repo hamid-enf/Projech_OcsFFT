@@ -429,6 +429,21 @@ namespace Enf.OcsFFT.Transport
             // START: SDA falls deep inside a high phase.
             table.Add(new Seg(2.0, (byte)(SCL | SDA)));
             table.Add(new Seg(4.0, SCL));                        // SDA low, SCL still high
+            // R296c/2: THE FIRST DATA BIT NEEDS A LOW PHASE OF ITS OWN.
+            //
+            // Every bit after the first arrives as High-then-Low, so it owns a
+            // rising edge. The START above ends with SCL already HIGH, and the
+            // first bit's segment is ALSO high -- so those two runs merge into one
+            // and bit 0 gets no edge at all. A receiver then attributes the first
+            // edge it sees to bit 0, shifts the whole address left by one and
+            // reads 0xA0 where 0x50 was sent; the bits that follow land back in
+            // phase, so the corruption is confined to one bit per byte and looks
+            // plausible. (The tab's old frozen word labels said "A0 22 44" --
+            // they had hardcoded this exact misread.)
+            //
+            // SDA also has to CHANGE while SCL is low, which is I2C's own rule and
+            // which the merged run violated too. One low segment fixes both.
+            table.Add(new Seg(Low, 0));
             // Address 0x50 write, then two data bytes, ACK after each.
             foreach (bool bit in I2cBitSequence(smbus))
             {

@@ -2856,97 +2856,115 @@ namespace Enf.OcsFFT.App.Views
             return null;
         }
 
-        /// <summary>
-        /// Write the decoded words along a lane.
-        ///
-        /// This is what makes the view an INSTRUMENT. The words are produced by the
-        /// same encoder that produced the levels, at the sample the protocol would
-        /// have been sampled on, so the picture and the analyzer agree by
-        /// construction. A label is only drawn where it fits: an overprinted row of
-        /// characters is less useful than no characters at all.
-        /// </summary>
+        /// <summary>R296c/2: the most samples a single decode will walk. At the
+        /// 1 GS/s default a 115200-baud UART needs 95 000 samples for ONE frame,
+        /// so the ceiling has to be well above that; it is bounded at all because
+        /// this runs inside a repaint and the dial goes to 10 GS/s.</summary>
+        private const int DecodeSampleCap = 400000;
+
+        // ==================================================================
+        // R296c/2 — THE WORDS COME OFF THE WIRE NOW.
+        //
+        // This method used to place `WordText()` labels, and WordText was a
+        // constant table — "A0", "22", "44" for I2C, the payload spelled out
+        // for everything else — that never read a single sample. The bytes it
+        // printed were the same at 0 % noise and at 100 %, because the noise
+        // never entered the calculation. He asked to SEE the noise in the
+        // decoder and this tab was structurally incapable of showing it.
+        //
+        // So the labels below are the result of DecodeLane(): the chart's own
+        // sample stream, cell-recovered at the operator's bit rate, framed,
+        // and its faults counted. At 0 % the bytes are exactly what the
+        // encoder was told to send. Raise the noise and the bytes change and
+        // the fault count rises, because both are read from the levels the
+        // noise actually perturbed.
+        // ==================================================================
         private void DrawDecodedWords(Enf.OcsFFT.Transport.SimulatedLanePlan plan,
             LaneGroupRow owner, Enf.OcsFFT.Transport.SimulatedProtocolInfo info,
             int span, double perSample, double laneHeight, double width)
         {
-            // How many samples one "word" of this protocol spans. UART/SPI/I2C
-            // carry bytes; CAN carries a frame. The labels are placed at the START
-            // of each unit, which is where a decoder's row starts too.
-            double unit;
-            switch (owner.Group.Role)
+            if (owner.Group == null || !(owner.Group.BitRateHz > 0.0)) return;
+            int firstLane = owner.Group.StartLane;
+            int lanesNeeded = Math.Max(1, owner.Group.LanesNeeded);
+
+            // R296c/2 — THE DECODE WINDOW IS NOT THE PICTURE WINDOW.
+            //
+            // This is the difference between a decoder that works and one that
+            // always says nothing. The chart's window defaults to 480 samples,
+            // and the dial defaults to 1 GS/s -- so 480 samples is HALF A BIT of
+            // a 1 Mbit SPI clock. A decoder given only the visible window would
+            // report "no frame" on every default setup, which is exactly the
+            // kind of silent nothing this tab has been full of.
+            //
+            // So the decoder is handed at least enough samples to contain a few
+            // frames at the operator's own bit rate, capped so a 1 GS/s dial
+            // cannot make a repaint walk millions of samples. The picture still
+            // shows the visible window; the decode is a claim about the WIRE.
+            double spb = owner.Group.BitRateHz > 0.0
+                ? SelectedRate / owner.Group.BitRateHz : 1.0;
+            // ~4 UART frames (44 bit cells) is the smallest useful read; the cap
+            // keeps the per-repaint cost bounded at the fastest dial.
+            double wanted = Math.Max(span, spb * 44.0);
+            int decodeSpan = (int)Math.Min(DecodeSampleCap, Math.Max(span, wanted));
+            if (decodeSpan < 2) return;
+
+            // The group's own lanes, peeled off the byte and put back on lane 0..n,
+            // so DecodeLane's lane-1 rule (SPI MOSI, I2C SDA) means the same thing
+            // regardless of where the operator pinned the bus.
+            var local = new byte[decodeSpan];
+            for (int i = 0; i < decodeSpan; i++)
             {
-                case Enf.OcsFFT.Transport.SimulatedLaneRole.Uart:
-                case Enf.OcsFFT.Transport.SimulatedLaneRole.ModbusRtu:
-                case Enf.OcsFFT.Transport.SimulatedLaneRole.ModbusAscii:
-                case Enf.OcsFFT.Transport.SimulatedLaneRole.Lin:
-                case Enf.OcsFFT.Transport.SimulatedLaneRole.Dmx512:
-                    unit = 10.0;                              // 8N1 frames
-                    break;
-                case Enf.OcsFFT.Transport.SimulatedLaneRole.Spi:
-                    unit = 8.0;                               // eight clocks per word
-                    break;
-                case Enf.OcsFFT.Transport.SimulatedLaneRole.I2c:
-                case Enf.OcsFFT.Transport.SimulatedLaneRole.Smbus:
-                    unit = 9.0;                               // eight bits plus ACK
-                    break;
-                default:
-                    unit = 1.0;
-                    break;
+                local[i] = (byte)((plan.LinesAt(i) >> firstLane) & ((1 << lanesNeeded) - 1));
             }
-            double spb = owner.Group.BitRateHz > 0.0 ? SelectedRate / owner.Group.BitRateHz : 1.0;
-            double pixelsPerUnit = unit * spb * perSample;
-            if (pixelsPerUnit < 26.0) return;                 // no room: say nothing
+            DecodedLaneFrame frame = DecodeLane(local, owner.Group.Role,
+                owner.Group.BitRateHz, SelectedRate);
+            if (frame.TooShort) return;
 
-            // The lane this card's DATA sits on, which is where a word label means
-            // something: lane 1 for SPI (MOSI), lane 1 for I2C (SDA), lane 0
-            // otherwise.
-            int dataLane = owner.Group.StartLane;
-            if (owner.Group.Role == Enf.OcsFFT.Transport.SimulatedLaneRole.Spi
-                || owner.Group.Role == Enf.OcsFFT.Transport.SimulatedLaneRole.I2c
-                || owner.Group.Role == Enf.OcsFFT.Transport.SimulatedLaneRole.Smbus)
-                dataLane = owner.Group.StartLane + 1;
-
+            int dataLane = firstLane + frame.DataLane;
             double top = dataLane * laneHeight;
-            for (double u = 0; u * pixelsPerUnit < width; u += 1.0)
-            {
-                double x = u * pixelsPerUnit;
-                if (x > width - 8) break;
-                var text = new TextBlock
-                {
-                    Text = WordText(owner.Group.Role, u),
-                    FontSize = 8.5,
-                    FontFamily = new System.Windows.Media.FontFamily("Consolas"),
-                    Foreground = owner.Colour,
-                    Opacity = 0.9
-                };
-                Canvas.SetLeft(text, x + 2);
-                Canvas.SetTop(text, top + laneHeight * 0.42);
-                DigitalCanvas.Children.Add(text);
-            }
-        }
 
-        /// <summary>The text of the u-th word of a protocol, from the PAYLOAD the
-        /// encoder was given, so the label and the wire agree by construction.</summary>
-        private static string WordText(Enf.OcsFFT.Transport.SimulatedLaneRole role, double u)
-        {
-            string payload = "ENF";
-            switch (role)
+            // ONE claim per lane, not a word per unit: the decode already ran, so
+            // the honest label is what the whole visible window decoded to.
+            string line;
+            bool faulted = frame.Faults > 0;
+            if (frame.Bytes.Length > 0)
             {
-                case Enf.OcsFFT.Transport.SimulatedLaneRole.Spi:
-                    return (u % 8.0 < 1.0) ? "53" : ((u % 8.0 < 2.0) ? "50" : "");
-                case Enf.OcsFFT.Transport.SimulatedLaneRole.I2c:
-                case Enf.OcsFFT.Transport.SimulatedLaneRole.Smbus:
-                    if (u % 9.0 < 1.0) return "A0";
-                    if (u % 9.0 < 2.0) return "22";
-                    if (u % 9.0 < 3.0) return "44";
-                    return "";
-                case Enf.OcsFFT.Transport.SimulatedLaneRole.Can:
-                    return (u < 1.0) ? "123h" : "";
-                default:
-                    break;
+                line = "\u2190 " + frame.BytesHex()
+                    + (frame.BytesText() != "--" ? "  \"" + frame.BytesText() + "\"" : "");
             }
-            int index = (int)u % Math.Max(1, payload.Length);
-            return ((int)payload[index]).ToString("X2", CultureInfo.InvariantCulture);
+            else if (frame.Duty > 0.0)
+            {
+                line = "duty " + frame.Duty.ToString("0.0", CultureInfo.InvariantCulture) + "%";
+            }
+            else
+            {
+                line = "no frame in this window";
+            }
+            if (faulted)
+            {
+                line += "   \u26a0 " + frame.Faults.ToString(CultureInfo.InvariantCulture)
+                    + (frame.Faults == 1 ? " framing fault" : " framing faults");
+                if (!string.IsNullOrEmpty(frame.FirstFault)) line += " — " + frame.FirstFault;
+            }
+            else if (frame.Frames > 0)
+            {
+                line += "   \u2713 " + frame.Frames.ToString(CultureInfo.InvariantCulture)
+                    + (frame.Frames == 1 ? " frame" : " frames") + ", no faults";
+            }
+
+            var text = new TextBlock
+            {
+                Text = line,
+                FontSize = 9.0,
+                FontFamily = new System.Windows.Media.FontFamily("Consolas"),
+                Foreground = faulted ? (Brush)FindResource("Brush.Error") : owner.Colour,
+                Opacity = 0.95,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Width = Math.Max(60.0, width - 8.0)
+            };
+            Canvas.SetLeft(text, 2);
+            Canvas.SetTop(text, top + laneHeight * 0.40);
+            DigitalCanvas.Children.Add(text);
         }
 
         /// <summary>The one sentence about the bus as a whole.</summary>

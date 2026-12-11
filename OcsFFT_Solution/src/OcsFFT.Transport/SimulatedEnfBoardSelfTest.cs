@@ -85,6 +85,8 @@ namespace Enf.OcsFFT.Transport
             TheDigitalEngineRefusesAnUnderSampledCapture();
             TheDigitalEngineIsAPureFunctionOfTheSampleIndex();
             TheLanePlanRunsIndependentEnginesOnRuns();
+            ClockedBusesDecodeFromTheClock();
+            WireNoiseReachesTheDecoder();
             APanelAndItsWireCannotDisagree();
             TheLanePlanRefusesWhatABenchCannotHave();
             EveryGeneratedProtocolDecodesBackToItsOwnFrame();
@@ -2399,6 +2401,195 @@ namespace Enf.OcsFFT.Transport
         // placed on a contiguous run, so a plan built from groups never contains
         // a gap inside a card's span.
         // =====================================================================
+        // =====================================================================
+        // R296c/2 — THE NOISE MUST REACH THE DECODER, NOT JUST THE PICTURE.
+        //
+        // His order: «تزریق نویز به انکودرها که تاثیرشو ببینیم توی دکودر.»
+        //
+        // The old bus tab could not show that effect at all, because its word
+        // labels were a CONSTANT TABLE that never read a sample. This test pins
+        // the property that table was missing: take the plan's OWN sample
+        // stream, recover cells at the operator's bit rate, frame them -- and
+        // the bytes and the fault count must move when NoisePercent moves.
+        //
+        // The decoder here is a line-for-line mirror of DecodeLane's async 8N1
+        // walk, kept in Python-shaped C# on purpose: the point is not to test
+        // DecodeLane against itself, it is to prove that the SAMPLES the plan
+        // emits carry the noise into any mid-cell reader.
+        // =====================================================================
+        // =====================================================================
+        // R296c/2 — A CLOCKED BUS DECODES FROM ITS CLOCK, AND ITS FIRST BIT
+        // NEEDS AN EDGE OF ITS OWN.
+        //
+        // The I2C table's START ends with SCL high, and the first data bit's
+        // segment was ALSO high -- so those runs merged, bit 0 got no rising
+        // edge, and a receiver attributed the next edge to bit 0 and read the
+        // whole address shifted left: 0xA0 where 0x50 was sent. The bits after
+        // it land back in phase, so exactly one bit per byte was wrong and the
+        // result still looked like a bus.
+        //
+        // This test does what a receiver does -- reads SDA on each SCL rise --
+        // and demands the bytes the table was built from.
+        // =====================================================================
+        private static void ClockedBusesDecodeFromTheClock()
+        {
+            // Walk the wire the way the panel's decoder does: ask the plan for a
+            // sample, look for the clock's rising edge, read the data lane there.
+            Func<SimulatedLanePlan, int, int, System.Collections.Generic.List<int>> readBits =
+                delegate(SimulatedLanePlan plan, int clockLane, int dataLane)
+            {
+                var bits = new System.Collections.Generic.List<int>();
+                int span = 40000;
+                int firstWord = plan.LinesAt(0);
+                bool prev = ((firstWord >> clockLane) & 1) != 0;
+                for (int n = 0; n < span; n++)
+                {
+                    int word = plan.LinesAt(n);
+                    bool clock = ((word >> clockLane) & 1) != 0;
+                    if (clock && !prev) bits.Add((word >> dataLane) & 1);
+                    prev = clock;
+                }
+                return bits;
+            };
+
+            // ---- I2C: SCL lane 0, SDA lane 1, nine cells per unit ----
+            var i2cGroup = new SimulatedLaneGroup
+            {
+                StartLane = 0,
+                Role = SimulatedLaneRole.I2c,
+                BitRateHz = 100000.0
+            };
+            var i2cPlan = new SimulatedLanePlan(new[] { i2cGroup }, 2000000.0, out string i2cRefusal);
+            SelfTestHost.Check(i2cRefusal == null, "R296c: the I2C plan composes", i2cRefusal);
+            var i2cBits = readBits(i2cPlan, 0, 1);
+            var i2cBytes = new System.Collections.Generic.List<int>();
+            int i2cAcks = 0;
+            int units = i2cBits.Count / 9;
+            for (int u = 0; u < units; u++)
+            {
+                int value = 0;
+                for (int b = 0; b < 8; b++) value = (value << 1) | i2cBits[u * 9 + b];
+                if (i2cBits[u * 9 + 8] == 0) { i2cBytes.Add(value); i2cAcks++; }
+            }
+            string i2cText = "";
+            for (int i = 0; i < i2cBytes.Count; i++)
+                i2cText += i2cBytes[i].ToString("X2", CultureInfo.InvariantCulture) + " ";
+            // The table is built from 0x50, 0x11, 0x22. Bit 0's missing edge used
+            // to put 0xA0, 0x22, 0x44 here -- the same wrong numbers the old tab
+            // hardcoded, which is how the two errors agreed with each other.
+            SelfTestHost.Check(i2cText.StartsWith("50 11 22", StringComparison.Ordinal) && i2cAcks >= 3,
+                "R296c: I2C decodes its true payload from the clock -- the first data bit has "
+                + "its own rising edge, so the address is 0x50 and not the 0xA0 that a merged "
+                + "START/first-bit high run produced (and that the old labels had frozen)",
+                i2cText.Trim() + " (acks " + i2cAcks.ToString(CultureInfo.InvariantCulture) + ")");
+
+            // ---- SPI: SCLK lane 0, MOSI lane 1, CS lane 2, MSB first ----
+            var spiGroup = new SimulatedLaneGroup
+            {
+                StartLane = 0,
+                Role = SimulatedLaneRole.Spi,
+                BitRateHz = 100000.0,
+                Payload = "SPI"
+            };
+            var spiPlan = new SimulatedLanePlan(new[] { spiGroup }, 2000000.0, out string spiRefusal);
+            SelfTestHost.Check(spiRefusal == null, "R296c: the SPI plan composes", spiRefusal);
+            var spiBits = readBits(spiPlan, 0, 1);
+            string spiText = "";
+            int words = spiBits.Count / 8;
+            for (int w = 0; w < words; w++)
+            {
+                int value = 0;
+                for (int b = 0; b < 8; b++) value = (value << 1) | spiBits[w * 8 + b];
+                spiText += (char)(value & 0xFF);
+            }
+            SelfTestHost.Check(spiText.StartsWith("SPI", StringComparison.Ordinal),
+                "R296c: SPI decodes its payload MSB-first off SCLK's rising edges",
+                "'" + (spiText.Length > 10 ? spiText.Substring(0, 10) : spiText) + "'");
+        }
+
+        private static void WireNoiseReachesTheDecoder()
+        {
+            // One UART group carrying "ENF" at a rate the capture can resolve
+            // comfortably: 100 kbit on 1 MS/s is ten samples per bit.
+            Func<double, SimulatedLanePlan> build = delegate(double noisePercent)
+            {
+                var group = new SimulatedLaneGroup
+                {
+                    StartLane = 0,
+                    Role = SimulatedLaneRole.Uart,
+                    BitRateHz = 100000.0,
+                    Payload = "ENF",
+                    NoisePercent = noisePercent
+                };
+                return new SimulatedLanePlan(new[] { group }, 1000000.0, out string refusal);
+            };
+
+            // ---- the decode, exactly as the panel does it ----
+            // Two parameters only: the plan and how many samples to read. An
+            // earlier draft also took an unused seed, and took its sample count in
+            // a parameter named `span` -- which SHADOWED the const `span` used at
+            // call time and made the call sites CS0841 ("used before its
+            // declaration"). Caught by the static battery.
+            Func<SimulatedLanePlan, int, string> decode = null;
+            decode = delegate(SimulatedLanePlan plan, int sampleCount)
+            {
+                const double spb = 10.0;                 // 1 MS/s / 100 kbit
+                int cells = (int)Math.Floor(sampleCount / spb);
+                var levels = new bool[cells];
+                for (int c = 0; c < cells; c++)
+                {
+                    int at = (int)Math.Floor((c + 0.5) * spb);
+                    levels[c] = ((plan.LinesAt(at) & 1) != 0);
+                }
+                // Async 8N1: hunt a falling edge, read eight LSB-first, demand stop.
+                var text = new System.Text.StringBuilder();
+                int faults = 0;
+                int i = 0;
+                while (i + 9 < cells)
+                {
+                    if (levels[i]) { i++; continue; }
+                    int value = 0;
+                    for (int b = 0; b < 8; b++) if (levels[i + 1 + b]) value |= 1 << b;
+                    int stopAt = i + 9;
+                    if (stopAt < cells && levels[stopAt])
+                        text.Append((char)(value & 0xFF));
+                    else
+                        faults++;
+                    i = stopAt + 1;
+                }
+                return faults.ToString(CultureInfo.InvariantCulture) + "|" + text.ToString();
+            };
+
+            // 100 000 samples = 10 000 cells = far more than one frame, and long
+            // enough that 10 % noise hits many cells.
+            const int span = 100000;
+            string clean = decode(build(0.0), span);
+            string noisy = decode(build(10.0), span);
+
+            string cleanFaults = clean.Substring(0, clean.IndexOf('|'));
+            string cleanText = clean.Substring(clean.IndexOf('|') + 1);
+            string noisyFaults = noisy.Substring(0, noisy.IndexOf('|'));
+            string noisyText = noisy.Substring(noisy.IndexOf('|') + 1);
+
+            // THE CLEAN CASE IS THE FALSIFIABLE ONE: it must decode to exactly
+            // what the encoder was told to send, with no faults at all.
+            SelfTestHost.Check(cleanFaults == "0" && cleanText.StartsWith("ENF", StringComparison.Ordinal),
+                "R296c: at 0 % the decoder recovers the encoder's own bytes with ZERO framing "
+                + "faults -- the wire is ideal, so the claim 'the decoder reads the wire' is "
+                + "falsifiable and here it is not falsified",
+                "faults " + cleanFaults + ", text '" + (cleanText.Length > 12 ? cleanText.Substring(0, 12) : cleanText) + "...'");
+
+            // AND THE NOISY CASE MUST DIFFER, or the slider is decoration.
+            int cf = int.Parse(cleanFaults, CultureInfo.InvariantCulture);
+            int nf = int.Parse(noisyFaults, CultureInfo.InvariantCulture);
+            bool moved = nf > cf || noisyText != cleanText;
+            SelfTestHost.Check(moved,
+                "R296c: injecting line noise CHANGES WHAT THE DECODER READS -- the fault count "
+                + "rises and/or the bytes corrupt. This is the effect he asked to see, and the "
+                + "old constant-table labels could never have shown it",
+                "clean " + cleanFaults + " faults / noisy " + noisyFaults + " faults");
+        }
+
         private static void APanelAndItsWireCannotDisagree()
         {
             // (1) A REFUSED PLAN MUST STILL BE READABLE.
