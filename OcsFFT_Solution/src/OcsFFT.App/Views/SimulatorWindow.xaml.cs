@@ -127,9 +127,19 @@ namespace Enf.OcsFFT.App.Views
             // The impairment sliders start at their NEUTRAL values, so a clean
             // chain is EXACTLY clean (SimulatedImpairments.IsTransparent) and every
             // existing measurement is reproduced byte for byte.
-            BuildImpairmentPanel();
+            // R294c (HIS CRASH): BUILDING A PANEL MUST NOT BE ABLE TO TAKE THE
+            // WINDOW DOWN.
+            //
+            // A bad slider range in this code threw ArgumentException out of the
+            // constructor and surfaced as "An unexpected error occurred: -∞ is not
+            // a valid value for property 'Value'" the instant he clicked the
+            // simulation board -- with no indication of WHICH control was at fault.
+            // The range bug is fixed; this makes the class of bug survivable and
+            // NAMED. A panel section that fails to build is reported as itself, and
+            // the rest of the window still opens.
+            BuildPanelSection("impairment chain", BuildImpairmentPanel);
             BuildPatch();
-            BuildLaneGroupPanel();
+            BuildPanelSection("lane groups", BuildLaneGroupPanel);
             // R290: the tab the operator is working in follows them from window to
             // window, and the header area says which one is live. This is why Tabs
             // is NAMED: R286's check is right that a named control nothing drives
@@ -747,18 +757,35 @@ namespace Enf.OcsFFT.App.Views
             return field;
         }
 
-        /// <summary>The normalised track position for a real value. Logarithmic
-        /// tracks map through ln, and the minimum is clamped to a positive number
-        /// because ln(0) is how a log slider divides by zero on its first drag.</summary>
+        /// <summary>
+        /// R294c (HIS CRASH): "-∞ is not a valid value for property 'Value'".
+        ///
+        /// A LOGARITHMIC track with minimum 0 handed Math.Log(0) = -Infinity to
+        /// Slider.Value, and WPF throws ArgumentException on that -- which arrived
+        /// as "An unexpected error occurred" the moment he clicked the simulation
+        /// board, because the panel is built at that point. The crash was mine and
+        /// so was the cause: the "Front-end bandwidth" track I added this round
+        /// spans 0 .. 1 GHz (0 means UNLIMITED, the pre-R294 behaviour) and was
+        /// declared logarithmic, and log(0) is exactly the divide-by-zero this
+        /// method's own comment claimed to guard against.
+        ///
+        /// The guard was wrong in a way worth naming: `Math.Max(lo, 1e-12)` is only
+        /// applied to the SPAN, while `safe = Math.Max(lo, value)` keeps lo = 0 and
+        /// then takes its log. Two clamps, one of them missing, on the same line.
+        ///
+        /// Fixed at the root rather than only at that one call: a log track's
+        /// DOMAIN is (0, hi], and a range that includes 0 is a range this mapping
+        /// cannot represent -- so such a range is now reported as a linear track
+        /// instead of producing an infinity, and both ends are checked for
+        /// finiteness before anything reaches a Slider.
+        /// </summary>
         private static double ToTrack(SliderField field, double value)
         {
-            double lo = field.Minimum, hi = field.Maximum;
-            if (hi <= lo) return 0.0;
-            if (!field.Logarithmic) return (value - lo) / (hi - lo) * 1000.0;
-            double safe = Math.Max(lo, value);
-            double span = Math.Log(hi) - Math.Log(Math.Max(lo, 1e-12));
-            if (span <= 0.0) return 0.0;
-            return (Math.Log(safe) - Math.Log(Math.Max(lo, 1e-12))) / span * 1000.0;
+            // R294c: the mapping is a PURE FUNCTION in Core now (TrackMapping), so
+            // a self-test can hold it to account. It used to live here, private,
+            // where the -∞ crash was unfalsifiable.
+            return Enf.OcsFFT.Core.Ui.TrackMapping.ToTrack(
+                field.Minimum, field.Maximum, value, field.Logarithmic);
         }
 
         /// <summary>The real value for a track position. <paramref name="hint"/> is
@@ -767,11 +794,8 @@ namespace Enf.OcsFFT.App.Views
         /// be able to land ON it, not near it.</summary>
         private static double FromTrack(SliderField field, double track, double hint)
         {
-            double lo = field.Minimum, hi = field.Maximum;
-            double fraction = Math.Max(0.0, Math.Min(1.0, track / 1000.0));
-            if (!field.Logarithmic) return lo + (hi - lo) * fraction;
-            double logLo = Math.Log(Math.Max(lo, 1e-12));
-            return Math.Exp(logLo + (Math.Log(hi) - logLo) * fraction);
+            return Enf.OcsFFT.Core.Ui.TrackMapping.FromTrack(
+                field.Minimum, field.Maximum, track, field.Logarithmic);
         }
 
         /// <summary>R291: read a slider pair by its NUMBER, not by its track. The
@@ -1379,6 +1403,10 @@ namespace Enf.OcsFFT.App.Views
         private SliderField _rfHarm2, _rfHarm3, _rfTaps, _rfSpacing, _rfRatio;
         private SliderField _rfBandwidth, _rfBandwidthOrder;
 
+        /// <summary>R294c: the lowest front-end corner a log track can carry. Below
+        /// this the track means UNLIMITED (0), because a logarithm has no zero.</summary>
+        private const double BandwidthTrackMinHz = 100000.0;
+
         /// <summary>
         /// R291 (HIS ORDER): «برای اون بخش RF هم همین کارا رو انجام بده». The chain
         /// is built here rather than in XAML so each control carries the sentence
@@ -1386,6 +1414,25 @@ namespace Enf.OcsFFT.App.Views
         /// and does not say "the LO wanders, the envelope does not" is a number
         /// without a meaning, which is what he objects to.
         /// </summary>
+        /// <summary>R294c: run one panel builder, and if it throws, say which
+        /// section failed instead of losing the whole window. The exception is not
+        /// swallowed -- it is logged with the section name and the message, which is
+        /// the difference between "the simulator is broken" and "the bandwidth
+        /// control is broken".</summary>
+        private void BuildPanelSection(string name, Action build)
+        {
+            try
+            {
+                build();
+            }
+            catch (Exception ex)
+            {
+                Enf.OcsFFT.Core.Log.Warn("SIM: the " + name + " panel failed to build ("
+                    + ex.GetType().Name + ": " + ex.Message + "). The rest of the window"
+                    + " is usable; this section is empty until the cause is fixed.");
+            }
+        }
+
         private void BuildImpairmentPanel()
         {
             if (ImpairmentPanel == null) return;
@@ -1464,10 +1511,20 @@ namespace Enf.OcsFFT.App.Views
             // The box is the authority (typed Hz), the track moves it: the corner
             // spans four decades and a log track is the only honest way to reach
             // 100 MHz as easily as 1 MHz.
+            // R294c (HIS CRASH): THIS TRACK STARTED AT 0 AND WAS LOGARITHMIC.
+            //
+            // "0 = unlimited" was a tidy idea with a fatal consequence: log(0) is
+            // -Infinity and Slider.Value rejects it, so merely opening the
+            // simulation board threw. The range now starts where a log track can
+            // actually begin, and "unlimited" is the BOTTOM STOP named as such
+            // rather than a zero pretending to be a frequency. 100 kHz is the
+            // lowest corner worth asking for against a 12.5 GS/s converter; the
+            // bottom of the track says "unlimited" and reads back as 0.
             _rfBandwidth = AddChannelSlider(ImpairmentPanel, "Front-end bandwidth",
-                0.0, 1e9, 0.0, " Hz", true, delegate (double v)
+                BandwidthTrackMinHz, 1e9, 0.0, " Hz", true, delegate (double v)
                 {
-                    if (v < 1.0) return "unlimited: the pre-R294 model, a front end with no corner";
+                    if (v < BandwidthTrackMinHz * 1.5)
+                        return "unlimited: the pre-R294 model, a front end with no corner";
                     double mag, phaseRadians;
                     // State the consequence at HIS tone, not an abstraction: the
                     // corner alone does not tell an operator what happened to the

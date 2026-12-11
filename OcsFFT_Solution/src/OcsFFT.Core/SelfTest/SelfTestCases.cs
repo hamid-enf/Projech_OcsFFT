@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / SelfTestHost / SelfTestCases.cs
 // ---------------------------------------------------------------------------
 // The core test cases (pure Core coverage: codec, enums, history,
@@ -14667,6 +14667,75 @@ namespace Enf.OcsFFT.Core
                 "readout format: 2.5 MHz");
             SelfTestHost.Check(KnobFormat.Engineering(0.0, "V") == "0 V",
                 "readout format: zero");
+            // ---- R294c: THE SLIDER TRACK MAPPING (his -∞ crash) -------------
+            //
+            // '-∞' is not a valid value for property 'Value' arrived as "An
+            // unexpected error occurred" the instant he clicked the simulation
+            // board: a logarithmic track whose range started at 0 called
+            // Math.Log(0). These checks are the reason the mapping left the Window
+            // and became a pure function -- a private static cannot be falsified.
+            {
+                // THE CRASH CASE, exactly as the panel declared it.
+                double crashed = TrackMapping.ToTrack(0.0, 1e9, 0.0, true);
+                SelfTestHost.Check(!double.IsNaN(crashed) && !double.IsInfinity(crashed),
+                    "track: a LOG range starting at 0 cannot produce -inf (that value is"
+                    + " what WPF rejected); it falls back to a linear mapping",
+                    crashed.ToString("0.####", CultureInfo.InvariantCulture));
+
+                // A log range that DOES start above zero must still be logarithmic,
+                // otherwise the fix would have quietly replaced every log control.
+                // Tolerance is 1e-6 of the track, NOT 1e-9: ln/exp round-tripping
+                // lands on 499.99999999999983, and a test that demands exact 500
+                // would fail against correct code. (Writing this check with the
+                // wrong tolerance is the same mistake the phase tests made two
+                // blocks up -- a test that accuses a working fix.)
+                double mid = TrackMapping.ToTrack(100.0, 10000.0, 1000.0, true);
+                SelfTestHost.Check(Math.Abs(mid - 500.0) < 1e-6,
+                    "track: a well-formed log range is still logarithmic (the"
+                    + " geometric middle of 100..10000 is the middle of the track)",
+                    mid.ToString("0.####", CultureInfo.InvariantCulture));
+
+                // Round trip, both shapes.
+                bool roundTrip = true;
+                double[] values = { 100.0, 250.0, 1000.0, 4321.0, 10000.0 };
+                foreach (double v in values)
+                {
+                    double t = TrackMapping.ToTrack(100.0, 10000.0, v, true);
+                    double back = TrackMapping.FromTrack(100.0, 10000.0, t, true);
+                    if (Math.Abs(back - v) > 1e-6 * v) roundTrip = false;
+                }
+                SelfTestHost.Check(roundTrip,
+                    "track: log round trip ToTrack -> FromTrack returns the value");
+
+                double linearBack = TrackMapping.FromTrack(-180.0, 180.0,
+                    TrackMapping.ToTrack(-180.0, 180.0, 90.0, false), false);
+                SelfTestHost.Check(Math.Abs(linearBack - 90.0) < 1e-9,
+                    "track: linear round trip returns the value (the phase slider)");
+
+                // BOTH ends, and the degenerate ranges, must be finite.
+                bool finite = true;
+                double[] ends = { double.NaN, double.PositiveInfinity,
+                                  double.NegativeInfinity, -1e300, 1e300, 0.0 };
+                foreach (double v in ends)
+                {
+                    double t = TrackMapping.ToTrack(0.0, 1e9, v, true);
+                    double b = TrackMapping.FromTrack(0.0, 1e9, t, true);
+                    double t2 = TrackMapping.ToTrack(5.0, 5.0, v, true);
+                    if (double.IsNaN(t) || double.IsInfinity(t)
+                        || double.IsNaN(b) || double.IsInfinity(b)
+                        || double.IsNaN(t2) || double.IsInfinity(t2)) finite = false;
+                }
+                SelfTestHost.Check(finite,
+                    "track: NaN, infinite and out-of-range inputs all map to a FINITE"
+                    + " track position -- a non-finite number must never reach a Slider");
+
+                // The track is normalised and the ends are exact.
+                SelfTestHost.Check(TrackMapping.ToTrack(100.0, 10000.0, 100.0, true) == 0.0
+                    && TrackMapping.ToTrack(100.0, 10000.0, 10000.0, true) == 1000.0,
+                    "track: the ends land exactly on 0 and 1000, so the far end of a"
+                    + " log control is reachable");
+            }
+
             SelfTestHost.Check(KnobFormat.Engineering(1.234e3, "Hz") == "1.234 kHz",
                 "readout format: 1.234 kHz");
 

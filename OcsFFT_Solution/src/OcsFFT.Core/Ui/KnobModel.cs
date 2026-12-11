@@ -252,4 +252,77 @@ namespace Enf.OcsFFT.Core.Ui
             return sign + text + " " + (prefix.Length > 0 ? prefix + unit : unit);
         }
     }
+
+    /// <summary>
+    /// R294c (HIS CRASH): THE TRACK MAPPING FOR A SLIDER, AS A PURE FUNCTION.
+    ///
+    /// This maths lived inside SimulatorWindow as two private statics, which is
+    /// why it crashed in his hands and could not be tested: a logarithmic track
+    /// whose range starts at 0 calls Math.Log(0) = -Infinity and hands it to
+    /// Slider.Value, and WPF rejects that with
+    ///
+    ///     '-∞' is not a valid value for property 'Value'
+    ///
+    /// which reached him as "An unexpected error occurred" the moment he opened
+    /// the simulation board. A private static in a Window is unfalsifiable by any
+    /// self-test; a pure function in Core is not, so the mapping lives here now and
+    /// the window calls it.
+    ///
+    /// The rule that removes the whole class of bug: a logarithm has NO ZERO, so a
+    /// range that includes zero is not a log range. Such a range is converted
+    /// LINEARLY instead of producing an infinity -- the control stays usable, and
+    /// no non-finite number ever reaches a Slider. Both directions are clamped to
+    /// their ends and checked for finiteness.
+    /// </summary>
+    public static class TrackMapping
+    {
+        /// <summary>The track is normalised: 0 .. 1000, whatever the value range.</summary>
+        public const double TrackSpan = 1000.0;
+
+        /// <summary>True when this range can honestly be mapped logarithmically.
+        /// A range at or below zero on either end cannot: ln is undefined there.</summary>
+        public static bool IsLogDomain(double minimum, double maximum, bool logarithmic)
+        {
+            return logarithmic && minimum > 0.0 && maximum > minimum;
+        }
+
+        /// <summary>Real value -> track position. Never returns NaN or infinity.</summary>
+        public static double ToTrack(double minimum, double maximum, double value,
+            bool logarithmic)
+        {
+            if (!(maximum > minimum) || double.IsNaN(value)) return 0.0;
+            if (!IsLogDomain(minimum, maximum, logarithmic))
+            {
+                double linear = (value - minimum) / (maximum - minimum) * TrackSpan;
+                return Safe(linear);
+            }
+            double safe = value < minimum ? minimum : value;
+            double logLo = Math.Log(minimum);
+            double span = Math.Log(maximum) - logLo;
+            if (!(span > 0.0)) return 0.0;
+            return Safe((Math.Log(safe) - logLo) / span * TrackSpan);
+        }
+
+        /// <summary>Track position -> real value. Never returns NaN or infinity.</summary>
+        public static double FromTrack(double minimum, double maximum, double track,
+            bool logarithmic)
+        {
+            if (!(maximum > minimum)) return minimum;
+            double fraction = track / TrackSpan;
+            if (double.IsNaN(fraction) || double.IsInfinity(fraction)) fraction = 0.0;
+            fraction = fraction < 0.0 ? 0.0 : fraction > 1.0 ? 1.0 : fraction;
+            if (!IsLogDomain(minimum, maximum, logarithmic))
+                return minimum + (maximum - minimum) * fraction;
+            double logLo = Math.Log(minimum);
+            double result = Math.Exp(logLo + (Math.Log(maximum) - logLo) * fraction);
+            if (double.IsNaN(result) || double.IsInfinity(result)) return minimum;
+            return result < minimum ? minimum : result > maximum ? maximum : result;
+        }
+
+        private static double Safe(double track)
+        {
+            if (double.IsNaN(track) || double.IsInfinity(track)) return 0.0;
+            return track < 0.0 ? 0.0 : track > TrackSpan ? TrackSpan : track;
+        }
+    }
 }
