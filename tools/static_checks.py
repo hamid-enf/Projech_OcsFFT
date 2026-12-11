@@ -1315,6 +1315,65 @@ def check_properties_not_invoked():
     return problems
 
 
+def check_members_outside_a_type():
+    # R295c: A STRAY '}' THAT EACH PARSER CALLED CLEAN.
+    #
+    # SimulatorWindow.EncoderStudio.cs closed its class 343 lines early. The
+    # remaining methods were then adopted by the NEXT type in the file, and the
+    # compiler said exactly what it should:
+    #
+    #   error CS1519: Invalid token '}' in a member declaration
+    #   error CS1513: } expected
+    #
+    # Neither the tree-sitter parser nor the brace-depth counter caught it,
+    # because the file was BALANCED -- one brace short at the class, one extra
+    # at the namespace, and the two cancelled. Balance is not structure. That
+    # is the whole reason this check exists.
+    #
+    # The signature of the bug is unambiguous and has no legal form: a METHOD or
+    # FIELD declared directly inside a namespace. C# permits only types there.
+    # (Nested types INSIDE a class are legal and common, so a test that flags
+    # "methods and a nested type in one body" is a false-positive machine --
+    # that was tried first and named 140 innocent files.)
+    try:
+        import tree_sitter
+        import tree_sitter_c_sharp
+        from tree_sitter import Language, Parser
+    except ImportError:
+        return []   # no parser available: silently skip, never a false failure
+    lang = Language(tree_sitter_c_sharp.language())
+    parser = Parser(lang)
+    members = {"method_declaration", "field_declaration", "property_declaration",
+               "constructor_declaration", "event_field_declaration",
+               "operator_declaration", "destructor_declaration", "indexer_declaration"}
+    problems = []
+    for path in list(iter_files("OcsFFT_Solution", {".cs"})):
+        try:
+            src = read_text(path)
+        except OSError:
+            continue
+        try:
+            tree = parser.parse(src)
+        except Exception:
+            continue
+        stack = [tree.root_node]
+        found = []
+        while stack:
+            node = stack.pop()
+            if node.type in ("namespace_declaration", "file_scoped_namespace_declaration"):
+                for body in [c for c in node.children if c.type == "declaration_list"]:
+                    for child in body.children:
+                        if child.type in members:
+                            found.append((src[:child.start_byte].count(b"\n") + 1, child.type))
+            stack.extend(node.children)
+        if found:
+            line, kind = found[0]
+            problems.append("%s:%d  a %s sits directly in a namespace -- a type closed early, "
+                            "so its members were adopted by whatever came next"
+                            % (path, line, kind.replace("_", " ")))
+    return problems
+
+
 def check_interface_members_implemented():
     # R163a: FilteredSource implemented ISampleSource without
     # SamplesEmitted (CS0535 on ENF's machine) - the FIFTH
@@ -12218,6 +12277,7 @@ CHECKS = [
     ("BuildInfo.Tag is HTML-safe plain text (R153a)", check_build_tag_html_safe),
     ("repo properties are never invoked (R162a)", check_properties_not_invoked),
     ("repo interface members are implemented (R163a)", check_interface_members_implemented),
+    ("no members outside a type (early-closed class, R295c)", check_members_outside_a_type),
     ("no duplicate field declarations in a type (R170a CS0102)", check_duplicate_fields),
     ("test-class helper invocations resolve in their own class (R175a CS0103)", check_test_class_helpers),
     ("plain string literals close before the line ends (R175b CS1010)", check_string_literals_close),

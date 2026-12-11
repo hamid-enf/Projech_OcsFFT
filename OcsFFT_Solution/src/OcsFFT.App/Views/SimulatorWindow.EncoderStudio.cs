@@ -256,7 +256,6 @@ namespace Enf.OcsFFT.App.Views
                 + " \u00b7 bit rate "
                 + plan.ActualBitRateHz.ToString("0.###", CultureInfo.InvariantCulture) + " Hz";
         }
-    }
 
         /// <summary>
         /// R295: THE COMMAND QUEUE CARD — the copy he asked for.
@@ -599,4 +598,5 @@ namespace Enf.OcsFFT.App.Views
             if (onClick != null) button.Click += onClick;
             return button;
         }
+    }
 }

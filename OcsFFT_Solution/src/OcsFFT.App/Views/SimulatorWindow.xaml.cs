@@ -1661,7 +1661,8 @@ namespace Enf.OcsFFT.App.Views
             // A card owns a COMMAND QUEUE, compiled by the same
             // ProtocolEncoderEngine the hardware studio calls. Empty means "use
             // the plain wire encoder", so every existing card is unchanged.
-            public List<ProtocolQueueCommand> Commands = new List<ProtocolQueueCommand>();
+            public System.Collections.Generic.List<ProtocolQueueCommand> Commands =
+                new System.Collections.Generic.List<ProtocolQueueCommand>();
             /// <summary>The command list box, so edits can be read back.</summary>
             public ListBox CommandList;
             public TextBox CommandAddress;
