@@ -1037,6 +1037,16 @@ namespace Enf.OcsFFT.Transport
             long sample, double sampleRateHz, SimulatedWaveform waveform,
             ChannelKernel kernel)
         {
+            // R296c: AN UNPLUGGED INPUT HAS NO SOURCE, SO IT HAS NO CHAIN EITHER.
+            //
+            // Every term below is scaled by `amplitudeVolts`, and every term is a
+            // modification OF THE SIGNAL: a reflection of it, a harmonic of it, a
+            // mirror of it, jitter on its phase. With the input pulled there is no
+            // signal, so there is nothing for the chain to act on -- exactly the
+            // argument that stopped the drift. Passing the raw amplitude let an
+            // open input pick up 4882 codes of multipath echo of a wave that was
+            // not there.
+            if (kernel != null && kernel.Unplugged) amplitudeVolts = 0.0;
             // 1. MULTIPATH -- the signal arrives more than once. Closed form on the
             //    phase accumulator, so it stays a function of the sample index and
             //    works for the first samples of a record where i-n is negative.

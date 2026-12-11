@@ -307,91 +307,94 @@
                         </Grid>
                     </Border>
 
-                    <!-- ===== the three stacked sections =====
-                         HIS COMPLAINT: «این چیزایی که اضافه میکنیم میرن زیر هم
-                         دیگه، بعضا اسکرول نیاز داره، ولی میرن پایین و پیدا
-                         نمیشن.»
+                    <!-- ===== THE STUDIO LAYOUT =====
 
-                         He is right, and the cause was a sizing bug rather
-                         than a lack of scrolling: the card list lived in an
-                         AUTO row, which asks for its full desired height, so
-                         the ScrollViewer inside it never received a bounded
-                         height and never scrolled. It just grew past the
-                         bottom of the window, and the cards were unreachable.
+                         HE NAMED IT HIMSELF AND I DID IT WRONG THE FIRST TIME:
+                         «خیلی هم سنگین شده ... یا یو آشو برده زیر یو آی من چیز
+                         نمیبینم». The hardware Encoders tab is a NARROW COLUMN
+                         of numbered cards on the LEFT and ONE BIG CHART on the
+                         RIGHT. What I shipped was three stacked full-width
+                         bands: palette, then chart, then engines, each fighting
+                         the others for vertical space until nothing had any.
 
-                         The layout is now a real instrument layout: every
-                         section has a bounded share, each has its OWN
-                         scrollbar, and a splitter lets the operator give space
-                         to whichever part they are working in. Nothing can
-                         grow past the window again.
+                         The fix is the reference's actual geometry:
+                           left  : a fixed-width scrollable column of cards
+                           right : the chart, taking every pixel that is left
+                         Nothing is stacked under anything, so nothing can push
+                         anything else off the bottom of the window.
                     -->
                     <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="2*" MinHeight="120" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="3*" MinHeight="140" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="2*" MinHeight="120" />
-                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="352" MinWidth="280" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" MinWidth="320" />
+                        </Grid.ColumnDefinitions>
 
-                        <!-- CARD 1: the protocol palette -->
-                        <Border Grid.Row="0" CornerRadius="5" Padding="11,9,11,4"
-                                Margin="0,0,0,8"
-                                Background="{DynamicResource Brush.Surface}"
-                                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
+                        <!-- ================= LEFT: THE CARD COLUMN ================= -->
+                        <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      Padding="0,0,4,0">
                             <StackPanel>
-                                <DockPanel Margin="0,0,0,8">
-                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                        <TextBlock Text="CARD SIZE" FontSize="9" VerticalAlignment="Center"
-                                                   FontFamily="Consolas"
-                                                   Foreground="{DynamicResource Brush.TextFaint}" />
-                                        <Slider x:Name="PatchZoomSlider" Width="80" Margin="8,0,0,0"
-                                                Minimum="0.7" Maximum="1.4" Value="1"
-                                                Style="{DynamicResource BenchSliderCompactStyle}"
-                                                ValueChanged="OnPatchZoomChanged" />
-                                    </StackPanel>
-                                    <TextBlock FontSize="10.5" FontWeight="Bold" FontFamily="Consolas"
-                                               VerticalAlignment="Center"
-                                               Foreground="{DynamicResource Brush.Accent}"
-                                               Text="1 · PICK A PROTOCOL" />
-                                </DockPanel>
-                                <!-- built in code from SimulatedProtocolCatalog.
-                                     Bounded and scrollable: fourteen cards at a
-                                     narrow window would otherwise push the two
-                                     sections below off the bottom. -->
-                                <ScrollViewer VerticalScrollBarVisibility="Auto"
-                                              HorizontalScrollBarVisibility="Disabled">
-                                    <WrapPanel x:Name="PatchPanel" />
-                                </ScrollViewer>
-                            </StackPanel>
-                        </Border>
 
-                        <GridSplitter Grid.Row="1" Height="6" Margin="0,1,0,1"
-                                      HorizontalAlignment="Stretch"
-                                      VerticalAlignment="Center"
+                                <!-- CARD 1: the protocol palette -->
+                                <Border CornerRadius="5" Padding="9,8,9,4"
+                                        Margin="0,0,0,7"
+                                        Background="{DynamicResource Brush.Surface}"
+                                        BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,7">
+                                            <Slider DockPanel.Dock="Right" x:Name="PatchZoomSlider"
+                                                    Width="60" VerticalAlignment="Center"
+                                                    Minimum="0.7" Maximum="1.4" Value="1"
+                                                    Style="{DynamicResource BenchSliderCompactStyle}"
+                                                    ToolTip="Card size"
+                                                    ValueChanged="OnPatchZoomChanged" />
+                                            <TextBlock FontSize="10.5" FontWeight="Bold" FontFamily="Consolas"
+                                                       VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource Brush.Accent}"
+                                                       Text="1 · PICK A PROTOCOL" />
+                                        </DockPanel>
+                                        <!-- fourteen cards at a narrow width: two
+                                             columns, as the palette below is the
+                                             thing that gets clicked most. -->
+                                        <WrapPanel x:Name="PatchPanel" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- CARD 2: the placed engines (pin map, timing,
+                                     framing, payload, REPEAT, NOISE, queue) -->
+                                <ScrollViewer x:Name="LaneGroupScroller"
+                                              VerticalScrollBarVisibility="Disabled"
+                                              HorizontalScrollBarVisibility="Disabled">
+                                    <StackPanel x:Name="LaneGroupPanel" />
+                                </ScrollViewer>
+
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <GridSplitter Grid.Column="1" Width="6" Margin="1,0,1,0"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Stretch"
                                       Background="Transparent"
                                       ResizeBehavior="PreviousAndNext"
-                                      ResizeDirection="Rows"
-                                      Cursor="SizeNS"
-                                      ToolTip="Drag to give the palette or the bus more room" />
+                                      ResizeDirection="Columns"
+                                      Cursor="SizeWE"
+                                      ToolTip="Drag to give the cards or the scope more room" />
 
-                        <!-- CARD 2: THE BUS. The lanes themselves, drawn.
-                             Without this the card above is a form; with it the
-                             form is an instrument: you see the levels the
-                             engines actually drive, at the sample they change,
-                             with the decoded word under each run. -->
-                        <Border Grid.Row="2" CornerRadius="5" Padding="11,9,11,9"
-                                Margin="0,0,0,8"
+                        <!-- ================= RIGHT: THE SCOPE ================= -->
+                        <Border Grid.Column="2" CornerRadius="5" Padding="11,9,11,9"
                                 Background="{DynamicResource Brush.Window}"
                                 BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
                             <DockPanel>
-                                <TextBlock DockPanel.Dock="Top" Margin="0,0,0,6"
-                                           FontSize="10.5" FontWeight="Bold" FontFamily="Consolas"
-                                           Foreground="{DynamicResource Brush.Accent}"
-                                           Text="2 · THE BUS" />
+                                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,7">
+                                    <TextBlock FontSize="10.5" FontWeight="Bold" FontFamily="Consolas"
+                                               VerticalAlignment="Center"
+                                               Foreground="{DynamicResource Brush.Accent}"
+                                               Text="2 · THE BUS, DECODED LIVE" />
+                                </DockPanel>
                                 <WrapPanel DockPanel.Dock="Bottom" x:Name="DigitalLegendPanel"
                                            Margin="0,7,0,0" />
-                                <Grid MinHeight="240">
+                                <Grid MinHeight="300">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
@@ -402,35 +405,9 @@
                                             SizeChanged="OnDigitalCanvasSized" />
                                     <Canvas Grid.Column="1" x:Name="DigitalCanvas"
                                             ClipToBounds="True" Background="Transparent"
-                                            MinHeight="240"
+                                            MinHeight="300"
                                             SizeChanged="OnDigitalCanvasSized" />
                                 </Grid>
-                            </DockPanel>
-                        </Border>
-
-                        <GridSplitter Grid.Row="3" Height="6" Margin="0,1,0,1"
-                                      HorizontalAlignment="Stretch"
-                                      VerticalAlignment="Center"
-                                      Background="Transparent"
-                                      ResizeBehavior="PreviousAndNext"
-                                      ResizeDirection="Rows"
-                                      Cursor="SizeNS"
-                                      ToolTip="Drag to give the bus or the engine cards more room" />
-
-                        <!-- CARD 3: the placed engines -->
-                        <Border Grid.Row="4" CornerRadius="5" Padding="11,9,11,6"
-                                Background="{DynamicResource Brush.Surface}"
-                                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
-                            <DockPanel>
-                                <TextBlock DockPanel.Dock="Top" Margin="0,0,0,8"
-                                           FontSize="10.5" FontWeight="Bold" FontFamily="Consolas"
-                                           Foreground="{DynamicResource Brush.Accent}"
-                                           Text="3 · PLACED ON THE BUS" />
-                                <ScrollViewer x:Name="LaneGroupScroller"
-                                              VerticalScrollBarVisibility="Auto"
-                                              HorizontalScrollBarVisibility="Disabled">
-                                    <StackPanel x:Name="LaneGroupPanel" />
-                                </ScrollViewer>
                             </DockPanel>
                         </Border>
                     </Grid>

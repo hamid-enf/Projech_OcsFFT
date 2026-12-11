@@ -1715,9 +1715,14 @@ namespace Enf.OcsFFT.Transport
                     iSum += v * Math.Cos(w);
                     qSum += v * Math.Sin(w);
                 }
-                // A sine of amplitude A correlates to A*N/2, so the amplitude in
-                // units of full scale is 2/N * |sum|.
-                return 2.0 * Math.Sqrt(iSum * iSum + qSum * qSum) / samples;
+                // A sine of amplitude A correlates to A*N/2, so 2/N * |sum| is the
+                // amplitude in units of FULL SCALE. The expected figure below is in
+                // VOLTS (the law's own unit), so the division by full scale is
+                // undone here rather than left for the comparison -- the first
+                // draft compared 0.03545 against 0.11696 and read as a physics
+                // failure when it was a 3.3x unit slip (x3.3 = 0.11699).
+                return 2.0 * Math.Sqrt(iSum * iSum + qSum * qSum) / samples
+                    * 3.3;                       // full scale in volts, this test's Vref
             };
 
             double h2 = measureSecond(1);

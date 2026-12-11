@@ -1815,7 +1815,10 @@ namespace Enf.OcsFFT.App.Views
 
             var card = new Border
             {
-                Width = 148,
+                // R296c/2: two per row in the 352 px card column, as the
+                // reference studio stacks a narrow column beside the chart.
+                // At 148 only two fit at full window width and one at this one.
+                Width = 104,
                 Margin = new Thickness(0, 0, 7, 7),
                 CornerRadius = new CornerRadius(5),
                 BorderThickness = new Thickness(1),
@@ -2856,11 +2859,13 @@ namespace Enf.OcsFFT.App.Views
             return null;
         }
 
-        /// <summary>R296c/2: the most samples a single decode will walk. At the
-        /// 1 GS/s default a 115200-baud UART needs 95 000 samples for ONE frame,
-        /// so the ceiling has to be well above that; it is bounded at all because
-        /// this runs inside a repaint and the dial goes to 10 GS/s.</summary>
-        private const int DecodeSampleCap = 400000;
+        /// <summary>R296c/2: the most samples a single decode will walk. I2C needs
+        /// 300 bit cells and its clock is 8 cells per edge, so at a 1 MS/s dial and
+        /// 100 kbit that is 3 000 samples -- but at 10 MS/s it is 30 000 and at
+        /// 1 GS/s it is 3 000 000. The ceiling is what keeps a repaint bounded at
+        /// the fastest dial; past it the pane says the window is too short rather
+        /// than walking ten million samples every frame.</summary>
+        private const int DecodeSampleCap = 2000000;
 
         // ==================================================================
         // R296c/2 — THE WORDS COME OFF THE WIRE NOW.
@@ -2902,9 +2907,33 @@ namespace Enf.OcsFFT.App.Views
             // shows the visible window; the decode is a claim about the WIRE.
             double spb = owner.Group.BitRateHz > 0.0
                 ? SelectedRate / owner.Group.BitRateHz : 1.0;
-            // ~4 UART frames (44 bit cells) is the smallest useful read; the cap
-            // keeps the per-repaint cost bounded at the fastest dial.
-            double wanted = Math.Max(span, spb * 44.0);
+            // HOW MANY BIT CELLS THIS PROTOCOL NEEDS TO SHOW A FRAME -- and it is
+            // NOT the same number for every protocol. This is the bug his screen
+            // showed as "no frame in this window" on I2C while UART decoded
+            // happily beside it:
+            //
+            //   UART  11 cells per frame          ->  44 cells shows 4 frames.
+            //   I2C   the CLOCK runs at 1/8 of the bit rate (6 cells high, 2 low),
+            //         so ONE 9-bit unit is 8*9 = 72 cells and three units plus
+            //         START/STOP needs ~250. A 44-cell window sees six clock edges
+            //         -- fewer than a single unit -- so the decoder correctly
+            //         reported that it had found nothing to frame.
+            //   SPI   the clock is 8 sub-cells per word, so 44 cells is plenty.
+            double cellsNeeded;
+            switch (owner.Group.Role)
+            {
+                case Enf.OcsFFT.Transport.SimulatedLaneRole.I2c:
+                case Enf.OcsFFT.Transport.SimulatedLaneRole.Smbus:
+                    cellsNeeded = 300.0;      // 3 units + START/STOP + idle
+                    break;
+                case Enf.OcsFFT.Transport.SimulatedLaneRole.Spi:
+                    cellsNeeded = 64.0;       // 8 words of 8 clocks
+                    break;
+                default:
+                    cellsNeeded = 44.0;       // 4 async frames
+                    break;
+            }
+            double wanted = Math.Max(span, spb * cellsNeeded);
             int decodeSpan = (int)Math.Min(DecodeSampleCap, Math.Max(span, wanted));
             if (decodeSpan < 2) return;
 
