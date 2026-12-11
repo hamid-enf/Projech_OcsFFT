@@ -296,19 +296,19 @@ namespace Enf.OcsFFT.Core
             // uncaught exception. The API was missing a way to ask a single
             // question, not wrong to reject a degenerate range.
             AssemblyFailure f1, f2; string d1, d2;
-            AcPoint beforeAc = AcAnalysis.AtFrequency(
+            AcPoint? beforeAc = AcAnalysis.AtFrequency(
                 fixture.Elements, graph, 5032.921210449,
                 new NetId("tail"), new NetId("gnd"), out f1, out d1);
-            AcPoint afterAc = AcAnalysis.AtFrequency(
+            AcPoint? afterAc = AcAnalysis.AtFrequency(
                 rebuilt, graph, 5032.921210449,
                 new NetId("tail"), new NetId("gnd"), out f2, out d2);
 
-            SelfTestHost.Check(beforeAc != null && afterAc != null,
+            SelfTestHost.Check(beforeAc.HasValue && afterAc.HasValue,
                 "the wired circuit still assembles at resonance: " + d1 + d2);
-            if (beforeAc == null || afterAc == null) return;
+            if (!beforeAc.HasValue || !afterAc.HasValue) return;
 
-            double magBefore = beforeAc.Magnitude;
-            double magAfter = afterAc.Magnitude;
+            double magBefore = beforeAc.Value.Magnitude;
+            double magAfter = afterAc.Value.Magnitude;
             SelfTestHost.Check(Math.Abs(magAfter - magBefore) > 1.0,
                 "the wired circuit's gain at resonance moved by more than 1, so the wire reached "
                 + "the matrix and not only the drawing",

@@ -209,7 +209,14 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// fStart == fStop and hit the refusal. This is the entry point that was
         /// missing.
         /// </summary>
-        public static AcPoint AtFrequency(
+        /// <returns>
+        /// null when the question could not be answered, with the reason in
+        /// <paramref name="detail"/>. AcPoint is a struct, so this has to be
+        /// AcPoint? -- returning null from an AcPoint signature is CS0037, and
+        /// the alternative (returning a zeroed point) would report a measurement
+        /// of 0 V for a circuit that failed to assemble.
+        /// </returns>
+        public static AcPoint? AtFrequency(
             IList<LabElement> elements, CircuitGraph graph, double frequencyHz,
             NetId measureA, NetId measureB, out AssemblyFailure failure, out string detail)
         {
