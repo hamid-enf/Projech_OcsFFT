@@ -235,7 +235,7 @@ namespace Enf.OcsFFT.Core
                     + "scene cannot be inspected",
                     "this run is a Core-only self-test; the scene checks execute "
                     + "in the packaged App. If this appears in the PACKAGED run, "
-                    "the runner's startup changed.");
+                    + "the runner's startup changed.");
                 return;
             }
 
