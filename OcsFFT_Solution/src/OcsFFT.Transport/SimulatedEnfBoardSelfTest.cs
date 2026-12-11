@@ -2160,27 +2160,95 @@ namespace Enf.OcsFFT.Transport
         // =====================================================================
         private static void APanelAndItsWireCannotDisagree()
         {
-            // A refused group is DROPPED BY NAME while the rest of the plan is
-            // kept. That is the behaviour PublishLanePlan now relies on instead of
-            // publishing null.
+            // (1) A REFUSED PLAN MUST STILL BE READABLE.
+            //
+            // This check started life asserting that a refusal KEEPS the groups it
+            // already accepted. It does not -- the constructor returns on the first
+            // refusal, all-or-nothing -- so the assertion was false and the test
+            // threw instead of reporting. But the throw was worth more than the
+            // assertion it replaced, because chasing it found a REAL
+            // NullReferenceException in production code:
+            //
+            //   the constructor's three early returns all sit ABOVE
+            //   `_groups = built.ToArray()`, so a refused plan had _groups == null,
+            //   and `Groups` handed null to callers that read .Length:
+            //      LogicAnalyzerWindow.xaml.cs:4430
+            //      SimulatorWindow.xaml.cs
+            //
+            // A refused plan is a NORMAL state -- it is what the panel shows when two
+            // cards land on one pin -- so the analyzer crashed precisely when it had
+            // something to tell the operator. Groups is now never null; a refused
+            // plan reports zero accepted groups, which is the truth.
             var groups = new List<SimulatedLaneGroup>
             {
                 new SimulatedLaneGroup { StartLane = 0, Role = SimulatedLaneRole.Uart, BitRateHz = 115200 },
-                // runs off the end of an eight-lane bus
+                // runs off the end of an eight-lane bus: 6 + SPI's 3 lanes = 9
                 new SimulatedLaneGroup { StartLane = 6, Role = SimulatedLaneRole.Spi, BitRateHz = 1000000 }
             };
             string refusal;
             var plan = new SimulatedLanePlan(groups, 1000000.0, out refusal);
-            SelfTestHost.Check(refusal != null && plan != null && plan.Groups.Length == 1,
-                "R296/A: a refusing card is DROPPED BY NAME and the rest of the plan still publishes "
-                + "-- the caller must never answer a refusal by publishing nothing, because the cards "
-                + "have already compiled their queues into this plan",
-                refusal == null ? "no refusal (WRONG)" : (plan.Groups.Length + " group kept; reason stated"));
+            bool readable = plan.Groups != null;
+            int accepted = readable ? plan.Groups.Length : -1;
+            SelfTestHost.Check(refusal != null && readable && accepted == 0,
+                "R296/A: a refused plan is ALL-OR-NOTHING and its Groups is an EMPTY ARRAY, never "
+                + "null -- reading .Length on a refusal used to throw NullReferenceException in the "
+                + "logic analyzer, exactly when it had a reason to show the operator",
+                refusal == null ? "no refusal (WRONG)"
+                    : ("refused, Groups.Length=" + accepted + " (0 = none accepted, not a crash)"));
 
-            // A group occupies a CONTIGUOUS run. If a plan ever came back with a
-            // hole inside one card's span, the panel would be drawing a pin map the
-            // engine is not using -- which is what the pin boxes used to cause by
-            // being ignored.
+            // (1b) AND EVERY OTHER ACCESSOR IS SAFE ON IT TOO.
+            //
+            // Groups was only the one that happened to be read by the caller that
+            // crashed. The constructor's early returns skip the assignment of ALL
+            // SIX backing arrays, and four more methods index _groups directly.
+            // The panel draws with LinesAt on a refused plan, so it was one
+            // keystroke from throwing as well. All six are now seeded, and this
+            // check touches every accessor so a future field added to that block
+            // and forgotten here fails HERE rather than in a window he is using.
+            string accessorNote;
+            try
+            {
+                bool covers = plan.CoversEveryLane;
+                byte lines = plan.LinesAt(0);
+                SimulatedLaneGroup none = plan.GroupForLane(0);
+                double worst = plan.WorstSamplesPerBit(1000000.0);
+                accessorNote = "LinesAt=0x" + lines.ToString("X2", CultureInfo.InvariantCulture)
+                    + " GroupForLane=null:" + (none == null)
+                    + " covers=" + covers + " worstSpb=" + worst.ToString("0.###", CultureInfo.InvariantCulture);
+                SelfTestHost.Check(lines == 0 && none == null && !covers
+                        && Math.Abs(worst) < 1e-12,
+                    "R296/A1b: a refused plan answers every accessor without throwing -- LinesAt "
+                    + "reads eight IDLE lines (0x00) because nothing was accepted, not because the "
+                    + "wire is broken",
+                    accessorNote);
+            }
+            catch (Exception ex)
+            {
+                SelfTestHost.Check(false,
+                    "R296/A1b: a refused plan answers every accessor without throwing -- LinesAt "
+                    + "reads eight IDLE lines (0x00) because nothing was accepted, not because the "
+                    + "wire is broken",
+                    "THREW " + ex.GetType().Name + ": " + ex.Message);
+            }
+
+            // (2) A PLAN THAT IS ACCEPTED REALLY IS READABLE, so the empty-array
+            // guard above cannot be masking a plan that silently lost its groups.
+            var ok = new List<SimulatedLaneGroup>
+            {
+                new SimulatedLaneGroup { StartLane = 0, Role = SimulatedLaneRole.Uart, BitRateHz = 115200 },
+                new SimulatedLaneGroup { StartLane = 4, Role = SimulatedLaneRole.Spi, BitRateHz = 1000000 }
+            };
+            string okRefusal;
+            var okPlan = new SimulatedLanePlan(ok, 1000000.0, out okRefusal);
+            SelfTestHost.Check(okRefusal == null && okPlan.Groups.Length == 2,
+                "R296/A2: a plan that IS accepted keeps every group it was given -- the empty-array "
+                + "guard must not be hiding a plan that quietly dropped one",
+                okRefusal == null ? (okPlan.Groups.Length + " groups accepted, none dropped")
+                                  : ("refused unexpectedly: " + okRefusal));
+
+            // (3) A card owns a CONTIGUOUS run, so no lane inside its span is
+            // driverless. That is the rule the pin boxes enforce, and the reason the
+            // plan may never contain a hole inside one card.
             var contiguous = new List<SimulatedLaneGroup>
             {
                 new SimulatedLaneGroup { StartLane = 4, Role = SimulatedLaneRole.Spi, BitRateHz = 1000000 }

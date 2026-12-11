@@ -218,6 +218,27 @@ namespace Enf.OcsFFT.Transport
             out string refusal)
         {
             refusal = null;
+            // R296b: EVERY FIELD IS INITIALISED BEFORE THE FIRST EARLY RETURN.
+            //
+            // The three refusal returns below sit ABOVE the assignment block at the
+            // end of this constructor, so a refused plan used to carry null in ALL
+            // SIX backing fields. Only Groups was noticed, because only Groups was
+            // read by the caller that crashed -- but LinesAt, CoversEveryLane,
+            // GroupForLane and WorstSamplesPerBit all index _groups, and the panel
+            // draws with LinesAt. A refused plan is a NORMAL state (two cards on
+            // one pin), so four methods were one keystroke from throwing.
+            //
+            // Seeding them here means "refused" is an EMPTY plan, which is exactly
+            // what it is: no group was accepted, so nothing drives any lane and the
+            // wire correctly reads as eight idle lines. The reason still travels in
+            // the out-argument, so nothing is swallowed -- it is just no longer
+            // delivered by an exception.
+            _groups = EmptyGroups;
+            _engines = new SimulatedDigitalEngine[0];
+            _usesWire = new bool[0];
+            _shifts = new int[0];
+            _masks = new uint[0];
+            _rate = sampleRateHz > 0.0 ? sampleRateHz : 1.0;
             double rate = sampleRateHz > 0.0 ? sampleRateHz : 1.0;
             var built = new List<SimulatedLaneGroup>();
             var engines = new List<SimulatedDigitalEngine>();
@@ -328,7 +349,26 @@ namespace Enf.OcsFFT.Transport
         }
 
         /// <summary>The groups that were accepted, in placement order.</summary>
-        public SimulatedLaneGroup[] Groups { get { return _groups; } }
+        /// <summary>The groups that were accepted. NEVER NULL.
+        ///
+        /// R296b (A SELF-TEST CAUGHT A REAL NULLReferenceException): the
+        /// constructor returns EARLY on every refusal -- off the end of the bus,
+        /// overlapping spans, a role this bench cannot generate -- and those three
+        /// returns sit ABOVE `_groups = built.ToArray()`. So a refused plan had
+        /// _groups == null and this property handed null to callers that read
+        /// .Length on it:
+        ///
+        ///   LogicAnalyzerWindow.xaml.cs:4430   plan.Groups.Length
+        ///   SimulatorWindow.xaml.cs             plan.Groups.Length
+        ///
+        /// A refused plan is a NORMAL, expected state -- it is what the panel shows
+        /// when an operator places two cards on one pin -- so this crashed the
+        /// analyzer exactly when it had something to say. The property now returns
+        /// an empty array for a refused plan, which is the truth: no group was
+        /// accepted. Callers still get the reason from the out-argument.
+        /// </summary>
+        public SimulatedLaneGroup[] Groups { get { return _groups ?? EmptyGroups; } }
+        private static readonly SimulatedLaneGroup[] EmptyGroups = new SimulatedLaneGroup[0];
 
         /// <summary>True when every lane is still free. A plan with no holes is the
         /// normal case; a plan with holes is legal (unused pins read low) but worth
