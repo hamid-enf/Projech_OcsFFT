@@ -24,6 +24,7 @@
 using System;
 using System.Collections.Generic;
 using Enf.OcsFFT.Core.Lab.Domain;
+using Enf.OcsFFT.Core.Lab.Solver;
 
 namespace Enf.OcsFFT.Core.Lab.Analysis
 {
