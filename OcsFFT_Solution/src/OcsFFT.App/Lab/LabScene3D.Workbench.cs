@@ -613,7 +613,9 @@ namespace Enf.OcsFFT.App.Lab
         public void PanPixels(double deltaX, double deltaY, double viewportHeight)
         {
             if (viewportHeight < 1.0) return;
-            Vector3D forward = _viewport.Camera.LookDirection;
+            ProjectionCamera camera = _viewport.Camera as ProjectionCamera;
+            if (camera == null) return;
+            Vector3D forward = camera.LookDirection;
             if (forward.LengthSquared < 1e-16) return;
             forward.Normalize();
 
@@ -639,7 +641,9 @@ namespace Enf.OcsFFT.App.Lab
         public Vector BoardDeltaFromPixels(double deltaX, double deltaY, double viewportHeight)
         {
             if (viewportHeight < 1.0) return new Vector();
-            Vector3D forward = _viewport.Camera.LookDirection;
+            ProjectionCamera camera = _viewport.Camera as ProjectionCamera;
+            if (camera == null) return new Vector();
+            Vector3D forward = camera.LookDirection;
             if (forward.LengthSquared < 1e-16) return new Vector();
             forward.Normalize();
 
