@@ -135,12 +135,21 @@ The runner prints one line and exits on that section's own verdict:
 Targeted section 'Circuit Laboratory' — Passed: 84   Failed: 0
 ```
 
-**What the filter actually does,** measured against the real registration, not
-assumed: the host has 292 registered case blocks across 16 sections. With the
-`Circuit Laboratory` filter, **2 case blocks run and 290 are skipped** — 84
-assertions, all pure arithmetic and in-memory JSON, with no file, socket, thread
-or timer anywhere in the lab code. That is why the section is instant while the
-master suite is minutes.
+**What the filter actually does,** taken from the host's own summary line in a
+real run rather than guessed by parsing the file: the suite has **291 core case
+blocks plus 7 external**, across 16 sections. With the `Circuit Laboratory`
+filter, **2 run and 289 core + 7 external are skipped** — 84 assertions (44 in
+the graph battery, 40 in the document battery), all pure arithmetic and
+in-memory JSON, with no file, socket, thread or timer anywhere in the lab code.
+That is why the section takes tens of milliseconds while the master suite takes
+minutes. The in-host line reads:
+
+```
+Section 'Circuit Laboratory' — 2 of 291 core cases ran; skipped: 289 core + 7 external
+```
+
+(The `--section` CLI path prints a different, one-line form:
+`Targeted section 'Circuit Laboratory' — Passed: 84   Failed: 0`.)
 
 **Three properties that make the isolation trustworthy, each pinned:**
 

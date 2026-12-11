@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / SelfTest / CircuitGraphTests.cs
 // ---------------------------------------------------------------------
 // R297 Phase 1 step 1: the one-graph invariant, proved.
@@ -133,7 +133,12 @@ namespace Enf.OcsFFT.Core
             catch (InvalidOperationException ex) { threw = true; message = ex.Message; }
 
             SelfTestHost.Check(threw, "graph: a pin already on a net cannot join a second net");
-            SelfTestHost.Check(message.Contains("disconnect"),
+            // Case-insensitive on purpose: the message opens its remedy
+            // sentence with "Disconnect", and a case-sensitive Contains made
+            // this assertion fail on a message that was correct. What is being
+            // tested is that the remedy is NAMED, not its capitalisation.
+            SelfTestHost.Check(
+                message.IndexOf("disconnect", StringComparison.OrdinalIgnoreCase) >= 0,
                 "graph: the refusal tells the user to disconnect first",
                 "message was: " + message);
 
@@ -182,8 +187,15 @@ namespace Enf.OcsFFT.Core
             catch (InvalidOperationException ex) { threw = true; message = ex.Message; }
 
             SelfTestHost.Check(threw, "graph: connecting a pin the component lacks throws");
-            SelfTestHost.Check(message.Contains("r7") && message.Contains("2"),
-                "graph: the error names the component and the missing pin",
+            // A bare "2" is contained in almost any sentence, so the original
+            // assertion passed for the wrong reason. Name the component, quote
+            // the offending pin, and state what is actually available -- that
+            // last part is the remedy, and it is what makes the error usable.
+            SelfTestHost.Check(
+                message.IndexOf("r7", StringComparison.OrdinalIgnoreCase) >= 0
+                && message.Contains("'2'")
+                && message.Contains("it has '1'"),
+                "graph: the error names the component, the bad pin, and the pins it does have",
                 "message was: " + message);
 
             // A net naming a component that is not in the graph at all.
@@ -202,8 +214,11 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < problems.Count; i++)
             {
                 GraphProblem p = problems[i];
+                // The detail must name the offending pin in full -- "r7.2",
+                // the id the file actually contains -- not just "2", so the
+                // user can find the bad line.
                 if (string.Equals(p.Severity, "error", StringComparison.Ordinal)
-                    && p.Detail.Contains("r7.2"))
+                    && p.Detail.IndexOf("r7.2", StringComparison.OrdinalIgnoreCase) >= 0)
                     namedMissingPin = true;
             }
             SelfTestHost.Check(namedMissingPin,

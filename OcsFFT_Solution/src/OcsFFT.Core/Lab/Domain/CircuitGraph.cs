@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Lab / Domain / CircuitGraph.cs
 // ---------------------------------------------------------------------
 // THE single source of connectivity for the Circuit Laboratory.
@@ -244,8 +244,20 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 throw new InvalidOperationException(
                     "Pin '" + pin + "' refers to unknown component '" + pin.Owner + "'.");
             if (!owner.HasPin(pin.PinName))
+            {
+                // Name the object AND show what it does have: "no pin '2'" is
+                // only actionable once the user can see that R7 offers '1'.
+                var available = new System.Text.StringBuilder();
+                for (int i = 0; i < owner.Pins.Count; i++)
+                {
+                    if (i > 0) available.Append(", ");
+                    available.Append('\'').Append(owner.Pins[i].Name).Append('\'');
+                }
                 throw new InvalidOperationException(
-                    "Component '" + pin.Owner + "' has no pin '" + pin.PinName + "'.");
+                    "Component '" + pin.Owner + "' has no pin '" + pin.PinName
+                    + "'; it has " + (owner.Pins.Count == 0 ? "none" : available.ToString())
+                    + ". Use one of its pin names.");
+            }
 
             NetId existing;
             if (_netOfPin.TryGetValue(pin, out existing))
@@ -336,7 +348,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                         {
                             Severity = "error",
                             Object = net.Id.ToString(),
-                            Detail = "names pin '" + pin + "' of an unknown component.",
+                            Detail = "net '" + net.Id + "' names pin '" + pin
+                                   + "', whose component '" + pin.Owner
+                                   + "' is not in the graph.",
                             Remedy = "Delete the net entry or restore the component."
                         });
                     }
@@ -346,7 +360,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                         {
                             Severity = "error",
                             Object = net.Id.ToString(),
-                            Detail = "names '" + pin.PinName + "', which '"
+                            Detail = "names pin '" + pin + "', which '"
                                    + pin.Owner + "' does not have.",
                             Remedy = "Correct the pin name against the definition."
                         });
