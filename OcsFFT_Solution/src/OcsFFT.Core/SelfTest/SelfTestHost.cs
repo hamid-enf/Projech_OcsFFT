@@ -538,6 +538,7 @@ namespace Enf.OcsFFT.Core
             RunCase("MNA and the RC step (Phase 1 step 4)", MnaAssemblerTests.Run);
             RunCase("the diode and Newton (Phase 1 step 5)", NewtonSolverTests.Run);
             RunCase("AC, the series RLC and the DC sweep (Phase 1 step 6)", AcAnalysisTests.Run);
+            RunCase("probe loading and the scope adapter (steps 7-8)", ProbeAndAdapterTests.Run);
             // R113 (E2.2): the registered external sections (Licensing's
             // policy suite, the transport wire device) run under the same
             // per-case crash guard. R213: they declare their section too —

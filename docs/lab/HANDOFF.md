@@ -239,6 +239,41 @@ Other things pinned in this round:
   silently dropped. Diode clipper: 0 V → 0, 1 V → 0.629146854, 2 V → 0.662312171,
   5 V → 0.692543627 (bisection at every point).
 
+## 2f. T11 — a probe test on a 1 kΩ node measures nothing
+
+Measured, 10 V source, divider measured at its midpoint, probe 10 MΩ ∥ 15 pF:
+
+| divider | ideal | with probe | error |
+|---|---|---|---|
+| 1 kΩ / 1 kΩ | 5.000000000 | 4.999750012 | **−0.0050 %** |
+| 100 kΩ / 100 kΩ | 5.000000000 | 4.975124378 | −0.4975 % |
+| 1 MΩ / 1 MΩ | 5.000000000 | 4.761904762 | −4.7619 % |
+| 4.7 MΩ / 4.7 MΩ | 5.000000000 | 4.048582996 | **−19.0283 %** |
+
+A probe test on the 1 kΩ divider passes on an implementation where the probe's
+load is entirely missing. **Choose the fixture so the effect being tested is
+larger than the tolerance**, and keep the small-effect case as well — it is what
+stops someone "fixing" the solver by making the probe load always-on.
+
+The 15 pF is a second, independent trap. On that same 4.7 MΩ divider its effect
+is 19.03 % at DC-equivalent, then **21.55 % at 1 kHz, 80.80 % at 10 kHz,
+99.75 % at 100 kHz**, because at 100 kHz 15 pF is 106 kΩ and the 10 MΩ has
+become irrelevant. A DC-only probe test cannot see the capacitance at all.
+
+Three modes, and the distinction that makes them real:
+
+- `Ideal` and `RealisticButExcluded` must give the **identical stamped answer**
+  (neither stamps a load) while their **reports differ**. If Excluded stamped the
+  load it would be Realistic under another name. Both are asserted.
+- `LoadElements(ground)` takes the ground net as an **argument**. The first draft
+  had a field defaulting to `new NetId("gnd")`, which would attach a probe to a
+  net the circuit may not contain.
+- The adapter **refuses a sample-rate mismatch** instead of rescaling: the
+  buffer's rate *is* the time axis, so accepting it would stretch the waveform
+  silently. And a trace finer than the solver's own step is flagged
+  `oversampled`, because above that the extra points are interpolation, not
+  detail.
+
 ## 3. Phase 1 execution order
 
 Follow the order; each step has an acceptance test in `PHASE0_AUDIT` §6.
@@ -260,8 +295,11 @@ Follow the order; each step has an acceptance test in `PHASE0_AUDIT` §6.
    ✅ AC by complex MNA (`AcAnalysis.cs`), ✅ transient (`TransientSolver.cs`,
    step 4). ⬜ FFT view over a transient (deferred: the project already has a
    verified FftEngine, so this is a presentation adapter, not new maths).
-7. `Core/Lab/Adapters/ProbeModel.cs` — the three loading modes from handbook D4.
-8. `Core/Lab/Adapters/MeasurementAdapter.cs` → existing scope.
+7. ✅ `Core/Lab/Analysis/ProbeModel.cs` — the three loading modes from D4, all
+   measured (see T11).
+8. ✅ `Core/Lab/Analysis/MeasurementAdapter.cs` → the EXISTING `CaptureBuffer`.
+   No second scope: the adapter produces `double[]` + `SourceParams` and the
+   scope renders it as it renders hardware.
 9. `App/Views/AnalogLabWindow.*` — breadboard + palette + scope, one graph.
 10. Register the instrument; update the pinned count to 30.
 
