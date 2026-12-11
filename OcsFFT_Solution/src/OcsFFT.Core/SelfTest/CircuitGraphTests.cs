@@ -332,6 +332,24 @@ namespace Enf.OcsFFT.Core
                 "graph: a pin id knows its owner");
             SelfTestHost.CheckEqual("1", pin.PinName, "graph: a pin id knows its pin name");
 
+            // A state variable id splits into owner and variable, exactly like
+            // a pin id. The loader needs Owner to report WHICH component a stale
+            // snapshot belongs to; without it the build fails at
+            // LabProject.cs:350, which is how this was found.
+            var state = new StateVariableId("c1.da2");
+            SelfTestHost.CheckEqual(new ComponentInstanceId("c1"), state.Owner,
+                "graph: a state variable id knows its owner");
+            SelfTestHost.CheckEqual("da2", state.Variable,
+                "graph: a state variable id knows its variable name");
+
+            // A malformed id must not throw on these accessors: the loader
+            // calls Owner before it has decided the document is trustworthy.
+            var malformed = new StateVariableId("nodot");
+            SelfTestHost.Check(malformed.Owner.IsEmpty,
+                "graph: a state id with no separator has an empty owner, not a crash");
+            SelfTestHost.CheckEqual("", malformed.Variable,
+                "graph: a state id with no separator has an empty variable name");
+
             // A state variable name may not contain the separator, or the id
             // could not be split back unambiguously.
             bool sepRejected = false;

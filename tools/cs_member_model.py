@@ -983,6 +983,21 @@ LOCAL_DECL = re.compile(
     r"(?:^|[;{},(])[ \t]*(?:" + MODIFIERS + r"(?:out|ref|in|params)\s+)*(?:" + MODIFIERS + r")" +
     r"([A-Za-z_][\w.]*)\s+([a-z_]\w*)\s*(?==|;|,|\))", re.M)
 
+# R297: a FOREACH variable is a declared local with a known static type, and
+# it was invisible to LOCAL_DECL because the token after the name is `in`, not
+# `= ; , )`. That is a real hole, not a cosmetic one: it is exactly how
+# `ComponentInstanceId owner = id.Owner;` slipped through -- `id` came from
+# `foreach (StateVariableId id in ...)`, so no member on any foreach variable in
+# the solution was ever checked. The defect shipped and the COMPILER found it
+# (CS1061, LabProject.cs:350) while this guard reported zero problems.
+#
+# Only a project-typed element is judged, exactly like every other local: the
+# type comes from the `foreach (Type name in` prefix and is validated against
+# the model before anything is reported, so a framework collection stays silent.
+FOREACH_DECL = re.compile(
+    r"\bforeach\s*\(\s*(?:" + MODIFIERS + r")"
+    r"([A-Za-z_][\w.]*(?:<[^>()]*>)?(?:\[\])?)\s+([a-z_]\w*)\s+in\b")
+
 # R182a / R183b: infer `var name = new Outer.TypeName(...)` / `{ ... }`
 VAR_NEW_DECL = re.compile(
     r"(?:^|[;{}])[ \t]*var\s+([a-z_]\w*)\s*=\s*new\s+([A-Za-z_][\w.]*)\s*(?:<[^>]*>)?\s*[\(\{]", re.M)
@@ -1722,6 +1737,62 @@ def member_access_problems(files):
                     pos = close + 1
                 cur = next_type
             return None
+
+        # R297: `foreach (ProjectType name in ...)` declares a local exactly
+        # like `ProjectType name = ...`. Without this the receiver type is
+        # unknown, every member access through such a variable is skipped, and
+        # a whole class of CS1061 is invisible (see FOREACH_DECL).
+        for m in FOREACH_DECL.finditer(text):
+            raw_tn = m.group(1)
+            type_name = raw_tn.split("<")[0].split("[")[0].split(".")[-1]
+            var = m.group(2)
+            if (type_name in model and var not in KEYWORDS
+                    and _is_type_visible(model, type_name, path, visible_ns, file_usings,
+                                         qualified=("." in raw_tn))):
+                # Scope is the LOOP BODY, not the enclosing method. Scanning to
+                # the end of the method instead reported `c.Length` at line
+                # 16169 (`foreach (double[] c in evenChunks)`) against an
+                # unrelated `foreach (TerminalChunk c in chunks)` 1 500 lines
+                # away -- a false positive with no limit, because the nearest
+                # earlier binding of the name won. Walk forward from the `in`
+                # expression to the loop's opening brace and use that block.
+                body_open = -1
+                depth = 0
+                for i2 in range(m.end(), min(len(masked[path]), m.end() + 4000)):
+                    ch2 = masked[path][i2]
+                    # Depth is clamped at zero. The search starts AFTER the
+                    # `in` keyword, so a `)` belonging to the collection
+                    # expression (`project.State.Values.Keys)`) closes a paren
+                    # this scan never opened; without the clamp the depth went
+                    # to -1, the first `{` of the loop body was skipped, and the
+                    # "loop body" became the inner `if` block -- which is why
+                    # `id.Owner` (declared just before that `if`) was missed.
+                    if ch2 in "([":
+                        depth += 1
+                    elif ch2 in ")]":
+                        depth = max(0, depth - 1)
+                    elif ch2 == "{" and depth == 0:
+                        body_open = i2
+                        break
+                    elif ch2 == ";" and depth == 0:
+                        break        # a one-line `foreach` without braces
+                if body_open >= 0:
+                    body_close = _match_brace(masked[path], body_open)
+                    # The loop body must be CLIPPED to the enclosing block. If
+                    # the loop is nested inside another loop, the inner body's
+                    # close brace can be the outer loop's, and an unrelated
+                    # statement after the inner loop would be judged -- which is
+                    # how `c.Length` inside `foreach (double[] c ...)` was
+                    # reported against `foreach (TerminalChunk c ...)` 1 500
+                    # lines away. Clipping keeps the variable visible inside its
+                    # own body (including nested blocks, which is where the
+                    # original `id.Owner` defect lived) and nothing outside it.
+                    outer = innermost_span(spans, m.end())
+                    if outer is not None:
+                        body_open = max(body_open, outer[0])
+                        body_close = min(body_close, outer[1])
+                    if body_close > body_open:
+                        declared.append((var, type_name, (body_open, body_close), m.end()))
 
         for m in VAR_NEW_DECL.finditer(text):
             raw_tn = m.group(2)

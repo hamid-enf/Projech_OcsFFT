@@ -65,6 +65,27 @@ next agent fools himself. If the code changes, the comment changes in the same e
 it. Its `_strip_comments_strings()` returns a string and blank comments — use it,
 because a mention of a variable in a comment is not a use of that variable.
 
+**T5b — `cs_member_model.py` had a hole that hid a shipped defect, twice.**
+His build found `LabProject.cs:350 CS1061 'StateVariableId' does not contain a
+definition for 'Owner'` while the guard reported zero problems. Three separate
+holes had to be closed, and each was verified by re-injecting the exact defect
+and confirming the guard fires on the same line the compiler named:
+
+1. `foreach (T x in ...)` variables were never registered as locals, because
+   `LOCAL_DECL` expects `= ; , )` after the name and never `in`. So no member
+   on any foreach variable in the whole solution was checked.
+2. The loop-body scope search started after `in`, so a `)` belonging to the
+   collection expression (`...Values.Keys)`) drove the paren depth to **-1**
+   and the first `{` of the body was skipped. The "body" became the inner `if`
+   block, and the statement just before it was missed. Depth is now clamped.
+3. The body must be clipped to the enclosing block, or a nested loop's closing
+   brace becomes the body and an unrelated statement 1 500 lines away is judged
+   (that produced 4 false positives on `TestCases.cs`).
+
+If you touch that scanner: the calibration is BOTH directions. Clean tree must
+report 0; the injected `id.Owner` with `Owner` removed from `StateVariableId`
+must report exactly 1, at `LabProject.cs:350`.
+
 **T6 — Do not run two `static_checks.py` instances at once.** It takes ~23 minutes and
 nested mirror subprocesses; parallel runs corrupt each other's output. Run it in the
 background to a file and wait.

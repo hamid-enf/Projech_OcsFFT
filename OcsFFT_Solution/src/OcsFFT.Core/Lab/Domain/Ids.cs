@@ -210,6 +210,34 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public static bool operator ==(StateVariableId a, StateVariableId b) { return a.Equals(b); }
         public static bool operator !=(StateVariableId a, StateVariableId b) { return !a.Equals(b); }
 
+        /// <summary>The owning instance, or empty when the text is malformed.
+        /// Needed because a saved snapshot can outlive its component: the part
+        /// was deleted after the state was written, and the loader must be able
+        /// to say WHICH part is missing rather than blaming the snapshot.</summary>
+        public ComponentInstanceId Owner
+        {
+            get
+            {
+                if (string.IsNullOrEmpty(Value)) return default(ComponentInstanceId);
+                int dot = Value.IndexOf('.');
+                if (dot <= 0) return default(ComponentInstanceId);
+                return new ComponentInstanceId(Value.Substring(0, dot));
+            }
+        }
+
+        /// <summary>The variable name within the owner ("Tj", "da2"), or empty
+        /// when the text is malformed.</summary>
+        public string Variable
+        {
+            get
+            {
+                if (string.IsNullOrEmpty(Value)) return "";
+                int dot = Value.IndexOf('.');
+                if (dot <= 0 || dot == Value.Length - 1) return "";
+                return Value.Substring(dot + 1);
+            }
+        }
+
         /// <summary>Builds "instance.variable". Refuses a variable name that
         /// contains a dot so the id stays unambiguously splittable.</summary>
         public static StateVariableId Of(ComponentInstanceId instance, string variable)
