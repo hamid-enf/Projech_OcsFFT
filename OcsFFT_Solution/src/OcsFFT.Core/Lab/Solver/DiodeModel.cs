@@ -78,11 +78,20 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 throw new ArgumentException(
                     "saturation current must be positive; got "
                     + saturationCurrent.Typ.ToString("G6", CultureInfo.InvariantCulture));
-            if (!(temperatureKelvin > 0.0))
-                throw new ArgumentException("temperature must be in kelvin");
-            SaturationCurrent = saturationCurrent;
-            Emission = emission ?? ParameterSpec.Exact("n", "", 1.0,
+            if (!(temperatureKelvin > 0.0) || double.IsInfinity(temperatureKelvin))
+                throw new ArgumentException("temperature must be finite and above absolute zero");
+            if (!(referenceTemperatureKelvin > 0.0) || double.IsInfinity(referenceTemperatureKelvin))
+                throw new ArgumentException("reference temperature must be finite and above absolute zero");
+
+            ParameterSpec actualEmission = emission ?? ParameterSpec.Exact("n", "", 1.0,
                 new Provenance(SourceKind.GenericFamily, "ideal junction"));
+            if (!(actualEmission.Typ > 0.0))
+                throw new ArgumentException("diode emission coefficient n must be positive");
+            if (seriesResistance != null && seriesResistance.Typ < 0.0)
+                throw new ArgumentException("diode series resistance cannot be negative");
+
+            SaturationCurrent = saturationCurrent;
+            Emission = actualEmission;
             SeriesResistance = seriesResistance;
             TemperatureKelvin = temperatureKelvin;
             ReferenceTemperatureKelvin = referenceTemperatureKelvin;
@@ -105,7 +114,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             get
             {
                 double v = Nvt;
-                double arg = v / (Math.Sqrt(2.0) * SaturationCurrent.Typ);
+                double arg = v / (Math.Sqrt(2.0) * SaturationCurrentAt(TemperatureKelvin));
                 if (arg <= 1.0) return 0.0;
                 return v * Math.Log(arg);
             }
@@ -117,25 +126,107 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// line with the same value and slope, so the result is finite, the
         /// derivative is its true derivative, and both are continuous.
         /// </summary>
-        public double Current(double v, out double conductance)
+        /// <summary>
+        /// Terminal current for the complete diode model. With Rs present the
+        /// internal junction voltage is not the terminal voltage:
+        ///
+        ///     Vterminal = Vjunction + I * Rs
+        ///     I = Is(T) * (exp(Vjunction / nVt) - 1)
+        ///
+        /// The scalar equation is monotone. A safeguarded Newton iteration
+        /// solves it while maintaining a bracket; its derivative is analytic:
+        /// dI/dVterminal = gjunction / (1 + Rs * gjunction).
+        /// </summary>
+        public double Current(double terminalVoltage, out double conductance)
+        {
+            double rs = SeriesResistance == null ? 0.0 : SeriesResistance.Typ;
+            if (rs == 0.0)
+                return JunctionCurrent(terminalVoltage, out conductance);
+
+            double isat = SaturationCurrentAt(TemperatureKelvin);
+
+            // F(I) = Ij(Vterminal - I*Rs) - I is strictly decreasing.
+            // These bounds place one point below and one above its unique root.
+            double lower = -Math.Max(isat * 2.0, 1e-18);
+            double upper = Math.Max(1e-12,
+                (Math.Max(terminalVoltage, 0.0) + 1.0) / rs);
+
+            double current = terminalVoltage > 0.0
+                ? (terminalVoltage - 0.65) / rs
+                : -isat;
+            if (current < lower) current = lower;
+            if (current > upper) current = upper;
+
+            double junctionConductance = 0.0;
+            bool converged = false;
+            for (int iteration = 0; iteration < 64; iteration++)
+            {
+                double junctionVoltage = terminalVoltage - current * rs;
+                double junctionCurrent = JunctionCurrent(junctionVoltage,
+                    out junctionConductance);
+                double residual = junctionCurrent - current;
+                double tolerance = Math.Max(1e-18, Math.Abs(current) * 1e-12);
+                if (Math.Abs(residual) <= tolerance)
+                {
+                    converged = true;
+                    break;
+                }
+
+                if (residual > 0.0) lower = current;
+                else upper = current;
+
+                // Newton's derivative is -(1 + Rs*gj). If the trial leaves
+                // the bracket, use bisection rather than losing the root.
+                double candidate = current
+                    + residual / (1.0 + rs * junctionConductance);
+                if (double.IsNaN(candidate) || double.IsInfinity(candidate)
+                    || candidate <= lower || candidate >= upper)
+                    candidate = lower + (upper - lower) * 0.5;
+
+                double step = candidate - current;
+                current = candidate;
+                if (Math.Abs(step) <= Math.Max(1e-18, Math.Abs(current) * 1e-12))
+                {
+                    converged = true;
+                    break;
+                }
+            }
+
+            double finalJunctionVoltage = terminalVoltage - current * rs;
+            double finalJunctionCurrent = JunctionCurrent(finalJunctionVoltage,
+                out junctionConductance);
+            double finalResidual = Math.Abs(finalJunctionCurrent - current);
+            if (!converged && finalResidual > Math.Max(1e-16, Math.Abs(current) * 1e-10))
+                throw new InvalidOperationException(
+                    "the diode series-resistance solve did not converge; terminal voltage="
+                    + terminalVoltage.ToString("G6", CultureInfo.InvariantCulture)
+                    + " V, Rs=" + rs.ToString("G6", CultureInfo.InvariantCulture)
+                    + " ohm, residual=" + finalResidual.ToString("G6", CultureInfo.InvariantCulture)
+                    + " A");
+
+            conductance = junctionConductance / (1.0 + rs * junctionConductance);
+            return current;
+        }
+
+        /// <summary>Shockley junction current with SPICE-style vcrit continuation.</summary>
+        private double JunctionCurrent(double junctionVoltage, out double conductance)
         {
             double nvt = Nvt;
-            double isat = SaturationCurrent.Typ;
+            double isat = SaturationCurrentAt(TemperatureKelvin);
             double vcrit = CriticalVoltage;
 
-            if (vcrit > 0.0 && v > vcrit)
+            if (vcrit > 0.0 && junctionVoltage > vcrit)
             {
                 // Value and slope at vcrit, carried forward linearly.
                 double eC = Math.Exp(vcrit / nvt);
                 double iC = isat * (eC - 1.0);
                 double gC = isat * eC / nvt;
                 conductance = gC;
-                return iC + gC * (v - vcrit);
+                return iC + gC * (junctionVoltage - vcrit);
             }
 
-            // Below vcrit the exponent is bounded by construction:
-            // v/nvt <= vcrit/nvt = ln(nvt/(√2·Is)), so exp never overflows.
-            double e = Math.Exp(v / nvt);
+            // Below vcrit the exponent is bounded by construction.
+            double e = Math.Exp(junctionVoltage / nvt);
             conductance = isat * e / nvt;
             return isat * (e - 1.0);
         }
@@ -150,6 +241,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public double SaturationCurrentAt(double temperatureKelvin, double xti = 3.0,
                                           double bandgapEv = 1.11)
         {
+            if (!(temperatureKelvin > 0.0) || double.IsInfinity(temperatureKelvin))
+                throw new ArgumentOutOfRangeException(nameof(temperatureKelvin),
+                    "temperature must be finite and above absolute zero");
             if (temperatureKelvin == ReferenceTemperatureKelvin)
                 return SaturationCurrent.Typ;
             double n = Emission.Typ;

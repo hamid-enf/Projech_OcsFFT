@@ -48,6 +48,8 @@ namespace Enf.OcsFFT.Core
             AChangedValueChangesTheAnswer();
             TheExpandedLibraryHasPhysicalFootprintsAndSolverModels();
             DiodePartsReachTheNonlinearSolverWithTheSelectedTemperature();
+            DiodeSeriesResistanceIsPartOfTheTerminalEquation();
+            DiodeSeriesResistanceJacobianMatchesTheTerminalSlope();
         }
 
         private static LabProject DividerWithValues()
@@ -128,6 +130,66 @@ namespace Enf.OcsFFT.Core
             PartValue b = resistor.NewValue();
             SelfTestHost.Check(!object.ReferenceEquals(a.Primary, b.Primary),
                 "parts: two placed resistors do not share one ParameterSpec");
+        }
+
+        private static DiodeModel CreateTestDiode(double seriesResistance, double temperatureKelvin = 300.0)
+        {
+            var provenance = new Provenance(SourceKind.Estimated,
+                "unit test diode model", null, 1.0);
+            ParameterSpec isat = ParameterSpec.Exact("Is", "A", 2.52e-9, provenance);
+            ParameterSpec emission = ParameterSpec.Exact("n", "", 1.752, provenance);
+            ParameterSpec rs = seriesResistance < 0.0 ? null
+                : ParameterSpec.Exact("Rs", "ohm", seriesResistance, provenance);
+            return new DiodeModel(isat, emission, rs, temperatureKelvin);
+        }
+
+        private static void DiodeSeriesResistanceIsPartOfTheTerminalEquation()
+        {
+            const double terminalVoltage = 0.8;
+            const double rs = 0.568;
+            DiodeModel withSeriesResistance = CreateTestDiode(rs);
+            DiodeModel idealJunction = CreateTestDiode(-1.0);
+
+            double conductance;
+            double terminalCurrent = withSeriesResistance.Current(terminalVoltage, out conductance);
+            double junctionVoltage = terminalVoltage - terminalCurrent * rs;
+            double idealConductance;
+            double junctionCurrent = idealJunction.Current(junctionVoltage, out idealConductance);
+
+            double error = Math.Abs(terminalCurrent - junctionCurrent);
+            SelfTestHost.Check(error <= Math.Max(1e-14, Math.Abs(terminalCurrent) * 1e-10),
+                "diode Rs: terminal current satisfies I = Ij(Vterminal − I·Rs)");
+            SelfTestHost.Check(junctionVoltage < terminalVoltage,
+                "diode Rs: forward current produces a real voltage drop in the package resistance");
+            SelfTestHost.Check(conductance > 0.0 && conductance < idealConductance,
+                "diode Rs: series resistance reduces terminal differential conductance");
+
+            double zeroRsConductance;
+            double zeroRsCurrent = CreateTestDiode(0.0)
+                .Current(terminalVoltage, out zeroRsConductance);
+            double idealConductanceAtTerminal;
+            double idealCurrentAtTerminal = idealJunction.Current(terminalVoltage,
+                out idealConductanceAtTerminal);
+            SelfTestHost.CheckEqual(idealCurrentAtTerminal, zeroRsCurrent,
+                "diode Rs: a zero-ohm package converges to the ideal junction model");
+        }
+
+        private static void DiodeSeriesResistanceJacobianMatchesTheTerminalSlope()
+        {
+            DiodeModel model = CreateTestDiode(0.568);
+            const double voltage = 0.8;
+            const double delta = 1e-6;
+
+            double analytic;
+            model.Current(voltage, out analytic);
+            double ignored;
+            double plus = model.Current(voltage + delta, out ignored);
+            double minus = model.Current(voltage - delta, out ignored);
+            double finiteDifference = (plus - minus) / (2.0 * delta);
+            double error = Math.Abs(analytic - finiteDifference);
+
+            SelfTestHost.Check(error <= Math.Max(1e-7, Math.Abs(analytic) * 1e-5),
+                "diode Rs: analytic terminal Jacobian agrees with a central finite difference");
         }
 
         private static void TheExpandedLibraryHasPhysicalFootprintsAndSolverModels()
