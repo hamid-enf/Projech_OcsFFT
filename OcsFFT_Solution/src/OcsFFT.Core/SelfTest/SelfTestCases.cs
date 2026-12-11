@@ -8791,7 +8791,7 @@ namespace Enf.OcsFFT.Core
             // R286: 29. The new entry is the simulated ENF board ("board-simulator"),
             // an instrument that stands in for the board AND its Ethernet so the
             // scope can run above 10 MS/s where the bench has no hardware.
-            SelfTestHost.CheckEqual(29, WorkbenchInstruments.All.Length, "instrument catalogue has 29 entries including the simulated ENF board (R286)");
+            SelfTestHost.CheckEqual(30, WorkbenchInstruments.All.Length, "instrument catalogue has 30 entries including the simulated ENF board (R286) and the Circuit Laboratory (R297)");
             var ids = new HashSet<string>();
             bool unique = true, labeled = true, consoleFirst = WorkbenchInstruments.All[0].Id == WorkbenchInstruments.Console;
             foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
@@ -46558,12 +46558,13 @@ steps:
                 // tier law below is written as a MEMBER LIST, not a size: a size
                 // breaks on every addition, and the section it breaks in says
                 // nothing about the thing that changed.
-                SelfTestHost.Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.DevelopmentLab) == 3
+                SelfTestHost.Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.DevelopmentLab) == 4
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.Simulator) == "LAB"
                     && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.Simulator)
                         == WorkbenchInstruments.Simulator
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.RoboticsLab) == "LAB"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.NativeChartLab) == "LAB"
+                    && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.CircuitLab) == "LAB"
                     && !WorkbenchInstruments.IsSimulationOnly(WorkbenchInstruments.RoboticsLab)
                     && !WorkbenchInstruments.IsSimulationOnly(WorkbenchInstruments.NativeChartLab)
                     && Array.FindIndex(WorkbenchInstruments.All, item => item.Id == WorkbenchInstruments.RoboticsLab) >= 0

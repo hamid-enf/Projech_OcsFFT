@@ -300,8 +300,22 @@ Follow the order; each step has an acceptance test in `PHASE0_AUDIT` §6.
 8. ✅ `Core/Lab/Analysis/MeasurementAdapter.cs` → the EXISTING `CaptureBuffer`.
    No second scope: the adapter produces `double[]` + `SourceParams` and the
    scope renders it as it renders hardware.
-9. `App/Views/AnalogLabWindow.*` — breadboard + palette + scope, one graph.
-10. Register the instrument; update the pinned count to 30.
+9. ✅ `App/Lab/LabScene3D.cs` + `App/Views/CircuitLabWindow.*` — breadboard +
+   palette + one `Viewport3D`, one graph. **Named Circuit, never Analog**
+   (his taxonomy rule; the earlier sketch in this file said `AnalogLab` and was
+   wrong). Every object in the scene is pickable back to a `ComponentInstanceId`
+   through the same mesh list that draws it, so "click the part" and "select the
+   component" are the same operation rather than two lookups that can disagree.
+   Chart views inside the window (Bode / transient traces) are **⬜ deferred**:
+   the analyses run and print their numbers, but they are not yet drawn. That
+   keeps this step honest — nothing is drawn from a source other than Core.
+10. ✅ Registered in `Workbench.cs` (`CircuitLab = "circuit-lab"`, label
+    "Circuit Laboratory", tier `DevelopmentLab` — a laboratory, not a fake
+    instrument), launched from `MainWindow.CreateInstrumentWindow`, and the two
+    pinned counts moved: catalogue **29 → 30**, `DevelopmentLab` **3 → 4**. The
+    tier law now NAMES `CircuitLab` instead of only pinning the set size, which
+    is the fix the R286 comment asked for: a size pin breaks on every addition
+    and reports the failure in a section that has nothing to do with the change.
 
 **Do not** start at step 9. A window over a fake solver is exactly what this audit
 found nine times over.

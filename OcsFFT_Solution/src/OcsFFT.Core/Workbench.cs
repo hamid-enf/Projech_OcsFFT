@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Workbench.cs
 // ---------------------------------------------------------------------------
 // Stage 3.9: the workbench shell — instrument registry, live BUSY states
@@ -105,6 +105,12 @@ namespace Enf.OcsFFT.Core
         /// BOARD (control protocol, stream format, rate and all).</summary>
         public const string Simulator = "board-simulator";
 
+        /// <summary>R297: the Circuit Laboratory. A real connectivity graph, a
+        /// real MNA solver and one fully-3D scene in metres — it is the
+        /// instrument the handbook's circuit chapters are taught in, and it is
+        /// NOT a second scope (the Scope reads what the Lab's runs produce).</summary>
+        public const string CircuitLab = "circuit-lab";
+
         /// <summary>One rail entry.</summary>
         public sealed class Instrument
         {
@@ -165,6 +171,7 @@ namespace Enf.OcsFFT.Core
             // this one standing in for the board and its Ethernet so the scope
             // can be run above 10 MS/s where the bench has no hardware.
             new Instrument(Simulator, "ENF Simulated Board"),
+            new Instrument(CircuitLab, "Circuit Laboratory"),
         };
 
         public static bool IsKnown(string id)
@@ -228,6 +235,7 @@ namespace Enf.OcsFFT.Core
                 case RoboticsLab:
                 case NativeChartLab:
                 case Simulator:
+                case CircuitLab:
                     return WorkbenchInstrumentTier.DevelopmentLab;
 
                 case FraBode:

@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / MainWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Controller: wires services, panels, menus, shortcuts, profiles and the
@@ -1373,6 +1373,8 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.NativeChartLabWindow();
                 case WorkbenchInstruments.Simulator:
                     return new Enf.OcsFFT.App.Views.SimulatorWindow();
+                case WorkbenchInstruments.CircuitLab:
+                    return new Enf.OcsFFT.App.Views.CircuitLabWindow();
                 default:
                     return null;   // the console lives in this window
             }

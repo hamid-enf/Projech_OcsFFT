@@ -1,0 +1,125 @@
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.CircuitLabWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Circuit Laboratory"
+        Width="1280" Height="820"
+        WindowStartupLocation="CenterOwner"
+        Style="{DynamicResource WindowStyle}">
+    <!--
+        R297 Phase 1: the laboratory's own window.
+
+        Layout follows the owner's rule for the whole studio: a NARROW,
+        SCROLLABLE card column on the LEFT and ONE large surface on the RIGHT.
+        Never stacked full-width bands — that was an explicit correction.
+
+        The right-hand surface is a real Viewport3D in metres. It is not a
+        drawing of a circuit: it is the scene built from the one CircuitGraph,
+        and every object in it is pickable back to a ComponentInstanceId.
+    -->
+    <Grid Margin="10">
+        <Grid.ColumnDefinitions>
+            <!-- narrow card column -->
+            <ColumnDefinition Width="330" />
+            <ColumnDefinition Width="10" />
+            <!-- one large surface -->
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- ============ LEFT: cards, scrolling ============ -->
+        <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+
+                <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="10" Margin="0,0,0,8">
+                    <StackPanel>
+                        <TextBlock Text="Circuit" Foreground="{DynamicResource Brush.Text}" FontWeight="SemiBold" Margin="0,0,0,6" />
+                        <TextBlock x:Name="StatusLine" Foreground="{DynamicResource Brush.Text}" Text="No circuit loaded."
+                                   TextWrapping="Wrap" Opacity="0.85" />
+                        <TextBlock x:Name="GraphLine" Text="" TextWrapping="Wrap"
+                                   Opacity="0.7" Margin="0,4,0,0" FontFamily="Consolas" />
+                    </StackPanel>
+                </Border>
+
+                <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="10" Margin="0,0,0,8">
+                    <StackPanel>
+                        <TextBlock Text="Analysis" Foreground="{DynamicResource Brush.Text}" FontWeight="SemiBold" Margin="0,0,0,6" />
+                        <Button Content="DC operating point" Margin="0,0,0,4" Click="OnRunOperatingPoint" />
+                        <Button Content="AC sweep (Bode)" Margin="0,0,0,4" Click="OnRunAcSweep" />
+                        <Button Content="Transient step" Margin="0,0,0,4" Click="OnRunTransient" />
+                        <Grid Margin="0,6,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="FrequencyBox" Text="5032.9" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Text=" Hz" VerticalAlignment="Center" Margin="4,0,0,0" />
+                        </Grid>
+                        <TextBlock Text="Start / stop for the sweep" Opacity="0.6" FontSize="11"
+                                   Margin="0,6,0,2" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="6" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="FStartBox" Text="100" />
+                            <TextBox x:Name="FStopBox" Grid.Column="2" Text="100000" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="10" Margin="0,0,0,8">
+                    <StackPanel>
+                        <TextBlock Text="Instrumentation" Foreground="{DynamicResource Brush.Text}" FontWeight="SemiBold" Margin="0,0,0,6" />
+                        <TextBlock Text="Probe loading" Opacity="0.7" FontSize="11" Margin="0,0,0,2" />
+                        <ComboBox x:Name="ProbeModeCombo" SelectionChanged="OnProbeModeChanged" />
+                        <TextBlock x:Name="ProbeNote" TextWrapping="Wrap" Opacity="0.7"
+                                   FontSize="11" Margin="0,6,0,0"
+                                   Text="A probe is a component: 10 MΩ ∥ 15 pF." />
+                    </StackPanel>
+                </Border>
+
+                <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="10" Margin="0,0,0,8">
+                    <StackPanel>
+                        <TextBlock Text="Selection" Foreground="{DynamicResource Brush.Text}" FontWeight="SemiBold" Margin="0,0,0,6" />
+                        <TextBlock x:Name="SelectionLine" Foreground="{DynamicResource Brush.Text}" Text="Click a part in the scene."
+                                   TextWrapping="Wrap" Opacity="0.85" />
+                    </StackPanel>
+                </Border>
+
+                <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="10">
+                    <StackPanel>
+                        <TextBlock Text="Result" Foreground="{DynamicResource Brush.Text}" FontWeight="SemiBold" Margin="0,0,0,6" />
+                        <TextBox x:Name="ResultBox" IsReadOnly="True" AcceptsReturn="True"
+                                 TextWrapping="Wrap" FontFamily="Consolas" MinHeight="120"
+                                 VerticalScrollBarVisibility="Auto" />
+                    </StackPanel>
+                </Border>
+
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- ============ RIGHT: the one large surface ============ -->
+        <Border Grid.Column="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="0">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="8,6,8,6">
+                    <Button Content="Isometric" MinWidth="84" Margin="0,0,6,0" Click="OnCameraIsometric" />
+                    <Button Content="Top" MinWidth="60" Margin="0,0,6,0" Click="OnCameraTop" />
+                    <Button Content="Front" MinWidth="60" Margin="0,0,6,0" Click="OnCameraFront" />
+                    <TextBlock x:Name="SceneNote" VerticalAlignment="Center" Margin="12,0,0,0"
+                               Opacity="0.65" FontSize="11"
+                               Text="1:1 metres · every object is pickable" />
+                </StackPanel>
+
+                <!-- The scene. Mouse events feed the picking path. -->
+                <Viewport3D x:Name="LabViewport" Grid.Row="1" ClipToBounds="True"
+                            MouseLeftButtonDown="OnSceneMouseDown" />
+            </Grid>
+        </Border>
+    </Grid>
+</Window>
