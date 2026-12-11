@@ -695,6 +695,139 @@ namespace Enf.OcsFFT.Transport
                     + " loop takes the analog path only when there is something to do");
             }
 
+            // ---- R295: THE COPIED ENCODER STUDIO, ON THE SIMULATED WIRES ----
+            //
+            // «هر آن چیزی که توی دیجیتال آوتپوت PWM بخش انکودر داریم رو بیار
+            // اینجا کپیش بکن ... روی موتور داده فرضی دیجیتال خودمون بذاریم.»
+            //
+            // The copy is a CALL: the same ProtocolEncoderEngine the hardware
+            // studio uses compiles the queue, and its PreviewWords are replayed on
+            // the simulated lanes. These checks are about the REPLAY, which is the
+            // only part that is new -- the encoder itself is already covered.
+            {
+                var replayOpts = new SimulatedEnfSignalOptions
+                {
+                    RateHz = 2000000u,
+                    ChannelCount = 1,
+                    VrefVolts = 3.3
+                };
+                var replayGroup = new SimulatedLaneGroup
+                {
+                    StartLane = 0,
+                    Role = SimulatedLaneRole.Uart,
+                    BitRateHz = 100000.0,      // 20 samples per bit at 2 MS/s
+                    // A 4-tick template: high, high, low, low, repeated by the
+                    // replayer. Deliberately NOT a real UART frame -- this check is
+                    // about the replay arithmetic, and a tiny template makes the
+                    // expected sequence readable.
+                    EncodedWords = new uint[] { 1u, 1u, 0u, 0u },
+                    EncodedWordRateHz = 2000000.0,   // one word per sample
+                    EncodedIdleWord = 0u
+                };
+                var replayPlan = new SimulatedLanePlan(
+                    new[] { replayGroup }, 2000000.0, out string replayRefusal);
+                SelfTestHost.Check(replayRefusal == null,
+                    "SIM: a lane plan carrying a compiled encoder plan composes",
+                    replayRefusal);
+                if (replayPlan != null)
+                {
+                    // One word per sample, so lane 0 at sample n is word[n % 4].
+                    string trace = "";
+                    bool matches = true;
+                    uint[] words = replayGroup.EncodedWords;
+                    for (int n = 0; n < 12; n++)
+                    {
+                        int bit = (replayPlan.LinesAt(n) & 1);
+                        trace += bit.ToString(CultureInfo.InvariantCulture);
+                        if (bit != (int)(words[n % words.Length] & 1u)) matches = false;
+                    }
+                    SelfTestHost.Check(matches,
+                        "SIM: the compiled plan's words are what the lanes actually carry --"
+                        + " the encoder studio drives the simulated wire, not a second copy"
+                        + " of the same format",
+                        trace);
+
+                    // A capture can begin MID-FRAME. The replay must wrap into the
+                    // template rather than drawing the tail and then silence.
+                    bool wraps = (replayPlan.LinesAt(4) & 1) == (replayPlan.LinesAt(0) & 1)
+                        && (replayPlan.LinesAt(1000001) & 1) == (replayPlan.LinesAt(1) & 1);
+                    SelfTestHost.Check(wraps,
+                        "SIM: the frame repeats -- a capture that starts mid-frame still"
+                        + " sees the wire, because a looping bus does not stop for the"
+                        + " analyser");
+                }
+            }
+
+            // ---- R295: NOISE ON THE WIRE ----
+            //
+            // «یه پارامتر میخوام بهش اضافه کنی که از حالت ایدئال خارج میشه، درصد
+            // نویز ... که بتونم کم و زیادش کنم.»
+            {
+                var noiseGroup = new SimulatedLaneGroup
+                {
+                    StartLane = 0,
+                    Role = SimulatedLaneRole.Uart,
+                    BitRateHz = 100000.0,
+                    EncodedWords = new uint[] { 1u },
+                    EncodedWordRateHz = 1000000.0,
+                    EncodedIdleWord = 0u
+                };
+                var cleanPlan = new SimulatedLanePlan(new[] { noiseGroup.Clone() },
+                    1000000.0, out string cleanRefusal);
+                SelfTestHost.Check(cleanRefusal == null,
+                    "SIM: the clean card composes", cleanRefusal);
+                noiseGroup.NoisePercent = 10.0;
+                var noisyPlan = new SimulatedLanePlan(new[] { noiseGroup.Clone() },
+                    1000000.0, out string noisyRefusal);
+
+                int cleanHigh = 0, noisyHigh = 0;
+                for (int n = 0; n < 4000; n++)
+                {
+                    if ((cleanPlan.LinesAt(n) & 1) != 0) cleanHigh++;
+                    if ((noisyPlan.LinesAt(n) & 1) != 0) noisyHigh++;
+                }
+                SelfTestHost.Check(cleanHigh == 4000,
+                    "SIM: at 0 % the line is IDEAL -- every sample carries the encoder's"
+                    + " exact level, which is what every existing capture already assumed",
+                    cleanHigh.ToString(CultureInfo.InvariantCulture) + "/4000");
+
+                int glitches = 4000 - noisyHigh;
+                SelfTestHost.Check(glitches > 200 && glitches < 800,
+                    "SIM: at 10 % about a tenth of the samples glitch -- the number the"
+                    + " operator set is the number of glitches he gets",
+                    glitches.ToString(CultureInfo.InvariantCulture) + "/4000 glitched");
+
+                // Seeded: the same card twice must be the SAME capture.
+                var noiseGroup2 = noiseGroup.Clone();
+                var noisyPlan2 = new SimulatedLanePlan(new[] { noiseGroup2 },
+                    1000000.0, out string _);
+                bool identical = true;
+                for (int n = 0; n < 2000; n++)
+                    if (noisyPlan.LinesAt(n) != noisyPlan2.LinesAt(n)) identical = false;
+                SelfTestHost.Check(identical,
+                    "SIM: the noise is SEEDED -- two captures of the same card are"
+                    + " byte-identical, the promise the whole plan model rests on");
+
+                // And it must never invent a frame on a pin the card does not own.
+                var spanGroup = new SimulatedLaneGroup
+                {
+                    StartLane = 4,
+                    Role = SimulatedLaneRole.Uart,
+                    BitRateHz = 100000.0,
+                    EncodedWords = new uint[] { 1u },
+                    EncodedWordRateHz = 1000000.0,
+                    NoisePercent = 100.0
+                };
+                var spanPlan = new SimulatedLanePlan(new[] { spanGroup }, 1000000.0,
+                    out string spanRefusal);
+                bool onlyOwnLanes = true;
+                for (int n = 0; n < 500; n++)
+                    if ((spanPlan.LinesAt(n) & 0x0Fu) != 0) onlyOwnLanes = false;
+                SelfTestHost.Check(onlyOwnLanes,
+                    "SIM: noise stays INSIDE the card's own span -- it can never make a"
+                    + " pin that belongs to nobody start moving, even at 100 %");
+            }
+
             // CH2 is the same tone a quarter revolution later — and at 16
             // samples per period a quarter revolution is EXACTLY 4 samples, so
             // the law can be checked at two points rather than "approximately":

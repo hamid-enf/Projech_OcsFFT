@@ -92,6 +92,46 @@ namespace Enf.OcsFFT.Transport
         public string Payload = "ENF";
         public uint Seed = 0x9E3779B9u;
 
+        // ---- R295: THE ENCODER STUDIO, DRIVEN ONTO THE SIMULATED WIRES -----
+        //
+        // «هر آن چیزی که توی دیجیتال آوتپوت PWM بخش انکودر داریم رو بیار اینجا
+        // کپیش بکن ... روی موتور داده فرضی دیجیتال خودمون بذاریم.»
+        //
+        // The DigitalScopeWindow encoder studio is a mature subsystem: 11
+        // protocols, a command queue, per-command framing and per-command idle
+        // gaps. Copying its MATH would have been a second derivation that drifts.
+        // Instead a group can carry the SAME compiled plan the studio would build
+        // (ProtocolEncoderEngine.Compile returns a CompiledProtocolPlan whose
+        // PreviewWords is already the bit-accurate word stream at the wire's own
+        // tick rate), and the simulated wires replay it.
+        //
+        // That is a COPY in the sense he asked for -- the same encoders, the same
+        // frames, the same commands -- without the hardware path, because the
+        // simulated board has no timers to program. The plan is data; this class
+        // stays a pure function of the sample index.
+        public string EncodedPlanKey;
+        public uint[] EncodedWords;
+        /// <summary>Ticks per second of EncodedWords (the plan's own carrier).</summary>
+        public double EncodedWordRateHz;
+        /// <summary>Idle word this plan parks the wires on between frames.</summary>
+        public uint EncodedIdleWord;
+
+        // ---- R295: NOISE ON THE WIRE ---------------------------------------
+        //
+        // «یه پارامتر میخوام بهش اضافه کنی که از حالت ایدئال خارج میشه، درصد
+        // نویز ... نویزی که روی اون خط باید قرار بگیره.»
+        //
+        // A real bench line is not ideal: it has crosstalk, ring, a slow edge and
+        // a floor of hiss. 0 % is EXACTLY the previous behaviour, so an untouched
+        // card is byte-identical to before -- the same discipline every other
+        // added parameter here follows. The default is not zero because a
+        // simulator should look like a bench by default; it is zero because a
+        // default that perturbs every existing measurement is not a default.
+        public double NoisePercent;
+        /// <summary>Seeded, so two captures of the same plan are identical even with
+        /// noise on -- the property the whole plan model rests on.</summary>
+        public uint NoiseSeed = 0x51E3D2A9u;
+
         /// <summary>How many lanes this role occupies. Named here and nowhere else,
         /// so the panel and the composer cannot disagree about the wiring.</summary>
         public int LanesNeeded { get { return LanesFor(Role); } }
@@ -141,7 +181,15 @@ namespace Enf.OcsFFT.Transport
                 Role = Role,
                 BitRateHz = BitRateHz,
                 Payload = Payload,
-                Seed = Seed
+                Seed = Seed,
+                // R295: a clone that forgets a field is a setting that does not
+                // work -- this class has taught that lesson once already.
+                EncodedPlanKey = EncodedPlanKey,
+                EncodedWords = EncodedWords,
+                EncodedWordRateHz = EncodedWordRateHz,
+                EncodedIdleWord = EncodedIdleWord,
+                NoisePercent = NoisePercent,
+                NoiseSeed = NoiseSeed
             };
         }
     }
@@ -314,15 +362,102 @@ namespace Enf.OcsFFT.Transport
             uint lanes = 0;
             for (int i = 0; i < _groups.Length; i++)
             {
-                byte word = _usesWire[i]
-                    ? SimulatedProtocolWire.LinesAt(_groups[i].Role, sample, _rate,
-                        _groups[i].BitRateHz, _groups[i].Payload)
-                    : _engines[i].LinesAt(sample);
+                SimulatedLaneGroup g = _groups[i];
+                byte word = g.EncodedWords != null && g.EncodedWords.Length > 0
+                    // R295: the encoder studio's own compiled plan, replayed. It
+                    // is asked for a WORD per tick, exactly as the PWM hardware
+                    // would, so the same plan the studio would put on pins lands
+                    // on these simulated lanes unchanged.
+                    ? EncodedWordAt(g, sample)
+                    : _usesWire[i]
+                        ? SimulatedProtocolWire.LinesAt(g.Role, sample, _rate,
+                            g.BitRateHz, g.Payload)
+                        : _engines[i].LinesAt(sample);
+                // R295: the wire is not ideal. Applied AFTER the encoder, because
+                // that is where the physics happens -- the noise is on the LINE,
+                // not in the frame.
+                if (g.NoisePercent > 0.0)
+                {
+                    uint noiseMask = unchecked((uint)((1 << g.LanesNeeded) - 1));
+                    word = AddWireNoise(word, g, sample, noiseMask);
+                }
                 // Trim to the group's own span (local), then shift onto its pins.
                 uint local = (uint)(word & _masks[i]);
                 lanes |= _shifts[i] == 0 ? local : (local << _shifts[i]);
             }
             return (byte)(lanes & 0xFFu);
+        }
+
+        /// <summary>
+        /// R295: one tick of a compiled encoder plan.
+        ///
+        /// The plan's PreviewWords are sampled at the plan's OWN carrier rate, not
+        /// at the simulated board's sample rate -- that is what the PWM hardware
+        /// does, and it is why a 100 kbit UART on a 2 GS/s capture is 20 000
+        /// samples per bit while the word stream stays a few hundred entries. So
+        /// the sample index is converted to a plan tick, then the frame is
+        /// repeated by its measured period: a loop is a loop, and the capture can
+        /// start mid-frame.
+        /// </summary>
+        private byte EncodedWordAt(SimulatedLaneGroup group, long sample)
+        {
+            uint[] words = group.EncodedWords;
+            double rate = group.EncodedWordRateHz;
+            if (words == null || words.Length == 0 || !(rate > 0.0) || !(_rate > 0.0))
+                return (byte)(group.EncodedIdleWord & 0xFFu);
+            double tick = sample * (rate / _rate);
+            if (tick < 0.0) return (byte)(group.EncodedIdleWord & 0xFFu);
+            long whole = (long)Math.Floor(tick);
+            // The plan is a template; it repeats. Modulo into it rather than
+            // pretending the capture always begins on a frame boundary.
+            long index = whole % words.Length;
+            if (index < 0) index += words.Length;
+            return (byte)(words[index] & 0xFFu);
+        }
+
+        /// <summary>
+        /// R295: NOISE ON THE WIRE, as a PERCENT.
+        ///
+        /// «یه پارامتر میخوام بهش اضافه کنی که از حالت ایدئال خارج میشه، درصد
+        /// نویز ... نویزی که روی اون خط باید قرار بگیره ... که بتونم کم و زیادش
+        /// کنم و بتونم وضعیت رو بررسی کنم.»
+        ///
+        /// A logic line is not an ideal square. What an analyser actually captures
+        /// is an edge arriving a sample early or late, and occasionally a line
+        /// pulled past its threshold by a neighbour's crosstalk. Both appear as the
+        /// same observation -- an island of the wrong level -- so one knob models
+        /// both honestly rather than pretending they are separable on a digital pin.
+        ///
+        /// The contract, in the order it matters:
+        ///   * 0 % does not call this at all, so an untouched card is byte-identical
+        ///     to before;
+        ///   * the noise is IN THE LEVEL OF A LIVE GROUP'S SPAN and nowhere else --
+        ///     it never invents a frame, never invents a lane, and never touches a
+        ///     pin the card does not own;
+        ///   * it is a pure function of (seed, group, sample), so a second capture
+        ///     is identical -- the promise the whole plan model rests on;
+        ///   * it is per SAMPLE because that is the instrument's resolution. A
+        ///     percentage per bit would be invisible at high oversampling, which is
+        ///     exactly where he would be looking for it.
+        /// </summary>
+        private static byte AddWireNoise(byte word, SimulatedLaneGroup group, long sample,
+            uint mask)
+        {
+            double percent = group.NoisePercent;
+            if (!(percent > 0.0)) return word;
+            if (percent > 100.0) percent = 100.0;
+
+            uint x = unchecked((uint)sample * 2654435761u) ^ group.NoiseSeed
+                ^ unchecked((uint)group.StartLane * 0x9E3779B9u);
+            x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+
+            // percent of 100 is a 1-in-(100/percent) chance per sample.
+            double threshold = percent * 0.01 * 4294967296.0;
+            if (x >= threshold) return word;
+            // Invert this group's whole span at once: a crosstalk burst hits the
+            // wires together, and inverting one lane alone would be a simulator
+            // artefact no probe would ever produce.
+            return (byte)(word ^ mask);
         }
 
         /// <summary>The group driving a given lane, or null for an idle pin.</summary>

@@ -37,6 +37,10 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Shapes;
+// R295: the copied encoder studio's command type. The project's own
+// check_type_usings caught this file using ProtocolQueueCommand without the
+// import -- the same class of omission his compiler has caught before.
+using Enf.OcsFFT.Core.Signals;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -1650,6 +1654,57 @@ namespace Enf.OcsFFT.App.Views
             /// <summary>The colour this card's lanes are drawn in.</summary>
             public Brush Colour;
             public int ColourIndex;
+            // ---- R295: THE COPIED ENCODER STUDIO, ON THIS CARD --------------
+            //
+            // «مثلا دستورات رو تعریف کنیم، لیست صف دستورات داشته باشه.»
+            //
+            // A card owns a COMMAND QUEUE, compiled by the same
+            // ProtocolEncoderEngine the hardware studio calls. Empty means "use
+            // the plain wire encoder", so every existing card is unchanged.
+            public List<ProtocolQueueCommand> Commands = new List<ProtocolQueueCommand>();
+            /// <summary>The command list box, so edits can be read back.</summary>
+            public ListBox CommandList;
+            public TextBox CommandAddress;
+            public TextBox CommandSub;
+            public TextBox CommandPayload;
+            public TextBox CommandGap;
+            public ComboBox CommandGapUnit;
+            public CheckBox CommandFlag;
+            public TextBlock CommandVerdict;
+            public Border CommandEditor;
+            public ComboBox UartParity;
+            public ComboBox SpiMode;
+
+            /// <summary>R295: the noise percentage, as a SLIDER -- his word was
+            /// «بتونم کم و زیادش کنم», so it is a control he drags, not a number he
+            /// types. 0 is exactly the previous behaviour.</summary>
+            public SliderField Noise;
+            public TextBlock PlanText;
+
+            /// <summary>R295: the framing the compiled plan needs, read from the
+            /// SAME combos FramingFor() built, so the panel has one description of
+            /// a frequency setting rather than two.</summary>
+            public int UartParityMode()
+            {
+                return UartParity == null ? 0 : Math.Max(0, UartParity.SelectedIndex);
+            }
+
+            public int SpiCpol()
+            {
+                // Framing index 0 is the SPI MODE combo: "0 (CPOL 0 CPHA 0)" ...
+                int mode = SpiMode == null ? 0 : Math.Max(0, SpiMode.SelectedIndex);
+                return (mode & 2) != 0 ? 1 : 0;
+            }
+
+            public int SpiCpha()
+            {
+                int mode = SpiMode == null ? 0 : Math.Max(0, SpiMode.SelectedIndex);
+                return (mode & 1) != 0 ? 1 : 0;
+            }
+
+            /// <summary>R295: the command the editor is showing.</summary>
+            public int SelectedCommandIndex = -1;
+
             /// <summary>Live lines inside the card: samples/bit, frame length,
             /// and the verdict. Refreshed on every edit.</summary>
             public TextBlock SamplesPerBitText;
@@ -2186,6 +2241,25 @@ namespace Enf.OcsFFT.App.Views
                     Array.Copy(framing[f], 1, options, 0, options.Length);
                     ComboBox cb = StudioCombo(118, options);
                     row.Framing[f] = cb;
+                    // R295: the compiled plan needs the SAME framing the operator
+                    // set here. Not a second control -- the same combo, read twice.
+                    if (group.Role == Enf.OcsFFT.Transport.SimulatedLaneRole.Spi)
+                    {
+                        if (f == 0) row.SpiMode = cb;
+                    }
+                    else if (group.Role == Enf.OcsFFT.Transport.SimulatedLaneRole.Uart
+                        || group.Role == Enf.OcsFFT.Transport.SimulatedLaneRole.ModbusRtu
+                        || group.Role == Enf.OcsFFT.Transport.SimulatedLaneRole.ModbusAscii)
+                    {
+                        if (f == 0) row.UartParity = cb;
+                    }
+                    cb.SelectionChanged += delegate
+                    {
+                        if (!IsLoaded) return;
+                        ReadLaneRow(row);
+                        RefreshDigitalView();
+                        PublishLanePlan();
+                    };
                     cell.Children.Add(cb);
                     frameGrid.Children.Add(cell);
                 }
@@ -2202,6 +2276,48 @@ namespace Enf.OcsFFT.App.Views
                     Opacity = 0.7
                 });
             }
+
+            // ---------- R295: NOISE ON THE WIRE ----------
+            //
+            // «یه پارامتر میخوام بهش اضافه کنی که از حالت ایدئال خارج میشه، درصد
+            // نویز ... که بتونم کم و زیادش کنم و بتونم وضعیت رو بررسی کنم.»
+            //
+            // A SLIDER, because his words are "increase and decrease it". It sits
+            // last, where the physical line is: after the framing, because the
+            // noise is on the wire and not in the frame.
+            body.Children.Add(StudioCaption("WIRE QUALITY"));
+            {
+                var noiseHost = new StackPanel { Margin = new Thickness(0, 0, 0, 4) };
+                row.Noise = AddChannelSlider(noiseHost, "Line noise", 0.0, 20.0, 0.0, " %", false,
+                    delegate (double v)
+                    {
+                        if (v <= 0.0) return "an ideal line: the encoder's exact levels, nothing added";
+                        // Say what the number DOES, in the units the decoder feels:
+                        // glitches per thousand samples.
+                        return v.ToString("0.##", CultureInfo.InvariantCulture)
+                            + " % of samples glitch — about "
+                            + (v * 10.0).ToString("0.#", CultureInfo.InvariantCulture)
+                            + " per thousand. The frame is untouched; the LINE is not.";
+                    });
+                row.Noise.Track.ValueChanged += delegate
+                {
+                    if (!IsLoaded) return;
+                    ReadLaneRow(row);
+                    RefreshDigitalView();
+                    PublishLanePlan();
+                };
+                row.Noise.Box.TextChanged += delegate
+                {
+                    if (!IsLoaded) return;
+                    ReadLaneRow(row);
+                    RefreshDigitalView();
+                    PublishLanePlan();
+                };
+                body.Children.Add(noiseHost);
+            }
+
+            // ---------- R295: THE ENCODER STUDIO, COPIED ONTO THIS CARD ----------
+            BuildCommandQueueCard(row, body);
 
             shell.Children.Add(body);
             card.Child = shell;
@@ -2359,6 +2475,14 @@ namespace Enf.OcsFFT.App.Views
                 row.Group.BitRateHz = rate;
             }
             if (row.Payload != null) row.Group.Payload = row.Payload.Text ?? "";
+            // R295: the wire's own quality, read like every other field on the card.
+            if (row.Noise != null)
+            {
+                double percent = ReadSlider(row.Noise, 0.0);
+                if (double.IsNaN(percent) || percent < 0.0) percent = 0.0;
+                if (percent > 100.0) percent = 100.0;
+                row.Group.NoisePercent = percent;
+            }
         }
 
         // ------------------------------------------------------------------
@@ -2371,6 +2495,16 @@ namespace Enf.OcsFFT.App.Views
             foreach (LaneGroupRow row in _laneRows)
             {
                 ReadLaneRow(row);
+                // R295: A CARD WITH A QUEUE IS COMPILED HERE, EVERY TIME THE PLAN
+                // IS BUILT.
+                //
+                // This is the join between the copied encoder studio and the
+                // simulated motor, and it is deliberately in the ONE place the plan
+                // is composed: compiling anywhere else would let the drawn wire and
+                // the published wire disagree about which frame is on the pins.
+                // An empty queue leaves the group's EncodedWords null, so the plain
+                // wire encoder still drives it exactly as before.
+                PublishCardPlan(row);
                 groups.Add(row.Group);
             }
             return new Enf.OcsFFT.Transport.SimulatedLanePlan(groups, SelectedRate, out refusal);
