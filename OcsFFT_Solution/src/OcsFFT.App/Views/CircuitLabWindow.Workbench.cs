@@ -22,7 +22,9 @@ namespace Enf.OcsFFT.App.Views
             None,
             Orbit,
             Pan,
-            MoveComponent
+            MoveComponent,
+            Zoom,
+            ConnectPins
         }
 
         private WorkbenchGesture _workbenchGesture;
@@ -30,12 +32,27 @@ namespace Enf.OcsFFT.App.Views
         private Point _workbenchDownPointer;
         private bool _workbenchGestureStarted;
         private ComponentInstanceId _workbenchMovingComponent;
+        private PinId _workbenchConnectingPin;
 
         private void OnWorkbenchMouseDown(object sender, MouseButtonEventArgs e)
         {
             if (e.ChangedButton == MouseButton.Middle)
             {
                 _workbenchGesture = WorkbenchGesture.Pan;
+                _workbenchLastPointer = e.GetPosition(LabViewport);
+                _workbenchDownPointer = _workbenchLastPointer;
+                _workbenchGestureStarted = false;
+                LabViewport.Focus();
+                LabViewport.CaptureMouse();
+                e.Handled = true;
+                return;
+            }
+
+            if (e.ChangedButton == MouseButton.Right)
+            {
+                // Right-button vertical drag is a dedicated dolly gesture.
+                // A plain right click does not trigger a context action.
+                _workbenchGesture = WorkbenchGesture.Zoom;
                 _workbenchLastPointer = e.GetPosition(LabViewport);
                 _workbenchDownPointer = _workbenchLastPointer;
                 _workbenchGestureStarted = false;
@@ -52,6 +69,7 @@ namespace Enf.OcsFFT.App.Views
                 new Size(LabViewport.ActualWidth, LabViewport.ActualHeight));
 
             _workbenchMovingComponent = default(ComponentInstanceId);
+            _workbenchConnectingPin = default(PinId);
             if (hit.Hit)
             {
                 ComponentInstance component = _graph.Component(hit.Component);
@@ -79,8 +97,9 @@ namespace Enf.OcsFFT.App.Views
                 else
                 {
                     SelectionLine.Text = "Selected terminal " + hit.Pin + " of " + name
-                        + ". Choose an electrical net in Connections to attach it.";
-                    _workbenchGesture = WorkbenchGesture.None;
+                        + ". Drag this terminal onto another terminal to create or join a net.";
+                    _workbenchConnectingPin = hit.Pin;
+                    _workbenchGesture = WorkbenchGesture.ConnectPins;
                 }
             }
             else
@@ -102,11 +121,14 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_workbenchGesture == WorkbenchGesture.None) return;
 
-            if (_workbenchGesture == WorkbenchGesture.Orbit && e.LeftButton != MouseButtonState.Pressed)
-                return;
-            if (_workbenchGesture == WorkbenchGesture.MoveComponent && e.LeftButton != MouseButtonState.Pressed)
+            if ((_workbenchGesture == WorkbenchGesture.Orbit
+                 || _workbenchGesture == WorkbenchGesture.MoveComponent
+                 || _workbenchGesture == WorkbenchGesture.ConnectPins)
+                && e.LeftButton != MouseButtonState.Pressed)
                 return;
             if (_workbenchGesture == WorkbenchGesture.Pan && e.MiddleButton != MouseButtonState.Pressed)
+                return;
+            if (_workbenchGesture == WorkbenchGesture.Zoom && e.RightButton != MouseButtonState.Pressed)
                 return;
 
             Point point = e.GetPosition(LabViewport);
@@ -130,6 +152,15 @@ namespace Enf.OcsFFT.App.Views
                     _scene.PanPixels(dx, dy, LabViewport.ActualHeight);
                     break;
 
+                case WorkbenchGesture.Zoom:
+                    _scene.ZoomByDrag(dy);
+                    break;
+
+                case WorkbenchGesture.ConnectPins:
+                    SelectionLine.Text = "Wiring from " + _workbenchConnectingPin
+                        + " — release on another terminal to connect the two.";
+                    break;
+
                 case WorkbenchGesture.MoveComponent:
                     Vector boardDelta = _scene.BoardDeltaFromPixels(
                         dx, dy, LabViewport.ActualHeight);
@@ -143,11 +174,38 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnWorkbenchMouseUp(object sender, MouseButtonEventArgs e)
         {
-            if (e.ChangedButton != MouseButton.Left && e.ChangedButton != MouseButton.Middle)
-                return;
+            bool isGestureButton =
+                (e.ChangedButton == MouseButton.Left
+                    && (_workbenchGesture == WorkbenchGesture.Orbit
+                        || _workbenchGesture == WorkbenchGesture.MoveComponent
+                        || _workbenchGesture == WorkbenchGesture.ConnectPins))
+                || (e.ChangedButton == MouseButton.Middle && _workbenchGesture == WorkbenchGesture.Pan)
+                || (e.ChangedButton == MouseButton.Right && _workbenchGesture == WorkbenchGesture.Zoom);
+            if (!isGestureButton) return;
+
+            // A pin click only selects it. A pin drag that ends on a second pin
+            // performs an actual CircuitGraph edit; scenery never implies a net.
+            if (e.ChangedButton == MouseButton.Left
+                && _workbenchGesture == WorkbenchGesture.ConnectPins
+                && _workbenchGestureStarted)
+            {
+                Point point = e.GetPosition(LabViewport);
+                PickedObject target = _scene.PickAt(point,
+                    new Size(LabViewport.ActualWidth, LabViewport.ActualHeight));
+                if (target.Hit && !target.Pin.IsEmpty
+                    && !target.Pin.Equals(_workbenchConnectingPin))
+                {
+                    ConnectWorkbenchPins(_workbenchConnectingPin, target.Pin);
+                }
+                else
+                {
+                    SelectionLine.Text = "Wire cancelled: release on a different component terminal.";
+                }
+            }
 
             _workbenchGesture = WorkbenchGesture.None;
             _workbenchMovingComponent = default(ComponentInstanceId);
+            _workbenchConnectingPin = default(PinId);
             if (LabViewport.IsMouseCaptured)
                 LabViewport.ReleaseMouseCapture();
             e.Handled = true;
@@ -157,6 +215,7 @@ namespace Enf.OcsFFT.App.Views
         {
             _workbenchGesture = WorkbenchGesture.None;
             _workbenchMovingComponent = default(ComponentInstanceId);
+            _workbenchConnectingPin = default(PinId);
         }
 
         private void OnWorkbenchMouseWheel(object sender, MouseWheelEventArgs e)
@@ -210,6 +269,134 @@ namespace Enf.OcsFFT.App.Views
                     e.Handled = true;
                     break;
             }
+        }
+
+        /// <summary>
+        /// Connects two picked terminals by editing the one authoritative
+        /// CircuitGraph. Unconnected pins create a new net; one connected pin
+        /// lends its net to the other; two different nets are merged while
+        /// preserving the ground net as the survivor.
+        /// </summary>
+        private void ConnectWorkbenchPins(PinId first, PinId second)
+        {
+            if (first.IsEmpty || second.IsEmpty || first.Equals(second) || _editor == null)
+                return;
+
+            NetId firstNet = _graph.NetOf(first);
+            NetId secondNet = _graph.NetOf(second);
+            if (!firstNet.IsEmpty && firstNet.Equals(secondNet))
+            {
+                SelectionLine.Text = "These terminals are already electrically connected on " + firstNet + ".";
+                return;
+            }
+
+            string operation;
+            bool attemptedEdit = false;
+
+            if (firstNet.IsEmpty && secondNet.IsEmpty)
+            {
+                NetId created = _editor.NextNetId();
+                var add = _editor.AddNet(created);
+                if (!add.Ok)
+                {
+                    SelectionLine.Text = "Could not create a wire net: " + add;
+                    return;
+                }
+
+                attemptedEdit = true;
+                var connectFirst = _editor.Connect(first, created);
+                var connectSecond = connectFirst.Ok
+                    ? _editor.Connect(second, created)
+                    : connectFirst;
+                operation = "Created " + created + ".\n"
+                    + connectFirst + "\n" + connectSecond;
+            }
+            else if (firstNet.IsEmpty || secondNet.IsEmpty)
+            {
+                NetId destination = firstNet.IsEmpty ? secondNet : firstNet;
+                PinId unconnected = firstNet.IsEmpty ? first : second;
+                var connect = _editor.Connect(unconnected, destination);
+                attemptedEdit = connect.Ok;
+                operation = connect.ToString();
+            }
+            else
+            {
+                Net firstNode = _graph.Net(firstNet);
+                Net secondNode = _graph.Net(secondNet);
+                if (firstNode == null || secondNode == null)
+                {
+                    SelectionLine.Text = "Wire refused: one terminal refers to a net that no longer exists.";
+                    return;
+                }
+
+                // Never merge ground into an ordinary net: keep the reference
+                // node and move the ordinary net's pins into it.
+                NetId from = secondNet;
+                NetId into = firstNet;
+                if (firstNode.IsGround && !secondNode.IsGround)
+                {
+                    from = secondNet;
+                    into = firstNet;
+                }
+                else if (!firstNode.IsGround && secondNode.IsGround)
+                {
+                    from = firstNet;
+                    into = secondNet;
+                }
+
+                var merge = _editor.MergeNets(from, into);
+                attemptedEdit = merge.Ok;
+                operation = "Merged " + from + " into " + into + ".\n" + merge;
+            }
+
+            if (attemptedEdit)
+                RefreshAfterConnectivityEdit();
+
+            _lastPin = second;
+            _lastPicked = second.Owner;
+            ShowValue(_lastPicked);
+            SelectionLine.Text = "Terminal connection: " + first + " ↔ " + second
+                + ". " + (attemptedEdit ? "CircuitGraph updated." : "No graph change was accepted.");
+            ResultBox.Text = "DIRECT 3D TERMINAL WIRING\n"
+                + operation + "\n\n"
+                + NetlistText() + "\n"
+                + (_editor.IsClean() ? "Graph validation: clean."
+                    : "GRAPH ERRORS:\n" + ProblemsText());
+        }
+
+        /// <summary>
+        /// Rebuilds the solver's element list after a netlist edit. This is
+        /// essential: LabElements contain resolved node identities and cannot
+        /// be left pointing at the topology from before the wire was moved.
+        /// The measurement probe is then reattached to the newly selected
+        /// measurement and reference nets.
+        /// </summary>
+        private void RefreshAfterConnectivityEdit()
+        {
+            RebuildElements();
+            ResolveMeasurementNets();
+
+            if (_graph.Component(ProbeOwner) != null)
+            {
+                if (!_measuredNet.IsEmpty)
+                    _editor.Rewire(PinId.Of(ProbeOwner, "tip"), _measuredNet);
+                if (!_groundNet.IsEmpty)
+                    _editor.Rewire(PinId.Of(ProbeOwner, "ref"), _groundNet);
+            }
+
+            BuildProbe();
+            try
+            {
+                _scene.Rebuild(_graph, _placements);
+            }
+            catch (InvalidOperationException ex)
+            {
+                StatusLine.Text = ex.Message;
+            }
+
+            RefreshNetChoices();
+            GraphLine.Text = _graph.NetCount + " nets, " + _graph.ComponentCount
+                + " components, " + _graph.PinConnectionCount + " connections";
         }
 
         private void RotateSelected(double degrees)

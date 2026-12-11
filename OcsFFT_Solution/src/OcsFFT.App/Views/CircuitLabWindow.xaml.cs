@@ -653,6 +653,7 @@ namespace Enf.OcsFFT.App.Views
 
             string before = _editor.ConnectivityFingerprint(ElementsWithProbe());
             EditResult wire = _editor.Rewire(_lastPin, new NetId(netName));
+            if (wire.Ok) RefreshAfterConnectivityEdit();
             string after = _editor.ConnectivityFingerprint(ElementsWithProbe());
 
             ResultBox.Text = (wire.Ok ? "Wire accepted.\n" : "Wire refused.\n")

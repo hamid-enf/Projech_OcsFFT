@@ -117,7 +117,7 @@
                     <Border Style="{StaticResource LabCard}">
                         <StackPanel>
                             <TextBlock Text="CONNECTIONS" Style="{StaticResource LabSectionTitle}" />
-                            <TextBlock Text="Select a pin in the 3D scene, then assign it to an existing electrical net. Board position never creates a connection."
+                            <TextBlock Text="Drag one terminal onto another to create or join an electrical net. Or select a terminal and assign it to an existing net below. Board position never creates a connection."
                                        Style="{StaticResource LabHint}" Margin="0,0,0,8" />
                             <ComboBox x:Name="NetChoiceCombo" Margin="0,0,0,8" />
                             <Button Content="Connect selected pin to net" MinHeight="32"
@@ -170,8 +170,9 @@
                                 Margin="12" Padding="9,6"
                                 Background="#B8141A20" CornerRadius="5"
                                 IsHitTestVisible="False">
-                            <TextBlock Text="Left-drag: orbit   ·   Middle-drag: pan   ·   Wheel: zoom   ·   Drag a part: move   ·   R: rotate   ·   F: fit"
-                                       Foreground="#E7EDF2" FontSize="10" />
+                            <TextBlock Text="Left-drag empty space: orbit  ·  Middle-drag: pan  ·  Wheel / right-drag vertical: zoom&#10;Drag a part: move  ·  Drag terminal to terminal: wire  ·  R: rotate  ·  F: fit"
+                                       Foreground="#E7EDF2" FontSize="10"
+                                       TextWrapping="Wrap" MaxWidth="720" />
                         </Border>
                     </Grid>
                 </Grid>

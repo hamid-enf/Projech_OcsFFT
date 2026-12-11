@@ -638,6 +638,18 @@ namespace Enf.OcsFFT.App.Lab
             ApplyCameraPose(_cameraTarget, _cameraDistance * factor, _cameraYaw, _cameraPitch);
         }
 
+        /// <summary>
+        /// Right-button vertical drag zoom. Moving upward reduces the camera
+        /// radius; moving downward increases it. Exponential scaling keeps the
+        /// gesture proportional at every current zoom level.
+        /// </summary>
+        public void ZoomByDrag(double deltaY)
+        {
+            if (Math.Abs(deltaY) < 0.01) return;
+            double factor = Math.Exp(deltaY * 0.006);
+            ApplyCameraPose(_cameraTarget, _cameraDistance * factor, _cameraYaw, _cameraPitch);
+        }
+
         public Vector BoardDeltaFromPixels(double deltaX, double deltaY, double viewportHeight)
         {
             if (viewportHeight < 1.0) return new Vector();
