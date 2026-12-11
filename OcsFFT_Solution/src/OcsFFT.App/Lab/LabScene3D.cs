@@ -41,22 +41,12 @@ using Enf.OcsFFT.Core.Lab.Domain;
 
 namespace Enf.OcsFFT.App.Lab
 {
-    /// <summary>Where a component sits and which way it points, in metres.
-    /// Placement is separate from connectivity: moving a part changes nothing
-    /// electrically, and this struct is the proof that it cannot.</summary>
-    public struct Placement
-    {
-        /// <summary>Centre of the part's body, metres.</summary>
-        public Point3D Centre;
-        /// <summary>Rotation about Z, radians. Wires enter at the ends.</summary>
-        public double RotationRadians;
-
-        public Placement(Point3D centre, double rotationRadians = 0.0)
-        {
-            Centre = centre;
-            RotationRadians = rotationRadians;
-        }
-    }
+    // R297: the placement is Core's `Placement` (Domain/Placement.cs), not a
+    // WPF struct declared here. It moved because the BOARD IS PART OF THE
+    // SAVED DOCUMENT: a view-only type could not be written to the project
+    // file, and a project file without a layout reloads with every part
+    // stacked at the origin. The scene reads Core's metres and converts once,
+    // here, rather than owning a second notion of where things are.
 
     /// <summary>What a ray hit: the circuit object, not a triangle.</summary>
     public struct PickedObject
@@ -182,6 +172,14 @@ namespace Enf.OcsFFT.App.Lab
         /// pickable but indistinguishable, and the user would think the click
         /// was broken.
         /// </summary>
+        /// <summary>Centre of a part in scene coordinates, from Core's metres.
+        /// One conversion, in one place, so a change of convention cannot be
+        /// applied to the drawing and missed by the picking.</summary>
+        private static Point3D CentreOf(Placement place)
+        {
+            return new Point3D(place.X, place.Y, place.Z);
+        }
+
         public void Rebuild(CircuitGraph graph, IDictionary<ComponentInstanceId, Placement> placements)
         {
             if (graph == null) throw new ArgumentNullException(nameof(graph));
@@ -270,29 +268,29 @@ namespace Enf.OcsFFT.App.Lab
             if (def.StartsWith("resistor", StringComparison.Ordinal))
             {
                 mesh = Cylinder(ResistorBodyDiameter / 2, ResistorBodyLength, 16,
-                                place.Centre, place.RotationRadians);
+                                CentreOf(place), place.RotationRadians);
                 colour = Color.FromRgb(196, 170, 120);   // carbon film beige
             }
             else if (def.StartsWith("capacitor", StringComparison.Ordinal))
             {
-                mesh = Cylinder(2.5e-3, 1.2e-3, 20, place.Centre, place.RotationRadians);
+                mesh = Cylinder(2.5e-3, 1.2e-3, 20, CentreOf(place), place.RotationRadians);
                 colour = Color.FromRgb(120, 140, 190);   // ceramic disc blue
             }
             else if (def.StartsWith("inductor", StringComparison.Ordinal))
             {
-                mesh = Cylinder(2.8e-3, 5.0e-3, 16, place.Centre, place.RotationRadians);
+                mesh = Cylinder(2.8e-3, 5.0e-3, 16, CentreOf(place), place.RotationRadians);
                 colour = Color.FromRgb(80, 120, 90);
             }
             else if (def.StartsWith("diode", StringComparison.Ordinal))
             {
-                mesh = Cylinder(1.7e-3, 3.6e-3, 12, place.Centre, place.RotationRadians);
+                mesh = Cylinder(1.7e-3, 3.6e-3, 12, CentreOf(place), place.RotationRadians);
                 colour = Color.FromRgb(40, 40, 44);      // black epoxy
             }
             else
             {
                 // An unknown definition gets a neutral box rather than a guess
                 // at its shape: a wrong shape is a false claim about the part.
-                mesh = Box(place.Centre, 5e-3, 5e-3, 3e-3);
+                mesh = Box(CentreOf(place), 5e-3, 5e-3, 3e-3);
                 colour = Color.FromRgb(150, 150, 150);
             }
 
@@ -323,9 +321,9 @@ namespace Enf.OcsFFT.App.Lab
 
             double cos = Math.Cos(place.RotationRadians);
             double sin = Math.Sin(place.RotationRadians);
-            var pos = new Point3D(place.Centre.X + along * cos,
-                                  place.Centre.Y + along * sin,
-                                  place.Centre.Z);
+            var pos = new Point3D(CentreOf(place).X + along * cos,
+                                  CentreOf(place).Y + along * sin,
+                                  CentreOf(place).Z);
 
             var mesh = Sphere(4.0e-4, 8, pos);
             var material = new DiffuseMaterial(new SolidColorBrush(Color.FromRgb(205, 180, 90)));

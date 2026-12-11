@@ -161,14 +161,14 @@ namespace Enf.OcsFFT.App.Views
             // Geometry only: metres, on a 2.54 mm pitch. The circuit itself is
             // Core's, so the self-test loads exactly this net list.
             _placements[new ComponentInstanceId("v1")] =
-                new Placement(new Point3D(-0.045, 0.004, 0.003));
+                new Placement(-0.045, 0.004, 0.003, 0.0);
             _placements[new ComponentInstanceId("r1")] =
-                new Placement(new Point3D(-0.015, 0.004, 0.003), 0.0);
+                new Placement(-0.015, 0.004, 0.003, 0.0);
             _placements[new ComponentInstanceId("c1")] =
-                new Placement(new Point3D(0.018, 0.004, 0.003), Math.PI / 2);
+                new Placement(0.018, 0.004, 0.003, Math.PI / 2);
 
             _placements[ProbeOwner] =
-                new Placement(new Point3D(0.030, 0.020, 0.003), Math.PI / 2);
+                new Placement(0.030, 0.020, 0.003, Math.PI / 2);
 
             // The probe is a component of the circuit, so it is registered
             // before the scene is built -- otherwise it would exist in the
@@ -327,7 +327,8 @@ namespace Enf.OcsFFT.App.Views
             if (_lastPicked.IsEmpty) return;
             Placement place;
             if (!_placements.TryGetValue(_lastPicked, out place)) return;
-            place.Centre = new Point3D(place.Centre.X + dx, place.Centre.Y + dy, place.Centre.Z);
+            place.X += dx;
+            place.Y += dy;
             _placements[_lastPicked] = place;
 
             string before = _editor.ConnectivityFingerprint(ElementsWithProbe());
@@ -342,8 +343,8 @@ namespace Enf.OcsFFT.App.Views
             }
             string after = _editor.ConnectivityFingerprint(ElementsWithProbe());
             SelectionLine.Text = "Moved " + _lastPicked + " to "
-                + place.Centre.X.ToString("F2", CultureInfo.InvariantCulture) + ", "
-                + place.Centre.Y.ToString("F2", CultureInfo.InvariantCulture) + " mm-position"
+                + (place.X * 1000.0).ToString("F2", CultureInfo.InvariantCulture) + ", "
+                + (place.Y * 1000.0).ToString("F2", CultureInfo.InvariantCulture) + " mm"
                 + ". The circuit is " + (before == after ? "UNCHANGED" : "CHANGED -- that is a bug");
         }
 
@@ -417,6 +418,176 @@ namespace Enf.OcsFFT.App.Views
                 case Key.Up:    MoveSelectedBy(0, step); e.Handled = true; break;
                 case Key.Down:  MoveSelectedBy(0, -step); e.Handled = true; break;
             }
+        }
+
+        /// <summary>
+        /// Saves the document -- circuit AND board. The placement map is the
+        /// half that used to be missing: the netlist round-tripped and the
+        /// layout did not, so a saved board came back stacked at the origin.
+        /// </summary>
+        private void OnSave(object sender, RoutedEventArgs e)
+        {
+            var project = new LabProject
+            {
+                Title = "Circuit Laboratory",
+                AppVersion = System.Reflection.Assembly.GetExecutingAssembly()
+                    .GetName().Version == null ? "" :
+                    System.Reflection.Assembly.GetExecutingAssembly()
+                    .GetName().Version.ToString(),
+                Graph = _graph,
+                ProbeLoading = _probeMode.ToString(),
+                State = null
+            };
+            foreach (KeyValuePair<ComponentInstanceId, Placement> pair in _placements)
+                project.Placements.Set(pair.Key, pair.Value);
+
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Filter = "Circuit Lab project (*.ocslab)|*.ocslab|JSON (*.json)|*.json",
+                DefaultExt = ".ocslab",
+                FileName = "circuit"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+
+            try
+            {
+                System.IO.File.WriteAllText(dialog.FileName, project.ToJson());
+                StatusLine.Text = "Saved " + project.Graph.ComponentCount + " parts and "
+                    + project.Placements.Count + " placements to " + dialog.FileName;
+            }
+            catch (System.IO.IOException ex)
+            {
+                ResultBox.Text = "The project could not be written.\n\n" + ex.Message;
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                ResultBox.Text = "The project could not be written.\n\n" + ex.Message;
+            }
+        }
+
+        private void OnOpen(object sender, RoutedEventArgs e)
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Filter = "Circuit Lab project (*.ocslab)|*.ocslab|JSON (*.json)|*.json"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+
+            string text;
+            try
+            {
+                text = System.IO.File.ReadAllText(dialog.FileName);
+            }
+            catch (System.IO.IOException ex)
+            {
+                ResultBox.Text = "The project could not be read.\n\n" + ex.Message;
+                return;
+            }
+
+            ProjectLoadResult loaded = LabProject.FromJson(text);
+            if (!loaded.Ok)
+            {
+                // The outcome is REPORTED, not thrown: a corrupt file is an
+                // expected situation, and the reader's own words are better
+                // than "load failed".
+                ResultBox.Text = "The project could not be opened (" + loaded.Outcome + ").\n\n"
+                    + loaded.Detail;
+                return;
+            }
+
+            AdoptProject(loaded.Project);
+        }
+
+        /// <summary>Replace the window's circuit and board with a loaded one.</summary>
+        private void AdoptProject(LabProject project)
+        {
+            _graph = project.Graph;
+            _editor = new LabEditor(_graph);
+            _placements = new Dictionary<ComponentInstanceId, Placement>();
+
+            // The elements are REBUILT from the loaded parts, because the
+            // document stores connectivity and values, not a solved state.
+            _elements = ElementsFromGraph(_graph);
+            _diodes = new List<DiodeElement>();
+
+            List<ComponentInstanceId> unplaced, ghosts;
+            project.Placements.Audit(_graph, out unplaced, out ghosts);
+            foreach (ComponentInstanceId id in project.Placements.Ids)
+            {
+                Placement place;
+                if (project.Placements.TryGet(id, out place)) _placements[id] = place;
+            }
+
+            // A part with no saved position is put on the board at the origin
+            // ONLY so the scene can draw it; the status line says how many
+            // were invented, because a silently placed part is a layout the
+            // user never chose.
+            for (int i = 0; i < unplaced.Count; i++)
+            {
+                if (!_placements.ContainsKey(unplaced[i]))
+                    _placements[unplaced[i]] = new Placement(0.0, 0.0, 0.0, 0.0);
+            }
+
+            try
+            {
+                _scene.Rebuild(_graph, _placements);
+            }
+            catch (InvalidOperationException ex)
+            {
+                StatusLine.Text = ex.Message;
+                return;
+            }
+
+            StatusLine.Text = "Opened " + _graph.ComponentCount + " parts"
+                + (unplaced.Count > 0 ? "; " + unplaced.Count + " had no saved position" : "")
+                + (ghosts.Count > 0 ? "; " + ghosts.Count + " placement(s) named parts that are gone" : "")
+                + ".";
+            GraphLine.Text = _graph.NetCount + " nets, " + _graph.ComponentCount
+                + " components, " + _graph.PinConnectionCount + " connections";
+        }
+
+        /// <summary>
+        /// Elements from a graph's parts. Values are the catalogue's defaults
+        /// today; this is the seam where a per-part value editor plugs in, and
+        /// it is deliberately the ONLY place that decides an element value, so
+        /// a loaded circuit and a built one cannot diverge.
+        /// </summary>
+        private static List<LabElement> ElementsFromGraph(CircuitGraph graph)
+        {
+            var prov = new Provenance(SourceKind.UserDefined, "loaded project");
+            var elements = new List<LabElement>();
+            for (int i = 0; i < graph.Components.Count; i++)
+            {
+                ComponentInstance c = graph.Components[i];
+                string def = c.Definition.Value ?? "";
+                PinId first = PinId.Of(c.Id, c.Pins.Count > 0 ? c.Pins[0].Name : "1");
+                PinId second = PinId.Of(c.Id, c.Pins.Count > 1 ? c.Pins[1].Name : "2");
+                NetId a = graph.NetOf(first);
+                NetId b = graph.NetOf(second);
+                if (a.IsEmpty || b.IsEmpty) continue;
+
+                if (def.StartsWith("source", StringComparison.Ordinal))
+                {
+                    elements.Add(new LabElement(c.Id, ElementKind.VoltageSource, a, b, null,
+                        ParameterSpec.Exact("V", "V", 10.0, prov)));
+                }
+                else if (def.StartsWith("resistor", StringComparison.Ordinal))
+                {
+                    elements.Add(new LabElement(c.Id, ElementKind.Resistor, a, b,
+                        ParameterSpec.Exact("R", "ohm", 1e3, prov)));
+                }
+                else if (def.StartsWith("capacitor", StringComparison.Ordinal))
+                {
+                    elements.Add(new LabElement(c.Id, ElementKind.Capacitor, a, b,
+                        ParameterSpec.Exact("C", "F", 100e-9, prov)));
+                }
+                else if (def.StartsWith("inductor", StringComparison.Ordinal))
+                {
+                    elements.Add(new LabElement(c.Id, ElementKind.Inductor, a, b,
+                        ParameterSpec.Exact("L", "H", 1e-3, prov)));
+                }
+            }
+            return elements;
         }
 
         private void OnWireToMid(object sender, RoutedEventArgs e) { WireSelectedPin("mid"); }

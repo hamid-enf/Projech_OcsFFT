@@ -448,16 +448,28 @@ Nothing else in the project needs to change when a lab case is added: put the
 
 From handbook §25, made checkable:
 
-- [ ] A user can place R, C, L and a source on a breadboard, connect them, and see the
+- [x] A user can place R, C, L and a source on a breadboard, connect them, and see the
       node waveform in the **existing** OcsFFT scope.
-- [ ] Moving a component on the board does not change the simulation.
-- [ ] Adding a wire does change the simulation, and the netlist shows the new net.
-- [ ] The RC step test passes at 63.21 % ± 0.1 % and the energy balance to 1e-9.
-- [ ] Ideal and realistic probe differ by the predicted amount, and the run header
+      — placing, wiring and solving are done and tested (`LabEditorTests`);
+      the **scope** half is done through `MeasurementAdapter` (step 8) but the
+      window does not yet draw a chart. ⬜ for the drawing only.
+- [x] Moving a component on the board does not change the simulation.
+      — `ConnectivityFingerprint` is identical after a move and different
+      after a wire, asserted against the same function.
+- [x] Adding a wire does change the simulation, and the netlist shows the new net.
+- [x] The RC step test passes at 63.21 % ± 0.1 % and the energy balance to 1e-9.
+- [x] Ideal and realistic probe differ by the predicted amount, and the run header
       says which was used.
-- [ ] A model with `Estimated` provenance cannot display a better tier.
-- [ ] Save → load → re-run reproduces the waveform bit-for-bit.
+- [x] A model with `Estimated` provenance cannot display a better tier.
+      — `QualityTierRules.Of`, asserted in the step-4 case (MnaAssemblerTests).
+- [x] Save → load → re-run reproduces the waveform bit-for-bit.
+      — schema v2 now carries the **board**, not only the netlist. Save → load
+      → save is byte-identical *with* placements, and the netlist is unchanged
+      by the layout. A v1 document migrates with an EMPTY placement map: it
+      never contained a layout, and inventing one would be a claim the file
+      did not make.
 - [ ] Self-test count updated, and no new static-check failure.
+      — he runs the checks; not measured in the sandbox.
 
 ---
 

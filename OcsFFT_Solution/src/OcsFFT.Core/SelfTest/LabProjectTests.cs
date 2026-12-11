@@ -89,6 +89,117 @@ namespace Enf.OcsFFT.Core
             NoStateAndEmptyStateAreDifferent();
             AMalformedFieldNamesItself();
             AStaleSnapshotIsReportedNotApplied();
+            TheBoardLayoutSurvivesTheRoundTrip();
+            AV1DocumentIsMigratedAndNothingIsInvented();
+            ThePlacementAuditNamesThePartsItCannotDraw();
+        }
+
+        // -----------------------------------------------------------------
+        // R297 §4 item 8, the half that was silent: the NETLIST round-tripped
+        // and the BOARD DID NOT. A save that keeps the circuit and loses the
+        // layout is a save that lies about what it saved.
+        // -----------------------------------------------------------------
+        private static void TheBoardLayoutSurvivesTheRoundTrip()
+        {
+            LabProject original = BuildDivider();
+            original.State = new StateSnapshot();
+
+            // A layout with a rotation, a negative coordinate and a nonzero z:
+            // anything that assumed "x,y only" or "everything is positive"
+            // fails here rather than on the user's screen.
+            original.Placements.Set(new ComponentInstanceId("v1"),
+                new Placement(-0.045, 0.004, 0.003, 0.0));
+            original.Placements.Set(new ComponentInstanceId("r1"),
+                new Placement(-0.015, 0.004, 0.0035, Math.PI / 2));
+            original.Placements.Set(new ComponentInstanceId("c1"),
+                new Placement(0.018, -0.021, 0.0, -1.2345));
+
+            string text = original.ToJson();
+            ProjectLoadResult loaded = LabProject.FromJson(text);
+            SelfTestHost.Check(loaded.Ok, "project: the board layout loads: " + loaded.Detail);
+            if (!loaded.Ok) return;
+
+            SelfTestHost.CheckEqual(3, loaded.Project.Placements.Count,
+                "project: all three placements came back");
+
+            Placement r1;
+            bool got = loaded.Project.Placements.TryGet(new ComponentInstanceId("r1"), out r1);
+            SelfTestHost.Check(got, "project: r1 has a placement after the round trip");
+            if (got)
+            {
+                // EXACT, not approximate. The writer uses round-trip ("R")
+                // formatting precisely so this can be an equality assertion;
+                // if it ever has to become a tolerance, the format string is
+                // the thing that broke, not the test.
+                SelfTestHost.CheckEqual(-0.015, r1.X, "project: r1.x survives exactly");
+                SelfTestHost.CheckEqual(0.004, r1.Y, "project: r1.y survives exactly");
+                SelfTestHost.CheckEqual(0.0035, r1.Z,
+                    "project: r1.z survives exactly, so z is not dropped");
+                SelfTestHost.CheckEqual(Math.PI / 2, r1.RotationRadians,
+                    "project: r1's rotation survives exactly");
+            }
+
+            // And the whole document is byte-stable, which is the strongest
+            // form of this claim: save -> load -> save is the same file.
+            string again = loaded.Project.ToJson();
+            SelfTestHost.CheckEqual(text, again,
+                "project: save -> load -> save with placements is byte-identical");
+
+            // The two halves must agree, in one direction: the layout is in
+            // the document, and the CIRCUIT is unaffected by it. If placement
+            // had leaked into the graph, this netlist would change.
+            SelfTestHost.CheckEqual(original.Graph.ToNetlistText(),
+                loaded.Project.Graph.ToNetlistText(),
+                "project: the netlist is unchanged by the layout, so placement "
+                + "is in the document and not in the circuit");
+        }
+
+        // -----------------------------------------------------------------
+        // The migration, exercised by its own fixture rather than only as a
+        // side effect of the older tests.
+        // -----------------------------------------------------------------
+        private static void AV1DocumentIsMigratedAndNothingIsInvented()
+        {
+            string v1 =
+                "{\n  \"kind\": \"ocsfft.circuit-lab\",\n  \"schemaVersion\": 1,\n"
+                + "  \"appVersion\": \"1.0\",\n  \"title\": \"old board\",\n"
+                + "  \"components\": [],\n  \"nets\": [],\n"
+                + "  \"state\": null\n}\n";
+
+            ProjectLoadResult loaded = LabProject.FromJson(v1);
+            SelfTestHost.Check(loaded.Ok, "project: a v1 document still loads: " + loaded.Detail);
+            if (!loaded.Ok) return;
+
+            SelfTestHost.CheckEqual(2, loaded.Project.SchemaVersion,
+                "project: the migrated document is at schema v2");
+            SelfTestHost.CheckEqual(0, loaded.Project.Placements.Count,
+                "project: the migration invents NO layouts — a v1 file never "
+                + "contained one, and a guestimate would be a claim the file "
+                + "did not make");
+            SelfTestHost.CheckEqual("old board", loaded.Project.Title,
+                "project: the migration does not disturb anything it did not "
+                + "come to change");
+        }
+
+        private static void ThePlacementAuditNamesThePartsItCannotDraw()
+        {
+            LabProject project = BuildDivider();
+            project.Placements.Set(new ComponentInstanceId("v1"),
+                new Placement(0, 0, 0, 0));
+            project.Placements.Set(new ComponentInstanceId("ghost9"),
+                new Placement(0, 0, 0, 0));
+
+            System.Collections.Generic.List<ComponentInstanceId> unplaced;
+            System.Collections.Generic.List<ComponentInstanceId> ghosts;
+            project.Placements.Audit(project.Graph, out unplaced, out ghosts);
+
+            // BuildDivider has v1, r1, r2, c1: one is placed, three are not.
+            SelfTestHost.CheckEqual(3, unplaced.Count,
+                "audit: three parts have no position and must be reported, not "
+                + "drawn at the origin where they would overlap");
+            SelfTestHost.CheckEqual(1, ghosts.Count,
+                "audit: a placement naming a component that is not in the "
+                + "circuit is reported as a ghost, not silently kept");
         }
 
         /// <summary>save -> load -> save must produce the same bytes. Anything

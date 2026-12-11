@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Lab / Domain / LabProject.cs
 // ---------------------------------------------------------------------
 // The versioned document: everything needed to reopen a circuit exactly.
@@ -95,7 +95,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     {
         /// <summary>The schema this code writes. Bump it and add a
         /// Migrate_n_to_m -- never write a new field under an old number.</summary>
-        public const int CurrentSchemaVersion = 1;
+        public const int CurrentSchemaVersion = 2;
 
         /// <summary>Distinguishes our documents from any other JSON on disk.
         /// A file without it is refused as NotAProject rather than parsed into
@@ -116,6 +116,18 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         /// reopened, so a reopened project can say how it was produced.</summary>
         public string ProbeLoading = "Realistic";
         public double AmbientCelsius = 25.0;
+
+        /// <summary>
+        /// Where the parts sit on the board, in metres. Part of the DOCUMENT
+        /// and not part of the CIRCUIT: the graph never reads it, so moving a
+        /// part cannot change a simulation, and the solver never sees it.
+        ///
+        /// It is saved because a board that comes back with every part stacked
+        /// at the origin is not the board the user saved -- even though it
+        /// simulates identically. Those two facts are the whole reason this is
+        /// a separate collection rather than a field on ComponentInstance.
+        /// </summary>
+        public PlacementMap Placements = new PlacementMap();
 
         public IReadOnlyList<GraphProblem> Validate()
         {
@@ -189,6 +201,25 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 sb.Append("] }");
             }
             sb.Append("\n  ],\n");
+
+            // --- placements, sorted by component id (PlacementMap is ordinal).
+            sb.Append("  \"placements\": {");
+            {
+                bool first = true;
+                foreach (ComponentInstanceId placed in Placements.Ids)
+                {
+                    Placement p;
+                    if (!Placements.TryGet(placed, out p)) continue;
+                    sb.Append(first ? "\n" : ",\n");
+                    first = false;
+                    sb.Append("    ").Append(Quote(placed.Value)).Append(": [")
+                      .Append(Number(p.X)).Append(", ")
+                      .Append(Number(p.Y)).Append(", ")
+                      .Append(Number(p.Z)).Append(", ")
+                      .Append(Number(p.RotationRadians)).Append("]");
+                }
+                sb.Append(first ? "},\n" : "\n  },\n");
+            }
 
             // --- state, sorted by id. Null and empty are DIFFERENT: null means
             // "no memory carried over", which a warm restart must not confuse
@@ -390,17 +421,80 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         {
             upgraded = default(JsonElement);
             detail = "";
-            // No older schema exists yet. This branch is written now so the
-            // first migration has an obvious home rather than being bolted on
-            // in a panic later.
+
             if (from < 1)
             {
                 detail = "schema v" + from.ToString(CultureInfo.InvariantCulture)
                     + " predates this application; there is no migration path.";
                 return false;
             }
+
+            // ---- v1 -> v2: placements -------------------------------------
+            // v1 had no `placements` map at all, so a v1 board loaded into a
+            // v2 build would come back with every part at the origin. The
+            // migration adds an EMPTY map and touches nothing else.
+            //
+            // Why empty rather than "centre the parts on the board": a v1 file
+            // does not contain the layout, and inventing one would be a claim
+            // the file never made. An empty map is the truth -- the parts are
+            // unplaced -- and PlacementMap.Audit() reports them so the window
+            // can say "3 parts have no position; place them" instead of
+            // stacking them where the user cannot tell them apart.
+            if (from == 1)
+            {
+                try
+                {
+                    using (JsonDocument document = JsonDocument.Parse(text))
+                    {
+                        JsonElement root = document.RootElement;
+                        JsonElement existing;
+                        if (root.TryGetProperty("placements", out existing)
+                            && existing.ValueKind == JsonValueKind.Object)
+                        {
+                            // A v1 file that already carries placements (a
+                            // hand-edited file, or one written by a build in
+                            // between) keeps them: the migration's job is to
+                            // add what is missing, never to overwrite.
+                            upgraded = root.Clone();
+                        }
+                        else
+                        {
+                            string patched = InsertTopLevelObject(text, "placements", "{}");
+                            using (JsonDocument patchedDocument = JsonDocument.Parse(patched))
+                                upgraded = patchedDocument.RootElement.Clone();
+                        }
+                    }
+                }
+                catch (JsonException ex)
+                {
+                    detail = "schema v1 document could not be migrated: " + ex.Message;
+                    return false;
+                }
+                return true;
+            }
+
             detail = "no migration path from schema v" + from.ToString(CultureInfo.InvariantCulture) + ".";
             return false;
+        }
+
+        /// <summary>
+        /// Inserts `"name": literal` as a top-level member, immediately after
+        /// the opening brace. Textual rather than parse-and-rewrite because a
+        /// rewrite would reorder keys and change the bytes of a document the
+        /// user may be diffing.
+        /// </summary>
+        private static string InsertTopLevelObject(string text, string name, string literal)
+        {
+            int brace = text.IndexOf('{');
+            if (brace < 0) throw new JsonException("the document has no opening brace.");
+            // Skip whitespace so the insertion lands on its own line.
+            int at = brace + 1;
+            while (at < text.Length && (text[at] == '\r' || text[at] == '\n'
+                                        || text[at] == ' ' || text[at] == '\t'))
+                at++;
+            bool empty = at < text.Length && text[at] == '}';
+            string insertion = "\n  \"" + name + "\": " + literal + (empty ? "" : ",");
+            return text.Substring(0, brace + 1) + insertion + text.Substring(brace + 1);
         }
 
         private static LabProject ReadBody(JsonElement root, ProjectLoadResult result)
@@ -502,6 +596,44 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     snapshot.Set(new StateVariableId(property.Name), property.Value.GetDouble());
                 }
                 project.State = snapshot;
+            }
+
+            // Placements are OPTIONAL and their absence is not an error: a
+            // schema-v1 document predates them, and a document written by hand
+            // may omit a part. Both cases produce the same honest outcome --
+            // the board loads with that part unplaced, and Audit() names it so
+            // the caller can place it instead of drawing it at the origin
+            // where it would sit inside another part.
+            JsonElement placements;
+            if (root.TryGetProperty("placements", out placements)
+                && placements.ValueKind == JsonValueKind.Object)
+            {
+                foreach (JsonProperty property in placements.EnumerateObject())
+                {
+                    JsonElement value = property.Value;
+                    if (value.ValueKind != JsonValueKind.Array)
+                        throw new ArgumentException(
+                            "placement '" + property.Name + "' is not an array of four numbers.");
+                    int count = 0;
+                    var numbers = new double[4];
+                    foreach (JsonElement number in value.EnumerateArray())
+                    {
+                        if (number.ValueKind != JsonValueKind.Number)
+                            throw new ArgumentException(
+                                "placement '" + property.Name + "' has a non-numeric entry.");
+                        if (count >= 4)
+                            throw new ArgumentException(
+                                "placement '" + property.Name + "' has more than four numbers;"
+                                + " expected [x, y, z, rotationRadians].");
+                        numbers[count++] = number.GetDouble();
+                    }
+                    if (count != 4)
+                        throw new ArgumentException(
+                            "placement '" + property.Name + "' has " + count
+                            + " number(s); expected 4: [x, y, z, rotationRadians].");
+                    project.Placements.Set(new ComponentInstanceId(property.Name),
+                        new Placement(numbers[0], numbers[1], numbers[2], numbers[3]));
+                }
             }
 
             JsonElement models;
