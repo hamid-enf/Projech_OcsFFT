@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Lab/Solver/NewtonSolver.cs
 // ---------------------------------------------------------------------
 // R297 Phase 1 step 5: Newton on the one MNA system, with a real Jacobian.
@@ -464,30 +464,39 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// <summary>The residual norm without building a Jacobian. The line
         /// search evaluates this up to 60 times per iteration, and a matrix
         /// that is filled and thrown away each time is wasted work.</summary>
+        /// <summary>
+        /// max|f(x)| for a trial point, where f is the SAME residual Residual()
+        /// builds: the linear rows plus the diode currents added into their
+        /// rows.
+        ///
+        /// This used to compute the linear part into `m` and the diode part
+        /// into a separate `rowSum`, then take the max of BOTH separately --
+        /// never adding them. The comment above the block said the terms
+        /// "must be ADDED to their rows before the norm is taken"; the code
+        /// did the opposite. So the norm was the larger of (a residual) and
+        /// (a diode current, i.e. milliamps), and once the true residual fell
+        /// below the current scale the line search could no longer see an
+        /// improvement and Newton gave up -- reporting failure at
+        /// residual 1.583e-10 with the answer already correct to ten digits.
+        /// A convergence test that fails on a converged answer is worse than a
+        /// loose one, because it sends you to the circuit instead of the norm.
+        /// </summary>
         private static double ResidualNormOnly(MnaSystem sys, IList<DiodeElement> diodes,
                                                double[] x, double[] gminDiag, double sourceScale)
         {
             int n = sys.Order;
-            double m = 0.0;
+            var row = new double[n];
+
             for (int r = 0; r < n; r++)
             {
                 double sum = 0.0;
-                int baseR = r * n;
                 for (int c = 0; c < n; c++) sum += sys.A[r, c] * x[c];
-                double fr = sum - sourceScale * sys.B[r];
-                if (gminDiag != null && gminDiag[r] != 0.0) fr += gminDiag[r] * x[r];
-                double a = Math.Abs(fr);
-                if (double.IsNaN(a)) return double.NaN;
-                if (a > m) m = a;
+                row[r] = sum - sourceScale * sys.B[r];
+                if (gminDiag != null && gminDiag[r] != 0.0) row[r] += gminDiag[r] * x[r];
             }
-            if (diodes != null && diodes.Count > 0)
+
+            if (diodes != null)
             {
-                // The diode terms must be ADDED to their rows before the norm
-                // is taken. Taking max|I| instead would report the size of the
-                // current rather than the size of the imbalance, and after
-                // convergence the current is milliamps while the residual is
-                // 1e-19 -- the line search would then never accept a step.
-                var rowSum = new double[n];
                 for (int d = 0; d < diodes.Count; d++)
                 {
                     DiodeElement de = diodes[d];
@@ -498,14 +507,18 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     double g;
                     double i = de.Model.Current(v, out g);
                     if (double.IsNaN(i) || double.IsInfinity(i)) return double.NaN;
-                    if (a >= 0) rowSum[a] += i;
-                    if (k >= 0) rowSum[k] -= i;
+                    // the same stamp Residual() applies: +i at anode, -i at cathode
+                    if (a >= 0) row[a] += i;
+                    if (k >= 0) row[k] -= i;
                 }
-                for (int r = 0; r < n; r++)
-                {
-                    double a2 = Math.Abs(rowSum[r]);
-                    if (a2 > m) m = a2;
-                }
+            }
+
+            double m = 0.0;
+            for (int r = 0; r < n; r++)
+            {
+                double a = Math.Abs(row[r]);
+                if (double.IsNaN(a)) return double.NaN;
+                if (a > m) m = a;
             }
             return m;
         }

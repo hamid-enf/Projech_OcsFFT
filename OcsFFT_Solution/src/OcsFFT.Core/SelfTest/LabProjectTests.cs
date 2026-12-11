@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / SelfTest / LabProjectTests.cs
 // ---------------------------------------------------------------------
 // R297 Phase 1 step 2: the project document.
@@ -170,8 +170,14 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(loaded.Ok, "project: a v1 document still loads: " + loaded.Detail);
             if (!loaded.Ok) return;
 
-            SelfTestHost.CheckEqual(2, loaded.Project.SchemaVersion,
-                "project: the migrated document is at schema v2");
+            // The migration is a CHAIN: v1 -> v2 -> v3. Asserting "v2" here
+            // pinned the test to one link and would fail the moment a new
+            // version was added, which is what happened -- it then certified
+            // the version BEFORE the one the file was just saved as. What the
+            // contract actually says is "a v1 file opens at the CURRENT
+            // version", so that is what is asserted.
+            SelfTestHost.CheckEqual(LabProject.CurrentSchemaVersion, loaded.Project.SchemaVersion,
+                "project: a v1 document migrates all the way to the current schema");
             SelfTestHost.CheckEqual(0, loaded.Project.Placements.Count,
                 "project: the migration invents NO layouts — a v1 file never "
                 + "contained one, and a guestimate would be a claim the file "

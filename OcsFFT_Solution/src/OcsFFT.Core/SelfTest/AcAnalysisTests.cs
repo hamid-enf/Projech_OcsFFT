@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / SelfTest/AcAnalysisTests.cs
 // ---------------------------------------------------------------------
 // R297 Phase 1 step 6: the series RLC, and the three claims about it that are
@@ -87,9 +87,20 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(sys != null, "ac: the RLC assembles at resonance", detail);
             if (sys == null) return;
 
-            // Two nodes, two branch unknowns (source and inductor).
-            SelfTestHost.CheckEqual(4, sys.Order,
-                "ac: two non-ground nodes plus two branches make a 4x4 complex system");
+            // THREE non-ground nodes: vin, n1, n2. The source holds vin to
+            // 1 V by a branch equation, but vin is still an unknown that needs
+            // a row -- that is what a voltage source's branch row does, it does
+            // not remove the node.
+            //
+            // The assertion used to say 4 and call it "two non-ground nodes",
+            // which would only be true if the source's positive terminal were
+            // the circuit's only net besides ground. It was wrong about its own
+            // fixture, and it read as authoritative because it stated a
+            // reasoning chain rather than a number.
+            SelfTestHost.CheckEqual(5, sys.Order,
+                "ac: three non-ground nodes plus two branches make a 5x5 complex system");
+            SelfTestHost.CheckEqual(3, sys.NodeRows,
+                "ac: the number of node rows is the node count, not the order");
 
             var points = AcAnalysis.SweepVoltage(elements, graph, F0, F0 * 1.0000001, 2,
                                                  n2, gnd, out failure, out detail);
@@ -259,6 +270,12 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < sweep.Count; i++)
                 SelfTestHost.Check(sweep[i].Converged,
                     "ac: the DC sweep converged at " + sweep[i].SourceValue.ToString("F2", CultureInfo.InvariantCulture) + " V");
+
+            // The assertions below index 0, 2, 4 and 10. Without this guard a
+            // sweep that stopped early is reported as an uncaught
+            // IndexOutOfRangeException, which names the test rather than the
+            // failure -- the sweep count above already said everything useful.
+            if (sweep.Count < 11) return;
 
             // The measured bisection values at 0, 1, 2, 5 V map to indices
             // 0, 2, 4, 10 of an 11-point sweep from 0 to 5 V (0.5 V steps).

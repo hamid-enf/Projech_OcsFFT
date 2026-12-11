@@ -244,8 +244,30 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                                 + " F; the companion model needs a positive value.";
                             return null;
                         }
-                        // BE: Geq = C/h, Ieq = Geq·v(t)
-                        // TR: Geq = 2C/h, Ieq = Geq·v(t) + i(t)
+                        // The companion model, with the sign of the history
+                        // term chosen so that KCL at NetA reads
+                        //
+                        //     Geq·v(n) − Ieq  =  current into the capacitor
+                        //
+                        // BE: Geq = C/h,   Ieq = Geq·v(t−h)
+                        // TR: Geq = 2C/h, Ieq = Geq·v(t−h) + i(t−h)
+                        //
+                        // StampCurrent(a, b, i) subtracts i from row a, so the
+                        // history term must be stamped with a MINUS sign. It was
+                        // stamped with a plus, which made the node's equation
+                        //
+                        //     Geq·v(n) + Geq·v(t−h) = ...
+                        //
+                        // i.e. it added the old voltage instead of removing it.
+                        // The visible effect was not a small error: the 1 µF /
+                        // 1 ms RC step settled at 0.0032 V instead of 6.319 V,
+                        // and the same inversion produced a NaN once the
+                        // trapezoidal current history fed back into it (the
+                        // series went +, −, +, − and diverged).
+                        //
+                        // Geq and Ieq are stored so the current can be
+                        // reconstructed from the SAME numbers, rather than
+                        // re-derived and silently disagreeing.
                         double geq = (method == IntegrationMethod.BackwardEuler)
                             ? c / h : 2.0 * c / h;
                         double vPrev = Lookup(voltageAcross, e.Owner);
@@ -253,9 +275,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                         double ieq = geq * vPrev;
                         if (method == IntegrationMethod.Trapezoidal) ieq += iPrev;
                         StampConductance(sys, nodeIndex, e.NetA, e.NetB, geq);
-                        // The history current is a known current source from
-                        // netB into netA (it pushes current so that v rises).
-                        StampCurrent(sys, nodeIndex, e.NetA, e.NetB, ieq);
+                        StampCurrent(sys, nodeIndex, e.NetA, e.NetB, -ieq);
                         sys.CapacitorGeq[e.Owner] = geq;
                         sys.CapacitorIeq[e.Owner] = ieq;
                         break;

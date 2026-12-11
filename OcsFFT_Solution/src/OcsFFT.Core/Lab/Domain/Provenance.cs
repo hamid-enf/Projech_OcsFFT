@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Lab / Domain / Provenance.cs
 // ---------------------------------------------------------------------
 // R297 Phase 1: where every number came from.
@@ -176,13 +176,50 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             return new ParameterSpec(name, unit, typ - d, typ, typ + d, provenance);
         }
 
-        /// <summary>Attach a validity range. Returns this, so a model
-        /// definition can read as one statement.</summary>
+        /// <summary>Attach a VALUE-validity range (the units are this
+        /// parameter's own). Returns this, so a model definition can read as one
+        /// statement.</summary>
         public ParameterSpec ValidWithin(double? min, double? max)
         {
             Validity = new ValidityRange(Name, Unit, min, max);
             return this;
         }
+
+        /// <summary>
+        /// Attach a FREQUENCY range: outside it the model is not the model.
+        ///
+        /// This is a separate dimension from ValidWithin, which bounds the
+        /// VALUE and therefore carries the parameter's own units. Without it
+        /// there was no way to say "this capacitor is a capacitor from 1 Hz to
+        /// 1 MHz", and a caller asking CheckRange(1e9) got a refusal whose text
+        /// named a resistance -- technically a refusal, and useless as a
+        /// diagnostic.
+        ///
+        /// The two are deliberately not one method with a units argument: a
+        /// parameter cannot have two value ranges, but it can have a value range
+        /// AND a frequency range at once.
+        /// </summary>
+        public ParameterSpec ValidWithinFrequency(double minHz, double maxHz)
+        {
+            if (!(minHz > 0.0))
+                throw new ArgumentException(
+                    "a frequency range must start above 0 Hz; a model that claims "
+                    + "validity at exactly DC is making a claim about the limit, not "
+                    + "about a frequency", nameof(minHz));
+            if (!(maxHz > minHz))
+                throw new ArgumentException(
+                    "a frequency range must be a range; got " + minHz.ToString("G6", CultureInfo.InvariantCulture)
+                    + " Hz to " + maxHz.ToString("G6", CultureInfo.InvariantCulture) + " Hz",
+                    nameof(maxHz));
+            FrequencyValidity = new ValidityRange("frequency", "Hz", minHz, maxHz);
+            return this;
+        }
+
+        /// <summary>The frequency range, or null when the model claims none.
+        /// Kept apart from <see cref="Validity"/> because they answer different
+        /// questions and a single field would let one silently overwrite the
+        /// other.</summary>
+        public ValidityRange FrequencyValidity { get; private set; }
 
         /// <summary>True when every corner is the same number, i.e. the
         /// parameter carries no uncertainty at all and must not pretend to.</summary>

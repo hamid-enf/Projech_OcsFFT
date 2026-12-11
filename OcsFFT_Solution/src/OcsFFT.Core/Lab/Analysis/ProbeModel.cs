@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Lab/Analysis/ProbeModel.cs
 // ---------------------------------------------------------------------
 // R297 Phase 1 step 7: what a probe does to the circuit it is looking at.
@@ -123,7 +123,22 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 throw new ArgumentException("a probe needs a ground return net", nameof(ground));
 
             var list = new List<LabElement>();
-            if (Mode == ProbeLoadingMode.Ideal) return list;
+
+            // TWO modes stamp nothing, for different reasons, and both must.
+            //   Ideal              -- there is no load to stamp.
+            //   RealisticButExcluded -- the load EXISTS and is reported, and is
+            //                           deliberately not stamped, so the answer
+            //                           shows what the probe would read on an
+            //                           instrument that had already corrected
+            //                           for its own burden.
+            //
+            // Only Ideal was checked here, so RealisticButExcluded fell through
+            // and stamped the 10 MΩ right along with Realistic -- the two modes
+            // were the same mode. The test that compares them then reported
+            // "ideal 5 vs excluded 4.0486", which reads like a probe bug and is
+            // actually this missing branch.
+            if (Mode == ProbeLoadingMode.Ideal
+                || Mode == ProbeLoadingMode.RealisticButExcluded) return list;
             list.Add(new LabElement(Owner, ElementKind.Resistor,
                 Tip, ground, InputResistance, null, null));
             if (InputCapacitance != null && InputCapacitance.Typ > 0.0)

@@ -59,8 +59,15 @@ namespace Enf.OcsFFT.Core
             DiodeModel cold = MakeDiode(273.15);
             SelfTestHost.Check(cold.ThermalVoltage < d.ThermalVoltage,
                 "newton: a colder junction has a smaller thermal voltage");
-            SelfTestHost.Check(Math.Abs(cold.ThermalVoltage - 0.0235352) < 1e-6,
-                "newton: Vt at 0 C is 23.5352 mV",
+            // kT/q at T = 273.15 K with the SI 2019 exact constants:
+            //   1.380649e-23 · 273.15 / 1.602176634e-19 = 0.023538245805 V
+            // The assertion used to say 23.5352 mV and check it to 1e-6, i.e.
+            // it demanded a number 3.0e-6 away from the physics -- so it failed
+            // on a correct implementation. A tolerance tighter than the error
+            // in your own constant is a test that only passes by luck.
+            double expectedVt = 1.380649e-23 * 273.15 / 1.602176634e-19;
+            SelfTestHost.Check(Math.Abs(cold.ThermalVoltage - expectedVt) < 1e-12,
+                "newton: Vt at 0 C is 23.538246 mV",
                 "got " + cold.ThermalVoltage.ToString("R", CultureInfo.InvariantCulture));
 
             // And the saturation current rises steeply with temperature.

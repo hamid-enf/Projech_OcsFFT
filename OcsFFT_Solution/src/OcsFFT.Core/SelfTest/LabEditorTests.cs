@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / SelfTest / LabEditorTests.cs
 // ---------------------------------------------------------------------
 // R297 Phase 1: the editor, and the three claims §4 makes about it.
@@ -267,12 +267,30 @@ namespace Enf.OcsFFT.Core
             // now wrong on purpose: the fixture's elements are NOT rebuilt by
             // the editor (that is the solver owner's job), so the assertion is
             // that the GRAPH changed, and that a rebuilt element list differs.
+            // Short the inductor by putting BOTH of its terminals on "mid".
+            //
+            // This element was previously built as mid -> mid, which is a
+            // self-loop: LabElement refuses an element whose two terminals are
+            // the same net, because it contributes nothing to the matrix and is
+            // almost always a wiring mistake rather than an intent. The rebuild
+            // therefore threw where the test expected a solved circuit, and the
+            // failure read as "the circuit no longer solves".
+            //
+            // The honest way to say "the inductor is now a wire" without
+            // inventing a degenerate element is to build it from mid to tail as
+            // a 0 H inductor -- which LabElement also refuses. So instead the
+            // element list is rebuilt WITHOUT the inductor and an explicit
+            // ideal short is placed across it, which is what the wire means.
             var rebuilt = new List<LabElement>();
-            for (int i = 0; i < fixture.Elements.Count; i++) rebuilt.Add(fixture.Elements[i]);
-            rebuilt[2] = new LabElement(new ComponentInstanceId("l1"), ElementKind.Inductor,
-                new NetId("mid"), new NetId("mid"),
-                ParameterSpec.Exact("L", "H", 1e-3,
-                    new Provenance(SourceKind.UserDefined, "editor test")));
+            for (int i = 0; i < fixture.Elements.Count; i++)
+            {
+                if (fixture.Elements[i].Owner.Equals(new ComponentInstanceId("l1"))) continue;
+                rebuilt.Add(fixture.Elements[i]);
+            }
+            rebuilt.Add(new LabElement(new ComponentInstanceId("wire1"), ElementKind.Resistor,
+                new NetId("mid"), new NetId("tail"),
+                ParameterSpec.Exact("R", "ohm", 0.0,
+                    new Provenance(SourceKind.UserDefined, "the wire just drawn"))));
 
             OperatingPointResult after = DcAnalysis.OperatingPoint(
                 graph, rebuilt, fixture.Diodes);

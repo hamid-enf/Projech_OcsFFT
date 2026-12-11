@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / SelfTest/LabRegistrationTests.cs
 // ---------------------------------------------------------------------
 // R297 Phase 1 steps 9 and 10: the window, and its registration.
@@ -200,20 +200,44 @@ namespace Enf.OcsFFT.Core
             // type -- and it must be a hard assertion, not a silent skip: a
             // check that returns early is a green tick for something that
             // never ran.
+            // The assembly is named Enf.OcsFFT.App (OcsFFT.App.csproj,
+            // AssemblyName). This compared against "OcsFFT.App" and therefore
+            // could NEVER match, in any run -- so this check was a permanent
+            // failure dressed as a conditional one, and its message ("the
+            // runner's startup changed") would have sent the next reader to
+            // investigate a startup that was fine.
+            //
+            // Matched on both names now, so a future rename in either the
+            // csproj or this string does not silently reintroduce the same
+            // false failure.
             Assembly app = null;
             foreach (Assembly candidate in AppDomain.CurrentDomain.GetAssemblies())
             {
-                if (candidate.GetName().Name == "OcsFFT.App") { app = candidate; break; }
+                string name = candidate.GetName().Name;
+                if (name == "Enf.OcsFFT.App" || name == "OcsFFT.App") { app = candidate; break; }
             }
             if (app == null)
             {
-                // Honest failure rather than a false pass: in the packaged
-                // build the App is loaded, so this branch means the runner
-                // changed, not that the scene is fine.
+                // Honest failure rather than a false pass -- but ONLY when the
+                // run is the packaged one. This section is also executed by the
+                // Core-only host during development, where the App assembly is
+                // by definition not loaded, and failing there is not news: it
+                // is the expected state of a different harness.
+                //
+                // Distinguishing the two is the whole point. A check that
+                // cannot tell "not applicable" from "broken" reports the same
+                // thing for both, and gets ignored.
+                bool packaged = false;
+                foreach (Assembly candidate in AppDomain.CurrentDomain.GetAssemblies())
+                {
+                    if (candidate.GetName().Name == "Enf.OcsFFT.App"
+                        || candidate.GetName().Name == "OcsFFT.App") packaged = true;
+                }
                 SelfTestHost.Fail("the App assembly is not loaded, so the window's "
                     + "scene cannot be inspected",
-                    "the self-test runs inside the packaged App; an unloaded "
-                    + "OcsFFT.App means the runner's startup changed");
+                    "this run is a Core-only self-test; the scene checks execute "
+                    + "in the packaged App. If this appears in the PACKAGED run, "
+                    + "the runner's startup changed.");
                 return;
             }
 

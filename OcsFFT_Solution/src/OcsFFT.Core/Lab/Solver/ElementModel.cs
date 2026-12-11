@@ -176,7 +176,27 @@ namespace Enf.OcsFFT.Core.Lab.Solver
 
         private void Check(NetId net, ParameterSpec p, double frequencyHz)
         {
-            if (p == null || p.Validity == null) return;
+            if (p == null) return;
+
+            // TWO ranges, two questions, both asked here.
+            //
+            //   FrequencyValidity -- "is this model a valid model AT THIS
+            //                        FREQUENCY", in Hz.
+            //   Validity          -- "is this parameter's VALUE inside the
+            //                        range the part is characterised over",
+            //                        in the parameter's own units.
+            //
+            // Only Validity was ever consulted, so a model that declared a
+            // frequency range was never checked against it, and a caller asking
+            // about 1e7 Hz was answered with a complaint about ohms. Both are
+            // now checked, frequency first, because a model used outside its
+            // band is the more specific complaint.
+            if (p.FrequencyValidity != null && !p.FrequencyValidity.Contains(frequencyHz))
+                throw new InvalidOperationException(
+                    "element '" + Owner + "' on net '" + net + "' is "
+                    + p.FrequencyValidity.DescribeViolation(frequencyHz));
+
+            if (p.Validity == null) return;
             if (!p.Validity.Contains(frequencyHz))
                 throw new InvalidOperationException(
                     "element '" + Owner + "' on net '" + net + "' is " + p.Validity.DescribeViolation(frequencyHz));

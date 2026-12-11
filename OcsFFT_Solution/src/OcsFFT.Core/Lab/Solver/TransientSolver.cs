@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Lab/Solver/TransientSolver.cs
 // ---------------------------------------------------------------------
 // R297 Phase 1 step 4: the RC step, which is where a simulator's honesty is
@@ -279,9 +279,15 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         }
 
         /// <summary>
-        /// The capacitor's own current this step: i = Geq·v − Ieq, with Geq
-        /// and Ieq taken FROM THE SYSTEM THAT WAS ASSEMBLED, never re-derived
-        /// here. i is the current into the capacitor from NetA to NetB.
+        /// The capacitor's own current this step, into the element from NetA to
+        /// NetB: i = Geq·v − Ieq.
+        ///
+        /// Geq and Ieq come FROM THE SYSTEM THAT WAS ASSEMBLED, never re-derived
+        /// here. That is the whole point: the assembler and this function must
+        /// not each own a copy of the companion equation, because two copies is
+        /// how a sign disagrees with itself. This one reads the assembler's own
+        /// stored numbers, and the assembler stores them in the convention this
+        /// line assumes (which is why the KCL history term is stamped negated).
         /// </summary>
         private static double CapacitorCurrent(MnaSystem sys, LabElement e, double v)
         {

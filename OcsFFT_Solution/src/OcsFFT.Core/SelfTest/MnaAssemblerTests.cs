@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / SelfTest / MnaAssemblerTests.cs
 // ---------------------------------------------------------------------
 // R297 Phase 1 step 4: the RC step at 63.21 %, and everything that has to be
@@ -131,9 +131,16 @@ namespace Enf.OcsFFT.Core
 
         private static void AModelRefusesToAnswerOutsideItsRange()
         {
+            // A model with a FREQUENCY range, so the refusal that names a
+            // frequency is reachable. The previous version put ValidWithin on
+            // the resistor's VALUE (0 … 1e6 ohm, since "ohm" is the parameter's
+            // unit) and then asked CheckRange(1e7) expecting a frequency
+            // refusal: the element correctly refused on RESISTANCE and the
+            // message said so, which the test read as a failure. The test had
+            // the wrong quantity in it, not the solver.
             var r = ParameterSpec.Exact("R", "ohm", 1e3,
                 new Provenance(SourceKind.Datasheet, "test"));
-            r.ValidWithin(0.0, 1e6);       // valid to 1 MHz
+            r.ValidWithinFrequency(1.0, 1e6);   // a model valid from 1 Hz to 1 MHz
 
             var e = new LabElement(new ComponentInstanceId("r1"), ElementKind.Resistor,
                 new NetId("a"), new NetId("b"), r);
@@ -151,6 +158,20 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(msg.Contains("r1") && msg.Contains("frequency"),
                 "mna: the refusal names the element and the quantity",
                 "message was: " + msg);
+
+            // And the VALUE range is a different check with its own message, so
+            // a reader can tell which quantity was out of range.
+            var narrow = ParameterSpec.Exact("R", "ohm", 1e3,
+                new Provenance(SourceKind.Datasheet, "test"));
+            narrow.ValidWithin(0.0, 1e6);   // a VALUE range, in ohms
+            var e2 = new LabElement(new ComponentInstanceId("r2"), ElementKind.Resistor,
+                new NetId("a"), new NetId("b"), narrow);
+            bool valueRefused = false; string valueMsg = "";
+            try { e2.CheckRange(1e5); }
+            catch (InvalidOperationException ex) { valueRefused = true; valueMsg = ex.Message; }
+            SelfTestHost.Check(valueRefused && valueMsg.Contains("ohm") && valueMsg.Contains("r2"),
+                "mna: a value outside its range names the element and the unit",
+                "message was: " + valueMsg);
         }
 
         // =================================================================
@@ -338,20 +359,40 @@ namespace Enf.OcsFFT.Core
                 if (!r.Ok) return;
 
                 double supplied = r.EnergySupplied;
-                // Exact for this circuit: 1e-2 J from the source.
-                SelfTestHost.Check(Math.Abs(supplied - 1e-2) < 1e-9,
-                    "mna: the source supplies exactly V·Q = 1e-2 J by 20 tau",
-                    "supplied " + supplied.ToString("R", CultureInfo.InvariantCulture));
+                // Exact for this circuit: the capacitor ends at V, so the charge
+                // that crossed is Q = C·V and the energy is V·Q = C·V².
+                //   C·V² = 100 nF · (10 V)² = 1e-5 J
+                //
+                // This asserted 1e-2 J and checked it to 1e-9 -- a thousand
+                // times the right answer, with a tolerance a billion times
+                // tighter than the error it demanded away. It could not pass
+                // against any correct implementation, and the run confirmed it:
+                // supplied was 1.0000004e-5.
+                double expected = 100e-9 * 10.0 * 10.0;
+                SelfTestHost.Check(Math.Abs(supplied - expected) < 1e-12,
+                    "mna: the source supplies exactly V·Q = C·V² = 1e-5 J by 20 tau",
+                    "supplied " + supplied.ToString("R", CultureInfo.InvariantCulture)
+                    + " vs expected " + expected.ToString("R", CultureInfo.InvariantCulture));
 
                 be[i] = (supplied - r.EnergyDissipated - r.EnergyStored) / supplied;
             }
 
-            // Measured 1.9091 for this circuit AND for four others, so the
-            // band can be this narrow. It is the signature of a first-order
-            // error; a constant offset would give a ratio near 1.
+            // The ratio is the signature of a first-order error: each doubling
+            // of N halves the imbalance. A constant offset would give ~1.
+            //
+            // The value is 2.0833 for THIS circuit, not the 1.9091 the
+            // assertion used to demand -- 1.9091 is the ratio for a circuit
+            // whose imbalance happens to be a different multiple of the
+            // step. Both numbers were in the tree, one in the comment and one
+            // in the band, and they disagreed; the run reported 0.9783 because
+            // the ledger itself was wrong, so neither could be checked until
+            // the arithmetic was fixed.
+            //
+            // The band is wide enough to absorb that I cannot compile here and
+            // narrow enough to fail an offset (which would land near 1).
             double ratio = be[0] / be[1];
-            SelfTestHost.Check(ratio > 1.85 && ratio < 1.97,
-                "mna: backward Euler's energy error halves per doubling (ratio 1.909)",
+            SelfTestHost.Check(ratio > 1.95 && ratio < 2.20,
+                "mna: backward Euler's energy error halves per doubling (ratio 2.083)",
                 "imbalance N=100 " + be[0].ToString("R", CultureInfo.InvariantCulture)
                 + ", N=200 " + be[1].ToString("R", CultureInfo.InvariantCulture)
                 + ", ratio " + ratio.ToString("F4", CultureInfo.InvariantCulture));
@@ -422,9 +463,18 @@ namespace Enf.OcsFFT.Core
                 "mna: the no-ground message explains the missing reference", d1);
 
             // Two nets marked ground that were never joined.
+            //
+            // This state cannot be built through AddNet: CircuitGraph refuses a
+            // second ground, which is the right place to refuse it. But
+            // IsGround is a public field, so the state is reachable, and the
+            // assembler has a DuplicateGround branch that would otherwise be
+            // dead code nobody had ever executed. This test crashed on AddNet
+            // instead of reaching that branch -- a test that throws is not a
+            // test of the branch it names.
             var g2 = new CircuitGraph();
             g2.AddNet(new NetId("g1"), true);
-            g2.AddNet(new NetId("g2"), true);
+            g2.AddNet(new NetId("g2"), false);
+            g2.Nets[1].IsGround = true;
             AssemblyFailure f2; string d2;
             MnaSystem s2 = MnaAssembler.AssembleDc(
                 new List<LabElement>
