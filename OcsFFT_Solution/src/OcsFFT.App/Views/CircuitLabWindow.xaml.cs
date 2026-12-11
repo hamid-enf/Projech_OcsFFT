@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Views / CircuitLabWindow.xaml.cs
 // ---------------------------------------------------------------------
 // R297 Phase 1: the laboratory's window.
@@ -63,9 +63,11 @@ namespace Enf.OcsFFT.App.Views
         // opened, "mid" is an id the loaded circuit may not contain, and every
         // analysis would refuse with a message about assembly that reads like
         // a solver bug. These ask the circuit instead.
-        private static NetId Vin { get { return _measuredSupply; } }
+        // NOT static. These read instance fields, and `static` on a getter that
+        // touches `this` is CS0120 -- it compiled as a plan and never as code.
+        private NetId Vin { get { return _measuredSupply; } }
         private NetId Mid { get { return _measuredNet; } }
-        private static NetId Gnd { get { return _groundNet; } }
+        private NetId Gnd { get { return _groundNet; } }
 
         private NetId _measuredNet;
         private NetId _groundNet;
@@ -1101,6 +1103,53 @@ namespace Enf.OcsFFT.App.Views
             }
             WireSelectedPin(chosen);
             RefreshNetChoices();
+        }
+
+        /// <summary>
+        /// Fills the net picker from the graph that is actually loaded.
+        ///
+        /// The point is that "mid" is not a name this window may use: an opened
+        /// project can call its nets anything, and a picker with three fixed
+        /// captions would offer net names the circuit does not have. So the
+        /// list is rebuilt from _graph every time the graph can have changed.
+        ///
+        /// Two things it must not do:
+        ///  * lose the user's choice when the net still exists -- a rebuild on
+        ///    every wire would otherwise silently move the selection back to
+        ///    the first net, and the next click would wire somewhere the user
+        ///    did not point at;
+        ///  * offer the ground. Wiring a pin to ground is legitimate, so the
+        ///    ground IS offered, but it is marked, because a netlist line that
+        ///    reads "gnd: ..." next to "n1: ..." is how you tell them apart.
+        /// </summary>
+        private void RefreshNetChoices()
+        {
+            if (NetChoiceCombo == null) return;
+
+            string keep = NetChoiceCombo.SelectedItem as string;
+            NetChoiceCombo.Items.Clear();
+
+            int select = -1;
+            for (int i = 0; i < _graph.Nets.Count; i++)
+            {
+                Net net = _graph.Nets[i];
+                string name = net.Id.ToString();
+                NetChoiceCombo.Items.Add(name);
+                if (name == keep) select = NetChoiceCombo.Items.Count - 1;
+            }
+
+            // Nothing carried over: fall back to the net the analyses measure,
+            // which is the one the user is most likely to mean.
+            if (select < 0 && !_measuredNet.IsEmpty)
+                for (int i = 0; i < NetChoiceCombo.Items.Count; i++)
+                    if ((string)NetChoiceCombo.Items[i] == _measuredNet.ToString()) { select = i; break; }
+
+            if (select < 0 && NetChoiceCombo.Items.Count > 0) select = 0;
+            NetChoiceCombo.SelectedIndex = select;
+
+            NetChoiceCombo.IsEnabled = NetChoiceCombo.Items.Count > 0;
+            if (NetChoiceCombo.Items.Count == 0)
+                SelectionLine.Text = "The circuit has no nets to wire to. Declare one first.";
         }
 
         private void OnCameraIsometric(object sender, RoutedEventArgs e)

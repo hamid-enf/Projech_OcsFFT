@@ -78,6 +78,11 @@ namespace Enf.OcsFFT.App.Lab
 
         private readonly Model3DGroup _scene = new Model3DGroup();
         private readonly Viewport3D _viewport;
+        /// <summary>The single ModelVisual3D that carries the whole scene.
+        /// Held so the scene has one root and a test can reach it; picking goes
+        /// through _viewport, because a 2D point must be unprojected by WPF's
+        /// own camera maths and that only happens on the 2D visual.</summary>
+        private readonly ModelVisual3D _visual;
 
         /// <summary>Every pickable mesh, with the circuit identity it
         /// represents. The ONLY path from a pixel back to the circuit.</summary>
@@ -97,9 +102,9 @@ namespace Enf.OcsFFT.App.Lab
         public LabScene3D(Viewport3D viewport)
         {
             _viewport = viewport ?? throw new ArgumentNullException(nameof(viewport));
-            var visual = new ModelVisual3D { Content = _scene };
+            _visual = new ModelVisual3D { Content = _scene };
             _viewport.Children.Clear();
-            _viewport.Children.Add(visual);
+            _viewport.Children.Add(_visual);
             SetCamera(LabCameraPreset.Isometric, 0.0);
         }
 
@@ -344,89 +349,99 @@ namespace Enf.OcsFFT.App.Lab
         // =================================================================
 
         /// <summary>
-        /// Hit-test a ray against the scene meshes and return the CIRCUIT
-        /// object, not a triangle. Uses `RayMeshGeometry3DHitTestResult` over
-        /// the same meshes the scene holds, so it cannot disagree with what is
-        /// drawn.
+        /// The nearest object along a ray, in the scene's own coordinates.
         ///
-        /// The nearest hit wins by distance along the ray, which is what the
-        /// user means by "the one in front".
+        /// There is no Model3D.HitTest and no VisualTreeHelper overload that
+        /// takes a Visual3D and a pure ray. Verified against the WPF source
+        /// rather than from memory, because I had already "known" two APIs in
+        /// this file that do not exist:
+        ///
+        ///   VisualTreeHelper.HitTest has exactly four public forms --
+        ///     (Visual, Point) -> HitTestResult
+        ///     (Visual, HitTestFilterCallback?, HitTestResultCallback, HitTestParameters)
+        ///     (Visual3D, HitTestFilterCallback?, HitTestResultCallback, HitTestParameters3D)
+        ///     (Visual, Point) -> HitTestResult  [via Visual.HitTest]
+        ///
+        /// The 3D one needs a HitTestParameters3D, which is RayHitTestParameters
+        /// -- so a ray CAN be tested, but it must be handed to a Visual3D and it
+        /// reports through a callback, not by returning a result.
         /// </summary>
         public PickedObject Pick(RayHitTestParameters parameters)
         {
             if (parameters == null) throw new ArgumentNullException(nameof(parameters));
             var result = new PickedObject { Hit = false };
+            if (parameters.Direction.LengthSquared < 1e-18) return result;
 
-            for (int i = 0; i < _pickables.Count; i++)
-            {
-                MeshHit hit = _pickables[i];
-                // Model3D.HitTest is the API that produces a
-                // RayMeshGeometry3DHitTestResult; Geometry.HitTest does not
-                // exist and would not compile.
-                RayMeshGeometry3DHitTestResult r =
-                    hit.Model.HitTest(parameters) as RayMeshGeometry3DHitTestResult;
-                if (r == null) continue;
-                if (!result.Hit || r.DistanceToRayOrigin < result.Distance)
+            // Note the declared type of the last argument: the Visual3D form of
+            // VisualTreeHelper.HitTest takes a HitTestParameters3D, and
+            // RayHitTestParameters derives from it, so `parameters` is passed
+            // under its base type. Passing it as-is to an overload that wants
+            // the base would also work; the cast just makes the binding explicit
+            // instead of leaving it to overload resolution.
+            VisualTreeHelper.HitTest(_visual, null,
+                new HitTestResultCallback(r =>
                 {
-                    result.Hit = true;
-                    result.Component = hit.Component;
-                    result.Pin = hit.Pin;
-                    result.Distance = r.DistanceToRayOrigin;
-                }
-            }
+                    Take(r, ref result);
+                    return HitTestResultBehavior.Continue;
+                }),
+                (HitTestParameters3D)parameters);
+
             return result;
         }
 
+        /// <summary>Record a hit if it is nearer than the one already held.
+        /// WPF reports EVERY mesh along the ray, so "nearest wins" is our
+        /// decision and not the framework's.</summary>
+        private void Take(HitTestResult r, ref PickedObject result)
+        {
+            var mesh = r as RayMeshGeometry3DHitTestResult;
+            if (mesh == null) return;
+
+            // The map is the only path from a mesh back to the circuit, so an
+            // unmapped mesh is unselectable by construction rather than by a
+            // check performed later and forgotten.
+            MeshHit? owner = Find(mesh.ModelHit as GeometryModel3D);
+            if (owner == null) return;
+
+            MeshHit m = owner.Value;
+            if (!result.Hit || mesh.DistanceToRayOrigin < result.Distance)
+            {
+                result.Hit = true;
+                result.Component = m.Component;
+                result.Pin = m.Pin;
+                result.Distance = mesh.DistanceToRayOrigin;
+            }
+        }
+
+        private MeshHit? Find(GeometryModel3D model)
+        {
+            if (model == null) return null;
+            for (int i = 0; i < _pickables.Count; i++)
+                if (ReferenceEquals(_pickables[i].Model, model)) return _pickables[i];
+            return null;
+        }
+
         /// <summary>
-        /// Convenience: build a ray from a point in the viewport's own
-        /// coordinates. Kept here so the window does not need to know about
-        /// `Visual3DHelper` or the projection maths.
+        /// What is under the cursor, given a point in the viewport's own
+        /// coordinates.
+        ///
+        /// This used to unproject by hand -- rebuilding the camera basis and
+        /// the half-angle from FieldOfView. That is a SECOND copy of the
+        /// projection the renderer already does. WPF's own Viewport3DVisual
+        /// turns a 2D point into a ray with Camera.RayFromViewportPoint, which
+        /// is internal, so the supported public route is the 2D hit test:
+        /// VisualTreeHelper.HitTest(visual, point) returns the TOPMOST result,
+        /// and for a 3D viewport that result is a RayMeshGeometry3DHitTestResult.
+        /// One conversion, in the framework, used by both drawing and picking.
         /// </summary>
         public PickedObject PickAt(Point viewportPoint, Size viewportSize)
         {
-            if (_viewport.Camera == null) return new PickedObject { Hit = false };
+            var result = new PickedObject { Hit = false };
+            if (_viewport.Camera == null) return result;
+            if (viewportSize.Width < 1.0 || viewportSize.Height < 1.0) return result;
 
-            // Orthographic: the ray is straightforward. Perspective: unproject
-            // through the camera basis.
-            Point3D origin;
-            Vector3D direction;
-            if (_viewport.Camera is PerspectiveCamera pc)
-            {
-                double nx = (viewportPoint.X / Math.Max(1.0, viewportSize.Width)) * 2.0 - 1.0;
-                double ny = 1.0 - (viewportPoint.Y / Math.Max(1.0, viewportSize.Height)) * 2.0;
-
-                Vector3D forward = pc.LookDirection;
-                forward.Normalize();
-                Vector3D right = Vector3D.CrossProduct(forward, pc.UpDirection);
-                right.Normalize();
-                Vector3D up = Vector3D.CrossProduct(right, forward);
-                up.Normalize();
-
-                double aspect = viewportSize.Width / Math.Max(1.0, viewportSize.Height);
-                double half = Math.Tan(pc.FieldOfView * Math.PI / 360.0);
-                direction = forward + right * (nx * half * aspect) + up * (ny * half);
-                direction.Normalize();
-                origin = pc.Position;
-            }
-            else if (_viewport.Camera is OrthographicCamera oc)
-            {
-                double nx = (viewportPoint.X / Math.Max(1.0, viewportSize.Width)) - 0.5;
-                double ny = 0.5 - (viewportPoint.Y / Math.Max(1.0, viewportSize.Height));
-
-                Vector3D forward = oc.LookDirection;
-                forward.Normalize();
-                Vector3D right = Vector3D.CrossProduct(forward, oc.UpDirection);
-                right.Normalize();
-                Vector3D up = Vector3D.CrossProduct(right, forward);
-                up.Normalize();
-
-                origin = oc.Position + right * (nx * oc.Width) + up * (ny * oc.Width / Math.Max(1e-9,
-                         viewportSize.Width / Math.Max(1.0, viewportSize.Height)));
-                direction = forward;
-            }
-            else return new PickedObject { Hit = false };
-
-            return Pick(new RayHitTestParameters(origin, direction));
+            Take(VisualTreeHelper.HitTest(_viewport, viewportPoint), ref result);
+            return result;
         }
 
         // =================================================================
