@@ -185,7 +185,7 @@
                                 Margin="12" Padding="9,6"
                                 Background="#B8141A20" CornerRadius="5"
                                 IsHitTestVisible="False">
-                            <TextBlock Text="Left-drag empty space: orbit  ·  Middle-drag: pan  ·  Wheel / right-drag vertical: zoom&#10;Drag a part: move  ·  Drag terminal to terminal: wire  ·  R: rotate  ·  F: fit"
+                            <TextBlock Text="Left-drag empty space: orbit  ·  Middle-drag: pan  ·  Wheel / right-drag vertical: zoom&#10;Drag a part: move  ·  Drag terminal to terminal: wire  ·  R: rotate 90°  ·  F: fit"
                                        Foreground="#E7EDF2" FontSize="10"
                                        TextWrapping="Wrap" MaxWidth="720" />
                         </Border>
@@ -225,6 +225,21 @@
                             </Grid>
                             <Button Content="Apply component value" Margin="0,8,0,0"
                                     MinHeight="31" Click="OnApplyValue" />
+                            <StackPanel x:Name="DiodeParametersPanel" Visibility="Collapsed"
+                                        Margin="0,10,0,0">
+                                <Separator Margin="0,0,0,8" />
+                                <TextBlock Text="SHOCKLEY JUNCTION PARAMETERS"
+                                           Style="{StaticResource LabSectionTitle}" />
+                                <TextBlock Text="Emission coefficient n" Style="{StaticResource LabHint}" />
+                                <TextBox x:Name="DiodeEmissionBox" Text="1.75" Margin="0,3,0,7" />
+                                <TextBlock Text="Series resistance Rs (Ω)" Style="{StaticResource LabHint}" />
+                                <TextBox x:Name="DiodeSeriesResistanceBox" Text="0.65" Margin="0,3,0,7" />
+                                <Button Content="Apply diode model" MinHeight="30"
+                                        Click="OnApplyDiodeParameters" />
+                                <TextBlock x:Name="DiodeModelNote"
+                                           Text="Generic Shockley model; no reverse breakdown or charge-storage claim."
+                                           Style="{StaticResource LabHint}" Margin="0,6,0,0" />
+                            </StackPanel>
                             <TextBlock x:Name="ValueTierLine" Style="{StaticResource LabHint}"
                                        Margin="0,7,0,0" />
                         </StackPanel>

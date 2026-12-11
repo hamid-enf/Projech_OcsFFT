@@ -259,7 +259,7 @@ namespace Enf.OcsFFT.App.Views
                     e.Handled = true;
                     break;
                 case Key.R:
-                    RotateSelected(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? -15.0 : 15.0);
+                    RotateSelected(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? -90.0 : 90.0);
                     e.Handled = true;
                     break;
                 case Key.F:
@@ -423,37 +423,52 @@ namespace Enf.OcsFFT.App.Views
             Placement placement;
             if (!_placements.TryGetValue(_lastPicked, out placement)) return;
 
-            const double halfPitch = 0.00127;
-            const double pitch = 0.00254;
-            double x = Math.Round(placement.X / halfPitch,
-                MidpointRounding.AwayFromZero) * halfPitch;
-
-            double bestY = placement.Y;
-            double bestDistance = double.MaxValue;
-            for (int row = 0; row < 5; row++)
+            ComponentInstance component = _graph.Component(_lastPicked);
+            PartTemplate template = component == null ? null : PartLibrary.Find(component.Definition);
+            if (template != null && template.Footprint != null)
             {
-                double candidate = 0.00508 + row * pitch;
-                double upperDistance = Math.Abs(placement.Y - candidate);
-                if (upperDistance < bestDistance)
+                Placement snapped;
+                if (!BreadboardLayout.TrySnapPlacement(placement, template.Footprint, out snapped))
                 {
-                    bestDistance = upperDistance;
-                    bestY = candidate;
+                    SelectionLine.Text = "Drop refused: both leads must align to real 2.54 mm board holes. "
+                        + "Use R to rotate by 90 degrees.";
+                    return;
                 }
-                double lowerDistance = Math.Abs(placement.Y + candidate);
-                if (lowerDistance < bestDistance)
+                if (IsPlacementOccupied(snapped, template.Footprint, _lastPicked))
                 {
-                    bestDistance = lowerDistance;
-                    bestY = -candidate;
+                    SelectionLine.Text = "Not seated on board: the package overlaps another part "
+                        + "or extends beyond the breadboard. It remains at its free bench position.";
+                    return;
                 }
+                placement = snapped;
+            }
+            else
+            {
+                // The built-in measurement probe is not a catalogue package;
+                // keep its legacy visual placement without inventing a footprint.
+                const double pitch = BreadboardLayout.PitchM;
+                double x = Math.Round(placement.X / (pitch * 0.5),
+                    MidpointRounding.AwayFromZero) * (pitch * 0.5);
+                double bestY = placement.Y;
+                double bestDistance = double.MaxValue;
+                for (int row = 0; row < BreadboardLayout.RowsPerField; row++)
+                {
+                    double y = BreadboardLayout.FirstRowYM + row * pitch;
+                    double d1 = Math.Abs(placement.Y - y);
+                    if (d1 < bestDistance) { bestDistance = d1; bestY = y; }
+                    double d2 = Math.Abs(placement.Y + y);
+                    if (d2 < bestDistance) { bestDistance = d2; bestY = -y; }
+                }
+                placement = new Placement(x, bestY, placement.Z, placement.RotationRadians);
             }
 
-            placement = new Placement(x, bestY, 0.003, placement.RotationRadians);
             _placements[_lastPicked] = placement;
             try
             {
                 _scene.Rebuild(_graph, _placements);
                 SelectionLine.Text = "Snapped " + _lastPicked
-                    + " to the 2.54 mm breadboard grid. Electrical nets were not changed.";
+                    + " so its terminal centres coincide with the breadboard hole grid. "
+                    + "Electrical nets were not changed.";
             }
             catch (InvalidOperationException ex)
             {
@@ -468,13 +483,33 @@ namespace Enf.OcsFFT.App.Views
             if (!_placements.TryGetValue(_lastPicked, out placement)) return;
 
             placement.RotationRadians += degrees * Math.PI / 180.0;
+            ComponentInstance component = _graph.Component(_lastPicked);
+            PartTemplate template = component == null ? null : PartLibrary.Find(component.Definition);
+            if (template != null && template.Footprint != null)
+            {
+                Placement snapped;
+                if (!BreadboardLayout.TrySnapPlacement(placement, template.Footprint, out snapped))
+                {
+                    SelectionLine.Text = "This package cannot fit the breadboard holes at that angle. "
+                        + "Through-hole parts rotate in 90-degree increments.";
+                    return;
+                }
+                if (IsPlacementOccupied(snapped, template.Footprint, _lastPicked))
+                {
+                    SelectionLine.Text = "Rotation refused: the package would overlap another part "
+                        + "or extend beyond the breadboard.";
+                    return;
+                }
+                placement = snapped;
+            }
+
             _placements[_lastPicked] = placement;
             try
             {
                 _scene.Rebuild(_graph, _placements);
                 SelectionLine.Text = "Rotated " + _lastPicked + " by "
                     + degrees.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)
-                    + "°. Electrical connectivity is unchanged.";
+                    + "° and aligned both leads to the board grid. Electrical nets are unchanged.";
             }
             catch (InvalidOperationException ex)
             {

@@ -330,7 +330,7 @@ namespace Enf.OcsFFT.App.Lab
             // Lead positions come from the component's physical package,
             // not from a single resistor-specific constant.
             ComponentInstance part = null;
-            PartTemplate template = PartLibrary.Find(new ComponentDefinitionId("resistor.metal-film"));
+            PartTemplate template = null;
             double pitch = ResistorBodyLength * 1.24;
             // The scene caller's owner is the stable key; resolve the definition
             // through the graph-independent footprint registry by matching the
@@ -352,9 +352,13 @@ namespace Enf.OcsFFT.App.Lab
             // A terminal extends from the lead end down into the breadboard
             // contact plane. The horizontal lead and vertical drop overlap at
             // place.Z, so no visible or electrical-looking gap is left.
+            double leadExitZ = CentreOf(place).Z;
+            if (template != null && template.Footprint.Style != FootprintStyle.Axial)
+                leadExitZ -= template.Footprint.BodyHeightM * 0.5;
+
             var bodyEnd = new Point3D(CentreOf(place).X + along * cos,
                                       CentreOf(place).Y + along * sin,
-                                      CentreOf(place).Z);
+                                      leadExitZ);
             var pos = new Point3D(bodyEnd.X, bodyEnd.Y, 0.00017);
             var pinMetal = new DiffuseMaterial(new SolidColorBrush(Color.FromRgb(173, 180, 184)));
             var shaftPath = new List<Point3D> { bodyEnd, pos };

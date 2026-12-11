@@ -50,6 +50,7 @@ namespace Enf.OcsFFT.Core
             DiodePartsReachTheNonlinearSolverWithTheSelectedTemperature();
             DiodeSeriesResistanceIsPartOfTheTerminalEquation();
             DiodeSeriesResistanceJacobianMatchesTheTerminalSlope();
+            EveryPackageCanLandBothLeadsOnRealBreadboardHoles();
         }
 
         private static LabProject DividerWithValues()
@@ -223,6 +224,52 @@ namespace Enf.OcsFFT.Core
                 && led.NewValue().Primary != null && led.NewValue().Source != null
                 && led.NewValue().SeriesResistance != null,
                 "parts: LED value stores Is, emission coefficient and series resistance");
+        }
+
+        private static void EveryPackageCanLandBothLeadsOnRealBreadboardHoles()
+        {
+            for (int i = 0; i < PartLibrary.All.Length; i++)
+            {
+                PartTemplate part = PartLibrary.All[i];
+                var proposed = new Placement(-0.021, 0.009, 0.003, 0.0);
+                Placement snapped;
+                bool fit = BreadboardLayout.TrySnapPlacement(
+                    proposed, part.Footprint, out snapped);
+
+                SelfTestHost.Check(fit,
+                    "breadboard: " + part.Label + " can place both leads on actual holes");
+                if (!fit) continue;
+
+                double half = part.Footprint.PinPitchM * 0.5;
+                SelfTestHost.Check(BreadboardLayout.IsTerminalHole(
+                        snapped.X - half, snapped.Y)
+                    && BreadboardLayout.IsTerminalHole(snapped.X + half, snapped.Y),
+                    "breadboard: " + part.Label + " has two valid 0-degree terminal coordinates");
+
+                var rotated = new Placement(proposed.X, proposed.Y,
+                    proposed.Z, Math.PI / 2.0);
+                Placement snappedRotated;
+                bool rotatedFit = BreadboardLayout.TrySnapPlacement(
+                    rotated, part.Footprint, out snappedRotated);
+                SelfTestHost.Check(rotatedFit,
+                    "breadboard: " + part.Label + " can also fit at 90 degrees");
+                if (rotatedFit)
+                {
+                    SelfTestHost.Check(BreadboardLayout.IsTerminalHole(
+                            snappedRotated.X, snappedRotated.Y - half)
+                        && BreadboardLayout.IsTerminalHole(
+                            snappedRotated.X, snappedRotated.Y + half),
+                        "breadboard: " + part.Label + " has two valid 90-degree terminal coordinates");
+                }
+            }
+
+            PartTemplate resistor = PartLibrary.Find(
+                new ComponentDefinitionId("resistor.metal-film"));
+            var angled = new Placement(0.0, 0.01016, 0.003, Math.PI / 12.0);
+            Placement ignored;
+            SelfTestHost.Check(!BreadboardLayout.TrySnapPlacement(
+                    angled, resistor.Footprint, out ignored),
+                "breadboard: a 15-degree through-hole package is not falsely snapped");
         }
 
         private static void DiodePartsReachTheNonlinearSolverWithTheSelectedTemperature()

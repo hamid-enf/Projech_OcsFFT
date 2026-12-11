@@ -957,6 +957,17 @@ namespace Enf.OcsFFT.App.Views
                 ? null : PaletteCombo.SelectedItem as PartTemplate;
             if (template == null) return;
 
+            Placement newPlacement;
+            try
+            {
+                newPlacement = NextFreePlacement(template);
+            }
+            catch (InvalidOperationException ex)
+            {
+                ResultBox.Text = "The part was not placed.\n\n" + ex.Message;
+                return;
+            }
+
             string reference = _editor.NextReference(template.ReferencePrefix);
             var id = new ComponentInstanceId(reference.ToLowerInvariant());
 
@@ -972,7 +983,7 @@ namespace Enf.OcsFFT.App.Views
             // A free spot: scan the board's existing placements for a gap so
             // two parts never land on top of each other, where the second
             // cannot be clicked.
-            _placements[id] = NextFreePlacement(template);
+            _placements[id] = newPlacement;
 
             RebuildElements();
             try
@@ -1003,66 +1014,94 @@ namespace Enf.OcsFFT.App.Views
         /// same order always produces the same board.</summary>
         private Placement NextFreePlacement(PartTemplate template)
         {
-            const double pitch = 0.00254;
-            const double firstHoleX = -0.07874; // 63 terminal columns, centred
-            int leadSteps = Math.Max(1,
-                (int)Math.Round(template.Footprint.PinPitchM / pitch));
-            double newHalfX = Math.Max(template.Footprint.BodyLengthM,
-                template.Footprint.PinPitchM) / 2.0 + 0.0015;
-            double newHalfY = Math.Max(template.Footprint.BodyWidthM,
-                template.Footprint.BodyHeightM) / 2.0 + 0.0015;
+            if (template == null || template.Footprint == null)
+                throw new InvalidOperationException("The selected palette entry has no physical footprint.");
 
-            // Ten rows in the two five-hole terminal fields. Candidate pin
-            // endpoints land on real 2.54 mm columns; the body is centred
-            // between the two lead holes for odd pitch counts.
-            for (int row = 0; row < 10; row++)
+            // Search the actual 2.54 mm hole lattice. Both package leads must
+            // land on holes; body-only grid alignment is not sufficient.
+            for (int field = -1; field <= 1; field += 2)
             {
-                int localRow = row % 5;
-                double y = 0.00508 + localRow * pitch;
-                if (row >= 5) y = -y;
-
-                for (int col = 0; col + leadSteps < 63; col++)
+                for (int row = 0; row < BreadboardLayout.RowsPerField; row++)
                 {
-                    double x1 = firstHoleX + col * pitch;
-                    double x2 = x1 + leadSteps * pitch;
-                    var candidate = new Placement((x1 + x2) * 0.5, y, 0.003, 0.0);
-                    bool taken = false;
-
-                    foreach (KeyValuePair<ComponentInstanceId, Placement> pair in _placements)
+                    double y = field * (BreadboardLayout.FirstRowYM
+                        + row * BreadboardLayout.PitchM);
+                    for (int column = 0; column < BreadboardLayout.TerminalColumns; column++)
                     {
-                        ComponentInstance existing = _graph.Component(pair.Key);
-                        PartTemplate existingTemplate = existing == null
-                            ? null : PartLibrary.Find(existing.Definition);
-                        double oldHalfX = existingTemplate == null ? 0.005
-                            : Math.Max(existingTemplate.Footprint.BodyLengthM,
-                                existingTemplate.Footprint.PinPitchM) * 0.5 + 0.0015;
-                        double oldHalfY = existingTemplate == null ? 0.004
-                            : Math.Max(existingTemplate.Footprint.BodyWidthM,
-                                existingTemplate.Footprint.BodyHeightM) * 0.5 + 0.0015;
-
-                        bool rotated = Math.Abs(Math.Sin(pair.Value.RotationRadians)) > 0.707;
-                        if (rotated)
-                        {
-                            double swap = oldHalfX;
-                            oldHalfX = oldHalfY;
-                            oldHalfY = swap;
-                        }
-
-                        if (Math.Abs(pair.Value.X - candidate.X) < oldHalfX + newHalfX
-                            && Math.Abs(pair.Value.Y - candidate.Y) < oldHalfY + newHalfY)
-                        {
-                            taken = true;
-                            break;
-                        }
+                        double firstHoleX = BreadboardLayout.FirstColumnXM
+                            + column * BreadboardLayout.PitchM;
+                        double proposedX = firstHoleX + template.Footprint.PinPitchM * 0.5;
+                        double packageCentreZ =
+                            template.Footprint.Style == FootprintStyle.RadialDisc
+                            || template.Footprint.Style == FootprintStyle.RadialCan
+                            || template.Footprint.Style == FootprintStyle.LedRadial
+                                ? template.Footprint.BodyHeightM * 0.5
+                                : 0.003;
+                        var proposed = new Placement(proposedX, y, packageCentreZ, 0.0);
+                        Placement candidate;
+                        if (!BreadboardLayout.TrySnapPlacement(
+                            proposed, template.Footprint, out candidate))
+                            continue;
+                        if (!IsPlacementOccupied(candidate, template.Footprint))
+                            return candidate;
                     }
-                    if (!taken) return candidate;
                 }
             }
 
-            // No free grid cell remains. Keep the placement explicit and let
-            // the status report identify the crowded board rather than hiding
-            // a new component under another one.
-            return new Placement(0.0, 0.01524, 0.003, 0.0);
+            throw new InvalidOperationException(
+                "No free breadboard position fits this package. Move or remove existing parts first.");
+        }
+
+        private bool IsPlacementOccupied(Placement candidate, PartFootprint footprint)
+        {
+            return IsPlacementOccupied(candidate, footprint, default(ComponentInstanceId));
+        }
+
+        private bool IsPlacementOccupied(Placement candidate, PartFootprint footprint,
+            ComponentInstanceId ignoredComponent)
+        {
+            double newHalfX = Math.Max(footprint.BodyLengthM, footprint.PinPitchM) * 0.5 + 0.0015;
+            double newHalfY = Math.Max(footprint.BodyWidthM, footprint.BodyHeightM) * 0.5 + 0.0015;
+            if (Math.Abs(Math.Sin(candidate.RotationRadians)) > 0.707)
+            {
+                double swap = newHalfX;
+                newHalfX = newHalfY;
+                newHalfY = swap;
+            }
+
+            // The component envelope must remain on the physical breadboard.
+            // The 830-hole board is 165.1 x 55.0 mm.
+            if (Math.Abs(candidate.X) + newHalfX > 0.1651 * 0.5
+                || Math.Abs(candidate.Y) + newHalfY > 0.0550 * 0.5)
+                return true;
+
+            foreach (KeyValuePair<ComponentInstanceId, Placement> pair in _placements)
+            {
+                if (!ignoredComponent.IsEmpty && pair.Key.Equals(ignoredComponent))
+                    continue;
+
+                ComponentInstance existing = _graph.Component(pair.Key);
+                PartTemplate existingTemplate = existing == null
+                    ? null : PartLibrary.Find(existing.Definition);
+                double oldHalfX = existingTemplate == null ? 0.005
+                    : Math.Max(existingTemplate.Footprint.BodyLengthM,
+                        existingTemplate.Footprint.PinPitchM) * 0.5 + 0.0015;
+                double oldHalfY = existingTemplate == null ? 0.004
+                    : Math.Max(existingTemplate.Footprint.BodyWidthM,
+                        existingTemplate.Footprint.BodyHeightM) * 0.5 + 0.0015;
+
+                if (Math.Abs(Math.Sin(pair.Value.RotationRadians)) > 0.707)
+                {
+                    double swap = oldHalfX;
+                    oldHalfX = oldHalfY;
+                    oldHalfY = swap;
+                }
+
+                if (Math.Abs(pair.Value.X - candidate.X) < oldHalfX + newHalfX
+                    && Math.Abs(pair.Value.Y - candidate.Y) < oldHalfY + newHalfY)
+                    return true;
+            }
+
+            return false;
         }
 
         /// <summary>Shows the selected part's value in the editor, with the
@@ -1073,6 +1112,7 @@ namespace Enf.OcsFFT.App.Views
             ComponentInstance part = _graph == null ? null : _graph.Component(id);
             if (part == null)
             {
+                DiodeParametersPanel.Visibility = Visibility.Collapsed;
                 ValuePartLine.Text = "Nothing selected.";
                 ValueBox.Text = "";
                 ValueBox.IsEnabled = false;
@@ -1089,8 +1129,18 @@ namespace Enf.OcsFFT.App.Views
             }
 
             PartTemplate template = PartLibrary.Find(part.Definition);
-            ParameterSpec spec = template != null && template.IsDiode
-                ? value.Primary : (value.Source ?? value.Primary);
+            bool isDiode = template != null && template.IsDiode;
+            DiodeParametersPanel.Visibility = isDiode ? Visibility.Visible : Visibility.Collapsed;
+            if (isDiode)
+            {
+                DiodeEmissionBox.Text = value.Source == null ? "" : FormatValue(value.Source.Typ);
+                DiodeSeriesResistanceBox.Text = value.SeriesResistance == null
+                    ? "" : FormatValue(value.SeriesResistance.Typ);
+                DiodeModelNote.Text = "Shockley level-1 · Is, n and Rs are modelled; "
+                    + "reverse breakdown, junction charge and recovery are not included.";
+            }
+
+            ParameterSpec spec = isDiode ? value.Primary : (value.Source ?? value.Primary);
             ValuePartLine.Text = part.Reference + " (" + part.Id + ") — "
                 + (spec == null ? "no parameter" : spec.Name);
             if (spec == null) { ValueBox.IsEnabled = false; return; }
@@ -1143,14 +1193,6 @@ namespace Enf.OcsFFT.App.Views
                 ShowValue(_lastPicked);
                 return;
             }
-            if (double.IsNaN(entered) || double.IsInfinity(entered) || entered < 0.0)
-            {
-                ValueTierLine.Text = "A part value cannot be " + FormatValue(entered)
-                    + ". The old value is unchanged.";
-                ShowValue(_lastPicked);
-                return;
-            }
-
             ComponentInstance selectedPart = _graph.Component(_lastPicked);
             PartTemplate selectedTemplate = selectedPart == null
                 ? null : PartLibrary.Find(selectedPart.Definition);
@@ -1158,6 +1200,18 @@ namespace Enf.OcsFFT.App.Views
             ParameterSpec current = isDiode
                 ? value.Primary : (value.Source ?? value.Primary);
             if (current == null) return;
+
+            // Independent sources may be negative; passive parameters and
+            // diode saturation current may not.
+            bool signedSource = !isDiode && (current.Name == "V" || current.Name == "I");
+            if (double.IsNaN(entered) || double.IsInfinity(entered)
+                || (!signedSource && entered < 0.0))
+            {
+                ValueTierLine.Text = "This parameter cannot be " + FormatValue(entered)
+                    + ". The old value is unchanged.";
+                ShowValue(_lastPicked);
+                return;
+            }
 
             // A capacitor or inductor of exactly zero is not a limit the model
             // can take: it is an open or a short, and the solver refuses it
@@ -1189,6 +1243,63 @@ namespace Enf.OcsFFT.App.Views
             StatusLine.Text = "Set " + _lastPicked + "." + current.Name + " = "
                 + FormatValue(entered) + " " + current.Unit
                 + ". Re-run an analysis to see its effect.";
+        }
+
+        private void OnApplyDiodeParameters(object sender, RoutedEventArgs e)
+        {
+            if (_lastPicked.IsEmpty)
+            {
+                DiodeModelNote.Text = "Select a diode or LED first.";
+                return;
+            }
+
+            ComponentInstance part = _graph.Component(_lastPicked);
+            PartTemplate template = part == null ? null : PartLibrary.Find(part.Definition);
+            if (template == null || !template.IsDiode)
+            {
+                DiodeModelNote.Text = "The selected part does not use a Shockley junction model.";
+                return;
+            }
+
+            PartValue value;
+            if (!_values.TryGet(_lastPicked, out value) || value.Primary == null)
+            {
+                DiodeModelNote.Text = "The selected diode has no saturation-current parameter.";
+                return;
+            }
+
+            double emission;
+            double seriesResistance;
+            if (!double.TryParse(DiodeEmissionBox.Text, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out emission)
+                || double.IsNaN(emission) || double.IsInfinity(emission) || !(emission > 0.0))
+            {
+                DiodeModelNote.Text = "Emission coefficient n must be finite and greater than zero.";
+                return;
+            }
+            if (!double.TryParse(DiodeSeriesResistanceBox.Text, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out seriesResistance)
+                || double.IsNaN(seriesResistance) || double.IsInfinity(seriesResistance)
+                || seriesResistance < 0.0)
+            {
+                DiodeModelNote.Text = "Series resistance Rs must be finite and non-negative.";
+                return;
+            }
+
+            var provenance = new Provenance(SourceKind.UserDefined,
+                "diode model parameters typed in the laboratory at "
+                + DateTime.UtcNow.ToString("u", CultureInfo.InvariantCulture));
+            var updatedEmission = ParameterSpec.Exact("n", "", emission, provenance);
+            var updatedSeriesResistance = ParameterSpec.Exact("Rs", "ohm",
+                seriesResistance, provenance);
+            _values.Set(_lastPicked,
+                new PartValue(value.Primary, updatedEmission, updatedSeriesResistance));
+
+            RebuildElements();
+            ShowValue(_lastPicked);
+            DiodeModelNote.Text = "Applied n=" + FormatValue(emission)
+                + ", Rs=" + FormatValue(seriesResistance) + " Ω. Re-run the analysis.";
+            StatusLine.Text = "Updated the Shockley junction model for " + part.Reference + ".";
         }
 
         private static string FormatValue(double v)

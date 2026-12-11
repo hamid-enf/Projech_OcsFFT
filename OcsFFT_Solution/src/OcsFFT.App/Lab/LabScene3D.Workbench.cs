@@ -313,17 +313,21 @@ namespace Enf.OcsFFT.App.Lab
             Material copper = MakeMaterial(Color.FromRgb(165, 105, 58),
                 Color.FromRgb(232, 173, 105), 60);
 
-            double halfPitch = footprint.PinPitchM * 0.5;
-            double bodyHalf = footprint.Style == FootprintStyle.Axial
-                ? footprint.BodyLengthM * 0.5
-                : Math.Min(halfPitch * 0.82, footprint.BodyWidthM * 0.5);
-            double leadLength = Math.Max(0.00035, halfPitch - bodyHalf);
-            for (int sign = -1; sign <= 1; sign += 2)
+            // Horizontal lead stubs belong only to axial packages. Radial and
+            // module footprints have their leads exiting the package underside;
+            // AddPin() draws those vertical legs from the physical body bottom.
+            if (footprint.Style == FootprintStyle.Axial)
             {
-                double local = sign * (bodyHalf + leadLength * 0.5);
-                AddDynamicCylinder(footprint.LeadDiameterM * 0.5, leadLength, 12,
-                    AlongComponentAxis(placement, local, 0.0),
-                    placement.RotationRadians, metal);
+                double halfPitch = footprint.PinPitchM * 0.5;
+                double bodyHalf = footprint.BodyLengthM * 0.5;
+                double leadLength = Math.Max(0.00035, halfPitch - bodyHalf);
+                for (int sign = -1; sign <= 1; sign += 2)
+                {
+                    double local = sign * (bodyHalf + leadLength * 0.5);
+                    AddDynamicCylinder(footprint.LeadDiameterM * 0.5, leadLength, 12,
+                        AlongComponentAxis(placement, local, 0.0),
+                        placement.RotationRadians, metal);
+                }
             }
 
             if (definition.StartsWith("resistor", StringComparison.Ordinal))
