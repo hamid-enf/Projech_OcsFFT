@@ -1,0 +1,447 @@
+// =====================================================================
+// ENF OcsFFT — Core / Lab / Domain / CircuitGraph.cs
+// ---------------------------------------------------------------------
+// THE single source of connectivity for the Circuit Laboratory.
+//
+// Architecture Law 1, restated as code: this class is the only place in
+// the laboratory that may say two pins are connected. The 3D workbench
+// draws where copper looks like it is; the breadboard draws tie-strips;
+// the solver asks this class what is joined. There is no second copy.
+//
+// The invariant that makes it trustworthy: a PinId appears in at most ONE
+// net. This is enforced on every mutation and proven by
+// Validate(), not assumed. A pin in two nets is the classic schematic bug
+// that silently produces a plausible wrong answer, so it is a hard error
+// here rather than a warning somewhere downstream.
+//
+// Handbook: §3.3 (one source of truth), §15 (schematic and 3D are
+// complementary), §28 (3D and schematic must not be two sources).
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+
+namespace Enf.OcsFFT.Core.Lab.Domain
+{
+    /// <summary>What is wrong with a graph. Every entry names the object at
+    /// fault, because "circuit invalid" helps nobody (handbook §20.4).</summary>
+    public sealed class GraphProblem
+    {
+        public string Severity;   // "error" | "warning"
+        public string Object;     // id of the thing at fault
+        public string Detail;
+        public string Remedy;     // what the user should do about it
+
+        public override string ToString()
+        {
+            return Severity + ": " + Object + " — " + Detail
+                 + (string.IsNullOrEmpty(Remedy) ? "" : " (" + Remedy + ")");
+        }
+    }
+
+    /// <summary>One component placed in a project.</summary>
+    public sealed class ComponentInstance
+    {
+        public ComponentInstanceId Id;
+        public ComponentDefinitionId Definition;
+
+        /// <summary>Pin names this instance exposes, in the definition's
+        /// order. Kept here so the graph can validate a net reference
+        /// without reaching into a library that may not be loaded.</summary>
+        public readonly List<PinDefinition> Pins = new List<PinDefinition>();
+
+        /// <summary>Free-form user reference ("R3"). Never an identity.</summary>
+        public string Reference = "";
+
+        public bool HasPin(string name)
+        {
+            for (int i = 0; i < Pins.Count; i++)
+                if (string.Equals(Pins[i].Name, name, StringComparison.Ordinal)) return true;
+            return false;
+        }
+
+        public PinElectricalType TypeOf(string name)
+        {
+            for (int i = 0; i < Pins.Count; i++)
+                if (string.Equals(Pins[i].Name, name, StringComparison.Ordinal))
+                    return Pins[i].Type;
+            return PinElectricalType.Passive;
+        }
+    }
+
+    /// <summary>An electrical node. Membership of a pin in this list IS the
+    /// connection; there is no other representation anywhere.</summary>
+    public sealed class Net
+    {
+        public NetId Id;
+        /// <summary>Human name for the netlist ("n$div_mid"). Never an identity.</summary>
+        public string Name = "";
+
+        /// <summary>True for the reference node (ground). Exactly one net may
+        /// be ground, and the solver maps it to node 0.</summary>
+        public bool IsGround;
+
+        /// <summary>Every pin electrically joined here, in insertion order so a
+        /// netlist is reproducible. Uniqueness is maintained by CircuitGraph.</summary>
+        public readonly List<PinId> Pins = new List<PinId>();
+
+        public bool Contains(PinId pin)
+        {
+            for (int i = 0; i < Pins.Count; i++) if (Pins[i].Equals(pin)) return true;
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The circuit. Mutable through explicit methods, and every mutation keeps
+    /// the "one net per pin" invariant; Validate() re-proves it for callers
+    /// that loaded from a file.
+    /// </summary>
+    public sealed class CircuitGraph
+    {
+        private readonly List<ComponentInstance> _components = new List<ComponentInstance>();
+        private readonly List<Net> _nets = new List<Net>();
+
+        private readonly Dictionary<ComponentInstanceId, ComponentInstance> _byInstance
+            = new Dictionary<ComponentInstanceId, ComponentInstance>(InstanceIdComparer.Instance);
+        private readonly Dictionary<NetId, Net> _byNet
+            = new Dictionary<NetId, Net>(NetIdComparer.Instance);
+        // The invariant: one net per pin. This map IS the invariant, kept
+        // incrementally so a violation is caught at the moment of the bug
+        // rather than at the next validate.
+        private readonly Dictionary<PinId, NetId> _netOfPin
+            = new Dictionary<PinId, NetId>(PinIdComparer.Instance);
+
+        public IReadOnlyList<ComponentInstance> Components { get { return _components; } }
+        public IReadOnlyList<Net> Nets { get { return _nets; } }
+        public int NetCount { get { return _nets.Count; } }
+        public int ComponentCount { get { return _components.Count; } }
+        public int PinConnectionCount { get { return _netOfPin.Count; } }
+
+        // -----------------------------------------------------------------
+        // Components
+        // -----------------------------------------------------------------
+
+        public ComponentInstance AddComponent(ComponentInstanceId id,
+            ComponentDefinitionId definition, string reference)
+        {
+            if (id.IsEmpty) throw new ArgumentException("id is empty.", "id");
+            if (_byInstance.ContainsKey(id))
+                throw new InvalidOperationException("Component '" + id + "' already exists.");
+
+            var instance = new ComponentInstance
+            {
+                Id = id,
+                Definition = definition,
+                Reference = reference ?? ""
+            };
+            _components.Add(instance);
+            _byInstance.Add(id, instance);
+            return instance;
+        }
+
+        public ComponentInstance Component(ComponentInstanceId id)
+        {
+            ComponentInstance instance;
+            return _byInstance.TryGetValue(id, out instance) ? instance : null;
+        }
+
+        /// <summary>Declares the pins of an instance. Called by the loader once
+        /// the definition's pin list is known.</summary>
+        public void SetPins(ComponentInstanceId id, IEnumerable<PinDefinition> pins)
+        {
+            ComponentInstance instance = Component(id);
+            if (instance == null)
+                throw new InvalidOperationException("No component '" + id + "'.");
+            instance.Pins.Clear();
+            if (pins != null) instance.Pins.AddRange(pins);
+        }
+
+        /// <summary>Removes a component and every net membership it owned, so a
+        /// delete can never leave a dangling pin reference behind.</summary>
+        public void RemoveComponent(ComponentInstanceId id)
+        {
+            ComponentInstance instance = Component(id);
+            if (instance == null) return;
+
+            for (int i = 0; i < instance.Pins.Count; i++)
+            {
+                PinId pin = PinId.Of(id, instance.Pins[i].Name);
+                NetId netId;
+                if (_netOfPin.TryGetValue(pin, out netId))
+                {
+                    _netOfPin.Remove(pin);
+                    Net net = _byNet[netId];
+                    net.Pins.RemoveAll(p => p.Equals(pin));
+                }
+            }
+            _components.Remove(instance);
+            _byInstance.Remove(id);
+        }
+
+        // -----------------------------------------------------------------
+        // Nets and connectivity
+        // -----------------------------------------------------------------
+
+        public Net AddNet(NetId id, bool isGround)
+        {
+            if (id.IsEmpty) throw new ArgumentException("id is empty.", "id");
+            if (_byNet.ContainsKey(id))
+                throw new InvalidOperationException("Net '" + id + "' already exists.");
+            if (isGround)
+            {
+                for (int i = 0; i < _nets.Count; i++)
+                    if (_nets[i].IsGround)
+                        throw new InvalidOperationException(
+                            "A ground net already exists ('" + _nets[i].Id
+                            + "'). Exactly one net may be ground.");
+            }
+            var net = new Net { Id = id, IsGround = isGround };
+            _nets.Add(net);
+            _byNet.Add(id, net);
+            return net;
+        }
+
+        public Net Net(NetId id)
+        {
+            Net net;
+            return _byNet.TryGetValue(id, out net) ? net : null;
+        }
+
+        /// <summary>The reference (ground) net, or null when none is declared.</summary>
+        public Net Ground
+        {
+            get
+            {
+                for (int i = 0; i < _nets.Count; i++) if (_nets[i].IsGround) return _nets[i];
+                return null;
+            }
+        }
+
+        public NetId NetOf(PinId pin)
+        {
+            NetId netId;
+            return _netOfPin.TryGetValue(pin, out netId) ? netId : default(NetId);
+        }
+
+        /// <summary>
+        /// Joins a pin to a net. Moving a pin that already belongs elsewhere is
+        /// refused rather than silently re-homed: a wire that changes a
+        /// connection must be a visible disconnect followed by a connect, so
+        /// the user sees it in the undo stack. (Handbook §15.)
+        /// </summary>
+        public void Connect(PinId pin, NetId netId)
+        {
+            if (pin.IsEmpty) throw new ArgumentException("pin is empty.", "pin");
+            Net net = Net(netId);
+            if (net == null) throw new InvalidOperationException("No net '" + netId + "'.");
+
+            // The pin must exist on a known instance. This is the check that
+            // catches the commonest loader bug: a net naming "r9.1" when only
+            // eight resistors were loaded.
+            ComponentInstance owner = Component(pin.Owner);
+            if (owner == null)
+                throw new InvalidOperationException(
+                    "Pin '" + pin + "' refers to unknown component '" + pin.Owner + "'.");
+            if (!owner.HasPin(pin.PinName))
+                throw new InvalidOperationException(
+                    "Component '" + pin.Owner + "' has no pin '" + pin.PinName + "'.");
+
+            NetId existing;
+            if (_netOfPin.TryGetValue(pin, out existing))
+            {
+                if (existing.Equals(netId)) return;   // idempotent
+                throw new InvalidOperationException(
+                    "Pin '" + pin + "' is already on net '" + existing
+                    + "'. Disconnect it first — a connection change must be visible.");
+            }
+
+            net.Pins.Add(pin);
+            _netOfPin.Add(pin, netId);
+        }
+
+        /// <summary>Removes one pin from whatever net it is on. Returns false
+        /// when it was not connected, which is not an error.</summary>
+        public bool Disconnect(PinId pin)
+        {
+            NetId netId;
+            if (!_netOfPin.TryGetValue(pin, out netId)) return false;
+            _netOfPin.Remove(pin);
+            Net net = _byNet[netId];
+            net.Pins.RemoveAll(p => p.Equals(pin));
+            return true;
+        }
+
+        /// <summary>Every pin on the given net, or an empty array.</summary>
+        public PinId[] PinsOn(NetId netId)
+        {
+            Net net = Net(netId);
+            return net == null ? new PinId[0] : net.Pins.ToArray();
+        }
+
+        /// <summary>All pins of an instance that are connected to something.
+        /// Used to find floating inputs.</summary>
+        public int ConnectedPinCount(ComponentInstanceId id)
+        {
+            ComponentInstance instance = Component(id);
+            if (instance == null) return 0;
+            int connected = 0;
+            for (int i = 0; i < instance.Pins.Count; i++)
+                if (!NetOf(PinId.Of(id, instance.Pins[i].Name)).IsEmpty) connected++;
+            return connected;
+        }
+
+        // -----------------------------------------------------------------
+        // Validation
+        // -----------------------------------------------------------------
+
+        /// <summary>
+        /// Proves the invariant and reports everything wrong at once, because a
+        /// user fixing a circuit wants the whole list and not the first item.
+        /// A loaded project is validated before the solver is ever allowed to
+        /// see it (handbook §24: a corrupt file must not poison the project).
+        /// </summary>
+        public IReadOnlyList<GraphProblem> Validate()
+        {
+            var problems = new List<GraphProblem>();
+
+            // 1. The one-net-per-pin invariant, proved independently of the
+            //    incremental map so a loader that bypassed Connect() is caught.
+            var seen = new Dictionary<PinId, NetId>(PinIdComparer.Instance);
+            for (int n = 0; n < _nets.Count; n++)
+            {
+                Net net = _nets[n];
+                for (int p = 0; p < net.Pins.Count; p++)
+                {
+                    PinId pin = net.Pins[p];
+                    NetId prior;
+                    if (seen.TryGetValue(pin, out prior))
+                    {
+                        problems.Add(new GraphProblem
+                        {
+                            Severity = "error",
+                            Object = net.Id.ToString(),
+                            Detail = "pin '" + pin + "' is in two nets ('" + prior
+                                   + "' and '" + net.Id + "').",
+                            Remedy = "Remove it from one net; a pin joins exactly one."
+                        });
+                    }
+                    else seen.Add(pin, net.Id);
+
+                    // 2. Every pin must name a real component and pin.
+                    ComponentInstance owner = Component(pin.Owner);
+                    if (owner == null)
+                    {
+                        problems.Add(new GraphProblem
+                        {
+                            Severity = "error",
+                            Object = net.Id.ToString(),
+                            Detail = "names pin '" + pin + "' of an unknown component.",
+                            Remedy = "Delete the net entry or restore the component."
+                        });
+                    }
+                    else if (!owner.HasPin(pin.PinName))
+                    {
+                        problems.Add(new GraphProblem
+                        {
+                            Severity = "error",
+                            Object = net.Id.ToString(),
+                            Detail = "names '" + pin.PinName + "', which '"
+                                   + pin.Owner + "' does not have.",
+                            Remedy = "Correct the pin name against the definition."
+                        });
+                    }
+                }
+            }
+
+            // 3. Exactly one ground, or none. None is legal for a floating
+            //    circuit, but the solver needs a reference, so it is a warning
+            //    with a remedy rather than a silent 0 V guess.
+            int grounds = 0;
+            for (int i = 0; i < _nets.Count; i++) if (_nets[i].IsGround) grounds++;
+            if (grounds == 0 && _components.Count > 0)
+            {
+                problems.Add(new GraphProblem
+                {
+                    Severity = "warning",
+                    Object = "(circuit)",
+                    Detail = "no ground net is declared; the solver has no 0 V reference.",
+                    Remedy = "Mark one net as ground."
+                });
+            }
+
+            // 4. Floating pins: any Input or PowerInput with nothing on it is a
+            //    circuit that will not behave, and the reason is worth saying.
+            for (int c = 0; c < _components.Count; c++)
+            {
+                ComponentInstance instance = _components[c];
+                for (int p = 0; p < instance.Pins.Count; p++)
+                {
+                    PinDefinition pin = instance.Pins[p];
+                    bool needsConnection = pin.Type == PinElectricalType.Input
+                        || pin.Type == PinElectricalType.PowerInput
+                        || pin.Type == PinElectricalType.Bidirectional;
+                    if (!needsConnection) continue;
+
+                    PinId id = PinId.Of(instance.Id, pin.Name);
+                    if (NetOf(id).IsEmpty)
+                    {
+                        problems.Add(new GraphProblem
+                        {
+                            Severity = "warning",
+                            Object = id.ToString(),
+                            Detail = "is a " + pin.Type + " with no net: it will float.",
+                            Remedy = "Connect it, or tie it to a defined level."
+                        });
+                    }
+                }
+            }
+
+            return problems;
+        }
+
+        /// <summary>True when Validate() found no errors. Warnings are allowed —
+        /// a floating input is a legitimate circuit (and a common one).</summary>
+        public bool IsValid()
+        {
+            IReadOnlyList<GraphProblem> problems = Validate();
+            for (int i = 0; i < problems.Count; i++)
+                if (!string.Equals(problems[i].Severity, "warning", StringComparison.Ordinal))
+                    return false;
+            return true;
+        }
+
+        // -----------------------------------------------------------------
+        // Netlist view
+        // -----------------------------------------------------------------
+
+        /// <summary>
+        /// A stable textual netlist, sorted by net then pin, for tests and for
+        /// the user's diagnostics pane. Two graphs that are electrically equal
+        /// produce identical text regardless of insertion order, which is what
+        /// makes a save/load round-trip test possible.
+        /// </summary>
+        public string ToNetlistText()
+        {
+            var nets = new List<Net>(_nets);
+            nets.Sort((a, b) => string.CompareOrdinal(a.Id.Value, b.Id.Value));
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < nets.Count; i++)
+            {
+                Net net = nets[i];
+                sb.Append(net.IsGround ? "* " : "  ").Append(net.Id.Value);
+                if (!string.IsNullOrEmpty(net.Name)) sb.Append(" (").Append(net.Name).Append(')');
+                sb.Append(" : ");
+                var pins = new List<PinId>(net.Pins);
+                pins.Sort((a, b) => string.CompareOrdinal(a.Value, b.Value));
+                for (int p = 0; p < pins.Count; p++)
+                {
+                    if (p > 0) sb.Append(", ");
+                    sb.Append(pins[p].Value);
+                }
+                sb.Append('\n');
+            }
+            return sb.ToString();
+        }
+    }
+}

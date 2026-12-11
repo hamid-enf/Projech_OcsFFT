@@ -1,0 +1,587 @@
+// =====================================================================
+// ENF OcsFFT — Core / Lab / Domain / LabProject.cs
+// ---------------------------------------------------------------------
+// The versioned document: everything needed to reopen a circuit exactly.
+//
+// Handbook D3 / §21: a project file must be versioned and migratable, and
+// §24 says a corrupt file must not destroy the project. Three decisions
+// follow, and each is here because the naive version fails in a specific
+// way:
+//
+//   1. A DOCUMENT NEWER THAN THE CODE IS REFUSED, never partially loaded.
+//      Reading a v3 file with v2 code and dropping the fields you do not
+//      recognise is how a user loses an hour of work and only finds out
+//      two saves later.
+//
+//   2. MIGRATION IS A PURE CHAIN. Migrate_1_to_2 takes a document and
+//      returns a new one. Nothing is mutated in place, so a failed
+//      migration cannot leave a half-upgraded project in memory.
+//
+//   3. STATE IS KEYED BY StateVariableId, NOT BY POSITION (handbook D3).
+//      Re-ordering a model's state array must be a non-event. A snapshot
+//      that stores 12 doubles in order and reloads them into a re-ordered
+//      model silently loads the wrong physics into every variable.
+//
+// Serialisation is written by hand against System.Text.Json rather than by
+// reflection, because the domain types are deliberately small and explicit
+// and a reflection round-trip would quietly serialise a field that is not
+// part of the contract.
+//
+// Handbook: §5.3 (snapshot versioning), §21 (project contents), §24 (safety).
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+
+namespace Enf.OcsFFT.Core.Lab.Domain
+{
+    /// <summary>Why a document could not be loaded. Every value is a distinct
+    /// user-facing situation, because "invalid file" is not a message.</summary>
+    public enum ProjectLoadOutcome
+    {
+        Ok = 0,
+        /// <summary>The file is not JSON, or not this application's JSON.</summary>
+        NotAProject = 1,
+        /// <summary>schemaVersion is newer than this build understands.</summary>
+        NewerThanCode = 2,
+        /// <summary>schemaVersion is older and no migration path exists.</summary>
+        NoMigrationPath = 3,
+        /// <summary>The document parses but its content is inconsistent.</summary>
+        InvalidContent = 4,
+        /// <summary>The document is a project, but from a different product.</summary>
+        ForeignProduct = 5
+    }
+
+    /// <summary>A saved physics state: one value per state variable, by id.</summary>
+    public sealed class StateSnapshot
+    {
+        /// <summary>The model versions that produced this state. A snapshot
+        /// taken with a different model version is flagged, because the same
+        /// id may mean a different physical variable after a model revision
+        /// (handbook §5.3, "detect that an old snapshot is incompatible").</summary>
+        public readonly Dictionary<StateVariableId, double> Values
+            = new Dictionary<StateVariableId, double>();
+        public readonly Dictionary<string, int> ModelVersions
+            = new Dictionary<string, int>(StringComparer.Ordinal);
+
+        public void Set(StateVariableId id, double value) { Values[id] = value; }
+
+        public bool TryGet(StateVariableId id, out double value)
+        {
+            return Values.TryGetValue(id, out value);
+        }
+    }
+
+    /// <summary>The load result: either a usable project or a precise reason.</summary>
+    public sealed class ProjectLoadResult
+    {
+        public ProjectLoadOutcome Outcome;
+        public LabProject Project;
+        public string Detail = "";
+        public readonly List<GraphProblem> Problems = new List<GraphProblem>();
+
+        public bool Ok { get { return Outcome == ProjectLoadOutcome.Ok && Project != null; } }
+    }
+
+    /// <summary>
+    /// A circuit project. Deliberately a plain data object: the loader and the
+    /// saver are separate, so a test can build one by hand and compare it to a
+    /// document without going near the UI.
+    /// </summary>
+    public sealed class LabProject
+    {
+        /// <summary>The schema this code writes. Bump it and add a
+        /// Migrate_n_to_m -- never write a new field under an old number.</summary>
+        public const int CurrentSchemaVersion = 1;
+
+        /// <summary>Distinguishes our documents from any other JSON on disk.
+        /// A file without it is refused as NotAProject rather than parsed into
+        /// an empty circuit that looks like a working project.</summary>
+        public const string DocumentKind = "ocsfft.circuit-lab";
+
+        public int SchemaVersion = CurrentSchemaVersion;
+        public string AppVersion = "";
+        public string Title = "";
+
+        public CircuitGraph Graph = new CircuitGraph();
+
+        /// <summary>Physics state, present when the user saved one. Null means
+        /// "no memory carried over", which is different from "empty memory".</summary>
+        public StateSnapshot State;
+
+        /// <summary>Values the kernel recorded for the run that is being
+        /// reopened, so a reopened project can say how it was produced.</summary>
+        public string ProbeLoading = "Realistic";
+        public double AmbientCelsius = 25.0;
+
+        public IReadOnlyList<GraphProblem> Validate()
+        {
+            return Graph == null ? new List<GraphProblem>() : Graph.Validate();
+        }
+
+        // -----------------------------------------------------------------
+        // Save
+        // -----------------------------------------------------------------
+
+        /// <summary>
+        /// Writes the document. Deterministic: nets are sorted by id and state
+        /// by id, so two projects that are equal produce identical bytes and a
+        /// round-trip test can compare strings instead of "approximately".
+        /// </summary>
+        public string ToJson()
+        {
+            var sb = new StringBuilder(4096);
+            sb.Append("{\n");
+            sb.Append("  \"kind\": ").Append(Quote(DocumentKind)).Append(",\n");
+            sb.Append("  \"schemaVersion\": ").Append(SchemaVersion.ToString(CultureInfo.InvariantCulture)).Append(",\n");
+            sb.Append("  \"appVersion\": ").Append(Quote(AppVersion ?? "")).Append(",\n");
+            sb.Append("  \"title\": ").Append(Quote(Title ?? "")).Append(",\n");
+            sb.Append("  \"probeLoading\": ").Append(Quote(ProbeLoading ?? "Realistic")).Append(",\n");
+            sb.Append("  \"ambientCelsius\": ")
+              .Append(Number(AmbientCelsius)).Append(",\n");
+
+            // --- components, sorted so the file is stable.
+            var components = new List<ComponentInstance>(Graph.Components);
+            components.Sort((a, b) => string.CompareOrdinal(a.Id.Value, b.Id.Value));
+            sb.Append("  \"components\": [");
+            for (int i = 0; i < components.Count; i++)
+            {
+                ComponentInstance c = components[i];
+                if (i > 0) sb.Append(",");
+                sb.Append("\n    { \"id\": ").Append(Quote(c.Id.Value))
+                  .Append(", \"definition\": ").Append(Quote(c.Definition.Value))
+                  .Append(", \"reference\": ").Append(Quote(c.Reference ?? ""))
+                  .Append(", \"pins\": [");
+                for (int p = 0; p < c.Pins.Count; p++)
+                {
+                    if (p > 0) sb.Append(", ");
+                    sb.Append("{ \"name\": ").Append(Quote(c.Pins[p].Name))
+                      .Append(", \"type\": ").Append(Quote(c.Pins[p].Type.ToString()))
+                      .Append(", \"number\": ").Append(c.Pins[p].Number.ToString(CultureInfo.InvariantCulture))
+                      .Append(" }");
+                }
+                sb.Append("] }");
+            }
+            sb.Append("\n  ],\n");
+
+            // --- nets, sorted by id.
+            var nets = new List<Net>(Graph.Nets);
+            nets.Sort((a, b) => string.CompareOrdinal(a.Id.Value, b.Id.Value));
+            sb.Append("  \"nets\": [");
+            for (int i = 0; i < nets.Count; i++)
+            {
+                Net n = nets[i];
+                if (i > 0) sb.Append(",");
+                sb.Append("\n    { \"id\": ").Append(Quote(n.Id.Value))
+                  .Append(", \"name\": ").Append(Quote(n.Name ?? ""))
+                  .Append(", \"ground\": ").Append(n.IsGround ? "true" : "false")
+                  .Append(", \"pins\": [");
+                var pins = new List<PinId>(n.Pins);
+                pins.Sort((a, b) => string.CompareOrdinal(a.Value, b.Value));
+                for (int p = 0; p < pins.Count; p++)
+                {
+                    if (p > 0) sb.Append(", ");
+                    sb.Append(Quote(pins[p].Value));
+                }
+                sb.Append("] }");
+            }
+            sb.Append("\n  ],\n");
+
+            // --- state, sorted by id. Null and empty are DIFFERENT: null means
+            // "no memory carried over", which a warm restart must not confuse
+            // with "every variable is zero".
+            if (State == null)
+            {
+                sb.Append("  \"state\": null,\n");
+            }
+            else
+            {
+                var ids = new List<StateVariableId>(State.Values.Keys);
+                ids.Sort((a, b) => string.CompareOrdinal(a.Value, b.Value));
+                sb.Append("  \"state\": {");
+                for (int i = 0; i < ids.Count; i++)
+                {
+                    if (i > 0) sb.Append(",");
+                    sb.Append("\n    ").Append(Quote(ids[i].Value))
+                      .Append(": ").Append(Number(State.Values[ids[i]]));
+                }
+                sb.Append(ids.Count == 0 ? "},\n" : "\n  },\n");
+
+                var models = new List<string>(State.ModelVersions.Keys);
+                models.Sort(string.CompareOrdinal);
+                sb.Append("  \"modelVersions\": {");
+                for (int i = 0; i < models.Count; i++)
+                {
+                    if (i > 0) sb.Append(",");
+                    sb.Append("\n    ").Append(Quote(models[i])).Append(": ")
+                      .Append(State.ModelVersions[models[i]].ToString(CultureInfo.InvariantCulture));
+                }
+                sb.Append(models.Count == 0 ? "}\n" : "\n  }\n");
+            }
+            if (State == null) sb.Append("  \"modelVersions\": {}\n");
+            sb.Append("}\n");
+            return sb.ToString();
+        }
+
+        // -----------------------------------------------------------------
+        // Load
+        // -----------------------------------------------------------------
+
+        /// <summary>
+        /// Parses a document. Never throws for bad input -- it returns an
+        /// outcome, because a corrupt file is an expected situation and an
+        /// exception on the UI thread is not a user interface (handbook §24).
+        /// </summary>
+        public static ProjectLoadResult FromJson(string text)
+        {
+            var result = new ProjectLoadResult();
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                result.Outcome = ProjectLoadOutcome.NotAProject;
+                result.Detail = "the file is empty.";
+                return result;
+            }
+
+            JsonDocument document;
+            try
+            {
+                document = JsonDocument.Parse(text, new JsonDocumentOptions
+                {
+                    CommentHandling = JsonCommentHandling.Skip,
+                    AllowTrailingCommas = true
+                });
+            }
+            catch (JsonException ex)
+            {
+                result.Outcome = ProjectLoadOutcome.NotAProject;
+                result.Detail = "the file is not valid JSON: " + ex.Message;
+                return result;
+            }
+
+            using (document)
+            {
+                JsonElement root = document.RootElement;
+                if (root.ValueKind != JsonValueKind.Object)
+                {
+                    result.Outcome = ProjectLoadOutcome.NotAProject;
+                    result.Detail = "the document root is not an object.";
+                    return result;
+                }
+
+                string kind = ReadString(root, "kind");
+                if (!string.Equals(kind, DocumentKind, StringComparison.Ordinal))
+                {
+                    result.Outcome = ProjectLoadOutcome.ForeignProduct;
+                    result.Detail = "this is not a Circuit Laboratory project"
+                        + (string.IsNullOrEmpty(kind) ? " (no 'kind' field)." : " (kind '" + kind + "').");
+                    return result;
+                }
+
+                int version;
+                if (!TryReadInt(root, "schemaVersion", out version))
+                {
+                    result.Outcome = ProjectLoadOutcome.InvalidContent;
+                    result.Detail = "schemaVersion is missing or not an integer.";
+                    return result;
+                }
+
+                // THE REFUSAL THAT MATTERS. A document from a newer build is
+                // never loaded partially: doing so silently drops whatever the
+                // newer build added, and the user only discovers it after the
+                // next save.
+                if (version > CurrentSchemaVersion)
+                {
+                    result.Outcome = ProjectLoadOutcome.NewerThanCode;
+                    result.Detail = "the file is schema v" + version.ToString(CultureInfo.InvariantCulture)
+                        + "; this build understands up to v" + CurrentSchemaVersion.ToString(CultureInfo.InvariantCulture)
+                        + ". Open it with a newer build so nothing is lost.";
+                    return result;
+                }
+
+                JsonElement upgraded;
+                if (version < CurrentSchemaVersion)
+                {
+                    if (!TryMigrate(text, version, out upgraded, out string migrationDetail))
+                    {
+                        result.Outcome = ProjectLoadOutcome.NoMigrationPath;
+                        result.Detail = migrationDetail;
+                        return result;
+                    }
+                }
+                else upgraded = root;
+
+                LabProject project;
+                try
+                {
+                    project = ReadBody(upgraded, result);
+                }
+                catch (ArgumentException ex)
+                {
+                    result.Outcome = ProjectLoadOutcome.InvalidContent;
+                    result.Detail = ex.Message;
+                    return result;
+                }
+                catch (InvalidOperationException ex)
+                {
+                    result.Outcome = ProjectLoadOutcome.InvalidContent;
+                    result.Detail = ex.Message;
+                    return result;
+                }
+
+                project.SchemaVersion = CurrentSchemaVersion;
+                project.AppVersion = ReadString(upgraded, "appVersion") ?? "";
+                project.Title = ReadString(upgraded, "title") ?? "";
+                project.ProbeLoading = ReadString(upgraded, "probeLoading") ?? "Realistic";
+                project.AmbientCelsius = ReadDouble(upgraded, "ambientCelsius", 25.0);
+
+                // A snapshot that names a state variable of a component that
+                // is no longer in the project is a STALE snapshot: the part was
+                // deleted after the state was saved. Loading it silently would
+                // carry physics for something that is not there, and the next
+                // warm restart would restore it into nothing. Report it, and
+                // keep the value: the user may re-add the part.
+                if (project.State != null)
+                {
+                    foreach (StateVariableId id in project.State.Values.Keys)
+                    {
+                        ComponentInstanceId owner = id.Owner;
+                        if (owner.IsEmpty || project.Graph.Component(owner) == null)
+                        {
+                            result.Problems.Add(new GraphProblem
+                            {
+                                Severity = "warning",
+                                Object = id.Value,
+                                Detail = "is saved state for a component that is not in this "
+                                       + "project; the part was probably deleted after the "
+                                       + "state was saved.",
+                                Remedy = "Re-add the component, or clear the saved state."
+                            });
+                        }
+                    }
+                }
+
+                // Content validation is reported, not fatal: a circuit with a
+                // floating input is a real circuit, and the user may want to
+                // open it precisely to fix it.
+                IReadOnlyList<GraphProblem> problems = project.Validate();
+                for (int i = 0; i < problems.Count; i++) result.Problems.Add(problems[i]);
+                if (!project.Graph.IsValid())
+                {
+                    result.Outcome = ProjectLoadOutcome.InvalidContent;
+                    result.Detail = "the circuit in the file is inconsistent; see Problems.";
+                    return result;
+                }
+
+                result.Project = project;
+                result.Outcome = ProjectLoadOutcome.Ok;
+                return result;
+            }
+        }
+
+        /// <summary>The migration chain. Each step is pure and named after the
+        /// versions it joins. Adding schema 2 means adding one method here and
+        /// bumping CurrentSchemaVersion -- and a test that migrates a v1
+        /// fixture forward.</summary>
+        private static bool TryMigrate(string text, int from, out JsonElement upgraded,
+            out string detail)
+        {
+            upgraded = default(JsonElement);
+            detail = "";
+            // No older schema exists yet. This branch is written now so the
+            // first migration has an obvious home rather than being bolted on
+            // in a panic later.
+            if (from < 1)
+            {
+                detail = "schema v" + from.ToString(CultureInfo.InvariantCulture)
+                    + " predates this application; there is no migration path.";
+                return false;
+            }
+            detail = "no migration path from schema v" + from.ToString(CultureInfo.InvariantCulture) + ".";
+            return false;
+        }
+
+        private static LabProject ReadBody(JsonElement root, ProjectLoadResult result)
+        {
+            var project = new LabProject();
+
+            JsonElement components;
+            if (root.TryGetProperty("components", out components)
+                && components.ValueKind == JsonValueKind.Array)
+            {
+                int index = 0;
+                foreach (JsonElement element in components.EnumerateArray())
+                {
+                    string id = ReadString(element, "id");
+                    string definition = ReadString(element, "definition");
+                    if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(definition))
+                        throw new ArgumentException(
+                            "component #" + index.ToString(CultureInfo.InvariantCulture)
+                            + " has no id or no definition.");
+                    ComponentInstance instance = project.Graph.AddComponent(
+                        new ComponentInstanceId(id), new ComponentDefinitionId(definition),
+                        ReadString(element, "reference") ?? "");
+
+                    JsonElement pins;
+                    if (element.TryGetProperty("pins", out pins)
+                        && pins.ValueKind == JsonValueKind.Array)
+                    {
+                        var defs = new List<PinDefinition>();
+                        foreach (JsonElement pin in pins.EnumerateArray())
+                        {
+                            string name = ReadString(pin, "name");
+                            if (string.IsNullOrEmpty(name))
+                                throw new ArgumentException(
+                                    "component '" + id + "' has a pin with no name.");
+                            PinElectricalType type;
+                            string typeText = ReadString(pin, "type");
+                            if (!string.IsNullOrEmpty(typeText))
+                            {
+                                try { type = (PinElectricalType)Enum.Parse(typeof(PinElectricalType), typeText, false); }
+                                catch (ArgumentException)
+                                {
+                                    throw new ArgumentException(
+                                        "component '" + id + "' pin '" + name
+                                        + "' has unknown electrical type '" + typeText + "'.");
+                                }
+                            }
+                            else type = PinElectricalType.Passive;
+                            defs.Add(new PinDefinition(name, type,
+                                (int)ReadDouble(pin, "number", defs.Count + 1)));
+                        }
+                        project.Graph.SetPins(instance.Id, defs);
+                    }
+                    index++;
+                }
+            }
+
+            JsonElement nets;
+            if (root.TryGetProperty("nets", out nets) && nets.ValueKind == JsonValueKind.Array)
+            {
+                int index = 0;
+                foreach (JsonElement element in nets.EnumerateArray())
+                {
+                    string id = ReadString(element, "id");
+                    if (string.IsNullOrEmpty(id))
+                        throw new ArgumentException("net #" + index.ToString(CultureInfo.InvariantCulture) + " has no id.");
+                    JsonElement groundElement;
+                    bool ground = false;
+                    if (element.TryGetProperty("ground", out groundElement))
+                        ground = groundElement.ValueKind == JsonValueKind.True;
+                    Net net = project.Graph.AddNet(new NetId(id), ground);
+                    net.Name = ReadString(element, "name") ?? "";
+
+                    JsonElement pins;
+                    if (element.TryGetProperty("pins", out pins)
+                        && pins.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (JsonElement pin in pins.EnumerateArray())
+                        {
+                            string pinText = pin.ValueKind == JsonValueKind.String ? pin.GetString() : null;
+                            if (string.IsNullOrEmpty(pinText))
+                                throw new ArgumentException(
+                                    "net '" + id + "' has a pin entry that is not a string.");
+                            project.Graph.Connect(new PinId(pinText), net.Id);
+                        }
+                    }
+                    index++;
+                }
+            }
+
+            JsonElement state;
+            if (root.TryGetProperty("state", out state) && state.ValueKind == JsonValueKind.Object)
+            {
+                var snapshot = new StateSnapshot();
+                foreach (JsonProperty property in state.EnumerateObject())
+                {
+                    if (property.Value.ValueKind != JsonValueKind.Number)
+                        throw new ArgumentException(
+                            "state '" + property.Name + "' is not a number.");
+                    snapshot.Set(new StateVariableId(property.Name), property.Value.GetDouble());
+                }
+                project.State = snapshot;
+            }
+
+            JsonElement models;
+            if (project.State != null
+                && root.TryGetProperty("modelVersions", out models)
+                && models.ValueKind == JsonValueKind.Object)
+            {
+                foreach (JsonProperty property in models.EnumerateObject())
+                {
+                    if (property.Value.ValueKind == JsonValueKind.Number)
+                        project.State.ModelVersions[property.Name] = property.Value.GetInt32();
+                }
+            }
+            return project;
+        }
+
+        // -----------------------------------------------------------------
+        // Small readers, so one malformed field yields one clear message
+        // rather than a cast exception three frames deep.
+        // -----------------------------------------------------------------
+
+        private static string ReadString(JsonElement element, string name)
+        {
+            JsonElement value;
+            if (!element.TryGetProperty(name, out value)) return null;
+            return value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        }
+
+        private static bool TryReadInt(JsonElement element, string name, out int value)
+        {
+            value = 0;
+            JsonElement field;
+            if (!element.TryGetProperty(name, out field)) return false;
+            if (field.ValueKind != JsonValueKind.Number) return false;
+            if (!field.TryGetInt32(out value)) return false;
+            return true;
+        }
+
+        private static double ReadDouble(JsonElement element, string name, double fallback)
+        {
+            JsonElement value;
+            if (!element.TryGetProperty(name, out value)) return fallback;
+            if (value.ValueKind != JsonValueKind.Number) return fallback;
+            double parsed;
+            return value.TryGetDouble(out parsed) ? parsed : fallback;
+        }
+
+        /// <summary>Round-trip-safe number text: "R" is the shortest string that
+        /// parses back to the same double, so a save/load/save is byte-identical
+        /// without a tolerance.</summary>
+        private static string Number(double value)
+        {
+            if (double.IsNaN(value) || double.IsInfinity(value))
+                throw new ArgumentException("a project cannot store NaN or infinity.");
+            return value.ToString("R", CultureInfo.InvariantCulture);
+        }
+
+        private static string Quote(string value)
+        {
+            if (value == null) return "null";
+            var sb = new StringBuilder(value.Length + 2);
+            sb.Append('"');
+            for (int i = 0; i < value.Length; i++)
+            {
+                char c = value[i];
+                switch (c)
+                {
+                    case '"': sb.Append("\\\""); break;
+                    case '\\': sb.Append("\\\\"); break;
+                    case '\n': sb.Append("\\n"); break;
+                    case '\r': sb.Append("\\r"); break;
+                    case '\t': sb.Append("\\t"); break;
+                    default:
+                        if (c < ' ') sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                        else sb.Append(c);
+                        break;
+                }
+            }
+            sb.Append('"');
+            return sb.ToString();
+        }
+    }
+}

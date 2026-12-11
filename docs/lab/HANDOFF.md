@@ -1,4 +1,7 @@
-# Analog Laboratory — Registration & Handoff
+# Circuit Laboratory — Registration & Handoff
+
+**Name:** rail label **"Circuit Lab"**, id **`circuit-lab`**. Deliberately not
+"Analog Lab" — the scope is circuits, analog **and** digital. Owner's call, 2026-12-06.
 
 **For the agent that picks this up next.** Read this file first, then
 `docs/lab/LAB_ARCHITECTURE.md`, then run the checks. Everything here is a decision
@@ -27,9 +30,12 @@ under `Core/Signals/` and none of them is the laboratory. Do not extend them; bu
 
 1. `docs/lab/PHASE0_AUDIT_2026-12-06.md` — what exists and why it is not enough.
 2. `docs/lab/LAB_ARCHITECTURE.md` — the contract. Laws 1–3 are not negotiable.
-3. The handbook, `OcsFFT_Analog_Digital_Laboratory_Physics_Memory_Modeling_Handbook_v3.md`.
+3. `docs/lab/RENDERING_DECISION.md` — true 3D, `Viewport3D`, no dependencies.
+4. `docs/lab/PHYSICS_COMPLETENESS.md` — the 99.99 % doctrine, the completeness register
+   and the gap ledger. **This is the file that decides what "done" means.**
+5. The handbook, `OcsFFT_Analog_Digital_Laboratory_Physics_Memory_Modeling_Handbook_v3.md`.
    §28 (red lines) and §22 (test levels) matter more than the phase lists.
-4. `docs/PERSIAN_WRITING_RULES.md` — mandatory for any Persian doc or message.
+6. `docs/PERSIAN_WRITING_RULES.md` — mandatory for any Persian doc or message.
 
 ---
 
@@ -108,7 +114,10 @@ From handbook §25, made checkable:
 
 - Do not delete or rewrite anything under `Core/Signals/`. It is out of scope and it is
   load-bearing for existing labs. The audit documents it; the laboratory bypasses it.
-- Do not add a 3D library. `Native3DSceneViewport.cs` is the renderer (handbook D1).
+- Do not add a 3D library, and do not use the CPU rasteriser for the workbench. The
+  workbench is a true 3D WPF `Viewport3D` scene: `docs/lab/RENDERING_DECISION.md`.
+- Do not omit a real phenomenon because it is expensive. Model it, pre-enable it, and
+  report its dominance. `docs/lab/PHYSICS_COMPLETENESS.md`.
 - Do not build a sparse solver, Gear integration or an ngspice adapter in Phase 1
   (handbook D2).
 - Do not call a model "memory" unless it has a real state variable (Law 2).

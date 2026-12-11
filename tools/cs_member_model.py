@@ -451,6 +451,22 @@ def _top_level_declarations(body, enum=False):
                 buf = []
                 continue
             if ch == "=" and angle == 0 and not enum:
+                # R297: an OPERATOR OVERLOAD is not a field initializer.
+                # `public static bool operator ==(A a, A b)` put the first
+                # `=` at depth 0 with no paren open yet, so the scan started
+                # SKIPPING and never stopped -- the skip ends only at a
+                # depth-0 `;`, and a struct has none after its last operator.
+                # Everything declared AFTER the first operator therefore
+                # vanished from the type's surface: StateVariableId.Of was
+                # reported as a member that does not exist, while PinId.Of
+                # (declared BEFORE its operators) was seen. Same file, same
+                # shape, opposite verdict -- which is how the defect was
+                # found, and it would have hidden any member placed after an
+                # operator in any type in the solution.
+                _tail = "".join(buf).rstrip()
+                if re.search(r"\boperator\s*[=!<>+\-*/%&|^~]*$", _tail):
+                    buf.append(ch)
+                    continue
                 yield "".join(buf)
                 skipping = True
                 buf = []

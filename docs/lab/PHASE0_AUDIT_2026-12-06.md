@@ -170,17 +170,36 @@ The handbook is the governing document. It has five internal gaps that will caus
 future agent to build the wrong thing. Each is resolved here, and the resolution is
 binding for this project.
 
-### D1 — §14.6 offers a 3D renderer choice that is already settled
+### D1 — §14.6 asks for a 3D renderer decision, and the answer changed
 
-§14.6 lists HelixToolkit, Vortice/Direct3D, OpenGL/Vulkan and "the project's own
-renderer" as candidates and demands a prototype before choosing. **The prototype
-already exists and is already in production:** `Native3DSceneViewport.cs` renders
-Z-buffered, Lambert-shaded triangles at 489 lines with zero external dependency.
+**Superseded 2026-12-06 by owner order.** See `docs/lab/RENDERING_DECISION.md`.
 
-**Resolution:** use the existing renderer. Do not add a 3D library. The handbook's own
-criteria (maintenance, Windows/WPF fit, license, leak behaviour) are all satisfied
-best by the code that is already shipped and already tested in two labs. This removes
-Phase 0 items 5 and 9 for the renderer half.
+The first version of this audit proposed extending `Native3DSceneViewport.cs`, the
+existing CPU rasteriser. That was wrong for a reason the owner stated directly: a CPU
+rasteriser on a WPF `DrawingContext` is a 1990s technology, and a laboratory that has to
+look and feel like a real bench cannot be built on it. It also cannot do per-pixel
+lighting, reflections or depth-correct transparency at bench resolution and rate.
+
+Two facts decide the replacement, and neither is a matter of taste:
+
+1. **nuget.org is unreachable from the agent sandbox** (`curl` → `000`, only github,
+   npm, pypi and files.pythonhosted are reachable). Any third-party 3D package added
+   now cannot be restored, compiled or verified by anyone working in this environment.
+   It would sit in the `.csproj` as an untested, unbuildable dependency.
+2. **WPF already ships a real 3D pipeline**: `Viewport3D`, `PerspectiveCamera`,
+   `MeshGeometry3D`, `DiffuseMaterial`/`SpecularMaterial`, `DirectionalLight`/
+   `AmbientLight`. It is **already in production in this repository** in
+   `Robotics/WpfRobotRenderers.cs` (863 lines, real perspective camera at line 264,
+   real lights at 323-324) and `Robotics/RoboticsMesh3DBuilder.cs`. It is GPU-accelerated
+   through Direct3D, and it needs no dependency at all.
+
+**Decision:** the workbench is a true 3D `Viewport3D` scene. Camera, lighting, materials
+and picking are specified in `RENDERING_DECISION.md`. No third-party renderer.
+
+The one thing the existing robotics code lacks is **picking** — there is no
+`VisualTreeHelper.HitTest` / `RayMeshGeometry3DHitTestResult` anywhere in the tree — and a
+3D bench where you cannot click a component does not exist. That is Phase 2 work, not a
+reason to keep a rasteriser.
 
 ### D2 — §12.1/§12.5 demand a DAE solver, but the realistic first step is narrower
 
@@ -290,19 +309,22 @@ the board shows the new name. There is no second copy of the topology anywhere.
 
 ## 4. Rendering decision (resolves D1)
 
-| Criterion (§14.6) | `Native3DSceneViewport` | New 3D library |
-|---|---|---|
-| In production already | **yes, 2 labs** | no |
-| External dependency / license | **none** | new risk |
-| Native / GPU device-lost handling | **none needed** | must be built |
-| Z-buffer correctness | **yes, line 480** | would need re-proving |
-| Cost to reach "laboratory table" look | moderate (add LOD, materials) | higher |
+**Final: true 3D via WPF `Viewport3D`, no third-party renderer.** Full specification in
+`docs/lab/RENDERING_DECISION.md`.
 
-**Decision:** extend `Native3DSceneViewport`. Add, in this order: box/cylinder/plane
-primitives with per-face normals, a component-instance → mesh mapping, cursor picking
-by colour-id pre-pass, and a device scale factor for DPI. No third-party renderer.
+| Criterion (§14.6) | WPF `Viewport3D` | CPU rasteriser (rejected) | Third-party (rejected) |
+|---|---|---|---|
+| True 3D, GPU | **yes** | no (2D buffer) | yes |
+| Already in this repo | **yes, 863 lines** | yes | no |
+| Add a dependency | **none** | none | yes, and **unrestorable here** |
+| Per-pixel lighting / materials | with a `DrawingBrush` specular map | no | yes |
+| Picking | `RayMeshGeometry3DHitTestResult` | manual colour-id pass | varies |
+| Text overlay & labels | trivial (WPF adorner / 2D layer) | manual | needs a toolkit |
 
----
+The reason the CPU rasteriser is rejected is not performance alone: it cannot produce the
+look the product needs, and the product's realism claim rests on looking like a bench.
+The reason third-party is rejected is that it cannot be verified in this environment, and
+an unverifiable dependency in a build that claims 99.99 % realism is a contradiction.
 
 ## 5. Test plan
 

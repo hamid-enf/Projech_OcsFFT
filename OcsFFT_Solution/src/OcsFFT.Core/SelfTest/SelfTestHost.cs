@@ -67,6 +67,11 @@ namespace Enf.OcsFFT.Core
             "Audio & acoustics", "RF, modulation & FRA", "Automation",
             "Console & serial", "Capture & session", "Platform & system",
             "Sequencer",
+            // R297: the Circuit Laboratory. Its subject is the ONE circuit graph
+            // and the solver built on it -- a domain, not an instrument -- so it
+            // sits with the domains, before the R286 instrument section that has
+            // to stay last on purpose.
+            CircuitLabSection,
             // R286 (his order): the simulated ENF board is its own section, so
             // a run of the simulator never requires the 9,000-case master
             // suite. It sits LAST because its subject is an INSTRUMENT, not a
@@ -74,6 +79,11 @@ namespace Enf.OcsFFT.Core
             // reader wants inserted in the middle of a bench run.
             SimulatedBoardSection
         };
+
+        /// <summary>R297: the Circuit Laboratory section. Named in one place so
+        /// the runner's filter, the window's combo and this array cannot drift
+        /// apart -- the R286 section had exactly that defect once.</summary>
+        public const string CircuitLabSection = "Circuit Laboratory";
 
         /// <summary>The R286 section's name, in one place: the App registers
         /// its battery with it, the window's combo lists it, and a static
@@ -519,6 +529,11 @@ namespace Enf.OcsFFT.Core
             Area("Sequencer");
             RunCase("Sequencer/isolated battery (standalone)", SequencerIsolatedTests.Run);
             RunCase("Sequencer/pro market isolated", SequencerProMarketTests.Run);
+            // R297: the laboratory's own sections. Registered here, before the
+            // externals and before the section-map case, so the map sees them.
+            Area(CircuitLabSection);
+            RunCase("Circuit Lab/the one graph (Phase 1 step 1)", CircuitGraphTests.Run);
+            RunCase("Circuit Lab/the project document (Phase 1 step 2)", LabProjectTests.Run);
             // R113 (E2.2): the registered external sections (Licensing's
             // policy suite, the transport wire device) run under the same
             // per-case crash guard. R213: they declare their section too —

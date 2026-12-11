@@ -1,4 +1,12 @@
-# OcsFFT Analog & Digital Electronics Laboratory — Architecture
+# OcsFFT Circuit Laboratory — Architecture
+
+> **Name decision (2026-12-06).** The laboratory is **"Circuit Laboratory"**, rail label
+> **"Circuit Lab"**, stable instrument id **`circuit-lab`**. The owner's reason: *"لزوما هم
+> قرار نیست اونجا آنالوگ باشه، آنالوگ خام، پس بهتره صرفا فوکوس آنالوگ نباشه."* The scope
+> is circuits — analog, digital and mixed-signal — so neither the name nor the taxonomy is
+> pinned to "analog". The handbook's title keeps "Analog & Digital" because it is his
+> document and is not edited; this file is the technical contract and its name is
+> technology-neutral on purpose.
 
 **Status:** Phase 0 baseline, frozen 2026-12-06 at commit `6d2c59b` + this commit.
 **Governing document:** `OcsFFT_Analog_Digital_Laboratory_Physics_Memory_Modeling_Handbook_v3.md`
@@ -10,7 +18,7 @@ cites the section it resolves.
 
 ---
 
-## 1. The three laws of this laboratory
+## 1. The four laws of this laboratory
 
 **Law 1 — One graph.** There is exactly one `CircuitGraph`. The breadboard view, the
 3D workbench and the simulation kernel all read it. No view may invent an edge, and no
@@ -24,6 +32,11 @@ variable, it has no memory, and it may not be called memory. (Handbook §2.1, §
 **Law 3 — Nothing is Verified unless provenance says so.** A quality tier is computed
 from the worst provenance record among a model's parameters. A human cannot type
 "Datasheet-calibrated" onto a model built from three typicals. (Resolves handbook D5.)
+
+**Law 4 — Model everything, report what dominated.** Every phenomenon in the
+completeness register is modelled by default and its contribution is reported per run.
+Nothing is omitted, and nothing that is omitted is hidden. (Owner order; see
+`docs/lab/PHYSICS_COMPLETENESS.md`.)
 
 ---
 
@@ -272,20 +285,26 @@ curve.)
 
 ---
 
-## 7. Rendering
+## 7. Rendering — true 3D
 
-`Native3DSceneViewport.cs` is the renderer. It already has a Z-buffer and Lambert
-shading and is in production in two labs. Phase 2 extends it with:
+**Authoritative specification: `docs/lab/RENDERING_DECISION.md`.**
 
-1. per-face normals and a material table (roughness/metalness as diffuse modulation);
-2. a component-instance → mesh mapping keyed by `ComponentInstanceId`;
-3. picking via a colour-id pre-pass, resolved back to the instance id;
-4. DPI scale factor and resize without re-allocating the depth buffer.
+The workbench is a real 3D scene in WPF `Viewport3D` — perspective camera, light rig,
+lit meshes, picking — with no external dependency. Every component, the board, the wires,
+the instruments and the probes are 3D objects at **1:1 metre scale**.
 
-No third-party 3D library is added. (Resolves handbook D1; §14.6 criteria are met best
-by the code already shipped.)
+The earlier proposal to extend the CPU rasteriser `Native3DSceneViewport.cs` is withdrawn.
+A rasteriser on a `DrawingContext` cannot give the bench look the product depends on. That
+file stays in service for the RF radiation-sphere view and is not extended.
 
----
+Three consequences for the architecture:
+
+1. **`ComponentInstanceId` → `GeometryModel3D`** binding lives in a registry in the App
+   layer. The domain never knows a mesh exists.
+2. **No coordinate is connectivity.** A click resolves geometry → instance id → pin id
+   through the registry. The graph is never derived from position.
+3. **The 2D HUD stays 2D.** Measurement numbers and menus are a crisp overlay; only
+   objects are 3D.
 
 ## 8. Performance rules
 
