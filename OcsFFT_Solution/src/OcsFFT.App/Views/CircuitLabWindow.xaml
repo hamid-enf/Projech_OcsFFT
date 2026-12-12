@@ -285,16 +285,36 @@
                                            FontSize="10" FontWeight="SemiBold" />
                                 <ComboBox x:Name="WorkbenchSurfaceCombo" Height="29"
                                           Margin="0,5,0,8"
-                                          DisplayMemberPath="Name"
-                                          SelectionChanged="OnWorkbenchSurfaceSelectionChanged" />
+                                          SelectionChanged="OnWorkbenchSurfaceSelectionChanged">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal">
+                                                <Border Width="28" Height="16" Margin="0,0,8,0"
+                                                        Background="{Binding PreviewBrush}"
+                                                        BorderBrush="#667783" BorderThickness="1" />
+                                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
 
                                 <TextBlock Text="VIEWPORT ENVIRONMENT · 10 BACKDROPS"
                                            Foreground="{DynamicResource Brush.Text}"
                                            FontSize="10" FontWeight="SemiBold" />
                                 <ComboBox x:Name="WorkbenchBackgroundCombo" Height="29"
                                           Margin="0,5,0,10"
-                                          DisplayMemberPath="Name"
-                                          SelectionChanged="OnWorkbenchBackgroundSelectionChanged" />
+                                          SelectionChanged="OnWorkbenchBackgroundSelectionChanged">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal">
+                                                <Border Width="28" Height="16" Margin="0,0,8,0"
+                                                        Background="{Binding PreviewBrush}"
+                                                        BorderBrush="#667783" BorderThickness="1" />
+                                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
 
                                 <Separator Margin="0,2,0,8" />
                                 <TextBlock Text="CUSTOM DESK COLORS · HEX"
