@@ -533,6 +533,9 @@ namespace Enf.OcsFFT.App.Views
                 System.Globalization.CultureInfo.InvariantCulture);
             WireRadiusBox.Text = (route.RadiusMetres * 1000.0).ToString("F3",
                 System.Globalization.CultureInfo.InvariantCulture);
+            if (WireRoutingModeCombo != null)
+                WireRoutingModeCombo.SelectedIndex =
+                    route.Mode == WireRoutingMode.Polyline ? 1 : 0;
             WireRouteNote.Text = route.StartPin + "  ↔  " + route.EndPin
                 + " · " + route.Mode
                 + " · " + route.ControlPoints.Count + " bend point(s)";
@@ -580,7 +583,11 @@ namespace Enf.OcsFFT.App.Views
 
             try
             {
-                _wireRoutes.Set(route.WithAppearance(colour, radiusMm * 0.001));
+                WireRoutingMode mode = WireRoutingModeCombo != null
+                    && WireRoutingModeCombo.SelectedIndex == 1
+                    ? WireRoutingMode.Polyline : WireRoutingMode.SmoothCurve;
+                _wireRoutes.Set(route.WithAppearance(colour, radiusMm * 0.001)
+                    .WithMode(mode));
                 _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
                 RefreshWireRouteChoices(route.Id);
                 StatusLine.Text = "Wire appearance updated. CircuitGraph and simulation topology are unchanged.";
