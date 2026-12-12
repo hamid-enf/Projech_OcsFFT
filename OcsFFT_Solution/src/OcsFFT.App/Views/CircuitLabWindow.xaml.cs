@@ -254,6 +254,7 @@ namespace Enf.OcsFFT.App.Views
             _placements = new Dictionary<ComponentInstanceId, Placement>();
             _breadboards = BreadboardWorkspace.CreateDefault(_breadboardProfile);
             _wireRoutes = new WireRouteMap();
+            RefreshWireRouteChoices(default(WireRouteId));
             _activeBoardId = BreadboardWorkspace.MainBoardId;
             RefreshBreadboardChoices(_activeBoardId);
             _editor = new LabEditor(_graph);
@@ -839,6 +840,7 @@ namespace Enf.OcsFFT.App.Views
                 : project.Breadboards.Clone();
             _wireRoutes = project.WireRoutes == null
                 ? new WireRouteMap() : project.WireRoutes.Clone();
+            RefreshWireRouteChoices(default(WireRouteId));
             _activeBoardId = _breadboards.Contains(BreadboardWorkspace.MainBoardId)
                 ? BreadboardWorkspace.MainBoardId
                 : _breadboards.Boards.Count > 0
