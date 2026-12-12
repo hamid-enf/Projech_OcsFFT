@@ -36,9 +36,9 @@ namespace Enf.OcsFFT.Core
             for(int i=0;i<parsed.Points.Count;i++)
                 same&=parsed.Points[i].FrequencyHz==report.Points[i].FrequencyHz&&parsed.Points[i].S21==report.Points[i].Network.S21.Value&&parsed.Points[i].S12==report.Points[i].Network.S12.Value;
             SelfTestHost.Check(same&&text.Contains("[Two-Port Data Order] 21_12"),"Touchstone: exact invariant RI round trip retains unequal references and correct column order");
-            var partial=Sweep(true); bool refused=false;
-            try { partial.ToTouchstone2(); } catch(ArgumentException) { refused=true; }
-            SelfTestHost.Check(partial.Refused>0&&!partial.CanExportTouchstone&&refused&&partial.ToCsv().Contains("refused"),
+            var incompleteReport=Sweep(true); bool refused=false;
+            try { incompleteReport.ToTouchstone2(); } catch(ArgumentException) { refused=true; }
+            SelfTestHost.Check(incompleteReport.Refused>0&&!incompleteReport.CanExportTouchstone&&refused&&incompleteReport.ToCsv().Contains("refused"),
                 "two-port sweep: out-of-validity frequencies remain diagnostics and block whole standard export, not silently dropped");
             refused=false;
             try { TouchstoneTwoPortReader.Read(text.Replace("Hz S RI","GHz S DB")); } catch(ArgumentException) { refused=true; }
