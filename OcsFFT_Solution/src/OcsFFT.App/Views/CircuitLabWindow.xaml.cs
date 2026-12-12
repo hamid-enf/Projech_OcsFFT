@@ -52,6 +52,7 @@ namespace Enf.OcsFFT.App.Views
         /// the window never writes a number into a ParameterSpec itself.</summary>
         private ValueMap _values = new ValueMap();
         private BreadboardSeatMap _breadboardSeats = new BreadboardSeatMap();
+        private BreadboardWorkspace _breadboards = new BreadboardWorkspace();
         private BreadboardElectricalProfile _breadboardProfile =
             BreadboardElectricalProfile.CreateGenericEstimate();
         private ComponentInstanceId _lastPicked;
@@ -248,6 +249,7 @@ namespace Enf.OcsFFT.App.Views
             _elements = fixture.Elements;
             _diodes = fixture.Diodes;
             _placements = new Dictionary<ComponentInstanceId, Placement>();
+            _breadboards = BreadboardWorkspace.CreateDefault(_breadboardProfile);
             _editor = new LabEditor(_graph);
 
             // Geometry only: metres, on a 2.54 mm pitch. The circuit itself is
@@ -276,7 +278,7 @@ namespace Enf.OcsFFT.App.Views
 
             try
             {
-                _scene.Rebuild(_graph, _placements, _breadboardSeats);
+                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards);
                 StatusLine.Text = fixture.Title + " loaded. " + fixture.Description;
                 SceneNote.Text = "1:1 metres \u00b7 " + _scene.PickableCount
                                + " pickable objects";
@@ -635,7 +637,7 @@ namespace Enf.OcsFFT.App.Views
             string before = _editor.ConnectivityFingerprint(ElementsWithProbe());
             try
             {
-                _scene.Rebuild(_graph, _placements, _breadboardSeats);
+                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards);
             }
             catch (InvalidOperationException ex)
             {
@@ -751,6 +753,7 @@ namespace Enf.OcsFFT.App.Views
                 AmbientCelsius = _ambientCelsius,
                 State = null,
                 BreadboardSeats = _breadboardSeats.Clone(),
+                Breadboards = _breadboards.Clone(),
                 BreadboardProfile = _breadboardProfile
             };
             foreach (KeyValuePair<ComponentInstanceId, Placement> pair in _placements)
@@ -824,7 +827,10 @@ namespace Enf.OcsFFT.App.Views
             _graph = project.Graph;
             _breadboardSeats = project.BreadboardSeats == null
                 ? new BreadboardSeatMap() : project.BreadboardSeats.Clone();
-            _breadboardProfile = project.BreadboardProfile
+            _breadboards = project.Breadboards == null
+                ? BreadboardWorkspace.CreateDefault(project.BreadboardProfile)
+                : project.Breadboards.Clone();
+            _breadboardProfile = _breadboards.MainBoardProfile
                 ?? BreadboardElectricalProfile.CreateGenericEstimate();
             UpdateBreadboardProfileFields();
             _ambientCelsius = project.AmbientCelsius;
@@ -879,7 +885,7 @@ namespace Enf.OcsFFT.App.Views
 
             try
             {
-                _scene.Rebuild(_graph, _placements, _breadboardSeats);
+                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards);
             }
             catch (InvalidOperationException ex)
             {
@@ -954,7 +960,7 @@ namespace Enf.OcsFFT.App.Views
 
             BreadboardPhysicalNetworkReport physicalReport;
             List<LabElement> physicalElements = BreadboardPhysicalNetworkBuilder.Build(
-                _graph, _breadboardSeats, _breadboardProfile, out physicalReport);
+                _graph, _breadboardSeats, _breadboards, out physicalReport);
             _elements.AddRange(physicalElements);
 
             if (physicalReport.SeatedPins > 0 || physicalReport.RejectedSeats > 0)
@@ -1080,7 +1086,7 @@ namespace Enf.OcsFFT.App.Views
             RebuildElements();
             try
             {
-                _scene.Rebuild(_graph, _placements, _breadboardSeats);
+                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards);
             }
             catch (InvalidOperationException ex)
             {
@@ -1473,6 +1479,8 @@ namespace Enf.OcsFFT.App.Views
                     ParameterSpec.Exact("Rcontact", "ohm", contactResistance, provenance),
                     ParameterSpec.Exact("Rstrip", "ohm/pitch", copperResistance, provenance),
                     railBreak);
+                if (_breadboards == null) _breadboards = new BreadboardWorkspace();
+                _breadboards.MainBoardProfile = _breadboardProfile;
             }
             catch (ArgumentException ex)
             {
