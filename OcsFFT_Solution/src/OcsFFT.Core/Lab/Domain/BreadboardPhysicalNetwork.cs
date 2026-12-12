@@ -364,8 +364,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if (!string.Equals(copperResistancePerPitch.Unit, "ohm/pitch", StringComparison.Ordinal))
                 throw new ArgumentException("copper resistance per pitch must use ohm/pitch units", nameof(copperResistancePerPitch));
             if (railSecondSegmentStartsAtColumn < 0
-                || railSecondSegmentStartsAtColumn >= BreadboardLayout.RailColumns)
-                throw new ArgumentOutOfRangeException(nameof(railSecondSegmentStartsAtColumn));
+                || railSecondSegmentStartsAtColumn > 200)
+                throw new ArgumentOutOfRangeException(nameof(railSecondSegmentStartsAtColumn),
+                    "rail split must be zero (continuous) or a valid position within a supported custom rail.");
             ContactResistance = contactResistance;
             CopperResistancePerPitch = copperResistancePerPitch;
             RailSecondSegmentStartsAtColumn = railSecondSegmentStartsAtColumn;
@@ -493,6 +494,18 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     continue;
                 }
                 BreadboardElectricalProfile profile = board.ElectricalProfile;
+                BreadboardContactStripDefinition stripDefinition =
+                    board.Definition.FindStrip(seat.Location.StripId.Value);
+                if (stripDefinition == null
+                    || stripDefinition.Kind != seat.Location.Kind
+                    || seat.Location.Position < 0
+                    || seat.Location.Position >= stripDefinition.Count
+                    || (seat.Location.Kind == BreadboardContactKind.PowerRail
+                        && profile.RailSecondSegmentStartsAtColumn > board.Definition.RailColumns))
+                {
+                    report.RejectedSeats++;
+                    continue;
+                }
                 report.UsesEstimatedParameters |= profile.UsesEstimatedParameters;
 
                 ComponentInstance component = graph.Component(seat.Pin.Owner);
