@@ -468,11 +468,15 @@ namespace Enf.OcsFFT.App.Views
         /// </summary>
         private void ClearUnusedBreadboardGroundRoots()
         {
-            for (int i = 0; i < _graph.Nets.Count; i++)
+            // Iterate backwards because empty legacy bb.* roots can now be
+            // removed from the graph after their final pin is disconnected.
+            for (int i = _graph.Nets.Count - 1; i >= 0; i--)
             {
                 Net net = _graph.Nets[i];
-                if (IsBreadboardNet(net.Id) && net.Pins.Count == 0 && net.IsGround)
-                    net.IsGround = false;
+                if (!IsBreadboardNet(net.Id) || net.Pins.Count != 0)
+                    continue;
+                if (net.IsGround) net.IsGround = false;
+                _graph.RemoveEmptyNet(net.Id);
             }
         }
 
