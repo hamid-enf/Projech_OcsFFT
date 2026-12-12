@@ -1,3 +1,15 @@
+## 2026-12-06 — sampled noise bands and power quantiles
+
+Added NoiseBandAudit snapshot/closure validation, exact piecewise-linear-Hz clipped
+band integrals, attributed source partitions, power quantiles, exact first moment,
+observed-peak equivalent width, equal-log/equal-power helpers and interval review
+heuristics. Diffusion UI computes configurable log bands in the same worker and
+publishes/exports with the original qualified report. No new frequency solves;
+review flags are NOT convergence evidence. See NOISE_BAND_AUDIT.md. Registered
+tests NOT executed; source-only checks, no build/CI/runtime acceptance. Full
+original scope remains open. Continue substantial useful production packages and
+do not ask owner for intermediate builds/tests.
+
 # Circuit Laboratory — Registration & Handoff
 
 Latest continuation: explicitly acknowledged restricted n=1 diode diffusion shot

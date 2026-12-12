@@ -46,6 +46,9 @@ namespace Enf.OcsFFT.App.Views
             _passiveEffectBusy=true;
             try
             {
+                int bands;
+                if(!int.TryParse(NoiseBandCountBox.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out bands)||bands<1||bands>128)
+                    throw new ArgumentException("Use 1..128 logarithmic audit bands.");
                 int points;
                 if(!int.TryParse(NoisePointsBox.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out points))
                     throw new ArgumentException("Use an odd integer noise point count from 3 to 4097.");
@@ -67,11 +70,17 @@ namespace Enf.OcsFFT.App.Views
                 }
                 OnOpenWorkspaceDock(new Button {Tag="analysis"},e);
                 ResultBox.Text="Solving n=1 diffusion-region bias and combined shot/internal-Rs/physical-resistor spectrum; unsupported physics refuses rather than extrapolates…";
-                var report=await Task.Run(()=>DiffusionNoiseSpectrum.Integrate(graph,primitives,values,diodes,start,stop,points,ambient,measured,reference,pole,token),token);
+                var result=await Task.Run(()=>
+                {
+                    var report=DiffusionNoiseSpectrum.Integrate(graph,primitives,values,diodes,start,stop,points,ambient,measured,reference,pole,token);
+                    var audit=NoiseBandAudit.Logarithmic(report,bands,token);
+                    token.ThrowIfCancellationRequested();
+                    return new[] {report.ToText()+"\n"+audit.ToText(),report.ToCsv()+"\n"+audit.ToCsv()};
+                },token);
                 if(epoch!=_runtimeEpoch||token.IsCancellationRequested)
                     return;
-                _lastAuditText=report.ToText();
-                _lastDiffusionNoiseCsv=report.ToCsv();
+                _lastAuditText=result[0];
+                _lastDiffusionNoiseCsv=result[1];
                 ResultBox.Text=_lastAuditText;
             }
             catch(OperationCanceledException)

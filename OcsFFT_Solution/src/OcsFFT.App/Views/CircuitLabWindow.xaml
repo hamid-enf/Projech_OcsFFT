@@ -192,6 +192,8 @@
                             <Button Content="Run cross spectrum / differential resistor noise" Click="OnCrossNoise" Margin="0,0,0,4" />
                             <Button Content="Export cross spectrum / covariance CSV" Click="OnExportCrossNoise" Margin="0,0,0,8" />
                             <CheckBox x:Name="DiffusionNoiseAssumptionCheck" Content="Accept n=1 exponential-region low-frequency diffusion-noise assumptions" IsChecked="False" Margin="0,0,0,4" />
+                            <TextBlock Text="Logarithmic noise audit bands (1..128; postprocessing only)" TextWrapping="Wrap" />
+                            <TextBox x:Name="NoiseBandCountBox" Text="8" Margin="0,0,0,4" />
                             <Button Content="Run diode diffusion + resistor Johnson noise" Click="OnDiffusionNoise" Margin="0,0,0,4" />
                             <Button Content="Export restricted diffusion-noise CSV" Click="OnExportDiffusionNoise" Margin="0,0,0,8" />
                             <TextBlock Text="Noise spectrum: odd samples / optional receiver pole (Hz; 0 = none)" Style="{StaticResource LabHint}" />
