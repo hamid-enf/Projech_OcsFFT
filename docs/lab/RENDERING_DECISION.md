@@ -91,14 +91,14 @@ azimuth −30°. Near clip 0.01 m so the camera can come close enough to read a 
 | Control | Behaviour |
 |---|---|
 | Left-drag on empty space | orbit around the current target |
-| Middle-drag / space+left | pan in the screen plane, moves the target |
+| Middle-drag | pan in the screen plane, moves the target |
 | Wheel | dolly toward the cursor, clamped to 0.05 – 3 m |
 | Double-click a component | focus it: target moves to it, radius to 0.12 m |
 | `F` | fit all: frame the whole board |
 | `1`/`2`/`3` | top / front / isometric presets |
 | Left-click a component | select; shows its inspector, never moves the camera |
 | Left-drag a component | move it on the bench plane (grab, not teleport) |
-| `R` / shift+`R` | rotate the selected part by 15° / −15° about the bench normal |
+| `Space` / shift+`Space` | rotate the selected part by +90° / −90° about the bench normal; `R` remains a +90° compatibility alias |
 
 **Camera lock during a gesture.** A component drag or a wire draw must not also orbit the
 camera. The rule from handbook §14.3: the gesture that starts on an object owns the
@@ -190,3 +190,17 @@ a lead resolves to `r3.1` and not merely to "a resistor". Hover highlight is a s
 - `Robotics/WpfRobotRenderers.cs` is the **reference implementation** for
   `MeshGeometry3D` construction, frozen materials and camera setup. Reuse its patterns;
   do not copy its file.
+
+
+---
+
+## 10. Workbench UX v2 interaction update
+
+The interaction contract above is amended by
+[`WORKBENCH_UX_AND_MULTI_BOARD_V2.md`](WORKBENCH_UX_AND_MULTI_BOARD_V2.md).
+
+The selected component rotation shortcut is now `Space` (+90°) and
+`Shift+Space` (−90°). Middle-drag remains the pan gesture; the old
+`Space+left-drag` pan gesture is removed to avoid a conflict with rotation.
+The addendum also defines the multiple-board workspace, persistent editable
+wire routes and functional instrument requirements.
