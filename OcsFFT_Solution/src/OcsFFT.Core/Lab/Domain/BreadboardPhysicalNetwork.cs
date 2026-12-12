@@ -1,0 +1,436 @@
+// =====================================================================
+// ENF OcsFFT — Core / Lab / Domain / BreadboardPhysicalNetwork.cs
+// ---------------------------------------------------------------------
+// Physical breadboard contacts are NOT ideal graph merges.
+//
+// A seated component pin remains on its logical CircuitGraph net. A
+// contact-resistance element connects that logical net to a per-hole copper
+// node. Adjacent copper nodes are connected by distributed strip resistance.
+// This preserves the identity of both sides of every physical interface and
+// lets the existing MNA kernel solve the resulting network without a second
+// electrical graph.
+//
+// The generic profile is explicitly ESTIMATED. It is an engineering starting
+// point, not a manufacturer specification or a claim about a measured board.
+// Replace it with measured values for quantitative work.
+//
+// Handbook: §10.2, §12.1, §20.4.
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Enf.OcsFFT.Core.Lab.Solver;
+
+namespace Enf.OcsFFT.Core.Lab.Domain
+{
+    public enum BreadboardContactKind
+    {
+        TerminalStrip = 0,
+        PowerRail = 1
+    }
+
+    /// <summary>A physical hole identified by its conductive strip and
+    /// position along that strip. Position is zero-based.</summary>
+    public struct BreadboardContactLocation : IEquatable<BreadboardContactLocation>
+    {
+        public NetId StripId { get; private set; }
+        public int Position { get; private set; }
+        public BreadboardContactKind Kind { get; private set; }
+
+        public BreadboardContactLocation(NetId stripId, int position, BreadboardContactKind kind)
+        {
+            if (stripId.IsEmpty) throw new ArgumentException("a contact location needs a strip id", nameof(stripId));
+            if (position < 0) throw new ArgumentOutOfRangeException(nameof(position));
+            if (kind != BreadboardContactKind.TerminalStrip && kind != BreadboardContactKind.PowerRail)
+                throw new ArgumentOutOfRangeException(nameof(kind));
+            int limit = kind == BreadboardContactKind.TerminalStrip
+                ? BreadboardLayout.RowsPerField : BreadboardLayout.RailColumns;
+            if (position >= limit)
+                throw new ArgumentOutOfRangeException(nameof(position),
+                    "contact position " + position + " is outside its physical strip");
+            StripId = stripId;
+            Position = position;
+            Kind = kind;
+        }
+
+        public bool Equals(BreadboardContactLocation other)
+        {
+            return StripId.Equals(other.StripId) && Position == other.Position && Kind == other.Kind;
+        }
+
+        public override bool Equals(object obj)
+        {
+            return obj is BreadboardContactLocation
+                && Equals((BreadboardContactLocation)obj);
+        }
+
+        public override int GetHashCode()
+        {
+            unchecked { return ((StripId.GetHashCode() * 397) ^ Position) * 397 ^ (int)Kind; }
+        }
+
+        public override string ToString()
+        {
+            return StripId + "[" + Position.ToString(CultureInfo.InvariantCulture) + "]";
+        }
+    }
+
+    /// <summary>One persisted terminal-to-hole seating operation.</summary>
+    public sealed class BreadboardSeat
+    {
+        public PinId Pin { get; private set; }
+        public BreadboardContactLocation Location { get; private set; }
+
+        public BreadboardSeat(PinId pin, BreadboardContactLocation location)
+        {
+            if (pin.IsEmpty) throw new ArgumentException("a breadboard seat needs a pin id", nameof(pin));
+            Pin = pin;
+            Location = location;
+        }
+    }
+
+    /// <summary>
+    /// Persisted physical seating state. It records only the mechanical
+    /// insertion; electrical resistance is supplied by the selected profile.
+    /// </summary>
+    public sealed class BreadboardSeatMap
+    {
+        private readonly SortedDictionary<string, BreadboardSeat> _byPin =
+            new SortedDictionary<string, BreadboardSeat>(StringComparer.Ordinal);
+
+        public int Count { get { return _byPin.Count; } }
+
+        public void Seat(PinId pin, BreadboardContactLocation location)
+        {
+            if (pin.IsEmpty) throw new ArgumentException("a breadboard seat needs a pin id", nameof(pin));
+            _byPin[pin.Value] = new BreadboardSeat(pin, location);
+        }
+
+        public bool TryGet(PinId pin, out BreadboardContactLocation location)
+        {
+            BreadboardSeat seat;
+            if (!pin.IsEmpty && _byPin.TryGetValue(pin.Value, out seat))
+            {
+                location = seat.Location;
+                return true;
+            }
+            location = default(BreadboardContactLocation);
+            return false;
+        }
+
+        public bool Contains(PinId pin)
+        {
+            return !pin.IsEmpty && _byPin.ContainsKey(pin.Value);
+        }
+
+        public bool ContainsOwner(ComponentInstanceId owner)
+        {
+            if (owner.IsEmpty) return false;
+            string prefix = owner.Value + ".";
+            foreach (string pin in _byPin.Keys)
+                if (pin.StartsWith(prefix, StringComparison.Ordinal)) return true;
+            return false;
+        }
+
+        public bool Unseat(PinId pin)
+        {
+            return !pin.IsEmpty && _byPin.Remove(pin.Value);
+        }
+
+        public int RemoveComponent(ComponentInstanceId owner)
+        {
+            if (owner.IsEmpty) return 0;
+            string prefix = owner.Value + ".";
+            var remove = new List<string>();
+            foreach (string pin in _byPin.Keys)
+                if (pin.StartsWith(prefix, StringComparison.Ordinal)) remove.Add(pin);
+            for (int i = 0; i < remove.Count; i++) _byPin.Remove(remove[i]);
+            return remove.Count;
+        }
+
+        /// <summary>Seats in stable pin-id order, suitable for deterministic
+        /// serialization and solver element generation.</summary>
+        public IReadOnlyList<BreadboardSeat> Seats
+        {
+            get { return new List<BreadboardSeat>(_byPin.Values); }
+        }
+
+        public void CopyTo(BreadboardSeatMap destination)
+        {
+            if (destination == null) throw new ArgumentNullException(nameof(destination));
+            destination._byPin.Clear();
+            foreach (KeyValuePair<string, BreadboardSeat> item in _byPin)
+                destination._byPin.Add(item.Key,
+                    new BreadboardSeat(item.Value.Pin, item.Value.Location));
+        }
+
+        public BreadboardSeatMap Clone()
+        {
+            var copy = new BreadboardSeatMap();
+            CopyTo(copy);
+            return copy;
+        }
+
+        public IReadOnlyList<GraphProblem> Validate(CircuitGraph graph)
+        {
+            var problems = new List<GraphProblem>();
+            foreach (BreadboardSeat seat in _byPin.Values)
+            {
+                ComponentInstance component = graph == null ? null : graph.Component(seat.Pin.Owner);
+                if (component == null || !component.HasPin(seat.Pin.PinName))
+                {
+                    problems.Add(new GraphProblem
+                    {
+                        Severity = "error",
+                        Object = seat.Pin.ToString(),
+                        Detail = "has a physical breadboard seat but the circuit graph has no matching pin.",
+                        Remedy = "Restore the component pin or remove the stale physical seat."
+                    });
+                }
+            }
+            return problems;
+        }
+    }
+
+    /// <summary>Electrical profile for one solderless breadboard.</summary>
+    public sealed class BreadboardElectricalProfile
+    {
+        public ParameterSpec ContactResistance { get; private set; }
+        public ParameterSpec CopperResistancePerPitch { get; private set; }
+
+        /// <summary>Zero means continuous rails. Otherwise this is the
+        /// zero-based column at which the second rail segment begins.</summary>
+        public int RailSecondSegmentStartsAtColumn { get; private set; }
+
+        public BreadboardElectricalProfile(ParameterSpec contactResistance,
+            ParameterSpec copperResistancePerPitch, int railSecondSegmentStartsAtColumn = 0)
+        {
+            ValidateResistance(contactResistance, "contact resistance");
+            ValidateResistance(copperResistancePerPitch, "copper resistance per pitch");
+            if (railSecondSegmentStartsAtColumn < 0
+                || railSecondSegmentStartsAtColumn >= BreadboardLayout.RailColumns)
+                throw new ArgumentOutOfRangeException(nameof(railSecondSegmentStartsAtColumn));
+            ContactResistance = contactResistance;
+            CopperResistancePerPitch = copperResistancePerPitch;
+            RailSecondSegmentStartsAtColumn = railSecondSegmentStartsAtColumn;
+        }
+
+        private static void ValidateResistance(ParameterSpec value, string name)
+        {
+            if (value == null) throw new ArgumentNullException(nameof(value), name + " is required");
+            if (value.Min < 0.0 || value.Typ < 0.0 || value.Max < 0.0)
+                throw new ArgumentException(name + " must be non-negative");
+        }
+
+        /// <summary>
+        /// Explicitly estimated generic starting point. The uncertainty is
+        /// intentionally broad; this profile must not be presented as a
+        /// datasheet-calibrated breadboard model.
+        /// </summary>
+        public static BreadboardElectricalProfile CreateGenericEstimate()
+        {
+            var contact = ParameterSpec.Symmetric("Rcontact", "ohm", 0.05, 100.0,
+                new Provenance(SourceKind.Estimated,
+                    "generic solderless breadboard engineering estimate",
+                    "replace with measurement of the actual board", 100.0));
+            var copper = ParameterSpec.Symmetric("Rstrip", "ohm/pitch", 0.001, 100.0,
+                new Provenance(SourceKind.Estimated,
+                    "generic solderless breadboard engineering estimate",
+                    "replace with measured strip resistance", 100.0));
+            return new BreadboardElectricalProfile(contact, copper);
+        }
+
+        public bool UsesEstimatedParameters
+        {
+            get
+            {
+                return ContactResistance.Provenance.Source == SourceKind.Estimated
+                    || CopperResistancePerPitch.Provenance.Source == SourceKind.Estimated;
+            }
+        }
+
+        internal NetId EffectiveStripId(BreadboardContactLocation location)
+        {
+            if (location.Kind != BreadboardContactKind.PowerRail
+                || RailSecondSegmentStartsAtColumn == 0)
+                return location.StripId;
+            string segment = location.Position < RailSecondSegmentStartsAtColumn
+                ? ".segmentA" : ".segmentB";
+            return new NetId(location.StripId.Value + segment);
+        }
+    }
+
+    public sealed class BreadboardPhysicalNetworkReport
+    {
+        public int SeatedPins;
+        public int ContactElements;
+        public int CopperSegments;
+        public int RejectedSeats;
+        public bool UsesEstimatedParameters;
+
+        public string Summary()
+        {
+            return SeatedPins.ToString(CultureInfo.InvariantCulture) + " seated pin(s), "
+                + ContactElements.ToString(CultureInfo.InvariantCulture) + " contact interface(s), "
+                + CopperSegments.ToString(CultureInfo.InvariantCulture) + " copper segment(s)"
+                + (UsesEstimatedParameters ? "; estimated profile — calibrate against the real board." : ".");
+        }
+    }
+
+    /// <summary>
+    /// Compiles physical seating into ordinary resistor elements and copper
+    /// node identities in the authoritative CircuitGraph. The generated
+    /// copper nets are private implementation nodes with a reserved "$pbb."
+    /// prefix; they contain no component pins and are pruned when no longer
+    /// referenced by this physical network.
+    /// </summary>
+    public static class BreadboardPhysicalNetworkBuilder
+    {
+        private const string CopperNetPrefix = "$pbb.copper.";
+        private const string ContactOwnerPrefix = "$pbb.contact.";
+        private const string StripOwnerPrefix = "$pbb.strip.";
+
+        public static List<LabElement> Build(CircuitGraph graph, BreadboardSeatMap seats,
+            BreadboardElectricalProfile profile, out BreadboardPhysicalNetworkReport report)
+        {
+            if (graph == null) throw new ArgumentNullException(nameof(graph));
+            if (seats == null) throw new ArgumentNullException(nameof(seats));
+            if (profile == null) throw new ArgumentNullException(nameof(profile));
+
+            report = new BreadboardPhysicalNetworkReport
+            {
+                UsesEstimatedParameters = profile.UsesEstimatedParameters
+            };
+            var elements = new List<LabElement>();
+            var byStrip = new SortedDictionary<string, List<SeatNode>>(StringComparer.Ordinal);
+            var usedCopperNets = new HashSet<NetId>(NetIdComparer.Instance);
+
+            IReadOnlyList<BreadboardSeat> assignments = seats.Seats;
+            for (int i = 0; i < assignments.Count; i++)
+            {
+                BreadboardSeat seat = assignments[i];
+                ComponentInstance component = graph.Component(seat.Pin.Owner);
+                if (component == null || !component.HasPin(seat.Pin.PinName))
+                {
+                    report.RejectedSeats++;
+                    continue;
+                }
+
+                NetId logicalNet = graph.NetOf(seat.Pin);
+                if (logicalNet.IsEmpty || graph.Net(logicalNet) == null)
+                {
+                    report.RejectedSeats++;
+                    continue;
+                }
+
+                NetId effectiveStrip = profile.EffectiveStripId(seat.Location);
+                NetId copperNode = CopperNodeId(effectiveStrip, seat.Location.Position);
+                EnsureCopperNet(graph, copperNode);
+                usedCopperNets.Add(copperNode);
+
+                string stripKey = effectiveStrip.Value;
+                List<SeatNode> stripSeats;
+                if (!byStrip.TryGetValue(stripKey, out stripSeats))
+                {
+                    stripSeats = new List<SeatNode>();
+                    byStrip.Add(stripKey, stripSeats);
+                }
+                stripSeats.Add(new SeatNode(seat.Location.Position, copperNode));
+
+                elements.Add(new LabElement(ContactOwner(seat.Pin), ElementKind.Resistor,
+                    logicalNet, copperNode, ParameterFrom(profile.ContactResistance, "Rcontact")));
+                report.ContactElements++;
+                report.SeatedPins++;
+            }
+
+            foreach (KeyValuePair<string, List<SeatNode>> item in byStrip)
+            {
+                List<SeatNode> stripSeats = item.Value;
+                if (stripSeats.Count < 2) continue;
+                int minimum = stripSeats[0].Position;
+                int maximum = stripSeats[0].Position;
+                for (int i = 1; i < stripSeats.Count; i++)
+                {
+                    minimum = Math.Min(minimum, stripSeats[i].Position);
+                    maximum = Math.Max(maximum, stripSeats[i].Position);
+                }
+
+                NetId stripId = new NetId(item.Key);
+                NetId previous = CopperNodeId(stripId, minimum);
+                for (int position = minimum + 1; position <= maximum; position++)
+                {
+                    NetId current = CopperNodeId(stripId, position);
+                    EnsureCopperNet(graph, current);
+                    usedCopperNets.Add(current);
+                    elements.Add(new LabElement(StripOwner(stripId, position - 1),
+                        ElementKind.Resistor, previous, current,
+                        ParameterFrom(profile.CopperResistancePerPitch, "Rstrip")));
+                    report.CopperSegments++;
+                    previous = current;
+                }
+            }
+
+            // Remove copper nodes from a previously larger seating layout.
+            for (int i = graph.Nets.Count - 1; i >= 0; i--)
+            {
+                Net net = graph.Nets[i];
+                if (net.Id.Value.StartsWith(CopperNetPrefix, StringComparison.Ordinal)
+                    && !usedCopperNets.Contains(net.Id)
+                    && net.Pins.Count == 0 && !net.IsGround)
+                    graph.RemoveEmptyNet(net.Id);
+            }
+
+            return elements;
+        }
+
+        private static void EnsureCopperNet(CircuitGraph graph, NetId id)
+        {
+            Net net = graph.Net(id);
+            if (net == null)
+            {
+                net = graph.AddNet(id, false);
+                net.Name = "Physical breadboard copper node";
+                return;
+            }
+            if (net.IsGround || net.Pins.Count != 0)
+                throw new InvalidOperationException(
+                    "reserved physical copper node '" + id + "' collides with a user circuit net");
+        }
+
+        private static NetId CopperNodeId(NetId strip, int position)
+        {
+            string safe = strip.Value.Replace('.', '_');
+            return new NetId(CopperNetPrefix + safe + "." + position.ToString("D2", CultureInfo.InvariantCulture));
+        }
+
+        private static ComponentInstanceId ContactOwner(PinId pin)
+        {
+            return new ComponentInstanceId(ContactOwnerPrefix + pin.Value.Replace('.', '_'));
+        }
+
+        private static ComponentInstanceId StripOwner(NetId strip, int leftPosition)
+        {
+            return new ComponentInstanceId(StripOwnerPrefix + strip.Value.Replace('.', '_')
+                + "." + leftPosition.ToString("D2", CultureInfo.InvariantCulture));
+        }
+
+        private static ParameterSpec ParameterFrom(ParameterSpec source, string name)
+        {
+            return new ParameterSpec(name, "ohm", source.Min, source.Typ, source.Max,
+                source.Provenance);
+        }
+
+        private sealed class SeatNode
+        {
+            public readonly int Position;
+            public readonly NetId CopperNet;
+
+            public SeatNode(int position, NetId copperNet)
+            {
+                Position = position;
+                CopperNet = copperNet;
+            }
+        }
+    }
+}
