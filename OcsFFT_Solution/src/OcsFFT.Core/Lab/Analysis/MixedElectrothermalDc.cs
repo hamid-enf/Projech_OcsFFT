@@ -15,6 +15,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public double ResidualKelvin { get; internal set; }
         public double PowerWatts { get; internal set; }
         public double ConductedOutWatts { get; internal set; }
+        public double SurfaceOutWatts { get; internal set; }
         public double Voltage { get; internal set; }
         public double Current { get; internal set; }
         public double? ResistanceOhms { get; internal set; }
@@ -47,6 +48,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public string StopReason { get; internal set; }
         public IReadOnlyList<ThermalConductanceLink> ThermalLinks { get; internal set; }
         public IReadOnlyList<ThermalLinkFlow> LinkHistory { get; internal set; }
+        public IReadOnlyList<ThermalSurfaceBoundary> SurfaceBoundaries { get; internal set; }
     }
     public static class MixedElectrothermalDc
     {
@@ -153,7 +155,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public static MixedElectrothermalReport Solve(CircuitGraph graph, IList<LabElement> primitives,
             ValueMap values, IList<DiodeElement> diodes, IReadOnlyList<DiodeThermalSpecification> specifications,
             double ambientCelsius, DiodeThermalSettings settings, CancellationToken cancellation = default(CancellationToken),
-            IReadOnlyList<ThermalConductanceLink> thermalLinks = null)
+            IReadOnlyList<ThermalConductanceLink> thermalLinks = null, IReadOnlyList<ThermalSurfaceBoundary> surfaceBoundaries = null)
         {
             if (graph == null || primitives == null || values == null || settings == null ||
                 !double.IsFinite(ambientCelsius) || ambientCelsius <= -273.15)
@@ -162,6 +164,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var physical = PassiveNetwork.Compile(graph, new List<LabElement>(primitives), values, ambientCelsius);
             var nodes = Nodes(physical, diodes, specifications, ambientCelsius + 273.15);
             var conduction = new ThermalConductanceNetwork(nodes, thermalLinks ?? new List<ThermalConductanceLink>());
+            var surfacePlan = new ThermalSurfacePlan(nodes, surfaceBoundaries ?? new List<ThermalSurfaceBoundary>());
             var linkHistory = new List<ThermalLinkFlow>();
             var diagonalFactors = conduction.IterationDiagonalFactors(nodes);
             int countR = physical.ThermalBindings.Count;
@@ -204,6 +207,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 met = true;
                 maximumResidual = 0;
                 double totalPower = 0;
+                var surfaceExchange = surfacePlan.AtTemperatures(temperatures);
                 var heatExchange = conduction.AtTemperatures(temperatures, iteration);
                 linkHistory.AddRange(heatExchange.Flows);
                 for (int i = 0; i < nodes.Count; i++)
@@ -236,7 +240,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     if (power < 0)
                         throw new ArgumentException("Negative dissipated power is outside mixed passive thermal lump model.");
                     totalPower = Finite(totalPower + power);
-                    double target = Finite(node.AmbientKelvin + node.ThetaKelvinPerWatt * (power - heatExchange.NetOutwardWatts[i]));
+                    double target = Finite(node.AmbientKelvin + node.ThetaKelvinPerWatt * (power - heatExchange.NetOutwardWatts[i] - surfaceExchange[i].OutwardWatts));
                     double residual = Finite(target - temperatures[i]);
                     maximumResidual = Math.Max(maximumResidual, Math.Abs(residual));
                     met &= Math.Abs(residual) <= settings.ResidualToleranceKelvin;
@@ -244,7 +248,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     {
                         Iteration = iteration, Component = node.Component, Primitive = node.Primitive, Kind = node.Kind,
                         SolvedKelvin = temperatures[i], TargetKelvin = target, ResidualKelvin = residual,
-                        PowerWatts = power, ConductedOutWatts = heatExchange.NetOutwardWatts[i], Voltage = voltage, Current = current, ResistanceOhms = resistance,
+                        PowerWatts = power, SurfaceOutWatts = surfaceExchange[i].OutwardWatts, ConductedOutWatts = heatExchange.NetOutwardWatts[i], Voltage = voltage, Current = current, ResistanceOhms = resistance,
                         ElectricalResidual = bias.BiasResidual
                     };
                     final.Add(reading);
@@ -254,7 +258,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     break;
                 for (int i = 0; i < nodes.Count; i++)
                 {
-                    double step = settings.Relaxation * final[i].ResidualKelvin / diagonalFactors[i];
+                    double step = settings.Relaxation * final[i].ResidualKelvin /
+                        (diagonalFactors[i] + nodes[i].ThetaKelvinPerWatt * surfaceExchange[i].DerivativeWattsPerKelvin);
                     step = Math.Max(-settings.MaximumStepKelvin, Math.Min(settings.MaximumStepKelvin, step));
                     double next = Finite(temperatures[i] + step);
                     Inside(next, nodes[i]);
@@ -266,7 +271,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             cancellation.ThrowIfCancellationRequested();
             return new MixedElectrothermalReport
             {
-                ThermalLinks = conduction.Links, LinkHistory = linkHistory.AsReadOnly(),
+                SurfaceBoundaries = surfacePlan.Models, ThermalLinks = conduction.Links, LinkHistory = linkHistory.AsReadOnly(),
                 Nodes = nodes.AsReadOnly(), History = history.AsReadOnly(), FinalRows = final.AsReadOnly(), Settings = settings,
                 ElectricalSolves = solves, EquilibriumResidualMet = met, MaximumResidualKelvin = maximumResidual, PlannedDenseWork = work,
                 StopReason = met ? "Every resistor and diode actual thermal residual met at one common accepted electrical bias."

@@ -42,12 +42,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     .Append(" W; passive-link entropy production ").Append(Number(audit.EntropyProductionWattsPerKelvin)).AppendLine(" W/K");
             }
             text.AppendLine("Qij=Gij*(Ti-Tj); each link contributes +Qij outward at i and -Qij at j. Internal heat exchange cancels globally.");
-            text.AppendLine("Node equation: Ttarget=Tambient+theta*(Pgenerated-Qoutward). Ideal zero-theta sinks absorb Pgenerated-Qoutward.");
-            text.AppendLine("Iteration uses diagonal numerical scaling 1+theta*sum(G) before relaxation/step limiting; acceptance still uses the UNscaled actual thermal residual.");
+            text.AppendLine("Node equation: Ttarget=Tambient+theta*(Pgenerated-Qoutward-Qsurface). Ideal zero-theta sinks absorb Pgenerated-Qoutward.");
+            text.AppendLine("Iteration uses diagonal numerical scaling 1+theta*(sum(G)+dQsurface/dT) before relaxation/step limiting; acceptance still uses the UNscaled actual thermal residual.");
             text.AppendLine("Link entropy production Qij*(Ti-Tj)/(Ti*Tj) is nonnegative for positive G; this is a model consistency identity, not thermodynamic calibration.");
             text.AppendLine("Conductances are explicit user assumptions/evidence only. No geometric distance, copper contact, mounting pressure or package shape infers a link.");
             text.AppendLine("Empty link list preserves independent thermal sinks. Links do not change electrical topology or create direct thermal links to unmodeled objects.");
-            text.AppendLine("Fixed constant G only: no temperature-dependent contact, radiation, convection, spatial heat equation, heat capacity or transient transport.");
+            text.AppendLine("Fixed constant G only: no temperature-dependent contact, spatial heat equation, heat capacity or transient transport; explicit surfaces are separate.");
             text.AppendLine("Connected groups describe specified direct thermal links only; electrically coupled groups and shared fixed ambient still influence bias.");
             text.AppendLine("Energy/entropy audit is internal algebraic consistency, NOT physical accuracy or dynamic stability certification.");
             return text.ToString();

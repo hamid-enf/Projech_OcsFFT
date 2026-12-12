@@ -141,7 +141,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             ValueMap values, IList<DiodeElement> diodes, IReadOnlyList<DiodeThermalSpecification> specifications,
             IReadOnlyList<DiodeThermalCapacity> capacities, double ambientCelsius, DiodeThermalSettings settings,
             IReadOnlyList<ThermalConductanceLink> links, double perturbationKelvin = .001,
-            CancellationToken cancellation = default(CancellationToken))
+            CancellationToken cancellation = default(CancellationToken), IReadOnlyList<ThermalSurfaceBoundary> surfaceBoundaries = null)
         {
             if (graph == null || primitives == null || values == null || diodes == null || settings == null || capacities == null ||
                 capacities.Count != diodes.Count || !double.IsFinite(perturbationKelvin) || perturbationKelvin < 1e-6 || perturbationKelvin > 1)
@@ -170,7 +170,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if (diode == null || !cap.ContainsKey(diode.Owner))
                     throw new ArgumentException("Unmatched diode heat-capacity identity.");
             var equilibrium = MixedElectrothermalDc.Solve(graph, primitives, values, diodes, specifications,
-                ambientCelsius, settings, cancellation, links);
+                ambientCelsius, settings, cancellation, links, surfaceBoundaries);
             if (!equilibrium.EquilibriumResidualMet)
                 throw new ArgumentException("Local dynamics requires residual-accepted equilibrium; inspect mixed thermal diagnostics first.");
             var temperatures = new double[equilibrium.Nodes.Count];
@@ -241,6 +241,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     jacobian[row, col] = half;
                 }
             }
+            var surfaceDerivatives = new ThermalSurfacePlan(equilibrium.Nodes, equilibrium.SurfaceBoundaries).AtTemperatures(temperatures);
             var conduction = new ThermalConductanceNetwork(equilibrium.Nodes, equilibrium.ThermalLinks).ConductanceLaplacian();
             var dynamics = new double[n, n];
             bool sufficientStable = true;
@@ -252,7 +253,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 {
                     double cooling = conduction[indices[row], indices[col]];
                     if (row == col)
-                        cooling += 1 / equilibrium.Nodes[indices[row]].ThetaKelvinPerWatt;
+                        cooling += 1 / equilibrium.Nodes[indices[row]].ThetaKelvinPerWatt + surfaceDerivatives[indices[row]].DerivativeWattsPerKelvin;
                     dynamics[row, col] = Finite((jacobian[row, col] - cooling) / states[row].CapacityJoulesPerKelvin);
                     if (row != col)
                         radius = Finite(radius + Math.Abs(dynamics[row, col]));

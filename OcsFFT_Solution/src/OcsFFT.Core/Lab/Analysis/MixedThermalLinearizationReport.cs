@@ -62,7 +62,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                         text.Append(States[row].Component).Append(" <- external watts at ").Append(States[col].Component)
                             .Append(": ").Append(Number(StaticSusceptibility.KelvinPerWatt[row, col])).AppendLine(" K/W");
             text.AppendLine("\nINTERPRETATION");
-            text.AppendLine("For finite-theta nodes: C*d(deltaT)/dt=[dP/dT-diag(1/theta)-Lconduction]*deltaT. Capacity divides each matrix ROW.");
+            text.AppendLine("For finite-theta nodes: C*d(deltaT)/dt=[dP/dT-diag(1/theta)-Lconduction-diag(dQsurface/dT)]*deltaT. Capacity divides each matrix ROW.");
             text.AppendLine("Zero-theta sinks are held at fixed ambient and removed as dynamic coordinates; their incident conduction remains on the active node diagonals.");
             text.AppendLine("All electrical bias interactions are recomputed for every temperature perturbation, including TCR and generic diode Is(T), while all other temperatures stay fixed.");
             text.AppendLine("This is a quasi-static electrical approximation: electrical modes are assumed fast relative to thermal modes. No coupled electrical/thermal transient eigenproblem is solved.");
@@ -72,7 +72,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             text.AppendLine("Positive trace above 1e-9 1/s implies at least one positive-real-part eigenvalue of that computed matrix. Otherwise the result is inconclusive, not silently stable.");
             text.AppendLine("Any h/h2 disagreement suppresses classification. Even agreement is not a derivative-accuracy certificate or an eigenvalue error bound.");
             text.AppendLine("No numerical eigenvalue solver, decay-time fitting, response waveform, global basin, nonlinear runaway or manufacturer-stability certificate is claimed.");
-            text.AppendLine("Original generic XTI3/Eg1.11eV and attributed theta/TCR/G/C assumptions remain. Spatial heat transport, radiation and temperature-dependent links are absent.");
+            text.AppendLine("Original generic XTI3/Eg1.11eV and attributed theta/TCR/G/C assumptions remain. Spatial heat transport and temperature-dependent links are absent; explicit gray-surface losses are included.");
             text.AppendLine("No project/model/scene state is changed. Failure, invalid perturbation or cancellation publishes no partial local-dynamics report.");
             cancellation.ThrowIfCancellationRequested();
             text.AppendLine("\nACCEPTED EQUILIBRIUM AND ORIGINAL THERMAL ASSUMPTIONS");

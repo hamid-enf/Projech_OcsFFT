@@ -37,7 +37,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     if (!seen.Add(row.Component) || !models.TryGetValue(row.Component, out node) ||
                         node.Kind != row.Kind || node.Primitive != row.Primitive)
                         throw new InvalidOperationException("Mixed thermal history identity does not match explicit node model.");
-                    double target = node.AmbientKelvin + node.ThetaKelvinPerWatt * (row.PowerWatts - row.ConductedOutWatts);
+                    double target = node.AmbientKelvin + node.ThetaKelvinPerWatt * (row.PowerWatts - row.ConductedOutWatts - row.SurfaceOutWatts);
                     if (!double.IsFinite(target) || target != row.TargetKelvin ||
                         row.TargetKelvin - row.SolvedKelvin != row.ResidualKelvin)
                         throw new InvalidOperationException("Mixed thermal history does not close to its actual solved residual.");

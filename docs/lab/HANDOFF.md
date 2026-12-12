@@ -1,3 +1,17 @@
+## 2026-12-06 — explicit surface radiation / convection
+
+Owner-bound attributed area/emissivity/constant h add parallel surface heat paths
+in mixed equilibrium, analytic local cooling derivative and thermal pulse BE.
+Factored fourth-power difference, signed passive heat/entropy, strict request
+parser/load/save, complete per-solve surface audits and actual trajectory surface
+energy partition. Effective theta double-counting explicitly warned; no inferred
+geometry or calibrated coefficients. Empty list preserves previous behavior;
+separate diode-only modes unchanged. 500 useful new production lines excluding
+integration/tests/docs. Read EXPLICIT_SURFACE_HEAT_LOSSES.md. Tests registered
+NOT executed; source checks only, no build/CI/runtime/Windows acceptance. Schema24.
+No mutual radiosity/CFD/temperature-dependent emissivity or physical stability
+claim. Full original scope remains open.
+
 ## 2026-12-06 — quasi-static electrical / thermal pulse trajectory
 
 ThermalPulseEvolution adds implicit thermal BE with repeated common electrical DC

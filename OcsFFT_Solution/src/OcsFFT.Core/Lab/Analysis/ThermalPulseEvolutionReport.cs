@@ -79,8 +79,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             text.AppendLine("Small per-step heat-equation residual is not trajectory accuracy or stability evidence. Refine maximum timestep independently before interpreting time constants.");
             text.AppendLine("Exact pulse boundaries may produce steps shorter than minimum retry step. Failed halving below that minimum refuses; no silent clipping.");
             text.AppendLine("All-or-nothing publication: budgets, cancellation, range or solve failure return no partial trajectory; rejected attempts commit neither time nor temperature.");
-            text.AppendLine("Generic XTI3/Eg1.11eV, user C/theta/G and material restrictions remain; no inferred thermal geometry, radiation, calibrated response or thermal fluctuation noise.");
+            text.AppendLine("Generic XTI3/Eg1.11eV, user C/theta/G and explicit surface restrictions remain; no inferred thermal geometry, calibrated response or thermal fluctuation noise.");
             cancellation.ThrowIfCancellationRequested();
+            text.Append(TrajectorySurfaceToText(cancellation));
             text.AppendLine("\nINITIAL EQUILIBRIUM / ORIGINAL MODEL ASSUMPTIONS").Append(InitialEquilibrium.ToText());
             return text.ToString();
         }
@@ -99,13 +100,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             csv.AppendLine("diode,C_J_per_K,capacity_basis");
             foreach (var cap in DiodeCapacities)
                 csv.Append(Cell(cap.Component.Value)).Append(',').Append(Number(cap.JoulesPerKelvin)).Append(',').Append(Cell(cap.Basis)).AppendLine();
-            csv.AppendLine("time_s,component,T_K,electrical_W,external_W,conducted_out_W,ambient_W,step_stored_change_J,step_energy_residual_J");
+            csv.AppendLine("time_s,component,T_K,electrical_W,external_W,conducted_out_W,surface_W,ambient_total_W,step_stored_change_J,step_energy_residual_J");
             foreach (var row in Rows)
             {
                 cancellation.ThrowIfCancellationRequested();
                 csv.Append(Number(row.TimeSeconds)).Append(',').Append(Cell(row.Component.Value)).Append(',').Append(Number(row.Kelvin))
                     .Append(',').Append(Number(row.ElectricalPowerWatts)).Append(',').Append(Number(row.ExternalHeatWatts))
-                    .Append(',').Append(Number(row.ConductedOutWatts)).Append(',').Append(Number(row.AmbientHeatWatts))
+                    .Append(',').Append(Number(row.ConductedOutWatts)).Append(',').Append(Number(row.SurfaceHeatWatts)).Append(',').Append(Number(row.AmbientHeatWatts))
                     .Append(',').Append(Number(row.StoredEnergyChangeJoules)).Append(',').Append(Number(row.EnergyResidualJoules)).AppendLine();
             }
             csv.AppendLine("time_s,dt_s,DC_solves,max_BE_residual_K,max_DC_residual,cumulative_electrical_J,cumulative_external_J,cumulative_ambient_J,stored_from_initial_J,global_energy_residual_J");
@@ -119,6 +120,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             csv.Append(Number(audit.ExpectedExternalJoules)).Append(',').Append(Number(audit.IntegratedExternalJoules)).Append(',')
                 .Append(Number(audit.ExternalEnergyClosureJoules)).Append(',').Append(Number(audit.FinalStoredJoules)).Append(',')
                 .Append(Number(audit.FinalGlobalResidualJoules)).Append(',').Append(Number(audit.SummedNodeResidualJoules)).AppendLine();
+            csv.Append(TrajectorySurfaceToCsv(cancellation));
             csv.AppendLine("# INITIAL EQUILIBRIUM / ATTRIBUTED MODELS").Append(InitialEquilibrium.ToCsv());
             csv.AppendLine("# Step halving is NOT truncation-error control; small residual is NOT thermal trajectory accuracy certification");
             cancellation.ThrowIfCancellationRequested();

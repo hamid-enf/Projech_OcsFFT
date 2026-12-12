@@ -82,6 +82,7 @@ namespace Enf.OcsFFT.App.Views
                     if (_values.TryGet(id, out value))
                         values.Set(id, new PartValue(value.Primary, value.Source, value.SeriesResistance, value.Passive));
                 }
+                var surfaces = mixed ? ThermalSurfaceText.Parse(ThermalSurfaceBox.Text) : null;
                 var thermalLinks = mixed ? ThermalLinkText.Parse(MixedThermalLinksBox.Text) : null;
                 var capacities = localDynamics || evolve ? DiodeThermalCapacityText.Parse(DiodeThermalCapacityBox.Text) : null;
                 double perturbation = localDynamics ? RuntimeNumber(ThermalDerivativeStepBox.Text) : .001;
@@ -107,18 +108,18 @@ namespace Enf.OcsFFT.App.Views
                     if (evolve)
                     {
                         var trajectory = ThermalPulseEvolution.Run(graph, elements, values, diodes, specs, capacities,
-                            thermalLinks, ambient, settings, evolution, pulse, token);
+                            thermalLinks, ambient, settings, evolution, pulse, token, surfaces);
                         return new[] { trajectory.ToText(token), trajectory.ToCsv(token) };
                     }
                     if (localDynamics)
                     {
                         var dynamics = MixedThermalLinearization.Run(graph, elements, values, diodes, specs, capacities,
-                            ambient, settings, thermalLinks, perturbation, token);
+                            ambient, settings, thermalLinks, perturbation, token, surfaces);
                         return new[] { dynamics.ToText(token), dynamics.ToCsv(token) };
                     }
                     if (mixed)
                     {
-                        var combined = MixedElectrothermalDc.Solve(graph, elements, values, diodes, specs, ambient, settings, token, thermalLinks);
+                        var combined = MixedElectrothermalDc.Solve(graph, elements, values, diodes, specs, ambient, settings, token, thermalLinks, surfaces);
                         token.ThrowIfCancellationRequested();
                         return new[] { combined.ToText(), combined.ToCsv() };
                     }

@@ -79,7 +79,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     if (outward[i] != row.ConductedOutWatts)
                         throw new InvalidOperationException("Node conduction total does not reproduce pairwise link flows.");
                     double ambientHeat = node.ThetaKelvinPerWatt == 0 ? row.PowerWatts - outward[i]
-                        : (row.SolvedKelvin - node.AmbientKelvin) / node.ThetaKelvinPerWatt;
+                        : (row.SolvedKelvin - node.AmbientKelvin) / node.ThetaKelvinPerWatt + row.SurfaceOutWatts;
                     audit.TotalDissipatedWatts = ConductionFinite(audit.TotalDissipatedWatts + row.PowerWatts);
                     audit.TotalAmbientHeatWatts = ConductionFinite(audit.TotalAmbientHeatWatts + ambientHeat);
                     audit.NetInternalExchangeWatts = ConductionFinite(audit.NetInternalExchangeWatts + outward[i]);

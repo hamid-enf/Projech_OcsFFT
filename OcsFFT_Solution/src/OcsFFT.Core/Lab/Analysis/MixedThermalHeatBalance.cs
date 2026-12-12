@@ -8,6 +8,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public ComponentInstanceId Component { get; internal set; }
         public string Kind { get; internal set; }
         public double DissipatedWatts { get; internal set; }
+        public double SurfaceOutWatts { get; internal set; }
         public double ConductedOutWatts { get; internal set; }
         public double HeatToAmbientWatts { get; internal set; }
         public double UnbalancedWatts { get; internal set; }
@@ -31,7 +32,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if (!seen.Add(row.Component) || !models.TryGetValue(row.Component, out node))
                     throw new InvalidOperationException("Duplicate/unmapped final heat accounting identity.");
                 bool ideal = node.ThetaKelvinPerWatt == 0;
-                double heat = ideal ? row.PowerWatts - row.ConductedOutWatts : (row.SolvedKelvin - node.AmbientKelvin) / node.ThetaKelvinPerWatt;
+                double heat = ideal ? row.PowerWatts - row.ConductedOutWatts : (row.SolvedKelvin - node.AmbientKelvin) / node.ThetaKelvinPerWatt + row.SurfaceOutWatts;
                 double difference = row.PowerWatts - heat - row.ConductedOutWatts;
                 double scale = Math.Max(Math.Abs(row.PowerWatts), Math.Max(Math.Abs(heat), Math.Abs(row.ConductedOutWatts)));
                 if (!double.IsFinite(heat) || !double.IsFinite(difference))
@@ -43,6 +44,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     DissipatedWatts = row.PowerWatts,
                     HeatToAmbientWatts = heat,
                     ConductedOutWatts = row.ConductedOutWatts,
+                    SurfaceOutWatts = row.SurfaceOutWatts,
                     UnbalancedWatts = difference,
                     RelativeImbalance = scale > 0 ? difference / scale : (double?)null,
                     IdealIsothermalSink = ideal
