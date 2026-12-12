@@ -1,13 +1,12 @@
 # Circuit Laboratory — Registration & Handoff
 
-Latest continuation: actual owned WPF band curve window with sample/quantity
-selection, log-frequency axes, pointwise envelope and voltage mask, actual-sample
-hover, qualified phase unwrap/secant delay and bracketed half-power estimates.
-Captured reports close/clear on runtime invalidation; full diagnostic CSV export.
-Read `AC_BAND_CURVES_AND_TRACE_DIAGNOSTICS.md`. 560 new production C# nonblank/
-noncomment lines excluding tests/docs and integration edits; tests registered,
-NOT executed. Previous: `BAND_AC_UNCERTAINTY.md`,
-`AC_SENSITIVITY_AND_RANK_DIAGNOSTICS.md`, `JOINT_AC_UNCERTAINTY.md`.
+Latest continuation: actual local AC MNA branch currents and peak-phasor complex
+power audit, source internal-Rs decomposition, single-driven-source external load
+ratio, ground-inclusive KCL, constitutive and rowwise backward residuals; panel
+run/export and invalidation integrated. Read `AC_BRANCH_CURRENTS_AND_POWER.md`.
+521 new production C# nonblank/noncomment lines excluding tests/docs/integration;
+tests registered, NOT executed. Previous charts:
+`AC_BAND_CURVES_AND_TRACE_DIAGNOSTICS.md`; uncertainty: `BAND_AC_UNCERTAINTY.md`.
 Schema 24; source checks only, no build/CI/runtime/visual/performance proof. Full
 original delivery remains open. Every future Continue uses >=500 useful production
 code lines excluding docs/comments/blanks/tests, not an overall completion percent.

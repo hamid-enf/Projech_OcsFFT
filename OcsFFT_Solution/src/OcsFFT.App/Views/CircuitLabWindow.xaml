@@ -163,6 +163,9 @@
                             <Button Content="Run band uncertainty (sampled curves only)" Click="OnRunBandUncertainty" Margin="0,0,0,4" />
                             <Button Content="Show band curves / phase / delay diagnostics" Click="OnShowBandCurves" Margin="0,0,0,4" />
                             <Button Content="Export band envelopes / all responses CSV" Click="OnExportBandUncertainty" Margin="0,0,0,8" />
+                            <TextBlock Text="AC branch currents / power (single-frequency field, peak excitation)" Style="{StaticResource LabHint}" />
+                            <Button Content="Audit AC currents / complex power / KCL" Click="OnAcPowerAudit" Margin="0,3,0,4" />
+                            <Button Content="Export AC power / residuals CSV" Click="OnExportAcPower" Margin="0,0,0,8" />
                             <TextBlock Text="Noise spectrum: odd samples / optional receiver pole (Hz; 0 = none)" Style="{StaticResource LabHint}" />
                             <UniformGrid Columns="2" Margin="0,3,0,5"><TextBox x:Name="NoisePointsBox" Text="257" Margin="0,0,4,0" /><TextBox x:Name="NoiseReceiverPoleBox" Text="0" /></UniformGrid>
                             <CheckBox x:Name="NoiseThermalEquilibriumCheck" Content="Solve configured resistor self-heating at DC" IsChecked="False" Margin="0,0,0,5" />

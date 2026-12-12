@@ -335,7 +335,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// system. Solved with the SAME DenseLu as everything else, so a
         /// singular circuit is reported the same way in AC as in DC.
         /// </summary>
-        private static void SolveComplex(AcSystem sys, out double[] xr, out double[] xi)
+        internal static void SolveComplex(AcSystem sys, out double[] xr, out double[] xi)
         {
             int n = sys.Order;
             int m = 2 * n;
