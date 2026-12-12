@@ -512,7 +512,6 @@ namespace Enf.OcsFFT.App.Lab
             // Explicit route geometry is rendered first. The endpoint pins must
             // still exist and belong to one real CircuitGraph net; a stale route
             // is retained by the document but not drawn as if it were valid.
-            var routedPairs = new HashSet<string>(StringComparer.Ordinal);
             var routedEdgesByNet = new Dictionary<string, List<WireRoute>>(StringComparer.Ordinal);
             if (wireRoutes != null)
             {
@@ -547,8 +546,6 @@ namespace Enf.OcsFFT.App.Lab
                     Material material = MakeMaterial(colour,
                         Color.FromRgb(238, 240, 242), 62);
                     AddDynamicMesh(CreateTubePath(path, route.RadiusMetres, 8), material);
-                    routedPairs.Add(RoutePairKey(route.StartPin, route.EndPin));
-
                     List<WireRoute> netRoutes;
                     if (!routedEdgesByNet.TryGetValue(startNet.Value, out netRoutes))
                     {
@@ -655,7 +652,7 @@ namespace Enf.OcsFFT.App.Lab
             }
         }
 
-        private static void AddAutomaticWire(Point3D start, Point3D end, Material material)
+        private void AddAutomaticWire(Point3D start, Point3D end, Material material)
         {
             if ((end - start).Length < 0.001) return;
             var path = new List<Point3D>();
