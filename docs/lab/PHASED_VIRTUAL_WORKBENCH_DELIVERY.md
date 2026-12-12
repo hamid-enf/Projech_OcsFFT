@@ -3,7 +3,7 @@
 **Last updated:** 2026-12-12  
 **Repository:** `hamid-enf/Projech_OcsFFT`  
 **Working branch:** `arena/53376ff1-projech-ocsfft`  
-**Checkpoint before this handoff:** `0288014d5ebd76d4f066826fad1c0447c10ee1d8`
+**Task 1 implementation checkpoint before this update:** `613beae1b9566dd20a6c098dc0a35fa7dd6b2895`
 
 This document is the continuation contract for the Virtual Workbench redesign. It records the owner's required task order. Each numbered task is a separate, substantial implementation run. Do not mix the later tasks into the current one and do not treat a prototype implementation as a completed instrument or physical model.
 
@@ -25,6 +25,8 @@ Implementation decisions:
 - The desk presets are curated low-glare engineering finishes, including carbon/graphite ESD, blue, teal, slate, wood, alloy, forest, olive, sandstone, copper, burgundy, cobalt, violet, pearl, concrete, and signal-accent variants.
 - The ten backdrops use separate gradients and subdued repeating grid overlays. They are behind the transparent 3D viewport; they do not become 3D scenery or affect picking.
 - The ESD mat has a small perimeter trim and a 50 mm registration grid. The grid is a single combined mesh rather than dozens of independently updated scene objects.
+- Preset selectors include small colour swatches so users can compare finishes before applying them.
+- Unknown preset ids from a manually edited or older config are repaired to valid built-in defaults during startup.
 - Desk colours and the background are controlled independently.
 - Built-in preset identifiers are stable strings. The application stores only ids and optional HEX overrides, not WPF brushes or materials.
 - Appearance preferences are application-level settings under `circuit_lab_appearance`; they are not stored in a circuit project. This avoids polluting the electrical document with local display preferences.
@@ -37,6 +39,7 @@ Files changed for Task 1:
 - `OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.xaml` — Studio flyout, preset selectors and HEX controls.
 - `OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.Appearance.cs` — appearance loading, applying, validation and persistence.
 - `OcsFFT_Solution/src/OcsFFT.App/Views/CircuitLabWindow.xaml.cs` — initialize appearance from application config at startup.
+- `OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs` — config round-trip checks for selected presets, custom HEX overrides and backward-compatible defaults.
 
 Task 1 acceptance checks — not yet executed:
 1. Build locally with `dotnet build OcsFFT.sln -c Release`.
@@ -50,6 +53,7 @@ Task 1 acceptance checks — not yet executed:
 9. Review the running scene at isometric, top and close-up zoom levels. Visual quality is not accepted based on source inspection alone.
 
 Important validation status:
+- Source-level persistence cases have been added to the existing ConfigStore self-test suite, but they have not been executed.
 - No local `dotnet build`, automated self-test, or interactive WPF visual review has been run by the assistant.
 - Do not claim Task 1 is visually accepted until the owner runs the build and checks the application.
 - If the owner reports build errors, fix those first on the same working branch before starting Task 2.
@@ -124,6 +128,17 @@ A separate implementation run.
 - Reuse OcsFFT's existing chart/measurement infrastructure where possible. Clearly distinguish solver transient traces from hardware-acquired signals.
 - Model the channel loading and probe characteristics that materially affect the circuit.
 - Persist channel settings, probe connections and window/display preferences.
+
+## 4. References and design constraints used for Task 1
+
+The appearance-management model follows established CAD/PCB viewer conventions:
+
+- Autodesk Fusion separates the application theme from the design-canvas environment and allows users to choose or follow a theme: https://www.autodesk.com/support/technical/article/caas/sfdcarticles/sfdcarticles/How-to-change-fusion-360-colour-background-to-dark-mode-theme.html
+- Autodesk Fusion provides selectable design-workspace lighting environments: https://www.autodesk.com/support/technical/article/caas/sfdcarticles/sfdcarticles/How-to-choose-different-lighting-environment-in-design-workspace.html
+- KiCad's 3D Appearance Manager supports per-object/layer colour and opacity controls and reusable appearance presets: https://docs.kicad.org/master/id/pcbnew/pcbnew.html
+- Microsoft documents WPF `DiffuseMaterial`, `SpecularMaterial`, `MaterialGroup` and `DrawingBrush` for 3D surface appearance and patterned materials: https://learn.microsoft.com/en-us/dotnet/desktop/wpf/graphics-multimedia/3-d-graphics-overview
+
+Scope limitation: the current implementation uses procedural WPF colours, gradients and a fine surface grid. It does **not** yet implement HDR environment maps, physically based rendering, ray-traced reflections, global illumination or photo-textured desk materials. Those require a separately assessed rendering/asset pipeline and must not be implied by the presence of multiple colour presets.
 
 ## 2. Cross-phase engineering rules
 
