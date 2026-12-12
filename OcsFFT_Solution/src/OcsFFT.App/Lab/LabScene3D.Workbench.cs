@@ -49,12 +49,6 @@ namespace Enf.OcsFFT.App.Lab
             Material desk = MakeMaterial(Color.FromRgb(54, 61, 68), Color.FromRgb(115, 125, 135), 32);
             Material edge = MakeMaterial(Color.FromRgb(32, 38, 44), Color.FromRgb(100, 110, 120), 48);
             Material mat = MakeMaterial(Color.FromRgb(43, 48, 51), Color.FromRgb(70, 76, 80), 18);
-            Material board = MakeMaterial(Color.FromRgb(224, 222, 211), Color.FromRgb(255, 255, 245), 22);
-            Material channel = MakeMaterial(Color.FromRgb(70, 75, 79), Color.FromRgb(105, 110, 112), 20);
-            Material hole = MakeMaterial(Color.FromRgb(27, 31, 34), Color.FromRgb(80, 84, 86), 12);
-            Material railRed = MakeMaterial(Color.FromRgb(190, 65, 58), Color.FromRgb(235, 120, 110), 34);
-            Material railBlue = MakeMaterial(Color.FromRgb(54, 112, 175), Color.FromRgb(120, 170, 220), 34);
-            Material screw = MakeMaterial(Color.FromRgb(142, 150, 154), Color.FromRgb(235, 238, 240), 72);
 
             // A spacious virtual ESD work surface. Board instances are rendered
             // independently above it; the work area is not constrained to one
