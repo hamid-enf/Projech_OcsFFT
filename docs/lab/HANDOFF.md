@@ -1,14 +1,13 @@
 # Circuit Laboratory — Registration & Handoff
 
-Latest continuation: coupled resistor DC thermal equilibrium and optional hot-resistor
-Johnson-noise spectra. Read `ELECTROTHERMAL_DC_AND_NOISE.md`, then
-`RESISTOR_NOISE_SPECTRUM.md`. Uses existing attributed thermal/TCR models, damped
-thermal Newton with electrical re-solves, explicit range/runaway refusal and
-qualified local stability. Standalone UI action and off-by-default noise checkbox;
-no transient warm-start or dynamic thermal AC. New suite registered, NOT executed.
-Schema remains 24. Source checks only, no build/CI/runtime proof. Full physics/
-routing/graphics/reference/Windows acceptance remains open; no completion/accuracy
-percentage or intermediate owner testing requested.
+Latest continuation: continuous cable-clearance diagnostics for rendered route
+polylines/body envelopes, signed inter-cable gaps, local endpoint access zones,
+bounded/incomplete status and viewport/report integration. Read
+`CABLE_CLEARANCE_DIAGNOSTICS.md`; previous electrical continuation is
+`ELECTROTHERMAL_DC_AND_NOISE.md`. No electrical connectivity or authored path edits.
+New geometry suite registered, NOT executed. Schema remains 24. Source checks only;
+no build/CI/runtime/visual/performance proof. Full original delivery remains open;
+no completion/accuracy percentage or intermediate owner testing requested.
 
 > **Latest workbench continuation:** read `WORKBENCH_DELIVERY_CONTRACT.md` and
 > `WORKBENCH_REFERENCE_REVIEW.md` before the older phase table below. Schema is

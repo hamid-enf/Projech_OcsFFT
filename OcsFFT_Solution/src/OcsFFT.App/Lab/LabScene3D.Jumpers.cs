@@ -68,7 +68,7 @@ namespace Enf.OcsFFT.App.Lab
                 Color colour = (Color)ColorConverter.ConvertFromString(wire.ColorHex);
                 Material insulation = MakeMaterial(colour, Color.FromRgb(180,185,183), 38);
                 var routed=wire.Bends.Count==0?RouteCable(start,end,.00055):RoundJumperCorners(path);
-                if(wire.Bends.Count>0) ReserveCable(routed);
+                if(wire.Bends.Count>0) ReserveCable(routed,.00055);
                 var model = new GeometryModel3D(CreateTubePath(routed, 0.00055, 10), insulation)
                     { BackMaterial = insulation };
                 FreezeGeometryAndMaterial(model);

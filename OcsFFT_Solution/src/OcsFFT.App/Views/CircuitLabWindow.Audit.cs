@@ -42,6 +42,11 @@ namespace Enf.OcsFFT.App.Views
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException) { if(epoch==_runtimeEpoch) ResultBox.Text="Audit refused: "+ex.Message; }
             finally { _passiveEffectBusy=false; }
         }
+        private void OnCableClearanceReport(object sender,RoutedEventArgs e)
+        {
+            OnOpenWorkspaceDock(new Button {Tag="analysis"},e);
+            ResultBox.Text=_scene.CableClearanceReport;
+        }
         private void OnCancelCircuitAudit(object sender,RoutedEventArgs e) { _auditCancellation?.Cancel(); }
         private void OnExportCircuitAudit(object sender,RoutedEventArgs e)
         {

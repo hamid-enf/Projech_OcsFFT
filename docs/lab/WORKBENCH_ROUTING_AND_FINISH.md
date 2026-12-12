@@ -134,3 +134,11 @@ Owner's Windows acceptance before declaring stable:
 
 The requested 100-example reference study and previous electrical model limits
 remain open. The next intelligent/new architecture phase has NOT started.
+
+
+## Continuous-clearance follow-up
+
+See `CABLE_CLEARANCE_DIAGNOSTICS.md`: supplied displayed polylines are now tested
+for continuous segment/body-envelope and inter-cable proximity witnesses. Viewport
+shows witness/incomplete counts separately from elevated fallback. This is bounded
+conservative geometry diagnostics, not electrical DRC or collision-free routing.

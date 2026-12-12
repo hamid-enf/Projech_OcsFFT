@@ -136,8 +136,8 @@ namespace Enf.OcsFFT.App.Views
             _scene = new LabScene3D(LabViewport);
             _scene.CableRoutesUpdated += count =>
             {
-                CableRoutingNote.Text=count+" cable route(s): elevated fallback — move bodies apart or bring endpoints inside desk.";
-                CableRoutingNote.Visibility=count>0?Visibility.Visible:Visibility.Collapsed;
+                CableRoutingNote.Text=count+" elevated fallback(s) · "+_scene.CableClearanceWarnings+" clearance witness(es)"+(_scene.CableClearanceIncomplete?" · CHECK INCOMPLETE":"")+". See Cable clearance report; envelope warnings are not electrical DRC.";
+                CableRoutingNote.Visibility=count>0||_scene.CableClearanceWarnings>0||_scene.CableClearanceIncomplete?Visibility.Visible:Visibility.Collapsed;
             };
             InitializeWorkbenchAppearance();
             _scene.FitWorkbench();
