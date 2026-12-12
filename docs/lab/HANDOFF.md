@@ -1,12 +1,12 @@
 # Circuit Laboratory — Registration & Handoff
 
-Latest continuation: two-output resistor Johnson cross spectrum, coherence,
-directly accumulated differential noise, complex separate receiver poles,
-integrated real correlation and normalized covariance consistency diagnostics.
-Panel controls/export/invalidation integrated. Read `RESISTOR_CROSS_NOISE.md`.
-503 new production C# nonblank/noncomment lines excluding tests/docs/integration;
-tests registered, NOT executed. Previous: `AC_TWO_PORT_CHARACTERIZATION.md` and
-`AC_BRANCH_CURRENTS_AND_POWER.md`.
+Latest continuation: bounded two-port frequency sweep with per-frequency refusals,
+S singular-value diagnostics, complete-only Touchstone 2 RI export (unequal real
+references), strict bounded subset reader and external-file inspection without
+circuit edits. Panel controls/export/invalidation integrated. Read
+`TWO_PORT_SWEEP_TOUCHSTONE.md`. 510 new production C# nonblank/noncomment lines
+excluding tests/docs/integration; tests registered, NOT executed. Previous:
+`RESISTOR_CROSS_NOISE.md`, `AC_TWO_PORT_CHARACTERIZATION.md`.
 Schema 24; source checks only, no build/CI/runtime/visual/performance proof. Full
 original delivery remains open. Every future Continue uses >=500 useful production
 code lines excluding docs/comments/blanks/tests, not an overall completion percent.

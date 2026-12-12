@@ -172,6 +172,12 @@
                             <Button Content="Fill port 1 from measured / reference nets" Click="OnUseMeasuredPort1" Margin="0,0,0,4" />
                             <Button Content="Run local Z/Y/S (original AC drives suppressed)" Click="OnRunTwoPort" Margin="0,0,0,4" />
                             <Button Content="Export two-port matrices / qualifications CSV" Click="OnExportTwoPort" Margin="0,0,0,8" />
+                            <TextBlock Text="Two-port sweep: uses ports above and AC start/stop; point count" Style="{StaticResource LabHint}" />
+                            <TextBox x:Name="TwoPortSweepPointsBox" Text="33" Margin="0,3,0,4" />
+                            <Button Content="Sweep two-port Z/Y/S" Click="OnRunTwoPortSweep" Margin="0,0,0,4" />
+                            <Button Content="Export two-port sweep diagnostics CSV" Click="OnExportTwoPortSweepCsv" Margin="0,0,0,4" />
+                            <Button Content="Export complete S sweep as Touchstone 2 (.s2p)" Click="OnExportTouchstone" Margin="0,0,0,8" />
+                            <Button Content="Inspect supported Touchstone 2 file (no circuit edit)" Click="OnInspectTouchstone" Margin="0,0,0,8" />
                             <TextBlock Text="Cross noise: output 1 = measured/reference; output 2 exact net IDs (+ / -)" Style="{StaticResource LabHint}" />
                             <UniformGrid Columns="2" Margin="0,3,0,4"><TextBox x:Name="CrossNoisePositiveBox" ToolTip="Output 2 positive net" /><TextBox x:Name="CrossNoiseNegativeBox" ToolTip="Output 2 negative net" /></UniformGrid>
                             <TextBlock Text="Output 2 ideal receiver pole (Hz, 0 = disabled); output 1 uses noise pole below" Style="{StaticResource LabHint}" />
