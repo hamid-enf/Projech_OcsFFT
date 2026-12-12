@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.App.Views
                 int points; if(!int.TryParse(NoisePointsBox.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out points)||points<3||points>4097||points%2==0)
                     throw new ArgumentException("Noise spectrum requires an odd point count from 3 to 4097.");
                 if(start<=0||stop<=start||pole<0) throw new ArgumentException("Use 0 < sweep start < stop and a nonnegative receiver pole.");
-                var measured=_measuredNet; var reference=_groundNet;
+                var measured=_measuredNet; var reference=_groundNet; bool equilibrate=NoiseThermalEquilibriumCheck.IsChecked==true;
                 var graph=new CircuitGraph(); foreach(var net in _graph.Nets) graph.AddNet(net.Id,net.IsGround);
                 var primitives=new List<LabElement>(_unexpandedElements); var diodes=new List<DiodeElement>(_diodes);
                 if(_probe!=null&&_probeMode!=ProbeLoadingMode.RealisticButExcluded) primitives.AddRange(_probe.LoadElements(reference));
@@ -38,7 +38,7 @@ namespace Enf.OcsFFT.App.Views
                 var spectrum=await Task.Run(()=>
                 {
                     token.ThrowIfCancellationRequested();
-                    var plan=ResistorNoisePlan.Create(graph,primitives,values,ambient,diodes);
+                    var plan=ResistorNoisePlan.Create(graph,primitives,values,ambient,diodes,equilibrate,token);
                     return plan.Integrate(start,stop,points,measured,reference,pole,token);
                 },token);
                 if(epoch!=_runtimeEpoch||token.IsCancellationRequested) return;
@@ -48,9 +48,14 @@ namespace Enf.OcsFFT.App.Views
                     .Append("Output RMS: ").Append(G(spectrum.RmsVolts)).Append(" V · variance ").Append(G(spectrum.OutputVariance)).AppendLine(" V^2")
                     .Append("Fine/coarse variance difference: ").Append(G(spectrum.QuadratureDifference)).AppendLine(" V^2 (diagnostic, NOT a guaranteed error bound)")
                     .Append("Ideal first-order receiver pole: ").Append(pole==0?"disabled":G(pole)+" Hz").AppendLine();
+                if(spectrum.ThermalEquilibrium!=null)
+                {
+                    text.AppendLine(spectrum.ThermalEquilibrium.Stability);
+                    foreach(var t in spectrum.ThermalEquilibrium.Resistors) text.Append(t.Component).Append(" equilibrium ").Append(G(t.Celsius)).Append(" C · ").Append(G(t.PowerWatts)).Append(" W · ").Append(G(t.ResistanceOhms)).AppendLine(" ohm");
+                }
                 foreach(var row in spectrum.Contributions) text.Append(row.Primitive).Append(" / ").Append(row.Model).Append(": ").Append(G(row.RmsVolts)).AppendLine(" V RMS contribution");
                 text.AppendLine("\nUncorrelated variances add; RMS contributions do not. Integration uses PSD * linear-frequency interval, not log-frequency interval. Finite requested band only; reduce/extend band and refine samples as needed.")
-                    .AppendLine("Uniform ambient temperatures, no self-heating equilibrium. Diode/material DC tangents are held fixed; diode derivative resistances are not Johnson resistors. No shot/flicker/excess/correlated/quantum noise, semiconductor charge/recovery or calibrated receiver. The optional receiver pole is analytic weighting, not the scope acquisition pipeline.")
+                    .AppendLine("Unbound resistors remain at ambient; optional configured resistor DC equilibrium is frozen during noise AC (no dynamic electrothermal feedback). Diode/material DC tangents are held fixed; diode derivative resistances are not Johnson resistors. No shot/flicker/excess/correlated/quantum noise, semiconductor charge/recovery or calibrated receiver. The optional receiver pole is analytic weighting, not the scope acquisition pipeline.")
                     .AppendLine("AC source amplitude/phase fields do not drive this noise calculation; all independent signal phasors are zero while configured DC source values retain bias. Noise analysis fields are session-only. Export CSV retains spectrum, cumulative variance and per-primitive integrals.");
                 ResultBox.Text=text.ToString();
             }

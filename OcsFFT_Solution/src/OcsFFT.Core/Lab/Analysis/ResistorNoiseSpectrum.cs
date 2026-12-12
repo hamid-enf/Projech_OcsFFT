@@ -30,18 +30,24 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// <summary>Absolute fine/coarse quadrature difference (V^2), not a rigorous error bound.</summary>
         public double QuadratureDifference { get; internal set; }
         public double ReceiverBandwidthHz { get; internal set; }
+        public ElectrothermalDcResult ThermalEquilibrium { get; internal set; }
         public string ToCsv()
         {
-            var b=new StringBuilder("# One-sided isothermal uncorrelated resistor Johnson noise; local AC bias; NOT total physical noise\n");
+            var b=new StringBuilder("# One-sided uncorrelated classical resistor Johnson noise; local AC bias; NOT total physical noise\n");
             b.Append("# ambient_C=").Append(F(AmbientCelsius)).Append(",receiver_first_order_Hz=").Append(F(ReceiverBandwidthHz)).AppendLine();
             b.Append("# band_rms_V=").Append(F(RmsVolts)).Append(",quadrature_difference_V2=").Append(F(QuadratureDifference)).AppendLine();
+            if(ThermalEquilibrium!=null)
+            {
+                b.Append("# resistor_thermal_equilibrium=").Append(Q(ThermalEquilibrium.Stability)).AppendLine();
+                foreach(var t in ThermalEquilibrium.Resistors) b.Append("# thermal,").Append(Q(t.Component.Value)).Append(',').Append(F(t.Celsius)).Append(" C,").Append(F(t.PowerWatts)).Append(" W,").Append(F(t.ResistanceOhms)).AppendLine(" ohm");
+            }
             b.AppendLine("frequency_Hz,output_PSD_V2_per_Hz,output_ASD_V_per_sqrt_Hz,cumulative_variance_V2");
             foreach(var p in Points) b.Append(F(p.FrequencyHz)).Append(',').Append(F(p.OutputPowerDensity)).Append(',').Append(F(p.VoltsPerRootHz)).Append(',').Append(F(p.CumulativeVariance)).AppendLine();
             b.AppendLine("# integrated primitive contributions (uncorrelated variances add, RMS values do not)");
             b.AppendLine("primitive,model,band_variance_V2,band_rms_V");
             foreach(var row in Contributions) b.Append(Q(row.Primitive.Value)).Append(',').Append(Q(row.Model)).Append(',').Append(F(row.OutputVariance)).Append(',').Append(F(row.RmsVolts)).AppendLine();
             b.AppendLine("# Finite requested band only; no DC-to-infinity extrapolation. Fine/coarse difference is not physical/model error or guaranteed quadrature accuracy.");
-            b.AppendLine("# Uniform ambient, no thermal equilibrium solve, shot/flicker/excess/correlated/quantum noise, diode charge dynamics or calibrated receiver. Receiver weighting is one ideal first-order pole, not scope acquisition.");
+            b.AppendLine("# Unbound resistors stay at ambient; optional bound-resistor DC equilibrium is frozen during AC/noise. No thermal fluctuation coupling, shot/flicker/excess/correlated/quantum noise, diode charge dynamics or calibrated receiver. Receiver weighting is one ideal first-order pole, not scope acquisition.");
             return b.ToString();
         }
         private static string F(double value)=>value.ToString("G17",CultureInfo.InvariantCulture);
@@ -70,7 +76,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private readonly List<LabElement> _linear;
         private readonly double _ambient;
         private readonly double _order;
-        private ResistorNoisePlan(CircuitGraph graph,IList<LabElement> physical,IList<LabElement> linear,double ambient)
+        public ElectrothermalDcResult ThermalEquilibrium { get; private set; }
+        private ResistorNoisePlan(CircuitGraph graph,IList<LabElement> physical,IList<LabElement> linear,double ambient,IReadOnlyDictionary<ComponentInstanceId,double> temperatures=null)
         {
             if(!double.IsFinite(ambient)||ambient<=-273.15) throw new ArgumentException("Johnson noise requires positive finite absolute temperature.");
             foreach(var n in graph.Nets) _graph.AddNet(n.Id,n.IsGround);
@@ -88,7 +95,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     var injected=new LabElement(test,ElementKind.CurrentSource,e.NetA,e.NetB,null,
                         ParameterSpec.Exact("In","A",0,new Provenance(SourceKind.UserDefined,"Unit Norton source for thermal-noise transfer only")));
                     _transfers.Add(new Transfer {Owner=e.Owner,Model="4kT/R Norton",Injection=injected,
-                        Drives=new Dictionary<ComponentInstanceId,AcExcitation>{{test,new AcExcitation(1,0)}},InputDensity=kt4/e.Primary.Typ});
+                        Drives=new Dictionary<ComponentInstanceId,AcExcitation>{{test,new AcExcitation(1,0)}},InputDensity=4*k*((temperatures!=null&&temperatures.TryGetValue(e.Owner,out double celsius)?celsius:ambient)+273.15)/e.Primary.Typ});
                 }
                 else if(e.Kind==ElementKind.VoltageSource&&e.SeriesResistance!=null)
                     _transfers.Add(new Transfer {Owner=e.Owner,Model="4kTR series source resistance",
@@ -96,14 +103,18 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             }
         }
         public static ResistorNoisePlan Create(CircuitGraph graph,IList<LabElement> primitives,ValueMap values,double ambient,
-            IList<DiodeElement> diodes=null)
+            IList<DiodeElement> diodes=null,bool equilibrate=false,CancellationToken cancellation=default(CancellationToken))
         {
+            cancellation.ThrowIfCancellationRequested();
             var network=PassiveNetwork.Compile(graph,primitives,values,ambient);
             int branches=0; foreach(var e in network.Elements) if(e.Kind==ElementKind.VoltageSource||e.Kind==ElementKind.Inductor) branches++;
             double order=Math.Max(1,network.Graph.Nets.Count+branches);
             if(order*order*order*(diodes!=null&&diodes.Count>0?100:2)>2e8) throw new ArgumentException("Noise bias solve exceeds dense work budget.");
-            var linear=BiasedAcCircuit.Create(network.Graph,network.Elements,diodes,network.StorageBindings);
-            return new ResistorNoisePlan(network.Graph,network.Elements,new List<LabElement>(linear.Elements),ambient);
+            ElectrothermalDcResult equilibrium=equilibrate?ElectrothermalDcAnalysis.Solve(network,diodes,cancellation):null;
+            var physical=equilibrium==null?network.Elements:new List<LabElement>(equilibrium.Elements);
+            var linear=BiasedAcCircuit.Create(network.Graph,physical,diodes,network.StorageBindings);
+            cancellation.ThrowIfCancellationRequested();
+            return new ResistorNoisePlan(network.Graph,physical,new List<LabElement>(linear.Elements),ambient,equilibrium?.PrimitiveTemperaturesCelsius) {ThermalEquilibrium=equilibrium};
         }
         internal static ResistorNoisePlan FromBiased(CircuitGraph graph,IList<LabElement> physical,IList<LabElement> linear,double ambient)
         { return new ResistorNoisePlan(graph,physical,linear,ambient); }
@@ -177,7 +188,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             contributions.Sort((a,b)=> { int cmp=b.OutputVariance.CompareTo(a.OutputVariance); return cmp!=0?cmp:string.CompareOrdinal(a.Primitive.Value,b.Primitive.Value); });
             cancellation.ThrowIfCancellationRequested();
             return new ResistorNoiseSpectrum {Points=sampled.AsReadOnly(),Contributions=contributions.AsReadOnly(),OutputVariance=total,
-                QuadratureDifference=Math.Abs(total-coarse),AmbientCelsius=_ambient,ReceiverBandwidthHz=receiverBandwidth};
+                QuadratureDifference=Math.Abs(total-coarse),AmbientCelsius=_ambient,ReceiverBandwidthHz=receiverBandwidth,ThermalEquilibrium=ThermalEquilibrium};
         }
     }
 }

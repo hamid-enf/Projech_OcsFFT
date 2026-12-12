@@ -1,13 +1,14 @@
 # Circuit Laboratory — Registration & Handoff
 
-Latest continuation: reusable DC-biased resistor-noise spectrum, finite-band RMS,
-per-primitive integrated contributions, optional ideal receiver pole, nested
-quadrature diagnostic and invariant CSV/UI cancellation. Read
-`RESISTOR_NOISE_SPECTRUM.md`, then `CIRCUIT_AC_AUDIT.md`. Single-frequency audit
-now shares the spectrum noise kernel. New spectrum suite registered, NOT executed.
-Schema remains 24; controls session-only. Source checks only, no build/CI/runtime
-proof. Full physics/routing/graphics/reference/Windows acceptance remains open;
-no completion/accuracy percentage or intermediate owner testing requested.
+Latest continuation: coupled resistor DC thermal equilibrium and optional hot-resistor
+Johnson-noise spectra. Read `ELECTROTHERMAL_DC_AND_NOISE.md`, then
+`RESISTOR_NOISE_SPECTRUM.md`. Uses existing attributed thermal/TCR models, damped
+thermal Newton with electrical re-solves, explicit range/runaway refusal and
+qualified local stability. Standalone UI action and off-by-default noise checkbox;
+no transient warm-start or dynamic thermal AC. New suite registered, NOT executed.
+Schema remains 24. Source checks only, no build/CI/runtime proof. Full physics/
+routing/graphics/reference/Windows acceptance remains open; no completion/accuracy
+percentage or intermediate owner testing requested.
 
 > **Latest workbench continuation:** read `WORKBENCH_DELIVERY_CONTRACT.md` and
 > `WORKBENCH_REFERENCE_REVIEW.md` before the older phase table below. Schema is

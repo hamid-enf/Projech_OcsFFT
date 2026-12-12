@@ -119,3 +119,12 @@ propagation. Generic diode/material frequency response remains a local implement
 model, not manufacturer validation. Hysteresis/losses/material data, complete routing/
 graphics/reference acceptance and Windows verification remain open. This package
 neither completes the full original request nor supports an overall realism percent.
+
+
+## Optional electrothermal DC follow-up
+
+`ELECTROTHERMAL_DC_AND_NOISE.md` adds an opt-in configured-resistor DC equilibrium
+solve. Hot main-resistor temperatures and R(T) then feed noise/spectrum/export;
+unbound resistors stay at ambient and temperature is frozen during AC. The
+default path and old uniform-ambient assumptions above remain unchanged unless
+this option is enabled. This is not dynamic electrothermal impedance/noise.

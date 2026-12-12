@@ -120,6 +120,7 @@
                             <TextBlock Text="CIRCUIT ANALYSIS" Style="{StaticResource LabSectionTitle}" />
                             <UniformGrid Columns="1">
                                 <Button Content="DC operating point" Margin="0,0,0,5" Click="OnRunOperatingPoint" />
+                                <Button Content="Resistor DC thermal equilibrium" Margin="0,0,0,5" Click="OnElectrothermalOperatingPoint" />
                                 <Button Content="AC frequency sweep" Margin="0,0,0,5" Click="OnRunAcSweep" />
                                 <Button Content="Transient analysis" Click="OnRunTransient" />
                             </UniformGrid>
@@ -140,6 +141,7 @@
                             <UniformGrid Columns="2" Margin="0,0,0,8"><Button Content="Cancel audit" Click="OnCancelCircuitAudit" /><Button Content="Export audit" Click="OnExportCircuitAudit" /></UniformGrid>
                             <TextBlock Text="Noise spectrum: odd samples / optional receiver pole (Hz; 0 = none)" Style="{StaticResource LabHint}" />
                             <UniformGrid Columns="2" Margin="0,3,0,5"><TextBox x:Name="NoisePointsBox" Text="257" Margin="0,0,4,0" /><TextBox x:Name="NoiseReceiverPoleBox" Text="0" /></UniformGrid>
+                            <CheckBox x:Name="NoiseThermalEquilibriumCheck" Content="Solve configured resistor self-heating at DC" IsChecked="False" Margin="0,0,0,5" />
                             <Button Content="Integrate resistor noise over sweep band" Margin="0,0,0,5" Click="OnCircuitNoiseSpectrum" />
                             <Button Content="Export noise spectrum CSV" Margin="0,0,0,8" Click="OnExportNoiseSpectrum" />
                             <TextBlock Text="AC sweep range" Style="{StaticResource LabHint}" />
