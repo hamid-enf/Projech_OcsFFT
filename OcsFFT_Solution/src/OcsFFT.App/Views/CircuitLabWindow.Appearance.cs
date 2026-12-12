@@ -31,6 +31,12 @@ namespace Enf.OcsFFT.App.Views
                 _appearanceConfig.CircuitLabAppearance = new CircuitLabAppearanceSettings();
 
             CircuitLabAppearanceSettings settings = _appearanceConfig.CircuitLabAppearance;
+            // Repair unknown/old ids to a valid built-in choice so the selector
+            // never opens in an empty state after a hand-edited config.
+            settings.SurfacePresetId = WorkbenchAppearanceCatalog.FindSurface(
+                settings.SurfacePresetId).Id;
+            settings.BackgroundPresetId = WorkbenchAppearanceCatalog.FindBackground(
+                settings.BackgroundPresetId).Id;
             _loadingWorkbenchAppearance = true;
             try
             {
