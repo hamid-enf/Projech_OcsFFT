@@ -888,10 +888,33 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            int legacyIdealBreadboardNets = 0;
+            for (int i = 0; i < _graph.Nets.Count; i++)
+            {
+                Net net = _graph.Nets[i];
+                if (net.Id.Value.StartsWith("bb.", StringComparison.Ordinal)
+                    && net.Pins.Count > 0)
+                    legacyIdealBreadboardNets++;
+            }
+
             StatusLine.Text = "Opened " + _graph.ComponentCount + " parts"
                 + (unplaced.Count > 0 ? "; " + unplaced.Count + " had no saved position" : "")
                 + (ghosts.Count > 0 ? "; " + ghosts.Count + " placement(s) named parts that are gone" : "")
+                + (legacyIdealBreadboardNets > 0
+                    ? "; WARNING: " + legacyIdealBreadboardNets
+                        + " legacy breadboard net(s) remain ideal until rewired"
+                    : "")
                 + ".";
+            if (legacyIdealBreadboardNets > 0)
+            {
+                ResultBox.Text = "LEGACY BREADBOARD CONNECTIONS\n"
+                    + "This project contains " + legacyIdealBreadboardNets
+                    + " old bb.* net(s). Their exact hole positions were not saved, "
+                    + "so the old ideal connections are preserved and are NOT "
+                    + "being represented as contact/copper resistance. Disconnect "
+                    + "and re-seat those terminals to use the v4 physical model.\n";
+            }
+
             GraphLine.Text = _graph.NetCount + " nets, " + _graph.ComponentCount
                 + " components, " + _graph.PinConnectionCount + " connections";
             RefreshNetChoices();
