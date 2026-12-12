@@ -489,7 +489,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 // Content validation is reported, not fatal: a circuit with a
                 // floating input is a real circuit, and the user may want to
                 // open it precisely to fix it.
-                IReadOnlyList<GraphProblem> seatProblems = project.BreadboardSeats.Validate(project.Graph);
+                IReadOnlyList<GraphProblem> seatProblems = project.BreadboardSeats.Validate(project.Graph, project.Placements);
                 bool invalidSeat = false;
                 for (int i = 0; i < seatProblems.Count; i++)
                 {
