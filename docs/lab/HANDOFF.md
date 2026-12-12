@@ -1,3 +1,28 @@
+## 2026-12-06 — harmonic thermal susceptibility / quasi-static electrical readback
+
+Continue package: 2004 useful nonblank/noncomment new production lines across
+15 files, excluding shared integration/tests/docs. Small external heat phasors
+solve (K+jwC)deltaT=heat using accepted common thermal local Jacobian and explicit
+C/G/surface derivatives. Fresh common DC h/h2 observable derivatives give measured
+voltage and owner V/I/P modulation. All unscaled unit-column/actual-drive and
+node/global complex heat balances checked. Fixed sinks no state/storage; retain
+sink heat. Default computed Gershgorin decay required, explicit formal policy
+available without attracting-periodic-state claim. Bounds/peak-budget flags never
+clipped. NOT full electrical/thermal AC: electrical dynamics remain quasi-static.
+
+Unit thermal/electrical heat ports, floor-segmented phase/unwrap/secant delay,
+computed condition/static/inertial/reciprocity diagnostics, exact linear phase
+reconstruction, actual-data WPF phase plot, complete CSV/derivative/equilibrium
+history. Shared worker/cancel/epoch/export, strict request and load/save; pending
+request edits invalidate. Open viewers historical snapshots, schema24 unchanged.
+Read THERMAL_HARMONIC_MODULATION.md. No heater DC offset silently added, no thermal
+fluctuation noise/calibration/global nonlinear stability or interval guarantee.
+
+ThermalModulationTests registered NOT run. Changed C# syntax/member/assignment,
+XAML XML/unique names/new fields/handlers/invalidation and diff checks only. No
+agent build/CI/executable tests/static_checks.py. Owner 2806/0 section checkpoint
+does not cover recent packages; full original scope/master/Windows review open.
+
 ## 2026-12-06 — mixed thermal/noise maps and factorial source/transfer accounting
 
 Continue package: 2028 useful nonblank/noncomment new production lines across

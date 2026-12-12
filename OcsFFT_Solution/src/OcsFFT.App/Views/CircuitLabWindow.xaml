@@ -257,6 +257,15 @@
                                 <Button Content="Solve mixed thermal / noise map" Click="OnMixedNoiseMap" />
                                 <Button Content="View latest noise source accounting" Click="OnShowMixedNoiseMap" />
                             </UniformGrid>
+                            <TextBlock Text="Small heat modulation: dynamic thermal states and quasi-static electrical DC readback. Uses explicit diode capacities and derivative step below. NOT full electrical AC or a calibrated modulation bandwidth." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
+                            <TextBlock Text="Required rows: band|start_Hz|stop_Hz|points ; excursion|max_peak_K|phase_floor_K ; portfloor|K_per_W ; decay|required or formal ; basis|assumption ; heat|owner|real_peak_W|imag_peak_W|basis. At least one heat row. Zero Hz allowed only as a single static point. Harmonic heater needs an adequate DC heat offset; none is silently added." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
+                            <TextBox x:Name="ThermalModulationRequestBox" Text="" AcceptsReturn="True" Height="130" VerticalScrollBarVisibility="Auto" TextChanged="OnThermalModulationRequestChanged" Margin="0,3,0,4" />
+                            <UniformGrid Columns="2" Margin="0,0,0,4">
+                                <Button Content="Load thermal modulation request" Click="OnLoadThermalModulationRequest" />
+                                <Button Content="Save thermal modulation request" Click="OnSaveThermalModulationRequest" />
+                                <Button Content="Solve quasi-static heat modulation" Click="OnThermalModulation" />
+                                <Button Content="View harmonic thermal readback" Click="OnShowThermalModulation" />
+                            </UniformGrid>
                             <Button Content="Solve common resistor + diode electrothermal DC" Click="OnMixedDiodeThermal" Margin="0,0,0,4" />
                             <TextBlock Text="Optional local thermal dynamics: explicit capacity per diode, one line diodeOwner|C_J_per_K|basis. Requires accepted mixed equilibrium; at most 16 thermal nodes." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
                             <TextBox x:Name="DiodeThermalCapacityBox" Text="" AcceptsReturn="True" Height="60" VerticalScrollBarVisibility="Auto" Margin="0,3,0,4" />

@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.App.Views
         {
             await RunDiodeThermal(true, e, false, true);
         }
-        private async Task RunDiodeThermal(bool mixed, RoutedEventArgs e, bool localDynamics = false, bool evolve = false, bool operatingMap = false, bool noiseMap = false)
+        private async Task RunDiodeThermal(bool mixed, RoutedEventArgs e, bool localDynamics = false, bool evolve = false, bool operatingMap = false, bool noiseMap = false, bool modulation = false)
         {
             if (_passiveEffectBusy)
                 return;
@@ -84,8 +84,8 @@ namespace Enf.OcsFFT.App.Views
                 }
                 var surfaces = mixed ? ThermalSurfaceText.Parse(ThermalSurfaceBox.Text) : null;
                 var thermalLinks = mixed ? ThermalLinkText.Parse(MixedThermalLinksBox.Text) : null;
-                var capacities = localDynamics || evolve ? DiodeThermalCapacityText.Parse(DiodeThermalCapacityBox.Text) : null;
-                double perturbation = localDynamics ? RuntimeNumber(ThermalDerivativeStepBox.Text) : .001;
+                var capacities = localDynamics || evolve || modulation ? DiodeThermalCapacityText.Parse(DiodeThermalCapacityBox.Text) : null;
+                double perturbation = localDynamics || modulation ? RuntimeNumber(ThermalDerivativeStepBox.Text) : .001;
                 ThermalEvolutionSettings evolution = null;
                 ThermalPowerPulse pulse = null;
                 if (evolve)
@@ -102,17 +102,26 @@ namespace Enf.OcsFFT.App.Views
                 ElectrothermalMapReport mapResult = null;
                 var noiseSettings = noiseMap ? MixedNoiseMapText.Parse(MixedNoiseSettingsBox.Text) : null;
                 MixedNoiseMapReport noiseResult = null;
+                var modulationRequest = modulation ? ThermalModulationText.Parse(ThermalModulationRequestBox.Text) : null;
+                ThermalModulationReport modulationResult = null;
                 var measured = _measuredNet;
                 var reference = _groundNet;
                 double ambient = _ambientCelsius;
                 OnOpenWorkspaceDock(new Button { Tag = "analysis" }, e);
-                ResultBox.Text = noiseMap ? "Solving complete common thermal/AC map and four source-law/transfer noise combinations; no partial result publication…"
+                ResultBox.Text = modulation ? "Solving accepted common local thermal model and small-signal heat modulation; electrically quasi-static, not ordinary electrical AC…"
+                    : noiseMap ? "Solving complete common thermal/AC map and four source-law/transfer noise combinations; no partial result publication…"
                     : operatingMap ? "Solving complete common thermal map and paired frozen-temperature AC responses…"
                     : evolve ? "Solving initial mixed equilibrium then thermal pulse steps with repeated quasi-static electrical bias; no partial trajectory publication…"
                     : mixed ? "Solving common temperature-dependent resistor/diode bias; electrical coupling and explicit thermal links included…"
                     : "Iterating common diode electrical bias and independent user-specified thermal lumps; no scene mutation or stability certificate…";
                 var output = await Task.Run(() =>
                 {
+                    if (modulation)
+                    {
+                        modulationResult = ThermalModulation.Run(graph, elements, values, diodes, specs, capacities,
+                            ambient, settings, modulationRequest, measured, reference, thermalLinks, surfaces, perturbation, token);
+                        return new[] { modulationResult.ToText(token), modulationResult.ToCsv(token) };
+                    }
                     if (noiseMap)
                     {
                         noiseResult = MixedNoiseMap.Run(graph, elements, values, diodes, specs, settings,
@@ -152,6 +161,7 @@ namespace Enf.OcsFFT.App.Views
                 }, token);
                 if (epoch != _runtimeEpoch || token.IsCancellationRequested)
                     return;
+                _lastThermalModulation = modulationResult;
                 _lastMixedNoiseMap = noiseResult;
                 _lastOperatingMap = mapResult;
                 _lastAuditText = output[0];
@@ -182,7 +192,7 @@ namespace Enf.OcsFFT.App.Views
             }
             var dialog = new Microsoft.Win32.SaveFileDialog
             {
-                Title = "Export latest thermal equilibrium, local dynamics, pulse trajectory or operating/noise map",
+                Title = "Export latest thermal equilibrium, dynamics, trajectory, operating/noise map or harmonic modulation",
                 Filter = "CSV (*.csv)|*.csv", DefaultExt = ".csv", AddExtension = true,
                 FileName = "electrothermal-dc.csv"
             };
