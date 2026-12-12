@@ -37,7 +37,7 @@ namespace Enf.OcsFFT.App.Views
             var previewPlacements=new Dictionary<ComponentInstanceId,Placement>(_placements);
             BreadboardInsertionPlan target;
             EditResult preview=BreadboardInsertion.Plan(_graph,_placements,_breadboards,
-                _breadboardSeats,_componentDragOwner,_componentDragProposed,out target);
+                _breadboardSeats,_componentDragOwner,_componentDragProposed,out target,_dcSupply);
             Placement renderPose=_componentDragProposed;
             if (preview.Ok)
             {
@@ -88,7 +88,7 @@ namespace Enf.OcsFFT.App.Views
             }
             BreadboardInsertionPlan plan;
             EditResult planned=BreadboardInsertion.Plan(_graph,_placements,_breadboards,
-                _breadboardSeats,_lastPicked,proposed,out plan);
+                _breadboardSeats,_lastPicked,proposed,out plan,_dcSupply);
             if (!planned.Ok)
             {
                 _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
@@ -110,7 +110,7 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             EditResult inserted=BreadboardInsertion.Insert(_graph,_placements,_breadboards,
-                _breadboardSeats,_lastPicked,proposed,allowShunt,out plan);
+                _breadboardSeats,_lastPicked,proposed,allowShunt,out plan,_dcSupply);
             if (!inserted.Ok)
             {
                 _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);

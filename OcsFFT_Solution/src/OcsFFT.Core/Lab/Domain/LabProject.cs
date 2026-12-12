@@ -95,7 +95,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     {
         /// <summary>The schema this code writes. Bump it and add a
         /// Migrate_n_to_m -- never write a new field under an old number.</summary>
-        public const int CurrentSchemaVersion = 8;
+        public const int CurrentSchemaVersion = 9;
 
         /// <summary>Distinguishes our documents from any other JSON on disk.
         /// A file without it is refused as NotAProject rather than parsed into
@@ -152,6 +152,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         /// of connectivity; removing or bending a route does not mutate nets.
         /// </summary>
         public WireRouteMap WireRoutes = new WireRouteMap();
+        public DcPowerSupply DcSupply = new DcPowerSupply();
 
         /// <summary>
         /// Compatibility seam for the original one-board App code. This maps
@@ -383,6 +384,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 sb.Append("] }");
             }
             sb.Append(routes.Count == 0 ? "],\n" : "\n  ],\n");
+
+            sb.Append("  \"dcSupply\": ").Append(DcPowerSupplyJson.Write(DcSupply ?? new DcPowerSupply())).Append(",\n");
 
             // --- values, sorted by component id. Each entry is an object of
             // parameter records; a parameter with no provenance is written as
@@ -841,10 +844,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 return true;
             }
 
-            // v6/v7 -> v8: optional geometry keeps the registered standard
+            // v6/v7/v8 -> v9: optional supply defaults to four disabled channels.
+            // Optional geometry keeps the registered standard
             // fallback; missing mechanical parents are inferred once by the
             // body reader without changing a single electrical connection.
-            if (from == 6 || from == 7)
+            if (from == 6 || from == 7 || from == 8)
             {
                 using (JsonDocument document = JsonDocument.Parse(text))
                     upgraded = document.RootElement.Clone();
@@ -1142,6 +1146,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                         points, mode, colorArgb, radius));
                 }
             }
+
+            JsonElement supplyRows;
+            if(root.TryGetProperty("dcSupply",out supplyRows))
+                project.DcSupply=DcPowerSupplyJson.Read(supplyRows,project.Breadboards,project.BreadboardSeats);
 
             IReadOnlyList<GraphProblem> routeProblems = project.WireRoutes.Validate(project.Graph);
             for (int i = 0; i < routeProblems.Count; i++)

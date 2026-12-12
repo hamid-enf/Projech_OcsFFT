@@ -92,6 +92,10 @@ namespace Enf.OcsFFT.App.Views
                 e.Handled = true;
                 return;
             }
+            if (_supplyTipChannel != 0)
+            {
+                HandleSupplyTipClick(point); e.Handled=true; return;
+            }
             if (_wireToolMode)
             {
                 HandleWireToolClick(point);
@@ -111,6 +115,10 @@ namespace Enf.OcsFFT.App.Views
             PickedObject hit = _scene.PickAt(point,
                 new Size(LabViewport.ActualWidth, LabViewport.ActualHeight));
 
+            if (hit.Hit && hit.JumperId != null && hit.JumperId.StartsWith("$supply",StringComparison.Ordinal))
+            {
+                SelectSupplyHit(hit.JumperId); e.Handled=true; return;
+            }
             _workbenchMovingComponent = default(ComponentInstanceId);
             _workbenchConnectingPin = default(PinId);
             _selectedJumperId = null;
@@ -331,6 +339,7 @@ namespace Enf.OcsFFT.App.Views
             switch (e.Key)
             {
                 case Key.Escape:
+                    _supplyTipChannel=0;
                     if (_wireToolMode)
                     {
                         CancelWireToolPath();
@@ -1162,7 +1171,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            if ((_breadboardSeats.IsOccupied(location) || _breadboards.IsJumperHoleOccupied(location)))
+            if ((_breadboardSeats.IsOccupied(location) || _breadboards.IsJumperHoleOccupied(location) || _dcSupply.IsOccupied(location)))
             {
                 SelectionLine.Text = "The physical hole " + location
                     + " is already occupied by another terminal. Choose a different hole.";

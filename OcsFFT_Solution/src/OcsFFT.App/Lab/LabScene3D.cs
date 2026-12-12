@@ -245,6 +245,7 @@ namespace Enf.OcsFFT.App.Lab
             AddStaticEnvironment();
             AddBreadboardInstances(_activeBreadboards);
             AddBreadboardJumpers(_activeBreadboards);
+            AddDcSupply(_activeBreadboards);
 
             for (int i = 0; i < graph.Components.Count; i++)
             {

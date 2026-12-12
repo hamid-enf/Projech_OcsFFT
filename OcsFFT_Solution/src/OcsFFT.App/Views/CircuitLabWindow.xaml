@@ -142,6 +142,50 @@
                         </StackPanel>
                     </Border>
 
+                    <Border x:Name="SupplyInspectorCard" Style="{StaticResource LabCard}">
+                        <StackPanel>
+                            <TextBlock Text="DC POWER / FOUR ISOLATED OUTPUTS" Style="{StaticResource LabSectionTitle}" />
+                            <TextBlock Text="Click the instrument or a colour-banded tip. Select a channel, apply settings, then run DC for real readback."
+                                       Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,4,0,8" />
+                            <ComboBox x:Name="SupplyChannelCombo" SelectedIndex="0" SelectionChanged="OnSupplyChannelChanged">
+                                <ComboBoxItem Content="CH 1 · Amber" /><ComboBoxItem Content="CH 2 · Cyan" />
+                                <ComboBoxItem Content="CH 3 · Violet" /><ComboBoxItem Content="CH 4 · Green" />
+                            </ComboBox>
+                            <Border Background="#0B151F" Padding="9" Margin="0,7">
+                                <TextBlock x:Name="SupplyReadback" Foreground="#79D6B3" FontFamily="Consolas" Text="NOT RUN" TextWrapping="Wrap" />
+                            </Border>
+                            <TextBlock Text="Range (V / A maximum)" Style="{StaticResource LabHint}" />
+                            <ComboBox x:Name="SupplyRangeCombo" SelectedIndex="1" Margin="0,3,0,6">
+                                <ComboBoxItem Content="Logic · 6 V / 3 A" /><ComboBoxItem Content="General · 30 V / 3 A" />
+                                <ComboBoxItem Content="High · 60 V / 1.5 A" />
+                            </ComboBox>
+                            <TextBlock Text="Voltage setpoint (V)" Style="{StaticResource LabHint}" />
+                            <TextBox x:Name="SupplyVoltageBox" Text="5" Margin="0,3,0,6" />
+                            <TextBlock Text="Current limit (A)" Style="{StaticResource LabHint}" />
+                            <TextBox x:Name="SupplyCurrentBox" Text="0.1" Margin="0,3,0,6" />
+                            <TextBlock Text="OVP shutdown threshold (V)" Style="{StaticResource LabHint}" />
+                            <TextBox x:Name="SupplyOvpBox" Text="6" Margin="0,3,0,6" />
+                            <TextBlock Text="Output resistance (Ω; leads/contacts additional)" Style="{StaticResource LabHint}" />
+                            <TextBox x:Name="SupplyResistanceBox" Text="0.02" Margin="0,3,0,6" />
+                            <CheckBox x:Name="SupplyEnabledCheck" Content="Output enabled" Margin="0,3" />
+                            <CheckBox x:Name="SupplyOcpCheck" Content="OCP: latch OFF instead of sustained CC" Margin="0,3" />
+                            <CheckBox x:Name="SupplyBondCheck" Content="Explicitly bond negative to circuit ground" Margin="0,3,0,7" />
+                            <Button Content="Apply this channel" Click="OnApplySupplyChannel" MinHeight="30" />
+                            <Button Content="Measure / run DC operating point" Click="OnRunOperatingPoint" MinHeight="30" Margin="0,4,0,0" />
+                            <Button Content="Reset protection latch" Click="OnResetSupplyTrip" MinHeight="28" Margin="0,4" />
+                            <WrapPanel>
+                                <Button Content="Attach +" Tag="p" Click="OnArmSupplyTip" Margin="0,3,5,3" />
+                                <Button Content="Attach −" Tag="n" Click="OnArmSupplyTip" Margin="0,3" />
+                                <Button Content="Unplug +" Tag="p" Click="OnUnplugSupplyTip" Margin="5,3" />
+                                <Button Content="Unplug −" Tag="n" Click="OnUnplugSupplyTip" Margin="0,3" />
+                            </WrapPanel>
+                            <TextBlock x:Name="SupplyTipNote" Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,5" />
+                            <Button Content="ALL OUTPUTS OFF" Click="OnAllSupplyOff" MinHeight="30" />
+                            <TextBlock Text="Static DC model only. CV/CC, reverse-current blocking, latched OVP/OCP. OFF leakage 1 TΩ, ground bond 1 mΩ; each lead has an estimated 0.02 Ω resistance plus the board contact. No ripple, thermal, transient control-loop or RF model; AC/transient runs are blocked while tips are attached. Floating islands require an explicit reference."
+                                       Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,7,0,0" />
+                        </StackPanel>
+                    </Border>
+
                     <Border x:Name="JumperInspectorCard" Style="{StaticResource LabCard}">
                         <StackPanel>
                             <TextBlock Text="JUMPER INSPECTOR" Style="{StaticResource LabSectionTitle}" />

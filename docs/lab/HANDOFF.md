@@ -2,7 +2,9 @@
 
 > **Latest workbench continuation:** read `WORKBENCH_DELIVERY_CONTRACT.md` and
 > `WORKBENCH_REFERENCE_REVIEW.md` before the older phase table below. Schema is
-> now v8 (board geometry, physical jumpers and explicit mechanical parents). The user
+> now v9 (board geometry, jumpers, mechanical parents and four-channel DC supply).
+> Task4 implementation is present; see `DC_SUPPLY_MODEL.md` for its static-only validity
+> boundary and Windows acceptance. Tasks5–6 remain. The user
 > compiles; do not execute CI or `tools/static_checks.py`. Visual acceptance is pending.
 
 

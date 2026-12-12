@@ -200,3 +200,59 @@ count by counting search snippets, circuit examples or repeated pages as laborat
 9. Try shrinking a populated board and invalid dimensions. Confirm rejection is
    explicit and the original geometry/seat map survives.
 10. Run the registered Circuit Laboratory self-tests on the user's Windows build.
+
+
+## Task4 — four-channel DC instrument (2026-12-06)
+
+Implemented as an original procedural WPF instrument, replacing the decorative
+PSU: stepped face/bezel, machined-colour shell, ventilation, handles/feet, four
+colour-coded readback tiles, eight binding posts and flexible routed cables with
+channel-banded metal tips. No vendor assets, trademarks or fabricated traces.
+Click its body to reveal the inspector; click a post/cable/tip to arm that exact
+channel/polarity, then click a free hole on any board. Esc cancels a move without
+unplugging the previous endpoint. Board-local endpoints follow board movement.
+
+Core owns settings, endpoints, occupancy validation, regulation, protection and
+readbacks. Four independent settings: 6 V/3 A, 30 V/3 A or 60 V/1.5 A range;
+voltage/current/OVP/output resistance, enable, OCP policy and explicit negative
+bond. Ranges are virtual design limits, NOT claimed manufacturer specifications.
+Settings apply atomically. Readbacks are invalidated on electrical edits, then
+updated from the actual DC solve only. OFF/all-off/settings edits never clear a latch; reset is an explicit action. Schema9 persists all channels, physical endpoints and trip states;
+older projects obtain four disabled/unplugged channels.
+
+Static single-quadrant CV/CC complementarity is solved in Core by enumerating
+at most 81 active sets, each through the existing MNA + diode Newton path. CC
+changes the matrix/current stamp; no post-solve voltage clipping. OVP/OCP latch,
+remove the output and re-solve before accepting a reading. Read `DC_SUPPLY_MODEL.md`.
+The instrument is not connected to a second simulation engine.
+
+**Explicit limitation:** this is a static DC source, not a transient regulator or
+small-signal model. AC and transient commands are deliberately refused while any
+supply tip is attached. No ripple/thermal/loop/reverse-polarity clamp or damage
+simulation. Reverse-current blocking is idealized; reverse-polarity drive is
+rejected, not claimed to be safely absorbed. Floating islands require a reference.
+
+Registered C# regressions cover analytic CV, CC, short, OCP/OVP and reset, four
+mixed-load outputs, external reverse-current blocking, finite physical contacts/
+leads/copper, occupancy, malformed persistence and round trips. They have NOT been
+compiled or run here. Allowed syntax/structural/member/literal/value-null/assignment
+checks were used; these are NOT type checking, numerical execution or WPF visual
+acceptance. No build, CI or `tools/static_checks.py` was run.
+
+Windows acceptance still required:
+1. Build normally and run the registered Circuit Laboratory self-tests.
+2. Click body and each of eight terminals; check correct inspector channel/polarity.
+3. Attach on two rotated/custom boards; reject occupied holes and invalid resizing;
+   move boards and confirm cable tips remain exactly in their saved holes.
+4. Load 5 V/0.1 A into 100 ohm (CV) and 10 ohm (CC, about 1 V before contact drops).
+   Verify four channels independently, including explicit floating-reference failures.
+5. Exercise OCP latch, OVP, reset, all-off, external back-drive and unplugging.
+6. Save/reopen attached and tripped channels; verify measurements say NOT RUN until
+   a fresh solve. Verify old projects load with every supply output disabled.
+7. Confirm AC/transient refusal explains how to unplug, rather than ignoring supply.
+8. Inspect actual Windows screenshots at multiple camera angles, DPI and desk themes;
+   procedural geometry is not proof of graphical quality until visually accepted.
+
+Tasks5 (generator) and6 (integrated scope) are still pending, separately. The user's
+100-example reference review remains incomplete; do not represent this delivery
+as having met that research requirement.

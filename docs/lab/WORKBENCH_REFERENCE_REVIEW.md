@@ -35,3 +35,27 @@ A larger visual benchmark needs actual inspected screenshots/workflows, source U
 access outcome, extracted interaction/material/layout observations, and licensing
 notes for each candidate. Do not pad this document to 100 entries with unvisited URLs.
 Actual WPF screenshots and Windows interaction results are also still required.
+
+
+## Task4 instrument research — search excerpts only
+
+The following were returned as search-result excerpts during the PSU design pass.
+They were not fully downloaded/reviewed manuals and are NOT counted as additional
+laboratory applications or completion of the requested 100-example study.
+
+- Keysight, bench supply guide: https://www.keysight.com/blogs/en/tech/educ/2023/bench-power-supply
+  — separate setpoints/readbacks, voltage and current settings, output protection.
+- Keysight, CV/CC FAQ: https://docs.keysight.com/kkbopen/what-mode-is-my-power-supply-in-and-how-does-it-get-in-that-mode-620693452.html
+  — load determines CV/CC crossover, not a decorative forced-mode toggle.
+- Keysight, bench supply overview: https://www.keysight.com/fi/en/products/dc-power-supplies/bench-power-supplies.html
+  — multiple independently controlled outputs; distinguish current limit from OCP shutdown.
+- RIGOL DP900 quick guide: https://download.rigol.com/en/Manual/DC%20Power&Loads/DP900/DP900_QuickGuide_en.pdf
+  — per-channel selection/on-off, all-output control, actual voltage/current and CV/CC status.
+- RIGOL DP900 guide: https://www.rigol.com/dam/global/downloads/brochures/en/user-manual/dc-powers/DP900_UserGuide_en.pdf
+  — isolated outputs, protection and reverse-current cautions. This instrument has
+  THREE channels; our four-channel requirement comes from the user, not this reference.
+
+Derived decisions: four independent floating outputs, explicit optional ground
+bond, actual solver readbacks, honest CC voltage reduction, distinct latched OCP,
+OVP and reset, and all-off. The virtual ranges/body are our design, not a claim of
+vendor-equivalent accuracy, ripple, rated power, safety or bandwidth.

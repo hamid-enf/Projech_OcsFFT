@@ -20,7 +20,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         public static EditResult Plan(CircuitGraph graph,
             IDictionary<ComponentInstanceId,Placement> placements, BreadboardWorkspace workspace,
             BreadboardSeatMap seats, ComponentInstanceId owner, Placement proposed,
-            out BreadboardInsertionPlan plan)
+            out BreadboardInsertionPlan plan, DcPowerSupply supply = null)
         {
             plan = null;
             ComponentInstance component = graph.Component(owner);
@@ -72,6 +72,8 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             }
             if (plan == null) return EditResult.Refused("No compatible pair of holes near this drop.",
                 "Drop closer to a board. Package pitch must match its physical holes.");
+            if (supply != null && (supply.IsOccupied(plan.First)||supply.IsOccupied(plan.Second)))
+                return EditResult.Refused("A destination hole is occupied by a supply tip.","Choose two free holes.");
             foreach (BreadboardSeat seat in seats.Seats)
                 if (seat.Pin.Owner != owner && (seat.Location.Equals(plan.First)||seat.Location.Equals(plan.Second)))
                     return EditResult.Refused("A destination hole is occupied by another component.","Choose two free holes.");
@@ -92,7 +94,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
 
         public static bool ContactsAvailable(BreadboardInstance board,PartFootprint footprint,
             Placement proposed,BreadboardSeatMap seats,BreadboardWorkspace workspace,
-            ComponentInstanceId ignoredOwner)
+            ComponentInstanceId ignoredOwner, DcPowerSupply supply = null)
         {
             BreadboardContactLocation first,second;
             if (!Contact(board,proposed,footprint,-0.5,out first)
@@ -101,6 +103,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                 return false;
             foreach (BreadboardSeat seat in seats.Seats)
                 if (seat.Pin.Owner!=ignoredOwner && (seat.Location.Equals(first)||seat.Location.Equals(second))) return false;
+            if(supply!=null&&(supply.IsOccupied(first)||supply.IsOccupied(second))) return false;
             return !workspace.IsJumperHoleOccupied(first)&&!workspace.IsJumperHoleOccupied(second);
         }
 
@@ -132,9 +135,9 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         public static EditResult Insert(CircuitGraph graph,
             IDictionary<ComponentInstanceId,Placement> placements,BreadboardWorkspace workspace,
             BreadboardSeatMap seats,ComponentInstanceId owner,Placement proposed,bool allowShunt,
-            out BreadboardInsertionPlan plan)
+            out BreadboardInsertionPlan plan, DcPowerSupply supply = null)
         {
-            EditResult result=Plan(graph,placements,workspace,seats,owner,proposed,out plan);
+            EditResult result=Plan(graph,placements,workspace,seats,owner,proposed,out plan,supply);
             if(!result.Ok) return result;
             if(plan.ShuntsComponent && !allowShunt)
                 return EditResult.Refused("Both leads would share continuous copper and shunt the component.",

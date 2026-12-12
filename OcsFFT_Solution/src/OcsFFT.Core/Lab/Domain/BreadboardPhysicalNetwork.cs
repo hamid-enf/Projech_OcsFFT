@@ -449,7 +449,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     /// </summary>
     public static class BreadboardPhysicalNetworkBuilder
     {
-        private const string CopperNetPrefix = "$pbb.copper.";
+        internal const string CopperNetPrefix = "$pbb.copper.";
         private const string ContactOwnerPrefix = "$pbb.contact.";
         private const string StripOwnerPrefix = "$pbb.strip.";
 
@@ -467,12 +467,14 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         /// joins their logical nets.
         /// </summary>
         public static List<LabElement> Build(CircuitGraph graph, BreadboardSeatMap seats,
-            BreadboardWorkspace workspace, out BreadboardPhysicalNetworkReport report)
+            BreadboardWorkspace workspace, out BreadboardPhysicalNetworkReport report,
+            DcPowerSupply supply = null)
         {
             if (graph == null) throw new ArgumentNullException(nameof(graph));
             if (seats == null) throw new ArgumentNullException(nameof(seats));
             if (workspace == null) throw new ArgumentNullException(nameof(workspace));
 
+            if(supply!=null) supply.ValidateLocations(workspace,seats);
             report = new BreadboardPhysicalNetworkReport();
             var elements = new List<LabElement>();
             var byStrip = new SortedDictionary<string, StripNetworkGroup>(StringComparer.Ordinal);
@@ -596,6 +598,46 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 report.JumperCount++;
                 report.UsesEstimatedParameters |= wire.Resistance.Provenance.Source == SourceKind.Estimated;
             }
+
+            // Instrument contacts participate in the SAME strip network as parts
+            // and jumpers, including rail splits and finite contact resistance.
+            if (supply != null)
+                foreach (DcSupplyChannel channel in supply.Channels)
+                    for (int end=0;end<2;end++)
+                    {
+                        BreadboardContactLocation? tip=end==0 ? channel.Positive : channel.Negative;
+                        if (!tip.HasValue) continue;
+                        BreadboardContactLocation location=tip.Value;
+                        BreadboardInstance board; double hx,hy;
+                        if (!workspace.TryGet(location.BoardId,out board)
+                            || !board.Definition.TryGetHolePosition(location,out hx,out hy)
+                            || !occupiedLocations.Add(location)
+                            || workspace.IsJumperHoleOccupied(location))
+                            throw new InvalidOperationException("Invalid or occupied supply tip: "+location);
+                        BreadboardElectricalProfile profile=board.ElectricalProfile;
+                        NetId strip=profile.EffectiveStripId(location);
+                        NetId node=CopperNodeId(location.BoardId,strip,location.Position);
+                        EnsureCopperNet(graph,node); usedCopperNets.Add(node);
+                        string key=location.BoardId.Value.Length.ToString(CultureInfo.InvariantCulture)
+                            +"."+location.BoardId.Value+"."+strip.Value;
+                        StripNetworkGroup group;
+                        if(!byStrip.TryGetValue(key,out group))
+                        { group=new StripNetworkGroup(location.BoardId,strip,profile); byStrip.Add(key,group); }
+                        group.Positions.Add(location.Position);
+                        NetId terminal=DcSupplyNetwork.Terminal(channel.Number,end==0);
+                        EnsureCopperNet(graph,terminal); usedCopperNets.Add(terminal);
+                        var owner=new ComponentInstanceId("$pbb.supply.contact."+channel.Number+"."+end);
+                        EnsureSyntheticOwnerAvailable(graph,owner);
+                        NetId contact=new NetId(terminal.Value+".lead");
+                        EnsureCopperNet(graph,contact); usedCopperNets.Add(contact);
+                        elements.Add(new LabElement(new ComponentInstanceId(owner.Value+".lead"),ElementKind.Resistor,terminal,contact,
+                            ParameterSpec.Symmetric("Rlead","ohm",0.02,100,new Provenance(SourceKind.Estimated,
+                                "virtual bench test lead","generic 0.02 ohm per lead estimate, not hardware calibration",100))));
+                        elements.Add(new LabElement(owner,ElementKind.Resistor,contact,node,
+                            ParameterFrom(profile.ContactResistance,"Rcontact")));
+                        report.ContactElements++;
+                        report.UsesEstimatedParameters|=profile.UsesEstimatedParameters;
+                    }
 
             foreach (KeyValuePair<string, StripNetworkGroup> item in byStrip)
             {

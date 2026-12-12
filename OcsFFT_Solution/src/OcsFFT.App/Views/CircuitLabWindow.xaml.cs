@@ -54,6 +54,7 @@ namespace Enf.OcsFFT.App.Views
         private BreadboardSeatMap _breadboardSeats = new BreadboardSeatMap();
         private BreadboardWorkspace _breadboards = new BreadboardWorkspace();
         private WireRouteMap _wireRoutes = new WireRouteMap();
+        private DcPowerSupply _dcSupply = new DcPowerSupply();
         private BoardId _activeBoardId = BreadboardWorkspace.MainBoardId;
         private bool _suppressBoardSelection;
         private BreadboardElectricalProfile _breadboardProfile =
@@ -224,8 +225,8 @@ namespace Enf.OcsFFT.App.Views
             OperatingPointResult bare;
             try
             {
-                stamped = DcAnalysis.OperatingPoint(_graph, ElementsWithProbe(), _diodes);
-                bare = DcAnalysis.OperatingPoint(_graph, _elements, _diodes);
+                stamped = DcSupplyNetwork.Solve(_graph, ElementsWithProbe(), _diodes, _dcSupply.Clone());
+                bare = DcSupplyNetwork.Solve(_graph, _elements, _diodes, _dcSupply.Clone());
             }
             catch (Exception)
             {
@@ -255,6 +256,10 @@ namespace Enf.OcsFFT.App.Views
             _placements = new Dictionary<ComponentInstanceId, Placement>();
             _breadboards = BreadboardWorkspace.CreateDefault(_breadboardProfile);
             _breadboardSeats = new BreadboardSeatMap();
+            _supplyTipChannel=0;
+            _dcSupply = new DcPowerSupply();
+            _scene.DcSupply = _dcSupply;
+            ShowSupplyChannel();
             _wireRoutes = new WireRouteMap();
             RefreshWireRouteChoices(default(WireRouteId));
             _activeBoardId = BreadboardWorkspace.MainBoardId;
@@ -284,7 +289,7 @@ namespace Enf.OcsFFT.App.Views
                 var owner = new ComponentInstanceId(reference);
                 BreadboardInsertionPlan insertion;
                 EditResult seated = BreadboardInsertion.Insert(_graph,_placements,_breadboards,
-                    _breadboardSeats,owner,_placements[owner],false,out insertion);
+                    _breadboardSeats,owner,_placements[owner],false,out insertion,_dcSupply);
                 if (!seated.Ok) throw new InvalidOperationException("Fixture insertion: "+seated);
             }
             RebuildElements();
@@ -329,7 +334,9 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            OperatingPointResult op = DcAnalysis.OperatingPoint(_graph, ElementsWithProbe(), _diodes);
+            OperatingPointResult op = DcSupplyNetwork.Solve(_graph, ElementsWithProbe(), _diodes, _dcSupply);
+            RefreshSupplyReadback();
+            _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
             if (!op.Ok)
             {
                 ResultBox.Text = "DC operating point failed.\n\n" + op.FailureDetail;
@@ -352,6 +359,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunAcFrequency(object sender, RoutedEventArgs e)
         {
+            if (RejectSupplyDynamicAnalysis()) return;
             double frequency;
             if (!double.TryParse(FrequencyBox.Text, NumberStyles.Float,
                 CultureInfo.InvariantCulture, out frequency)
@@ -384,6 +392,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunAcSweep(object sender, RoutedEventArgs e)
         {
+            if (RejectSupplyDynamicAnalysis()) return;
             if (_measuredNet.IsEmpty || _groundNet.IsEmpty)
             {
                 ResultBox.Text = "There is nothing to sweep.\n\n"
@@ -576,6 +585,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunTransient(object sender, RoutedEventArgs e)
         {
+            if (RejectSupplyDynamicAnalysis()) return;
             // The source and the observed part are FOUND, not assumed. They
             // were hardcoded to "v1" and "c1" while the window only ever held
             // the built-in fixture; the moment a project can be opened, those
@@ -810,6 +820,7 @@ namespace Enf.OcsFFT.App.Views
                 State = null,
                 BreadboardSeats = _breadboardSeats.Clone(),
                 Breadboards = _breadboards.Clone(),
+                DcSupply = _dcSupply.Clone(),
                 WireRoutes = _wireRoutes.Clone()
             };
             foreach (KeyValuePair<ComponentInstanceId, Placement> pair in _placements)
@@ -890,6 +901,10 @@ namespace Enf.OcsFFT.App.Views
             _breadboards = project.Breadboards == null
                 ? BreadboardWorkspace.CreateDefault(project.BreadboardProfile)
                 : project.Breadboards.Clone();
+            _supplyTipChannel=0;
+            _dcSupply = project.DcSupply == null ? new DcPowerSupply() : project.DcSupply.Clone();
+            _scene.DcSupply = _dcSupply;
+            ShowSupplyChannel();
             _wireRoutes = project.WireRoutes == null
                 ? new WireRouteMap() : project.WireRoutes.Clone();
             RefreshWireRouteChoices(default(WireRouteId));
@@ -1024,6 +1039,9 @@ namespace Enf.OcsFFT.App.Views
         /// </summary>
         private void RebuildElements()
         {
+            _dcSupply.InvalidateReadbacks();
+            if(SupplyReadback!=null) RefreshSupplyReadback();
+            _scene.DcSupply = _dcSupply;
             BuildReport report;
             _elements = CircuitBuilder.Build(_graph, _values, out report,
                 273.15 + _ambientCelsius);
@@ -1031,7 +1049,7 @@ namespace Enf.OcsFFT.App.Views
 
             BreadboardPhysicalNetworkReport physicalReport;
             List<LabElement> physicalElements = BreadboardPhysicalNetworkBuilder.Build(
-                _graph, _breadboardSeats, _breadboards, out physicalReport);
+                _graph, _breadboardSeats, _breadboards, out physicalReport, _dcSupply);
             _elements.AddRange(physicalElements);
 
             if (physicalReport.SeatedPins > 0 || physicalReport.RejectedSeats > 0 || physicalReport.JumperCount > 0)
@@ -1155,7 +1173,7 @@ namespace Enf.OcsFFT.App.Views
             _placements[id] = newPlacement;
             BreadboardInsertionPlan insertion;
             EditResult inserted = BreadboardInsertion.Insert(_graph,_placements,_breadboards,
-                _breadboardSeats,id,newPlacement,false,out insertion);
+                _breadboardSeats,id,newPlacement,false,out insertion,_dcSupply);
             if (!inserted.Ok)
             {
                 _editor.Remove(id); _values.Remove(id); _placements.Remove(id);
@@ -1222,7 +1240,7 @@ namespace Enf.OcsFFT.App.Views
                     candidateLocal.RotationRadians + board.Placement.RotationRadians);
                 if (!IsPlacementOccupied(candidate, template.Footprint)
                     && BreadboardInsertion.ContactsAvailable(board,template.Footprint,candidate,
-                        _breadboardSeats,_breadboards,default(ComponentInstanceId)))
+                        _breadboardSeats,_breadboards,default(ComponentInstanceId),_dcSupply))
                     return candidate;
             }
 

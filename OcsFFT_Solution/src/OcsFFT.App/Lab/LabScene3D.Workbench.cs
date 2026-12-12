@@ -206,16 +206,6 @@ namespace Enf.OcsFFT.App.Lab
                 true,
                 Color.FromRgb(81, 91, 103));
 
-            AddInstrument(
-                new Point3D(0.125, 0.132, 0.016),
-                0.165, 0.102, 0.055,
-                Color.FromRgb(65, 70, 75),
-                0.047, 0.026,
-                Color.FromRgb(13, 26, 30),
-                Color.FromRgb(130, 212, 184),
-                false,
-                Color.FromRgb(198, 65, 55));
-
             // A compact handheld DMM on the front-right of the work surface.
             Material dmmBody = MakeMaterial(Color.FromRgb(40, 47, 54), Color.FromRgb(130, 140, 148), 42);
             Material dmmFace = MakeMaterial(Color.FromRgb(27, 33, 39), Color.FromRgb(90, 100, 108), 28);
