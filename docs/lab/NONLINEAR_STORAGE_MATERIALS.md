@@ -1,5 +1,13 @@
 # Conserved nonlinear dielectric and magnetic storage — schema 24
 
+> Follow-up: `BIASED_AC_DIODE_INTEGRATION.md` supersedes the diode+material AC
+> refusal and source-amplitude statements below. Diode terminal tangents now share
+> material DC bias; explicit independent complex AC excitations are available.
+> Legacy AC actually used 1 V on every voltage source, NOT configured amplitudes.
+> The material tangent now validates nominal value limits before differentiating,
+> rather than applying nominal limits to the derived differential value.
+
+
 Large integration continuation, 2026-12-06, after 14ff9ea. This is a substantial
 material/solver/editor/analysis integration, not a declaration of overall completion,
 30% measured progress, manufacturer validation or an accuracy percentage. The owner

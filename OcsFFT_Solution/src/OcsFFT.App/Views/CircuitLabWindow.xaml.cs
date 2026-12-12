@@ -411,10 +411,14 @@ namespace Enf.OcsFFT.App.Views
             AssemblyFailure failure;
             string detail;
             List<LabElement> acElements;
-            try { acElements=AcElementsWithMaterialBias(); }
+            IReadOnlyDictionary<ComponentInstanceId,AcExcitation> excitations;
+            try { acElements=AcElementsWithMaterialBias(); excitations=AcExcitations(); }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException) { ResultBox.Text="AC bias refused: "+ex.Message; return; }
-            AcPoint? point = AcAnalysis.AtFrequency(acElements, _solverGraph??_graph,
-                frequency, _measuredNet, _groundNet, out failure, out detail);
+            AcPoint? point;
+            try { point = AcAnalysis.AtFrequency(acElements, _solverGraph??_graph,
+                frequency, _measuredNet, _groundNet, out failure, out detail,excitations); }
+            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
+            { ResultBox.Text="AC analysis refused: "+ex.Message; return; }
             if (!point.HasValue)
             {
                 ResultBox.Text = "AC analysis failed.\n\n" + detail;
@@ -460,7 +464,7 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 sweep = AcAnalysis.SweepVoltage(AcElementsWithMaterialBias(), _solverGraph??_graph,
-                    fStart, fStop, 61, _measuredNet, _groundNet, out failure, out detail);
+                    fStart, fStop, 61, _measuredNet, _groundNet, out failure, out detail,AcExcitations());
             }
             catch (Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
             {

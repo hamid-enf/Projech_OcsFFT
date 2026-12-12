@@ -26,7 +26,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
     public static class PassiveEffectAnalysis
     {
         public static PassiveEffectReport Analyze(CircuitGraph graph,IList<LabElement> primitives,ValueMap values,ComponentInstanceId selected,
-            double frequency,double ambient,NetId measured,NetId reference)
+            double frequency,double ambient,NetId measured,NetId reference,IList<DiodeElement> diodes=null,IReadOnlyDictionary<ComponentInstanceId,AcExcitation> excitations=null)
         {
             if(graph==null||primitives==null||values==null) throw new ArgumentNullException();
             PartValue value;
@@ -53,9 +53,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             }
             int branches=0; foreach(var e in baseline.Elements) if(e.Kind==ElementKind.VoltageSource||e.Kind==ElementKind.Inductor) branches++;
             double order=baseline.Graph.Nets.Count+branches;
-            if((variants.Count+1)*order*order*order>2e8) throw new ArgumentException("AC effect report exceeds bounded dense-solve budget; simplify the circuit.");
+            if((variants.Count+1)*order*order*order*(diodes!=null&&diodes.Count>0?100:2)>2e8) throw new ArgumentException("AC effect report exceeds bounded dense-solve budget; simplify the circuit.");
             AssemblyFailure failure; string detail;
-            var point=AcAnalysis.AtFrequency(NonlinearStorageSolver.Linearize(baseline.Graph,baseline.Elements,baseline.StorageBindings),baseline.Graph,frequency,measured,reference,out failure,out detail);
+            var point=AcAnalysis.AtFrequency(new List<LabElement>(BiasedAcCircuit.Create(baseline.Graph,baseline.Elements,diodes,baseline.StorageBindings).Elements),baseline.Graph,frequency,measured,reference,out failure,out detail,excitations);
             if(!point.HasValue) throw new ArgumentException("Baseline AC solve refused: "+detail);
             var results=new List<PassiveEffectResult>();
             foreach(var variant in variants)
@@ -66,7 +66,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     var changed=new ValueMap();
                     foreach(var id in values.Ids) { PartValue current; if(values.TryGet(id,out current)) changed.Set(id,id==selected?new PartValue(value.Primary,null,null,variant.Value):current); }
                     var network=PassiveNetwork.Compile(graph,primitives,changed,ambient);
-                    row.WithoutEffect=AcAnalysis.AtFrequency(NonlinearStorageSolver.Linearize(network.Graph,network.Elements,network.StorageBindings),network.Graph,frequency,measured,reference,out failure,out detail);
+                    row.WithoutEffect=AcAnalysis.AtFrequency(new List<LabElement>(BiasedAcCircuit.Create(network.Graph,network.Elements,diodes,network.StorageBindings).Elements),network.Graph,frequency,measured,reference,out failure,out detail,excitations);
                     if(!row.WithoutEffect.HasValue) row.Failure=detail;
                     else
                     {

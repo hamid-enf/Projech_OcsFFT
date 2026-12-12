@@ -43,7 +43,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
     public struct AcPoint
     {
         public double FrequencyHz;
-        /// <summary>Complex response v(NetA) − v(NetB) per volt of the source.</summary>
+        /// <summary>Complex response v(NetA) − v(NetB) in volts.
+        /// Legacy null excitation uses 1 V on every voltage source.</summary>
         public double Real;
         public double Imaginary;
         public double Magnitude => Math.Sqrt(Real * Real + Imaginary * Imaginary);
@@ -79,7 +80,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// </summary>
         public static AcSystem Assemble(IList<LabElement> elements, CircuitGraph graph,
                                         double frequencyHz,
-                                        out AssemblyFailure failure, out string detail)
+                                        out AssemblyFailure failure, out string detail, IReadOnlyDictionary<ComponentInstanceId,AcExcitation> excitations=null)
         {
             failure = AssemblyFailure.None;
             detail = "";
@@ -92,6 +93,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 return null;
             }
 
+            if(excitations!=null) foreach(var pair in excitations)
+            {
+                bool found=false;
+                foreach(var e in elements) if(e!=null&&e.Owner==pair.Key&&(e.Kind==ElementKind.VoltageSource||e.Kind==ElementKind.CurrentSource)) found=true;
+                if(!found) throw new ArgumentException("AC excitation names no independent source: "+pair.Key);
+                pair.Value.Validate();
+            }
             // Ground and node numbering, identical to the DC path.
             int groundCount = 0; Net groundNet = null;
             for (int i = 0; i < graph.Nets.Count; i++)
@@ -154,6 +162,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 switch (e.Kind)
                 {
                     case ElementKind.Resistor:
+                        e.CheckRange(frequencyHz);
                         AcConductance(sys, index, e.NetA, e.NetB, e.Conductance, 0.0);
                         break;
 
@@ -180,20 +189,27 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     case ElementKind.VoltageSource:
                     {
                         int br = nodeNets.Count + branches.IndexOf(e);
-                        // An AC source of 1 V is what "response per volt" means;
-                        // the caller scales if it wants a different drive.
-                        AcBranch(sys, index, e.NetA, e.NetB, br, 0.0, 0.0);
-                        sys.BReal[br] = 1.0;
+                        // Null excitation retains historical unit-voltage drives.
+                        // An explicit map is independent of the configured DC value.
+                        double rs=e.SeriesResistance?.Typ??0;
+                        AcBranch(sys, index, e.NetA, e.NetB, br, rs, 0.0);
+                        AcExcitation drive;
+                        if(excitations==null) drive=new AcExcitation(1,0);
+                        else if(!excitations.TryGetValue(e.Owner,out drive)) drive=new AcExcitation(0,0);
+                        sys.BReal[br] = drive.Real;
+                        sys.BImaginary[br] = drive.Imaginary;
                         break;
                     }
 
                     case ElementKind.CurrentSource:
-                        // A current source is a DC/RHS element; driving an AC
-                        // sweep from one would need an amplitude and a phase,
-                        // which the element does not carry yet.
-                        throw new InvalidOperationException(
-                            "current-source AC drive is not modelled yet;"
-                            + " element '" + e.Owner + "' would be silently ignored");
+                    {
+                        if(excitations==null) throw new InvalidOperationException("current-source AC drive requires explicit excitations; element '"+e.Owner+"'");
+                        AcExcitation drive; if(!excitations.TryGetValue(e.Owner,out drive)) drive=new AcExcitation(0,0);
+                        int ar=index[e.NetA],br=index[e.NetB];
+                        if(ar>=0) { sys.BReal[ar]-=drive.Real; sys.BImaginary[ar]-=drive.Imaginary; }
+                        if(br>=0) { sys.BReal[br]+=drive.Real; sys.BImaginary[br]+=drive.Imaginary; }
+                        break;
+                    }
                 }
             }
             return sys;
@@ -218,7 +234,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// </returns>
         public static AcPoint? AtFrequency(
             IList<LabElement> elements, CircuitGraph graph, double frequencyHz,
-            NetId measureA, NetId measureB, out AssemblyFailure failure, out string detail)
+            NetId measureA, NetId measureB, out AssemblyFailure failure, out string detail, IReadOnlyDictionary<ComponentInstanceId,AcExcitation> excitations=null)
         {
             if (!(frequencyHz > 0.0) || double.IsInfinity(frequencyHz))
             {
@@ -228,8 +244,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 return null;
             }
 
-            AcSystem sys = Assemble(elements, graph, frequencyHz, out failure, out detail);
+            ValidateMeasurement(graph,measureA,measureB);
+            AcSystem sys = Assemble(elements, graph, frequencyHz, out failure, out detail,excitations);
             if (sys == null) return null;
+            ValidateMeasurementRows(sys,graph,measureA,measureB);
 
             double[] xr, xi;
             try { SolveComplex(sys, out xr, out xi); }
@@ -259,21 +277,24 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             IList<LabElement> elements, CircuitGraph graph,
             double fStart, double fStop, int points,
             NetId measureA, NetId measureB,
-            out AssemblyFailure failure, out string detail)
+            out AssemblyFailure failure, out string detail, IReadOnlyDictionary<ComponentInstanceId,AcExcitation> excitations=null)
         {
+            if(points<2||points>20001) throw new ArgumentOutOfRangeException(nameof(points),"AC sweep requires 2..20001 points.");
             var result = new List<AcPoint>(points);
             failure = AssemblyFailure.None;
             detail = "";
-            if (points < 2) throw new ArgumentOutOfRangeException(nameof(points));
-            if (!(fStart > 0.0) || !(fStop > fStart))
+            if (!double.IsFinite(fStart)||!double.IsFinite(fStop)||!(fStart > 0.0) || !(fStop > fStart))
                 throw new ArgumentException("AC sweep needs 0 < fStart < fStop");
 
-            double ratio = Math.Pow(fStop / fStart, 1.0 / (points - 1));
+            ValidateMeasurement(graph,measureA,measureB);
+            double logStart=Math.Log(fStart),logStop=Math.Log(fStop);
             double f = fStart;
             for (int i = 0; i < points; i++)
             {
-                AcSystem sys = Assemble(elements, graph, f, out failure, out detail);
+                f=i==0?fStart:i==points-1?fStop:Math.Exp(logStart+(logStop-logStart)*i/(points-1));
+                AcSystem sys = Assemble(elements, graph, f, out failure, out detail,excitations);
                 if (sys == null) return null;
+                ValidateMeasurementRows(sys,graph,measureA,measureB);
 
                 // Solve the complex system by embedding it in a real one of
                 // twice the order: [Re −Im; Im Re][xr; xi] = [br; bi].
@@ -298,7 +319,6 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     Real = vaR - vbR,
                     Imaginary = vaI - vbI
                 });
-                f *= ratio;
             }
             return result;
         }
@@ -332,9 +352,26 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             lu.SetMatrix(a);
             lu.Factor();
             double[] x = lu.Solve(b);
+            foreach(double value in x) if(!double.IsFinite(value)) throw new InvalidOperationException("Nonfinite AC response refused.");
             xr = new double[n];
             xi = new double[n];
             for (int i = 0; i < n; i++) { xr[i] = x[i]; xi[i] = x[i + n]; }
+        }
+
+        private static void ValidateMeasurementRows(AcSystem system,CircuitGraph graph,NetId a,NetId b)
+        {
+            foreach(var net in new[]{a,b})
+            {
+                if(graph.Net(net).IsGround) continue;
+                bool found=false; for(int i=0;i<system.NodeRows;i++) found|=system.RowNet[i]==net;
+                if(!found) throw new ArgumentException("AC measured net has no stamped circuit connection: "+net);
+            }
+        }
+        private static void ValidateMeasurement(CircuitGraph graph,NetId a,NetId b)
+        {
+            if(graph==null) throw new ArgumentNullException(nameof(graph));
+            if(a.IsEmpty||b.IsEmpty||graph.Net(a)==null||graph.Net(b)==null)
+                throw new ArgumentException("AC measurement terminals must name declared circuit nets.");
         }
 
         private static void Touch(NetId net, Dictionary<NetId, int> index,

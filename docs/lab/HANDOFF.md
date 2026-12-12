@@ -1,12 +1,13 @@
 # Circuit Laboratory — Registration & Handoff
 
-Latest continuation: schema 24 adds conserved reversible nonlinear capacitor Q(V)
-and inductor flux(I), field energy, accepted-state bounds, DC current bias, local
-AC tangents and re-biased ablation, shared diode/PSU integration, editor/preview and
-material readbacks. Read `NONLINEAR_STORAGE_MATERIALS.md`. Also repairs >1024-step
-batch advancement and DC inductor current initialization. Four new suites are
-registered, NOT executed. No build/CI/runtime/visual proof or overall completion/
-accuracy percentage is claimed; no intermediate owner testing is requested.
+Latest continuation: joint diode/material DC-biased AC tangents, independent complex
+source excitation (V/A, amplitude + phase), actual voltage-source series impedance,
+UI excitation controls and DC-rebiased passive effect reports. Read
+`BIASED_AC_DIODE_INTEGRATION.md`, then `NONLINEAR_STORAGE_MATERIALS.md`. Three new
+suites are registered, NOT executed. A prior nonexistent NewtonResult.Residual
+access was corrected to FinalResidual by source review. Schema remains 24; AC
+analysis controls are session-only. No build/CI/runtime/visual proof or measured
+completion/accuracy percentage; no intermediate owner testing requested.
 
 > **Latest workbench continuation:** read `WORKBENCH_DELIVERY_CONTRACT.md` and
 > `WORKBENCH_REFERENCE_REVIEW.md` before the older phase table below. Schema is

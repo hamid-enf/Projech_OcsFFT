@@ -75,7 +75,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 double[] x; double residual;
                 if(diodes!=null&&diodes.Count>0)
                 {
-                    var inner=NewtonSolver.Solve(system,diodes); x=inner.Ok?inner.X:null; detail=inner.FailureDetail; residual=inner.Residual;
+                    var inner=NewtonSolver.Solve(system,diodes); x=inner.Ok?inner.X:null; detail=inner.FailureDetail; residual=inner.FinalResidual;
                 }
                 else
                 { x=TransientSolver.SolveDrivenSystem(system,null,out detail); residual=x==null?double.PositiveInfinity:DenseLu.ResidualNorm(system.A,x,system.B); }
@@ -127,6 +127,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var result=new List<LabElement>(elements);
             if(bindings==null||bindings.Count==0) return result;
             var op=OperatingPoint(graph,elements,null,null,bindings);
+            return LinearizeAtBias(elements,bindings,op);
+        }
+        internal static List<LabElement> LinearizeAtBias(IList<LabElement> elements,IReadOnlyList<NonlinearStorageBinding> bindings,OperatingPointResult op)
+        {
+            var result=new List<LabElement>(elements);
+            if(bindings==null||bindings.Count==0) return result;
             if(!op.Ok) throw new ArgumentException("Nonlinear storage AC bias solve failed: "+op.FailureDetail);
             Validate(op.System,op.X,elements,bindings);
             foreach(var binding in bindings)
@@ -134,7 +140,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 {
                     var e=result[i]; double state=State(op.System,op.X,e),factor=binding.Model.Differential(1,state);
                     var p=new ParameterSpec(e.Primary.Name,e.Primary.Unit,e.Primary.Min*factor,e.Primary.Typ*factor,e.Primary.Max*factor,e.Primary.Provenance);
-                    if(e.Primary.Validity!=null) p.Validity=e.Primary.Validity;
+                    // Validate the original nominal value before transforming it.
+                    // Its value interval is NOT a bound on the biased derivative.
+                    e.CheckRange(0);
                     bool hasBand=e.Primary.FrequencyValidity!=null;
                     double lower=e.Primary.FrequencyValidity?.Min??0,upper=e.Primary.FrequencyValidity?.Max??double.MaxValue;
                     foreach(var coefficient in binding.Model.Parameters) if(coefficient.FrequencyValidity!=null)

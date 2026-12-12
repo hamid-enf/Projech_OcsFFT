@@ -11,14 +11,31 @@ namespace Enf.OcsFFT.App.Views
         private List<LabElement> AcElementsWithMaterialBias()
         {
             _materialAcNote=""; var elements=ElementsWithProbe();
-            if(_storageBindings.Count==0) return elements;
-            if(_diodes.Count>0) throw new ArgumentException("Nonlinear storage AC with diode bias linearization is not implemented; use the shared large-signal transient run.");
-            var linear=NonlinearStorageSolver.Linearize(_solverGraph??_graph,elements,_storageBindings);
-            var note=new StringBuilder("MATERIAL SMALL-SIGNAL TANGENTS AT CONFIGURED-SOURCE DC BIAS\n");
-            foreach(var binding in _storageBindings) foreach(var e in linear) if(e.Owner==binding.Primitive)
-                note.Append(binding.Owner).Append(" differential ").Append(G(e.Primary.Typ)).Append(' ').AppendLine(e.Primary.Unit);
-            note.AppendLine("Same source fields specify DC bias and phasor amplitude in this laboratory; there are no independent DC/AC source controls. Displayed phasor voltages are scaled infinitesimal tangents, not finite-amplitude predictions when excursions change C/L. Tangents do not model large-signal harmonics or hysteresis.");
+            var circuit=BiasedAcCircuit.Create(_solverGraph??_graph,elements,_diodes,_storageBindings);
+            var linear=new List<LabElement>(circuit.Elements);
+            var note=new StringBuilder("LOCAL SMALL-SIGNAL AC · DC BIAS SOLVED BEFORE TANGENTS\n");
+            foreach(var binding in _storageBindings) foreach(var element in linear) if(element.Owner==binding.Primitive)
+                note.Append(binding.Owner).Append(" differential ").Append(G(element.Primary.Typ)).Append(' ').AppendLine(element.Primary.Unit);
+            foreach(var diode in circuit.Diodes)
+                note.Append(diode.Component).Append(" bias ").Append(G(diode.Voltage)).Append(" V · ").Append(G(diode.Current))
+                    .Append(" A · terminal gd ").Append(G(diode.Conductance)).AppendLine(" S");
+            note.AppendLine("DC uses configured source values. AC is an independent peak phasor: blank excitation ID = legacy 1 V on EVERY voltage source; explicit ID drives only that source, all other independent sources have zero AC.");
+            if(AcSourceIdBox.Text.Trim().Length>0) note.Append("Selected excitation ").Append(AcSourceIdBox.Text.Trim()).Append(" · peak ").Append(AcMagnitudeBox.Text).Append(" V/A · phase ").Append(AcPhaseBox.Text).AppendLine(" deg");
+            note.AppendLine("Infinitesimal tangent only: no finite-amplitude harmonics, diode junction/diffusion capacitance, reverse recovery, avalanche or hysteresis. Diode series resistance is included in terminal gd. Analysis excitation fields are session-only, not project settings.");
             _materialAcNote=note.ToString(); return linear;
+        }
+        private IReadOnlyDictionary<ComponentInstanceId,AcExcitation> AcExcitations()
+        {
+            string id=AcSourceIdBox.Text.Trim();
+            if(id.Length==0) return null;
+            var excitation=AcExcitation.Polar(RuntimeNumber(AcMagnitudeBox.Text),RuntimeNumber(AcPhaseBox.Text));
+            return new Dictionary<ComponentInstanceId,AcExcitation>{{new ComponentInstanceId(id),excitation}};
+        }
+        private void OnUseSelectedAcSource(object sender,System.Windows.RoutedEventArgs e)
+        {
+            foreach(var element in _unexpandedElements) if(element.Owner==_lastPicked&&(element.Kind==ElementKind.VoltageSource||element.Kind==ElementKind.CurrentSource))
+            { AcSourceIdBox.Text=element.Owner.Value; return; }
+            ResultBox.Text="Select an independent voltage/current source first, or enter its exact component ID. The AC value is separate from its configured DC value.";
         }
         private static string DescribeMaterialReadback(ComponentInstanceId owner,NonlinearStorageReadback readback)
         {

@@ -129,6 +129,11 @@
                                 <TextBlock Text="Hz" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="6,0,0,0" />
                                 <TextBox x:Name="FrequencyBox" Text="5032.9" />
                             </DockPanel>
+                            <TextBlock Text="AC source ID (blank = legacy all-voltage 1 V)" Style="{StaticResource LabHint}" />
+                            <TextBox x:Name="AcSourceIdBox" Text="" Margin="0,3,0,3" />
+                            <Button Content="Use selected source for AC" Click="OnUseSelectedAcSource" Margin="0,0,0,4" />
+                            <TextBlock Text="Peak AC magnitude (V or A) / phase (degrees)" Style="{StaticResource LabHint}" />
+                            <UniformGrid Columns="2" Margin="0,3,0,5"><TextBox x:Name="AcMagnitudeBox" Text="0.001" Margin="0,0,4,0" /><TextBox x:Name="AcPhaseBox" Text="0" /></UniformGrid>
                             <Button Content="AC at single frequency" Margin="0,0,0,8" Click="OnRunAcFrequency" />
                             <Button Content="Selected passive: AC effect report" Margin="0,0,0,8" Click="OnPassiveEffectReport" />
                             <TextBlock Text="AC sweep range" Style="{StaticResource LabHint}" />
