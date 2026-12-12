@@ -21,6 +21,7 @@ namespace Enf.OcsFFT.App.Lab
         private void BeginCableRouting(IDictionary<ComponentInstanceId,Placement> placements)
         {
             _preparedWirePaths.Clear(); _clearanceRouteSerial=0; _clearanceFailure="";
+            ResetCableGeometryCapture();
             var obstacles=new List<BenchCableObstacle>(); ElevatedCableFallbacks=0;
             foreach(string id in new[]{"$supply","$generator","$scope"})
             {
@@ -45,6 +46,7 @@ namespace Enf.OcsFFT.App.Lab
                 obstacles.Add(new BenchCableObstacle {Left=p.X-w,Right=p.X+w,Bottom=p.Y-h,Top=p.Y+h,Height=p.Z+f.BodyHeightM,Block=false});
             }
             _cableRouter=new BenchCableRouter(obstacles); _cableClearance=new CableClearanceAudit(obstacles);
+            _cableGeometryWorkspace=new CableGeometryWorkspace(obstacles);
             // User-authored routes are immutable obstacles for automatic leads.
             foreach(var route in _activeWireRoutes.Routes) if(route.ControlPoints.Count>0||route.Mode!=WireRoutingMode.SmoothCurve)
             {
@@ -70,8 +72,17 @@ namespace Enf.OcsFFT.App.Lab
         private void RecordCableClearance(IList<Point3D> path,double radius,double terminalAccess=.008)
         {
             var points=new List<BenchCablePoint>(); foreach(var p in path) points.Add(new BenchCablePoint(p.X,p.Y,p.Z));
-            try { _cableClearance.Add("route-part:"+(++_clearanceRouteSerial),points,radius,terminalAccess:terminalAccess); }
-            catch(ArgumentException ex) { _clearanceFailure=ex.Message; }
+            string id="route-part:"+(++_clearanceRouteSerial);
+            try
+            {
+                _cableGeometryWorkspace.Add(id,points,radius,terminalAccess);
+                _cableClearance.Add(id,points,radius,terminalAccess:terminalAccess);
+            }
+            catch(ArgumentException ex)
+            {
+                _clearanceFailure=ex.Message;
+                _cableGeometryWorkspace.MarkIncomplete(ex.Message);
+            }
         }
         private List<Point3D> RouteCable(Point3D start,Point3D end,double radius,WireRoutingMode? mode=null)
         {

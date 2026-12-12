@@ -137,6 +137,11 @@
                             <UniformGrid Columns="2" Margin="0,3,0,5"><TextBox x:Name="AcMagnitudeBox" Text="0.001" Margin="0,0,4,0" /><TextBox x:Name="AcPhaseBox" Text="0" /></UniformGrid>
                             <Button Content="AC at single frequency" Margin="0,0,0,8" Click="OnRunAcFrequency" />
                             <Button Content="Selected passive: AC effect report" Margin="0,0,0,8" Click="OnPassiveEffectReport" />
+                            <TextBlock Text="Cable geometry: path-part index / bend radius mm / chord tolerance mm" Style="{StaticResource LabHint}" />
+                            <UniformGrid Columns="3" Margin="0,3,0,5"><TextBox x:Name="CablePartIndexBox" Text="1" /><TextBox x:Name="CableBendRadiusBox" Text="4" /><TextBox x:Name="CableChordToleranceBox" Text="0.05" /></UniformGrid>
+                            <Button Content="Cable path lengths / sampled bend profiles" Click="OnCableGeometrySummary" Margin="0,0,0,5" />
+                            <Button Content="Preview circular cable bends (no document edit)" Click="OnPreviewCableBends" Margin="0,0,0,5" />
+                            <UniformGrid Columns="2" Margin="0,0,0,5"><Button Content="Clear / cancel preview" Click="OnClearCableGeometryPreview" /><Button Content="Export candidate CSV" Click="OnExportCableGeometry" /></UniformGrid>
                             <Button Content="Cable clearance report" Click="OnCableClearanceReport" Margin="0,0,0,5" />
                             <Button Content="Whole circuit: effects / corners / resistor noise" Margin="0,0,0,5" Click="OnCircuitAcAudit" />
                             <UniformGrid Columns="2" Margin="0,0,0,8"><Button Content="Cancel audit" Click="OnCancelCircuitAudit" /><Button Content="Export audit" Click="OnExportCircuitAudit" /></UniformGrid>

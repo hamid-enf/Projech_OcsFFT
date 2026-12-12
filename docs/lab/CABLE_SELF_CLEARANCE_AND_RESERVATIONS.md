@@ -89,3 +89,11 @@ certification, exact connector/hole/rotated solid models, electrical insulation
 ratings and actual PCB layers/vias/trace DRC remain unsupported. No authored route
 is automatically rewritten. The full original material/semiconductor/uncertainty/
 reference/graphics/Windows acceptance request is still open, not declared complete.
+
+
+## Controlled bend/profile follow-up
+
+See `CABLE_BEND_PROFILES_AND_PREVIEW.md` for actual 3D length/corner analysis and
+circular tangent candidate geometry, captured-peer validation and visible overlay.
+These do not turn the previous local-clearance heuristic into mechanical certification
+or change persisted routes/electrical conductor length.
