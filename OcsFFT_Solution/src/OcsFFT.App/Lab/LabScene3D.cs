@@ -138,15 +138,15 @@ namespace Enf.OcsFFT.App.Lab
             Point3D target = new Point3D(0, 0, 0.012);
             if (preset == LabCameraPreset.Top)
             {
-                ApplyCameraPose(target, 0.48, yawDegrees, 88.0);
+                ApplyCameraPose(target, Math.Max(0.48, _fittedDistance * 0.67), yawDegrees, 88.0);
                 return;
             }
             if (preset == LabCameraPreset.Front)
             {
-                ApplyCameraPose(target, 0.55, -90.0, 9.0);
+                ApplyCameraPose(target, Math.Max(0.55, _fittedDistance * 0.78), -90.0, 9.0);
                 return;
             }
-            ApplyCameraPose(target, 0.72, yawDegrees, 34.0);
+            ApplyCameraPose(target, _fittedDistance, yawDegrees, 34.0);
         }
 
         // =================================================================
