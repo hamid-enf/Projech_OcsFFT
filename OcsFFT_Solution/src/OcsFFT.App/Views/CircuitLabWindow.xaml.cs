@@ -135,6 +135,7 @@ namespace Enf.OcsFFT.App.Views
 
             RefreshPalette();
             LoadFixture();
+            UpdateBreadboardProfileFields();
 
             // Everything above is now in place, including the measured nets.
             // From here the combo's events are about a real circuit.
@@ -826,6 +827,7 @@ namespace Enf.OcsFFT.App.Views
                 ? new BreadboardSeatMap() : project.BreadboardSeats.Clone();
             _breadboardProfile = project.BreadboardProfile
                 ?? BreadboardElectricalProfile.CreateGenericEstimate();
+            UpdateBreadboardProfileFields();
             _ambientCelsius = project.AmbientCelsius;
             if (AmbientTemperatureBox != null)
                 AmbientTemperatureBox.Text = Format(_ambientCelsius);
@@ -1350,6 +1352,86 @@ namespace Enf.OcsFFT.App.Views
             if (abs >= 1e3) return (v / 1e3).ToString("G6", CultureInfo.InvariantCulture) + "e3";
             if (abs < 1e-3) return v.ToString("G6", CultureInfo.InvariantCulture);
             return v.ToString("G6", CultureInfo.InvariantCulture);
+        }
+
+        private void UpdateBreadboardProfileFields()
+        {
+            if (_breadboardProfile == null) return;
+            if (BreadboardContactResistanceBox != null)
+                BreadboardContactResistanceBox.Text = Format(
+                    _breadboardProfile.ContactResistance.Typ);
+            if (BreadboardCopperResistanceBox != null)
+                BreadboardCopperResistanceBox.Text = Format(
+                    _breadboardProfile.CopperResistancePerPitch.Typ);
+            if (BreadboardRailBreakBox != null)
+                BreadboardRailBreakBox.Text = _breadboardProfile
+                    .RailSecondSegmentStartsAtColumn.ToString(CultureInfo.InvariantCulture);
+
+            if (BreadboardProfileNote != null)
+                BreadboardProfileNote.Text = _breadboardProfile.UsesEstimatedParameters
+                    ? "Estimated generic profile. Results include these assumptions; measure your board to calibrate them."
+                    : "User-supplied / calibrated profile. Values are applied to contact interfaces and copper-strip segments.";
+        }
+
+        private void OnApplyBreadboardProfile(object sender, RoutedEventArgs e)
+        {
+            double contactResistance;
+            double copperResistance;
+            int railBreak;
+
+            if (!double.TryParse(BreadboardContactResistanceBox.Text, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out contactResistance)
+                || double.IsNaN(contactResistance) || double.IsInfinity(contactResistance)
+                || contactResistance < 0.0)
+            {
+                BreadboardProfileNote.Text = "Contact resistance must be a finite, non-negative value in ohms.";
+                return;
+            }
+
+            if (!double.TryParse(BreadboardCopperResistanceBox.Text, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out copperResistance)
+                || double.IsNaN(copperResistance) || double.IsInfinity(copperResistance)
+                || copperResistance < 0.0)
+            {
+                BreadboardProfileNote.Text = "Copper resistance must be a finite, non-negative value in ohms per pitch.";
+                return;
+            }
+
+            if (!int.TryParse(BreadboardRailBreakBox.Text, NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out railBreak)
+                || railBreak < 0 || railBreak >= BreadboardLayout.RailColumns)
+            {
+                BreadboardProfileNote.Text = "Rail split column must be an integer from 0 to 49. Zero means continuous rails.";
+                return;
+            }
+
+            var provenance = new Provenance(SourceKind.UserDefined,
+                "entered in the Circuit Laboratory at "
+                + DateTime.UtcNow.ToString("u", CultureInfo.InvariantCulture));
+            try
+            {
+                _breadboardProfile = new BreadboardElectricalProfile(
+                    ParameterSpec.Exact("Rcontact", "ohm", contactResistance, provenance),
+                    ParameterSpec.Exact("Rstrip", "ohm/pitch", copperResistance, provenance),
+                    railBreak);
+            }
+            catch (ArgumentException ex)
+            {
+                BreadboardProfileNote.Text = "Profile rejected: " + ex.Message;
+                return;
+            }
+
+            RebuildElements();
+            UpdateBreadboardProfileFields();
+            BreadboardProfileNote.Text = "Applied: Rcontact = "
+                + Format(contactResistance) + " Ω; Rstrip = "
+                + Format(copperResistance) + " Ω/pitch; rail split = "
+                + railBreak.ToString(CultureInfo.InvariantCulture)
+                + ". Re-run the analysis to use the new physical network.";
+            StatusLine.Text = "Breadboard electrical profile updated. Existing seated pins were rebuilt using the new parameters.";
+            ResultBox.Text = "BREADBOARD ELECTRICAL PROFILE UPDATED\n"
+                + BreadboardProfileNote.Text + "\n"
+                + "Provenance: user supplied.\n";
         }
 
         private void OnApplyEnvironment(object sender, RoutedEventArgs e)
