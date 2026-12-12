@@ -140,6 +140,33 @@
                                     Click="OnWireToChosen" />
                         </StackPanel>
                     </Border>
+
+                    <Border Style="{StaticResource LabCard}">
+                        <StackPanel>
+                            <TextBlock Text="BREADBOARD ELECTRICAL MODEL"
+                                       Style="{StaticResource LabSectionTitle}" />
+                            <TextBlock Text="These parameters are part of the circuit model, not visual effects. Enter measured values for your actual breadboard when available."
+                                       Style="{StaticResource LabHint}" TextWrapping="Wrap"
+                                       Margin="0,0,0,8" />
+                            <TextBlock Text="Pin contact resistance (Ω)" Style="{StaticResource LabHint}" />
+                            <TextBox x:Name="BreadboardContactResistanceBox" Text="0.05"
+                                     Margin="0,3,0,7" />
+                            <TextBlock Text="Copper resistance per pitch (Ω / 2.54 mm)"
+                                       Style="{StaticResource LabHint}" />
+                            <TextBox x:Name="BreadboardCopperResistanceBox" Text="0.001"
+                                     Margin="0,3,0,7" />
+                            <TextBlock Text="Power-rail split column (0 = continuous)"
+                                       Style="{StaticResource LabHint}" />
+                            <TextBox x:Name="BreadboardRailBreakBox" Text="0"
+                                     Margin="0,3,0,0" />
+                            <Button Content="Apply breadboard model" Margin="0,8,0,0"
+                                    MinHeight="30" Click="OnApplyBreadboardProfile" />
+                            <TextBlock x:Name="BreadboardProfileNote"
+                                       Text="Generic estimated profile. Calibrate against the physical board."
+                                       Style="{StaticResource LabHint}" TextWrapping="Wrap"
+                                       Margin="0,7,0,0" />
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </ScrollViewer>
 
