@@ -54,6 +54,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnWorkbenchMouseDown(object sender, MouseButtonEventArgs e)
         {
+            if(_movingInstrument!=null) { e.Handled=true; return; }
             if (e.ChangedButton == MouseButton.Middle)
             {
                 _workbenchGesture = WorkbenchGesture.Pan;
@@ -119,6 +120,7 @@ namespace Enf.OcsFFT.App.Views
             PickedObject hit = _scene.PickAt(point,
                 new Size(LabViewport.ActualWidth, LabViewport.ActualHeight));
 
+            if(hit.Hit&&BeginInstrumentMove(hit.JumperId,point)) { e.Handled=true; return; }
             if(hit.Hit&&hit.JumperId!=null&&hit.JumperId.StartsWith("$scope",StringComparison.Ordinal))
             {
                 SelectScopeHit(hit.JumperId);
@@ -209,6 +211,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnWorkbenchMouseMove(object sender, MouseEventArgs e)
         {
+            if(_movingInstrument!=null) { MoveInstrument(e.GetPosition(LabViewport)); e.Handled=true; return; }
             if(_scopeTipChannel!=0&&_workbenchGesture==WorkbenchGesture.None)
             {
                 Point pointer=e.GetPosition(LabViewport);
@@ -312,6 +315,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnWorkbenchMouseUp(object sender, MouseButtonEventArgs e)
         {
+            if(_movingInstrument!=null&&e.ChangedButton==MouseButton.Left) { FinishInstrumentMove(false); e.Handled=true; return; }
             if(e.ChangedButton==MouseButton.Left&&_supplyTipDown.HasValue)
             {
                 bool dragged=_supplyTipDragging; _supplyTipDown=null; _supplyTipDragging=false;
@@ -367,6 +371,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnWorkbenchLostMouseCapture(object sender, MouseEventArgs e)
         {
+            if(_movingInstrument!=null) FinishInstrumentMove(true);
             _supplyTipDown=null; _supplyTipDragging=false;
             CancelComponentDrag();
             WirePreviewLine.Visibility = Visibility.Collapsed;
@@ -387,6 +392,7 @@ namespace Enf.OcsFFT.App.Views
             switch (e.Key)
             {
                 case Key.Escape:
+                    if(_movingInstrument!=null) { FinishInstrumentMove(true); e.Handled=true; return; }
                     CancelSupplyAttachment();
                     CancelGeneratorAttachment(); CancelScopeAttachment();
                     if (_wireToolMode)

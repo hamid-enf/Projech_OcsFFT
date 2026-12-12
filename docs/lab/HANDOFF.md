@@ -574,3 +574,13 @@ No build, C# regression execution, CI or Windows visual acceptance performed by
 the agent. Targeted static checks are not semantic compilation. User must build
 and run acceptance steps in the model document. The 100-example study is still
 incomplete; do not report it as completed.
+
+## Movable instrument correction and intelligent-phase readiness
+
+Current project schema is **12**, adding presentation-only instrument layout.
+Scope/generator/supply now start side by side and support body left-drag with
+Esc rollback; connections remain fixed to board holes and cables redraw. The
+decorative DMM and parts tray were removed, not promoted to working instruments.
+See [INTELLIGENT_PHASE_HANDOFF.md](INTELLIGENT_PHASE_HANDOFF.md) for remaining
+acceptance/research/model limits and the proposed inspect/explain/propose/confirm/
+execute assistant architecture. The intelligent assistant itself is NOT yet built.

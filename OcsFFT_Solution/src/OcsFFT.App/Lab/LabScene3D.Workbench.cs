@@ -109,8 +109,7 @@ namespace Enf.OcsFFT.App.Lab
             AddEnvironmentBox(new Point3D(-0.90, -0.18, -0.00836),
                 0.055, 0.0022, 0.00010, matTrim);
 
-            BuildInstruments();
-            BuildPartsTray();
+            // Only functioning instruments belong on the working surface.
         }
 
         private static MeshGeometry3D CreateMatGridMesh(double width,
@@ -189,46 +188,6 @@ namespace Enf.OcsFFT.App.Lab
             };
             FreezeGeometryAndMaterial(model);
             group.Children.Add(model);
-        }
-
-        private void BuildInstruments()
-        {
-            // Active scope/PSU/generator are drawn in the dynamic instrument layer.
-            // A compact handheld DMM on the front-right of the work surface.
-            Material dmmBody = MakeMaterial(Color.FromRgb(40, 47, 54), Color.FromRgb(130, 140, 148), 42);
-            Material dmmFace = MakeMaterial(Color.FromRgb(27, 33, 39), Color.FromRgb(90, 100, 108), 28);
-            Material dmmScreen = MakeMaterial(Color.FromRgb(24, 39, 43), Color.FromRgb(96, 142, 145), 18);
-            AddEnvironmentBox(new Point3D(0.220, -0.112, 0.000), 0.073, 0.106, 0.022, dmmBody);
-            AddEnvironmentBox(new Point3D(0.220, -0.0578, 0.0005), 0.066, 0.0010, 0.018, dmmFace);
-            AddEnvironmentBox(new Point3D(0.211, -0.0570, 0.0045), 0.038, 0.0007, 0.010, dmmScreen);
-            AddEnvironmentSphere(new Point3D(0.239, -0.0567, -0.003), 0.0068, 16,
-                MakeMaterial(Color.FromRgb(164, 170, 174), Color.FromRgb(245, 245, 245), 60));
-            AddEnvironmentSphere(new Point3D(0.207, -0.0565, -0.0075), 0.0025, 12,
-                MakeMaterial(Color.FromRgb(190, 59, 52), null, 8));
-            AddEnvironmentSphere(new Point3D(0.231, -0.0565, -0.0075), 0.0025, 12,
-                MakeMaterial(Color.FromRgb(35, 38, 42), null, 8));
-        }
-
-        private void BuildPartsTray()
-        {
-            Material tray = MakeMaterial(Color.FromRgb(67, 73, 78), Color.FromRgb(120, 128, 132), 24);
-            Material divider = MakeMaterial(Color.FromRgb(92, 99, 103), null, 8);
-            Material copper = MakeMaterial(Color.FromRgb(157, 101, 57), Color.FromRgb(220, 160, 100), 38);
-
-            AddEnvironmentBox(new Point3D(0.220, 0.020, -0.002),
-                0.082, 0.066, 0.010, tray);
-            for (int i = -1; i <= 1; i++)
-                AddEnvironmentBox(new Point3D(0.220 + i * 0.020, 0.020, 0.004),
-                    0.0014, 0.061, 0.006, divider);
-            AddEnvironmentBox(new Point3D(0.220, 0.020, 0.004),
-                0.078, 0.0014, 0.006, divider);
-
-            for (int i = 0; i < 6; i++)
-                AddEnvironmentSphere(new Point3D(0.192 + i * 0.010, 0.004, 0.009),
-                    0.0015, 8, copper);
-            for (int i = 0; i < 4; i++)
-                AddEnvironmentBox(new Point3D(0.190 + i * 0.018, 0.036, 0.007),
-                    0.0060, 0.0020, 0.0020, divider);
         }
 
         private void AddComponentDetails(ComponentInstance component, Placement placement)
@@ -911,9 +870,13 @@ namespace Enf.OcsFFT.App.Lab
                 }
             }
 
-            // Include the fixed instrument rack and parts tray in the framing.
-            IncludeBounds(-0.35, 0.30, -0.18, 0.32,
-                ref minX, ref maxX, ref minY, ref maxY, ref hasBounds);
+            // Frame the actual movable instruments, not removed decorative props.
+            foreach(string id in new[]{"$supply","$generator","$scope"})
+            {
+                double x=InstrumentLayout.X(id), y=InstrumentLayout.Y(id);
+                IncludeBounds(x-.125,x+.125,y-.15,y+.06,
+                    ref minX,ref maxX,ref minY,ref maxY,ref hasBounds);
+            }
 
             double width = Math.Max(0.165, maxX - minX);
             double depth = Math.Max(0.055, maxY - minY);

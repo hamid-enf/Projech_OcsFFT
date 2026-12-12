@@ -260,6 +260,7 @@ namespace Enf.OcsFFT.App.Views
             _breadboardSeats = new BreadboardSeatMap();
             _supplyTipChannel=0; _generatorTipChannel=0; _scopeTipChannel=0;
             InstrumentAttachBanner.Visibility=Visibility.Collapsed;
+            _scene.InstrumentLayout=new BenchInstrumentLayout();
             _scope=new BenchOscilloscope(); _scene.Scope=_scope; ShowScopeSettings();
             _generator=new SignalGenerator();
             _scene.Generator=_generator;
@@ -835,6 +836,7 @@ namespace Enf.OcsFFT.App.Views
                 DcSupply = _dcSupply.Clone(),
                 Generator = _generator.Clone(),
                 Scope = _scope.Clone(),
+                InstrumentLayout = _scene.InstrumentLayout.Clone(),
                 WireRoutes = _wireRoutes.Clone()
             };
             foreach (KeyValuePair<ComponentInstanceId, Placement> pair in _placements)
@@ -917,6 +919,7 @@ namespace Enf.OcsFFT.App.Views
                 : project.Breadboards.Clone();
             _supplyTipChannel=0; _generatorTipChannel=0; _scopeTipChannel=0;
             InstrumentAttachBanner.Visibility=Visibility.Collapsed;
+            _scene.InstrumentLayout=(project.InstrumentLayout??new BenchInstrumentLayout()).Clone();
             _scope=project.Scope==null?new BenchOscilloscope():project.Scope.Clone(); _scene.Scope=_scope; ShowScopeSettings();
             _generator=project.Generator==null?new SignalGenerator():project.Generator.Clone();
             _scene.Generator=_generator; ShowGeneratorChannel();

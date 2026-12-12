@@ -549,6 +549,7 @@ namespace Enf.OcsFFT.Core
             RunCase("four-channel DC supply regulation and protection", DcPowerSupplyTests.Run);
             RunCase("four-channel generator waveforms and circuit response", LabSignalGeneratorTests.Run);
             RunCase("bench scope loading, common returns and triggered frames", BenchScopeInstrumentTests.Run);
+            RunCase("movable bench instrument layout and migration", BenchInstrumentLayoutTests.Run);
             // R113 (E2.2): the registered external sections (Licensing's
             // policy suite, the transport wire device) run under the same
             // per-case crash guard. R213: they declare their section too —

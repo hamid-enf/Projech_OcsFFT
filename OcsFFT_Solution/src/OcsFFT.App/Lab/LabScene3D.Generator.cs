@@ -12,6 +12,7 @@ namespace Enf.OcsFFT.App.Lab
         public SignalGenerator Generator { get; set; }=new SignalGenerator();
         private void AddSignalGenerator(BreadboardWorkspace workspace)
         {
+            var offset=InstrumentOffset("$generator"); _instrumentDrawingOffset=offset;
             const string body="$generator";
             var shell=MakeMaterial(Color.FromRgb(73,89,107),Color.FromRgb(195,205,220),55);
             var face=MakeMaterial(Color.FromRgb(18,26,36),Color.FromRgb(130,149,173),40);
@@ -29,6 +30,7 @@ namespace Enf.OcsFFT.App.Lab
             SupplyLabel("WAVEFORM STUDIO   /   4 SYNC OUTPUTS",-.145,.2059,.064,.199,.008,Colors.LightSteelBlue,17,body);
             foreach(var c in Generator.Channels)
             {
+                _instrumentDrawingOffset=offset;
                 double x=-.224+(c.Number-1)*.052;
                 Color colour=SupplyColours[c.Number-1]; var accent=MakeMaterial(colour,Colors.White,30);
                 string edit="$generator:edit:"+c.Number;
@@ -47,16 +49,18 @@ namespace Enf.OcsFFT.App.Lab
                 SupplyBox(new Point3D(x,.205,.019),.043,.001,.001,accent,edit);
                 for(int end=0;end<2;end++)
                 {
+                    _instrumentDrawingOffset=offset;
                     bool positive=end==0; string identity="$generator:"+c.Number+":"+(positive?"p":"n");
                     double socketX=x+(positive?-.009:.009);
                     var insulator=MakeMaterial(positive?colour:Color.FromRgb(31,35,43),Colors.LightGray,30);
                     SupplyMesh(Sphere(.0032,12,new Point3D(socketX,.204,.009)),metal,identity);
                     SupplyMesh(Sphere(.0024,12,new Point3D(socketX,.202,.009)),insulator,identity);
+                    _instrumentDrawingOffset=new Vector3D();
                     var tipLocation=positive?c.Positive:c.Negative; Point3D tip;
                     if(!tipLocation.HasValue||!TryJumperPoint(workspace,tipLocation.Value,out tip))
-                        tip=new Point3D(-.305-(c.Number-1)*.011,positive?.018:-.004,-.006);
-                    Point3D start=new Point3D(socketX,.200,.009);
-                    var a=new Point3D(-.285,.174,.014); var b=new Point3D(tip.X,tip.Y-.030,tip.Z+.028);
+                        tip=new Point3D(-.305-(c.Number-1)*.011,positive?.018:-.004,-.006)+offset;
+                    Point3D start=new Point3D(socketX,.200,.009)+offset;
+                    var a=new Point3D(-.285,.174,.014)+offset; var b=new Point3D(tip.X,tip.Y-.030,tip.Z+.028);
                     var endPoint=new Point3D(tip.X,tip.Y,tip.Z+.006); var path=new List<Point3D>();
                     for(int sample=0;sample<=32;sample++)
                     {

@@ -316,3 +316,12 @@ No build, C# regression execution, CI or Windows visual acceptance performed by
 the agent. Targeted static checks are not semantic compilation. User must build
 and run acceptance steps in the model document. The 100-example study is still
 incomplete; do not report it as completed.
+
+### Instrument placement follow-up
+
+Schema12 now persists validated positions of the three working bench instruments.
+Drag the body (not a lead) to move it; click opens settings. Esc cancels. Default
+placement is side by side, and camera Fit uses the current positions. The two
+nonfunctional props (DMM/parts tray) have been removed to avoid ambiguity.
+Device/desk body guards are not a claim of full board collision/cable simulation.
+Acceptance and intelligent-phase proposal: INTELLIGENT_PHASE_HANDOFF.md.

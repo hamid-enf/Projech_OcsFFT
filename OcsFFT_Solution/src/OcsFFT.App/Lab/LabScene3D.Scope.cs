@@ -13,6 +13,7 @@ namespace Enf.OcsFFT.App.Lab
         public BenchOscilloscope Scope { get; set; }=new BenchOscilloscope();
         private void AddBenchScope(BreadboardWorkspace workspace)
         {
+            var offset=InstrumentOffset("$scope"); _instrumentDrawingOffset=offset;
             const string identity="$scope";
             var shell=MakeMaterial(Color.FromRgb(195,204,212),Colors.White,55);
             var bezel=MakeMaterial(Color.FromRgb(20,29,39),Color.FromRgb(125,144,162),38);
@@ -37,17 +38,19 @@ namespace Enf.OcsFFT.App.Lab
             SupplyLabel("TIME\nTRIG",-.064,.074,.018,.028,.012,Colors.LightSteelBlue,19,identity);
             foreach(var c in Scope.Channels)
             {
+                _instrumentDrawingOffset=offset;
                 double x=-.222+(c.Number-1)*.051;
                 Color colour=SupplyColours[c.Number-1]; var accent=MakeMaterial(colour,Colors.White,36);
                 string tipId="$scope:"+c.Number+":p",groundId="$scope:"+c.Number+":g";
                 SupplyMesh(Sphere(.0035,14,new Point3D(x,.076,.006)),metal,tipId);
                 SupplyMesh(Sphere(.0026,12,new Point3D(x,.074,.006)),accent,tipId);
                 SupplyLabel("CH "+c.Number,x,.076,.013,.035,.005,colour,24,"$scope:edit:"+c.Number);
+                _instrumentDrawingOffset=new Vector3D();
                 Point3D tip,ground;
-                if(!c.Tip.HasValue||!TryJumperPoint(workspace,c.Tip.Value,out tip)) tip=new Point3D(-.218-(c.Number-1)*.017,-.055,-.006);
-                if(!c.Ground.HasValue||!TryJumperPoint(workspace,c.Ground.Value,out ground)) ground=new Point3D(-.218-(c.Number-1)*.017,-.084,-.006);
-                var socket=new Point3D(x,.071,.006); var top=new Point3D(tip.X,tip.Y,tip.Z+.009);
-                AddScopeLead(socket,new Point3D(x,.027,.020),new Point3D(tip.X,tip.Y-.035,tip.Z+.040),top,.0008,rubber,tipId);
+                if(!c.Tip.HasValue||!TryJumperPoint(workspace,c.Tip.Value,out tip)) tip=new Point3D(-.218-(c.Number-1)*.017,-.055,-.006)+offset;
+                if(!c.Ground.HasValue||!TryJumperPoint(workspace,c.Ground.Value,out ground)) ground=new Point3D(-.218-(c.Number-1)*.017,-.084,-.006)+offset;
+                var socket=new Point3D(x,.071,.006)+offset; var top=new Point3D(tip.X,tip.Y,tip.Z+.009);
+                AddScopeLead(socket,new Point3D(x,.027,.020)+offset,new Point3D(tip.X,tip.Y-.035,tip.Z+.040),top,.0008,rubber,tipId);
                 SupplyBox(new Point3D(tip.X,tip.Y,tip.Z+.006),.0026,.0026,.009,rubber,tipId);
                 SupplyBox(new Point3D(tip.X,tip.Y,tip.Z+.010),.0031,.0031,.0014,accent,tipId);
                 SupplyBox(new Point3D(tip.X,tip.Y,tip.Z+.001),.0005,.0005,.002,metal,tipId);
