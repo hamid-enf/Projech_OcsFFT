@@ -6,6 +6,7 @@
 // =====================================================================
 
 using System;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -294,21 +295,35 @@ namespace Enf.OcsFFT.App.Views
         {
             colour = Colors.Transparent;
             if (string.IsNullOrWhiteSpace(value)) return false;
-            try
+
+            string hex = value.Trim();
+            if (hex.Length != 7 && hex.Length != 9) return false;
+            if (hex[0] != '#') return false;
+
+            byte alpha = 255;
+            byte red;
+            byte green;
+            byte blue;
+            int offset = 1;
+
+            if (hex.Length == 9)
             {
-                object parsed = new ColorConverter().ConvertFromInvariantString(value.Trim());
-                if (!(parsed is Color)) return false;
-                colour = (Color)parsed;
-                return true;
+                if (!byte.TryParse(hex.Substring(offset, 2), NumberStyles.HexNumber,
+                    CultureInfo.InvariantCulture, out alpha))
+                    return false;
+                offset += 2;
             }
-            catch (FormatException)
-            {
+
+            if (!byte.TryParse(hex.Substring(offset, 2), NumberStyles.HexNumber,
+                    CultureInfo.InvariantCulture, out red)
+                || !byte.TryParse(hex.Substring(offset + 2, 2), NumberStyles.HexNumber,
+                    CultureInfo.InvariantCulture, out green)
+                || !byte.TryParse(hex.Substring(offset + 4, 2), NumberStyles.HexNumber,
+                    CultureInfo.InvariantCulture, out blue))
                 return false;
-            }
-            catch (NotSupportedException)
-            {
-                return false;
-            }
+
+            colour = Color.FromArgb(alpha, red, green, blue);
+            return true;
         }
     }
 }
