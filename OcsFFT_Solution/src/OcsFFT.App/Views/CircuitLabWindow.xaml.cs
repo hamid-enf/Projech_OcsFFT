@@ -939,11 +939,15 @@ namespace Enf.OcsFFT.App.Views
                 _graph, _breadboardSeats, _breadboardProfile, out physicalReport);
             _elements.AddRange(physicalElements);
 
-            if (physicalReport.SeatedPins > 0)
+            if (physicalReport.SeatedPins > 0 || physicalReport.RejectedSeats > 0)
             {
                 if (ResultBox.Text.Length > 0) ResultBox.Text += "\n";
                 ResultBox.Text += "Breadboard physical network: "
-                    + physicalReport.Summary() + "\n";
+                    + physicalReport.Summary();
+                if (physicalReport.RejectedSeats > 0)
+                    ResultBox.Text += "; rejected " + physicalReport.RejectedSeats
+                        + " invalid seat(s)";
+                ResultBox.Text += "\n";
             }
 
             if (report.UsedDefaults || report.Skipped.Count > 0)
@@ -1393,7 +1397,7 @@ namespace Enf.OcsFFT.App.Views
             if (BreadboardProfileNote != null)
                 BreadboardProfileNote.Text = _breadboardProfile.UsesEstimatedParameters
                     ? "Estimated generic profile. Results include these assumptions; measure your board to calibrate them."
-                    : "User-supplied / calibrated profile. Values are applied to contact interfaces and copper-strip segments.";
+                    : "User-supplied profile. Measurement accuracy depends on how well these values were calibrated against the actual board.";
         }
 
         private void OnApplyBreadboardProfile(object sender, RoutedEventArgs e)
@@ -1450,7 +1454,7 @@ namespace Enf.OcsFFT.App.Views
                 + Format(contactResistance) + " Ω; Rstrip = "
                 + Format(copperResistance) + " Ω/pitch; rail split = "
                 + railBreak.ToString(CultureInfo.InvariantCulture)
-                + ". Re-run the analysis to use the new physical network.";
+                + ". User-supplied parameter values; accuracy depends on calibration. Re-run the analysis to use the new physical network.";
             StatusLine.Text = "Breadboard electrical profile updated. Existing seated pins were rebuilt using the new parameters.";
             ResultBox.Text = "BREADBOARD ELECTRICAL PROFILE UPDATED\n"
                 + BreadboardProfileNote.Text + "\n"
