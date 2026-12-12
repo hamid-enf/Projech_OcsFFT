@@ -44,6 +44,29 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if (position < 0) throw new ArgumentOutOfRangeException(nameof(position));
             if (kind != BreadboardContactKind.TerminalStrip && kind != BreadboardContactKind.PowerRail)
                 throw new ArgumentOutOfRangeException(nameof(kind));
+
+            if (kind == BreadboardContactKind.TerminalStrip)
+            {
+                string id = stripId.Value;
+                bool upper = id.StartsWith("bb.tl.", StringComparison.Ordinal);
+                bool lower = id.StartsWith("bb.tr.", StringComparison.Ordinal);
+                int column;
+                if ((!upper && !lower) || id.Length != 8
+                    || !int.TryParse(id.Substring(6), NumberStyles.None,
+                        CultureInfo.InvariantCulture, out column)
+                    || column < 0 || column >= BreadboardLayout.TerminalColumns)
+                    throw new ArgumentException(
+                        "terminal-strip ids must be bb.tl.00..bb.tl.62 or bb.tr.00..bb.tr.62",
+                        nameof(stripId));
+            }
+            else
+            {
+                string id = stripId.Value;
+                if (id != "bb.rail.top.plus" && id != "bb.rail.top.minus"
+                    && id != "bb.rail.bottom.plus" && id != "bb.rail.bottom.minus")
+                    throw new ArgumentException("unknown breadboard power-rail id '" + id + "'", nameof(stripId));
+            }
+
             int limit = kind == BreadboardContactKind.TerminalStrip
                 ? BreadboardLayout.RowsPerField : BreadboardLayout.RailColumns;
             if (position >= limit)
@@ -175,6 +198,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public IReadOnlyList<GraphProblem> Validate(CircuitGraph graph)
         {
             var problems = new List<GraphProblem>();
+            var occupied = new HashSet<BreadboardContactLocation>();
             foreach (BreadboardSeat seat in _byPin.Values)
             {
                 ComponentInstance component = graph == null ? null : graph.Component(seat.Pin.Owner);
@@ -186,6 +210,29 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                         Object = seat.Pin.ToString(),
                         Detail = "has a physical breadboard seat but the circuit graph has no matching pin.",
                         Remedy = "Restore the component pin or remove the stale physical seat."
+                    });
+                    continue;
+                }
+
+                if (graph.NetOf(seat.Pin).IsEmpty)
+                {
+                    problems.Add(new GraphProblem
+                    {
+                        Severity = "error",
+                        Object = seat.Pin.ToString(),
+                        Detail = "is mechanically seated but has no logical terminal-side net.",
+                        Remedy = "Connect the pin to a logical net before seating it."
+                    });
+                }
+
+                if (!occupied.Add(seat.Location))
+                {
+                    problems.Add(new GraphProblem
+                    {
+                        Severity = "error",
+                        Object = seat.Location.ToString(),
+                        Detail = "is assigned to more than one component pin.",
+                        Remedy = "Move one lead to a different physical hole."
                     });
                 }
             }
@@ -219,6 +266,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         private static void ValidateResistance(ParameterSpec value, string name)
         {
             if (value == null) throw new ArgumentNullException(nameof(value), name + " is required");
+            if (double.IsNaN(value.Min) || double.IsInfinity(value.Min)
+                || double.IsNaN(value.Typ) || double.IsInfinity(value.Typ)
+                || double.IsNaN(value.Max) || double.IsInfinity(value.Max))
+                throw new ArgumentException(name + " must be finite");
             if (value.Min < 0.0 || value.Typ < 0.0 || value.Max < 0.0)
                 throw new ArgumentException(name + " must be non-negative");
         }
@@ -336,9 +387,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     stripSeats = new List<SeatNode>();
                     byStrip.Add(stripKey, stripSeats);
                 }
-                stripSeats.Add(new SeatNode(seat.Location.Position, copperNode));
+                stripSeats.Add(new SeatNode(seat.Location.Position));
 
-                elements.Add(new LabElement(ContactOwner(seat.Pin), ElementKind.Resistor,
+                ComponentInstanceId contactOwner = ContactOwner(seat.Pin);
+                EnsureSyntheticOwnerAvailable(graph, contactOwner);
+                elements.Add(new LabElement(contactOwner, ElementKind.Resistor,
                     logicalNet, copperNode, ParameterFrom(profile.ContactResistance, "Rcontact")));
                 report.ContactElements++;
                 report.SeatedPins++;
@@ -363,7 +416,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     NetId current = CopperNodeId(stripId, position);
                     EnsureCopperNet(graph, current);
                     usedCopperNets.Add(current);
-                    elements.Add(new LabElement(StripOwner(stripId, position - 1),
+                    ComponentInstanceId stripOwner = StripOwner(stripId, position - 1);
+                    EnsureSyntheticOwnerAvailable(graph, stripOwner);
+                    elements.Add(new LabElement(stripOwner,
                         ElementKind.Resistor, previous, current,
                         ParameterFrom(profile.CopperResistancePerPitch, "Rstrip")));
                     report.CopperSegments++;
@@ -393,9 +448,18 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 net.Name = "Physical breadboard copper node";
                 return;
             }
-            if (net.IsGround || net.Pins.Count != 0)
+            if (net.IsGround || net.Pins.Count != 0
+                || !string.Equals(net.Name, "Physical breadboard copper node", StringComparison.Ordinal))
                 throw new InvalidOperationException(
                     "reserved physical copper node '" + id + "' collides with a user circuit net");
+        }
+
+        private static void EnsureSyntheticOwnerAvailable(CircuitGraph graph, ComponentInstanceId owner)
+        {
+            if (graph.Component(owner) != null)
+                throw new InvalidOperationException(
+                    "reserved physical breadboard element id '" + owner
+                    + "' collides with a real component instance");
         }
 
         private static NetId CopperNodeId(NetId strip, int position)
@@ -424,12 +488,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         private sealed class SeatNode
         {
             public readonly int Position;
-            public readonly NetId CopperNet;
 
-            public SeatNode(int position, NetId copperNet)
+            public SeatNode(int position)
             {
                 Position = position;
-                CopperNet = copperNet;
             }
         }
     }
