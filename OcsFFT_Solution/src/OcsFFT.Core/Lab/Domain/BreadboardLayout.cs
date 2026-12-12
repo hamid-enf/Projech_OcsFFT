@@ -233,7 +233,21 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public static bool TryGetContactLocation(double x, double y,
             out BreadboardContactLocation location)
         {
+            return TryGetContactLocation(x, y, BreadboardWorkspace.MainBoardId,
+                out location);
+        }
+
+        /// <summary>
+        /// Maps a board-local physical hole to an identity that includes the
+        /// owning board instance. The no-board overload remains the v4/main
+        /// board compatibility path.
+        /// </summary>
+        public static bool TryGetContactLocation(double x, double y, BoardId boardId,
+            out BreadboardContactLocation location)
+        {
             location = default(BreadboardContactLocation);
+            if (boardId.IsEmpty) return false;
+
             NetId strip;
             if (!TryGetContactNetId(x, y, out strip))
                 return false;
@@ -248,7 +262,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     if (Math.Abs(y - yPositive) <= HoleToleranceM
                         || Math.Abs(y + yPositive) <= HoleToleranceM)
                     {
-                        location = new BreadboardContactLocation(strip, row,
+                        location = new BreadboardContactLocation(boardId, strip, row,
                             BreadboardContactKind.TerminalStrip);
                         return true;
                     }
@@ -263,7 +277,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     || Math.Abs(y + RailTopPlusYM) <= HoleToleranceM
                     || Math.Abs(y + RailTopMinusYM) <= HoleToleranceM))
             {
-                location = new BreadboardContactLocation(strip, (int)railColumn,
+                location = new BreadboardContactLocation(boardId, strip, (int)railColumn,
                     BreadboardContactKind.PowerRail);
                 return true;
             }
