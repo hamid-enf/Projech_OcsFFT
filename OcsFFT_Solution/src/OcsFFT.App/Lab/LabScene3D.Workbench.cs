@@ -525,7 +525,7 @@ namespace Enf.OcsFFT.App.Lab
                 hash ^= key[i];
                 hash *= 16777619;
             }
-            return palette[hash % (uint)palette.Length];
+            return palette[(int)(hash % (uint)palette.Length)];
         }
 
         private static bool TryGetPinPosition(CircuitGraph graph,
