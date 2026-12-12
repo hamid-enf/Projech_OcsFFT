@@ -192,6 +192,13 @@
                                        FontSize="10" Margin="0,2,0,0" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <ComboBox x:Name="BreadboardCombo" Width="142" Height="29"
+                                      Margin="0,0,6,0" DisplayMemberPath="Name"
+                                      ToolTip="Select the physical breadboard used for placement and pin insertion"
+                                      SelectionChanged="OnBreadboardSelectionChanged" />
+                            <Button Content="+ Board" MinWidth="72" Margin="0,0,8,0"
+                                    ToolTip="Add another independent breadboard to this workspace"
+                                    Click="OnAddBreadboard" />
                             <Button Content="Fit" MinWidth="48" Margin="0,0,5,0" Click="OnCameraFit" />
                             <Button Content="Iso" MinWidth="48" Margin="0,0,5,0" Click="OnCameraIsometric" />
                             <Button Content="Top" MinWidth="48" Margin="0,0,5,0" Click="OnCameraTop" />
