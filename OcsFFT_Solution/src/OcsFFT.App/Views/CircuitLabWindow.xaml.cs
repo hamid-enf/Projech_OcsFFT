@@ -54,6 +54,7 @@ namespace Enf.OcsFFT.App.Views
         private BreadboardSeatMap _breadboardSeats = new BreadboardSeatMap();
         private BreadboardWorkspace _breadboards = new BreadboardWorkspace();
         private BoardId _activeBoardId = BreadboardWorkspace.MainBoardId;
+        private bool _suppressBoardSelection;
         private BreadboardElectricalProfile _breadboardProfile =
             BreadboardElectricalProfile.CreateGenericEstimate();
         private ComponentInstanceId _lastPicked;
