@@ -53,6 +53,7 @@ namespace Enf.OcsFFT.App.Views
         private ValueMap _values = new ValueMap();
         private BreadboardSeatMap _breadboardSeats = new BreadboardSeatMap();
         private BreadboardWorkspace _breadboards = new BreadboardWorkspace();
+        private WireRouteMap _wireRoutes = new WireRouteMap();
         private BoardId _activeBoardId = BreadboardWorkspace.MainBoardId;
         private bool _suppressBoardSelection;
         private BreadboardElectricalProfile _breadboardProfile =
@@ -252,6 +253,7 @@ namespace Enf.OcsFFT.App.Views
             _diodes = fixture.Diodes;
             _placements = new Dictionary<ComponentInstanceId, Placement>();
             _breadboards = BreadboardWorkspace.CreateDefault(_breadboardProfile);
+            _wireRoutes = new WireRouteMap();
             _activeBoardId = BreadboardWorkspace.MainBoardId;
             RefreshBreadboardChoices(_activeBoardId);
             _editor = new LabEditor(_graph);
@@ -282,7 +284,7 @@ namespace Enf.OcsFFT.App.Views
 
             try
             {
-                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards);
+                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
                 StatusLine.Text = fixture.Title + " loaded. " + fixture.Description;
                 SceneNote.Text = "1:1 metres \u00b7 " + _scene.PickableCount
                                + " pickable objects · " + _breadboards.Count + " board(s)";
@@ -642,7 +644,7 @@ namespace Enf.OcsFFT.App.Views
             string before = _editor.ConnectivityFingerprint(ElementsWithProbe());
             try
             {
-                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards);
+                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
             }
             catch (InvalidOperationException ex)
             {
@@ -758,7 +760,8 @@ namespace Enf.OcsFFT.App.Views
                 AmbientCelsius = _ambientCelsius,
                 State = null,
                 BreadboardSeats = _breadboardSeats.Clone(),
-                Breadboards = _breadboards.Clone()
+                Breadboards = _breadboards.Clone(),
+                WireRoutes = _wireRoutes.Clone()
             };
             foreach (KeyValuePair<ComponentInstanceId, Placement> pair in _placements)
                 project.Placements.Set(pair.Key, pair.Value);
@@ -834,6 +837,8 @@ namespace Enf.OcsFFT.App.Views
             _breadboards = project.Breadboards == null
                 ? BreadboardWorkspace.CreateDefault(project.BreadboardProfile)
                 : project.Breadboards.Clone();
+            _wireRoutes = project.WireRoutes == null
+                ? new WireRouteMap() : project.WireRoutes.Clone();
             _activeBoardId = _breadboards.Contains(BreadboardWorkspace.MainBoardId)
                 ? BreadboardWorkspace.MainBoardId
                 : _breadboards.Boards.Count > 0
@@ -894,7 +899,7 @@ namespace Enf.OcsFFT.App.Views
 
             try
             {
-                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards);
+                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
                 _scene.FitWorkbench(_breadboards, _placements);
                 SceneNote.Text = _scene.PickableCount + " pickable objects · "
                     + _breadboards.Count + " board(s)";
@@ -1098,7 +1103,7 @@ namespace Enf.OcsFFT.App.Views
             RebuildElements();
             try
             {
-                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards);
+                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
             }
             catch (InvalidOperationException ex)
             {
