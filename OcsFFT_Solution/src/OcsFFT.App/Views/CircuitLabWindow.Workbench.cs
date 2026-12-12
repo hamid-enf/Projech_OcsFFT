@@ -41,6 +41,8 @@ namespace Enf.OcsFFT.App.Views
         private PinId _wireToolStartPin;
         private readonly List<WireRoutePoint> _wireToolBends =
             new List<WireRoutePoint>();
+        private readonly List<Point> _wireToolScreenAnchors =
+            new List<Point>();
         private Point _wireToolLastAnchorScreen;
         private WireRouteId _selectedWireRouteId;
         private ComponentInstanceId _workbenchMovingComponent;
@@ -646,8 +648,11 @@ namespace Enf.OcsFFT.App.Views
         {
             _wireToolStartPin = default(PinId);
             _wireToolBends.Clear();
+            _wireToolScreenAnchors.Clear();
             _wireToolLastAnchorScreen = new Point();
             WirePreviewLine.Visibility = Visibility.Collapsed;
+            WirePreviewPolyline.Visibility = Visibility.Collapsed;
+            WirePreviewPolyline.Points = new PointCollection();
         }
 
         private void HandleWireToolClick(Point point)
@@ -660,6 +665,8 @@ namespace Enf.OcsFFT.App.Views
                 {
                     _wireToolStartPin = hit.Pin;
                     _wireToolBends.Clear();
+                    _wireToolScreenAnchors.Clear();
+                    _wireToolScreenAnchors.Add(point);
                     _wireToolLastAnchorScreen = point;
                     WirePreviewLine.X1 = point.X;
                     WirePreviewLine.Y1 = point.Y;
@@ -716,6 +723,7 @@ namespace Enf.OcsFFT.App.Views
 
             _wireToolBends.Add(new WireRoutePoint(worldPoint.X,
                 worldPoint.Y, worldPoint.Z));
+            _wireToolScreenAnchors.Add(point);
             _wireToolLastAnchorScreen = point;
             WirePreviewLine.X1 = point.X;
             WirePreviewLine.Y1 = point.Y;
@@ -728,11 +736,12 @@ namespace Enf.OcsFFT.App.Views
 
         private void UpdateWireToolPreview(Point cursor)
         {
-            WirePreviewLine.X1 = _wireToolLastAnchorScreen.X;
-            WirePreviewLine.Y1 = _wireToolLastAnchorScreen.Y;
-            WirePreviewLine.X2 = cursor.X;
-            WirePreviewLine.Y2 = cursor.Y;
-            WirePreviewLine.Visibility = Visibility.Visible;
+            var preview = new PointCollection();
+            for (int i = 0; i < _wireToolScreenAnchors.Count; i++)
+                preview.Add(_wireToolScreenAnchors[i]);
+            preview.Add(cursor);
+            WirePreviewPolyline.Points = preview;
+            WirePreviewPolyline.Visibility = Visibility.Visible;
         }
 
         private void OnMoveBoardLeft(object sender, RoutedEventArgs e)
