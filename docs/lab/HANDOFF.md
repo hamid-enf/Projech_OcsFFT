@@ -1,3 +1,28 @@
+## 2026-12-06 — mixed thermal/noise maps and factorial source/transfer accounting
+
+Continue package: 2028 useful nonblank/noncomment new production lines across
+14 files, excluding shared integration, tests and docs. MixedNoiseMap reuses
+complete accepted thermal/AC operating map then builds fresh cold/hot common bias,
+owner-temperature Johnson emitters + n=1 bidirectional diode diffusion/internal Rs.
+No derivative-resistor Johnson double count; unbound physical/source resistances
+remain at scenario ambient. Four source-law/transfer spectra, per-source/frequency/
+band signed symmetric allocations with closure, clipped RMS-band limits, emitter/
+carrier readbacks, receiver weighting, grid-shape diagnostics, sine/finite-band
+noise ratio, mechanism groups, sampled dominance changes and neighbor secants.
+Counterfactual accounting is NOT causal or temperature-only physics. No dynamic
+thermal fluctuations/flicker/excess/avalanche/quantum/correlated noise/calibration.
+
+Shared worker snapshot/busy/cancel/epoch/export, strict settings/load/save and
+read-only per-scenario/source WPF viewer. Settings edits invalidate pending/current
+maps. Open windows are historical snapshots. Whole-map thermal/AC/noise dense
+schedule and retained four-source grids bounded; all-or-nothing, schema24 unchanged.
+Read MIXED_THERMAL_NOISE_MAP.md for models, grammar and restrictions.
+
+MixedNoiseMapTests registered NOT executed. Changed C# syntax/member/assignment,
+XAML XML/unique names/new fields/handlers/invalidation, diff checks only. No agent
+build/CI/executable tests/tools/static_checks.py. Owner prior 2806/0 does NOT cover
+this or preceding operating-map package. Full original scope and master suite open.
+
 ## 2026-12-06 — mixed electrothermal operating map / frozen-temperature AC
 
 Coherent >2000 useful-line Continue package: 2033 nonblank/noncomment new

@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.App.Views
         {
             await RunDiodeThermal(true, e, false, true);
         }
-        private async Task RunDiodeThermal(bool mixed, RoutedEventArgs e, bool localDynamics = false, bool evolve = false, bool operatingMap = false)
+        private async Task RunDiodeThermal(bool mixed, RoutedEventArgs e, bool localDynamics = false, bool evolve = false, bool operatingMap = false, bool noiseMap = false)
         {
             if (_passiveEffectBusy)
                 return;
@@ -100,15 +100,26 @@ namespace Enf.OcsFFT.App.Views
                 }
                 var mapRequest = operatingMap ? ElectrothermalMapText.Parse(OperatingMapRequestBox.Text) : null;
                 ElectrothermalMapReport mapResult = null;
+                var noiseSettings = noiseMap ? MixedNoiseMapText.Parse(MixedNoiseSettingsBox.Text) : null;
+                MixedNoiseMapReport noiseResult = null;
                 var measured = _measuredNet;
                 var reference = _groundNet;
                 double ambient = _ambientCelsius;
                 OnOpenWorkspaceDock(new Button { Tag = "analysis" }, e);
-                ResultBox.Text = evolve ? "Solving initial mixed equilibrium then thermal pulse steps with repeated quasi-static electrical bias; no partial trajectory publication…"
+                ResultBox.Text = noiseMap ? "Solving complete common thermal/AC map and four source-law/transfer noise combinations; no partial result publication…"
+                    : operatingMap ? "Solving complete common thermal map and paired frozen-temperature AC responses…"
+                    : evolve ? "Solving initial mixed equilibrium then thermal pulse steps with repeated quasi-static electrical bias; no partial trajectory publication…"
                     : mixed ? "Solving common temperature-dependent resistor/diode bias; electrical coupling and explicit thermal links included…"
                     : "Iterating common diode electrical bias and independent user-specified thermal lumps; no scene mutation or stability certificate…";
                 var output = await Task.Run(() =>
                 {
+                    if (noiseMap)
+                    {
+                        noiseResult = MixedNoiseMap.Run(graph, elements, values, diodes, specs, settings,
+                            mapRequest, noiseSettings, measured, reference, thermalLinks, surfaces, token);
+                        mapResult = noiseResult.OperatingMap;
+                        return new[] { noiseResult.ToText(token), noiseResult.ToCsv(token) };
+                    }
                     if (operatingMap)
                     {
                         mapResult = ElectrothermalMap.Run(graph, elements, values, diodes, specs, settings,
@@ -141,6 +152,7 @@ namespace Enf.OcsFFT.App.Views
                 }, token);
                 if (epoch != _runtimeEpoch || token.IsCancellationRequested)
                     return;
+                _lastMixedNoiseMap = noiseResult;
                 _lastOperatingMap = mapResult;
                 _lastAuditText = output[0];
                 _lastDiodeThermalCsv = output[1];
@@ -170,7 +182,7 @@ namespace Enf.OcsFFT.App.Views
             }
             var dialog = new Microsoft.Win32.SaveFileDialog
             {
-                Title = "Export latest thermal equilibrium, local dynamics, pulse trajectory or operating map",
+                Title = "Export latest thermal equilibrium, local dynamics, pulse trajectory or operating/noise map",
                 Filter = "CSV (*.csv)|*.csv", DefaultExt = ".csv", AddExtension = true,
                 FileName = "electrothermal-dc.csv"
             };
