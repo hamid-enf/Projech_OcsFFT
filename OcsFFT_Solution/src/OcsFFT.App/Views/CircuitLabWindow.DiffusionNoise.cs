@@ -14,6 +14,14 @@ namespace Enf.OcsFFT.App.Views
         private string _lastDiffusionNoiseCsv;
         private async void OnDiffusionNoise(object sender,RoutedEventArgs e)
         {
+            await RunDiffusionNoise(false,e);
+        }
+        private async void OnRefineDiffusionNoise(object sender,RoutedEventArgs e)
+        {
+            await RunDiffusionNoise(true,e);
+        }
+        private async Task RunDiffusionNoise(bool refine,RoutedEventArgs e)
+        {
             if(_passiveEffectBusy)
                 return;
             if(DiffusionNoiseAssumptionCheck.IsChecked!=true)
@@ -52,6 +60,7 @@ namespace Enf.OcsFFT.App.Views
                 int points;
                 if(!int.TryParse(NoisePointsBox.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out points))
                     throw new ArgumentException("Use an odd integer noise point count from 3 to 4097.");
+                var refinement=refine?ReadNoiseRefinementSettings(points,bands):null;
                 double start=RuntimeNumber(FStartBox.Text),stop=RuntimeNumber(FStopBox.Text),ambient=_ambientCelsius,pole=RuntimeNumber(NoiseReceiverPoleBox.Text);
                 var measured=_measuredNet; var reference=_groundNet;
                 var graph=new CircuitGraph();
@@ -72,6 +81,11 @@ namespace Enf.OcsFFT.App.Views
                 ResultBox.Text="Solving n=1 diffusion-region bias and combined shot/internal-Rs/physical-resistor spectrum; unsupported physics refuses rather than extrapolates…";
                 var result=await Task.Run(()=>
                 {
+                    if(refine)
+                    {
+                        var refined=NoiseGridRefinement.Run(graph,primitives,values,diodes,start,stop,ambient,measured,reference,pole,refinement,token);
+                        return RefinedNoiseOutput(refined,token);
+                    }
                     var report=DiffusionNoiseSpectrum.Integrate(graph,primitives,values,diodes,start,stop,points,ambient,measured,reference,pole,token);
                     var audit=NoiseBandAudit.Logarithmic(report,bands,token);
                     token.ThrowIfCancellationRequested();

@@ -1,3 +1,16 @@
+## 2026-12-06 — actual nested noise-grid solves
+
+NoiseGridRefinement now solves bounded 2N-1 logarithmic grids and checks total,
+source, band and band/source variance changes. Two successive passing pairs are
+required; max-level exhaustion is NOT met, never silently called convergence.
+Checks shared node/source reproducibility and unchanged diode bias. Whole-schedule
+work/spectral/band budgets, cancellable atomic UI publication, full comparison
+CSV plus finest spectrum/bands. See NOISE_GRID_REFINEMENT.md. Registered tests
+NOT executed; no build/CI/runtime/Windows acceptance. Source-only checks. Schema24.
+This is numerical sampled-grid stability, not physical calibration or guaranteed
+quadrature accuracy. Full original scope is still open; keep substantial useful
+production packages and do not ask owner for intermediate tests.
+
 ## 2026-12-06 — sampled noise bands and power quantiles
 
 Added NoiseBandAudit snapshot/closure validation, exact piecewise-linear-Hz clipped

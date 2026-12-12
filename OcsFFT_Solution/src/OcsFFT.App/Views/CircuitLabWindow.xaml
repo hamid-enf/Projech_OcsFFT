@@ -195,6 +195,13 @@
                             <TextBlock Text="Logarithmic noise audit bands (1..128; postprocessing only)" TextWrapping="Wrap" />
                             <TextBox x:Name="NoiseBandCountBox" Text="8" Margin="0,0,0,4" />
                             <Button Content="Run diode diffusion + resistor Johnson noise" Click="OnDiffusionNoise" Margin="0,0,0,4" />
+                            <TextBlock Text="Nested noise refinement: max levels (3..5), relative tolerance, absolute variance tolerance (V²). Uses noise points as initial grid; 2 consecutive passes required." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
+                            <UniformGrid Columns="3" Margin="0,3,0,4">
+                                <TextBox x:Name="NoiseRefinementLevelsBox" Text="3" ToolTip="Maximum solved nested levels" />
+                                <TextBox x:Name="NoiseRefinementRelativeBox" Text="0.01" ToolTip="Relative variance-change tolerance (0..1 exclusive)" />
+                                <TextBox x:Name="NoiseRefinementAbsoluteBox" Text="0" ToolTip="Absolute variance-change tolerance per compared quantity, V²" />
+                            </UniformGrid>
+                            <Button Content="Solve nested noise grids / inspect observed stability" Click="OnRefineDiffusionNoise" Margin="0,0,0,4" />
                             <Button Content="Export restricted diffusion-noise CSV" Click="OnExportDiffusionNoise" Margin="0,0,0,8" />
                             <TextBlock Text="Noise spectrum: odd samples / optional receiver pole (Hz; 0 = none)" Style="{StaticResource LabHint}" />
                             <UniformGrid Columns="2" Margin="0,3,0,5"><TextBox x:Name="NoisePointsBox" Text="257" Margin="0,0,4,0" /><TextBox x:Name="NoiseReceiverPoleBox" Text="0" /></UniformGrid>
