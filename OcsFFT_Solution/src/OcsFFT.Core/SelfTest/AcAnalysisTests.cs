@@ -41,12 +41,43 @@ namespace Enf.OcsFFT.Core
 
         public static void Run()
         {
+            SingleFrequencyUsesTheRequestedFrequency();
             TheResonantFrequencyAndQ();
             TheCapacitorVoltageAtResonanceEqualsQ();
             ThePeakIsNotAtF0AndIsNotQ();
             TheBandwidthBelongsToTheResistorVoltage();
             ThePhaseIsNinetyDegreesAtResonance();
             TheDcSweepOfADiodeIsNonlinearAndConverges();
+        }
+
+        private static void SingleFrequencyUsesTheRequestedFrequency()
+        {
+            CircuitGraph graph;
+            List<LabElement> elements;
+            NetId vin, n1, n2, ground;
+            BuildSeriesRlc(out graph, out elements, out vin, out n1, out n2, out ground);
+            AssemblyFailure failure;
+            string detail;
+            AcPoint? resonance = AcAnalysis.AtFrequency(elements, graph, F0,
+                n2, ground, out failure, out detail);
+            SelfTestHost.Check(resonance.HasValue
+                && Math.Abs(resonance.Value.Magnitude - Q) < 1e-9,
+                "single AC: capacitor magnitude at resonance equals Q", detail);
+            double omega = 2.0 * Math.PI * F0 * 2.0;
+            double xc = 1.0 / (omega * Capacitance);
+            double reactance = omega * Inductance - xc;
+            double expected = xc / Math.Sqrt(Resistor * Resistor + reactance * reactance);
+            AcPoint? off = AcAnalysis.AtFrequency(elements, graph, F0 * 2.0,
+                n2, ground, out failure, out detail);
+            SelfTestHost.Check(off.HasValue && Math.Abs(off.Value.Magnitude - expected) < 1e-9,
+                "single AC: changed frequency matches independent series impedance", detail);
+            foreach (double invalid in new[] { 0.0, -1.0, double.NaN, double.PositiveInfinity })
+            {
+                AcPoint? rejected = AcAnalysis.AtFrequency(elements, graph, invalid,
+                    n2, ground, out failure, out detail);
+                SelfTestHost.Check(!rejected.HasValue && !string.IsNullOrEmpty(detail),
+                    "single AC: invalid frequency is rejected with a reason", detail);
+            }
         }
 
         private static double F0 => 1.0 / (2.0 * Math.PI * Math.Sqrt(Inductance * Capacitance));

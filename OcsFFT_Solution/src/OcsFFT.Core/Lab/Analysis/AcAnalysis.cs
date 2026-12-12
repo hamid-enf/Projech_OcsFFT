@@ -85,7 +85,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             detail = "";
             if (elements == null) throw new ArgumentNullException(nameof(elements));
             if (graph == null) throw new ArgumentNullException(nameof(graph));
-            if (!(frequencyHz > 0.0))
+            if (!(frequencyHz > 0.0) || double.IsInfinity(frequencyHz))
             {
                 failure = AssemblyFailure.OutOfValidityRange;
                 detail = "an AC point needs a positive frequency";
@@ -220,7 +220,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             IList<LabElement> elements, CircuitGraph graph, double frequencyHz,
             NetId measureA, NetId measureB, out AssemblyFailure failure, out string detail)
         {
-            if (!(frequencyHz > 0.0))
+            if (!(frequencyHz > 0.0) || double.IsInfinity(frequencyHz))
             {
                 failure = AssemblyFailure.None;
                 detail = "an AC response needs a frequency above 0 Hz; got "

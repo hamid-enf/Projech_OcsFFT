@@ -336,6 +336,38 @@ namespace Enf.OcsFFT.App.Views
                 ResultBox.Text += "\n" + report.Summary + "\n";
         }
 
+        private void OnRunAcFrequency(object sender, RoutedEventArgs e)
+        {
+            double frequency;
+            if (!double.TryParse(FrequencyBox.Text, NumberStyles.Float,
+                CultureInfo.InvariantCulture, out frequency)
+                || !(frequency > 0.0) || double.IsInfinity(frequency))
+            {
+                ResultBox.Text = "Enter a finite frequency above 0 Hz.";
+                return;
+            }
+            if (_measuredNet.IsEmpty || _groundNet.IsEmpty)
+            {
+                ResultBox.Text = "Select a measurable net and mark a ground before AC analysis.";
+                return;
+            }
+            AssemblyFailure failure;
+            string detail;
+            AcPoint? point = AcAnalysis.AtFrequency(ElementsWithProbe(), _graph,
+                frequency, _measuredNet, _groundNet, out failure, out detail);
+            if (!point.HasValue)
+            {
+                ResultBox.Text = "AC analysis failed.\n\n" + detail;
+                return;
+            }
+            AcPoint value = point.Value;
+            ResultBox.Text = "AC voltage, v(" + _measuredNet + ") - v(" + _groundNet + ")\n"
+                + "  frequency = " + Format(value.FrequencyHz) + " Hz\n"
+                + "  magnitude = " + Format(value.Magnitude) + " V\n"
+                + "  phase = " + Format(value.PhaseDegrees) + " deg\n"
+                + "Uses the configured source amplitudes.\n";
+        }
+
         private void OnRunAcSweep(object sender, RoutedEventArgs e)
         {
             if (_measuredNet.IsEmpty || _groundNet.IsEmpty)
@@ -378,8 +410,8 @@ namespace Enf.OcsFFT.App.Views
 
             AcPoint peak = AcAnalysis.Peak(sweep);
             var sb = new System.Text.StringBuilder();
-            sb.AppendLine("AC sweep, v(mid)/1 V, " + sweep.Count + " points");
-            sb.Append("  peak |H| = ").Append(Format(peak.Magnitude))
+            sb.AppendLine("AC voltage sweep, v(" + _measuredNet + ") - v(" + _groundNet + "), " + sweep.Count + " points");
+            sb.Append("  peak voltage magnitude (V) = ").Append(Format(peak.Magnitude))
               .Append(" at ").AppendFormat(CultureInfo.InvariantCulture, "{0:F1}", peak.FrequencyHz)
               .AppendLine(" Hz");
             sb.AppendLine("  f (Hz)        |H|            phase (deg)");
@@ -1140,39 +1172,27 @@ namespace Enf.OcsFFT.App.Views
 
             // Search in board-local coordinates. Both terminals must land on
             // actual holes on this board, regardless of board rotation/offset.
-            for (int field = -1; field <= 1; field += 2)
+            foreach (WireRoutePoint hole in board.Definition.EnumerateHolePoints(0.0))
             {
-                for (int row = 0; row < BreadboardLayout.RowsPerField; row++)
-                {
-                    double y = field * (BreadboardLayout.FirstRowYM
-                        + row * BreadboardLayout.PitchM);
-                    for (int column = 0; column < BreadboardLayout.TerminalColumns; column++)
-                    {
-                        double firstHoleX = BreadboardLayout.FirstColumnXM
-                            + column * BreadboardLayout.PitchM;
-                        double proposedX = firstHoleX + template.Footprint.PinPitchM * 0.5;
-                        double packageCentreZ =
-                            template.Footprint.Style == FootprintStyle.RadialDisc
-                            || template.Footprint.Style == FootprintStyle.RadialCan
-                            || template.Footprint.Style == FootprintStyle.LedRadial
-                                ? template.Footprint.BodyHeightM * 0.5
-                                : 0.003;
-                        var proposedLocal = new Placement(proposedX, y,
-                            packageCentreZ, 0.0);
-                        Placement candidateLocal;
-                        if (!BreadboardLayout.TrySnapPlacement(
-                            proposedLocal, template.Footprint, out candidateLocal))
-                            continue;
-
-                        double worldX, worldY, worldZ;
-                        board.LocalToWorld(candidateLocal.X, candidateLocal.Y,
-                            candidateLocal.Z, out worldX, out worldY, out worldZ);
-                        var candidate = new Placement(worldX, worldY, worldZ,
-                            candidateLocal.RotationRadians + board.Placement.RotationRadians);
-                        if (!IsPlacementOccupied(candidate, template.Footprint))
-                            return candidate;
-                    }
-                }
+                double packageCentreZ =
+                    template.Footprint.Style == FootprintStyle.RadialDisc
+                    || template.Footprint.Style == FootprintStyle.RadialCan
+                    || template.Footprint.Style == FootprintStyle.LedRadial
+                        ? template.Footprint.BodyHeightM * 0.5 : 0.003;
+                var proposedLocal = new Placement(
+                    hole.X + template.Footprint.PinPitchM * 0.5,
+                    hole.Y, packageCentreZ, 0.0);
+                Placement candidateLocal;
+                if (!BreadboardLayout.TrySnapPlacement(proposedLocal,
+                    template.Footprint, board.Definition, out candidateLocal))
+                    continue;
+                double worldX, worldY, worldZ;
+                board.LocalToWorld(candidateLocal.X, candidateLocal.Y,
+                    candidateLocal.Z, out worldX, out worldY, out worldZ);
+                var candidate = new Placement(worldX, worldY, worldZ,
+                    candidateLocal.RotationRadians + board.Placement.RotationRadians);
+                if (!IsPlacementOccupied(candidate, template.Footprint))
+                    return candidate;
             }
 
             throw new InvalidOperationException(
@@ -1210,8 +1230,8 @@ namespace Enf.OcsFFT.App.Views
             // The component envelope is checked in the selected board's local
             // frame, not against the global origin. This is what permits a
             // second/rotated board to use the same physical hole lattice.
-            if (Math.Abs(localX) + newHalfX > 0.1651 * 0.5
-                || Math.Abs(localY) + newHalfY > 0.0550 * 0.5)
+            if (Math.Abs(localX) + newHalfX > board.Definition.WidthM * 0.5
+                || Math.Abs(localY) + newHalfY > board.Definition.DepthM * 0.5)
                 return true;
 
             foreach (KeyValuePair<ComponentInstanceId, Placement> pair in _placements)

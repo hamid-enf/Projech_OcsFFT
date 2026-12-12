@@ -1778,7 +1778,7 @@ namespace Enf.OcsFFT.App.Views
             var localPlacement = new Placement(localX, localY, localZ, localRotation);
             Placement snappedLocal;
             if (!BreadboardLayout.TrySnapPlacement(localPlacement, footprint,
-                out snappedLocal))
+                board.Definition, out snappedLocal))
                 return false;
 
             double worldX, worldY, worldZ;
