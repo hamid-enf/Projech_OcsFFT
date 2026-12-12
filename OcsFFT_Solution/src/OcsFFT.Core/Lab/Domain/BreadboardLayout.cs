@@ -1,14 +1,15 @@
 // =====================================================================
 // ENF OcsFFT — Core / Lab / Domain / BreadboardLayout.cs
 // ---------------------------------------------------------------------
-// Shared 2.54 mm geometry and copper-contact topology for the 830-point
-// solderless breadboard. This is the one geometric contract used by package
-// snapping, pin insertion, the scene and self-tests.
+// Shared 2.54 mm geometry for the 830-hole solderless breadboard. This
+// is the one geometric contract used by package snapping, physical seating,
+// the 3D scene and self-tests.
 //
-// The map is NOT a second circuit graph. It gives each physical copper group
-// a stable NetId; actual connectivity and bridging are still stored only in
-// CircuitGraph. A wire that bridges two groups merges their graph nets, and
-// the surviving contact identity can later be recovered through seated pins.
+// TryGetContactLocation returns the strip identity AND the position within
+// that copper strip. BreadboardSeatMap persists the actual mechanical
+// insertion; BreadboardPhysicalNetworkBuilder turns it into contact and
+// distributed copper resistance elements on the authoritative CircuitGraph.
+// The older NetId-only mapping remains for legacy schema compatibility.
 // =====================================================================
 
 using System;
