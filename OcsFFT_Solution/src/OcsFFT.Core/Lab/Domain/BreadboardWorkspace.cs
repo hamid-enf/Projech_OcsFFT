@@ -160,6 +160,61 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         private readonly SortedDictionary<string, BreadboardInstance> _byId =
             new SortedDictionary<string, BreadboardInstance>(StringComparer.Ordinal);
 
+        private readonly List<BreadboardJumper> _jumpers = new List<BreadboardJumper>();
+        public IReadOnlyList<BreadboardJumper> Jumpers { get { return _jumpers.AsReadOnly(); } }
+
+        public bool IsJumperHoleOccupied(BreadboardContactLocation location)
+        {
+            foreach (BreadboardJumper wire in _jumpers)
+                if (wire.Start.Equals(location) || wire.End.Equals(location)) return true;
+            return false;
+        }
+
+        public void ValidateJumperLocations()
+        {
+            foreach (BreadboardJumper wire in _jumpers)
+            {
+                ValidateJumperEnd(wire.Start);
+                ValidateJumperEnd(wire.End);
+            }
+        }
+
+        private void ValidateJumperEnd(BreadboardContactLocation location)
+        {
+            BreadboardInstance board;
+            double x, y;
+            if (!TryGet(location.BoardId, out board)
+                || !board.Definition.TryGetHolePosition(location, out x, out y))
+                throw new ArgumentException("jumper endpoint does not identify a physical hole: " + location);
+        }
+
+        public void AddJumper(BreadboardJumper wire)
+        {
+            if (wire == null) throw new ArgumentNullException(nameof(wire));
+            ValidateJumperEnd(wire.Start); ValidateJumperEnd(wire.End);
+            foreach (BreadboardJumper existing in _jumpers)
+                if (existing.Id == wire.Id) throw new ArgumentException("duplicate jumper id: " + wire.Id);
+            if (IsJumperHoleOccupied(wire.Start) || IsJumperHoleOccupied(wire.End))
+                throw new ArgumentException("a jumper endpoint hole is already occupied");
+            _jumpers.Add(wire);
+            _jumpers.Sort((a,b) => StringComparer.Ordinal.Compare(a.Id,b.Id));
+        }
+
+        public void ReplaceJumper(BreadboardJumper replacement)
+        {
+            int index = _jumpers.FindIndex(wire => wire.Id == replacement.Id);
+            if (index < 0) throw new ArgumentException("jumper does not exist");
+            BreadboardJumper old = _jumpers[index];
+            _jumpers.RemoveAt(index);
+            try { AddJumper(replacement); }
+            catch { _jumpers.Insert(index, old); throw; }
+        }
+
+        public bool RemoveJumper(string id)
+        {
+            return _jumpers.RemoveAll(wire => wire.Id == id) > 0;
+        }
+
         public BreadboardWorkspace()
         {
             Add(CreateMainBoard(BreadboardElectricalProfile.CreateGenericEstimate()));
@@ -226,6 +281,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
 
         public bool Remove(BoardId id)
         {
+            foreach (BreadboardJumper wire in _jumpers)
+                if (wire.Start.BoardId == id || wire.End.BoardId == id)
+                    throw new InvalidOperationException("Remove attached jumpers before removing this board.");
             return !id.IsEmpty && _byId.Remove(id.Value);
         }
 
@@ -239,6 +297,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             BreadboardWorkspace copy = CreateEmpty();
             foreach (BreadboardInstance board in _byId.Values)
                 copy.Add(board.Clone());
+            foreach (BreadboardJumper wire in _jumpers) copy.AddJumper(wire);
             return copy;
         }
 

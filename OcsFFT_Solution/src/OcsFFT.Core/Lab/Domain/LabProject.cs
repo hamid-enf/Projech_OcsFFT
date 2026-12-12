@@ -95,7 +95,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     {
         /// <summary>The schema this code writes. Bump it and add a
         /// Migrate_n_to_m -- never write a new field under an old number.</summary>
-        public const int CurrentSchemaVersion = 6;
+        public const int CurrentSchemaVersion = 7;
 
         /// <summary>Distinguishes our documents from any other JSON on disk.
         /// A file without it is refused as NotAProject rather than parsed into
@@ -279,7 +279,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     ?? BreadboardElectricalProfile.CreateGenericEstimate();
                 sb.Append("\n    { \"id\": ").Append(Quote(board.Id.Value))
                   .Append(", \"name\": ").Append(Quote(board.Name))
-                  .Append(", \"definition\": ").Append(Quote(board.DefinitionId))
+                  .Append(", \"definition\": ").Append(Quote(board.DefinitionId));
+                AppendBoardGeometry(sb, board.Definition);
+                sb
                   .Append(", \"placement\": [")
                   .Append(Number(boardPlacement.X)).Append(", ")
                   .Append(Number(boardPlacement.Y)).Append(", ")
@@ -297,6 +299,31 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                   .Append(" } }");
             }
             sb.Append(boards.Count == 0 ? "],\n" : "\n  ],\n");
+
+            sb.Append("  \"breadboardJumpers\": [");
+            IReadOnlyList<BreadboardJumper> jumpers = Breadboards == null
+                ? new List<BreadboardJumper>() : Breadboards.Jumpers;
+            for (int i = 0; i < jumpers.Count; i++)
+            {
+                if (i > 0) sb.Append(",");
+                BreadboardJumper wire = jumpers[i];
+                sb.Append("\n    { \"id\": ").Append(Quote(wire.Id));
+                AppendJumperEnd(sb, "start", wire.Start);
+                AppendJumperEnd(sb, "end", wire.End);
+                sb.Append(", \"role\": ").Append(Quote(wire.Role.ToString()))
+                  .Append(", \"color\": ").Append(Quote(wire.ColorHex)).Append(", ");
+                AppendParameter(sb, "resistance", wire.Resistance, true);
+                sb.Append(", \"bends\": [");
+                for (int bend = 0; bend < wire.Bends.Count; bend++)
+                {
+                    if (bend > 0) sb.Append(", ");
+                    WireRoutePoint p = wire.Bends[bend];
+                    sb.Append("[").Append(Number(p.X)).Append(", ").Append(Number(p.Y))
+                      .Append(", ").Append(Number(p.Z)).Append("]");
+                }
+                sb.Append("] }");
+            }
+            sb.Append(jumpers.Count == 0 ? "],\n" : "\n  ],\n");
 
             // --- physical breadboard seats, sorted by pin id.
             sb.Append("  \"breadboardSeats\": [");
@@ -802,6 +829,15 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 return true;
             }
 
+            // v6 -> v7 adds explicit board geometry. Missing geometry denotes
+            // the registered standard board, so no coordinates are invented.
+            if (from == 6)
+            {
+                using (JsonDocument document = JsonDocument.Parse(text))
+                    upgraded = document.RootElement.Clone();
+                return true;
+            }
+
             detail = "no migration path from schema v" + from.ToString(CultureInfo.InvariantCulture) + ".";
             return false;
         }
@@ -994,8 +1030,13 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                         boardProfile = ReadBreadboardProfile(profileElement,
                             "breadboards[" + idText + "].profile");
 
-                    project.Breadboards.Add(new BreadboardInstance(
-                        new BoardId(idText), name, definition, placement, boardProfile));
+                    JsonElement geometry;
+                    if (board.TryGetProperty("geometry", out geometry))
+                        project.Breadboards.Add(new BreadboardInstance(new BoardId(idText), name,
+                            ReadBoardGeometry(geometry, definition, name), placement, boardProfile));
+                    else
+                        project.Breadboards.Add(new BreadboardInstance(
+                            new BoardId(idText), name, definition, placement, boardProfile));
                 }
             }
 
@@ -1129,6 +1170,41 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                         project.State.ModelVersions[property.Name] = property.Value.GetInt32();
                 }
             }
+            JsonElement jumpers;
+            if (root.TryGetProperty("breadboardJumpers", out jumpers))
+            {
+                if (jumpers.ValueKind != JsonValueKind.Array)
+                    throw new ArgumentException("breadboardJumpers must be an array");
+                foreach (JsonElement entry in jumpers.EnumerateArray())
+                {
+                    string id = ReadString(entry, "id");
+                    JumperRole role;
+                    if (!Enum.TryParse(ReadString(entry, "role"), false, out role))
+                        throw new ArgumentException("unknown jumper role");
+                    BreadboardContactLocation start = ReadJumperEnd(entry, "start");
+                    BreadboardContactLocation end = ReadJumperEnd(entry, "end");
+                    if (project.BreadboardSeats.IsOccupied(start) || project.BreadboardSeats.IsOccupied(end))
+                        throw new ArgumentException("jumper shares a hole with a seated component");
+                    var bends = new List<WireRoutePoint>();
+                    JsonElement bendArray;
+                    if (entry.TryGetProperty("bends",out bendArray))
+                    {
+                        if (bendArray.ValueKind != JsonValueKind.Array)
+                            throw new ArgumentException("jumper bends must be an array");
+                        foreach (JsonElement bend in bendArray.EnumerateArray())
+                        {
+                            if (bend.ValueKind != JsonValueKind.Array || bend.GetArrayLength() != 3)
+                                throw new ArgumentException("jumper bend must be [x,y,z]");
+                            foreach (JsonElement coordinate in bend.EnumerateArray())
+                                if (coordinate.ValueKind != JsonValueKind.Number)
+                                    throw new ArgumentException("jumper bend coordinates must be numbers");
+                            bends.Add(new WireRoutePoint(bend[0].GetDouble(),bend[1].GetDouble(),bend[2].GetDouble()));
+                        }
+                    }
+                    project.Breadboards.AddJumper(new BreadboardJumper(id, start, end, role,
+                        ReadString(entry, "color"), ReadParameter(entry, "resistance", id),bends));
+                }
+            }
             return project;
         }
 
@@ -1214,6 +1290,64 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 || field.ValueKind != JsonValueKind.Number)
                 return false;
             return field.TryGetUInt32(out value);
+        }
+
+        private static void AppendJumperEnd(StringBuilder sb, string key, BreadboardContactLocation end)
+        {
+            sb.Append(", ").Append(Quote(key)).Append(": { \"board\": ").Append(Quote(end.BoardId.Value))
+              .Append(", \"strip\": ").Append(Quote(end.StripId.Value))
+              .Append(", \"position\": ").Append(end.Position.ToString(CultureInfo.InvariantCulture))
+              .Append(", \"kind\": ").Append(Quote(end.Kind.ToString())).Append(" }");
+        }
+
+        private static BreadboardContactLocation ReadJumperEnd(JsonElement entry, string key)
+        {
+            JsonElement end;
+            int position;
+            BreadboardContactKind kind;
+            if (!entry.TryGetProperty(key, out end) || end.ValueKind != JsonValueKind.Object
+                || !TryReadInt(end, "position", out position)
+                || !Enum.TryParse(ReadString(end, "kind"), false, out kind))
+                throw new ArgumentException("invalid jumper endpoint: " + key);
+            return new BreadboardContactLocation(new BoardId(ReadString(end, "board")),
+                new NetId(ReadString(end, "strip")), position, kind);
+        }
+
+        private static void AppendBoardGeometry(StringBuilder sb, BreadboardDefinition d)
+        {
+            sb.Append(", \"geometry\": {");
+            sb.Append("\"terminalColumns\": ").Append(Number(d.TerminalColumns));
+            sb.Append(", \"rowsPerField\": ").Append(Number(d.RowsPerField));
+            sb.Append(", \"railCount\": ").Append(Number(d.RailCount));
+            sb.Append(", \"railColumns\": ").Append(Number(d.RailColumns));
+            sb.Append(", \"pitchM\": ").Append(Number(d.PitchM));
+            sb.Append(", \"widthM\": ").Append(Number(d.WidthM));
+            sb.Append(", \"depthM\": ").Append(Number(d.DepthM));
+            sb.Append(", \"heightM\": ").Append(Number(d.HeightM));
+            sb.Append(", \"trenchWidthM\": ").Append(Number(d.TrenchWidthM));
+            sb.Append(", \"holeRadiusM\": ").Append(Number(d.HoleRadiusM));
+            sb.Append(", \"railFirstRowYM\": ").Append(Number(d.RailFirstRowYM));
+            sb.Append(", \"railRowPitchM\": ").Append(Number(d.RailRowPitchM));
+            sb.Append(" }");
+        }
+
+        private static BreadboardDefinition ReadBoardGeometry(JsonElement g, string id, string name)
+        {
+            if (g.ValueKind != JsonValueKind.Object)
+                throw new ArgumentException("board geometry must be an object.");
+            int Count(string key)
+            {
+                int count;
+                if (!TryReadInt(g, key, out count))
+                    throw new ArgumentException("board geometry requires integer " + key);
+                return count;
+            }
+            double Value(string key) { return ReadDouble(g, key, double.NaN); }
+            return new BreadboardDefinition(id, name,
+                Count("terminalColumns"), Count("rowsPerField"), Value("pitchM"),
+                Count("railCount"), Count("railColumns"), Value("widthM"),
+                Value("depthM"), Value("heightM"), Value("trenchWidthM"),
+                Value("holeRadiusM"), Value("railFirstRowYM"), Value("railRowPitchM"));
         }
 
         private static bool TryReadInt(JsonElement element, string name, out int value)

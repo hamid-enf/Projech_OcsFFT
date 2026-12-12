@@ -426,6 +426,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public int SeatedPins;
         public int ContactElements;
         public int CopperSegments;
+        public int JumperCount;
         public int RejectedSeats;
         public bool UsesEstimatedParameters;
 
@@ -433,7 +434,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         {
             return SeatedPins.ToString(CultureInfo.InvariantCulture) + " seated pin(s), "
                 + ContactElements.ToString(CultureInfo.InvariantCulture) + " contact interface(s), "
-                + CopperSegments.ToString(CultureInfo.InvariantCulture) + " copper segment(s)"
+                + CopperSegments.ToString(CultureInfo.InvariantCulture) + " copper segment(s), "
+                + JumperCount.ToString(CultureInfo.InvariantCulture) + " jumper(s)"
                 + (UsesEstimatedParameters ? "; estimated profile — calibrate against the real board." : ".");
         }
     }
@@ -546,6 +548,53 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     logicalNet, copperNode, ParameterFrom(profile.ContactResistance, "Rcontact")));
                 report.ContactElements++;
                 report.SeatedPins++;
+            }
+
+            workspace.ValidateJumperLocations();
+            foreach (BreadboardJumper wire in workspace.Jumpers)
+            {
+                if (occupiedLocations.Contains(wire.Start) || occupiedLocations.Contains(wire.End))
+                    throw new InvalidOperationException("jumper '" + wire.Id + "' shares an occupied hole");
+                occupiedLocations.Add(wire.Start); occupiedLocations.Add(wire.End);
+                var ends = new[] { wire.Start, wire.End };
+                var terminals = new NetId[2];
+                for (int end = 0; end < 2; end++)
+                {
+                    BreadboardContactLocation location = ends[end];
+                    BreadboardInstance board;
+                    workspace.TryGet(location.BoardId, out board);
+                    BreadboardElectricalProfile profile = board.ElectricalProfile;
+                    if (location.Kind == BreadboardContactKind.PowerRail
+                        && profile.RailSecondSegmentStartsAtColumn > board.Definition.RailColumns)
+                        throw new InvalidOperationException("jumper uses a rail with an invalid split");
+                    NetId strip = profile.EffectiveStripId(location);
+                    NetId node = CopperNodeId(location.BoardId, strip, location.Position);
+                    EnsureCopperNet(graph, node); usedCopperNets.Add(node);
+                    string key = location.BoardId.Value.Length.ToString(CultureInfo.InvariantCulture)
+                        + "." + location.BoardId.Value + "." + strip.Value;
+                    StripNetworkGroup group;
+                    if (!byStrip.TryGetValue(key, out group))
+                    {
+                        group = new StripNetworkGroup(location.BoardId, strip, profile);
+                        byStrip.Add(key, group);
+                    }
+                    group.Positions.Add(location.Position);
+                    NetId terminal = new NetId(CopperNetPrefix + "jumper." + wire.Id + "." + end);
+                    EnsureCopperNet(graph, terminal); usedCopperNets.Add(terminal);
+                    terminals[end] = terminal;
+                    var contactOwner = new ComponentInstanceId("$pbb.jumper." + wire.Id + ".contact." + end);
+                    EnsureSyntheticOwnerAvailable(graph, contactOwner);
+                    elements.Add(new LabElement(contactOwner, ElementKind.Resistor,
+                        terminal, node, ParameterFrom(profile.ContactResistance, "Rcontact")));
+                    report.ContactElements++;
+                    report.UsesEstimatedParameters |= profile.UsesEstimatedParameters;
+                }
+                var owner = new ComponentInstanceId("$pbb.jumper." + wire.Id);
+                EnsureSyntheticOwnerAvailable(graph, owner);
+                elements.Add(new LabElement(owner, ElementKind.Resistor,
+                    terminals[0], terminals[1], wire.Resistance));
+                report.JumperCount++;
+                report.UsesEstimatedParameters |= wire.Resistance.Provenance.Source == SourceKind.Estimated;
             }
 
             foreach (KeyValuePair<string, StripNetworkGroup> item in byStrip)

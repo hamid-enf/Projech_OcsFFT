@@ -44,7 +44,7 @@ namespace Enf.OcsFFT.App.Lab
         private double _cameraPitch = 34.0;
         private double _cameraDistance = 0.72;
         private double _fittedDistance = 0.72;
-        private Model3DGroup _breadboardDefinitionModel;
+
 
         /// <summary>
         /// Adds the fixed physical environment once. Rebuild() clears the
@@ -152,87 +152,6 @@ namespace Enf.OcsFFT.App.Lab
         /// The detailed 830-hole geometry is shared and frozen; only a small
         /// transform wrapper is allocated per placed board.
         /// </summary>
-        private void AddBreadboardInstances(BreadboardWorkspace workspace)
-        {
-            if (workspace == null) return;
-            if (_breadboardDefinitionModel == null)
-                _breadboardDefinitionModel = CreateBreadboardDefinitionModel();
-
-            IReadOnlyList<BreadboardInstance> boards = workspace.Boards;
-            for (int i = 0; i < boards.Count; i++)
-            {
-                BreadboardInstance board = boards[i];
-                if (!string.Equals(board.DefinitionId,
-                    BreadboardInstance.FullSize830DefinitionId, StringComparison.Ordinal))
-                    throw new InvalidOperationException("Unsupported breadboard definition '"
-                        + board.DefinitionId + "' for board '" + board.Id + "'.");
-
-                var instance = new Model3DGroup();
-                instance.Children.Add(_breadboardDefinitionModel);
-
-                var transform = new Transform3DGroup();
-                transform.Children.Add(new RotateTransform3D(
-                    new AxisAngleRotation3D(new Vector3D(0, 0, 1),
-                        board.Placement.RotationRadians * 180.0 / Math.PI)));
-                transform.Children.Add(new TranslateTransform3D(
-                    board.Placement.X, board.Placement.Y, board.Placement.Z));
-                instance.Transform = transform;
-                _scene.Children.Add(instance);
-            }
-        }
-
-        private static Model3DGroup CreateBreadboardDefinitionModel()
-        {
-            var group = new Model3DGroup();
-            Material board = MakeMaterial(Color.FromRgb(224, 222, 211),
-                Color.FromRgb(255, 255, 245), 22);
-            Material channel = MakeMaterial(Color.FromRgb(70, 75, 79),
-                Color.FromRgb(105, 110, 112), 20);
-            Material hole = MakeMaterial(Color.FromRgb(27, 31, 34),
-                Color.FromRgb(80, 84, 86), 12);
-            Material railRed = MakeMaterial(Color.FromRgb(190, 65, 58),
-                Color.FromRgb(235, 120, 110), 34);
-            Material railBlue = MakeMaterial(Color.FromRgb(54, 112, 175),
-                Color.FromRgb(120, 170, 220), 34);
-            Material screw = MakeMaterial(Color.FromRgb(142, 150, 154),
-                Color.FromRgb(235, 238, 240), 72);
-            Material marks = MakeMaterial(Color.FromRgb(148, 146, 136), null, 8);
-
-            AddBoardModelBox(group, new Point3D(0, 0, -BreadboardHeight / 2),
-                BreadboardWidth, BreadboardDepth, BreadboardHeight, board);
-            AddBoardModelBox(group, new Point3D(0, 0, 0.00006),
-                0.1580, 0.00762, 0.00016, channel);
-
-            for (int side = -1; side <= 1; side += 2)
-            {
-                double y1 = side * 0.0206;
-                double y2 = side * 0.0238;
-                AddBoardModelBox(group, new Point3D(0, y1, 0.00012),
-                    0.158, 0.00038, 0.00015, railRed);
-                AddBoardModelBox(group, new Point3D(0, y2, 0.00012),
-                    0.158, 0.00038, 0.00015, railBlue);
-            }
-
-            AddBoardModelMesh(group, CreateBreadboardHoleMesh(), hole);
-
-            for (int i = 0; i < 32; i++)
-            {
-                double x = -0.077 + i * 0.00497;
-                AddBoardModelBox(group, new Point3D(x, 0.0262, 0.00010),
-                    0.00025, 0.0012, 0.00012, marks);
-                AddBoardModelBox(group, new Point3D(x, -0.0262, 0.00010),
-                    0.00025, 0.0012, 0.00012, marks);
-            }
-
-            for (int sx = -1; sx <= 1; sx += 2)
-                for (int sy = -1; sy <= 1; sy += 2)
-                    AddBoardModelSphere(group, new Point3D(sx * 0.078,
-                        sy * 0.0245, 0.0002), 0.00105, 12, screw);
-
-            group.Freeze();
-            return group;
-        }
-
         private static void AddBoardModelBox(Model3DGroup group, Point3D centre,
             double dx, double dy, double dz, Material material)
         {
@@ -401,62 +320,6 @@ namespace Enf.OcsFFT.App.Lab
             for (int i = 0; i < 4; i++)
                 AddEnvironmentBox(new Point3D(0.190 + i * 0.018, 0.036, 0.007),
                     0.0060, 0.0020, 0.0020, divider);
-        }
-
-        private static MeshGeometry3D CreateBreadboardHoleMesh()
-        {
-            const int columns = 63;
-            const int rowsPerField = 5;
-            const int railColumns = 50;
-            const int segments = 10;
-            const double pitch = 2.54e-3;
-            const double radius = 0.00068;
-            var mesh = new MeshGeometry3D();
-
-            void AddDisc(double x, double y)
-            {
-                int first = mesh.Positions.Count;
-                mesh.Positions.Add(new Point3D(x, y, 0.00017));
-                for (int s = 0; s < segments; s++)
-                {
-                    double a = 2.0 * Math.PI * s / segments;
-                    mesh.Positions.Add(new Point3D(
-                        x + radius * Math.Cos(a),
-                        y + radius * Math.Sin(a),
-                        0.00017));
-                }
-                for (int s = 0; s < segments; s++)
-                {
-                    mesh.TriangleIndices.Add(first);
-                    mesh.TriangleIndices.Add(first + 1 + s);
-                    mesh.TriangleIndices.Add(first + 1 + ((s + 1) % segments));
-                }
-            }
-
-            double x0 = -(columns - 1) * pitch / 2.0;
-            for (int col = 0; col < columns; col++)
-            {
-                double x = x0 + col * pitch;
-                for (int row = 0; row < rowsPerField; row++)
-                {
-                    double y = 5.08e-3 + row * pitch;
-                    AddDisc(x, y);
-                    AddDisc(x, -y);
-                }
-            }
-
-            double railX0 = -(railColumns - 1) * pitch / 2.0;
-            for (int col = 0; col < railColumns; col++)
-            {
-                double x = railX0 + col * pitch;
-                AddDisc(x, 20.32e-3);
-                AddDisc(x, 22.86e-3);
-                AddDisc(x, -20.32e-3);
-                AddDisc(x, -22.86e-3);
-            }
-
-            mesh.Freeze();
-            return mesh;
         }
 
         private void AddComponentDetails(ComponentInstance component, Placement placement)
@@ -1084,8 +947,8 @@ namespace Enf.OcsFFT.App.Lab
             double aspect = viewportSize.Width / viewportSize.Height;
 
             Vector3D direction = forward
-                + right * (normalizedX * tangent * aspect)
-                + screenUp * (normalizedY * tangent);
+                + right * (normalizedX * tangent)
+                + screenUp * (normalizedY * tangent / aspect);
             if (direction.LengthSquared < 1e-18) return false;
             direction.Normalize();
 
@@ -1120,8 +983,8 @@ namespace Enf.OcsFFT.App.Lab
                     BreadboardInstance board = boards[i];
                     double c = Math.Abs(Math.Cos(board.Placement.RotationRadians));
                     double s = Math.Abs(Math.Sin(board.Placement.RotationRadians));
-                    double halfX = c * BreadboardWidth * 0.5 + s * BreadboardDepth * 0.5;
-                    double halfY = s * BreadboardWidth * 0.5 + c * BreadboardDepth * 0.5;
+                    double halfX = c * board.Definition.WidthM * 0.5 + s * board.Definition.DepthM * 0.5;
+                    double halfY = s * board.Definition.WidthM * 0.5 + c * board.Definition.DepthM * 0.5;
                     IncludeBounds(board.Placement.X - halfX, board.Placement.X + halfX,
                         board.Placement.Y - halfY, board.Placement.Y + halfY,
                         ref minX, ref maxX, ref minY, ref maxY, ref hasBounds);

@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / SelfTest/LabValueTests.cs
 // ---------------------------------------------------------------------
 // R297: WHAT EACH PART IS.
@@ -1106,7 +1106,7 @@ namespace Enf.OcsFFT.Core
                 AppVersion = "test"
             };
             string v5 = current.ToJson()
-                .Replace("\"schemaVersion\": 6", "\"schemaVersion\": 5");
+                .Replace("\"schemaVersion\": " + LabProject.CurrentSchemaVersion.ToString(CultureInfo.InvariantCulture), "\"schemaVersion\": 5");
 
             const string emptyRoutes = "  \"wireRoutes\": [],\n";
             if (!v5.Contains(emptyRoutes))
@@ -1144,7 +1144,7 @@ namespace Enf.OcsFFT.Core
             legacy.Graph.Connect(resistorInput, contact);
 
             string json = legacy.ToJson();
-            json = json.Replace("\"schemaVersion\": 6",
+            json = json.Replace("\"schemaVersion\": " + LabProject.CurrentSchemaVersion.ToString(CultureInfo.InvariantCulture),
                 "\"schemaVersion\": 3");
 
             // A real v3 file has neither per-board instances nor explicit

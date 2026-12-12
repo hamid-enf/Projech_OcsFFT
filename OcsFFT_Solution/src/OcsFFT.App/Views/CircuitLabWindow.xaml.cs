@@ -865,6 +865,10 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>Replace the window's circuit and board with a loaded one.</summary>
         private void AdoptProject(LabProject project)
         {
+            CancelWireToolPath();
+            _selectedJumperId = null;
+            _workbenchGesture = WorkbenchGesture.None;
+            if (LabViewport.IsMouseCaptured) LabViewport.ReleaseMouseCapture();
             _graph = project.Graph;
             _breadboardSeats = project.BreadboardSeats == null
                 ? new BreadboardSeatMap() : project.BreadboardSeats.Clone();
@@ -1015,7 +1019,7 @@ namespace Enf.OcsFFT.App.Views
                 _graph, _breadboardSeats, _breadboards, out physicalReport);
             _elements.AddRange(physicalElements);
 
-            if (physicalReport.SeatedPins > 0 || physicalReport.RejectedSeats > 0)
+            if (physicalReport.SeatedPins > 0 || physicalReport.RejectedSeats > 0 || physicalReport.JumperCount > 0)
             {
                 if (ResultBox.Text.Length > 0) ResultBox.Text += "\n";
                 ResultBox.Text += "Breadboard physical network: "

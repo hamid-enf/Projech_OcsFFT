@@ -1,5 +1,11 @@
 # Circuit Laboratory — Registration & Handoff
 
+> **Latest workbench continuation:** read `WORKBENCH_DELIVERY_CONTRACT.md` and
+> `WORKBENCH_REFERENCE_REVIEW.md` before the older phase table below. Schema is
+> now v7 (explicit board geometry and independent physical jumpers). The user
+> compiles; do not execute CI or `tools/static_checks.py`. Visual acceptance is pending.
+
+
 **Name:** rail label **"Circuit Lab"**, id **`circuit-lab`**. Deliberately not
 "Analog Lab" — the scope is circuits, analog **and** digital. Owner's call, 2026-12-06.
 

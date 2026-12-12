@@ -197,6 +197,14 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if (depthM + 1e-9 < minimumDepth)
                 throw new ArgumentException("board depth is too small for the configured hole pattern and rails.");
 
+            if (railCount > 0)
+            {
+                double terminalEdge = TerminalFirstRowYM + (rowsPerField - 1) * pitchM;
+                if (railFirstRowYM - terminalEdge < 2 * holeRadiusM + 0.0002)
+                    throw new ArgumentException("power rails overlap the terminal contact bank.");
+                if (railRowPitchM < 2 * holeRadiusM + 0.0002)
+                    throw new ArgumentException("power-rail rows overlap each other.");
+            }
             _strips = BuildStrips();
         }
 

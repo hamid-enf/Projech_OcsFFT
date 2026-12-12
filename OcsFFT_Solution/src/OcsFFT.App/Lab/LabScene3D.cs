@@ -60,6 +60,7 @@ namespace Enf.OcsFFT.App.Lab
         /// <summary>The board instance, when its physical surface was hit.</summary>
         public BoardId Board;
         public bool BoardHit;
+        public string JumperId;
         /// <summary>Distance along the ray, metres — used to resolve the
         /// nearest hit when several meshes overlap.</summary>
         public double Distance;
@@ -102,15 +103,22 @@ namespace Enf.OcsFFT.App.Lab
             public readonly PinId Pin;
             public readonly BoardId Board;
             public readonly bool IsBoard;
+            public readonly string JumperId;
             public MeshHit(GeometryModel3D model, ComponentInstanceId component, PinId pin)
             {
                 Model = model; Component = component; Pin = pin;
-                Board = default(BoardId); IsBoard = false;
+                Board = default(BoardId); IsBoard = false; JumperId = null;
             }
             public MeshHit(GeometryModel3D model, BoardId board)
             {
                 Model = model; Component = default(ComponentInstanceId);
-                Pin = default(PinId); Board = board; IsBoard = true;
+                Pin = default(PinId); Board = board; IsBoard = true; JumperId = null;
+            }
+            public MeshHit(GeometryModel3D model, string jumperId)
+            {
+                Model = model; Component = default(ComponentInstanceId);
+                Pin = default(PinId); Board = default(BoardId);
+                IsBoard = false; JumperId = jumperId;
             }
         }
 
@@ -235,6 +243,7 @@ namespace Enf.OcsFFT.App.Lab
             // document instances, so their transforms are applied independently.
             AddStaticEnvironment();
             AddBreadboardInstances(_activeBreadboards);
+            AddBreadboardJumpers(_activeBreadboards);
 
             for (int i = 0; i < graph.Components.Count; i++)
             {
@@ -531,6 +540,7 @@ namespace Enf.OcsFFT.App.Lab
                 result.Pin = m.Pin;
                 result.Board = m.Board;
                 result.BoardHit = m.IsBoard;
+                result.JumperId = m.JumperId;
                 result.Distance = mesh.DistanceToRayOrigin;
             }
         }

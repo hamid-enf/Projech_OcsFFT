@@ -2,7 +2,7 @@
 // ENF OcsFFT — App / Views / CircuitLabWindow.Workbench.cs
 // ---------------------------------------------------------------------
 // Direct 3D workbench interaction. Gestures are mutually exclusive:
-// empty-space left drag = orbit, middle drag = pan, component drag = move,
+// right drag = orbit, Ctrl+left drag = zoom, middle drag = pan, left = select/move,
 // wheel = zoom. A pin click selects the electrical terminal without moving it.
 // =====================================================================
 
@@ -27,6 +27,7 @@ namespace Enf.OcsFFT.App.Views
             Orbit,
             Pan,
             MoveComponent,
+            MoveBoard,
             Zoom,
             ConnectPins
         }
@@ -34,6 +35,8 @@ namespace Enf.OcsFFT.App.Views
         private WorkbenchGesture _workbenchGesture;
         private Point _workbenchLastPointer;
         private Point _workbenchDownPointer;
+        private Point3D _boardDragAnchor;
+        private bool _boardDragAnchorValid;
         private bool _workbenchGestureStarted;
 
         private bool _wireToolMode;
@@ -65,9 +68,7 @@ namespace Enf.OcsFFT.App.Views
 
             if (e.ChangedButton == MouseButton.Right)
             {
-                // Right-button vertical drag is a dedicated dolly gesture.
-                // A plain right click does not trigger a context action.
-                _workbenchGesture = WorkbenchGesture.Zoom;
+                _workbenchGesture = WorkbenchGesture.Orbit;
                 _workbenchLastPointer = e.GetPosition(LabViewport);
                 _workbenchDownPointer = _workbenchLastPointer;
                 _workbenchGestureStarted = false;
@@ -80,6 +81,17 @@ namespace Enf.OcsFFT.App.Views
             if (e.ChangedButton != MouseButton.Left) return;
 
             Point point = e.GetPosition(LabViewport);
+            if ((Keyboard.Modifiers & ModifierKeys.Control) != 0)
+            {
+                _workbenchGesture = WorkbenchGesture.Zoom;
+                _workbenchLastPointer = point;
+                _workbenchDownPointer = point;
+                _workbenchGestureStarted = false;
+                LabViewport.Focus();
+                LabViewport.CaptureMouse();
+                e.Handled = true;
+                return;
+            }
             if (_wireToolMode)
             {
                 HandleWireToolClick(point);
@@ -101,7 +113,27 @@ namespace Enf.OcsFFT.App.Views
 
             _workbenchMovingComponent = default(ComponentInstanceId);
             _workbenchConnectingPin = default(PinId);
-            if (hit.Hit)
+            _selectedJumperId = null;
+            if (hit.Hit && !string.IsNullOrEmpty(hit.JumperId))
+            {
+                _selectedJumperId = hit.JumperId;
+                ShowJumperSettings(hit.JumperId);
+                _lastPicked = default(ComponentInstanceId);
+                _lastPin = default(PinId);
+                _workbenchGesture = WorkbenchGesture.None;
+                SelectionLine.Text = "Selected " + hit.JumperId + ". Delete removes the physical and electrical jumper.";
+            }
+            else if (hit.Hit && hit.BoardHit)
+            {
+                SelectWorkbenchBoard(hit.Board);
+                BreadboardInstance board;
+                _boardDragAnchorValid = TryGetActiveBreadboard(out board)
+                    && _scene.TryProjectToWorkbenchPlane(point,
+                        new Size(LabViewport.ActualWidth, LabViewport.ActualHeight),
+                        board.Placement.Z, out _boardDragAnchor);
+                _workbenchGesture = WorkbenchGesture.MoveBoard;
+            }
+            else if (hit.Hit)
             {
                 ComponentInstance component = _graph.Component(hit.Component);
                 string name = component == null ? hit.Component.Value : component.Reference;
@@ -135,8 +167,8 @@ namespace Enf.OcsFFT.App.Views
             }
             else
             {
-                // Starting on empty scenery is the only gesture that orbits.
-                _workbenchGesture = WorkbenchGesture.Orbit;
+                _workbenchGesture = WorkbenchGesture.None;
+                SelectionLine.Text = "Left: select / move · Right-drag: orbit · Ctrl+left: zoom · Middle: pan";
             }
 
             _workbenchLastPointer = point;
@@ -150,7 +182,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnWorkbenchMouseMove(object sender, MouseEventArgs e)
         {
-            if (_wireToolMode && !_wireToolStartPin.IsEmpty
+            if (_wireToolMode && (!_wireToolStartPin.IsEmpty || _jumperStart.HasValue)
                 && _workbenchGesture == WorkbenchGesture.None)
             {
                 UpdateWireToolPreview(e.GetPosition(LabViewport));
@@ -159,14 +191,16 @@ namespace Enf.OcsFFT.App.Views
             }
             if (_workbenchGesture == WorkbenchGesture.None) return;
 
-            if ((_workbenchGesture == WorkbenchGesture.Orbit
+            if ((_workbenchGesture == WorkbenchGesture.MoveBoard
                  || _workbenchGesture == WorkbenchGesture.MoveComponent
                  || _workbenchGesture == WorkbenchGesture.ConnectPins)
                 && e.LeftButton != MouseButtonState.Pressed)
                 return;
             if (_workbenchGesture == WorkbenchGesture.Pan && e.MiddleButton != MouseButtonState.Pressed)
                 return;
-            if (_workbenchGesture == WorkbenchGesture.Zoom && e.RightButton != MouseButtonState.Pressed)
+            if (_workbenchGesture == WorkbenchGesture.Orbit && e.RightButton != MouseButtonState.Pressed)
+                return;
+            if (_workbenchGesture == WorkbenchGesture.Zoom && e.LeftButton != MouseButtonState.Pressed)
                 return;
 
             Point point = e.GetPosition(LabViewport);
@@ -204,6 +238,23 @@ namespace Enf.OcsFFT.App.Views
                         + " — release on another terminal to connect the two.";
                     break;
 
+                case WorkbenchGesture.MoveBoard:
+                    BreadboardInstance movingBoard;
+                    Point3D projected;
+                    if (_boardDragAnchorValid && TryGetActiveBreadboard(out movingBoard)
+                        && _scene.TryProjectToWorkbenchPlane(point,
+                            new Size(LabViewport.ActualWidth, LabViewport.ActualHeight),
+                            movingBoard.Placement.Z, out projected))
+                    {
+                        double moveX = projected.X - _boardDragAnchor.X;
+                        double moveY = projected.Y - _boardDragAnchor.Y;
+                        MoveActiveBreadboard(moveX, moveY, 0.0);
+                        // Use pointer deltas so a refused collision does not
+                        // accumulate a jump on the next pointer event.
+                        _boardDragAnchor = projected;
+                    }
+                    break;
+
                 case WorkbenchGesture.MoveComponent:
                     Vector boardDelta = _scene.BoardDeltaFromPixels(
                         dx, dy, LabViewport.ActualHeight);
@@ -219,11 +270,12 @@ namespace Enf.OcsFFT.App.Views
         {
             bool isGestureButton =
                 (e.ChangedButton == MouseButton.Left
-                    && (_workbenchGesture == WorkbenchGesture.Orbit
+                    && (_workbenchGesture == WorkbenchGesture.Zoom
+                        || _workbenchGesture == WorkbenchGesture.MoveBoard
                         || _workbenchGesture == WorkbenchGesture.MoveComponent
                         || _workbenchGesture == WorkbenchGesture.ConnectPins))
                 || (e.ChangedButton == MouseButton.Middle && _workbenchGesture == WorkbenchGesture.Pan)
-                || (e.ChangedButton == MouseButton.Right && _workbenchGesture == WorkbenchGesture.Zoom);
+                || (e.ChangedButton == MouseButton.Right && _workbenchGesture == WorkbenchGesture.Orbit);
             if (!isGestureButton) return;
 
             if (e.ChangedButton == MouseButton.Left
@@ -302,6 +354,9 @@ namespace Enf.OcsFFT.App.Views
                         _workbenchConnectingPin = default(PinId);
                         WirePreviewLine.Visibility = Visibility.Collapsed;
                     }
+                    _workbenchGesture = WorkbenchGesture.None;
+                    _boardDragAnchorValid = false;
+                    if (LabViewport.IsMouseCaptured) LabViewport.ReleaseMouseCapture();
                     e.Handled = true;
                     break;
                 case Key.Back:
@@ -335,7 +390,8 @@ namespace Enf.OcsFFT.App.Views
                     e.Handled = true;
                     break;
                 case Key.Delete:
-                    DeleteSelectedComponent();
+                    if (!string.IsNullOrEmpty(_selectedJumperId)) DeleteSelectedJumper();
+                    else DeleteSelectedComponent();
                     e.Handled = true;
                     break;
                 case Key.F:
@@ -407,6 +463,8 @@ namespace Enf.OcsFFT.App.Views
                     _activeBoardId = active.Id;
                     _breadboardProfile = active.ElectricalProfile;
                     UpdateBreadboardProfileFields();
+                    RefreshBoardGeometryFields();
+                    _scene.SelectedBoard = active.Id;
                 }
             }
             finally
@@ -422,9 +480,14 @@ namespace Enf.OcsFFT.App.Views
                 ? null : BreadboardCombo.SelectedItem as BreadboardInstance;
             if (selected == null) return;
 
+            _lastPicked = default(ComponentInstanceId);
+            _lastPin = default(PinId);
             _activeBoardId = selected.Id;
             _breadboardProfile = selected.ElectricalProfile;
             UpdateBreadboardProfileFields();
+            RefreshBoardGeometryFields();
+            _scene.SelectedBoard = selected.Id;
+            _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
 
             if (SceneNote != null)
                 SceneNote.Text = _scene.PickableCount + " pickable objects · "
@@ -640,7 +703,7 @@ namespace Enf.OcsFFT.App.Views
                 CancelWireToolPath();
                 if (WireToolButton != null)
                 {
-                    WireToolButton.Content = "Wire";
+                    WireToolButton.Content = "⌁";
                     WireToolButton.Background = SystemColors.ControlBrush;
                 }
             }
@@ -787,7 +850,7 @@ namespace Enf.OcsFFT.App.Views
 
             if (WireToolButton != null)
             {
-                WireToolButton.Content = _wireToolMode ? "Wire: ON" : "Wire";
+                WireToolButton.Content = _wireToolMode ? "⌁ ●" : "⌁";
                 WireToolButton.Background = _wireToolMode
                     ? new SolidColorBrush(Color.FromRgb(57, 111, 153))
                     : SystemColors.ControlBrush;
@@ -801,6 +864,12 @@ namespace Enf.OcsFFT.App.Views
 
         private void CancelWireToolPath()
         {
+            bool hadJumperStart = _jumperStart.HasValue;
+            _jumperStart = null;
+            _jumperBends.Clear();
+            _scene.JumperStart = null;
+            if (hadJumperStart)
+                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
             _wireToolStartPin = default(PinId);
             _wireToolBends.Clear();
             _wireToolScreenAnchors.Clear();
@@ -814,6 +883,7 @@ namespace Enf.OcsFFT.App.Views
         {
             PickedObject hit = _scene.PickAt(point,
                 new Size(LabViewport.ActualWidth, LabViewport.ActualHeight));
+            if (TryHandleHoleJumperClick(point, hit)) return;
             if (hit.Hit && !hit.Pin.IsEmpty)
             {
                 if (_wireToolStartPin.IsEmpty)
@@ -942,27 +1012,20 @@ namespace Enf.OcsFFT.App.Views
 
             Placement oldBoardPlacement = board.Placement;
             var oldBoardFrame = new BreadboardInstance(board.Id, board.Name,
-                board.DefinitionId, oldBoardPlacement, board.ElectricalProfile);
+                board.Definition, oldBoardPlacement, board.ElectricalProfile);
             Placement newBoardPlacement = new Placement(
                 oldBoardPlacement.X + dx,
                 oldBoardPlacement.Y + dy,
                 oldBoardPlacement.Z,
                 oldBoardPlacement.RotationRadians + rotationDelta);
 
-            // Refuse obvious board-on-board collisions before moving anything.
-            double newHalfX, newHalfY;
-            GetBoardAabbHalfSize(newBoardPlacement, out newHalfX, out newHalfY);
             IReadOnlyList<BreadboardInstance> allBoards = _breadboards.Boards;
             for (int i = 0; i < allBoards.Count; i++)
             {
                 BreadboardInstance other = allBoards[i];
                 if (other.Id.Equals(board.Id)) continue;
-                double otherHalfX, otherHalfY;
-                GetBoardAabbHalfSize(other.Placement, out otherHalfX, out otherHalfY);
-                if (Math.Abs(newBoardPlacement.X - other.Placement.X)
-                        < newHalfX + otherHalfX
-                    && Math.Abs(newBoardPlacement.Y - other.Placement.Y)
-                        < newHalfY + otherHalfY)
+                if (BreadboardGeometry.Overlaps(board.Definition, newBoardPlacement,
+                    other.Definition, other.Placement))
                 {
                     StatusLine.Text = "Board move refused: " + board.Name
                         + " would overlap " + other.Name + ".";
@@ -1040,7 +1103,6 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
-                _scene.FitWorkbench(_breadboards, _placements);
                 SceneNote.Text = _scene.PickableCount + " pickable objects · "
                     + _breadboards.Count + " board(s) · active: " + board.Name;
                 StatusLine.Text = "Moved " + board.Name + ". "
@@ -1053,15 +1115,6 @@ namespace Enf.OcsFFT.App.Views
                     _placements[entry.Key] = entry.Value;
                 StatusLine.Text = "Board transform failed and was rolled back: " + ex.Message;
             }
-        }
-
-        private static void GetBoardAabbHalfSize(Placement placement,
-            out double halfX, out double halfY)
-        {
-            double c = Math.Abs(Math.Cos(placement.RotationRadians));
-            double s = Math.Abs(Math.Sin(placement.RotationRadians));
-            halfX = c * 0.1651 * 0.5 + s * 0.0550 * 0.5;
-            halfY = s * 0.1651 * 0.5 + c * 0.0550 * 0.5;
         }
 
         private PlacementMap CreatePlacementMapSnapshot()
@@ -1193,7 +1246,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            if (_breadboardSeats.IsOccupied(location))
+            if ((_breadboardSeats.IsOccupied(location) || _breadboards.IsJumperHoleOccupied(location)))
             {
                 SelectionLine.Text = "The physical hole " + location
                     + " is already occupied by another terminal. Choose a different hole.";
