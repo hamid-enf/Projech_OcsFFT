@@ -8,9 +8,10 @@ finish and review that task, rather than substituting small cosmetic increments.
 
 ## Current delivery floor — owner update, 2026-12-06
 
-The owner raised the minimum output for every future Continue delivery from 500
-to **2000 useful production-code lines**. This supersedes all earlier 500-line
-thresholds. Review remaining original scope first and deliver coherent integrated
+The owner raised the minimum output for every future Continue delivery to
+**10000 useful net production-code lines**. This supersedes both the earlier
+2000-line and 500-line thresholds. The minimum is per Continue delivery, not a
+cumulative total from previously delivered packages. Review remaining original scope first and deliver coherent integrated
 functionality, not arbitrary line-count expansion. Tests, documentation, comments,
 blank lines, formatting, generated code, pure moves and repetitive padding do not
 count toward the production floor. Tests must still be written separately where

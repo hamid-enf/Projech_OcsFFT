@@ -1,3 +1,14 @@
+## 2026-12-06 — owner raises future Continue delivery floor to 10000
+
+Owner explicitly superseded the 2000-line minimum with at least 10000 useful net
+production-code lines per future Continue delivery. Prior delivered packages do
+not count toward this new per-delivery minimum. Review remaining original scope
+first; deliver coherent integrated functionality, not arbitrary line expansion.
+Tests/docs/comments/blanks/formatting/generated code/pure moves/repetitive padding
+remain excluded; write appropriate tests separately. No reduced accuracy or scope.
+No agent build/CI/executable tests/static_checks.py authorization was given.
+This entry records a requirement update only, not a new implementation delivery.
+
 ## 2026-12-06 — junction charge two-channel white carrier / Johnson noise
 
 Continue package: 2042 nonblank/noncomment new production lines in 15 files,
