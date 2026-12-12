@@ -502,28 +502,30 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
 
-            var attached = new Dictionary<ComponentInstanceId, BoardId>();
+            var ownerBoards = new Dictionary<ComponentInstanceId, HashSet<BoardId>>();
             IReadOnlyList<BreadboardSeat> seats = _breadboardSeats.Seats;
             for (int i = 0; i < seats.Count; i++)
             {
                 BreadboardSeat seat = seats[i];
-                BoardId existingBoard;
-                if (attached.TryGetValue(seat.Pin.Owner, out existingBoard))
+                HashSet<BoardId> boardIds;
+                if (!ownerBoards.TryGetValue(seat.Pin.Owner, out boardIds))
                 {
-                    if (existingBoard != seat.Location.BoardId)
-                    {
-                        StatusLine.Text = "Board move refused: component " + seat.Pin.Owner
-                            + " has terminals seated on more than one board.";
-                        return;
-                    }
+                    boardIds = new HashSet<BoardId>();
+                    ownerBoards.Add(seat.Pin.Owner, boardIds);
                 }
-                else attached.Add(seat.Pin.Owner, seat.Location.BoardId);
+                boardIds.Add(seat.Location.BoardId);
             }
 
             var originalPlacements = new Dictionary<ComponentInstanceId, Placement>();
-            foreach (KeyValuePair<ComponentInstanceId, BoardId> entry in attached)
+            foreach (KeyValuePair<ComponentInstanceId, HashSet<BoardId>> entry in ownerBoards)
             {
-                if (!entry.Value.Equals(board.Id)) continue;
+                if (!entry.Value.Contains(board.Id)) continue;
+                if (entry.Value.Count > 1)
+                {
+                    StatusLine.Text = "Board move refused: component " + entry.Key
+                        + " has terminals seated on more than one board.";
+                    return;
+                }
                 Placement componentPlacement;
                 if (!_placements.TryGetValue(entry.Key, out componentPlacement))
                 {
