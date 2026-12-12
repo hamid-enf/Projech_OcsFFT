@@ -221,14 +221,15 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     continue;
                 }
 
-                if (graph.NetOf(seat.Pin).IsEmpty)
+                NetId logicalNet = graph.NetOf(seat.Pin);
+                if (logicalNet.IsEmpty || graph.Net(logicalNet) == null)
                 {
                     problems.Add(new GraphProblem
                     {
                         Severity = "error",
                         Object = seat.Pin.ToString(),
-                        Detail = "is mechanically seated but has no logical terminal-side net.",
-                        Remedy = "Connect the pin to a logical net before seating it."
+                        Detail = "is mechanically seated but has no valid logical terminal-side net.",
+                        Remedy = "Connect the pin to an existing logical net before seating it."
                     });
                 }
 
@@ -552,18 +553,21 @@ namespace Enf.OcsFFT.Core.Lab.Domain
 
         private static NetId CopperNodeId(NetId strip, int position)
         {
-            string safe = strip.Value.Replace('.', '_');
-            return new NetId(CopperNetPrefix + safe + "." + position.ToString("D2", CultureInfo.InvariantCulture));
+            // Preserve the full strip identity. Replacing punctuation here
+            // would make distinct legal ids such as "bb.a_b" and "bb.a.b"
+            // collapse to the same synthetic copper node.
+            return new NetId(CopperNetPrefix + strip.Value + "."
+                + position.ToString("D2", CultureInfo.InvariantCulture));
         }
 
         private static ComponentInstanceId ContactOwner(PinId pin)
         {
-            return new ComponentInstanceId(ContactOwnerPrefix + pin.Value.Replace('.', '_'));
+            return new ComponentInstanceId(ContactOwnerPrefix + pin.Value);
         }
 
         private static ComponentInstanceId StripOwner(NetId strip, int leftPosition)
         {
-            return new ComponentInstanceId(StripOwnerPrefix + strip.Value.Replace('.', '_')
+            return new ComponentInstanceId(StripOwnerPrefix + strip.Value
                 + "." + leftPosition.ToString("D2", CultureInfo.InvariantCulture));
         }
 
