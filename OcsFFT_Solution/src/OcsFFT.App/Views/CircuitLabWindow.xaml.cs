@@ -131,6 +131,7 @@ namespace Enf.OcsFFT.App.Views
             InitializeComponent();
 
             _scene = new LabScene3D(LabViewport);
+            InitializeWorkbenchAppearance();
             _scene.FitWorkbench();
 
             foreach (ProbeLoadingMode m in Enum.GetValues(typeof(ProbeLoadingMode)))
