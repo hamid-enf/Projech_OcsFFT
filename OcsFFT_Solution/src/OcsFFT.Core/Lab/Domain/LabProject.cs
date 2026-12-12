@@ -95,7 +95,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     {
         /// <summary>The schema this code writes. Bump it and add a
         /// Migrate_n_to_m -- never write a new field under an old number.</summary>
-        public const int CurrentSchemaVersion = 3;
+        public const int CurrentSchemaVersion = 4;
 
         /// <summary>Distinguishes our documents from any other JSON on disk.
         /// A file without it is refused as NotAProject rather than parsed into
@@ -136,6 +136,15 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         /// simulate perfectly.
         /// </summary>
         public ValueMap Values = new ValueMap();
+
+        /// <summary>Mechanical pin-to-hole seating. Contacts are compiled into
+        /// resistive interfaces; they are not merged into logical nets.</summary>
+        public BreadboardSeatMap BreadboardSeats = new BreadboardSeatMap();
+
+        /// <summary>Physical electrical profile. Its provenance identifies
+        /// estimated defaults; precision work requires measured calibration.</summary>
+        public BreadboardElectricalProfile BreadboardProfile =
+            BreadboardElectricalProfile.CreateGenericEstimate();
 
         public IReadOnlyList<GraphProblem> Validate()
         {
@@ -228,6 +237,37 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 }
                 sb.Append(first ? "},\n" : "\n  },\n");
             }
+
+            // --- physical breadboard seats, sorted by pin id.
+            sb.Append("  \\"breadboardSeats\\": [");
+            IReadOnlyList<BreadboardSeat> seats = BreadboardSeats == null
+                ? new List<BreadboardSeat>() : BreadboardSeats.Seats;
+            for (int i = 0; i < seats.Count; i++)
+            {
+                if (i > 0) sb.Append(",");
+                BreadboardSeat seat = seats[i];
+                sb.Append("\\n    { \\"pin\\": ").Append(Quote(seat.Pin.Value))
+                  .Append(", \\"strip\\": ").Append(Quote(seat.Location.StripId.Value))
+                  .Append(", \\"position\\": ")
+                  .Append(seat.Location.Position.ToString(CultureInfo.InvariantCulture))
+                  .Append(", \\"contactKind\\": ")
+                  .Append(Quote(seat.Location.Kind.ToString())).Append(" }");
+            }
+            sb.Append(seats.Count == 0 ? "],\\n" : "\\n  ],\\n");
+
+            // --- profile values keep their units, provenance and uncertainty.
+            BreadboardElectricalProfile profile = BreadboardProfile
+                ?? BreadboardElectricalProfile.CreateGenericEstimate();
+            sb.Append("  \\"breadboardProfile\\": {");
+            bool firstProfileField = true;
+            firstProfileField = AppendParameter(sb, "contactResistance",
+                profile.ContactResistance, firstProfileField);
+            firstProfileField = AppendParameter(sb, "copperResistancePerPitch",
+                profile.CopperResistancePerPitch, firstProfileField);
+            sb.Append(firstProfileField ? " " : ", ")
+              .Append(Quote("railSecondSegmentStartsAtColumn")).Append(": ")
+              .Append(profile.RailSecondSegmentStartsAtColumn.ToString(CultureInfo.InvariantCulture))
+              .Append(" },\\n");
 
             // --- values, sorted by component id. Each entry is an object of
             // parameter records; a parameter with no provenance is written as
@@ -428,6 +468,21 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 // Content validation is reported, not fatal: a circuit with a
                 // floating input is a real circuit, and the user may want to
                 // open it precisely to fix it.
+                IReadOnlyList<GraphProblem> seatProblems = project.BreadboardSeats.Validate(project.Graph);
+                bool invalidSeat = false;
+                for (int i = 0; i < seatProblems.Count; i++)
+                {
+                    result.Problems.Add(seatProblems[i]);
+                    if (!string.Equals(seatProblems[i].Severity, "warning", StringComparison.Ordinal))
+                        invalidSeat = true;
+                }
+                if (invalidSeat)
+                {
+                    result.Outcome = ProjectLoadOutcome.InvalidContent;
+                    result.Detail = "the physical breadboard seating map is inconsistent; see Problems.";
+                    return result;
+                }
+
                 IReadOnlyList<GraphProblem> problems = project.Validate();
                 for (int i = 0; i < problems.Count; i++) result.Problems.Add(problems[i]);
                 if (!project.Graph.IsValid())
@@ -535,6 +590,40 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 catch (JsonException ex)
                 {
                     detail = "schema v2 document could not be migrated: " + ex.Message;
+                    return false;
+                }
+                return true;
+            }
+
+            // ---- v3 -> v4: explicit physical breadboard seating ----------
+            // Earlier files represented insertion by merging a component pin
+            // into an ideal contact net. The original hole index is no longer
+            // recoverable from that graph, so migration adds an EMPTY seat map
+            // rather than fabricating a physical location.
+            if (from == 3)
+            {
+                try
+                {
+                    using (JsonDocument document = JsonDocument.Parse(text))
+                    {
+                        JsonElement root = document.RootElement;
+                        JsonElement existing;
+                        if (root.TryGetProperty("breadboardSeats", out existing)
+                            && existing.ValueKind == JsonValueKind.Array)
+                        {
+                            upgraded = root.Clone();
+                        }
+                        else
+                        {
+                            string patched = InsertTopLevelObject(text, "breadboardSeats", "[]");
+                            using (JsonDocument patchedDocument = JsonDocument.Parse(patched))
+                                upgraded = patchedDocument.RootElement.Clone();
+                        }
+                    }
+                }
+                catch (JsonException ex)
+                {
+                    detail = "schema v3 document could not be migrated: " + ex.Message;
                     return false;
                 }
                 return true;
@@ -701,6 +790,48 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     project.Placements.Set(new ComponentInstanceId(property.Name),
                         new Placement(numbers[0], numbers[1], numbers[2], numbers[3]));
                 }
+            }
+
+            // Physical seating. Missing means that no pin was explicitly
+            // seated, which is the honest migration for documents that predate v4.
+            JsonElement breadboardSeats;
+            if (root.TryGetProperty("breadboardSeats", out breadboardSeats))
+            {
+                if (breadboardSeats.ValueKind != JsonValueKind.Array)
+                    throw new ArgumentException("breadboardSeats must be an array.");
+                foreach (JsonElement seat in breadboardSeats.EnumerateArray())
+                {
+                    string pinText = ReadString(seat, "pin");
+                    string stripText = ReadString(seat, "strip");
+                    string kindText = ReadString(seat, "contactKind");
+                    int position;
+                    if (string.IsNullOrEmpty(pinText) || string.IsNullOrEmpty(stripText)
+                        || !TryReadInt(seat, "position", out position))
+                        throw new ArgumentException("a breadboard seat is missing pin, strip or position.");
+                    BreadboardContactKind kind;
+                    if (!Enum.TryParse(kindText, false, out kind))
+                        throw new ArgumentException("breadboard seat '" + pinText
+                            + "' has an unknown contact kind '" + (kindText ?? "") + "'.");
+                    project.BreadboardSeats.Seat(new PinId(pinText),
+                        new BreadboardContactLocation(new NetId(stripText), position, kind));
+                }
+            }
+
+            // Breadboard model parameters retain provenance and uncertainty.
+            JsonElement breadboardProfile;
+            if (root.TryGetProperty("breadboardProfile", out breadboardProfile))
+            {
+                if (breadboardProfile.ValueKind != JsonValueKind.Object)
+                    throw new ArgumentException("breadboardProfile must be an object.");
+                ParameterSpec contact = ReadParameter(breadboardProfile,
+                    "contactResistance", "breadboardProfile");
+                ParameterSpec copper = ReadParameter(breadboardProfile,
+                    "copperResistancePerPitch", "breadboardProfile");
+                if (contact == null || copper == null)
+                    throw new ArgumentException("breadboardProfile must contain contactResistance and copperResistancePerPitch.");
+                int breakAt = 0;
+                TryReadInt(breadboardProfile, "railSecondSegmentStartsAtColumn", out breakAt);
+                project.BreadboardProfile = new BreadboardElectricalProfile(contact, copper, breakAt);
             }
 
             // Values. Absent is not an error -- a v1/v2 document predates the
