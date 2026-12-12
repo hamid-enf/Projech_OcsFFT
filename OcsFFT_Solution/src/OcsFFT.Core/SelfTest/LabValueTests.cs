@@ -63,6 +63,7 @@ namespace Enf.OcsFFT.Core
             BoardWorkspaceRoundTripsWithItsElectricalProfiles();
             AV4DocumentMigratesToBoardAwareSchema();
             AV5DocumentMigratesToRouteAwareSchema();
+            WireRoutePresentationNeverChangesCircuitTopology();
         }
 
         private static LabProject DividerWithValues()
@@ -821,6 +822,51 @@ namespace Enf.OcsFFT.Core
                     remainingCopperNodes++;
             SelfTestHost.CheckEqual(1, remainingCopperNodes,
                 "breadboard rebuild: unused synthetic copper nodes are pruned");
+        }
+
+        private static void WireRoutePresentationNeverChangesCircuitTopology()
+        {
+            LabProject project = DividerWithValues();
+            PinId start = PinId.Of(new ComponentInstanceId("v1"), "pos");
+            PinId end = PinId.Of(new ComponentInstanceId("r1"), "1");
+            NetId startNet = project.Graph.NetOf(start);
+            NetId endNet = project.Graph.NetOf(end);
+            int netCount = project.Graph.Nets.Count;
+
+            var routes = new WireRouteMap();
+            var route = new WireRoute(new WireRouteId("route.presentation.test"),
+                start, end,
+                new[] { new WireRoutePoint(0.01, 0.02, 0.003) },
+                WireRoutingMode.Polyline, 0xFF22AACC, 0.0004);
+            routes.Add(route);
+
+            IReadOnlyList<GraphProblem> valid = routes.Validate(project.Graph);
+            SelfTestHost.CheckEqual(0, valid.Count,
+                "wire routes: valid endpoints on one CircuitGraph net produce no route warning");
+
+            routes.Set(route.WithControlPoints(new[]
+                {
+                    new WireRoutePoint(0.02, 0.03, 0.004),
+                    new WireRoutePoint(0.04, 0.01, 0.006)
+                }).WithAppearance(0xFFCC8844, 0.0007)
+                  .WithMode(WireRoutingMode.SmoothCurve));
+
+            SelfTestHost.CheckEqual(startNet, project.Graph.NetOf(start),
+                "wire routes: editing path geometry/colour/radius/mode does not change the start net");
+            SelfTestHost.CheckEqual(endNet, project.Graph.NetOf(end),
+                "wire routes: editing path geometry/colour/radius/mode does not change the end net");
+            SelfTestHost.CheckEqual(netCount, project.Graph.Nets.Count,
+                "wire routes: presentation edits do not add or remove circuit graph nets");
+
+            routes.Add(new WireRoute(new WireRouteId("route.orphan.test"),
+                start, PinId.Of(new ComponentInstanceId("missing.component"), "1"),
+                new WireRoutePoint[0], WireRoutingMode.SmoothCurve,
+                0xFF888888, 0.00036));
+            IReadOnlyList<GraphProblem> withOrphan = routes.Validate(project.Graph);
+            SelfTestHost.Check(withOrphan.Count > 0,
+                "wire routes: a missing endpoint is reported without deleting the route");
+            SelfTestHost.Check(routes.TryGet(new WireRouteId("route.orphan.test"), out _),
+                "wire routes: a stale route remains available for user repair");
         }
 
         private static void MultiBoardTransformsPreserveBoardLocalHoleIdentity()
