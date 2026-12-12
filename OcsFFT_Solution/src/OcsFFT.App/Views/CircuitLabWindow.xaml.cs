@@ -286,8 +286,7 @@ namespace Enf.OcsFFT.App.Views
                 StatusLine.Text = ex.Message;
             }
 
-            GraphLine.Text = _graph.NetCount + " nets, " + _graph.ComponentCount
-                           + " components, " + _graph.PinConnectionCount + " connections";
+            RefreshGraphLine();
             RefreshNetChoices();
         }
 
@@ -915,9 +914,28 @@ namespace Enf.OcsFFT.App.Views
                     + "and re-seat those terminals to use the v4 physical model.\n";
             }
 
-            GraphLine.Text = _graph.NetCount + " nets, " + _graph.ComponentCount
-                + " components, " + _graph.PinConnectionCount + " connections";
+            RefreshGraphLine();
             RefreshNetChoices();
+        }
+
+        private void RefreshGraphLine()
+        {
+            int logicalNets = 0;
+            int physicalCopperNodes = 0;
+            for (int i = 0; i < _graph.Nets.Count; i++)
+            {
+                if (_graph.Nets[i].Id.Value.StartsWith("$pbb.copper.", StringComparison.Ordinal))
+                    physicalCopperNodes++;
+                else
+                    logicalNets++;
+            }
+
+            GraphLine.Text = logicalNets + " logical nets"
+                + (physicalCopperNodes > 0
+                    ? " + " + physicalCopperNodes + " physical copper nodes"
+                    : "")
+                + ", " + _graph.ComponentCount + " components, "
+                + _graph.PinConnectionCount + " pin connections";
         }
 
         /// <summary>
@@ -1074,8 +1092,7 @@ namespace Enf.OcsFFT.App.Views
             StatusLine.Text = "Placed " + reference + " (" + template.Label + ") at "
                 + (_placements[id].X * 1000.0).ToString("F1", CultureInfo.InvariantCulture)
                 + " mm. Wire its pins, then run an analysis.";
-            GraphLine.Text = _graph.NetCount + " nets, " + _graph.ComponentCount
-                + " components, " + _graph.PinConnectionCount + " connections";
+            RefreshGraphLine();
         }
 
         /// <summary>A spot that is at least one part-width from every other
