@@ -427,6 +427,9 @@ namespace Enf.OcsFFT.App.Views
                 EditResult connected = _editor.Connect(_lastPin, created);
                 if (!connected.Ok)
                 {
+                    // Roll back the empty net created moments earlier. A
+                    // failed insertion must not leave a ghost logical node.
+                    _graph.RemoveEmptyNet(created);
                     SelectionLine.Text = "The terminal-side net was created but the pin could not be connected: "
                         + connected;
                     return;
