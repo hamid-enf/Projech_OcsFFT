@@ -147,6 +147,13 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             return !pin.IsEmpty && _byPin.ContainsKey(pin.Value);
         }
 
+        public bool IsOccupied(BreadboardContactLocation location)
+        {
+            foreach (BreadboardSeat seat in _byPin.Values)
+                if (seat.Location.Equals(location)) return true;
+            return false;
+        }
+
         public bool ContainsOwner(ComponentInstanceId owner)
         {
             if (owner.IsEmpty) return false;
@@ -236,6 +243,80 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     });
                 }
             }
+            return problems;
+        }
+
+        /// <summary>
+        /// Full document validation: in addition to graph identity, each saved
+        /// seat must agree with the package footprint and persisted placement.
+        /// This prevents a malformed project from simulating one hole while
+        /// drawing a pin over another.
+        /// </summary>
+        public IReadOnlyList<GraphProblem> Validate(CircuitGraph graph, PlacementMap placements)
+        {
+            var problems = new List<GraphProblem>(Validate(graph));
+            if (graph == null || placements == null) return problems;
+
+            foreach (BreadboardSeat seat in _byPin.Values)
+            {
+                ComponentInstance component = graph.Component(seat.Pin.Owner);
+                if (component == null || !component.HasPin(seat.Pin.PinName))
+                    continue;
+
+                PartTemplate template = PartLibrary.Find(component.Definition);
+                if (template == null || template.Footprint == null || component.Pins.Count != 2)
+                {
+                    problems.Add(new GraphProblem
+                    {
+                        Severity = "error",
+                        Object = seat.Pin.ToString(),
+                        Detail = "has a physical breadboard seat but no supported two-terminal package footprint.",
+                        Remedy = "Use a modeled two-terminal through-hole package before seating this pin."
+                    });
+                    continue;
+                }
+
+                Placement placement;
+                if (!placements.TryGet(component.Id, out placement))
+                {
+                    problems.Add(new GraphProblem
+                    {
+                        Severity = "error",
+                        Object = seat.Pin.ToString(),
+                        Detail = "has a physical breadboard seat but its component has no saved placement.",
+                        Remedy = "Restore the component placement or remove the physical seat."
+                    });
+                    continue;
+                }
+
+                int pinIndex = -1;
+                for (int i = 0; i < component.Pins.Count; i++)
+                    if (string.Equals(component.Pins[i].Name, seat.Pin.PinName,
+                        StringComparison.Ordinal))
+                    { pinIndex = i; break; }
+                if (pinIndex < 0) continue;
+
+                double t = (pinIndex / (double)(component.Pins.Count - 1)) - 0.5;
+                double along = t * template.Footprint.PinPitchM;
+                double c = Math.Cos(placement.RotationRadians);
+                double sn = Math.Sin(placement.RotationRadians);
+                double x = placement.X + along * c;
+                double y = placement.Y + along * sn;
+                BreadboardContactLocation actual;
+                if (!BreadboardLayout.TryGetContactLocation(x, y, out actual)
+                    || !actual.Equals(seat.Location))
+                {
+                    problems.Add(new GraphProblem
+                    {
+                        Severity = "error",
+                        Object = seat.Pin.ToString(),
+                        Detail = "is saved in " + seat.Location
+                            + " but its package placement does not put the lead over that hole.",
+                        Remedy = "Correct the placement or re-seat the pin at its actual hole."
+                    });
+                }
+            }
+
             return problems;
         }
     }
@@ -356,11 +437,18 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             var elements = new List<LabElement>();
             var byStrip = new SortedDictionary<string, List<SeatNode>>(StringComparer.Ordinal);
             var usedCopperNets = new HashSet<NetId>(NetIdComparer.Instance);
+            var occupiedLocations = new HashSet<BreadboardContactLocation>();
 
             IReadOnlyList<BreadboardSeat> assignments = seats.Seats;
             for (int i = 0; i < assignments.Count; i++)
             {
                 BreadboardSeat seat = assignments[i];
+                if (!occupiedLocations.Add(seat.Location))
+                {
+                    report.RejectedSeats++;
+                    continue;
+                }
+
                 ComponentInstance component = graph.Component(seat.Pin.Owner);
                 if (component == null || !component.HasPin(seat.Pin.PinName))
                 {
