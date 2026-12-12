@@ -51,6 +51,21 @@ namespace Enf.OcsFFT.App.Lab
         public Color Feet { get; private set; }
         public double DeskSpecularPower { get; private set; }
         public double EdgeSpecularPower { get; private set; }
+        private Brush _previewBrush;
+
+        public Brush PreviewBrush
+        {
+            get
+            {
+                if (_previewBrush == null)
+                {
+                    var brush = new SolidColorBrush(DeskTop);
+                    brush.Freeze();
+                    _previewBrush = brush;
+                }
+                return _previewBrush;
+            }
+        }
 
         public WorkbenchSurfacePreset(string id, string name, Color deskTop,
             Color deskEdge, Color mat, Color matTrim, Color matGrid, Color feet,
@@ -93,6 +108,17 @@ namespace Enf.OcsFFT.App.Lab
         public Color Grid { get; private set; }
         public double GridOpacity { get; private set; }
         public double GridSpacing { get; private set; }
+        private Brush _previewBrush;
+
+        public Brush PreviewBrush
+        {
+            get
+            {
+                if (_previewBrush == null)
+                    _previewBrush = CreateGradientBrush(null, null);
+                return _previewBrush;
+            }
+        }
 
         public WorkbenchBackgroundPreset(string id, string name, Color top,
             Color bottom, Color grid, double gridOpacity, double gridSpacing)
