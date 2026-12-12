@@ -44,7 +44,7 @@ namespace Enf.OcsFFT.App.Views
         }
         private async void OnPreviewCableBends(object sender,RoutedEventArgs e)
         {
-            if(_cableShapeBusy)
+            if(_cableShapeBusy||_authoredBendBusy)
                 return;
             var workspace=_scene.CableGeometrySnapshot;
             if(workspace==null)

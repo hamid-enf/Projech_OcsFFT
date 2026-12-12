@@ -1,0 +1,182 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using Enf.OcsFFT.Core.Lab.Domain;
+using Enf.OcsFFT.Core.Lab.Editing;
+namespace Enf.OcsFFT.App.Views
+{
+    public partial class CircuitLabWindow
+    {
+        private AuthoredWireBendPlan _authoredBendPlan;
+        private readonly WireRouteGeometryHistory _authoredBendHistory=new WireRouteGeometryHistory();
+        private int _authoredBendVersion;
+        private string _authoredBendFingerprint;
+        private string _authoredBendCsv;
+        private bool _authoredBendBusy;
+        private void ResetAuthoredBendHistory()
+        {
+            InvalidateAuthoredBendPreparation();
+            _authoredBendHistory.Clear();
+            _cableShapeCancellation?.Cancel();
+        }
+        private void InvalidateAuthoredBendPreparation()
+        {
+            _authoredBendPlan=null;
+            _authoredBendCsv=null;
+        }
+        private async void OnPrepareAuthoredWireBends(object sender,RoutedEventArgs e)
+        {
+            if(_authoredBendBusy||_cableShapeBusy||_cableGeometryClosed)
+                return;
+            WireRoute route;
+            if(!TryGetSelectedWireRoute(out route))
+            {
+                StatusLine.Text="Select a saved Polyline wire route first.";
+                return;
+            }
+            InvalidateAuthoredBendPreparation();
+            _cableShapeCancellation?.Cancel();
+            _cableShapeCancellation?.Dispose();
+            _cableShapeCancellation=new CancellationTokenSource();
+            var token=_cableShapeCancellation.Token;
+            _authoredBendBusy=true;
+            int version=_scene.CableGeometryVersion;
+            try
+            {
+                BenchCablePoint start,end;
+                _scene.ResolveAuthoredWireEnds(_graph,_placements,route,out start,out end);
+                double radius=RequestedCableRadius();
+                double tolerance=RuntimeNumber(CableChordToleranceBox.Text)/1000;
+                string fingerprint=_editor.ConnectivityFingerprint(ElementsWithProbe());
+                OnOpenWorkspaceDock(new Button {Tag="analysis"},e);
+                ResultBox.Text="Preparing persisted circular-bend chord geometry for selected authored Polyline; no mutation yet…";
+                var plan=await Task.Run(()=>AuthoredWireBendPlan.Create(route,start,end,radius,tolerance,token),token);
+                WireRoute current;
+                if(_cableGeometryClosed||token.IsCancellationRequested||version!=_scene.CableGeometryVersion||
+                    !TryGetSelectedWireRoute(out current)||!WireRouteGeometryChange.Same(route,current))
+                    return;
+                if(!_scene.ShowAuthoredWireBends(plan,version))
+                    return;
+                _authoredBendPlan=plan;
+                _authoredBendVersion=version;
+                _authoredBendFingerprint=fingerprint;
+                _authoredBendCsv=plan.ToCsv();
+                AuthoredBendAcknowledgement.IsChecked=false;
+                ResultBox.Text=plan.ToText()+"\nAmber overlay is enlarged 15% for visibility; not a clearance pass. Check acknowledgement then Apply to persist.\n"+_authoredBendHistory.Describe();
+            }
+            catch(OperationCanceledException)
+            {
+                if(!_cableGeometryClosed&&version==_scene.CableGeometryVersion)
+                    ResultBox.Text="Authored route bend preparation cancelled.";
+            }
+            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
+            {
+                if(!_cableGeometryClosed&&version==_scene.CableGeometryVersion)
+                    ResultBox.Text="Authored route bends refused: "+ex.Message;
+            }
+            finally
+            {
+                _authoredBendBusy=false;
+            }
+        }
+        private void OnApplyAuthoredWireBends(object sender,RoutedEventArgs e)
+        {
+            if(_authoredBendPlan==null||_authoredBendVersion!=_scene.CableGeometryVersion)
+            {
+                ResultBox.Text="Prepare a current selected-route bend candidate first.";
+                return;
+            }
+            if(AuthoredBendAcknowledgement.IsChecked!=true)
+            {
+                ResultBox.Text="Acknowledge that clearance is not certified and this writes persistent route geometry.";
+                return;
+            }
+            var plan=_authoredBendPlan;
+            try
+            {
+                WireRoute current;
+                if(!TryGetSelectedWireRoute(out current)||!WireRouteGeometryChange.Same(current,plan.Source))
+                    throw new InvalidOperationException("Selected authored route changed; reprepare.");
+                if(_editor.ConnectivityFingerprint(ElementsWithProbe())!=_authoredBendFingerprint)
+                    throw new InvalidOperationException("Circuit connectivity/element snapshot changed; reprepare.");
+                BenchCablePoint start,end;
+                _scene.ResolveAuthoredWireEnds(_graph,_placements,current,out start,out end);
+                _authoredBendHistory.Commit(plan.Change,_wireRoutes,start,end);
+                FinishAuthoredGeometryEdit(current.Id,"Rounded chord points applied. Existing project save retains them; re-run clearance diagnostics.");
+            }
+            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
+            {
+                ResultBox.Text="Authored route application refused: "+ex.Message;
+            }
+        }
+        private void OnUndoAuthoredWireBends(object sender,RoutedEventArgs e)=>StepAuthoredGeometry(false);
+        private void OnRedoAuthoredWireBends(object sender,RoutedEventArgs e)=>StepAuthoredGeometry(true);
+        private void StepAuthoredGeometry(bool redo)
+        {
+            try
+            {
+                var change=redo?_authoredBendHistory.NextRedo:_authoredBendHistory.NextUndo;
+                if(change==null)
+                    throw new InvalidOperationException("No matching session geometry history entry.");
+                WireRoute current;
+                if(!TryGetSelectedWireRoute(out current)||current.Id!=change.Before.Id)
+                    throw new InvalidOperationException("Select history route "+change.Before.Id+" before undo/redo.");
+                BenchCablePoint start,end;
+                _scene.ResolveAuthoredWireEnds(_graph,_placements,current,out start,out end);
+                if(redo)
+                    _authoredBendHistory.Redo(_wireRoutes,start,end);
+                else
+                    _authoredBendHistory.Undo(_wireRoutes,start,end);
+                FinishAuthoredGeometryEdit(current.Id,redo?"Session route geometry redone.":"Original route geometry restored.");
+            }
+            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
+            {
+                ResultBox.Text="Route geometry undo/redo refused: "+ex.Message;
+            }
+        }
+        private void FinishAuthoredGeometryEdit(WireRouteId id,string message)
+        {
+            InvalidateAuthoredBendPreparation();
+            _cableShapeCancellation?.Cancel();
+            _scene.ClearCableGeometryPreview();
+            AuthoredBendAcknowledgement.IsChecked=false;
+            // Geometry-only change: do not rebuild electrical stamps or infer net membership.
+            try
+            {
+                _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
+                RefreshWireRouteChoices(id);
+                ResultBox.Text=message+"\n"+_authoredBendHistory.Describe()+"\nGraph topology, conductor gauge and electrical R/L were not changed.";
+                StatusLine.Text=message;
+            }
+            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
+            {
+                ResultBox.Text="Route map edit succeeded but scene refresh failed: "+ex.Message+". Undo remains available; do not assume a failed edit.";
+            }
+        }
+        private void OnExportAuthoredWireBends(object sender,RoutedEventArgs e)
+        {
+            if(_authoredBendCsv==null||_authoredBendPlan==null||_authoredBendVersion!=_scene.CableGeometryVersion)
+            {
+                ResultBox.Text="Prepare a current authored bend candidate before exporting its before/after points.";
+                return;
+            }
+            var dialog=new Microsoft.Win32.SaveFileDialog
+            {
+                Title="Export prepared authored route geometry (not clearance certification)",
+                Filter="CSV (*.csv)|*.csv",DefaultExt=".csv",AddExtension=true,FileName="authored-wire-bends.csv"
+            };
+            if(dialog.ShowDialog(this)!=true)
+                return;
+            try
+            {
+                System.IO.File.WriteAllText(dialog.FileName,_authoredBendCsv,System.Text.Encoding.UTF8);
+            }
+            catch(Exception ex) when(ex is System.IO.IOException||ex is UnauthorizedAccessException)
+            {
+                ResultBox.Text="Authored bend export failed: "+ex.Message;
+            }
+        }
+    }
+}

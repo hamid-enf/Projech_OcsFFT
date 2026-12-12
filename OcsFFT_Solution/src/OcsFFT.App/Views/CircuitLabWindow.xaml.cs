@@ -138,6 +138,7 @@ namespace Enf.OcsFFT.App.Views
             _scene.CableRoutesUpdated += count =>
             {
                 _cableShapeCancellation?.Cancel(); _cableShapeCsv=null;
+                InvalidateAuthoredBendPreparation();
                 CableRoutingNote.Text=count+" elevated fallback(s) · "+_scene.CableClearanceWarnings+" clearance witness(es)"+(_scene.CableClearanceIncomplete?" · CHECK INCOMPLETE":"")+". See Cable clearance report; envelope warnings are not electrical DRC.";
                 CableRoutingNote.Visibility=count>0||_scene.CableClearanceWarnings>0||_scene.CableClearanceIncomplete?Visibility.Visible:Visibility.Collapsed;
             };
@@ -277,6 +278,7 @@ namespace Enf.OcsFFT.App.Views
             _dcSupply = new DcPowerSupply();
             _scene.DcSupply = _dcSupply;
             ShowSupplyChannel();
+            ResetAuthoredBendHistory();
             _wireRoutes = new WireRouteMap();
             _scene.AutomaticCableMode=project.AutomaticCableMode;
             _loadingAutomaticCableMode=true;
@@ -889,6 +891,7 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>Replace the window's circuit and board with a loaded one.</summary>
         private void AdoptProject(LabProject project)
         {
+            ResetAuthoredBendHistory();
             FinishInstrumentMove(true); _selectedBenchInstrument=null;
             CancelWireToolPath();
             _selectedJumperId = null;

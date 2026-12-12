@@ -355,6 +355,12 @@
                                     Click="OnClearWireBends" />
                             <Button Content="Delete visual route" MinHeight="29" Margin="0,5,0,0"
                                     Click="OnDeleteWireRoute" />
+                            <TextBlock Text="Persist sampled circular bends: selected Polyline only; uses radius/tolerance from geometry panel" Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,7,0,3" />
+                            <Button Content="Prepare authored circular bends (amber preview)" Click="OnPrepareAuthoredWireBends" Margin="0,0,0,4" />
+                            <CheckBox x:Name="AuthoredBendAcknowledgement" Content="I accept persistent geometry edit; clearance NOT certified" IsChecked="False" Margin="0,0,0,4" />
+                            <Button Content="Apply prepared bends to saved route" Click="OnApplyAuthoredWireBends" Margin="0,0,0,4" />
+                            <UniformGrid Columns="2" Margin="0,0,0,4"><Button Content="Undo geometry" Click="OnUndoAuthoredWireBends" /><Button Content="Redo geometry" Click="OnRedoAuthoredWireBends" /></UniformGrid>
+                            <Button Content="Export prepared before/after controls CSV" Click="OnExportAuthoredWireBends" Margin="0,0,0,4" />
                             <TextBlock x:Name="WireRouteNote" Text="No visual route selected."
                                        Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,7,0,0" />
                         </StackPanel>

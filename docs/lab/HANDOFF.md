@@ -1,12 +1,12 @@
 # Circuit Laboratory — Registration & Handoff
 
-Latest continuation: explicit-tolerance complex S comparison against a user-selected
-strict Touchstone 2 reference; bounded frequency matching/interpolation, missing
-comparison statuses, per-entry error summaries and byte SHA-256 reference identity.
-Panel run/export and stale-result guards integrated. Read
-`TWO_PORT_REFERENCE_COMPARISON.md`. 511 new production C# nonblank/noncomment lines
-excluding tests/docs/integration; tests registered, NOT executed. Previous:
-`TWO_PORT_SWEEP_TOUCHSTONE.md`, `RESISTOR_CROSS_NOISE.md`.
+Latest continuation: explicit persisted circular-bend CHORD edits for selected
+authored Polyline routes, resolved endpoint/stale-route guards, nonlocal self-check,
+amber scene preview, acknowledgement and bounded session undo/redo. Existing route
+serialization reused; no topology/electrical change. Read
+`PERSISTED_AUTHORED_WIRE_BENDS.md`. 503 new production C# nonblank/noncomment lines
+excluding tests/docs/integration; tests registered, NOT executed. Body/peer gating
+and analytic-arc persistence remain open. Previous: `TWO_PORT_REFERENCE_COMPARISON.md`.
 Schema 24; source checks only, no build/CI/runtime/visual/performance proof. Full
 original delivery remains open. Every future Continue uses >=500 useful production
 code lines excluding docs/comments/blanks/tests, not an overall completion percent.
