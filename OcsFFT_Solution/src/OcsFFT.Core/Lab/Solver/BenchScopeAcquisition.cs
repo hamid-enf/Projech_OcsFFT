@@ -164,13 +164,21 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(run==null||!run.Ok) return new ScopeFrame("ACQUISITION FAILED: "+(run==null?"no circuit run":run.FailureDetail));
             if(!scope.HasReturn) return new ScopeFrame("NO RETURN: scope clips are common; connect a return before acquiring.");
             if(run.Time.Length<2) return new ScopeFrame("NO DATA: transient record is too short.");
+            double maximumStep = 0;
             for(int i=0;i<run.Time.Length;i++)
-                if(double.IsNaN(run.Time[i])||double.IsInfinity(run.Time[i])||(i>0&&run.Time[i]<=run.Time[i-1])) return new ScopeFrame("INVALID DATA: time must be finite and strictly increasing.");
+            {
+                if(double.IsNaN(run.Time[i])||double.IsInfinity(run.Time[i])||(i>0&&run.Time[i]<=run.Time[i-1]))
+                    return new ScopeFrame("INVALID DATA: time must be finite and strictly increasing.");
+                if (i > 0)
+                    maximumStep = Math.Max(maximumStep, run.Time[i] - run.Time[i-1]);
+            }
+            // Same channel order and noise-before-bandwidth refusal precedence.
+            // A maximum over the validated axis replaces a full scan per channel.
             foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue&&c.Settings.ReceiverNoiseRmsVolts>0)
-                for(int i=1;i<run.Time.Length;i++) if(run.Time[i]-run.Time[i-1]>(1+1e-9)/(20*c.Settings.NoiseKnotRateHz))
+                if(maximumStep>(1+1e-9)/(20*c.Settings.NoiseKnotRateHz))
                     return new ScopeFrame("UNDERSAMPLED RECEIVER NOISE: reduce integration timestep to <= 1/(20 * noise knot rate).");
             foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue&&c.Settings.ReceiverBandwidthHz>0)
-                for(int i=1;i<run.Time.Length;i++) if(run.Time[i]-run.Time[i-1]>(1+1e-9)/(20*c.Settings.ReceiverBandwidthHz))
+                if(maximumStep>(1+1e-9)/(20*c.Settings.ReceiverBandwidthHz))
                     return new ScopeFrame("UNDERSAMPLED RECEIVER BANDWIDTH: reduce integration timestep to <= 1/(20 * receiver bandwidth Hz).");
             var received=new Dictionary<int,double[]>();
             foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue)
@@ -195,11 +203,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 }
             if(!triggered&&scope.Settings.Mode!=ScopeTriggerMode.Auto) return new ScopeFrame("WAITING FOR TRIGGER: no qualifying edge with a complete pre/post-trigger window.");
             if(end-start+1e-12<window) return new ScopeFrame("SHORT RECORD: acquire a longer circuit record or reduce time/div.");
-            double left=trigger-pre,right=left+window; int first=0,last=run.Time.Length-1;
-            while(first<run.Time.Length&&run.Time[first]<left-1e-12) first++;
-            while(last>=first&&run.Time[last]>right+1e-12) last--;
+            double left=trigger-pre,right=left+window;
+            int first=ScopeSampleKernels.LowerBound(run.Time,left-1e-12);
+            int last=ScopeSampleKernels.UpperBound(run.Time,right+1e-12)-1;
             if(last-first<1) return new ScopeFrame("NO DATA: timestep is too coarse for the display window.");
-            var time=new double[last-first+1]; for(int i=0;i<time.Length;i++) time[i]=run.Time[first+i]-trigger;
+            var time=new double[last-first+1];
+            ScopeSampleKernels.CopyRelativeTimes(run.Time.AsSpan(first,time.Length),time,trigger);
             var traces=new List<ScopeTrace>();
             foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue)
             {

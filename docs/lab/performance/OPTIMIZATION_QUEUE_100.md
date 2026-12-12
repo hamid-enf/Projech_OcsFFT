@@ -16,8 +16,8 @@ No speedup factor is claimed. At the end of the first batch, the other entries w
 
 21 additional queue methods have source changes. Six of these are explicitly
 capacity-reservation-only changes, not broad algorithmic rewrites. Alongside the
-two first-batch callers this is 23/100 source-touched candidates, NOT 23 measured
-bottlenecks resolved or 100 completed optimizations. 77 queue methods remain
+two first-batch callers this is 26/100 source-touched candidates, NOT 26 measured
+bottlenecks resolved or 100 completed optimizations. 74 queue methods remain
 pending. Shared primitive benefits to their callers are not double-counted.
 
 - Route: evaluate visibility before preparing 28,341-cell A* scratch grids; clear
@@ -51,12 +51,12 @@ pending. Shared primitive benefits to their callers are not double-counted.
 | 005 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ThermalModulationValidation.cs:19` — `Validate` | 15 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 006 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/BreadboardPhysicalNetwork.cs:478` — `Build` | 15 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 007 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ThermalModulationReport.cs:94` — `ToCsv` | 13 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
-| 008 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/BenchScopeAcquisition.cs:162` — `FromTransient` | 12 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
+| 008 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/BenchScopeAcquisition.cs:162` — `FromTransient` | 12 | Source changed: single timestep validation maximum, binary crop, portable SIMD relative times; unmeasured |
 | 009 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrothermalMapReport.cs:127` — `ToCsv` | 11 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 010 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/CircuitAcAudit.cs:93` — `Analyze` | 10 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
-| 011 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/DiffusionNoiseSpectrum.cs:36` — `Integrate` | 10 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
+| 011 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/DiffusionNoiseSpectrum.cs:36` — `Integrate` | 10 | Source changed: reuse transfer element template, indexed bias readbacks, hoisted grid logs; unmeasured |
 | 012 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrothermalDcAnalysis.cs:36` — `Solve` | 10 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
-| 013 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ThermalModulationPorts.cs:34` — `HeatPorts` | 10 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
+| 013 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ThermalModulationPorts.cs:34` — `HeatPorts` | 10 | Source changed: preindexed per-state heat drives, output capacities; unmeasured |
 | 014 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ThermalPulseEvolution.cs:103` — `Run` | 10 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 015 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/BreadboardAssembly.cs:56` — `Move` | 10 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 016 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/DcSupplyNetwork.cs:48` — `Solve` | 10 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |

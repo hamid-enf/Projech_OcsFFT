@@ -15,6 +15,7 @@ namespace Enf.OcsFFT.Core
         { return new ScopeAcquisitionSettings(.0005,.00001,1,level,slope,mode,.2,bond); }
         public static void Run()
         {
+            ScopeSampleKernelTests.Run();
             LoadingAndCouplingAreElectrical(); CommonReturnsReallyJoinNodes(); TriggerAndStatistics(); PhysicalNetworkIncludesEveryInterface(); PersistenceAndMigration();
             bool refused=false;
             try { new ScopeChannelSettings(true,ScopeCoupling.DC,2,1,0); } catch(ArgumentException) { refused=true; }

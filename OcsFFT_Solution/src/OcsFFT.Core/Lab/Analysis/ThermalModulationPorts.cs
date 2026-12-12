@@ -34,8 +34,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public ThermalHeatPortReadback HeatPorts(CancellationToken cancellation = default(CancellationToken))
         {
             int n = Linearization.States.Count;
-            var thermal = new List<ThermalUnitHeatResponse>();
-            var electrical = new List<ThermalElectricalHeatPort>();
+            var thermal = new List<ThermalUnitHeatResponse>(checked(n * n * Points.Count));
+            var electrical = new List<ThermalElectricalHeatPort>(checked(n * Points.Count));
+            var driveByState = new ThermalHarmonicDrive[n];
+            for (int col = 0; col < n; col++)
+                foreach (var drive in Request.Drives)
+                    if (drive.Owner == Linearization.States[col].Component)
+                        driveByState[col] = drive;
             for (int row = 0; row < n; row++)
                 for (int col = 0; col < n; col++)
                 {
@@ -104,13 +109,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                         MeasuredVoltsPerWatt = value,
                         BaselineMeasuredVolts = Derivatives.BaselineOutputVoltage
                     });
-                    foreach (var drive in Request.Drives)
-                        if (drive.Owner == Linearization.States[col].Component)
-                        {
-                            Complex term = value * drive.PeakWatts;
-                            reconstructedOutput = ThermalComplexSystem.Finite(reconstructedOutput + term);
-                            outputScale += term.Magnitude;
-                        }
+                    var drive = driveByState[col];
+                    if (drive != null)
+                    {
+                        Complex term = value * drive.PeakWatts;
+                        reconstructedOutput = ThermalComplexSystem.Finite(reconstructedOutput + term);
+                        outputScale += term.Magnitude;
+                    }
                 }
                 maximumResidual = Math.Max(maximumResidual, ThermalModulationBalance.Relative(reconstructedOutput - point.OutputVoltagePeak, outputScale));
                 for (int row = 0; row < n; row++)
@@ -118,13 +123,15 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     Complex reconstructed = Complex.Zero;
                     double scale = point.StateTemperaturePeakKelvin[row].Magnitude;
                     for (int col = 0; col < n; col++)
-                        foreach (var drive in Request.Drives)
-                            if (drive.Owner == Linearization.States[col].Component)
-                            {
-                                var term = point.ImpedanceKelvinPerWatt[row, col] * drive.PeakWatts;
-                                reconstructed = ThermalComplexSystem.Finite(reconstructed + term);
-                                scale += term.Magnitude;
-                            }
+                    {
+                        var drive = driveByState[col];
+                        if (drive != null)
+                        {
+                            var term = point.ImpedanceKelvinPerWatt[row, col] * drive.PeakWatts;
+                            reconstructed = ThermalComplexSystem.Finite(reconstructed + term);
+                            scale += term.Magnitude;
+                        }
+                    }
                     maximumResidual = Math.Max(maximumResidual, ThermalModulationBalance.Relative(
                         reconstructed - point.StateTemperaturePeakKelvin[row], scale));
                 }

@@ -56,12 +56,15 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var linear=BiasedAcCircuit.Create(physical.Graph,physical.Elements,new List<DiodeElement>(diodes),physical.StorageBindings);
             var elements=new List<LabElement>(linear.Elements);
             var resistorPlan=ResistorNoisePlan.FromBiased(physical.Graph,physical.Elements,elements,ambient);
-            var models=new List<DiodeDiffusionNoise>();
+            var readbacks = new Dictionary<ComponentInstanceId, DiodeBiasReadback>(linear.Diodes.Count);
+            foreach (var bias in linear.Diodes)
+                readbacks[bias.Component] = bias;
+            var models=new List<DiodeDiffusionNoise>(diodes.Count);
             foreach(var diode in diodes)
             {
-                DiodeBiasReadback readback=null;
-                foreach(var bias in linear.Diodes) if(bias.Component==diode.Owner) readback=bias;
-                if(readback==null) throw new ArgumentException("Diode has no solved bias readback: "+diode.Owner);
+                DiodeBiasReadback readback;
+                if(!readbacks.TryGetValue(diode.Owner, out readback))
+                    throw new ArgumentException("Diode has no solved bias readback: "+diode.Owner);
                 models.Add(DiodeDiffusionNoise.AtBias(diode,readback));
             }
             var owners=new HashSet<ComponentInstanceId>();
@@ -69,7 +72,19 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var probe=new ComponentInstanceId("audit.diffusion.noise"); int suffix=0;
             while(owners.Contains(probe)) probe=new ComponentInstanceId("audit.diffusion.noise."+(++suffix));
             var drive=new Dictionary<ComponentInstanceId,AcExcitation>{{probe,new AcExcitation(1,0)}};
-            var sampled=new List<ResistorNoisePoint>();
+            // Assembly is synchronous and does not retain/mutate the element
+            // list. Reuse one local transfer template; only its final source
+            // slot changes. Never alter the caller's circuit or diode models.
+            var injected = new List<LabElement>(elements.Count + 1);
+            injected.AddRange(elements);
+            var injections = new LabElement[diodes.Count];
+            for (int j = 0; j < diodes.Count; j++)
+                injections[j] = new LabElement(probe,ElementKind.CurrentSource,diodes[j].Anode,diodes[j].Cathode,null,
+                    ParameterSpec.Exact("noise normalization","A",0,new Provenance(SourceKind.UserDefined,
+                        "1 A transfer basis only, not a physical large-signal excitation")));
+            injected.Add(injections[0]);
+            double logStart = Math.Log(start), logSpan = Math.Log(stop) - logStart;
+            var sampled=new List<ResistorNoisePoint>(points);
             var ledger=new NoiseSpectrumLedger();
             List<CircuitNoiseRow> previous=null;
             double[] integrals=null;
@@ -78,7 +93,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             for(int i=0;i<points;i++)
             {
                 cancellation.ThrowIfCancellationRequested();
-                double frequency=i==0?start:i==points-1?stop:Math.Exp(Math.Log(start)+(Math.Log(stop)-Math.Log(start))*i/(points-1));
+                double frequency=i==0?start:i==points-1?stop:Math.Exp(logStart+logSpan*i/(points-1));
                 if(!double.IsFinite(frequency)||i>0&&frequency<=sampled[i-1].FrequencyHz)
                     throw new ArgumentException("Noise frequency grid is not numerically distinct.");
                 var rows=new List<CircuitNoiseRow>(resistorPlan.AtFrequency(frequency,measured,reference,cancellation));
@@ -86,11 +101,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 {
                     cancellation.ThrowIfCancellationRequested();
                     var diode=diodes[j]; var model=models[j];
-                    var injected=new List<LabElement>(elements)
-                    {
-                        new LabElement(probe,ElementKind.CurrentSource,diode.Anode,diode.Cathode,null,
-                            ParameterSpec.Exact("noise normalization","A",0,new Provenance(SourceKind.UserDefined,"1 A transfer basis only, not a physical large-signal excitation")))
-                    };
+                    injected[elements.Count] = injections[j];
                     AssemblyFailure failure; string detail;
                     var response=AcAnalysis.AtFrequency(injected,physical.Graph,frequency,measured,reference,out failure,out detail,drive);
                     if(!response.HasValue) throw new ArgumentException("Diode noise transfer refused: "+detail);

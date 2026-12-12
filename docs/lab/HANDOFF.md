@@ -1,3 +1,18 @@
+## 2026-12-06 — acquisition and repeated analysis allocation batch
+
+Queue now 26/100 source-touched, 74 pending; zero measured performance
+acceptances. Acquisition folds maximum timestep into existing validation,
+preserves noise-before-bandwidth refusal order, uses binary window bounds and
+portable SIMD subtraction with scalar fallback/tails. Heat-port reconstruction
+preindexes validated unique drives without changing summation order. Diffusion
+noise reuses a local transfer template and immutable injection elements across
+frequencies, preserves last matching bias readback, and hoists frequency logs.
+Scope sample regression cases are registered through BenchScopeInstrumentTests;
+written only, NOT executed. Source member/definite-assignment and whitespace
+checks only; no build, CI, executable tests, profiling or speedup claim.
+This delivery does not satisfy the owner's 10000 useful net production-line
+minimum; that requirement and the remaining full work order are outstanding.
+
 ## 2026-12-06 — Performance phase second source batch; NOT all 100 resolved
 
 Owner asks to address all queued candidates. Work remains incomplete. Current
