@@ -968,6 +968,12 @@ namespace Enf.OcsFFT.App.Views
         /// </summary>
         private void ConnectWorkbenchPins(PinId first, PinId second)
         {
+            ConnectWorkbenchPins(first, second, null);
+        }
+
+        private void ConnectWorkbenchPins(PinId first, PinId second,
+            IList<WireRoutePoint> controlPoints)
+        {
             if (first.IsEmpty || second.IsEmpty || first.Equals(second) || _editor == null)
                 return;
 
@@ -975,13 +981,14 @@ namespace Enf.OcsFFT.App.Views
             NetId secondNet = _graph.NetOf(second);
             if (!firstNet.IsEmpty && firstNet.Equals(secondNet))
             {
-                if (EnsureVisualWireRoute(first, second))
+                if (EnsureVisualWireRoute(first, second, controlPoints))
                 {
+                    RefreshWireRouteChoices(FindWireRouteId(first, second));
                     try
                     {
                         _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
                         SelectionLine.Text = "These terminals already share " + firstNet
-                            + ". Added a separate visual wire route; electrical topology is unchanged.";
+                            + ". Added/updated a visual wire route; electrical topology is unchanged.";
                     }
                     catch (InvalidOperationException ex)
                     {
@@ -1082,7 +1089,8 @@ namespace Enf.OcsFFT.App.Views
 
             if (attemptedEdit)
             {
-                EnsureVisualWireRoute(first, second);
+                EnsureVisualWireRoute(first, second, controlPoints);
+                RefreshWireRouteChoices(FindWireRouteId(first, second));
                 RefreshAfterConnectivityEdit();
             }
 
@@ -1102,7 +1110,8 @@ namespace Enf.OcsFFT.App.Views
         /// Creates a persisted visual route only after CircuitGraph confirms
         /// both endpoints share a real net. This never changes graph topology.
         /// </summary>
-        private bool EnsureVisualWireRoute(PinId first, PinId second)
+        private bool EnsureVisualWireRoute(PinId first, PinId second,
+            IList<WireRoutePoint> controlPoints)
         {
             if (_wireRoutes == null) _wireRoutes = new WireRouteMap();
             NetId firstNet = _graph.NetOf(first);
@@ -1116,7 +1125,15 @@ namespace Enf.OcsFFT.App.Views
                 WireRoute route = existing[i];
                 bool sameDirection = route.StartPin.Equals(first) && route.EndPin.Equals(second);
                 bool reverseDirection = route.StartPin.Equals(second) && route.EndPin.Equals(first);
-                if (sameDirection || reverseDirection) return false;
+                if (sameDirection || reverseDirection)
+                {
+                    if (controlPoints != null && controlPoints.Count > 0)
+                    {
+                        _wireRoutes.Set(route.WithControlPoints(controlPoints));
+                        return true;
+                    }
+                    return false;
+                }
             }
 
             int sequence = _wireRoutes.Count + 1;
@@ -1130,9 +1147,21 @@ namespace Enf.OcsFFT.App.Views
             while (_wireRoutes.TryGet(id, out _));
 
             _wireRoutes.Add(new WireRoute(id, first, second,
-                new WireRoutePoint[0], WireRoutingMode.SmoothCurve,
+                controlPoints ?? new WireRoutePoint[0],
+                WireRoutingMode.SmoothCurve,
                 DefaultWireRouteColor(firstNet), 0.00036));
             return true;
+        }
+
+        private WireRouteId FindWireRouteId(PinId first, PinId second)
+        {
+            if (_wireRoutes == null) return default(WireRouteId);
+            IReadOnlyList<WireRoute> routes = _wireRoutes.Routes;
+            for (int i = 0; i < routes.Count; i++)
+                if ((routes[i].StartPin.Equals(first) && routes[i].EndPin.Equals(second))
+                    || (routes[i].StartPin.Equals(second) && routes[i].EndPin.Equals(first)))
+                    return routes[i].Id;
+            return default(WireRouteId);
         }
 
         private static uint DefaultWireRouteColor(NetId net)
