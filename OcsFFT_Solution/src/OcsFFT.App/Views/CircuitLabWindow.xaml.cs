@@ -1417,9 +1417,19 @@ namespace Enf.OcsFFT.App.Views
                     .RailSecondSegmentStartsAtColumn.ToString(CultureInfo.InvariantCulture);
 
             if (BreadboardProfileNote != null)
+            {
+                string contactRange = "[" + Format(_breadboardProfile.ContactResistance.Min)
+                    + " … " + Format(_breadboardProfile.ContactResistance.Max) + "] Ω";
+                string copperRange = "[" + Format(_breadboardProfile.CopperResistancePerPitch.Min)
+                    + " … " + Format(_breadboardProfile.CopperResistancePerPitch.Max) + "] Ω/pitch";
                 BreadboardProfileNote.Text = _breadboardProfile.UsesEstimatedParameters
-                    ? "Estimated generic profile. Results include these assumptions; measure your board to calibrate them."
-                    : "User-supplied profile. Measurement accuracy depends on how well these values were calibrated against the actual board.";
+                    ? "Estimated generic profile. Rcontact range " + contactRange
+                        + "; Rstrip range " + copperRange
+                        + ". The solver uses typical values; calibrate against your actual board."
+                    : "Attributed profile. Rcontact range " + contactRange
+                        + "; Rstrip range " + copperRange
+                        + ". Accuracy depends on the source and calibration behind these values.";
+            }
         }
 
         private void OnApplyBreadboardProfile(object sender, RoutedEventArgs e)
