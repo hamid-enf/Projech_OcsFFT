@@ -916,9 +916,9 @@ namespace Enf.OcsFFT.App.Views
 
             if (physicalReport.SeatedPins > 0)
             {
-                if (ResultBox.Text.Length > 0) ResultBox.Text += "\\n";
+                if (ResultBox.Text.Length > 0) ResultBox.Text += "\n";
                 ResultBox.Text += "Breadboard physical network: "
-                    + physicalReport.Summary() + "\\n";
+                    + physicalReport.Summary() + "\n";
             }
 
             if (report.UsedDefaults || report.Skipped.Count > 0)
