@@ -284,6 +284,21 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             return true;
         }
 
+        /// <summary>
+        /// Removes a net only when it is empty and is not the reference node.
+        /// Physical simulation nodes use this during topology rebuilds; user
+        /// nets with pins, or a ground net, cannot be removed through this path.
+        /// </summary>
+        public bool RemoveEmptyNet(NetId id)
+        {
+            Net net = Net(id);
+            if (net == null || net.IsGround || net.Pins.Count != 0)
+                return false;
+            _byNet.Remove(id);
+            _nets.Remove(net);
+            return true;
+        }
+
         /// <summary>Every pin on the given net, or an empty array.</summary>
         public PinId[] PinsOn(NetId netId)
         {
