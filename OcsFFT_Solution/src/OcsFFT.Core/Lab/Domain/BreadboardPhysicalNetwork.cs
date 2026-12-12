@@ -520,6 +520,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             {
                 Net net = graph.Nets[i];
                 if (net.Id.Value.StartsWith(CopperNetPrefix, StringComparison.Ordinal)
+                    && string.Equals(net.Name, "Physical breadboard copper node", StringComparison.Ordinal)
                     && !usedCopperNets.Contains(net.Id)
                     && net.Pins.Count == 0 && !net.IsGround)
                     graph.RemoveEmptyNet(net.Id);
