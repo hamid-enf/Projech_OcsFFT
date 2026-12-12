@@ -220,11 +220,17 @@
                             <Button Content="Fit" MinWidth="48" Margin="0,0,5,0" Click="OnCameraFit" />
                             <Button Content="Iso" MinWidth="48" Margin="0,0,5,0" Click="OnCameraIsometric" />
                             <Button Content="Top" MinWidth="48" Margin="0,0,5,0" Click="OnCameraTop" />
-                            <Button Content="Front" MinWidth="56" Click="OnCameraFront" />
+                            <Button Content="Front" MinWidth="56" Margin="0,0,6,0" Click="OnCameraFront" />
+                            <Button x:Name="WorkbenchAppearanceButton" Content="Studio" MinWidth="64"
+                                    ToolTip="Customize the workbench finish and viewport environment"
+                                    Click="OnToggleWorkbenchAppearance" />
                         </StackPanel>
                     </Grid>
 
-                    <Grid Grid.Row="1" Background="#171D23">
+                    <Grid Grid.Row="1" ClipToBounds="True">
+                        <Border x:Name="WorkbenchBackdrop" Background="#171D23" />
+                        <Border x:Name="WorkbenchGridOverlay" IsHitTestVisible="False"
+                                Background="Transparent" />
                         <Viewport3D x:Name="LabViewport" ClipToBounds="True"
                                     Focusable="True" FocusVisualStyle="{x:Null}"
                                     PreviewMouseDown="OnWorkbenchMouseDown"
@@ -253,6 +259,111 @@
                             <TextBlock Text="Left-drag empty space: orbit  ·  Middle-drag: pan  ·  Wheel / right-drag: zoom&#10;Drag part: move + snap  ·  Drag pin to pin: quick wire  ·  Wire tool: click source → click empty space for bends → click target&#10;Space: rotate part 90°  ·  Shift+Space: reverse  ·  Esc: cancel wire  ·  Del: delete  ·  F: fit&#10;A pin aligned over a hole is not electrically seated until you insert it. Same-strip dual-pin insertion warns before a likely short."
                                        Foreground="#E7EDF2" FontSize="10"
                                        TextWrapping="Wrap" MaxWidth="760" />
+                        </Border>
+
+                        <!-- Appearance controls are a view-only flyout. They do
+                             not sit inside the 3D viewport or capture scene input
+                             when collapsed. -->
+                        <Border x:Name="WorkbenchAppearancePanel"
+                                HorizontalAlignment="Right" VerticalAlignment="Top"
+                                Margin="12" Padding="14" Width="330"
+                                Background="{DynamicResource Brush.Surface}"
+                                BorderBrush="{DynamicResource Brush.Border}"
+                                BorderThickness="1" CornerRadius="9"
+                                Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock Text="WORKBENCH STUDIO"
+                                           Foreground="{DynamicResource Brush.Text}"
+                                           FontWeight="Bold" FontSize="13" />
+                                <TextBlock Text="Choose a physical bench finish and a separate viewport environment."
+                                           Foreground="{DynamicResource Brush.Text}"
+                                           Opacity="0.68" FontSize="10"
+                                           TextWrapping="Wrap" Margin="0,3,0,10" />
+
+                                <TextBlock Text="DESK / ESD MAT · 20 FINISHES"
+                                           Foreground="{DynamicResource Brush.Text}"
+                                           FontSize="10" FontWeight="SemiBold" />
+                                <ComboBox x:Name="WorkbenchSurfaceCombo" Height="29"
+                                          Margin="0,5,0,8"
+                                          DisplayMemberPath="Name"
+                                          SelectionChanged="OnWorkbenchSurfaceSelectionChanged" />
+
+                                <TextBlock Text="VIEWPORT ENVIRONMENT · 10 BACKDROPS"
+                                           Foreground="{DynamicResource Brush.Text}"
+                                           FontSize="10" FontWeight="SemiBold" />
+                                <ComboBox x:Name="WorkbenchBackgroundCombo" Height="29"
+                                          Margin="0,5,0,10"
+                                          DisplayMemberPath="Name"
+                                          SelectionChanged="OnWorkbenchBackgroundSelectionChanged" />
+
+                                <Separator Margin="0,2,0,8" />
+                                <TextBlock Text="CUSTOM DESK COLORS · HEX"
+                                           Foreground="{DynamicResource Brush.Text}"
+                                           FontSize="10" FontWeight="SemiBold" />
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="78" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="78" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Text="Top" Foreground="{DynamicResource Brush.Text}"
+                                               FontSize="10" VerticalAlignment="Center" />
+                                    <TextBox x:Name="DeskTopColorBox" Grid.Column="1" Margin="3,0,6,5"
+                                             Height="25" MaxLength="9" ToolTip="#RRGGBB or #AARRGGBB" />
+                                    <TextBlock Grid.Column="2" Text="Edge" Foreground="{DynamicResource Brush.Text}"
+                                               FontSize="10" VerticalAlignment="Center" />
+                                    <TextBox x:Name="DeskEdgeColorBox" Grid.Column="3" Margin="3,0,0,5"
+                                             Height="25" MaxLength="9" ToolTip="#RRGGBB or #AARRGGBB" />
+                                    <TextBlock Grid.Row="1" Text="ESD mat" Foreground="{DynamicResource Brush.Text}"
+                                               FontSize="10" VerticalAlignment="Center" />
+                                    <TextBox x:Name="DeskMatColorBox" Grid.Row="1" Grid.Column="1"
+                                             Margin="3,0,6,0" Height="25" MaxLength="9" />
+                                    <TextBlock Grid.Row="1" Grid.Column="2" Text="Mat trim"
+                                               Foreground="{DynamicResource Brush.Text}"
+                                               FontSize="10" VerticalAlignment="Center" />
+                                    <TextBox x:Name="DeskMatTrimColorBox" Grid.Row="1" Grid.Column="3"
+                                             Margin="3,0,0,0" Height="25" MaxLength="9" />
+                                </Grid>
+                                <StackPanel Orientation="Horizontal" Margin="0,7,0,10">
+                                    <Button Content="Apply custom desk" MinWidth="145"
+                                            Click="OnApplyCustomDeskColors" />
+                                    <Button Content="Use preset" Margin="6,0,0,0"
+                                            Click="OnResetCustomDeskColors" />
+                                </StackPanel>
+
+                                <Separator Margin="0,0,0,8" />
+                                <TextBlock Text="CUSTOM BACKGROUND COLORS · HEX"
+                                           Foreground="{DynamicResource Brush.Text}"
+                                           FontSize="10" FontWeight="SemiBold" />
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="78" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="78" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Top" Foreground="{DynamicResource Brush.Text}"
+                                               FontSize="10" VerticalAlignment="Center" />
+                                    <TextBox x:Name="BackdropTopColorBox" Grid.Column="1"
+                                             Margin="3,0,6,0" Height="25" MaxLength="9" />
+                                    <TextBlock Grid.Column="2" Text="Bottom"
+                                               Foreground="{DynamicResource Brush.Text}"
+                                               FontSize="10" VerticalAlignment="Center" />
+                                    <TextBox x:Name="BackdropBottomColorBox" Grid.Column="3"
+                                             Margin="3,0,0,0" Height="25" MaxLength="9" />
+                                </Grid>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <Button Content="Apply custom background" MinWidth="180"
+                                            Click="OnApplyCustomWorkbenchBackground" />
+                                    <Button Content="Preset" Margin="6,0,0,0"
+                                            Click="OnResetCustomWorkbenchBackground" />
+                                </StackPanel>
+                            </StackPanel>
                         </Border>
                     </Grid>
                 </Grid>
