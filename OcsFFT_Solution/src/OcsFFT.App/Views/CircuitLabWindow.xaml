@@ -156,6 +156,12 @@
                             <TextBox x:Name="SensitivityStepBox" Text="0.01" Margin="0,3,0,4" />
                             <Button Content="Run local AC sensitivity (fine/coarse rebias)" Click="OnRunAcSensitivity" Margin="0,0,0,4" />
                             <Button Content="Export local slopes / perturbations CSV" Click="OnExportAcSensitivity" Margin="0,0,0,8" />
+                            <TextBlock Text="Band uncertainty: uses AC start/stop below + shared sampling controls above" Style="{StaticResource LabHint}" />
+                            <TextBox x:Name="BandUncertaintyPointsBox" Text="33" ToolTip="Logarithmic points, 3..513; whole-campaign work budget also applies" Margin="0,3,0,4" />
+                            <CheckBox x:Name="BandUncertaintyMaskCheck" Content="Check sampled output magnitude limits (V, not gain)" IsChecked="False" Margin="0,0,0,4" />
+                            <UniformGrid Columns="2" Margin="0,0,0,4"><TextBox x:Name="BandUncertaintyMinBox" Text="0" ToolTip="Minimum output magnitude in volts" /><TextBox x:Name="BandUncertaintyMaxBox" Text="1" ToolTip="Maximum output magnitude in volts" /></UniformGrid>
+                            <Button Content="Run band uncertainty (sampled curves only)" Click="OnRunBandUncertainty" Margin="0,0,0,4" />
+                            <Button Content="Export band envelopes / all responses CSV" Click="OnExportBandUncertainty" Margin="0,0,0,8" />
                             <TextBlock Text="Noise spectrum: odd samples / optional receiver pole (Hz; 0 = none)" Style="{StaticResource LabHint}" />
                             <UniformGrid Columns="2" Margin="0,3,0,5"><TextBox x:Name="NoisePointsBox" Text="257" Margin="0,0,4,0" /><TextBox x:Name="NoiseReceiverPoleBox" Text="0" /></UniformGrid>
                             <CheckBox x:Name="NoiseThermalEquilibriumCheck" Content="Solve configured resistor self-heating at DC" IsChecked="False" Margin="0,0,0,5" />
