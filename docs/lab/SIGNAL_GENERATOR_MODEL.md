@@ -137,3 +137,13 @@ Windows acceptance:
 
 Task6 (integrated four-channel scope) is next. The requested 100-example review is
 still incomplete; only a small documented source set/excerpts has been examined.
+
+
+### Build-report correction
+
+The user's Windows build reported CS0101/CS0111 because the new test suite used
+`SignalGeneratorTests`, already declared in the existing `SelfTestCases.cs`. The
+laboratory suite is now `LabSignalGeneratorTests` in its matching file and only
+the four-channel laboratory registration is redirected. The original
+`Signals/SignalGenerator` registration and original test body remain unchanged.
+This correction is source-checked only; no compilation or C# tests were run here.

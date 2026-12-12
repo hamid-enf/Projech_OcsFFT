@@ -5,7 +5,7 @@ using Enf.OcsFFT.Core.Lab.Solver;
 
 namespace Enf.OcsFFT.Core
 {
-    internal static class SignalGeneratorTests
+    internal static class LabSignalGeneratorTests
     {
         private static GeneratorSettings S(GeneratorWaveform waveform=GeneratorWaveform.Sine,GeneratorMode mode=GeneratorMode.Continuous,
             double frequency=1000,double amplitude=2,double offset=0,double phase=0,GeneratorLoadDisplay load=GeneratorLoadDisplay.HighImpedance)
