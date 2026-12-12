@@ -53,6 +53,12 @@ namespace Enf.OcsFFT.Core
             var parsed = DiodeChargeAcText.Parse(DiodeChargeAcText.Format(request));
             SelfTestHost.Check(parsed.Specifications.Count == 1 && parsed.DrivenSource == source, "charge: request roundtrip retains explicit model and source");
             var report = DiodeChargeAc.Run(graph, new[] { primitive }, new ValueMap(), new[] { diode }, request, 25, n, g);
+            var biased = BiasedAcCircuit.Create(graph, new[] { primitive }, new[] { diode }, requireOperatingPoint: true);
+            var expansion = new DiodeChargeNetwork(graph, biased, new[] { diode }, request.Specifications, report.Biases);
+            foreach (var element in expansion.Elements)
+                if (element.Owner != source)
+                    SelfTestHost.Check(element.Primary.FrequencyValidity.Min > 0 && element.Primary.FrequencyValidity.Max == spec.MaximumFrequencyHz,
+                        "charge: derived primitive has strictly positive frequency lower bound and explicit charge ceiling");
             foreach (var point in report.Points)
             {
                 Near(point.ChargeEnabledOutput.Real, .001, "charge: ideal voltage drive output remains prescribed");

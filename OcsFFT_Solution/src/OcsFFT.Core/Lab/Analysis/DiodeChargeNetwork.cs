@@ -33,7 +33,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         {
             var parameter = ParameterSpec.Exact(name, unit, value,
                 new Provenance(SourceKind.UserDefined, "Explicit charge AC derived primitive: " + specification.Basis));
-            double lower = 0;
+            double lower = double.Epsilon;
             double upper = specification.MaximumFrequencyHz;
             foreach (var coefficient in new[] { diode.Model.SaturationCurrent, diode.Model.Emission, diode.Model.SeriesResistance })
                 if (coefficient?.FrequencyValidity != null)
@@ -41,7 +41,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     lower = Math.Max(lower, coefficient.FrequencyValidity.Min ?? 0);
                     upper = Math.Min(upper, coefficient.FrequencyValidity.Max ?? double.MaxValue);
                 }
-            if (lower > upper)
+            if (lower >= upper)
                 throw new ArgumentException("Diode charge and conduction coefficient frequency validity bands do not overlap.");
             parameter.ValidWithinFrequency(lower, upper);
             return parameter;
