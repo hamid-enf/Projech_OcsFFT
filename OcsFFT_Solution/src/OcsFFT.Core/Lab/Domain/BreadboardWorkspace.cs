@@ -28,25 +28,48 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public BoardId Id { get; private set; }
         public string Name { get; private set; }
         public string DefinitionId { get; private set; }
+        public BreadboardDefinition Definition { get; private set; }
         public Placement Placement { get; private set; }
         public BreadboardElectricalProfile ElectricalProfile { get; private set; }
 
         public BreadboardInstance(BoardId id, string name, string definitionId,
+            Placement placement, BreadboardElectricalProfile electricalProfile)
+            : this(id, name, ResolveDefinition(definitionId), placement, electricalProfile)
+        {
+        }
+
+        public BreadboardInstance(BoardId id, string name, BreadboardDefinition definition,
             Placement placement, BreadboardElectricalProfile electricalProfile)
         {
             if (id.IsEmpty)
                 throw new ArgumentException("a breadboard instance needs a stable board id.", nameof(id));
             if (string.IsNullOrWhiteSpace(name))
                 throw new ArgumentException("a breadboard instance needs a display name.", nameof(name));
-            if (string.IsNullOrWhiteSpace(definitionId))
-                throw new ArgumentException("a breadboard instance needs a definition id.", nameof(definitionId));
+            if (definition == null)
+                throw new ArgumentNullException(nameof(definition));
 
             Id = id;
             Name = name.Trim();
-            DefinitionId = definitionId.Trim();
+            Definition = definition;
+            DefinitionId = definition.Id;
             Placement = placement;
             ElectricalProfile = electricalProfile
                 ?? BreadboardElectricalProfile.CreateGenericEstimate();
+        }
+
+        private static BreadboardDefinition ResolveDefinition(string definitionId)
+        {
+            if (string.Equals(definitionId, FullSize830DefinitionId, StringComparison.Ordinal))
+                return BreadboardDefinition.CreateStandard830();
+            throw new ArgumentException("no registered breadboard definition exists for id '"
+                + (definitionId ?? "") + "'. A custom definition must be loaded with its geometry.", nameof(definitionId));
+        }
+
+        public void SetDefinition(BreadboardDefinition definition)
+        {
+            if (definition == null) throw new ArgumentNullException(nameof(definition));
+            Definition = definition;
+            DefinitionId = definition.Id;
         }
 
         public void SetPlacement(Placement placement)
@@ -109,12 +132,13 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         {
             double localX, localY, localZ;
             WorldToLocal(worldX, worldY, Placement.Z, out localX, out localY, out localZ);
-            return BreadboardLayout.TryGetContactLocation(localX, localY, Id, out location);
+            return BreadboardLayout.TryGetContactLocation(localX, localY, Id,
+                Definition, out location);
         }
 
         public BreadboardInstance Clone()
         {
-            return new BreadboardInstance(Id, Name, DefinitionId, Placement, ElectricalProfile);
+            return new BreadboardInstance(Id, Name, Definition, Placement, ElectricalProfile);
         }
 
         private static void RequireFinite(double value, string name)
