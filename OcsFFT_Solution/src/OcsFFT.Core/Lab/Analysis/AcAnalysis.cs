@@ -159,6 +159,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 LabElement e = elements[i];
                 if (e == null) continue;
 
+                if(e.SeriesResistance!=null)
+                {
+                    var p=e.SeriesResistance;
+                    if((p.Validity!=null&&!p.Validity.Contains(p.Typ))||(p.FrequencyValidity!=null&&!p.FrequencyValidity.Contains(frequencyHz)))
+                        throw new InvalidOperationException("AC source series resistance outside declared validity: "+e.Owner);
+                }
                 switch (e.Kind)
                 {
                     case ElementKind.Resistor:
@@ -203,8 +209,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
 
                     case ElementKind.CurrentSource:
                     {
-                        if(excitations==null) throw new InvalidOperationException("current-source AC drive requires explicit excitations; element '"+e.Owner+"'");
-                        AcExcitation drive; if(!excitations.TryGetValue(e.Owner,out drive)) drive=new AcExcitation(0,0);
+                        if(excitations==null&&e.Source.Typ!=0) throw new InvalidOperationException("current-source AC drive requires explicit excitations; element '"+e.Owner+"'");
+                        AcExcitation drive;
+                        if(excitations==null||!excitations.TryGetValue(e.Owner,out drive)) drive=new AcExcitation(0,0);
                         int ar=index[e.NetA],br=index[e.NetB];
                         if(ar>=0) { sys.BReal[ar]-=drive.Real; sys.BImaginary[ar]-=drive.Imaginary; }
                         if(br>=0) { sys.BReal[br]+=drive.Real; sys.BImaginary[br]+=drive.Imaginary; }

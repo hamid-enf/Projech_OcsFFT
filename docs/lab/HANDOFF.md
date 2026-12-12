@@ -1,13 +1,13 @@
 # Circuit Laboratory — Registration & Handoff
 
-Latest continuation: joint diode/material DC-biased AC tangents, independent complex
-source excitation (V/A, amplitude + phase), actual voltage-source series impedance,
-UI excitation controls and DC-rebiased passive effect reports. Read
-`BIASED_AC_DIODE_INTEGRATION.md`, then `NONLINEAR_STORAGE_MATERIALS.md`. Three new
-suites are registered, NOT executed. A prior nonexistent NewtonResult.Residual
-access was corrected to FinalResidual by source review. Schema remains 24; AC
-analysis controls are session-only. No build/CI/runtime/visual proof or measured
-completion/accuracy percentage; no intermediate owner testing requested.
+Latest continuation: whole-circuit passive AC ablations, joint primary R/C/L endpoint
+samples (<=64), output-referred isothermal Johnson-noise transfer through physical
+resistors/source Rs, explicit provenance/omissions, background UI cancellation and
+text export. Read `CIRCUIT_AC_AUDIT.md`, then `BIASED_AC_DIODE_INTEGRATION.md`.
+Zero-current compiler readout AC compatibility is corrected. New audit suite is
+registered, NOT executed. Schema remains 24. Only source checks; no build/CI/
+runtime proof. Full physics/routing/graphics/reference/Windows acceptance remains
+open; no overall completion or accuracy percentage and no intermediate test request.
 
 > **Latest workbench continuation:** read `WORKBENCH_DELIVERY_CONTRACT.md` and
 > `WORKBENCH_REFERENCE_REVIEW.md` before the older phase table below. Schema is

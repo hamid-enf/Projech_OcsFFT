@@ -136,6 +136,8 @@
                             <UniformGrid Columns="2" Margin="0,3,0,5"><TextBox x:Name="AcMagnitudeBox" Text="0.001" Margin="0,0,4,0" /><TextBox x:Name="AcPhaseBox" Text="0" /></UniformGrid>
                             <Button Content="AC at single frequency" Margin="0,0,0,8" Click="OnRunAcFrequency" />
                             <Button Content="Selected passive: AC effect report" Margin="0,0,0,8" Click="OnPassiveEffectReport" />
+                            <Button Content="Whole circuit: effects / corners / resistor noise" Margin="0,0,0,5" Click="OnCircuitAcAudit" />
+                            <UniformGrid Columns="2" Margin="0,0,0,8"><Button Content="Cancel audit" Click="OnCancelCircuitAudit" /><Button Content="Export audit" Click="OnExportCircuitAudit" /></UniformGrid>
                             <TextBlock Text="AC sweep range" Style="{StaticResource LabHint}" />
                             <Grid Margin="0,3,0,0">
                                 <Grid.ColumnDefinitions>

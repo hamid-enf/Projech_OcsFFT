@@ -135,3 +135,12 @@ model, dynamic regulator AC model, nonlinear uncertainty propagation, persistent
 AC analysis presets or final Windows acceptance. The full requested laboratory,
 physical coverage and routing/graphics acceptance remain open; no arbitrary overall
 30% or accuracy/completion percentage is attached to this package.
+
+
+## Whole-circuit audit follow-up
+
+See `CIRCUIT_AC_AUDIT.md`: all configured passive ablations, joint primary endpoint
+samples and actual output Johnson-noise transfer are integrated. Legacy null
+excitation now permits exact-zero current/readout sources as zero AC; nonzero
+current sources still require an explicit map. This fixes compiler readout
+compatibility and supersedes the blanket current-source refusal above.
