@@ -57,33 +57,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if (kind != BreadboardContactKind.TerminalStrip && kind != BreadboardContactKind.PowerRail)
                 throw new ArgumentOutOfRangeException(nameof(kind));
 
-            if (kind == BreadboardContactKind.TerminalStrip)
-            {
-                string id = stripId.Value;
-                bool upper = id.StartsWith("bb.tl.", StringComparison.Ordinal);
-                bool lower = id.StartsWith("bb.tr.", StringComparison.Ordinal);
-                int column;
-                if ((!upper && !lower) || id.Length != 8
-                    || !int.TryParse(id.Substring(6), NumberStyles.None,
-                        CultureInfo.InvariantCulture, out column)
-                    || column < 0 || column >= BreadboardLayout.TerminalColumns)
-                    throw new ArgumentException(
-                        "terminal-strip ids must be bb.tl.00..bb.tl.62 or bb.tr.00..bb.tr.62",
-                        nameof(stripId));
-            }
-            else
-            {
-                string id = stripId.Value;
-                if (id != "bb.rail.top.plus" && id != "bb.rail.top.minus"
-                    && id != "bb.rail.bottom.plus" && id != "bb.rail.bottom.minus")
-                    throw new ArgumentException("unknown breadboard power-rail id '" + id + "'", nameof(stripId));
-            }
-
-            int limit = kind == BreadboardContactKind.TerminalStrip
-                ? BreadboardLayout.RowsPerField : BreadboardLayout.RailColumns;
-            if (position >= limit)
-                throw new ArgumentOutOfRangeException(nameof(position),
-                    "contact position " + position + " is outside its physical strip");
+            // Strip identity and position are validated against the owning
+            // board's immutable BreadboardDefinition. Keeping this value type
+            // layout-agnostic allows custom column counts, tie-group sizes,
+            // rail counts and rail lengths without weakening document checks.
             BoardId = boardId;
             StripId = stripId;
             Position = position;
