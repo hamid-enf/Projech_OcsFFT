@@ -562,6 +562,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Restricted n=1 diode diffusion and Johnson noise equilibrium", DiodeDiffusionNoiseTests.Run);
             RunCase("Explicit diode depletion/diffusion charge paired AC", DiodeChargeAcTests.Run);
             RunCase("Junction charge two-channel white carrier and Johnson noise", JunctionNoiseTests.Run);
+            RunCase("Saved jumper geometry transactions, frames and history", JumperGeometryEditTests.Run);
             RunCase("Attributed noise bands, power quantiles and grid diagnostics", NoiseBandAuditTests.Run);
             RunCase("Nested noise grids and repeated variance stability", NoiseRefinementTests.Run);
             RunCase("Loaded two-port series RLC power and transducer gain", LoadedTwoPortTests.Run);

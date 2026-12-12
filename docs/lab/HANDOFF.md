@@ -1,3 +1,27 @@
+## 2026-12-06 — OPEN continuation: saved jumper editing, not a 10000-line delivery
+
+Current work is an INCOMPLETE checkpoint, below the owner's 10000 useful net
+production-line minimum. Do NOT describe this as a completed Continue delivery or
+silently lower/reset the floor. Contract remains unchanged. Continue this same
+open package with substantive integration; no padding or generated-code credit.
+
+Implemented Core jumper deep-value snapshots, workspace/board/expected-wire guarded
+atomic edit + session history; bend transforms/rebase/retarget/reversal; strict
+SI geometry drafts; shared authored presentation centerline/profile. WPF numeric
+preview/apply/undo/redo/import/export; physical start/end hole picking; amber bend
+handle dragging, release-to-draft only, cancellation and explicit electrical-change
+acknowledgement. No body/peer clearance gate or physical certification is claimed.
+Automatic-route preview remains explicitly hypothetical. No schema change.
+See JUMPER_EDITING_IN_PROGRESS.md for exact implemented/open work and boundaries.
+
+Also fixed a source-discovered prior charge-network defect: derived frequency
+range started at forbidden zero. Lower bound now double.Epsilon, intersecting
+conduction ranges; empty/non-range intersection refuses. Regression written NOT run.
+
+JumperGeometryEditTests registered NOT run. Source syntax/member/assignment/XAML/
+whitespace checks only; NO build/CI/executable tests/static_checks.py. Full original
+scope, numerical execution and Windows/master review remain open.
+
 ## 2026-12-06 — owner raises future Continue delivery floor to 10000
 
 Owner explicitly superseded the 2000-line minimum with at least 10000 useful net

@@ -393,6 +393,33 @@
                                 <TextBlock Text="Rtotal = additional R + rho(T)*length/metal area. Board contact R is extra. Ambient model validity: −50..150 °C. Presets are generic estimates, not calibrated alloys. Geometry/colour never assign electrical connectivity, ground, or wire length. No skin effect, coupled capacitance, mutual inductance, self-heating or transmission-line model." Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,7" />
                             </StackPanel></Expander>
                             <Button Content="Apply jumper settings" Click="OnApplyJumperSettings" MinHeight="30" />
+                            <Expander Header="Saved jumper bends / physical contact edit" Margin="0,7"><StackPanel>
+                                <TextBlock Text="Read the selected hole jumper, edit all contact/bend rows, then prepare. SI metres; zero-based hole position. start-local coordinates follow the start board; world coordinates are converted once. This does not edit pin-to-pin routes." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
+                                <TextBlock Text="Required: id|jumper-id ; start|board|strip|position|terminal or rail ; end|board|strip|position|kind ; frame|start-local or world ; basis|edit reason. Repeated bend|x_m|y_m|z_m rows. No bend rows restores automatic display routing. Electrical wire values and cut length are retained." Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,4" />
+                                <Button Content="Read selected jumper into draft / show drag handles" Click="OnReadJumperGeometry" />
+                                <TextBlock Text="Drag amber bend spheres in the horizontal plane; Shift snaps to the start-board pitch. Release stages a draft, never applies it. Esc/lost capture cancels. Heights and exact coordinates remain editable in the text rows." Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,4" />
+                                <WrapPanel>
+                                    <Button Content="Pick new start hole" Click="OnRetargetJumperStart" />
+                                    <Button Content="Pick new end hole" Click="OnRetargetJumperEnd" />
+                                    <Button Content="Cancel contact pick" Click="OnCancelJumperRetarget" />
+                                </WrapPanel>
+                                <TextBox x:Name="JumperGeometryRequestBox" AcceptsReturn="True" Height="160" VerticalScrollBarVisibility="Auto" TextChanged="OnJumperGeometryTextChanged" Margin="0,4" />
+                                <WrapPanel>
+                                    <Button Content="Load geometry draft" Click="OnLoadJumperGeometry" />
+                                    <Button Content="Save geometry draft" Click="OnSaveJumperGeometry" />
+                                    <Button Content="Prepare / preview" Click="OnPrepareJumperGeometry" />
+                                    <Button Content="Discard preview" Click="OnClearJumperGeometryPreview" />
+                                </WrapPanel>
+                                <CheckBox x:Name="JumperGeometryAcknowledgement" Content="I understand this preview does not certify clearance, bend radius or electrical safety" Margin="0,6" />
+                                <CheckBox x:Name="JumperElectricalAcknowledgement" Content="I explicitly accept contact/topology changes (also required for their undo/redo)" Margin="0,4" />
+                                <WrapPanel>
+                                    <Button Content="Apply prepared jumper edit" Click="OnApplyJumperGeometry" />
+                                    <Button Content="Undo jumper edit" Click="OnUndoJumperGeometry" />
+                                    <Button Content="Redo jumper edit" Click="OnRedoJumperGeometry" />
+                                    <Button Content="Export candidate geometry" Click="OnExportJumperGeometry" />
+                                </WrapPanel>
+                                <TextBlock x:Name="JumperGeometryStatus" Text="Preview never changes electrical contacts. Apply/undo/redo validate exact expected wire, board frames and live component/instrument occupancy. Geometry never infers conductor length or L/C." Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,6" />
+                            </StackPanel></Expander>
                             <TextBlock x:Name="JumperSettingsNote" Text="Default: estimated 0.02 Ω ±100%. Resistive low-frequency model only; wire inductance and capacitance are not yet modelled."
                                        Style="{StaticResource LabHint}" Margin="0,7,0,0" />
                         </StackPanel>

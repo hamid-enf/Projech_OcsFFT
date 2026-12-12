@@ -24,28 +24,6 @@ namespace Enf.OcsFFT.App.Lab
             return true;
         }
 
-        private static List<Point3D> RoundJumperCorners(IList<Point3D> points)
-        {
-            var result = new List<Point3D> { points[0] };
-            for (int i=1;i<points.Count-1;i++)
-            {
-                Point3D corner = points[i];
-                Vector3D incoming = points[i-1]-corner, outgoing = points[i+1]-corner;
-                if (incoming.Length < 1e-9 || outgoing.Length < 1e-9) continue;
-                double radius = Math.Min(0.002,Math.Min(incoming.Length,outgoing.Length)*0.25);
-                Point3D before = corner + incoming*(radius/incoming.Length);
-                Point3D after = corner + outgoing*(radius/outgoing.Length);
-                result.Add(before);
-                for (int sample=1;sample<=8;sample++)
-                {
-                    double t=sample/8.0, u=1-t;
-                    result.Add(before+(corner-before)*(2*u*t)+(after-before)*(t*t));
-                }
-            }
-            result.Add(points[points.Count-1]);
-            return result;
-        }
-
         private void AddBreadboardJumpers(BreadboardWorkspace workspace)
         {
             foreach (BreadboardJumper wire in workspace.Jumpers)
@@ -54,20 +32,14 @@ namespace Enf.OcsFFT.App.Lab
                 if (!TryJumperPoint(workspace, wire.Start, out start)
                     || !TryJumperPoint(workspace, wire.End, out end))
                     throw new InvalidOperationException("Cannot render invalid jumper " + wire.Id);
-                double lift = Math.Max(start.Z, end.Z) + 0.006;
-                var path = new List<Point3D> { start, new Point3D(start.X,start.Y,lift) };
-                BreadboardInstance source;
-                workspace.TryGet(wire.Start.BoardId,out source);
-                foreach (WireRoutePoint bend in wire.Bends)
-                {
-                    double wx,wy,wz;
-                    source.LocalToWorld(bend.X,bend.Y,bend.Z,out wx,out wy,out wz);
-                    path.Add(new Point3D(wx,wy,wz));
-                }
-                path.Add(new Point3D(end.X,end.Y,lift)); path.Add(end);
                 Color colour = (Color)ColorConverter.ConvertFromString(wire.ColorHex);
                 Material insulation = MakeMaterial(colour, Color.FromRgb(180,185,183), 38);
-                var routed=wire.Bends.Count==0?RouteCable(start,end,.00055):RoundJumperCorners(path);
+                var routed = new List<Point3D>();
+                if (wire.Bends.Count == 0)
+                    routed = RouteCable(start, end, .00055);
+                else
+                    foreach (var p in JumperAuthoredPath.Rounded(workspace, wire))
+                        routed.Add(new Point3D(p.X, p.Y, p.Z));
                 if(wire.Bends.Count>0) ReserveCable(routed,.00055);
                 var model = new GeometryModel3D(CreateTubePath(routed, 0.00055, 10), insulation)
                     { BackMaterial = insulation };

@@ -20,6 +20,7 @@ namespace Enf.OcsFFT.App.Lab
         public void ClearCableGeometryPreview()
         {
             ClearCandidateWitnessMarkers();
+            ClearJumperEditHandles();
             if(_cableGeometryOverlay==null)
                 return;
             _scene.Children.Remove(_cableGeometryOverlay);

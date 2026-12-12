@@ -279,6 +279,7 @@ namespace Enf.OcsFFT.App.Views
             _scene.DcSupply = _dcSupply;
             ShowSupplyChannel();
             ResetAuthoredBendHistory();
+            ResetJumperGeometryHistory();
             _wireRoutes = new WireRouteMap();
             RestoreAutomaticCableMode(WireRoutingMode.SmoothCurve);
             RefreshWireRouteChoices(default(WireRouteId));
@@ -889,6 +890,7 @@ namespace Enf.OcsFFT.App.Views
         private void AdoptProject(LabProject project)
         {
             ResetAuthoredBendHistory();
+            ResetJumperGeometryHistory();
             FinishInstrumentMove(true); _selectedBenchInstrument=null;
             CancelWireToolPath();
             _selectedJumperId = null;

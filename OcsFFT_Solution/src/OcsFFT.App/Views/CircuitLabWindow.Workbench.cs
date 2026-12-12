@@ -54,6 +54,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnWorkbenchMouseDown(object sender, MouseButtonEventArgs e)
         {
+            if (_jumperDragOriginal != null) { e.Handled = true; return; }
             if(_movingInstrument!=null) { e.Handled=true; return; }
             if (e.ChangedButton == MouseButton.Middle)
             {
@@ -101,6 +102,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 HandleSupplyTipClick(point); e.Handled=true; return;
             }
+            if (HandleJumperRetargetClick(point)) { e.Handled = true; return; }
             if (_wireToolMode)
             {
                 HandleWireToolClick(point);
@@ -120,6 +122,7 @@ namespace Enf.OcsFFT.App.Views
             PickedObject hit = _scene.PickAt(point,
                 new Size(LabViewport.ActualWidth, LabViewport.ActualHeight));
 
+            if (hit.Hit && TryBeginJumperBendDrag(hit.JumperId, point)) { e.Handled = true; return; }
             _selectedBenchInstrument=null;
             if(hit.Hit&&BeginInstrumentMove(hit.JumperId,point)) { e.Handled=true; return; }
             if(hit.Hit&&hit.JumperId!=null&&hit.JumperId.StartsWith("$scope",StringComparison.Ordinal))
@@ -212,6 +215,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnWorkbenchMouseMove(object sender, MouseEventArgs e)
         {
+            if (MoveJumperBendDrag(e.GetPosition(LabViewport), e.LeftButton)) { e.Handled = true; return; }
             if(_movingInstrument!=null) { MoveInstrument(e.GetPosition(LabViewport)); e.Handled=true; return; }
             if(_scopeTipChannel!=0&&_workbenchGesture==WorkbenchGesture.None)
             {
@@ -316,6 +320,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnWorkbenchMouseUp(object sender, MouseButtonEventArgs e)
         {
+            if (e.ChangedButton == MouseButton.Left && FinishJumperBendDrag()) { e.Handled = true; return; }
             if(_movingInstrument!=null&&e.ChangedButton==MouseButton.Left) { FinishInstrumentMove(false); e.Handled=true; return; }
             if(e.ChangedButton==MouseButton.Left&&_supplyTipDown.HasValue)
             {
@@ -372,6 +377,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnWorkbenchLostMouseCapture(object sender, MouseEventArgs e)
         {
+            CancelJumperBendDrag(false);
             if(_movingInstrument!=null) FinishInstrumentMove(true);
             _supplyTipDown=null; _supplyTipDragging=false;
             CancelComponentDrag();
@@ -383,6 +389,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnWorkbenchMouseWheel(object sender, MouseWheelEventArgs e)
         {
+            if (_jumperDragOriginal != null) CancelJumperBendDrag(true);
             _scene.ZoomByWheel(e.Delta);
             e.Handled = true;
         }
@@ -393,6 +400,8 @@ namespace Enf.OcsFFT.App.Views
             switch (e.Key)
             {
                 case Key.Escape:
+                    if (_jumperRetargetSource != null) { CancelJumperRetarget(); e.Handled = true; return; }
+                    if (_jumperDragOriginal != null) { CancelJumperBendDrag(true); e.Handled = true; return; }
                     if(_movingInstrument!=null) { FinishInstrumentMove(true); e.Handled=true; return; }
                     CancelSupplyAttachment();
                     CancelGeneratorAttachment(); CancelScopeAttachment();
