@@ -95,7 +95,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     {
         /// <summary>The schema this code writes. Bump it and add a
         /// Migrate_n_to_m -- never write a new field under an old number.</summary>
-        public const int CurrentSchemaVersion = 18;
+        public const int CurrentSchemaVersion = 19;
 
         /// <summary>Distinguishes our documents from any other JSON on disk.
         /// A file without it is refused as NotAProject rather than parsed into
@@ -103,6 +103,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public const string DocumentKind = "ocsfft.circuit-lab";
 
         public int SchemaVersion = CurrentSchemaVersion;
+        public WireRoutingMode AutomaticCableMode=WireRoutingMode.SmoothCurve;
         public string AppVersion = "";
         public string Title = "";
 
@@ -195,7 +196,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public string ToJson()
         {
             var sb = new StringBuilder(4096);
+            if(AutomaticCableMode!=WireRoutingMode.SmoothCurve&&AutomaticCableMode!=WireRoutingMode.Pcb45&&AutomaticCableMode!=WireRoutingMode.Orthogonal)
+                throw new ArgumentException("Invalid automatic cable geometry mode.");
             sb.Append("{\n");
+            sb.Append("  \"automaticCableMode\": ").Append(Quote(AutomaticCableMode.ToString())).Append(",\n");
             sb.Append("  \"kind\": ").Append(Quote(DocumentKind)).Append(",\n");
             sb.Append("  \"schemaVersion\": ").Append(SchemaVersion.ToString(CultureInfo.InvariantCulture)).Append(",\n");
             sb.Append("  \"appVersion\": ").Append(Quote(AppVersion ?? "")).Append(",\n");
@@ -579,6 +583,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 project.SchemaVersion = CurrentSchemaVersion;
                 project.AppVersion = ReadString(upgraded, "appVersion") ?? "";
                 project.Title = ReadString(upgraded, "title") ?? "";
+                string cableMode=ReadString(upgraded,"automaticCableMode")??"SmoothCurve";
+                if(!Enum.TryParse(cableMode,false,out project.AutomaticCableMode)
+                    ||(project.AutomaticCableMode!=WireRoutingMode.SmoothCurve&&project.AutomaticCableMode!=WireRoutingMode.Pcb45&&project.AutomaticCableMode!=WireRoutingMode.Orthogonal))
+                { result.Outcome=ProjectLoadOutcome.InvalidContent; result.Detail="Unknown automatic cable mode."; return result; }
                 project.ProbeLoading = ReadString(upgraded, "probeLoading") ?? "Realistic";
                 project.AmbientCelsius = ReadDouble(upgraded, "ambientCelsius", 25.0);
 
@@ -874,7 +882,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             // Optional geometry keeps the registered standard
             // fallback; missing mechanical parents are inferred once by the
             // body reader without changing a single electrical connection.
-            if (from == 6 || from == 7 || from == 8 || from == 9 || from == 10 || from == 11 || from == 12 || from == 13 || from == 14 || from == 15 || from == 16 || from == 17)
+            if (from == 6 || from == 7 || from == 8 || from == 9 || from == 10 || from == 11 || from == 12 || from == 13 || from == 14 || from == 15 || from == 16 || from == 17 || from == 18)
             {
                 using (JsonDocument document = JsonDocument.Parse(text))
                     upgraded = document.RootElement.Clone();

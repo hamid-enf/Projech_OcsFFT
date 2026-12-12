@@ -76,8 +76,33 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         }
         private static double Distance(BenchCablePoint a,BenchCablePoint b)
         { double x=a.X-b.X,y=a.Y-b.Y; return Math.Sqrt(x*x+y*y); }
-        public BenchCableRoute Route(BenchCablePoint start,BenchCablePoint end,double radius)
+        private static List<BenchCablePoint> AngularLeg(BenchCablePoint a,BenchCablePoint b,WireRoutingMode mode,bool alternate)
         {
+            var points=new List<BenchCablePoint> {a};
+            double dx=b.X-a.X,dy=b.Y-a.Y;
+            if(Math.Abs(dx)>1e-12&&Math.Abs(dy)>1e-12)
+            {
+                if(mode==WireRoutingMode.Orthogonal) points.Add(alternate?new BenchCablePoint(a.X,b.Y,0):new BenchCablePoint(b.X,a.Y,0));
+                else
+                {
+                    double d=Math.Min(Math.Abs(dx),Math.Abs(dy));
+                    points.Add(alternate?new BenchCablePoint(b.X-Math.Sign(dx)*d,b.Y-Math.Sign(dy)*d,0)
+                        :new BenchCablePoint(a.X+Math.Sign(dx)*d,a.Y+Math.Sign(dy)*d,0));
+                }
+            }
+            points.Add(b); return points;
+        }
+        private bool ClearPath(IList<BenchCablePoint> points,BenchCablePoint start,BenchCablePoint end)
+        { for(int i=1;i<points.Count;i++) if(!Clear(points[i-1],points[i],start,end)) return false; return true; }
+        private static bool Aligned(BenchCablePoint a,BenchCablePoint b,WireRoutingMode mode)
+        {
+            double x=Math.Abs(a.X-b.X),y=Math.Abs(a.Y-b.Y);
+            return x<1e-10||y<1e-10||(mode==WireRoutingMode.Pcb45&&Math.Abs(x-y)<1e-10);
+        }
+        public BenchCableRoute Route(BenchCablePoint start,BenchCablePoint end,double radius,WireRoutingMode mode=WireRoutingMode.SmoothCurve)
+        {
+            if(!Enum.IsDefined(typeof(WireRoutingMode),mode)) throw new ArgumentOutOfRangeException(nameof(mode));
+            bool angular=mode==WireRoutingMode.Pcb45||mode==WireRoutingMode.Orthogonal;
             foreach(double v in new[]{start.X,start.Y,start.Z,end.X,end.Y,end.Z,radius})
                 if(double.IsNaN(v)||double.IsInfinity(v)) throw new ArgumentException("Cable coordinates must be finite.");
             if(radius<=0||radius>.005||Math.Abs(start.X)>1||Math.Abs(end.X)>1||Math.Abs(start.Y)>.7||Math.Abs(end.Y)>.7)
@@ -94,7 +119,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             costs[source]=0; var open=new SortedSet<Entry>(); open.Add(new Entry {Cell=source,Score=0,Serial=serial++});
             // Visibility-first: a clear bench gets a straight XY cable, not
             // a grid-shaped imitation of cable slack. Crossings use Z clearance.
-            bool direct=Clear(start,end,start,end);
+            var directPath=angular?AngularLeg(start,end,mode,false):new List<BenchCablePoint> {start,end};
+            bool direct=ClearPath(directPath,start,end);
+            if(angular&&!direct) { directPath=AngularLeg(start,end,mode,true); direct=ClearPath(directPath,start,end); }
             bool found=direct; int budget=NX*NY;
             while(!direct&&open.Count>0&&budget-->0)
             {
@@ -105,7 +132,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 for(int dy=-1;dy<=1;dy++) for(int dx=-1;dx<=1;dx++)
                 {
                     int xx=cx+dx,yy=cy+dy;
-                    if((dx==0&&dy==0)||xx<0||yy<0||xx>=NX||yy>=NY) continue;
+                    if((mode==WireRoutingMode.Orthogonal&&dx!=0&&dy!=0)||(dx==0&&dy==0)||xx<0||yy<0||xx>=NX||yy>=NY) continue;
                     int next=xx+NX*yy;
                     if(closed[next]||blocked[next]) continue;
                     if(dx!=0&&dy!=0&&(blocked[c+dx]||blocked[c+dy*NX])) continue;
@@ -119,6 +146,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 }
             }
             var result=new BenchCableRoute(); var raw=new List<BenchCablePoint>(); raw.Add(start);
+            if(direct) { for(int i=1;i<directPath.Count-1;i++) raw.Add(directPath[i]); }
             if(found&&!direct)
             {
                 var reverse=new List<BenchCablePoint>();
@@ -127,19 +155,31 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             }
             else if(!found) result.ElevatedFallback=true;
             raw.Add(end);
+            if(angular)
+            {
+                var constrained=new List<BenchCablePoint> {raw[0]};
+                for(int i=1;i<raw.Count;i++)
+                {
+                    var leg=AngularLeg(raw[i-1],raw[i],mode,false);
+                    if(!ClearPath(leg,start,end)) leg=AngularLeg(raw[i-1],raw[i],mode,true);
+                    if(!ClearPath(leg,start,end)) result.ElevatedFallback=true;
+                    for(int k=1;k<leg.Count;k++) if(Distance(constrained[constrained.Count-1],leg[k])>1e-12||k==leg.Count-1) constrained.Add(leg[k]);
+                }
+                raw=constrained;
+            }
             // Pull taut across the whole path while retaining exact obstacle
             // visibility. The old four-cell limit left gratuitous crookedness.
             var simple=new List<BenchCablePoint>(); simple.Add(raw[0]);
             for(int i=0;i<raw.Count-1;)
             {
                 int j=raw.Count-1;
-                while(j>i+1&&!Clear(raw[i],raw[j],start,end)) j--;
+                while(j>i+1&&((angular&&!Aligned(raw[i],raw[j],mode))||!Clear(raw[i],raw[j],start,end))) j--;
                 simple.Add(raw[j]); i=j;
             }
             // Small tangent fillets, accepted only when sampled visibility is
             // clear. This avoids the obstacle-cutting of unconstrained splines.
             var rounded=new List<BenchCablePoint> {simple[0]};
-            for(int i=1;i<simple.Count-1;i++)
+            for(int i=1;!angular&&i<simple.Count-1;i++)
             {
                 var a=simple[i-1]; var b=simple[i]; var c=simple[i+1];
                 double ab=Distance(a,b),bc=Distance(b,c),cut=Math.Min(.004,Math.Min(ab,bc)*.3);
@@ -156,7 +196,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 }
                 if(clear) rounded.AddRange(fillet); else rounded.Add(b);
             }
-            rounded.Add(simple[simple.Count-1]); simple=rounded;
+            rounded.Add(simple[simple.Count-1]); if(!angular) simple=rounded;
             double total=0; for(int i=1;i<simple.Count;i++) total+=Distance(simple[i-1],simple[i]);
             double along=0;
             for(int i=1;i<simple.Count;i++)

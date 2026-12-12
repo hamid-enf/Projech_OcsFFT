@@ -505,6 +505,8 @@ namespace Enf.OcsFFT.App.Lab
         private List<Point3D> BuildWireRoutePath(WireRoute route,
             Point3D start, Point3D end)
         {
+            List<Point3D> prepared;
+            if(_preparedWirePaths.TryGetValue(route.Id,out prepared)) return new List<Point3D>(prepared);
             var control = new List<Point3D>();
             control.Add(new Point3D(start.X, start.Y, start.Z + 0.00045));
             IReadOnlyList<WireRoutePoint> points = route.ControlPoints;
@@ -514,6 +516,17 @@ namespace Enf.OcsFFT.App.Lab
 
             if (route.Mode == WireRoutingMode.Polyline)
                 return control;
+            if(route.Mode==WireRoutingMode.Pcb45||route.Mode==WireRoutingMode.Orthogonal)
+            {
+                var angular=new List<Point3D>();
+                for(int i=1;i<control.Count;i++)
+                {
+                    var leg=RouteCable(control[i-1],control[i],route.RadiusMetres,route.Mode);
+                    if(angular.Count>0&&leg.Count>0) leg.RemoveAt(0);
+                    angular.AddRange(leg);
+                }
+                return angular;
+            }
 
             // A two-terminal route without explicit bends becomes a smooth,
             // lifted jumper. With bends, Catmull-Rom interpolation passes

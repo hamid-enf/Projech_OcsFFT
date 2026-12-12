@@ -687,7 +687,7 @@ namespace Enf.OcsFFT.App.Views
                 System.Globalization.CultureInfo.InvariantCulture);
             if (WireRoutingModeCombo != null)
                 WireRoutingModeCombo.SelectedIndex =
-                    route.Mode == WireRoutingMode.Polyline ? 1 : 0;
+                    route.Mode==WireRoutingMode.SmoothCurve?0:route.Mode==WireRoutingMode.Polyline?1:(int)route.Mode;
             WireRouteNote.Text = route.StartPin + "  ↔  " + route.EndPin
                 + " · " + route.Mode
                 + " · " + route.ControlPoints.Count + " bend point(s)";
@@ -735,9 +735,8 @@ namespace Enf.OcsFFT.App.Views
 
             try
             {
-                WireRoutingMode mode = WireRoutingModeCombo != null
-                    && WireRoutingModeCombo.SelectedIndex == 1
-                    ? WireRoutingMode.Polyline : WireRoutingMode.SmoothCurve;
+                int index=WireRoutingModeCombo==null?0:Math.Max(0,WireRoutingModeCombo.SelectedIndex);
+                WireRoutingMode mode=index==0?WireRoutingMode.SmoothCurve:index==1?WireRoutingMode.Polyline:(WireRoutingMode)index;
                 _wireRoutes.Set(route.WithAppearance(colour, radiusMm * 0.001)
                     .WithMode(mode));
                 _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
@@ -1815,6 +1814,15 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        private bool _loadingAutomaticCableMode;
+        private void OnAutomaticCableModeChanged(object sender,SelectionChangedEventArgs e)
+        {
+            if(_loadingAutomaticCableMode||!_built||_scene==null||AutomaticCableModeCombo==null) return;
+            int index=AutomaticCableModeCombo.SelectedIndex;
+            _scene.AutomaticCableMode=index==1?WireRoutingMode.Pcb45:index==2?WireRoutingMode.Orthogonal:WireRoutingMode.SmoothCurve;
+            _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
+            StatusLine.Text="Automatic cable geometry: "+_scene.AutomaticCableMode+". Saved manual bends and electrical connections unchanged.";
+        }
         private void OnCameraFit(object sender, RoutedEventArgs e)
         {
             _scene.FitWorkbench(_breadboards, _placements);

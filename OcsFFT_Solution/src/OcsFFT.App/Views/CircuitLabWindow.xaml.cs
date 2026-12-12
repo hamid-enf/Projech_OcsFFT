@@ -276,6 +276,10 @@ namespace Enf.OcsFFT.App.Views
             _scene.DcSupply = _dcSupply;
             ShowSupplyChannel();
             _wireRoutes = new WireRouteMap();
+            _scene.AutomaticCableMode=project.AutomaticCableMode;
+            _loadingAutomaticCableMode=true;
+            try { AutomaticCableModeCombo.SelectedIndex=project.AutomaticCableMode==WireRoutingMode.Pcb45?1:project.AutomaticCableMode==WireRoutingMode.Orthogonal?2:0; }
+            finally { _loadingAutomaticCableMode=false; }
             RefreshWireRouteChoices(default(WireRouteId));
             _activeBoardId = BreadboardWorkspace.MainBoardId;
             RefreshBreadboardChoices(_activeBoardId);
@@ -796,7 +800,8 @@ namespace Enf.OcsFFT.App.Views
                 Generator = _generator.Clone(),
                 Scope = _scope.Clone(),
                 InstrumentLayout = _scene.InstrumentLayout.Clone(),
-                WireRoutes = _wireRoutes.Clone()
+                WireRoutes = _wireRoutes.Clone(),
+                AutomaticCableMode=_scene.AutomaticCableMode
             };
             foreach (KeyValuePair<ComponentInstanceId, Placement> pair in _placements)
                 project.Placements.Set(pair.Key, pair.Value);

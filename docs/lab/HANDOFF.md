@@ -787,3 +787,22 @@ step/headroom refusal, settings and JSON. Targeted source parsing/member/assignm
 and XAML/diff checks only; no build/CI/executable tests. Owner still wants one final
 consolidated run, no intermediate requests. Details and limits:
 PSU_OUTPUT_RESERVOIR_AND_NOISE.md. Full work order is not yet complete.
+
+## 2026-12-06 — scope expanded to angular wire workflow
+
+Implemented persisted Pcb45 and Orthogonal wire modes plus top-bar automatic
+Clean/PCB45/90 selector. Core router tries allowed elbow arrangements, falls back
+to bounded direction-constrained A*, constrains endpoint grid corrections and
+shortcuts, and disables spline fillets in angular modes. XY direction constraint,
+not 3D slope; exact endpoints and Z crossing ramps retained. Manual saved anchors
+remain editable/exact; generated elbows are derived. Existing Top camera reused,
+not falsely claimed as new. Per-rebuild prepared manual path cache prevents
+rerouting around its own reservations and duplicate fallback warning counts.
+
+Schema19 saves global/per-wire mode; older defaults clean. Loading selector is
+suppressed during partial-project assignment. Registered AngularCableRoutingTests
+for angles, obstacles, endpoints, JSON/anchors and unchanged topology. No build,
+CI/executable tests, only targeted source checks. Details:
+ANGULAR_ROUTING_WORKFLOW.md. Prior blanket "no PCB-style routing" notes are now
+superseded for presentation styles only, NOT an actual PCB/DRC/copper workflow.
+Full work order remains incomplete; do not ask owner for intermediate tests.

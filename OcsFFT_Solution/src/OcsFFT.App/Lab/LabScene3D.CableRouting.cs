@@ -8,10 +8,13 @@ namespace Enf.OcsFFT.App.Lab
     public sealed partial class LabScene3D
     {
         private BenchCableRouter _cableRouter;
+        private readonly Dictionary<WireRouteId,List<Point3D>> _preparedWirePaths=new Dictionary<WireRouteId,List<Point3D>>();
+        public WireRoutingMode AutomaticCableMode { get; set; }=WireRoutingMode.SmoothCurve;
         public event Action<int> CableRoutesUpdated;
         public int ElevatedCableFallbacks { get; private set; }
         private void BeginCableRouting(IDictionary<ComponentInstanceId,Placement> placements)
         {
+            _preparedWirePaths.Clear();
             var obstacles=new List<BenchCableObstacle>(); ElevatedCableFallbacks=0;
             foreach(string id in new[]{"$supply","$generator","$scope"})
             {
@@ -37,13 +40,20 @@ namespace Enf.OcsFFT.App.Lab
             }
             _cableRouter=new BenchCableRouter(obstacles);
             // User-authored routes are immutable obstacles for automatic leads.
-            foreach(var route in _activeWireRoutes.Routes) if(route.ControlPoints.Count>0||route.Mode==WireRoutingMode.Polyline)
+            foreach(var route in _activeWireRoutes.Routes) if(route.ControlPoints.Count>0||route.Mode!=WireRoutingMode.SmoothCurve)
             {
                 NetId net=_activeGraph.NetOf(route.StartPin);
                 if(net.IsEmpty||net!=_activeGraph.NetOf(route.EndPin)||_activeGraph.Net(net)==null) continue;
                 Point3D start,end;
                 if(TryGetPinPosition(_activeGraph,placements,route.StartPin,out start)&&TryGetPinPosition(_activeGraph,placements,route.EndPin,out end))
-                    ReserveCable(BuildWireRoutePath(route,start,end));
+                {
+                    var path=BuildWireRoutePath(route,start,end);
+                    // Angular legs already reserve themselves. Cache exactly
+                    // the path displayed so it never reroutes around its own
+                    // earlier reservation during the drawing pass.
+                    if(route.Mode!=WireRoutingMode.Pcb45&&route.Mode!=WireRoutingMode.Orthogonal) ReserveCable(path);
+                    _preparedWirePaths[route.Id]=path;
+                }
             }
         }
         private void ReserveCable(IList<Point3D> path)
@@ -56,14 +66,14 @@ namespace Enf.OcsFFT.App.Lab
             }
             _cableRouter.Reserve(samples);
         }
-        private List<Point3D> RouteCable(Point3D start,Point3D end,double radius)
+        private List<Point3D> RouteCable(Point3D start,Point3D end,double radius,WireRoutingMode? mode=null)
         {
             if(Math.Abs(start.X)>1||Math.Abs(end.X)>1||Math.Abs(start.Y)>.7||Math.Abs(end.Y)>.7)
             {
                 ElevatedCableFallbacks++;
                 return new List<Point3D> {start,new Point3D(start.X,start.Y,.18),new Point3D(end.X,end.Y,.18),end};
             }
-            var route=_cableRouter.Route(new BenchCablePoint(start.X,start.Y,start.Z),new BenchCablePoint(end.X,end.Y,end.Z),radius);
+            var route=_cableRouter.Route(new BenchCablePoint(start.X,start.Y,start.Z),new BenchCablePoint(end.X,end.Y,end.Z),radius,mode??AutomaticCableMode);
             if(route.ElevatedFallback) ElevatedCableFallbacks++;
             var points=new List<Point3D>(); foreach(var p in route.Points) points.Add(new Point3D(p.X,p.Y,p.Z)); return points;
         }

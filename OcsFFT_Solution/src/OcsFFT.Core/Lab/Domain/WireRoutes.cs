@@ -90,7 +90,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     public enum WireRoutingMode
     {
         Polyline = 0,
-        SmoothCurve = 1
+        SmoothCurve = 1,
+        Pcb45 = 2,
+        Orthogonal = 3
     }
 
     /// <summary>
@@ -128,7 +130,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if (endPin.IsEmpty) throw new ArgumentException("a wire route needs an end pin.", nameof(endPin));
             if (startPin.Equals(endPin))
                 throw new ArgumentException("a wire route must connect two different pins.", nameof(endPin));
-            if (mode != WireRoutingMode.Polyline && mode != WireRoutingMode.SmoothCurve)
+            if (!Enum.IsDefined(typeof(WireRoutingMode),mode))
                 throw new ArgumentOutOfRangeException(nameof(mode));
             if (colorArgb == 0)
                 throw new ArgumentOutOfRangeException(nameof(colorArgb),
