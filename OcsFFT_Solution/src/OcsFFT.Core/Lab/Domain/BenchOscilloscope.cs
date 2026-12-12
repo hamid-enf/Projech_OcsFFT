@@ -14,14 +14,46 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public int ProbeFactor { get; }
         public double VoltsPerDivision { get; }
         public double PositionVolts { get; }
+        public double InputResistanceOhms { get; }
+        public double InputCapacitanceFarads { get; }
+        public double ReceiverNoiseRmsVolts { get; }
+        public double NoiseKnotRateHz { get; }
+        public uint NoiseSeed { get; }
+        public int AdcBits { get; }
+        public double AdcFullScaleVolts { get; }
         [JsonConstructor]
-        public ScopeChannelSettings(bool enabled,ScopeCoupling coupling,int probeFactor,double voltsPerDivision,double positionVolts)
+        public ScopeChannelSettings(bool enabled,ScopeCoupling coupling,int probeFactor,double voltsPerDivision,double positionVolts,double inputResistanceOhms=0,double inputCapacitanceFarads=-1,
+            double receiverNoiseRmsVolts=0,double noiseKnotRateHz=10000,uint noiseSeed=1,int adcBits=0,double adcFullScaleVolts=10)
         {
             if(!Enum.IsDefined(typeof(ScopeCoupling),coupling)||(probeFactor!=1&&probeFactor!=10)
                 ||double.IsNaN(voltsPerDivision)||double.IsInfinity(voltsPerDivision)||voltsPerDivision<.001||voltsPerDivision>100
                 ||double.IsNaN(positionVolts)||double.IsInfinity(positionVolts)||Math.Abs(positionVolts)>1000)
                 throw new ArgumentException("Scope: choose ×1/×10, a valid coupling, 1 mV..100 V/div and a finite position within ±1000 V.");
+            if(inputResistanceOhms==0) inputResistanceOhms=probeFactor==10?10e6:1e6;
+            if(inputCapacitanceFarads==-1) inputCapacitanceFarads=probeFactor==10?15e-12:100e-12;
+            if(!double.IsFinite(inputResistanceOhms)||inputResistanceOhms<1||inputResistanceOhms>1e12
+                ||!double.IsFinite(inputCapacitanceFarads)||inputCapacitanceFarads<0||inputCapacitanceFarads>1e-3
+                ||!double.IsFinite(receiverNoiseRmsVolts)||receiverNoiseRmsVolts<0||receiverNoiseRmsVolts>1
+                ||!double.IsFinite(noiseKnotRateHz)||noiseKnotRateHz<.001||noiseKnotRateHz>100000
+                ||(adcBits!=0&&(adcBits<2||adcBits>24))||!double.IsFinite(adcFullScaleVolts)||adcFullScaleVolts<=0||adcFullScaleVolts>1000)
+                throw new ArgumentException("Scope input R/C, receiver noise or ADC settings are outside supported finite ranges.");
+            InputResistanceOhms=inputResistanceOhms; InputCapacitanceFarads=inputCapacitanceFarads;
+            ReceiverNoiseRmsVolts=receiverNoiseRmsVolts; NoiseKnotRateHz=noiseKnotRateHz; NoiseSeed=noiseSeed; AdcBits=adcBits; AdcFullScaleVolts=adcFullScaleVolts;
             Enabled=enabled; Coupling=coupling; ProbeFactor=probeFactor; VoltsPerDivision=voltsPerDivision; PositionVolts=positionVolts;
+        }
+        public ScopeChannelSettings WithDisplay(double voltsPerDivision,double positionVolts)
+        { return new ScopeChannelSettings(Enabled,Coupling,ProbeFactor,voltsPerDivision,positionVolts,InputResistanceOhms,InputCapacitanceFarads,
+            ReceiverNoiseRmsVolts,NoiseKnotRateHz,NoiseSeed,AdcBits,AdcFullScaleVolts); }
+        /// <summary>Input-referred receiver noise followed by fixed ADC rails
+        /// and round-to-nearest codes. No circuit back-injection is implied.</summary>
+        public double AcquireVolts(double inputVolts,double absoluteSeconds)
+        {
+            if(!double.IsFinite(inputVolts)) throw new ArgumentException("Nonfinite receiver input.");
+            double value=inputVolts+SimulationNoise.Volts(absoluteSeconds,ReceiverNoiseRmsVolts,NoiseKnotRateHz,NoiseSeed);
+            if(AdcBits==0) return value;
+            double span=2*AdcFullScaleVolts,codes=(1<<AdcBits)-1;
+            value=Math.Clamp(value,-AdcFullScaleVolts,AdcFullScaleVolts);
+            return Math.Round((value+AdcFullScaleVolts)/span*codes,MidpointRounding.AwayFromZero)/codes*span-AdcFullScaleVolts;
         }
     }
     public sealed class ScopeAcquisitionSettings
@@ -60,7 +92,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public void Configure(ScopeChannelSettings settings)
         {
             if(settings==null) throw new ArgumentNullException(nameof(settings));
-            bool changed=settings.Enabled!=Settings.Enabled||settings.Coupling!=Settings.Coupling||settings.ProbeFactor!=Settings.ProbeFactor;
+            bool changed=settings.Enabled!=Settings.Enabled||settings.Coupling!=Settings.Coupling||settings.ProbeFactor!=Settings.ProbeFactor
+                ||settings.InputResistanceOhms!=Settings.InputResistanceOhms||settings.InputCapacitanceFarads!=Settings.InputCapacitanceFarads
+                ||settings.ReceiverNoiseRmsVolts!=Settings.ReceiverNoiseRmsVolts||settings.NoiseKnotRateHz!=Settings.NoiseKnotRateHz
+                ||settings.NoiseSeed!=Settings.NoiseSeed||settings.AdcBits!=Settings.AdcBits||settings.AdcFullScaleVolts!=Settings.AdcFullScaleVolts;
             Settings=settings; if(changed) _invalidate?.Invoke();
         }
         public void Attach(bool tip,BreadboardContactLocation? hole)
@@ -128,7 +163,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 var s=Channel(trace.Channel).Settings;
                 double mid=trace.Minimum/2+trace.Maximum/2;
                 double division=Math.Max(.001,Math.Max((trace.Maximum-trace.Minimum)*1.25/8,Math.Abs(mid)*.01));
-                proposed.Add(trace.Channel,new ScopeChannelSettings(s.Enabled,s.Coupling,s.ProbeFactor,division,-mid));
+                proposed.Add(trace.Channel,s.WithDisplay(division,-mid));
             }
             foreach(var entry in proposed) Channel(entry.Key).Configure(entry.Value);
         }

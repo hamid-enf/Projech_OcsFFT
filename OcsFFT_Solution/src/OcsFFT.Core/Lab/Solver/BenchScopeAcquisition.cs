@@ -62,9 +62,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public static NetId Input(ScopeProbeChannel c) { return c.Settings.Coupling==ScopeCoupling.GND?Common:c.Settings.Coupling==ScopeCoupling.AC
             ?new NetId(BreadboardPhysicalNetworkBuilder.CopperNetPrefix+"scope.input."+c.Number):Terminal(c.Number,true); }
         public static ComponentInstanceId ReadOwner(int number) { return new ComponentInstanceId("$benchscope.read."+number); }
-        private static ParameterSpec P(string name,string unit,double value)
-        { return ParameterSpec.Exact(name,unit,value,new Provenance(SourceKind.Estimated,"Circuit Laboratory passive scope front end",
-            "generic input-referred equivalent; not calibrated manufacturer bandwidth",100)).ValidWithinFrequency(.001,100000); }
+        private static ParameterSpec P(string name,string unit,double value,bool userDefined=false)
+        { return ParameterSpec.Exact(name,unit,value,new Provenance(userDefined?SourceKind.UserDefined:SourceKind.Estimated,"Circuit Laboratory passive scope front end",
+            "generic input-referred equivalent; custom settings are user-defined, not calibrated manufacturer bandwidth",userDefined?0:100)).ValidWithinFrequency(.001,100000); }
         public static void AddElements(CircuitGraph graph,List<LabElement> elements,BenchOscilloscope scope)
         {
             if(!scope.HasTips) return;
@@ -83,8 +83,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if(c.Settings.Coupling==ScopeCoupling.AC)
                     elements.Add(new LabElement(new ComponentInstanceId("$benchscope.coupling."+c.Number),ElementKind.Capacitor,
                         Terminal(c.Number,true),input,P("Ccoupling","F",10e-9)));
-                var probe=new ProbeModel(ReadOwner(c.Number),input,P("Rinput","ohm",c.Settings.ProbeFactor==10?10e6:1e6),
-                    P("Cinput","F",c.Settings.ProbeFactor==10?15e-12:100e-12));
+                var probe=new ProbeModel(ReadOwner(c.Number),input,P("Rinput","ohm",c.Settings.InputResistanceOhms,c.Settings.InputResistanceOhms!=(c.Settings.ProbeFactor==10?10e6:1e6)),
+                    P("Cinput","F",c.Settings.InputCapacitanceFarads,c.Settings.InputCapacitanceFarads!=(c.Settings.ProbeFactor==10?15e-12:100e-12)));
                 elements.AddRange(probe.LoadElements(Common));
             }
         }
@@ -122,11 +122,19 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             for(int i=0;i<time.Length;i++) time[i]=window*(i/100.0-scope.Settings.PretriggerFraction);
             foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue)
             {
-                double v=op.VoltsAt(BenchScopeNetwork.Input(c))-op.VoltsAt(BenchScopeNetwork.Common);
+                double v=c.Settings.AcquireVolts(op.VoltsAt(BenchScopeNetwork.Input(c))-op.VoltsAt(BenchScopeNetwork.Common),0);
                 var values=new double[time.Length]; for(int i=0;i<values.Length;i++) values[i]=v;
                 traces.Add(new ScopeTrace(c.Number,time,values));
             }
             return new ScopeFrame(traces.Count>0?"SIMULATED · DC SNAPSHOT · not a transient record":"NO CHANNEL: enable a channel and attach its tip.",time,traces,isStatic:true);
+        }
+        private static double[] ReceiverSamples(ScopeProbeChannel channel,TransientResult run)
+        {
+            var input=run.Voltage(BenchScopeNetwork.ReadOwner(channel.Number));
+            if(input.Length!=run.Time.Length) return Array.Empty<double>();
+            var result=new double[input.Length];
+            for(int i=0;i<result.Length;i++) result[i]=channel.Settings.AcquireVolts(input[i],run.Time[i]);
+            return result;
         }
         public static ScopeFrame FromTransient(BenchOscilloscope scope,TransientResult run,bool latest=false)
         {
@@ -135,11 +143,14 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(run.Time.Length<2) return new ScopeFrame("NO DATA: transient record is too short.");
             for(int i=0;i<run.Time.Length;i++)
                 if(double.IsNaN(run.Time[i])||double.IsInfinity(run.Time[i])||(i>0&&run.Time[i]<=run.Time[i-1])) return new ScopeFrame("INVALID DATA: time must be finite and strictly increasing.");
+            foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue&&c.Settings.ReceiverNoiseRmsVolts>0)
+                for(int i=1;i<run.Time.Length;i++) if(run.Time[i]-run.Time[i-1]>(1+1e-9)/(20*c.Settings.NoiseKnotRateHz))
+                    return new ScopeFrame("UNDERSAMPLED RECEIVER NOISE: reduce integration timestep to <= 1/(20 * noise knot rate).");
             double window=10*scope.Settings.SecondsPerDivision,pre=window*scope.Settings.PretriggerFraction;
             double start=run.Time[0],end=run.Time[run.Time.Length-1],trigger=start+pre; bool triggered=false;
             if(latest) trigger=Math.Max(start,end-window)+pre;
             var triggerChannel=scope.Channel(scope.Settings.TriggerChannel);
-            double[] source=run.Voltage(BenchScopeNetwork.ReadOwner(triggerChannel.Number));
+            double[] source=ReceiverSamples(triggerChannel,run);
             if(triggerChannel.Settings.Enabled&&triggerChannel.Tip.HasValue&&source.Length==run.Time.Length)
                 for(int i=1;i<source.Length;i++)
                 {
@@ -159,14 +170,20 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var traces=new List<ScopeTrace>();
             foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue)
             {
-                var input=run.Voltage(BenchScopeNetwork.ReadOwner(c.Number));
+                var input=ReceiverSamples(c,run);
                 if(input.Length!=run.Time.Length) return new ScopeFrame("STALE RUN: scope front-end samples are absent. Acquire again after attaching probes.");
-                var values=Enf.OcsFFT.Core.Lab.Analysis.MeasurementAdapter.CopyNativeWindow(run,BenchScopeNetwork.ReadOwner(c.Number),first,time.Length);
+                var values=new double[time.Length]; Array.Copy(input,first,values,0,values.Length);
                 traces.Add(new ScopeTrace(c.Number,time,values));
             }
-            return new ScopeFrame(traces.Count==0?"NO CHANNEL: attach and enable a tip.":triggered
+            string status=traces.Count==0?"NO CHANNEL: attach and enable a tip.":triggered
                 ?"SIMULATED · TRIGGERED"+(scope.Settings.Mode==ScopeTriggerMode.Single?" · SINGLE HELD":" · frame held")
-                :"SIMULATED · AUTO / no edge · frame held",time,traces,triggered);
+                :"SIMULATED · AUTO / no edge · frame held";
+            foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue)
+            {
+                if(c.Settings.AdcBits>0) status+=" · CH"+c.Number+" ADC "+c.Settings.AdcBits+" bit (fixed input rails)";
+                if(c.Settings.ReceiverNoiseRmsVolts>0) status+=" · CH"+c.Number+" receiver noise";
+            }
+            return new ScopeFrame(status,time,traces,triggered);
         }
     }
 }

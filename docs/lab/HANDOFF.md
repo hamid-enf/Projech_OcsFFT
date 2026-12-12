@@ -745,3 +745,22 @@ settings/JSON and invalid parameters. No build/CI/executable tests run, targeted
 source checks only. Details: GENERATOR_OUTPUT_NOISE.md. Full work order is still
 unfinished; PSU/scope/breadboard dynamic/reactive/noise models and nonlinear
 materials/aging/PCB routing remain. Do not ask owner for intermediate tests.
+
+## 2026-12-06 — continued scope expansion: real input load and receiver chain
+
+ScopeChannelSettings now persists configurable input-referred R/C plus receiver
+noise RMS/knot-rate/uint seed and ADC bits/rails. Real R/C are stamped even when
+trace hidden. Receiver noise -> clipping/quantization now occurs before trigger,
+plot and statistics, indexed by absolute simulation t without waveform-array
+mutation. It is receiver uncertainty, not noise injected back into the circuit.
+V/div/position and Fit preserve physical/receiver settings through WithDisplay.
+Noise sampling guarded in runtime and acquisition. Legacy DC snapshot converts at
+t0 and stays honestly static. UI exposes fields; choosing probe factor resets
+R/C defaults. Schema17 migration preserves legacy ideal receiver/noise0 behavior.
+
+Added registered ScopeReceiverTests (analytic load/RC, ADC clipping/codes, trigger
+ordering, persistence, display isolation and invalid params). No build/CI or
+executable test run; changed-source parsing/member/assignment, XAML checks and
+diff checks only. Full scope bandwidth/sample-clock/anti-alias/jitter/probe
+compensation are not implemented. See SCOPE_RECEIVER_AND_LOADING.md. Preserve
+owner instruction: continuous work, no intermediate owner build/test requests.

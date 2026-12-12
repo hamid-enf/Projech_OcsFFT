@@ -82,6 +82,9 @@ namespace Enf.OcsFFT.App.Views
                     foreach(var element in elements) if(element.Owner==source)
                     { double value=element.Source.Typ; drives.Add(source,t=>t<=0?0:value); break; }
                 }
+                foreach(var channel in _scope.Channels) if(channel.Settings.Enabled&&channel.Tip.HasValue&&channel.Settings.ReceiverNoiseRmsVolts>0
+                    &&step>(1+1e-9)/(20*channel.Settings.NoiseKnotRateHz))
+                    throw new ArgumentException("Scope receiver noise is undersampled; reduce step to <= 1/(20 * noise knot rate).");
                 int branches=0,activeSupplies=0; foreach(var element in elements) if(element.Kind==ElementKind.Inductor||element.Kind==ElementKind.VoltageSource) branches++;
                 foreach(var channel in supply.Channels) if(channel.Connected&&channel.Settings.Enabled) activeSupplies++;
                 double order=graph.Nets.Count+branches+activeSupplies;
