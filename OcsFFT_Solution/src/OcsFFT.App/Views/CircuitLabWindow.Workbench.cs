@@ -408,7 +408,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 _activeBoardId = id;
                 RefreshBreadboardChoices(id);
-                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards);
+                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
                 _scene.FitWorkbench(_breadboards, _placements);
                 SceneNote.Text = _scene.PickableCount + " pickable objects · "
                     + _breadboards.Count + " board(s) · active: " + board.Name;
@@ -571,7 +571,7 @@ namespace Enf.OcsFFT.App.Views
 
             try
             {
-                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards);
+                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
                 _scene.FitWorkbench(_breadboards, _placements);
                 SceneNote.Text = _scene.PickableCount + " pickable objects · "
                     + _breadboards.Count + " board(s) · active: " + board.Name;
@@ -965,7 +965,22 @@ namespace Enf.OcsFFT.App.Views
             NetId secondNet = _graph.NetOf(second);
             if (!firstNet.IsEmpty && firstNet.Equals(secondNet))
             {
-                SelectionLine.Text = "These terminals are already electrically connected on " + firstNet + ".";
+                if (EnsureVisualWireRoute(first, second))
+                {
+                    try
+                    {
+                        _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
+                        SelectionLine.Text = "These terminals already share " + firstNet
+                            + ". Added a separate visual wire route; electrical topology is unchanged.";
+                    }
+                    catch (InvalidOperationException ex)
+                    {
+                        SelectionLine.Text = "The wire route was saved, but the scene could not be rebuilt: " + ex.Message;
+                    }
+                }
+                else
+                    SelectionLine.Text = "These terminals are already electrically connected on "
+                        + firstNet + " and already have a saved route.";
                 return;
             }
 
@@ -1056,7 +1071,10 @@ namespace Enf.OcsFFT.App.Views
             }
 
             if (attemptedEdit)
+            {
+                EnsureVisualWireRoute(first, second);
                 RefreshAfterConnectivityEdit();
+            }
 
             _lastPin = second;
             _lastPicked = second.Owner;
@@ -1068,6 +1086,64 @@ namespace Enf.OcsFFT.App.Views
                 + NetlistText() + "\n"
                 + (_editor.IsClean() ? "Graph validation: clean."
                     : "GRAPH ERRORS:\n" + ProblemsText());
+        }
+
+        /// <summary>
+        /// Creates a persisted visual route only after CircuitGraph confirms
+        /// both endpoints share a real net. This never changes graph topology.
+        /// </summary>
+        private bool EnsureVisualWireRoute(PinId first, PinId second)
+        {
+            if (_wireRoutes == null) _wireRoutes = new WireRouteMap();
+            NetId firstNet = _graph.NetOf(first);
+            NetId secondNet = _graph.NetOf(second);
+            if (firstNet.IsEmpty || !firstNet.Equals(secondNet) || _graph.Net(firstNet) == null)
+                return false;
+
+            IReadOnlyList<WireRoute> existing = _wireRoutes.Routes;
+            for (int i = 0; i < existing.Count; i++)
+            {
+                WireRoute route = existing[i];
+                bool sameDirection = route.StartPin.Equals(first) && route.EndPin.Equals(second);
+                bool reverseDirection = route.StartPin.Equals(second) && route.EndPin.Equals(first);
+                if (sameDirection || reverseDirection) return false;
+            }
+
+            int sequence = _wireRoutes.Count + 1;
+            WireRouteId id;
+            do
+            {
+                id = new WireRouteId("wire.route."
+                    + sequence.ToString("D5", System.Globalization.CultureInfo.InvariantCulture));
+                sequence++;
+            }
+            while (_wireRoutes.TryGet(id, out _));
+
+            _wireRoutes.Add(new WireRoute(id, first, second,
+                new WireRoutePoint[0], WireRoutingMode.SmoothCurve,
+                DefaultWireRouteColor(firstNet), 0.00036));
+            return true;
+        }
+
+        private static uint DefaultWireRouteColor(NetId net)
+        {
+            uint[] palette =
+            {
+                0xFFE24B43u, // signal red
+                0xFF347FBDu, // signal blue
+                0xFFDBA83Bu, // signal amber
+                0xFF3E9B70u, // signal green
+                0xFF9A72B8u, // signal violet
+                0xFF27A6A1u  // signal teal
+            };
+            uint hash = 2166136261u;
+            string value = net.Value ?? string.Empty;
+            for (int i = 0; i < value.Length; i++)
+            {
+                hash ^= value[i];
+                hash *= 16777619u;
+            }
+            return palette[(int)(hash % (uint)palette.Length)];
         }
 
         /// <summary>
@@ -1093,7 +1169,7 @@ namespace Enf.OcsFFT.App.Views
             BuildProbe();
             try
             {
-                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards);
+                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
             }
             catch (InvalidOperationException ex)
             {
@@ -1176,7 +1252,7 @@ namespace Enf.OcsFFT.App.Views
             _placements[_lastPicked] = worldPlacement;
             try
             {
-                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards);
+                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
                 SelectionLine.Text = "Snapped " + _lastPicked + " to " + board.Name
                     + ". Electrical nets were not changed.";
             }
@@ -1259,7 +1335,7 @@ namespace Enf.OcsFFT.App.Views
             _placements[_lastPicked] = placement;
             try
             {
-                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards);
+                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
                 SelectionLine.Text = "Rotated " + _lastPicked + " by "
                     + degrees.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)
                     + "° relative to " + board.Name + ". Electrical nets are unchanged.";
