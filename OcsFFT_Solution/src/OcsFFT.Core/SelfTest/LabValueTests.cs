@@ -970,10 +970,10 @@ namespace Enf.OcsFFT.Core
             bool accidentalBridge = false;
             for (int i = 0; i < elements.Count; i++)
             {
-                bool leftToRight = elements[i].A.Equals(leftCopper)
-                    && elements[i].B.Equals(rightCopper);
-                bool rightToLeft = elements[i].A.Equals(rightCopper)
-                    && elements[i].B.Equals(leftCopper);
+                bool leftToRight = elements[i].NetA.Equals(leftCopper)
+                    && elements[i].NetB.Equals(rightCopper);
+                bool rightToLeft = elements[i].NetA.Equals(rightCopper)
+                    && elements[i].NetB.Equals(leftCopper);
                 accidentalBridge |= leftToRight || rightToLeft;
             }
             SelfTestHost.Check(!accidentalBridge,
