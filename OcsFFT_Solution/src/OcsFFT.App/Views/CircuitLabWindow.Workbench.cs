@@ -431,6 +431,177 @@ namespace Enf.OcsFFT.App.Views
             return _breadboards != null && _breadboards.TryGet(_activeBoardId, out board);
         }
 
+        private void OnMoveBoardLeft(object sender, RoutedEventArgs e)
+        {
+            MoveActiveBreadboard(-0.010, 0.0, 0.0);
+        }
+
+        private void OnMoveBoardRight(object sender, RoutedEventArgs e)
+        {
+            MoveActiveBreadboard(0.010, 0.0, 0.0);
+        }
+
+        private void OnMoveBoardUp(object sender, RoutedEventArgs e)
+        {
+            MoveActiveBreadboard(0.0, 0.010, 0.0);
+        }
+
+        private void OnMoveBoardDown(object sender, RoutedEventArgs e)
+        {
+            MoveActiveBreadboard(0.0, -0.010, 0.0);
+        }
+
+        private void OnRotateBoard(object sender, RoutedEventArgs e)
+        {
+            MoveActiveBreadboard(0.0, 0.0, Math.PI / 2.0);
+        }
+
+        /// <summary>
+        /// Moves/rotates a board and every component that has at least one
+        /// physically seated terminal on it. The transform is applied in the
+        /// board-local frame so seated terminals remain in the same holes.
+        /// A component seated on two different boards makes the operation
+        /// ambiguous and is refused.
+        /// </summary>
+        private void MoveActiveBreadboard(double dx, double dy, double rotationDelta)
+        {
+            BreadboardInstance board;
+            if (!TryGetActiveBreadboard(out board))
+            {
+                StatusLine.Text = "Select a board before changing its position.";
+                return;
+            }
+
+            Placement oldBoardPlacement = board.Placement;
+            var oldBoardFrame = new BreadboardInstance(board.Id, board.Name,
+                board.DefinitionId, oldBoardPlacement, board.ElectricalProfile);
+            Placement newBoardPlacement = new Placement(
+                oldBoardPlacement.X + dx,
+                oldBoardPlacement.Y + dy,
+                oldBoardPlacement.Z,
+                oldBoardPlacement.RotationRadians + rotationDelta);
+
+            // Refuse obvious board-on-board collisions before moving anything.
+            double newHalfX, newHalfY;
+            GetBoardAabbHalfSize(newBoardPlacement, out newHalfX, out newHalfY);
+            IReadOnlyList<BreadboardInstance> allBoards = _breadboards.Boards;
+            for (int i = 0; i < allBoards.Count; i++)
+            {
+                BreadboardInstance other = allBoards[i];
+                if (other.Id.Equals(board.Id)) continue;
+                double otherHalfX, otherHalfY;
+                GetBoardAabbHalfSize(other.Placement, out otherHalfX, out otherHalfY);
+                if (Math.Abs(newBoardPlacement.X - other.Placement.X)
+                        < newHalfX + otherHalfX
+                    && Math.Abs(newBoardPlacement.Y - other.Placement.Y)
+                        < newHalfY + otherHalfY)
+                {
+                    StatusLine.Text = "Board move refused: " + board.Name
+                        + " would overlap " + other.Name + ".";
+                    return;
+                }
+            }
+
+            var attached = new Dictionary<ComponentInstanceId, BoardId>();
+            IReadOnlyList<BreadboardSeat> seats = _breadboardSeats.Seats;
+            for (int i = 0; i < seats.Count; i++)
+            {
+                BreadboardSeat seat = seats[i];
+                BoardId existingBoard;
+                if (attached.TryGetValue(seat.Pin.Owner, out existingBoard))
+                {
+                    if (existingBoard != seat.Location.BoardId)
+                    {
+                        StatusLine.Text = "Board move refused: component " + seat.Pin.Owner
+                            + " has terminals seated on more than one board.";
+                        return;
+                    }
+                }
+                else attached.Add(seat.Pin.Owner, seat.Location.BoardId);
+            }
+
+            var originalPlacements = new Dictionary<ComponentInstanceId, Placement>();
+            foreach (KeyValuePair<ComponentInstanceId, BoardId> entry in attached)
+            {
+                if (!entry.Value.Equals(board.Id)) continue;
+                Placement componentPlacement;
+                if (!_placements.TryGetValue(entry.Key, out componentPlacement))
+                {
+                    StatusLine.Text = "Board move refused: seated component "
+                        + entry.Key + " has no saved workspace placement.";
+                    return;
+                }
+                originalPlacements.Add(entry.Key, componentPlacement);
+            }
+
+            board.SetPlacement(newBoardPlacement);
+            foreach (KeyValuePair<ComponentInstanceId, Placement> entry in originalPlacements)
+            {
+                Placement oldPart = entry.Value;
+                double localX, localY, localZ;
+                oldBoardFrame.WorldToLocal(oldPart.X, oldPart.Y, oldPart.Z,
+                    out localX, out localY, out localZ);
+                double worldX, worldY, worldZ;
+                board.LocalToWorld(localX, localY, localZ,
+                    out worldX, out worldY, out worldZ);
+                double localRotation = oldPart.RotationRadians
+                    - oldBoardPlacement.RotationRadians;
+                _placements[entry.Key] = new Placement(worldX, worldY, worldZ,
+                    localRotation + newBoardPlacement.RotationRadians);
+            }
+
+            IReadOnlyList<GraphProblem> validation = _breadboardSeats.Validate(
+                _graph, CreatePlacementMapSnapshot(), _breadboards);
+            bool invalid = false;
+            for (int i = 0; i < validation.Count; i++)
+                if (!string.Equals(validation[i].Severity, "warning",
+                    StringComparison.Ordinal))
+                { invalid = true; break; }
+
+            if (invalid)
+            {
+                board.SetPlacement(oldBoardPlacement);
+                foreach (KeyValuePair<ComponentInstanceId, Placement> entry in originalPlacements)
+                    _placements[entry.Key] = entry.Value;
+                StatusLine.Text = "Board transform refused: one or more seated terminals would no longer align.";
+                return;
+            }
+
+            try
+            {
+                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards);
+                _scene.FitWorkbench(_breadboards, _placements);
+                SceneNote.Text = _scene.PickableCount + " pickable objects · "
+                    + _breadboards.Count + " board(s) · active: " + board.Name;
+                StatusLine.Text = "Moved " + board.Name + ". "
+                    + originalPlacements.Count + " seated component(s) followed it; circuit connectivity is unchanged.";
+            }
+            catch (InvalidOperationException ex)
+            {
+                board.SetPlacement(oldBoardPlacement);
+                foreach (KeyValuePair<ComponentInstanceId, Placement> entry in originalPlacements)
+                    _placements[entry.Key] = entry.Value;
+                StatusLine.Text = "Board transform failed and was rolled back: " + ex.Message;
+            }
+        }
+
+        private static void GetBoardAabbHalfSize(Placement placement,
+            out double halfX, out double halfY)
+        {
+            double c = Math.Abs(Math.Cos(placement.RotationRadians));
+            double s = Math.Abs(Math.Sin(placement.RotationRadians));
+            halfX = c * 0.1651 * 0.5 + s * 0.0550 * 0.5;
+            halfY = s * 0.1651 * 0.5 + c * 0.0550 * 0.5;
+        }
+
+        private PlacementMap CreatePlacementMapSnapshot()
+        {
+            var snapshot = new PlacementMap();
+            foreach (KeyValuePair<ComponentInstanceId, Placement> pair in _placements)
+                snapshot.Set(pair.Key, pair.Value);
+            return snapshot;
+        }
+
         private static bool IsBreadboardNet(NetId net)
         {
             return !net.IsEmpty
