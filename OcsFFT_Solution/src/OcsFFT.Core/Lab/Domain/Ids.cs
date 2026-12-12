@@ -171,6 +171,25 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public static bool operator !=(NetId a, NetId b) { return !a.Equals(b); }
     }
 
+    /// <summary>A placed physical breadboard instance, e.g. "board.main".</summary>
+    public readonly struct BoardId : IEquatable<BoardId>
+    {
+        public readonly string Value;
+        public BoardId(string value)
+        {
+            IdText.RequireText(value, "boardId");
+            Value = value;
+        }
+
+        public bool IsEmpty { get { return string.IsNullOrEmpty(Value); } }
+        public bool Equals(BoardId other) { return IdText.Same(Value, other.Value); }
+        public override bool Equals(object obj) { return obj is BoardId && Equals((BoardId)obj); }
+        public override int GetHashCode() { return IdText.Hash(Value); }
+        public override string ToString() { return Value ?? ""; }
+        public static bool operator ==(BoardId a, BoardId b) { return a.Equals(b); }
+        public static bool operator !=(BoardId a, BoardId b) { return !a.Equals(b); }
+    }
+
     /// <summary>A measurement point in the project, e.g. "prb1".</summary>
     public readonly struct ProbeId : IEquatable<ProbeId>
     {
