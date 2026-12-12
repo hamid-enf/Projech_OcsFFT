@@ -758,8 +758,7 @@ namespace Enf.OcsFFT.App.Views
                 AmbientCelsius = _ambientCelsius,
                 State = null,
                 BreadboardSeats = _breadboardSeats.Clone(),
-                Breadboards = _breadboards.Clone(),
-                BreadboardProfile = _breadboardProfile
+                Breadboards = _breadboards.Clone()
             };
             foreach (KeyValuePair<ComponentInstanceId, Placement> pair in _placements)
                 project.Placements.Set(pair.Key, pair.Value);
