@@ -559,6 +559,10 @@ namespace Enf.OcsFFT.Core
             RunCase("movable bench instrument layout and migration", BenchInstrumentLayoutTests.Run);
             RunCase("studio appearance settings and repairing migration", StudioAppearanceSettingsTests.Run);
             RunCase("bounded obstacle-aware cable routing and crossing clearance", BenchCableRoutingTests.Run);
+            RunCase("Nonlinear storage constitutive laws and persistence", NonlinearStorageModelTests.Run);
+            RunCase("Charge/flux companions and DC-biased AC tangents", NonlinearStorageCompanionTests.Run);
+            RunCase("Nonlinear RC/RL trajectories, field energy and atomic refusal", NonlinearStorageTransientTests.Run);
+            RunCase("Nonlinear materials with PSU/diodes and long shared batches", NonlinearStorageBenchTests.Run);
             RunCase("Passive one-at-a-time AC effect analysis", PassiveEffectAnalysisTests.Run);
             RunCase("Material-aware jumper resistance and inductance", JumperConductorTests.Run);
             RunCase("Unified mixed-instrument transient launch and live generator OFF", BenchTransientPlanTests.Run);

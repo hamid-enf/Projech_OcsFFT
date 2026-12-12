@@ -1,0 +1,149 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using Enf.OcsFFT.Core.Lab.Domain;
+namespace Enf.OcsFFT.Core.Lab.Solver
+{
+    /// <summary>Charge/flux-conserving backward-Euler companions, iterated
+    /// around the existing diode solve and inside each PSU active-set candidate.
+    /// Never changes accepted histories during a trial/protection re-solve.</summary>
+    public static class NonlinearStorageSolver
+    {
+        private static LabElement Element(IList<LabElement> elements,NonlinearStorageBinding binding)
+        {
+            foreach(var e in elements) if(e!=null&&e.Owner==binding.Primitive&&e.Kind==binding.Model.Kind) return e;
+            throw new ArgumentException("Missing nonlinear storage primitive: "+binding.Primitive);
+        }
+        public static double State(MnaSystem system,double[] x,LabElement e)
+        { return e.Kind==ElementKind.Capacitor?TransientSolver.ElementVoltage(system,x,e):TransientSolver.BranchCurrent(system,x,e); }
+        private static int Node(MnaSystem system,NetId id)
+        { for(int i=0;i<system.NodeRows;i++) if(system.RowNet[i]==id) return i; return -1; }
+        private static int Branch(MnaSystem system,ComponentInstanceId owner)
+        {
+            for(int i=system.NodeRows;i<system.Order;i++) if(system.RowLabels[i]=="branch:"+owner.Value) return i;
+            throw new ArgumentException("Nonlinear inductor branch is missing: "+owner);
+        }
+        private static double Previous(IReadOnlyDictionary<ComponentInstanceId,double> history,ComponentInstanceId owner)
+        {
+            double value;
+            if(history==null||!history.TryGetValue(owner,out value)||!double.IsFinite(value)) throw new ArgumentException("Missing nonlinear accepted history: "+owner);
+            return value;
+        }
+        public static void Validate(MnaSystem system,double[] x,IList<LabElement> elements,IReadOnlyList<NonlinearStorageBinding> bindings)
+        {
+            if(bindings==null) return;
+            foreach(var binding in bindings) binding.Model.ValidateState(State(system,x,Element(elements,binding)));
+        }
+        public static OperatingPointResult Solve(IList<LabElement> elements,CircuitGraph graph,IList<DiodeElement> diodes,double h,IntegrationMethod method,
+            IReadOnlyDictionary<ComponentInstanceId,double> oldVolts,IReadOnlyDictionary<ComponentInstanceId,double> oldCurrents,IReadOnlyList<NonlinearStorageBinding> bindings,bool validateAcceptedState=true,CancellationToken cancellation=default(CancellationToken))
+        {
+            if(!double.IsFinite(h)||h<0) throw new ArgumentException("Storage companion interval must be finite and nonnegative.");
+            bool nonlinear=bindings!=null&&bindings.Count>0;
+            if(nonlinear&&method!=IntegrationMethod.BackwardEuler) throw new ArgumentException("Nonlinear Q/flux storage currently supports backward Euler only; trapezoidal integration is refused.");
+            var guesses=new Dictionary<ComponentInstanceId,double>();
+            if(nonlinear&&h>0) foreach(var binding in bindings)
+                guesses.Add(binding.Primitive,Previous(binding.Model.Kind==ElementKind.Capacitor?oldVolts:oldCurrents,binding.Primitive));
+            int iterations=nonlinear&&h>0?80:1;
+            for(int iteration=0;iteration<iterations;iteration++)
+            {
+                if(cancellation.IsCancellationRequested) return new OperatingPointResult {FailureDetail="Storage candidate cancelled before commit."};
+                AssemblyFailure failure; string detail;
+                var system=h==0?(nonlinear?MnaAssembler.AssembleDcWithInductorBranches(elements,graph,out failure,out detail):MnaAssembler.AssembleDc(elements,graph,out failure,out detail))
+                    :MnaAssembler.AssembleTransient(elements,graph,h,method,oldVolts,oldCurrents,out failure,out detail);
+                if(system==null) return new OperatingPointResult {FailureDetail=detail};
+                if(nonlinear&&h>0) foreach(var binding in bindings)
+                {
+                    var e=Element(elements,binding); double nominal=e.Primary.Typ,guess=guesses[binding.Primitive];
+                    double old=Previous(e.Kind==ElementKind.Capacitor?oldVolts:oldCurrents,e.Owner);
+                    double slope=binding.Model.Differential(nominal,guess),stored=binding.Model.Storage(nominal,guess),previous=binding.Model.Storage(nominal,old);
+                    if(e.Kind==ElementKind.Capacitor)
+                    {
+                        double conductance=slope/h,history=(previous-stored+slope*guess)/h;
+                        double dg=conductance-system.CapacitorGeq[e.Owner],di=history-system.CapacitorIeq[e.Owner];
+                        int a=Node(system,e.NetA),b=Node(system,e.NetB);
+                        if(a>=0) { system.A[a,a]+=dg; system.B[a]+=di; }
+                        if(b>=0) { system.A[b,b]+=dg; system.B[b]-=di; }
+                        if(a>=0&&b>=0) { system.A[a,b]-=dg; system.A[b,a]-=dg; }
+                        system.CapacitorGeq[e.Owner]=conductance; system.CapacitorIeq[e.Owner]=history;
+                    }
+                    else
+                    {
+                        int row=Branch(system,e.Owner); system.A[row,row]= -slope/h;
+                        system.B[row]=(stored-previous-slope*guess)/h;
+                    }
+                }
+                double[] x; double residual;
+                if(diodes!=null&&diodes.Count>0)
+                {
+                    var inner=NewtonSolver.Solve(system,diodes); x=inner.Ok?inner.X:null; detail=inner.FailureDetail; residual=inner.Residual;
+                }
+                else
+                { x=TransientSolver.SolveDrivenSystem(system,null,out detail); residual=x==null?double.PositiveInfinity:DenseLu.ResidualNorm(system.A,x,system.B); }
+                if(x==null) return new OperatingPointResult {FailureDetail=detail};
+                if(!double.IsFinite(residual)) return new OperatingPointResult {FailureDetail="Nonfinite numerical residual refused."};
+                bool converged=true;
+                if(nonlinear&&h>0) foreach(var binding in bindings)
+                {
+                    var e=Element(elements,binding); double state=State(system,x,e),nominal=e.Primary.Typ;
+                    if(!double.IsFinite(state)) return new OperatingPointResult {FailureDetail="Nonfinite nonlinear storage state refused."};
+                    double old=Previous(e.Kind==ElementKind.Capacitor?oldVolts:oldCurrents,e.Owner);
+                    double rate=(binding.Model.Storage(nominal,state)-binding.Model.Storage(nominal,old))/h;
+                    double measured=e.Kind==ElementKind.Capacitor?TransientSolver.CapacitorCurrent(system,e,state):TransientSolver.ElementVoltage(system,x,e);
+                    // Scale the absolute term with this device's natural
+                    // charge/flux scale; a fixed ampere tolerance would silently
+                    // accept a wrong first tangent for tiny capacitors.
+                    double tolerance=1e-10*(nominal*binding.Model.Knee.Typ/h)+1e-8*Math.Max(Math.Abs(rate),Math.Abs(measured));
+                    double storageResidual=Math.Abs(rate-measured);
+                    residual=Math.Max(residual,storageResidual);
+                    if(!double.IsFinite(rate)||!double.IsFinite(measured)||!double.IsFinite(tolerance)||storageResidual>tolerance) converged=false;
+                    double guess=guesses[e.Owner],limit=8*binding.Model.Knee.Typ;
+                    guesses[e.Owner]=guess+Math.Clamp(state-guess,-limit,limit);
+                }
+                if(converged)
+                {
+                    if(nonlinear&&validateAcceptedState) Validate(system,x,elements,bindings);
+                    return new OperatingPointResult {Ok=true,System=system,X=x,Iterations=iteration+1,Residual=residual};
+                }
+            }
+            return new OperatingPointResult {FailureDetail="Nonlinear charge/flux companions did not converge within 80 outer iterations; reduce timestep or soften the declared curve. No state/time committed."};
+        }
+        public static OperatingPointResult OperatingPoint(CircuitGraph graph,IList<LabElement> elements,IList<DiodeElement> diodes,
+            DcPowerSupply supply,IReadOnlyList<NonlinearStorageBinding> bindings)
+        {
+            if(bindings==null||bindings.Count==0) return supply==null?DcAnalysis.OperatingPoint(graph,elements,diodes):DcSupplyNetwork.Solve(graph,elements,diodes,supply);
+            Func<IList<LabElement>,OperatingPointResult> solve=candidate=>Solve(candidate,graph,diodes,0,IntegrationMethod.BackwardEuler,null,null,bindings,false);
+            var result=supply==null?solve(elements):DcSupplyNetwork.Solve(graph,elements,diodes,supply,solve);
+            if(result.Ok)
+            {
+                try { Validate(result.System,result.X,elements,bindings); }
+                catch(InvalidOperationException ex) { return new OperatingPointResult {FailureDetail=ex.Message}; }
+            }
+            return result;
+        }
+        /// <summary>DC bias is solved first; AC sees differential C(Vdc)/L(Idc).
+        /// This is a local small-signal tangent, never a large-signal amplitude fit.</summary>
+        public static List<LabElement> Linearize(CircuitGraph graph,IList<LabElement> elements,IReadOnlyList<NonlinearStorageBinding> bindings)
+        {
+            var result=new List<LabElement>(elements);
+            if(bindings==null||bindings.Count==0) return result;
+            var op=OperatingPoint(graph,elements,null,null,bindings);
+            if(!op.Ok) throw new ArgumentException("Nonlinear storage AC bias solve failed: "+op.FailureDetail);
+            Validate(op.System,op.X,elements,bindings);
+            foreach(var binding in bindings)
+                for(int i=0;i<result.Count;i++) if(result[i]!=null&&result[i].Owner==binding.Primitive)
+                {
+                    var e=result[i]; double state=State(op.System,op.X,e),factor=binding.Model.Differential(1,state);
+                    var p=new ParameterSpec(e.Primary.Name,e.Primary.Unit,e.Primary.Min*factor,e.Primary.Typ*factor,e.Primary.Max*factor,e.Primary.Provenance);
+                    if(e.Primary.Validity!=null) p.Validity=e.Primary.Validity;
+                    bool hasBand=e.Primary.FrequencyValidity!=null;
+                    double lower=e.Primary.FrequencyValidity?.Min??0,upper=e.Primary.FrequencyValidity?.Max??double.MaxValue;
+                    foreach(var coefficient in binding.Model.Parameters) if(coefficient.FrequencyValidity!=null)
+                    { hasBand=true; lower=Math.Max(lower,coefficient.FrequencyValidity.Min??0); upper=Math.Min(upper,coefficient.FrequencyValidity.Max??double.MaxValue); }
+                    if(lower>upper) throw new ArgumentException("Nonlinear curve and primary have disjoint frequency validity windows.");
+                    if(hasBand) p.ValidWithinFrequency(lower,upper);
+                    result[i]=new LabElement(e.Owner,e.Kind,e.NetA,e.NetB,p); break;
+                }
+            return result;
+        }
+    }
+}

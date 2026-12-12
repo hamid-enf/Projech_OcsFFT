@@ -267,3 +267,8 @@ This is the checklist that converts a slogan into a test:
 Until then the UI says "physics-complete for the modelled phenomena, N gaps open" and
 lists them. An honest "not yet" is worth more than a badge that a user will eventually
 discover is false — and he is selling this on exactly that trust.
+
+
+## Nonlinear material integration follow-up
+
+Implementation note: an illustrative reversible nonlinear storage model is now present for C/L, but this does NOT satisfy the full per-phenomenon completeness/validation doctrine above. Hysteresis, measured fits, nonlinear losses, full uncertainty and global dominance coverage remain open. See `NONLINEAR_STORAGE_MATERIALS.md` for exact semantics and unexecuted-test status.

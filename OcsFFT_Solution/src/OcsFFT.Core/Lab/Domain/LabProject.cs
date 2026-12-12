@@ -95,7 +95,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     {
         /// <summary>The schema this code writes. Bump it and add a
         /// Migrate_n_to_m -- never write a new field under an old number.</summary>
-        public const int CurrentSchemaVersion = 23;
+        public const int CurrentSchemaVersion = 24;
 
         /// <summary>Distinguishes our documents from any other JSON on disk.
         /// A file without it is refused as NotAProject rather than parsed into
@@ -433,6 +433,13 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                             .Append(",\"ideal\":").Append(v.Passive.Ideal?"true":"false")
                             .Append(",\"kind\":").Append(Quote(v.Passive.Kind.ToString()));
                         foreach(string key in PassiveModel.Keys) AppendParameter(sb,key,v.Passive[key],false);
+                        if(v.Passive.NonlinearStorage!=null)
+                        {
+                            sb.Append(", \"nonlinearStorage\": {");
+                            bool firstStorage=AppendParameter(sb,"knee",v.Passive.NonlinearStorage.Knee,true);
+                            firstStorage=AppendParameter(sb,"residualFraction",v.Passive.NonlinearStorage.ResidualFraction,firstStorage);
+                            AppendParameter(sb,"maximumAbsoluteState",v.Passive.NonlinearStorage.MaximumAbsoluteState,firstStorage); sb.Append(" }");
+                        }
                         if(v.Passive.Temperature!=null)
                         {
                             sb.Append(", \"temperature\": {");
@@ -898,7 +905,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             // Optional geometry keeps the registered standard
             // fallback; missing mechanical parents are inferred once by the
             // body reader without changing a single electrical connection.
-            if (from == 6 || from == 7 || from == 8 || from == 9 || from == 10 || from == 11 || from == 12 || from == 13 || from == 14 || from == 15 || from == 16 || from == 17 || from == 18 || from == 19 || from == 20 || from == 21 || from == 22)
+            if (from == 6 || from == 7 || from == 8 || from == 9 || from == 10 || from == 11 || from == 12 || from == 13 || from == 14 || from == 15 || from == 16 || from == 17 || from == 18 || from == 19 || from == 20 || from == 21 || from == 22 || from == 23)
             {
                 using (JsonDocument document = JsonDocument.Parse(text))
                     upgraded = document.RootElement.Clone();
@@ -1516,7 +1523,13 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     throw new ArgumentException("Invalid passive temperature interval: "+owner);
                 temperature=new PassiveTemperatureModel(ReadParameter(temperatureRecord,"coefficient",owner),minimum,maximum);
             }
-            return new PassiveModel(kind,ReadString(record,"technology"),ideal.GetBoolean(),parameters,thermal,temperature);
+            NonlinearStorageModel storage=null;
+            if(record.TryGetProperty("nonlinearStorage",out var storageRecord))
+            {
+                if(storageRecord.ValueKind!=JsonValueKind.Object) throw new ArgumentException("Invalid nonlinear storage record: "+owner);
+                storage=new NonlinearStorageModel(kind,ReadParameter(storageRecord,"knee",owner),ReadParameter(storageRecord,"residualFraction",owner),ReadParameter(storageRecord,"maximumAbsoluteState",owner));
+            }
+            return new PassiveModel(kind,ReadString(record,"technology"),ideal.GetBoolean(),parameters,thermal,temperature,storage);
         }
 
         private static ParameterSpec ReadParameter(JsonElement parent, string name, string owner)

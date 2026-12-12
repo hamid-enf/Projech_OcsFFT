@@ -61,7 +61,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public List<ParameterSpec> All()
         {
             var list = new List<ParameterSpec>(3);
-            if (Passive != null) { list.AddRange(Passive.Parameters); if(Passive.Temperature!=null) list.Add(Passive.Temperature.Coefficient); if(Passive.Thermal!=null) list.AddRange(Passive.Thermal.Parameters); }
+            if (Passive != null) { list.AddRange(Passive.Parameters); if(Passive.NonlinearStorage!=null) list.AddRange(Passive.NonlinearStorage.Parameters); if(Passive.Temperature!=null) list.Add(Passive.Temperature.Coefficient); if(Passive.Thermal!=null) list.AddRange(Passive.Thermal.Parameters); }
             if (Primary != null) list.Add(Primary);
             if (Source != null) list.Add(Source);
             if (SeriesResistance != null) list.Add(SeriesResistance);

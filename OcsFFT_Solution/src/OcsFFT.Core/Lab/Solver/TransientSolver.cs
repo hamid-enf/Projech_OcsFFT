@@ -36,6 +36,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public Dictionary<ComponentInstanceId, double[]> VoltageByComponent =
             new Dictionary<ComponentInstanceId, double[]>();
         public Dictionary<ComponentInstanceId,double> TemperatureCelsiusByComponent = new Dictionary<ComponentInstanceId,double>();
+        public Dictionary<ComponentInstanceId,NonlinearStorageReadback> NonlinearStorageByComponent = new Dictionary<ComponentInstanceId,NonlinearStorageReadback>();
         public IntegrationMethod Method;
         public double StepSeconds;
         /// <summary>Energy the source delivered, joules.</summary>
@@ -227,7 +228,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         }
 
         /// <summary>The branch current for a voltage source or inductor, or 0
-        /// for an element that has no branch unknown.</summary>
+        /// for an element that has no branch unknown (except the disclosed
+        /// finite-short DC inductor current).</summary>
         internal static double BranchCurrent(MnaSystem sys, double[] x, LabElement e)
         {
             if (sys.RowNet == null) return 0.0;
@@ -235,6 +237,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             for (int r = sys.NodeRows; r < sys.Order; r++)
                 if (string.Equals(sys.RowLabels[r], want, StringComparison.Ordinal))
                     return x[r];
+            // DC inductors use the assembler's disclosed finite ideal-short
+            // conductance, not a branch unknown. Preserve that initial current.
+            if(e.Kind==ElementKind.Inductor) return ElementVoltage(sys,x,e)*IdealShort.Conductance;
             return 0.0;
         }
     }

@@ -67,7 +67,44 @@ namespace Enf.OcsFFT.App.Views
             temperatureEnabled.Checked+=(s,e)=>enableTemperature(); temperatureEnabled.Unchecked+=(s,e)=>enableTemperature();
             ideal.Checked+=(s,e)=>enableTemperature(); ideal.Unchecked+=(s,e)=>enableTemperature();
             PassiveTemperatureModel displayedTemperature=null;
-            var explanation=new TextBlock {Text="NONIDEAL DEFAULT · Educational estimates, not manufacturer-calibrated parts. Series R/L, parallel C/leakage R and one RC absorption branch are solved in DC, AC and the shared transient clock. TCR is linear about 25 °C. Resistor self-heating, when enabled, uses solved power and one thermal mass on the shared clock; electrical DC/AC analyses remain ambient-temperature analyses. No aging law is implemented. Thermal parameters are mounting-dependent estimates; the ceiling stops unsupported extrapolation, not simulated damage. Zero disables a parasitic branch. Inductor parallel R is a linear loss fit, NOT nonlinear core loss. Optional C/L temperature law scales only nominal C or L at the fixed ambient; explicit validity limits refuse extrapolation. It does not heat C/L or alter ESR, leakage, absorption or core-loss branches. Generic technologies have no automatic temperature law. Ceramic bias dependence, magnetic saturation and hysteresis are not implemented.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,14,0,6),Foreground=Brushes.LightSteelBlue}; stack.Children.Add(explanation);
+            var storageEnabled=new CheckBox {Content="Nonlinear reversible storage: dielectric bias / magnetic saturation",Margin=new Thickness(0,12,0,5)}; stack.Children.Add(storageEnabled);
+            var storageFields=new StackPanel(); stack.Children.Add(storageFields);
+            var storageKnee=new TextBox(); var storageFloor=new TextBox(); var storageMaximum=new TextBox();
+            var kneeLabel=new TextBlock {Margin=new Thickness(0,8,0,4)}; storageFields.Children.Add(kneeLabel); storageFields.Children.Add(storageKnee);
+            storageFields.Children.Add(new TextBlock {Text="Residual differential C/L fraction (0.0001..1)",Margin=new Thickness(0,8,0,4)}); storageFields.Children.Add(storageFloor);
+            var maximumLabel=new TextBlock {Margin=new Thickness(0,8,0,4)}; storageFields.Children.Add(maximumLabel); storageFields.Children.Add(storageMaximum);
+            var previewStorage=new Button {Content="Preview declared curve (nominal at 25 °C)",Margin=new Thickness(0,8,0,4)}; storageFields.Children.Add(previewStorage);
+            var storageTable=new TextBlock {TextWrapping=TextWrapping.Wrap,FontFamily=new FontFamily("Consolas")}; storageFields.Children.Add(storageTable);
+            NonlinearStorageModel displayedStorage=null;
+            Func<NonlinearStorageModel> readStorage=()=>
+            {
+                string unit=selected.Kind==ElementKind.Capacitor?"V":"A";
+                Func<string,string,TextBox,ParameterSpec,ParameterSpec> coefficient=(name,u,box,previous)=>
+                {
+                    double v=RuntimeNumber(box.Text); return previous!=null&&previous.Typ==v?previous:ParameterSpec.Exact(name,u,v,
+                        new Provenance(SourceKind.UserDefined,"Explicit illustrative reversible nonlinear storage curve; not a manufacturer fit"));
+                };
+                return new NonlinearStorageModel(selected.Kind,coefficient("knee",unit,storageKnee,displayedStorage?.Knee),
+                    coefficient("residualFraction","1",storageFloor,displayedStorage?.ResidualFraction),coefficient("maximumAbsoluteState",unit,storageMaximum,displayedStorage?.MaximumAbsoluteState));
+            };
+            previewStorage.Click+=(s,e)=>
+            {
+                try
+                {
+                    var law=readStorage(); double value=RuntimeNumber(nominal.Text);
+                    var table=new System.Text.StringBuilder("Reversible, symmetric around zero; not calibrated.\n");
+                    foreach(double x in new[]{0.0,law.Knee.Typ,Math.Min(2*law.Knee.Typ,law.MaximumAbsoluteState.Typ),law.MaximumAbsoluteState.Typ})
+                        table.Append("|x| ").Append(x.ToString("G5",CultureInfo.InvariantCulture)).Append(" · differential/nominal ")
+                            .Append(law.Differential(1,x).ToString("G5",CultureInfo.InvariantCulture)).Append(" · energy ")
+                            .Append(law.Energy(value,x).ToString("G5",CultureInfo.InvariantCulture)).AppendLine(" J");
+                    storageTable.Text=table.ToString();
+                }
+                catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException) { storageTable.Text=ex.Message; }
+            };
+            Action enableStorage=()=> { storageEnabled.IsEnabled=ideal.IsChecked!=true; storageFields.IsEnabled=storageEnabled.IsChecked==true&&ideal.IsChecked!=true; };
+            storageEnabled.Checked+=(s,e)=>enableStorage(); storageEnabled.Unchecked+=(s,e)=>enableStorage();
+            ideal.Checked+=(s,e)=>enableStorage(); ideal.Unchecked+=(s,e)=>enableStorage();
+            var explanation=new TextBlock {Text="NONIDEAL DEFAULT · Educational estimates, not manufacturer-calibrated parts. Series R/L, parallel C/leakage R and one RC absorption branch are solved in DC, AC and the shared transient clock. TCR is linear about 25 °C. Resistor self-heating, when enabled, uses solved power and one thermal mass on the shared clock; electrical DC/AC analyses remain ambient-temperature analyses. No aging law is implemented. Thermal parameters are mounting-dependent estimates; the ceiling stops unsupported extrapolation, not simulated damage. Zero disables a parasitic branch. Inductor parallel R is a linear loss fit, NOT nonlinear core loss. Optional C/L temperature law scales only nominal C or L at the fixed ambient; explicit validity limits refuse extrapolation. It does not heat C/L or alter ESR, leakage, absorption or core-loss branches. Generic technologies have no automatic temperature law. Optional nonlinear storage uses differential X(x)=X0*[f+(1-f)/(1+(x/knee)^2)], integrated as charge Q(V) or flux(I), with correct field energy. It is an explicit symmetric reversible example, not a calibrated ceramic/core model. Backward Euler only; AC uses local tangents at the configured-source DC operating point. No hysteresis, remanence, nonlinear loss, dielectric aging or breakdown is implemented.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,14,0,6),Foreground=Brushes.LightSteelBlue}; stack.Children.Add(explanation);
             var error=new TextBlock {Foreground=Brushes.Salmon,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,8,0,8)}; stack.Children.Add(error);
             PassiveModel displayedModel=null;
             Action load=()=>
@@ -102,6 +139,14 @@ namespace Enf.OcsFFT.App.Views
                 tempMinimum.Text=(displayedTemperature?.MinimumCelsius??-40).ToString("G9",CultureInfo.InvariantCulture);
                 tempMaximum.Text=(displayedTemperature?.MaximumCelsius??85).ToString("G9",CultureInfo.InvariantCulture);
                 temperatureEnabled.Visibility=temperatureFields.Visibility=selected.Kind==ElementKind.Resistor?Visibility.Collapsed:Visibility.Visible;
+                displayedStorage=model.NonlinearStorage; storageEnabled.IsChecked=displayedStorage!=null;
+                kneeLabel.Text=selected.Kind==ElementKind.Capacitor?"Voltage knee (V)":"Current knee (A)";
+                maximumLabel.Text=selected.Kind==ElementKind.Capacitor?"Maximum |capacitor internal voltage| (V); validity, not breakdown":"Maximum |winding current| (A); validity, not damage";
+                storageKnee.Text=(displayedStorage?.Knee.Typ??(selected.Kind==ElementKind.Capacitor?2:.05)).ToString("R",CultureInfo.InvariantCulture);
+                storageFloor.Text=(displayedStorage?.ResidualFraction.Typ??.2).ToString("R",CultureInfo.InvariantCulture);
+                storageMaximum.Text=(displayedStorage?.MaximumAbsoluteState.Typ??(selected.Kind==ElementKind.Capacitor?20:.5)).ToString("R",CultureInfo.InvariantCulture);
+                storageEnabled.Visibility=storageFields.Visibility=selected.Kind==ElementKind.Resistor?Visibility.Collapsed:Visibility.Visible;
+                storageTable.Text="Disabled until explicitly selected; form values are illustrative, not technology defaults."; enableStorage();
                 enableTemperature();
                 enableThermal();
                 fields.IsEnabled=ideal.IsChecked!=true; firstLoad=false;
@@ -144,7 +189,8 @@ namespace Enf.OcsFFT.App.Views
                             ParameterSpec.Exact("temperatureCoefficient","1/K",alpha,new Provenance(SourceKind.UserDefined,"Configured ambient-only C/L linear temperature law; not manufacturer calibrated"));
                         temperature=new PassiveTemperatureModel(coefficient,RuntimeNumber(tempMinimum.Text),RuntimeNumber(tempMaximum.Text));
                     }
-                    var model=new PassiveModel(selected.Kind,defaults.Technology,ideal.IsChecked==true,parameters,thermal,temperature);
+                    var storage=selected.Kind!=ElementKind.Resistor&&storageEnabled.IsChecked==true&&ideal.IsChecked!=true?readStorage():null;
+                    var model=new PassiveModel(selected.Kind,defaults.Technology,ideal.IsChecked==true,parameters,thermal,temperature,storage);
                     var primary=editing&&value==initial.Primary.Typ?initial.Primary:value==selected.Default.Typ?selected.NewValue().Primary:ParameterSpec.Exact(selected.Symbol,selected.Unit,value,
                         new Provenance(SourceKind.UserDefined,"Configured in Circuit Laboratory passive editor"));
                     if(model.Kind==ElementKind.Resistor&&!model.Ideal&&1+model["tcr"].Typ*(_ambientCelsius-25)<=0)

@@ -20,6 +20,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private readonly Dictionary<ComponentInstanceId,Queue<double>> _records=new Dictionary<ComponentInstanceId,Queue<double>>();
         private readonly int _capacity;
         private long _ticks;
+        private readonly List<NonlinearStorageBinding> _storage=new List<NonlinearStorageBinding>();
         private readonly List<ResistorThermalBinding> _thermal=new List<ResistorThermalBinding>();
         private Dictionary<ComponentInstanceId,double> _temperatures=new Dictionary<ComponentInstanceId,double>();
         private DcPowerSupply _supply;
@@ -53,7 +54,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
 
         public TransientSession(IList<LabElement> elements,CircuitGraph graph,
             IReadOnlyDictionary<ComponentInstanceId,Func<double,double>> drives,double step,double duration,
-            IntegrationMethod method=IntegrationMethod.BackwardEuler,IList<DiodeElement> diodes=null,int capacity=4096,DcPowerSupply supply=null,IReadOnlyList<ResistorThermalBinding> thermal=null,SignalGenerator generator=null)
+            IntegrationMethod method=IntegrationMethod.BackwardEuler,IList<DiodeElement> diodes=null,int capacity=4096,DcPowerSupply supply=null,IReadOnlyList<ResistorThermalBinding> thermal=null,SignalGenerator generator=null,IReadOnlyList<NonlinearStorageBinding> storage=null)
         {
             if(elements==null||graph==null) throw new ArgumentNullException();
             if(!Finite(step)||!Finite(duration)||step<=0||duration<=0||capacity<2||capacity>20001||!Enum.IsDefined(typeof(IntegrationMethod),method))
@@ -82,6 +83,18 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     _thermal.Add(binding); _temperatures.Add(binding.Owner,binding.AmbientCelsius);
                 }
             }
+            if(storage!=null)
+            {
+                if(storage.Count>0&&method!=IntegrationMethod.BackwardEuler) throw new ArgumentException("Nonlinear Q/flux storage requires backward Euler.");
+                var bound=new HashSet<ComponentInstanceId>();
+                foreach(var binding in storage)
+                {
+                    if(binding==null||!bound.Add(binding.Primitive)) throw new ArgumentException("Null/duplicate nonlinear storage binding.");
+                    bool found=false; foreach(var e in _elements) if(e!=null&&e.Owner==binding.Primitive&&e.Kind==binding.Model.Kind&&e.Primary.Typ==binding.Nominal.Typ) found=true;
+                    if(!found) throw new ArgumentException("Nonlinear storage binding conflicts with primitive: "+binding.Primitive);
+                    _storage.Add(binding);
+                }
+            }
             foreach(var d in _drives)
             {
                 bool found=false; foreach(var e in _elements) if(e!=null&&e.Owner==d.Key&&e.Kind==ElementKind.VoltageSource) found=true;
@@ -91,12 +104,15 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             {
                 var live=AtTemperature(TransientSolver.AtTime(_elements,_drives,0));
                 List<LabElement> accepted;
-                var op=SolveCircuit(live,0,0,_supply,out accepted);
+                var initialSupply=_supply?.Clone();
+                var op=SolveCircuit(live,0,0,initialSupply,out accepted);
                 if(!op.Ok) { Fault(op.FailureDetail); return; }
                 live=accepted; var system=op.System; var x=op.X;
-                _volts=MnaAssembler.VoltagesAcross(system,x,live); _currents=new Dictionary<ComponentInstanceId,double>();
-                foreach(var e in live) if(e!=null) _currents[e.Owner]=TransientSolver.BranchCurrent(system,x,e);
-                Record(system,x,live); StoreEnergy(live); InitialEnergyStored=EnergyStored;
+                var volts=MnaAssembler.VoltagesAcross(system,x,live); var currents=new Dictionary<ComponentInstanceId,double>();
+                foreach(var e in live) if(e!=null) currents[e.Owner]=TransientSolver.BranchCurrent(system,x,e);
+                double energy=StoredEnergy(live,volts,currents);
+                _volts=volts; _currents=currents; _supply=initialSupply; EnergyStored=energy; InitialEnergyStored=energy;
+                Record(system,x,live);
             }
             catch(ArgumentException e) { Fault(e.Message); }
             catch(InvalidOperationException e) { Fault(e.Message); }
@@ -123,7 +139,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     bool switchOff=Volatile.Read(ref _supplyOffRequested)!=0;
                     if(switchOff&&candidateSupply!=null) foreach(var channel in candidateSupply.Channels) channel.Configure(channel.Settings.WithEnabled(false));
                     List<LabElement> accepted;
-                    var op=SolveCircuit(live,h,next,candidateSupply,out accepted);
+                    var op=SolveCircuit(live,h,next,candidateSupply,out accepted,cancellation);
+                    if(cancellation.IsCancellationRequested) break;
                     if(!op.Ok) { Fault(op.FailureDetail); break; }
                     live=accepted; var sys=op.System; var x=op.X;
                     foreach(double v in x) if(!Finite(v)) throw new InvalidOperationException("Nonfinite solver answer refused.");
@@ -134,6 +151,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     {
                         double v=volts[e.Owner],old; if(!_volts.TryGetValue(e.Owner,out old)) old=v;
                         double i=e.Kind==ElementKind.Capacitor?TransientSolver.CapacitorCurrent(sys,e,v):TransientSolver.BranchCurrent(sys,x,e);
+                        foreach(var binding in _storage) if(binding.Primitive==e.Owner&&e.Kind==ElementKind.Capacitor)
+                            i=(binding.Model.Storage(e.Primary.Typ,v)-binding.Model.Storage(e.Primary.Typ,old))/h;
                         currents[e.Owner]=i;
                         if(e.Kind==ElementKind.Resistor) dissipated+=(v*v+old*old)*.5*e.Conductance*h;
                         else if(e.Kind==ElementKind.VoltageSource) { double previous; if(!_currents.TryGetValue(e.Owner,out previous)) previous=i; supplied-=(v+old)*.5*(i+previous)*.5*h; }
@@ -151,6 +170,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                         if(Math.Abs(nextResistance-oldResistance)>oldResistance*.01)
                             throw new InvalidOperationException("Electrothermal resistance changes by more than 1% per step for "+binding.Owner+"; reduce timestep. No clock/thermal state committed.");
                     }
+                    double storedEnergy=StoredEnergy(live,volts,currents);
                     if(cancellation.IsCancellationRequested) break;
                     // Commit one accepted step atomically. A failed/cancelled
                     // solve does not move the clock or replace C/L histories.
@@ -163,7 +183,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     }
                     _supply=candidateSupply; _volts=volts; _currents=currents; Time=next; _ticks++; advanced++;
                     EnergySupplied+=supplied; EnergyDissipated+=dissipated;
-                    Record(sys,x,live); StoreEnergy(live);
+                    Record(sys,x,live); EnergyStored=storedEnergy;
                     if(Time>=EndSeconds) State=SimulationRunState.Completed;
                 }
                 catch(ArgumentException e) { Fault(e.Message); }
@@ -192,31 +212,30 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 }
             return live;
         }
-        private OperatingPointResult SolveCircuit(List<LabElement> live,double h,double timeSeconds,DcPowerSupply supply,out List<LabElement> accepted)
+        private OperatingPointResult SolveCircuit(List<LabElement> live,double h,double timeSeconds,DcPowerSupply supply,out List<LabElement> accepted,CancellationToken cancellation=default(CancellationToken))
         {
             List<LabElement> last=null;
             Func<IList<LabElement>,OperatingPointResult> solve=candidate=>
             {
-                AssemblyFailure failure; string detail;
-                var system=h==0?MnaAssembler.AssembleDc(candidate,_graph,out failure,out detail)
-                    :MnaAssembler.AssembleTransient(candidate,_graph,h,Method,_volts,_currents,out failure,out detail);
-                if(system==null) return new OperatingPointResult {FailureDetail=detail};
-                var x=TransientSolver.SolveDrivenSystem(system,_diodes,out detail);
-                last=new List<LabElement>(candidate);
-                return new OperatingPointResult {Ok=x!=null,X=x,System=system,FailureDetail=detail};
+                var op=NonlinearStorageSolver.Solve(candidate,_graph,_diodes,h,Method,_volts,_currents,_storage,false,cancellation);
+                last=new List<LabElement>(candidate); return op;
             };
             var result=supply==null?solve(live):DcSupplyNetwork.Solve(_graph,live,_diodes,supply,solve,timeSeconds);
-            accepted=last??live; return result;
+            accepted=last??live;
+            if(result.Ok) NonlinearStorageSolver.Validate(result.System,result.X,accepted,_storage);
+            return result;
         }
-        private void StoreEnergy(IList<LabElement> live)
+        private double StoredEnergy(IList<LabElement> live,IDictionary<ComponentInstanceId,double> volts,IDictionary<ComponentInstanceId,double> currents)
         {
             double energy=0;
-            foreach(var e in live) if(e!=null)
+            foreach(var e in live) if(e!=null&&(e.Kind==ElementKind.Capacitor||e.Kind==ElementKind.Inductor))
             {
-                if(e.Kind==ElementKind.Capacitor) energy+=.5*e.Primary.Typ*_volts[e.Owner]*_volts[e.Owner];
-                else if(e.Kind==ElementKind.Inductor) energy+=.5*e.Primary.Typ*_currents[e.Owner]*_currents[e.Owner];
+                double state=e.Kind==ElementKind.Capacitor?volts[e.Owner]:currents[e.Owner];
+                NonlinearStorageBinding storage=null; foreach(var binding in _storage) if(binding.Primitive==e.Owner) storage=binding;
+                energy+=storage==null?.5*e.Primary.Typ*state*state:storage.Model.Energy(e.Primary.Typ,state);
             }
-            EnergyStored=energy;
+            if(!double.IsFinite(energy)) throw new InvalidOperationException("Stored energy is nonfinite; no accepted state/time committed.");
+            return energy;
         }
         private void Record(MnaSystem sys,double[] x,IList<LabElement> live)
         {
@@ -234,6 +253,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var result=new TransientResult {Ok=State!=SimulationRunState.Faulted,FailureDetail=FailureDetail,Time=_times.ToArray(),
                 StepSeconds=StepSeconds,Method=Method,InitialEnergyStored=InitialEnergyStored,EnergySupplied=EnergySupplied,EnergyDissipated=EnergyDissipated,EnergyStored=EnergyStored,
                 EnergyImbalance=EnergySupplied-EnergyDissipated-(EnergyStored-InitialEnergyStored)};
+            if(_volts!=null&&_currents!=null) foreach(var binding in _storage)
+                result.NonlinearStorageByComponent.Add(binding.Owner,new NonlinearStorageReadback(binding,
+                    binding.Model.Kind==ElementKind.Capacitor?_volts[binding.Primitive]:_currents[binding.Primitive]));
             foreach(var pair in _temperatures) result.TemperatureCelsiusByComponent.Add(pair.Key,pair.Value);
             foreach(var pair in _records) result.VoltageByComponent.Add(pair.Key,pair.Value.ToArray());
             return result;

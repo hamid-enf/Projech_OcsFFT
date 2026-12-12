@@ -61,3 +61,8 @@ unsupported extrapolation and nonpositive scales, persistence, and legacy migrat
 Member and definite-assignment source scans, C# syntax parsing, XAML XML parsing and
 diff whitespace checks are source checks only. No build, CI, static_checks.py or
 executable self-tests were run. Full laboratory delivery remains unfinished.
+
+
+## Nonlinear material integration follow-up
+
+The optional ambient-adjusted nominal C/L can now feed an explicit reversible nonlinear storage curve. Only the zero-state nominal is temperature scaled; no hidden temperature law is added to curve knee/floor/state limits. See `NONLINEAR_STORAGE_MATERIALS.md` for exact semantics and unexecuted-test status.

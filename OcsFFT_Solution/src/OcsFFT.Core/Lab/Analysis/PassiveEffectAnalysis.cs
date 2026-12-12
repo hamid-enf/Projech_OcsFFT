@@ -36,11 +36,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(!present) throw new ArgumentException("Selected passive must be present as an unexpanded primitive.");
             var baseline=PassiveNetwork.Compile(graph,primitives,values,ambient);
             var variants=new List<KeyValuePair<string,PassiveModel>>(); var model=value.Passive;
-            foreach(string effect in new[]{"seriesR","seriesL","parallelC","parallelR","absorption","tcr","temperature","all ideal"})
+            foreach(string effect in new[]{"seriesR","seriesL","parallelC","parallelR","absorption","tcr","temperature","nonlinear storage","all ideal"})
             {
+                if(effect=="nonlinear storage"&&model.NonlinearStorage==null) continue;
                 if(effect=="temperature"&&model.Temperature==null) continue;
                 if(effect=="absorption"&&model["absorptionC"].Typ==0) continue;
-                if(effect!="temperature"&&effect!="absorption"&&effect!="all ideal"&&model[effect].Typ==0) continue;
+                if(effect!="nonlinear storage"&&effect!="temperature"&&effect!="absorption"&&effect!="all ideal"&&model[effect].Typ==0) continue;
                 var coefficients=new Dictionary<string,ParameterSpec>();
                 foreach(string key in PassiveModel.Keys)
                 {
@@ -48,13 +49,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     coefficients.Add(key,remove?ParameterSpec.Exact(key,p.Unit,0,new Provenance(SourceKind.UserDefined,"Exact counterfactual coefficient removal for AC ablation; original document unchanged")):p);
                 }
                 variants.Add(new KeyValuePair<string,PassiveModel>(effect,new PassiveModel(model.Kind,model.Technology,effect=="all ideal",coefficients,
-                    effect=="all ideal"?null:model.Thermal,effect=="all ideal"||effect=="temperature"?null:model.Temperature)));
+                    effect=="all ideal"?null:model.Thermal,effect=="all ideal"||effect=="temperature"?null:model.Temperature,effect=="all ideal"||effect=="nonlinear storage"?null:model.NonlinearStorage)));
             }
             int branches=0; foreach(var e in baseline.Elements) if(e.Kind==ElementKind.VoltageSource||e.Kind==ElementKind.Inductor) branches++;
             double order=baseline.Graph.Nets.Count+branches;
             if((variants.Count+1)*order*order*order>2e8) throw new ArgumentException("AC effect report exceeds bounded dense-solve budget; simplify the circuit.");
             AssemblyFailure failure; string detail;
-            var point=AcAnalysis.AtFrequency(baseline.Elements,baseline.Graph,frequency,measured,reference,out failure,out detail);
+            var point=AcAnalysis.AtFrequency(NonlinearStorageSolver.Linearize(baseline.Graph,baseline.Elements,baseline.StorageBindings),baseline.Graph,frequency,measured,reference,out failure,out detail);
             if(!point.HasValue) throw new ArgumentException("Baseline AC solve refused: "+detail);
             var results=new List<PassiveEffectResult>();
             foreach(var variant in variants)
@@ -65,7 +66,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     var changed=new ValueMap();
                     foreach(var id in values.Ids) { PartValue current; if(values.TryGet(id,out current)) changed.Set(id,id==selected?new PartValue(value.Primary,null,null,variant.Value):current); }
                     var network=PassiveNetwork.Compile(graph,primitives,changed,ambient);
-                    row.WithoutEffect=AcAnalysis.AtFrequency(network.Elements,network.Graph,frequency,measured,reference,out failure,out detail);
+                    row.WithoutEffect=AcAnalysis.AtFrequency(NonlinearStorageSolver.Linearize(network.Graph,network.Elements,network.StorageBindings),network.Graph,frequency,measured,reference,out failure,out detail);
                     if(!row.WithoutEffect.HasValue) row.Failure=detail;
                     else
                     {

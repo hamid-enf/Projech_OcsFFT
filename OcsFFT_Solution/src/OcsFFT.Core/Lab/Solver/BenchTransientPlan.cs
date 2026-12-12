@@ -12,6 +12,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private List<LabElement> _elements;
         private List<DiodeElement> _diodes;
         private List<ResistorThermalBinding> _thermal;
+        private List<NonlinearStorageBinding> _storage;
         private Dictionary<ComponentInstanceId,Func<double,double>> _drives;
         private SignalGenerator _generator;
         private DcPowerSupply _supply;
@@ -21,13 +22,14 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private BenchTransientPlan() { }
         public static BenchTransientPlan Create(CircuitGraph graph,IList<LabElement> elements,IList<DiodeElement> diodes,
             SignalGenerator generator,DcPowerSupply supply,BenchOscilloscope scope,double step,double duration,int capacity=4096,
-            IReadOnlyList<ResistorThermalBinding> thermal=null,IReadOnlyDictionary<ComponentInstanceId,Func<double,double>> additionalDrives=null)
+            IReadOnlyList<ResistorThermalBinding> thermal=null,IReadOnlyDictionary<ComponentInstanceId,Func<double,double>> additionalDrives=null,IReadOnlyList<NonlinearStorageBinding> storage=null)
         {
             if(graph==null||elements==null) throw new ArgumentNullException();
             if(!double.IsFinite(step)||!double.IsFinite(duration)||step<=0||duration<=0||capacity<2||capacity>20001)
                 throw new ArgumentException("Finite positive step/duration and 2..20001 history samples are required.");
             var plan=new BenchTransientPlan {_graph=new CircuitGraph(),_elements=new List<LabElement>(elements),
                 _diodes=diodes==null?new List<DiodeElement>():new List<DiodeElement>(diodes),
+                _storage=storage==null?new List<NonlinearStorageBinding>():new List<NonlinearStorageBinding>(storage),
                 _thermal=thermal==null?new List<ResistorThermalBinding>():new List<ResistorThermalBinding>(thermal),
                 _generator=generator?.Clone(),_supply=supply?.Clone(),_step=step,_duration=duration,
                 _drives=additionalDrives==null?new Dictionary<ComponentInstanceId,Func<double,double>>():new Dictionary<ComponentInstanceId,Func<double,double>>(additionalDrives)};
@@ -41,6 +43,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     throw new ArgumentException("Generator CH "+c.Number+": timestep too coarse for source sampling guard.");
                 foreach(var e in elements) if(e!=null)
                 { e.CheckRange(s.MinimumFrequencyHz); e.CheckRange(Math.Max(s.MaximumFrequencyHz,s.NoiseRmsVolts>0?s.NoiseKnotRateHz:0)); }
+                foreach(var binding in plan._storage)
+                {
+                    binding.Model.CheckFrequency(s.MinimumFrequencyHz);
+                    binding.Model.CheckFrequency(Math.Max(s.MaximumFrequencyHz,s.NoiseRmsVolts>0?s.NoiseKnotRateHz:0));
+                }
                 var owner=GeneratorNetwork.SourceOwner(c.Number);
                 if(plan._drives.ContainsKey(owner)) throw new ArgumentException("Duplicate source drive: "+owner);
                 plan._drives.Add(owner,s.SourceVolts);
@@ -51,6 +58,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 attached++; if(c.Settings.Enabled&&c.Trip==DcSupplyTrip.None) active++;
                 if(c.Settings.Enabled&&c.Settings.NoiseRmsVolts>0&&step>(1+1e-9)/(20*c.Settings.NoiseKnotRateHz))
                     throw new ArgumentException("PSU CH "+c.Number+": timestep must be <= 1/(20 * noise knot rate).");
+                if(c.Settings.Enabled&&c.Settings.NoiseRmsVolts>0)
+                    foreach(var binding in plan._storage) binding.Model.CheckFrequency(c.Settings.NoiseKnotRateHz);
             }
             if(scope!=null) foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue)
             {
@@ -62,7 +71,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             int branches=0;
             foreach(var e in elements) if(e!=null&&(e.Kind==ElementKind.Inductor||e.Kind==ElementKind.VoltageSource)) branches++;
             double order=Math.Max(1,graph.Nets.Count+branches+active);
-            plan._work=order*order*order*Math.Pow(3,active);
+            plan._work=order*order*order*Math.Pow(3,active)*(plan._storage.Count>0?80:1);
             if(!double.IsFinite(plan._work)||plan._work>2e7) throw new ArgumentException("Shared transient dense/active-set work budget exceeded. Simplify the network; never skip numerical steps to keep up.");
             int perSample=Math.Max(1,elements.Count+plan._diodes.Count+attached*4);
             plan._capacity=Math.Min(capacity,2000000/perSample);
@@ -73,7 +82,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             return plan;
         }
         public TransientSession StartSession()
-        { return new TransientSession(_elements,_graph,_drives,_step,_duration,IntegrationMethod.BackwardEuler,_diodes,_capacity,_supply,_thermal,_generator); }
+        { return new TransientSession(_elements,_graph,_drives,_step,_duration,IntegrationMethod.BackwardEuler,_diodes,_capacity,_supply,_thermal,_generator,_storage); }
         /// <summary>Bounded full-record acquisition using the SAME session kernel
         /// as paced Play/Pause. Protection/readbacks are returned only on request.</summary>
         public TransientResult Run(out DcPowerSupply finalSupply)
@@ -82,7 +91,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             double count=Math.Ceiling(_duration/_step);
             if(!double.IsFinite(count)||count<1||count>20000||count+1>_capacity||count*_work>2e8)
                 return new TransientResult {FailureDetail="Batch acquisition exceeds full-record sample or dense/active-set work budget. Shorten the record or use shared-clock Play; do not undersample."};
-            var session=StartSession(); session.Play(); session.Advance((int)count);
+            var session=StartSession(); session.Play();
+            while(session.State==SimulationRunState.Running)
+            {
+                int remaining=(int)Math.Max(1,count-session.AcceptedSteps);
+                if(session.Advance(Math.Min(1024,remaining))==0) break;
+            }
             finalSupply=session.SupplySnapshot(); return session.Snapshot();
         }
     }

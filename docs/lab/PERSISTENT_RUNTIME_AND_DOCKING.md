@@ -114,3 +114,8 @@ claiming manufacturer-calibrated default passive models. No claim of reviewing
 ## Larger integration follow-up
 
 Transient launch validation is now centralized in BenchTransientPlan; source and receiver sampling plus history budgets apply to all launch paths. Live generator ALL OFF retains output/circuit storage, analogous to PSU OFF. See `LARGE_INTEGRATION_BATCH.md`.
+
+
+## Nonlinear material integration follow-up
+
+Optional nonlinear storage bindings now participate in the same session. Accepted charge/flux and field energy survive pause/resume; model/range failure or cancellation must precede time/history commit. Unsupported nonlinear trapezoidal integration is refused. See `NONLINEAR_STORAGE_MATERIALS.md` for exact semantics and unexecuted-test status.

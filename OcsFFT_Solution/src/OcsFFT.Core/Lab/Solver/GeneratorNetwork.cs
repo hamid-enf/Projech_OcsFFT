@@ -35,13 +35,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// <summary>Real circuit response, not a plot of the mathematical
         /// setpoint. All four source drives share the same physical time axis.</summary>
         public static TransientResult Run(CircuitGraph graph,IList<LabElement> elements,IList<DiodeElement> diodes,
-            SignalGenerator generator,DcPowerSupply supply,double durationSeconds,double stepSeconds,IReadOnlyList<ResistorThermalBinding> thermal=null)
+            SignalGenerator generator,DcPowerSupply supply,double durationSeconds,double stepSeconds,IReadOnlyList<ResistorThermalBinding> thermal=null,IReadOnlyList<NonlinearStorageBinding> storage=null)
         {
             try
             {
                 bool active=false; foreach(var c in generator.Channels) active|=c.Connected&&c.Settings.Enabled;
                 if(!active) return new TransientResult {FailureDetail="Enable a generator channel and connect both its tips."};
-                var plan=BenchTransientPlan.Create(graph,elements,diodes,generator,supply,null,stepSeconds,durationSeconds,20001,thermal);
+                var plan=BenchTransientPlan.Create(graph,elements,diodes,generator,supply,null,stepSeconds,durationSeconds,20001,thermal,storage:storage);
                 DcPowerSupply finalSupply; return plan.Run(out finalSupply);
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)

@@ -105,7 +105,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
     public static class BenchScopeAcquisition
     {
         public static ScopeFrame Run(CircuitGraph graph,IList<LabElement> elements,IList<DiodeElement> diodes,
-            BenchOscilloscope scope,SignalGenerator generator,DcPowerSupply supply,IReadOnlyList<ResistorThermalBinding> thermal=null)
+            BenchOscilloscope scope,SignalGenerator generator,DcPowerSupply supply,IReadOnlyList<ResistorThermalBinding> thermal=null,IReadOnlyList<NonlinearStorageBinding> storage=null)
         {
             if(!scope.HasTips||!scope.HasReturn) return new ScopeFrame("NO RETURN: connect a ground clip, or explicitly bond scope common. All four clips share one common.");
             bool active=false;
@@ -126,7 +126,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             {
                 try
                 {
-                    var plan=BenchTransientPlan.Create(graph,elements,diodes,generator,supply,scope,scope.Settings.StepSeconds,2*window,20001,thermal);
+                    var plan=BenchTransientPlan.Create(graph,elements,diodes,generator,supply,scope,scope.Settings.StepSeconds,2*window,20001,thermal,storage:storage);
                     DcPowerSupply finalSupply; return FromTransient(scope,plan.Run(out finalSupply));
                 }
                 catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
@@ -134,8 +134,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             }
             // A DC solution is displayed as an explicitly labelled flat
             // snapshot, not invented noise or a fake time-varying acquisition.
-            var op=supply==null?DcAnalysis.OperatingPoint(graph,elements,diodes):DcSupplyNetwork.Solve(graph,elements,diodes,supply);
+            var op=NonlinearStorageSolver.OperatingPoint(graph,elements,diodes,supply,storage);
             if(!op.Ok) return new ScopeFrame("DC FAILED: "+op.FailureDetail);
+            try { NonlinearStorageSolver.Validate(op.System,op.X,elements,storage); }
+            catch(InvalidOperationException ex) { return new ScopeFrame("DC MODEL LIMIT: "+ex.Message); }
             if(scope.Settings.Mode!=ScopeTriggerMode.Auto) return new ScopeFrame("WAITING: a static DC snapshot has no edge trigger.",isStatic:true);
             var time=new double[101]; var traces=new List<ScopeTrace>();
             for(int i=0;i<time.Length;i++) time[i]=window*(i/100.0-scope.Settings.PretriggerFraction);

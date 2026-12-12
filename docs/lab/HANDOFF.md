@@ -1,12 +1,12 @@
 # Circuit Laboratory — Registration & Handoff
 
-Latest continuation: schema 23 is a larger four-track integration package: material-
-aware physical jumpers (R(T)+series L), unified mixed-instrument transient launch and
-live generator OFF, captured-frame cursor/window measurement + ZIP export, and real
-single-part AC coefficient ablation reports. Read `LARGE_INTEGRATION_BATCH.md` for
-exact implemented paths, registered tests (NOT executed), source-only verification
-and explicit remaining scope. Full delivery is not complete; no overall percentage,
-calibration claim, build/CI/runtime acceptance or intermediate owner test is requested.
+Latest continuation: schema 24 adds conserved reversible nonlinear capacitor Q(V)
+and inductor flux(I), field energy, accepted-state bounds, DC current bias, local
+AC tangents and re-biased ablation, shared diode/PSU integration, editor/preview and
+material readbacks. Read `NONLINEAR_STORAGE_MATERIALS.md`. Also repairs >1024-step
+batch advancement and DC inductor current initialization. Four new suites are
+registered, NOT executed. No build/CI/runtime/visual proof or overall completion/
+accuracy percentage is claimed; no intermediate owner testing is requested.
 
 > **Latest workbench continuation:** read `WORKBENCH_DELIVERY_CONTRACT.md` and
 > `WORKBENCH_REFERENCE_REVIEW.md` before the older phase table below. Schema is

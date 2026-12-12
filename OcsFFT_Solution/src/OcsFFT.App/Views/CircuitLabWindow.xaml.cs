@@ -356,7 +356,14 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            OperatingPointResult op = DcSupplyNetwork.Solve(_solverGraph??_graph, ElementsWithProbe(), _diodes, _dcSupply);
+            var dcElements=ElementsWithProbe(); var dcSupply=_dcSupply.Clone();
+            OperatingPointResult op = NonlinearStorageSolver.OperatingPoint(_solverGraph??_graph, dcElements, _diodes, dcSupply,_storageBindings);
+            if(op.Ok)
+            {
+                try { NonlinearStorageSolver.Validate(op.System,op.X,dcElements,_storageBindings); _dcSupply=dcSupply; _scene.DcSupply=_dcSupply; }
+                catch(InvalidOperationException ex) { op.Ok=false; op.FailureDetail=ex.Message; }
+            }
+            if(!op.Ok) _dcSupply.InvalidateReadbacks();
             RefreshSupplyReadback();
             _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
             if (!op.Ok)
@@ -372,9 +379,10 @@ namespace Enf.OcsFFT.App.Views
                 "  v(" + Mid + ") = " + Format(op.VoltsAt(Mid)) + " V\n" +
                 "  v(" + Vin + ") = " + Format(op.VoltsAt(Vin)) + " V\n" +
                 "  residual = " + op.Residual.ToString("G4", CultureInfo.InvariantCulture) + "\n" +
-                "  iterations = " + op.Iterations.ToString(CultureInfo.InvariantCulture) + "\n";
+                (_storageBindings.Count>0?"  outer material iterations = ":"  iterations = ") + op.Iterations.ToString(CultureInfo.InvariantCulture) + "\n";
 
             if(_generator.HasTips) ResultBox.Text+="\nGenerator contribution is a static t=0 snapshot. Use generator Run for its time waveform.\n";
+            ResultBox.Text+=DescribeMaterialBias(op,dcElements);
             ProbeReport report = MeasureProbeError(0.0);
             if (report != null)
                 ResultBox.Text += "\n" + report.Summary + "\n";
@@ -402,7 +410,10 @@ namespace Enf.OcsFFT.App.Views
             }
             AssemblyFailure failure;
             string detail;
-            AcPoint? point = AcAnalysis.AtFrequency(ElementsWithProbe(), _solverGraph??_graph,
+            List<LabElement> acElements;
+            try { acElements=AcElementsWithMaterialBias(); }
+            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException) { ResultBox.Text="AC bias refused: "+ex.Message; return; }
+            AcPoint? point = AcAnalysis.AtFrequency(acElements, _solverGraph??_graph,
                 frequency, _measuredNet, _groundNet, out failure, out detail);
             if (!point.HasValue)
             {
@@ -414,7 +425,7 @@ namespace Enf.OcsFFT.App.Views
                 + "  frequency = " + Format(value.FrequencyHz) + " Hz\n"
                 + "  magnitude = " + Format(value.Magnitude) + " V\n"
                 + "  phase = " + Format(value.PhaseDegrees) + " deg\n"
-                + "Uses the configured source amplitudes.\n";
+                + "Uses the configured source amplitudes.\n"+_materialAcNote;
         }
 
         private void OnRunAcSweep(object sender, RoutedEventArgs e)
@@ -448,10 +459,10 @@ namespace Enf.OcsFFT.App.Views
             // solver refusing the assembled system.
             try
             {
-                sweep = AcAnalysis.SweepVoltage(ElementsWithProbe(), _solverGraph??_graph,
+                sweep = AcAnalysis.SweepVoltage(AcElementsWithMaterialBias(), _solverGraph??_graph,
                     fStart, fStop, 61, _measuredNet, _groundNet, out failure, out detail);
             }
-            catch (ArgumentException ex)
+            catch (Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
             {
                 ResultBox.Text = "AC sweep refused.\n\n" + ex.Message;
                 return;
@@ -464,6 +475,7 @@ namespace Enf.OcsFFT.App.Views
 
             AcPoint peak = AcAnalysis.Peak(sweep);
             var sb = new System.Text.StringBuilder();
+            sb.Append(_materialAcNote);
             sb.AppendLine("AC voltage sweep, v(" + _measuredNet + ") - v(" + _groundNet + "), " + sweep.Count + " points");
             sb.Append("  peak voltage magnitude (V) = ").Append(Format(peak.Magnitude))
               .Append(" at ").AppendFormat(CultureInfo.InvariantCulture, "{0:F1}", peak.FrequencyHz)
@@ -1024,6 +1036,7 @@ namespace Enf.OcsFFT.App.Views
         /// come from the document, and anything that had to fall back is
         /// said out loud rather than substituted in silence.
         /// </summary>
+        private List<NonlinearStorageBinding> _storageBindings=new List<NonlinearStorageBinding>();
         private List<ResistorThermalBinding> _resistorThermalBindings=new List<ResistorThermalBinding>();
         private CircuitGraph _solverGraph;
         private List<LabElement> _unexpandedElements=new List<LabElement>();
@@ -1045,7 +1058,7 @@ namespace Enf.OcsFFT.App.Views
             _diodes = report.Diodes;
 
             var physicalReport=new BreadboardPhysicalNetworkReport();
-            _passiveCompilationFailure=""; _resistorThermalBindings.Clear();
+            _passiveCompilationFailure=""; _resistorThermalBindings.Clear(); _storageBindings.Clear();
             try
             {
                 var physicalElements = BreadboardPhysicalNetworkBuilder.Build(
@@ -1055,7 +1068,7 @@ namespace Enf.OcsFFT.App.Views
                 BenchScopeNetwork.AddElements(_graph,_elements,_scope);
                 _unexpandedElements=new List<LabElement>(_elements);
                 var passiveNetwork=PassiveNetwork.Compile(_graph,_elements,_values,_ambientCelsius);
-                _solverGraph=passiveNetwork.Graph; _elements=passiveNetwork.Elements; _resistorThermalBindings=passiveNetwork.ThermalBindings;
+                _solverGraph=passiveNetwork.Graph; _elements=passiveNetwork.Elements; _resistorThermalBindings=passiveNetwork.ThermalBindings; _storageBindings=passiveNetwork.StorageBindings;
             }
             catch(ArgumentException ex)
             {

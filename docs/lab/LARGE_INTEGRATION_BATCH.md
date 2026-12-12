@@ -160,3 +160,8 @@ continuous warm receiver filtering, arbitrary live instrument parameter changes,
 full board/wire distributed electromagnetics, complete global dominance reporting,
 actual PCB copper/vias/layers/DRC, undo/redo interaction and visual/performance acceptance
 remain outside this package. No overall completion or accuracy percentage is claimed.
+
+
+## Nonlinear material integration follow-up
+
+The next material integration adds reversible conserved nonlinear Q/flux storage with diode/PSU coupling, DC-biased local AC and re-biased effect reports. It also fixes this batch path to call Advance in chunks <=1024 rather than passing a full >1024 record in one call. Earlier claims that the batch was complete were implementation/source status, not executable verification. See `NONLINEAR_STORAGE_MATERIALS.md` for exact semantics and unexecuted-test status.

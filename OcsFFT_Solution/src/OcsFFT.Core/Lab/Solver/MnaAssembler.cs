@@ -102,6 +102,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                             transient: false, null, null, out failure, out detail);
         }
 
+        /// <summary>Explicit DC current branches for nonlinear magnetic bias;
+        /// legacy AssembleDc retains its finite-short convention.</summary>
+        public static MnaSystem AssembleDcWithInductorBranches(IList<LabElement> elements,CircuitGraph graph,out AssemblyFailure failure,out string detail)
+        { return Assemble(elements,graph,0,IntegrationMethod.BackwardEuler,false,null,null,out failure,out detail,true); }
+
         /// <summary>
         /// Assemble one transient step. h is the timestep in seconds and the
         /// companion values come from the previous step's terminal voltages
@@ -131,7 +136,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             IntegrationMethod method, bool transient,
             IReadOnlyDictionary<ComponentInstanceId, double> voltageAcross,
             IReadOnlyDictionary<ComponentInstanceId, double> currentThrough,
-            out AssemblyFailure failure, out string detail)
+            out AssemblyFailure failure, out string detail,bool exactInductorBranches=false)
         {
             failure = AssemblyFailure.None;
             detail = "";
@@ -174,6 +179,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             {
                 LabElement e = elements[i];
                 if (e == null) continue;
+                // Exact DC material-bias solves also allocate a real inductor
+                // branch, avoiding subtraction of nearly equal common-mode
+                // node voltages to recover a saturated winding's DC current.
+                // The legacy finite-short mode remains the default.
                 // The branch list MUST use the same condition as the stamping
                 // switch. An inductor is a branch only during a transient; at
                 // an operating point it is a short, stamped as a conductance,
@@ -183,7 +192,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 // DC guard and is fixed here rather than by making the guard
                 // stamp a dummy row.
                 if (e.Kind == ElementKind.VoltageSource
-                    || (e.Kind == ElementKind.Inductor && transient))
+                    || (e.Kind == ElementKind.Inductor && (transient||exactInductorBranches)))
                     branches.Add(e);
                 Touch(e.NetA, nodeIndex, nodeNets, graph);
                 Touch(e.NetB, nodeIndex, nodeNets, graph);
@@ -299,6 +308,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                         // this whole audit exists to kill.
                         if (!transient)
                         {
+                            if(exactInductorBranches)
+                            {
+                                int dcBranch=nodeNets.Count+branches.IndexOf(e);
+                                StampBranch(sys,nodeIndex,e.NetA,e.NetB,dcBranch,0);
+                                sys.ContainsIdealShort=true; break;
+                            }
                             StampConductance(sys, nodeIndex, e.NetA, e.NetB,
                                 IdealShort.Conductance);
                             sys.ContainsIdealShort = true;

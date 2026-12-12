@@ -45,8 +45,8 @@ namespace Enf.OcsFFT.App.Views
                         .Append(" · Δphase ").AppendLine(double.IsFinite(row.PhaseChangeDegrees)?G(row.PhaseChangeDegrees)+" deg":"undefined");
                 }
                 text.AppendLine("\nOne effect on ONE selected part is disabled at a time; every other model remains unchanged. Rows are not additive and are not error bars.")
-                    .AppendLine("The all-ideal row removes all model coefficients only for that selected part. Absorption R/C are removed together.")
-                    .AppendLine("Nominal tolerance is not sampled. No thermal evolution, nonlinear bias/core law, global omission ledger or manufacturer validation is inferred. Wire/board/instrument effects are held fixed, not ranked.");
+                    .AppendLine("The all-ideal row removes all model coefficients only for that selected part. Absorption R/C are removed together. Each nonlinear-storage variant is re-biased at DC before small-signal AC.")
+                    .AppendLine("Nominal tolerance is not sampled. No thermal evolution, hysteresis, calibrated material law, global omission ledger or manufacturer validation is inferred. Wire/board/instrument effects are held fixed, not ranked.");
                 ResultBox.Text=text.ToString();
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException) { if(epoch==_runtimeEpoch) ResultBox.Text="Effect report refused: "+ex.Message; }

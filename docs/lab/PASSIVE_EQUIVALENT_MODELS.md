@@ -90,3 +90,8 @@ does not introduce nonlinear dielectric/magnetic physics or self-heating for C/L
 ## Larger integration follow-up
 
 A bounded single-part AC effect report now re-solves one coefficient removal at a time. This is counterfactual sensitivity, not additive error attribution, tolerance sampling, manufacturer calibration or full global dominance reporting. See `LARGE_INTEGRATION_BATCH.md`.
+
+
+## Nonlinear material integration follow-up
+
+Schema 24 adds optional reversible nonlinear Q(V)/flux(I), integrated field energy, local biased AC tangents and conserved backward-Euler companions. This supersedes older blanket statements that all C/L storage is linear; it is still not a calibrated dielectric/core or hysteresis model. See `NONLINEAR_STORAGE_MATERIALS.md` for exact semantics and unexecuted-test status.

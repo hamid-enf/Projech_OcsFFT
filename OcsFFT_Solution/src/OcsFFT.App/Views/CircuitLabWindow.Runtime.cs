@@ -31,6 +31,7 @@ namespace Enf.OcsFFT.App.Views
             _runtimeEpoch++; _runtimeTimer?.Stop(); _runtimeCancellation?.Cancel();
             _runtimeCancellation?.Dispose(); _runtimeCancellation=null; _runtimeSession=null;
             _runtimeWall.Stop(); _runtimePaused=false;
+            if(MaterialReadbackText!=null) MaterialReadbackText.Text="Nonlinear material state reset; Play recomputes the DC bias.";
             if(ThermalReadbackText!=null) ThermalReadbackText.Text="Thermal state reset; Play starts components at ambient.";
             if(RuntimeClockText!=null) RuntimeClockText.Text="STOPPED · "+reason+" · Play starts a new DC-initialized trajectory";
         }
@@ -81,7 +82,7 @@ namespace Enf.OcsFFT.App.Views
                     if(required>20001) throw new ArgumentException("Scope display window exceeds 20,001 buffered samples. Reduce time/div or choose a valid larger step; do not bypass sampling limits.");
                     capacity=Math.Max(capacity,(int)required);
                 }
-                var plan=BenchTransientPlan.Create(graph,elements,diodes,_generator,supply,_scope,step,duration,capacity,_resistorThermalBindings,drives);
+                var plan=BenchTransientPlan.Create(graph,elements,diodes,_generator,supply,_scope,step,duration,capacity,_resistorThermalBindings,drives,_storageBindings);
                 _runtimeBatch=plan.SuggestedBatchSize;
                 _runtimeCancellation=new CancellationTokenSource(); int epoch=_runtimeEpoch;
                 _runtimeBusy=true; RuntimeClockText.Text="INITIALIZING · solving DC equilibrium off the UI thread…";
@@ -140,6 +141,12 @@ namespace Enf.OcsFFT.App.Views
                     if(run.TemperatureCelsiusByComponent.TryGetValue(_lastPicked,out selectedTemperature))
                         ThermalReadbackText.Text=_lastPicked+" · "+selectedTemperature.ToString("F3",CultureInfo.InvariantCulture)+" °C · single thermal mass / ambient model";
                     else ThermalReadbackText.Text="Select a thermally modelled resistor for its temperature. Hottest: "+hottestId+" "+hottest.ToString("F2",CultureInfo.InvariantCulture)+" °C";
+                }
+                MaterialReadbackText.Text="No configured nonlinear storage in this trajectory.";
+                foreach(var pair in run.NonlinearStorageByComponent)
+                {
+                    if(!run.NonlinearStorageByComponent.ContainsKey(_lastPicked)||pair.Key==_lastPicked)
+                    { MaterialReadbackText.Text=DescribeMaterialReadback(pair.Key,pair.Value); if(pair.Key==_lastPicked) break; }
                 }
                 PublishScopeTransient(run,true);
                 if(WorkspaceDockContent.Content==AnalysisResultsHost&&_workspaceDockVisible&&(_floatingWorkspaceDock!=null||RightDockHost.IsVisible))
