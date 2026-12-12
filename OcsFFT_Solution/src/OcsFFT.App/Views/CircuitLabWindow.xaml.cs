@@ -114,6 +114,9 @@ namespace Enf.OcsFFT.App.Views
             {
                 Net net = _graph.Nets[i];
                 if (net.IsGround) continue;
+                // Synthetic copper nodes belong to the physical model, not to
+                // the user's measurement target picker.
+                if (net.Id.Value.StartsWith("$pbb.copper.", StringComparison.Ordinal)) continue;
                 if (!_measuredSupply.IsEmpty && net.Id.Equals(_measuredSupply)) continue;
                 if (net.Pins.Count > best) { best = net.Pins.Count; _measuredNet = net.Id; }
             }
