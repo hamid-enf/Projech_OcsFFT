@@ -574,7 +574,8 @@ Implemented in the current branch:
 - wire inspector for appearance, clearing bends and deleting the custom route without disconnecting the graph;
 - Bend Edit mode: append bend points by clicking the work surface; Backspace removes the last point;
 - explicit routes render as a visual graph; automatic links are added only between disconnected visual components to avoid redundant star loops;
-- deterministic default net colour derived from stable net ids.
+- deterministic default net colour derived from stable net ids;
+- virtual workbench appearance layer: 20 desk/ESD finishes, 10 viewport backdrops, optional HEX overrides, and application-config persistence. This is source-implemented but is still awaiting the owner's local build and visual acceptance.
 
 Not yet implemented:
 - direct dragging of individual bendpoint handles, obstacle-aware autorouting and branch/junction handles;
@@ -588,3 +589,14 @@ Not yet implemented:
 The current state is a substantial structural and interaction increment, not a finished 6–8/10 visual experience. The owner must review the running application before the visual acceptance score is considered achieved.
 
 **Do not describe the redesign as finished until the missing items are implemented and the acceptance criteria are exercised.**
+
+## 13. Owner-directed phase ordering
+
+The owner's explicit task order and the detailed Task 1 acceptance procedure are maintained in
+`docs/lab/PHASED_VIRTUAL_WORKBENCH_DELIVERY.md`. That document is the continuation contract for new chats:
+Task 1 is workbench appearance; Task 2 is breadboards/workspace manipulation/wiring; Task 3 is physical
+component placement; Tasks 4–6 are, separately, the DC supply, four-channel signal generator and
+four-channel embedded oscilloscope.
+
+The appearance source has been committed, but no local build or visual acceptance has been claimed.
+Resolve Task 1 build/runtime feedback before beginning Task 2.
