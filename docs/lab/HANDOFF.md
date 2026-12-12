@@ -1,3 +1,25 @@
+## 2026-12-06 — owner section self-test: 2794 passed / 3 failures
+
+Owner ran Circuit Laboratory section: 71/360 core cases ran, 289 core +7 external
+skipped; assertion summary 2794 passed, 3 failed. Not a master-run pass. Three
+source-level fixture corrections, no production solver change or relaxed tolerance:
+
+- NoiseBandAuditTests illegally constructed ComponentInstanceId("=source"). Valid
+  source identity now used; hostile formula prefix moved to unrestricted mechanism
+  text (=test), preserving CSV formula-escaping coverage instead of dropping it.
+- NonlinearStorageCompanionTests expected AC amplitude sourceVolts (2 V for C),
+  but omitted excitation map, invoking documented legacy 1 V AC drive independent
+  of DC bias. Explicit sourceVolts AC phasor now matches unchanged analytic oracle;
+  failure detail prints expected/observed magnitude. DC bias remains unchanged.
+- PassiveEffectAnalysisTests changed DC source to zero but retained legacy unit AC
+  drive. Explicit empty AC map now creates the intended unexcited baseline; also
+  asserts baseline magnitude exactly zero before checking undefined phase/relative
+  metrics. Production AC drive semantics unchanged.
+
+Changed C# syntax, member/definite-assignment and diff checks only. Agent did NOT
+build, run tests/CI or static_checks.py. Corrected cases remain unverified at runtime;
+the uncaught noise fixture previously prevented subsequent checks in that case.
+
 ## 2026-12-06 — owner build checkpoint and targeted App fixes
 
 Owner supplied a Windows Release build log: Core, Core.Tests, Licensing, Transport,

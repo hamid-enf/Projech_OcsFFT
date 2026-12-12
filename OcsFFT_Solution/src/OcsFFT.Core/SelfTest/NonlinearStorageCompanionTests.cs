@@ -63,11 +63,17 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(Math.Abs(actual-expected)<nominal*1e-9&&network.StorageBindings[0].Nominal.Typ==nominal*1.5,
                     "nonlinear "+kind+": temperature-adjusted nominal and solved DC bias jointly determine local AC tangent");
                 AssemblyFailure failure; string detail; const double f=1000;
-                var point=AcAnalysis.AtFrequency(linear,network.Graph,f,output,ground,out failure,out detail);
+                // DC bias sets the tangent; the AC phasor is an independent input.
+                var drives=new Dictionary<ComponentInstanceId,AcExcitation>
+                {
+                    {new ComponentInstanceId("v"),new AcExcitation(sourceVolts,0)}
+                };
+                var point=AcAnalysis.AtFrequency(linear,network.Graph,f,output,ground,out failure,out detail,drives);
                 double reactance=cap?1/(2*Math.PI*f*expected):2*Math.PI*f*expected;
                 double magnitude=sourceVolts*reactance/Math.Sqrt(resistance*resistance+reactance*reactance);
                 SelfTestHost.Check(point.HasValue&&Math.Abs(point.Value.Magnitude-magnitude)<1e-8,
-                    "nonlinear "+kind+": re-biased small-signal AC transfer follows the analytic tangent network",detail);
+                    "nonlinear "+kind+": re-biased small-signal AC transfer follows the analytic tangent network",
+                    "Expected magnitude="+magnitude+"; actual="+(point.HasValue?point.Value.Magnitude.ToString():"unavailable")+"; "+detail);
                 var report=PassiveEffectAnalysis.Analyze(graph,elements,values,id,f,75,output,ground); bool ablated=false;
                 foreach(var row in report.Effects) if(row.Effect=="nonlinear storage") ablated=row.Failure==null&&row.ComplexDeltaVolts>1e-6;
                 SelfTestHost.Check(ablated,"nonlinear "+kind+": effect report actually re-biases/re-solves curve removal without dropping other coefficients");

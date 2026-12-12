@@ -10,9 +10,9 @@ namespace Enf.OcsFFT.Core
         private static DiffusionNoiseReport Fixture(double left, double right)
         {
             var ledger = new NoiseSpectrumLedger();
-            var owner = new ComponentInstanceId("=source");
-            ledger.Append(10, new[] { new CircuitNoiseRow { Primitive = owner, Model = "test", OutputPowerDensity = left } });
-            ledger.Append(30, new[] { new CircuitNoiseRow { Primitive = owner, Model = "test", OutputPowerDensity = right } });
+            var owner = new ComponentInstanceId("source");
+            ledger.Append(10, new[] { new CircuitNoiseRow { Primitive = owner, Model = "=test", OutputPowerDensity = left } });
+            ledger.Append(30, new[] { new CircuitNoiseRow { Primitive = owner, Model = "=test", OutputPowerDensity = right } });
             double variance = 10 * left + 10 * right;
             return new DiffusionNoiseReport
             {
@@ -59,7 +59,7 @@ namespace Enf.OcsFFT.Core
             try { NoiseBandAudit.Logarithmic(flat, 2); }
             catch (ArgumentException) { refused = true; }
             SelfTestHost.Check(refused, "noise bands: inconsistent total/source PSD refuses");
-            SelfTestHost.Check(audit.ToCsv().Contains("'=source") && audit.ToText().Contains("NOT error bounds"),
+            SelfTestHost.Check(audit.ToCsv().Contains("'=test") && audit.ToText().Contains("NOT error bounds"),
                 "noise bands: spreadsheet-safe source identity and explicit sampling limits");
         }
     }

@@ -46,8 +46,11 @@ namespace Enf.OcsFFT.Core
             bool removedPair=false; foreach(var effect in report.Effects) if(effect.Effect=="absorption") removedPair=effect.Failure==null;
             SelfTestHost.Check(removedPair,"AC ablation: dielectric absorption R/C are removed atomically without an invalid half-branch");
             elements[0]=new LabElement(source,ElementKind.VoltageSource,input,ground,null,P("V","V",0));
-            report=PassiveEffectAnalysis.Analyze(graph,elements,values,cap,frequency,25,output,ground);
-            bool undefined=true; foreach(var effect in report.Effects) undefined&=double.IsNaN(effect.RelativeComplexChangePercent)&&double.IsNaN(effect.PhaseChangeDegrees);
+            // A zero DC source is not a zero AC drive: null excitation maps use
+            // the legacy unit voltage-source phasor. Explicit empty map means off.
+            report=PassiveEffectAnalysis.Analyze(graph,elements,values,cap,frequency,25,output,ground,
+                excitations:new Dictionary<ComponentInstanceId,AcExcitation>());
+            bool undefined=report.Baseline.Magnitude==0; foreach(var effect in report.Effects) undefined&=double.IsNaN(effect.RelativeComplexChangePercent)&&double.IsNaN(effect.PhaseChangeDegrees);
             SelfTestHost.Check(undefined,"AC ablation: zero baseline cannot produce a fake relative accuracy or phase");
         }
     }
