@@ -1,3 +1,22 @@
+## 2026-12-06 — explicit diode junction charge paired electrical AC
+
+Continue package: 2003 nonblank/noncomment new production lines across 14 files,
+excluding shared integration/tests/docs. Explicit Cj0/Vj/M/FC/TT/user voltage and
+frequency validity. Fresh common DC bias; exact separate internal Rs + gj||C;
+conduction-only paired response. Analytic Q/C with h/h2 derivative audit; n=1 for
+TT>0, refuses vcrit continuation. Original MNA/current/complex-power closure,
+separate peak/charge-window/conduction-window flags; no clipping or accuracy proof.
+
+Strict request/import/export, same shared worker/cancel/epoch/invalidation model,
+actual-data sampled WPF plot, full CSV and sampled band/local-frequency diagnostics,
+constitutive curve/replay API, fixed-bias analytic local Y sensitivities. No charge
+transient/recovery/avalanche/noise/thermal dynamics or manufacturer calibration.
+Schema24 unchanged. Read DIODE_JUNCTION_CHARGE_AC.md for grammar and limitations.
+
+DiodeChargeAcTests registered NOT run. Source syntax/member/assignment/XAML/diff
+checks only; NO build/CI/executable tests/static_checks.py. Owner prior 2806/0 run
+predates this package. Full original scope/master/Windows review remains open.
+
 ## 2026-12-06 — harmonic thermal susceptibility / quasi-static electrical readback
 
 Continue package: 2004 useful nonblank/noncomment new production lines across

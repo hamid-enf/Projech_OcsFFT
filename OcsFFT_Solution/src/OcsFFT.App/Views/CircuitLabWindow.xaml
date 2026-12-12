@@ -257,6 +257,16 @@
                                 <Button Content="Solve mixed thermal / noise map" Click="OnMixedNoiseMap" />
                                 <Button Content="View latest noise source accounting" Click="OnShowMixedNoiseMap" />
                             </UniformGrid>
+                            <TextBlock Text="Explicit diode charge AC: optional user-supplied Cj0/Vj/M/FC/TT and junction bounds. Common DC bias; internal Rs retained. Not reverse recovery, noise or electrothermal AC. TT requires n=1." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
+                            <TextBlock Text="Rows: source|owner|real_peak|imag_peak ; band|start_Hz|stop_Hz|points|floor_V ; audit|step_V|max_peak_V ; thermal|refuse or frozen ; basis|attribution ; diode|owner|Cj0_F|Vj_V|M|FC|TT_s|min_V|max_V|max_Hz|basis. One row for every diode; no inferred manufacturer coefficients." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
+                            <TextBox x:Name="DiodeChargeRequestBox" AcceptsReturn="True" Height="130" VerticalScrollBarVisibility="Auto" TextChanged="OnDiodeChargeRequestChanged" Margin="0,3,0,4" />
+                            <WrapPanel>
+                                <Button Content="Load charge request" Click="OnLoadDiodeChargeRequest" />
+                                <Button Content="Save charge request" Click="OnSaveDiodeChargeRequest" />
+                                <Button Content="Solve paired junction charge AC" Click="OnDiodeChargeAc" />
+                                <Button Content="View charge response" Click="OnViewDiodeChargeAc" />
+                                <Button Content="Export charge AC CSV" Click="OnExportDiodeChargeAc" />
+                            </WrapPanel>
                             <TextBlock Text="Small heat modulation: dynamic thermal states and quasi-static electrical DC readback. Uses explicit diode capacities and derivative step below. NOT full electrical AC or a calibrated modulation bandwidth." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
                             <TextBlock Text="Required rows: band|start_Hz|stop_Hz|points ; excursion|max_peak_K|phase_floor_K ; portfloor|K_per_W ; decay|required or formal ; basis|assumption ; heat|owner|real_peak_W|imag_peak_W|basis. At least one heat row. Zero Hz allowed only as a single static point. Harmonic heater needs an adequate DC heat offset; none is silently added." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
                             <TextBox x:Name="ThermalModulationRequestBox" Text="" AcceptsReturn="True" Height="130" VerticalScrollBarVisibility="Auto" TextChanged="OnThermalModulationRequestChanged" Margin="0,3,0,4" />

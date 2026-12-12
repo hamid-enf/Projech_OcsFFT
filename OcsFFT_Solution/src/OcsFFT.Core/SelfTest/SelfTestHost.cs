@@ -560,6 +560,7 @@ namespace Enf.OcsFFT.Core
             RunCase("studio appearance settings and repairing migration", StudioAppearanceSettingsTests.Run);
             RunCase("bounded obstacle-aware cable routing and crossing clearance", BenchCableRoutingTests.Run);
             RunCase("Restricted n=1 diode diffusion and Johnson noise equilibrium", DiodeDiffusionNoiseTests.Run);
+            RunCase("Explicit diode depletion/diffusion charge paired AC", DiodeChargeAcTests.Run);
             RunCase("Attributed noise bands, power quantiles and grid diagnostics", NoiseBandAuditTests.Run);
             RunCase("Nested noise grids and repeated variance stability", NoiseRefinementTests.Run);
             RunCase("Loaded two-port series RLC power and transducer gain", LoadedTwoPortTests.Run);
