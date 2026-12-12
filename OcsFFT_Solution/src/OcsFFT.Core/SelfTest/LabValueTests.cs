@@ -717,14 +717,14 @@ namespace Enf.OcsFFT.Core
             legacy.Graph.Connect(resistorInput, contact);
 
             string json = legacy.ToJson();
-            json = json.Replace("\\"schemaVersion\\": 4",
-                "\\"schemaVersion\\": 3");
-            json = json.Replace("  \\"breadboardSeats\\": [],\\n", "");
-            int profileStart = json.IndexOf("  \\"breadboardProfile\\": {",
+            json = json.Replace("\"schemaVersion\": 4",
+                "\"schemaVersion\": 3");
+            json = json.Replace("  \"breadboardSeats\": [],\n", "");
+            int profileStart = json.IndexOf("  \"breadboardProfile\": {",
                 StringComparison.Ordinal);
             if (profileStart >= 0)
             {
-                int profileEnd = json.IndexOf("\\n", profileStart, StringComparison.Ordinal);
+                int profileEnd = json.IndexOf("\n", profileStart, StringComparison.Ordinal);
                 if (profileEnd >= 0) json = json.Remove(profileStart, profileEnd - profileStart + 1);
             }
 
