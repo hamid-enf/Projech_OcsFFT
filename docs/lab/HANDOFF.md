@@ -725,3 +725,23 @@ New registered WorkbenchGeometryRegressionTests plus router assertions. No build
 CI or executable tests run; targeted source checks only. Details and remaining
 limits: GEOMETRY_ROUTING_EXPANSION.md. Preserve instruction: no intermediate
 owner build/test requests, continue toward full acceptance.
+
+## 2026-12-06 — scope expanded into equipment output loading/noise
+
+GeneratorSettings now carries Cout, additive source noise RMS/knot-rate/uint seed.
+GeneratorNetwork stamps actual terminal C even OFF. Stateless SimulationNoise is
+indexed solely by physical t/seed: uniform knots with linear interpolation and
+continuous-RMS normalization, not Gaussian/Johnson/strictly bandlimited noise.
+Noise is before Rout/Cout so circuit load actually filters it. 50-ohm display
+scaling does not double separately specified noise; waveform plus conservative
+noise bound must fit source headroom. Sampling includes noise knot rate, and
+batch/runtime preserve 100 kHz carrier/knot guard. DC remains explicit t0 snapshot;
+existing connected-generator AC refusal is retained. UI exposes all new settings,
+WithEnabled preserves them, schema16 persists, legacy defaults remain zero.
+
+New registered GeneratorNonidealTests: time/seed reproducibility, statistical
+source RMS/mean, actual RC settling and noise load attenuation, OFF capacitance,
+settings/JSON and invalid parameters. No build/CI/executable tests run, targeted
+source checks only. Details: GENERATOR_OUTPUT_NOISE.md. Full work order is still
+unfinished; PSU/scope/breadboard dynamic/reactive/noise models and nonlinear
+materials/aging/PCB routing remain. Do not ask owner for intermediate tests.

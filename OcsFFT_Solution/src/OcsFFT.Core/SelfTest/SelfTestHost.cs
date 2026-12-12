@@ -549,6 +549,7 @@ namespace Enf.OcsFFT.Core
             RunCase("complete placement search, physical clearance and honest markings", WorkbenchGeometryRegressionTests.Run);
             RunCase("four-channel DC supply regulation and protection", DcPowerSupplyTests.Run);
             RunCase("four-channel generator waveforms and circuit response", LabSignalGeneratorTests.Run);
+            RunCase("generator output capacitance and clock-indexed noise", GeneratorNonidealTests.Run);
             RunCase("persistent clock and resumable C/L trajectories", TransientSessionTests.Run);
             RunCase("nonideal passive equivalent networks and persistence", PassiveNetworkTests.Run);
             RunCase("resistor thermal mass, feedback and shared-clock state", ResistorThermalTests.Run);

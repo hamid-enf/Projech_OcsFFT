@@ -514,6 +514,13 @@
                                 <TextBlock Text="Start phase (degrees)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorPhaseBox" Text="0" />
                                 <TextBlock Text="Amplitude display convention" Style="{StaticResource LabHint}" Margin="0,7,0,3" /><ComboBox x:Name="GeneratorLoadCombo" SelectedIndex="0"><ComboBoxItem Content="High-Z · open circuit" /><ComboBoxItem Content="Into matched 50 Ω · source doubles" /></ComboBox>
                                 <TextBlock Text="Actual source resistance (Ω; default 50)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorResistanceBox" Text="50" />
+                                <Expander Header="Output capacitance / reproducible noise" Margin="0,6"><StackPanel>
+                                    <TextBlock Text="Terminal output capacitance (F; also present when OFF)" Style="{StaticResource LabHint}" /><TextBox x:Name="GeneratorCapacitanceBox" Text="0" />
+                                    <TextBlock Text="Open-circuit additive noise RMS (V; 0 disables)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorNoiseBox" Text="0" />
+                                    <TextBlock Text="Noise knot rate (Hz; timestep must resolve it)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorNoiseRateBox" Text="10000" />
+                                    <TextBlock Text="Noise seed (same seed gives correlated channels)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorNoiseSeedBox" Text="1" />
+                                    <TextBlock Text="Interpolated pseudorandom voltage knots, not Gaussian/Johnson noise or a hard bandwidth limit. Noise is source-side and passes through Rout/Cout and the actual load. Noise RMS is open-circuit and is not doubled by the 50 Ω display convention. No rail-clipping or vendor noise calibration is implied." Style="{StaticResource LabHint}" Margin="0,7" />
+                                </StackPanel></Expander>
                                 <CheckBox x:Name="GeneratorEnabledCheck" Content="Output enabled" Margin="0,8,0,3" />
                                 <CheckBox x:Name="GeneratorBondCheck" Content="Explicitly bond negative to circuit ground" Margin="0,3,0,7" />
                                 <Expander Header="Pulse / modulation / sweep / arbitrary" Margin="0,4"><StackPanel>

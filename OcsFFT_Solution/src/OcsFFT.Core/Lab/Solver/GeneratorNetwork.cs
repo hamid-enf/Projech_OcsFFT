@@ -23,6 +23,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     elements.Add(new LabElement(new ComponentInstanceId("$generator.bond."+c.Number),ElementKind.Resistor,n,graph.Ground.Id,P("Rbond","ohm",.001,true)));
                 }
                 if(!c.Connected) continue;
+                if(c.Settings.OutputCapacitanceFarads>0)
+                    elements.Add(new LabElement(new ComponentInstanceId("$generator.cout."+c.Number),ElementKind.Capacitor,p,n,
+                        P("Cout","F",c.Settings.OutputCapacitanceFarads)));
                 if(c.Settings.Enabled)
                     elements.Add(new LabElement(SourceOwner(c.Number),ElementKind.VoltageSource,p,n,null,
                         P("Vsource","V",c.Settings.SourceVolts(0)),P("Rout","ohm",c.Settings.OutputResistance)));
@@ -52,14 +55,14 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if(!c.Connected||!c.Settings.Enabled) continue;
                 if(stepSeconds>c.Settings.MaximumStepSeconds()*(1+1e-10))
                 { failure.FailureDetail="CH "+c.Number+": timestep too coarse. Maximum is "+c.Settings.MaximumStepSeconds().ToString("G6",System.Globalization.CultureInfo.InvariantCulture)+" s."; return failure; }
-                if(c.Settings.MaximumFrequencyHz>100000)
-                { failure.FailureDetail="CH "+c.Number+": above 100 kHz, this bench offers mathematical source preview only. No RF breadboard/parasitic/transmission-line model is implemented."; return failure; }
+                if(Math.Max(c.Settings.MaximumFrequencyHz,c.Settings.NoiseRmsVolts>0?c.Settings.NoiseKnotRateHz:0)>100000)
+                { failure.FailureDetail="CH "+c.Number+": carrier/noise knot rate above 100 kHz, this bench offers mathematical source preview only. No RF breadboard/parasitic/transmission-line model is implemented."; return failure; }
                 try
                 {
                     foreach(var element in elements) if(element!=null)
                     {
                         element.CheckRange(c.Settings.MinimumFrequencyHz);
-                        element.CheckRange(c.Settings.MaximumFrequencyHz);
+                        element.CheckRange(Math.Max(c.Settings.MaximumFrequencyHz,c.Settings.NoiseRmsVolts>0?c.Settings.NoiseKnotRateHz:0));
                     }
                 }
                 catch(InvalidOperationException ex) { failure.FailureDetail=ex.Message; return failure; }

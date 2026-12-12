@@ -34,6 +34,8 @@ namespace Enf.OcsFFT.App.Views
             GeneratorModFrequencyBox.Text=G(s.ModulationHz); GeneratorDepthBox.Text=G(s.ModulationDepth); GeneratorDeviationBox.Text=G(s.DeviationHz);
             GeneratorBurstBox.Text=s.BurstCycles.ToString(CultureInfo.InvariantCulture); GeneratorEnabledCheck.IsChecked=s.Enabled;
             GeneratorBondCheck.IsChecked=s.BondNegative;
+            GeneratorCapacitanceBox.Text=G(s.OutputCapacitanceFarads); GeneratorNoiseBox.Text=G(s.NoiseRmsVolts);
+            GeneratorNoiseRateBox.Text=G(s.NoiseKnotRateHz); GeneratorNoiseSeedBox.Text=s.NoiseSeed.ToString(CultureInfo.InvariantCulture);
             GeneratorArbitraryBox.Text=string.Join(",",Array.ConvertAll(s.Arbitrary,G));
             GeneratorTipNote.Text="+ "+(c.Positive.HasValue?c.Positive.Value.ToString():"unplugged")+"\n− "+(c.Negative.HasValue?c.Negative.Value.ToString():"unplugged");
             var values=new double[241]; double min=double.PositiveInfinity,max=double.NegativeInfinity;
@@ -47,12 +49,14 @@ namespace Enf.OcsFFT.App.Views
             var tokens=GeneratorArbitraryBox.Text.Split(new[]{',',';',' ','\t','\r','\n'},StringSplitOptions.RemoveEmptyEntries);
             var samples=new double[tokens.Length]; for(int i=0;i<samples.Length;i++) samples[i]=SupplyNumber(tokens[i]);
             if(!int.TryParse(GeneratorBurstBox.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int cycles)) throw new ArgumentException("Burst cycles must be an integer.");
+            if(!uint.TryParse(GeneratorNoiseSeedBox.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out uint seed)) throw new ArgumentException("Noise seed must be an unsigned 32-bit integer.");
             return new GeneratorSettings((GeneratorWaveform)GeneratorWaveCombo.SelectedIndex,(GeneratorMode)GeneratorModeCombo.SelectedIndex,
                 (GeneratorLoadDisplay)GeneratorLoadCombo.SelectedIndex,SupplyNumber(GeneratorFrequencyBox.Text),SupplyNumber(GeneratorAmplitudeBox.Text),
                 SupplyNumber(GeneratorOffsetBox.Text),SupplyNumber(GeneratorPhaseBox.Text),SupplyNumber(GeneratorDutyBox.Text),SupplyNumber(GeneratorEdgeBox.Text),
                 SupplyNumber(GeneratorResistanceBox.Text),SupplyNumber(GeneratorSweepEndBox.Text),SupplyNumber(GeneratorSweepTimeBox.Text),
                 SupplyNumber(GeneratorModFrequencyBox.Text),SupplyNumber(GeneratorDepthBox.Text),SupplyNumber(GeneratorDeviationBox.Text),cycles,
-                GeneratorEnabledCheck.IsChecked==true,GeneratorBondCheck.IsChecked==true,samples);
+                GeneratorEnabledCheck.IsChecked==true,GeneratorBondCheck.IsChecked==true,samples,SupplyNumber(GeneratorCapacitanceBox.Text),SupplyNumber(GeneratorNoiseBox.Text),
+                SupplyNumber(GeneratorNoiseRateBox.Text),seed);
         }
         private void OnApplyGenerator(object sender,RoutedEventArgs e)
         {

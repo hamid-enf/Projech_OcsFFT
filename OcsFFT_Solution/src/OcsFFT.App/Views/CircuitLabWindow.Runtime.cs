@@ -70,9 +70,9 @@ namespace Enf.OcsFFT.App.Views
                 foreach(var channel in _generator.Channels) if(channel.Connected&&channel.Settings.Enabled)
                 {
                     var settings=channel.Settings;
-                    if(settings.MaximumFrequencyHz>100000||step>settings.MaximumStepSeconds()*(1+1e-10))
+                    if(Math.Max(settings.MaximumFrequencyHz,settings.NoiseRmsVolts>0?settings.NoiseKnotRateHz:0)>100000||step>settings.MaximumStepSeconds()*(1+1e-10))
                         throw new ArgumentException("Generator bandwidth/sampling guard: reduce timestep or frequency; runtime does not bypass model validity.");
-                    foreach(var element in elements) { element.CheckRange(settings.MinimumFrequencyHz); element.CheckRange(settings.MaximumFrequencyHz); }
+                    foreach(var element in elements) { element.CheckRange(settings.MinimumFrequencyHz); element.CheckRange(Math.Max(settings.MaximumFrequencyHz,settings.NoiseRmsVolts>0?settings.NoiseKnotRateHz:0)); }
                     drives.Add(GeneratorNetwork.SourceOwner(channel.Number),settings.SourceVolts);
                 }
                 if(stepSource&&!_generator.HasTips)

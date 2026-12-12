@@ -8,8 +8,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     public enum GeneratorMode { Continuous, Burst, LinearSweep, LogSweep, AM, FM }
     public enum GeneratorLoadDisplay { HighImpedance, Into50Ohm }
 
-    /// <summary>Ideal mathematical source settings, not a vendor bandwidth or
-    /// RF fidelity claim. All amplitudes are Vpp; arbitrary data is normalized.</summary>
+    /// <summary>Mathematical waveform plus explicit lumped output and seeded
+    /// noise settings, not a vendor bandwidth or RF fidelity claim. Amplitudes
+    /// are Vpp; noise RMS is separately specified at open-circuit source.</summary>
     public sealed class GeneratorSettings
     {
         public GeneratorWaveform Waveform { get; }
@@ -22,6 +23,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public double DutyPercent { get; }
         public double EdgePercent { get; }
         public double OutputResistance { get; }
+        public double OutputCapacitanceFarads { get; }
+        public double NoiseRmsVolts { get; }
+        public double NoiseKnotRateHz { get; }
+        public uint NoiseSeed { get; }
         public double SweepEndHz { get; }
         public double SweepSeconds { get; }
         public double ModulationHz { get; }
@@ -40,7 +45,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public GeneratorSettings(GeneratorWaveform waveform,GeneratorMode mode,GeneratorLoadDisplay loadDisplay,
             double frequencyHz,double amplitudeVpp,double offsetVolts,double phaseDegrees,double dutyPercent,
             double edgePercent,double outputResistance,double sweepEndHz,double sweepSeconds,double modulationHz,
-            double modulationDepth,double deviationHz,int burstCycles,bool enabled,bool bondNegative,double[] arbitrary)
+            double modulationDepth,double deviationHz,int burstCycles,bool enabled,bool bondNegative,double[] arbitrary,double outputCapacitanceFarads=0,double noiseRmsVolts=0,double noiseKnotRateHz=10000,uint noiseSeed=1)
         {
             if(!Enum.IsDefined(typeof(GeneratorWaveform),waveform)||!Enum.IsDefined(typeof(GeneratorMode),mode)
                 ||!Enum.IsDefined(typeof(GeneratorLoadDisplay),loadDisplay)) throw new ArgumentException("Unknown generator waveform, mode or amplitude convention.");
@@ -68,6 +73,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if(arbitrary==null||arbitrary.Length<2||arbitrary.Length>4096) throw new ArgumentException("Arbitrary table needs 2..4096 normalized samples.");
             foreach(double v in arbitrary) if(double.IsNaN(v)||double.IsInfinity(v)||v < -1||v>1)
                 throw new ArgumentException("Arbitrary samples must be finite and normalized to −1..+1.");
+            if(!double.IsFinite(outputCapacitanceFarads)||outputCapacitanceFarads<0||outputCapacitanceFarads>1e-3
+                ||!double.IsFinite(noiseRmsVolts)||noiseRmsVolts<0||noiseRmsVolts>.1||!double.IsFinite(noiseKnotRateHz)||noiseKnotRateHz<.001||noiseKnotRateHz>1e6)
+                throw new ArgumentException("Generator output C must be 0..1 mF, noise 0..0.1 Vrms, knot rate 1 mHz..1 MHz.");
+            double headroom=(loadDisplay==GeneratorLoadDisplay.Into50Ohm?2:1)*(Math.Abs(offsetVolts)+amplitudeVpp*.5*(mode==GeneratorMode.AM?1+modulationDepth:1));
+            if(headroom+noiseRmsVolts*3/Math.Sqrt(2)>10+1e-12) throw new ArgumentException("Signal plus bounded noise exceeds the ±10 V source range; reduce amplitude/offset/noise.");
+            OutputCapacitanceFarads=outputCapacitanceFarads; NoiseRmsVolts=noiseRmsVolts; NoiseKnotRateHz=noiseKnotRateHz; NoiseSeed=noiseSeed;
             Waveform=waveform; Mode=mode; LoadDisplay=loadDisplay; FrequencyHz=frequencyHz; AmplitudeVpp=amplitudeVpp;
             OffsetVolts=offsetVolts; PhaseDegrees=phaseDegrees%360; DutyPercent=dutyPercent; EdgePercent=edgePercent;
             OutputResistance=outputResistance; SweepEndHz=sweepEndHz; SweepSeconds=sweepSeconds; ModulationHz=modulationHz;
@@ -78,7 +89,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             GeneratorLoadDisplay.HighImpedance,1000,2,0,0,50,1,50,10000,.01,100,.5,100,5,false,false,new[]{-1.0,1.0}); } }
         public GeneratorSettings WithEnabled(bool enabled)
         { return new GeneratorSettings(Waveform,Mode,LoadDisplay,FrequencyHz,AmplitudeVpp,OffsetVolts,PhaseDegrees,DutyPercent,
-            EdgePercent,OutputResistance,SweepEndHz,SweepSeconds,ModulationHz,ModulationDepth,DeviationHz,BurstCycles,enabled,BondNegative,_arbitrary); }
+            EdgePercent,OutputResistance,SweepEndHz,SweepSeconds,ModulationHz,ModulationDepth,DeviationHz,BurstCycles,enabled,BondNegative,_arbitrary,OutputCapacitanceFarads,NoiseRmsVolts,NoiseKnotRateHz,NoiseSeed); }
         private double Cycles(double t)
         {
             if(Mode==GeneratorMode.LinearSweep||Mode==GeneratorMode.LogSweep)
@@ -97,6 +108,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             return FrequencyHz*t;
         }
         public double SourceVolts(double timeSeconds)
+        {
+            return IdealSourceVolts(timeSeconds)+SimulationNoise.Volts(timeSeconds,NoiseRmsVolts,NoiseKnotRateHz,NoiseSeed);
+        }
+        private double IdealSourceVolts(double timeSeconds)
         {
             if(double.IsNaN(timeSeconds)||double.IsInfinity(timeSeconds)||timeSeconds<0) throw new ArgumentOutOfRangeException(nameof(timeSeconds));
             double scale=LoadDisplay==GeneratorLoadDisplay.Into50Ohm?2:1;
@@ -130,6 +145,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             double h=1/(100*f);
             if(Waveform==GeneratorWaveform.Square||Waveform==GeneratorWaveform.Pulse) h=Math.Min(h,EdgePercent/100/f/8);
             if(Waveform==GeneratorWaveform.Arbitrary) h=Math.Min(h,1/(f*_arbitrary.Length*8));
+            if(NoiseRmsVolts>0) h=Math.Min(h,1/(20*NoiseKnotRateHz));
             return h;
         }
     }
