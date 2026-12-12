@@ -982,29 +982,49 @@ namespace Enf.OcsFFT.Core
         {
             LabProject project = DividerWithValues();
             var sourceId = new ComponentInstanceId("v1");
-            var pin = PinId.Of(sourceId, "pos");
+            var resistorId = new ComponentInstanceId("r1");
+            var sourcePin = PinId.Of(sourceId, "pos");
+            var resistorPin = PinId.Of(resistorId, "1");
             PartTemplate sourceTemplate = PartLibrary.Find(
                 new ComponentDefinitionId("source.dc.ideal"));
+            PartTemplate resistorTemplate = PartLibrary.Find(
+                new ComponentDefinitionId("resistor.metal-film"));
             double targetX = BreadboardLayout.FirstColumnXM + 2 * BreadboardLayout.PitchM;
-            double targetY = -(BreadboardLayout.FirstRowYM + 3 * BreadboardLayout.PitchM);
+            double row3Y = -(BreadboardLayout.FirstRowYM + 3 * BreadboardLayout.PitchM);
+            double row0Y = -BreadboardLayout.FirstRowYM;
             project.Placements.Set(sourceId, new Placement(
                 targetX + sourceTemplate.Footprint.PinPitchM * 0.5,
-                targetY, 0.003, 0.0));
-            project.BreadboardSeats.Seat(pin,
+                row3Y, 0.003, 0.0));
+            project.Placements.Set(resistorId, new Placement(
+                targetX + resistorTemplate.Footprint.PinPitchM * 0.5,
+                row0Y, 0.003, 0.0));
+            project.BreadboardSeats.Seat(sourcePin,
                 new BreadboardContactLocation(new NetId("bb.tr.02"), 3,
+                    BreadboardContactKind.TerminalStrip));
+            project.BreadboardSeats.Seat(resistorPin,
+                new BreadboardContactLocation(new NetId("bb.tr.02"), 0,
                     BreadboardContactKind.TerminalStrip));
             project.BreadboardProfile = TestBreadboardProfile(0.035, 0.0007, 24);
 
+            BreadboardPhysicalNetworkReport beforeSaveReport;
+            BreadboardPhysicalNetworkBuilder.Build(project.Graph, project.BreadboardSeats,
+                project.BreadboardProfile, out beforeSaveReport);
+            int generatedBeforeSave = project.Graph.NetCount;
+
             ProjectLoadResult loaded = LabProject.FromJson(project.ToJson());
             SelfTestHost.Check(loaded.Ok,
-                "breadboard document: a project with mechanical seats and a physical profile round-trips");
+                "breadboard document: physical seats, copper nodes and profile survive a project round-trip");
             if (!loaded.Ok) return;
 
             BreadboardContactLocation location;
-            SelfTestHost.Check(loaded.Project.BreadboardSeats.TryGet(pin, out location)
+            SelfTestHost.Check(loaded.Project.BreadboardSeats.TryGet(sourcePin, out location)
                 && location.Equals(new BreadboardContactLocation(new NetId("bb.tr.02"), 3,
                     BreadboardContactKind.TerminalStrip)),
-                "breadboard document: pin-to-hole identity survives save and load");
+                "breadboard document: source pin-to-hole identity survives save and load");
+            SelfTestHost.Check(loaded.Project.BreadboardSeats.TryGet(resistorPin, out location)
+                && location.Equals(new BreadboardContactLocation(new NetId("bb.tr.02"), 0,
+                    BreadboardContactKind.TerminalStrip)),
+                "breadboard document: resistor pin-to-hole identity survives save and load");
             SelfTestHost.CheckEqual(0.035,
                 loaded.Project.BreadboardProfile.ContactResistance.Typ,
                 "breadboard document: contact resistance survives save and load");
@@ -1014,6 +1034,19 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.CheckEqual(24,
                 loaded.Project.BreadboardProfile.RailSecondSegmentStartsAtColumn,
                 "breadboard document: power-rail segmentation survives save and load");
+
+            BreadboardPhysicalNetworkReport afterLoadReport;
+            List<LabElement> rebuilt = BreadboardPhysicalNetworkBuilder.Build(
+                loaded.Project.Graph, loaded.Project.BreadboardSeats,
+                loaded.Project.BreadboardProfile, out afterLoadReport);
+            SelfTestHost.CheckEqual(generatedBeforeSave, loaded.Project.Graph.NetCount,
+                "breadboard document: rebuilding after load reuses persisted synthetic copper nodes");
+            SelfTestHost.CheckEqual(beforeSaveReport.ContactElements, afterLoadReport.ContactElements,
+                "breadboard document: contact-interface count is stable after load");
+            SelfTestHost.CheckEqual(beforeSaveReport.CopperSegments, afterLoadReport.CopperSegments,
+                "breadboard document: copper segmentation is stable after load");
+            SelfTestHost.CheckEqual(3, afterLoadReport.CopperSegments,
+                "breadboard document: row 0 to row 3 uses three copper pitch segments");
         }
 
     }
