@@ -556,25 +556,35 @@ The design deliberately combines the strongest applicable patterns: Fritzing-lik
 
 ---
 
-## 12. Current implementation status at the time of this addendum
+## 12. Current implementation status — updated 2026-12-12
 
 Implemented in the current branch:
-- one 830-hole breadboard with physical contact-resistance model;
-- explicit per-pin seating;
-- one existing 3D bench and fixed visual instrument shells;
-- drag-to-move and package snap for supported two-terminal through-hole parts;
-- drag pin-to-pin graph connection;
-- Space / Shift+Space rotation (new in this workbench revision);
-- same-continuous-strip dual-terminal insertion warning (new in this workbench revision);
-- deterministic default net colour derived from the stable net id (new in this workbench revision).
+- board-aware contact identities and board-isolated MNA copper-node ids;
+- a persisted multi-board workspace with per-board transforms and electrical profiles;
+- v4 → v5 migration to one `board.main`, and schema v6 for persistent wire routes;
+- 830-hole board geometry rendered as a shared frozen model with per-instance transforms;
+- board selector, Add Board action, 10 mm translation controls and 90° board rotation;
+- package-aware placement and snapping in the selected board's local frame;
+- seated components follow an active board's transform; ambiguous cross-board seating is refused;
+- fitted camera framing based on all board instances and component placements;
+- Space / Shift+Space component rotation;
+- same-continuous-strip dual-terminal insertion warning with explicit override;
+- persistent wire route ids, endpoint pins, workspace-space control points, smooth/polyline mode, ARGB colour and radius;
+- Wire tool: click source pin → click empty workspace to add bends → click destination pin;
+- wire inspector for appearance, clearing bends and deleting the custom route without disconnecting the graph;
+- Bend Edit mode: append bend points by clicking the work surface; Backspace removes the last point;
+- explicit routes render as a visual graph; automatic links are added only between disconnected visual components to avoid redundant star loops;
+- deterministic default net colour derived from stable net ids.
 
 Not yet implemented:
-- multiple board instances or board-aware contact identity;
-- persisted editable wire routes or custom per-net ARGB;
-- wire-tool mode with user-controlled bendpoints;
-- multi-pin footprints and arbitrary board definitions;
-- undo/redo command history for workspace edits;
-- functional PSU, generator, scope channels and DMM models;
-- complete visual and layout redesign.
+- direct dragging of individual bendpoint handles, obstacle-aware autorouting and branch/junction handles;
+- board duplication, deletion, rename and freehand drag placement;
+- multiple breadboard definitions and multi-pin/SMD footprints;
+- robust command-based undo/redo across graph, board, route and instrument changes;
+- functional PSU, signal generator, oscilloscope channel loading and DMM models;
+- a full resizable dock/layout redesign and catalogue-grade component/instrument visuals;
+- measured performance budgets and a human visual review of 10–20 board scenes.
 
-**Do not describe the redesign as finished until these missing items are implemented and the acceptance criteria are exercised.**
+The current state is a substantial structural and interaction increment, not a finished 6–8/10 visual experience. The owner must review the running application before the visual acceptance score is considered achieved.
+
+**Do not describe the redesign as finished until the missing items are implemented and the acceptance criteria are exercised.**
