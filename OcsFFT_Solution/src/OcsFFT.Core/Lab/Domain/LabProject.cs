@@ -855,7 +855,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 if (contact == null || copper == null)
                     throw new ArgumentException("breadboardProfile must contain contactResistance and copperResistancePerPitch.");
                 int breakAt = 0;
-                TryReadInt(breadboardProfile, "railSecondSegmentStartsAtColumn", out breakAt);
+                JsonElement splitElement;
+                if (breadboardProfile.TryGetProperty("railSecondSegmentStartsAtColumn", out splitElement)
+                    && !TryReadInt(breadboardProfile, "railSecondSegmentStartsAtColumn", out breakAt))
+                    throw new ArgumentException(
+                        "breadboardProfile.railSecondSegmentStartsAtColumn must be an integer.");
                 project.BreadboardProfile = new BreadboardElectricalProfile(contact, copper, breakAt);
             }
 
