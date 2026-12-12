@@ -1,3 +1,12 @@
+## 2026-12-06 — owner green section and new Continue minimum
+
+Owner rerun: 2806 passed / 0 failed in Circuit Laboratory section; 71/360 core
+cases ran, 289 core +7 external skipped. Do not report a full master-run pass.
+Owner raised future Continue packages to >=2000 useful production-code lines,
+superseding 500. Tests/docs/comments/blanks/generated/padding/moves excluded;
+original scope/accuracy/integration unchanged. Contract updated. This checkpoint
+records requirements and evidence only, not a completed 2000-line feature package.
+
 ## 2026-12-06 — owner section self-test: 2794 passed / 3 failures
 
 Owner ran Circuit Laboratory section: 71/360 core cases ran, 289 core +7 external

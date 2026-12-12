@@ -6,6 +6,23 @@ an attractive mock-up with acceptance. Each numbered task is a substantial deliv
 finish and review that task, rather than substituting small cosmetic increments.
 
 
+## Current delivery floor — owner update, 2026-12-06
+
+The owner raised the minimum output for every future Continue delivery from 500
+to **2000 useful production-code lines**. This supersedes all earlier 500-line
+thresholds. Review remaining original scope first and deliver coherent integrated
+functionality, not arbitrary line-count expansion. Tests, documentation, comments,
+blank lines, formatting, generated code, pure moves and repetitive padding do not
+count toward the production floor. Tests must still be written separately where
+appropriate; accuracy, integration and original scope must not be reduced to meet
+this floor. Targeted owner-reported bug fixes are not Continue feature packages.
+
+Owner verification checkpoint: Circuit Laboratory self-test section now reports
+2806 checks passed, zero failed; 71 of 360 core cases ran, 289 core and 7 external
+cases skipped. This is an owner-run section result, NOT a master-run pass or WPF
+visual/physical calibration acceptance. No new agent build/test authorization was
+provided by this update; standing source-only verification constraints remain.
+
 ## Latest continuation — Task 3 and the assembly-follow regression
 
 The user observed improved board appearance but reported that the initial circuit
