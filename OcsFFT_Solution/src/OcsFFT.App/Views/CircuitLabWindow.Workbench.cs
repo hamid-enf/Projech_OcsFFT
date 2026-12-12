@@ -11,6 +11,8 @@ using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Media3D;
 using Enf.OcsFFT.App.Lab;
 using Enf.OcsFFT.Core.Lab.Domain;
 using Enf.OcsFFT.Core.Lab.Editing;
@@ -33,6 +35,14 @@ namespace Enf.OcsFFT.App.Views
         private Point _workbenchLastPointer;
         private Point _workbenchDownPointer;
         private bool _workbenchGestureStarted;
+
+        private bool _wireToolMode;
+        private bool _suppressWireRouteSelection;
+        private PinId _wireToolStartPin;
+        private readonly List<WireRoutePoint> _wireToolBends =
+            new List<WireRoutePoint>();
+        private Point _wireToolLastAnchorScreen;
+        private WireRouteId _selectedWireRouteId;
         private ComponentInstanceId _workbenchMovingComponent;
         private PinId _workbenchConnectingPin;
 
