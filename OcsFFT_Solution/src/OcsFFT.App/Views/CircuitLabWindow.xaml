@@ -175,6 +175,18 @@
                             <TextBlock Text="Two-port sweep: uses ports above and AC start/stop; point count" Style="{StaticResource LabHint}" />
                             <TextBox x:Name="TwoPortSweepPointsBox" Text="33" Margin="0,3,0,4" />
                             <Button Content="Sweep two-port Z/Y/S" Click="OnRunTwoPortSweep" Margin="0,0,0,4" />
+                            <TextBlock Text="External small-signal source and load: series R (Ω), L (H), C (F; 0 omits C). Original DC bias stays fixed." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
+                            <UniformGrid Columns="3" Margin="0,3,0,4">
+                                <TextBox x:Name="LoadedSourceRBox" Text="50" ToolTip="Source series resistance, ohm" />
+                                <TextBox x:Name="LoadedSourceLBox" Text="0" ToolTip="Source series inductance, H" />
+                                <TextBox x:Name="LoadedSourceCBox" Text="0" ToolTip="Source series capacitance, F; 0 omitted" />
+                                <TextBox x:Name="LoadedLoadRBox" Text="50" ToolTip="Load series resistance, ohm" />
+                                <TextBox x:Name="LoadedLoadLBox" Text="0" ToolTip="Load series inductance, H" />
+                                <TextBox x:Name="LoadedLoadCBox" Text="0" ToolTip="Load series capacitance, F; 0 omitted" />
+                            </UniformGrid>
+                            <CheckBox x:Name="LoadedTwoPortBiasCheck" Content="Accept fixed original DC bias and infinitesimal 1 V RMS normalization" IsChecked="False" Margin="0,0,0,4" />
+                            <Button Content="Apply external source/load to current two-port sweep" Click="OnLoadTwoPort" Margin="0,0,0,4" />
+                            <Button Content="Export loaded two-port power / gain CSV" Click="OnExportLoadedTwoPort" Margin="0,0,0,8" />
                             <Button Content="Export two-port sweep diagnostics CSV" Click="OnExportTwoPortSweepCsv" Margin="0,0,0,4" />
                             <Button Content="Export complete S sweep as Touchstone 2 (.s2p)" Click="OnExportTouchstone" Margin="0,0,0,8" />
                             <Button Content="Inspect supported Touchstone 2 file (no circuit edit)" Click="OnInspectTouchstone" Margin="0,0,0,8" />

@@ -1,3 +1,17 @@
+## 2026-12-06 — loaded two-port source/load power
+
+Added explicit series RLC source/load to existing small-signal Z sweep: normalized
+2x2 solve, RMS currents/voltages, available source/load/network power, transducer
+and operating gain, loaded Zin/reflections, condition estimate and real/reactive
+closure checks. Original per-frequency refusals retained. UI fixed-bias and
+infinitesimal acknowledgement required; no rebias or actual scene terminations.
+Current-sweep identity/epoch/cancellation/busy and export invalidation integrated.
+CSV includes original model diagnostics. 502 new useful production lines excluding
+integration/tests/docs. See LOADED_TWO_PORT.md. Registered tests NOT executed;
+source-only checks, no build/CI/runtime/Windows acceptance. Schema24 unchanged.
+Full original scope remains open; do not substitute numerical consistency for
+physical calibration or ask owner for intermediate tests.
+
 ## 2026-12-06 — actual nested noise-grid solves
 
 NoiseGridRefinement now solves bounded 2N-1 logarithmic grids and checks total,
