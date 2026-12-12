@@ -21,6 +21,23 @@ namespace Enf.OcsFFT.App.Lab
     {
         private readonly Model3DGroup _workbenchRoot = new Model3DGroup();
         private bool _workbenchBuilt;
+        private WorkbenchSurfaceAppearance _surfaceAppearance =
+            WorkbenchAppearanceCatalog.FindSurface("carbon-esd").CreateAppearance();
+
+        /// <summary>
+        /// Rebuilds only the cached physical bench presentation. The circuit,
+        /// boards, placements, camera and solver are not touched.
+        /// </summary>
+        public void ApplyWorkbenchSurface(WorkbenchSurfaceAppearance appearance)
+        {
+            if (appearance == null) throw new ArgumentNullException(nameof(appearance));
+            _surfaceAppearance = appearance;
+            if (!_workbenchBuilt) return;
+
+            _workbenchRoot.Children.Clear();
+            BuildWorkbench();
+            _viewport.InvalidateVisual();
+        }
 
         private Point3D _cameraTarget = new Point3D(0, 0, 0.012);
         private double _cameraYaw = 55.0;
@@ -46,13 +63,19 @@ namespace Enf.OcsFFT.App.Lab
 
         private void BuildWorkbench()
         {
-            Material desk = MakeMaterial(Color.FromRgb(54, 61, 68), Color.FromRgb(115, 125, 135), 32);
-            Material edge = MakeMaterial(Color.FromRgb(32, 38, 44), Color.FromRgb(100, 110, 120), 48);
-            Material mat = MakeMaterial(Color.FromRgb(43, 48, 51), Color.FromRgb(70, 76, 80), 18);
+            WorkbenchSurfaceAppearance style = _surfaceAppearance;
+            Material desk = MakeMaterial(style.DeskTop,
+                Color.FromRgb(190, 198, 205), style.DeskSpecularPower);
+            Material edge = MakeMaterial(style.DeskEdge,
+                Color.FromRgb(145, 154, 162), style.EdgeSpecularPower);
+            Material mat = MakeMaterial(style.Mat, null, 8);
+            Material matTrim = MakeMaterial(style.MatTrim,
+                Color.FromRgb(160, 170, 172), 16);
+            Material matGrid = MakeMaterial(style.MatGrid, null, 4);
+            Material feet = MakeMaterial(style.Feet, null, 6);
 
-            // A spacious virtual ESD work surface. Board instances are rendered
-            // independently above it; the work area is not constrained to one
-            // fixed board-sized rectangle.
+            // A spacious, replaceable ESD work surface. Board instances remain
+            // independent objects above it; no desk colour enters the circuit.
             AddEnvironmentBox(new Point3D(0, 0, -0.0265), 2.00, 1.40, 0.030, desk);
             AddEnvironmentBox(new Point3D(0, 0.694, -0.010), 1.99, 0.006, 0.004, edge);
             AddEnvironmentBox(new Point3D(0, -0.694, -0.010), 1.99, 0.006, 0.004, edge);
@@ -67,14 +90,61 @@ namespace Enf.OcsFFT.App.Lab
                     AddEnvironmentBox(new Point3D(legX[ix], legY[iy], -0.067),
                         0.026, 0.026, 0.082, edge);
                     AddEnvironmentBox(new Point3D(legX[ix], legY[iy], -0.109),
-                        0.038, 0.036, 0.006, desk);
+                        0.038, 0.036, 0.006, feet);
                 }
 
-            // Matte anti-static ESD mat under the reconfigurable board area.
-            AddEnvironmentBox(new Point3D(0, -0.18, -0.010), 1.88, 1.00, 0.003, mat);
+            // The bound ESD mat has a quiet perimeter seam and a fine 50 mm
+            // registration grid. Both are a single cached mesh, not hundreds
+            // of independent scene objects.
+            AddEnvironmentBox(new Point3D(0, 0.317, -0.00840),
+                1.88, 0.0014, 0.00012, matTrim);
+            AddEnvironmentBox(new Point3D(0, -0.677, -0.00840),
+                1.88, 0.0014, 0.00012, matTrim);
+            AddEnvironmentBox(new Point3D(-0.939, -0.18, -0.00840),
+                0.0014, 0.994, 0.00012, matTrim);
+            AddEnvironmentBox(new Point3D(0.939, -0.18, -0.00840),
+                0.0014, 0.994, 0.00012, matTrim);
+            AddEnvironmentMesh(CreateMatGridMesh(1.86, 0.98, -0.00837,
+                0.00010, 0.050), matGrid);
+            AddEnvironmentBox(new Point3D(-0.90, -0.18, -0.00836),
+                0.055, 0.0022, 0.00010, matTrim);
 
             BuildInstruments();
             BuildPartsTray();
+        }
+
+        private static MeshGeometry3D CreateMatGridMesh(double width,
+            double depth, double z, double lineThickness, double pitch)
+        {
+            var combined = new MeshGeometry3D();
+            int verticalCount = (int)Math.Floor(width / pitch);
+            int horizontalCount = (int)Math.Floor(depth / pitch);
+
+            for (int i = 0; i <= verticalCount; i++)
+            {
+                double x = -width * 0.5 + i * pitch;
+                AppendMesh(combined, Box(new Point3D(x, 0.0, z),
+                    lineThickness, depth, lineThickness));
+            }
+            for (int i = 0; i <= horizontalCount; i++)
+            {
+                double y = -depth * 0.5 + i * pitch;
+                AppendMesh(combined, Box(new Point3D(0.0, y, z),
+                    width, lineThickness, lineThickness));
+            }
+
+            combined.Freeze();
+            return combined;
+        }
+
+        private static void AppendMesh(MeshGeometry3D target,
+            MeshGeometry3D source)
+        {
+            int offset = target.Positions.Count;
+            for (int i = 0; i < source.Positions.Count; i++)
+                target.Positions.Add(source.Positions[i]);
+            for (int i = 0; i < source.TriangleIndices.Count; i++)
+                target.TriangleIndices.Add(source.TriangleIndices[i] + offset);
         }
 
         /// <summary>
