@@ -58,6 +58,10 @@ namespace Enf.OcsFFT.Core
             LegacyV3BreadboardConnectionsMigrateAsExplicitlyIdeal();
             BreadboardContactLocationsKeepTheirExactHoleIdentity();
             PhysicalNetworkRebuildIsDeterministicAndRemovesUnusedCopperNodes();
+            MultiBoardTransformsPreserveBoardLocalHoleIdentity();
+            PhysicalNetworksOnDifferentBoardsStayIsolated();
+            BoardWorkspaceRoundTripsWithItsElectricalProfiles();
+            AV4DocumentMigratesToBoardAwareSchema();
         }
 
         private static LabProject DividerWithValues()
@@ -816,6 +820,196 @@ namespace Enf.OcsFFT.Core
                     remainingCopperNodes++;
             SelfTestHost.CheckEqual(1, remainingCopperNodes,
                 "breadboard rebuild: unused synthetic copper nodes are pruned");
+        }
+
+        private static void MultiBoardTransformsPreserveBoardLocalHoleIdentity()
+        {
+            BoardId firstId = new BoardId("board.left");
+            var board = new BreadboardInstance(firstId, "Left board",
+                BreadboardInstance.FullSize830DefinitionId,
+                new Placement(0.23, -0.14, 0.012, Math.PI / 2.0),
+                TestBreadboardProfile(0.03, 0.001));
+
+            double localX = BreadboardLayout.FirstColumnXM + 17 * BreadboardLayout.PitchM;
+            double localY = -(BreadboardLayout.FirstRowYM + 2 * BreadboardLayout.PitchM);
+            double localZ = 0.0;
+            double worldX, worldY, worldZ;
+            board.LocalToWorld(localX, localY, localZ,
+                out worldX, out worldY, out worldZ);
+
+            double recoveredX, recoveredY, recoveredZ;
+            board.WorldToLocal(worldX, worldY, worldZ,
+                out recoveredX, out recoveredY, out recoveredZ);
+
+            SelfTestHost.Check(Math.Abs(recoveredX - localX) <= 1e-12
+                && Math.Abs(recoveredY - localY) <= 1e-12
+                && Math.Abs(recoveredZ - localZ) <= 1e-12,
+                "multi-board: local/world transforms are inverse operations");
+
+            BreadboardContactLocation contact;
+            bool found = board.TryGetContactLocationFromWorld(worldX, worldY, out contact);
+            SelfTestHost.Check(found,
+                "multi-board: a transformed world point resolves to a physical board hole");
+            if (found)
+            {
+                SelfTestHost.CheckEqual(firstId, contact.BoardId,
+                    "multi-board: the resolved contact retains its owning board id");
+                SelfTestHost.CheckEqual("bb.tr.17", contact.StripId.Value,
+                    "multi-board: board-local lower terminal strip is preserved after transform");
+                SelfTestHost.CheckEqual(2, contact.Position,
+                    "multi-board: board-local hole position is preserved after transform");
+            }
+
+            var sameLocalHoleOnAnotherBoard = new BreadboardContactLocation(
+                new BoardId("board.right"), new NetId("bb.tr.17"), 2,
+                BreadboardContactKind.TerminalStrip);
+            SelfTestHost.Check(!contact.Equals(sameLocalHoleOnAnotherBoard),
+                "multi-board: identical local holes on different boards are not the same physical contact");
+        }
+
+        private static void PhysicalNetworksOnDifferentBoardsStayIsolated()
+        {
+            var graph = new CircuitGraph();
+            var first = new ComponentInstanceId("mbpin1");
+            var second = new ComponentInstanceId("mbpin2");
+            var definition = new ComponentDefinitionId("test.breadboard.pin");
+            graph.AddComponent(first, definition, "P1");
+            graph.SetPins(first, new[] {
+                new PinDefinition("1", PinElectricalType.Passive, 1)
+            });
+            graph.AddComponent(second, definition, "P2");
+            graph.SetPins(second, new[] {
+                new PinDefinition("1", PinElectricalType.Passive, 1)
+            });
+            graph.Connect(PinId.Of(first, "1"),
+                graph.AddNet(new NetId("multi.board.net.a"), false).Id);
+            graph.Connect(PinId.Of(second, "1"),
+                graph.AddNet(new NetId("multi.board.net.b"), false).Id);
+
+            var workspace = BreadboardWorkspace.CreateEmpty();
+            workspace.Add(new BreadboardInstance(new BoardId("board.left"), "Left",
+                BreadboardInstance.FullSize830DefinitionId,
+                new Placement(-0.15, 0.0, 0.0, 0.0),
+                TestBreadboardProfile(0.1, 0.01)));
+            workspace.Add(new BreadboardInstance(new BoardId("board.right"), "Right",
+                BreadboardInstance.FullSize830DefinitionId,
+                new Placement(0.15, 0.0, 0.0, 0.0),
+                TestBreadboardProfile(0.2, 0.02)));
+
+            var seats = new BreadboardSeatMap();
+            seats.Seat(PinId.Of(first, "1"), new BreadboardContactLocation(
+                new BoardId("board.left"), new NetId("bb.tl.03"), 0,
+                BreadboardContactKind.TerminalStrip));
+            seats.Seat(PinId.Of(second, "1"), new BreadboardContactLocation(
+                new BoardId("board.right"), new NetId("bb.tl.03"), 0,
+                BreadboardContactKind.TerminalStrip));
+
+            BreadboardPhysicalNetworkReport report;
+            List<LabElement> elements = BreadboardPhysicalNetworkBuilder.Build(
+                graph, seats, workspace, out report);
+
+            NetId leftCopper = new NetId("$pbb.copper.10.board.left.bb.tl.03.00");
+            NetId rightCopper = new NetId("$pbb.copper.11.board.right.bb.tl.03.00");
+            SelfTestHost.Check(graph.Net(leftCopper) != null && graph.Net(rightCopper) != null,
+                "multi-board: each board compiles its own copper-node identity");
+            SelfTestHost.Check(!leftCopper.Equals(rightCopper),
+                "multi-board: equal local strip and position never alias across board ids");
+            SelfTestHost.CheckEqual(2, report.ContactElements,
+                "multi-board: each board contributes its own contact interface");
+            SelfTestHost.CheckEqual(0, report.CopperSegments,
+                "multi-board: one contact on each board does not create an inter-board copper path");
+            SelfTestHost.CheckEqual(2, elements.Count,
+                "multi-board: isolated board networks contain only the two independent contact resistors");
+            SelfTestHost.Check(!elements[0].A.Equals(leftCopper)
+                || !elements[0].B.Equals(rightCopper),
+                "multi-board: no generated contact element bridges the two independent board copper nodes");
+        }
+
+        private static void BoardWorkspaceRoundTripsWithItsElectricalProfiles()
+        {
+            LabProject project = DividerWithValues();
+            project.Breadboards.MainBoardProfile = TestBreadboardProfile(0.035, 0.0007, 24);
+            var secondProfile = TestBreadboardProfile(0.082, 0.0018, 0);
+            var secondId = new BoardId("board.secondary");
+            var secondPlacement = new Placement(0.21, -0.08, 0.006, Math.PI / 2.0);
+            project.Breadboards.Add(new BreadboardInstance(secondId, "Secondary board",
+                BreadboardInstance.FullSize830DefinitionId,
+                secondPlacement, secondProfile));
+
+            string saved = project.ToJson();
+            ProjectLoadResult loaded = LabProject.FromJson(saved);
+            SelfTestHost.Check(loaded.Ok,
+                "multi-board document: two board instances and profiles load: " + loaded.Detail);
+            if (!loaded.Ok) return;
+
+            SelfTestHost.CheckEqual(5, loaded.Project.SchemaVersion,
+                "multi-board document: current documents use schema v5");
+            SelfTestHost.CheckEqual(2, loaded.Project.Breadboards.Count,
+                "multi-board document: both independent boards survive save/load");
+            SelfTestHost.CheckEqual(0.035,
+                loaded.Project.Breadboards.MainBoardProfile.ContactResistance.Typ,
+                "multi-board document: main-board contact resistance survives");
+            SelfTestHost.CheckEqual(0.0007,
+                loaded.Project.Breadboards.MainBoardProfile.CopperResistancePerPitch.Typ,
+                "multi-board document: main-board copper resistance survives");
+
+            BreadboardInstance restored;
+            SelfTestHost.Check(loaded.Project.Breadboards.TryGet(secondId, out restored),
+                "multi-board document: secondary board identity survives");
+            if (restored != null)
+            {
+                SelfTestHost.Check(restored.Placement.Equals(secondPlacement),
+                    "multi-board document: secondary board workspace transform survives");
+                SelfTestHost.CheckEqual(0.082, restored.ElectricalProfile.ContactResistance.Typ,
+                    "multi-board document: secondary board has its own contact profile");
+                SelfTestHost.CheckEqual(0.0018,
+                    restored.ElectricalProfile.CopperResistancePerPitch.Typ,
+                    "multi-board document: secondary board has its own copper profile");
+            }
+
+            SelfTestHost.CheckEqual(saved, loaded.Project.ToJson(),
+                "multi-board document: schema-v5 save/load/save is deterministic");
+        }
+
+        private static void AV4DocumentMigratesToBoardAwareSchema()
+        {
+            string v4 =
+                "{\n"
+                + "  \"kind\": \"ocsfft.circuit-lab\",\n"
+                + "  \"schemaVersion\": 4,\n"
+                + "  \"components\": [],\n"
+                + "  \"nets\": [],\n"
+                + "  \"placements\": {},\n"
+                + "  \"breadboardSeats\": [],\n"
+                + "  \"breadboardProfile\": {"
+                + "\"contactResistance\": {\"name\": \"Rcontact\", \"unit\": \"ohm\", \"min\": 0.1, \"typ\": 0.123, \"max\": 0.2, \"source\": \"UserDefined\", \"reference\": \"v4 fixture\", \"uncertaintyPct\": null}, "
+                + "\"copperResistancePerPitch\": {\"name\": \"Rstrip\", \"unit\": \"ohm/pitch\", \"min\": 0.001, \"typ\": 0.0045, \"max\": 0.008, \"source\": \"UserDefined\", \"reference\": \"v4 fixture\", \"uncertaintyPct\": null}, "
+                + "\"railSecondSegmentStartsAtColumn\": 20}\n"
+                + "}";
+
+            ProjectLoadResult loaded = LabProject.FromJson(v4);
+            SelfTestHost.Check(loaded.Ok,
+                "multi-board migration: a schema-v4 single-board project loads: " + loaded.Detail);
+            if (!loaded.Ok) return;
+
+            BreadboardInstance main;
+            SelfTestHost.Check(loaded.Project.Breadboards.TryGet(
+                    BreadboardWorkspace.MainBoardId, out main),
+                "multi-board migration: v4 receives exactly the legacy board.main instance");
+            SelfTestHost.CheckEqual(1, loaded.Project.Breadboards.Count,
+                "multi-board migration: no extra physical boards are invented");
+            SelfTestHost.CheckEqual(0.123,
+                loaded.Project.Breadboards.MainBoardProfile.ContactResistance.Typ,
+                "multi-board migration: v4 contact profile is preserved exactly");
+            SelfTestHost.CheckEqual(0.0045,
+                loaded.Project.Breadboards.MainBoardProfile.CopperResistancePerPitch.Typ,
+                "multi-board migration: v4 copper profile is preserved exactly");
+            SelfTestHost.CheckEqual(20,
+                loaded.Project.Breadboards.MainBoardProfile.RailSecondSegmentStartsAtColumn,
+                "multi-board migration: v4 rail split is preserved");
+            SelfTestHost.CheckEqual(loaded.Project.ToJson(),
+                LabProject.FromJson(loaded.Project.ToJson()).Project.ToJson(),
+                "multi-board migration: the upgraded schema-v5 document is round-trip stable");
         }
 
         private static void LegacyV3BreadboardConnectionsMigrateAsExplicitlyIdeal()
