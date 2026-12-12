@@ -497,7 +497,8 @@ namespace Enf.OcsFFT.App.Lab
         }
 
         private void AddCircuitWires(CircuitGraph graph,
-            IDictionary<ComponentInstanceId, Placement> placements)
+            IDictionary<ComponentInstanceId, Placement> placements,
+            WireRouteMap wireRoutes)
         {
             Color[] colours =
             {
@@ -508,16 +509,55 @@ namespace Enf.OcsFFT.App.Lab
                 Color.FromRgb(160, 115, 184)
             };
 
+            // Explicit route geometry is rendered first. The endpoint pins must
+            // still exist and belong to one real CircuitGraph net; a stale route
+            // is retained by the document but not drawn as if it were valid.
+            var routedPairs = new HashSet<string>(StringComparer.Ordinal);
+            if (wireRoutes != null)
+            {
+                IReadOnlyList<WireRoute> routes = wireRoutes.Routes;
+                for (int i = 0; i < routes.Count; i++)
+                {
+                    WireRoute route = routes[i];
+                    NetId startNet = graph.NetOf(route.StartPin);
+                    NetId endNet = graph.NetOf(route.EndPin);
+                    if (startNet.IsEmpty || !startNet.Equals(endNet)
+                        || graph.Net(startNet) == null)
+                        continue;
+
+                    Point3D start, end;
+                    if (!TryGetPinPosition(graph, placements, route.StartPin, out start)
+                        || !TryGetPinPosition(graph, placements, route.EndPin, out end))
+                        continue;
+
+                    List<Point3D> path = BuildWireRoutePath(route, start, end);
+                    if (path.Count < 2) continue;
+                    bool hasLength = false;
+                    for (int p = 1; p < path.Count; p++)
+                        if ((path[p] - path[p - 1]).Length > 1e-7)
+                        { hasLength = true; break; }
+                    if (!hasLength) continue;
+
+                    Color colour = Color.FromArgb(
+                        (byte)((route.ColorArgb >> 24) & 0xFF),
+                        (byte)((route.ColorArgb >> 16) & 0xFF),
+                        (byte)((route.ColorArgb >> 8) & 0xFF),
+                        (byte)(route.ColorArgb & 0xFF));
+                    Material material = MakeMaterial(colour,
+                        Color.FromRgb(238, 240, 242), 62);
+                    AddDynamicMesh(CreateTubePath(path, route.RadiusMetres, 8), material);
+                    routedPairs.Add(RoutePairKey(route.StartPin, route.EndPin));
+                }
+            }
+
+            // Untouched connections retain a deterministic automatic arch.
+            // A saved explicit route suppresses only its endpoint pair, so
+            // other branches of a multi-terminal net remain visible.
             for (int n = 0; n < graph.Nets.Count; n++)
             {
                 Net net = graph.Nets[n];
                 if (net.Pins.Count < 2) continue;
 
-                // A five-hole strip or a power rail is already a physical
-                // conductor. Do not draw an artificial jumper when every pin
-                // on this net is seated in that same copper contact. If the
-                // graph joins multiple physical contacts, or an off-board pin,
-                // the visible curved conductor represents the bridge.
                 if (net.Id.Value.StartsWith("bb.", StringComparison.Ordinal))
                 {
                     string commonContact = null;
@@ -551,12 +591,7 @@ namespace Enf.OcsFFT.App.Lab
                         }
                     }
 
-                    // The jumper package body is itself the visible bridge
-                    // between its two terminals; do not draw a second wire over it.
-                    if (oneComponentOnly)
-                        continue;
-
-                    if (allInOneContact)
+                    if (oneComponentOnly || allInOneContact)
                         continue;
                 }
 
@@ -569,8 +604,13 @@ namespace Enf.OcsFFT.App.Lab
 
                 for (int p = 1; p < net.Pins.Count; p++)
                 {
+                    PinId first = net.Pins[0];
+                    PinId second = net.Pins[p];
+                    if (routedPairs.Contains(RoutePairKey(first, second)))
+                        continue;
+
                     Point3D end;
-                    if (!TryGetPinPosition(graph, placements, net.Pins[p], out end)) continue;
+                    if (!TryGetPinPosition(graph, placements, second, out end)) continue;
                     if ((end - start).Length < 0.001) continue;
 
                     var path = new List<Point3D>();
@@ -590,6 +630,85 @@ namespace Enf.OcsFFT.App.Lab
                     AddDynamicMesh(CreateTubePath(path, 0.00036, 7), wire);
                 }
             }
+        }
+
+        private static string RoutePairKey(PinId first, PinId second)
+        {
+            return string.CompareOrdinal(first.Value, second.Value) <= 0
+                ? first.Value + "|" + second.Value
+                : second.Value + "|" + first.Value;
+        }
+
+        private static List<Point3D> BuildWireRoutePath(WireRoute route,
+            Point3D start, Point3D end)
+        {
+            var control = new List<Point3D>();
+            control.Add(new Point3D(start.X, start.Y, start.Z + 0.00045));
+            IReadOnlyList<WireRoutePoint> points = route.ControlPoints;
+            for (int i = 0; i < points.Count; i++)
+                control.Add(new Point3D(points[i].X, points[i].Y, points[i].Z));
+            control.Add(new Point3D(end.X, end.Y, end.Z + 0.00045));
+
+            if (route.Mode == WireRoutingMode.Polyline)
+                return control;
+
+            // A two-terminal route without explicit bends becomes a smooth,
+            // lifted jumper. With bends, Catmull-Rom interpolation passes
+            // through each saved control point while keeping endpoint identity.
+            if (control.Count == 2)
+            {
+                var arc = new List<Point3D>();
+                double distance = (end - start).Length;
+                double lift = Math.Max(0.0024, Math.Min(0.009, distance * 0.18));
+                for (int i = 0; i <= 24; i++)
+                {
+                    double t = i / 24.0;
+                    double omt = 1.0 - t;
+                    arc.Add(new Point3D(
+                        omt * control[0].X + t * control[1].X,
+                        omt * control[0].Y + t * control[1].Y,
+                        omt * control[0].Z + t * control[1].Z
+                            + 4.0 * lift * t * omt));
+                }
+                return arc;
+            }
+
+            var smooth = new List<Point3D>();
+            for (int segment = 0; segment < control.Count - 1; segment++)
+            {
+                Point3D p0 = control[Math.Max(0, segment - 1)];
+                Point3D p1 = control[segment];
+                Point3D p2 = control[segment + 1];
+                Point3D p3 = control[Math.Min(control.Count - 1, segment + 2)];
+                const int subdivisions = 8;
+                for (int step = 0; step < subdivisions; step++)
+                {
+                    double t = step / (double)subdivisions;
+                    smooth.Add(CatmullRom(p0, p1, p2, p3, t));
+                }
+            }
+            smooth.Add(control[control.Count - 1]);
+            return smooth;
+        }
+
+        private static Point3D CatmullRom(Point3D p0, Point3D p1,
+            Point3D p2, Point3D p3, double t)
+        {
+            double t2 = t * t;
+            double t3 = t2 * t;
+            double x = 0.5 * ((2 * p1.X)
+                + (-p0.X + p2.X) * t
+                + (2 * p0.X - 5 * p1.X + 4 * p2.X - p3.X) * t2
+                + (-p0.X + 3 * p1.X - 3 * p2.X + p3.X) * t3);
+            double y = 0.5 * ((2 * p1.Y)
+                + (-p0.Y + p2.Y) * t
+                + (2 * p0.Y - 5 * p1.Y + 4 * p2.Y - p3.Y) * t2
+                + (-p0.Y + 3 * p1.Y - 3 * p2.Y + p3.Y) * t3);
+            double z = 0.5 * ((2 * p1.Z)
+                + (-p0.Z + p2.Z) * t
+                + (2 * p0.Z - 5 * p1.Z + 4 * p2.Z - p3.Z) * t2
+                + (-p0.Z + 3 * p1.Z - 3 * p2.Z + p3.Z) * t3);
+            return new Point3D(x, y, z);
         }
 
         /// <summary>
