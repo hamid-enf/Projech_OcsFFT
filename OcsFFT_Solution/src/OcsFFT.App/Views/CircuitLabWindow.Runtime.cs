@@ -28,7 +28,8 @@ namespace Enf.OcsFFT.App.Views
         }
         private void InvalidateRuntime(string reason)
         {
-            _auditCancellation?.Cancel(); _lastAuditText=null; _lastNoiseCsv=null; _lastUncertaintyCsv=null; _lastSensitivityCsv=null; _lastBandUncertaintyCsv=null;
+            _auditCancellation?.Cancel(); _lastAuditText=null; _lastNoiseCsv=null; _lastUncertaintyCsv=null; _lastSensitivityCsv=null; _lastBandUncertaintyCsv=null; _lastBandReport=null;
+            _bandPlotWindow?.Close(); _bandPlotWindow=null;
             _runtimeEpoch++; _runtimeTimer?.Stop(); _runtimeCancellation?.Cancel();
             _runtimeCancellation?.Dispose(); _runtimeCancellation=null; _runtimeSession=null;
             _runtimeWall.Stop(); _runtimePaused=false;

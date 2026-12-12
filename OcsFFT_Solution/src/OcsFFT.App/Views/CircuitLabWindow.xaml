@@ -161,6 +161,7 @@
                             <CheckBox x:Name="BandUncertaintyMaskCheck" Content="Check sampled output magnitude limits (V, not gain)" IsChecked="False" Margin="0,0,0,4" />
                             <UniformGrid Columns="2" Margin="0,0,0,4"><TextBox x:Name="BandUncertaintyMinBox" Text="0" ToolTip="Minimum output magnitude in volts" /><TextBox x:Name="BandUncertaintyMaxBox" Text="1" ToolTip="Maximum output magnitude in volts" /></UniformGrid>
                             <Button Content="Run band uncertainty (sampled curves only)" Click="OnRunBandUncertainty" Margin="0,0,0,4" />
+                            <Button Content="Show band curves / phase / delay diagnostics" Click="OnShowBandCurves" Margin="0,0,0,4" />
                             <Button Content="Export band envelopes / all responses CSV" Click="OnExportBandUncertainty" Margin="0,0,0,8" />
                             <TextBlock Text="Noise spectrum: odd samples / optional receiver pole (Hz; 0 = none)" Style="{StaticResource LabHint}" />
                             <UniformGrid Columns="2" Margin="0,3,0,5"><TextBox x:Name="NoisePointsBox" Text="257" Margin="0,0,4,0" /><TextBox x:Name="NoiseReceiverPoleBox" Text="0" /></UniformGrid>

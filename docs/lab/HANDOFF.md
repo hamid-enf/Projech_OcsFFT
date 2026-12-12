@@ -1,12 +1,13 @@
 # Circuit Laboratory — Registration & Handoff
 
-Latest continuation: banded AC uncertainty with consistent joint assignments
-across curves, per-variant DC rebias, pointwise envelopes with actual sample
-witnesses, retained frequency/bias refusals and sampled-only voltage masks. Panel
-controls and complete multi-section CSV integrated. Read `BAND_AC_UNCERTAINTY.md`.
-615 new production C# nonblank/noncomment lines excluding tests/docs; tests
-registered, NOT executed. Previous: `AC_SENSITIVITY_AND_RANK_DIAGNOSTICS.md` and
-`JOINT_AC_UNCERTAINTY.md`; cable: `CABLE_BEND_PROFILES_AND_PREVIEW.md`.
+Latest continuation: actual owned WPF band curve window with sample/quantity
+selection, log-frequency axes, pointwise envelope and voltage mask, actual-sample
+hover, qualified phase unwrap/secant delay and bracketed half-power estimates.
+Captured reports close/clear on runtime invalidation; full diagnostic CSV export.
+Read `AC_BAND_CURVES_AND_TRACE_DIAGNOSTICS.md`. 560 new production C# nonblank/
+noncomment lines excluding tests/docs and integration edits; tests registered,
+NOT executed. Previous: `BAND_AC_UNCERTAINTY.md`,
+`AC_SENSITIVITY_AND_RANK_DIAGNOSTICS.md`, `JOINT_AC_UNCERTAINTY.md`.
 Schema 24; source checks only, no build/CI/runtime/visual/performance proof. Full
 original delivery remains open. Every future Continue uses >=500 useful production
 code lines excluding docs/comments/blanks/tests, not an overall completion percent.

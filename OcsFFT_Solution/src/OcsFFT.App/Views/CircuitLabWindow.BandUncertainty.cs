@@ -12,6 +12,25 @@ namespace Enf.OcsFFT.App.Views
     public partial class CircuitLabWindow
     {
         private string _lastBandUncertaintyCsv;
+        private AcBandUncertaintyReport _lastBandReport;
+        private AcBandPlotWindow _bandPlotWindow;
+        private void OnShowBandCurves(object sender,RoutedEventArgs e)
+        {
+            if(_lastBandReport==null)
+            {
+                ResultBox.Text="Run a current-circuit band campaign before opening curves.";
+                return;
+            }
+            if(_bandPlotWindow!=null)
+            {
+                _bandPlotWindow.Activate();
+                return;
+            }
+            var window=new AcBandPlotWindow(this,_lastBandReport);
+            _bandPlotWindow=window;
+            window.Closed+=(s,args)=> {if(ReferenceEquals(_bandPlotWindow,window)) _bandPlotWindow=null;};
+            window.Show();
+        }
         private async void OnRunBandUncertainty(object sender,RoutedEventArgs e)
         {
             if(_passiveEffectBusy)
@@ -84,6 +103,7 @@ namespace Enf.OcsFFT.App.Views
                     return;
                 _lastAuditText=report.ToText();
                 _lastBandUncertaintyCsv=report.ToCsv();
+                _lastBandReport=report;
                 ResultBox.Text=_lastAuditText;
             }
             catch(OperationCanceledException)
