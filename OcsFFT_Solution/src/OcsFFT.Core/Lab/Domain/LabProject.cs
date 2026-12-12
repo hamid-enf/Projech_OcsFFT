@@ -95,7 +95,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     {
         /// <summary>The schema this code writes. Bump it and add a
         /// Migrate_n_to_m -- never write a new field under an old number.</summary>
-        public const int CurrentSchemaVersion = 4;
+        public const int CurrentSchemaVersion = 5;
 
         /// <summary>Distinguishes our documents from any other JSON on disk.
         /// A file without it is refused as NotAProject rather than parsed into
@@ -137,14 +137,36 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         /// </summary>
         public ValueMap Values = new ValueMap();
 
-        /// <summary>Mechanical pin-to-hole seating. Contacts are compiled into
-        /// resistive interfaces; they are not merged into logical nets.</summary>
+        /// <summary>All physical breadboards in this workspace. The map is
+        /// independent of CircuitGraph; every board has its own local frame and
+        /// electrical contact/copper profile.</summary>
+        public BreadboardWorkspace Breadboards = new BreadboardWorkspace();
+
+        /// <summary>Mechanical pin-to-hole seating. Each location carries a
+        /// BoardId, local strip id and local position; contacts are compiled
+        /// into resistive interfaces and never merged directly into logical nets.</summary>
         public BreadboardSeatMap BreadboardSeats = new BreadboardSeatMap();
 
-        /// <summary>Physical electrical profile. Its provenance identifies
-        /// estimated defaults; precision work requires measured calibration.</summary>
-        public BreadboardElectricalProfile BreadboardProfile =
-            BreadboardElectricalProfile.CreateGenericEstimate();
+        /// <summary>
+        /// Compatibility seam for the original one-board App code. This maps
+        /// to board.main; new multi-board code must use the profile belonging
+        /// to the seat's BoardId.
+        /// </summary>
+        public BreadboardElectricalProfile BreadboardProfile
+        {
+            get
+            {
+                return Breadboards == null
+                    ? BreadboardElectricalProfile.CreateGenericEstimate()
+                    : Breadboards.MainBoardProfile;
+            }
+            set
+            {
+                if (Breadboards == null) Breadboards = new BreadboardWorkspace();
+                Breadboards.MainBoardProfile = value
+                    ?? BreadboardElectricalProfile.CreateGenericEstimate();
+            }
+        }
 
         public IReadOnlyList<GraphProblem> Validate()
         {
