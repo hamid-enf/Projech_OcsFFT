@@ -98,7 +98,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     NominalResistanceOhms = binding.Nominal.Typ, TcrPerKelvin = binding.Tcr.Typ,
                     CapacityJoulesPerKelvin = binding.Model.Capacity.Typ,
                     Basis = "theta: " + binding.Model.Resistance.Provenance + "; TCR: " + binding.Tcr.Provenance +
-                        "; nominal R: " + binding.Nominal.Provenance + "; limit: " + binding.Model.MaximumCelsius.Provenance
+                        "; nominal R: " + binding.Nominal.Provenance + "; limit: " + binding.Model.MaximumCelsius.Provenance + "; capacity: " + binding.Model.Capacity.Provenance
                 };
                 Inside(node.AmbientKelvin, node);
                 result.Add(node);

@@ -20,7 +20,11 @@ namespace Enf.OcsFFT.App.Views
         {
             await RunDiodeThermal(true, e);
         }
-        private async Task RunDiodeThermal(bool mixed, RoutedEventArgs e)
+        private async void OnMixedThermalDynamics(object sender, RoutedEventArgs e)
+        {
+            await RunDiodeThermal(true, e, true);
+        }
+        private async Task RunDiodeThermal(bool mixed, RoutedEventArgs e, bool localDynamics = false)
         {
             if (_passiveEffectBusy)
                 return;
@@ -75,12 +79,20 @@ namespace Enf.OcsFFT.App.Views
                         values.Set(id, new PartValue(value.Primary, value.Source, value.SeriesResistance, value.Passive));
                 }
                 var thermalLinks = mixed ? ThermalLinkText.Parse(MixedThermalLinksBox.Text) : null;
+                var capacities = localDynamics ? DiodeThermalCapacityText.Parse(DiodeThermalCapacityBox.Text) : null;
+                double perturbation = localDynamics ? RuntimeNumber(ThermalDerivativeStepBox.Text) : .001;
                 double ambient = _ambientCelsius;
                 OnOpenWorkspaceDock(new Button { Tag = "analysis" }, e);
                 ResultBox.Text = mixed ? "Solving common temperature-dependent resistor/diode bias; electrical coupling and explicit thermal links included…"
                     : "Iterating common diode electrical bias and independent user-specified thermal lumps; no scene mutation or stability certificate…";
                 var output = await Task.Run(() =>
                 {
+                    if (localDynamics)
+                    {
+                        var dynamics = MixedThermalLinearization.Run(graph, elements, values, diodes, specs, capacities,
+                            ambient, settings, thermalLinks, perturbation, token);
+                        return new[] { dynamics.ToText(token), dynamics.ToCsv(token) };
+                    }
                     if (mixed)
                     {
                         var combined = MixedElectrothermalDc.Solve(graph, elements, values, diodes, specs, ambient, settings, token, thermalLinks);
@@ -123,7 +135,7 @@ namespace Enf.OcsFFT.App.Views
             }
             var dialog = new Microsoft.Win32.SaveFileDialog
             {
-                Title = "Export thermal assumptions and all common electrical/thermal iterates",
+                Title = "Export latest thermal equilibrium or local-dynamics report",
                 Filter = "CSV (*.csv)|*.csv", DefaultExt = ".csv", AddExtension = true,
                 FileName = "electrothermal-dc.csv"
             };

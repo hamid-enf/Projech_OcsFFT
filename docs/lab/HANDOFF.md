@@ -1,3 +1,18 @@
+## 2026-12-06 — local thermal feedback / dynamic matrix
+
+Optional fresh accepted mixed equilibrium -> baseline reproduction -> actual
+h/h2 common-bias temperature perturbations. Explicit per-diode C/basis (no physical
+default), configured resistor C/provenance, zero-theta fixed sinks excluded as
+states. dP/dT, row-capacity-scaled dynamic matrix, Gershgorin sufficient decay or
+positive-trace computed-matrix test; disagreement/failure otherwise INCONCLUSIVE.
+Residual-checked static heat-stiffness inverse with unavailable qualification.
+Full trial/matrix/capacity CSV and qualified report; same UI worker/epoch/busy/
+cancel/snapshots/export. 549 useful new production lines excluding integration/
+tests/docs. See LOCAL_THERMAL_LINEARIZATION.md. Tests registered NOT executed;
+source checks only, no build/CI/runtime/Windows acceptance. Quasi-static electrical
+approximation, NOT physical/global stability proof or calibrated model. Schema24.
+Full original scope remains open.
+
 ## 2026-12-06 — explicit inter-part thermal conduction
 
 Mixed thermal solver now accepts explicit owner-bound attributed constant-G links,
