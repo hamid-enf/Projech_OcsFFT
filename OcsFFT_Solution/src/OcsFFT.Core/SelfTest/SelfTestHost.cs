@@ -559,6 +559,7 @@ namespace Enf.OcsFFT.Core
             RunCase("movable bench instrument layout and migration", BenchInstrumentLayoutTests.Run);
             RunCase("studio appearance settings and repairing migration", StudioAppearanceSettingsTests.Run);
             RunCase("bounded obstacle-aware cable routing and crossing clearance", BenchCableRoutingTests.Run);
+            RunCase("Restricted n=1 diode diffusion and Johnson noise equilibrium", DiodeDiffusionNoiseTests.Run);
             RunCase("Mandatory authored wire body/peer clearance gate and capture identity", AuthoredWireClearanceGateTests.Run);
             RunCase("Persisted authored polyline bends and guarded geometry history", AuthoredWireBendTests.Run);
             RunCase("Explicit-tolerance two-port reference comparisons", TwoPortReferenceComparisonTests.Run);

@@ -191,6 +191,9 @@
                             <Button Content="Copy measured/reference into output 2" Click="OnUseMeasuredCrossNoise" Margin="0,0,0,4" />
                             <Button Content="Run cross spectrum / differential resistor noise" Click="OnCrossNoise" Margin="0,0,0,4" />
                             <Button Content="Export cross spectrum / covariance CSV" Click="OnExportCrossNoise" Margin="0,0,0,8" />
+                            <CheckBox x:Name="DiffusionNoiseAssumptionCheck" Content="Accept n=1 exponential-region low-frequency diffusion-noise assumptions" IsChecked="False" Margin="0,0,0,4" />
+                            <Button Content="Run diode diffusion + resistor Johnson noise" Click="OnDiffusionNoise" Margin="0,0,0,4" />
+                            <Button Content="Export restricted diffusion-noise CSV" Click="OnExportDiffusionNoise" Margin="0,0,0,8" />
                             <TextBlock Text="Noise spectrum: odd samples / optional receiver pole (Hz; 0 = none)" Style="{StaticResource LabHint}" />
                             <UniformGrid Columns="2" Margin="0,3,0,5"><TextBox x:Name="NoisePointsBox" Text="257" Margin="0,0,4,0" /><TextBox x:Name="NoiseReceiverPoleBox" Text="0" /></UniformGrid>
                             <CheckBox x:Name="NoiseThermalEquilibriumCheck" Content="Solve configured resistor self-heating at DC" IsChecked="False" Margin="0,0,0,5" />

@@ -1,0 +1,116 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using Enf.OcsFFT.Core.Lab.Domain;
+using Enf.OcsFFT.Core.Lab.Solver;
+namespace Enf.OcsFFT.App.Views
+{
+    public partial class CircuitLabWindow
+    {
+        private string _lastDiffusionNoiseCsv;
+        private async void OnDiffusionNoise(object sender,RoutedEventArgs e)
+        {
+            if(_passiveEffectBusy)
+                return;
+            if(DiffusionNoiseAssumptionCheck.IsChecked!=true)
+            {
+                ResultBox.Text="Explicitly acknowledge the n=1 exponential-region, low-frequency memoryless diffusion-noise assumption before running.";
+                return;
+            }
+            if(_passiveCompilationFailure.Length>0)
+            {
+                ResultBox.Text="Diffusion noise refused: "+_passiveCompilationFailure;
+                return;
+            }
+            if(RejectGeneratorAc()||RejectSupplyDynamicAnalysis())
+                return;
+            if(_measuredNet.IsEmpty||_groundNet.IsEmpty)
+            {
+                ResultBox.Text="Select measured/reference nets first.";
+                return;
+            }
+            if(NoiseThermalEquilibriumCheck.IsChecked==true)
+            {
+                ResultBox.Text="Combined diffusion noise currently uses ambient physical resistors and configured diode temperature only. Disable resistor equilibrium or use the separate resistor-only equilibrium analysis; thermal coupling is not silently ignored.";
+                return;
+            }
+            InvalidateRuntime("Restricted diode diffusion noise selected");
+            int epoch=_runtimeEpoch;
+            _auditCancellation?.Dispose();
+            _auditCancellation=new CancellationTokenSource();
+            var token=_auditCancellation.Token;
+            _passiveEffectBusy=true;
+            try
+            {
+                int points;
+                if(!int.TryParse(NoisePointsBox.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out points))
+                    throw new ArgumentException("Use an odd integer noise point count from 3 to 4097.");
+                double start=RuntimeNumber(FStartBox.Text),stop=RuntimeNumber(FStopBox.Text),ambient=_ambientCelsius,pole=RuntimeNumber(NoiseReceiverPoleBox.Text);
+                var measured=_measuredNet; var reference=_groundNet;
+                var graph=new CircuitGraph();
+                foreach(var net in _graph.Nets)
+                    graph.AddNet(net.Id,net.IsGround);
+                var primitives=new List<LabElement>(_unexpandedElements);
+                var diodes=new List<DiodeElement>(_diodes);
+                if(_probe!=null&&_probeMode!=ProbeLoadingMode.RealisticButExcluded)
+                    primitives.AddRange(_probe.LoadElements(reference));
+                var values=new ValueMap();
+                foreach(var id in _values.Ids)
+                {
+                    PartValue value;
+                    if(_values.TryGet(id,out value))
+                        values.Set(id,new PartValue(value.Primary,value.Source,value.SeriesResistance,value.Passive));
+                }
+                OnOpenWorkspaceDock(new Button {Tag="analysis"},e);
+                ResultBox.Text="Solving n=1 diffusion-region bias and combined shot/internal-Rs/physical-resistor spectrum; unsupported physics refuses rather than extrapolates…";
+                var report=await Task.Run(()=>DiffusionNoiseSpectrum.Integrate(graph,primitives,values,diodes,start,stop,points,ambient,measured,reference,pole,token),token);
+                if(epoch!=_runtimeEpoch||token.IsCancellationRequested)
+                    return;
+                _lastAuditText=report.ToText();
+                _lastDiffusionNoiseCsv=report.ToCsv();
+                ResultBox.Text=_lastAuditText;
+            }
+            catch(OperationCanceledException)
+            {
+                if(epoch==_runtimeEpoch)
+                    ResultBox.Text="Diffusion noise cancelled; no partial spectrum published.";
+            }
+            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
+            {
+                if(epoch==_runtimeEpoch)
+                    ResultBox.Text="Diffusion noise refused: "+ex.Message;
+            }
+            finally
+            {
+                _passiveEffectBusy=false;
+            }
+        }
+        private void OnExportDiffusionNoise(object sender,RoutedEventArgs e)
+        {
+            if(_lastDiffusionNoiseCsv==null)
+            {
+                ResultBox.Text="Run a current-circuit diffusion-noise spectrum before export.";
+                return;
+            }
+            var dialog=new Microsoft.Win32.SaveFileDialog
+            {
+                Title="Export restricted diode diffusion plus resistor noise spectrum",
+                Filter="CSV (*.csv)|*.csv",DefaultExt=".csv",AddExtension=true,FileName="diffusion-johnson-noise.csv"
+            };
+            if(dialog.ShowDialog(this)!=true)
+                return;
+            try
+            {
+                System.IO.File.WriteAllText(dialog.FileName,_lastDiffusionNoiseCsv,System.Text.Encoding.UTF8);
+            }
+            catch(Exception ex) when(ex is System.IO.IOException||ex is UnauthorizedAccessException)
+            {
+                ResultBox.Text="Diffusion-noise export failed: "+ex.Message;
+            }
+        }
+    }
+}

@@ -1,11 +1,11 @@
 # Circuit Laboratory — Registration & Handoff
 
-Latest continuation: mandatory captured body/peer gate for authored bend Apply and
-undo/redo, explicit unique authored-route capture identity, exact-original exclusion,
-shared audit budget, immutable snapshot, inventory export and red witness markers.
-Read `AUTHORED_WIRE_CLEARANCE_GATE.md`; this supersedes the earlier ungated Apply
-limitation in `PERSISTED_AUTHORED_WIRE_BENDS.md`. 506 new production C# nonblank/
-noncomment lines excluding tests/docs/integration; tests registered, NOT executed.
+Latest continuation: explicitly acknowledged restricted n=1 diode diffusion shot
+noise with internal-Rs thermal/attenuation, shared biased transfer and physical
+resistor Johnson noise; complete per-source spectra/attribution ledger, report/CSV
+and UI invalidation integrated. Read `DIODE_DIFFUSION_NOISE.md`. 501 new production
+C# nonblank/noncomment lines excluding tests/docs/integration; tests registered,
+NOT executed. Non-unity ideality and vcrit continuation refuse. No total-noise claim.
 Schema 24; source checks only, no build/CI/runtime/visual/performance proof. Full
 original delivery remains open. Every future Continue uses >=500 useful production
 code lines excluding docs/comments/blanks/tests, not an overall completion percent.
