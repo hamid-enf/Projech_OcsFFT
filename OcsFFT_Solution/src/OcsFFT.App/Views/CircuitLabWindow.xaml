@@ -237,6 +237,10 @@
                         <!-- A screen-space rubber band gives the user feedback
                              while connecting two physical terminals. -->
                         <Canvas x:Name="WirePreviewCanvas" IsHitTestVisible="False">
+                            <Polyline x:Name="WirePreviewPolyline"
+                                      Stroke="#FFE4B35D" StrokeThickness="3"
+                                      StrokeDashArray="4,2" StrokeLineJoin="Round"
+                                      Visibility="Collapsed" />
                             <Line x:Name="WirePreviewLine"
                                   Stroke="#FFE4B35D" StrokeThickness="2"
                                   StrokeDashArray="4,2" Visibility="Collapsed" />
