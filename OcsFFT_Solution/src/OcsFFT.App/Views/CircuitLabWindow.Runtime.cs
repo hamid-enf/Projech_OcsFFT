@@ -61,8 +61,9 @@ namespace Enf.OcsFFT.App.Views
                 _ambientCelsius=ambient; AmbientTemperatureBox.Text=ambient.ToString("G8",CultureInfo.InvariantCulture);
                 bool stepSource=_runtimeStepSource; _runtimeStepSource=false;
                 RebuildElements();
+                if(_passiveCompilationFailure.Length>0) throw new ArgumentException(_passiveCompilationFailure);
                 var elements=ElementsWithProbe(); var graph=new CircuitGraph();
-                foreach(var net in _graph.Nets) graph.AddNet(net.Id,net.IsGround);
+                foreach(var net in (_solverGraph??_graph).Nets) graph.AddNet(net.Id,net.IsGround);
                 var diodes=new List<DiodeElement>(_diodes); var supply=_dcSupply.Clone();
                 var drives=new Dictionary<ComponentInstanceId,Func<double,double>>();
                 foreach(var channel in _generator.Channels) if(channel.Connected&&channel.Settings.Enabled)

@@ -233,8 +233,8 @@ namespace Enf.OcsFFT.App.Views
             OperatingPointResult bare;
             try
             {
-                stamped = DcSupplyNetwork.Solve(_graph, ElementsWithProbe(), _diodes, _dcSupply.Clone());
-                bare = DcSupplyNetwork.Solve(_graph, _elements, _diodes, _dcSupply.Clone());
+                stamped = DcSupplyNetwork.Solve(_solverGraph??_graph, ElementsWithProbe(), _diodes, _dcSupply.Clone());
+                bare = DcSupplyNetwork.Solve(_solverGraph??_graph, _elements, _diodes, _dcSupply.Clone());
             }
             catch (Exception)
             {
@@ -341,6 +341,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunOperatingPoint(object sender, RoutedEventArgs e)
         {
+            if(_passiveCompilationFailure.Length>0) { ResultBox.Text="Analysis refused: "+_passiveCompilationFailure; return; }
             InvalidateRuntime("Static analysis selected");
             OnOpenWorkspaceDock(new Button {Tag="report"},e);
             if (_groundNet.IsEmpty && _graph.ComponentCount > 0)
@@ -351,7 +352,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            OperatingPointResult op = DcSupplyNetwork.Solve(_graph, ElementsWithProbe(), _diodes, _dcSupply);
+            OperatingPointResult op = DcSupplyNetwork.Solve(_solverGraph??_graph, ElementsWithProbe(), _diodes, _dcSupply);
             RefreshSupplyReadback();
             _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
             if (!op.Ok)
@@ -377,6 +378,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunAcFrequency(object sender, RoutedEventArgs e)
         {
+            if(_passiveCompilationFailure.Length>0) { ResultBox.Text="Analysis refused: "+_passiveCompilationFailure; return; }
             InvalidateRuntime("Static analysis selected");
             OnOpenWorkspaceDock(new Button {Tag="analysis"},e);
             if(RejectGeneratorAc()) return;
@@ -396,7 +398,7 @@ namespace Enf.OcsFFT.App.Views
             }
             AssemblyFailure failure;
             string detail;
-            AcPoint? point = AcAnalysis.AtFrequency(ElementsWithProbe(), _graph,
+            AcPoint? point = AcAnalysis.AtFrequency(ElementsWithProbe(), _solverGraph??_graph,
                 frequency, _measuredNet, _groundNet, out failure, out detail);
             if (!point.HasValue)
             {
@@ -413,6 +415,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunAcSweep(object sender, RoutedEventArgs e)
         {
+            if(_passiveCompilationFailure.Length>0) { ResultBox.Text="Analysis refused: "+_passiveCompilationFailure; return; }
             InvalidateRuntime("Static analysis selected");
             OnOpenWorkspaceDock(new Button {Tag="analysis"},e);
             if(RejectGeneratorAc()) return;
@@ -441,7 +444,7 @@ namespace Enf.OcsFFT.App.Views
             // solver refusing the assembled system.
             try
             {
-                sweep = AcAnalysis.SweepVoltage(ElementsWithProbe(), _graph,
+                sweep = AcAnalysis.SweepVoltage(ElementsWithProbe(), _solverGraph??_graph,
                     fStart, fStop, 61, _measuredNet, _groundNet, out failure, out detail);
             }
             catch (ArgumentException ex)
@@ -1016,6 +1019,9 @@ namespace Enf.OcsFFT.App.Views
         /// come from the document, and anything that had to fall back is
         /// said out loud rather than substituted in silence.
         /// </summary>
+        private CircuitGraph _solverGraph;
+        private string _passiveCompilationFailure="";
+
         private void RebuildElements()
         {
             InvalidateRuntime("Circuit/settings changed");
@@ -1036,6 +1042,17 @@ namespace Enf.OcsFFT.App.Views
             _elements.AddRange(physicalElements);
             GeneratorNetwork.AddElements(_graph,_elements,_generator);
             BenchScopeNetwork.AddElements(_graph,_elements,_scope);
+            _passiveCompilationFailure="";
+            try
+            {
+                var passiveNetwork=PassiveNetwork.Compile(_graph,_elements,_values,_ambientCelsius);
+                _solverGraph=passiveNetwork.Graph; _elements=passiveNetwork.Elements;
+            }
+            catch(ArgumentException ex)
+            {
+                _passiveCompilationFailure=ex.Message; _solverGraph=null; _elements.Clear();
+                ResultBox.Text="Passive model compilation refused: "+ex.Message;
+            }
             _scene.Generator=_generator;
 
             if (physicalReport.SeatedPins > 0 || physicalReport.RejectedSeats > 0 || physicalReport.JumperCount > 0)
@@ -1089,6 +1106,7 @@ namespace Enf.OcsFFT.App.Views
             string query = (filter ?? "").Trim();
             PaletteCombo.Items.Clear();
             int select = -1;
+            var passiveFamilies=new HashSet<ElementKind>();
 
             for (int i = 0; i < PartLibrary.All.Length; i++)
             {
@@ -1098,6 +1116,7 @@ namespace Enf.OcsFFT.App.Views
                     || template.Definition.Value.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
                     || template.Category.ToString().IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
                 if (!matches) continue;
+                if(!template.IsSource&&!template.IsDiode&&!passiveFamilies.Add(template.Kind)) continue;
                 PaletteCombo.Items.Add(template);
                 if (string.Equals(template.Definition.Value, keep, StringComparison.Ordinal))
                     select = PaletteCombo.Items.Count - 1;
@@ -1130,6 +1149,12 @@ namespace Enf.OcsFFT.App.Views
                 ? null : PaletteCombo.SelectedItem as PartTemplate;
             if (template == null) return;
 
+            PartValue configured=template.NewValue();
+            if(!template.IsSource&&!template.IsDiode&&template.Definition.Value!="resistor.jumper.ideal")
+            {
+                configured=ConfigurePassive(ref template,configured);
+                if(configured==null) return;
+            }
             Placement newPlacement;
             try
             {
@@ -1151,7 +1176,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            _values.Set(id, template.NewValue());
+            _values.Set(id, configured);
 
             // A free spot: scan the board's existing placements for a gap so
             // two parts never land on top of each other, where the second
@@ -1429,7 +1454,7 @@ namespace Enf.OcsFFT.App.Views
             if (isDiode)
                 _values.Set(_lastPicked, new PartValue(updated, value.Source, value.SeriesResistance));
             else if (current.Name == "C" || current.Name == "L" || current.Name == "R")
-                _values.Set(_lastPicked, new PartValue(updated, null, value.SeriesResistance));
+                _values.Set(_lastPicked, new PartValue(updated, null, value.SeriesResistance,value.Passive));
             else
                 _values.Set(_lastPicked, new PartValue(null, updated, value.SeriesResistance));
 

@@ -85,6 +85,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public string Symbol { get; private set; }
         public string Unit { get; private set; }
         public ParameterSpec Default { get; private set; }
+        public string LibraryName { get { return IsDiode?Label:IsSource?Label:Kind==Solver.ElementKind.Resistor?"Resistor":Kind==Solver.ElementKind.Capacitor?"Capacitor":"Inductor"; } }
+        public string TechnologyName { get { return Definition.Value=="resistor.metal-film"?"Metal film":Definition.Value=="resistor.carbon-film"?"Carbon film":Definition.Value=="capacitor.ceramic.x7r"?"Ceramic X7R (linear equivalent; no bias curve)":Definition.Value=="capacitor.electrolytic.generic"?"Aluminium electrolytic (generic)":Definition.Value=="inductor.wirewound"?"Wirewound (small-signal linear)":Label; } }
         public bool IsSource { get; private set; }
         public bool IsDiode { get; private set; }
         public Solver.ElementKind Kind { get; private set; }

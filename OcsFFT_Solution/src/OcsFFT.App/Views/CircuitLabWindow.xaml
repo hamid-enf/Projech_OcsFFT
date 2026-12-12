@@ -89,6 +89,7 @@
                             <TextBlock Text="SELECTION" Style="{StaticResource LabSectionTitle}" />
                             <TextBlock x:Name="SelectionLine" Text="Select a component or one of its terminals."
                                        Foreground="{DynamicResource Brush.Text}" TextWrapping="Wrap" />
+                            <Button Content="Configure selected passive model…" Click="OnConfigureSelectedPassive" Margin="0,8,0,0" />
                             <Button Content="Delete selected component  ·  Del"
                                     Margin="0,9,0,0" MinHeight="30"
                                     Click="OnDeleteSelected" />
@@ -103,11 +104,11 @@
                             <TextBox x:Name="PaletteSearchBox" Margin="0,0,0,7"
                                      ToolTip="Search by part name, category or definition id"
                                      TextChanged="OnPaletteSearchChanged" />
-                            <ComboBox x:Name="PaletteCombo" DisplayMemberPath="Label"
+                            <ComboBox x:Name="PaletteCombo" DisplayMemberPath="LibraryName"
                                       Margin="0,0,0,4" />
                             <TextBlock x:Name="PaletteCountLine" Style="{StaticResource LabHint}"
                                        Margin="0,0,0,8" />
-                            <Button x:Name="PlacePartButton" Content="Place component"
+                            <Button x:Name="PlacePartButton" Content="Configure and place…"
                                     MinHeight="32" Click="OnPlacePart" />
                         </StackPanel>
                     </Border>

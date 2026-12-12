@@ -95,7 +95,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     {
         /// <summary>The schema this code writes. Bump it and add a
         /// Migrate_n_to_m -- never write a new field under an old number.</summary>
-        public const int CurrentSchemaVersion = 13;
+        public const int CurrentSchemaVersion = 14;
 
         /// <summary>Distinguishes our documents from any other JSON on disk.
         /// A file without it is refused as NotAProject rather than parsed into
@@ -412,7 +412,16 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     bool firstField = true;
                     firstField = AppendParameter(sb, "primary", v.Primary, firstField);
                     firstField = AppendParameter(sb, "source", v.Source, firstField);
-                    AppendParameter(sb, "series", v.SeriesResistance, firstField);
+                    firstField=AppendParameter(sb, "series", v.SeriesResistance, firstField);
+                    if(v.Passive!=null)
+                    {
+                        if(!firstField) sb.Append(",");
+                        sb.Append(" \"passive\": {\"technology\":").Append(Quote(v.Passive.Technology))
+                            .Append(",\"ideal\":").Append(v.Passive.Ideal?"true":"false")
+                            .Append(",\"kind\":").Append(Quote(v.Passive.Kind.ToString()));
+                        foreach(string key in PassiveModel.Keys) AppendParameter(sb,key,v.Passive[key],false);
+                        sb.Append(" }");
+                    }
                     sb.Append(" }");
                 }
                 sb.Append(first ? "},\n" : "\n  },\n");
@@ -857,7 +866,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             // Optional geometry keeps the registered standard
             // fallback; missing mechanical parents are inferred once by the
             // body reader without changing a single electrical connection.
-            if (from == 6 || from == 7 || from == 8 || from == 9 || from == 10 || from == 11 || from == 12)
+            if (from == 6 || from == 7 || from == 8 || from == 9 || from == 10 || from == 11 || from == 12 || from == 13)
             {
                 using (JsonDocument document = JsonDocument.Parse(text))
                     upgraded = document.RootElement.Clone();
@@ -1195,7 +1204,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                             "value entry '" + entry.Name + "' has neither a primary nor "
                             + "a source parameter, so it describes no part.");
                     project.Values.Set(new ComponentInstanceId(entry.Name),
-                        new PartValue(primary, source, series));
+                        new PartValue(primary, source, series,ReadPassive(entry.Value,entry.Name)));
                 }
             }
 
@@ -1441,6 +1450,21 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         /// file that has been corrupted, and defaulting the missing half is
         /// how a 0 min and a 0 max become "a 1 kΩ resistor".
         /// </summary>
+        private static PassiveModel ReadPassive(JsonElement parent,string owner)
+        {
+            JsonElement record;
+            if(!parent.TryGetProperty("passive",out record)) return null; // Legacy document: preserve original ideal primitive.
+            if(record.ValueKind!=JsonValueKind.Object) throw new ArgumentException("Invalid passive model for "+owner);
+            Solver.ElementKind kind;
+            if(!Enum.TryParse(ReadString(record,"kind"),false,out kind)) throw new ArgumentException("Invalid passive kind for "+owner);
+            JsonElement ideal;
+            if(!record.TryGetProperty("ideal",out ideal)||(ideal.ValueKind!=JsonValueKind.True&&ideal.ValueKind!=JsonValueKind.False))
+                throw new ArgumentException("Explicit passive ideal/nonideal choice required for "+owner);
+            var parameters=new Dictionary<string,ParameterSpec>();
+            foreach(string key in PassiveModel.Keys) parameters.Add(key,ReadParameter(record,key,owner));
+            return new PassiveModel(kind,ReadString(record,"technology"),ideal.GetBoolean(),parameters);
+        }
+
         private static ParameterSpec ReadParameter(JsonElement parent, string name, string owner)
         {
             JsonElement record;

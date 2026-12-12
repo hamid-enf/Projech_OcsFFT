@@ -1,0 +1,109 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using Enf.OcsFFT.Core.Lab.Domain;
+using Enf.OcsFFT.Core.Lab.Solver;
+
+namespace Enf.OcsFFT.App.Views
+{
+    public partial class CircuitLabWindow
+    {
+        private void OnConfigureSelectedPassive(object sender,RoutedEventArgs e)
+        {
+            var component=_graph.Component(_lastPicked); PartValue value;
+            var template=component==null?null:PartLibrary.Find(component.Definition);
+            if(template==null||template.IsSource||template.IsDiode||!_values.TryGet(_lastPicked,out value))
+            { StatusLine.Text="Select a resistor, capacitor or inductor first."; return; }
+            var configured=ConfigurePassive(ref template,value,true); if(configured==null) return;
+            _values.Set(_lastPicked,configured); RebuildElements(); ShowValue(_lastPicked);
+            StatusLine.Text="Passive equivalent updated; the next Play initializes the changed network.";
+        }
+        private PartValue ConfigurePassive(ref PartTemplate template,PartValue initial,bool editing=false)
+        {
+            var selected=template; bool firstLoad=true;
+            var dialog=new Window {Owner=this,Title="Configure "+template.LibraryName+" · Circuit Laboratory",Width=650,Height=760,
+                MinWidth=560,MinHeight=600,WindowStartupLocation=WindowStartupLocation.CenterOwner,
+                Background=new SolidColorBrush(Color.FromRgb(23,33,44)),Foreground=Brushes.Gainsboro};
+            var root=new DockPanel {Margin=new Thickness(18)}; dialog.Content=root;
+            var buttons=new StackPanel {Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};
+            DockPanel.SetDock(buttons,Dock.Bottom); root.Children.Add(buttons);
+            var cancel=new Button {Content="Cancel",MinWidth=85,Margin=new Thickness(5)};
+            var ok=new Button {Content="OK · place",MinWidth=110,Margin=new Thickness(5),IsDefault=true};
+            buttons.Children.Add(cancel); buttons.Children.Add(ok); cancel.Click+=(s,e)=>dialog.DialogResult=false;
+            var scroll=new ScrollViewer {VerticalScrollBarVisibility=ScrollBarVisibility.Auto}; root.Children.Add(scroll);
+            var stack=new StackPanel(); scroll.Content=stack;
+            Action<string> label=text=>stack.Children.Add(new TextBlock {Text=text,Margin=new Thickness(0,9,0,5),TextWrapping=TextWrapping.Wrap});
+            label("PHYSICAL TECHNOLOGY / PACKAGE");
+            var technologies=new ComboBox {DisplayMemberPath="TechnologyName"}; stack.Children.Add(technologies);
+            foreach(var candidate in PartLibrary.All)
+                if(!candidate.IsSource&&!candidate.IsDiode&&candidate.Kind==template.Kind&&candidate.Definition.Value!="resistor.jumper.ideal") technologies.Items.Add(candidate);
+            technologies.SelectedItem=template; technologies.IsEnabled=!editing;
+            var preview=new Canvas {Height=88,Background=new SolidColorBrush(Color.FromRgb(15,23,31)),Margin=new Thickness(0,12,0,0)}; stack.Children.Add(preview);
+            var geometry=new TextBlock {TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,5,0,5)}; stack.Children.Add(geometry);
+            var ideal=new CheckBox {Content="Explicit ideal R / C / L (all parasitics disabled)",Margin=new Thickness(0,10,0,5)}; stack.Children.Add(ideal);
+            ideal.IsChecked=initial.Passive!=null&&initial.Passive.Ideal;
+            label("Nominal value (SI units: Ω, F or H)"); var nominal=new TextBox(); stack.Children.Add(nominal);
+            var fields=new StackPanel(); stack.Children.Add(fields);
+            var editors=new Dictionary<string,TextBox>();
+            var explanation=new TextBlock {Text="NONIDEAL DEFAULT · Educational estimates, not manufacturer-calibrated parts. Series R/L, parallel C/leakage R and one RC absorption branch are solved in DC, AC and the shared transient clock. TCR is linear about 25 °C at ambient temperature; there is no self-heating or aging law yet. Zero disables a parasitic branch. Inductor parallel R is a linear loss fit, NOT nonlinear core loss. Ceramic bias dependence, magnetic saturation and hysteresis are not implemented.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,14,0,6),Foreground=Brushes.LightSteelBlue}; stack.Children.Add(explanation);
+            var error=new TextBlock {Foreground=Brushes.Salmon,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,8,0,8)}; stack.Children.Add(error);
+            PassiveModel displayedModel=null;
+            Action load=()=>
+            {
+                selected=(PartTemplate)technologies.SelectedItem; var model=firstLoad&&initial.Passive!=null?initial.Passive:PassiveModel.Estimated(selected);
+                displayedModel=model;
+                nominal.Text=(firstLoad?initial.Primary.Typ:selected.Default.Typ).ToString("G9",CultureInfo.InvariantCulture); editors.Clear(); fields.Children.Clear(); preview.Children.Clear();
+                var footprint=selected.Footprint;
+                // Orthographic outline at a single physical scale (8 px/mm).
+                double length=footprint.BodyLengthM*8000,width=footprint.BodyWidthM*8000,pitch=footprint.PinPitchM*8000;
+                var lead=new Line {X1=170-pitch/2,X2=170+pitch/2,Y1=43,Y2=43,Stroke=Brushes.Silver,StrokeThickness=Math.Max(1,footprint.LeadDiameterM*8000)}; preview.Children.Add(lead);
+                Shape body=selected.Kind==ElementKind.Capacitor?(Shape)new Ellipse():new Rectangle {RadiusX=5,RadiusY=5};
+                body.Width=length; body.Height=width; body.Fill=selected.Kind==ElementKind.Resistor?Brushes.Tan:selected.Kind==ElementKind.Capacitor?Brushes.SteelBlue:Brushes.DarkSeaGreen;
+                body.Stroke=Brushes.Gainsboro; body.StrokeThickness=1; Canvas.SetLeft(body,170-length/2); Canvas.SetTop(body,43-width/2); preview.Children.Add(body);
+                geometry.Text=footprint.PackageId+" · body "+(footprint.BodyLengthM*1000).ToString("G4",CultureInfo.InvariantCulture)+" × "+(footprint.BodyWidthM*1000).ToString("G4",CultureInfo.InvariantCulture)+" × "+(footprint.BodyHeightM*1000).ToString("G4",CultureInfo.InvariantCulture)+" mm · pitch "+(footprint.PinPitchM*1000).ToString("G4",CultureInfo.InvariantCulture)+" mm. Generic package outline, not a manufacturer drawing.";
+                foreach(string key in PassiveModel.Keys)
+                {
+                    if(key.StartsWith("absorption",StringComparison.Ordinal)&&selected.Kind!=ElementKind.Capacitor) continue;
+                    if(key=="tcr"&&selected.Kind!=ElementKind.Resistor) continue;
+                    string description=key=="seriesR"?"Series resistance / ESR / DCR":key=="seriesL"?"Series lead inductance":key=="parallelC"?"Terminal shunt capacitance":key=="parallelR"?"Parallel leakage / linear loss resistance":key=="absorptionR"?"Dielectric absorption branch resistance":key=="absorptionC"?"Dielectric absorption branch capacitance":"Linear TCR about 25 °C";
+                    fields.Children.Add(new TextBlock {Text=description+" ("+model[key].Unit+")",Margin=new Thickness(0,9,0,4)});
+                    var box=new TextBox {Text=model[key].Typ.ToString("G9",CultureInfo.InvariantCulture)}; fields.Children.Add(box); editors.Add(key,box);
+                }
+                fields.IsEnabled=ideal.IsChecked!=true; firstLoad=false;
+            };
+            technologies.SelectionChanged+=(s,e)=>load(); ideal.Checked+=(s,e)=>fields.IsEnabled=false; ideal.Unchecked+=(s,e)=>fields.IsEnabled=true;
+            load(); PartValue result=null;
+            ok.Click+=(s,e)=>
+            {
+                try
+                {
+                    double value=RuntimeNumber(nominal.Text);
+                    if(value<0||(selected.Kind!=ElementKind.Resistor&&value==0)) throw new ArgumentException("Nominal R must be nonnegative; C and L must be positive.");
+                    var defaults=ideal.IsChecked==true?PassiveModel.Estimated(selected,true):displayedModel.Ideal?PassiveModel.Estimated(selected):displayedModel; var parameters=new Dictionary<string,ParameterSpec>();
+                    foreach(string key in PassiveModel.Keys)
+                    {
+                        var coefficient=defaults[key]; TextBox editor;
+                        double number=ideal.IsChecked==true?0:editors.TryGetValue(key,out editor)?RuntimeNumber(editor.Text):coefficient.Typ;
+                        // Keep estimate attribution when unchanged. Editing a number is
+                        // a user-supplied parameter, never a datasheet calibration.
+                        parameters.Add(key,number==coefficient.Typ?coefficient:ParameterSpec.Exact(key,coefficient.Unit,number,
+                            new Provenance(SourceKind.UserDefined,"Configured in Circuit Laboratory passive editor")));
+                    }
+                    var model=new PassiveModel(selected.Kind,defaults.Technology,ideal.IsChecked==true,parameters);
+                    var primary=editing&&value==initial.Primary.Typ?initial.Primary:value==selected.Default.Typ?selected.NewValue().Primary:ParameterSpec.Exact(selected.Symbol,selected.Unit,value,
+                        new Provenance(SourceKind.UserDefined,"Configured in Circuit Laboratory passive editor"));
+                    if(model.Kind==ElementKind.Resistor&&!model.Ideal&&1+model["tcr"].Typ*(_ambientCelsius-25)<=0)
+                        throw new ArgumentException("TCR produces nonpositive resistance at the current ambient temperature.");
+                    result=new PartValue(primary,null,null,model); dialog.DialogResult=true;
+                }
+                catch(ArgumentException ex) { error.Text=ex.Message; }
+            };
+            if(dialog.ShowDialog()!=true) return null;
+            template=selected; return result;
+        }
+    }
+}

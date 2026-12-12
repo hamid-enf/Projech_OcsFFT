@@ -653,3 +653,28 @@ redesign are **not completed**. Do not call the full user request finished. Next
 work should implement evidence-backed passive domain profiles and validation,
 not add decorative model settings or claim the existing quasi-static PSU is a
 control-loop dynamics model. WPF/runtime/packaged test validation also pending.
+
+## 2026-12-06 — continued passive model implementation, no owner test requested
+
+Owner explicitly wants continuous implementation and one final consolidated test,
+not a build/run after each change. Preserve that instruction.
+
+Implemented `PassiveModel` attributed coefficients and `PassiveNetwork` derived
+graph compilation; original graph never gains passive internals. R/C/L equivalents
+now affect DC/AC/shared transients (ESR/ESL/DCR, shunt C/leakage/linear loss,
+one RC dielectric absorption branch, linear ambient resistor TCR). Terminal voltage
+retains original component ID via an exact 0 A branch; stored state belongs to
+private primitives. Schema14 persists the bundle and preserves legacy ideal
+circuits without inventing parasitics. Name-only passive family picker opens
+configuration before placement with nonideal default, subtype/package outline,
+editable supported coefficients and explicit ideal choice. Existing passive model
+can be edited from selection inspector; nominal value editing retains its bundle.
+New registered analytic/source regressions: PassiveNetworkTests.
+
+These are **estimated linear equivalent models**, not fitted manufacturer curves.
+Per-part thermal/aging, nonlinear dielectric charge/bias, magnetic saturation/core
+loss/hysteresis, richer technology/package catalogue, new 3D seating/graphics and
+routing redesign and equipment reactive/noise models are still unfinished.
+See `PASSIVE_EQUIVALENT_MODELS.md` for exact topology/evidence boundary. No build,
+CI or executable tests run; only targeted source checks. Do not ask owner to test
+each increment, or claim old2210/0 validates this code.
