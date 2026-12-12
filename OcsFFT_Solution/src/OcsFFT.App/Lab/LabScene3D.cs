@@ -89,6 +89,7 @@ namespace Enf.OcsFFT.App.Lab
         private readonly List<MeshHit> _pickables = new List<MeshHit>();
         private CircuitGraph _activeGraph;
         private BreadboardSeatMap _activeBreadboardSeats;
+        private BreadboardWorkspace _activeBreadboards = new BreadboardWorkspace();
 
         private readonly struct MeshHit
         {
@@ -169,12 +170,27 @@ namespace Enf.OcsFFT.App.Lab
 
         public void Rebuild(CircuitGraph graph, IDictionary<ComponentInstanceId, Placement> placements)
         {
-            Rebuild(graph, placements, null);
+            Rebuild(graph, placements, null,
+                BreadboardWorkspace.CreateDefault(BreadboardElectricalProfile.CreateGenericEstimate()));
         }
 
         public void Rebuild(CircuitGraph graph,
             IDictionary<ComponentInstanceId, Placement> placements,
             BreadboardSeatMap breadboardSeats)
+        {
+            Rebuild(graph, placements, breadboardSeats,
+                BreadboardWorkspace.CreateDefault(BreadboardElectricalProfile.CreateGenericEstimate()));
+        }
+
+        /// <summary>
+        /// Rebuilds the workspace from the authoritative project models.
+        /// Boards render from their own local coordinate systems; component
+        /// placements remain in workspace coordinates.
+        /// </summary>
+        public void Rebuild(CircuitGraph graph,
+            IDictionary<ComponentInstanceId, Placement> placements,
+            BreadboardSeatMap breadboardSeats,
+            BreadboardWorkspace breadboards)
         {
             if (graph == null) throw new ArgumentNullException(nameof(graph));
             if (placements == null) throw new ArgumentNullException(nameof(placements));
@@ -183,6 +199,8 @@ namespace Enf.OcsFFT.App.Lab
             _pickables.Clear();
             _activeGraph = graph;
             _activeBreadboardSeats = breadboardSeats;
+            _activeBreadboards = breadboards ?? BreadboardWorkspace.CreateDefault(
+                BreadboardElectricalProfile.CreateGenericEstimate());
 
             _scene.Children.Add(new AmbientLight(Color.FromRgb(140, 140, 150)));
             var key = new DirectionalLight(Colors.White, new Vector3D(-0.5, 0.6, -1.0));
@@ -190,9 +208,10 @@ namespace Enf.OcsFFT.App.Lab
             _scene.Children.Add(new DirectionalLight(Color.FromRgb(90, 100, 120),
                 new Vector3D(0.6, -0.4, -0.5)));
 
-            // The physical bench and instruments are a cached static scene;
-            // only the circuit geometry is rebuilt after an edit.
+            // The physical bench and instruments are cached. Breadboards are
+            // document instances, so their transforms are applied independently.
             AddStaticEnvironment();
+            AddBreadboardInstances(_activeBreadboards);
 
             for (int i = 0; i < graph.Components.Count; i++)
             {
@@ -375,22 +394,33 @@ namespace Enf.OcsFFT.App.Lab
             if (_activeGraph != null && template != null)
             {
                 PinId pinId = PinId.Of(owner, pinName);
-                BreadboardContactLocation actualLocation;
-                bool isAtHole = BreadboardLayout.TryGetContactLocation(
-                    bodyEnd.X, bodyEnd.Y, out actualLocation);
                 BreadboardContactLocation savedLocation;
-                bool explicitlySeated = _activeBreadboardSeats != null
-                    && _activeBreadboardSeats.TryGet(pinId, out savedLocation)
-                    && isAtHole && savedLocation.Equals(actualLocation);
+                bool hasSavedSeat = _activeBreadboardSeats != null
+                    && _activeBreadboardSeats.TryGet(pinId, out savedLocation);
+
+                BreadboardInstance seatedBoard = null;
+                BreadboardContactLocation actualLocation;
+                bool explicitlySeated = hasSavedSeat
+                    && _activeBreadboards.TryGet(savedLocation.BoardId, out seatedBoard)
+                    && seatedBoard.TryGetContactLocationFromWorld(
+                        bodyEnd.X, bodyEnd.Y, out actualLocation)
+                    && savedLocation.Equals(actualLocation);
 
                 NetId assignedNet = _activeGraph.NetOf(pinId);
+                BreadboardInstance legacyBoard;
+                BreadboardContactLocation legacyLocation;
                 bool legacyIdealSeat = !explicitlySeated
+                    && !hasSavedSeat
                     && !assignedNet.IsEmpty
                     && assignedNet.Value.StartsWith("bb.", StringComparison.Ordinal)
-                    && isAtHole;
+                    && _activeBreadboards.TryGet(BreadboardWorkspace.MainBoardId, out legacyBoard)
+                    && legacyBoard.TryGetContactLocationFromWorld(
+                        bodyEnd.X, bodyEnd.Y, out legacyLocation);
 
-                if (explicitlySeated || legacyIdealSeat)
-                    pinTipZ = 0.00017;
+                if (explicitlySeated)
+                    pinTipZ = seatedBoard.Placement.Z + 0.00017;
+                else if (legacyIdealSeat)
+                    pinTipZ = legacyBoard.Placement.Z + 0.00017;
             }
 
             var pos = new Point3D(bodyEnd.X, bodyEnd.Y, pinTipZ);
