@@ -68,3 +68,10 @@ amplifier back-action noise, saturation recovery or manufacturer calibration is
 implemented here. Native solver-time samples are converted; this is not a full
 sample-and-hold acquisition engine. No claim the complete equipment/material/
 breadboard/PCB-routing work order is finished is made.
+
+
+## Follow-up: optional receiver bandwidth
+
+Schema 21 adds a user-defined one-pole receiver signal filter before noise/ADC.
+See `SCOPE_RECEIVER_BANDWIDTH.md`; older statements that receiver bandwidth is
+absent describe the earlier increment, not this optional record-local model.

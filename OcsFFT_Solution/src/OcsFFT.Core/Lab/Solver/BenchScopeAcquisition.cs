@@ -132,9 +132,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         {
             var input=run.Voltage(BenchScopeNetwork.ReadOwner(channel.Number));
             if(input.Length!=run.Time.Length) return Array.Empty<double>();
-            var result=new double[input.Length];
-            for(int i=0;i<result.Length;i++) result[i]=channel.Settings.AcquireVolts(input[i],run.Time[i]);
-            return result;
+            return ScopeReceiver.Process(channel.Settings,run.Time,input);
         }
         public static ScopeFrame FromTransient(BenchOscilloscope scope,TransientResult run,bool latest=false)
         {
@@ -146,11 +144,21 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue&&c.Settings.ReceiverNoiseRmsVolts>0)
                 for(int i=1;i<run.Time.Length;i++) if(run.Time[i]-run.Time[i-1]>(1+1e-9)/(20*c.Settings.NoiseKnotRateHz))
                     return new ScopeFrame("UNDERSAMPLED RECEIVER NOISE: reduce integration timestep to <= 1/(20 * noise knot rate).");
+            foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue&&c.Settings.ReceiverBandwidthHz>0)
+                for(int i=1;i<run.Time.Length;i++) if(run.Time[i]-run.Time[i-1]>(1+1e-9)/(20*c.Settings.ReceiverBandwidthHz))
+                    return new ScopeFrame("UNDERSAMPLED RECEIVER BANDWIDTH: reduce integration timestep to <= 1/(20 * receiver bandwidth Hz).");
+            var received=new Dictionary<int,double[]>();
+            foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue)
+            {
+                var samples=ReceiverSamples(c,run);
+                if(samples.Length!=run.Time.Length) return new ScopeFrame("STALE RUN: scope front-end samples are absent. Acquire again after attaching probes.");
+                received.Add(c.Number,samples);
+            }
             double window=10*scope.Settings.SecondsPerDivision,pre=window*scope.Settings.PretriggerFraction;
             double start=run.Time[0],end=run.Time[run.Time.Length-1],trigger=start+pre; bool triggered=false;
             if(latest) trigger=Math.Max(start,end-window)+pre;
             var triggerChannel=scope.Channel(scope.Settings.TriggerChannel);
-            double[] source=ReceiverSamples(triggerChannel,run);
+            double[] source; if(!received.TryGetValue(triggerChannel.Number,out source)) source=Array.Empty<double>();
             if(triggerChannel.Settings.Enabled&&triggerChannel.Tip.HasValue&&source.Length==run.Time.Length)
                 for(int i=1;i<source.Length;i++)
                 {
@@ -170,8 +178,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var traces=new List<ScopeTrace>();
             foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue)
             {
-                var input=ReceiverSamples(c,run);
-                if(input.Length!=run.Time.Length) return new ScopeFrame("STALE RUN: scope front-end samples are absent. Acquire again after attaching probes.");
+                var input=received[c.Number];
                 var values=new double[time.Length]; Array.Copy(input,first,values,0,values.Length);
                 traces.Add(new ScopeTrace(c.Number,time,values));
             }
@@ -180,6 +187,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 :"SIMULATED · AUTO / no edge · frame held";
             foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue)
             {
+                if(c.Settings.ReceiverBandwidthHz>0) status+=" · CH"+c.Number+" one-pole BW "+c.Settings.ReceiverBandwidthHz.ToString("G6",System.Globalization.CultureInfo.InvariantCulture)+" Hz";
                 if(c.Settings.AdcBits>0) status+=" · CH"+c.Number+" ADC "+c.Settings.AdcBits+" bit (fixed input rails)";
                 if(c.Settings.ReceiverNoiseRmsVolts>0) status+=" · CH"+c.Number+" receiver noise";
             }

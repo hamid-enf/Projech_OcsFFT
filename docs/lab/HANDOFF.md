@@ -1,8 +1,10 @@
 # Circuit Laboratory — Registration & Handoff
 
-Latest continuation: schema 20 adds opt-in real breadboard series L and sparse
-occupied-contact coupling C. See `BREADBOARD_REACTIVE_NETWORK.md` for exact geometry,
-legacy-zero defaults, tests added but not executed, and explicit model limits.
+Latest continuation: schema 21 adds opt-in record-local one-pole scope receiver
+bandwidth before noise/ADC, shared by trigger/trace/statistics. Read
+`SCOPE_RECEIVER_BANDWIDTH.md` for initialization, sampling refusal and live-history
+limits. Schema 20 breadboard series L and sparse coupling C remain documented in
+`BREADBOARD_REACTIVE_NETWORK.md`. New tests are registered but not executed.
 Full delivery remains incomplete; no build/CI/runtime acceptance is claimed.
 
 > **Latest workbench continuation:** read `WORKBENCH_DELIVERY_CONTRACT.md` and

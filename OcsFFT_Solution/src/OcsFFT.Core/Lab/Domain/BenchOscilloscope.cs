@@ -19,11 +19,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public double ReceiverNoiseRmsVolts { get; }
         public double NoiseKnotRateHz { get; }
         public uint NoiseSeed { get; }
+        public double ReceiverBandwidthHz { get; }
         public int AdcBits { get; }
         public double AdcFullScaleVolts { get; }
         [JsonConstructor]
         public ScopeChannelSettings(bool enabled,ScopeCoupling coupling,int probeFactor,double voltsPerDivision,double positionVolts,double inputResistanceOhms=0,double inputCapacitanceFarads=-1,
-            double receiverNoiseRmsVolts=0,double noiseKnotRateHz=10000,uint noiseSeed=1,int adcBits=0,double adcFullScaleVolts=10)
+            double receiverNoiseRmsVolts=0,double noiseKnotRateHz=10000,uint noiseSeed=1,int adcBits=0,double adcFullScaleVolts=10,double receiverBandwidthHz=0)
         {
             if(!Enum.IsDefined(typeof(ScopeCoupling),coupling)||(probeFactor!=1&&probeFactor!=10)
                 ||double.IsNaN(voltsPerDivision)||double.IsInfinity(voltsPerDivision)||voltsPerDivision<.001||voltsPerDivision>100
@@ -37,15 +38,20 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 ||!double.IsFinite(noiseKnotRateHz)||noiseKnotRateHz<.001||noiseKnotRateHz>100000
                 ||(adcBits!=0&&(adcBits<2||adcBits>24))||!double.IsFinite(adcFullScaleVolts)||adcFullScaleVolts<=0||adcFullScaleVolts>1000)
                 throw new ArgumentException("Scope input R/C, receiver noise or ADC settings are outside supported finite ranges.");
+            if(!double.IsFinite(receiverBandwidthHz)||receiverBandwidthHz<0||receiverBandwidthHz>1e8)
+                throw new ArgumentException("Receiver bandwidth must be 0 (disabled) or a finite positive value <= 100 MHz.");
+            ReceiverBandwidthHz=receiverBandwidthHz;
             InputResistanceOhms=inputResistanceOhms; InputCapacitanceFarads=inputCapacitanceFarads;
             ReceiverNoiseRmsVolts=receiverNoiseRmsVolts; NoiseKnotRateHz=noiseKnotRateHz; NoiseSeed=noiseSeed; AdcBits=adcBits; AdcFullScaleVolts=adcFullScaleVolts;
             Enabled=enabled; Coupling=coupling; ProbeFactor=probeFactor; VoltsPerDivision=voltsPerDivision; PositionVolts=positionVolts;
         }
         public ScopeChannelSettings WithDisplay(double voltsPerDivision,double positionVolts)
         { return new ScopeChannelSettings(Enabled,Coupling,ProbeFactor,voltsPerDivision,positionVolts,InputResistanceOhms,InputCapacitanceFarads,
-            ReceiverNoiseRmsVolts,NoiseKnotRateHz,NoiseSeed,AdcBits,AdcFullScaleVolts); }
+            ReceiverNoiseRmsVolts,NoiseKnotRateHz,NoiseSeed,AdcBits,AdcFullScaleVolts,ReceiverBandwidthHz); }
         /// <summary>Input-referred receiver noise followed by fixed ADC rails
-        /// and round-to-nearest codes. No circuit back-injection is implied.</summary>
+        /// and round-to-nearest codes. This memoryless conversion follows the
+        /// record-level bandwidth filter in ScopeReceiver.Process; calling it
+        /// alone does not apply bandwidth. No circuit back-injection is implied.</summary>
         public double AcquireVolts(double inputVolts,double absoluteSeconds)
         {
             if(!double.IsFinite(inputVolts)) throw new ArgumentException("Nonfinite receiver input.");
@@ -95,7 +101,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             bool changed=settings.Enabled!=Settings.Enabled||settings.Coupling!=Settings.Coupling||settings.ProbeFactor!=Settings.ProbeFactor
                 ||settings.InputResistanceOhms!=Settings.InputResistanceOhms||settings.InputCapacitanceFarads!=Settings.InputCapacitanceFarads
                 ||settings.ReceiverNoiseRmsVolts!=Settings.ReceiverNoiseRmsVolts||settings.NoiseKnotRateHz!=Settings.NoiseKnotRateHz
-                ||settings.NoiseSeed!=Settings.NoiseSeed||settings.AdcBits!=Settings.AdcBits||settings.AdcFullScaleVolts!=Settings.AdcFullScaleVolts;
+                ||settings.ReceiverBandwidthHz!=Settings.ReceiverBandwidthHz||settings.NoiseSeed!=Settings.NoiseSeed||settings.AdcBits!=Settings.AdcBits||settings.AdcFullScaleVolts!=Settings.AdcFullScaleVolts;
             Settings=settings; if(changed) _invalidate?.Invoke();
         }
         public void Attach(bool tip,BreadboardContactLocation? hole)

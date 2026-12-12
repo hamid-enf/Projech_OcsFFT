@@ -39,7 +39,7 @@ namespace Enf.OcsFFT.App.Views
             ScopeInputResistanceBox.Text=G(s.InputResistanceOhms); ScopeInputCapacitanceBox.Text=G(s.InputCapacitanceFarads);
             ScopeReceiverNoiseBox.Text=G(s.ReceiverNoiseRmsVolts); ScopeReceiverRateBox.Text=G(s.NoiseKnotRateHz);
             ScopeReceiverSeedBox.Text=s.NoiseSeed.ToString(CultureInfo.InvariantCulture); ScopeAdcBitsBox.Text=s.AdcBits.ToString(CultureInfo.InvariantCulture);
-            ScopeAdcRangeBox.Text=G(s.AdcFullScaleVolts);
+            ScopeAdcRangeBox.Text=G(s.AdcFullScaleVolts); ScopeBandwidthBox.Text=G(s.ReceiverBandwidthHz);
             ScopeVoltsBox.Text=G(s.VoltsPerDivision); ScopePositionBox.Text=G(s.PositionVolts);
             ScopeContactNote.Text="TIP: "+(c.Tip.HasValue?c.Tip.Value.ToString():"unplugged")+"\nCOMMON CLIP: "+(c.Ground.HasValue?c.Ground.Value.ToString():"unplugged")
                 +"\nAny attached return clip references all four channels. Apply before switching a channel's edited settings.";
@@ -61,7 +61,7 @@ namespace Enf.OcsFFT.App.Views
                 var channel=new ScopeChannelSettings(ScopeEnabledCheck.IsChecked==true,(ScopeCoupling)ScopeCouplingCombo.SelectedIndex,
                     ScopeProbeCombo.SelectedIndex==1?10:1,SupplyNumber(ScopeVoltsBox.Text),SupplyNumber(ScopePositionBox.Text),
                     SupplyNumber(ScopeInputResistanceBox.Text),SupplyNumber(ScopeInputCapacitanceBox.Text),SupplyNumber(ScopeReceiverNoiseBox.Text),
-                    SupplyNumber(ScopeReceiverRateBox.Text),noiseSeed,adcBits,SupplyNumber(ScopeAdcRangeBox.Text));
+                    SupplyNumber(ScopeReceiverRateBox.Text),noiseSeed,adcBits,SupplyNumber(ScopeAdcRangeBox.Text),SupplyNumber(ScopeBandwidthBox.Text));
                 var acquisition=new ScopeAcquisitionSettings(SupplyNumber(ScopeTimeBox.Text),SupplyNumber(ScopeStepBox.Text),
                     ScopeTriggerChannelCombo.SelectedIndex+1,SupplyNumber(ScopeLevelBox.Text),(ScopeTriggerSlope)ScopeSlopeCombo.SelectedIndex,
                     (ScopeTriggerMode)ScopeTriggerModeCombo.SelectedIndex,SupplyNumber(ScopePreBox.Text)/100,ScopeBondCheck.IsChecked==true);
