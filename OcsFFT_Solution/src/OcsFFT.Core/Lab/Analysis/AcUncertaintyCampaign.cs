@@ -72,7 +72,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
     }
     public static class AcUncertaintyCampaign
     {
-        private static string DescribeDrive(IReadOnlyDictionary<ComponentInstanceId,AcExcitation> drive)
+        internal static string DescribeDrive(IReadOnlyDictionary<ComponentInstanceId,AcExcitation> drive)
         {
             if(drive==null)
                 return "Legacy 1 V on every voltage source; zero-valued current/readout sources have zero AC. Nonzero current sources require an explicit drive map.";
@@ -84,7 +84,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     .Append(drive[id].Imaginary.ToString("G17",CultureInfo.InvariantCulture)).Append("); ");
             return text.ToString();
         }
-        private static AcPoint Solve(CircuitGraph graph,AcUncertaintyCircuit circuit,double frequency,double ambient,NetId measured,NetId reference,
+        internal static AcPoint Solve(CircuitGraph graph,AcUncertaintyCircuit circuit,double frequency,double ambient,NetId measured,NetId reference,
             IReadOnlyDictionary<ComponentInstanceId,AcExcitation> excitation)
         {
             var network=PassiveNetwork.Compile(graph,circuit.Elements,circuit.Values,ambient);

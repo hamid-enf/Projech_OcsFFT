@@ -75,8 +75,9 @@ namespace Enf.OcsFFT.App.Views
                 },token);
                 if(epoch!=_runtimeEpoch||token.IsCancellationRequested)
                     return;
-                _lastAuditText=report.ToText();
-                _lastUncertaintyCsv=report.ToCsv();
+                var ranks=AcUncertaintyRanks.Analyze(report);
+                _lastAuditText=report.ToText()+AcSensitivityReport.RankText(report,ranks);
+                _lastUncertaintyCsv=report.ToCsv()+AcSensitivityReport.RankCsv(ranks);
                 ResultBox.Text=_lastAuditText;
             }
             catch(OperationCanceledException)

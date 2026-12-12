@@ -152,6 +152,10 @@
                             <CheckBox x:Name="UncertaintyCoefficientsCheck" Content="Include declared passive/material/diode coefficient intervals" IsChecked="True" Margin="0,0,0,4" />
                             <Button Content="Run joint AC uncertainty" Click="OnRunAcUncertainty" Margin="0,0,0,4" />
                             <Button Content="Export assumptions / all samples CSV" Click="OnExportAcUncertainty" Margin="0,0,0,8" />
+                            <TextBlock Text="Local sensitivity step (fraction of interval, 0.000001..0.25)" Style="{StaticResource LabHint}" />
+                            <TextBox x:Name="SensitivityStepBox" Text="0.01" Margin="0,3,0,4" />
+                            <Button Content="Run local AC sensitivity (fine/coarse rebias)" Click="OnRunAcSensitivity" Margin="0,0,0,4" />
+                            <Button Content="Export local slopes / perturbations CSV" Click="OnExportAcSensitivity" Margin="0,0,0,8" />
                             <TextBlock Text="Noise spectrum: odd samples / optional receiver pole (Hz; 0 = none)" Style="{StaticResource LabHint}" />
                             <UniformGrid Columns="2" Margin="0,3,0,5"><TextBox x:Name="NoisePointsBox" Text="257" Margin="0,0,4,0" /><TextBox x:Name="NoiseReceiverPoleBox" Text="0" /></UniformGrid>
                             <CheckBox x:Name="NoiseThermalEquilibriumCheck" Content="Solve configured resistor self-heating at DC" IsChecked="False" Margin="0,0,0,5" />

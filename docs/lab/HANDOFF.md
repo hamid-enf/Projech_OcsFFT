@@ -1,11 +1,12 @@
 # Circuit Laboratory — Registration & Handoff
 
-Latest continuation: joint AC uncertainty campaign with reproducible uniform or
-joint endpoint sampling of primitive/source/passive/material/diode intervals,
-per-sample rebias, retained failures, conditional empirical statistics, integrated
-panel controls and assumption-preserving CSV. Read `JOINT_AC_UNCERTAINTY.md`.
-724 new production C# nonblank/noncomment lines (tests/docs excluded); tests
-registered, NOT executed. Previous cable package: `CABLE_BEND_PROFILES_AND_PREVIEW.md`.
+Latest continuation: local fine/coarse rebiasing AC sensitivity, interval-scaled
+slope ranking, complex derivatives and retained perturbation failures; descriptive
+Spearman response/refusal diagnostics now appended to joint campaigns. Integrated
+step/run/export controls, cancellation/epoch guards and full point CSV. Read
+`AC_SENSITIVITY_AND_RANK_DIAGNOSTICS.md`. 675 new production C# nonblank/noncomment
+lines excluding tests/docs; tests registered, NOT executed. Previous campaign:
+`JOINT_AC_UNCERTAINTY.md`; cable: `CABLE_BEND_PROFILES_AND_PREVIEW.md`.
 Schema 24; source checks only, no build/CI/runtime/visual/performance proof. Full
 original delivery remains open. Every future Continue uses >=500 useful production
 code lines excluding docs/comments/blanks/tests, not an overall completion percent.
