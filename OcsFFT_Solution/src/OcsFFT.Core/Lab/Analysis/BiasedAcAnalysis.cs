@@ -35,10 +35,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public IReadOnlyList<LabElement> Elements { get; }
         public IReadOnlyList<DiodeBiasReadback> Diodes { get; }
         public double BiasResidual { get; }
-        private BiasedAcCircuit(List<LabElement> elements,List<DiodeBiasReadback> diodes,double residual)
-        { Elements=elements.AsReadOnly(); Diodes=diodes.AsReadOnly(); BiasResidual=residual; }
+        public OperatingPointResult OperatingPoint { get; }
+        private BiasedAcCircuit(List<LabElement> elements,List<DiodeBiasReadback> diodes,double residual,OperatingPointResult operatingPoint=null)
+        { Elements=elements.AsReadOnly(); Diodes=diodes.AsReadOnly(); BiasResidual=residual; OperatingPoint=operatingPoint; }
         public static BiasedAcCircuit Create(CircuitGraph graph,IList<LabElement> elements,IList<DiodeElement> diodes=null,
-            IReadOnlyList<NonlinearStorageBinding> storage=null)
+            IReadOnlyList<NonlinearStorageBinding> storage=null,bool requireOperatingPoint=false)
         {
             if(graph==null||elements==null) throw new ArgumentNullException();
             var owners=new HashSet<ComponentInstanceId>();
@@ -60,7 +61,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var readbacks=new List<DiodeBiasReadback>();
             // Linear circuits need no artificial DC solve: an AC-coupled island can
             // be well posed at frequency while its DC voltage is undefined.
-            if((diodes==null||diodes.Count==0)&&(storage==null||storage.Count==0))
+            if(!requireOperatingPoint&&(diodes==null||diodes.Count==0)&&(storage==null||storage.Count==0))
                 return new BiasedAcCircuit(new List<LabElement>(elements),readbacks,0);
             var bias=NonlinearStorageSolver.OperatingPoint(graph,elements,diodes,null,storage);
             if(!bias.Ok) throw new ArgumentException("AC operating-point solve refused: "+bias.FailureDetail);
@@ -91,7 +92,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if(band) p.ValidWithinFrequency(lower,upper);
                 linear.Add(new LabElement(diode.Owner,ElementKind.Resistor,diode.Anode,diode.Cathode,p));
             }
-            return new BiasedAcCircuit(linear,readbacks,bias.Residual);
+            return new BiasedAcCircuit(linear,readbacks,bias.Residual,bias);
         }
     }
 }

@@ -187,6 +187,11 @@
                             <CheckBox x:Name="LoadedTwoPortBiasCheck" Content="Accept fixed original DC bias and infinitesimal 1 V RMS normalization" IsChecked="False" Margin="0,0,0,4" />
                             <Button Content="Apply external source/load to current two-port sweep" Click="OnLoadTwoPort" Margin="0,0,0,4" />
                             <Button Content="Export loaded two-port power / gain CSV" Click="OnExportLoadedTwoPort" Margin="0,0,0,8" />
+                            <TextBlock Text="Separate terminated-circuit solve: added source DC (V); uses R/L/C above, retains original DC sources and recomputes bias." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
+                            <TextBox x:Name="TerminationSourceDcBox" Text="0" Margin="0,3,0,4" />
+                            <CheckBox x:Name="RebiasedTerminationAssumptionCheck" Content="Accept analysis-only terminations, retained original DC sources and infinitesimal AC basis" IsChecked="False" Margin="0,0,0,4" />
+                            <Button Content="Recompute terminated DC bias and sweep AC" Click="OnRebiasedTermination" Margin="0,0,0,4" />
+                            <Button Content="Export terminated DC bias / AC CSV" Click="OnExportRebiasedTermination" Margin="0,0,0,8" />
                             <Button Content="Export two-port sweep diagnostics CSV" Click="OnExportTwoPortSweepCsv" Margin="0,0,0,4" />
                             <Button Content="Export complete S sweep as Touchstone 2 (.s2p)" Click="OnExportTouchstone" Margin="0,0,0,8" />
                             <Button Content="Inspect supported Touchstone 2 file (no circuit edit)" Click="OnInspectTouchstone" Margin="0,0,0,8" />

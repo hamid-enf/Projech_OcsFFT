@@ -563,6 +563,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Attributed noise bands, power quantiles and grid diagnostics", NoiseBandAuditTests.Run);
             RunCase("Nested noise grids and repeated variance stability", NoiseRefinementTests.Run);
             RunCase("Loaded two-port series RLC power and transducer gain", LoadedTwoPortTests.Run);
+            RunCase("Terminated circuit recomputed bias and AC derivatives", RebiasedTerminationTests.Run);
             RunCase("Mandatory authored wire body/peer clearance gate and capture identity", AuthoredWireClearanceGateTests.Run);
             RunCase("Persisted authored polyline bends and guarded geometry history", AuthoredWireBendTests.Run);
             RunCase("Explicit-tolerance two-port reference comparisons", TwoPortReferenceComparisonTests.Run);

@@ -1,3 +1,16 @@
+## 2026-12-06 — terminated circuit with recomputed bias
+
+Separate RebiasedTermination path stamps analysis-only explicit source/load RLC
+branches before passive expansion and common diode/material DC solve; then four
+AC readouts per frequency use that SAME bias. Existing independent source DC
+retained, all except added source AC zero. Actual DC currents/voltages and diode
+tangents, power/gain and closure reports/CSV. Private name/row guards, whole-band
+work cap, cancellation/epoch/busy, generator/PSU/probe policies and export clearing.
+BiasedAcCircuit optional required DC preserves old default no-DC linear workflow.
+539 useful new production lines excluding tests/docs/integration. Read
+RECOMPUTED_TERMINATED_BIAS.md. Tests registered NOT executed; source checks only,
+no build/CI/runtime/Windows acceptance. Schema24. Full original scope remains open.
+
 ## 2026-12-06 — loaded two-port source/load power
 
 Added explicit series RLC source/load to existing small-signal Z sweep: normalized
