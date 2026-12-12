@@ -225,7 +225,7 @@
                             </UniformGrid>
                             <CheckBox x:Name="DiodeThermalAssumptionCheck" Content="Accept generic XTI=3, Eg=1.11 eV and independent lumped theta assumptions; not manufacturer calibrated" IsChecked="False" Margin="0,0,0,4" />
                             <Button Content="Solve diode-only electrothermal DC" Click="OnDiodeThermal" Margin="0,0,0,4" />
-                            <Button Content="Export latest thermal equilibrium / dynamics CSV" Click="OnExportDiodeThermal" Margin="0,0,0,8" />
+                            <Button Content="Export latest thermal equilibrium / dynamics / trajectory CSV" Click="OnExportDiodeThermal" Margin="0,0,0,8" />
                             <TextBlock Text="Mixed mode requires configured resistor thermal models and explicit diode assumptions above; same numerical settings. Direct thermal coupling is ONLY through explicit links below." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
                             <TextBlock Text="Optional mixed-mode thermal links, one per line: ownerA|ownerB|G_W_per_K|explicit basis. Use component owner IDs, not expanded primitive IDs. Empty = no direct coupling." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
                             <TextBox x:Name="MixedThermalLinksBox" Text="" AcceptsReturn="True" Height="80" VerticalScrollBarVisibility="Auto" Margin="0,3,0,4" />
@@ -239,6 +239,23 @@
                             <TextBlock Text="Local derivative perturbation (K; 0.000001..1), compared against half step" Style="{StaticResource LabHint}" />
                             <TextBox x:Name="ThermalDerivativeStepBox" Text="0.001" Margin="0,3,0,4" />
                             <Button Content="Inspect local thermal feedback / sufficient decay condition" Click="OnMixedThermalDynamics" Margin="0,0,0,4" />
+                            <TextBlock Text="Quasi-static electrical / thermal pulse evolution: external HEAT pulse only, not an electrical waveform. Reuses explicit diode capacities and mixed models above." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
+                            <TextBlock Text="Duration s, max step s, min retry step s, DC-solve budget (numerical limits)" TextWrapping="Wrap" />
+                            <UniformGrid Columns="4" Margin="0,3,0,4">
+                                <TextBox x:Name="ThermalEvolutionDurationBox" Text="1" />
+                                <TextBox x:Name="ThermalEvolutionMaxStepBox" Text="0.1" />
+                                <TextBox x:Name="ThermalEvolutionMinStepBox" Text="0.000001" />
+                                <TextBox x:Name="ThermalEvolutionBudgetBox" Text="512" />
+                            </UniformGrid>
+                            <TextBlock Text="Heat pulse: thermal owner ID, W, start s, stop s (explicit physical request)" TextWrapping="Wrap" />
+                            <UniformGrid Columns="4" Margin="0,3,0,4">
+                                <TextBox x:Name="ThermalPulseOwnerBox" Text="" />
+                                <TextBox x:Name="ThermalPulseWattsBox" Text="" />
+                                <TextBox x:Name="ThermalPulseStartBox" Text="" />
+                                <TextBox x:Name="ThermalPulseStopBox" Text="" />
+                            </UniformGrid>
+                            <TextBox x:Name="ThermalPulseBasisBox" Text="" ToolTip="Required explicit source/assumption for external heat pulse" Margin="0,0,0,4" />
+                            <Button Content="Solve thermal pulse trajectory (quasi-static electrical bias)" Click="OnThermalPulseEvolution" Margin="0,0,0,4" />
                             <CheckBox x:Name="DiffusionNoiseAssumptionCheck" Content="Accept n=1 exponential-region low-frequency diffusion-noise assumptions" IsChecked="False" Margin="0,0,0,4" />
                             <TextBlock Text="Logarithmic noise audit bands (1..128; postprocessing only)" TextWrapping="Wrap" />
                             <TextBox x:Name="NoiseBandCountBox" Text="8" Margin="0,0,0,4" />

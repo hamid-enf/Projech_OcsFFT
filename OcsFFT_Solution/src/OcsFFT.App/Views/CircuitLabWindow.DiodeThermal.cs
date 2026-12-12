@@ -24,7 +24,11 @@ namespace Enf.OcsFFT.App.Views
         {
             await RunDiodeThermal(true, e, true);
         }
-        private async Task RunDiodeThermal(bool mixed, RoutedEventArgs e, bool localDynamics = false)
+        private async void OnThermalPulseEvolution(object sender, RoutedEventArgs e)
+        {
+            await RunDiodeThermal(true, e, false, true);
+        }
+        private async Task RunDiodeThermal(bool mixed, RoutedEventArgs e, bool localDynamics = false, bool evolve = false)
         {
             if (_passiveEffectBusy)
                 return;
@@ -79,14 +83,33 @@ namespace Enf.OcsFFT.App.Views
                         values.Set(id, new PartValue(value.Primary, value.Source, value.SeriesResistance, value.Passive));
                 }
                 var thermalLinks = mixed ? ThermalLinkText.Parse(MixedThermalLinksBox.Text) : null;
-                var capacities = localDynamics ? DiodeThermalCapacityText.Parse(DiodeThermalCapacityBox.Text) : null;
+                var capacities = localDynamics || evolve ? DiodeThermalCapacityText.Parse(DiodeThermalCapacityBox.Text) : null;
                 double perturbation = localDynamics ? RuntimeNumber(ThermalDerivativeStepBox.Text) : .001;
+                ThermalEvolutionSettings evolution = null;
+                ThermalPowerPulse pulse = null;
+                if (evolve)
+                {
+                    int budget;
+                    if (!int.TryParse(ThermalEvolutionBudgetBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out budget))
+                        throw new ArgumentException("Use an integer thermal evolution DC-solve budget, 2..4096.");
+                    evolution = new ThermalEvolutionSettings(RuntimeNumber(ThermalEvolutionDurationBox.Text),
+                        RuntimeNumber(ThermalEvolutionMaxStepBox.Text), RuntimeNumber(ThermalEvolutionMinStepBox.Text), budget);
+                    pulse = new ThermalPowerPulse(new ComponentInstanceId(ThermalPulseOwnerBox.Text.Trim()), RuntimeNumber(ThermalPulseWattsBox.Text),
+                        RuntimeNumber(ThermalPulseStartBox.Text), RuntimeNumber(ThermalPulseStopBox.Text), ThermalPulseBasisBox.Text);
+                }
                 double ambient = _ambientCelsius;
                 OnOpenWorkspaceDock(new Button { Tag = "analysis" }, e);
-                ResultBox.Text = mixed ? "Solving common temperature-dependent resistor/diode bias; electrical coupling and explicit thermal links included…"
+                ResultBox.Text = evolve ? "Solving initial mixed equilibrium then thermal pulse steps with repeated quasi-static electrical bias; no partial trajectory publication…"
+                    : mixed ? "Solving common temperature-dependent resistor/diode bias; electrical coupling and explicit thermal links included…"
                     : "Iterating common diode electrical bias and independent user-specified thermal lumps; no scene mutation or stability certificate…";
                 var output = await Task.Run(() =>
                 {
+                    if (evolve)
+                    {
+                        var trajectory = ThermalPulseEvolution.Run(graph, elements, values, diodes, specs, capacities,
+                            thermalLinks, ambient, settings, evolution, pulse, token);
+                        return new[] { trajectory.ToText(token), trajectory.ToCsv(token) };
+                    }
                     if (localDynamics)
                     {
                         var dynamics = MixedThermalLinearization.Run(graph, elements, values, diodes, specs, capacities,
@@ -135,7 +158,7 @@ namespace Enf.OcsFFT.App.Views
             }
             var dialog = new Microsoft.Win32.SaveFileDialog
             {
-                Title = "Export latest thermal equilibrium or local-dynamics report",
+                Title = "Export latest thermal equilibrium, local dynamics or pulse trajectory",
                 Filter = "CSV (*.csv)|*.csv", DefaultExt = ".csv", AddExtension = true,
                 FileName = "electrothermal-dc.csv"
             };

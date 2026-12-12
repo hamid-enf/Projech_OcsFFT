@@ -61,7 +61,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 throw new ArgumentException("Local thermal linearization exceeds finite arithmetic.");
             return value;
         }
-        private static List<double> Evaluate(PassiveNetwork physical, IList<DiodeElement> original,
+        internal static List<double> Evaluate(PassiveNetwork physical, IList<DiodeElement> original,
             IReadOnlyList<MixedThermalNode> nodes, double[] temperature, CancellationToken token, out double residual)
         {
             token.ThrowIfCancellationRequested();

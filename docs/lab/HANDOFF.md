@@ -1,3 +1,17 @@
+## 2026-12-06 — quasi-static electrical / thermal pulse trajectory
+
+ThermalPulseEvolution adds implicit thermal BE with repeated common electrical DC
+at every nonlinear iterate, explicit heat pulse/owner/basis, capacities and G links.
+Fresh accepted mixed equilibrium initial state, exact pulse edge time boundaries,
+true BE residual acceptance, uncommitted retry/halving, bounded solve/step/work.
+Full temperatures/powers/stored energy and cumulative heat; validated analytic
+pulse and node/global energy residual ledgers. Shared thermal UI worker/snapshots/
+policies/export reused. 504 useful new production lines excluding integration/
+tests/docs. Read THERMAL_PULSE_EVOLUTION.md. Electrical modes remain quasi-static,
+NOT full coupled electrical transient or truncation-error control. Tests registered
+NOT executed; source checks only, no build/CI/runtime/Windows acceptance. Schema24,
+no project mutation or automatic feedback. Full original scope remains open.
+
 ## 2026-12-06 — local thermal feedback / dynamic matrix
 
 Optional fresh accepted mixed equilibrium -> baseline reproduction -> actual
