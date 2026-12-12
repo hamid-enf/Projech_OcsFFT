@@ -214,6 +214,9 @@
                             <Button Content="↻" Width="27" Margin="0,0,6,0"
                                     ToolTip="Rotate selected board 90 degrees; seated parts follow"
                                     Click="OnRotateBoard" />
+                            <Button x:Name="WireToolButton" Content="Wire" MinWidth="52"
+                                    Margin="0,0,5,0" ToolTip="Click a source pin, click empty space to add bends, then click a destination pin. Esc cancels the current route."
+                                    Click="OnToggleWireTool" />
                             <Button Content="Fit" MinWidth="48" Margin="0,0,5,0" Click="OnCameraFit" />
                             <Button Content="Iso" MinWidth="48" Margin="0,0,5,0" Click="OnCameraIsometric" />
                             <Button Content="Top" MinWidth="48" Margin="0,0,5,0" Click="OnCameraTop" />
@@ -243,7 +246,7 @@
                                 Margin="12" Padding="9,6"
                                 Background="#B8141A20" CornerRadius="5"
                                 IsHitTestVisible="False">
-                            <TextBlock Text="Left-drag empty space: orbit  ·  Middle-drag: pan  ·  Wheel / right-drag: zoom&#10;Drag part: move + snap  ·  Drag pin to pin: connect  ·  Space: rotate 90°  ·  Shift+Space: reverse  ·  Del: delete  ·  F: fit&#10;A pin aligned over a hole is not electrically seated until you insert it. Same-strip dual-pin insertion raises a short-circuit warning."
+                            <TextBlock Text="Left-drag empty space: orbit  ·  Middle-drag: pan  ·  Wheel / right-drag: zoom&#10;Drag part: move + snap  ·  Drag pin to pin: quick wire  ·  Wire tool: click source → click empty space for bends → click target&#10;Space: rotate part 90°  ·  Shift+Space: reverse  ·  Esc: cancel wire  ·  Del: delete  ·  F: fit&#10;A pin aligned over a hole is not electrically seated until you insert it. Same-strip dual-pin insertion warns before a likely short."
                                        Foreground="#E7EDF2" FontSize="10"
                                        TextWrapping="Wrap" MaxWidth="760" />
                         </Border>
@@ -263,6 +266,29 @@
                             <Button Content="Delete selected component  ·  Del"
                                     Margin="0,9,0,0" MinHeight="30"
                                     Click="OnDeleteSelected" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource LabCard}">
+                        <StackPanel>
+                            <TextBlock Text="WIRE INSPECTOR" Style="{StaticResource LabSectionTitle}" />
+                            <TextBlock Text="Routes are visual presentation for real CircuitGraph connections. Changing route shape or colour never changes electrical topology."
+                                       Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,0,0,7" />
+                            <ComboBox x:Name="WireRouteCombo" Margin="0,0,0,7"
+                                      ToolTip="Select a saved wire route"
+                                      SelectionChanged="OnWireRouteSelectionChanged" />
+                            <TextBlock Text="Insulation colour (ARGB hex)" Style="{StaticResource LabHint}" />
+                            <TextBox x:Name="WireColorBox" Text="#FFE24B43" Margin="0,3,0,7" />
+                            <TextBlock Text="Insulation radius (mm)" Style="{StaticResource LabHint}" />
+                            <TextBox x:Name="WireRadiusBox" Text="0.36" Margin="0,3,0,8" />
+                            <Button Content="Apply wire appearance" MinHeight="30"
+                                    Click="OnApplyWireAppearance" />
+                            <Button Content="Clear bend points" MinHeight="29" Margin="0,5,0,0"
+                                    Click="OnClearWireBends" />
+                            <Button Content="Delete visual route" MinHeight="29" Margin="0,5,0,0"
+                                    Click="OnDeleteWireRoute" />
+                            <TextBlock x:Name="WireRouteNote" Text="No visual route selected."
+                                       Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,7,0,0" />
                         </StackPanel>
                     </Border>
 
