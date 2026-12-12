@@ -138,6 +138,10 @@
                             <Button Content="Selected passive: AC effect report" Margin="0,0,0,8" Click="OnPassiveEffectReport" />
                             <Button Content="Whole circuit: effects / corners / resistor noise" Margin="0,0,0,5" Click="OnCircuitAcAudit" />
                             <UniformGrid Columns="2" Margin="0,0,0,8"><Button Content="Cancel audit" Click="OnCancelCircuitAudit" /><Button Content="Export audit" Click="OnExportCircuitAudit" /></UniformGrid>
+                            <TextBlock Text="Noise spectrum: odd samples / optional receiver pole (Hz; 0 = none)" Style="{StaticResource LabHint}" />
+                            <UniformGrid Columns="2" Margin="0,3,0,5"><TextBox x:Name="NoisePointsBox" Text="257" Margin="0,0,4,0" /><TextBox x:Name="NoiseReceiverPoleBox" Text="0" /></UniformGrid>
+                            <Button Content="Integrate resistor noise over sweep band" Margin="0,0,0,5" Click="OnCircuitNoiseSpectrum" />
+                            <Button Content="Export noise spectrum CSV" Margin="0,0,0,8" Click="OnExportNoiseSpectrum" />
                             <TextBlock Text="AC sweep range" Style="{StaticResource LabHint}" />
                             <Grid Margin="0,3,0,0">
                                 <Grid.ColumnDefinitions>

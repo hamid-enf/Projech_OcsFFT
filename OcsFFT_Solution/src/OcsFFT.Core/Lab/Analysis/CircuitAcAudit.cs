@@ -69,7 +69,6 @@ namespace Enf.OcsFFT.Core.Lab.Solver
     /// Noise is a separate small-signal PSD calculation, never added to the signal.</summary>
     public static class CircuitAcAudit
     {
-        private const double Boltzmann=1.380649e-23;
         private static bool Passive(ElementKind kind)=>kind==ElementKind.Resistor||kind==ElementKind.Capacitor||kind==ElementKind.Inductor;
         private static ValueMap Clone(ValueMap values)
         {
@@ -138,30 +137,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var noise=new List<CircuitNoiseRow>(); double psd=0;
             try
             {
-                // Synthetic current source needs a unique owner but no new nets.
-                var owner=new ComponentInstanceId("audit.noise"); var ids=new HashSet<ComponentInstanceId>(); foreach(var e in nominal) ids.Add(e.Owner);
-                int suffix=0; while(ids.Contains(owner)) owner=new ComponentInstanceId("audit.noise."+(++suffix).ToString(CultureInfo.InvariantCulture));
-                foreach(var e in network.Elements)
-                {
-                    cancellation.ThrowIfCancellationRequested(); double density=0; AcPoint gain; string model;
-                    if(e.Kind==ElementKind.Resistor&&e.Primary.Typ>0)
-                    {
-                        double resistance=e.Primary.Typ;
-                        var injected=new List<LabElement>(nominal) {new LabElement(owner,ElementKind.CurrentSource,e.NetA,e.NetB,null,
-                            ParameterSpec.Exact("In","A",0,new Provenance(SourceKind.UserDefined,"Unit Norton test source for resistor thermal-noise transfer; original document unchanged")))};
-                        gain=Response(injected,network.Graph,frequency,measured,reference,new Dictionary<ComponentInstanceId,AcExcitation>{{owner,new AcExcitation(1,0)}});
-                        density=4*Boltzmann*(ambient+273.15)/resistance; model="4kT/R Norton";
-                    }
-                    else if(e.Kind==ElementKind.VoltageSource&&e.SeriesResistance!=null)
-                    {
-                        gain=Response(nominal,network.Graph,frequency,measured,reference,new Dictionary<ComponentInstanceId,AcExcitation>{{e.Owner,new AcExcitation(1,0)}});
-                        density=4*Boltzmann*(ambient+273.15)*e.SeriesResistance.Typ; model="4kTR series source resistance";
-                    }
-                    else continue;
-                    double contribution=density*gain.Magnitude*gain.Magnitude;
-                    if(!double.IsFinite(contribution)||contribution<0) throw new ArgumentException("Nonfinite Johnson-noise output density: "+e.Owner);
-                    noise.Add(new CircuitNoiseRow {Primitive=e.Owner,Model=model,OutputPowerDensity=contribution}); psd+=contribution;
-                }
+                var plan=ResistorNoisePlan.FromBiased(network.Graph,network.Elements,nominal,ambient);
+                foreach(var row in plan.AtFrequency(frequency,measured,reference,cancellation))
+                { noise.Add(row); psd+=row.OutputPowerDensity; }
                 if(!double.IsFinite(psd)) throw new ArgumentException("Total Johnson-noise density exceeds finite support.");
                 result.OutputNoiseVoltsPerRootHz=Math.Sqrt(psd);
             }

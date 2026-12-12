@@ -1,13 +1,13 @@
 # Circuit Laboratory — Registration & Handoff
 
-Latest continuation: whole-circuit passive AC ablations, joint primary R/C/L endpoint
-samples (<=64), output-referred isothermal Johnson-noise transfer through physical
-resistors/source Rs, explicit provenance/omissions, background UI cancellation and
-text export. Read `CIRCUIT_AC_AUDIT.md`, then `BIASED_AC_DIODE_INTEGRATION.md`.
-Zero-current compiler readout AC compatibility is corrected. New audit suite is
-registered, NOT executed. Schema remains 24. Only source checks; no build/CI/
-runtime proof. Full physics/routing/graphics/reference/Windows acceptance remains
-open; no overall completion or accuracy percentage and no intermediate test request.
+Latest continuation: reusable DC-biased resistor-noise spectrum, finite-band RMS,
+per-primitive integrated contributions, optional ideal receiver pole, nested
+quadrature diagnostic and invariant CSV/UI cancellation. Read
+`RESISTOR_NOISE_SPECTRUM.md`, then `CIRCUIT_AC_AUDIT.md`. Single-frequency audit
+now shares the spectrum noise kernel. New spectrum suite registered, NOT executed.
+Schema remains 24; controls session-only. Source checks only, no build/CI/runtime
+proof. Full physics/routing/graphics/reference/Windows acceptance remains open;
+no completion/accuracy percentage or intermediate owner testing requested.
 
 > **Latest workbench continuation:** read `WORKBENCH_DELIVERY_CONTRACT.md` and
 > `WORKBENCH_REFERENCE_REVIEW.md` before the older phase table below. Schema is

@@ -121,3 +121,10 @@ ablations of contacts/wires/instruments, distributed EM/RF, actual PCB layers/
 vias/DRC where requested, the uncompleted reference study, graphics/input
 acceptance and Windows build/runtime verification remain outside this package.
 The user's full request is NOT declared complete or ready for final acceptance.
+
+
+## Finite-band follow-up
+
+`RESISTOR_NOISE_SPECTRUM.md` adds actual band integration, per-resistor variances,
+receiver weighting and CSV/UI controls. This single-frequency audit now delegates
+to the same reusable noise kernel. All earlier physical limitations still apply.
