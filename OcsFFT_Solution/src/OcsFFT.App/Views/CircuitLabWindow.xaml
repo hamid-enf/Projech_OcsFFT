@@ -124,7 +124,7 @@
                     <Border Style="{StaticResource LabCard}">
                         <StackPanel>
                             <TextBlock Text="CONNECTIONS" Style="{StaticResource LabSectionTitle}" />
-                            <TextBlock Text="Insert a selected terminal into the hole beneath it. Each five-hole strip and each power rail is one electrical contact. A seated terminal must be disconnected before it can move."
+                            <TextBlock Text="Insert a selected terminal into the hole beneath it. Each hole has its own pin-contact resistance; holes in a strip are linked by distributed copper resistance. Power rails may be continuous or split by the profile. A seated terminal must be disconnected before it can move."
                                        Style="{StaticResource LabHint}" Margin="0,0,0,8" />
                             <Button Content="Insert selected pin into breadboard"
                                     MinHeight="32" Margin="0,0,0,6"
