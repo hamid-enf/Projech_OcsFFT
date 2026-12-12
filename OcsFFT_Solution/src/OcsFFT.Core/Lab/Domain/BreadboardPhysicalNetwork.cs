@@ -451,16 +451,26 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public static List<LabElement> Build(CircuitGraph graph, BreadboardSeatMap seats,
             BreadboardElectricalProfile profile, out BreadboardPhysicalNetworkReport report)
         {
+            if (profile == null) throw new ArgumentNullException(nameof(profile));
+            return Build(graph, seats, BreadboardWorkspace.CreateDefault(profile), out report);
+        }
+
+        /// <summary>
+        /// Compiles every board's seated contacts into one electrical model.
+        /// Physical copper ids include BoardId, so identical local holes on
+        /// different boards remain independent until an explicit circuit wire
+        /// joins their logical nets.
+        /// </summary>
+        public static List<LabElement> Build(CircuitGraph graph, BreadboardSeatMap seats,
+            BreadboardWorkspace workspace, out BreadboardPhysicalNetworkReport report)
+        {
             if (graph == null) throw new ArgumentNullException(nameof(graph));
             if (seats == null) throw new ArgumentNullException(nameof(seats));
-            if (profile == null) throw new ArgumentNullException(nameof(profile));
+            if (workspace == null) throw new ArgumentNullException(nameof(workspace));
 
-            report = new BreadboardPhysicalNetworkReport
-            {
-                UsesEstimatedParameters = profile.UsesEstimatedParameters
-            };
+            report = new BreadboardPhysicalNetworkReport();
             var elements = new List<LabElement>();
-            var byStrip = new SortedDictionary<string, List<SeatNode>>(StringComparer.Ordinal);
+            var byStrip = new SortedDictionary<string, StripNetworkGroup>(StringComparer.Ordinal);
             var usedCopperNets = new HashSet<NetId>(NetIdComparer.Instance);
             var occupiedLocations = new HashSet<BreadboardContactLocation>();
 
@@ -473,6 +483,15 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     report.RejectedSeats++;
                     continue;
                 }
+
+                BreadboardInstance board;
+                if (!workspace.TryGet(seat.Location.BoardId, out board))
+                {
+                    report.RejectedSeats++;
+                    continue;
+                }
+                BreadboardElectricalProfile profile = board.ElectricalProfile;
+                report.UsesEstimatedParameters |= profile.UsesEstimatedParameters;
 
                 ComponentInstance component = graph.Component(seat.Pin.Owner);
                 if (component == null || !component.HasPin(seat.Pin.PinName))
@@ -489,18 +508,21 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 }
 
                 NetId effectiveStrip = profile.EffectiveStripId(seat.Location);
-                NetId copperNode = CopperNodeId(effectiveStrip, seat.Location.Position);
+                NetId copperNode = CopperNodeId(seat.Location.BoardId,
+                    effectiveStrip, seat.Location.Position);
                 EnsureCopperNet(graph, copperNode);
                 usedCopperNets.Add(copperNode);
 
-                string stripKey = effectiveStrip.Value;
-                List<SeatNode> stripSeats;
-                if (!byStrip.TryGetValue(stripKey, out stripSeats))
+                string stripKey = seat.Location.BoardId.Value + "|"
+                    + effectiveStrip.Value;
+                StripNetworkGroup stripGroup;
+                if (!byStrip.TryGetValue(stripKey, out stripGroup))
                 {
-                    stripSeats = new List<SeatNode>();
-                    byStrip.Add(stripKey, stripSeats);
+                    stripGroup = new StripNetworkGroup(seat.Location.BoardId,
+                        effectiveStrip, profile);
+                    byStrip.Add(stripKey, stripGroup);
                 }
-                stripSeats.Add(new SeatNode(seat.Location.Position));
+                stripGroup.Positions.Add(seat.Location.Position);
 
                 ComponentInstanceId contactOwner = ContactOwner(seat.Pin);
                 EnsureSyntheticOwnerAvailable(graph, contactOwner);
@@ -510,36 +532,40 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 report.SeatedPins++;
             }
 
-            foreach (KeyValuePair<string, List<SeatNode>> item in byStrip)
+            foreach (KeyValuePair<string, StripNetworkGroup> item in byStrip)
             {
-                List<SeatNode> stripSeats = item.Value;
-                if (stripSeats.Count < 2) continue;
-                int minimum = stripSeats[0].Position;
-                int maximum = stripSeats[0].Position;
-                for (int i = 1; i < stripSeats.Count; i++)
+                StripNetworkGroup stripGroup = item.Value;
+                List<int> positions = stripGroup.Positions;
+                if (positions.Count < 2) continue;
+                int minimum = positions[0];
+                int maximum = positions[0];
+                for (int i = 1; i < positions.Count; i++)
                 {
-                    minimum = Math.Min(minimum, stripSeats[i].Position);
-                    maximum = Math.Max(maximum, stripSeats[i].Position);
+                    minimum = Math.Min(minimum, positions[i]);
+                    maximum = Math.Max(maximum, positions[i]);
                 }
 
-                NetId stripId = new NetId(item.Key);
-                NetId previous = CopperNodeId(stripId, minimum);
+                NetId previous = CopperNodeId(stripGroup.BoardId,
+                    stripGroup.StripId, minimum);
                 for (int position = minimum + 1; position <= maximum; position++)
                 {
-                    NetId current = CopperNodeId(stripId, position);
+                    NetId current = CopperNodeId(stripGroup.BoardId,
+                        stripGroup.StripId, position);
                     EnsureCopperNet(graph, current);
                     usedCopperNets.Add(current);
-                    ComponentInstanceId stripOwner = StripOwner(stripId, position - 1);
+                    ComponentInstanceId stripOwner = StripOwner(stripGroup.BoardId,
+                        stripGroup.StripId, position - 1);
                     EnsureSyntheticOwnerAvailable(graph, stripOwner);
                     elements.Add(new LabElement(stripOwner,
                         ElementKind.Resistor, previous, current,
-                        ParameterFrom(profile.CopperResistancePerPitch, "Rstrip")));
+                        ParameterFrom(stripGroup.Profile.CopperResistancePerPitch, "Rstrip")));
                     report.CopperSegments++;
                     previous = current;
                 }
             }
 
             // Remove copper nodes from a previously larger seating layout.
+            // This also prunes pre-v5 single-board ids on the first rebuild.
             for (int i = graph.Nets.Count - 1; i >= 0; i--)
             {
                 Net net = graph.Nets[i];
@@ -576,12 +602,14 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     + "' collides with a real component instance");
         }
 
-        private static NetId CopperNodeId(NetId strip, int position)
+        private static NetId CopperNodeId(BoardId board, NetId strip, int position)
         {
-            // Preserve the full strip identity. Replacing punctuation here
-            // would make distinct legal ids such as "bb.a_b" and "bb.a.b"
-            // collapse to the same synthetic copper node.
-            return new NetId(CopperNetPrefix + strip.Value + "."
+            // Length-prefix the board id so ids containing periods cannot
+            // alias another board/strip tuple. All characters remain valid
+            // in the strongly typed NetId alphabet.
+            return new NetId(CopperNetPrefix
+                + board.Value.Length.ToString(CultureInfo.InvariantCulture) + "."
+                + board.Value + "." + strip.Value + "."
                 + position.ToString("D2", CultureInfo.InvariantCulture));
         }
 
@@ -590,10 +618,13 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             return new ComponentInstanceId(ContactOwnerPrefix + pin.Value);
         }
 
-        private static ComponentInstanceId StripOwner(NetId strip, int leftPosition)
+        private static ComponentInstanceId StripOwner(BoardId board, NetId strip,
+            int leftPosition)
         {
-            return new ComponentInstanceId(StripOwnerPrefix + strip.Value
-                + "." + leftPosition.ToString("D2", CultureInfo.InvariantCulture));
+            return new ComponentInstanceId(StripOwnerPrefix
+                + board.Value.Length.ToString(CultureInfo.InvariantCulture) + "."
+                + board.Value + "." + strip.Value + "."
+                + leftPosition.ToString("D2", CultureInfo.InvariantCulture));
         }
 
         private static ParameterSpec ParameterFrom(ParameterSpec source, string name)
@@ -609,13 +640,19 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             return parameter;
         }
 
-        private sealed class SeatNode
+        private sealed class StripNetworkGroup
         {
-            public readonly int Position;
+            public readonly BoardId BoardId;
+            public readonly NetId StripId;
+            public readonly BreadboardElectricalProfile Profile;
+            public readonly List<int> Positions = new List<int>();
 
-            public SeatNode(int position)
+            public StripNetworkGroup(BoardId boardId, NetId stripId,
+                BreadboardElectricalProfile profile)
             {
-                Position = position;
+                BoardId = boardId;
+                StripId = stripId;
+                Profile = profile;
             }
         }
     }
