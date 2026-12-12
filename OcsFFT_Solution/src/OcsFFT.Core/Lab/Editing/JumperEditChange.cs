@@ -69,53 +69,30 @@ namespace Enf.OcsFFT.Core.Lab.Editing
     }
     public sealed class JumperEditHistory
     {
-        private readonly List<JumperEditChange> _undo = new List<JumperEditChange>();
-        private readonly List<JumperEditChange> _redo = new List<JumperEditChange>();
-        private readonly int _capacity;
-        public int UndoCount => _undo.Count;
-        public int RedoCount => _redo.Count;
-        public JumperEditChange NextUndo => _undo.Count == 0 ? null : _undo[_undo.Count - 1];
-        public JumperEditChange NextRedo => _redo.Count == 0 ? null : _redo[_redo.Count - 1];
+        private readonly AtomicEditHistory<JumperEditChange> _history;
+        public int UndoCount => _history.UndoCount;
+        public int RedoCount => _history.RedoCount;
+        public JumperEditChange NextUndo => _history.NextUndo;
+        public JumperEditChange NextRedo => _history.NextRedo;
         public JumperEditHistory(int capacity = 64)
         {
-            if (capacity < 1 || capacity > 256)
-                throw new ArgumentException("Jumper history capacity must be 1..256.");
-            _capacity = capacity;
+            _history = new AtomicEditHistory<JumperEditChange>(capacity);
         }
         public void Commit(JumperEditChange change, JumperEditContext context, bool electricalAcknowledgement)
         {
-            if (change == null)
-                throw new ArgumentNullException(nameof(change));
-            change.Apply(context, electricalAcknowledgement);
-            _redo.Clear();
-            _undo.Add(change);
-            if (_undo.Count > _capacity)
-                _undo.RemoveAt(0);
+            _history.Commit(change, item => item.Apply(context, electricalAcknowledgement));
         }
         public JumperEditChange Undo(JumperEditContext context, bool electricalAcknowledgement)
         {
-            var change = NextUndo;
-            if (change == null)
-                throw new InvalidOperationException("No jumper edit to undo.");
-            change.Undo(context, electricalAcknowledgement);
-            _undo.RemoveAt(_undo.Count - 1);
-            _redo.Add(change);
-            return change;
+            return _history.Replay(false, item => item.Undo(context, electricalAcknowledgement));
         }
         public JumperEditChange Redo(JumperEditContext context, bool electricalAcknowledgement)
         {
-            var change = NextRedo;
-            if (change == null)
-                throw new InvalidOperationException("No jumper edit to redo.");
-            change.Apply(context, electricalAcknowledgement);
-            _redo.RemoveAt(_redo.Count - 1);
-            _undo.Add(change);
-            return change;
+            return _history.Replay(true, item => item.Apply(context, electricalAcknowledgement));
         }
         public void Clear()
         {
-            _undo.Clear();
-            _redo.Clear();
+            _history.Clear();
         }
     }
 }

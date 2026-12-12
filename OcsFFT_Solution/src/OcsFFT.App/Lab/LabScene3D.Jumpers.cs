@@ -36,11 +36,11 @@ namespace Enf.OcsFFT.App.Lab
                 Material insulation = MakeMaterial(colour, Color.FromRgb(180,185,183), 38);
                 var routed = new List<Point3D>();
                 if (wire.Bends.Count == 0)
-                    routed = RouteCable(start, end, .00055);
+                    routed = RouteCable(start, end, .00055, jumperId: wire.Id);
                 else
                     foreach (var p in JumperAuthoredPath.Rounded(workspace, wire))
                         routed.Add(new Point3D(p.X, p.Y, p.Z));
-                if(wire.Bends.Count>0) ReserveCable(routed,.00055);
+                if(wire.Bends.Count>0) ReserveCable(routed,.00055,jumperId:wire.Id);
                 var model = new GeometryModel3D(CreateTubePath(routed, 0.00055, 10), insulation)
                     { BackMaterial = insulation };
                 FreezeGeometryAndMaterial(model);

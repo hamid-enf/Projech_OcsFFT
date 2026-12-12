@@ -42,6 +42,38 @@ namespace Enf.OcsFFT.App.Lab
             }
             return true;
         }
+        public bool ShowJumperBatchPreview(IReadOnlyList<JumperGeometryProfile> profiles, int expectedVersion)
+        {
+            if (profiles == null || profiles.Count < 1 || profiles.Count > 64)
+                throw new ArgumentException("Batch preview requires 1..64 bounded jumper profiles.");
+            if (expectedVersion != CableGeometryVersion)
+                return false;
+            int vertices = 0;
+            foreach (var profile in profiles)
+            {
+                if (profile == null || !profile.HasExplicitBends)
+                    throw new ArgumentException("Batch preview requires explicit authored paths, not hypothetical automatic routing.");
+                vertices += profile.DisplayPath.Count;
+            }
+            if (vertices > 32768)
+                throw new ArgumentException("Batch preview exceeds 32768 centerline vertices; reduce batch/path complexity.");
+            var group = new Model3DGroup();
+            var material = MakeMaterial(Color.FromRgb(245, 165, 35), Color.FromRgb(220, 230, 220), 42);
+            foreach (var profile in profiles)
+            {
+                var points = new List<Point3D>();
+                foreach (var point in profile.DisplayPath)
+                    points.Add(new Point3D(point.X, point.Y, point.Z));
+                var model = new GeometryModel3D(CreateTubePath(points, .00065, 10), material) { BackMaterial = material };
+                FreezeGeometryAndMaterial(model);
+                group.Children.Add(model);
+            }
+            group.Freeze();
+            ClearCableGeometryPreview();
+            _cableGeometryOverlay = group;
+            _scene.Children.Add(group);
+            return true;
+        }
         public bool ShowJumperEditPreview(JumperGeometryProfile profile, int expectedVersion)
         {
             if (profile == null)

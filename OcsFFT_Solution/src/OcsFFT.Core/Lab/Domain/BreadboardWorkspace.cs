@@ -223,6 +223,40 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             catch { _jumpers.Insert(index, old); throw; }
         }
 
+        public void ReplaceJumpersAtomically(IReadOnlyList<BreadboardJumper> replacements)
+        {
+            if (replacements == null || replacements.Count < 1 || replacements.Count > 64)
+                throw new ArgumentException("Atomic jumper replacement supports 1..64 existing identities.");
+            var byId = new Dictionary<string, BreadboardJumper>(StringComparer.Ordinal);
+            var existingIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var wire in _jumpers)
+                existingIds.Add(wire.Id);
+            foreach (var replacement in replacements)
+            {
+                if (replacement == null || !existingIds.Contains(replacement.Id) || !byId.TryAdd(replacement.Id, replacement))
+                    throw new ArgumentException("Atomic jumper batch has a null, absent or duplicate identity.");
+                ValidateJumperEnd(replacement.Start);
+                ValidateJumperEnd(replacement.End);
+            }
+            var final = new List<BreadboardJumper>(_jumpers.Count);
+            var occupied = new HashSet<BreadboardContactLocation>();
+            foreach (var wire in _jumpers)
+            {
+                BreadboardJumper replacement;
+                var retained = byId.TryGetValue(wire.Id, out replacement) ? replacement : wire;
+                if (!occupied.Add(retained.Start) || !occupied.Add(retained.End))
+                    throw new ArgumentException("Final jumper batch assigns more than one lead to a physical hole.");
+                final.Add(retained);
+            }
+            final.Sort((a, b) => StringComparer.Ordinal.Compare(a.Id, b.Id));
+            // All geometry/identity validation and allocation precedes mutation.
+            // This is a synchronous model transaction, not concurrent collection access.
+            if (_jumpers.Capacity < final.Count)
+                _jumpers.Capacity = final.Count;
+            _jumpers.Clear();
+            _jumpers.AddRange(final);
+        }
+
         public bool RemoveJumper(string id)
         {
             return _jumpers.RemoveAll(wire => wire.Id == id) > 0;

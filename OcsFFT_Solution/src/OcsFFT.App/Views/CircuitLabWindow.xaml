@@ -410,7 +410,17 @@
                                     <Button Content="Prepare / preview" Click="OnPrepareJumperGeometry" />
                                     <Button Content="Discard preview" Click="OnClearJumperGeometryPreview" />
                                 </WrapPanel>
-                                <CheckBox x:Name="JumperGeometryAcknowledgement" Content="I understand this preview does not certify clearance, bend radius or electrical safety" Margin="0,6" />
+                                <TextBlock Text="Mandatory supplied-clearance gate (captured centerlines and conservative body boxes only). Incomplete capture, budget exhaustion, changed scene or witnesses blocks Apply. No override. Automatic destination paths must first be authored explicitly; an unknown future route cannot pass." Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,6" />
+                                <TextBlock Text="Required surface margin (mm) / complete comparison budget" Style="{StaticResource LabHint}" />
+                                <TextBox x:Name="JumperClearanceMarginBox" Text="1" TextChanged="OnJumperClearanceSettingsChanged" />
+                                <TextBox x:Name="JumperClearanceBudgetBox" Text="250000" TextChanged="OnJumperClearanceSettingsChanged" Margin="0,3" />
+                                <TextBlock Text="Diagnostic insulation radius is fixed to the rendered 0.55 mm; it cannot be reduced here to manufacture a pass. Terminal-access and shared-endpoint exclusions remain explicit in the report." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
+                                <WrapPanel>
+                                    <Button Content="Check prepared body / peer clearance" Click="OnCheckJumperClearance" />
+                                    <Button Content="Cancel clearance check" Click="OnCancelJumperClearance" />
+                                    <Button Content="Copy captured path as editable anchors" Click="OnCopyCapturedJumperAnchors" />
+                                </WrapPanel>
+                                <CheckBox x:Name="JumperGeometryAcknowledgement" Content="I understand supplied checks do not certify exact solids, bend radius or electrical safety" Margin="0,6" />
                                 <CheckBox x:Name="JumperElectricalAcknowledgement" Content="I explicitly accept contact/topology changes (also required for their undo/redo)" Margin="0,4" />
                                 <WrapPanel>
                                     <Button Content="Apply prepared jumper edit" Click="OnApplyJumperGeometry" />
@@ -419,6 +429,30 @@
                                     <Button Content="Export candidate geometry" Click="OnExportJumperGeometry" />
                                 </WrapPanel>
                                 <TextBlock x:Name="JumperGeometryStatus" Text="Preview never changes electrical contacts. Apply/undo/redo validate exact expected wire, board frames and live component/instrument occupancy. Geometry never infers conductor length or L/C." Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,6" />
+                                <Expander Header="Atomic multi-jumper final-state edit" Margin="0,8">
+                                    <StackPanel>
+                                        <TextBlock Text="Select 1–64 existing jumper IDs, one per line. No implicit whole-project selection. All destination paths need explicit bends. Endpoint swaps are validated as a final assignment, with a whole-batch clearance gate before a single atomic model replacement." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
+                                        <TextBox x:Name="JumperBatchIdsBox" AcceptsReturn="True" Height="55" VerticalScrollBarVisibility="Auto" />
+                                        <Button Content="Read selected jumper IDs into batch draft" Click="OnReadJumperBatch" />
+                                        <TextBox x:Name="JumperBatchRequestBox" AcceptsReturn="True" Height="170" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" FontFamily="Consolas" TextChanged="OnJumperBatchTextChanged" />
+                                        <WrapPanel>
+                                            <Button Content="Prepare batch preview" Click="OnPrepareJumperBatch" />
+                                            <Button Content="Check whole batch" Click="OnCheckJumperBatch" />
+                                            <Button Content="Load draft" Click="OnLoadJumperBatch" />
+                                            <Button Content="Save draft" Click="OnSaveJumperBatch" />
+                                            <Button Content="Export batch ledger" Click="OnExportJumperBatchClearance" />
+                                        </WrapPanel>
+                                        <TextBlock Text="Uses the margin/budget above. Cancel clearance check cancels either worker. Preview/report does not certify exact body solids, insulation mechanics or electrical safety. No partial batch, unknown automatic path or incomplete check may be applied." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
+                                        <CheckBox x:Name="JumperBatchAcknowledgement" Content="I acknowledge supplied-check limitations for the entire batch" />
+                                        <CheckBox x:Name="JumperBatchElectricalAcknowledgement" Content="I acknowledge batch contact / electrical-model changes" />
+                                        <WrapPanel>
+                                            <Button Content="Apply checked batch" Click="OnApplyJumperBatch" />
+                                            <Button Content="Undo batch with fresh check" Click="OnUndoJumperBatch" />
+                                            <Button Content="Redo batch with fresh check" Click="OnRedoJumperBatch" />
+                                        </WrapPanel>
+                                        <TextBlock x:Name="JumperBatchStatus" Text="No batch prepared. Histories are session-only; intervening edits are never overwritten silently." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Expander>
                             </StackPanel></Expander>
                             <TextBlock x:Name="JumperSettingsNote" Text="Default: estimated 0.02 Ω ±100%. Resistive low-frequency model only; wire inductance and capacitance are not yet modelled."
                                        Style="{StaticResource LabHint}" Margin="0,7,0,0" />

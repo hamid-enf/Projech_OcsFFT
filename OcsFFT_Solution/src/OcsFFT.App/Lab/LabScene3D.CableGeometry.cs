@@ -8,7 +8,7 @@ namespace Enf.OcsFFT.App.Lab
     public sealed partial class LabScene3D
     {
         private CableGeometryWorkspace _cableGeometryWorkspace;
-        private GeometryModel3D _cableGeometryOverlay;
+        private Model3D _cableGeometryOverlay;
         public int CableGeometryVersion { get; private set; }
         public CableGeometryWorkspace CableGeometrySnapshot => _cableGeometryWorkspace;
         private void ResetCableGeometryCapture()

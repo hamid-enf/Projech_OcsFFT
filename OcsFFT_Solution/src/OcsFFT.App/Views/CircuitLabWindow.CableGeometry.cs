@@ -19,6 +19,7 @@ namespace Enf.OcsFFT.App.Views
             Closed+=(s,e)=>
             {
                 _cableGeometryClosed=true;
+                CancelJumperClearanceCheck();
                 _cableShapeCancellation?.Cancel();
                 _cableShapeCsv=null;
             };

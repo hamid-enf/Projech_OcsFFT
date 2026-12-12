@@ -5,6 +5,56 @@ This is an intermediate checkpoint in an OPEN continuation, NOT a completed
 Do not count this checkpoint as acceptance or reset the open delivery's scope.
 No compilation, executable tests, CI or tools/static_checks.py were run.
 
+## Additional open checkpoint: typed clearance and atomic batches
+
+The continuation now wires a mandatory supplied-geometry check into the saved-jumper
+Apply action. Every captured hole-to-hole path carries a separate JumperId, never
+inferred from coordinates, nets or the pin-to-pin AuthoredRouteId. Exactly one
+matching original capture may be excluded. Ambiguous/missing identities refuse;
+coincident unrelated peers remain obstacles. Explicit original paths must match the
+shared rounded renderer samples and resolved physical endpoints. Original automatic
+paths use the actual captured centerline, not their hypothetical profile.
+
+Candidate destination paths MUST have explicit bends. Automatic future paths are
+not known and cannot pass. Captured intermediate samples can be copied as editable
+local anchors, but legacy lift/rounding is reapplied: this is NOT an exact freeze.
+Undo to a formerly automatic destination consequently refuses rather than granting
+unknown geometry a clearance pass. Exact freezing/routing representation is open.
+
+JumperClearanceWorkspace owns bounded copied paths/body boxes and compares each
+candidate against body envelopes, distant self-segments, unchanged peers and other
+batch candidates. The shared comparison budget, route/body and peer-pair ledgers,
+witness-retention caps and capture completeness all participate in refusal. Retained
+original/candidate coordinates and route identities are included in CSV. Existing
+terminal-access, coincident-endpoint and local-arclength exclusions are disclosed;
+passing supplied checks is not swept-solid, bend-radius or electrical certification.
+
+WPF checks run on a captured model snapshot off the UI thread, with cancellation,
+scene-version/runtime-epoch/generation checks before publication. Apply also checks
+workspace identity, all board poses/definitions/profiles, jumper values and seats;
+contact occupancy is validated live. Radius is fixed to the rendered 0.55 mm,
+not an editable diagnostic value that could manufacture a pass. History replay
+rechecks the requested target against the CURRENT captured scene before mutation.
+
+Atomic batches support 1..64 existing identities, explicit selected-id draft
+readback/import/export, staged overlays, whole-batch check, explicit Apply and
+session undo/redo. Final contact assignment is validated together, permitting
+intentional swaps without transient occupancy conflicts. Workspace replacement
+validates and allocates before replacing any member. Electrical changes require
+acknowledgement in both directions. No-op, stale, occupied or incomplete batches
+refuse without consuming history. Single/batch histories share model state and
+refuse intervening changes; they are not a unified persisted project timeline.
+
+Added and registered JumperClearanceTests and JumperBatchEditTests; NOT executed.
+Coverage written for identity ambiguity, coincident peers, source staleness,
+capture/budget/cancellation refusal, unknown automatic destinations, atomic endpoint
+swaps, acknowledgements, live occupancy, draft boundaries and stale batch undo.
+Source scans do not establish any of those runtime results.
+
+The text below describes the earlier checkpoint; this section supersedes its
+absence-of-clearance-gate statement. The >=10000 useful net production-line minimum
+is STILL NOT reached by this open package. This remains an incomplete checkpoint.
+
 ## Implemented at this checkpoint
 
 Core editing separates the jumper's full attributed electrical data from its local
@@ -87,10 +137,9 @@ bump or history persistence is introduced by this checkpoint.
 
 - Reach the required >=10000 useful net implementation lines through actual integrated
   remaining functionality, not padding, generated code or repeating infrastructure.
-- Named jumper capture identities and current-snapshot body/peer clearance checks for
-  edited/retargeted paths, including truthful automatic-route candidate handling.
-  Current editor performs NO mandatory clearance/DRC gate and clearly says so. An
-  acknowledgement is NOT physical certification or a substitute for future checks.
+- Finish exact automatic-route freezing/authoring and its history semantics. Typed
+  identities and mandatory supplied body/peer gates are now integrated in source,
+  but automatic destination paths deliberately refuse and runtime acceptance is open.
 - Complete direct manipulation/tool-state review, batch transaction/route operations,
   per-bend insert/delete controls and richer routing diagnostics as coherent work.
 - Add save/reopen and actual physical-network regression coverage for topology-

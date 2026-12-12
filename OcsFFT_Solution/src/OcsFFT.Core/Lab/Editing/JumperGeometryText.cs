@@ -36,7 +36,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             Bends = copy.AsReadOnly();
             Basis = basis.Trim();
         }
-        public BreadboardJumper Build(JumperEditContext context)
+        public BreadboardJumper Build(JumperEditContext context, bool validateSingle = true)
         {
             if (context == null)
                 throw new ArgumentNullException(nameof(context));
@@ -60,7 +60,8 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             }
             var result = new BreadboardJumper(Id, Start, End, source.Role, source.ColorHex,
                 JumperEditValue.Copy(source.Resistance), bends, JumperEditValue.Copy(source.Conductor));
-            context.ValidateCandidate(result, Id);
+            if (validateSingle)
+                context.ValidateCandidate(result, Id);
             return result;
         }
     }

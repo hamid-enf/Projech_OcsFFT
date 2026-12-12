@@ -1,3 +1,28 @@
+## 2026-12-06 — Further OPEN checkpoint: mandatory jumper clearance / atomic batches
+
+Still an incomplete continuation, NOT an accepted >=10000-useful-net-production-line
+package. Previous checkpoint and this change do not reset that requirement.
+
+Typed JumperId now accompanies actual captured paths separately from authored
+pin-to-pin identities. Added bounded body/self/peer and candidate-pair ledgers,
+strict original exclusion, copied candidate snapshots, incomplete/budget/witness-cap
+refusal and original/candidate CSV coordinates. WPF single Apply and history replay
+now require current supplied-geometry clearance. Added atomic 1..64-jumper final-state
+contact edits, batch draft files/preview/check/apply/history UI, and transactional
+workspace replacement. No inferred conductor length or R/L updates.
+
+Automatic DESTINATION paths still refuse, including undo targeting former automatic
+geometry. Captured samples become editable anchors, NOT an exact frozen route.
+Checks use conservative AABBs/polylines and disclosed terminal/local exclusions,
+not physical certification. Exact frozen automatic representation, save/reopen and
+solver-topology regressions, richer per-bend controls and Windows interaction review
+remain open. Full original laboratory scope is not declared complete.
+
+Two new regression groups registered but NOT executed. Only source syntax,
+XAML XML/names/handler declarations, member model, definite assignment and whitespace
+scans performed. No build, CI, executable tests or tools/static_checks.py.
+See JUMPER_EDITING_IN_PROGRESS.md for details and boundaries.
+
 ## 2026-12-06 — OPEN continuation: saved jumper editing, not a 10000-line delivery
 
 Current work is an INCOMPLETE checkpoint, below the owner's 10000 useful net

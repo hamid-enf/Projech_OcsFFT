@@ -50,6 +50,36 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                     throw new ArgumentException("Jumper bend outside supported finite 10 m local-coordinate envelope.");
             }
         }
+        public void ValidateBatchCandidates(IReadOnlyList<BreadboardJumper> candidates)
+        {
+            if (candidates == null || candidates.Count < 1 || candidates.Count > 64)
+                throw new ArgumentException("Validate 1..64 jumper replacements as one final-state contact assignment.");
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var candidate in candidates)
+                if (candidate == null || !ids.Add(candidate.Id) || JumperEditValue.Find(Workspace, candidate.Id) == null)
+                    throw new ArgumentException("Jumper batch contains a null, duplicate or nonexistent replacement id.");
+            var holes = new HashSet<BreadboardContactLocation>();
+            foreach (var wire in Workspace.Jumpers)
+                if (!ids.Contains(wire.Id))
+                {
+                    holes.Add(wire.Start);
+                    holes.Add(wire.End);
+                }
+            foreach (var candidate in candidates)
+            {
+                ValidateHole(candidate.Start);
+                ValidateHole(candidate.End);
+                foreach (var hole in new[] { candidate.Start, candidate.End })
+                    if (!holes.Add(hole) || Seats.IsOccupied(hole) || _externalOccupied != null && _externalOccupied(hole))
+                        throw new InvalidOperationException("Jumper batch final contact assignment conflicts with a peer, part or instrument.");
+                if (candidate.Bends.Count > 256)
+                    throw new ArgumentException("Batch jumper exceeds 256 intermediate controls.");
+                foreach (var bend in candidate.Bends)
+                    if (!double.IsFinite(bend.X) || !double.IsFinite(bend.Y) || !double.IsFinite(bend.Z) ||
+                        Math.Abs(bend.X) > 10 || Math.Abs(bend.Y) > 10 || Math.Abs(bend.Z) > 10)
+                        throw new ArgumentException("Batch jumper control outside finite 10 m support envelope.");
+            }
+        }
         public WireRoutePoint Resolve(BreadboardContactLocation location)
         {
             ValidateHole(location);

@@ -52,7 +52,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 vertices+=points.Count;
                 if(vertices>200000)
                     throw new ArgumentException("Candidate audit snapshot exceeds 200000 vertices.");
-                _entries.Add(new CableGeometryEntry {Id=entry.Id,AuthoredRouteId=entry.AuthoredRouteId,Points=points.AsReadOnly(),
+                _entries.Add(new CableGeometryEntry {Id=entry.Id,AuthoredRouteId=entry.AuthoredRouteId,JumperId=entry.JumperId,Points=points.AsReadOnly(),
                     InsulationRadius=entry.InsulationRadius,TerminalAccess=entry.TerminalAccess});
             }
             // Reuse the existing body validator before retaining any candidate-check state.

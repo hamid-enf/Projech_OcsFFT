@@ -40,6 +40,8 @@ namespace Enf.OcsFFT.App.Views
         }
         private void InvalidateJumperGeometryPreparation()
         {
+            CancelJumperClearanceCheck();
+            _jumperClearancePreparation = null;
             _preparedJumperEdit = null;
             _preparedJumperProfile = null;
             if (JumperGeometryAcknowledgement != null)
@@ -51,6 +53,8 @@ namespace Enf.OcsFFT.App.Views
         {
             InvalidateJumperGeometryPreparation();
             _jumperEditHistory.Clear();
+            InvalidateJumperBatchPreparation();
+            _jumperBatchHistory.Clear();
             CancelJumperRetarget();
             CancelJumperBendDrag(false);
             _jumperHandleWire = null;
@@ -94,6 +98,7 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 PrepareJumperInteraction();
+                InvalidateJumperBatchPreparation();
                 var source = SelectedGeometryJumper();
                 var draft = JumperGeometryText.Parse(JumperGeometryRequestBox.Text);
                 if (draft.Id != source.Id)
@@ -107,6 +112,7 @@ namespace Enf.OcsFFT.App.Views
                 if (!_scene.ShowJumperEditPreview(after, version))
                     throw new InvalidOperationException("Scene changed during preparation.");
                 ShowJumperHandles(target);
+                _jumperClearancePreparation = new JumperClearancePreparation(context, change, version);
                 _preparedJumperEdit = change;
                 _preparedJumperProfile = after;
                 _jumperEditSceneVersion = version;
@@ -114,8 +120,8 @@ namespace Enf.OcsFFT.App.Views
                 OnOpenWorkspaceDock(new Button { Tag = "analysis" }, e);
                 ResultBox.Text = "PREPARED ONLY / " + change.Reason + "\nBefore:\n" + before.ToText() + "\nCandidate:\n" + after.ToText() +
                     "\nChanges physical contacts: " + change.ChangesEndpoints + "; changes electrical model/contact graph: " + change.ChangesElectricalModel +
-                    ".\nAmber overlay is a non-pickable presentation preview. NO clearance or DRC certificate. Acknowledge limitations before applying.\n" +
-                    "A no-bend candidate is only a hypothetical lifted path here; after application the existing obstacle router determines its automatic displayed path.";
+                    ".\nAmber overlay is a non-pickable presentation preview. Clearance not yet checked. Run the mandatory body/peer check before Apply; supplied checks are not physical certification.\n" +
+                    "Automatic destination routes are not accepted by the stored-path clearance gate. Use explicit bends, or copy captured route anchors and review the changed rounded candidate.";
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {
@@ -152,7 +158,10 @@ namespace Enf.OcsFFT.App.Views
                 if (JumperGeometryAcknowledgement.IsChecked != true)
                     throw new InvalidOperationException("Acknowledge the geometry-only preview and missing clearance certification.");
                 string id = _preparedJumperEdit.Id;
-                _jumperEditHistory.Commit(_preparedJumperEdit, JumperContext(), JumperElectricalAcknowledgement.IsChecked == true);
+                if (_checkedJumperEdit == null || _checkedJumperEdit.Id != id)
+                    throw new InvalidOperationException("Run a passing current-scene body/peer check before applying.");
+                _checkedJumperEdit.Commit(_jumperEditHistory, JumperContext(), _scene.CableGeometryVersion,
+                    JumperElectricalAcknowledgement.IsChecked == true);
                 committed = true;
                 FinishJumperGeometry(id, "Applied saved jumper geometry/contact edit; electrical runtime invalidated. Inspect clearance and rerun analysis.");
             }
@@ -169,30 +178,9 @@ namespace Enf.OcsFFT.App.Views
         {
             StepJumperGeometry(true);
         }
-        private void StepJumperGeometry(bool redo)
+        private async void StepJumperGeometry(bool redo)
         {
-            bool committed = false;
-            try
-            {
-                var change = redo ? _jumperEditHistory.NextRedo : _jumperEditHistory.NextUndo;
-                if (change == null)
-                    throw new InvalidOperationException("No matching jumper history entry.");
-                if (SelectedGeometryJumper().Id != change.Id)
-                    throw new InvalidOperationException("Select jumper " + change.Id + " before replaying its history.");
-                if (JumperGeometryAcknowledgement.IsChecked != true)
-                    throw new InvalidOperationException("Acknowledge that history replay also changes persistent geometry without clearance certification.");
-                if (redo)
-                    _jumperEditHistory.Redo(JumperContext(), JumperElectricalAcknowledgement.IsChecked == true);
-                else
-                    _jumperEditHistory.Undo(JumperContext(), JumperElectricalAcknowledgement.IsChecked == true);
-                committed = true;
-                FinishJumperGeometry(change.Id, redo ? "Jumper edit redone." : "Jumper edit undone.");
-            }
-            catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
-            {
-                ResultBox.Text = (committed ? "Jumper history was replayed; subsequent view/runtime refresh failed: " :
-                    "Jumper history replay refused without changing history: ") + ex.Message;
-            }
+            await ReplayCheckedJumperHistory(redo);
         }
         private void OnClearJumperGeometryPreview(object sender, RoutedEventArgs e)
         {
@@ -258,7 +246,8 @@ namespace Enf.OcsFFT.App.Views
                     FileName = "jumper-candidate-geometry.csv"
                 };
                 if (dialog.ShowDialog(this) == true)
-                    File.WriteAllText(dialog.FileName, _preparedJumperProfile.ToCsv(), Encoding.UTF8);
+                    File.WriteAllText(dialog.FileName, _preparedJumperProfile.ToCsv() + "\n" +
+                        (_checkedJumperEdit == null ? "# Mandatory clearance check not yet passed or no longer current\n" : _checkedJumperEdit.Clearance.ToCsv()), Encoding.UTF8);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is InvalidOperationException)
             {

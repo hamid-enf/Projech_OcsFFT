@@ -64,18 +64,18 @@ namespace Enf.OcsFFT.App.Lab
                 }
             }
         }
-        private void ReserveCable(IList<Point3D> path,double radius=.0007,double terminalAccess=.008,string authoredRoute=null)
+        private void ReserveCable(IList<Point3D> path,double radius=.0007,double terminalAccess=.008,string authoredRoute=null,string jumperId=null)
         {
             var points=new List<BenchCablePoint>(); foreach(var p in path) points.Add(new BenchCablePoint(p.X,p.Y,p.Z));
-            _cableRouter.Reserve(points,radius); RecordCableClearance(path,radius,terminalAccess,authoredRoute);
+            _cableRouter.Reserve(points,radius); RecordCableClearance(path,radius,terminalAccess,authoredRoute,jumperId);
         }
-        private void RecordCableClearance(IList<Point3D> path,double radius,double terminalAccess=.008,string authoredRoute=null)
+        private void RecordCableClearance(IList<Point3D> path,double radius,double terminalAccess=.008,string authoredRoute=null,string jumperId=null)
         {
             var points=new List<BenchCablePoint>(); foreach(var p in path) points.Add(new BenchCablePoint(p.X,p.Y,p.Z));
             string id="route-part:"+(++_clearanceRouteSerial);
             try
             {
-                _cableGeometryWorkspace.Add(id,points,radius,terminalAccess,authoredRoute);
+                _cableGeometryWorkspace.Add(id,points,radius,terminalAccess,authoredRoute,jumperId);
                 _cableClearance.Add(id,points,radius,terminalAccess:terminalAccess);
             }
             catch(ArgumentException ex)
@@ -84,17 +84,17 @@ namespace Enf.OcsFFT.App.Lab
                 _cableGeometryWorkspace.MarkIncomplete(ex.Message);
             }
         }
-        private List<Point3D> RouteCable(Point3D start,Point3D end,double radius,WireRoutingMode? mode=null)
+        private List<Point3D> RouteCable(Point3D start,Point3D end,double radius,WireRoutingMode? mode=null,string jumperId=null)
         {
             if(Math.Abs(start.X)>1||Math.Abs(end.X)>1||Math.Abs(start.Y)>.7||Math.Abs(end.Y)>.7)
             {
                 ElevatedCableFallbacks++;
                 var fallback=new List<Point3D> {start,new Point3D(start.X,start.Y,.18),new Point3D(end.X,end.Y,.18),end};
-                RecordCableClearance(fallback,radius); return fallback;
+                RecordCableClearance(fallback,radius,jumperId:jumperId); return fallback;
             }
             var route=_cableRouter.Route(new BenchCablePoint(start.X,start.Y,start.Z),new BenchCablePoint(end.X,end.Y,end.Z),radius,mode??AutomaticCableMode);
             if(route.ElevatedFallback) ElevatedCableFallbacks++;
-            var points=new List<Point3D>(); foreach(var p in route.Points) points.Add(new Point3D(p.X,p.Y,p.Z)); RecordCableClearance(points,radius); return points;
+            var points=new List<Point3D>(); foreach(var p in route.Points) points.Add(new Point3D(p.X,p.Y,p.Z)); RecordCableClearance(points,radius,jumperId:jumperId); return points;
         }
         private List<Point3D> InstrumentCable(Point3D socket,Point3D escape,Point3D end,double radius)
         {

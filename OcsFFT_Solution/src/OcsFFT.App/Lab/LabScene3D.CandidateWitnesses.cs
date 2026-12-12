@@ -22,15 +22,26 @@ namespace Enf.OcsFFT.App.Lab
         {
             if(check==null)
                 throw new ArgumentNullException(nameof(check));
+            return DrawCandidateWitnesses(check.Findings, check.RadiusMetres, version);
+        }
+        public bool ShowJumperClearanceWitnesses(JumperClearanceReport check, int version)
+        {
+            if (check == null)
+                throw new ArgumentNullException(nameof(check));
+            check.Validate();
+            return DrawCandidateWitnesses(check.Findings, check.Options.InsulationRadiusMetres, version);
+        }
+        private bool DrawCandidateWitnesses(IReadOnlyList<CableClearanceFinding> findings, double radius, int version)
+        {
             if(version!=CableGeometryVersion)
                 return false;
             ClearCandidateWitnessMarkers();
             var material=MakeMaterial(Color.FromRgb(255,75,75),Color.FromRgb(255,225,225),24);
-            int count=Math.Min(64,check.Findings.Count);
-            double halfSize=Math.Max(.002,Math.Min(.006,check.RadiusMetres*3));
+            int count=Math.Min(64,findings.Count);
+            double halfSize=Math.Max(.002,Math.Min(.006,radius*3));
             for(int i=0;i<count;i++)
             {
-                var p=check.Findings[i].Location;
+                var p=findings[i].Location;
                 CableGeometry.ValidatePoint(p);
                 var center=new Point3D(p.X,p.Y,p.Z);
                 foreach(var axis in new[]{new Vector3D(halfSize,0,0),new Vector3D(0,halfSize,0),new Vector3D(0,0,halfSize)})
@@ -43,7 +54,7 @@ namespace Enf.OcsFFT.App.Lab
                 }
                 VisibleCandidateWitnesses++;
             }
-            HiddenCandidateWitnesses=check.Findings.Count-count;
+            HiddenCandidateWitnesses=findings.Count-count;
             // Markers intentionally have no component/pin identity. Existing picking
             // ignores unmapped meshes; witness overlays never create electrical objects.
             return true;
