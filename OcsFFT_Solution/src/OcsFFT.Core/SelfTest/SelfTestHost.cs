@@ -559,6 +559,10 @@ namespace Enf.OcsFFT.Core
             RunCase("movable bench instrument layout and migration", BenchInstrumentLayoutTests.Run);
             RunCase("studio appearance settings and repairing migration", StudioAppearanceSettingsTests.Run);
             RunCase("bounded obstacle-aware cable routing and crossing clearance", BenchCableRoutingTests.Run);
+            RunCase("Passive one-at-a-time AC effect analysis", PassiveEffectAnalysisTests.Run);
+            RunCase("Material-aware jumper resistance and inductance", JumperConductorTests.Run);
+            RunCase("Unified mixed-instrument transient launch and live generator OFF", BenchTransientPlanTests.Run);
+            RunCase("Scope cursor windows, captured metadata and export", ScopeCaptureMeasurementTests.Run);
             RunCase("Capacitor and inductor ambient temperature law", PassiveTemperatureTests.Run);
             RunCase("Scope one-pole receiver bandwidth and filtered trigger", ScopeBandwidthTests.Run);
             RunCase("Breadboard series inductance and contact coupling", BreadboardReactiveTests.Run);

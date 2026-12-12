@@ -84,3 +84,8 @@ So are new PCB/angular/plan routing UX, comprehensive package catalogue, full
 runtime persistence and actual Windows layout/interaction verification. Do not
 request an owner test for this increment; owner requested one final consolidated
 run after the complete work order.
+
+
+## Larger integration follow-up
+
+Physical hole jumpers optionally have an explicit cut-metal conductor model. Its length/diameter are NOT derived from automatic geometry or insulation size, so routing/camera changes cannot silently alter electrical parameters. See `LARGE_INTEGRATION_BATCH.md`.

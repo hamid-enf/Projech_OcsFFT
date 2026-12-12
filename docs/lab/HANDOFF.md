@@ -1,11 +1,12 @@
 # Circuit Laboratory — Registration & Handoff
 
-Latest continuation: schema 22 adds optional ambient-only linear C/L temperature
-coefficients with explicit validity intervals, real primary-element scaling and
-quality attribution. Read `PASSIVE_AMBIENT_TEMPERATURE.md`. Schema 21 scope bandwidth
-and schema 20 breadboard reactance remain in `SCOPE_RECEIVER_BANDWIDTH.md` and
-`BREADBOARD_REACTIVE_NETWORK.md`. Tests are registered but not executed; full delivery
-remains incomplete and no build/CI/runtime acceptance is claimed.
+Latest continuation: schema 23 is a larger four-track integration package: material-
+aware physical jumpers (R(T)+series L), unified mixed-instrument transient launch and
+live generator OFF, captured-frame cursor/window measurement + ZIP export, and real
+single-part AC coefficient ablation reports. Read `LARGE_INTEGRATION_BATCH.md` for
+exact implemented paths, registered tests (NOT executed), source-only verification
+and explicit remaining scope. Full delivery is not complete; no overall percentage,
+calibration claim, build/CI/runtime acceptance or intermediate owner test is requested.
 
 > **Latest workbench continuation:** read `WORKBENCH_DELIVERY_CONTRACT.md` and
 > `WORKBENCH_REFERENCE_REVIEW.md` before the older phase table below. Schema is

@@ -23,7 +23,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private readonly List<ResistorThermalBinding> _thermal=new List<ResistorThermalBinding>();
         private Dictionary<ComponentInstanceId,double> _temperatures=new Dictionary<ComponentInstanceId,double>();
         private DcPowerSupply _supply;
-        private int _supplyOffRequested;
+        private int _supplyOffRequested,_generatorOffRequested;
+        private bool _generatorOutputsOff;
+        private SignalGenerator _generator;
+        public void QueueAllGeneratorOutputsOff() { Interlocked.Exchange(ref _generatorOffRequested,1); }
+        public SignalGenerator GeneratorSnapshot() { return _generator?.Clone(); }
         /// <summary>Thread-safe front-panel command, applied at the next
         /// accepted electrical step, never by resetting capacitor history.</summary>
         public void QueueAllSupplyOutputsOff() { Interlocked.Exchange(ref _supplyOffRequested,1); }
@@ -49,7 +53,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
 
         public TransientSession(IList<LabElement> elements,CircuitGraph graph,
             IReadOnlyDictionary<ComponentInstanceId,Func<double,double>> drives,double step,double duration,
-            IntegrationMethod method=IntegrationMethod.BackwardEuler,IList<DiodeElement> diodes=null,int capacity=4096,DcPowerSupply supply=null,IReadOnlyList<ResistorThermalBinding> thermal=null)
+            IntegrationMethod method=IntegrationMethod.BackwardEuler,IList<DiodeElement> diodes=null,int capacity=4096,DcPowerSupply supply=null,IReadOnlyList<ResistorThermalBinding> thermal=null,SignalGenerator generator=null)
         {
             if(elements==null||graph==null) throw new ArgumentNullException();
             if(!Finite(step)||!Finite(duration)||step<=0||duration<=0||capacity<2||capacity>20001||!Enum.IsDefined(typeof(IntegrationMethod),method))
@@ -57,7 +61,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if((long)capacity*Math.Max(1,elements.Count+(diodes==null?0:diodes.Count))>2000000) throw new ArgumentException("History exceeds two million element samples.");
             StepSeconds=step; EndSeconds=duration; Method=method; _capacity=capacity;
             foreach(var net in graph.Nets) _graph.AddNet(net.Id,net.IsGround);
-            _supply=supply==null?null:supply.Clone();
+            _supply=supply==null?null:supply.Clone(); _generator=generator?.Clone();
             _elements=new List<LabElement>(elements); _diodes=diodes==null?new List<DiodeElement>():new List<DiodeElement>(diodes);
             _drives=drives==null?new Dictionary<ComponentInstanceId,Func<double,double>>():new Dictionary<ComponentInstanceId,Func<double,double>>(drives);
             var owners=new HashSet<ComponentInstanceId>();
@@ -112,7 +116,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if(!Finite(next)||h<=0) { Fault("Time resolution exhausted; choose a new origin/timestep. No clock-only advance occurred."); break; }
                 try
                 {
+                    bool generatorSwitchOff=Volatile.Read(ref _generatorOffRequested)!=0;
                     var live=AtTemperature(TransientSolver.AtTime(_elements,_drives,next));
+                    if(_generatorOutputsOff||generatorSwitchOff) ApplyGeneratorOff(live);
                     var candidateSupply=_supply==null?null:_supply.Clone();
                     bool switchOff=Volatile.Read(ref _supplyOffRequested)!=0;
                     if(switchOff&&candidateSupply!=null) foreach(var channel in candidateSupply.Channels) channel.Configure(channel.Settings.WithEnabled(false));
@@ -150,6 +156,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     // solve does not move the clock or replace C/L histories.
                     _temperatures=nextTemperatures;
                     if(switchOff) Interlocked.Exchange(ref _supplyOffRequested,0);
+                    if(generatorSwitchOff)
+                    {
+                        _generatorOutputsOff=true; Interlocked.Exchange(ref _generatorOffRequested,0);
+                        if(_generator!=null) foreach(var channel in _generator.Channels) channel.Configure(channel.Settings.WithEnabled(false));
+                    }
                     _supply=candidateSupply; _volts=volts; _currents=currents; Time=next; _ticks++; advanced++;
                     EnergySupplied+=supplied; EnergyDissipated+=dissipated;
                     Record(sys,x,live); StoreEnergy(live);
@@ -159,6 +170,18 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 catch(InvalidOperationException e) { Fault(e.Message); }
             }
             return advanced;
+        }
+        private void ApplyGeneratorOff(List<LabElement> live)
+        {
+            if(_generator==null) return;
+            foreach(var c in _generator.Channels) if(c.Connected)
+                for(int i=0;i<live.Count;i++) if(live[i]!=null&&live[i].Owner==GeneratorNetwork.SourceOwner(c.Number))
+                {
+                    var e=live[i];
+                    live[i]=new LabElement(e.Owner,ElementKind.Resistor,e.NetA,e.NetB,
+                        ParameterSpec.Exact("Roff","ohm",1e6,new Provenance(SourceKind.Estimated,"Generator OFF leakage equivalent; Cout and explicit return bonds remain connected",uncertaintyPct:100)));
+                    break;
+                }
         }
         private List<LabElement> AtTemperature(List<LabElement> live)
         {

@@ -186,9 +186,9 @@ namespace Enf.OcsFFT.App.Views
         private bool RejectSupplyDynamicAnalysis()
         {
             if(!DcSupplyNetwork.HasAttachedTips(_dcSupply)) return false;
-            ResultBox.Text="This supply currently has a static DC regulator model only.\n"
-                +"AC/transient analysis is blocked while any supply tip is attached, rather than silently ignoring its load or current limit. "
-                +"Unplug the eight tips to use the existing AC/transient engine.";
+            ResultBox.Text="Standalone phasor AC analysis does not linearize the connected PSU's CV/CC/protection state.\n"
+                +"Unplug supply tips for this AC analysis, or use shared-clock Play / scope Acquire with the PSU connected. "
+                +"Mixed PSU/generator transients use quasi-static regulation, not a calibrated control-loop response.";
             return true;
         }
     }

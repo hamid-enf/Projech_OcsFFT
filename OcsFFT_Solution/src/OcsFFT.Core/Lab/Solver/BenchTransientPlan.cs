@@ -1,0 +1,89 @@
+using System;
+using System.Collections.Generic;
+using Enf.OcsFFT.Core.Lab.Domain;
+
+namespace Enf.OcsFFT.Core.Lab.Solver
+{
+    /// <summary>One validated launch plan for generator, PSU, scope and thermal
+    /// transients. No solving occurs while preparing a plan on the UI thread.</summary>
+    public sealed class BenchTransientPlan
+    {
+        private CircuitGraph _graph;
+        private List<LabElement> _elements;
+        private List<DiodeElement> _diodes;
+        private List<ResistorThermalBinding> _thermal;
+        private Dictionary<ComponentInstanceId,Func<double,double>> _drives;
+        private SignalGenerator _generator;
+        private DcPowerSupply _supply;
+        private double _step,_duration,_work;
+        private int _capacity;
+        public int SuggestedBatchSize { get { return Math.Max(1,Math.Min(64,(int)(2e6/Math.Max(1,_work)))); } }
+        private BenchTransientPlan() { }
+        public static BenchTransientPlan Create(CircuitGraph graph,IList<LabElement> elements,IList<DiodeElement> diodes,
+            SignalGenerator generator,DcPowerSupply supply,BenchOscilloscope scope,double step,double duration,int capacity=4096,
+            IReadOnlyList<ResistorThermalBinding> thermal=null,IReadOnlyDictionary<ComponentInstanceId,Func<double,double>> additionalDrives=null)
+        {
+            if(graph==null||elements==null) throw new ArgumentNullException();
+            if(!double.IsFinite(step)||!double.IsFinite(duration)||step<=0||duration<=0||capacity<2||capacity>20001)
+                throw new ArgumentException("Finite positive step/duration and 2..20001 history samples are required.");
+            var plan=new BenchTransientPlan {_graph=new CircuitGraph(),_elements=new List<LabElement>(elements),
+                _diodes=diodes==null?new List<DiodeElement>():new List<DiodeElement>(diodes),
+                _thermal=thermal==null?new List<ResistorThermalBinding>():new List<ResistorThermalBinding>(thermal),
+                _generator=generator?.Clone(),_supply=supply?.Clone(),_step=step,_duration=duration,
+                _drives=additionalDrives==null?new Dictionary<ComponentInstanceId,Func<double,double>>():new Dictionary<ComponentInstanceId,Func<double,double>>(additionalDrives)};
+            foreach(var net in graph.Nets) plan._graph.AddNet(net.Id,net.IsGround);
+            if(plan._generator!=null) foreach(var c in plan._generator.Channels) if(c.Connected&&c.Settings.Enabled)
+            {
+                var s=c.Settings;
+                if(Math.Max(s.MaximumFrequencyHz,s.NoiseRmsVolts>0?s.NoiseKnotRateHz:0)>100000)
+                    throw new ArgumentException("Generator CH "+c.Number+": above 100 kHz this is mathematical RF preview only, not an RF breadboard simulation.");
+                if(step>s.MaximumStepSeconds()*(1+1e-10))
+                    throw new ArgumentException("Generator CH "+c.Number+": timestep too coarse for source sampling guard.");
+                foreach(var e in elements) if(e!=null)
+                { e.CheckRange(s.MinimumFrequencyHz); e.CheckRange(Math.Max(s.MaximumFrequencyHz,s.NoiseRmsVolts>0?s.NoiseKnotRateHz:0)); }
+                var owner=GeneratorNetwork.SourceOwner(c.Number);
+                if(plan._drives.ContainsKey(owner)) throw new ArgumentException("Duplicate source drive: "+owner);
+                plan._drives.Add(owner,s.SourceVolts);
+            }
+            int active=0,attached=0;
+            if(plan._supply!=null) foreach(var c in plan._supply.Channels) if(c.Connected)
+            {
+                attached++; if(c.Settings.Enabled&&c.Trip==DcSupplyTrip.None) active++;
+                if(c.Settings.Enabled&&c.Settings.NoiseRmsVolts>0&&step>(1+1e-9)/(20*c.Settings.NoiseKnotRateHz))
+                    throw new ArgumentException("PSU CH "+c.Number+": timestep must be <= 1/(20 * noise knot rate).");
+            }
+            if(scope!=null) foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue)
+            {
+                if(c.Settings.ReceiverNoiseRmsVolts>0&&step>(1+1e-9)/(20*c.Settings.NoiseKnotRateHz))
+                    throw new ArgumentException("Scope CH "+c.Number+": receiver noise requires step <= 1/(20 * noise knot rate).");
+                if(c.Settings.ReceiverBandwidthHz>0&&step>(1+1e-9)/(20*c.Settings.ReceiverBandwidthHz))
+                    throw new ArgumentException("Scope CH "+c.Number+": receiver bandwidth requires step <= 1/(20 * bandwidth Hz).");
+            }
+            int branches=0;
+            foreach(var e in elements) if(e!=null&&(e.Kind==ElementKind.Inductor||e.Kind==ElementKind.VoltageSource)) branches++;
+            double order=Math.Max(1,graph.Nets.Count+branches+active);
+            plan._work=order*order*order*Math.Pow(3,active);
+            if(!double.IsFinite(plan._work)||plan._work>2e7) throw new ArgumentException("Shared transient dense/active-set work budget exceeded. Simplify the network; never skip numerical steps to keep up.");
+            int perSample=Math.Max(1,elements.Count+plan._diodes.Count+attached*4);
+            plan._capacity=Math.Min(capacity,2000000/perSample);
+            if(plan._capacity<2) throw new ArgumentException("Shared transient exceeds the two-million-element-sample history budget.");
+            if(scope!=null) foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue
+                &&Math.Ceiling(10*scope.Settings.SecondsPerDivision/step)+2>plan._capacity)
+                throw new ArgumentException("Scope display window does not fit the validated history budget; reduce time/div or simplify the network.");
+            return plan;
+        }
+        public TransientSession StartSession()
+        { return new TransientSession(_elements,_graph,_drives,_step,_duration,IntegrationMethod.BackwardEuler,_diodes,_capacity,_supply,_thermal,_generator); }
+        /// <summary>Bounded full-record acquisition using the SAME session kernel
+        /// as paced Play/Pause. Protection/readbacks are returned only on request.</summary>
+        public TransientResult Run(out DcPowerSupply finalSupply)
+        {
+            finalSupply=null;
+            double count=Math.Ceiling(_duration/_step);
+            if(!double.IsFinite(count)||count<1||count>20000||count+1>_capacity||count*_work>2e8)
+                return new TransientResult {FailureDetail="Batch acquisition exceeds full-record sample or dense/active-set work budget. Shorten the record or use shared-clock Play; do not undersample."};
+            var session=StartSession(); session.Play(); session.Advance((int)count);
+            finalSupply=session.SupplySnapshot(); return session.Snapshot();
+        }
+    }
+}

@@ -129,6 +129,7 @@
                                 <TextBox x:Name="FrequencyBox" Text="5032.9" />
                             </DockPanel>
                             <Button Content="AC at single frequency" Margin="0,0,0,8" Click="OnRunAcFrequency" />
+                            <Button Content="Selected passive: AC effect report" Margin="0,0,0,8" Click="OnPassiveEffectReport" />
                             <TextBlock Text="AC sweep range" Style="{StaticResource LabHint}" />
                             <Grid Margin="0,3,0,0">
                                 <Grid.ColumnDefinitions>
@@ -179,8 +180,19 @@
                                        Style="{StaticResource LabHint}" Margin="0,0,0,6" />
                             <TextBlock Text="Insulation colour (#RRGGBB)" Style="{StaticResource LabHint}" />
                             <TextBox x:Name="JumperColorBox" Text="#E6B84D" Margin="0,3,0,6" />
-                            <TextBlock Text="Wire resistance only (Ω; contacts are separate)" Style="{StaticResource LabHint}" />
+                            <TextBlock Text="Fixed / additional wire resistance (Ω; contacts are separate)" Style="{StaticResource LabHint}" />
                             <TextBox x:Name="JumperResistanceBox" Text="0.02" Margin="0,3,0,6" />
+                            <Expander Header="Conductor material / cut length / series inductance" Margin="0,4,0,7"><StackPanel>
+                                <CheckBox x:Name="JumperConductorCheck" Content="Add bulk conductor R(T) and explicit series L" Margin="0,4" />
+                                <StackPanel Orientation="Horizontal"><Button Content="Copper estimate" Tag="cu" Click="OnJumperConductorPreset" Margin="0,4,5,4" /><Button Content="Aluminium estimate" Tag="al" Click="OnJumperConductorPreset" Margin="0,4" /></StackPanel>
+                                <TextBlock Text="Material / model label" Style="{StaticResource LabHint}" /><TextBox x:Name="JumperMaterialBox" Text="User-defined conductor" />
+                                <TextBlock Text="Cut conductor length (mm; NOT automatic route length)" Style="{StaticResource LabHint}" /><TextBox x:Name="JumperLengthBox" Text="100" />
+                                <TextBlock Text="Metal diameter (mm; NOT insulation radius)" Style="{StaticResource LabHint}" /><TextBox x:Name="JumperDiameterBox" Text="0.5" />
+                                <TextBlock Text="Bulk resistivity at 25 °C (ohm*m)" Style="{StaticResource LabHint}" /><TextBox x:Name="JumperResistivityBox" Text="1.76e-8" />
+                                <TextBlock Text="Linear resistivity coefficient (1/K)" Style="{StaticResource LabHint}" /><TextBox x:Name="JumperAlphaBox" Text="0.00393" />
+                                <TextBlock Text="Total series inductance (H; 0 disables)" Style="{StaticResource LabHint}" /><TextBox x:Name="JumperInductanceBox" Text="0" />
+                                <TextBlock Text="Rtotal = additional R + rho(T)*length/metal area. Board contact R is extra. Ambient model validity: −50..150 °C. Presets are generic estimates, not calibrated alloys. Geometry/colour never assign electrical connectivity, ground, or wire length. No skin effect, coupled capacitance, mutual inductance, self-heating or transmission-line model." Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,7" />
+                            </StackPanel></Expander>
                             <Button Content="Apply jumper settings" Click="OnApplyJumperSettings" MinHeight="30" />
                             <TextBlock x:Name="JumperSettingsNote" Text="Default: estimated 0.02 Ω ±100%. Resistive low-frequency model only; wire inductance and capacitance are not yet modelled."
                                        Style="{StaticResource LabHint}" Margin="0,7,0,0" />
@@ -476,6 +488,12 @@
                                                HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Foreground="#AEBECB" />
                                 </Grid>
                                 <TextBlock x:Name="ScopeMeasurements" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" Margin="0,5" />
+                                <Expander Header="Measurement cursors / captured-data export" Margin="0,5"><StackPanel>
+                                    <WrapPanel><TextBlock Text="A (s) " VerticalAlignment="Center" /><TextBox x:Name="ScopeCursorABox" Text="0" Width="100" Margin="0,0,8,0" /><TextBlock Text="B (s) " VerticalAlignment="Center" /><TextBox x:Name="ScopeCursorBBox" Text="0.001" Width="100" /></WrapPanel>
+                                    <WrapPanel Margin="0,6"><Button Content="Measure selected CH" Click="OnMeasureScopeCursors" Margin="0,0,5,0" /><Button Content="Use captured span" Click="OnScopeCursorSpan" Margin="0,0,5,0" /><Button Content="Export captured frame (.zip)" Click="OnExportScopeCapture" /></WrapPanel>
+                                    <TextBlock x:Name="ScopeCursorReadout" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" />
+                                    <TextBlock Text="Cursor times are seconds relative to trigger, constrained to captured samples. Mean/RMS/AC RMS integrate piecewise-linear receiver samples with time weighting, unlike the sample-weighted headline statistics. 1/|Δt| is a cursor interval reciprocal, not automatically a signal frequency. Export includes all captured channels, window measurements and acquisition-time settings; it does not export unsaved editor fields or a reproducible circuit model. Cursor positions are session-only numerical controls, not draggable chart handles." Style="{StaticResource LabHint}" Margin="0,6" />
+                                </StackPanel></Expander>
                                 <WrapPanel Margin="0,5"><Button Content="Apply / acquire" Click="OnAcquireScope" MinHeight="31" Margin="0,0,5,0" /><Button x:Name="ScopeHoldButton" Content="Hold frame" Click="OnHoldScope" Margin="0,0,5,0" /><Button Content="Fit captured voltages" Click="OnAutoScaleScope" Margin="0,0,5,0" /><Button Content="Apply settings only" Click="OnApplyScope" /></WrapPanel>
                                 <WrapPanel Margin="0,5">
                                     <TextBlock Text="Time/div (s) " VerticalAlignment="Center" /><TextBox x:Name="ScopeTimeBox" Text="0.0005" Width="85" Margin="0,0,8,0" />
@@ -563,7 +581,7 @@
                                 <Button Content="Choose safe source sampling" Click="OnAutoGeneratorTiming" Margin="0,6,0,3" MinHeight="28" />
                                 <Button Content="Run / trigger all enabled channels" Click="OnRunGenerator" MinHeight="34" Margin="0,3" />
                                 <TextBlock x:Name="GeneratorRunNote" Text="Run plots the connected circuit response, not this preview. Select a part to plot its voltage; otherwise the four output voltages are plotted." Style="{StaticResource LabHint}" Margin="0,7" />
-                                <TextBlock Text="Ideal waveforms up to 10 MHz for mathematical preview. Circuit runs limited to ≤100 kHz, with timestep/size guards; no RF parasitics, jitter, DAC quantization or calibrated bandwidth. AM/FM: sine carrier only. Sweeps stop at final frequency; bursts return to offset. No external trigger/FSK/PM/PWM/noise model. DC supply tips must be unplugged for this transient run." Style="{StaticResource LabHint}" />
+                                <TextBlock Text="Ideal waveforms up to 10 MHz for mathematical preview. Circuit runs limited to ≤100 kHz, with timestep/size guards; no distributed RF model, jitter, DAC quantization or calibrated source bandwidth. AM/FM: sine carrier only. Sweeps stop at final frequency; bursts return to offset. No external trigger/FSK/PM/PWM model. Optional source noise and output capacitance are real solver inputs. PSU and generator run together on the shared clock with quasi-static CV/CC protection, not hardware control-loop dynamics." Style="{StaticResource LabHint}" />
                             </StackPanel></Border>
                         </ScrollViewer>
                         <ScrollViewer x:Name="SupplyEditorPanel" Visibility="Collapsed" Width="330"
@@ -620,7 +638,7 @@
                             </WrapPanel>
                             <TextBlock x:Name="SupplyTipNote" Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,5" />
                             <Button Content="ALL OUTPUTS OFF" Click="OnAllSupplyOff" MinHeight="30" />
-                            <TextBlock Text="Static DC model only. CV/CC, reverse-current blocking, latched OVP/OCP. OFF leakage 1 TΩ, ground bond 1 mΩ; each lead has an estimated 0.02 Ω resistance plus the board contact. No ripple, thermal, transient control-loop or RF model; AC/transient runs are blocked while tips are attached. Floating islands require an explicit reference."
+                            <TextBlock Text="Quasi-static CV/CC regulator with reverse-current blocking and latched OVP/OCP on the shared transient clock. Optional output reservoir and time-indexed setpoint noise are real solver elements/inputs. OFF leakage 1 TΩ, explicit bond 1 mΩ; finite lead/contact resistance remains. No internal control-loop, thermal or RF model; standalone phasor AC still requires unplugging PSU tips. Floating islands require an explicit reference."
                                        Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,7,0,0" />
                         </StackPanel>
                     </Border>

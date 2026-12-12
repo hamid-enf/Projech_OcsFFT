@@ -50,3 +50,8 @@ refusal, filtered trigger/statistics, WithDisplay/persistence and legacy absent-
 behaviour. Source member/definite-assignment scans, C# syntax parsing, XAML XML/name/
 handler inspection and diff whitespace checks are not compilation or runtime evidence.
 No build, CI or static_checks.py was run. Overall requested delivery remains incomplete.
+
+
+## Larger integration follow-up
+
+Bandwidth sampling is now checked at shared-clock launch, and captured frames retain acquisition-time receiver metadata for cursor measurements/ZIP export. Window statistics use explicitly time-weighted piecewise-linear integration; headline statistics remain sample weighted. See `LARGE_INTEGRATION_BATCH.md`.

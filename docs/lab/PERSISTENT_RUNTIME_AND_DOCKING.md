@@ -109,3 +109,8 @@ Their excerpts establish important *limits*, not numerical models for every part
 Full datasheet evidence/curves and model validation are still needed before
 claiming manufacturer-calibrated default passive models. No claim of reviewing
 100 examples or implementing complete material reality is made.
+
+
+## Larger integration follow-up
+
+Transient launch validation is now centralized in BenchTransientPlan; source and receiver sampling plus history budgets apply to all launch paths. Live generator ALL OFF retains output/circuit storage, analogous to PSU OFF. See `LARGE_INTEGRATION_BATCH.md`.

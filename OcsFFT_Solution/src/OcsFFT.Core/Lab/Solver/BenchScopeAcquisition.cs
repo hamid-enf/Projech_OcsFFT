@@ -45,11 +45,24 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public string Status { get; }
         public bool Triggered { get; }
         public bool IsStatic { get; }
+        private readonly System.Collections.ObjectModel.ReadOnlyDictionary<int,ScopeChannelSettings> _channelSettings;
+        public IReadOnlyDictionary<int,ScopeChannelSettings> ChannelSettings { get { return _channelSettings; } }
+        public ScopeAcquisitionSettings Acquisition { get; }
+        /// <summary>Absolute trigger/display-origin time. In AUTO with no edge,
+        /// this is the untriggered display anchor, not an invented edge event.</summary>
+        public double? TriggerAbsoluteSeconds { get; }
         public bool Ok { get { return _traces.Count>0&&_time.Length>=2; } }
-        public ScopeFrame(string status,double[] time=null,IEnumerable<ScopeTrace> traces=null,bool triggered=false,bool isStatic=false)
+        public ScopeFrame(string status,double[] time=null,IEnumerable<ScopeTrace> traces=null,bool triggered=false,bool isStatic=false,IDictionary<int,ScopeChannelSettings> settings=null,ScopeAcquisitionSettings acquisition=null,double? triggerAbsoluteSeconds=null)
         {
+            if(triggerAbsoluteSeconds.HasValue&&!double.IsFinite(triggerAbsoluteSeconds.Value)) throw new ArgumentException("Frame absolute trigger time must be finite.");
+            _channelSettings=new System.Collections.ObjectModel.ReadOnlyDictionary<int,ScopeChannelSettings>(settings==null?new Dictionary<int,ScopeChannelSettings>():new Dictionary<int,ScopeChannelSettings>(settings));
+            Acquisition=acquisition; TriggerAbsoluteSeconds=triggerAbsoluteSeconds;
             Status=status; _time=time==null?new double[0]:(double[])time.Clone();
             _traces=traces==null?new List<ScopeTrace>():new List<ScopeTrace>(traces); Triggered=triggered; IsStatic=isStatic;
+            for(int i=0;i<_time.Length;i++) if(!double.IsFinite(_time[i])||(i>0&&(_time[i]<=_time[i-1]||!double.IsFinite(_time[i]-_time[i-1]))))
+                throw new ArgumentException("Scope frame time must be finite and strictly increasing.");
+            if(_time.Length>1&&!double.IsFinite(_time[_time.Length-1]-_time[0])) throw new ArgumentException("Scope frame time span exceeds finite range.");
+            foreach(var pair in _channelSettings) if(pair.Key<1||pair.Key>4||pair.Value==null) throw new ArgumentException("Invalid captured channel settings.");
             var seen=new HashSet<int>();
             foreach(var trace in _traces) if(trace==null||!seen.Add(trace.Channel)||trace.Samples.Length!=_time.Length)
                 throw new ArgumentException("Scope frame channels must be unique and match its time axis.");
@@ -92,7 +105,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
     public static class BenchScopeAcquisition
     {
         public static ScopeFrame Run(CircuitGraph graph,IList<LabElement> elements,IList<DiodeElement> diodes,
-            BenchOscilloscope scope,SignalGenerator generator,DcPowerSupply supply)
+            BenchOscilloscope scope,SignalGenerator generator,DcPowerSupply supply,IReadOnlyList<ResistorThermalBinding> thermal=null)
         {
             if(!scope.HasTips||!scope.HasReturn) return new ScopeFrame("NO RETURN: connect a ground clip, or explicitly bond scope common. All four clips share one common.");
             bool active=false;
@@ -106,16 +119,22 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     return new ScopeFrame("STALE NETWORK: compile the connected scope front end before acquiring.");
             }
             if(!active) return new ScopeFrame("NO CHANNEL: enable a channel and attach its tip.");
-            bool driven=false; foreach(var c in generator.Channels) driven|=c.Connected&&c.Settings.Enabled;
+            bool driven=false; if(generator!=null) foreach(var c in generator.Channels) driven|=c.Connected&&c.Settings.Enabled;
+            if(supply!=null) foreach(var c in supply.Channels) driven|=c.Connected&&c.Settings.Enabled&&c.Settings.NoiseRmsVolts>0;
             double window=10*scope.Settings.SecondsPerDivision;
             if(driven)
             {
-                var run=GeneratorNetwork.Run(graph,elements,diodes,generator,supply,2*window,scope.Settings.StepSeconds);
-                return FromTransient(scope,run);
+                try
+                {
+                    var plan=BenchTransientPlan.Create(graph,elements,diodes,generator,supply,scope,scope.Settings.StepSeconds,2*window,20001,thermal);
+                    DcPowerSupply finalSupply; return FromTransient(scope,plan.Run(out finalSupply));
+                }
+                catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
+                { return new ScopeFrame("ACQUISITION REFUSED: "+ex.Message); }
             }
             // A DC solution is displayed as an explicitly labelled flat
             // snapshot, not invented noise or a fake time-varying acquisition.
-            var op=DcSupplyNetwork.Solve(graph,elements,diodes,supply);
+            var op=supply==null?DcAnalysis.OperatingPoint(graph,elements,diodes):DcSupplyNetwork.Solve(graph,elements,diodes,supply);
             if(!op.Ok) return new ScopeFrame("DC FAILED: "+op.FailureDetail);
             if(scope.Settings.Mode!=ScopeTriggerMode.Auto) return new ScopeFrame("WAITING: a static DC snapshot has no edge trigger.",isStatic:true);
             var time=new double[101]; var traces=new List<ScopeTrace>();
@@ -126,7 +145,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 var values=new double[time.Length]; for(int i=0;i<values.Length;i++) values[i]=v;
                 traces.Add(new ScopeTrace(c.Number,time,values));
             }
-            return new ScopeFrame(traces.Count>0?"SIMULATED · DC SNAPSHOT · not a transient record":"NO CHANNEL: enable a channel and attach its tip.",time,traces,isStatic:true);
+            return new ScopeFrame(traces.Count>0?"SIMULATED · DC SNAPSHOT · not a transient record":"NO CHANNEL: enable a channel and attach its tip.",time,traces,isStatic:true,settings:CaptureSettings(scope),acquisition:scope.Settings);
+        }
+        private static Dictionary<int,ScopeChannelSettings> CaptureSettings(BenchOscilloscope scope)
+        {
+            var settings=new Dictionary<int,ScopeChannelSettings>(); foreach(var c in scope.Channels) settings.Add(c.Number,c.Settings); return settings;
         }
         private static double[] ReceiverSamples(ScopeProbeChannel channel,TransientResult run)
         {
@@ -191,7 +214,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if(c.Settings.AdcBits>0) status+=" · CH"+c.Number+" ADC "+c.Settings.AdcBits+" bit (fixed input rails)";
                 if(c.Settings.ReceiverNoiseRmsVolts>0) status+=" · CH"+c.Number+" receiver noise";
             }
-            return new ScopeFrame(status,time,traces,triggered);
+            return new ScopeFrame(status,time,traces,triggered,settings:CaptureSettings(scope),acquisition:scope.Settings,triggerAbsoluteSeconds:trigger);
         }
     }
 }

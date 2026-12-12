@@ -85,3 +85,8 @@ C/L material physics and C/L thermal coupling remain outstanding.
 Schema 22 adds an optional user-defined linear coefficient for nominal C and L
 with an enforced ambient interval. See `PASSIVE_AMBIENT_TEMPERATURE.md`. This
 does not introduce nonlinear dielectric/magnetic physics or self-heating for C/L.
+
+
+## Larger integration follow-up
+
+A bounded single-part AC effect report now re-solves one coefficient removal at a time. This is counterfactual sensitivity, not additive error attribution, tolerance sampling, manufacturer calibration or full global dominance reporting. See `LARGE_INTEGRATION_BATCH.md`.

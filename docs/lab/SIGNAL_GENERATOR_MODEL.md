@@ -147,3 +147,8 @@ laboratory suite is now `LabSignalGeneratorTests` in its matching file and only
 the four-channel laboratory registration is redirected. The original
 `Signals/SignalGenerator` registration and original test body remain unchanged.
 This correction is source-checked only; no compilation or C# tests were run here.
+
+
+## Larger integration follow-up
+
+The later shared transient launch supports mixed generator/PSU sessions and accepted-step live generator ALL OFF without discarding Cout. Old statements requiring PSU tips to be unplugged for transients are superseded; phasor AC restrictions still apply. See `LARGE_INTEGRATION_BATCH.md`.

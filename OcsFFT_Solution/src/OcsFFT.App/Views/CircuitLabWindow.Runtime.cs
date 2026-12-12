@@ -67,14 +67,6 @@ namespace Enf.OcsFFT.App.Views
                 foreach(var net in (_solverGraph??_graph).Nets) graph.AddNet(net.Id,net.IsGround);
                 var diodes=new List<DiodeElement>(_diodes); var supply=_dcSupply.Clone();
                 var drives=new Dictionary<ComponentInstanceId,Func<double,double>>();
-                foreach(var channel in _generator.Channels) if(channel.Connected&&channel.Settings.Enabled)
-                {
-                    var settings=channel.Settings;
-                    if(Math.Max(settings.MaximumFrequencyHz,settings.NoiseRmsVolts>0?settings.NoiseKnotRateHz:0)>100000||step>settings.MaximumStepSeconds()*(1+1e-10))
-                        throw new ArgumentException("Generator bandwidth/sampling guard: reduce timestep or frequency; runtime does not bypass model validity.");
-                    foreach(var element in elements) { element.CheckRange(settings.MinimumFrequencyHz); element.CheckRange(Math.Max(settings.MaximumFrequencyHz,settings.NoiseRmsVolts>0?settings.NoiseKnotRateHz:0)); }
-                    drives.Add(GeneratorNetwork.SourceOwner(channel.Number),settings.SourceVolts);
-                }
                 if(stepSource&&!_generator.HasTips)
                 {
                     ComponentInstanceId source,observed; string why;
@@ -82,22 +74,20 @@ namespace Enf.OcsFFT.App.Views
                     foreach(var element in elements) if(element.Owner==source)
                     { double value=element.Source.Typ; drives.Add(source,t=>t<=0?0:value); break; }
                 }
-                foreach(var channel in _scope.Channels) if(channel.Settings.Enabled&&channel.Tip.HasValue&&channel.Settings.ReceiverNoiseRmsVolts>0
-                    &&step>(1+1e-9)/(20*channel.Settings.NoiseKnotRateHz))
-                    throw new ArgumentException("Scope receiver noise is undersampled; reduce step to <= 1/(20 * noise knot rate).");
-                int branches=0,activeSupplies=0; foreach(var element in elements) if(element.Kind==ElementKind.Inductor||element.Kind==ElementKind.VoltageSource) branches++;
-                foreach(var channel in supply.Channels) if(channel.Connected&&channel.Settings.Enabled) activeSupplies++;
-                double order=graph.Nets.Count+branches+activeSupplies;
-                double work=Math.Pow(Math.Max(1,order),3)*Math.Pow(3,activeSupplies);
-                if(work>2e7) throw new ArgumentException("Runtime dense/active-set work budget exceeded. Simplify the network; numerical steps are never skipped to keep up.");
-                _runtimeBatch=Math.Max(1,Math.Min(64,(int)(2e6/Math.Max(1,work))));
-                int capacity=Math.Max(2,Math.Min(4096,2000000/Math.Max(1,elements.Count+diodes.Count)));
-                var thermal=new List<ResistorThermalBinding>(_resistorThermalBindings);
+                int capacity=4096;
+                foreach(var channel in _scope.Channels) if(channel.Settings.Enabled&&channel.Tip.HasValue)
+                {
+                    double required=Math.Ceiling(10*_scope.Settings.SecondsPerDivision/step)+2;
+                    if(required>20001) throw new ArgumentException("Scope display window exceeds 20,001 buffered samples. Reduce time/div or choose a valid larger step; do not bypass sampling limits.");
+                    capacity=Math.Max(capacity,(int)required);
+                }
+                var plan=BenchTransientPlan.Create(graph,elements,diodes,_generator,supply,_scope,step,duration,capacity,_resistorThermalBindings,drives);
+                _runtimeBatch=plan.SuggestedBatchSize;
                 _runtimeCancellation=new CancellationTokenSource(); int epoch=_runtimeEpoch;
                 _runtimeBusy=true; RuntimeClockText.Text="INITIALIZING · solving DC equilibrium off the UI thread…";
                 try
                 {
-                    var session=await Task.Run(()=>new TransientSession(elements,graph,drives,step,duration,IntegrationMethod.BackwardEuler,diodes,capacity,supply,thermal));
+                    var session=await Task.Run(()=>plan.StartSession());
                     if(epoch!=_runtimeEpoch) return;
                     _runtimeSession=session;
                     if(session.State==SimulationRunState.Faulted) throw new InvalidOperationException(session.FailureDetail);
@@ -139,6 +129,8 @@ namespace Enf.OcsFFT.App.Views
                 if(session.State==SimulationRunState.Faulted) { _runtimeTimer.Stop(); ResultBox.Text=session.FailureDetail; RuntimeClockText.Text="FAULT · "+session.FailureDetail; return; }
                 if(session.State==SimulationRunState.Completed) { _runtimeTimer.Stop(); _runtimeWall.Stop(); }
                 var measured=session.SupplySnapshot(); if(measured!=null) { _dcSupply=measured; _scene.DcSupply=measured; RefreshSupplyReadback(); _scene.RefreshSupplyDisplays(); }
+                var generated=session.GeneratorSnapshot();
+                if(generated!=null) { _generator=generated; _scene.Generator=generated; _scene.RefreshGeneratorDisplays(); }
                 if(run.TemperatureCelsiusByComponent.Count>0)
                 {
                     double hottest=double.NegativeInfinity; ComponentInstanceId hottestId=default(ComponentInstanceId);

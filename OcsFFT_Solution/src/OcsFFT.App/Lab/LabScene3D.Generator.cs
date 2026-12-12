@@ -1,4 +1,5 @@
 using System;
+using System.Windows;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Windows.Media;
@@ -10,6 +11,29 @@ namespace Enf.OcsFFT.App.Lab
     public sealed partial class LabScene3D
     {
         public SignalGenerator Generator { get; set; }=new SignalGenerator();
+        private readonly GeometryModel3D[] _generatorDisplays=new GeometryModel3D[4],_generatorTraces=new GeometryModel3D[4];
+        private readonly bool[] _generatorDisplayEnabled=new bool[4];
+        public void RefreshGeneratorDisplays()
+        {
+            foreach(var c in Generator.Channels)
+            {
+                int index=c.Number-1; var model=_generatorDisplays[index];
+                if(model==null||_generatorDisplayEnabled[index]==c.Settings.Enabled) continue;
+                _generatorDisplayEnabled[index]=c.Settings.Enabled;
+                var drawing=new DrawingGroup(); using(var dc=drawing.Open())
+                {
+                    dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(10,20,28)),null,new Rect(0,0,240,100));
+                    dc.DrawText(new FormattedText("CH "+c.Number+" "+(c.Settings.Enabled?"ON":"OFF")+"\n"+c.Settings.Waveform+"\n"+c.Settings.FrequencyHz.ToString("G4",CultureInfo.InvariantCulture)+" Hz\n"+c.Settings.AmplitudeVpp.ToString("G3",CultureInfo.InvariantCulture)+" Vpp",
+                        CultureInfo.InvariantCulture,FlowDirection.LeftToRight,new Typeface("Consolas"),18,new SolidColorBrush(SupplyColours[index]),1),new Point(8,4));
+                }
+                var brush=new DrawingBrush(drawing); brush.Freeze(); var material=new EmissiveMaterial(brush); material.Freeze(); model.Material=material; model.BackMaterial=material;
+                if(!c.Settings.Enabled&&_generatorTraces[index]!=null)
+                {
+                    double x=-.224+index*.052;
+                    _generatorTraces[index].Geometry=CreateTubePath(new List<Point3D>{new Point3D(x-.020,.205,.027),new Point3D(x+.020,.205,.027)},.00024,6);
+                }
+            }
+        }
         private void AddSignalGenerator(BreadboardWorkspace workspace)
         {
             _instrumentDrawingId="$generator";
@@ -34,7 +58,8 @@ namespace Enf.OcsFFT.App.Lab
                 double x=-.224+(c.Number-1)*.052;
                 Color colour=SupplyColours[c.Number-1]; var accent=MakeMaterial(colour,Colors.White,30);
                 string edit="$generator:edit:"+c.Number;
-                SupplyLabel("CH "+c.Number+" "+(c.Settings.Enabled?"ON":"OFF")+"\n"+c.Settings.Waveform+"\n"
+                _generatorDisplayEnabled[c.Number-1]=c.Settings.Enabled;
+                _generatorDisplays[c.Number-1]=SupplyLabel("CH "+c.Number+" "+(c.Settings.Enabled?"ON":"OFF")+"\n"+c.Settings.Waveform+"\n"
                     +c.Settings.FrequencyHz.ToString("G4",CultureInfo.InvariantCulture)+" Hz\n"
                     +c.Settings.AmplitudeVpp.ToString("G3",CultureInfo.InvariantCulture)+" Vpp",x,.2055,.047,.047,.022,colour,18,edit);
                 var trace=new List<Point3D>();
@@ -42,10 +67,10 @@ namespace Enf.OcsFFT.App.Lab
                 {
                     double t=sample/48.0/c.Settings.FrequencyHz;
                     double scale=c.Settings.LoadDisplay==GeneratorLoadDisplay.Into50Ohm?2:1;
-                    double normalized=(c.Settings.SourceVolts(t)/scale-c.Settings.OffsetVolts)/Math.Max(.001,c.Settings.AmplitudeVpp*.5);
+                    double normalized=c.Settings.Enabled?(c.Settings.SourceVolts(t)/scale-c.Settings.OffsetVolts)/Math.Max(.001,c.Settings.AmplitudeVpp*.5):0;
                     trace.Add(new Point3D(x-.020+.040*sample/48,.205,.027+Math.Max(-1.5,Math.Min(1.5,normalized))*.004));
                 }
-                SupplyMesh(CreateTubePath(trace,.00024,6),accent,edit);
+                _generatorTraces[c.Number-1]=SupplyMesh(CreateTubePath(trace,.00024,6),accent,edit);
                 SupplyBox(new Point3D(x,.205,.019),.043,.001,.001,accent,edit);
                 for(int end=0;end<2;end++)
                 {

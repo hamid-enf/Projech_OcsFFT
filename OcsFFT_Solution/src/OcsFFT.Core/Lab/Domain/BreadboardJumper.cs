@@ -15,13 +15,14 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public JumperRole Role { get; private set; }
         public string ColorHex { get; private set; }
         public ParameterSpec Resistance { get; private set; }
+        public JumperConductorModel Conductor { get; }
         private readonly List<WireRoutePoint> _bends;
         /// <summary>Intermediate anchors in the start board's local frame.</summary>
         public IReadOnlyList<WireRoutePoint> Bends { get { return _bends.AsReadOnly(); } }
 
         public BreadboardJumper(string id, BreadboardContactLocation start,
             BreadboardContactLocation end, JumperRole role, string colorHex,
-            ParameterSpec resistance, IEnumerable<WireRoutePoint> bends = null)
+            ParameterSpec resistance, IEnumerable<WireRoutePoint> bends = null,JumperConductorModel conductor=null)
         {
             // Reuse the stable identifier alphabet used by synthetic elements.
             new ComponentInstanceId(id);
@@ -37,6 +38,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 throw new ArgumentException("jumper resistance must be finite, non-negative and in ohms");
             _bends = bends == null ? new List<WireRoutePoint>() : new List<WireRoutePoint>(bends);
             if (_bends.Count > 256) throw new ArgumentException("a jumper may have at most 256 bends");
+            Conductor=conductor;
             Id = id; Start = start; End = end; Role = role;
             ColorHex = colorHex.ToUpperInvariant(); Resistance = resistance;
         }

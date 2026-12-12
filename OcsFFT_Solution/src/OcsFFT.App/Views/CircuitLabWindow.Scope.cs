@@ -23,7 +23,7 @@ namespace Enf.OcsFFT.App.Views
          ShowWorkspaceDock("Oscilloscope",ScopePanel); }
         private void OnCloseScope(object sender,RoutedEventArgs e) { ScopePanel.Visibility=Visibility.Collapsed; OnHideWorkspaceDock(sender,e); }
         private void OnScopeChannelChanged(object sender,SelectionChangedEventArgs e)
-        { if(ScopePositionBox!=null&&_scope!=null) ShowScopeChannel(); }
+        { if(ScopePositionBox!=null&&_scope!=null) { ShowScopeChannel(); RefreshScopeCursors(); } }
         private void ShowScopeSettings()
         {
             if(ScopePositionBox==null) return;
@@ -82,7 +82,7 @@ namespace Enf.OcsFFT.App.Views
             if(!ApplyScopeSettings()) return;
             _scope.SetHold(false);
             RuntimeStepBox.Text=ScopeStepBox.Text; RuntimeStepUnit.SelectedIndex=0;
-            RuntimeDurationBox.Text=(10*_scope.Settings.SecondsPerDivision).ToString("G9",CultureInfo.InvariantCulture); RuntimeDurationUnit.SelectedIndex=0;
+            RuntimeDurationBox.Text=(20*_scope.Settings.SecondsPerDivision).ToString("G9",CultureInfo.InvariantCulture); RuntimeDurationUnit.SelectedIndex=0;
             ScopeStatusText.Text="Acquiring the shared clock trajectory; connected channels load the same circuit.";
             OnRuntimePlay(sender,e);
         }
@@ -99,6 +99,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if(ScopeMiniChart==null) return;
             var frame=_scope.LastFrame;
+            if(ScopeCursorReadout!=null&&(frame==null||!frame.Ok)) ScopeCursorReadout.Text="No valid captured frame; acquire before measuring or exporting.";
             ScopeHoldButton.Content=_scope.Hold?"Release hold":"Hold frame";
             ScopeStatusText.Text=(frame==null?"SIMULATED · NO ACQUISITION":frame.Status)+(_scope.Hold?" · HELD":"");
             for(int i=0;i<4;i++) ScopeMiniChart.SetLineVisible(i,false);
@@ -121,7 +122,52 @@ namespace Enf.OcsFFT.App.Views
                     .Append(" V · mean ").Append(G(trace.Mean)).Append(" V · RMS ").Append(G(trace.Rms)).Append(" V · f_est ")
                     .Append(double.IsNaN(trace.FrequencyHz)?"—":G(trace.FrequencyHz)+" Hz").Append(clipped?" · DISPLAY CLIPPED":"");
             }
-            ScopeMeasurements.Text=text.ToString();
+            ScopeMeasurements.Text=text.ToString(); RefreshScopeCursors();
+        }
+        private void OnMeasureScopeCursors(object sender,RoutedEventArgs e) { RefreshScopeCursors(); }
+        private void OnScopeCursorSpan(object sender,RoutedEventArgs e)
+        {
+            var frame=_scope.LastFrame;
+            if(frame==null||!frame.Ok) { ScopeCursorReadout.Text="Acquire a valid frame first."; return; }
+            var time=frame.Time; ScopeCursorABox.Text=time[0].ToString("R",System.Globalization.CultureInfo.InvariantCulture);
+            ScopeCursorBBox.Text=time[time.Length-1].ToString("R",System.Globalization.CultureInfo.InvariantCulture); RefreshScopeCursors();
+        }
+        private void RefreshScopeCursors()
+        {
+            if(ScopeCursorReadout==null) return;
+            try
+            {
+                var m=Enf.OcsFFT.Core.Lab.Solver.ScopeMeasurements.Measure(_scope.LastFrame,ScopeChannelNumber,RuntimeNumber(ScopeCursorABox.Text),RuntimeNumber(ScopeCursorBBox.Text));
+                ScopeCursorReadout.Text="CH"+m.Channel+" · A "+G(m.CursorAVolts)+" V · B "+G(m.CursorBVolts)+" V · Δt "+G(m.DeltaSeconds)+" s · ΔV "+G(m.DeltaVolts)+" V"
+                    +"\n1/|Δt| "+(double.IsFinite(m.ReciprocalIntervalHz)?G(m.ReciprocalIntervalHz)+" Hz":"undefined")
+                    +" · secant "+(double.IsFinite(m.SecantVoltsPerSecond)?G(m.SecantVoltsPerSecond)+" V/s":"undefined")
+                    +"\nWindow Vpp "+G(m.PeakToPeakVolts)+" V · mean "+G(m.MeanVolts)+" V · RMS "+G(m.RmsVolts)+" V · AC RMS "+G(m.AcRmsVolts)+" V · integral "+G(m.IntegralVoltSeconds)+" V*s";
+            }
+            catch(ArgumentException ex) { ScopeCursorReadout.Text=ex.Message; }
+        }
+        private void OnExportScopeCapture(object sender,RoutedEventArgs e)
+        {
+            string temporary=null;
+            try
+            {
+                var package=ScopeCaptureExport.Create(_scope.LastFrame,RuntimeNumber(ScopeCursorABox.Text),RuntimeNumber(ScopeCursorBBox.Text));
+                var dialog=new Microsoft.Win32.SaveFileDialog {Title="Export simulated scope capture",Filter="Scope capture archive (*.zip)|*.zip",DefaultExt=".zip",AddExtension=true,FileName="scope-capture.zip"};
+                if(dialog.ShowDialog(this)!=true) return;
+                temporary=System.IO.Path.Combine(System.IO.Path.GetDirectoryName(dialog.FileName),".scope-capture-"+Guid.NewGuid().ToString("N")+".tmp");
+                using(var file=new System.IO.FileStream(temporary,System.IO.FileMode.CreateNew,System.IO.FileAccess.Write,System.IO.FileShare.None))
+                using(var archive=new System.IO.Compression.ZipArchive(file,System.IO.Compression.ZipArchiveMode.Create))
+                {
+                    foreach(var entry in new[]{new {Name="waveform.csv",Text=package.WaveformCsv},new {Name="measurements.csv",Text=package.MeasurementsCsv},new {Name="metadata.json",Text=package.MetadataJson}})
+                    {
+                        using(var writer=new System.IO.StreamWriter(archive.CreateEntry(entry.Name).Open(),new UTF8Encoding(false))) writer.Write(entry.Text);
+                    }
+                }
+                System.IO.File.Move(temporary,dialog.FileName,true); temporary=null;
+                ScopeCursorReadout.Text="Exported captured receiver samples, cursor-window measurements and captured settings. Simulated data, not a hardware calibration.";
+            }
+            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException||ex is System.IO.IOException||ex is UnauthorizedAccessException)
+            { ScopeCursorReadout.Text="Export refused: "+ex.Message; }
+            finally { if(temporary!=null) { try { System.IO.File.Delete(temporary); } catch(System.IO.IOException) { } catch(UnauthorizedAccessException) { } } }
         }
         private void PublishScopeTransient(TransientResult run,bool latest=false)
         {

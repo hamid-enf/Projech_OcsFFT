@@ -477,7 +477,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         /// </summary>
         public static List<LabElement> Build(CircuitGraph graph, BreadboardSeatMap seats,
             BreadboardWorkspace workspace, out BreadboardPhysicalNetworkReport report,
-            DcPowerSupply supply = null, SignalGenerator generator = null, BenchOscilloscope scope = null)
+            DcPowerSupply supply = null, SignalGenerator generator = null, BenchOscilloscope scope = null,double ambientCelsius=25)
         {
             if (graph == null) throw new ArgumentNullException(nameof(graph));
             if (seats == null) throw new ArgumentNullException(nameof(seats));
@@ -607,10 +607,20 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 }
                 var owner = new ComponentInstanceId("$pbb.jumper." + wire.Id);
                 EnsureSyntheticOwnerAvailable(graph, owner);
+                NetId wireEnd=terminals[1];
+                ParameterSpec resistance=wire.Conductor==null?wire.Resistance:wire.Conductor.ResistanceAt(ambientCelsius,wire.Resistance);
+                if(wire.Conductor!=null&&wire.Conductor.Inductance.Typ>0)
+                {
+                    wireEnd=new NetId(CopperNetPrefix+"jumper."+wire.Id+".seriesL");
+                    EnsureCopperNet(graph,wireEnd); usedCopperNets.Add(wireEnd);
+                    var lOwner=new ComponentInstanceId(owner.Value+".L"); EnsureSyntheticOwnerAvailable(graph,lOwner);
+                    elements.Add(new LabElement(lOwner,ElementKind.Inductor,wireEnd,terminals[1],wire.Conductor.Inductance));
+                    report.InductiveSegments++;
+                }
                 elements.Add(new LabElement(owner, ElementKind.Resistor,
-                    terminals[0], terminals[1], wire.Resistance));
+                    terminals[0], wireEnd, resistance));
                 report.JumperCount++;
-                report.UsesEstimatedParameters |= wire.Resistance.Provenance.Source == SourceKind.Estimated;
+                report.UsesEstimatedParameters |= resistance.Provenance.Source == SourceKind.Estimated;
             }
 
             // Instrument contacts participate in the SAME strip network as parts
@@ -739,6 +749,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     report.CouplingCapacitors++;
                 }
             }
+
+            var syntheticOwners=new HashSet<ComponentInstanceId>();
+            foreach(var element in elements) if(!syntheticOwners.Add(element.Owner))
+                throw new InvalidOperationException("Physical element identity collision: "+element.Owner);
 
             // Remove copper nodes from a previously larger seating layout.
             // This also prunes pre-v5 single-board ids on the first rebuild.

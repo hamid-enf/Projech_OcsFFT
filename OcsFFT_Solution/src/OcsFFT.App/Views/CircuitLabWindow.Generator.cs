@@ -76,7 +76,16 @@ namespace Enf.OcsFFT.App.Views
             GeneratorRunNote.Text=message; StatusLine.Text=message;
         }
         private void OnAllGeneratorOff(object sender,RoutedEventArgs e)
-        { foreach(var c in _generator.Channels) c.Configure(c.Settings.WithEnabled(false)); GeneratorChanged("All four generator outputs disabled; OFF resistance and explicit bonds remain."); }
+        {
+            foreach(var c in _generator.Channels) c.Configure(c.Settings.WithEnabled(false));
+            if(_runtimeSession!=null&&(_runtimeSession.State==SimulationRunState.Running||_runtimeSession.State==SimulationRunState.Paused))
+            {
+                _runtimeSession.QueueAllGeneratorOutputsOff(); ShowGeneratorChannel(); _scene.Generator=_generator;
+                GeneratorRunNote.Text="ALL OFF queued for the next accepted shared-clock step. Cout, circuit energy and phase clock are not reset; resume if paused.";
+                StatusLine.Text=GeneratorRunNote.Text; return;
+            }
+            GeneratorChanged("All four generator outputs disabled; OFF resistance, output capacitance and explicit bonds remain.");
+        }
         private void CancelGeneratorAttachment()
         { _generatorTipChannel=0; InstrumentAttachBanner.Visibility=Visibility.Collapsed; _scene.ShowInstrumentTarget(null,false); }
         private void ArmGeneratorTip(int number,bool positive)

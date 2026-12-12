@@ -1026,6 +1026,7 @@ namespace Enf.OcsFFT.App.Views
         /// </summary>
         private List<ResistorThermalBinding> _resistorThermalBindings=new List<ResistorThermalBinding>();
         private CircuitGraph _solverGraph;
+        private List<LabElement> _unexpandedElements=new List<LabElement>();
         private string _passiveCompilationFailure="";
 
         private void RebuildElements()
@@ -1043,22 +1044,23 @@ namespace Enf.OcsFFT.App.Views
                 273.15 + _ambientCelsius);
             _diodes = report.Diodes;
 
-            BreadboardPhysicalNetworkReport physicalReport;
-            List<LabElement> physicalElements = BreadboardPhysicalNetworkBuilder.Build(
-                _graph, _breadboardSeats, _breadboards, out physicalReport, _dcSupply, _generator, _scope);
-            _elements.AddRange(physicalElements);
-            GeneratorNetwork.AddElements(_graph,_elements,_generator);
-            BenchScopeNetwork.AddElements(_graph,_elements,_scope);
+            var physicalReport=new BreadboardPhysicalNetworkReport();
             _passiveCompilationFailure=""; _resistorThermalBindings.Clear();
             try
             {
+                var physicalElements = BreadboardPhysicalNetworkBuilder.Build(
+                    _graph, _breadboardSeats, _breadboards, out physicalReport, _dcSupply, _generator, _scope,_ambientCelsius);
+                _elements.AddRange(physicalElements);
+                GeneratorNetwork.AddElements(_graph,_elements,_generator);
+                BenchScopeNetwork.AddElements(_graph,_elements,_scope);
+                _unexpandedElements=new List<LabElement>(_elements);
                 var passiveNetwork=PassiveNetwork.Compile(_graph,_elements,_values,_ambientCelsius);
                 _solverGraph=passiveNetwork.Graph; _elements=passiveNetwork.Elements; _resistorThermalBindings=passiveNetwork.ThermalBindings;
             }
             catch(ArgumentException ex)
             {
-                _passiveCompilationFailure=ex.Message; _solverGraph=null; _elements.Clear();
-                ResultBox.Text="Passive model compilation refused: "+ex.Message;
+                _passiveCompilationFailure=ex.Message; _solverGraph=null; _elements.Clear(); _unexpandedElements.Clear();
+                ResultBox.Text="Network model compilation refused: "+ex.Message;
             }
             _scene.Generator=_generator;
 

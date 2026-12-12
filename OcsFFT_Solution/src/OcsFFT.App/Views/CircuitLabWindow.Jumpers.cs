@@ -15,6 +15,7 @@ namespace Enf.OcsFFT.App.Views
         private string _jumperColor = "#E6B84D";
         private string _selectedJumperId;
         private ParameterSpec _newJumperResistance;
+        private JumperConductorModel _newJumperConductor,_displayedJumperConductor;
         private readonly List<WireRoutePoint> _jumperBends = new List<WireRoutePoint>();
 
         private void OnChooseJumperRole(object sender, RoutedEventArgs e)
@@ -101,7 +102,7 @@ namespace Enf.OcsFFT.App.Views
             BreadboardJumper wire = BreadboardJumper.Estimated(id, _jumperStart.Value,
                 location, _jumperRole, _jumperColor);
             wire = new BreadboardJumper(id, wire.Start, wire.End, wire.Role,
-                wire.ColorHex, _newJumperResistance ?? wire.Resistance, _jumperBends);
+                wire.ColorHex, _newJumperResistance ?? wire.Resistance, _jumperBends,_newJumperConductor);
             try
             {
                 _breadboards.AddJumper(wire);
@@ -128,6 +129,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     JumperInspectorCard.BringIntoView();
                     _jumperRole = wire.Role;
+                    ShowJumperConductor(wire.Conductor);
                     JumperColorBox.Text = wire.ColorHex;
                     JumperResistanceBox.Text = wire.Resistance.Typ.ToString("G9",
                         System.Globalization.CultureInfo.InvariantCulture);
@@ -146,23 +148,49 @@ namespace Enf.OcsFFT.App.Views
                         "User-entered DC/low-frequency resistance, excluding board contacts"));
                 if (resistance < 0) throw new ArgumentException("Wire resistance cannot be negative.");
                 string colour = BreadboardJumper.NormalizeColor(JumperColorBox.Text.Trim());
+                var conductor=ReadJumperConductor();
+                if(conductor!=null) conductor.ResistanceAt(_ambientCelsius,parameter);
                 if (!string.IsNullOrEmpty(_selectedJumperId))
                 {
                     foreach (BreadboardJumper wire in _breadboards.Jumpers)
                         if (wire.Id == _selectedJumperId)
                         {
                             _breadboards.ReplaceJumper(new BreadboardJumper(wire.Id,wire.Start,wire.End,
-                                _jumperRole,colour,parameter,wire.Bends));
+                                _jumperRole,colour,parameter,wire.Bends,conductor));
                             break;
                         }
                     RebuildElements();
                     _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
                 }
                 _jumperColor = colour;
-                _newJumperResistance = parameter;
-                JumperSettingsNote.Text = "Applied to the selected jumper (if any) and future jumpers. Board contact resistances are additional.";
+                _newJumperResistance = parameter; _newJumperConductor=conductor; _displayedJumperConductor=conductor;
+                JumperSettingsNote.Text = "Applied to the selected jumper (if any) and future jumpers. Board contact resistances are additional. Explicit conductor length is independent of rendered bends.";
             }
             catch (ArgumentException ex) { JumperSettingsNote.Text = "Not applied: " + ex.Message; }
+        }
+
+        private void ShowJumperConductor(JumperConductorModel model)
+        {
+            _displayedJumperConductor=model; JumperConductorCheck.IsChecked=model!=null;
+            if(model==null) return;
+            Func<double,string> format=value=>value.ToString("R",System.Globalization.CultureInfo.InvariantCulture);
+            JumperMaterialBox.Text=model.Material; JumperLengthBox.Text=format(model.Length.Typ*1000); JumperDiameterBox.Text=format(model.Diameter.Typ*1000);
+            JumperResistivityBox.Text=format(model.Resistivity25.Typ); JumperAlphaBox.Text=format(model.TemperatureCoefficient.Typ); JumperInductanceBox.Text=format(model.Inductance.Typ);
+        }
+        private void OnJumperConductorPreset(object sender,RoutedEventArgs e)
+        { ShowJumperConductor(JumperConductorModel.Estimate(((Button)sender).Tag as string=="al")); JumperSettingsNote.Text="Generic estimated material loaded; Apply to change the selected / future jumper. Cut length and metal diameter are explicit inputs."; }
+        private JumperConductorModel ReadJumperConductor()
+        {
+            if(JumperConductorCheck.IsChecked!=true) return null;
+            var old=_displayedJumperConductor;
+            Func<string,string,double,ParameterSpec,ParameterSpec> parameter=(name,unit,value,previous)=>previous!=null&&previous.Typ==value?previous:
+                ParameterSpec.Exact(name,unit,value,new Provenance(SourceKind.UserDefined,"Workbench jumper conductor inspector; not manufacturer calibration"));
+            return new JumperConductorModel(JumperMaterialBox.Text.Trim(),
+                parameter("length","m",ReadBoardNumber(JumperLengthBox.Text,"Cut length")/1000,old?.Length),
+                parameter("diameter","m",ReadBoardNumber(JumperDiameterBox.Text,"Metal diameter")/1000,old?.Diameter),
+                parameter("rho25","ohm*m",ReadBoardNumber(JumperResistivityBox.Text,"Resistivity"),old?.Resistivity25),
+                parameter("alpha","1/K",ReadBoardNumber(JumperAlphaBox.Text,"Resistivity temperature coefficient"),old?.TemperatureCoefficient),
+                parameter("Lwire","H",ReadBoardNumber(JumperInductanceBox.Text,"Wire inductance"),old?.Inductance));
         }
 
         private bool HasJumperId(string id)
