@@ -1,7 +1,9 @@
 // =====================================================================
 // ENF OcsFFT — Core / Lab / Domain / Placement.cs
 // ---------------------------------------------------------------------
-// Where a part sits on the board, in metres.
+// Where a part sits in the shared workspace, in metres. The component
+// pose is workspace-space; each board independently maps local hole
+// coordinates into that same workspace.
 //
 // THIS FILE IS PART OF THE DOCUMENT, AND IT IS DELIBERATELY NOT PART OF THE
 // CIRCUIT. The two claims §4 makes about placement are opposite:
@@ -33,10 +35,10 @@ using System.Globalization;
 
 namespace Enf.OcsFFT.Core.Lab.Domain
 {
-    /// <summary>One part's position and orientation on the board.</summary>
+    /// <summary>One part's position and orientation in the shared workspace.</summary>
     public struct Placement : IEquatable<Placement>
     {
-        /// <summary>Centre of the part, metres, in the board's frame.</summary>
+        /// <summary>Centre of the part, metres, in workspace coordinates.</summary>
         public double X;
         public double Y;
         public double Z;
