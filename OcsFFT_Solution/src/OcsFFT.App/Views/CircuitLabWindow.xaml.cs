@@ -975,6 +975,11 @@ namespace Enf.OcsFFT.App.Views
                 if (ResultBox.Text.Length > 0) ResultBox.Text += "\n";
                 ResultBox.Text += "Note: " + report.Summary() + "\n";
             }
+
+            // Physical copper nodes are generated from the saved seat map.
+            // Keep the summary synchronized when a new profile creates or
+            // removes those nodes, even without a separate topology edit.
+            RefreshGraphLine();
         }
 
         /// <summary>Seeds the value map from the part library for every part
