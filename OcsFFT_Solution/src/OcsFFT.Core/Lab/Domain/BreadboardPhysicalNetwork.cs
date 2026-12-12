@@ -538,8 +538,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 EnsureCopperNet(graph, copperNode);
                 usedCopperNets.Add(copperNode);
 
-                string stripKey = seat.Location.BoardId.Value + "|"
-                    + effectiveStrip.Value;
+                string stripKey = seat.Location.BoardId.Value.Length.ToString(
+                    CultureInfo.InvariantCulture) + "."
+                    + seat.Location.BoardId.Value + "." + effectiveStrip.Value;
                 StripNetworkGroup stripGroup;
                 if (!byStrip.TryGetValue(stripKey, out stripGroup))
                 {
