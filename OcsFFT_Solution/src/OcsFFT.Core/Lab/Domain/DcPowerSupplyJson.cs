@@ -12,6 +12,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             foreach(var c in supply.Channels)
                 rows.Add(new { number=c.Number, range=c.Settings.Range.ToString(), voltage=c.Settings.Voltage,
                     currentLimit=c.Settings.CurrentLimit, outputResistance=c.Settings.OutputResistance,
+                    outputCapacitance=c.Settings.OutputCapacitanceFarads,noiseRms=c.Settings.NoiseRmsVolts,
+                    noiseKnotRate=c.Settings.NoiseKnotRateHz,noiseSeed=c.Settings.NoiseSeed,
                     overVoltage=c.Settings.OverVoltage, enabled=c.Settings.Enabled,
                     ocp=c.Settings.TripOnOverCurrent, bondNegative=c.Settings.BondNegativeToGround,
                     trip=c.Trip.ToString(), positive=Location(c.Positive), negative=Location(c.Negative) });
@@ -39,9 +41,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public static DcPowerSupply Read(JsonElement rows,BreadboardWorkspace boards,BreadboardSeatMap seats)
         {
             try { return ReadRows(rows,boards,seats); }
-            catch(Exception ex) when(ex is KeyNotFoundException || ex is FormatException || ex is OverflowException)
+            catch(Exception ex) when(ex is KeyNotFoundException || ex is FormatException || ex is OverflowException || ex is InvalidOperationException)
             { throw new ArgumentException("Malformed DC supply channel: "+ex.Message,ex); }
         }
+        private static double OptionalNumber(JsonElement row,string key,double fallback)
+        { return row.TryGetProperty(key,out var value)?value.GetDouble():fallback; }
         private static DcPowerSupply ReadRows(JsonElement rows,BreadboardWorkspace boards,BreadboardSeatMap seats)
         {
             if(rows.ValueKind!=JsonValueKind.Array||rows.GetArrayLength()!=4)
@@ -58,7 +62,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 c.Configure(new DcSupplySettings(range,row.GetProperty("voltage").GetDouble(),
                     row.GetProperty("currentLimit").GetDouble(),row.GetProperty("outputResistance").GetDouble(),
                     row.GetProperty("overVoltage").GetDouble(),row.GetProperty("enabled").GetBoolean(),
-                    row.GetProperty("ocp").GetBoolean(),row.GetProperty("bondNegative").GetBoolean()));
+                    row.GetProperty("ocp").GetBoolean(),row.GetProperty("bondNegative").GetBoolean(),
+                    OptionalNumber(row,"outputCapacitance",0),OptionalNumber(row,"noiseRms",0),OptionalNumber(row,"noiseKnotRate",10000),
+                    row.TryGetProperty("noiseSeed",out var seed)?seed.GetUInt32():1));
                 for(int end=0;end<2;end++)
                 {
                     var h=ReadLocation(row.GetProperty(end==0?"positive":"negative"),boards);

@@ -40,6 +40,8 @@ namespace Enf.OcsFFT.App.Views
             SupplyCurrentBox.Text=s.CurrentLimit.ToString("G",CultureInfo.InvariantCulture);
             SupplyOvpBox.Text=s.OverVoltage.ToString("G",CultureInfo.InvariantCulture);
             SupplyResistanceBox.Text=s.OutputResistance.ToString("G",CultureInfo.InvariantCulture);
+            SupplyCapacitanceBox.Text=G(s.OutputCapacitanceFarads); SupplyNoiseBox.Text=G(s.NoiseRmsVolts);
+            SupplyNoiseRateBox.Text=G(s.NoiseKnotRateHz); SupplyNoiseSeedBox.Text=s.NoiseSeed.ToString(CultureInfo.InvariantCulture);
             SupplyEnabledCheck.IsChecked=s.Enabled; SupplyOcpCheck.IsChecked=s.TripOnOverCurrent;
             SupplyBondCheck.IsChecked=s.BondNegativeToGround;
             RefreshSupplyReadback();
@@ -50,7 +52,7 @@ namespace Enf.OcsFFT.App.Views
             SupplyReadback.Text="CH "+c.Number+"  "+(c.Trip!=DcSupplyTrip.None?"TRIP / "+c.Trip:c.HasReadback?c.Mode.ToString():"NOT RUN")
                 +(c.HasReadback ? "\n"+c.MeasuredVoltage.ToString("F4",CultureInfo.InvariantCulture)+" V   "
                     +c.MeasuredCurrent.ToString("F5",CultureInfo.InvariantCulture)+" A\n"
-                    +(c.MeasuredVoltage*c.MeasuredCurrent).ToString("F4",CultureInfo.InvariantCulture)+" W" : "\nRun DC operating point to measure.");
+                    +(c.MeasuredVoltage*c.MeasuredCurrent).ToString("F4",CultureInfo.InvariantCulture)+" W (regulator branch; includes output-cap charging)" : "\nRun DC operating point to measure.");
             SupplyTipNote.Text="+ "+(c.Positive.HasValue?c.Positive.Value.ToString():"unplugged")
                 +"\n− "+(c.Negative.HasValue?c.Negative.Value.ToString():"unplugged");
         }
@@ -65,10 +67,12 @@ namespace Enf.OcsFFT.App.Views
         {
             try
             {
+                if(!uint.TryParse(SupplyNoiseSeedBox.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out uint noiseSeed))
+                    throw new ArgumentException("Supply noise seed must be an unsigned 32-bit integer.");
                 var settings=new DcSupplySettings((DcSupplyRange)SupplyRangeCombo.SelectedIndex,
                     SupplyNumber(SupplyVoltageBox.Text),SupplyNumber(SupplyCurrentBox.Text),
                     SupplyNumber(SupplyResistanceBox.Text),SupplyNumber(SupplyOvpBox.Text),
-                    SupplyEnabledCheck.IsChecked==true,SupplyOcpCheck.IsChecked==true,SupplyBondCheck.IsChecked==true);
+                    SupplyEnabledCheck.IsChecked==true,SupplyOcpCheck.IsChecked==true,SupplyBondCheck.IsChecked==true,SupplyNumber(SupplyCapacitanceBox.Text),SupplyNumber(SupplyNoiseBox.Text),SupplyNumber(SupplyNoiseRateBox.Text),noiseSeed);
                 if(settings.BondNegativeToGround&&_graph.Ground==null) throw new ArgumentException("Create a circuit ground before bonding an output.");
                 _dcSupply.Channel(SupplyChannelNumber).Configure(settings);
                 SupplyChanged("CH "+SupplyChannelNumber+" settings applied. Run DC to update measurements.");
@@ -82,7 +86,13 @@ namespace Enf.OcsFFT.App.Views
             foreach(var c in _dcSupply.Channels)
             {
                 var s=c.Settings;
-                c.Configure(new DcSupplySettings(s.Range,s.Voltage,s.CurrentLimit,s.OutputResistance,s.OverVoltage,false,s.TripOnOverCurrent,s.BondNegativeToGround));
+                c.Configure(s.WithEnabled(false));
+            }
+            if(_runtimeSession!=null&&(_runtimeSession.State==SimulationRunState.Running||_runtimeSession.State==SimulationRunState.Paused))
+            {
+                _runtimeSession.QueueAllSupplyOutputsOff(); ShowSupplyChannel(); _scene.DcSupply=_dcSupply; _scene.RefreshSupplyDisplays();
+                StatusLine.Text="ALL OFF queued for the next accepted shared-clock step. Output capacitors retain charge; resume if paused.";
+                return;
             }
             ShowSupplyChannel(); SupplyChanged("All four outputs disabled. Explicit ground bonds remain connected.");
         }

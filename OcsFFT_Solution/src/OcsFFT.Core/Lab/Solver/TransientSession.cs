@@ -23,6 +23,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private readonly List<ResistorThermalBinding> _thermal=new List<ResistorThermalBinding>();
         private Dictionary<ComponentInstanceId,double> _temperatures=new Dictionary<ComponentInstanceId,double>();
         private DcPowerSupply _supply;
+        private int _supplyOffRequested;
+        /// <summary>Thread-safe front-panel command, applied at the next
+        /// accepted electrical step, never by resetting capacitor history.</summary>
+        public void QueueAllSupplyOutputsOff() { Interlocked.Exchange(ref _supplyOffRequested,1); }
         public DcPowerSupply SupplySnapshot()
         {
             if(_supply==null) return null; var copy=_supply.Clone();
@@ -59,6 +63,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var owners=new HashSet<ComponentInstanceId>();
             foreach(var e in _elements) if(e!=null&&!owners.Add(e.Owner)) throw new ArgumentException("Transient element owners must be unique: "+e.Owner);
             foreach(var diode in _diodes) if(diode==null||!owners.Add(diode.Owner)) throw new ArgumentException("Diode owners must be nonnull and unique across the circuit.");
+            if(_supply!=null) foreach(var channel in _supply.Channels)
+                if(channel.Connected&&channel.Settings.Enabled&&channel.Settings.NoiseRmsVolts>0&&step>(1+1e-9)/(20*channel.Settings.NoiseKnotRateHz))
+                    throw new ArgumentException("Supply noise requires timestep <= 1/(20 * noise knot rate).");
             if(thermal!=null)
             {
                 var primitives=new HashSet<ComponentInstanceId>();
@@ -80,7 +87,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             {
                 var live=AtTemperature(TransientSolver.AtTime(_elements,_drives,0));
                 List<LabElement> accepted;
-                var op=SolveCircuit(live,0,_supply,out accepted);
+                var op=SolveCircuit(live,0,0,_supply,out accepted);
                 if(!op.Ok) { Fault(op.FailureDetail); return; }
                 live=accepted; var system=op.System; var x=op.X;
                 _volts=MnaAssembler.VoltagesAcross(system,x,live); _currents=new Dictionary<ComponentInstanceId,double>();
@@ -106,8 +113,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 try
                 {
                     var live=AtTemperature(TransientSolver.AtTime(_elements,_drives,next));
-                    var candidateSupply=_supply==null?null:_supply.Clone(); List<LabElement> accepted;
-                    var op=SolveCircuit(live,h,candidateSupply,out accepted);
+                    var candidateSupply=_supply==null?null:_supply.Clone();
+                    bool switchOff=Volatile.Read(ref _supplyOffRequested)!=0;
+                    if(switchOff&&candidateSupply!=null) foreach(var channel in candidateSupply.Channels) channel.Configure(channel.Settings.WithEnabled(false));
+                    List<LabElement> accepted;
+                    var op=SolveCircuit(live,h,next,candidateSupply,out accepted);
                     if(!op.Ok) { Fault(op.FailureDetail); break; }
                     live=accepted; var sys=op.System; var x=op.X;
                     foreach(double v in x) if(!Finite(v)) throw new InvalidOperationException("Nonfinite solver answer refused.");
@@ -139,6 +149,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     // Commit one accepted step atomically. A failed/cancelled
                     // solve does not move the clock or replace C/L histories.
                     _temperatures=nextTemperatures;
+                    if(switchOff) Interlocked.Exchange(ref _supplyOffRequested,0);
                     _supply=candidateSupply; _volts=volts; _currents=currents; Time=next; _ticks++; advanced++;
                     EnergySupplied+=supplied; EnergyDissipated+=dissipated;
                     Record(sys,x,live); StoreEnergy(live);
@@ -158,7 +169,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 }
             return live;
         }
-        private OperatingPointResult SolveCircuit(List<LabElement> live,double h,DcPowerSupply supply,out List<LabElement> accepted)
+        private OperatingPointResult SolveCircuit(List<LabElement> live,double h,double timeSeconds,DcPowerSupply supply,out List<LabElement> accepted)
         {
             List<LabElement> last=null;
             Func<IList<LabElement>,OperatingPointResult> solve=candidate=>
@@ -171,7 +182,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 last=new List<LabElement>(candidate);
                 return new OperatingPointResult {Ok=x!=null,X=x,System=system,FailureDetail=detail};
             };
-            var result=supply==null?solve(live):DcSupplyNetwork.Solve(_graph,live,_diodes,supply,solve);
+            var result=supply==null?solve(live):DcSupplyNetwork.Solve(_graph,live,_diodes,supply,solve,timeSeconds);
             accepted=last??live; return result;
         }
         private void StoreEnergy(IList<LabElement> live)

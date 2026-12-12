@@ -13,6 +13,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public double Voltage { get; }
         public double CurrentLimit { get; }
         public double OutputResistance { get; }
+        public double OutputCapacitanceFarads { get; }
+        public double NoiseRmsVolts { get; }
+        public double NoiseKnotRateHz { get; }
+        public uint NoiseSeed { get; }
         public double OverVoltage { get; }
         public bool Enabled { get; }
         public bool TripOnOverCurrent { get; }
@@ -20,7 +24,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public double MaxVoltage { get { return Range==DcSupplyRange.Logic6V ? 6 : Range==DcSupplyRange.General30V ? 30 : 60; } }
         public double MaxCurrent { get { return Range==DcSupplyRange.High60V ? 1.5 : 3; } }
         public DcSupplySettings(DcSupplyRange range,double voltage,double currentLimit,
-            double outputResistance,double overVoltage,bool enabled,bool tripOnOverCurrent,bool bondNegative)
+            double outputResistance,double overVoltage,bool enabled,bool tripOnOverCurrent,bool bondNegative,double outputCapacitanceFarads=0,double noiseRmsVolts=0,double noiseKnotRateHz=10000,uint noiseSeed=1)
         {
             if (!Enum.IsDefined(typeof(DcSupplyRange),range)) throw new ArgumentOutOfRangeException(nameof(range));
             Range=range;
@@ -31,10 +35,22 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 throw new ArgumentException("Output resistance must be 0.001..10 ohm.");
             if (overVoltage<=0 || overVoltage>MaxVoltage*1.1)
                 throw new ArgumentException("OVP must be positive and at most 110% of the selected range.");
+            Finite(outputCapacitanceFarads); Finite(noiseRmsVolts); Finite(noiseKnotRateHz);
+            if(outputCapacitanceFarads<0||outputCapacitanceFarads>1||noiseRmsVolts<0||noiseRmsVolts>.1||noiseKnotRateHz<.001||noiseKnotRateHz>100000)
+                throw new ArgumentException("Supply Cout must be 0..1 F, noise 0..0.1 Vrms, noise knot rate 1 mHz..100 kHz.");
+            double noisePeak=noiseRmsVolts*3/Math.Sqrt(2);
+            if(voltage-noisePeak<0||voltage+noisePeak>MaxVoltage)
+                throw new ArgumentException("Supply setpoint plus bounded noise must stay within the single-quadrant voltage range.");
+            OutputCapacitanceFarads=outputCapacitanceFarads; NoiseRmsVolts=noiseRmsVolts; NoiseKnotRateHz=noiseKnotRateHz; NoiseSeed=noiseSeed;
             Voltage=voltage; CurrentLimit=currentLimit; OutputResistance=outputResistance;
             OverVoltage=overVoltage; Enabled=enabled; TripOnOverCurrent=tripOnOverCurrent;
             BondNegativeToGround=bondNegative;
         }
+        public double SetpointAt(double seconds)
+        { return Voltage+SimulationNoise.Volts(seconds,NoiseRmsVolts,NoiseKnotRateHz,NoiseSeed); }
+        public DcSupplySettings WithEnabled(bool enabled)
+        { return new DcSupplySettings(Range,Voltage,CurrentLimit,OutputResistance,OverVoltage,enabled,TripOnOverCurrent,BondNegativeToGround,
+            OutputCapacitanceFarads,NoiseRmsVolts,NoiseKnotRateHz,NoiseSeed); }
         private static void Finite(double x)
         { if(double.IsNaN(x)||double.IsInfinity(x)) throw new ArgumentException("Supply settings must be finite."); }
     }

@@ -592,6 +592,13 @@
                             <TextBox x:Name="SupplyOvpBox" Text="6" Margin="0,3,0,6" />
                             <TextBlock Text="Output resistance (Ω; leads/contacts additional)" Style="{StaticResource LabHint}" />
                             <TextBox x:Name="SupplyResistanceBox" Text="0.02" Margin="0,3,0,6" />
+                            <Expander Header="Stored output energy / setpoint noise" Margin="0,5"><StackPanel>
+                                <TextBlock Text="Output capacitance (F; 0 disables)" Style="{StaticResource LabHint}" /><TextBox x:Name="SupplyCapacitanceBox" Text="0" />
+                                <TextBlock Text="Setpoint noise RMS (V; 0 disables)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="SupplyNoiseBox" Text="0" />
+                                <TextBlock Text="Noise knot rate (Hz)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="SupplyNoiseRateBox" Text="10000" />
+                                <TextBlock Text="Noise seed (uint)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="SupplyNoiseSeedBox" Text="1" />
+                                <TextBlock Text="Cout is a real reservoir: it remains connected during OFF, reverse block and trips. Current readback is the regulator branch, including capacitor charging, not an independent load-current sensor. Noise modulates the CV setpoint before the active-set solve; CC/OVP still apply. No switching ripple, capacitor ESR, regulator bandwidth or burnout model is implied." Style="{StaticResource LabHint}" Margin="0,7" />
+                            </StackPanel></Expander>
                             <CheckBox x:Name="SupplyOcpCheck" Content="OCP: latch OFF instead of sustained CC" Margin="0,3" />
                             <CheckBox x:Name="SupplyBondCheck" Content="Explicitly bond negative to circuit ground" Margin="0,3,0,7" />
                             </StackPanel></Expander>

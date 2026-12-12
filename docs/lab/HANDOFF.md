@@ -764,3 +764,26 @@ executable test run; changed-source parsing/member/assignment, XAML checks and
 diff checks only. Full scope bandwidth/sample-clock/anti-alias/jitter/probe
 compensation are not implemented. See SCOPE_RECEIVER_AND_LOADING.md. Preserve
 owner instruction: continuous work, no intermediate owner build/test requests.
+
+## 2026-12-06 — expanded PSU output reservoir, noise and live ALL OFF
+
+Added optional supply Cout/noiseRMS/knot-rate/seed; schema18 preserves and migrates
+legacy fields with zero Cout/noise. Cout stamped in ALL connected active states,
+including OFF/tripped/reverse block. Accepted capacitor history and energy survive
+protection re-solves. Active-set stamps/inequalities/OVP/readback consistently use
+the physical step's noisy setpoint, with single-quadrant headroom and sampling
+guards. It remains quasi-static regulation, not internal loop dynamics.
+
+Live Running/Paused ALL OFF now queues a thread-safe session command and changes
+drive at next accepted step without rebuilding/resetting reservoir history.
+Paused commands wait for Play; cancellation/failure doesn't commit state. General
+settings edits and live ON still reset/not implemented; don't overclaim switching
+support. Meter is regulator-branch current incl Cout charging, not external load
+current; UI documents it. Terminal voltage may remain after trip/OFF.
+
+New registered DcSupplyTransientOutputTests: initial energy, OCP discharge analytic
+recurrence, pause/resume, live OFF retained charge, actual noisy CV/CC behavior,
+step/headroom refusal, settings and JSON. Targeted source parsing/member/assignment
+and XAML/diff checks only; no build/CI/executable tests. Owner still wants one final
+consolidated run, no intermediate requests. Details and limits:
+PSU_OUTPUT_RESERVOIR_AND_NOISE.md. Full work order is not yet complete.
