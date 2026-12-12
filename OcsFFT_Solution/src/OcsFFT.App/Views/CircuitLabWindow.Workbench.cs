@@ -326,8 +326,11 @@ namespace Enf.OcsFFT.App.Views
                 || !first.StripId.Equals(second.StripId))
                 return false;
 
-            int split = _breadboardProfile == null ? 0
-                : _breadboardProfile.RailSecondSegmentStartsAtColumn;
+            BreadboardInstance board;
+            if (_breadboards == null || !_breadboards.TryGet(first.BoardId, out board))
+                return false;
+            int split = board.ElectricalProfile == null ? 0
+                : board.ElectricalProfile.RailSecondSegmentStartsAtColumn;
             if (first.Kind == BreadboardContactKind.PowerRail && split > 0)
                 return (first.Position < split) == (second.Position < split);
 
@@ -366,13 +369,17 @@ namespace Enf.OcsFFT.App.Views
             }
             if (index < 0) return false;
 
+            BreadboardInstance board;
+            if (_breadboards == null || !_breadboards.TryGet(_activeBoardId, out board))
+                return false;
+
             double t = (index / (double)(component.Pins.Count - 1)) - 0.5;
             double along = t * template.Footprint.PinPitchM;
             double c = Math.Cos(placement.RotationRadians);
             double s = Math.Sin(placement.RotationRadians);
             double x = placement.X + along * c;
             double y = placement.Y + along * s;
-            return BreadboardLayout.TryGetContactLocation(x, y, out location);
+            return board.TryGetContactLocationFromWorld(x, y, out location);
         }
 
         /// <summary>A component is mechanically locked when any of its
@@ -813,60 +820,103 @@ namespace Enf.OcsFFT.App.Views
                 SelectionLine.Text = "Disconnect the component from its breadboard contact before moving it.";
                 return;
             }
-            Placement placement;
-            if (!_placements.TryGetValue(_lastPicked, out placement)) return;
 
+            BreadboardInstance board;
+            if (_breadboards == null || !_breadboards.TryGet(_activeBoardId, out board))
+            {
+                SelectionLine.Text = "Choose an existing breadboard before snapping a component.";
+                return;
+            }
+
+            Placement worldPlacement;
+            if (!_placements.TryGetValue(_lastPicked, out worldPlacement)) return;
             ComponentInstance component = _graph.Component(_lastPicked);
             PartTemplate template = component == null ? null : PartLibrary.Find(component.Definition);
             if (template != null && template.Footprint != null)
             {
                 Placement snapped;
-                if (!BreadboardLayout.TrySnapPlacement(placement, template.Footprint, out snapped))
+                if (!TrySnapPlacementOnBoard(worldPlacement, template.Footprint, board, out snapped))
                 {
-                    SelectionLine.Text = "Drop refused: both leads must align to real 2.54 mm board holes. "
-                        + "Use R to rotate by 90 degrees.";
+                    SelectionLine.Text = "Drop refused: both leads must align to real 2.54 mm holes on "
+                        + board.Name + ".";
                     return;
                 }
                 if (IsPlacementOccupied(snapped, template.Footprint, _lastPicked))
                 {
-                    SelectionLine.Text = "Not seated on board: the package overlaps another part "
-                        + "or extends beyond the breadboard. It remains at its free bench position.";
+                    SelectionLine.Text = "Not seated on " + board.Name
+                        + ": the package overlaps another part or extends beyond the board.";
                     return;
                 }
-                placement = snapped;
+                worldPlacement = snapped;
             }
             else
             {
-                // The built-in measurement probe is not a catalogue package;
-                // keep its legacy visual placement without inventing a footprint.
+                // The built-in measurement probe has no catalogue footprint.
+                // Keep its legacy visual placement, but transform the snap
+                // through the selected board's local frame.
+                double lx, ly, lz;
+                board.WorldToLocal(worldPlacement.X, worldPlacement.Y, worldPlacement.Z,
+                    out lx, out ly, out lz);
                 const double pitch = BreadboardLayout.PitchM;
-                double x = Math.Round(placement.X / (pitch * 0.5),
+                double x = Math.Round(lx / (pitch * 0.5),
                     MidpointRounding.AwayFromZero) * (pitch * 0.5);
-                double bestY = placement.Y;
+                double bestY = ly;
                 double bestDistance = double.MaxValue;
                 for (int row = 0; row < BreadboardLayout.RowsPerField; row++)
                 {
                     double y = BreadboardLayout.FirstRowYM + row * pitch;
-                    double d1 = Math.Abs(placement.Y - y);
+                    double d1 = Math.Abs(ly - y);
                     if (d1 < bestDistance) { bestDistance = d1; bestY = y; }
-                    double d2 = Math.Abs(placement.Y + y);
+                    double d2 = Math.Abs(ly + y);
                     if (d2 < bestDistance) { bestDistance = d2; bestY = -y; }
                 }
-                placement = new Placement(x, bestY, placement.Z, placement.RotationRadians);
+                double wx, wy, wz;
+                board.LocalToWorld(x, bestY, lz, out wx, out wy, out wz);
+                worldPlacement = new Placement(wx, wy, wz,
+                    worldPlacement.RotationRadians);
             }
 
-            _placements[_lastPicked] = placement;
+            _placements[_lastPicked] = worldPlacement;
             try
             {
                 _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards);
-                SelectionLine.Text = "Snapped " + _lastPicked
-                    + " so its terminal centres coincide with the breadboard hole grid. "
-                    + "Electrical nets were not changed.";
+                SelectionLine.Text = "Snapped " + _lastPicked + " to " + board.Name
+                    + ". Electrical nets were not changed.";
             }
             catch (InvalidOperationException ex)
             {
                 StatusLine.Text = ex.Message;
             }
+        }
+
+        /// <summary>
+        /// Snaps a workspace-space component pose in the selected board's
+        /// coordinate frame, then transforms the accepted pose back to world.
+        /// This keeps package pitch correct when a board is translated/rotated.
+        /// </summary>
+        private static bool TrySnapPlacementOnBoard(Placement worldPlacement,
+            PartFootprint footprint, BreadboardInstance board, out Placement snappedWorld)
+        {
+            snappedWorld = worldPlacement;
+            if (board == null || footprint == null) return false;
+
+            double localX, localY, localZ;
+            board.WorldToLocal(worldPlacement.X, worldPlacement.Y, worldPlacement.Z,
+                out localX, out localY, out localZ);
+            double localRotation = worldPlacement.RotationRadians
+                - board.Placement.RotationRadians;
+            var localPlacement = new Placement(localX, localY, localZ, localRotation);
+            Placement snappedLocal;
+            if (!BreadboardLayout.TrySnapPlacement(localPlacement, footprint,
+                out snappedLocal))
+                return false;
+
+            double worldX, worldY, worldZ;
+            board.LocalToWorld(snappedLocal.X, snappedLocal.Y, snappedLocal.Z,
+                out worldX, out worldY, out worldZ);
+            snappedWorld = new Placement(worldX, worldY, worldZ,
+                snappedLocal.RotationRadians + board.Placement.RotationRadians);
+            return true;
         }
 
         private void RotateSelected(double degrees)
@@ -877,25 +927,33 @@ namespace Enf.OcsFFT.App.Views
                 SelectionLine.Text = "Disconnect the component's seated terminal(s) before rotating it.";
                 return;
             }
+
+            BreadboardInstance board;
+            if (_breadboards == null || !_breadboards.TryGet(_activeBoardId, out board))
+            {
+                SelectionLine.Text = "Choose an existing breadboard before rotating a through-hole package.";
+                return;
+            }
+
             Placement placement;
             if (!_placements.TryGetValue(_lastPicked, out placement)) return;
-
             placement.RotationRadians += degrees * Math.PI / 180.0;
+
             ComponentInstance component = _graph.Component(_lastPicked);
             PartTemplate template = component == null ? null : PartLibrary.Find(component.Definition);
             if (template != null && template.Footprint != null)
             {
                 Placement snapped;
-                if (!BreadboardLayout.TrySnapPlacement(placement, template.Footprint, out snapped))
+                if (!TrySnapPlacementOnBoard(placement, template.Footprint, board, out snapped))
                 {
-                    SelectionLine.Text = "This package cannot fit the breadboard holes at that angle. "
-                        + "Through-hole parts rotate in 90-degree increments.";
+                    SelectionLine.Text = "This package cannot fit the holes on " + board.Name
+                        + " at that angle. Through-hole parts rotate in 90-degree increments.";
                     return;
                 }
                 if (IsPlacementOccupied(snapped, template.Footprint, _lastPicked))
                 {
                     SelectionLine.Text = "Rotation refused: the package would overlap another part "
-                        + "or extend beyond the breadboard.";
+                        + "or extend beyond " + board.Name + ".";
                     return;
                 }
                 placement = snapped;
@@ -907,7 +965,7 @@ namespace Enf.OcsFFT.App.Views
                 _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards);
                 SelectionLine.Text = "Rotated " + _lastPicked + " by "
                     + degrees.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)
-                    + "° and aligned both leads to the board grid. Electrical nets are unchanged.";
+                    + "° relative to " + board.Name + ". Electrical nets are unchanged.";
             }
             catch (InvalidOperationException ex)
             {
@@ -917,7 +975,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnCameraFit(object sender, RoutedEventArgs e)
         {
-            _scene.FitWorkbench();
+            _scene.FitWorkbench(_breadboards, _placements);
             LabViewport.Focus();
         }
     }
