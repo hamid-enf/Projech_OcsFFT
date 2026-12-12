@@ -311,12 +311,13 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>
-        /// Gets the contact group beneath a component terminal from the
-        /// component's persisted placement and package pin pitch.
+        /// Gets the physical hole beneath a component terminal from the
+        /// persisted package placement and footprint pin pitch.
         /// </summary>
-        private bool TryGetPinContactNetId(PinId pin, out NetId contact)
+        private bool TryGetPinContactLocation(PinId pin,
+            out BreadboardContactLocation location)
         {
-            contact = default(NetId);
+            location = default(BreadboardContactLocation);
             ComponentInstance component = _graph.Component(pin.Owner);
             if (component == null || component.Pins.Count != 2)
                 return false;
@@ -347,93 +348,15 @@ namespace Enf.OcsFFT.App.Views
             double s = Math.Sin(placement.RotationRadians);
             double x = placement.X + along * c;
             double y = placement.Y + along * s;
-            return BreadboardLayout.TryGetContactNetId(x, y, out contact);
+            return BreadboardLayout.TryGetContactLocation(x, y, out location);
         }
 
-        /// <summary>True only when this component has a lead physically seated
-        /// in a board contact. A wire-connected off-board terminal may share a
-        /// board net but is not itself locked into a hole.</summary>
+        /// <summary>A component is mechanically locked when any of its
+        /// terminals has an explicit physical seat. Graph net membership is
+        /// deliberately not used for this decision.</summary>
         private bool HasBreadboardInsertedPins(ComponentInstanceId id)
         {
-            ComponentInstance component = _graph.Component(id);
-            if (component == null) return false;
-
-            for (int i = 0; i < component.Pins.Count; i++)
-            {
-                PinId pin = PinId.Of(component.Id, component.Pins[i].Name);
-                if (!IsBreadboardNet(_graph.NetOf(pin)))
-                    continue;
-
-                NetId contact;
-                if (TryGetPinContactNetId(pin, out contact))
-                    return true;
-            }
-            return false;
-        }
-
-        /// <summary>
-        /// Resolves an existing electrical root for this physical contact.
-        /// If a wire has already joined this strip to another breadboard strip,
-        /// the pins physically seated in this strip reveal the surviving graph
-        /// net. Empty stale contact IDs are not treated as electrical roots.
-        /// </summary>
-        private bool ResolveBreadboardContactNet(NetId contactId,
-            out NetId resolved, out string detail)
-        {
-            resolved = contactId;
-            detail = "";
-
-            Net contact = _graph.Net(contactId);
-            if (contact == null)
-            {
-                var created = _editor.AddNet(contactId);
-                if (!created.Ok)
-                {
-                    detail = created.ToString();
-                    return false;
-                }
-                contact = _graph.Net(contactId);
-            }
-
-            // Collapse previously joined board-contact roots into this contact.
-            // Every source root is kept as an empty declared net by LabEditor;
-            // subsequent lookups are recovered from the pins that now sit here.
-            for (int componentIndex = 0; componentIndex < _graph.Components.Count; componentIndex++)
-            {
-                ComponentInstance component = _graph.Components[componentIndex];
-                for (int pinIndex = 0; pinIndex < component.Pins.Count; pinIndex++)
-                {
-                    PinId candidatePin = PinId.Of(component.Id, component.Pins[pinIndex].Name);
-                    NetId physicalContact;
-                    if (!TryGetPinContactNetId(candidatePin, out physicalContact)
-                        || !physicalContact.Equals(contactId))
-                        continue;
-
-                    NetId connected = _graph.NetOf(candidatePin);
-                    if (connected.IsEmpty || connected.Equals(contactId)
-                        || !IsBreadboardNet(connected))
-                        continue;
-
-                    Net source = _graph.Net(connected);
-                    if (source == null) continue;
-                    // Merging two previously separate ground rails still
-                    // leaves exactly one reference node: the target contact.
-                    bool sourceWasGround = source.IsGround;
-                    var merge = _editor.MergeNets(connected, contactId);
-                    if (!merge.Ok)
-                    {
-                        detail = merge.ToString();
-                        return false;
-                    }
-                    if (sourceWasGround)
-                        source.IsGround = false;
-                    if (sourceWasGround)
-                        contact.IsGround = true;
-                }
-            }
-
-            resolved = contactId;
-            return true;
+            return _breadboardSeats != null && _breadboardSeats.ContainsOwner(id);
         }
 
         private void InsertSelectedPinIntoBreadboard()
@@ -444,95 +367,76 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            NetId contactId;
-            if (!TryGetPinContactNetId(_lastPin, out contactId))
+            BreadboardContactLocation location;
+            if (!TryGetPinContactLocation(_lastPin, out location))
             {
                 SelectionLine.Text = "The selected terminal is not over a recognised 2.54 mm breadboard hole. "
                     + "Move and snap the component to the board first.";
                 return;
             }
 
-            NetId targetNet;
-            string detail;
-            if (!ResolveBreadboardContactNet(contactId, out targetNet, out detail))
+            BreadboardContactLocation previousSeat;
+            if (_breadboardSeats.TryGet(_lastPin, out previousSeat))
             {
-                SelectionLine.Text = "Could not resolve breadboard contact " + contactId + ": " + detail;
+                SelectionLine.Text = previousSeat.Equals(location)
+                    ? _lastPin + " is already seated in " + location + "."
+                    : _lastPin + " is already seated in " + previousSeat
+                        + ". Disconnect it before changing its physical hole.";
                 return;
             }
 
-            NetId existingNet = _graph.NetOf(_lastPin);
-            if (existingNet.Equals(targetNet))
-            {
-                SelectionLine.Text = _lastPin + " is already seated in contact " + contactId + ".";
-                return;
-            }
-
-            if (IsBreadboardNet(existingNet))
-            {
-                SelectionLine.Text = "This terminal is already inserted into another board contact. "
-                    + "Disconnect it before changing its physical contact.";
-                return;
-            }
-
-            Net target = _graph.Net(targetNet);
-            if (target == null)
-            {
-                SelectionLine.Text = "The target contact net disappeared during insertion.";
-                return;
-            }
-
+            NetId logicalNet = _graph.NetOf(_lastPin);
             string operation;
-            if (existingNet.IsEmpty)
+            if (logicalNet.IsEmpty)
             {
-                var connect = _editor.Connect(_lastPin, targetNet);
-                if (!connect.Ok)
+                // A mechanically seated pin still needs its own logical
+                // terminal node. The board copper is a DIFFERENT node joined
+                // through a resistive contact interface by the physical model.
+                NetId created = _editor.NextNetId();
+                EditResult added = _editor.AddNet(created);
+                if (!added.Ok)
                 {
-                    SelectionLine.Text = "Insertion refused: " + connect;
+                    SelectionLine.Text = "Could not create the terminal-side net: " + added;
                     return;
                 }
-                operation = connect.ToString();
+                EditResult connected = _editor.Connect(_lastPin, created);
+                if (!connected.Ok)
+                {
+                    SelectionLine.Text = "The terminal-side net was created but the pin could not be connected: "
+                        + connected;
+                    return;
+                }
+                operation = "Created terminal-side net " + created + ".";
             }
             else
             {
-                Net source = _graph.Net(existingNet);
-                if (source == null)
+                if (_graph.Net(logicalNet) == null)
                 {
-                    SelectionLine.Text = "The selected terminal's existing net no longer exists.";
+                    SelectionLine.Text = "The selected pin refers to a logical net that no longer exists.";
                     return;
                 }
-                // If both roots are ground, merge them and keep the target
-                // contact as the single reference node.
-                bool sourceWasGround = source.IsGround;
-                var merge = _editor.MergeNets(existingNet, targetNet);
-                if (!merge.Ok)
-                {
-                    SelectionLine.Text = "Insertion refused: " + merge;
-                    return;
-                }
-                if (sourceWasGround)
-                    source.IsGround = false;
-                if (sourceWasGround)
-                    target.IsGround = true;
-                operation = merge.ToString();
+                operation = "Preserved logical net " + logicalNet + ".";
             }
 
+            _breadboardSeats.Seat(_lastPin, location);
             RefreshAfterConnectivityEdit();
             _lastPicked = _lastPin.Owner;
             ShowValue(_lastPicked);
-            SelectionLine.Text = "Inserted " + _lastPin + " into " + contactId
-                + ". The five-hole strip / power rail is now its electrical net.";
-            ResultBox.Text = "BREADBOARD CONTACT INSERTION\n"
-                + operation + "\n\n"
+            SelectionLine.Text = "Mechanically seated " + _lastPin + " at " + location
+                + ". A contact resistance and the distributed copper path are now part of the circuit.";
+            ResultBox.Text = "PHYSICAL BREADBOARD INSERTION\n"
+                + operation + "\n"
+                + "Contact location: " + location + "\n"
+                + "Electrical model: contact interface + per-pitch copper resistance.\n\n"
                 + NetlistText() + "\n"
                 + (_editor.IsClean() ? "Graph validation: clean."
                     : "GRAPH ERRORS:\n" + ProblemsText());
         }
 
         /// <summary>
-        /// An empty breadboard contact cannot keep acting as the circuit's
-        /// reference after its last attached terminal is removed. Ordinary
-        /// named ground nets are left alone because they may be deliberate
-        /// project reference nodes even when temporarily unpopulated.
+        /// Clears the legacy v3 ideal breadboard ground roots when they have
+        /// no remaining pins. New v4 seats do not turn physical copper into
+        /// the circuit reference node.
         /// </summary>
         private void ClearUnusedBreadboardGroundRoots()
         {
@@ -553,26 +457,34 @@ namespace Enf.OcsFFT.App.Views
             }
 
             NetId previous = _graph.NetOf(_lastPin);
-            if (previous.IsEmpty)
+            bool wasSeated = _breadboardSeats.Contains(_lastPin);
+            if (previous.IsEmpty && !wasSeated)
             {
-                SelectionLine.Text = _lastPin + " is not connected to a net.";
+                SelectionLine.Text = _lastPin + " is neither connected to a logical net nor seated in a board contact.";
                 return;
             }
 
-            var disconnected = _editor.Disconnect(_lastPin);
-            if (!disconnected.Ok)
+            if (!previous.IsEmpty)
             {
-                SelectionLine.Text = "Disconnect refused: " + disconnected;
-                return;
+                EditResult disconnected = _editor.Disconnect(_lastPin);
+                if (!disconnected.Ok)
+                {
+                    SelectionLine.Text = "Disconnect refused: " + disconnected;
+                    return;
+                }
             }
 
+            _breadboardSeats.Unseat(_lastPin);
             ClearUnusedBreadboardGroundRoots();
             RefreshAfterConnectivityEdit();
             _lastPicked = _lastPin.Owner;
-            SelectionLine.Text = "Disconnected " + _lastPin + " from " + previous
-                + ". The terminal is no longer seated and its component can be moved.";
+            SelectionLine.Text = "Disconnected " + _lastPin
+                + (wasSeated ? " from its physical breadboard contact" : " from " + previous)
+                + ". The terminal is electrically isolated and may be moved.";
             ResultBox.Text = "TERMINAL DISCONNECTED\n"
-                + disconnected + "\n\n" + NetlistText();
+                + "Logical net: " + (previous.IsEmpty ? "(none)" : previous.ToString()) + "\n"
+                + "Physical seat removed: " + (wasSeated ? "yes" : "no") + "\n\n"
+                + NetlistText();
         }
 
         /// <summary>
@@ -621,6 +533,7 @@ namespace Enf.OcsFFT.App.Views
 
             _placements.Remove(removed);
             _values.Remove(removed);
+            _breadboardSeats.RemoveComponent(removed);
             ClearUnusedBreadboardGroundRoots();
             _lastPicked = default(ComponentInstanceId);
             _lastPin = default(PinId);
