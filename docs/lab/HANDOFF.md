@@ -1,11 +1,12 @@
 # Circuit Laboratory — Registration & Handoff
 
-Latest continuation: >=500 production-line integrated batch for cable 3D/XY/chord
-profiles, circular tangent bends with explicit fit/sagitta budgets, captured-scene
-peer/body revalidation, actual green/amber candidate overlay and qualified CSV.
-Read `CABLE_BEND_PROFILES_AND_PREVIEW.md`. No authored route/electrical edit;
-preview only, scene-version/cancellation guarded. New suite registered, NOT executed.
-Schema 24; only source checks, no build/CI/runtime/visual/performance proof. Full
+Latest continuation: joint AC uncertainty campaign with reproducible uniform or
+joint endpoint sampling of primitive/source/passive/material/diode intervals,
+per-sample rebias, retained failures, conditional empirical statistics, integrated
+panel controls and assumption-preserving CSV. Read `JOINT_AC_UNCERTAINTY.md`.
+724 new production C# nonblank/noncomment lines (tests/docs excluded); tests
+registered, NOT executed. Previous cable package: `CABLE_BEND_PROFILES_AND_PREVIEW.md`.
+Schema 24; source checks only, no build/CI/runtime/visual/performance proof. Full
 original delivery remains open. Every future Continue uses >=500 useful production
 code lines excluding docs/comments/blanks/tests, not an overall completion percent.
 

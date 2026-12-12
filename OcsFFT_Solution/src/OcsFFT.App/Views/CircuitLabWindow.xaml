@@ -145,6 +145,13 @@
                             <Button Content="Cable clearance report" Click="OnCableClearanceReport" Margin="0,0,0,5" />
                             <Button Content="Whole circuit: effects / corners / resistor noise" Margin="0,0,0,5" Click="OnCircuitAcAudit" />
                             <UniformGrid Columns="2" Margin="0,0,0,8"><Button Content="Cancel audit" Click="OnCancelCircuitAudit" /><Button Content="Export audit" Click="OnExportCircuitAudit" /></UniformGrid>
+                            <TextBlock Text="Joint AC uncertainty (assumed law, not guaranteed bounds)" Style="{StaticResource LabHint}" />
+                            <ComboBox x:Name="UncertaintyModeBox" SelectedIndex="0" Margin="0,3,0,4"><ComboBoxItem Content="Assumed independent uniform intervals" /><ComboBoxItem Content="Joint endpoint enumeration (max 8 groups)" /></ComboBox>
+                            <TextBlock Text="Uniform samples / reproducible seed" Style="{StaticResource LabHint}" />
+                            <UniformGrid Columns="2" Margin="0,3,0,4"><TextBox x:Name="UncertaintySamplesBox" Text="64" /><TextBox x:Name="UncertaintySeedBox" Text="20261206" /></UniformGrid>
+                            <CheckBox x:Name="UncertaintyCoefficientsCheck" Content="Include declared passive/material/diode coefficient intervals" IsChecked="True" Margin="0,0,0,4" />
+                            <Button Content="Run joint AC uncertainty" Click="OnRunAcUncertainty" Margin="0,0,0,4" />
+                            <Button Content="Export assumptions / all samples CSV" Click="OnExportAcUncertainty" Margin="0,0,0,8" />
                             <TextBlock Text="Noise spectrum: odd samples / optional receiver pole (Hz; 0 = none)" Style="{StaticResource LabHint}" />
                             <UniformGrid Columns="2" Margin="0,3,0,5"><TextBox x:Name="NoisePointsBox" Text="257" Margin="0,0,4,0" /><TextBox x:Name="NoiseReceiverPoleBox" Text="0" /></UniformGrid>
                             <CheckBox x:Name="NoiseThermalEquilibriumCheck" Content="Solve configured resistor self-heating at DC" IsChecked="False" Margin="0,0,0,5" />

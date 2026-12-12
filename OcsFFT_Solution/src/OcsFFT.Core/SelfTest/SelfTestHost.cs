@@ -559,6 +559,7 @@ namespace Enf.OcsFFT.Core
             RunCase("movable bench instrument layout and migration", BenchInstrumentLayoutTests.Run);
             RunCase("studio appearance settings and repairing migration", StudioAppearanceSettingsTests.Run);
             RunCase("bounded obstacle-aware cable routing and crossing clearance", BenchCableRoutingTests.Run);
+            RunCase("Joint AC uncertainty sampling, material/diode bias and refusal accounting", AcUncertaintyCampaignTests.Run);
             RunCase("Cable profiles, circular tangent bends and guarded geometry previews", CableBendProfileTests.Run);
             RunCase("Cable self-clearance, spatial candidates and continuous reservations", CableSelfClearanceTests.Run);
             RunCase("Continuous cable clearance envelopes and budget diagnostics", CableClearanceAuditTests.Run);
