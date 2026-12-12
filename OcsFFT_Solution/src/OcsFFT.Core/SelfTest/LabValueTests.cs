@@ -818,8 +818,13 @@ namespace Enf.OcsFFT.Core
             // 10 V source -> 0.1 Ω contact -> 4 × 0.01 Ω copper -> 0.1 Ω
             // contact -> 1 kΩ load -> ground.
             double expected = 10.0 * 1000.0 / (1000.0 + 0.1 + 4.0 * 0.01 + 0.1);
-            SelfTestHost.CheckEqual(expected, op.VoltsAt(loadSide),
-                "breadboard physics: the load voltage includes both contacts and distributed copper resistance");
+            double actual = op.VoltsAt(loadSide);
+            double error = Math.Abs(actual - expected);
+            SelfTestHost.Check(error <= Math.Max(1e-12, Math.Abs(expected) * 1e-12),
+                "breadboard physics: the load voltage includes both contacts and distributed copper resistance",
+                "expected " + expected.ToString("G17", CultureInfo.InvariantCulture)
+                    + " V, got " + actual.ToString("G17", CultureInfo.InvariantCulture)
+                    + " V, absolute error " + error.ToString("G4", CultureInfo.InvariantCulture));
         }
 
         private static void SplitPowerRailsAreElectricallyIndependent()
