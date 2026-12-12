@@ -1052,7 +1052,7 @@ namespace Enf.OcsFFT.Core
                     if (inString)
                     {
                         if (escaped) escaped = false;
-                        else if (ch == '\\\\') escaped = true;
+                        else if (ch == '\\') escaped = true;
                         else if (ch == '"') inString = false;
                         continue;
                     }
@@ -1068,11 +1068,11 @@ namespace Enf.OcsFFT.Core
                 {
                     int removeEnd = arrayEnd + 1;
                     while (removeEnd < json.Length
-                        && (json[removeEnd] == ' ' || json[removeEnd] == '\\t'))
+                        && (json[removeEnd] == ' ' || json[removeEnd] == '\t'))
                         removeEnd++;
                     if (removeEnd < json.Length && json[removeEnd] == ',') removeEnd++;
-                    if (removeEnd < json.Length && json[removeEnd] == '\\r') removeEnd++;
-                    if (removeEnd < json.Length && json[removeEnd] == '\\n') removeEnd++;
+                    if (removeEnd < json.Length && json[removeEnd] == '\r') removeEnd++;
+                    if (removeEnd < json.Length && json[removeEnd] == '\n') removeEnd++;
                     json = json.Remove(boardsStart, removeEnd - boardsStart);
                 }
             }
