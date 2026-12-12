@@ -87,6 +87,13 @@ namespace Enf.OcsFFT.App.Views
                 e.Handled = true;
                 return;
             }
+            if (_wireBendEditMode)
+            {
+                HandleWireBendEditClick(point);
+                LabViewport.Focus();
+                e.Handled = true;
+                return;
+            }
 
             WirePreviewLine.Visibility = Visibility.Collapsed;
             PickedObject hit = _scene.PickAt(point,
@@ -278,6 +285,16 @@ namespace Enf.OcsFFT.App.Views
                         CancelWireToolPath();
                         SelectionLine.Text = "Current wire path cancelled. Wire tool remains active.";
                     }
+                    else if (_wireBendEditMode)
+                    {
+                        _wireBendEditMode = false;
+                        if (WireBendEditButton != null)
+                        {
+                            WireBendEditButton.Content = "Edit path bends";
+                            WireBendEditButton.Background = SystemColors.ControlBrush;
+                        }
+                        StatusLine.Text = "Wire path edit finished.";
+                    }
                     else
                     {
                         _workbenchGesture = WorkbenchGesture.None;
@@ -286,6 +303,13 @@ namespace Enf.OcsFFT.App.Views
                         WirePreviewLine.Visibility = Visibility.Collapsed;
                     }
                     e.Handled = true;
+                    break;
+                case Key.Back:
+                    if (_wireBendEditMode)
+                    {
+                        RemoveLastWireBend();
+                        e.Handled = true;
+                    }
                     break;
                 case Key.Left:
                     MoveSelectedBy(-pitch, 0);
@@ -597,6 +621,104 @@ namespace Enf.OcsFFT.App.Views
             {
                 StatusLine.Text = "Wire appearance refused: " + ex.Message;
             }
+        }
+
+        private void OnToggleWireBendEditMode(object sender, RoutedEventArgs e)
+        {
+            WireRoute route;
+            if (!TryGetSelectedWireRoute(out route))
+            {
+                _wireBendEditMode = false;
+                StatusLine.Text = "Select a saved wire route before editing its path.";
+                return;
+            }
+
+            _wireBendEditMode = !_wireBendEditMode;
+            if (WireBendEditButton != null)
+            {
+                WireBendEditButton.Content = _wireBendEditMode
+                    ? "Finish path edit" : "Edit path bends";
+                WireBendEditButton.Background = _wireBendEditMode
+                    ? new SolidColorBrush(Color.FromRgb(57, 111, 153))
+                    : SystemColors.ControlBrush;
+            }
+
+            StatusLine.Text = _wireBendEditMode
+                ? "Path edit active: click empty workbench space to append bend points. Backspace removes the last point; Esc finishes."
+                : "Wire path edit finished.";
+            LabViewport.Focus();
+        }
+
+        private void HandleWireBendEditClick(Point point)
+        {
+            WireRoute route;
+            if (!TryGetSelectedWireRoute(out route))
+            {
+                _wireBendEditMode = false;
+                StatusLine.Text = "The selected route no longer exists. Path edit cancelled.";
+                return;
+            }
+
+            PickedObject hit = _scene.PickAt(point,
+                new Size(LabViewport.ActualWidth, LabViewport.ActualHeight));
+            if (hit.Hit && !hit.Pin.IsEmpty)
+            {
+                StatusLine.Text = "Path-edit mode adds bends on empty workbench space. Use Wire tool to change route endpoints.";
+                return;
+            }
+
+            BreadboardInstance board;
+            double planeZ = _breadboards != null
+                && _breadboards.TryGet(_activeBoardId, out board)
+                    ? board.Placement.Z + 0.010 : 0.010;
+            Point3D worldPoint;
+            if (!_scene.TryProjectToWorkbenchPlane(point,
+                new Size(LabViewport.ActualWidth, LabViewport.ActualHeight),
+                planeZ, out worldPoint))
+            {
+                StatusLine.Text = "Could not project this pointer position onto the workbench plane.";
+                return;
+            }
+
+            var points = new List<WireRoutePoint>(route.ControlPoints);
+            if (points.Count >= WireRoute.MaximumControlPoints)
+            {
+                StatusLine.Text = "This route already contains the maximum of "
+                    + WireRoute.MaximumControlPoints + " bend points.";
+                return;
+            }
+
+            points.Add(new WireRoutePoint(worldPoint.X, worldPoint.Y, worldPoint.Z));
+            try
+            {
+                _wireRoutes.Set(route.WithControlPoints(points));
+                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
+                RefreshWireRouteChoices(route.Id);
+                StatusLine.Text = "Added bend point " + points.Count + " to " + route.Id
+                    + ". The electrical graph is unchanged.";
+            }
+            catch (ArgumentException ex)
+            {
+                StatusLine.Text = "Bend point refused: " + ex.Message;
+            }
+        }
+
+        private void RemoveLastWireBend()
+        {
+            WireRoute route;
+            if (!TryGetSelectedWireRoute(out route)) return;
+            if (route.ControlPoints.Count == 0)
+            {
+                StatusLine.Text = "The selected route has no bend points.";
+                return;
+            }
+
+            var points = new List<WireRoutePoint>(route.ControlPoints);
+            points.RemoveAt(points.Count - 1);
+            _wireRoutes.Set(route.WithControlPoints(points));
+            _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
+            RefreshWireRouteChoices(route.Id);
+            StatusLine.Text = "Removed the last bend point from " + route.Id + ".";
         }
 
         private void OnClearWireBends(object sender, RoutedEventArgs e)
