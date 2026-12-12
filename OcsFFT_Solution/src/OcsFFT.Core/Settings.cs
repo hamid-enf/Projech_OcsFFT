@@ -202,6 +202,62 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    /// <summary>
+    /// Presentation-only preferences for the virtual circuit workbench.
+    /// These values are deliberately stored in application config, not in the
+    /// circuit document: changing the desk or viewport must never modify a
+    /// circuit, board definition, simulation parameter or saved netlist.
+    /// </summary>
+    public sealed class CircuitLabAppearanceSettings
+    {
+        public string SurfacePresetId = "carbon-esd";
+        public string BackgroundPresetId = "midnight-studio";
+        public bool UseCustomSurfacePalette;
+        public bool UseCustomBackground;
+        public string CustomDeskTopHex = "";
+        public string CustomDeskEdgeHex = "";
+        public string CustomMatHex = "";
+        public string CustomMatTrimHex = "";
+        public string CustomBackgroundTopHex = "";
+        public string CustomBackgroundBottomHex = "";
+
+        public Dictionary<string, object> ToDict()
+        {
+            return new Dictionary<string, object>
+            {
+                { "surface_preset_id", SurfacePresetId ?? "carbon-esd" },
+                { "background_preset_id", BackgroundPresetId ?? "midnight-studio" },
+                { "use_custom_surface_palette", UseCustomSurfacePalette },
+                { "use_custom_background", UseCustomBackground },
+                { "custom_desk_top_hex", CustomDeskTopHex ?? "" },
+                { "custom_desk_edge_hex", CustomDeskEdgeHex ?? "" },
+                { "custom_mat_hex", CustomMatHex ?? "" },
+                { "custom_mat_trim_hex", CustomMatTrimHex ?? "" },
+                { "custom_background_top_hex", CustomBackgroundTopHex ?? "" },
+                { "custom_background_bottom_hex", CustomBackgroundBottomHex ?? "" }
+            };
+        }
+
+        public static CircuitLabAppearanceSettings FromDict(object raw)
+        {
+            var settings = new CircuitLabAppearanceSettings();
+            var dict = raw as IDictionary<string, object>;
+            if (dict == null) return settings;
+
+            settings.SurfacePresetId = Dicts.AsString(dict, "surface_preset_id", "carbon-esd");
+            settings.BackgroundPresetId = Dicts.AsString(dict, "background_preset_id", "midnight-studio");
+            settings.UseCustomSurfacePalette = Dicts.AsBool(dict, "use_custom_surface_palette", false);
+            settings.UseCustomBackground = Dicts.AsBool(dict, "use_custom_background", false);
+            settings.CustomDeskTopHex = Dicts.AsString(dict, "custom_desk_top_hex", "");
+            settings.CustomDeskEdgeHex = Dicts.AsString(dict, "custom_desk_edge_hex", "");
+            settings.CustomMatHex = Dicts.AsString(dict, "custom_mat_hex", "");
+            settings.CustomMatTrimHex = Dicts.AsString(dict, "custom_mat_trim_hex", "");
+            settings.CustomBackgroundTopHex = Dicts.AsString(dict, "custom_background_top_hex", "");
+            settings.CustomBackgroundBottomHex = Dicts.AsString(dict, "custom_background_bottom_hex", "");
+            return settings;
+        }
+    }
+
     public sealed class CommandSettings
     {
         public int HistoryLimit = 200;
@@ -504,6 +560,7 @@ namespace Enf.OcsFFT.Core
         public SerialSettings Serial = new SerialSettings();
         public TerminalSettings Terminal = new TerminalSettings();
         public AppearanceSettings Appearance = new AppearanceSettings();
+        public CircuitLabAppearanceSettings CircuitLabAppearance = new CircuitLabAppearanceSettings();
         public CommandSettings Commands = new CommandSettings();
         public PerformanceSettings Performance = new PerformanceSettings();
         public LicenseSettings License = new LicenseSettings();
@@ -531,6 +588,7 @@ namespace Enf.OcsFFT.Core
                 { "serial", Serial.ToDict() },
                 { "terminal", Terminal.ToDict() },
                 { "appearance", Appearance.ToDict() },
+                { "circuit_lab_appearance", CircuitLabAppearance.ToDict() },
                 { "commands", Commands.ToDict() },
                 { "performance", Performance.ToDict() },
                 { "license", License.ToDict() },
@@ -550,6 +608,8 @@ namespace Enf.OcsFFT.Core
             config.Serial = SerialSettings.FromDict(Dicts.Get(dict, "serial"));
             config.Terminal = TerminalSettings.FromDict(Dicts.Get(dict, "terminal"));
             config.Appearance = AppearanceSettings.FromDict(Dicts.Get(dict, "appearance"));
+            config.CircuitLabAppearance = CircuitLabAppearanceSettings.FromDict(
+                Dicts.Get(dict, "circuit_lab_appearance"));
             config.Commands = CommandSettings.FromDict(Dicts.Get(dict, "commands"));
             config.Performance = PerformanceSettings.FromDict(Dicts.Get(dict, "performance"));
             config.License = LicenseSettings.FromDict(Dicts.Get(dict, "license"));
