@@ -1,11 +1,11 @@
 # Circuit Laboratory — Registration & Handoff
 
-Latest continuation: schema 21 adds opt-in record-local one-pole scope receiver
-bandwidth before noise/ADC, shared by trigger/trace/statistics. Read
-`SCOPE_RECEIVER_BANDWIDTH.md` for initialization, sampling refusal and live-history
-limits. Schema 20 breadboard series L and sparse coupling C remain documented in
-`BREADBOARD_REACTIVE_NETWORK.md`. New tests are registered but not executed.
-Full delivery remains incomplete; no build/CI/runtime acceptance is claimed.
+Latest continuation: schema 22 adds optional ambient-only linear C/L temperature
+coefficients with explicit validity intervals, real primary-element scaling and
+quality attribution. Read `PASSIVE_AMBIENT_TEMPERATURE.md`. Schema 21 scope bandwidth
+and schema 20 breadboard reactance remain in `SCOPE_RECEIVER_BANDWIDTH.md` and
+`BREADBOARD_REACTIVE_NETWORK.md`. Tests are registered but not executed; full delivery
+remains incomplete and no build/CI/runtime acceptance is claimed.
 
 > **Latest workbench continuation:** read `WORKBENCH_DELIVERY_CONTRACT.md` and
 > `WORKBENCH_REFERENCE_REVIEW.md` before the older phase table below. Schema is

@@ -78,3 +78,10 @@ shared runtime, with explicit numerical guards and attributed optional settings
 in schema15. See `RESISTOR_ELECTROTHERMAL_RUNTIME.md`; it supersedes this file's
 older blanket no-self-heating statement for resistors only. Aging, nonlinear
 C/L material physics and C/L thermal coupling remain outstanding.
+
+
+## Follow-up: C/L ambient coefficients
+
+Schema 22 adds an optional user-defined linear coefficient for nominal C and L
+with an enforced ambient interval. See `PASSIVE_AMBIENT_TEMPERATURE.md`. This
+does not introduce nonlinear dielectric/magnetic physics or self-heating for C/L.

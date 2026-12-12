@@ -50,7 +50,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 {
                     var node=network.Node(e.Owner,"l"); network.Add(e.Owner,"ls",ElementKind.Inductor,start,node,model["seriesL"]); start=node;
                 }
-                var primary=e.Primary;
+                var primary=model.Temperature==null?e.Primary:model.Temperature.AtAmbient(e.Primary,ambientCelsius);
                 if(e.Kind==ElementKind.Resistor&&model["tcr"].Typ!=0)
                 {
                     double factor=1+model["tcr"].Typ*(ambientCelsius-25);

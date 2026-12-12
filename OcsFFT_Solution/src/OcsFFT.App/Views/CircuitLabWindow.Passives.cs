@@ -58,7 +58,16 @@ namespace Enf.OcsFFT.App.Views
             thermalEnabled.Checked+=(s,e)=>enableThermal(); thermalEnabled.Unchecked+=(s,e)=>enableThermal();
             ideal.Checked+=(s,e)=>enableThermal(); ideal.Unchecked+=(s,e)=>enableThermal();
             ResistorThermalModel displayedThermal=null;
-            var explanation=new TextBlock {Text="NONIDEAL DEFAULT · Educational estimates, not manufacturer-calibrated parts. Series R/L, parallel C/leakage R and one RC absorption branch are solved in DC, AC and the shared transient clock. TCR is linear about 25 °C. Resistor self-heating, when enabled, uses solved power and one thermal mass on the shared clock; electrical DC/AC analyses remain ambient-temperature analyses. No aging law is implemented. Thermal parameters are mounting-dependent estimates; the ceiling stops unsupported extrapolation, not simulated damage. Zero disables a parasitic branch. Inductor parallel R is a linear loss fit, NOT nonlinear core loss. Ceramic bias dependence, magnetic saturation and hysteresis are not implemented.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,14,0,6),Foreground=Brushes.LightSteelBlue}; stack.Children.Add(explanation);
+            var temperatureEnabled=new CheckBox {Content="Ambient temperature law for nominal C / L (linear about 25 °C)",Margin=new Thickness(0,12,0,5)}; stack.Children.Add(temperatureEnabled);
+            var temperatureFields=new StackPanel(); stack.Children.Add(temperatureFields);
+            var tempCoefficient=new TextBox(); var tempMinimum=new TextBox(); var tempMaximum=new TextBox();
+            foreach(var row in new[]{new {Title="C/L temperature coefficient (1/K; 100 ppm/K = 0.0001)",Box=tempCoefficient},new {Title="Minimum valid ambient (°C)",Box=tempMinimum},new {Title="Maximum valid ambient (°C)",Box=tempMaximum}})
+            { temperatureFields.Children.Add(new TextBlock {Text=row.Title,Margin=new Thickness(0,8,0,4),TextWrapping=TextWrapping.Wrap}); temperatureFields.Children.Add(row.Box); }
+            Action enableTemperature=()=> { temperatureEnabled.IsEnabled=ideal.IsChecked!=true; temperatureFields.IsEnabled=temperatureEnabled.IsChecked==true&&ideal.IsChecked!=true; };
+            temperatureEnabled.Checked+=(s,e)=>enableTemperature(); temperatureEnabled.Unchecked+=(s,e)=>enableTemperature();
+            ideal.Checked+=(s,e)=>enableTemperature(); ideal.Unchecked+=(s,e)=>enableTemperature();
+            PassiveTemperatureModel displayedTemperature=null;
+            var explanation=new TextBlock {Text="NONIDEAL DEFAULT · Educational estimates, not manufacturer-calibrated parts. Series R/L, parallel C/leakage R and one RC absorption branch are solved in DC, AC and the shared transient clock. TCR is linear about 25 °C. Resistor self-heating, when enabled, uses solved power and one thermal mass on the shared clock; electrical DC/AC analyses remain ambient-temperature analyses. No aging law is implemented. Thermal parameters are mounting-dependent estimates; the ceiling stops unsupported extrapolation, not simulated damage. Zero disables a parasitic branch. Inductor parallel R is a linear loss fit, NOT nonlinear core loss. Optional C/L temperature law scales only nominal C or L at the fixed ambient; explicit validity limits refuse extrapolation. It does not heat C/L or alter ESR, leakage, absorption or core-loss branches. Generic technologies have no automatic temperature law. Ceramic bias dependence, magnetic saturation and hysteresis are not implemented.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,14,0,6),Foreground=Brushes.LightSteelBlue}; stack.Children.Add(explanation);
             var error=new TextBlock {Foreground=Brushes.Salmon,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,8,0,8)}; stack.Children.Add(error);
             PassiveModel displayedModel=null;
             Action load=()=>
@@ -87,6 +96,13 @@ namespace Enf.OcsFFT.App.Views
                 heatCapacity.Text=displayedThermal.Capacity.Typ.ToString("G9",CultureInfo.InvariantCulture);
                 maximumTemperature.Text=displayedThermal.MaximumCelsius.Typ.ToString("G9",CultureInfo.InvariantCulture);
                 thermalEnabled.Visibility=thermalFields.Visibility=selected.Kind==ElementKind.Resistor?Visibility.Visible:Visibility.Collapsed;
+                displayedTemperature=model.Temperature;
+                temperatureEnabled.IsChecked=displayedTemperature!=null;
+                tempCoefficient.Text=(displayedTemperature?.Coefficient.Typ??0).ToString("G9",CultureInfo.InvariantCulture);
+                tempMinimum.Text=(displayedTemperature?.MinimumCelsius??-40).ToString("G9",CultureInfo.InvariantCulture);
+                tempMaximum.Text=(displayedTemperature?.MaximumCelsius??85).ToString("G9",CultureInfo.InvariantCulture);
+                temperatureEnabled.Visibility=temperatureFields.Visibility=selected.Kind==ElementKind.Resistor?Visibility.Collapsed:Visibility.Visible;
+                enableTemperature();
                 enableThermal();
                 fields.IsEnabled=ideal.IsChecked!=true; firstLoad=false;
             };
@@ -120,11 +136,20 @@ namespace Enf.OcsFFT.App.Views
                         thermal=new ResistorThermalModel(coefficient(theta,displayedThermal.Resistance),coefficient(heatCapacity,displayedThermal.Capacity),coefficient(maximumTemperature,displayedThermal.MaximumCelsius));
                         if(_ambientCelsius>thermal.MaximumCelsius.Typ) throw new ArgumentException("Ambient exceeds the thermal model ceiling.");
                     }
-                    var model=new PassiveModel(selected.Kind,defaults.Technology,ideal.IsChecked==true,parameters,thermal);
+                    PassiveTemperatureModel temperature=null;
+                    if(selected.Kind!=ElementKind.Resistor&&temperatureEnabled.IsChecked==true&&ideal.IsChecked!=true)
+                    {
+                        double alpha=RuntimeNumber(tempCoefficient.Text);
+                        var coefficient=displayedTemperature!=null&&alpha==displayedTemperature.Coefficient.Typ?displayedTemperature.Coefficient:
+                            ParameterSpec.Exact("temperatureCoefficient","1/K",alpha,new Provenance(SourceKind.UserDefined,"Configured ambient-only C/L linear temperature law; not manufacturer calibrated"));
+                        temperature=new PassiveTemperatureModel(coefficient,RuntimeNumber(tempMinimum.Text),RuntimeNumber(tempMaximum.Text));
+                    }
+                    var model=new PassiveModel(selected.Kind,defaults.Technology,ideal.IsChecked==true,parameters,thermal,temperature);
                     var primary=editing&&value==initial.Primary.Typ?initial.Primary:value==selected.Default.Typ?selected.NewValue().Primary:ParameterSpec.Exact(selected.Symbol,selected.Unit,value,
                         new Provenance(SourceKind.UserDefined,"Configured in Circuit Laboratory passive editor"));
                     if(model.Kind==ElementKind.Resistor&&!model.Ideal&&1+model["tcr"].Typ*(_ambientCelsius-25)<=0)
                         throw new ArgumentException("TCR produces nonpositive resistance at the current ambient temperature.");
+                    if(temperature!=null) temperature.AtAmbient(primary,_ambientCelsius); // Refuse invalid ambient before accepting editor.
                     result=new PartValue(primary,null,null,model); dialog.DialogResult=true;
                 }
                 catch(ArgumentException ex) { error.Text=ex.Message; }

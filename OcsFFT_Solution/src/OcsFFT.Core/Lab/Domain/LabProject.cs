@@ -95,7 +95,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     {
         /// <summary>The schema this code writes. Bump it and add a
         /// Migrate_n_to_m -- never write a new field under an old number.</summary>
-        public const int CurrentSchemaVersion = 21;
+        public const int CurrentSchemaVersion = 22;
 
         /// <summary>Distinguishes our documents from any other JSON on disk.
         /// A file without it is refused as NotAProject rather than parsed into
@@ -426,6 +426,13 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                             .Append(",\"ideal\":").Append(v.Passive.Ideal?"true":"false")
                             .Append(",\"kind\":").Append(Quote(v.Passive.Kind.ToString()));
                         foreach(string key in PassiveModel.Keys) AppendParameter(sb,key,v.Passive[key],false);
+                        if(v.Passive.Temperature!=null)
+                        {
+                            sb.Append(", \"temperature\": {");
+                            AppendParameter(sb,"coefficient",v.Passive.Temperature.Coefficient,true);
+                            sb.Append(", \"minimumCelsius\": ").Append(Number(v.Passive.Temperature.MinimumCelsius))
+                                .Append(", \"maximumCelsius\": ").Append(Number(v.Passive.Temperature.MaximumCelsius)).Append(" }");
+                        }
                         if(v.Passive.Thermal!=null)
                         {
                             sb.Append(", \"thermal\": {");
@@ -884,7 +891,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             // Optional geometry keeps the registered standard
             // fallback; missing mechanical parents are inferred once by the
             // body reader without changing a single electrical connection.
-            if (from == 6 || from == 7 || from == 8 || from == 9 || from == 10 || from == 11 || from == 12 || from == 13 || from == 14 || from == 15 || from == 16 || from == 17 || from == 18 || from == 19 || from == 20)
+            if (from == 6 || from == 7 || from == 8 || from == 9 || from == 10 || from == 11 || from == 12 || from == 13 || from == 14 || from == 15 || from == 16 || from == 17 || from == 18 || from == 19 || from == 20 || from == 21)
             {
                 using (JsonDocument document = JsonDocument.Parse(text))
                     upgraded = document.RootElement.Clone();
@@ -1486,7 +1493,16 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 if(thermalRecord.ValueKind!=JsonValueKind.Object) throw new ArgumentException("Invalid resistor thermal record: "+owner);
                 thermal=new ResistorThermalModel(ReadParameter(thermalRecord,"resistance",owner),ReadParameter(thermalRecord,"capacity",owner),ReadParameter(thermalRecord,"maximumCelsius",owner));
             }
-            return new PassiveModel(kind,ReadString(record,"technology"),ideal.GetBoolean(),parameters,thermal);
+            PassiveTemperatureModel temperature=null; JsonElement temperatureRecord;
+            if(record.TryGetProperty("temperature",out temperatureRecord))
+            {
+                if(temperatureRecord.ValueKind!=JsonValueKind.Object
+                    ||!temperatureRecord.TryGetProperty("minimumCelsius",out var lower)||lower.ValueKind!=JsonValueKind.Number||!lower.TryGetDouble(out double minimum)
+                    ||!temperatureRecord.TryGetProperty("maximumCelsius",out var upper)||upper.ValueKind!=JsonValueKind.Number||!upper.TryGetDouble(out double maximum))
+                    throw new ArgumentException("Invalid passive temperature interval: "+owner);
+                temperature=new PassiveTemperatureModel(ReadParameter(temperatureRecord,"coefficient",owner),minimum,maximum);
+            }
+            return new PassiveModel(kind,ReadString(record,"technology"),ideal.GetBoolean(),parameters,thermal,temperature);
         }
 
         private static ParameterSpec ReadParameter(JsonElement parent, string name, string owner)

@@ -1557,8 +1557,10 @@ namespace Enf.OcsFFT.App.Views
             _ambientCelsius = temperature;
             RebuildElements();
             EnvironmentNote.Text = "Ambient/junction temperature: "
-                + Format(_ambientCelsius) + " °C. Diode saturation current and thermal voltage are recalculated.";
-            StatusLine.Text = "Environment updated. Re-run the analysis to calculate the circuit at the new temperature.";
+                + Format(_ambientCelsius) + " °C. Diode parameters, resistor TCR and configured nominal C/L temperature laws are recalculated. C/L law validity limits are enforced.";
+            StatusLine.Text = _passiveCompilationFailure.Length>0
+                ? "Environment cannot be simulated: "+_passiveCompilationFailure
+                : "Environment updated. Re-run the analysis to calculate the circuit at the new temperature.";
         }
 
         private void OnWireToChosen(object sender, RoutedEventArgs e)
