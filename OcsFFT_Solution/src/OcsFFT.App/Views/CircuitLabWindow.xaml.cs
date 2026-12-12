@@ -51,6 +51,9 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>What each part IS. The single source of element values;
         /// the window never writes a number into a ParameterSpec itself.</summary>
         private ValueMap _values = new ValueMap();
+        private BreadboardSeatMap _breadboardSeats = new BreadboardSeatMap();
+        private BreadboardElectricalProfile _breadboardProfile =
+            BreadboardElectricalProfile.CreateGenericEstimate();
         private ComponentInstanceId _lastPicked;
         /// <summary>False until the constructor has finished building the
         /// circuit. SelectionChanged handlers run during initialisation, before
@@ -742,7 +745,9 @@ namespace Enf.OcsFFT.App.Views
                 Graph = _graph,
                 ProbeLoading = _probeMode.ToString(),
                 AmbientCelsius = _ambientCelsius,
-                State = null
+                State = null,
+                BreadboardSeats = _breadboardSeats.Clone(),
+                BreadboardProfile = _breadboardProfile
             };
             foreach (KeyValuePair<ComponentInstanceId, Placement> pair in _placements)
                 project.Placements.Set(pair.Key, pair.Value);
@@ -813,6 +818,10 @@ namespace Enf.OcsFFT.App.Views
         private void AdoptProject(LabProject project)
         {
             _graph = project.Graph;
+            _breadboardSeats = project.BreadboardSeats == null
+                ? new BreadboardSeatMap() : project.BreadboardSeats.Clone();
+            _breadboardProfile = project.BreadboardProfile
+                ?? BreadboardElectricalProfile.CreateGenericEstimate();
             _ambientCelsius = project.AmbientCelsius;
             if (AmbientTemperatureBox != null)
                 AmbientTemperatureBox.Text = Format(_ambientCelsius);
@@ -895,6 +904,18 @@ namespace Enf.OcsFFT.App.Views
             _elements = CircuitBuilder.Build(_graph, _values, out report,
                 273.15 + _ambientCelsius);
             _diodes = report.Diodes;
+
+            BreadboardPhysicalNetworkReport physicalReport;
+            List<LabElement> physicalElements = BreadboardPhysicalNetworkBuilder.Build(
+                _graph, _breadboardSeats, _breadboardProfile, out physicalReport);
+            _elements.AddRange(physicalElements);
+
+            if (physicalReport.SeatedPins > 0)
+            {
+                if (ResultBox.Text.Length > 0) ResultBox.Text += "\\n";
+                ResultBox.Text += "Breadboard physical network: "
+                    + physicalReport.Summary() + "\\n";
+            }
 
             if (report.UsedDefaults || report.Skipped.Count > 0)
             {
