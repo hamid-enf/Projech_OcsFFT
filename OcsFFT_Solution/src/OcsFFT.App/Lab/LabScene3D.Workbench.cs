@@ -910,6 +910,56 @@ namespace Enf.OcsFFT.App.Lab
             };
         }
 
+        /// <summary>
+        /// Unprojects a viewport pixel onto a horizontal workspace plane.
+        /// This is used by the interactive wire tool to save world-space
+        /// bendpoints; viewport pixels are never persisted in the project.
+        /// </summary>
+        public bool TryProjectToWorkbenchPlane(Point viewportPoint,
+            Size viewportSize, double planeZ, out Point3D worldPoint)
+        {
+            worldPoint = new Point3D();
+            if (viewportSize.Width <= 1.0 || viewportSize.Height <= 1.0
+                || double.IsNaN(planeZ) || double.IsInfinity(planeZ))
+                return false;
+
+            PerspectiveCamera camera = _viewport.Camera as PerspectiveCamera;
+            if (camera == null) return false;
+
+            Vector3D forward = camera.LookDirection;
+            if (forward.LengthSquared < 1e-18) return false;
+            forward.Normalize();
+
+            Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 0, 1));
+            if (right.LengthSquared < 1e-18)
+                right = Vector3D.CrossProduct(forward, camera.UpDirection);
+            if (right.LengthSquared < 1e-18) return false;
+            right.Normalize();
+
+            Vector3D screenUp = Vector3D.CrossProduct(right, forward);
+            if (screenUp.LengthSquared < 1e-18) return false;
+            screenUp.Normalize();
+
+            double normalizedX = (viewportPoint.X / viewportSize.Width) * 2.0 - 1.0;
+            double normalizedY = 1.0 - (viewportPoint.Y / viewportSize.Height) * 2.0;
+            double tangent = Math.Tan(camera.FieldOfView * Math.PI / 360.0);
+            double aspect = viewportSize.Width / viewportSize.Height;
+
+            Vector3D direction = forward
+                + right * (normalizedX * tangent * aspect)
+                + screenUp * (normalizedY * tangent);
+            if (direction.LengthSquared < 1e-18) return false;
+            direction.Normalize();
+
+            if (Math.Abs(direction.Z) < 1e-10) return false;
+            double distance = (planeZ - camera.Position.Z) / direction.Z;
+            if (distance <= 0.0 || double.IsNaN(distance) || double.IsInfinity(distance))
+                return false;
+
+            worldPoint = camera.Position + direction * distance;
+            return true;
+        }
+
         public void FitWorkbench()
         {
             FitWorkbench(_activeBreadboards, null);
