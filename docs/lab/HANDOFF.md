@@ -1,3 +1,17 @@
+## 2026-12-06 — explicit inter-part thermal conduction
+
+Mixed thermal solver now accepts explicit owner-bound attributed constant-G links,
+no geometric inference. Signed pairwise heat enters actual node residual, diagonal
+numerical scaling before relaxation; unchanged true residual acceptance. Zero-theta
+sink removes received heat too. Full per-iteration link history, energy/entropy/
+node aggregation audit, conduction Laplacian, connected groups and CSV. Strict
+bounded link request parser + load/save UI integrated in shared mixed worker.
+Empty links preserve prior independent sinks. 517 useful new production lines
+excluding integration/tests/docs. See EXPLICIT_THERMAL_CONDUCTION.md. Registered
+tests NOT executed; source checks only, no build/CI/runtime/Windows acceptance.
+No transient/certified thermal G/dynamic stability/automatic noise feedback claim.
+Schema24 unchanged. Full original scope remains open.
+
 ## 2026-12-06 — common resistor/diode thermal equilibrium
 
 MixedElectrothermalDc now updates all configured resistor TCR/temperature states

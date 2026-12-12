@@ -74,15 +74,16 @@ namespace Enf.OcsFFT.App.Views
                     if (_values.TryGet(id, out value))
                         values.Set(id, new PartValue(value.Primary, value.Source, value.SeriesResistance, value.Passive));
                 }
+                var thermalLinks = mixed ? ThermalLinkText.Parse(MixedThermalLinksBox.Text) : null;
                 double ambient = _ambientCelsius;
                 OnOpenWorkspaceDock(new Button { Tag = "analysis" }, e);
-                ResultBox.Text = mixed ? "Solving common temperature-dependent resistor/diode bias; electrical coupling included, no direct mutual thermal conduction…"
+                ResultBox.Text = mixed ? "Solving common temperature-dependent resistor/diode bias; electrical coupling and explicit thermal links included…"
                     : "Iterating common diode electrical bias and independent user-specified thermal lumps; no scene mutation or stability certificate…";
                 var output = await Task.Run(() =>
                 {
                     if (mixed)
                     {
-                        var combined = MixedElectrothermalDc.Solve(graph, elements, values, diodes, specs, ambient, settings, token);
+                        var combined = MixedElectrothermalDc.Solve(graph, elements, values, diodes, specs, ambient, settings, token, thermalLinks);
                         token.ThrowIfCancellationRequested();
                         return new[] { combined.ToText(), combined.ToCsv() };
                     }

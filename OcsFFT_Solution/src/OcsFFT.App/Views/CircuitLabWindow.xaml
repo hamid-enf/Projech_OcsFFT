@@ -226,7 +226,13 @@
                             <CheckBox x:Name="DiodeThermalAssumptionCheck" Content="Accept generic XTI=3, Eg=1.11 eV and independent lumped theta assumptions; not manufacturer calibrated" IsChecked="False" Margin="0,0,0,4" />
                             <Button Content="Solve diode-only electrothermal DC" Click="OnDiodeThermal" Margin="0,0,0,4" />
                             <Button Content="Export latest diode-only or mixed thermal iterations CSV" Click="OnExportDiodeThermal" Margin="0,0,0,8" />
-                            <TextBlock Text="Mixed mode requires configured resistor thermal models and explicit diode assumptions above; same numerical settings. Electrical coupling only, no direct heat transfer between lumps." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
+                            <TextBlock Text="Mixed mode requires configured resistor thermal models and explicit diode assumptions above; same numerical settings. Direct thermal coupling is ONLY through explicit links below." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
+                            <TextBlock Text="Optional mixed-mode thermal links, one per line: ownerA|ownerB|G_W_per_K|explicit basis. Use component owner IDs, not expanded primitive IDs. Empty = no direct coupling." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
+                            <TextBox x:Name="MixedThermalLinksBox" Text="" AcceptsReturn="True" Height="80" VerticalScrollBarVisibility="Auto" Margin="0,3,0,4" />
+                            <UniformGrid Columns="2" Margin="0,0,0,4">
+                                <Button Content="Load thermal link request" Click="OnLoadThermalLinks" />
+                                <Button Content="Save thermal link request" Click="OnSaveThermalLinks" />
+                            </UniformGrid>
                             <Button Content="Solve common resistor + diode electrothermal DC" Click="OnMixedDiodeThermal" Margin="0,0,0,4" />
                             <CheckBox x:Name="DiffusionNoiseAssumptionCheck" Content="Accept n=1 exponential-region low-frequency diffusion-noise assumptions" IsChecked="False" Margin="0,0,0,4" />
                             <TextBlock Text="Logarithmic noise audit bands (1..128; postprocessing only)" TextWrapping="Wrap" />

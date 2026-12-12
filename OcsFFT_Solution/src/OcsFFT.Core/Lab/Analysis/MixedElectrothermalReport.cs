@@ -74,11 +74,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             foreach (var balance in FinalHeatBalances())
                 text.Append(balance.Component).Append(": dissipated ").Append(Number(balance.DissipatedWatts))
                     .Append(" W; to ambient ").Append(Number(balance.HeatToAmbientWatts)).Append(" W; imbalance ")
-                    .Append(Number(balance.UnbalancedWatts)).Append(" W; signed relative imbalance ")
+                    .Append(Number(balance.UnbalancedWatts)).Append(" W; conducted outward ").Append(Number(balance.ConductedOutWatts)).Append(" W; signed relative imbalance ")
                     .Append(Optional(balance.RelativeImbalance)).Append(balance.IdealIsothermalSink ? "; ideal zero-theta heat sink" : "").AppendLine();
             text.AppendLine("\nPHYSICAL AND NUMERICAL QUALIFICATIONS");
             text.AppendLine("Every iteration applies ALL resistor temperatures/TCRs and ALL diode temperatures before ONE common electrical bias solve.");
-            text.AppendLine("Electrical coupling is included; direct mutual heat conduction between parts is NOT included. Each lump independently sinks heat to its specified fixed ambient.");
+            text.AppendLine("Electrical coupling and explicitly specified thermal links are included. Unspecified heat paths are absent; each lump also sinks heat to its fixed ambient.");
             text.AppendLine("Resistor power is actual V*I at its temperature-adjusted primary resistance. Other unbound resistor primitives remain at ambient.");
             text.AppendLine("Diode power is full terminal V*I including internal Rs in the SAME uniform package/junction lump. Rs itself is held fixed.");
             text.AppendLine("Diode Is temperature law is GENERIC XTI=3 and Eg=1.11 eV, retaining original reference temperature. No manufacturer calibration or temperature-dependent bandgap claim.");
@@ -89,13 +89,14 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             text.AppendLine("Iteration exhaustion retains diagnostics only. Out-of-range, nonfinite, invalid diode region and indistinct updates refuse without partial publication.");
             text.AppendLine("Residual acceptance proves neither uniqueness nor dynamic stability. Failure/refusal does not prove physical runaway. No spectral eigenvalue or stability certificate is issued.");
             text.AppendLine("Relaxation and step limiting are numerical devices, not thermal time constants. Configured resistor heat capacity is not used in static equilibrium.");
-            text.AppendLine("No direct package coupling, heat transport, radiation, transient thermal capacity, thermal fluctuation noise, avalanche or charge-recovery model.");
+            text.AppendLine("No inferred package coupling, spatial heat transport, radiation, transient thermal capacity, thermal fluctuation noise, avalanche or charge-recovery model.");
             text.AppendLine("No scene/project temperature or component model mutation. Result is not automatically substituted into AC/noise/transient analyses.");
+            text.Append(ConductionToText());
             return text.ToString();
         }
         public string ToCsv()
         {
-            var csv = new StringBuilder("# Common resistor/diode electrothermal DC; independent thermal lumps coupled electrically, not by direct heat transfer\n");
+            var csv = new StringBuilder("# Common resistor/diode electrothermal DC; thermal lumps coupled electrically and by explicit constant-G links\n");
             csv.AppendLine("residual_met,stop_reason,electrical_solves,maximum_solves,maximum_actual_residual_K,tolerance_K,relaxation,maximum_step_K,planned_dense_work");
             csv.Append(EquilibriumResidualMet ? "true" : "false").Append(',').Append(Cell(StopReason)).Append(',')
                 .Append(ElectricalSolves).Append(',').Append(Settings.MaximumIterations).Append(',').Append(Number(MaximumResidualKelvin))
@@ -107,12 +108,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     .Append(',').Append(Number(node.ThetaKelvinPerWatt)).Append(',').Append(Number(node.AmbientKelvin))
                     .Append(',').Append(Number(node.MinimumKelvin)).Append(',').Append(Number(node.MaximumKelvin)).Append(',').Append(Cell(node.Basis)).Append(',').Append(Optional(node.NominalResistanceOhms))
                     .Append(',').Append(Optional(node.TcrPerKelvin)).Append(',').Append(Optional(node.CapacityJoulesPerKelvin)).AppendLine();
-            csv.AppendLine("iteration,kind,component,primitive,solved_K,target_K,target_minus_solved_K,V,A,W,actual_R_ohm,electrical_residual");
+            csv.AppendLine("iteration,kind,component,primitive,solved_K,target_K,target_minus_solved_K,V,A,W,conducted_out_W,actual_R_ohm,electrical_residual");
             foreach (var row in History)
                 csv.Append(row.Iteration).Append(',').Append(Cell(row.Kind)).Append(',').Append(Cell(row.Component.Value)).Append(',')
                     .Append(Cell(row.Primitive.Value)).Append(',').Append(Number(row.SolvedKelvin)).Append(',').Append(Number(row.TargetKelvin))
                     .Append(',').Append(Number(row.ResidualKelvin)).Append(',').Append(Number(row.Voltage)).Append(',').Append(Number(row.Current))
-                    .Append(',').Append(Number(row.PowerWatts)).Append(',').Append(Optional(row.ResistanceOhms)).Append(',').Append(Number(row.ElectricalResidual)).AppendLine();
+                    .Append(',').Append(Number(row.PowerWatts)).Append(',').Append(Number(row.ConductedOutWatts)).Append(',').Append(Optional(row.ResistanceOhms)).Append(',').Append(Number(row.ElectricalResidual)).AppendLine();
             csv.AppendLine("iteration,nodes,resistor_W,diode_W,total_bound_node_W,max_residual_K,worst_component,max_solved_K,max_actual_step_K,residual_sign_changes");
             foreach (var summary in SummarizeIterations())
                 csv.Append(summary.Iteration).Append(',').Append(summary.NodeCount).Append(',').Append(Number(summary.ResistorWatts))
@@ -120,14 +121,15 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     .Append(',').Append(Number(summary.MaximumResidualKelvin)).Append(',').Append(Cell(summary.WorstResidualComponent.Value))
                     .Append(',').Append(Number(summary.MaximumSolvedKelvin)).Append(',').Append(Number(summary.MaximumActualStepKelvin))
                     .Append(',').Append(summary.ResidualSignChanges).AppendLine();
-            csv.AppendLine("kind,component,dissipated_W,heat_to_ambient_W,unbalanced_W,signed_relative_imbalance,ideal_isothermal_sink");
+            csv.AppendLine("kind,component,dissipated_W,heat_to_ambient_W,unbalanced_W,conducted_out_W,signed_relative_imbalance,ideal_isothermal_sink");
             foreach (var balance in FinalHeatBalances())
                 csv.Append(Cell(balance.Kind)).Append(',').Append(Cell(balance.Component.Value)).Append(',')
                     .Append(Number(balance.DissipatedWatts)).Append(',').Append(Number(balance.HeatToAmbientWatts)).Append(',')
-                    .Append(Number(balance.UnbalancedWatts)).Append(',').Append(Optional(balance.RelativeImbalance))
+                    .Append(Number(balance.UnbalancedWatts)).Append(',').Append(Number(balance.ConductedOutWatts)).Append(',').Append(Optional(balance.RelativeImbalance))
                     .Append(',').Append(balance.IdealIsothermalSink ? "true" : "false").AppendLine();
             csv.AppendLine("# Final rows are last actual solved iterate; if residual_met=false they are NOT accepted equilibrium");
-            csv.AppendLine("# No dynamic stability proof or direct thermal coupling; generic diode temperature law, attributed resistor models");
+            csv.AppendLine("# No dynamic stability proof; thermal links are explicit, generic diode temperature law, attributed resistor models");
+            csv.Append(ConductionToCsv());
             return csv.ToString();
         }
     }
