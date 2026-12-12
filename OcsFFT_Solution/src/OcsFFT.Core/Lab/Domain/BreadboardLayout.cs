@@ -223,6 +223,53 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             return true;
         }
 
+        /// <summary>
+        /// Maps a physical hole to both its conductive strip and its position
+        /// along that strip. This is the location-level geometry required for
+        /// distributed contact and copper resistance; the older NetId-only
+        /// mapping intentionally remains available for compatibility.
+        /// </summary>
+        public static bool TryGetContactLocation(double x, double y,
+            out BreadboardContactLocation location)
+        {
+            location = default(BreadboardContactLocation);
+            NetId strip;
+            if (!TryGetContactNetId(x, y, out strip))
+                return false;
+
+            double terminalColumn = Math.Round((x - FirstColumnXM) / PitchM);
+            if (terminalColumn >= 0 && terminalColumn < TerminalColumns
+                && Math.Abs(x - (FirstColumnXM + terminalColumn * PitchM)) <= HoleToleranceM)
+            {
+                for (int row = 0; row < RowsPerField; row++)
+                {
+                    double yPositive = FirstRowYM + row * PitchM;
+                    if (Math.Abs(y - yPositive) <= HoleToleranceM
+                        || Math.Abs(y + yPositive) <= HoleToleranceM)
+                    {
+                        location = new BreadboardContactLocation(strip, row,
+                            BreadboardContactKind.TerminalStrip);
+                        return true;
+                    }
+                }
+            }
+
+            double railColumn = Math.Round((x - FirstRailColumnXM) / PitchM);
+            if (railColumn >= 0 && railColumn < RailColumns
+                && Math.Abs(x - (FirstRailColumnXM + railColumn * PitchM)) <= HoleToleranceM
+                && (Math.Abs(y - RailTopPlusYM) <= HoleToleranceM
+                    || Math.Abs(y - RailTopMinusYM) <= HoleToleranceM
+                    || Math.Abs(y + RailTopPlusYM) <= HoleToleranceM
+                    || Math.Abs(y + RailTopMinusYM) <= HoleToleranceM))
+            {
+                location = new BreadboardContactLocation(strip, (int)railColumn,
+                    BreadboardContactKind.PowerRail);
+                return true;
+            }
+
+            return false;
+        }
+
         private static bool IsFinite(double value)
         {
             return !double.IsNaN(value) && !double.IsInfinity(value);
