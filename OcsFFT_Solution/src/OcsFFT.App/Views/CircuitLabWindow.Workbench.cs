@@ -37,6 +37,7 @@ namespace Enf.OcsFFT.App.Views
         private bool _workbenchGestureStarted;
 
         private bool _wireToolMode;
+        private bool _wireBendEditMode;
         private bool _suppressWireRouteSelection;
         private PinId _wireToolStartPin;
         private readonly List<WireRoutePoint> _wireToolBends =
