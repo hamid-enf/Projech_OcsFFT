@@ -1,3 +1,17 @@
+## 2026-12-06 — accepted thermal bias / paired frozen noise
+
+Explicit combined pipeline solves diode thermal equilibrium, refuses nonaccepted
+residuals, clones ambient and actual accepted-temperature diode sets and solves
+both full restricted diffusion/Johnson spectra. Frozen hot V/I/g must reproduce
+thermal bias. Whole-schedule budgets; stable signed source/frequency/band changes,
+source-change and signed-spectrum integral closure; full dual spectra, thermal
+ledger and band attribution CSV. UI requires BOTH acknowledgements, existing
+thermal/noise fields and equipment/probe/busy/epoch/cancel policies. No automatic
+project mutation or dynamic electrothermal fluctuation noise. 500 useful new
+production lines excluding tests/docs/integration. Read
+DIODE_THERMAL_NOISE_COMPARISON.md. Tests registered NOT executed; source checks
+only, no build/CI/runtime/Windows acceptance. Full original scope remains open.
+
 ## 2026-12-06 — diode-only lumped electrothermal DC
 
 Added owner-bound explicit theta/temperature range/basis, common electrical rebias

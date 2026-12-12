@@ -238,6 +238,9 @@
                             </UniformGrid>
                             <Button Content="Solve nested noise grids / inspect observed stability" Click="OnRefineDiffusionNoise" Margin="0,0,0,4" />
                             <Button Content="Export restricted diffusion-noise CSV" Click="OnExportDiffusionNoise" Margin="0,0,0,8" />
+                            <TextBlock Text="Thermal/noise comparison reuses the diode thermal fields and requires both acknowledgements. Frozen accepted temperatures only; no thermal fluctuation noise." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
+                            <Button Content="Compare ambient vs accepted diode-heated noise" Click="OnDiodeThermalNoise" Margin="0,0,0,4" />
+                            <Button Content="Export both thermal/noise spectra and changes CSV" Click="OnExportDiodeThermalNoise" Margin="0,0,0,8" />
                             <TextBlock Text="Noise spectrum: odd samples / optional receiver pole (Hz; 0 = none)" Style="{StaticResource LabHint}" />
                             <UniformGrid Columns="2" Margin="0,3,0,5"><TextBox x:Name="NoisePointsBox" Text="257" Margin="0,0,4,0" /><TextBox x:Name="NoiseReceiverPoleBox" Text="0" /></UniformGrid>
                             <CheckBox x:Name="NoiseThermalEquilibriumCheck" Content="Solve configured resistor self-heating at DC" IsChecked="False" Margin="0,0,0,5" />
