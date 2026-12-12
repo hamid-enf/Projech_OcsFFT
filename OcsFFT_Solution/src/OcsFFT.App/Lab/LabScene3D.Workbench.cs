@@ -426,11 +426,15 @@ namespace Enf.OcsFFT.App.Lab
                     int[] parent = new int[net.Pins.Count];
                     for (int i = 0; i < parent.Length; i++) parent[i] = i;
 
+                    var pinIndices = new Dictionary<PinId, int>(net.Pins.Count);
+                    for (int i = 0; i < net.Pins.Count; i++)
+                        pinIndices.TryAdd(net.Pins[i], i);
                     for (int r = 0; r < explicitRoutes.Count; r++)
                     {
-                        int a = FindPinIndex(net.Pins, explicitRoutes[r].StartPin);
-                        int b = FindPinIndex(net.Pins, explicitRoutes[r].EndPin);
-                        if (a >= 0 && b >= 0) UnionVisualSets(parent, a, b);
+                        int a, b;
+                        if (pinIndices.TryGetValue(explicitRoutes[r].StartPin, out a) &&
+                            pinIndices.TryGetValue(explicitRoutes[r].EndPin, out b))
+                            UnionVisualSets(parent, a, b);
                     }
 
                     Point3D anchor;
@@ -507,7 +511,7 @@ namespace Enf.OcsFFT.App.Lab
         {
             List<Point3D> prepared;
             if(_preparedWirePaths.TryGetValue(route.Id,out prepared)) return new List<Point3D>(prepared);
-            var control = new List<Point3D>();
+            var control = new List<Point3D>(route.ControlPoints.Count + 2);
             control.Add(new Point3D(start.X, start.Y, start.Z + 0.00045));
             IReadOnlyList<WireRoutePoint> points = route.ControlPoints;
             for (int i = 0; i < points.Count; i++)
@@ -537,7 +541,7 @@ namespace Enf.OcsFFT.App.Lab
             }
 
 
-            var smooth = new List<Point3D>();
+            var smooth = new List<Point3D>(checked((control.Count - 1) * 8 + 1));
             for (int segment = 0; segment < control.Count - 1; segment++)
             {
                 Point3D p0 = control[Math.Max(0, segment - 1)];

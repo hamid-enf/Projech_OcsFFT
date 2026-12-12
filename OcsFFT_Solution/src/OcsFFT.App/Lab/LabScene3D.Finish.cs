@@ -12,18 +12,13 @@ namespace Enf.OcsFFT.App.Lab
             double x=width/2,y=depth/2,r=.006;
             double[] xx={-x+r,x-r,x,x,x-r,-x+r,-x,-x};
             double[] yy={-y,-y,-y+r,y-r,y,y,y-r,-y+r};
-            var mesh=new MeshGeometry3D();
+            var mesh=new MeshGeometry3D
+            {
+                Positions = new Point3DCollection(16),
+                TriangleIndices = InstrumentShellTriangleIndices
+            };
             for(int layer=0;layer<2;layer++) for(int i=0;i<8;i++)
                 mesh.Positions.Add(new Point3D(center.X+xx[i],center.Y+yy[i],center.Z+(layer==0?-height/2:height/2)));
-            for(int i=1;i<7;i++)
-            {
-                foreach(int n in new[]{0,i+1,i,8,8+i,8+i+1}) mesh.TriangleIndices.Add(n);
-            }
-            for(int i=0;i<8;i++)
-            {
-                int j=(i+1)%8;
-                foreach(int n in new[]{i,j,8+j,i,8+j,8+i}) mesh.TriangleIndices.Add(n);
-            }
             SupplyMesh(mesh,material,id);
             var trim=MakeMaterial(Color.FromRgb(119,137,154),Colors.White,92);
             var dark=MakeMaterial(Color.FromRgb(24,31,40),Color.FromRgb(85,95,104),14);

@@ -107,21 +107,31 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 if(double.IsNaN(v)||double.IsInfinity(v)) throw new ArgumentException("Cable coordinates must be finite.");
             if(radius<1e-6||radius>.005||Math.Abs(start.X)>1||Math.Abs(end.X)>1||Math.Abs(start.Y)>.7||Math.Abs(end.Y)>.7)
                 throw new ArgumentException("Cable route must lie on the bounded bench.");
-            var blocked=_blocked; Array.Clear(blocked,0,blocked.Length);
-            foreach(var o in _obstacles) if(o.Block&&!o.Contains(start.X,start.Y,.008)&&!o.Contains(end.X,end.Y,.008))
-            {
-                int lo=Cell(o.Left-.006,o.Bottom-.006),hi=Cell(o.Right+.006,o.Top+.006);
-                for(int y=lo/NX;y<=hi/NX;y++) for(int x=lo%NX;x<=hi%NX;x++) blocked[x+NX*y]=true;
-            }
             int source=Cell(start.X,start.Y),target=Cell(end.X,end.Y),serial=0;
-            var costs=_costs; var parent=_parents; var closed=_closed; Array.Clear(closed,0,closed.Length);
-            for(int i=0;i<costs.Length;i++) { costs[i]=double.PositiveInfinity; parent[i]=-1; }
-            costs[source]=0; var open=new SortedSet<Entry>(); open.Add(new Entry {Cell=source,Score=0,Serial=serial++});
+            var blocked=_blocked;
+            var costs=_costs; var parent=_parents; var closed=_closed;
+            SortedSet<Entry> open = null;
             // Visibility-first: a clear bench gets a straight XY cable, not
             // a grid-shaped imitation of cable slack. Crossings use Z clearance.
             var directPath=angular?AngularLeg(start,end,mode,false):new List<BenchCablePoint> {start,end};
             bool direct=ClearPath(directPath,start,end);
             if(angular&&!direct) { directPath=AngularLeg(start,end,mode,true); direct=ClearPath(directPath,start,end); }
+            if (!direct)
+            {
+                Array.Clear(blocked,0,blocked.Length);
+                foreach(var o in _obstacles) if(o.Block&&!o.Contains(start.X,start.Y,.008)&&!o.Contains(end.X,end.Y,.008))
+                {
+                    int lo=Cell(o.Left-.006,o.Bottom-.006),hi=Cell(o.Right+.006,o.Top+.006);
+                    for(int y=lo/NX;y<=hi/NX;y++)
+                        Array.Fill(blocked, true, lo%NX+NX*y, hi%NX-lo%NX+1);
+                }
+                Array.Clear(closed,0,closed.Length);
+                Array.Fill(costs, double.PositiveInfinity);
+                Array.Fill(parent, -1);
+                costs[source]=0;
+                open=new SortedSet<Entry>();
+                open.Add(new Entry {Cell=source,Score=0,Serial=serial++});
+            }
             bool found=direct; int budget=NX*NY;
             while(!direct&&open.Count>0&&budget-->0)
             {

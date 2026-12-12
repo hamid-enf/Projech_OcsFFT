@@ -614,17 +614,8 @@ namespace Enf.OcsFFT.App.Lab
                 new Point3D(centre.X + hx, centre.Y + hy, centre.Z + hz),
                 new Point3D(centre.X - hx, centre.Y + hy, centre.Z + hz)
             };
-            foreach (Point3D p in v) mesh.Positions.Add(p);
-            int[] tri =
-            {
-                0,2,1, 0,3,2,   // -z
-                4,5,6, 4,6,7,   // +z
-                0,1,5, 0,5,4,   // -y
-                3,7,6, 3,6,2,   // +y
-                0,4,7, 0,7,3,   // -x
-                1,2,6, 1,6,5    // +x
-            };
-            foreach (int i in tri) mesh.TriangleIndices.Add(i);
+            mesh.Positions = new Point3DCollection(v);
+            mesh.TriangleIndices = BoxTriangleIndices;
             mesh.Freeze();
             return mesh;
         }
@@ -635,15 +626,20 @@ namespace Enf.OcsFFT.App.Lab
                                                Point3D centre, double rotationRadians)
         {
             var mesh = new MeshGeometry3D();
+            var circle = TubeCircle(segments);
+            if (segments > 0)
+            {
+                mesh.Positions = new Point3DCollection(checked(segments * 2 + 2));
+                mesh.TriangleIndices = new Int32Collection(checked(segments * 12));
+            }
             double half = length / 2;
             double cos = Math.Cos(rotationRadians);
             double sin = Math.Sin(rotationRadians);
 
             for (int i = 0; i < segments; i++)
             {
-                double a = 2.0 * Math.PI * i / segments;
-                double y = radius * Math.Cos(a);
-                double z = radius * Math.Sin(a);
+                double y = radius * circle.Cosines[i];
+                double z = radius * circle.Sines[i];
                 // -x cap ring
                 mesh.Positions.Add(new Point3D(centre.X - half * cos - y * sin,
                                                centre.Y - half * sin + y * cos,
@@ -682,12 +678,17 @@ namespace Enf.OcsFFT.App.Lab
                                                   Point3D centre)
         {
             var mesh = new MeshGeometry3D();
+            var circle = TubeCircle(segments);
+            if (segments > 0)
+            {
+                mesh.Positions = new Point3DCollection(checked(segments * 2 + 2));
+                mesh.TriangleIndices = new Int32Collection(checked(segments * 12));
+            }
             double half = height * 0.5;
             for (int i = 0; i < segments; i++)
             {
-                double a = 2.0 * Math.PI * i / segments;
-                double x = radius * Math.Cos(a);
-                double y = radius * Math.Sin(a);
+                double x = radius * circle.Cosines[i];
+                double y = radius * circle.Sines[i];
                 mesh.Positions.Add(new Point3D(centre.X + x, centre.Y + y, centre.Z - half));
                 mesh.Positions.Add(new Point3D(centre.X + x, centre.Y + y, centre.Z + half));
             }
@@ -719,16 +720,21 @@ namespace Enf.OcsFFT.App.Lab
         private static MeshGeometry3D Sphere(double radius, int rings, Point3D centre)
         {
             var mesh = new MeshGeometry3D();
+            var angles = SphereAngles(rings);
+            if (rings > 0)
+            {
+                mesh.Positions = new Point3DCollection(checked((rings + 1) * rings * 2));
+                mesh.TriangleIndices = new Int32Collection(checked(rings * rings * 12));
+            }
             for (int i = 0; i <= rings; i++)
             {
-                double phi = Math.PI * i / rings;
+                double sinPhi = angles.SinPhi[i], cosPhi = angles.CosPhi[i];
                 for (int j = 0; j < rings * 2; j++)
                 {
-                    double theta = Math.PI * j / rings;
                     mesh.Positions.Add(new Point3D(
-                        centre.X + radius * Math.Sin(phi) * Math.Cos(theta),
-                        centre.Y + radius * Math.Sin(phi) * Math.Sin(theta),
-                        centre.Z + radius * Math.Cos(phi)));
+                        centre.X + radius * sinPhi * angles.CosTheta[j],
+                        centre.Y + radius * sinPhi * angles.SinTheta[j],
+                        centre.Z + radius * cosPhi));
                 }
             }
             int stride = rings * 2;

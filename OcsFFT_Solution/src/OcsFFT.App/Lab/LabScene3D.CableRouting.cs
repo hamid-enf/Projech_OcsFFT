@@ -66,12 +66,17 @@ namespace Enf.OcsFFT.App.Lab
         }
         private void ReserveCable(IList<Point3D> path,double radius=.0007,double terminalAccess=.008,string authoredRoute=null,string jumperId=null)
         {
-            var points=new List<BenchCablePoint>(); foreach(var p in path) points.Add(new BenchCablePoint(p.X,p.Y,p.Z));
-            _cableRouter.Reserve(points,radius); RecordCableClearance(path,radius,terminalAccess,authoredRoute,jumperId);
+            var points=new List<BenchCablePoint>(path.Count); foreach(var p in path) points.Add(new BenchCablePoint(p.X,p.Y,p.Z));
+            _cableRouter.Reserve(points,radius); RecordCableClearancePoints(points,radius,terminalAccess,authoredRoute,jumperId);
         }
         private void RecordCableClearance(IList<Point3D> path,double radius,double terminalAccess=.008,string authoredRoute=null,string jumperId=null)
         {
-            var points=new List<BenchCablePoint>(); foreach(var p in path) points.Add(new BenchCablePoint(p.X,p.Y,p.Z));
+            var points=new List<BenchCablePoint>(path.Count); foreach(var p in path) points.Add(new BenchCablePoint(p.X,p.Y,p.Z));
+            RecordCableClearancePoints(points, radius, terminalAccess, authoredRoute, jumperId);
+        }
+        private void RecordCableClearancePoints(IReadOnlyList<BenchCablePoint> points,double radius,double terminalAccess,
+            string authoredRoute,string jumperId)
+        {
             string id="route-part:"+(++_clearanceRouteSerial);
             try
             {
@@ -94,7 +99,7 @@ namespace Enf.OcsFFT.App.Lab
             }
             var route=_cableRouter.Route(new BenchCablePoint(start.X,start.Y,start.Z),new BenchCablePoint(end.X,end.Y,end.Z),radius,mode??AutomaticCableMode);
             if(route.ElevatedFallback) ElevatedCableFallbacks++;
-            var points=new List<Point3D>(); foreach(var p in route.Points) points.Add(new Point3D(p.X,p.Y,p.Z)); RecordCableClearance(points,radius,jumperId:jumperId); return points;
+            var points=new List<Point3D>(route.Points.Count); foreach(var p in route.Points) points.Add(new Point3D(p.X,p.Y,p.Z)); RecordCableClearance(points,radius,jumperId:jumperId); return points;
         }
         private List<Point3D> InstrumentCable(Point3D socket,Point3D escape,Point3D end,double radius)
         {

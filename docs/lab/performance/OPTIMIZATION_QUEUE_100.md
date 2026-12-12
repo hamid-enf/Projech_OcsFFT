@@ -10,13 +10,41 @@ Exactly 100 distinct method locations below, split 50 Core / 50 rendering. This 
 - LabScene3D.CreateTubePath: bounded cached circular trig samples instead of repeated sin/cos per ring; reserve positions/normals/index capacities before filling. Path transport, vertex order, winding and frozen output remain unchanged. This is CPU mesh construction work, not a claim of higher GPU frame rate.
 - Added unexecuted scalar-vs-SIMD row slice/tail/guard regressions and known-solution wide LU/pivot/residual regressions. WPF geometry parity and Windows CPU/GC/frame timings remain required.
 
-No speedup factor is claimed. The other entries remain pending; do not count existing SIMD in acquisition as new work. SIMD may be inappropriate for branch-heavy geometry and small systems. Prefer allocation/rebuild/caching fixes when profiling supports them.
+No speedup factor is claimed. At the end of the first batch, the other entries were pending; current per-method status is below; do not count existing SIMD in acquisition as new work. SIMD may be inappropriate for branch-heavy geometry and small systems. Prefer allocation/rebuild/caching fixes when profiling supports them.
+
+## Second source batch (still incomplete)
+
+21 additional queue methods have source changes. Six of these are explicitly
+capacity-reservation-only changes, not broad algorithmic rewrites. Alongside the
+two first-batch callers this is 23/100 source-touched candidates, NOT 23 measured
+bottlenecks resolved or 100 completed optimizations. 77 queue methods remain
+pending. Shared primitive benefits to their callers are not double-counted.
+
+- Route: evaluate visibility before preparing 28,341-cell A* scratch grids; clear
+  and fill them only on actual searches. Traffic/height reservations, tie breaks,
+  final sampling and fallback policy remain unchanged.
+- Thermal evaluation: build per-call identity maps once instead of nested scans.
+  No cross-call cache of mutable circuit objects, reordered sums or relaxed
+  coefficient/temperature/residual checks. Two additional methods outside this
+  queue (ThermalObservableLinearization.Run and ThermalComplexSystem.Inverse)
+  precompute state/node indices and reuse a cleared unit-drive vector respectively.
+- WPF: bounded sphere/radial trig caches retain original angle expressions;
+  immutable box/shell index buffers are shared, never position-dependent geometry.
+  Profile ring values are hoisted, tube/cylinder/sphere buffers pre-sized. Scope
+  refresh only replaces material rather than constructing an unused screen mesh.
+  Handle materials are shared per staging call, and handle removal uses hashing.
+  Authored-net connectivity uses a per-net pin index map. Cable reservation reuses
+  its already converted Core points for capture, avoiding a second conversion.
+- Written, registered, NOT run: Windows external primitive coordinate/topology/
+  frozen-sharing parity case; search/direct/search state transitions in all three
+  routing modes; repeated inverse unit-drive isolation. Existing thermal/clearance
+  regressions remain registered. These checks are expectations, not observed results.
 
 ## Queue
 
 | ID | Area | Method and current source location | Loop nodes | Status / investigation |
 |---|---|---|---:|---|
-| 001 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/BenchCableRouter.cs:102` — `Route` | 23 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
+| 001 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/BenchCableRouter.cs:102` — `Route` | 21 | Source changed: direct-path bypass of A* scratch setup; Array.Fill for grids; unmeasured |
 | 002 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/MixedNoiseMapReport.cs:89` — `ToCsv` | 19 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 003 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/LabProject.cs:940` — `ReadBody` | 19 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 004 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/LabProject.cs:196` — `ToJson` | 16 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
@@ -35,10 +63,10 @@ No speedup factor is claimed. The other entries remain pending; do not count exi
 | 017 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AcPowerAudit.cs:145` — `Run` | 9 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 018 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/DiodeChargeAc.cs:90` — `Run` | 9 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 019 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/DiodeChargeAcReport.cs:102` — `ToCsv` | 9 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
-| 020 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrothermalMapCircuit.cs:92` — `AtTemperatures` | 9 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
+| 020 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrothermalMapCircuit.cs:92` — `AtTemperatures` | 8 | Source changed: owner-to-index lookups replace repeated primitive/diode scans; unmeasured |
 | 021 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/MixedNoiseReadbackReport.cs:7` — `ReadbackToCsv` | 9 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
-| 022 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/MixedThermalLinearization.cs:64` — `Evaluate` | 9 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
-| 023 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/MixedThermalLinearization.cs:140` — `Run` | 9 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
+| 022 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/MixedThermalLinearization.cs:64` — `Evaluate` | 8 | Source changed: owner-to-index lookup replaces repeated primitive scans; unmeasured |
+| 023 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/MixedThermalLinearization.cs:137` — `Run` | 9 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 024 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/MixedThermalLinearizationReport.cs:83` — `ToCsv` | 9 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 025 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/BenchTransientPlan.cs:23` — `Create` | 9 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 026 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AcBandUncertaintyReport.cs:109` — `ToCsv` | 8 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
@@ -66,11 +94,11 @@ No speedup factor is claimed. The other entries remain pending; do not count exi
 | 048 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrothermalMapValidation.cs:20` — `Validate` | 6 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 049 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/MixedNoiseMapReport.cs:25` — `ToText` | 6 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 050 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/DenseLu.cs:197` — `Factor` | 5 | Implemented first batch; correctness/performance unmeasured |
-| 051 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Finish.cs:9` — `InstrumentShell` | 8 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
-| 052 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Workbench.cs:309` — `AddCircuitWires` | 8 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
+| 051 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Finish.cs:9` — `InstrumentShell` | 4 | Source changed: shared frozen shell indices; no per-face index arrays; unmeasured |
+| 052 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Workbench.cs:309` — `AddCircuitWires` | 9 | Source changed: one pin-index map per explicit routed net instead of repeated pin scans; unmeasured |
 | 053 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Boards.cs:81` — `CreateBoardModel` | 6 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
-| 054 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.PassiveFinish.cs:12` — `ProfileBody` | 6 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
-| 055 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Scope.cs:73` — `AddScopeScreen` | 6 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
+| 054 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.PassiveFinish.cs:13` — `ProfileBody` | 6 | Source changed: cached circular samples and hoisted ring parameters; reserved mesh buffers; unmeasured |
+| 055 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Scope.cs:73` — `AddScopeScreen` | 6 | Source changed: skip unused quad mesh construction on material-only display refresh; unmeasured |
 | 056 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Boards.cs:17` — `AddBreadboardInstances` | 5 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
 | 057 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.DcSupply.cs:62` — `AddDcSupply` | 5 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
 | 058 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Generator.cs:37` — `AddSignalGenerator` | 5 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
@@ -79,39 +107,39 @@ No speedup factor is claimed. The other entries remain pending; do not count exi
 | 061 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.CableRouting.cs:21` — `BeginCableRouting` | 4 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
 | 062 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Scope.cs:14` — `AddBenchScope` | 4 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
 | 063 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Workbench.cs:196` — `AddComponentDetails` | 4 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
-| 064 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Workbench.cs:505` — `BuildWireRoutePath` | 4 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
-| 065 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Workbench.cs:697` — `CreateTubePath` | 4 | Implemented first batch; correctness/performance unmeasured |
-| 066 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.cs:719` — `Sphere` | 4 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
-| 067 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.JumperEdit.cs:45` — `ShowJumperBatchPreview` | 3 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
+| 064 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Workbench.cs:509` — `BuildWireRoutePath` | 4 | Source changed: exact known control/spline list capacity only; modest allocation target, unmeasured |
+| 065 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Workbench.cs:701` — `CreateTubePath` | 4 | Implemented first batch; correctness/performance unmeasured |
+| 066 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.cs:720` — `Sphere` | 4 | Source changed: bounded angle cache preserving original expressions; reserved mesh buffers; unmeasured |
+| 067 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.JumperEdit.cs:49` — `ShowJumperBatchPreview` | 3 | Source changed: exact preview vertex list capacity only; modest allocation target, unmeasured |
 | 068 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Jumpers.cs:27` — `AddBreadboardJumpers` | 3 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
-| 069 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Workbench.cs:845` — `FitWorkbench` | 3 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
-| 070 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.cs:634` — `Cylinder` | 3 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
+| 069 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Workbench.cs:844` — `FitWorkbench` | 0 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
+| 070 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.cs:625` — `Cylinder` | 3 | Source changed: cached radial trig and exact mesh buffer capacities; unmeasured |
 | 071 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.CandidateWitnesses.cs:34` — `DrawCandidateWitnesses` | 2 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
 | 072 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Workbench.cs:142` — `AppendMesh` | 2 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
 | 073 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Workbench.cs:65` — `BuildWorkbench` | 2 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
 | 074 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Workbench.cs:118` — `CreateMatGridMesh` | 2 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
-| 075 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Workbench.cs:478` — `FindVisualRoot` | 2 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
-| 076 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.cs:602` — `Box` | 2 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
-| 077 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.cs:681` — `CylinderZ` | 2 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
+| 075 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Workbench.cs:482` — `FindVisualRoot` | 2 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
+| 076 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.cs:602` — `Box` | 0 | Source changed: shared frozen box indices and bulk position collection; unmeasured |
+| 077 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.cs:677` — `CylinderZ` | 2 | Source changed: cached radial trig and exact mesh buffer capacities; unmeasured |
 | 078 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.cs:219` — `Rebuild` | 2 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
-| 079 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.AuthoredWireBends.cs:28` — `ShowAuthoredWireBends` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
-| 080 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.CableGeometry.cs:29` — `ShowCableGeometryPreview` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
-| 081 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.CableRouting.cs:99` — `InstrumentCable` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
-| 082 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.CableRouting.cs:72` — `RecordCableClearance` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
-| 083 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.CableRouting.cs:67` — `ReserveCable` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
-| 084 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.CableRouting.cs:87` — `RouteCable` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
+| 079 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.AuthoredWireBends.cs:28` — `ShowAuthoredWireBends` | 1 | Source changed: exact preview vertex list capacity only; modest allocation target, unmeasured |
+| 080 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.CableGeometry.cs:29` — `ShowCableGeometryPreview` | 1 | Source changed: exact preview vertex list capacity only; modest allocation target, unmeasured |
+| 081 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.CableRouting.cs:104` — `InstrumentCable` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
+| 082 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.CableRouting.cs:72` — `RecordCableClearance` | 1 | Source changed: pre-sized conversion buffer and shared point-based capture helper; unmeasured |
+| 083 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.CableRouting.cs:67` — `ReserveCable` | 1 | Source changed: one WPF-to-Core conversion reused by reservation and capture; unmeasured |
+| 084 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.CableRouting.cs:92` — `RouteCable` | 1 | Source changed: exact returned-route conversion capacity only; modest allocation target, unmeasured |
 | 085 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.CandidateWitnesses.cs:13` — `ClearCandidateWitnessMarkers` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
 | 086 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.DcSupply.cs:44` — `RefreshSupplyDisplays` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
 | 087 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Generator.cs:16` — `RefreshGeneratorDisplays` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
 | 088 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Insertion.cs:66` — `AddContactRing` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
 | 089 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Insertion.cs:91` — `OnInsertionFeedbackTick` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
 | 090 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Insertion.cs:25` — `ShowInsertionFeedback` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
-| 091 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.JumperEdit.cs:11` — `ClearJumperEditHandles` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
-| 092 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.JumperEdit.cs:18` — `ShowJumperEditHandles` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
-| 093 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.JumperEdit.cs:77` — `ShowJumperEditPreview` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
-| 094 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Workbench.cs:471` — `FindPinIndex` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
-| 095 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Workbench.cs:601` — `TryGetPinPosition` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
-| 096 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Workbench.cs:584` — `WireColorForNet` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
+| 091 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.JumperEdit.cs:11` — `ClearJumperEditHandles` | 1 | Source changed: hash membership for handle pickable removal instead of nested list scans; unmeasured |
+| 092 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.JumperEdit.cs:22` — `ShowJumperEditHandles` | 1 | Source changed: one shared handle material per call, not per bend; unmeasured |
+| 093 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.JumperEdit.cs:81` — `ShowJumperEditPreview` | 1 | Source changed: exact preview vertex list capacity only; modest allocation target, unmeasured |
+| 094 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Workbench.cs:475` — `FindPinIndex` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
+| 095 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Workbench.cs:605` — `TryGetPinPosition` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
+| 096 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Workbench.cs:588` — `WireColorForNet` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
 | 097 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.cs:273` — `AddBoard` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
 | 098 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.cs:559` — `Find` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
 | 099 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/WorkbenchAppearanceCatalog.cs:285` — `FindBackground` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |

@@ -126,6 +126,12 @@ namespace Enf.OcsFFT.Core
             const double f = .1;
             var system = new ThermalComplexSystem(k, states, f);
             var inverse = system.Inverse(CancellationToken.None);
+            var repeated = system.Inverse(CancellationToken.None);
+            bool unchanged = true;
+            for (int row = 0; row < 2; row++)
+                for (int col = 0; col < 2; col++)
+                    unchanged &= inverse[row, col] == repeated[row, col];
+            SelfTestHost.Check(unchanged, "thermal optimization: reused inverse drive buffer resets every previous unit-heat column");
             var a = new Complex(2, 2 * Math.PI * f);
             var b = new Complex(3, 4 * Math.PI * f);
             var determinant = a * b - 1;

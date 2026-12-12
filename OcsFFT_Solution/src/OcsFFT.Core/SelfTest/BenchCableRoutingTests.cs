@@ -33,9 +33,40 @@ namespace Enf.OcsFFT.Core
             try { new BenchCableRouter(new[]{new BenchCableObstacle {Left=1,Right=-1}}); } catch(ArgumentException) { rejected=true; }
             SelfTestHost.Check(rejected,"cable router: inverted obstacle geometry is refused");
         }
+        private static void DirectAndSearchTransitions()
+        {
+            foreach (var mode in new[] { WireRoutingMode.SmoothCurve, WireRoutingMode.Orthogonal, WireRoutingMode.Pcb45 })
+            {
+                var obstacles = new[] { new BenchCableObstacle { Left = -.06, Right = .06,
+                    Bottom = -.08, Top = .08, Height = .08, Block = true } };
+                var searched = new BenchCableRouter(obstacles);
+                var primed = new BenchCableRouter(obstacles);
+                var first = searched.Route(P(-.2, 0), P(.2, 0), .0007, mode);
+                // Prime identical physical reservations without initializing the
+                // second router's A* scratch grids. Scratch state is not physics.
+                primed.Reserve(first.Points, .0007);
+                var a = searched.Route(P(-.3, -.3), P(.3, -.3), .0007, mode);
+                var b = primed.Route(P(-.3, -.3), P(.3, -.3), .0007, mode);
+                bool same = SamePath(a, b);
+                a = searched.Route(P(-.2, .01), P(.2, .01), .0007, mode);
+                b = primed.Route(P(-.2, .01), P(.2, .01), .0007, mode);
+                same &= SamePath(a, b);
+                SelfTestHost.Check(same, "cable router optimization: search/direct/search transitions depend only on reservations, not stale scratch arrays");
+            }
+        }
+        private static bool SamePath(BenchCableRoute a, BenchCableRoute b)
+        {
+            if (a.ElevatedFallback != b.ElevatedFallback || a.Points.Count != b.Points.Count)
+                return false;
+            for (int i = 0; i < a.Points.Count; i++)
+                if (a.Points[i].X != b.Points[i].X || a.Points[i].Y != b.Points[i].Y || a.Points[i].Z != b.Points[i].Z)
+                    return false;
+            return true;
+        }
         public static void Run()
         {
             CleanRoutesAndExactVisibility();
+            DirectAndSearchTransitions();
             var obstacles=new List<BenchCableObstacle> {new BenchCableObstacle {Left=-.06,Right=.06,Bottom=-.08,Top=.08,Height=.08,Block=true}};
             var route=new BenchCableRouter(obstacles).Route(P(-.2,0),P(.2,0),.0007);
             SelfTestHost.Check(!route.ElevatedFallback&&route.Points.Count>2,"cable router: a bounded obstacle detour is found");

@@ -103,10 +103,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         internal Complex[,] Inverse(CancellationToken token)
         {
             var result = new Complex[_n, _n];
+            var drive = new Complex[_n];
             for (int col = 0; col < _n; col++)
             {
                 token.ThrowIfCancellationRequested();
-                var drive = new Complex[_n];
+                if (col > 0)
+                    drive[col - 1] = Complex.Zero;
                 drive[col] = Complex.One;
                 var response = Solve(drive);
                 for (int row = 0; row < _n; row++)

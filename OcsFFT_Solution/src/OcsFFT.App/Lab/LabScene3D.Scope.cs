@@ -114,15 +114,18 @@ namespace Enf.OcsFFT.App.Lab
                     CultureInfo.InvariantCulture,FlowDirection.LeftToRight,new Typeface("Consolas"),14,new SolidColorBrush(SupplyColours[i-1]),1),new Point(18+(i-1)*154,326));
             }
             var brush=new DrawingBrush(drawing); brush.Freeze();
-            var mesh=new MeshGeometry3D
-            {
-                Positions=new Point3DCollection {new Point3D(-.244,.0768,.018),new Point3D(-.102,.0768,.018),new Point3D(-.102,.0768,.062),new Point3D(-.244,.0768,.062)},
-                TextureCoordinates=new PointCollection {new Point(0,1),new Point(1,1),new Point(1,0),new Point(0,0)},
-                TriangleIndices=new Int32Collection {0,1,2,0,2,3}
-            };
             var material=new EmissiveMaterial(brush); material.Freeze();
             if(update&&_scopeScreenSurface!=null) { _scopeScreenSurface.Material=material; _scopeScreenSurface.BackMaterial=material; }
-            else _scopeScreenSurface=SupplyMesh(mesh,material,"$scope");
+            else
+            {
+                var mesh=new MeshGeometry3D
+                {
+                    Positions=new Point3DCollection {new Point3D(-.244,.0768,.018),new Point3D(-.102,.0768,.018),new Point3D(-.102,.0768,.062),new Point3D(-.244,.0768,.062)},
+                    TextureCoordinates=new PointCollection {new Point(0,1),new Point(1,1),new Point(1,0),new Point(0,0)},
+                    TriangleIndices=new Int32Collection {0,1,2,0,2,3}
+                };
+                _scopeScreenSurface=SupplyMesh(mesh,material,"$scope");
+            }
         }
     }
 }

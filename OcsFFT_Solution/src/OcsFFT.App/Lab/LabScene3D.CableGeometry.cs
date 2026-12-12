@@ -35,7 +35,7 @@ namespace Enf.OcsFFT.App.Lab
             var entry=_cableGeometryWorkspace.Entry(oneBasedIndex);
             if(entry.Id!=preview.OriginalId)
                 throw new ArgumentException("Cable preview does not match the captured route identity.");
-            var points=new List<Point3D>();
+            var points=new List<Point3D>(preview.Plan.Points.Count);
             foreach(var p in preview.Plan.Points)
                 points.Add(new Point3D(p.X,p.Y,p.Z));
             if(CableGeometry.PolylineLength(preview.Plan.Points)<1e-12)

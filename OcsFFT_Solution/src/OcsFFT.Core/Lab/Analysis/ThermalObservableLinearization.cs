@@ -57,6 +57,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var temperatures = new List<double>();
             foreach (var row in equilibrium.FinalRows)
                 temperatures.Add(row.SolvedKelvin);
+            var nodeIndex = new Dictionary<ComponentInstanceId, int>(m);
+            for (int i = 0; i < m; i++)
+                nodeIndex.Add(equilibrium.Nodes[i].Component, i);
+            var stateNodes = new int[n];
+            for (int i = 0; i < n; i++)
+                if (!nodeIndex.TryGetValue(local.States[i].Component, out stateNodes[i]))
+                    throw new ArgumentException("Dynamic state is absent from accepted thermal node list.");
             var trials = new List<ThermalObservableTrial>();
             var baseline = Trial(physical, diodes, equilibrium, temperatures, -1, 0, 0, measured, reference, trials, token);
             var output = new double[n];
@@ -71,12 +78,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             {
                 token.ThrowIfCancellationRequested();
                 var state = local.States[col];
-                int node = -1;
-                for (int i = 0; i < m; i++)
-                    if (equilibrium.Nodes[i].Component == state.Component)
-                        node = i;
-                if (node < 0)
-                    throw new ArgumentException("Dynamic state is absent from accepted thermal node list.");
+                int node = stateNodes[col];
                 bool central = state.DifferenceScheme.StartsWith("central", StringComparison.Ordinal);
                 double sign = state.DifferenceScheme.StartsWith("backward", StringComparison.Ordinal) ? -1 : 1;
                 double h = state.PerturbationKelvin;
@@ -103,10 +105,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 }
                 for (int row = 0; row < n; row++)
                 {
-                    int observed = -1;
-                    for (int i = 0; i < m; i++)
-                        if (equilibrium.Nodes[i].Component == local.States[row].Component)
-                            observed = i;
+                    int observed = stateNodes[row];
                     double existing = local.PowerJacobianWattsPerKelvin[row, col];
                     double repeated = power[observed, col];
                     double scale = Math.Max(Math.Abs(existing), Math.Abs(repeated));

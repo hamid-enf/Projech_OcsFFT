@@ -12,7 +12,11 @@ namespace Enf.OcsFFT.App.Lab
         {
             foreach (var model in _jumperEditHandles)
                 _scene.Children.Remove(model);
-            _pickables.RemoveAll(hit => _jumperEditHandles.Contains(hit.Model));
+            if (_jumperEditHandles.Count > 0)
+            {
+                var handles = new HashSet<GeometryModel3D>(_jumperEditHandles);
+                _pickables.RemoveAll(hit => handles.Contains(hit.Model));
+            }
             _jumperEditHandles.Clear();
         }
         public bool ShowJumperEditHandles(Enf.OcsFFT.Core.Lab.Domain.BreadboardWorkspace workspace,
@@ -26,6 +30,7 @@ namespace Enf.OcsFFT.App.Lab
             if (!workspace.TryGet(wire.Start.BoardId, out board))
                 throw new ArgumentException("Jumper handle start board does not exist.");
             ClearJumperEditHandles();
+            var material = MakeMaterial(Color.FromRgb(245, 165, 35), Color.FromRgb(230, 230, 220), 32);
             for (int i = 0; i < wire.Bends.Count; i++)
             {
                 if (onlyIndex >= 0 && i != onlyIndex)
@@ -33,7 +38,6 @@ namespace Enf.OcsFFT.App.Lab
                 var p = wire.Bends[i];
                 double x, y, z;
                 board.LocalToWorld(p.X, p.Y, p.Z, out x, out y, out z);
-                var material = MakeMaterial(Color.FromRgb(245, 165, 35), Color.FromRgb(230, 230, 220), 32);
                 var model = new GeometryModel3D(Sphere(.00115, 10, new Point3D(x, y, z)), material) { BackMaterial = material };
                 FreezeGeometryAndMaterial(model);
                 _jumperEditHandles.Add(model);
@@ -61,7 +65,7 @@ namespace Enf.OcsFFT.App.Lab
             var material = MakeMaterial(Color.FromRgb(245, 165, 35), Color.FromRgb(220, 230, 220), 42);
             foreach (var profile in profiles)
             {
-                var points = new List<Point3D>();
+                var points = new List<Point3D>(profile.DisplayPath.Count);
                 foreach (var point in profile.DisplayPath)
                     points.Add(new Point3D(point.X, point.Y, point.Z));
                 var model = new GeometryModel3D(CreateTubePath(points, .00065, 10), material) { BackMaterial = material };
@@ -80,7 +84,7 @@ namespace Enf.OcsFFT.App.Lab
                 throw new ArgumentNullException(nameof(profile));
             if (expectedVersion != CableGeometryVersion)
                 return false;
-            var points = new List<Point3D>();
+            var points = new List<Point3D>(profile.DisplayPath.Count);
             foreach (var p in profile.DisplayPath)
                 points.Add(new Point3D(p.X, p.Y, p.Z));
             if (points.Count < 2 || profile.RoundedChordMetres < 1e-12)

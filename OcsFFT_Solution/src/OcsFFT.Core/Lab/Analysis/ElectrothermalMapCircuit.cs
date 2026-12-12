@@ -105,19 +105,18 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 index.Add(nodes[i].Component, i);
             }
             var elements = new List<LabElement>(physical.Elements);
+            var primitiveIndex = new Dictionary<ComponentInstanceId, int>(elements.Count);
+            for (int i = 0; i < elements.Count; i++)
+                if (!primitiveIndex.TryAdd(elements[i].Owner, i))
+                    throw new ArgumentException("Ambiguous thermal primitive in operating map.");
             foreach (var binding in physical.ThermalBindings)
             {
-                int match = -1;
-                for (int i = 0; i < elements.Count; i++)
-                    if (elements[i].Owner == binding.Primitive)
-                    {
-                        if (match >= 0 || elements[i].Kind != ElementKind.Resistor)
-                            throw new ArgumentException("Ambiguous/nonresistive thermal primitive in operating map.");
-                        match = i;
-                    }
-                if (match < 0 || !index.ContainsKey(binding.Owner))
+                int match;
+                if (!primitiveIndex.TryGetValue(binding.Primitive, out match) || !index.ContainsKey(binding.Owner))
                     throw new ArgumentException("Thermal resistor identity missing from operating-map temperature snapshot.");
                 var old = elements[match];
+                if (old.Kind != ElementKind.Resistor)
+                    throw new ArgumentException("Nonresistive thermal primitive in operating map.");
                 var resistance = binding.AtTemperature(temperatures[index[binding.Owner]] - 273.15);
                 elements[match] = new LabElement(old.Owner, old.Kind, old.NetA, old.NetB, resistance);
             }
@@ -142,24 +141,23 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var resistances = new double?[nodes.Count];
             var conductances = new double?[nodes.Count];
             foreach (var binding in physical.ThermalBindings)
-                foreach (var element in elements)
-                    if (element.Owner == binding.Primitive)
-                    {
-                        int i = index[binding.Owner];
-                        double voltage = TransientSolver.ElementVoltage(bias.OperatingPoint.System, bias.OperatingPoint.X, element);
-                        double current = Finite(voltage / element.Primary.Typ, "resistor current");
-                        voltages[i] = Finite(voltage, "resistor voltage");
-                        currents[i] = current;
-                        powers[i] = Finite(voltage * current, "resistor dissipation");
-                        resistances[i] = element.Primary.Typ;
-                    }
+            {
+                var element = elements[primitiveIndex[binding.Primitive]];
+                int i = index[binding.Owner];
+                double voltage = TransientSolver.ElementVoltage(bias.OperatingPoint.System, bias.OperatingPoint.X, element);
+                double current = Finite(voltage / element.Primary.Typ, "resistor current");
+                voltages[i] = Finite(voltage, "resistor voltage");
+                currents[i] = current;
+                powers[i] = Finite(voltage * current, "resistor dissipation");
+                resistances[i] = element.Primary.Typ;
+            }
+            var diodeIndex = new Dictionary<ComponentInstanceId, DiodeElement>(diodes.Count);
+            foreach (var diode in diodes)
+                diodeIndex.Add(diode.Owner, diode);
             foreach (var readback in bias.Diodes)
             {
                 int i = index[readback.Component];
-                DiodeElement diode = null;
-                foreach (var candidate in diodes)
-                    if (candidate.Owner == readback.Component)
-                        diode = candidate;
+                var diode = diodeIndex[readback.Component];
                 double junction = Finite(readback.Voltage - readback.Current * (diode.Model.SeriesResistance?.Typ ?? 0), "junction voltage");
                 diode.Model.CheckValidity(junction);
                 if (diode.Model.CriticalVoltage <= 0 || junction > diode.Model.CriticalVoltage)

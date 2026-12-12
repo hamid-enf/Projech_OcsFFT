@@ -73,20 +73,18 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     throw new ArgumentException("Thermal derivative perturbation left explicit validity interval.");
                 index.Add(nodes[i].Component, i);
             }
+            var primitiveIndex = new Dictionary<ComponentInstanceId, int>(elements.Count);
+            for (int i = 0; i < elements.Count; i++)
+                if (!primitiveIndex.TryAdd(elements[i].Owner, i))
+                    throw new ArgumentException("Duplicate local thermal primitive.");
             foreach (var binding in physical.ThermalBindings)
             {
-                bool found = false;
-                for (int j = 0; j < elements.Count; j++)
-                    if (elements[j].Owner == binding.Primitive)
-                    {
-                        var e = elements[j];
-                        elements[j] = new LabElement(e.Owner, e.Kind, e.NetA, e.NetB,
-                            binding.AtTemperature(temperature[index[binding.Owner]] - 273.15));
-                        found = true;
-                        break;
-                    }
-                if (!found)
+                int position;
+                if (!primitiveIndex.TryGetValue(binding.Primitive, out position))
                     throw new ArgumentException("Missing local thermal resistor primitive.");
+                var e = elements[position];
+                elements[position] = new LabElement(e.Owner, e.Kind, e.NetA, e.NetB,
+                    binding.AtTemperature(temperature[index[binding.Owner]] - 273.15));
             }
             var diodes = new List<DiodeElement>();
             foreach (var diode in original)
@@ -100,12 +98,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             residual = solved.BiasResidual;
             var powers = new double[nodes.Count];
             foreach (var binding in physical.ThermalBindings)
-                foreach (var element in elements)
-                    if (element.Owner == binding.Primitive)
-                    {
-                        double voltage = TransientSolver.ElementVoltage(solved.OperatingPoint.System, solved.OperatingPoint.X, element);
-                        powers[index[binding.Owner]] = Finite(voltage * (voltage / element.Primary.Typ));
-                    }
+            {
+                var element = elements[primitiveIndex[binding.Primitive]];
+                double voltage = TransientSolver.ElementVoltage(solved.OperatingPoint.System, solved.OperatingPoint.X, element);
+                powers[index[binding.Owner]] = Finite(voltage * (voltage / element.Primary.Typ));
+            }
             var models = new Dictionary<ComponentInstanceId, DiodeElement>();
             foreach (var diode in diodes)
                 models.Add(diode.Owner, diode);

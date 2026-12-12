@@ -1,5 +1,6 @@
 using System;
 using System.Windows.Media.Media3D;
+using System.Windows.Media;
 using Enf.OcsFFT.Core.Lab.Domain;
 
 namespace Enf.OcsFFT.App.Lab
@@ -14,12 +15,19 @@ namespace Enf.OcsFFT.App.Lab
             const int segments=32; var mesh=new MeshGeometry3D();
             double c=Math.Cos(pose.RotationRadians),s=Math.Sin(pose.RotationRadians);
             int rings=profile.GetLength(0);
-            for(int ring=0;ring<rings;ring++) for(int k=0;k<segments;k++)
+            var circle = TubeCircle(segments);
+            mesh.Positions = new Point3DCollection(checked(rings * segments + 2));
+            mesh.TriangleIndices = new Int32Collection(checked(Math.Max(0, rings - 1) * segments * 6 + segments * 6));
+            for(int ring=0;ring<rings;ring++)
             {
-                double angle=2*Math.PI*k/segments,along=profile[ring,0]*length;
-                double u=profile[ring,1]*radius*Math.Cos(angle),v=profile[ring,1]*radius*Math.Sin(angle);
-                mesh.Positions.Add(axial?new Point3D(pose.X+along*c-u*s,pose.Y+along*s+u*c,pose.Z+v)
-                    :new Point3D(pose.X+u*c-v*s,pose.Y+u*s+v*c,pose.Z+along));
+                double along = profile[ring,0] * length;
+                double ringRadius = profile[ring,1] * radius;
+                for(int k=0;k<segments;k++)
+                {
+                    double u = ringRadius * circle.Cosines[k], v = ringRadius * circle.Sines[k];
+                    mesh.Positions.Add(axial?new Point3D(pose.X+along*c-u*s,pose.Y+along*s+u*c,pose.Z+v)
+                        :new Point3D(pose.X+u*c-v*s,pose.Y+u*s+v*c,pose.Z+along));
+                }
             }
             for(int ring=0;ring<rings-1;ring++) for(int k=0;k<segments;k++)
             {

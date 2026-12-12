@@ -31,7 +31,7 @@ namespace Enf.OcsFFT.App.Lab
                 throw new ArgumentNullException(nameof(plan));
             if(version!=CableGeometryVersion)
                 return false;
-            var points=new List<Point3D>();
+            var points=new List<Point3D>(plan.Bends.Points.Count);
             foreach(var point in plan.Bends.Points)
                 points.Add(new Point3D(point.X,point.Y,point.Z));
             if(points.Count<2||CableGeometry.PolylineLength(plan.Bends.Points)<1e-12)

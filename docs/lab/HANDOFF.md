@@ -1,3 +1,38 @@
+## 2026-12-06 — Performance phase second source batch; NOT all 100 resolved
+
+Owner asks to address all queued candidates. Work remains incomplete. Current
+queue status is 23/100 methods source-touched (including six capacity-only changes),
+77 pending; zero measured performance acceptances. Do not relabel source changes
+as proven speedups or silently count shared primitive callers as separate fixes.
+
+New changes: direct-route fast path avoids initializing the A* scratch grids;
+search paths retain resets, obstacle flags, serial tie breaks and reservations.
+Array.Fill replaces row/cost/parent fill loops. Thermal map/derivative evaluation
+uses per-call owner indices in place of repeated nested scans; observable state
+indices are computed once and inverse unit drives reuse/reset a vector. No global
+mutable-circuit cache or reordered reduction. Dictionary overhead vs tiny circuits
+is still a measurement question, not an asserted universal speedup.
+
+Renderer: bounded trig caches for cylinders/spheres/profile rings, preserved angle
+expressions, shared frozen box/shell topology, reserved mesh/list capacities;
+material-only scope refresh skips unused mesh construction; per-call shared handle
+material, hash-based handle removal, per-net pin index; reservation/capture share
+one WPF-to-Core point conversion. Vertices, pick identities, winding, endpoint
+semantics and clearance gates are not intentionally changed. No new SIMD is forced
+onto object-heavy WPF methods; the previous LU Vector<double> kernels remain.
+
+Written/registered but NOT run: external Windows mesh parity case under Circuit
+Laboratory; router search/direct/search history-vs-reservations checks in smooth,
+orthogonal and 45-degree modes; repeated thermal inverse column isolation. The
+external case checks cached/uncached resolutions and exact analytic coordinates,
+topology, frozen sharing. It is not a WPF frame-time or visual acceptance test.
+
+Only source syntax/member/definite-assignment/whitespace scans run; no builds,
+executable tests, CI, benchmark or profiler. Owner's 3076/0 evidence predates all
+performance changes. The 77 remaining candidates, scalar/SIMD performance comparison,
+GC/frame timing and functional regressions must remain explicitly open.
+See performance/OPTIMIZATION_QUEUE_100.md for exact method status and boundaries.
+
 ## 2026-12-06 — Optimization phase started; 100 candidates, NOT 100 completed fixes
 
 Owner reports 3076 passed / 0 failed for Circuit Laboratory (80/369 core cases;
