@@ -26,6 +26,8 @@ namespace Enf.OcsFFT.App.Lab
         private double _cameraYaw = 55.0;
         private double _cameraPitch = 34.0;
         private double _cameraDistance = 0.72;
+        private double _fittedDistance = 0.72;
+        private Model3DGroup _breadboardDefinitionModel;
 
         /// <summary>
         /// Adds the fixed physical environment once. Rebuild() clears the
@@ -54,65 +56,156 @@ namespace Enf.OcsFFT.App.Lab
             Material railBlue = MakeMaterial(Color.FromRgb(54, 112, 175), Color.FromRgb(120, 170, 220), 34);
             Material screw = MakeMaterial(Color.FromRgb(142, 150, 154), Color.FromRgb(235, 238, 240), 72);
 
-            // ESD workbench surface, steel frame and four feet.
-            AddEnvironmentBox(new Point3D(0, 0, -0.0265), 0.56, 0.40, 0.030, desk);
-            AddEnvironmentBox(new Point3D(0, 0.194, -0.010), 0.55, 0.006, 0.004, edge);
-            AddEnvironmentBox(new Point3D(0, -0.194, -0.010), 0.55, 0.006, 0.004, edge);
-            AddEnvironmentBox(new Point3D(-0.274, 0, -0.010), 0.006, 0.38, 0.004, edge);
-            AddEnvironmentBox(new Point3D(0.274, 0, -0.010), 0.006, 0.38, 0.004, edge);
+            // A spacious virtual ESD work surface. Board instances are rendered
+            // independently above it; the work area is not constrained to one
+            // fixed board-sized rectangle.
+            AddEnvironmentBox(new Point3D(0, 0, -0.0265), 2.00, 1.40, 0.030, desk);
+            AddEnvironmentBox(new Point3D(0, 0.694, -0.010), 1.99, 0.006, 0.004, edge);
+            AddEnvironmentBox(new Point3D(0, -0.694, -0.010), 1.99, 0.006, 0.004, edge);
+            AddEnvironmentBox(new Point3D(-0.994, 0, -0.010), 0.006, 1.38, 0.004, edge);
+            AddEnvironmentBox(new Point3D(0.994, 0, -0.010), 0.006, 1.38, 0.004, edge);
 
-            double[] legX = { -0.25, 0.25 };
-            double[] legY = { -0.17, 0.17 };
+            double[] legX = { -0.94, 0.94 };
+            double[] legY = { -0.64, 0.64 };
             for (int ix = 0; ix < legX.Length; ix++)
                 for (int iy = 0; iy < legY.Length; iy++)
                 {
                     AddEnvironmentBox(new Point3D(legX[ix], legY[iy], -0.067),
-                        0.018, 0.018, 0.082, edge);
+                        0.026, 0.026, 0.082, edge);
                     AddEnvironmentBox(new Point3D(legX[ix], legY[iy], -0.109),
-                        0.026, 0.024, 0.006, desk);
+                        0.038, 0.036, 0.006, desk);
                 }
 
-            // Matte anti-static work area directly under the breadboard.
-            AddEnvironmentBox(new Point3D(0, 0, -0.010), 0.218, 0.084, 0.003, mat);
+            // Matte anti-static ESD mat under the reconfigurable board area.
+            AddEnvironmentBox(new Point3D(0, -0.18, -0.010), 1.88, 1.00, 0.003, mat);
 
-            // 830-point solderless breadboard: 630 terminal points and
-            // 200 power-rail points. The contact pattern is one shared mesh.
-            AddEnvironmentBox(new Point3D(0, 0, -0.00425),
-                0.1651, 0.0550, 0.0085, board);
+            BuildInstruments();
+            BuildPartsTray();
+        }
 
-            AddEnvironmentBox(new Point3D(0, 0, 0.00006),
+        /// <summary>
+        /// Draw every physical board as an independent transformed instance.
+        /// The detailed 830-hole geometry is shared and frozen; only a small
+        /// transform wrapper is allocated per placed board.
+        /// </summary>
+        private void AddBreadboardInstances(BreadboardWorkspace workspace)
+        {
+            if (workspace == null) return;
+            if (_breadboardDefinitionModel == null)
+                _breadboardDefinitionModel = CreateBreadboardDefinitionModel();
+
+            IReadOnlyList<BreadboardInstance> boards = workspace.Boards;
+            for (int i = 0; i < boards.Count; i++)
+            {
+                BreadboardInstance board = boards[i];
+                if (!string.Equals(board.DefinitionId,
+                    BreadboardInstance.FullSize830DefinitionId, StringComparison.Ordinal))
+                    throw new InvalidOperationException("Unsupported breadboard definition '"
+                        + board.DefinitionId + "' for board '" + board.Id + "'.");
+
+                var instance = new Model3DGroup();
+                instance.Children.Add(_breadboardDefinitionModel);
+
+                var transform = new Transform3DGroup();
+                transform.Children.Add(new RotateTransform3D(
+                    new AxisAngleRotation3D(new Vector3D(0, 0, 1),
+                        board.Placement.RotationRadians * 180.0 / Math.PI)));
+                transform.Children.Add(new TranslateTransform3D(
+                    board.Placement.X, board.Placement.Y, board.Placement.Z));
+                instance.Transform = transform;
+                _scene.Children.Add(instance);
+            }
+        }
+
+        private static Model3DGroup CreateBreadboardDefinitionModel()
+        {
+            var group = new Model3DGroup();
+            Material board = MakeMaterial(Color.FromRgb(224, 222, 211),
+                Color.FromRgb(255, 255, 245), 22);
+            Material channel = MakeMaterial(Color.FromRgb(70, 75, 79),
+                Color.FromRgb(105, 110, 112), 20);
+            Material hole = MakeMaterial(Color.FromRgb(27, 31, 34),
+                Color.FromRgb(80, 84, 86), 12);
+            Material railRed = MakeMaterial(Color.FromRgb(190, 65, 58),
+                Color.FromRgb(235, 120, 110), 34);
+            Material railBlue = MakeMaterial(Color.FromRgb(54, 112, 175),
+                Color.FromRgb(120, 170, 220), 34);
+            Material screw = MakeMaterial(Color.FromRgb(142, 150, 154),
+                Color.FromRgb(235, 238, 240), 72);
+            Material marks = MakeMaterial(Color.FromRgb(148, 146, 136), null, 8);
+
+            AddBoardModelBox(group, new Point3D(0, 0, -BreadboardHeight / 2),
+                BreadboardWidth, BreadboardDepth, BreadboardHeight, board);
+            AddBoardModelBox(group, new Point3D(0, 0, 0.00006),
                 0.1580, 0.00762, 0.00016, channel);
 
-            // Four continuous power rails with restrained red/blue markings.
             for (int side = -1; side <= 1; side += 2)
             {
                 double y1 = side * 0.0206;
                 double y2 = side * 0.0238;
-                AddEnvironmentBox(new Point3D(0, y1, 0.00012), 0.158, 0.00038, 0.00015, railRed);
-                AddEnvironmentBox(new Point3D(0, y2, 0.00012), 0.158, 0.00038, 0.00015, railBlue);
+                AddBoardModelBox(group, new Point3D(0, y1, 0.00012),
+                    0.158, 0.00038, 0.00015, railRed);
+                AddBoardModelBox(group, new Point3D(0, y2, 0.00012),
+                    0.158, 0.00038, 0.00015, railBlue);
             }
 
-            MeshGeometry3D holes = CreateBreadboardHoleMesh();
-            AddEnvironmentMesh(holes, hole);
+            AddBoardModelMesh(group, CreateBreadboardHoleMesh(), hole);
 
-            // Subtle column ticks on the two long edges; they make scale and
-            // orientation legible without turning the board into a graphic.
-            Material marks = MakeMaterial(Color.FromRgb(148, 146, 136), null, 8);
             for (int i = 0; i < 32; i++)
             {
                 double x = -0.077 + i * 0.00497;
-                AddEnvironmentBox(new Point3D(x, 0.0262, 0.00010), 0.00025, 0.0012, 0.00012, marks);
-                AddEnvironmentBox(new Point3D(x, -0.0262, 0.00010), 0.00025, 0.0012, 0.00012, marks);
+                AddBoardModelBox(group, new Point3D(x, 0.0262, 0.00010),
+                    0.00025, 0.0012, 0.00012, marks);
+                AddBoardModelBox(group, new Point3D(x, -0.0262, 0.00010),
+                    0.00025, 0.0012, 0.00012, marks);
             }
 
-            // Four mounting screws, outside the terminal field.
             for (int sx = -1; sx <= 1; sx += 2)
                 for (int sy = -1; sy <= 1; sy += 2)
-                    AddEnvironmentSphere(new Point3D(sx * 0.078, sy * 0.0245, 0.0002),
-                        0.00105, 12, screw);
+                    AddBoardModelSphere(group, new Point3D(sx * 0.078,
+                        sy * 0.0245, 0.0002), 0.00105, 12, screw);
 
-            BuildInstruments();
-            BuildPartsTray();
+            group.Freeze();
+            return group;
+        }
+
+        private static void AddBoardModelBox(Model3DGroup group, Point3D centre,
+            double dx, double dy, double dz, Material material)
+        {
+            var model = new GeometryModel3D
+            {
+                Geometry = Box(centre, dx, dy, dz),
+                Material = material,
+                BackMaterial = material
+            };
+            FreezeGeometryAndMaterial(model);
+            group.Children.Add(model);
+        }
+
+        private static void AddBoardModelMesh(Model3DGroup group,
+            MeshGeometry3D mesh, Material material)
+        {
+            var model = new GeometryModel3D
+            {
+                Geometry = mesh,
+                Material = material,
+                BackMaterial = material
+            };
+            FreezeGeometryAndMaterial(model);
+            group.Children.Add(model);
+        }
+
+        private static void AddBoardModelSphere(Model3DGroup group, Point3D centre,
+            double radius, int rings, Material material)
+        {
+            var model = new GeometryModel3D
+            {
+                Geometry = Sphere(radius, rings, centre),
+                Material = material,
+                BackMaterial = material
+            };
+            FreezeGeometryAndMaterial(model);
+            group.Children.Add(model);
         }
 
         private void BuildInstruments()
@@ -706,7 +799,73 @@ namespace Enf.OcsFFT.App.Lab
 
         public void FitWorkbench()
         {
-            ApplyCameraPose(new Point3D(0, 0, 0.012), 0.72, 55.0, 34.0);
+            FitWorkbench(_activeBreadboards, null);
+        }
+
+        public void FitWorkbench(BreadboardWorkspace workspace,
+            IDictionary<ComponentInstanceId, Placement> placements)
+        {
+            double minX = -BreadboardWidth * 0.5;
+            double maxX = BreadboardWidth * 0.5;
+            double minY = -BreadboardDepth * 0.5;
+            double maxY = BreadboardDepth * 0.5;
+            bool hasBounds = false;
+
+            if (workspace != null)
+            {
+                IReadOnlyList<BreadboardInstance> boards = workspace.Boards;
+                for (int i = 0; i < boards.Count; i++)
+                {
+                    BreadboardInstance board = boards[i];
+                    double c = Math.Abs(Math.Cos(board.Placement.RotationRadians));
+                    double s = Math.Abs(Math.Sin(board.Placement.RotationRadians));
+                    double halfX = c * BreadboardWidth * 0.5 + s * BreadboardDepth * 0.5;
+                    double halfY = s * BreadboardWidth * 0.5 + c * BreadboardDepth * 0.5;
+                    IncludeBounds(board.Placement.X - halfX, board.Placement.X + halfX,
+                        board.Placement.Y - halfY, board.Placement.Y + halfY,
+                        ref minX, ref maxX, ref minY, ref maxY, ref hasBounds);
+                }
+            }
+
+            if (placements != null)
+            {
+                foreach (KeyValuePair<ComponentInstanceId, Placement> item in placements)
+                {
+                    Placement p = item.Value;
+                    IncludeBounds(p.X - 0.012, p.X + 0.012,
+                        p.Y - 0.012, p.Y + 0.012,
+                        ref minX, ref maxX, ref minY, ref maxY, ref hasBounds);
+                }
+            }
+
+            // Include the fixed instrument rack and parts tray in the framing.
+            IncludeBounds(-0.25, 0.29, -0.18, 0.19,
+                ref minX, ref maxX, ref minY, ref maxY, ref hasBounds);
+
+            double width = Math.Max(0.165, maxX - minX);
+            double depth = Math.Max(0.055, maxY - minY);
+            double span = Math.Max(width, depth);
+            Point3D target = new Point3D((minX + maxX) * 0.5,
+                (minY + maxY) * 0.5, 0.012);
+            _fittedDistance = Math.Max(0.72, span * 2.75);
+            ApplyCameraPose(target, _fittedDistance, 55.0, 34.0);
+        }
+
+        private static void IncludeBounds(double left, double right,
+            double bottom, double top, ref double minX, ref double maxX,
+            ref double minY, ref double maxY, ref bool initialized)
+        {
+            if (!initialized)
+            {
+                minX = left; maxX = right;
+                minY = bottom; maxY = top;
+                initialized = true;
+                return;
+            }
+            minX = Math.Min(minX, left);
+            maxX = Math.Max(maxX, right);
+            minY = Math.Min(minY, bottom);
+            maxY = Math.Max(maxY, top);
         }
 
         public void OrbitPixels(double deltaX, double deltaY)
