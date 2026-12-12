@@ -993,7 +993,7 @@ namespace Enf.OcsFFT.App.Lab
             }
 
             // Include the fixed instrument rack and parts tray in the framing.
-            IncludeBounds(-0.25, 0.29, -0.18, 0.19,
+            IncludeBounds(-0.35, 0.30, -0.18, 0.32,
                 ref minX, ref maxX, ref minY, ref maxY, ref hasBounds);
 
             double width = Math.Max(0.165, maxX - minX);

@@ -92,6 +92,8 @@ namespace Enf.OcsFFT.App.Views
                 e.Handled = true;
                 return;
             }
+            if(_generatorTipChannel!=0)
+            { HandleGeneratorTipClick(point); e.Handled=true; return; }
             if (_supplyTipChannel != 0)
             {
                 HandleSupplyTipClick(point); e.Handled=true; return;
@@ -115,9 +117,17 @@ namespace Enf.OcsFFT.App.Views
             PickedObject hit = _scene.PickAt(point,
                 new Size(LabViewport.ActualWidth, LabViewport.ActualHeight));
 
+            if(hit.Hit&&hit.JumperId!=null&&hit.JumperId.StartsWith("$generator",StringComparison.Ordinal))
+            {
+                SelectGeneratorHit(hit.JumperId);
+                if(_generatorTipChannel!=0) { _supplyTipDown=point; _supplyTipDragging=false; LabViewport.CaptureMouse(); }
+                e.Handled=true; return;
+            }
             if (hit.Hit && hit.JumperId != null && hit.JumperId.StartsWith("$supply",StringComparison.Ordinal))
             {
-                SelectSupplyHit(hit.JumperId); e.Handled=true; return;
+                SelectSupplyHit(hit.JumperId);
+                if(_supplyTipChannel!=0) { _supplyTipDown=point; _supplyTipDragging=false; LabViewport.CaptureMouse(); }
+                e.Handled=true; return;
             }
             _workbenchMovingComponent = default(ComponentInstanceId);
             _workbenchConnectingPin = default(PinId);
@@ -191,6 +201,20 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnWorkbenchMouseMove(object sender, MouseEventArgs e)
         {
+            if(_generatorTipChannel!=0&&_workbenchGesture==WorkbenchGesture.None)
+            {
+                Point pointer=e.GetPosition(LabViewport);
+                if(_supplyTipDown.HasValue&&e.LeftButton==MouseButtonState.Pressed
+                    &&(pointer-_supplyTipDown.Value).Length>4) _supplyTipDragging=true;
+                PreviewGeneratorAttachment(pointer); e.Handled=true; return;
+            }
+            if(_supplyTipChannel!=0 && _workbenchGesture==WorkbenchGesture.None)
+            {
+                Point pointer=e.GetPosition(LabViewport);
+                if(_supplyTipDown.HasValue&&e.LeftButton==MouseButtonState.Pressed
+                    &&(pointer-_supplyTipDown.Value).Length>4) _supplyTipDragging=true;
+                PreviewSupplyAttachment(pointer); e.Handled=true; return;
+            }
             if (_wireToolMode && (!_wireToolStartPin.IsEmpty || _jumperStart.HasValue)
                 && _workbenchGesture == WorkbenchGesture.None)
             {
@@ -274,6 +298,14 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnWorkbenchMouseUp(object sender, MouseButtonEventArgs e)
         {
+            if(e.ChangedButton==MouseButton.Left&&_supplyTipDown.HasValue)
+            {
+                bool dragged=_supplyTipDragging; _supplyTipDown=null; _supplyTipDragging=false;
+                if(dragged&&_generatorTipChannel!=0) HandleGeneratorTipClick(e.GetPosition(LabViewport));
+                if(dragged&&_supplyTipChannel!=0) HandleSupplyTipClick(e.GetPosition(LabViewport));
+                if(LabViewport.IsMouseCaptured) LabViewport.ReleaseMouseCapture();
+                e.Handled=true; return;
+            }
             bool isGestureButton =
                 (e.ChangedButton == MouseButton.Left
                     && (_workbenchGesture == WorkbenchGesture.Zoom
@@ -320,6 +352,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnWorkbenchLostMouseCapture(object sender, MouseEventArgs e)
         {
+            _supplyTipDown=null; _supplyTipDragging=false;
             CancelComponentDrag();
             WirePreviewLine.Visibility = Visibility.Collapsed;
             _workbenchGesture = WorkbenchGesture.None;
@@ -339,7 +372,8 @@ namespace Enf.OcsFFT.App.Views
             switch (e.Key)
             {
                 case Key.Escape:
-                    _supplyTipChannel=0;
+                    CancelSupplyAttachment();
+                    CancelGeneratorAttachment();
                     if (_wireToolMode)
                     {
                         CancelWireToolPath();
@@ -844,6 +878,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnToggleWireTool(object sender, RoutedEventArgs e)
         {
+            CancelSupplyAttachment(); CancelGeneratorAttachment();
             _wireToolMode = !_wireToolMode;
             if (_wireToolMode && _wireBendEditMode)
             {
@@ -892,6 +927,8 @@ namespace Enf.OcsFFT.App.Views
         {
             PickedObject hit = _scene.PickAt(point,
                 new Size(LabViewport.ActualWidth, LabViewport.ActualHeight));
+            if(hit.JumperId!=null&&(hit.JumperId.StartsWith("$supply",StringComparison.Ordinal)||hit.JumperId.StartsWith("$generator",StringComparison.Ordinal)))
+                hit=_scene.PickAt(point,new Size(LabViewport.ActualWidth,LabViewport.ActualHeight),true);
             if (TryHandleHoleJumperClick(point, hit)) return;
             if (hit.Hit && !hit.Pin.IsEmpty)
             {
@@ -1171,7 +1208,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            if ((_breadboardSeats.IsOccupied(location) || _breadboards.IsJumperHoleOccupied(location) || _dcSupply.IsOccupied(location)))
+            if ((_breadboardSeats.IsOccupied(location) || _breadboards.IsJumperHoleOccupied(location) || _dcSupply.IsOccupied(location) || _generator.IsOccupied(location)))
             {
                 SelectionLine.Text = "The physical hole " + location
                     + " is already occupied by another terminal. Choose a different hole.";

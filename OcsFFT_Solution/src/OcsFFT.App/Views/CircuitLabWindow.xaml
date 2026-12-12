@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls"
-        Title="OcsFFT · Analog &amp; Digital Laboratory"
+        Title="OcsFFT · Circuit Laboratory"
         Width="1600" Height="1000" MinWidth="1260" MinHeight="820"
         WindowStartupLocation="CenterOwner"
         Style="{DynamicResource WindowStyle}">
@@ -43,7 +43,7 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="ANALOG &amp; DIGITAL LABORATORY"
+                    <TextBlock Text="CIRCUIT LABORATORY"
                                Foreground="{DynamicResource Brush.Text}"
                                FontSize="17" FontWeight="Bold" />
                     <TextBlock x:Name="StatusLine" Text="Preparing the workbench..."
@@ -142,49 +142,12 @@
                         </StackPanel>
                     </Border>
 
-                    <Border x:Name="SupplyInspectorCard" Style="{StaticResource LabCard}">
-                        <StackPanel>
-                            <TextBlock Text="DC POWER / FOUR ISOLATED OUTPUTS" Style="{StaticResource LabSectionTitle}" />
-                            <TextBlock Text="Click the instrument or a colour-banded tip. Select a channel, apply settings, then run DC for real readback."
-                                       Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,4,0,8" />
-                            <ComboBox x:Name="SupplyChannelCombo" SelectedIndex="0" SelectionChanged="OnSupplyChannelChanged">
-                                <ComboBoxItem Content="CH 1 · Amber" /><ComboBoxItem Content="CH 2 · Cyan" />
-                                <ComboBoxItem Content="CH 3 · Violet" /><ComboBoxItem Content="CH 4 · Green" />
-                            </ComboBox>
-                            <Border Background="#0B151F" Padding="9" Margin="0,7">
-                                <TextBlock x:Name="SupplyReadback" Foreground="#79D6B3" FontFamily="Consolas" Text="NOT RUN" TextWrapping="Wrap" />
-                            </Border>
-                            <TextBlock Text="Range (V / A maximum)" Style="{StaticResource LabHint}" />
-                            <ComboBox x:Name="SupplyRangeCombo" SelectedIndex="1" Margin="0,3,0,6">
-                                <ComboBoxItem Content="Logic · 6 V / 3 A" /><ComboBoxItem Content="General · 30 V / 3 A" />
-                                <ComboBoxItem Content="High · 60 V / 1.5 A" />
-                            </ComboBox>
-                            <TextBlock Text="Voltage setpoint (V)" Style="{StaticResource LabHint}" />
-                            <TextBox x:Name="SupplyVoltageBox" Text="5" Margin="0,3,0,6" />
-                            <TextBlock Text="Current limit (A)" Style="{StaticResource LabHint}" />
-                            <TextBox x:Name="SupplyCurrentBox" Text="0.1" Margin="0,3,0,6" />
-                            <TextBlock Text="OVP shutdown threshold (V)" Style="{StaticResource LabHint}" />
-                            <TextBox x:Name="SupplyOvpBox" Text="6" Margin="0,3,0,6" />
-                            <TextBlock Text="Output resistance (Ω; leads/contacts additional)" Style="{StaticResource LabHint}" />
-                            <TextBox x:Name="SupplyResistanceBox" Text="0.02" Margin="0,3,0,6" />
-                            <CheckBox x:Name="SupplyEnabledCheck" Content="Output enabled" Margin="0,3" />
-                            <CheckBox x:Name="SupplyOcpCheck" Content="OCP: latch OFF instead of sustained CC" Margin="0,3" />
-                            <CheckBox x:Name="SupplyBondCheck" Content="Explicitly bond negative to circuit ground" Margin="0,3,0,7" />
-                            <Button Content="Apply this channel" Click="OnApplySupplyChannel" MinHeight="30" />
-                            <Button Content="Measure / run DC operating point" Click="OnRunOperatingPoint" MinHeight="30" Margin="0,4,0,0" />
-                            <Button Content="Reset protection latch" Click="OnResetSupplyTrip" MinHeight="28" Margin="0,4" />
-                            <WrapPanel>
-                                <Button Content="Attach +" Tag="p" Click="OnArmSupplyTip" Margin="0,3,5,3" />
-                                <Button Content="Attach −" Tag="n" Click="OnArmSupplyTip" Margin="0,3" />
-                                <Button Content="Unplug +" Tag="p" Click="OnUnplugSupplyTip" Margin="5,3" />
-                                <Button Content="Unplug −" Tag="n" Click="OnUnplugSupplyTip" Margin="0,3" />
-                            </WrapPanel>
-                            <TextBlock x:Name="SupplyTipNote" Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,5" />
-                            <Button Content="ALL OUTPUTS OFF" Click="OnAllSupplyOff" MinHeight="30" />
-                            <TextBlock Text="Static DC model only. CV/CC, reverse-current blocking, latched OVP/OCP. OFF leakage 1 TΩ, ground bond 1 mΩ; each lead has an estimated 0.02 Ω resistance plus the board contact. No ripple, thermal, transient control-loop or RF model; AC/transient runs are blocked while tips are attached. Floating islands require an explicit reference."
-                                       Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,7,0,0" />
-                        </StackPanel>
-                    </Border>
+                    <Border Style="{StaticResource LabCard}"><StackPanel>
+                        <TextBlock Text="BENCH INSTRUMENTS" Style="{StaticResource LabSectionTitle}" />
+                        <Button Content="DC Power · voltage / current settings" Click="OnOpenSupplyEditor" MinHeight="34" />
+                        <Button Content="Generator · waveform / frequency settings" Click="OnOpenGeneratorEditor" MinHeight="34" Margin="0,5,0,0" />
+                        <TextBlock Text="Each channel has one voltage setpoint and one current limit across its + / − pair. Click a tip, then a hole; or drag a tip to a hole." Style="{StaticResource LabHint}" Margin="0,6,0,0" />
+                    </StackPanel></Border>
 
                     <Border x:Name="JumperInspectorCard" Style="{StaticResource LabCard}">
                         <StackPanel>
@@ -354,6 +317,108 @@
                             <TextBlock Text="Left: select / move board or part  ·  Right-drag: orbit  ·  Ctrl+left-drag / wheel: zoom  ·  Middle: pan&#10;Drag part: move + snap  ·  Drag pin to pin: quick wire  ·  ⌁: click two free holes on any boards, or connect component pins&#10;Space: rotate part 90°  ·  Shift+Space: reverse  ·  Esc: cancel wire  ·  Del: delete  ·  F: fit&#10;Dropping a supported part inserts both leads automatically. Invalid drops keep the original contacts. Same-strip shorts require confirmation."
                                        Foreground="#E7EDF2" FontSize="10"
                                        TextWrapping="Wrap" MaxWidth="760" />
+                        </Border>
+
+                        <ScrollViewer x:Name="GeneratorEditorPanel" Visibility="Collapsed" Width="330" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10"
+                                      MaxHeight="{Binding ActualHeight, ElementName=LabViewport}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <Border Style="{StaticResource LabCard}"><StackPanel>
+                                <DockPanel><Button DockPanel.Dock="Right" Content="✕" Width="30" Click="OnCloseGeneratorEditor" /><TextBlock Text="WAVEFORM GENERATOR" Style="{StaticResource LabSectionTitle}" /></DockPanel>
+                                <TextBlock Text="Four independently driven floating outputs. Settings below belong to the selected + / − pair." Style="{StaticResource LabHint}" Margin="0,4,0,8" />
+                                <ComboBox x:Name="GeneratorChannelCombo" SelectedIndex="0" SelectionChanged="OnGeneratorChannelChanged">
+                                    <ComboBoxItem Content="CH 1 · Amber" /><ComboBoxItem Content="CH 2 · Cyan" /><ComboBoxItem Content="CH 3 · Violet" /><ComboBoxItem Content="CH 4 · Green" />
+                                </ComboBox>
+                                <TextBlock Text="SOURCE PREVIEW · NOT A MEASUREMENT" Style="{StaticResource LabHint}" Margin="0,6,0,3" />
+                                <Viewbox Height="80" Stretch="Fill"><Canvas Width="280" Height="80" Background="#0B151F"><Polyline x:Name="GeneratorPreview" Stroke="#79D6B3" StrokeThickness="1.5" /></Canvas></Viewbox>
+                                <TextBlock Text="Waveform" Style="{StaticResource LabHint}" Margin="0,7,0,3" /><ComboBox x:Name="GeneratorWaveCombo" SelectedIndex="0"><ComboBoxItem Content="Sine" /><ComboBoxItem Content="Square (finite edges)" /><ComboBoxItem Content="Triangle" /><ComboBoxItem Content="Ramp" /><ComboBoxItem Content="Pulse (finite edges)" /><ComboBoxItem Content="DC (offset only)" /><ComboBoxItem Content="Arbitrary (periodic table)" /></ComboBox>
+                                <TextBlock Text="Mode" Style="{StaticResource LabHint}" Margin="0,7,0,3" /><ComboBox x:Name="GeneratorModeCombo" SelectedIndex="0"><ComboBoxItem Content="Continuous" /><ComboBoxItem Content="Burst · triggered by Run" /><ComboBoxItem Content="Linear sweep · one shot" /><ComboBoxItem Content="Log sweep · one shot" /><ComboBoxItem Content="AM · sine modulator" /><ComboBoxItem Content="FM · sine modulator" /></ComboBox>
+                                <TextBlock Text="Frequency / sweep start (Hz)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorFrequencyBox" Text="1000" />
+                                <TextBlock Text="Amplitude (Vpp, NOT Vrms or peak)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorAmplitudeBox" Text="2" />
+                                <TextBlock Text="DC offset (V)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorOffsetBox" Text="0" />
+                                <TextBlock Text="Start phase (degrees)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorPhaseBox" Text="0" />
+                                <TextBlock Text="Amplitude display convention" Style="{StaticResource LabHint}" Margin="0,7,0,3" /><ComboBox x:Name="GeneratorLoadCombo" SelectedIndex="0"><ComboBoxItem Content="High-Z · open circuit" /><ComboBoxItem Content="Into matched 50 Ω · source doubles" /></ComboBox>
+                                <TextBlock Text="Actual source resistance (Ω; default 50)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorResistanceBox" Text="50" />
+                                <CheckBox x:Name="GeneratorEnabledCheck" Content="Output enabled" Margin="0,8,0,3" />
+                                <CheckBox x:Name="GeneratorBondCheck" Content="Explicitly bond negative to circuit ground" Margin="0,3,0,7" />
+                                <Expander Header="Pulse / modulation / sweep / arbitrary" Margin="0,4"><StackPanel>
+                                <TextBlock Text="Pulse/square duty (%)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorDutyBox" Text="50" />
+                                <TextBlock Text="Rise/fall duration (% of period)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorEdgeBox" Text="1" />
+                                <TextBlock Text="Sweep stop frequency (Hz)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorSweepEndBox" Text="10000" />
+                                <TextBlock Text="Sweep duration (s)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorSweepTimeBox" Text="0.01" />
+                                <TextBlock Text="AM/FM modulation frequency (Hz)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorModFrequencyBox" Text="100" />
+                                <TextBlock Text="AM depth (0–1)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorDepthBox" Text="0.5" />
+                                <TextBlock Text="FM deviation (Hz)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorDeviationBox" Text="100" />
+                                <TextBlock Text="Burst cycle count" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorBurstBox" Text="5" />
+                                <TextBlock Text="Periodic arbitrary samples (−1..1; comma-separated)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorArbitraryBox" Text="-1,1" />
+                                </StackPanel></Expander>
+                                <Button Content="Apply selected channel" Click="OnApplyGenerator" MinHeight="32" Margin="0,5" />
+                                <WrapPanel><Button Content="Attach +" Tag="p" Click="OnArmGeneratorTip" Margin="0,3,5,3" /><Button Content="Attach −" Tag="n" Click="OnArmGeneratorTip" Margin="0,3" /><Button Content="Unplug +" Tag="p" Click="OnUnplugGeneratorTip" Margin="5,3" /><Button Content="Unplug −" Tag="n" Click="OnUnplugGeneratorTip" Margin="0,3" /></WrapPanel>
+                                <TextBlock x:Name="GeneratorTipNote" Style="{StaticResource LabHint}" Margin="0,5" />
+                                <Button Content="ALL GENERATOR OUTPUTS OFF" Click="OnAllGeneratorOff" MinHeight="30" />
+                                <Separator Margin="0,8" /><TextBlock Text="CIRCUIT RESPONSE · TIME DOMAIN" Style="{StaticResource LabSectionTitle}" />
+                                <TextBlock Text="Run duration (s)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorDurationBox" Text="0.005" />
+                                <TextBlock Text="Timestep (s)" Style="{StaticResource LabHint}" Margin="0,6,0,3" /><TextBox x:Name="GeneratorStepBox" Text="0.00001" />
+                                <Button Content="Choose safe source sampling" Click="OnAutoGeneratorTiming" Margin="0,6,0,3" MinHeight="28" />
+                                <Button Content="Run / trigger all enabled channels" Click="OnRunGenerator" MinHeight="34" Margin="0,3" />
+                                <TextBlock x:Name="GeneratorRunNote" Text="Run plots the connected circuit response, not this preview. Select a part to plot its voltage; otherwise the four output voltages are plotted." Style="{StaticResource LabHint}" Margin="0,7" />
+                                <TextBlock Text="Ideal waveforms up to 10 MHz for mathematical preview. Circuit runs limited to ≤100 kHz, with timestep/size guards; no RF parasitics, jitter, DAC quantization or calibrated bandwidth. AM/FM: sine carrier only. Sweeps stop at final frequency; bursts return to offset. No external trigger/FSK/PM/PWM/noise model. DC supply tips must be unplugged for this transient run." Style="{StaticResource LabHint}" />
+                            </StackPanel></Border>
+                        </ScrollViewer>
+                        <ScrollViewer x:Name="SupplyEditorPanel" Visibility="Collapsed" Width="330"
+                                      HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10"
+                                      MaxHeight="{Binding ActualHeight, ElementName=LabViewport}"
+                                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <Border x:Name="SupplyInspectorCard" Style="{StaticResource LabCard}">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,6"><Button DockPanel.Dock="Right" Content="✕" Click="OnCloseSupplyEditor" Width="30" ToolTip="Close settings; outputs keep their state" />
+                            <TextBlock Text="DC POWER · SETTINGS" Style="{StaticResource LabSectionTitle}" /></DockPanel>
+                            <WrapPanel Margin="0,0,0,7"><Button Content="CH 1" Tag="1" Click="OnSelectSupplyChannel" Margin="0,0,4,0" /><Button Content="CH 2" Tag="2" Click="OnSelectSupplyChannel" Margin="0,0,4,0" /><Button Content="CH 3" Tag="3" Click="OnSelectSupplyChannel" Margin="0,0,4,0" /><Button Content="CH 4" Tag="4" Click="OnSelectSupplyChannel" /></WrapPanel>
+                            <TextBlock Text="Choose CH 1–4, enter voltage and current LIMIT, enable output, then Apply. Current is drawn by the load; it is not forced to the limit."
+                                       Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,4,0,8" />
+                            <ComboBox x:Name="SupplyChannelCombo" SelectedIndex="0" SelectionChanged="OnSupplyChannelChanged">
+                                <ComboBoxItem Content="CH 1 · Amber" /><ComboBoxItem Content="CH 2 · Cyan" />
+                                <ComboBoxItem Content="CH 3 · Violet" /><ComboBoxItem Content="CH 4 · Green" />
+                            </ComboBox>
+                            <Border Background="#0B151F" Padding="9" Margin="0,7">
+                                <TextBlock x:Name="SupplyReadback" Foreground="#79D6B3" FontFamily="Consolas" Text="NOT RUN" TextWrapping="Wrap" />
+                            </Border>
+                            <TextBlock Text="Voltage setpoint (V)" Style="{StaticResource LabHint}" />
+                            <TextBox x:Name="SupplyVoltageBox" Text="5" Margin="0,3,0,6" />
+                            <TextBlock Text="Current limit (A)" Style="{StaticResource LabHint}" />
+                            <TextBox x:Name="SupplyCurrentBox" Text="0.1" Margin="0,3,0,6" />
+                            <CheckBox x:Name="SupplyEnabledCheck" Content="Output enabled" Margin="0,3" />
+                            <Button Content="Apply this channel" Click="OnApplySupplyChannel" MinHeight="30" />
+                            <Button Content="Measure / run DC operating point" Click="OnRunOperatingPoint" MinHeight="30" Margin="0,4,0,0" />
+                            <Expander Header="Range / protection / output impedance / ground" Margin="0,7"><StackPanel>
+                            <TextBlock Text="Range (V / A maximum)" Style="{StaticResource LabHint}" />
+                            <ComboBox x:Name="SupplyRangeCombo" SelectedIndex="1" Margin="0,3,0,6">
+                                <ComboBoxItem Content="Logic · 6 V / 3 A" /><ComboBoxItem Content="General · 30 V / 3 A" />
+                                <ComboBoxItem Content="High · 60 V / 1.5 A" />
+                            </ComboBox>
+                            <TextBlock Text="OVP shutdown threshold (V)" Style="{StaticResource LabHint}" />
+                            <TextBox x:Name="SupplyOvpBox" Text="6" Margin="0,3,0,6" />
+                            <TextBlock Text="Output resistance (Ω; leads/contacts additional)" Style="{StaticResource LabHint}" />
+                            <TextBox x:Name="SupplyResistanceBox" Text="0.02" Margin="0,3,0,6" />
+                            <CheckBox x:Name="SupplyOcpCheck" Content="OCP: latch OFF instead of sustained CC" Margin="0,3" />
+                            <CheckBox x:Name="SupplyBondCheck" Content="Explicitly bond negative to circuit ground" Margin="0,3,0,7" />
+                            </StackPanel></Expander>
+                            <Button Content="Reset protection latch" Click="OnResetSupplyTrip" MinHeight="28" Margin="0,4" />
+                            <WrapPanel>
+                                <Button Content="Attach +" Tag="p" Click="OnArmSupplyTip" Margin="0,3,5,3" />
+                                <Button Content="Attach −" Tag="n" Click="OnArmSupplyTip" Margin="0,3" />
+                                <Button Content="Unplug +" Tag="p" Click="OnUnplugSupplyTip" Margin="5,3" />
+                                <Button Content="Unplug −" Tag="n" Click="OnUnplugSupplyTip" Margin="0,3" />
+                            </WrapPanel>
+                            <TextBlock x:Name="SupplyTipNote" Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,5" />
+                            <Button Content="ALL OUTPUTS OFF" Click="OnAllSupplyOff" MinHeight="30" />
+                            <TextBlock Text="Static DC model only. CV/CC, reverse-current blocking, latched OVP/OCP. OFF leakage 1 TΩ, ground bond 1 mΩ; each lead has an estimated 0.02 Ω resistance plus the board contact. No ripple, thermal, transient control-loop or RF model; AC/transient runs are blocked while tips are attached. Floating islands require an explicit reference."
+                                       Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,7,0,0" />
+                        </StackPanel>
+                    </Border>
+
+                        </ScrollViewer>
+                        <Border x:Name="InstrumentAttachBanner" Visibility="Collapsed" VerticalAlignment="Top" HorizontalAlignment="Left"
+                                Margin="12" Padding="12,8" Background="#F0203545" CornerRadius="6" IsHitTestVisible="False">
+                            <TextBlock x:Name="InstrumentAttachText" Foreground="#FFE7BC65" TextWrapping="Wrap" MaxWidth="440" />
                         </Border>
 
                         <!-- Appearance controls are a view-only flyout. They do

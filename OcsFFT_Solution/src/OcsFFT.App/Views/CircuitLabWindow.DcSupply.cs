@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media.Media3D;
 using Enf.OcsFFT.App.Lab;
 using Enf.OcsFFT.Core.Lab.Domain;
@@ -11,6 +12,20 @@ namespace Enf.OcsFFT.App.Views
 {
     public partial class CircuitLabWindow
     {
+        private Point? _supplyTipDown;
+        private bool _supplyTipDragging;
+        private void OnOpenSupplyEditor(object sender,RoutedEventArgs e)
+        { CancelGeneratorAttachment(); GeneratorEditorPanel.Visibility=Visibility.Collapsed; SupplyEditorPanel.Visibility=Visibility.Visible; SupplyEditorPanel.ScrollToTop(); ShowSupplyChannel(); }
+        private void OnCloseSupplyEditor(object sender,RoutedEventArgs e)
+        { SupplyEditorPanel.Visibility=Visibility.Collapsed; }
+        private void OnSelectSupplyChannel(object sender,RoutedEventArgs e)
+        { SupplyChannelCombo.SelectedIndex=int.Parse((string)((Button)sender).Tag,CultureInfo.InvariantCulture)-1; }
+        private void CancelSupplyAttachment()
+        {
+            _supplyTipChannel=0; _supplyTipDown=null; _supplyTipDragging=false;
+            InstrumentAttachBanner.Visibility=Visibility.Collapsed;
+            _scene.ShowInstrumentTarget(null,false);
+        }
         private int _supplyTipChannel;
         private bool _supplyTipPositive;
         private int SupplyChannelNumber { get { return Math.Max(0,SupplyChannelCombo.SelectedIndex)+1; } }
@@ -54,6 +69,7 @@ namespace Enf.OcsFFT.App.Views
                     SupplyNumber(SupplyVoltageBox.Text),SupplyNumber(SupplyCurrentBox.Text),
                     SupplyNumber(SupplyResistanceBox.Text),SupplyNumber(SupplyOvpBox.Text),
                     SupplyEnabledCheck.IsChecked==true,SupplyOcpCheck.IsChecked==true,SupplyBondCheck.IsChecked==true);
+                if(settings.BondNegativeToGround&&_graph.Ground==null) throw new ArgumentException("Create a circuit ground before bonding an output.");
                 _dcSupply.Channel(SupplyChannelNumber).Configure(settings);
                 SupplyChanged("CH "+SupplyChannelNumber+" settings applied. Run DC to update measurements.");
             }
@@ -72,7 +88,7 @@ namespace Enf.OcsFFT.App.Views
         }
         private void SupplyChanged(string message)
         {
-            RebuildElements(); RefreshSupplyReadback();
+            ClearChart(); RebuildElements(); RefreshSupplyReadback();
             _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
             StatusLine.Text=message;
         }
@@ -84,20 +100,27 @@ namespace Enf.OcsFFT.App.Views
             CancelWireToolPath(); _wireBendEditMode=false;
             if(WireBendEditButton!=null)
             { WireBendEditButton.Content="Edit path bends"; WireBendEditButton.Background=SystemColors.ControlBrush; }
+            CancelGeneratorAttachment();
+            SupplyEditorPanel.Visibility=Visibility.Collapsed;
             _supplyTipChannel=channel; _supplyTipPositive=positive;
             SelectionLine.Text="CH "+channel+(positive?" +":" −")+": click a free hole on any breadboard. Esc cancels; existing tip stays connected until a valid new hole is accepted.";
+            InstrumentAttachText.Text=SelectionLine.Text;
+            InstrumentAttachBanner.Visibility=Visibility.Visible;
             LabViewport.Focus();
         }
         private void OnUnplugSupplyTip(object sender,RoutedEventArgs e)
         {
-            _supplyTipChannel=0;
+            CancelSupplyAttachment();
             _dcSupply.Channel(SupplyChannelNumber).Attach((sender as Button)?.Tag as string=="p",null);
             SupplyChanged("Supply tip unplugged.");
         }
         private void SelectSupplyHit(string identity)
         {
-            SupplyInspectorCard.BringIntoView();
+            OnOpenSupplyEditor(this,new RoutedEventArgs());
             var parts=identity.Split(':');
+            if(parts.Length==3&&parts[1]=="edit"&&int.TryParse(parts[2],out int selected)&&selected>=1&&selected<=4)
+            { CancelSupplyAttachment(); SupplyChannelCombo.SelectedIndex=selected-1; ShowSupplyChannel(); return; }
+            if(parts.Length==1) CancelSupplyAttachment();
             if(parts.Length==3&&int.TryParse(parts[1],out int channel)&&channel>=1&&channel<=4)
             {
                 SupplyChannelCombo.SelectedIndex=channel-1; ShowSupplyChannel();
@@ -108,6 +131,10 @@ namespace Enf.OcsFFT.App.Views
         private void HandleSupplyTipClick(Point point)
         {
             PickedObject hit=_scene.PickAt(point,new Size(LabViewport.ActualWidth,LabViewport.ActualHeight));
+            var boardHit=_scene.PickAt(point,new Size(LabViewport.ActualWidth,LabViewport.ActualHeight),true);
+            if(!boardHit.Hit&&hit.JumperId!=null&&hit.JumperId.StartsWith("$supply",StringComparison.Ordinal))
+            { SelectSupplyHit(hit.JumperId); return; }
+            hit=boardHit;
             BreadboardInstance board; Point3D world;
             if(!hit.BoardHit||!_breadboards.TryGet(hit.Board,out board)
                 ||!_scene.TryProjectToWorkbenchPlane(point,new Size(LabViewport.ActualWidth,LabViewport.ActualHeight),board.Placement.Z,out world))
@@ -115,17 +142,34 @@ namespace Enf.OcsFFT.App.Views
             double x,y,z,hx,hy,distance;
             board.WorldToLocal(world.X,world.Y,world.Z,out x,out y,out z);
             BreadboardContactLocation hole;
-            if(!board.Definition.TryFindNearestHole(x,y,board.Id,board.Definition.PitchM*.4,out hole,out hx,out hy,out distance))
+            if(!board.Definition.TryFindNearestHole(x,y,board.Id,board.Definition.PitchM*.7,out hole,out hx,out hy,out distance))
             { SelectionLine.Text="Click a physical hole, not the plastic between contacts."; return; }
             if(_breadboardSeats.IsOccupied(hole)||_breadboards.IsJumperHoleOccupied(hole)
-                ||_dcSupply.IsOccupied(hole,_supplyTipChannel,_supplyTipPositive))
+                ||_dcSupply.IsOccupied(hole,_supplyTipChannel,_supplyTipPositive)||_generator.IsOccupied(hole))
             { SelectionLine.Text="Hole occupied; select a free hole on the same copper strip."; return; }
             var c=_dcSupply.Channel(_supplyTipChannel);
             var previous=_supplyTipPositive?c.Positive:c.Negative;
             c.Attach(_supplyTipPositive,hole);
-            try { SupplyChanged("CH "+c.Number+" tip attached to "+hole+". Run DC for CV/CC and protection readback."); _supplyTipChannel=0; }
+            try { SupplyChanged("CH "+c.Number+" tip attached to "+hole+". Run DC for CV/CC and protection readback."); CancelSupplyAttachment(); }
             catch(InvalidOperationException ex)
             { c.Attach(_supplyTipPositive,previous); SupplyChanged("Tip attachment rolled back: "+ex.Message); }
+        }
+        private void PreviewSupplyAttachment(Point point)
+        {
+            var hit=_scene.PickAt(point,new Size(LabViewport.ActualWidth,LabViewport.ActualHeight),true);
+            BreadboardInstance board; Point3D world;
+            if(!hit.BoardHit||!_breadboards.TryGet(hit.Board,out board)||!_scene.TryProjectToWorkbenchPlane(point,
+                new Size(LabViewport.ActualWidth,LabViewport.ActualHeight),board.Placement.Z,out world))
+            { _scene.ShowInstrumentTarget(null,false); return; }
+            double x,y,z,hx,hy,d; board.WorldToLocal(world.X,world.Y,world.Z,out x,out y,out z);
+            BreadboardContactLocation hole;
+            if(!board.Definition.TryFindNearestHole(x,y,board.Id,board.Definition.PitchM*.7,out hole,out hx,out hy,out d))
+            { _scene.ShowInstrumentTarget(null,false); return; }
+            bool valid=!_breadboardSeats.IsOccupied(hole)&&!_breadboards.IsJumperHoleOccupied(hole)
+                &&!_dcSupply.IsOccupied(hole,_supplyTipChannel,_supplyTipPositive)&&!_generator.IsOccupied(hole);
+            _scene.ShowInstrumentTarget(hole,valid);
+            InstrumentAttachText.Text="CH "+_supplyTipChannel+(_supplyTipPositive?" +":" −")+" → "+hole
+                +(valid?" · release or click to connect":" · OCCUPIED")+"\nEsc cancels; original connection is retained until accepted.";
         }
         private bool RejectSupplyDynamicAnalysis()
         {

@@ -98,11 +98,22 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             double initialSourceValue, double sourceValue,
             double stepSeconds, int steps, IntegrationMethod method)
         {
+            return RunDriven(elements,graph,new Dictionary<ComponentInstanceId,Func<double,double>>
+                { [sourceOwner]=t=>t<=0?initialSourceValue:sourceValue },stepSeconds,steps,method);
+        }
+
+        /// <summary>Synchronous independent voltage-source drives. DC at t=0
+        /// initializes all dynamic states; each step evaluates ALL sources at
+        /// its physical time. Optional diode stamps use the existing Newton kernel.</summary>
+        public static TransientResult RunDriven(IList<LabElement> elements,CircuitGraph graph,
+            IReadOnlyDictionary<ComponentInstanceId,Func<double,double>> drives,
+            double stepSeconds,int steps,IntegrationMethod method,IList<DiodeElement> diodes=null)
+        {
             var result = new TransientResult
             {
                 Method = method,
                 StepSeconds = stepSeconds,
-                Time = new double[steps + 1]
+                Time = new double[0]
             };
             if (elements == null) throw new ArgumentNullException(nameof(elements));
             if (graph == null) throw new ArgumentNullException(nameof(graph));
@@ -111,7 +122,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 result.FailureDetail = "a transient run needs at least one step";
                 return result;
             }
-            if (!(stepSeconds > 0.0))
+            if (!(stepSeconds > 0.0)||double.IsInfinity(stepSeconds)||double.IsInfinity(stepSeconds*steps))
             {
                 result.FailureDetail = "the timestep must be positive";
                 return result;
@@ -127,29 +138,26 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 work.Add(e);
             }
 
-            LabElement source = null;
-            for (int i = 0; i < work.Count; i++)
+            if(drives==null||drives.Count==0) { result.FailureDetail="At least one source drive is required."; return result; }
+            foreach(var drive in drives)
             {
-                if (work[i] != null && work[i].Owner.Equals(sourceOwner)
-                    && work[i].Kind == ElementKind.VoltageSource)
-                { source = work[i]; break; }
+                bool found=false;
+                foreach(var e in work) if(e!=null&&e.Owner.Equals(drive.Key)&&e.Kind==ElementKind.VoltageSource) found=true;
+                if(!found||drive.Value==null) { result.FailureDetail="No driven voltage source '"+drive.Key+"' in the circuit."; return result; }
             }
-            if (source == null)
-            {
-                result.FailureDetail = "no voltage source '" + sourceOwner + "' in the circuit";
-                return result;
-            }
+            if(!Enum.IsDefined(typeof(IntegrationMethod),method)) { result.FailureDetail="Unknown integration method."; return result; }
+            result.Time=new double[steps+1];
 
             // --- t = 0: DC operating point at the initial source value
             AssemblyFailure failure; string detail;
             MnaSystem dc = MnaAssembler.AssembleDc(
-                WithSource(work, source, initialSourceValue), graph, out failure, out detail);
+                AtTime(work,drives,0), graph, out failure, out detail);
             if (dc == null)
             {
                 result.FailureDetail = detail;
                 return result;
             }
-            double[] x0 = SolveOrFail(dc, out detail);
+            double[] x0 = SolveDrivenSystem(dc,diodes,out detail);
             if (x0 == null) { result.FailureDetail = detail; return result; }
 
             Dictionary<ComponentInstanceId, double> vPrev =
@@ -170,20 +178,26 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if (!curves.ContainsKey(e.Owner)) curves[e.Owner] = new double[steps + 1];
                 curves[e.Owner][0] = ElementVoltage(dc, x0, e);
             }
+            if(diodes!=null) foreach(var diode in diodes)
+            {
+                if(!curves.ContainsKey(diode.Owner)) curves[diode.Owner]=new double[steps+1];
+                curves[diode.Owner][0]=diode.VoltageAcross(x0,dc);
+            }
             result.Time[0] = 0.0;
 
             // --- energy ledger, accumulated step by step
             double energySupplied = 0.0, energyDissipated = 0.0;
-            List<LabElement> live = WithSource(work, source, sourceValue);
+            List<LabElement> live = AtTime(work,drives,0);
 
             for (int s = 1; s <= steps; s++)
             {
+                live=AtTime(work,drives,s*stepSeconds);
                 MnaSystem sys = MnaAssembler.AssembleTransient(
                     live, graph, stepSeconds, method, vPrev, iPrev,
                     out failure, out detail);
                 if (sys == null) { result.FailureDetail = detail; return result; }
 
-                double[] x = SolveOrFail(sys, out detail);
+                double[] x = SolveDrivenSystem(sys,diodes,out detail);
                 if (x == null) { result.FailureDetail = detail; return result; }
 
                 double t = s * stepSeconds;
@@ -237,6 +251,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     }
                 }
 
+                if(diodes!=null) foreach(var diode in diodes) curves[diode.Owner][s]=diode.VoltageAcross(x,sys);
                 vPrev = MnaAssembler.VoltagesAcross(sys, x, live);
                 for (int i = 0; i < live.Count; i++)
                 {
@@ -270,6 +285,30 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             result.EnergyStored = stored;
             result.EnergyImbalance = energySupplied - energyDissipated - stored;
             return result;
+        }
+
+        private static double[] SolveDrivenSystem(MnaSystem system,IList<DiodeElement> diodes,out string detail)
+        {
+            if(diodes==null||diodes.Count==0) return SolveOrFail(system,out detail);
+            var result=NewtonSolver.Solve(system,diodes);
+            detail=result.Ok?"":result.FailureDetail;
+            return result.Ok?result.X:null;
+        }
+        private static List<LabElement> AtTime(List<LabElement> work,IReadOnlyDictionary<ComponentInstanceId,Func<double,double>> drives,double time)
+        {
+            var copy=new List<LabElement>(work);
+            foreach(var source in work)
+            {
+                if(source==null) continue;
+                Func<double,double> drive;
+                if(drives.TryGetValue(source.Owner,out drive))
+                {
+                    double value=drive(time);
+                    if(double.IsNaN(value)||double.IsInfinity(value)) throw new ArgumentException("Non-finite source sample at "+time);
+                    copy=WithSource(copy,source,value);
+                }
+            }
+            return copy;
         }
 
         /// <summary>A copy of the element list with one source's value replaced.</summary>

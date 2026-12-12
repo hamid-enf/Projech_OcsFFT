@@ -468,13 +468,14 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         /// </summary>
         public static List<LabElement> Build(CircuitGraph graph, BreadboardSeatMap seats,
             BreadboardWorkspace workspace, out BreadboardPhysicalNetworkReport report,
-            DcPowerSupply supply = null)
+            DcPowerSupply supply = null, SignalGenerator generator = null)
         {
             if (graph == null) throw new ArgumentNullException(nameof(graph));
             if (seats == null) throw new ArgumentNullException(nameof(seats));
             if (workspace == null) throw new ArgumentNullException(nameof(workspace));
 
             if(supply!=null) supply.ValidateLocations(workspace,seats);
+            if(generator!=null) generator.ValidateLocations(workspace,seats,supply);
             report = new BreadboardPhysicalNetworkReport();
             var elements = new List<LabElement>();
             var byStrip = new SortedDictionary<string, StripNetworkGroup>(StringComparer.Ordinal);
@@ -601,19 +602,26 @@ namespace Enf.OcsFFT.Core.Lab.Domain
 
             // Instrument contacts participate in the SAME strip network as parts
             // and jumpers, including rail splits and finite contact resistance.
-            if (supply != null)
-                foreach (DcSupplyChannel channel in supply.Channels)
-                    for (int end=0;end<2;end++)
+            var instrumentTips=new List<KeyValuePair<NetId,BreadboardContactLocation>>();
+            if(supply!=null) foreach(var channel in supply.Channels)
+            {
+                if(channel.Positive.HasValue) instrumentTips.Add(new KeyValuePair<NetId,BreadboardContactLocation>(DcSupplyNetwork.Terminal(channel.Number,true),channel.Positive.Value));
+                if(channel.Negative.HasValue) instrumentTips.Add(new KeyValuePair<NetId,BreadboardContactLocation>(DcSupplyNetwork.Terminal(channel.Number,false),channel.Negative.Value));
+            }
+            if(generator!=null) foreach(var channel in generator.Channels)
+            {
+                if(channel.Positive.HasValue) instrumentTips.Add(new KeyValuePair<NetId,BreadboardContactLocation>(GeneratorNetwork.Terminal(channel.Number,true),channel.Positive.Value));
+                if(channel.Negative.HasValue) instrumentTips.Add(new KeyValuePair<NetId,BreadboardContactLocation>(GeneratorNetwork.Terminal(channel.Number,false),channel.Negative.Value));
+            }
+            foreach(var instrumentTip in instrumentTips)
                     {
-                        BreadboardContactLocation? tip=end==0 ? channel.Positive : channel.Negative;
-                        if (!tip.HasValue) continue;
-                        BreadboardContactLocation location=tip.Value;
+                        BreadboardContactLocation location=instrumentTip.Value;
                         BreadboardInstance board; double hx,hy;
                         if (!workspace.TryGet(location.BoardId,out board)
                             || !board.Definition.TryGetHolePosition(location,out hx,out hy)
                             || !occupiedLocations.Add(location)
                             || workspace.IsJumperHoleOccupied(location))
-                            throw new InvalidOperationException("Invalid or occupied supply tip: "+location);
+                            throw new InvalidOperationException("Invalid or occupied instrument tip: "+location);
                         BreadboardElectricalProfile profile=board.ElectricalProfile;
                         NetId strip=profile.EffectiveStripId(location);
                         NetId node=CopperNodeId(location.BoardId,strip,location.Position);
@@ -624,9 +632,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                         if(!byStrip.TryGetValue(key,out group))
                         { group=new StripNetworkGroup(location.BoardId,strip,profile); byStrip.Add(key,group); }
                         group.Positions.Add(location.Position);
-                        NetId terminal=DcSupplyNetwork.Terminal(channel.Number,end==0);
+                        NetId terminal=instrumentTip.Key;
                         EnsureCopperNet(graph,terminal); usedCopperNets.Add(terminal);
-                        var owner=new ComponentInstanceId("$pbb.supply.contact."+channel.Number+"."+end);
+                        var owner=new ComponentInstanceId("$pbb.instrument.contact."+terminal.Value);
                         EnsureSyntheticOwnerAvailable(graph,owner);
                         NetId contact=new NetId(terminal.Value+".lead");
                         EnsureCopperNet(graph,contact); usedCopperNets.Add(contact);

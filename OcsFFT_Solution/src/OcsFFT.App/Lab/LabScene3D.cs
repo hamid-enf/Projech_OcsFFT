@@ -246,6 +246,7 @@ namespace Enf.OcsFFT.App.Lab
             AddBreadboardInstances(_activeBreadboards);
             AddBreadboardJumpers(_activeBreadboards);
             AddDcSupply(_activeBreadboards);
+            AddSignalGenerator(_activeBreadboards);
 
             for (int i = 0; i < graph.Components.Count; i++)
             {
@@ -574,13 +575,21 @@ namespace Enf.OcsFFT.App.Lab
         /// and for a 3D viewport that result is a RayMeshGeometry3DHitTestResult.
         /// One conversion, in the framework, used by both drawing and picking.
         /// </summary>
-        public PickedObject PickAt(Point viewportPoint, Size viewportSize)
+        public PickedObject PickAt(Point viewportPoint, Size viewportSize, bool boardsOnly = false)
         {
             var result = new PickedObject { Hit = false };
             if (_viewport.Camera == null) return result;
             if (viewportSize.Width < 1.0 || viewportSize.Height < 1.0) return result;
 
-            Take(VisualTreeHelper.HitTest(_viewport, viewportPoint), ref result);
+            // Enumerate the framework's hits: an unpickable feedback ring or
+            // transparent helper must never swallow the board underneath it.
+            VisualTreeHelper.HitTest(_viewport,null,r=>
+            {
+                var mesh=r as RayMeshGeometry3DHitTestResult;
+                MeshHit? identity=mesh==null?null:Find(mesh.ModelHit as GeometryModel3D);
+                if(identity.HasValue&&(!boardsOnly||identity.Value.IsBoard)) Take(r,ref result);
+                return HitTestResultBehavior.Continue;
+            },new PointHitTestParameters(viewportPoint));
             return result;
         }
 

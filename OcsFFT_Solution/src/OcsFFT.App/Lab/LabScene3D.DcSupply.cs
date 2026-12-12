@@ -21,7 +21,7 @@ namespace Enf.OcsFFT.App.Lab
         }
         private void SupplyBox(Point3D p,double x,double y,double z,Material material,string identity="$supply")
         { SupplyMesh(Box(p,x,y,z),material,identity); }
-        private void SupplyLabel(string text,double x,double y,double z,double width,double height,Color colour,double fontSize=13)
+        private void SupplyLabel(string text,double x,double y,double z,double width,double height,Color colour,double fontSize=13,string identity="$supply")
         {
             var drawing=new DrawingGroup();
             using(var dc=drawing.Open())
@@ -38,7 +38,7 @@ namespace Enf.OcsFFT.App.Lab
                 TextureCoordinates=new PointCollection { new Point(0,1),new Point(1,1),new Point(1,0),new Point(0,0) },
                 TriangleIndices=new Int32Collection {0,1,2,0,2,3}
             };
-            SupplyMesh(mesh,new EmissiveMaterial(brush));
+            SupplyMesh(mesh,new EmissiveMaterial(brush),identity);
         }
         private void AddDcSupply(BreadboardWorkspace workspace)
         {
@@ -68,8 +68,8 @@ namespace Enf.OcsFFT.App.Lab
                 string v=c.HasReadback?c.MeasuredVoltage.ToString("F3",CultureInfo.InvariantCulture):"--.---";
                 string a=c.HasReadback?c.MeasuredCurrent.ToString("F4",CultureInfo.InvariantCulture):"-.----";
                 string state=c.Trip!=DcSupplyTrip.None?"TRIP":c.HasReadback?c.Mode.ToString():"NOT RUN";
-                SupplyLabel("CH "+c.Number+"  "+state+"\n"+v+" V\n"+a+" A\nSET "+c.Settings.Voltage.ToString("F2",CultureInfo.InvariantCulture)+" V",
-                    x,.078,.038,.046,.029,colour,20);
+                SupplyLabel("CH "+c.Number+"  "+state+"\n"+v+" V\n"+a+" A\nSET "+c.Settings.Voltage.ToString("F2",CultureInfo.InvariantCulture)+" V\nLIM "+c.Settings.CurrentLimit.ToString("G3",CultureInfo.InvariantCulture)+" A",
+                    x,.078,.038,.046,.029,colour,16,"$supply:edit:"+c.Number);
                 SupplyBox(new Point3D(x,.078,.018),.024,.002,.003,c.Settings.Enabled?accent:rubber);
                 for(int end=0;end<2;end++)
                 {
@@ -100,6 +100,8 @@ namespace Enf.OcsFFT.App.Lab
                     SupplyMesh(CreateTubePath(path,.00065,8),insulator,identity);
                     SupplyBox(new Point3D(tip.X,tip.Y,tip.Z+.004),.0018,.0018,.006,insulator,identity);
                     SupplyBox(new Point3D(tip.X,tip.Y,tip.Z+.001),.00055,.00055,.002,metal,identity);
+                    // Generous invisible selection target; does not change physical contact geometry.
+                    SupplyMesh(Sphere(.0035,10,new Point3D(tip.X,tip.Y,tip.Z+.005)),new DiffuseMaterial(Brushes.Transparent),identity);
                     SupplyBox(new Point3D(tip.X,tip.Y,tip.Z+.007),.0021,.0021,.0012,accent,identity);
                 }
             }

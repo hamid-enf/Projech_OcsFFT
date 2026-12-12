@@ -95,7 +95,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     {
         /// <summary>The schema this code writes. Bump it and add a
         /// Migrate_n_to_m -- never write a new field under an old number.</summary>
-        public const int CurrentSchemaVersion = 9;
+        public const int CurrentSchemaVersion = 10;
 
         /// <summary>Distinguishes our documents from any other JSON on disk.
         /// A file without it is refused as NotAProject rather than parsed into
@@ -153,6 +153,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         /// </summary>
         public WireRouteMap WireRoutes = new WireRouteMap();
         public DcPowerSupply DcSupply = new DcPowerSupply();
+        public SignalGenerator Generator = new SignalGenerator();
 
         /// <summary>
         /// Compatibility seam for the original one-board App code. This maps
@@ -386,6 +387,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             sb.Append(routes.Count == 0 ? "],\n" : "\n  ],\n");
 
             sb.Append("  \"dcSupply\": ").Append(DcPowerSupplyJson.Write(DcSupply ?? new DcPowerSupply())).Append(",\n");
+
+            sb.Append("  \"generator\": ").Append(SignalGeneratorJson.Write(Generator ?? new SignalGenerator())).Append(",\n");
 
             // --- values, sorted by component id. Each entry is an object of
             // parameter records; a parameter with no provenance is written as
@@ -844,11 +847,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 return true;
             }
 
-            // v6/v7/v8 -> v9: optional supply defaults to four disabled channels.
+            // v6/v7/v8/v9 -> v10: new instruments default disabled and unplugged.
             // Optional geometry keeps the registered standard
             // fallback; missing mechanical parents are inferred once by the
             // body reader without changing a single electrical connection.
-            if (from == 6 || from == 7 || from == 8)
+            if (from == 6 || from == 7 || from == 8 || from == 9)
             {
                 using (JsonDocument document = JsonDocument.Parse(text))
                     upgraded = document.RootElement.Clone();
@@ -1150,6 +1153,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             JsonElement supplyRows;
             if(root.TryGetProperty("dcSupply",out supplyRows))
                 project.DcSupply=DcPowerSupplyJson.Read(supplyRows,project.Breadboards,project.BreadboardSeats);
+
+            JsonElement generatorRows;
+            if(root.TryGetProperty("generator",out generatorRows))
+                project.Generator=SignalGeneratorJson.Read(generatorRows,project.Breadboards,project.BreadboardSeats,project.DcSupply);
 
             IReadOnlyList<GraphProblem> routeProblems = project.WireRoutes.Validate(project.Graph);
             for (int i = 0; i < routeProblems.Count; i++)

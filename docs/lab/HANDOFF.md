@@ -2,10 +2,14 @@
 
 > **Latest workbench continuation:** read `WORKBENCH_DELIVERY_CONTRACT.md` and
 > `WORKBENCH_REFERENCE_REVIEW.md` before the older phase table below. Schema is
-> now v9 (board geometry, jumpers, mechanical parents and four-channel DC supply).
-> Task4 implementation is present; see `DC_SUPPLY_MODEL.md` for its static-only validity
-> boundary and Windows acceptance. Tasks5–6 remain. The user
-> compiles; do not execute CI or `tools/static_checks.py`. Visual acceptance is pending.
+> now v10 (boards, jumpers, mechanical parents, PSU and generator settings/tips).
+> PSU feedback fixes + Task5 implementation are present: read `SIGNAL_GENERATOR_MODEL.md`.
+> Direct instrument editor, visible SET/LIM, larger tip picking, click/drag connection
+> and target feedback are added. Generator waveform drives use the existing transient
+> solver; RF and mixed PSU transient limits are explicit. Task6 scope is next.
+> The user compiles; do not execute CI or `tools/static_checks.py`. New tests are
+> registered, NOT executed. WPF/Windows visual/input acceptance is pending; the
+> requested 100-example research is still incomplete.
 
 
 **Name:** rail label **"Circuit Lab"**, id **`circuit-lab`**. Deliberately not

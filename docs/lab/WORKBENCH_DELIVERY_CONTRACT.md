@@ -256,3 +256,45 @@ Windows acceptance still required:
 Tasks5 (generator) and6 (integrated scope) are still pending, separately. The user's
 100-example reference review remains incomplete; do not represent this delivery
 as having met that research requirement.
+
+## User-feedback fix + Task5 — generator (2026-12-06)
+
+User liked the PSU appearance but could not find channel voltage/current settings
+and found probe relocation too difficult. Addressed with explicit instrument
+settings buttons, a 330px in-workbench editor, screen-to-channel picking, primary
+voltage/current/enable/apply controls, advanced settings expander, and visible
+SET/LIM labels on the physical PSU. Current LIMIT is not a forced load current.
+Editors collapse while attaching to leave the board unobstructed. Both instruments
+now have larger tip hit targets, click-click and drag-release, a channel/polarity
+banner and green/red destination ring. Board-target picking ignores visual lead
+helpers; unpickable rings no longer swallow scene hits. All require Windows input
+acceptance, not merely syntax checking.
+
+Task5 implementation: original four-channel waveform instrument and eight actual
+board tips, persistent settings and finite source/lead/contact loading. Waveforms:
+sine, square/pulse with finite edges, triangle, ramp, DC and periodic arbitrary.
+Modes: continuous, counted burst, linear/log sweep, sine-carrier AM/FM. Includes
+Vpp/offset/phase, duty/edge timing, source impedance and honest High-Z/50-ohm display
+semantics. The programmed source preview is clearly NOT a measured waveform.
+
+Core's existing transient solver now accepts synchronous independent source drives,
+retains capacitor/inductor histories and uses the existing diode Newton path when
+required. Run plots the selected part's circuit response or four loaded socket
+voltages; it does not feed a setpoint preview directly into the result chart.
+Schema10 persists applied settings/contacts; older projects get disabled/unplugged
+channels. Contacts are guarded against parts, jumpers, PSU and other generator tips.
+
+**Validity:** ideal mathematical source preview up to 10 MHz, not RF circuit
+fidelity. Circuit runs bounded to 100 kHz configured maximum, sampling and storage/
+dense-work budgets. Unsupported source/mode combinations, coarse sampling and
+out-of-band requests fail explicitly. No DAC jitter/quantization/filtering, RF
+wiring, external trigger, noise, FSK/PM/PWM simulation. DC supply transient behavior
+is still missing, so generator runs refuse any attached PSU tip (even OFF). AC
+phasor commands refuse attached generator tips; DC labels generator as t=0 snapshot.
+
+Read `SIGNAL_GENERATOR_MODEL.md` for ownership, equations, exact limitations and
+Windows acceptance steps. New generator C# regressions are registered but NOT run;
+no compile, CI or tools/static_checks.py. Targeted member, syntax, structural,
+value/null, definite-assignment, literal and XAML XML/event checks have been used.
+They cannot prove the numerical implementation, WPF input handling or appearance.
+Task6 integrated scope is next; 100-example reference research is still incomplete.

@@ -55,6 +55,14 @@ namespace Enf.OcsFFT.App.Lab
             _scene.Children.Add(_insertionFeedback);
         }
 
+        public void ShowInstrumentTarget(BreadboardContactLocation? hole,bool acceptable)
+        {
+            ClearInsertionFeedback();
+            if(!hole.HasValue) return;
+            AddContactRing(hole.Value,MakeMaterial(acceptable?Color.FromRgb(48,225,171):Color.FromRgb(244,92,91),null,8));
+            _scene.Children.Add(_insertionFeedback);
+        }
+
         private void AddContactRing(BreadboardContactLocation location,Material material)
         {
             Point3D point;

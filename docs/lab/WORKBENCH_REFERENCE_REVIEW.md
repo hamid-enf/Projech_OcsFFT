@@ -59,3 +59,25 @@ Derived decisions: four independent floating outputs, explicit optional ground
 bond, actual solver readbacks, honest CC voltage reduction, distinct latched OCP,
 OVP and reset, and all-off. The virtual ranges/body are our design, not a claim of
 vendor-equivalent accuracy, ripple, rated power, safety or bandwidth.
+
+## Task5 generator reference — search excerpts, not full manual review
+
+A targeted search returned these manufacturer references. These excerpts are not
+additional reviewed laboratory applications and do not complete the 100-example
+request:
+
+- [1](https://www.keysight.com/nl/en/assets/3121-1004/data-sheets/EDU33210-Series-20-MHz-Function-Arbitrary-Waveform-Generators.pdf)
+  EDU33210 datasheet excerpt: continuous/modulation/sweep/burst operation; AM depth,
+  FM deviation and counted/gated burst concepts. Our supported subset deliberately
+  omits many hardware features and does not claim this product's specifications.
+- [2](https://www.keysight.com/us/en/assets/7018-01868/data-sheets/5989-8926.pdf)
+  33210A source excerpt: sine/square/ramp/pulse/triangle/DC/arbitrary families,
+  integrated graph-mode preview, AM/FM, linear/log sweeps and counted burst.
+  Derived UI decisions: explicit waveform/mode/units, preview vs real response,
+  actual counted burst termination, and phase-integrated chirps. Our four channels
+  are a user requirement, not a claim that this reference instrument has four.
+
+50-ohm/High-Z labeling is implemented as an explicit display convention and finite
+source impedance, not a hidden load insertion. No vendor image or asset was copied.
+No real RF bandwidth, calibration or jitter/noise behavior has been inferred from
+these excerpts for the virtual instrument.

@@ -17,13 +17,13 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     trip=c.Trip.ToString(), positive=Location(c.Positive), negative=Location(c.Negative) });
             return JsonSerializer.Serialize(rows);
         }
-        private static object Location(BreadboardContactLocation? tip)
+        internal static object Location(BreadboardContactLocation? tip)
         {
             if(!tip.HasValue) return null;
             var h=tip.Value;
             return new { board=h.BoardId.Value, strip=h.StripId.Value, position=h.Position, kind=h.Kind.ToString() };
         }
-        private static BreadboardContactLocation? ReadLocation(JsonElement value,BreadboardWorkspace boards)
+        internal static BreadboardContactLocation? ReadLocation(JsonElement value,BreadboardWorkspace boards)
         {
             if(value.ValueKind==JsonValueKind.Null) return null;
             BreadboardContactKind kind;
