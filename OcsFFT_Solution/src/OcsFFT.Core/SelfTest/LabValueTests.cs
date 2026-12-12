@@ -55,6 +55,7 @@ namespace Enf.OcsFFT.Core
             PhysicalBreadboardContactsAndCopperResistanceAffectTheDcAnswer();
             SplitPowerRailsAreElectricallyIndependent();
             BreadboardSeatsAndProfileSurviveProjectRoundTrip();
+            LegacyV3BreadboardConnectionsMigrateAsExplicitlyIdeal();
         }
 
         private static LabProject DividerWithValues()
@@ -704,6 +705,50 @@ namespace Enf.OcsFFT.Core
                 "values: 5 V across 1 k and 3 k is 3.75 V, so an edited value "
                 + "reaches the matrix and not only the document");
         }
+        private static void LegacyV3BreadboardConnectionsMigrateAsExplicitlyIdeal()
+        {
+            LabProject legacy = DividerWithValues();
+            NetId contact = legacy.Graph.AddNet(new NetId("bb.tl.00"), false).Id;
+            PinId sourcePositive = PinId.Of(new ComponentInstanceId("v1"), "pos");
+            PinId resistorInput = PinId.Of(new ComponentInstanceId("r1"), "1");
+            legacy.Graph.Disconnect(sourcePositive);
+            legacy.Graph.Disconnect(resistorInput);
+            legacy.Graph.Connect(sourcePositive, contact);
+            legacy.Graph.Connect(resistorInput, contact);
+
+            string json = legacy.ToJson();
+            json = json.Replace("\\"schemaVersion\\": 4",
+                "\\"schemaVersion\\": 3");
+            json = json.Replace("  \\"breadboardSeats\\": [],\\n", "");
+            int profileStart = json.IndexOf("  \\"breadboardProfile\\": {",
+                StringComparison.Ordinal);
+            if (profileStart >= 0)
+            {
+                int profileEnd = json.IndexOf("\\n", profileStart, StringComparison.Ordinal);
+                if (profileEnd >= 0) json = json.Remove(profileStart, profileEnd - profileStart + 1);
+            }
+
+            ProjectLoadResult loaded = LabProject.FromJson(json);
+            SelfTestHost.Check(loaded.Ok,
+                "breadboard migration: schema v3 projects with ideal bb.* nets still open");
+            if (!loaded.Ok) return;
+
+            SelfTestHost.CheckEqual(0, loaded.Project.BreadboardSeats.Count,
+                "breadboard migration: no exact pin-to-hole location is invented");
+            SelfTestHost.Check(loaded.Project.Graph.NetOf(sourcePositive).Equals(contact)
+                && loaded.Project.Graph.NetOf(resistorInput).Equals(contact),
+                "breadboard migration: the previous ideal connectivity is preserved without guessing");
+            bool warned = false;
+            for (int i = 0; i < loaded.Problems.Count; i++)
+                if (loaded.Problems[i].Detail.IndexOf("legacy ideal breadboard",
+                    StringComparison.Ordinal) >= 0)
+                    warned = true;
+            SelfTestHost.Check(warned,
+                "breadboard migration: legacy ideal contacts are explicitly reported as uncalibrated");
+            SelfTestHost.Check(loaded.Project.BreadboardProfile.UsesEstimatedParameters,
+                "breadboard migration: absent physical profile receives a visibly estimated default");
+        }
+
         private static BreadboardElectricalProfile TestBreadboardProfile(
             double contactOhms, double copperOhmsPerPitch, int splitRailAt = 0)
         {
@@ -818,7 +863,15 @@ namespace Enf.OcsFFT.Core
         private static void BreadboardSeatsAndProfileSurviveProjectRoundTrip()
         {
             LabProject project = DividerWithValues();
-            var pin = PinId.Of(new ComponentInstanceId("v1"), "pos");
+            var sourceId = new ComponentInstanceId("v1");
+            var pin = PinId.Of(sourceId, "pos");
+            PartTemplate sourceTemplate = PartLibrary.Find(
+                new ComponentDefinitionId("source.dc.ideal"));
+            double targetX = BreadboardLayout.FirstColumnXM + 2 * BreadboardLayout.PitchM;
+            double targetY = -(BreadboardLayout.FirstRowYM + 3 * BreadboardLayout.PitchM);
+            project.Placements.Set(sourceId, new Placement(
+                targetX + sourceTemplate.Footprint.PinPitchM * 0.5,
+                targetY, 0.003, 0.0));
             project.BreadboardSeats.Seat(pin,
                 new BreadboardContactLocation(new NetId("bb.tr.02"), 3,
                     BreadboardContactKind.TerminalStrip));
