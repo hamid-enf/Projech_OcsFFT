@@ -496,7 +496,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                             Severity = "warning",
                             Object = net.Id.Value,
                             Detail = "is a legacy ideal breadboard connection. Its exact pin-to-hole positions were not stored, so this connection cannot be converted to a resistive physical model automatically.",
-                            Remedy = "Disconnect and re-seat these terminals in schema v4 to model contact and copper resistance."
+                            Remedy = "Disconnect and re-seat these terminals on a physical board in schema v5 to model contact and copper resistance."
                         });
                     }
                 }
@@ -691,6 +691,51 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 return true;
             }
 
+            // ---- v4 -> v5: board instances and board-scoped contacts ----
+            // A v4 document has exactly one implicit board. Materialise it as
+            // board.main, preserving the old electrical profile verbatim.
+            // Every old seat without a board id is interpreted as belonging
+            // to this one legacy board; no additional board is invented.
+            if (from == 4)
+            {
+                try
+                {
+                    using (JsonDocument document = JsonDocument.Parse(text))
+                    {
+                        JsonElement root = document.RootElement;
+                        JsonElement existing;
+                        if (root.TryGetProperty("breadboards", out existing)
+                            && existing.ValueKind == JsonValueKind.Array)
+                        {
+                            upgraded = root.Clone();
+                        }
+                        else
+                        {
+                            string profile = "";
+                            JsonElement oldProfile;
+                            if (root.TryGetProperty("breadboardProfile", out oldProfile)
+                                && oldProfile.ValueKind == JsonValueKind.Object)
+                                profile = ", \"profile\": " + oldProfile.GetRawText();
+
+                            string board = "[{ \"id\": \"board.main\", "
+                                + "\"name\": \"Main breadboard\", "
+                                + "\"definition\": \"breadboard.solderless.830\", "
+                                + "\"placement\": [0, 0, 0, 0]"
+                                + profile + " }]";
+                            string patched = InsertTopLevelObject(text, "breadboards", board);
+                            using (JsonDocument patchedDocument = JsonDocument.Parse(patched))
+                                upgraded = patchedDocument.RootElement.Clone();
+                        }
+                    }
+                }
+                catch (JsonException ex)
+                {
+                    detail = "schema v4 document could not be migrated: " + ex.Message;
+                    return false;
+                }
+                return true;
+            }
+
             detail = "no migration path from schema v" + from.ToString(CultureInfo.InvariantCulture) + ".";
             return false;
         }
@@ -854,8 +899,43 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 }
             }
 
-            // Physical seating. Missing means that no pin was explicitly
-            // seated, which is the honest migration for documents that predate v4.
+            // Physical board instances. Older schemas without this array keep
+            // the constructor's single board.main compatibility workspace.
+            JsonElement breadboards;
+            if (root.TryGetProperty("breadboards", out breadboards))
+            {
+                if (breadboards.ValueKind != JsonValueKind.Array)
+                    throw new ArgumentException("breadboards must be an array.");
+
+                project.Breadboards = BreadboardWorkspace.CreateEmpty();
+                foreach (JsonElement board in breadboards.EnumerateArray())
+                {
+                    string idText = ReadString(board, "id");
+                    if (string.IsNullOrEmpty(idText))
+                        throw new ArgumentException("a breadboard instance has no id.");
+                    string name = ReadString(board, "name") ?? idText;
+                    string definition = ReadString(board, "definition")
+                        ?? BreadboardInstance.FullSize830DefinitionId;
+                    Placement placement = new Placement(0.0, 0.0, 0.0, 0.0);
+                    JsonElement boardPlacement;
+                    if (board.TryGetProperty("placement", out boardPlacement))
+                        placement = ReadPlacement(boardPlacement, "breadboard '" + idText + "'");
+
+                    BreadboardElectricalProfile boardProfile =
+                        BreadboardElectricalProfile.CreateGenericEstimate();
+                    JsonElement profileElement;
+                    if (board.TryGetProperty("profile", out profileElement))
+                        boardProfile = ReadBreadboardProfile(profileElement,
+                            "breadboards[" + idText + "].profile");
+
+                    project.Breadboards.Add(new BreadboardInstance(
+                        new BoardId(idText), name, definition, placement, boardProfile));
+                }
+            }
+
+            // Physical seating. Schema v4 used an implicit single board; its
+            // migration adds board.main and this fallback retains compatibility
+            // with hand-authored v4 documents that were missing the new field.
             JsonElement breadboardSeats;
             if (root.TryGetProperty("breadboardSeats", out breadboardSeats))
             {
@@ -864,6 +944,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 foreach (JsonElement seat in breadboardSeats.EnumerateArray())
                 {
                     string pinText = ReadString(seat, "pin");
+                    string boardText = ReadString(seat, "board");
                     string stripText = ReadString(seat, "strip");
                     string kindText = ReadString(seat, "contactKind");
                     int position;
@@ -874,34 +955,28 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     if (!Enum.TryParse(kindText, false, out kind))
                         throw new ArgumentException("breadboard seat '" + pinText
                             + "' has an unknown contact kind '" + (kindText ?? "") + "'.");
+                    BoardId boardId = new BoardId(string.IsNullOrEmpty(boardText)
+                        ? BreadboardWorkspace.MainBoardId.Value : boardText);
+                    if (!project.Breadboards.Contains(boardId))
+                        throw new ArgumentException("breadboard seat '" + pinText
+                            + "' references missing board '" + boardId + "'.");
                     PinId pin = new PinId(pinText);
                     if (project.BreadboardSeats.Contains(pin))
                         throw new ArgumentException("breadboard pin '" + pin
                             + "' is listed more than once in breadboardSeats.");
                     project.BreadboardSeats.Seat(pin,
-                        new BreadboardContactLocation(new NetId(stripText), position, kind));
+                        new BreadboardContactLocation(boardId, new NetId(stripText),
+                            position, kind));
                 }
             }
 
-            // Breadboard model parameters retain provenance and uncertainty.
-            JsonElement breadboardProfile;
-            if (root.TryGetProperty("breadboardProfile", out breadboardProfile))
-            {
-                if (breadboardProfile.ValueKind != JsonValueKind.Object)
-                    throw new ArgumentException("breadboardProfile must be an object.");
-                ParameterSpec contact = ReadParameter(breadboardProfile,
-                    "contactResistance", "breadboardProfile");
-                ParameterSpec copper = ReadParameter(breadboardProfile,
-                    "copperResistancePerPitch", "breadboardProfile");
-                if (contact == null || copper == null)
-                    throw new ArgumentException("breadboardProfile must contain contactResistance and copperResistancePerPitch.");
-                int breakAt = 0;
-                if (breadboardProfile.TryGetProperty("railSecondSegmentStartsAtColumn", out _)
-                    && !TryReadInt(breadboardProfile, "railSecondSegmentStartsAtColumn", out breakAt))
-                    throw new ArgumentException(
-                        "breadboardProfile.railSecondSegmentStartsAtColumn must be an integer.");
-                project.BreadboardProfile = new BreadboardElectricalProfile(contact, copper, breakAt);
-            }
+            // Compatibility read for an unmigrated/hand-authored v4 profile.
+            // Setting it updates only board.main and never overwrites profiles
+            // belonging to other board instances.
+            JsonElement legacyBreadboardProfile;
+            if (root.TryGetProperty("breadboardProfile", out legacyBreadboardProfile))
+                project.BreadboardProfile = ReadBreadboardProfile(
+                    legacyBreadboardProfile, "breadboardProfile");
 
             // Values. Absent is not an error -- a v1/v2 document predates the
             // field, and the loader falls back to the part library's defaults
@@ -952,6 +1027,48 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             JsonElement value;
             if (!element.TryGetProperty(name, out value)) return null;
             return value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        }
+
+        private static Placement ReadPlacement(JsonElement value, string owner)
+        {
+            if (value.ValueKind != JsonValueKind.Array)
+                throw new ArgumentException(owner + " placement must be [x, y, z, rotationRadians].");
+            var numbers = new double[4];
+            int count = 0;
+            foreach (JsonElement number in value.EnumerateArray())
+            {
+                if (number.ValueKind != JsonValueKind.Number || count >= 4)
+                    throw new ArgumentException(owner
+                        + " placement must contain exactly four finite numbers.");
+                numbers[count++] = number.GetDouble();
+            }
+            if (count != 4)
+                throw new ArgumentException(owner
+                    + " placement must contain exactly four numbers [x, y, z, rotationRadians].");
+            return new Placement(numbers[0], numbers[1], numbers[2], numbers[3]);
+        }
+
+        private static BreadboardElectricalProfile ReadBreadboardProfile(
+            JsonElement profile, string owner)
+        {
+            if (profile.ValueKind != JsonValueKind.Object)
+                throw new ArgumentException(owner + " must be an object.");
+
+            ParameterSpec contact = ReadParameter(profile,
+                "contactResistance", owner);
+            ParameterSpec copper = ReadParameter(profile,
+                "copperResistancePerPitch", owner);
+            if (contact == null || copper == null)
+                throw new ArgumentException(owner
+                    + " must contain contactResistance and copperResistancePerPitch.");
+
+            int breakAt = 0;
+            if (profile.TryGetProperty("railSecondSegmentStartsAtColumn", out _)
+                && !TryReadInt(profile, "railSecondSegmentStartsAtColumn", out breakAt))
+                throw new ArgumentException(owner
+                    + ".railSecondSegmentStartsAtColumn must be an integer.");
+
+            return new BreadboardElectricalProfile(contact, copper, breakAt);
         }
 
         private static bool TryReadInt(JsonElement element, string name, out int value)
