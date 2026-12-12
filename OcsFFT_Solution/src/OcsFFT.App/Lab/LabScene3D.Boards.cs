@@ -151,6 +151,11 @@ namespace Enf.OcsFFT.App.Lab
                 AddBoardModelBox(group, new Point3D(0, side * (d.DepthM / 2 - 0.00012), -recess / 2),
                     d.WidthM, 0.00024, recess, plastic);
             }
+            // Thin mould seam and inset anti-slip base; never cover apertures.
+            var gasket=MakeMaterial(Color.FromRgb(59,67,73),Color.FromRgb(113,127,139),18);
+            AddBoardModelBox(group,new Point3D(0,0,-d.HeightM-.00025),d.WidthM*.985,d.DepthM*.985,.0005,gasket);
+            for(int sign=-1;sign<=1;sign+=2)
+                AddBoardModelBox(group,new Point3D(0,sign*(d.DepthM/2+.00002),-d.HeightM*.7),d.WidthM*.97,.00008,.00015,bevelMaterial);
             AddBoardLegends(group, d);
             group.Freeze();
             return group;
@@ -195,6 +200,7 @@ namespace Enf.OcsFFT.App.Lab
                     dc.DrawText(formatted, new Point(width/2 + x*scale - formatted.Width/2,
                         height/2 - y*scale - formatted.Height/2));
                 }
+                Text("CIRCUIT LABORATORY",0,0,new SolidColorBrush(Color.FromRgb(129,143,148)),Math.Min(15,d.TrenchWidthM*scale*.24));
                 double firstX = -(d.TerminalColumns - 1) * d.PitchM / 2;
                 for (int col = 0; col < d.TerminalColumns; col++)
                     if (col == 0 || (col+1) % 5 == 0 || col == d.TerminalColumns-1)

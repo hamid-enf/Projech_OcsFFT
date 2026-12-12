@@ -137,6 +137,7 @@ namespace Enf.OcsFFT.App.Views
         }
         private void SelectScopeHit(string identity)
         {
+            _selectedBenchInstrument="$scope";
             OnOpenScope(this,new RoutedEventArgs()); var parts=identity.Split(':');
             if(parts.Length==3&&parts[1]=="edit"&&int.TryParse(parts[2],out int selected)&&selected>=1&&selected<=4)
             { ScopeChannelCombo.SelectedIndex=selected-1; ShowScopeChannel(); return; }

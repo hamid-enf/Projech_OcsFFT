@@ -120,6 +120,7 @@ namespace Enf.OcsFFT.App.Views
             PickedObject hit = _scene.PickAt(point,
                 new Size(LabViewport.ActualWidth, LabViewport.ActualHeight));
 
+            _selectedBenchInstrument=null;
             if(hit.Hit&&BeginInstrumentMove(hit.JumperId,point)) { e.Handled=true; return; }
             if(hit.Hit&&hit.JumperId!=null&&hit.JumperId.StartsWith("$scope",StringComparison.Ordinal))
             {
@@ -431,26 +432,25 @@ namespace Enf.OcsFFT.App.Views
                     }
                     break;
                 case Key.Left:
-                    MoveSelectedBy(-pitch, 0);
-                    e.Handled = true;
-                    break;
+                case Key.A:
                 case Key.Right:
-                    MoveSelectedBy(pitch, 0);
-                    e.Handled = true;
-                    break;
+                case Key.D:
                 case Key.Up:
-                    MoveSelectedBy(0, pitch);
-                    e.Handled = true;
-                    break;
+                case Key.W:
                 case Key.Down:
-                    MoveSelectedBy(0, -pitch);
-                    e.Handled = true;
+                case Key.S:
+                    double horizontal=(e.Key==Key.Left||e.Key==Key.A)?-1:(e.Key==Key.Right||e.Key==Key.D)?1:0;
+                    double vertical=(e.Key==Key.Up||e.Key==Key.W)?1:(e.Key==Key.Down||e.Key==Key.S)?-1:0;
+                    if((Keyboard.Modifiers&ModifierKeys.Control)!=0) MoveSelectedBy(horizontal*pitch,vertical*pitch);
+                    else _scene.NavigateWorkbench(horizontal,vertical,(Keyboard.Modifiers&ModifierKeys.Shift)!=0?3:1);
+                    e.Handled=true;
                     break;
                 case Key.Space:
                 case Key.R:
                     // Space is the primary rotate gesture while the workbench
                     // has focus. R remains as a discoverable compatibility key.
-                    RotateSelected(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? -90.0 : 90.0);
+                    double turn=Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)?-90.0:90.0;
+                    if(!RotateBenchInstrument(turn)) RotateSelected(turn);
                     e.Handled = true;
                     break;
                 case Key.Delete:

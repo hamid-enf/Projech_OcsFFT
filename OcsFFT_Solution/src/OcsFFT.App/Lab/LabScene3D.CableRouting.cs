@@ -1,0 +1,80 @@
+using System;
+using System.Collections.Generic;
+using System.Windows.Media.Media3D;
+using Enf.OcsFFT.Core.Lab.Domain;
+
+namespace Enf.OcsFFT.App.Lab
+{
+    public sealed partial class LabScene3D
+    {
+        private BenchCableRouter _cableRouter;
+        public event Action<int> CableRoutesUpdated;
+        public int ElevatedCableFallbacks { get; private set; }
+        private void BeginCableRouting(IDictionary<ComponentInstanceId,Placement> placements)
+        {
+            var obstacles=new List<BenchCableObstacle>(); ElevatedCableFallbacks=0;
+            foreach(string id in new[]{"$supply","$generator","$scope"})
+            {
+                double x=InstrumentLayout.X(id),y=InstrumentLayout.Y(id);
+                obstacles.Add(new BenchCableObstacle {Left=x-InstrumentLayout.HalfX(id),Right=x+InstrumentLayout.HalfX(id),
+                    Bottom=y-InstrumentLayout.HalfY(id),Top=y+InstrumentLayout.HalfY(id),Height=.085,Block=true});
+            }
+            foreach(var board in _activeBreadboards.Boards)
+            {
+                double a=board.Placement.RotationRadians,c=Math.Abs(Math.Cos(a)),s=Math.Abs(Math.Sin(a));
+                double w=(board.Definition.WidthM*c+board.Definition.DepthM*s)/2,h=(board.Definition.WidthM*s+board.Definition.DepthM*c)/2;
+                obstacles.Add(new BenchCableObstacle {Left=board.Placement.X-w,Right=board.Placement.X+w,
+                    Bottom=board.Placement.Y-h,Top=board.Placement.Y+h,Height=board.Placement.Z+board.Definition.HeightM,Block=false});
+            }
+            foreach(var pair in placements)
+            {
+                var component=_activeGraph.Component(pair.Key); var template=component==null?null:PartLibrary.Find(component.Definition);
+                if(template==null||template.Footprint==null) continue;
+                var f=template.Footprint; var p=pair.Value;
+                double c=Math.Abs(Math.Cos(p.RotationRadians)),s=Math.Abs(Math.Sin(p.RotationRadians));
+                double w=(f.BodyLengthM*c+f.BodyWidthM*s)/2,h=(f.BodyLengthM*s+f.BodyWidthM*c)/2;
+                obstacles.Add(new BenchCableObstacle {Left=p.X-w,Right=p.X+w,Bottom=p.Y-h,Top=p.Y+h,Height=p.Z+f.BodyHeightM,Block=false});
+            }
+            _cableRouter=new BenchCableRouter(obstacles);
+            // User-authored routes are immutable obstacles for automatic leads.
+            foreach(var route in _activeWireRoutes.Routes) if(route.ControlPoints.Count>0||route.Mode==WireRoutingMode.Polyline)
+            {
+                NetId net=_activeGraph.NetOf(route.StartPin);
+                if(net.IsEmpty||net!=_activeGraph.NetOf(route.EndPin)||_activeGraph.Net(net)==null) continue;
+                Point3D start,end;
+                if(TryGetPinPosition(_activeGraph,placements,route.StartPin,out start)&&TryGetPinPosition(_activeGraph,placements,route.EndPin,out end))
+                    ReserveCable(BuildWireRoutePath(route,start,end));
+            }
+        }
+        private void ReserveCable(IList<Point3D> path)
+        {
+            var samples=new List<BenchCablePoint>();
+            for(int i=1;i<path.Count;i++)
+            {
+                var a=path[i-1]; var b=path[i]; int n=Math.Max(1,(int)Math.Ceiling((b-a).Length/.003));
+                for(int j=0;j<=n;j++) { var p=a+(b-a)*(j/(double)n); samples.Add(new BenchCablePoint(p.X,p.Y,p.Z)); }
+            }
+            _cableRouter.Reserve(samples);
+        }
+        private List<Point3D> RouteCable(Point3D start,Point3D end,double radius)
+        {
+            if(Math.Abs(start.X)>1||Math.Abs(end.X)>1||Math.Abs(start.Y)>.7||Math.Abs(end.Y)>.7)
+            {
+                ElevatedCableFallbacks++;
+                return new List<Point3D> {start,new Point3D(start.X,start.Y,.18),new Point3D(end.X,end.Y,.18),end};
+            }
+            var route=_cableRouter.Route(new BenchCablePoint(start.X,start.Y,start.Z),new BenchCablePoint(end.X,end.Y,end.Z),radius);
+            if(route.ElevatedFallback) ElevatedCableFallbacks++;
+            var points=new List<Point3D>(); foreach(var p in route.Points) points.Add(new Point3D(p.X,p.Y,p.Z)); return points;
+        }
+        private List<Point3D> InstrumentCable(Point3D socket,Point3D escape,Point3D end,double radius)
+        {
+            // Fixed strain-relief segment exits the rotated front before A*.
+            // The socket and probe ends never migrate to convenient grid cells.
+            var path=RouteCable(escape,end,radius);
+            for(int i=7;i>=0;i--) path.Insert(0,socket+(escape-socket)*(i/8.0));
+            ReserveCable(path.GetRange(0,Math.Min(9,path.Count)));
+            return path;
+        }
+    }
+}

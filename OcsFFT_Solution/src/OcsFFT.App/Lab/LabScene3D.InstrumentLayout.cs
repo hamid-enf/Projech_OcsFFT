@@ -6,12 +6,16 @@ namespace Enf.OcsFFT.App.Lab
     public sealed partial class LabScene3D
     {
         public BenchInstrumentLayout InstrumentLayout { get; set; }=new BenchInstrumentLayout();
-        private Vector3D _instrumentDrawingOffset;
-        private Vector3D InstrumentOffset(string id)
+        private string _instrumentDrawingId;
+        private Transform3D InstrumentTransform(string id)
         {
-            double originalX=id=="$supply"?.125:-.145;
-            double originalY=id=="$generator"?.260:.132;
-            return new Vector3D(InstrumentLayout.X(id)-originalX,InstrumentLayout.Y(id)-originalY,0);
+            if(id==null) return Transform3D.Identity;
+            double x=id=="$supply"?.125:-.145,y=id=="$generator"?.260:.132;
+            var t=new Transform3DGroup();
+            t.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0,0,1),InstrumentLayout.Angle(id)),x,y,0));
+            t.Children.Add(new TranslateTransform3D(InstrumentLayout.X(id)-x,InstrumentLayout.Y(id)-y,0));
+            return t;
         }
+        private Point3D InstrumentPoint(Point3D p,string id) { return InstrumentTransform(id).Transform(p); }
     }
 }

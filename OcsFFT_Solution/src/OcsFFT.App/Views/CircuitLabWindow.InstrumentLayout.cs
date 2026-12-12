@@ -7,6 +7,7 @@ namespace Enf.OcsFFT.App.Views
 {
     public partial class CircuitLabWindow
     {
+        private string _selectedBenchInstrument;
         private string _movingInstrument;
         private Point _instrumentDown;
         private Point3D _instrumentAnchor;
@@ -17,10 +18,10 @@ namespace Enf.OcsFFT.App.Views
             if(id!="$supply"&&id!="$generator"&&id!="$scope") return false;
             Point3D anchor;
             if(!_scene.TryProjectToWorkbenchPlane(pointer,new Size(LabViewport.ActualWidth,LabViewport.ActualHeight),.035,out anchor)) return false;
-            _movingInstrument=id; _instrumentDown=pointer; _instrumentAnchor=anchor;
+            _selectedBenchInstrument=id; _movingInstrument=id; _instrumentDown=pointer; _instrumentAnchor=anchor;
             _instrumentBefore=_scene.InstrumentLayout.Clone(); _instrumentMoved=false;
             LabViewport.Focus(); LabViewport.CaptureMouse();
-            SelectionLine.Text="Drag instrument body to move; click to edit. Esc cancels. Connected probe tips stay on their board.";
+            SelectionLine.Text="Drag body to move; click to edit; Space rotates. Esc cancels. Connected probe tips stay on their board.";
             return true;
         }
         private void MoveInstrument(Point pointer)
@@ -36,6 +37,14 @@ namespace Enf.OcsFFT.App.Views
                 SelectionLine.Text="Instrument moved — electrical contacts and captured samples unchanged.";
             }
             else SelectionLine.Text="Position refused: keep instrument bodies apart and within the desk. Esc cancels.";
+        }
+        private bool RotateBenchInstrument(double delta)
+        {
+            string id=_movingInstrument??_selectedBenchInstrument; if(id==null) return false;
+            bool accepted=_scene.InstrumentLayout.TryRotate(id,delta);
+            if(accepted) _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
+            SelectionLine.Text=accepted?"Instrument rotated; socket ends rerouted, attached probes unchanged.":"Rotation refused: make room between bodies and desk edges first.";
+            return true;
         }
         private void FinishInstrumentMove(bool cancel)
         {

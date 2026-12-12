@@ -90,6 +90,7 @@ namespace Enf.OcsFFT.App.Views
         { CancelGeneratorAttachment(); _generator.Channel(GeneratorChannelNumber).Attach(((Button)sender).Tag as string=="p",null); GeneratorChanged("Generator tip unplugged."); }
         private void SelectGeneratorHit(string identity)
         {
+            _selectedBenchInstrument="$generator";
             OnOpenGeneratorEditor(this,new RoutedEventArgs()); var parts=identity.Split(':');
             if(parts.Length==3&&parts[1]=="edit"&&int.TryParse(parts[2],out int selected)&&selected>=1&&selected<=4)
             { CancelGeneratorAttachment(); GeneratorChannelCombo.SelectedIndex=selected-1; ShowGeneratorChannel(); return; }

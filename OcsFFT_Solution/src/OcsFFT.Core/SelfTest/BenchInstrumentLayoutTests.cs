@@ -1,4 +1,5 @@
 using System;
+using System.Text.Json;
 using Enf.OcsFFT.Core.Lab.Domain;
 
 namespace Enf.OcsFFT.Core
@@ -17,9 +18,19 @@ namespace Enf.OcsFFT.Core
                 "instrument layout: overlap/nonfinite/outside-desk moves are refused atomically");
             snapshot.TryPlace("$scope",-.2,-.2);
             SelfTestHost.Check(snapshot.ToJson()!=layout.ToJson(),"instrument layout: cancellation snapshot is independent");
+            SelfTestHost.Check(layout.TryRotate("$generator",90)&&layout.Angle("$generator")==90,"instrument layout: quarter-turn rotation is supported");
+            var edge=new BenchInstrumentLayout(); bool placed=edge.TryPlace("$scope",.85,.57); string before=edge.ToJson();
+            SelfTestHost.Check(placed&&!edge.TryRotate("$scope",90)&&edge.ToJson()==before,"instrument layout: rotated footprint outside desk is refused atomically");
+            SelfTestHost.Check(!layout.TryRotate("$scope",45),"instrument layout: unsupported partial turns are refused");
+            using(var oldLayout=JsonDocument.Parse("[[0.125,0.132],[-0.405,0.132],[-0.145,0.132]]"))
+            {
+                var old=BenchInstrumentLayout.Read(oldLayout.RootElement);
+                SelfTestHost.Check(old.Angle("$scope")==0&&old.Angle("$generator")==0&&old.Angle("$supply")==0,
+                    "instrument layout: schema12 two-coordinate rows migrate with zero rotation");
+            }
             var project=new LabProject {InstrumentLayout=layout}; string json=project.ToJson(); var loaded=LabProject.FromJson(json);
             SelfTestHost.Check(loaded.Ok&&loaded.Project.InstrumentLayout.ToJson()==layout.ToJson()&&loaded.Project.ToJson()==json,
-                "instrument layout: schema12 round trip preserves all three presentation positions",loaded.Detail);
+                "instrument layout: schema13 round trip preserves positions and rotation",loaded.Detail);
             string legacy=json.Replace("\"schemaVersion\": "+LabProject.CurrentSchemaVersion,"\"schemaVersion\": 11");
             int start=legacy.IndexOf("  \"instrumentLayout\":",StringComparison.Ordinal);
             int end=start<0?-1:legacy.IndexOf('\n',start);

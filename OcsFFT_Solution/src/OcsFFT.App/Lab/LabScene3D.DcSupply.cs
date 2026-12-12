@@ -15,7 +15,7 @@ namespace Enf.OcsFFT.App.Lab
             Color.FromRgb(187,140,239),Color.FromRgb(105,212,149)};
         private void SupplyMesh(MeshGeometry3D mesh,Material material,string identity="$supply")
         {
-            var model=new GeometryModel3D(mesh,material) { BackMaterial=material, Transform=new TranslateTransform3D(_instrumentDrawingOffset) };
+            var model=new GeometryModel3D(mesh,material) { BackMaterial=material, Transform=InstrumentTransform(_instrumentDrawingId) };
             FreezeGeometryAndMaterial(model); _scene.Children.Add(model);
             _pickables.Add(new MeshHit(model,identity));
         }
@@ -42,12 +42,12 @@ namespace Enf.OcsFFT.App.Lab
         }
         private void AddDcSupply(BreadboardWorkspace workspace)
         {
-            var offset=InstrumentOffset("$supply"); _instrumentDrawingOffset=offset;
+            _instrumentDrawingId="$supply";
             Material shell=MakeMaterial(Color.FromRgb(180,190,200),Color.FromRgb(242,245,249),65);
             Material dark=MakeMaterial(Color.FromRgb(23,30,39),Color.FromRgb(125,139,151),42);
             Material rubber=MakeMaterial(Color.FromRgb(29,31,36),null,10);
             Material metal=MakeMaterial(Color.FromRgb(180,185,192),Colors.White,85);
-            SupplyBox(new Point3D(.125,.132,.035),.218,.102,.082,shell);
+            InstrumentShell(new Point3D(.125,.132,.035),.218,.102,.082,shell,"$supply");
             SupplyBox(new Point3D(.125,.0802,.035),.210,.002,.074,dark);
             SupplyBox(new Point3D(.125,.079,.070),.202,.001,.003,metal);
             foreach(double x in new[]{.034,.216})
@@ -62,7 +62,7 @@ namespace Enf.OcsFFT.App.Lab
             SupplyLabel("CIRCUIT LABORATORY    /    DC 4",.125,.0788,.065,.196,.008,Colors.LightSteelBlue,18);
             foreach(var c in DcSupply.Channels)
             {
-                _instrumentDrawingOffset=offset;
+                _instrumentDrawingId="$supply";
                 double x=.047+(c.Number-1)*.052;
                 Color colour=SupplyColours[c.Number-1];
                 Material accent=MakeMaterial(colour,Colors.White,38);
@@ -78,29 +78,21 @@ namespace Enf.OcsFFT.App.Lab
                     bool positive=end==0; double sx=x+(positive?-.010:.010);
                     string identity="$supply:"+c.Number+":"+(positive?"p":"n");
                     Material insulator=MakeMaterial(positive?Color.FromRgb(215,65,62):Color.FromRgb(35,38,43),Colors.Gray,36);
-                    _instrumentDrawingOffset=offset;
+                    _instrumentDrawingId="$supply";
                     var socket=new Point3D(sx,.077,.009);
                     SupplyMesh(Sphere(.0033,12,socket),metal,identity);
                     SupplyMesh(Sphere(.0025,12,new Point3D(sx,.075,.009)),insulator,identity);
-                    _instrumentDrawingOffset=new Vector3D();
+                    _instrumentDrawingId=null;
                     BreadboardContactLocation? hole=positive?c.Positive:c.Negative;
                     Point3D tip;
                     if(!hole.HasValue||!TryJumperPoint(workspace,hole.Value,out tip))
-                        tip=new Point3D(.264+(c.Number-1)*.012,positive? .020 : -.003,-.006)+offset;
+                        tip=InstrumentPoint(new Point3D(.264+(c.Number-1)*.012,positive? .020 : -.003,-.006),"$supply");
                     // Smooth flexible cable with real end insertion; endpoint
                     // always resolves from board-local location on each redraw.
-                    Point3D start=new Point3D(sx,.073,.009)+offset;
-                    var path=new List<Point3D>();
-                    var control1=new Point3D(sx,.035,.012)+offset;
-                    var control2=new Point3D(tip.X,tip.Y-.030,tip.Z+.035);
+                    Point3D start=InstrumentPoint(new Point3D(sx,.073,.009),"$supply");
+                    var control1=InstrumentPoint(new Point3D(sx,.043,.012),"$supply");
                     var above=new Point3D(tip.X,tip.Y,tip.Z+.006);
-                    for(int sample=0;sample<=28;sample++)
-                    {
-                        double t=sample/28.0,u=1-t;
-                        path.Add(new Point3D(u*u*u*start.X+3*u*u*t*control1.X+3*u*t*t*control2.X+t*t*t*above.X,
-                            u*u*u*start.Y+3*u*u*t*control1.Y+3*u*t*t*control2.Y+t*t*t*above.Y,
-                            u*u*u*start.Z+3*u*u*t*control1.Z+3*u*t*t*control2.Z+t*t*t*above.Z));
-                    }
+                    var path=InstrumentCable(start,control1,above,.00065);
                     SupplyMesh(CreateTubePath(path,.00065,8),insulator,identity);
                     SupplyBox(new Point3D(tip.X,tip.Y,tip.Z+.004),.0018,.0018,.006,insulator,identity);
                     SupplyBox(new Point3D(tip.X,tip.Y,tip.Z+.001),.00055,.00055,.002,metal,identity);

@@ -134,6 +134,11 @@ namespace Enf.OcsFFT.App.Views
             InitializeComponent();
 
             _scene = new LabScene3D(LabViewport);
+            _scene.CableRoutesUpdated += count =>
+            {
+                CableRoutingNote.Text=count+" cable route(s): elevated fallback — move bodies apart or bring endpoints inside desk.";
+                CableRoutingNote.Visibility=count>0?Visibility.Visible:Visibility.Collapsed;
+            };
             InitializeWorkbenchAppearance();
             _scene.FitWorkbench();
 
@@ -251,6 +256,7 @@ namespace Enf.OcsFFT.App.Views
         /// </summary>
         private void LoadFixture()
         {
+            FinishInstrumentMove(true); _selectedBenchInstrument=null;
             LabFixture fixture = LabFixtures.RcDivider();
             _graph = fixture.Graph;
             _elements = fixture.Elements;
@@ -907,6 +913,7 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>Replace the window's circuit and board with a loaded one.</summary>
         private void AdoptProject(LabProject project)
         {
+            FinishInstrumentMove(true); _selectedBenchInstrument=null;
             CancelWireToolPath();
             _selectedJumperId = null;
             _workbenchGesture = WorkbenchGesture.None;

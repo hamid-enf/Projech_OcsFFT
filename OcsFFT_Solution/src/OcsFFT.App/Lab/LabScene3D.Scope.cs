@@ -13,13 +13,13 @@ namespace Enf.OcsFFT.App.Lab
         public BenchOscilloscope Scope { get; set; }=new BenchOscilloscope();
         private void AddBenchScope(BreadboardWorkspace workspace)
         {
-            var offset=InstrumentOffset("$scope"); _instrumentDrawingOffset=offset;
+            _instrumentDrawingId="$scope";
             const string identity="$scope";
             var shell=MakeMaterial(Color.FromRgb(195,204,212),Colors.White,55);
             var bezel=MakeMaterial(Color.FromRgb(20,29,39),Color.FromRgb(125,144,162),38);
             var metal=MakeMaterial(Color.FromRgb(172,183,196),Colors.White,90);
             var rubber=MakeMaterial(Color.FromRgb(27,32,39),null,10);
-            SupplyBox(new Point3D(-.145,.132,.035),.218,.102,.084,shell,identity);
+            InstrumentShell(new Point3D(-.145,.132,.035),.218,.102,.084,shell,identity);
             SupplyBox(new Point3D(-.145,.080,.035),.209,.002,.077,bezel,identity);
             foreach(double x in new[]{-.239,-.051})
             {
@@ -38,19 +38,19 @@ namespace Enf.OcsFFT.App.Lab
             SupplyLabel("TIME\nTRIG",-.064,.074,.018,.028,.012,Colors.LightSteelBlue,19,identity);
             foreach(var c in Scope.Channels)
             {
-                _instrumentDrawingOffset=offset;
+                _instrumentDrawingId="$scope";
                 double x=-.222+(c.Number-1)*.051;
                 Color colour=SupplyColours[c.Number-1]; var accent=MakeMaterial(colour,Colors.White,36);
                 string tipId="$scope:"+c.Number+":p",groundId="$scope:"+c.Number+":g";
                 SupplyMesh(Sphere(.0035,14,new Point3D(x,.076,.006)),metal,tipId);
                 SupplyMesh(Sphere(.0026,12,new Point3D(x,.074,.006)),accent,tipId);
                 SupplyLabel("CH "+c.Number,x,.076,.013,.035,.005,colour,24,"$scope:edit:"+c.Number);
-                _instrumentDrawingOffset=new Vector3D();
+                _instrumentDrawingId=null;
                 Point3D tip,ground;
-                if(!c.Tip.HasValue||!TryJumperPoint(workspace,c.Tip.Value,out tip)) tip=new Point3D(-.218-(c.Number-1)*.017,-.055,-.006)+offset;
-                if(!c.Ground.HasValue||!TryJumperPoint(workspace,c.Ground.Value,out ground)) ground=new Point3D(-.218-(c.Number-1)*.017,-.084,-.006)+offset;
-                var socket=new Point3D(x,.071,.006)+offset; var top=new Point3D(tip.X,tip.Y,tip.Z+.009);
-                AddScopeLead(socket,new Point3D(x,.027,.020)+offset,new Point3D(tip.X,tip.Y-.035,tip.Z+.040),top,.0008,rubber,tipId);
+                if(!c.Tip.HasValue||!TryJumperPoint(workspace,c.Tip.Value,out tip)) tip=InstrumentPoint(new Point3D(-.218-(c.Number-1)*.017,-.055,-.006),"$scope");
+                if(!c.Ground.HasValue||!TryJumperPoint(workspace,c.Ground.Value,out ground)) ground=InstrumentPoint(new Point3D(-.218-(c.Number-1)*.017,-.084,-.006),"$scope");
+                var socket=InstrumentPoint(new Point3D(x,.071,.006),"$scope"); var top=new Point3D(tip.X,tip.Y,tip.Z+.009);
+                AddScopeLead(socket,InstrumentPoint(new Point3D(x,.027,.020),"$scope"),new Point3D(tip.X,tip.Y-.035,tip.Z+.040),top,.0008,rubber,tipId);
                 SupplyBox(new Point3D(tip.X,tip.Y,tip.Z+.006),.0026,.0026,.009,rubber,tipId);
                 SupplyBox(new Point3D(tip.X,tip.Y,tip.Z+.010),.0031,.0031,.0014,accent,tipId);
                 SupplyBox(new Point3D(tip.X,tip.Y,tip.Z+.001),.0005,.0005,.002,metal,tipId);
@@ -65,14 +65,7 @@ namespace Enf.OcsFFT.App.Lab
         }
         private void AddScopeLead(Point3D start,Point3D a,Point3D b,Point3D end,double radius,Material material,string identity)
         {
-            var path=new List<Point3D>();
-            for(int i=0;i<=32;i++)
-            {
-                double t=i/32.0,u=1-t;
-                path.Add(new Point3D(u*u*u*start.X+3*u*u*t*a.X+3*u*t*t*b.X+t*t*t*end.X,
-                    u*u*u*start.Y+3*u*u*t*a.Y+3*u*t*t*b.Y+t*t*t*end.Y,
-                    u*u*u*start.Z+3*u*u*t*a.Z+3*u*t*t*b.Z+t*t*t*end.Z));
-            }
+            var path=identity.EndsWith(":p",StringComparison.Ordinal)?InstrumentCable(start,a,end,radius):RouteCable(start,end,radius);
             SupplyMesh(CreateTubePath(path,radius,8),material,identity);
         }
         private void AddScopeScreen()

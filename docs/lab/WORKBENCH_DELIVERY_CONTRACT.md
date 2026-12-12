@@ -325,3 +325,23 @@ placement is side by side, and camera Fit uses the current positions. The two
 nonfunctional props (DMM/parts tray) have been removed to avoid ambiguity.
 Device/desk body guards are not a claim of full board collision/cable simulation.
 Acceptance and intelligent-phase proposal: INTELLIGENT_PHASE_HANDOFF.md.
+
+## Pre-stabilization routing/rotation/finish correction — schema13
+
+The user asked to defer the new/intelligent architecture and first improve wires,
+instrument rotation, overall graphics and high-zoom navigation. These corrections
+are implemented in source; see [WORKBENCH_ROUTING_AND_FINISH.md](WORKBENCH_ROUTING_AND_FINISH.md).
+That document supersedes earlier translation-only/no-rotation layout notes.
+Shared deterministic bounded A* cable presentation now considers body envelopes,
+congestion and prior cable heights; explicit manual bends remain authored state.
+Space/Shift+Space rotate the selected instrument by quarter turns, with rotated
+footprint guards and schema13 orientation persistence (schema12 rows still load).
+WASD/arrows navigate the camera, Shift speeds up, Ctrl+arrows nudge parts.
+Chamfered instrument shells, detail hardware, studio lighting, smooth transported
+cable normals and board finish are updated without new electrical physics.
+
+Source checks are not compile/runtime/visual validation. The agent did not build,
+run C# tests, CI or tools/static_checks.py. Windows acceptance/performance profiling
+remain with the user. No global routing optimum or continuous collision-free
+mechanical guarantee is claimed; visible elevated fallback marks routing limits.
+Do not start the new architecture until the user describes it after stabilization.

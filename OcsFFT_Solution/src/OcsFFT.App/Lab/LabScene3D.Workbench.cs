@@ -455,22 +455,7 @@ namespace Enf.OcsFFT.App.Lab
 
         private void AddAutomaticWire(Point3D start, Point3D end, Material material)
         {
-            if ((end - start).Length < 0.001) return;
-            var path = new List<Point3D>();
-            double lift = Math.Max(0.0024, Math.Min(0.009,
-                (end - start).Length * 0.18));
-            for (int i = 0; i <= 12; i++)
-            {
-                double t = i / 12.0;
-                double omt = 1.0 - t;
-                double z = omt * start.Z + t * end.Z + 4.0 * lift * t * omt;
-                path.Add(new Point3D(
-                    omt * start.X + t * end.X,
-                    omt * start.Y + t * end.Y,
-                    z));
-            }
-            // This helper is in the partial scene class and writes into the
-            // same dynamic scene collection as explicit routes.
+            var path=RouteCable(start,end,.00036);
             AddDynamicMesh(CreateTubePath(path, 0.00036, 7), material);
         }
 
@@ -508,7 +493,7 @@ namespace Enf.OcsFFT.App.Lab
                 : second.Value + "|" + first.Value;
         }
 
-        private static List<Point3D> BuildWireRoutePath(WireRoute route,
+        private List<Point3D> BuildWireRoutePath(WireRoute route,
             Point3D start, Point3D end)
         {
             var control = new List<Point3D>();
@@ -526,21 +511,9 @@ namespace Enf.OcsFFT.App.Lab
             // through each saved control point while keeping endpoint identity.
             if (control.Count == 2)
             {
-                var arc = new List<Point3D>();
-                double distance = (end - start).Length;
-                double lift = Math.Max(0.0024, Math.Min(0.009, distance * 0.18));
-                for (int i = 0; i <= 24; i++)
-                {
-                    double t = i / 24.0;
-                    double omt = 1.0 - t;
-                    arc.Add(new Point3D(
-                        omt * control[0].X + t * control[1].X,
-                        omt * control[0].Y + t * control[1].Y,
-                        omt * control[0].Z + t * control[1].Z
-                            + 4.0 * lift * t * omt));
-                }
-                return arc;
+                return RouteCable(control[0],control[1],route.RadiusMetres);
             }
+
 
             var smooth = new List<Point3D>();
             for (int segment = 0; segment < control.Count - 1; segment++)
@@ -704,6 +677,7 @@ namespace Enf.OcsFFT.App.Lab
             var mesh = new MeshGeometry3D();
             if (path == null || path.Count < 2) return mesh;
 
+            Vector3D previousNormal=new Vector3D();
             for (int i = 0; i < path.Count; i++)
             {
                 Point3D before = path[Math.Max(0, i - 1)];
@@ -715,9 +689,12 @@ namespace Enf.OcsFFT.App.Lab
                 Vector3D reference = Math.Abs(tangent.Z) > 0.92
                     ? new Vector3D(0, 1, 0)
                     : new Vector3D(0, 0, 1);
-                Vector3D u = Vector3D.CrossProduct(tangent, reference);
+                // Parallel transport avoids ring flips/twisted highlights on
+                // near-vertical leads and crossing ramps.
+                Vector3D u = i==0?Vector3D.CrossProduct(tangent,reference):previousNormal-tangent*Vector3D.DotProduct(previousNormal,tangent);
+                if(u.LengthSquared<1e-12) u=Vector3D.CrossProduct(tangent,reference);
                 if (u.LengthSquared < 1e-16) u = new Vector3D(1, 0, 0);
-                u.Normalize();
+                u.Normalize(); previousNormal=u;
                 Vector3D v = Vector3D.CrossProduct(tangent, u);
                 v.Normalize();
 
@@ -726,6 +703,7 @@ namespace Enf.OcsFFT.App.Lab
                     double angle = 2.0 * Math.PI * s / radialSegments;
                     Vector3D radial = u * Math.Cos(angle) + v * Math.Sin(angle);
                     mesh.Positions.Add(path[i] + radial * radius);
+                    mesh.Normals.Add(radial);
                 }
             }
 
@@ -874,7 +852,8 @@ namespace Enf.OcsFFT.App.Lab
             foreach(string id in new[]{"$supply","$generator","$scope"})
             {
                 double x=InstrumentLayout.X(id), y=InstrumentLayout.Y(id);
-                IncludeBounds(x-.125,x+.125,y-.15,y+.06,
+                IncludeBounds(x-InstrumentLayout.HalfX(id)-.025,x+InstrumentLayout.HalfX(id)+.025,
+                    y-InstrumentLayout.HalfY(id)-.10,y+InstrumentLayout.HalfY(id)+.025,
                     ref minX,ref maxX,ref minY,ref maxY,ref hasBounds);
             }
 
@@ -909,6 +888,16 @@ namespace Enf.OcsFFT.App.Lab
             ApplyCameraPose(_cameraTarget, _cameraDistance,
                 _cameraYaw + deltaX * 0.34,
                 _cameraPitch - deltaY * 0.30);
+        }
+
+        public void NavigateWorkbench(double horizontal,double vertical,double speed)
+        {
+            var camera=_viewport.Camera as ProjectionCamera; if(camera==null) return;
+            var forward=new Vector3D(camera.LookDirection.X,camera.LookDirection.Y,0);
+            if(forward.LengthSquared<1e-12) return; forward.Normalize();
+            var right=Vector3D.CrossProduct(forward,new Vector3D(0,0,1)); right.Normalize();
+            var target=_cameraTarget+(right*horizontal+forward*vertical)*(_cameraDistance*.035*speed);
+            ApplyCameraPose(target,_cameraDistance,_cameraYaw,_cameraPitch);
         }
 
         public void PanPixels(double deltaX, double deltaY, double viewportHeight)
