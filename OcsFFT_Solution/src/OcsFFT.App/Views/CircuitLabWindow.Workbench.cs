@@ -77,6 +77,14 @@ namespace Enf.OcsFFT.App.Views
             if (e.ChangedButton != MouseButton.Left) return;
 
             Point point = e.GetPosition(LabViewport);
+            if (_wireToolMode)
+            {
+                HandleWireToolClick(point);
+                LabViewport.Focus();
+                e.Handled = true;
+                return;
+            }
+
             WirePreviewLine.Visibility = Visibility.Collapsed;
             PickedObject hit = _scene.PickAt(point,
                 new Size(LabViewport.ActualWidth, LabViewport.ActualHeight));
@@ -132,6 +140,13 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnWorkbenchMouseMove(object sender, MouseEventArgs e)
         {
+            if (_wireToolMode && !_wireToolStartPin.IsEmpty
+                && _workbenchGesture == WorkbenchGesture.None)
+            {
+                UpdateWireToolPreview(e.GetPosition(LabViewport));
+                e.Handled = true;
+                return;
+            }
             if (_workbenchGesture == WorkbenchGesture.None) return;
 
             if ((_workbenchGesture == WorkbenchGesture.Orbit
@@ -254,6 +269,21 @@ namespace Enf.OcsFFT.App.Views
             const double pitch = 2.54e-3;
             switch (e.Key)
             {
+                case Key.Escape:
+                    if (_wireToolMode)
+                    {
+                        CancelWireToolPath();
+                        SelectionLine.Text = "Current wire path cancelled. Wire tool remains active.";
+                    }
+                    else
+                    {
+                        _workbenchGesture = WorkbenchGesture.None;
+                        _workbenchMovingComponent = default(ComponentInstanceId);
+                        _workbenchConnectingPin = default(PinId);
+                        WirePreviewLine.Visibility = Visibility.Collapsed;
+                    }
+                    e.Handled = true;
+                    break;
                 case Key.Left:
                     MoveSelectedBy(-pitch, 0);
                     e.Handled = true;
@@ -282,7 +312,7 @@ namespace Enf.OcsFFT.App.Views
                     e.Handled = true;
                     break;
                 case Key.F:
-                    _scene.FitWorkbench();
+                    _scene.FitWorkbench(_breadboards, _placements);
                     e.Handled = true;
                     break;
                 case Key.D1:
