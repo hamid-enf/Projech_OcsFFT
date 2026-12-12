@@ -307,6 +307,129 @@ namespace Enf.OcsFFT.App.Views
             DisconnectSelectedPin();
         }
 
+        /// <summary>
+        /// Rebinds the board selector to the document's current instances.
+        /// Selection events are suppressed while the items are being rebuilt.
+        /// </summary>
+        private void RefreshBreadboardChoices(BoardId selected)
+        {
+            if (BreadboardCombo == null) return;
+
+            _suppressBoardSelection = true;
+            try
+            {
+                BreadboardCombo.Items.Clear();
+                int selectedIndex = -1;
+                IReadOnlyList<BreadboardInstance> boards = _breadboards == null
+                    ? new List<BreadboardInstance>() : _breadboards.Boards;
+                for (int i = 0; i < boards.Count; i++)
+                {
+                    BreadboardCombo.Items.Add(boards[i]);
+                    if (boards[i].Id.Equals(selected))
+                        selectedIndex = i;
+                }
+
+                if (selectedIndex < 0 && BreadboardCombo.Items.Count > 0)
+                    selectedIndex = 0;
+                BreadboardCombo.SelectedIndex = selectedIndex;
+
+                BreadboardInstance active = BreadboardCombo.SelectedItem as BreadboardInstance;
+                if (active != null)
+                {
+                    _activeBoardId = active.Id;
+                    _breadboardProfile = active.ElectricalProfile;
+                    UpdateBreadboardProfileFields();
+                }
+            }
+            finally
+            {
+                _suppressBoardSelection = false;
+            }
+        }
+
+        private void OnBreadboardSelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressBoardSelection) return;
+            BreadboardInstance selected = BreadboardCombo == null
+                ? null : BreadboardCombo.SelectedItem as BreadboardInstance;
+            if (selected == null) return;
+
+            _activeBoardId = selected.Id;
+            _breadboardProfile = selected.ElectricalProfile;
+            UpdateBreadboardProfileFields();
+
+            if (SceneNote != null)
+                SceneNote.Text = _scene.PickableCount + " pickable objects · "
+                    + _breadboards.Count + " board(s) · active: " + selected.Name;
+            StatusLine.Text = "Active board: " + selected.Name
+                + ". Placement and physical pin insertion now use this board's local grid.";
+            LabViewport.Focus();
+        }
+
+        private void OnAddBreadboard(object sender, RoutedEventArgs e)
+        {
+            if (_breadboards == null)
+                _breadboards = BreadboardWorkspace.CreateDefault(_breadboardProfile);
+
+            int ordinal = 1;
+            BoardId id;
+            do
+            {
+                id = new BoardId("board.extra." + ordinal.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture));
+                ordinal++;
+            }
+            while (_breadboards.Contains(id));
+
+            // Keep the main instrument rack clear. Four columns with 190 mm
+            // pitch and unlimited rows fit 10–20 boards on the expanded ESD mat.
+            int slot = Math.Max(0, _breadboards.Count - 1);
+            int column = slot % 4;
+            int row = slot / 4;
+            var placement = new Placement(
+                0.22 + column * 0.19,
+                -0.20 - row * 0.09,
+                0.0, 0.0);
+
+            BreadboardInstance profileSource;
+            BreadboardElectricalProfile profile = _breadboards.TryGet(
+                _activeBoardId, out profileSource)
+                ? profileSource.ElectricalProfile : _breadboardProfile;
+            var board = new BreadboardInstance(id,
+                "Breadboard " + (_breadboards.Count + 1).ToString(
+                    System.Globalization.CultureInfo.InvariantCulture),
+                BreadboardInstance.FullSize830DefinitionId,
+                placement, profile);
+            _breadboards.Add(board);
+
+            BoardId previous = _activeBoardId;
+            try
+            {
+                _activeBoardId = id;
+                RefreshBreadboardChoices(id);
+                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards);
+                _scene.FitWorkbench(_breadboards, _placements);
+                SceneNote.Text = _scene.PickableCount + " pickable objects · "
+                    + _breadboards.Count + " board(s) · active: " + board.Name;
+                StatusLine.Text = "Added " + board.Name + ". Select parts from the library to place "
+                    + "them on this board, then seat each terminal explicitly.";
+                LabViewport.Focus();
+            }
+            catch (InvalidOperationException ex)
+            {
+                _breadboards.Remove(id);
+                _activeBoardId = previous;
+                RefreshBreadboardChoices(previous);
+                StatusLine.Text = "Could not add " + board.Name + ": " + ex.Message;
+            }
+        }
+
+        private bool TryGetActiveBreadboard(out BreadboardInstance board)
+        {
+            board = null;
+            return _breadboards != null && _breadboards.TryGet(_activeBoardId, out board);
+        }
+
         private static bool IsBreadboardNet(NetId net)
         {
             return !net.IsEmpty
