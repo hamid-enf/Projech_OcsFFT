@@ -20,6 +20,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private readonly Dictionary<ComponentInstanceId,Queue<double>> _records=new Dictionary<ComponentInstanceId,Queue<double>>();
         private readonly int _capacity;
         private long _ticks;
+        private readonly List<ResistorThermalBinding> _thermal=new List<ResistorThermalBinding>();
+        private Dictionary<ComponentInstanceId,double> _temperatures=new Dictionary<ComponentInstanceId,double>();
         private DcPowerSupply _supply;
         public DcPowerSupply SupplySnapshot()
         {
@@ -43,7 +45,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
 
         public TransientSession(IList<LabElement> elements,CircuitGraph graph,
             IReadOnlyDictionary<ComponentInstanceId,Func<double,double>> drives,double step,double duration,
-            IntegrationMethod method=IntegrationMethod.BackwardEuler,IList<DiodeElement> diodes=null,int capacity=4096,DcPowerSupply supply=null)
+            IntegrationMethod method=IntegrationMethod.BackwardEuler,IList<DiodeElement> diodes=null,int capacity=4096,DcPowerSupply supply=null,IReadOnlyList<ResistorThermalBinding> thermal=null)
         {
             if(elements==null||graph==null) throw new ArgumentNullException();
             if(!Finite(step)||!Finite(duration)||step<=0||duration<=0||capacity<2||capacity>20001||!Enum.IsDefined(typeof(IntegrationMethod),method))
@@ -57,6 +59,18 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var owners=new HashSet<ComponentInstanceId>();
             foreach(var e in _elements) if(e!=null&&!owners.Add(e.Owner)) throw new ArgumentException("Transient element owners must be unique: "+e.Owner);
             foreach(var diode in _diodes) if(diode==null||!owners.Add(diode.Owner)) throw new ArgumentException("Diode owners must be nonnull and unique across the circuit.");
+            if(thermal!=null)
+            {
+                var primitives=new HashSet<ComponentInstanceId>();
+                foreach(var binding in thermal)
+                {
+                    if(binding==null||!primitives.Add(binding.Primitive)||_temperatures.ContainsKey(binding.Owner)) throw new ArgumentException("Duplicate/null thermal binding.");
+                    bool found=false; foreach(var e in _elements) if(e!=null&&e.Owner==binding.Primitive&&e.Kind==ElementKind.Resistor) found=true;
+                    if(!found) throw new ArgumentException("Thermal binding needs a resistor primitive: "+binding.Primitive);
+                    if(step>binding.Model.TimeConstant/20) throw new ArgumentException("Electrothermal split needs timestep <= thermal time constant / 20 for "+binding.Owner);
+                    _thermal.Add(binding); _temperatures.Add(binding.Owner,binding.AmbientCelsius);
+                }
+            }
             foreach(var d in _drives)
             {
                 bool found=false; foreach(var e in _elements) if(e!=null&&e.Owner==d.Key&&e.Kind==ElementKind.VoltageSource) found=true;
@@ -64,7 +78,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             }
             try
             {
-                var live=TransientSolver.AtTime(_elements,_drives,0);
+                var live=AtTemperature(TransientSolver.AtTime(_elements,_drives,0));
                 List<LabElement> accepted;
                 var op=SolveCircuit(live,0,_supply,out accepted);
                 if(!op.Ok) { Fault(op.FailureDetail); return; }
@@ -91,7 +105,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if(!Finite(next)||h<=0) { Fault("Time resolution exhausted; choose a new origin/timestep. No clock-only advance occurred."); break; }
                 try
                 {
-                    var live=TransientSolver.AtTime(_elements,_drives,next);
+                    var live=AtTemperature(TransientSolver.AtTime(_elements,_drives,next));
                     var candidateSupply=_supply==null?null:_supply.Clone(); List<LabElement> accepted;
                     var op=SolveCircuit(live,h,candidateSupply,out accepted);
                     if(!op.Ok) { Fault(op.FailureDetail); break; }
@@ -109,8 +123,22 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                         else if(e.Kind==ElementKind.VoltageSource) { double previous; if(!_currents.TryGetValue(e.Owner,out previous)) previous=i; supplied-=(v+old)*.5*(i+previous)*.5*h; }
                         else if(e.Kind==ElementKind.CurrentSource) supplied+=(v+old)*.5*e.Source.Typ*h;
                     }
+                    var nextTemperatures=new Dictionary<ComponentInstanceId,double>(_temperatures);
+                    foreach(var binding in _thermal)
+                    {
+                        double voltage=volts[binding.Primitive],resistance=0;
+                        foreach(var e in live) if(e!=null&&e.Owner==binding.Primitive) { resistance=e.Primary.Typ; break; }
+                        double power=voltage*voltage/resistance;
+                        nextTemperatures[binding.Owner]=binding.Model.Advance(_temperatures[binding.Owner],binding.AmbientCelsius,power,h);
+                        double oldResistance=binding.AtTemperature(_temperatures[binding.Owner]).Typ;
+                        double nextResistance=binding.AtTemperature(nextTemperatures[binding.Owner]).Typ;
+                        if(Math.Abs(nextResistance-oldResistance)>oldResistance*.01)
+                            throw new InvalidOperationException("Electrothermal resistance changes by more than 1% per step for "+binding.Owner+"; reduce timestep. No clock/thermal state committed.");
+                    }
+                    if(cancellation.IsCancellationRequested) break;
                     // Commit one accepted step atomically. A failed/cancelled
                     // solve does not move the clock or replace C/L histories.
+                    _temperatures=nextTemperatures;
                     _supply=candidateSupply; _volts=volts; _currents=currents; Time=next; _ticks++; advanced++;
                     EnergySupplied+=supplied; EnergyDissipated+=dissipated;
                     Record(sys,x,live); StoreEnergy(live);
@@ -120,6 +148,15 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 catch(InvalidOperationException e) { Fault(e.Message); }
             }
             return advanced;
+        }
+        private List<LabElement> AtTemperature(List<LabElement> live)
+        {
+            foreach(var binding in _thermal)
+                for(int i=0;i<live.Count;i++) if(live[i]!=null&&live[i].Owner==binding.Primitive)
+                {
+                    var old=live[i]; live[i]=new LabElement(old.Owner,old.Kind,old.NetA,old.NetB,binding.AtTemperature(_temperatures[binding.Owner])); break;
+                }
+            return live;
         }
         private OperatingPointResult SolveCircuit(List<LabElement> live,double h,DcPowerSupply supply,out List<LabElement> accepted)
         {
@@ -163,6 +200,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var result=new TransientResult {Ok=State!=SimulationRunState.Faulted,FailureDetail=FailureDetail,Time=_times.ToArray(),
                 StepSeconds=StepSeconds,Method=Method,InitialEnergyStored=InitialEnergyStored,EnergySupplied=EnergySupplied,EnergyDissipated=EnergyDissipated,EnergyStored=EnergyStored,
                 EnergyImbalance=EnergySupplied-EnergyDissipated-(EnergyStored-InitialEnergyStored)};
+            foreach(var pair in _temperatures) result.TemperatureCelsiusByComponent.Add(pair.Key,pair.Value);
             foreach(var pair in _records) result.VoltageByComponent.Add(pair.Key,pair.Value.ToArray());
             return result;
         }

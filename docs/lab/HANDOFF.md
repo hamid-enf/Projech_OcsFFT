@@ -678,3 +678,27 @@ routing redesign and equipment reactive/noise models are still unfinished.
 See `PASSIVE_EQUIVALENT_MODELS.md` for exact topology/evidence boundary. No build,
 CI or executable tests run; only targeted source checks. Do not ask owner to test
 each increment, or claim old2210/0 validates this code.
+
+## 2026-12-06 — continued resistor electrothermal feedback
+
+Added Core ResistorThermalModel/Binding and integrated per-resistor temperature
+state into accepted TransientSession steps. Solved primary-body V²/R heats one
+thermal mass; next electrical step uses R(T). Exact constant-power exponential
+thermal substep, first-order staggered coupling, step<=tau/20 and <=1% resistance
+change guards. Cancellation/model-ceiling errors preserve previous electrical,
+thermal, clock and supply state. Initial electrical DC at ambient, thermal starts
+ambient. Pause/resume preserves thermal state; no wall-time heating. View only
+shows snapshots (selected resistor and hottest). Optional thermal parameters in
+passive configuration; new UI resistor default is explicitly estimated thermal
+example. Schema15 persists settings; legacy files gain no invented thermal model.
+Live trajectory/warm-restart persistence still not provided.
+
+New registered ResistorThermalTests cover analytic rise/cooling, integration,
+feedback, pause/chunks, cancellation, isolation, ceilings/step refusal and JSON.
+No build/CI/executable tests run. Changed-file syntax/member/assignment and XAML
+XML/names/handlers and diff checks passed. Do not ask owner for an intermediate
+build/test. Details: RESISTOR_ELECTROTHERMAL_RUNTIME.md. This supersedes older
+blanket "no resistor self-heating" statements, not the remaining limits on aging,
+C/L thermal/nonlinear material models, equipment noise/reactance, graphics/seating
+and routing. Primary resistor body only, not a multi-body board thermal model;
+all default thermal coefficients are educational estimates, not datasheet fits.

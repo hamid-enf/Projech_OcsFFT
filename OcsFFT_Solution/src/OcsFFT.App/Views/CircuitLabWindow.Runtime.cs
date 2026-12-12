@@ -31,6 +31,7 @@ namespace Enf.OcsFFT.App.Views
             _runtimeEpoch++; _runtimeTimer?.Stop(); _runtimeCancellation?.Cancel();
             _runtimeCancellation?.Dispose(); _runtimeCancellation=null; _runtimeSession=null;
             _runtimeWall.Stop(); _runtimePaused=false;
+            if(ThermalReadbackText!=null) ThermalReadbackText.Text="Thermal state reset; Play starts components at ambient.";
             if(RuntimeClockText!=null) RuntimeClockText.Text="STOPPED · "+reason+" · Play starts a new DC-initialized trajectory";
         }
         private static double RuntimeNumber(string text)
@@ -88,11 +89,12 @@ namespace Enf.OcsFFT.App.Views
                 if(work>2e7) throw new ArgumentException("Runtime dense/active-set work budget exceeded. Simplify the network; numerical steps are never skipped to keep up.");
                 _runtimeBatch=Math.Max(1,Math.Min(64,(int)(2e6/Math.Max(1,work))));
                 int capacity=Math.Max(2,Math.Min(4096,2000000/Math.Max(1,elements.Count+diodes.Count)));
+                var thermal=new List<ResistorThermalBinding>(_resistorThermalBindings);
                 _runtimeCancellation=new CancellationTokenSource(); int epoch=_runtimeEpoch;
                 _runtimeBusy=true; RuntimeClockText.Text="INITIALIZING · solving DC equilibrium off the UI thread…";
                 try
                 {
-                    var session=await Task.Run(()=>new TransientSession(elements,graph,drives,step,duration,IntegrationMethod.BackwardEuler,diodes,capacity,supply));
+                    var session=await Task.Run(()=>new TransientSession(elements,graph,drives,step,duration,IntegrationMethod.BackwardEuler,diodes,capacity,supply,thermal));
                     if(epoch!=_runtimeEpoch) return;
                     _runtimeSession=session;
                     if(session.State==SimulationRunState.Faulted) throw new InvalidOperationException(session.FailureDetail);
@@ -134,6 +136,16 @@ namespace Enf.OcsFFT.App.Views
                 if(session.State==SimulationRunState.Faulted) { _runtimeTimer.Stop(); ResultBox.Text=session.FailureDetail; RuntimeClockText.Text="FAULT · "+session.FailureDetail; return; }
                 if(session.State==SimulationRunState.Completed) { _runtimeTimer.Stop(); _runtimeWall.Stop(); }
                 var measured=session.SupplySnapshot(); if(measured!=null) { _dcSupply=measured; _scene.DcSupply=measured; RefreshSupplyReadback(); _scene.RefreshSupplyDisplays(); }
+                if(run.TemperatureCelsiusByComponent.Count>0)
+                {
+                    double hottest=double.NegativeInfinity; ComponentInstanceId hottestId=default(ComponentInstanceId);
+                    foreach(var temperature in run.TemperatureCelsiusByComponent) if(temperature.Value>hottest) { hottest=temperature.Value; hottestId=temperature.Key; }
+                    RuntimeClockText.Text+=" · hottest "+hottestId+" "+hottest.ToString("F2",CultureInfo.InvariantCulture)+" °C";
+                    double selectedTemperature;
+                    if(run.TemperatureCelsiusByComponent.TryGetValue(_lastPicked,out selectedTemperature))
+                        ThermalReadbackText.Text=_lastPicked+" · "+selectedTemperature.ToString("F3",CultureInfo.InvariantCulture)+" °C · single thermal mass / ambient model";
+                    else ThermalReadbackText.Text="Select a thermally modelled resistor for its temperature. Hottest: "+hottestId+" "+hottest.ToString("F2",CultureInfo.InvariantCulture)+" °C";
+                }
                 PublishScopeTransient(run,true);
                 if(WorkspaceDockContent.Content==AnalysisResultsHost&&_workspaceDockVisible&&(_floatingWorkspaceDock!=null||RightDockHost.IsVisible))
                 {

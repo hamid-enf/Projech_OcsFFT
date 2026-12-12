@@ -1019,6 +1019,7 @@ namespace Enf.OcsFFT.App.Views
         /// come from the document, and anything that had to fall back is
         /// said out loud rather than substituted in silence.
         /// </summary>
+        private List<ResistorThermalBinding> _resistorThermalBindings=new List<ResistorThermalBinding>();
         private CircuitGraph _solverGraph;
         private string _passiveCompilationFailure="";
 
@@ -1042,11 +1043,11 @@ namespace Enf.OcsFFT.App.Views
             _elements.AddRange(physicalElements);
             GeneratorNetwork.AddElements(_graph,_elements,_generator);
             BenchScopeNetwork.AddElements(_graph,_elements,_scope);
-            _passiveCompilationFailure="";
+            _passiveCompilationFailure=""; _resistorThermalBindings.Clear();
             try
             {
                 var passiveNetwork=PassiveNetwork.Compile(_graph,_elements,_values,_ambientCelsius);
-                _solverGraph=passiveNetwork.Graph; _elements=passiveNetwork.Elements;
+                _solverGraph=passiveNetwork.Graph; _elements=passiveNetwork.Elements; _resistorThermalBindings=passiveNetwork.ThermalBindings;
             }
             catch(ArgumentException ex)
             {

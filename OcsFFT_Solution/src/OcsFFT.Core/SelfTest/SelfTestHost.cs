@@ -550,6 +550,7 @@ namespace Enf.OcsFFT.Core
             RunCase("four-channel generator waveforms and circuit response", LabSignalGeneratorTests.Run);
             RunCase("persistent clock and resumable C/L trajectories", TransientSessionTests.Run);
             RunCase("nonideal passive equivalent networks and persistence", PassiveNetworkTests.Run);
+            RunCase("resistor thermal mass, feedback and shared-clock state", ResistorThermalTests.Run);
             RunCase("bench scope loading, common returns and triggered frames", BenchScopeInstrumentTests.Run);
             RunCase("movable bench instrument layout and migration", BenchInstrumentLayoutTests.Run);
             RunCase("studio appearance settings and repairing migration", StudioAppearanceSettingsTests.Run);

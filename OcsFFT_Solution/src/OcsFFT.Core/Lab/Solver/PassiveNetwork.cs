@@ -10,6 +10,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
     {
         public CircuitGraph Graph { get; }=new CircuitGraph();
         public List<LabElement> Elements { get; }=new List<LabElement>();
+        public List<ResistorThermalBinding> ThermalBindings { get; }=new List<ResistorThermalBinding>();
         private const string Prefix="$passive.";
         private readonly HashSet<ComponentInstanceId> _owners=new HashSet<ComponentInstanceId>();
         private NetId Node(ComponentInstanceId owner,string suffix)
@@ -59,6 +60,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     primary=adjusted;
                 }
                 network.Add(e.Owner,"main",e.Kind,start,b,primary);
+                if(model.Thermal!=null) network.ThermalBindings.Add(new ResistorThermalBinding(e.Owner,
+                    new ComponentInstanceId(Prefix+e.Owner.Value+".main"),e.Primary,model["tcr"],model.Thermal,ambientCelsius));
                 if(model["parallelC"].Typ>0) network.Add(e.Owner,"cp",ElementKind.Capacitor,a,b,model["parallelC"]);
                 if(model["parallelR"].Typ>0) network.Add(e.Owner,"rp",ElementKind.Resistor,a,b,model["parallelR"]);
                 if(model["absorptionC"].Typ>0)

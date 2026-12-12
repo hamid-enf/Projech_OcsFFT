@@ -10,16 +10,19 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     {
         public static readonly IReadOnlyList<string> Keys=Array.AsReadOnly(new[]{"seriesR","seriesL","parallelC","parallelR","absorptionR","absorptionC","tcr"});
         private readonly SortedDictionary<string,ParameterSpec> _parameters=new SortedDictionary<string,ParameterSpec>(StringComparer.Ordinal);
+        public ResistorThermalModel Thermal { get; }
         public string Technology { get; }
         public bool Ideal { get; }
         public ElementKind Kind { get; }
         public ParameterSpec this[string key] { get { return _parameters[key]; } }
         public IEnumerable<ParameterSpec> Parameters { get { return _parameters.Values; } }
-        public PassiveModel(ElementKind kind,string technology,bool ideal,IDictionary<string,ParameterSpec> parameters)
+        public PassiveModel(ElementKind kind,string technology,bool ideal,IDictionary<string,ParameterSpec> parameters,ResistorThermalModel thermal=null)
         {
             if(kind!=ElementKind.Resistor&&kind!=ElementKind.Capacitor&&kind!=ElementKind.Inductor) throw new ArgumentException("Passive model needs R, C or L.");
             if(string.IsNullOrWhiteSpace(technology)||technology.Length>160||parameters==null||parameters.Count!=Keys.Count)
                 throw new ArgumentException("Technology and all supported model coefficients are required.");
+            if(thermal!=null&&(ideal||kind!=ElementKind.Resistor)) throw new ArgumentException("Self-heating requires a nonideal resistor model.");
+            Thermal=thermal;
             Kind=kind; Technology=technology; Ideal=ideal;
             foreach(string key in Keys)
             {

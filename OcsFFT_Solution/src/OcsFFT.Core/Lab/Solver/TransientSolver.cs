@@ -35,6 +35,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// <summary>Voltage at NetA − NetB for the named component, by step.</summary>
         public Dictionary<ComponentInstanceId, double[]> VoltageByComponent =
             new Dictionary<ComponentInstanceId, double[]>();
+        public Dictionary<ComponentInstanceId,double> TemperatureCelsiusByComponent = new Dictionary<ComponentInstanceId,double>();
         public IntegrationMethod Method;
         public double StepSeconds;
         /// <summary>Energy the source delivered, joules.</summary>

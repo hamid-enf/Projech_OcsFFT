@@ -49,7 +49,16 @@ namespace Enf.OcsFFT.App.Views
             label("Nominal value (SI units: Ω, F or H)"); var nominal=new TextBox(); stack.Children.Add(nominal);
             var fields=new StackPanel(); stack.Children.Add(fields);
             var editors=new Dictionary<string,TextBox>();
-            var explanation=new TextBlock {Text="NONIDEAL DEFAULT · Educational estimates, not manufacturer-calibrated parts. Series R/L, parallel C/leakage R and one RC absorption branch are solved in DC, AC and the shared transient clock. TCR is linear about 25 °C at ambient temperature; there is no self-heating or aging law yet. Zero disables a parasitic branch. Inductor parallel R is a linear loss fit, NOT nonlinear core loss. Ceramic bias dependence, magnetic saturation and hysteresis are not implemented.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,14,0,6),Foreground=Brushes.LightSteelBlue}; stack.Children.Add(explanation);
+            var thermalEnabled=new CheckBox {Content="Resistor self-heating (one thermal mass)",IsChecked=!editing||initial.Passive?.Thermal!=null,Margin=new Thickness(0,12,0,5)}; stack.Children.Add(thermalEnabled);
+            var thermalFields=new StackPanel(); stack.Children.Add(thermalFields);
+            var theta=new TextBox(); var heatCapacity=new TextBox(); var maximumTemperature=new TextBox();
+            foreach(var row in new[]{new {Title="Thermal resistance to ambient (K/W)",Box=theta},new {Title="Thermal capacity (J/K)",Box=heatCapacity},new {Title="Model temperature ceiling (°C) — not a damage prediction",Box=maximumTemperature}})
+            { thermalFields.Children.Add(new TextBlock {Text=row.Title,Margin=new Thickness(0,8,0,4),TextWrapping=TextWrapping.Wrap}); thermalFields.Children.Add(row.Box); }
+            Action enableThermal=()=> { thermalEnabled.IsEnabled=ideal.IsChecked!=true; thermalFields.IsEnabled=thermalEnabled.IsChecked==true&&ideal.IsChecked!=true; };
+            thermalEnabled.Checked+=(s,e)=>enableThermal(); thermalEnabled.Unchecked+=(s,e)=>enableThermal();
+            ideal.Checked+=(s,e)=>enableThermal(); ideal.Unchecked+=(s,e)=>enableThermal();
+            ResistorThermalModel displayedThermal=null;
+            var explanation=new TextBlock {Text="NONIDEAL DEFAULT · Educational estimates, not manufacturer-calibrated parts. Series R/L, parallel C/leakage R and one RC absorption branch are solved in DC, AC and the shared transient clock. TCR is linear about 25 °C. Resistor self-heating, when enabled, uses solved power and one thermal mass on the shared clock; electrical DC/AC analyses remain ambient-temperature analyses. No aging law is implemented. Thermal parameters are mounting-dependent estimates; the ceiling stops unsupported extrapolation, not simulated damage. Zero disables a parasitic branch. Inductor parallel R is a linear loss fit, NOT nonlinear core loss. Ceramic bias dependence, magnetic saturation and hysteresis are not implemented.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,14,0,6),Foreground=Brushes.LightSteelBlue}; stack.Children.Add(explanation);
             var error=new TextBlock {Foreground=Brushes.Salmon,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,8,0,8)}; stack.Children.Add(error);
             PassiveModel displayedModel=null;
             Action load=()=>
@@ -73,6 +82,12 @@ namespace Enf.OcsFFT.App.Views
                     fields.Children.Add(new TextBlock {Text=description+" ("+model[key].Unit+")",Margin=new Thickness(0,9,0,4)});
                     var box=new TextBox {Text=model[key].Typ.ToString("G9",CultureInfo.InvariantCulture)}; fields.Children.Add(box); editors.Add(key,box);
                 }
+                displayedThermal=firstLoad&&initial.Passive?.Thermal!=null?initial.Passive.Thermal:ResistorThermalModel.Estimate();
+                theta.Text=displayedThermal.Resistance.Typ.ToString("G9",CultureInfo.InvariantCulture);
+                heatCapacity.Text=displayedThermal.Capacity.Typ.ToString("G9",CultureInfo.InvariantCulture);
+                maximumTemperature.Text=displayedThermal.MaximumCelsius.Typ.ToString("G9",CultureInfo.InvariantCulture);
+                thermalEnabled.Visibility=thermalFields.Visibility=selected.Kind==ElementKind.Resistor?Visibility.Visible:Visibility.Collapsed;
+                enableThermal();
                 fields.IsEnabled=ideal.IsChecked!=true; firstLoad=false;
             };
             technologies.SelectionChanged+=(s,e)=>load(); ideal.Checked+=(s,e)=>fields.IsEnabled=false; ideal.Unchecked+=(s,e)=>fields.IsEnabled=true;
@@ -93,7 +108,19 @@ namespace Enf.OcsFFT.App.Views
                         parameters.Add(key,number==coefficient.Typ?coefficient:ParameterSpec.Exact(key,coefficient.Unit,number,
                             new Provenance(SourceKind.UserDefined,"Configured in Circuit Laboratory passive editor")));
                     }
-                    var model=new PassiveModel(selected.Kind,defaults.Technology,ideal.IsChecked==true,parameters);
+                    ResistorThermalModel thermal=null;
+                    if(selected.Kind==ElementKind.Resistor&&thermalEnabled.IsChecked==true&&ideal.IsChecked!=true)
+                    {
+                        if(value<=0) throw new ArgumentException("A zero-ohm link cannot use this resistor thermal model.");
+                        Func<TextBox,ParameterSpec,ParameterSpec> coefficient=(box,old)=>
+                        {
+                            double number=RuntimeNumber(box.Text);
+                            return number==old.Typ?old:ParameterSpec.Exact(old.Name,old.Unit,number,new Provenance(SourceKind.UserDefined,"Configured resistor thermal equivalent"));
+                        };
+                        thermal=new ResistorThermalModel(coefficient(theta,displayedThermal.Resistance),coefficient(heatCapacity,displayedThermal.Capacity),coefficient(maximumTemperature,displayedThermal.MaximumCelsius));
+                        if(_ambientCelsius>thermal.MaximumCelsius.Typ) throw new ArgumentException("Ambient exceeds the thermal model ceiling.");
+                    }
+                    var model=new PassiveModel(selected.Kind,defaults.Technology,ideal.IsChecked==true,parameters,thermal);
                     var primary=editing&&value==initial.Primary.Typ?initial.Primary:value==selected.Default.Typ?selected.NewValue().Primary:ParameterSpec.Exact(selected.Symbol,selected.Unit,value,
                         new Provenance(SourceKind.UserDefined,"Configured in Circuit Laboratory passive editor"));
                     if(model.Kind==ElementKind.Resistor&&!model.Ideal&&1+model["tcr"].Typ*(_ambientCelsius-25)<=0)

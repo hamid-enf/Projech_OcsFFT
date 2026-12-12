@@ -70,3 +70,11 @@ No build, CI, `static_checks.py` or executable self-test was run. Changed C# syn
 member/definite-assignment checks and XAML handler/name/XML checks passed, as did
 `git diff --check`. Semantic compilation, WPF behavior, visual quality and actual
 self-test outcomes remain unverified until the owner's final consolidated test.
+
+### Subsequent implementation update
+
+Resistor primary-body self-heating and TCR feedback are now implemented on the
+shared runtime, with explicit numerical guards and attributed optional settings
+in schema15. See `RESISTOR_ELECTROTHERMAL_RUNTIME.md`; it supersedes this file's
+older blanket no-self-heating statement for resistors only. Aging, nonlinear
+C/L material physics and C/L thermal coupling remain outstanding.

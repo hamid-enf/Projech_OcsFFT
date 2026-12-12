@@ -83,14 +83,14 @@ namespace Enf.OcsFFT.Core
             string json=project.ToJson(); var loaded=LabProject.FromJson(json); PartValue restored=null;
             bool restoredValue=loaded.Ok&&loaded.Project.Values.TryGet(cap,out restored);
             SelfTestHost.Check(restoredValue&&restored.Passive!=null&&restored.Passive["seriesR"].Typ==1&&loaded.Project.ToJson()==json,
-                "passives: coefficients, technology and provenance round-trip in schema 14",loaded.Detail);
+                "passives: coefficients, technology and provenance round-trip in current schema",loaded.Detail);
             bool rejected=false;
             try { Model(ElementKind.Capacitor,"absorptionC",1e-8); } catch(ArgumentException) { rejected=true; }
             SelfTestHost.Check(rejected,"passives: incomplete dielectric absorption branch is rejected");
             rejected=false; try { Model(ElementKind.Inductor,"seriesR",-1); } catch(ArgumentException) { rejected=true; }
             SelfTestHost.Check(rejected,"passives: negative loss cannot become an active element silently");
             var legacy=new LabProject(); legacy.Values.Set(cap,new PartValue(P("C","F",1e-6)));
-            string old=legacy.ToJson().Replace("\"schemaVersion\": 14","\"schemaVersion\": 13"); var migrated=LabProject.FromJson(old); PartValue oldValue=null;
+            string old=legacy.ToJson().Replace("\"schemaVersion\": "+LabProject.CurrentSchemaVersion,"\"schemaVersion\": 13"); var migrated=LabProject.FromJson(old); PartValue oldValue=null;
             bool legacyValue=migrated.Ok&&migrated.Project.Values.TryGet(cap,out oldValue);
             SelfTestHost.Check(legacyValue&&oldValue.Passive==null,"passives: schema-13 migration never invents nonideal coefficients for an existing circuit",migrated.Detail);
         }
