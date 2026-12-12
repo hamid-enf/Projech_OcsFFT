@@ -95,7 +95,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     {
         /// <summary>The schema this code writes. Bump it and add a
         /// Migrate_n_to_m -- never write a new field under an old number.</summary>
-        public const int CurrentSchemaVersion = 5;
+        public const int CurrentSchemaVersion = 6;
 
         /// <summary>Distinguishes our documents from any other JSON on disk.
         /// A file without it is refused as NotAProject rather than parsed into
@@ -146,6 +146,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         /// BoardId, local strip id and local position; contacts are compiled
         /// into resistive interfaces and never merged directly into logical nets.</summary>
         public BreadboardSeatMap BreadboardSeats = new BreadboardSeatMap();
+
+        /// <summary>
+        /// Editable presentation routes. CircuitGraph remains the sole source
+        /// of connectivity; removing or bending a route does not mutate nets.
+        /// </summary>
+        public WireRouteMap WireRoutes = new WireRouteMap();
 
         /// <summary>
         /// Compatibility seam for the original one-board App code. This maps
@@ -309,6 +315,35 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                   .Append(Quote(seat.Location.Kind.ToString())).Append(" }");
             }
             sb.Append(seats.Count == 0 ? "],\n" : "\n  ],\n");
+
+            // --- editable wire routes, sorted by stable route id.
+            sb.Append("  \"wireRoutes\": [");
+            IReadOnlyList<WireRoute> routes = WireRoutes == null
+                ? new List<WireRoute>() : WireRoutes.Routes;
+            for (int i = 0; i < routes.Count; i++)
+            {
+                if (i > 0) sb.Append(",");
+                WireRoute route = routes[i];
+                sb.Append("\n    { \"id\": ").Append(Quote(route.Id.Value))
+                  .Append(", \"startPin\": ").Append(Quote(route.StartPin.Value))
+                  .Append(", \"endPin\": ").Append(Quote(route.EndPin.Value))
+                  .Append(", \"mode\": ").Append(Quote(route.Mode.ToString()))
+                  .Append(", \"colorArgb\": ")
+                  .Append(route.ColorArgb.ToString(CultureInfo.InvariantCulture))
+                  .Append(", \"radiusMetres\": ").Append(Number(route.RadiusMetres))
+                  .Append(", \"controlPoints\": [");
+                IReadOnlyList<WireRoutePoint> points = route.ControlPoints;
+                for (int p = 0; p < points.Count; p++)
+                {
+                    if (p > 0) sb.Append(", ");
+                    sb.Append("[")
+                      .Append(Number(points[p].X)).Append(", ")
+                      .Append(Number(points[p].Y)).Append(", ")
+                      .Append(Number(points[p].Z)).Append("]");
+                }
+                sb.Append("] }");
+            }
+            sb.Append(routes.Count == 0 ? "],\n" : "\n  ],\n");
 
             // --- values, sorted by component id. Each entry is an object of
             // parameter records; a parameter with no provenance is written as
@@ -736,6 +771,37 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 return true;
             }
 
+            // ---- v5 -> v6: persistent editable wire routes ----
+            // Existing graph connectivity remains authoritative; old projects
+            // start with an empty route collection and retain their old wires'
+            // auto-rendered presentation.
+            if (from == 5)
+            {
+                try
+                {
+                    using (JsonDocument document = JsonDocument.Parse(text))
+                    {
+                        JsonElement root = document.RootElement;
+                        JsonElement existing;
+                        if (root.TryGetProperty("wireRoutes", out existing)
+                            && existing.ValueKind == JsonValueKind.Array)
+                            upgraded = root.Clone();
+                        else
+                        {
+                            string patched = InsertTopLevelObject(text, "wireRoutes", "[]");
+                            using (JsonDocument patchedDocument = JsonDocument.Parse(patched))
+                                upgraded = patchedDocument.RootElement.Clone();
+                        }
+                    }
+                }
+                catch (JsonException ex)
+                {
+                    detail = "schema v5 document could not be migrated: " + ex.Message;
+                    return false;
+                }
+                return true;
+            }
+
             detail = "no migration path from schema v" + from.ToString(CultureInfo.InvariantCulture) + ".";
             return false;
         }
@@ -978,6 +1044,55 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 project.BreadboardProfile = ReadBreadboardProfile(
                     legacyBreadboardProfile, "breadboardProfile");
 
+            // Editable wire routes. Geometry is preserved even if an endpoint
+            // is stale; validation reports a warning instead of deleting it.
+            JsonElement wireRoutes;
+            if (root.TryGetProperty("wireRoutes", out wireRoutes))
+            {
+                if (wireRoutes.ValueKind != JsonValueKind.Array)
+                    throw new ArgumentException("wireRoutes must be an array.");
+                foreach (JsonElement route in wireRoutes.EnumerateArray())
+                {
+                    string idText = ReadString(route, "id");
+                    string startText = ReadString(route, "startPin");
+                    string endText = ReadString(route, "endPin");
+                    string modeText = ReadString(route, "mode");
+                    if (string.IsNullOrEmpty(idText) || string.IsNullOrEmpty(startText)
+                        || string.IsNullOrEmpty(endText))
+                        throw new ArgumentException("a wire route is missing id, startPin or endPin.");
+
+                    WireRoutingMode mode;
+                    if (!Enum.TryParse(modeText, false, out mode))
+                        throw new ArgumentException("wire route '" + idText
+                            + "' has an unknown routing mode '" + (modeText ?? "") + "'.");
+
+                    uint colorArgb;
+                    if (!TryReadUInt32(route, "colorArgb", out colorArgb))
+                        throw new ArgumentException("wire route '" + idText + "' has no valid colorArgb.");
+                    double radius = ReadDouble(route, "radiusMetres", double.NaN);
+                    if (double.IsNaN(radius) || double.IsInfinity(radius))
+                        throw new ArgumentException("wire route '" + idText + "' has no valid radiusMetres.");
+
+                    var points = new List<WireRoutePoint>();
+                    JsonElement controlPoints;
+                    if (route.TryGetProperty("controlPoints", out controlPoints))
+                    {
+                        if (controlPoints.ValueKind != JsonValueKind.Array)
+                            throw new ArgumentException("wire route '" + idText + "' controlPoints must be an array.");
+                        foreach (JsonElement point in controlPoints.EnumerateArray())
+                            points.Add(ReadWireRoutePoint(point, idText));
+                    }
+
+                    project.WireRoutes.Add(new WireRoute(
+                        new WireRouteId(idText), new PinId(startText), new PinId(endText),
+                        points, mode, colorArgb, radius));
+                }
+            }
+
+            IReadOnlyList<GraphProblem> routeProblems = project.WireRoutes.Validate(project.Graph);
+            for (int i = 0; i < routeProblems.Count; i++)
+                result.Problems.Add(routeProblems[i]);
+
             // Values. Absent is not an error -- a v1/v2 document predates the
             // field, and the loader falls back to the part library's defaults
             // while SAYING SO (LabProject reports which ids fell back), rather
@@ -1069,6 +1184,36 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     + ".railSecondSegmentStartsAtColumn must be an integer.");
 
             return new BreadboardElectricalProfile(contact, copper, breakAt);
+        }
+
+        private static WireRoutePoint ReadWireRoutePoint(JsonElement value, string routeId)
+        {
+            if (value.ValueKind != JsonValueKind.Array)
+                throw new ArgumentException("wire route '" + routeId
+                    + "' control points must be [x, y, z] arrays.");
+            var coordinates = new double[3];
+            int count = 0;
+            foreach (JsonElement coordinate in value.EnumerateArray())
+            {
+                if (coordinate.ValueKind != JsonValueKind.Number || count >= 3)
+                    throw new ArgumentException("wire route '" + routeId
+                        + "' control points must contain exactly three finite numbers.");
+                coordinates[count++] = coordinate.GetDouble();
+            }
+            if (count != 3)
+                throw new ArgumentException("wire route '" + routeId
+                    + "' control points must contain exactly three numbers.");
+            return new WireRoutePoint(coordinates[0], coordinates[1], coordinates[2]);
+        }
+
+        private static bool TryReadUInt32(JsonElement element, string name, out uint value)
+        {
+            value = 0;
+            JsonElement field;
+            if (!element.TryGetProperty(name, out field)
+                || field.ValueKind != JsonValueKind.Number)
+                return false;
+            return field.TryGetUInt32(out value);
         }
 
         private static bool TryReadInt(JsonElement element, string name, out int value)
