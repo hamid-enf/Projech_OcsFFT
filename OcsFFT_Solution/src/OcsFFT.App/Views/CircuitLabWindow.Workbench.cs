@@ -83,7 +83,7 @@ namespace Enf.OcsFFT.App.Views
                 if (hit.Pin.IsEmpty)
                 {
                     SelectionLine.Text = "Selected " + name + " (" + hit.Component
-                        + "). Drag to move; double-click to focus; press R to rotate.";
+                        + "). Drag to move; double-click to focus; Space rotates 90° (Shift reverses).";
                     if (e.ClickCount >= 2)
                     {
                         Placement focus;
@@ -259,7 +259,10 @@ namespace Enf.OcsFFT.App.Views
                     MoveSelectedBy(0, -pitch);
                     e.Handled = true;
                     break;
+                case Key.Space:
                 case Key.R:
+                    // Space is the primary rotate gesture while the workbench
+                    // has focus. R remains as a discoverable compatibility key.
                     RotateSelected(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? -90.0 : 90.0);
                     e.Handled = true;
                     break;
@@ -308,6 +311,25 @@ namespace Enf.OcsFFT.App.Views
         {
             return !net.IsEmpty
                 && net.Value.StartsWith("bb.", StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// True when two holes belong to the same uninterrupted copper section.
+        /// A power rail split creates two independent sections even though both
+        /// retain the same logical rail id.
+        /// </summary>
+        private bool IsSameCopperSection(BreadboardContactLocation first,
+            BreadboardContactLocation second)
+        {
+            if (first.Kind != second.Kind || !first.StripId.Equals(second.StripId))
+                return false;
+
+            int split = _breadboardProfile == null ? 0
+                : _breadboardProfile.RailSecondSegmentStartsAtColumn;
+            if (first.Kind == BreadboardContactKind.PowerRail && split > 0)
+                return (first.Position < split) == (second.Position < split);
+
+            return true;
         }
 
         /// <summary>
@@ -411,6 +433,47 @@ namespace Enf.OcsFFT.App.Views
                     + "the terminal to a normal logical net before seating it in the v4 physical model.";
                 return;
             }
+
+            // A component whose two leads enter the same uninterrupted
+            // copper strip is shunted by the breadboard itself. This is often
+            // accidental with radial parts or a 90-degree rotation. Keep the
+            // operation possible for deliberate fault experiments, but require
+            // explicit acknowledgement before creating that low-ohmic path.
+            ComponentInstance seatingComponent = _graph.Component(_lastPin.Owner);
+            if (seatingComponent != null)
+            {
+                for (int p = 0; p < seatingComponent.Pins.Count; p++)
+                {
+                    PinId otherPin = PinId.Of(seatingComponent.Id, seatingComponent.Pins[p].Name);
+                    if (otherPin.Equals(_lastPin)) continue;
+
+                    BreadboardContactLocation otherLocation;
+                    if (!_breadboardSeats.TryGet(otherPin, out otherLocation)
+                        || !IsSameCopperSection(location, otherLocation))
+                        continue;
+
+                    string reference = string.IsNullOrEmpty(seatingComponent.Reference)
+                        ? seatingComponent.Id.Value : seatingComponent.Reference;
+                    MessageBoxResult answer = MessageBox.Show(this,
+                        "Both terminals of " + reference + " would be inserted into the same "
+                        + "continuous copper strip (" + location.StripId + ").\n\n"
+                        + "The breadboard will create a low-resistance shunt across this part. "
+                        + "For a capacitor or source this is likely an unintended short circuit.\n\n"
+                        + "Continue anyway? (Useful for deliberate fault experiments.)",
+                        "Potential breadboard short circuit",
+                        MessageBoxButton.YesNo,
+                        MessageBoxImage.Warning,
+                        MessageBoxResult.No);
+                    if (answer != MessageBoxResult.Yes)
+                    {
+                        SelectionLine.Text = "Insertion cancelled: both terminals would share "
+                            + "the same conductive strip. Move or rotate the part first.";
+                        return;
+                    }
+                    break;
+                }
+            }
+
             string operation;
             if (logicalNet.IsEmpty)
             {
