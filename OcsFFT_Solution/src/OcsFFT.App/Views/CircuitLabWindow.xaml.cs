@@ -1492,7 +1492,10 @@ namespace Enf.OcsFFT.App.Views
                     ParameterSpec.Exact("Rstrip", "ohm/pitch", copperResistance, provenance),
                     railBreak);
                 if (_breadboards == null) _breadboards = new BreadboardWorkspace();
-                _breadboards.MainBoardProfile = _breadboardProfile;
+                BreadboardInstance selectedBoard;
+                if (!_breadboards.TryGet(_activeBoardId, out selectedBoard))
+                    throw new ArgumentException("The selected breadboard no longer exists.");
+                selectedBoard.SetElectricalProfile(_breadboardProfile);
             }
             catch (ArgumentException ex)
             {
@@ -1502,12 +1505,13 @@ namespace Enf.OcsFFT.App.Views
 
             RebuildElements();
             UpdateBreadboardProfileFields();
-            BreadboardProfileNote.Text = "Applied: Rcontact = "
+            BreadboardProfileNote.Text = "Applied to " + _activeBoardId + ": Rcontact = "
                 + Format(contactResistance) + " Ω; Rstrip = "
                 + Format(copperResistance) + " Ω/pitch; rail split = "
                 + railBreak.ToString(CultureInfo.InvariantCulture)
                 + ". User-supplied parameter values; accuracy depends on calibration. Re-run the analysis to use the new physical network.";
-            StatusLine.Text = "Breadboard electrical profile updated. Existing seated pins were rebuilt using the new parameters.";
+            StatusLine.Text = "Breadboard electrical profile updated for " + _activeBoardId
+                + ". Existing seated pins on that board were rebuilt using the new parameters.";
             ResultBox.Text = "BREADBOARD ELECTRICAL PROFILE UPDATED\n"
                 + BreadboardProfileNote.Text + "\n"
                 + "Provenance: user supplied.\n";
