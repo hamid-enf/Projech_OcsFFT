@@ -281,6 +281,12 @@
                             <ComboBox x:Name="WireRouteCombo" Margin="0,0,0,7"
                                       ToolTip="Select a saved wire route"
                                       SelectionChanged="OnWireRouteSelectionChanged" />
+                            <TextBlock Text="Routing style" Style="{StaticResource LabHint}" />
+                            <ComboBox x:Name="WireRoutingModeCombo" SelectedIndex="0"
+                                      Margin="0,3,0,7">
+                                <ComboBoxItem Content="Smooth curve" />
+                                <ComboBoxItem Content="Polyline" />
+                            </ComboBox>
                             <TextBlock Text="Insulation colour (ARGB hex)" Style="{StaticResource LabHint}" />
                             <TextBox x:Name="WireColorBox" Text="#FFE24B43" Margin="0,3,0,7" />
                             <TextBlock Text="Insulation radius (mm)" Style="{StaticResource LabHint}" />
