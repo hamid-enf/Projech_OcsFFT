@@ -634,6 +634,16 @@ namespace Enf.OcsFFT.App.Views
             }
 
             _wireBendEditMode = !_wireBendEditMode;
+            if (_wireBendEditMode && _wireToolMode)
+            {
+                _wireToolMode = false;
+                CancelWireToolPath();
+                if (WireToolButton != null)
+                {
+                    WireToolButton.Content = "Wire";
+                    WireToolButton.Background = SystemColors.ControlBrush;
+                }
+            }
             if (WireBendEditButton != null)
             {
                 WireBendEditButton.Content = _wireBendEditMode
@@ -750,13 +760,28 @@ namespace Enf.OcsFFT.App.Views
             _selectedWireRouteId = default(WireRouteId);
             _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
             RefreshWireRouteChoices(default(WireRouteId));
-            StatusLine.Text = "Deleted visual route " + removed
-                + ". CircuitGraph connectivity was deliberately left intact.";
+            _wireBendEditMode = false;
+            if (WireBendEditButton != null)
+            {
+                WireBendEditButton.Content = "Edit path bends";
+                WireBendEditButton.Background = SystemColors.ControlBrush;
+            }
+            StatusLine.Text = "Deleted custom path " + removed
+                + ". The electrical connection remains in CircuitGraph; the scene now displays its automatic route.";
         }
 
         private void OnToggleWireTool(object sender, RoutedEventArgs e)
         {
             _wireToolMode = !_wireToolMode;
+            if (_wireToolMode && _wireBendEditMode)
+            {
+                _wireBendEditMode = false;
+                if (WireBendEditButton != null)
+                {
+                    WireBendEditButton.Content = "Edit path bends";
+                    WireBendEditButton.Background = SystemColors.ControlBrush;
+                }
+            }
             if (!_wireToolMode)
                 CancelWireToolPath();
 
