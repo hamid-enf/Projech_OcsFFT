@@ -15,9 +15,9 @@ namespace Enf.OcsFFT.App.Views
         private Point? _supplyTipDown;
         private bool _supplyTipDragging;
         private void OnOpenSupplyEditor(object sender,RoutedEventArgs e)
-        { HideStudioPanel(); CancelScopeAttachment(); ScopePanel.Visibility=Visibility.Collapsed; CancelGeneratorAttachment(); GeneratorEditorPanel.Visibility=Visibility.Collapsed; SupplyEditorPanel.Visibility=Visibility.Visible; SupplyEditorPanel.ScrollToTop(); ShowSupplyChannel(); }
+        { HideStudioPanel(); CancelScopeAttachment(); ScopePanel.Visibility=Visibility.Collapsed; CancelGeneratorAttachment(); GeneratorEditorPanel.Visibility=Visibility.Collapsed; SupplyEditorPanel.Visibility=Visibility.Visible; SupplyEditorPanel.ScrollToTop(); ShowSupplyChannel();  ShowWorkspaceDock("DC supply",SupplyEditorPanel); }
         private void OnCloseSupplyEditor(object sender,RoutedEventArgs e)
-        { SupplyEditorPanel.Visibility=Visibility.Collapsed; }
+        { SupplyEditorPanel.Visibility=Visibility.Collapsed; OnHideWorkspaceDock(sender,e); }
         private void OnSelectSupplyChannel(object sender,RoutedEventArgs e)
         { SupplyChannelCombo.SelectedIndex=int.Parse((string)((Button)sender).Tag,CultureInfo.InvariantCulture)-1; }
         private void CancelSupplyAttachment()

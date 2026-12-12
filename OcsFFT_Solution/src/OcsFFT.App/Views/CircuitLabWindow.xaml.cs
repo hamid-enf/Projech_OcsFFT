@@ -154,6 +154,7 @@ namespace Enf.OcsFFT.App.Views
             // From here the combo's events are about a real circuit.
             _built = true;
             BuildProbe();
+            InitializeRuntimeTransport();
         }
 
         /// <summary>
@@ -340,6 +341,8 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunOperatingPoint(object sender, RoutedEventArgs e)
         {
+            InvalidateRuntime("Static analysis selected");
+            OnOpenWorkspaceDock(new Button {Tag="report"},e);
             if (_groundNet.IsEmpty && _graph.ComponentCount > 0)
             {
                 ResultBox.Text = "This circuit has no ground.\n\n"
@@ -374,6 +377,8 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunAcFrequency(object sender, RoutedEventArgs e)
         {
+            InvalidateRuntime("Static analysis selected");
+            OnOpenWorkspaceDock(new Button {Tag="analysis"},e);
             if(RejectGeneratorAc()) return;
             if (RejectSupplyDynamicAnalysis()) return;
             double frequency;
@@ -408,6 +413,8 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunAcSweep(object sender, RoutedEventArgs e)
         {
+            InvalidateRuntime("Static analysis selected");
+            OnOpenWorkspaceDock(new Button {Tag="analysis"},e);
             if(RejectGeneratorAc()) return;
             if (RejectSupplyDynamicAnalysis()) return;
             if (_measuredNet.IsEmpty || _groundNet.IsEmpty)
@@ -602,65 +609,8 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunTransient(object sender, RoutedEventArgs e)
         {
-            if(_generator.HasTips) { OnRunGenerator(sender,e); return; }
-            if (RejectSupplyDynamicAnalysis()) return;
-            // The source and the observed part are FOUND, not assumed. They
-            // were hardcoded to "v1" and "c1" while the window only ever held
-            // the built-in fixture; the moment a project can be opened, those
-            // ids may not exist and RunStep would be asked to step a source
-            // that is not in the circuit.
-            ComponentInstanceId source;
-            ComponentInstanceId observed;
-            string why;
-            if (!FindSourceAndObserver(out source, out observed, out why))
-            {
-                ResultBox.Text = "Nothing to step.\n\n" + why;
-                return;
-            }
-
-            // The step's size is chosen from the circuit, not fixed: 1000
-            // steps over one time constant is what makes the curve readable,
-            // and a fixed 1e-4 s would spend a microsecond on a nanosecond
-            // circuit and miss a second one entirely.
-            double tau = EstimateTauSeconds();
-            double horizon = tau > 0.0 && !double.IsNaN(tau) ? tau * 5.0 : 1e-4;
-            int steps = 1000;
-
-            TransientResult run = TransientSolver.RunStep(_elements, _graph,
-                source, 0.0, 10.0, horizon / steps, steps, IntegrationMethod.Trapezoidal);
-            if (!run.Ok)
-            {
-                ResultBox.Text = "Transient failed.\n\n" + run.FailureDetail;
-                return;
-            }
-
-            // BOTH numbers, because they answer different questions and one
-            // of them is the check. The horizon says "the step finished (or
-            // did not)"; one tau says "the time constant is real", and 1-e^-1
-            // = 63.212 % is the number a reader compares against. Reporting
-            // only the horizon and calling it a percentage of the source is
-            // how a curve that is 5 tau long gets mistaken for a step that
-            // overshot.
-            double atHorizon = run.ValueAt(observed, horizon);
-            double atOneTau = double.IsNaN(tau) || tau <= 0.0
-                ? double.NaN : run.ValueAt(observed, tau);
-            ResultBox.Text =
-                "Transient step, " + run.Method + ", h = " +
-                run.StepSeconds.ToString("G4", CultureInfo.InvariantCulture) + " s\n" +
-                "  horizon = " + (horizon * 1000.0).ToString("G4", CultureInfo.InvariantCulture)
-                + " ms (5 tau)\n" +
-                "  v(" + observed + ") at the horizon = " + Format(atHorizon) + " V  ("
-                + (atHorizon / 10.0 * 100.0).ToString("F4", CultureInfo.InvariantCulture) + " %)\n" +
-                (double.IsNaN(atOneTau) ? ""
-                    : "  v(" + observed + ") at 1 tau = " + Format(atOneTau) + " V  ("
-                      + (atOneTau / 10.0 * 100.0).ToString("F4", CultureInfo.InvariantCulture)
-                      + " %; the analytic RC value is 63.2121 %)\n") +
-                "  energy supplied   = " + run.EnergySupplied.ToString("G6", CultureInfo.InvariantCulture) + " J\n" +
-                "  energy dissipated = " + run.EnergyDissipated.ToString("G6", CultureInfo.InvariantCulture) + " J\n" +
-                "  energy stored     = " + run.EnergyStored.ToString("G6", CultureInfo.InvariantCulture) + " J\n" +
-                "  ledger imbalance  = " + run.EnergyImbalance.ToString("G3", CultureInfo.InvariantCulture) + " J\n";
-            PlotTransient(run, observed, "v(" + observed + ") during the step");
-            PublishScopeTransient(run);
+            _runtimeStepSource=true;
+            OnRuntimePlay(sender,e);
         }
 
         // =================================================================
@@ -947,6 +897,7 @@ namespace Enf.OcsFFT.App.Views
             _ambientCelsius = project.AmbientCelsius;
             if (AmbientTemperatureBox != null)
                 AmbientTemperatureBox.Text = Format(_ambientCelsius);
+            if(RuntimeAmbientBox!=null) RuntimeAmbientBox.Text=Format(_ambientCelsius);
             _editor = new LabEditor(_graph);
             _placements = new Dictionary<ComponentInstanceId, Placement>();
 
@@ -1067,6 +1018,7 @@ namespace Enf.OcsFFT.App.Views
         /// </summary>
         private void RebuildElements()
         {
+            InvalidateRuntime("Circuit/settings changed");
             _scope.Invalidate();
             if(ScopeStatusText!=null) RenderScopeFrame();
             _scene.Scope=_scope;

@@ -63,7 +63,7 @@ namespace Enf.OcsFFT.App.Lab
                     var escape=InstrumentPoint(new Point3D(socketX,.178,.014),"$generator");
                     var endPoint=new Point3D(tip.X,tip.Y,tip.Z+.006);
                     var path=InstrumentCable(start,escape,endPoint,.0006);
-                    SupplyMesh(CreateTubePath(path,.0006,8),insulator,identity);
+                    SupplyMesh(CreateTubePath(path,.0006,8),insulator,identity+":cable");
                     SupplyBox(new Point3D(tip.X,tip.Y,tip.Z+.004),.0019,.0019,.006,insulator,identity);
                     SupplyBox(new Point3D(tip.X,tip.Y,tip.Z+.001),.00055,.00055,.002,metal,identity);
                     // Generous invisible selection target; does not change physical contact geometry.

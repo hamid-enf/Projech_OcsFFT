@@ -32,12 +32,13 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
-            <RowDefinition Height="205" />
+
         </Grid.RowDefinitions>
 
         <!-- Product header and document actions -->
         <Border Grid.Row="0" Style="{StaticResource LabCard}" Padding="12" Margin="0,0,0,10">
             <Grid>
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
@@ -58,21 +59,31 @@
                     <Button Content="Open project" MinWidth="104" Margin="0,0,6,0" Click="OnOpen" />
                     <Button Content="Save project" MinWidth="104" Click="OnSave" />
                 </StackPanel>
+                <WrapPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,9,0,0">
+                    <Button Content="▶ Play" Click="OnRuntimePlay" Margin="0,0,4,0" />
+                    <Button Content="Ⅱ Pause" Click="OnRuntimePause" Margin="0,0,4,0" />
+                    <Button Content="■ Stop / reset" Click="OnRuntimeStop" Margin="0,0,12,0" />
+                    <TextBlock Text="Step " VerticalAlignment="Center" /><TextBox x:Name="RuntimeStepBox" Text="10" Width="65" />
+                    <ComboBox x:Name="RuntimeStepUnit" SelectedIndex="2" Width="58"><ComboBoxItem Content="s" /><ComboBoxItem Content="ms" /><ComboBoxItem Content="µs" /><ComboBoxItem Content="ns" /><ComboBoxItem Content="ps" /><ComboBoxItem Content="fs" /></ComboBox>
+                    <TextBlock Text="  Duration " VerticalAlignment="Center" /><TextBox x:Name="RuntimeDurationBox" Text="10" Width="65" />
+                    <ComboBox x:Name="RuntimeDurationUnit" SelectedIndex="1" Width="58"><ComboBoxItem Content="s" /><ComboBoxItem Content="ms" /><ComboBoxItem Content="µs" /><ComboBoxItem Content="ns" /><ComboBoxItem Content="ps" /><ComboBoxItem Content="fs" /></ComboBox>
+                    <TextBlock Text="  Sim s / wall s " VerticalAlignment="Center" /><TextBox x:Name="RuntimeRateBox" Text="0.001" Width="75" ToolTip="Requested pacing only; numerical timestep is independent. CPU limits can slow simulation, never skip physics steps." />
+                    <TextBlock Text="  Ambient °C " VerticalAlignment="Center" /><TextBox x:Name="RuntimeAmbientBox" Text="25" Width="60" />
+                    <TextBlock x:Name="RuntimeClockText" Text="STOPPED · t = 0 s · initial state: DC equilibrium" Margin="12,4,0,0" Foreground="#75BED2" />
+                </WrapPanel>
             </Grid>
         </Border>
 
-        <!-- One scrollable tool column; one uninterrupted 3D workspace -->
+        <!-- On-demand workspace controls; viewport owns the main area. One scrollable tool column; one uninterrupted 3D workspace -->
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="330" />
-                <ColumnDefinition Width="10" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <!-- Left: library, analysis setup and circuit wiring -->
-            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto"
+            <!-- Initially detached into the right workspace pane on demand -->
+            <ScrollViewer x:Name="InspectorTools" Grid.Column="0" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled">
-                <StackPanel>
+                <StackPanel x:Name="InspectorCards">
                     <Border Style="{StaticResource LabCard}">
                         <StackPanel>
                             <TextBlock Text="SELECTION" Style="{StaticResource LabSectionTitle}" />
@@ -337,7 +348,7 @@
             </ScrollViewer>
 
             <!-- Centre: the main 3D workbench -->
-            <Border Grid.Column="2" Background="{DynamicResource Brush.Surface}"
+            <Border Grid.Column="0" Background="{DynamicResource Brush.Surface}"
                     BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1"
                     CornerRadius="9" ClipToBounds="True">
                 <Grid>
@@ -731,6 +742,34 @@
                             </StackPanel>
                             </ScrollViewer>
                         </Border>
+                        <StackPanel HorizontalAlignment="Right" VerticalAlignment="Stretch" Width="54" Background="#ED15212C">
+                            <Button Content="▤" Tag="library" ToolTip="Component library" Height="46" Click="OnOpenWorkspaceDock" />
+                            <Button Content="⚙" Tag="inspect" ToolTip="Properties and physical models" Height="46" Click="OnOpenWorkspaceDock" />
+                            <Button Content="∿" Tag="analysis" ToolTip="Analysis output (on demand)" Height="46" Click="OnOpenWorkspaceDock" />
+                            <Button Content="≡" Tag="report" ToolTip="Simulation report" Height="46" Click="OnOpenWorkspaceDock" />
+                            <Separator Margin="5,8" />
+                            <Button Content="DC" Tag="supply" ToolTip="DC supply" Height="42" Click="OnOpenWorkspaceDock" />
+                            <Button Content="GEN" Tag="generator" ToolTip="Function generator" Height="42" Click="OnOpenWorkspaceDock" />
+                            <Button Content="SCP" Tag="scope" ToolTip="Oscilloscope" Height="42" Click="OnOpenWorkspaceDock" />
+                            <Separator Margin="5,8" />
+                            <Button Content="◈" Tag="studio" ToolTip="Studio and workspace preferences" Height="46" Click="OnOpenWorkspaceDock" />
+                        </StackPanel>
+                        <Border x:Name="RightDockHost" HorizontalAlignment="Right" Width="430" Margin="0,6,60,6" Visibility="Collapsed"
+                                Background="{DynamicResource Brush.Surface}" BorderBrush="#466176" BorderThickness="1" CornerRadius="7">
+                            <Grid x:Name="WorkspaceDockFrame">
+                                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                                <DockPanel Margin="10,8">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                        <Button Content="↗" ToolTip="Float / dock panel" Click="OnFloatWorkspaceDock" Width="28" />
+                                        <Button Content="□" ToolTip="Expand / restore panel" Click="OnMaximizeWorkspaceDock" Width="28" Margin="3,0" />
+                                        <Button Content="—" ToolTip="Auto-hide panel" Click="OnHideWorkspaceDock" Width="28" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="WorkspaceDockTitle" Text="INSPECTOR" FontWeight="Bold" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text}" />
+                                </DockPanel>
+                                <ContentControl x:Name="WorkspaceDockContent" Grid.Row="1" Margin="5" />
+                            </Grid>
+                        </Border>
+
                     </Grid>
                 </Grid>
             </Border>
@@ -739,7 +778,7 @@
         </Grid>
 
         <!-- Analysis result dock: the existing OcsFFT chart is reused -->
-        <Grid Grid.Row="2" Margin="0,10,0,0">
+        <Grid x:Name="AnalysisResultsHost" Grid.Row="1" Visibility="Collapsed" Margin="0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="2*" />
                 <ColumnDefinition Width="10" />

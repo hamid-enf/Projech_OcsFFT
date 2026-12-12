@@ -43,7 +43,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     Parameter("Ilimit","A",channel.Settings.CurrentLimit)));
         }
         public static OperatingPointResult Solve(CircuitGraph graph,IList<LabElement> elements,
-            IList<DiodeElement> diodes,DcPowerSupply supply)
+            IList<DiodeElement> diodes,DcPowerSupply supply,Func<IList<LabElement>,OperatingPointResult> solveCandidate=null)
         {
             if(graph==null||elements==null||supply==null) throw new ArgumentNullException();
             supply.InvalidateReadbacks();
@@ -73,7 +73,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     var work=new List<LabElement>(elements);
                     try { foreach(var c in supply.Channels) AddChannel(work,graph,c,states[c.Number-1]); }
                     catch(InvalidOperationException ex) { return new OperatingPointResult { FailureDetail=ex.Message }; }
-                    var op=DcAnalysis.OperatingPoint(graph,work,diodes);
+                    var op=solveCandidate==null?DcAnalysis.OperatingPoint(graph,work,diodes):solveCandidate(work);
                     if(!op.Ok) { lastFailure=op.FailureDetail; continue; }
                     bool valid=true;
                     foreach(var c in active)

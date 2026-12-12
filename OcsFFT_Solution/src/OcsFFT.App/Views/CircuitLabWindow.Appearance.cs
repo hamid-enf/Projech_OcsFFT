@@ -89,6 +89,8 @@ namespace Enf.OcsFFT.App.Views
             WorkbenchAppearancePanel.Visibility = open
                 ? Visibility.Visible : Visibility.Collapsed;
             WorkbenchAppearanceButton.Content = open ? "Close Studio" : "Studio";
+            if(open) ShowWorkspaceDock("Studio / preferences",WorkbenchAppearancePanel);
+            else OnHideWorkspaceDock(sender,e);
             WorkbenchAppearancePanel.BeginAnimation(UIElement.OpacityProperty,null);
             if(open&&CurrentWorkbenchAppearanceSettings.StudioMotion&&SystemParameters.ClientAreaAnimation)
                 WorkbenchAppearancePanel.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(180)));

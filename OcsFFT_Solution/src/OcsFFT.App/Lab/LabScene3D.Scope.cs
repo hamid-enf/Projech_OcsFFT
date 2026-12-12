@@ -66,9 +66,11 @@ namespace Enf.OcsFFT.App.Lab
         private void AddScopeLead(Point3D start,Point3D a,Point3D b,Point3D end,double radius,Material material,string identity)
         {
             var path=identity.EndsWith(":p",StringComparison.Ordinal)?InstrumentCable(start,a,end,radius):RouteCable(start,end,radius);
-            SupplyMesh(CreateTubePath(path,radius,8),material,identity);
+            SupplyMesh(CreateTubePath(path,radius,8),material,identity+":cable");
         }
-        private void AddScopeScreen()
+        private GeometryModel3D _scopeScreenSurface;
+        public void RefreshScopeDisplay() { if(_scopeScreenSurface!=null) AddScopeScreen(true); }
+        private void AddScopeScreen(bool update=false)
         {
             var drawing=new DrawingGroup();
             using(var dc=drawing.Open())
@@ -118,7 +120,9 @@ namespace Enf.OcsFFT.App.Lab
                 TextureCoordinates=new PointCollection {new Point(0,1),new Point(1,1),new Point(1,0),new Point(0,0)},
                 TriangleIndices=new Int32Collection {0,1,2,0,2,3}
             };
-            SupplyMesh(mesh,new EmissiveMaterial(brush),"$scope");
+            var material=new EmissiveMaterial(brush); material.Freeze();
+            if(update&&_scopeScreenSurface!=null) { _scopeScreenSurface.Material=material; _scopeScreenSurface.BackMaterial=material; }
+            else _scopeScreenSurface=SupplyMesh(mesh,material,"$scope");
         }
     }
 }

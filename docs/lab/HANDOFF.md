@@ -631,3 +631,25 @@ signature and added an assertion for the full five-argument workspace contract
 nor test registration were removed; missing contracts still assert failure.
 Agent ran targeted source checks only, not a build/self-test. Corrected packaged
 Windows self-test and master suite are pending; do not report them as passed.
+
+## 2026-12-06 — persistent runtime / workspace architecture implementation
+
+Owner confirmed the **older** package: Circuit Laboratory 2210 passed/0 failed
+(selected 20/309 core cases, not master suite). This supersedes the pending note
+above for that older package only.
+
+New code: Core resumable TransientSession, shared batch/session integrator,
+per-step quasi-static supply active sets, bounded history/cancellation; App top
+transport/worker scheduling, shared generator/scope/transient actions, right
+activity rail/on-demand dock with floating/expand/hide, material-only display
+refreshes and cable-vs-socket editor hit separation. Registered new trajectory
+regressions. Details and remaining full work order:
+`docs/lab/PERSISTENT_RUNTIME_AND_DOCKING.md`.
+
+Not built or runtime-tested. Targeted syntax/member/assignment/XAML/diff source
+checks only. Full nonideal technology workflow, electrothermal/material memory,
+wideband equipment/breadboard parasitics, passive seating/graphics and routing
+redesign are **not completed**. Do not call the full user request finished. Next
+work should implement evidence-backed passive domain profiles and validation,
+not add decorative model settings or claim the existing quasi-static PSU is a
+control-loop dynamics model. WPF/runtime/packaged test validation also pending.

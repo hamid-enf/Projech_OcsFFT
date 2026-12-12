@@ -128,7 +128,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             }
             return new ScopeFrame(traces.Count>0?"SIMULATED · DC SNAPSHOT · not a transient record":"NO CHANNEL: enable a channel and attach its tip.",time,traces,isStatic:true);
         }
-        public static ScopeFrame FromTransient(BenchOscilloscope scope,TransientResult run)
+        public static ScopeFrame FromTransient(BenchOscilloscope scope,TransientResult run,bool latest=false)
         {
             if(run==null||!run.Ok) return new ScopeFrame("ACQUISITION FAILED: "+(run==null?"no circuit run":run.FailureDetail));
             if(!scope.HasReturn) return new ScopeFrame("NO RETURN: scope clips are common; connect a return before acquiring.");
@@ -137,6 +137,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if(double.IsNaN(run.Time[i])||double.IsInfinity(run.Time[i])||(i>0&&run.Time[i]<=run.Time[i-1])) return new ScopeFrame("INVALID DATA: time must be finite and strictly increasing.");
             double window=10*scope.Settings.SecondsPerDivision,pre=window*scope.Settings.PretriggerFraction;
             double start=run.Time[0],end=run.Time[run.Time.Length-1],trigger=start+pre; bool triggered=false;
+            if(latest) trigger=Math.Max(start,end-window)+pre;
             var triggerChannel=scope.Channel(scope.Settings.TriggerChannel);
             double[] source=run.Voltage(BenchScopeNetwork.ReadOwner(triggerChannel.Number));
             if(triggerChannel.Settings.Enabled&&triggerChannel.Tip.HasValue&&source.Length==run.Time.Length)
@@ -146,7 +147,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     bool crossed=scope.Settings.Slope==ScopeTriggerSlope.Rising?a<0&&b>=0:a>0&&b<=0;
                     if(!crossed) continue;
                     double t=run.Time[i-1]+(run.Time[i]-run.Time[i-1])*(-a)/(b-a);
-                    if(t-pre>=start-1e-12&&t+(window-pre)<=end+1e-12) { trigger=t; triggered=true; break; }
+                    if(t-pre>=start-1e-12&&t+(window-pre)<=end+1e-12) { trigger=t; triggered=true; if(!latest) break; }
                 }
             if(!triggered&&scope.Settings.Mode!=ScopeTriggerMode.Auto) return new ScopeFrame("WAITING FOR TRIGGER: no qualifying edge with a complete pre/post-trigger window.");
             if(end-start+1e-12<window) return new ScopeFrame("SHORT RECORD: acquire a longer circuit record or reduce time/div.");

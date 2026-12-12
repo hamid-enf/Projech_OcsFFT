@@ -20,8 +20,8 @@ namespace Enf.OcsFFT.App.Views
             CancelSupplyAttachment(); CancelGeneratorAttachment(); CancelScopeAttachment();
             SupplyEditorPanel.Visibility=Visibility.Collapsed; GeneratorEditorPanel.Visibility=Visibility.Collapsed;
             ScopePanel.Visibility=Visibility.Visible; ScopePanel.ScrollToTop(); ShowScopeSettings(); RenderScopeFrame();
-        }
-        private void OnCloseScope(object sender,RoutedEventArgs e) { ScopePanel.Visibility=Visibility.Collapsed; }
+         ShowWorkspaceDock("Oscilloscope",ScopePanel); }
+        private void OnCloseScope(object sender,RoutedEventArgs e) { ScopePanel.Visibility=Visibility.Collapsed; OnHideWorkspaceDock(sender,e); }
         private void OnScopeChannelChanged(object sender,SelectionChangedEventArgs e)
         { if(ScopePositionBox!=null&&_scope!=null) ShowScopeChannel(); }
         private void ShowScopeSettings()
@@ -64,15 +64,11 @@ namespace Enf.OcsFFT.App.Views
         private void OnAcquireScope(object sender,RoutedEventArgs e)
         {
             if(!ApplyScopeSettings()) return;
-            try
-            {
-                _scope.SetHold(false);
-                _scope.Accept(BenchScopeAcquisition.Run(_graph,ElementsWithProbe(),_diodes,_scope,_generator,_dcSupply));
-                RefreshSupplyReadback(); RenderScopeFrame(); _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
-                ResultBox.Text=_scope.LastFrame.Status;
-            }
-            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
-            { _scope.Accept(new ScopeFrame("ACQUISITION FAILED: "+ex.Message)); RenderScopeFrame(); _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes); }
+            _scope.SetHold(false);
+            RuntimeStepBox.Text=ScopeStepBox.Text; RuntimeStepUnit.SelectedIndex=0;
+            RuntimeDurationBox.Text=(10*_scope.Settings.SecondsPerDivision).ToString("G9",CultureInfo.InvariantCulture); RuntimeDurationUnit.SelectedIndex=0;
+            ScopeStatusText.Text="Acquiring the shared clock trajectory; connected channels load the same circuit.";
+            OnRuntimePlay(sender,e);
         }
         private void OnHoldScope(object sender,RoutedEventArgs e)
         { if(_scope.LastFrame==null||!_scope.LastFrame.Ok) { ScopeStatusText.Text="Acquire a valid frame before holding it."; return; } _scope.SetHold(!_scope.Hold); RenderScopeFrame(); _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes); }
@@ -111,11 +107,11 @@ namespace Enf.OcsFFT.App.Views
             }
             ScopeMeasurements.Text=text.ToString();
         }
-        private void PublishScopeTransient(TransientResult run)
+        private void PublishScopeTransient(TransientResult run,bool latest=false)
         {
             if(!_scope.HasTips||_scope.Hold) return;
-            _scope.Accept(BenchScopeAcquisition.FromTransient(_scope,run)); RenderScopeFrame();
-            _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
+            _scope.Accept(BenchScopeAcquisition.FromTransient(_scope,run,latest)); RenderScopeFrame();
+            _scene.RefreshScopeDisplay();
         }
         private void CancelScopeAttachment()
         { _scopeTipChannel=0; InstrumentAttachBanner.Visibility=Visibility.Collapsed; _scene.ShowInstrumentTarget(null,false); }

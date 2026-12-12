@@ -41,9 +41,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public double EnergySupplied;
         /// <summary>Energy the resistors dissipated, joules.</summary>
         public double EnergyDissipated;
-        /// <summary>Energy stored in capacitors at the end, joules.</summary>
+        /// <summary>Energy stored in capacitors and inductors at the end, joules.</summary>
         public double EnergyStored;
-        /// <summary>Supplied − dissipated − stored. Zero for a correct step,
+        public double InitialEnergyStored;
+        /// <summary>Supplied − dissipated − change in stored energy. Zero for a correct step,
         /// up to integration error. This is the number that catches a wrong
         /// companion model.</summary>
         public double EnergyImbalance;
@@ -109,192 +110,27 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             IReadOnlyDictionary<ComponentInstanceId,Func<double,double>> drives,
             double stepSeconds,int steps,IntegrationMethod method,IList<DiodeElement> diodes=null)
         {
-            var result = new TransientResult
+            if(elements==null||graph==null) throw new ArgumentNullException();
+            if(steps<1||steps>20000||drives==null||drives.Count==0)
+                return new TransientResult {FailureDetail="A batch needs source drives and 1..20000 steps; use a resumable session for longer runs."};
+            try
             {
-                Method = method,
-                StepSeconds = stepSeconds,
-                Time = new double[0]
-            };
-            if (elements == null) throw new ArgumentNullException(nameof(elements));
-            if (graph == null) throw new ArgumentNullException(nameof(graph));
-            if (steps < 1)
-            {
-                result.FailureDetail = "a transient run needs at least one step";
-                return result;
+                var session=new TransientSession(elements,graph,drives,stepSeconds,stepSeconds*steps,method,diodes,steps+1);
+                session.Play();
+                while(session.State==SimulationRunState.Running) session.Advance(Math.Min(1024,steps));
+                return session.Snapshot();
             }
-            if (!(stepSeconds > 0.0)||double.IsInfinity(stepSeconds)||double.IsInfinity(stepSeconds*steps))
-            {
-                result.FailureDetail = "the timestep must be positive";
-                return result;
-            }
-
-            // --- the source value lives on the element, so swap it in/out
-            // through a working copy rather than mutating the caller's list.
-            var work = new List<LabElement>(elements.Count);
-            for (int i = 0; i < elements.Count; i++)
-            {
-                LabElement e = elements[i];
-                if (e == null) { work.Add(null); continue; }
-                work.Add(e);
-            }
-
-            if(drives==null||drives.Count==0) { result.FailureDetail="At least one source drive is required."; return result; }
-            foreach(var drive in drives)
-            {
-                bool found=false;
-                foreach(var e in work) if(e!=null&&e.Owner.Equals(drive.Key)&&e.Kind==ElementKind.VoltageSource) found=true;
-                if(!found||drive.Value==null) { result.FailureDetail="No driven voltage source '"+drive.Key+"' in the circuit."; return result; }
-            }
-            if(!Enum.IsDefined(typeof(IntegrationMethod),method)) { result.FailureDetail="Unknown integration method."; return result; }
-            result.Time=new double[steps+1];
-
-            // --- t = 0: DC operating point at the initial source value
-            AssemblyFailure failure; string detail;
-            MnaSystem dc = MnaAssembler.AssembleDc(
-                AtTime(work,drives,0), graph, out failure, out detail);
-            if (dc == null)
-            {
-                result.FailureDetail = detail;
-                return result;
-            }
-            double[] x0 = SolveDrivenSystem(dc,diodes,out detail);
-            if (x0 == null) { result.FailureDetail = detail; return result; }
-
-            Dictionary<ComponentInstanceId, double> vPrev =
-                MnaAssembler.VoltagesAcross(dc, x0, work);
-            var iPrev = new Dictionary<ComponentInstanceId, double>();
-            for (int i = 0; i < work.Count; i++)
-            {
-                LabElement e = work[i];
-                if (e != null) iPrev[e.Owner] = BranchCurrent(dc, x0, e);
-            }
-
-            // --- allocate the recorded waveforms and record t = 0
-            var curves = new Dictionary<ComponentInstanceId, double[]>();
-            for (int i = 0; i < work.Count; i++)
-            {
-                LabElement e = work[i];
-                if (e == null) continue;
-                if (!curves.ContainsKey(e.Owner)) curves[e.Owner] = new double[steps + 1];
-                curves[e.Owner][0] = ElementVoltage(dc, x0, e);
-            }
-            if(diodes!=null) foreach(var diode in diodes)
-            {
-                if(!curves.ContainsKey(diode.Owner)) curves[diode.Owner]=new double[steps+1];
-                curves[diode.Owner][0]=diode.VoltageAcross(x0,dc);
-            }
-            result.Time[0] = 0.0;
-
-            // --- energy ledger, accumulated step by step
-            double energySupplied = 0.0, energyDissipated = 0.0;
-            List<LabElement> live = AtTime(work,drives,0);
-
-            for (int s = 1; s <= steps; s++)
-            {
-                live=AtTime(work,drives,s*stepSeconds);
-                MnaSystem sys = MnaAssembler.AssembleTransient(
-                    live, graph, stepSeconds, method, vPrev, iPrev,
-                    out failure, out detail);
-                if (sys == null) { result.FailureDetail = detail; return result; }
-
-                double[] x = SolveDrivenSystem(sys,diodes,out detail);
-                if (x == null) { result.FailureDetail = detail; return result; }
-
-                double t = s * stepSeconds;
-                result.Time[s] = t;
-
-                for (int i = 0; i < live.Count; i++)
-                {
-                    LabElement e = live[i];
-                    if (e == null) continue;
-                    double v = ElementVoltage(sys, x, e);
-                    curves[e.Owner][s] = v;
-
-                    // Energy accounting uses the trapezoidal rule on the
-                    // MEASURED waveforms, which is independent of the solver's
-                    // own integration: that is what makes it a check.
-                    double vOld = vPrev[e.Owner];
-                    double amp = 0.5 * (v + vOld);
-                    if (e.Kind == ElementKind.Resistor)
-                    {
-                        // (v² + vOld²)/2 · G · h is the trapezoidal power
-                        // integral of a linear resistor, and v is the voltage
-                        // across THIS element, not across a neighbouring one.
-                        double p = (v * v + vOld * vOld) * 0.5 * e.Conductance;
-                        energyDissipated += p * stepSeconds;
-                    }
-                    else if (e.Kind == ElementKind.VoltageSource)
-                    {
-                        // SIGN. StampBranch puts +1 at A[NetA_row, br], so the
-                        // branch unknown i is the current LEAVING NetA through
-                        // the source -- i.e. the current flowing into the
-                        // positive terminal, which is the source ABSORBING.
-                        //
-                        // The energy DELIVERED is therefore -V·i, and the code
-                        // had +V·i. The run reported "supplied =
-                        // -9.5833e-6 J" for a circuit that is being charged
-                        // from a 10 V source: a negative supply is not a
-                        // rounding detail, it is the source being credited with
-                        // absorbing the energy it is providing.
-                        //
-                        // Only this term is wrong: with the sign corrected the
-                        // ledger closes, because dissipation and stored energy
-                        // were already right (they are quadratic and cannot
-                        // carry a sign error).
-                        double iNow = BranchCurrent(sys, x, e);
-                        double iOld = iPrev[e.Owner];
-                        energySupplied -= amp * 0.5 * (iNow + iOld) * stepSeconds;
-                    }
-                    else if (e.Kind == ElementKind.CurrentSource)
-                    {
-                        energySupplied += amp * e.Source.Typ * stepSeconds;
-                    }
-                }
-
-                if(diodes!=null) foreach(var diode in diodes) curves[diode.Owner][s]=diode.VoltageAcross(x,sys);
-                vPrev = MnaAssembler.VoltagesAcross(sys, x, live);
-                for (int i = 0; i < live.Count; i++)
-                {
-                    LabElement e = live[i];
-                    if (e == null) continue;
-                    // A capacitor has no branch row, so its current comes from
-                    // its own companion equation: i = Geq·v − Ieq. Without
-                    // this, the trapezoidal history term is zero and TR silently
-                    // degenerates to backward Euler — which still passes the
-                    // 63 % check at fine steps, so it would never be noticed.
-                    iPrev[e.Owner] = e.Kind == ElementKind.Capacitor
-                        ? CapacitorCurrent(sys, e, curves[e.Owner][s])
-                        : BranchCurrent(sys, x, e);
-                }
-            }
-
-            // stored energy at the end
-            double stored = 0.0;
-            for (int i = 0; i < live.Count; i++)
-            {
-                LabElement e = live[i];
-                if (e == null || e.Kind != ElementKind.Capacitor) continue;
-                double vEnd = curves[e.Owner][steps];
-                stored += 0.5 * e.Primary.Typ * vEnd * vEnd;
-            }
-
-            result.Ok = true;
-            result.VoltageByComponent = curves;
-            result.EnergySupplied = energySupplied;
-            result.EnergyDissipated = energyDissipated;
-            result.EnergyStored = stored;
-            result.EnergyImbalance = energySupplied - energyDissipated - stored;
-            return result;
+            catch(ArgumentException e) { return new TransientResult {FailureDetail=e.Message}; }
         }
 
-        private static double[] SolveDrivenSystem(MnaSystem system,IList<DiodeElement> diodes,out string detail)
+        internal static double[] SolveDrivenSystem(MnaSystem system,IList<DiodeElement> diodes,out string detail)
         {
             if(diodes==null||diodes.Count==0) return SolveOrFail(system,out detail);
             var result=NewtonSolver.Solve(system,diodes);
             detail=result.Ok?"":result.FailureDetail;
             return result.Ok?result.X:null;
         }
-        private static List<LabElement> AtTime(List<LabElement> work,IReadOnlyDictionary<ComponentInstanceId,Func<double,double>> drives,double time)
+        internal static List<LabElement> AtTime(List<LabElement> work,IReadOnlyDictionary<ComponentInstanceId,Func<double,double>> drives,double time)
         {
             var copy=new List<LabElement>(work);
             foreach(var source in work)
@@ -344,7 +180,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// stored numbers, and the assembler stores them in the convention this
         /// line assumes (which is why the KCL history term is stamped negated).
         /// </summary>
-        private static double CapacitorCurrent(MnaSystem sys, LabElement e, double v)
+        internal static double CapacitorCurrent(MnaSystem sys, LabElement e, double v)
         {
             double geq, ieq;
             if (!sys.CapacitorGeq.TryGetValue(e.Owner, out geq)) return 0.0;
@@ -375,7 +211,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             }
         }
 
-        private static double ElementVoltage(MnaSystem sys, double[] x, LabElement e)
+        internal static double ElementVoltage(MnaSystem sys, double[] x, LabElement e)
         {
             double va = NetVoltage(sys, x, e.NetA);
             double vb = NetVoltage(sys, x, e.NetB);
@@ -391,7 +227,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
 
         /// <summary>The branch current for a voltage source or inductor, or 0
         /// for an element that has no branch unknown.</summary>
-        private static double BranchCurrent(MnaSystem sys, double[] x, LabElement e)
+        internal static double BranchCurrent(MnaSystem sys, double[] x, LabElement e)
         {
             if (sys.RowNet == null) return 0.0;
             string want = "branch:" + e.Owner.Value;
