@@ -276,7 +276,7 @@ namespace Enf.OcsFFT.App.Views
 
             try
             {
-                _scene.Rebuild(_graph, _placements);
+                _scene.Rebuild(_graph, _placements, _breadboardSeats);
                 StatusLine.Text = fixture.Title + " loaded. " + fixture.Description;
                 SceneNote.Text = "1:1 metres \u00b7 " + _scene.PickableCount
                                + " pickable objects";
@@ -636,7 +636,7 @@ namespace Enf.OcsFFT.App.Views
             string before = _editor.ConnectivityFingerprint(ElementsWithProbe());
             try
             {
-                _scene.Rebuild(_graph, _placements);
+                _scene.Rebuild(_graph, _placements, _breadboardSeats);
             }
             catch (InvalidOperationException ex)
             {
@@ -880,7 +880,7 @@ namespace Enf.OcsFFT.App.Views
 
             try
             {
-                _scene.Rebuild(_graph, _placements);
+                _scene.Rebuild(_graph, _placements, _breadboardSeats);
             }
             catch (InvalidOperationException ex)
             {
@@ -1053,7 +1053,7 @@ namespace Enf.OcsFFT.App.Views
             RebuildElements();
             try
             {
-                _scene.Rebuild(_graph, _placements);
+                _scene.Rebuild(_graph, _placements, _breadboardSeats);
             }
             catch (InvalidOperationException ex)
             {
