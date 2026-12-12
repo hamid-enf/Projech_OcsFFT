@@ -3,7 +3,7 @@
 **Last updated:** 2026-12-12  
 **Repository:** `hamid-enf/Projech_OcsFFT`  
 **Working branch:** `arena/53376ff1-projech-ocsfft`  
-**Task 1 implementation checkpoint before this update:** `613beae1b9566dd20a6c098dc0a35fa7dd6b2895`
+**Task 1 implementation checkpoint before this documentation update:** `785aa374bfceb3879671027dd35f864c59afa949`
 
 This document is the continuation contract for the Virtual Workbench redesign. It records the owner's required task order. Each numbered task is a separate, substantial implementation run. Do not mix the later tasks into the current one and do not treat a prototype implementation as a completed instrument or physical model.
 
@@ -54,6 +54,7 @@ Task 1 acceptance checks — not yet executed:
 
 Important validation status:
 - Source-level persistence cases have been added to the existing ConfigStore self-test suite, but they have not been executed.
+- A static source audit confirmed that all 39 XAML Click/SelectionChanged handlers resolve to methods in the CircuitLabWindow partial classes. This is not a substitute for compiling the XAML or running the application.
 - No local `dotnet build`, automated self-test, or interactive WPF visual review has been run by the assistant.
 - Do not claim Task 1 is visually accepted until the owner runs the build and checks the application.
 - If the owner reports build errors, fix those first on the same working branch before starting Task 2.
