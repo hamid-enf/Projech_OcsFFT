@@ -447,6 +447,39 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.CheckEqual(921600, reloaded.Config.Serial.BaudRate, "baud round-trips");
                 SelfTestHost.CheckEqual("Ping", reloaded.Config.Profiles[0].Buttons[0].Name, "button name round-trips");
 
+                // Virtual workbench appearance is application-level state. It
+                // must round-trip independently of circuit-project files.
+                var appearanceConfig = AppConfig.Defaults();
+                appearanceConfig.CircuitLabAppearance.SurfacePresetId = "studio-cream";
+                appearanceConfig.CircuitLabAppearance.BackgroundPresetId = "aurora-dusk";
+                appearanceConfig.CircuitLabAppearance.UseCustomSurfacePalette = true;
+                appearanceConfig.CircuitLabAppearance.CustomDeskTopHex = "#FF123456";
+                appearanceConfig.CircuitLabAppearance.CustomMatHex = "#FF405060";
+                appearanceConfig.CircuitLabAppearance.UseCustomBackground = true;
+                appearanceConfig.CircuitLabAppearance.CustomBackgroundTopHex = "#FF0A2030";
+                AppConfig appearanceReloaded = AppConfig.FromDict(
+                    Json.Read(Json.Write(appearanceConfig.ToDict())));
+                SelfTestHost.CheckEqual("studio-cream",
+                    appearanceReloaded.CircuitLabAppearance.SurfacePresetId,
+                    "workbench appearance: surface preset survives config round-trip");
+                SelfTestHost.CheckEqual("aurora-dusk",
+                    appearanceReloaded.CircuitLabAppearance.BackgroundPresetId,
+                    "workbench appearance: background preset survives config round-trip");
+                SelfTestHost.Check(appearanceReloaded.CircuitLabAppearance.UseCustomSurfacePalette
+                    && appearanceReloaded.CircuitLabAppearance.CustomDeskTopHex == "#FF123456"
+                    && appearanceReloaded.CircuitLabAppearance.CustomMatHex == "#FF405060",
+                    "workbench appearance: custom desk HEX overrides survive config round-trip");
+                SelfTestHost.Check(appearanceReloaded.CircuitLabAppearance.UseCustomBackground
+                    && appearanceReloaded.CircuitLabAppearance.CustomBackgroundTopHex == "#FF0A2030",
+                    "workbench appearance: custom background HEX survives config round-trip");
+                AppConfig oldConfig = AppConfig.FromDict(new Dictionary<string, object>());
+                SelfTestHost.CheckEqual("carbon-esd",
+                    oldConfig.CircuitLabAppearance.SurfacePresetId,
+                    "workbench appearance: older config without section receives defaults");
+                SelfTestHost.CheckEqual("midnight-studio",
+                    oldConfig.CircuitLabAppearance.BackgroundPresetId,
+                    "workbench appearance: older config background receives defaults");
+
                 // A second save must leave the previous version in .bak.
                 reloaded.Config.Serial.Port = "COM10";
                 second.Save(reloaded.Config);
