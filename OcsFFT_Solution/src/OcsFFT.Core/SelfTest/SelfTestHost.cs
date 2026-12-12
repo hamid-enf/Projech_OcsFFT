@@ -565,6 +565,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Saved jumper geometry transactions, frames and history", JumperGeometryEditTests.Run);
             RunCase("Typed jumper candidate clearance refusal and ledgers", JumperClearanceTests.Run);
             RunCase("Atomic jumper batch final-state contacts and history", JumperBatchEditTests.Run);
+            RunCase("Captured jumper direct polylines, schema and draft commands", JumperPolylineTests.Run);
             RunCase("Attributed noise bands, power quantiles and grid diagnostics", NoiseBandAuditTests.Run);
             RunCase("Nested noise grids and repeated variance stability", NoiseRefinementTests.Run);
             RunCase("Loaded two-port series RLC power and transducer gain", LoadedTwoPortTests.Run);

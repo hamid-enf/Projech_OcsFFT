@@ -410,7 +410,19 @@
                                     <Button Content="Prepare / preview" Click="OnPrepareJumperGeometry" />
                                     <Button Content="Discard preview" Click="OnClearJumperGeometryPreview" />
                                 </WrapPanel>
-                                <TextBlock Text="Mandatory supplied-clearance gate (captured centerlines and conservative body boxes only). Incomplete capture, budget exhaustion, changed scene or witnesses blocks Apply. No override. Automatic destination paths must first be authored explicitly; an unknown future route cannot pass." Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,6" />
+                                <Expander Header="Indexed anchor commands (draft only)">
+                                    <StackPanel>
+                                        <TextBlock Text="One explicit command at a time, with invariant SI metres/radians and zero-based indices. Coordinates are start-board-local, even when the text draft uses world coordinates. Commands never apply the saved model." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
+                                        <TextBox x:Name="JumperBendCommandBox" Text="insert|0|0|0|0.012" FontFamily="Consolas" />
+                                        <WrapPanel>
+                                            <Button Content="Stage command in draft" Click="OnStageJumperCommand" />
+                                            <Button Content="List draft anchors" Click="OnListJumperDraftVertices" />
+                                            <Button Content="Command help" Click="OnJumperCommandHelp" />
+                                        </WrapPanel>
+                                        <TextBox x:Name="JumperDraftVerticesBox" IsReadOnly="True" AcceptsReturn="True" Height="120" FontFamily="Consolas" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" />
+                                    </StackPanel>
+                                </Expander>
+                                <TextBlock Text="Mandatory supplied-clearance gate (captured centerlines and conservative body boxes only). Incomplete capture, budget exhaustion, changed scene or witnesses blocks Apply. No override. Automatic destination paths must first be captured as direct polylines or authored explicitly; an unknown future route cannot pass." Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,6" />
                                 <TextBlock Text="Required surface margin (mm) / complete comparison budget" Style="{StaticResource LabHint}" />
                                 <TextBox x:Name="JumperClearanceMarginBox" Text="1" TextChanged="OnJumperClearanceSettingsChanged" />
                                 <TextBox x:Name="JumperClearanceBudgetBox" Text="250000" TextChanged="OnJumperClearanceSettingsChanged" Margin="0,3" />
@@ -418,6 +430,7 @@
                                 <WrapPanel>
                                     <Button Content="Check prepared body / peer clearance" Click="OnCheckJumperClearance" />
                                     <Button Content="Cancel clearance check" Click="OnCancelJumperClearance" />
+                                    <Button Content="Freeze captured path as direct polyline" Click="OnFreezeCapturedJumperPolyline" />
                                     <Button Content="Copy captured path as editable anchors" Click="OnCopyCapturedJumperAnchors" />
                                 </WrapPanel>
                                 <CheckBox x:Name="JumperGeometryAcknowledgement" Content="I understand supplied checks do not certify exact solids, bend radius or electrical safety" Margin="0,6" />
@@ -431,9 +444,10 @@
                                 <TextBlock x:Name="JumperGeometryStatus" Text="Preview never changes electrical contacts. Apply/undo/redo validate exact expected wire, board frames and live component/instrument occupancy. Geometry never infers conductor length or L/C." Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,6" />
                                 <Expander Header="Atomic multi-jumper final-state edit" Margin="0,8">
                                     <StackPanel>
-                                        <TextBlock Text="Select 1–64 existing jumper IDs, one per line. No implicit whole-project selection. All destination paths need explicit bends. Endpoint swaps are validated as a final assignment, with a whole-batch clearance gate before a single atomic model replacement." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
+                                        <TextBlock Text="Select 1–64 existing jumper IDs, one per line. No implicit whole-project selection. All destinations need rounded anchors or a direct polyline (path|polyline). Endpoint swaps are validated as a final assignment, with a whole-batch clearance gate before a single atomic model replacement." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
                                         <TextBox x:Name="JumperBatchIdsBox" AcceptsReturn="True" Height="55" VerticalScrollBarVisibility="Auto" />
                                         <Button Content="Read selected jumper IDs into batch draft" Click="OnReadJumperBatch" />
+                                        <Button Content="Capture selected actual paths as direct polylines" Click="OnCaptureJumperBatchPolylines" />
                                         <TextBox x:Name="JumperBatchRequestBox" AcceptsReturn="True" Height="170" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" FontFamily="Consolas" TextChanged="OnJumperBatchTextChanged" />
                                         <WrapPanel>
                                             <Button Content="Prepare batch preview" Click="OnPrepareJumperBatch" />

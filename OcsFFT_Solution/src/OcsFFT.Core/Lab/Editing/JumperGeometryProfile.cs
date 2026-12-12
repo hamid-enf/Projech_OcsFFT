@@ -9,6 +9,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
     {
         public string Id { get; private set; }
         public bool HasExplicitBends { get; private set; }
+        public bool ExactPolyline { get; private set; }
         public double EndpointSeparationMetres { get; private set; }
         public double ControlPolylineMetres { get; private set; }
         public double RoundedChordMetres { get; private set; }
@@ -30,8 +31,8 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             if (workspace == null || wire == null)
                 throw new ArgumentNullException();
             var controls = JumperAuthoredPath.ControlPath(workspace, wire);
-            var displayed = JumperAuthoredPath.Round(controls);
-            var finer = JumperAuthoredPath.Round(controls, 16);
+            var displayed = JumperAuthoredPath.Rounded(workspace, wire);
+            var finer = JumperAuthoredPath.Rounded(workspace, wire, 16);
             double minX = controls[0].X, maxX = minX, minY = controls[0].Y, maxY = minY, minZ = controls[0].Z, maxZ = minZ;
             int coincident = 0;
             for (int i = 0; i < controls.Count; i++)
@@ -49,7 +50,8 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             return new JumperGeometryProfile
             {
                 Id = wire.Id,
-                HasExplicitBends = wire.Bends.Count > 0,
+                HasExplicitBends = wire.HasAuthoredPath,
+                ExactPolyline = wire.ExactPolyline,
                 EndpointSeparationMetres = JumperBendOperations.Distance(controls[0], controls[controls.Count - 1]),
                 ControlPolylineMetres = JumperAuthoredPath.ChordLength(controls),
                 RoundedChordMetres = JumperAuthoredPath.ChordLength(displayed),
@@ -69,18 +71,20 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         public string ToText()
         {
             var text = new StringBuilder("JUMPER GEOMETRY / ").AppendLine(Id);
-            text.AppendLine(HasExplicitBends ? "Explicit authored bends: displayed quadratic-corner chord path measured." :
+            text.AppendLine(ExactPolyline ? "Exact authored polyline: retained vertices connected directly, without injected lifts or corner rounding. Endpoint coordinates follow their board frames." : HasExplicitBends ? "Explicit authored bends: displayed quadratic-corner chord path measured." :
                 "NO authored bends: metrics describe a hypothetical lifted path, NOT the scene's obstacle-routed automatic path.");
             text.Append("Endpoint separation ").Append(N(EndpointSeparationMetres)).Append(" m; lifted control polygon ")
                 .Append(N(ControlPolylineMetres)).AppendLine(" m");
-            text.Append("8/16-sample quadratic rounding chords ").Append(N(RoundedChordMetres)).Append(" / ").Append(N(FinerChordMetres))
+            text.Append(ExactPolyline ? "Direct polyline length / repeated measurement " : "8/16-sample quadratic rounding chords ").Append(N(RoundedChordMetres)).Append(" / ").Append(N(FinerChordMetres))
                 .Append(" m; refinement difference ").Append(N(ChordRefinementDifference)).AppendLine(" m (not an error bound)");
             text.Append("Coincident consecutive controls ").Append(CoincidentControlPairs).AppendLine();
             if (ExplicitCutLengthMetres.HasValue)
                 text.Append("Unchanged explicit cut length ").Append(N(ExplicitCutLengthMetres.Value)).AppendLine(" m; no automatic resistance/inductance update from drawn geometry.");
             if (CutMinusPresentationMetres.HasValue)
                 text.Append("Cut length minus displayed centerline ").Append(N(CutMinusPresentationMetres.Value)).AppendLine(" m; excludes stripped ends, insertion depth and unknown slack. Not manufacturing acceptance.");
-            text.AppendLine("Presentation corner rounding is quadratic interpolation, NOT a minimum bend-radius certificate, elastic cable mechanics or a calibrated conductor centerline.");
+            text.AppendLine(ExactPolyline ?
+                "Direct polyline corners are intentionally not smoothed. No minimum bend-radius, fatigue or calibrated conductor-centerline claim follows from storing the vertices." :
+                "Presentation corner rounding is quadratic interpolation, NOT a minimum bend-radius certificate, elastic cable mechanics or a calibrated conductor centerline.");
             text.AppendLine("This profile performs NO body/peer clearance, electrical DRC, current-rating or insulation-voltage test. Endpoint contact changes require electrical acknowledgement separately.");
             return text.ToString();
         }
@@ -91,6 +95,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                 id = "'" + id;
             var text = new StringBuilder("# Presentation geometry only; not a calibrated conductor length or clearance certificate\n");
             text.Append("# jumper,\"").Append(id.Replace("\"", "\"\"")).AppendLine("\"");
+            text.Append("# path_mode,").AppendLine(ExactPolyline ? "polyline" : "legacy");
             text.AppendLine("explicit_bends,endpoint_separation_m,control_length_m,rounded_chord_m,finer_chord_m,refinement_difference_m,coincident_control_pairs,explicit_cut_length_m");
             text.Append(HasExplicitBends ? 1 : 0).Append(',').Append(N(EndpointSeparationMetres)).Append(',').Append(N(ControlPolylineMetres)).Append(',')
                 .Append(N(RoundedChordMetres)).Append(',').Append(N(FinerChordMetres)).Append(',').Append(N(ChordRefinementDifference)).Append(',')
@@ -100,7 +105,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             {
                 var points = rounded ? DisplayPath : Controls;
                 for (int i = 0; i < points.Count; i++)
-                    text.Append(rounded ? "quadratic_chords" : "control").Append(',').Append(i).Append(',')
+                    text.Append(rounded ? (ExactPolyline ? "direct_polyline" : "quadratic_chords") : "control").Append(',').Append(i).Append(',')
                         .Append(N(points[i].X)).Append(',').Append(N(points[i].Y)).Append(',').Append(N(points[i].Z)).AppendLine();
             }
             return text.ToString();

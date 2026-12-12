@@ -34,7 +34,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             if (wire == null)
                 return null;
             return new BreadboardJumper(wire.Id, wire.Start, wire.End, wire.Role, wire.ColorHex,
-                Copy(wire.Resistance), wire.Bends, Copy(wire.Conductor));
+                Copy(wire.Resistance), wire.Bends, Copy(wire.Conductor), wire.ExactPolyline);
         }
         private static bool Same(ValidityRange a, ValidityRange b)
         {
@@ -68,7 +68,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             if (a == null || b == null)
                 return a == b;
             if (a.Id != b.Id || !a.Start.Equals(b.Start) || !a.End.Equals(b.End) || a.Role != b.Role ||
-                a.ColorHex != b.ColorHex || !Same(a.Resistance, b.Resistance) || !Same(a.Conductor, b.Conductor) || a.Bends.Count != b.Bends.Count)
+                a.ExactPolyline != b.ExactPolyline || a.ColorHex != b.ColorHex || !Same(a.Resistance, b.Resistance) || !Same(a.Conductor, b.Conductor) || a.Bends.Count != b.Bends.Count)
                 return false;
             for (int i = 0; i < a.Bends.Count; i++)
                 if (!a.Bends[i].Equals(b.Bends[i]))
@@ -84,12 +84,19 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                     return wire;
             return null;
         }
+        public static BreadboardJumper WithPathMode(BreadboardJumper source, bool exactPolyline)
+        {
+            if (source == null)
+                throw new ArgumentNullException(nameof(source));
+            return new BreadboardJumper(source.Id, source.Start, source.End, source.Role, source.ColorHex,
+                Copy(source.Resistance), source.Bends, Copy(source.Conductor), exactPolyline);
+        }
         public static BreadboardJumper WithBends(BreadboardJumper source, IEnumerable<WireRoutePoint> bends)
         {
             if (source == null || bends == null)
                 throw new ArgumentNullException();
             return new BreadboardJumper(source.Id, source.Start, source.End, source.Role, source.ColorHex,
-                Copy(source.Resistance), bends, Copy(source.Conductor));
+                Copy(source.Resistance), bends, Copy(source.Conductor), source.ExactPolyline);
         }
     }
 }

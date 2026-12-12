@@ -53,6 +53,42 @@ namespace Enf.OcsFFT.App.Views
                 ResultBox.Text = "Batch readback refused: " + ex.Message;
             }
         }
+        private void OnCaptureJumperBatchPolylines(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                PrepareJumperInteraction();
+                var scene = _scene.CableGeometrySnapshot?.JumperSnapshot();
+                if (scene == null)
+                    throw new InvalidOperationException("No current typed geometry capture available.");
+                var drafts = new List<JumperGeometryDraft>();
+                var ids = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+                var summary = new StringBuilder("CAPTURED MULTI-JUMPER POLYLINE DRAFTS / saved model unchanged\n");
+                foreach (string raw in JumperBatchIdsBox.Text.Replace("\r", "").Split('\n'))
+                {
+                    string id = raw.Trim();
+                    if (id.Length == 0)
+                        continue;
+                    if (!ids.Add(id) || ids.Count > 64)
+                        throw new ArgumentException("Choose 1..64 distinct existing jumper identities.");
+                    var wire = JumperEditValue.Find(_breadboards, id);
+                    if (wire == null)
+                        throw new ArgumentException("Selected captured jumper no longer exists: " + id);
+                    var capture = scene.CapturePolyline(_breadboards, wire);
+                    drafts.Add(JumperGeometryText.FromWire(capture.Candidate));
+                    summary.AppendLine(capture.ToText());
+                }
+                var batch = new JumperBatchDraft("Captured direct polylines; no simplification or electrical parameter inference", drafts);
+                JumperBatchRequestBox.Text = JumperBatchText.Format(batch);
+                InvalidateJumperBatchPreparation();
+                ResultBox.Text = summary.ToString();
+                JumperBatchStatus.Text = "All selected captured polylines copied into a draft. No partial model replacement. Prepare and check the whole batch before Apply.";
+            }
+            catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
+            {
+                ResultBox.Text = "Batch polyline capture refused without model mutation: " + ex.Message;
+            }
+        }
         private void OnPrepareJumperBatch(object sender, RoutedEventArgs e)
         {
             InvalidateJumperBatchPreparation();

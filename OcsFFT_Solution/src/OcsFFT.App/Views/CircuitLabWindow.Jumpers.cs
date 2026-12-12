@@ -156,7 +156,7 @@ namespace Enf.OcsFFT.App.Views
                         if (wire.Id == _selectedJumperId)
                         {
                             _breadboards.ReplaceJumper(new BreadboardJumper(wire.Id,wire.Start,wire.End,
-                                _jumperRole,colour,parameter,wire.Bends,conductor));
+                                _jumperRole,colour,parameter,wire.Bends,conductor,wire.ExactPolyline));
                             break;
                         }
                     RebuildElements();

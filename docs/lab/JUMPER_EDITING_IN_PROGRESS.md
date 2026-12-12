@@ -5,6 +5,60 @@ This is an intermediate checkpoint in an OPEN continuation, NOT a completed
 Do not count this checkpoint as acceptance or reset the open delivery's scope.
 No compilation, executable tests, CI or tools/static_checks.py were run.
 
+## Further open checkpoint: direct polylines and indexed draft commands
+
+Schema 25 adds explicit `pathMode` to saved jumpers (`legacy` or `polyline`).
+Missing mode in older documents retains the previous interpretation: zero anchors
+means automatic routing; nonzero anchors means lifted, rounded presentation.
+The v24 migration path preserves that default. Unknown mode values refuse rather
+than silently replacing geometry. New polyline files are newer than v24 readers,
+so an older supported reader refuses the schema instead of dropping path semantics.
+
+In direct-polyline mode all retained intermediate anchors are connected without
+injected terminal lifts or quadratic rounding. An empty direct polyline is a known
+straight contact-to-contact segment, NOT automatic routing. Endpoint positions
+still follow their physical boards, and intermediate anchors remain start-board
+local. `ExactPolyline` describes interpolation semantics, NOT bitwise arithmetic,
+world immobility, swept solids or a manufacturable sharp-cornered cable.
+
+Typed capture can now stage an exact direct polyline from the ACTUAL displayed
+centerline, singly or for an explicitly selected group. Every intermediate captured
+vertex is retained; more than 258 total vertices refuses, without simplification.
+Conversion compares every inverse/forward frame-transformed vertex with the source
+using the existing 1e-10 m comparison tolerance and reports the maximum difference.
+This tolerance is not a measured mechanical accuracy claim. Incomplete/ambiguous or
+stale-source captures refuse. Nothing is applied until the normal prepare/check/
+acknowledge/apply sequence completes. Coincident peers are still obstacles.
+
+Full-value copy/equality, bend transformations, retarget/reversal, strict single and
+batch drafts, profiles, renderer, typed clearance and selected-jumper metadata edits
+retain representation mode. Clearance exports explicitly record original/candidate
+mode alongside retained centerline vertices. No conductor parameter is inferred.
+
+Indexed commands operate on the selected draft only: insert/replace/remove/reorder,
+translate, height, planar rotation/mirror, reverse, local simplification, explicit
+mode conversion and direct-segment splitting. Coordinates are always start-board-
+local SI metres, even when the loaded draft had world rows. The UI lists both local
+and world anchors in mm. Commands invalidate preparation/checks and do not mutate
+saved geometry/history; the user still prepares and checks before Apply.
+
+Added unexecuted JumperPolylineTests for actual captured vertices on a rotated/
+elevated board, no second smoothing pass, mode preservation, schema/draft roundtrip,
+real missing-mode v24 migration, invalid mode, direct zero-anchor route, split and
+refusal cases. Extended the existing physical DC regression to freeze geometry,
+rebuild/solve the actual contact/copper network, reopen the project, and undo model
+geometry while asserting the same transfer. These are WRITTEN expectations, NOT
+observed runtime results. No build/test/CI was run.
+
+Still open: checked UI undo to a formerly automatic unknown destination continues
+to REFUSE. Raw model history restores original mode exactly, but the UI must not
+pretend a new automatic routing result is already checked. Users can first capture
+an explicit polyline and then make subsequent geometry edits with checkable targets.
+No claim that this completes automatic route planning/history semantics. Windows
+interaction/rendering, owner test execution and full original lab scope remain open.
+The 10000-useful-net-production-line floor is not reached; this checkpoint does not
+reset it or constitute a complete Continue delivery.
+
 ## Additional open checkpoint: typed clearance and atomic batches
 
 The continuation now wires a mandatory supplied-geometry check into the saved-jumper

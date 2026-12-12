@@ -21,6 +21,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 throw new ArgumentNullException(nameof(wire));
             var start = Hole(workspace, wire.Start);
             var end = Hole(workspace, wire.End);
+            if (wire.ExactPolyline)
+                return DirectPath(workspace, wire, start, end);
             double lift = Math.Max(start.Z, end.Z) + .006;
             var path = new List<WireRoutePoint> { start, new WireRoutePoint(start.X, start.Y, lift) };
             BreadboardInstance source;
@@ -34,6 +36,22 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             path.Add(new WireRoutePoint(end.X, end.Y, lift));
             path.Add(end);
             return path.AsReadOnly();
+        }
+        private static IReadOnlyList<WireRoutePoint> DirectPath(BreadboardWorkspace workspace, BreadboardJumper wire,
+            WireRoutePoint start, WireRoutePoint end)
+        {
+            BreadboardInstance board;
+            if (!workspace.TryGet(wire.Start.BoardId, out board))
+                throw new ArgumentException("Polyline start-board frame is missing.");
+            var result = new List<WireRoutePoint> { start };
+            foreach (var point in wire.Bends)
+            {
+                double x, y, z;
+                board.LocalToWorld(point.X, point.Y, point.Z, out x, out y, out z);
+                result.Add(new WireRoutePoint(x, y, z));
+            }
+            result.Add(end);
+            return result.AsReadOnly();
         }
         private static WireRoutePoint Lerp(WireRoutePoint a, WireRoutePoint b, double t)
         {
@@ -52,7 +70,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if (subdivisions < 1 || subdivisions > 128)
                 throw new ArgumentException("Jumper presentation rounding uses 1..128 subdivisions per quadratic corner.");
             var points = ControlPath(workspace, wire);
-            return Round(points, subdivisions);
+            return wire.ExactPolyline ? points : Round(points, subdivisions);
         }
         public static IReadOnlyList<WireRoutePoint> Round(IReadOnlyList<WireRoutePoint> points, int subdivisions = 8)
         {

@@ -121,7 +121,7 @@ namespace Enf.OcsFFT.App.Views
                 ResultBox.Text = "PREPARED ONLY / " + change.Reason + "\nBefore:\n" + before.ToText() + "\nCandidate:\n" + after.ToText() +
                     "\nChanges physical contacts: " + change.ChangesEndpoints + "; changes electrical model/contact graph: " + change.ChangesElectricalModel +
                     ".\nAmber overlay is a non-pickable presentation preview. Clearance not yet checked. Run the mandatory body/peer check before Apply; supplied checks are not physical certification.\n" +
-                    "Automatic destination routes are not accepted by the stored-path clearance gate. Use explicit bends, or copy captured route anchors and review the changed rounded candidate.";
+                    "Automatic destination routes are not accepted by the stored-path clearance gate. Freeze the captured centerline as a direct polyline, or use explicit rounded anchors. No unknown future route receives clearance credit.";
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
             {

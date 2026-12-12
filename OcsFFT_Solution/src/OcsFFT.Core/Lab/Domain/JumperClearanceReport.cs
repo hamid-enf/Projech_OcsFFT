@@ -26,7 +26,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     string.IsNullOrWhiteSpace(route.CandidateAuditId) || !auditIds.Add(route.CandidateAuditId) ||
                     string.IsNullOrWhiteSpace(route.ExcludedCaptureId) || !excluded.Add(route.ExcludedCaptureId) ||
                     !double.IsFinite(route.TerminalAccessMetres) || route.TerminalAccessMetres < 0 || route.TerminalAccessMetres > .1 ||
-                    route.BodyAndSelfComparisons < 0)
+                    route.BodyAndSelfComparisons < 0 || route.OriginalWasAutomatic && route.OriginalExactPolyline)
                     throw new InvalidOperationException("Jumper clearance route identity or body-check ledger changed.");
                 ValidatePath(route.OriginalPoints, route.OriginalLengthMetres);
                 ValidatePath(route.CandidatePoints, route.CandidateLengthMetres);
@@ -100,7 +100,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 text.Append(route.JumperId).Append(": only excluded capture ").Append(route.ExcludedCaptureId).Append("; candidate audit id ")
                     .Append(route.CandidateAuditId).Append("; original/candidate chord lengths ").Append(N(route.OriginalLengthMetres)).Append(" / ")
                     .Append(N(route.CandidateLengthMetres)).AppendLine(" m");
-                text.Append("  Original automatic ").Append(route.OriginalWasAutomatic).Append("; terminal access exclusion ")
+                text.Append("  Original automatic ").Append(route.OriginalWasAutomatic)
+                    .Append("; original/candidate direct polyline ").Append(route.OriginalExactPolyline).Append('/').Append(route.CandidateExactPolyline)
+                    .Append("; terminal access exclusion ")
                     .Append(N(route.TerminalAccessMetres)).AppendLine(" m");
             }
             if (!string.IsNullOrEmpty(CaptureFailure)) text.Append("Capture failure: ").AppendLine(CaptureFailure);
@@ -122,11 +124,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 .Append(CapturedParts).Append(',').Append(BodyCount).Append(',').Append(PeerChecks.Count).Append(',').Append(ExpectedPeerPairs).Append(',')
                 .Append(Comparisons).Append(',').Append(Options.ComparisonBudget).Append(',').Append(N(Options.SurfaceMarginMetres)).Append(',')
                 .Append(N(Options.InsulationRadiusMetres)).Append(',').Append(Q(CaptureFailure)).Append(',').Append(Q(Failure)).AppendLine();
-            csv.AppendLine("jumper_id,candidate_audit_id,excluded_capture_id,original_automatic,original_length_m,candidate_length_m,terminal_access_m,body_self_complete,body_self_comparisons");
+            csv.AppendLine("jumper_id,candidate_audit_id,excluded_capture_id,original_automatic,original_length_m,candidate_length_m,terminal_access_m,body_self_complete,body_self_comparisons,original_exact_polyline,candidate_exact_polyline");
             foreach (var route in Routes)
                 csv.Append(Q(route.JumperId)).Append(',').Append(Q(route.CandidateAuditId)).Append(',').Append(Q(route.ExcludedCaptureId)).Append(',')
                     .Append(route.OriginalWasAutomatic).Append(',').Append(N(route.OriginalLengthMetres)).Append(',').Append(N(route.CandidateLengthMetres)).Append(',')
-                    .Append(N(route.TerminalAccessMetres)).Append(',').Append(route.BodyAndSelfComplete).Append(',').Append(route.BodyAndSelfComparisons).AppendLine();
+                    .Append(N(route.TerminalAccessMetres)).Append(',').Append(route.BodyAndSelfComplete).Append(',').Append(route.BodyAndSelfComparisons).Append(',')
+                    .Append(route.OriginalExactPolyline).Append(',').Append(route.CandidateExactPolyline).AppendLine();
             csv.AppendLine("candidate,peer_capture,peer_jumper,peer_is_candidate,complete,comparisons,witnesses");
             foreach (var peer in PeerChecks)
                 csv.Append(Q(peer.CandidateId)).Append(',').Append(Q(peer.PeerCaptureId)).Append(',').Append(Q(peer.PeerJumperId)).Append(',')

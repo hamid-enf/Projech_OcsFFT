@@ -16,13 +16,15 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public string ColorHex { get; private set; }
         public ParameterSpec Resistance { get; private set; }
         public JumperConductorModel Conductor { get; }
+        public bool ExactPolyline { get; }
+        public bool HasAuthoredPath => ExactPolyline || _bends.Count > 0;
         private readonly List<WireRoutePoint> _bends;
         /// <summary>Intermediate anchors in the start board's local frame.</summary>
         public IReadOnlyList<WireRoutePoint> Bends { get { return _bends.AsReadOnly(); } }
 
         public BreadboardJumper(string id, BreadboardContactLocation start,
             BreadboardContactLocation end, JumperRole role, string colorHex,
-            ParameterSpec resistance, IEnumerable<WireRoutePoint> bends = null,JumperConductorModel conductor=null)
+            ParameterSpec resistance, IEnumerable<WireRoutePoint> bends = null,JumperConductorModel conductor=null, bool exactPolyline=false)
         {
             // Reuse the stable identifier alphabet used by synthetic elements.
             new ComponentInstanceId(id);
@@ -38,6 +40,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 throw new ArgumentException("jumper resistance must be finite, non-negative and in ohms");
             _bends = bends == null ? new List<WireRoutePoint>() : new List<WireRoutePoint>(bends);
             if (_bends.Count > 256) throw new ArgumentException("a jumper may have at most 256 bends");
+            foreach (var point in _bends)
+                if (!double.IsFinite(point.X) || !double.IsFinite(point.Y) || !double.IsFinite(point.Z) ||
+                    Math.Abs(point.X) > 10 || Math.Abs(point.Y) > 10 || Math.Abs(point.Z) > 10)
+                    throw new ArgumentException("Jumper coordinates must be finite within the local 10 m envelope.");
+            ExactPolyline = exactPolyline;
             Conductor=conductor;
             Id = id; Start = start; End = end; Role = role;
             ColorHex = colorHex.ToUpperInvariant(); Resistance = resistance;

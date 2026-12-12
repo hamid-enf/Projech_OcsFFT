@@ -116,14 +116,14 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                 throw new ArgumentNullException(nameof(source));
             var bends = preserveWorldBends ? Rebase(workspace, source.Start.BoardId, start.BoardId, source.Bends) : source.Bends;
             return new BreadboardJumper(source.Id, start, end, source.Role, source.ColorHex,
-                JumperEditValue.Copy(source.Resistance), bends, JumperEditValue.Copy(source.Conductor));
+                JumperEditValue.Copy(source.Resistance), bends, JumperEditValue.Copy(source.Conductor), source.ExactPolyline);
         }
         public static BreadboardJumper Reverse(BreadboardWorkspace workspace, BreadboardJumper source)
         {
             var bends = new List<WireRoutePoint>(Rebase(workspace, source.Start.BoardId, source.End.BoardId, source.Bends));
             bends.Reverse();
             return new BreadboardJumper(source.Id, source.End, source.Start, source.Role, source.ColorHex,
-                JumperEditValue.Copy(source.Resistance), bends, JumperEditValue.Copy(source.Conductor));
+                JumperEditValue.Copy(source.Resistance), bends, JumperEditValue.Copy(source.Conductor), source.ExactPolyline);
         }
         public static BreadboardJumper Simplify(BreadboardJumper source, double toleranceMetres)
         {

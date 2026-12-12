@@ -40,6 +40,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public string ExcludedCaptureId { get; internal set; }
         public string CandidateAuditId { get; internal set; }
         public bool OriginalWasAutomatic { get; internal set; }
+        public bool OriginalExactPolyline { get; internal set; }
+        public bool CandidateExactPolyline { get; internal set; }
         public double OriginalLengthMetres { get; internal set; }
         public double CandidateLengthMetres { get; internal set; }
         public double TerminalAccessMetres { get; internal set; }
@@ -63,8 +65,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         {
             if (workspace == null || before == null || after == null || before.Id != after.Id)
                 throw new ArgumentException("Jumper route candidate requires matching saved source/target and board frames.");
-            if (after.Bends.Count == 0)
-                throw new ArgumentException("Automatic destination routing is not frozen. Supply explicit bends; an unknown future automatic route cannot pass a stored-path clearance gate.");
+            if (!after.HasAuthoredPath)
+                throw new ArgumentException("Automatic destination routing is not frozen. Capture a direct polyline or supply explicit bends; an unknown future automatic route cannot pass a stored-path clearance gate.");
             var current = JumperEditValue.Find(workspace, before.Id);
             if (!JumperEditValue.Same(current, before))
                 throw new InvalidOperationException("Saved jumper changed before clearance preparation.");

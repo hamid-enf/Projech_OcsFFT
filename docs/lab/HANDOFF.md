@@ -1,3 +1,26 @@
+## 2026-12-06 — Still OPEN: schema-25 captured polylines and draft commands
+
+The open continuation is still below 10000 useful net production lines; NOT an
+accepted completed delivery and no reset of the owner's minimum.
+
+Added explicit direct-polyline interpretation alongside unchanged legacy automatic/
+rounded paths. Schema 25 saves the mode, migrates absent v24 mode to legacy, and
+refuses unknown modes. Actual typed captured centerlines can be staged singly or
+as a batch without a second lift/rounding pass, retaining all vertices up to the
+258-total-vertex save limit; larger captures refuse rather than simplify. Frame
+roundtrip differences are bounded/diagnosed at the existing source coordinate
+comparison tolerance. Endpoint/board movement semantics remain local, not world-fixed.
+Mode is retained through copies/history/transforms/metadata edits/drafts/renderer/
+clearance exports. Indexed draft commands and a local/world vertex listing are wired
+into WPF; they never bypass Prepare, current clearance or explicit Apply.
+
+Added unexecuted schema/capture/command regressions and extended the physical DC
+network test through freeze, save/reopen and model undo. Checked UI undo to unknown
+automatic target remains deliberately refused. No numerical/runtime claim from
+source scans. No build, executable tests, CI or tools/static_checks.py run.
+See JUMPER_EDITING_IN_PROGRESS.md for current boundaries; older sections below are
+historical and their no-direct-polyline statements are superseded, not hidden.
+
 ## 2026-12-06 — Further OPEN checkpoint: mandatory jumper clearance / atomic batches
 
 Still an incomplete continuation, NOT an accepted >=10000-useful-net-production-line

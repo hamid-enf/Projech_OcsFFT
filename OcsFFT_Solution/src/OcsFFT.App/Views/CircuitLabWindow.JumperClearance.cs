@@ -157,6 +157,30 @@ namespace Enf.OcsFFT.App.Views
                 _jumperClearanceBusy = false;
             }
         }
+        private void OnFreezeCapturedJumperPolyline(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                PrepareJumperInteraction();
+                var wire = SelectedGeometryJumper();
+                var scene = _scene.CableGeometrySnapshot?.JumperSnapshot();
+                if (scene == null)
+                    throw new InvalidOperationException("No current captured centerline available.");
+                var capture = scene.CapturePolyline(_breadboards, wire);
+                if (JumperEditValue.Same(wire, capture.Candidate))
+                    throw new InvalidOperationException("Selected jumper is already this exact saved polyline; nothing to freeze.");
+                JumperGeometryRequestBox.Text = JumperGeometryText.Format(JumperGeometryText.FromWire(capture.Candidate));
+                OnPrepareJumperGeometry(this, e);
+                ResultBox.Text = capture.ToText() + "\n" + ResultBox.Text;
+                JumperGeometryStatus.Text = _preparedJumperEdit == null ?
+                    "Captured polyline preparation refused; inspect report. No source model changed." :
+                    "Captured polyline staged without smoothing or added lift. Run the mandatory clearance check, review, then Apply. No model changed yet.";
+            }
+            catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
+            {
+                ResultBox.Text = "Exact captured polyline refused: " + ex.Message;
+            }
+        }
         private void OnCopyCapturedJumperAnchors(object sender, RoutedEventArgs e)
         {
             try
@@ -169,7 +193,7 @@ namespace Enf.OcsFFT.App.Views
                 var anchors = snapshot.CapturedBends(_breadboards, wire);
                 if (anchors.Count == 0)
                     throw new InvalidOperationException("Captured path has no intermediate anchors. Add explicit bends manually.");
-                var candidate = JumperEditValue.WithBends(wire, anchors);
+                var candidate = JumperEditValue.WithPathMode(JumperEditValue.WithBends(wire, anchors), false);
                 JumperGeometryRequestBox.Text = JumperGeometryText.Format(JumperGeometryText.FromWire(candidate));
                 OnPrepareJumperGeometry(this, e);
                 JumperGeometryStatus.Text = "Captured centerline copied as EDITABLE anchors only. Legacy lifts/rounding change the resulting path; this is NOT an exact freeze. Run the mandatory check before Apply.";

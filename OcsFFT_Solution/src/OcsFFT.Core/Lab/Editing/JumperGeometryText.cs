@@ -11,10 +11,11 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         public BreadboardContactLocation Start { get; }
         public BreadboardContactLocation End { get; }
         public bool WorldCoordinates { get; }
+        public bool ExactPolyline { get; }
         public IReadOnlyList<WireRoutePoint> Bends { get; }
         public string Basis { get; }
         public JumperGeometryDraft(string id, BreadboardContactLocation start, BreadboardContactLocation end,
-            bool world, IEnumerable<WireRoutePoint> bends, string basis)
+            bool world, IEnumerable<WireRoutePoint> bends, string basis, bool exactPolyline = false)
         {
             new ComponentInstanceId(id);
             if (start.BoardId.IsEmpty || end.BoardId.IsEmpty || start.Equals(end) || bends == null ||
@@ -32,6 +33,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             Id = id;
             Start = start;
             End = end;
+            ExactPolyline = exactPolyline;
             WorldCoordinates = world;
             Bends = copy.AsReadOnly();
             Basis = basis.Trim();
@@ -59,7 +61,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                     bends.Add(point);
             }
             var result = new BreadboardJumper(Id, Start, End, source.Role, source.ColorHex,
-                JumperEditValue.Copy(source.Resistance), bends, JumperEditValue.Copy(source.Conductor));
+                JumperEditValue.Copy(source.Resistance), bends, JumperEditValue.Copy(source.Conductor), ExactPolyline);
             if (validateSingle)
                 context.ValidateCandidate(result, Id);
             return result;
@@ -100,7 +102,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var bends = new List<WireRoutePoint>();
             string id = null, basis = null;
-            bool world = false;
+            bool world = false, exact = false;
             BreadboardContactLocation start = default(BreadboardContactLocation), end = default(BreadboardContactLocation);
             foreach (string raw in lines)
             {
@@ -131,6 +133,12 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                             throw new ArgumentException("Frame must be world or start-local.");
                         world = fields[1] == "world";
                         break;
+                    case "path":
+                        Need(fields, 2);
+                        if (fields[1] != "polyline" && fields[1] != "legacy")
+                            throw new ArgumentException("Path must be polyline or legacy (rounded anchors, or automatic without anchors).");
+                        exact = fields[1] == "polyline";
+                        break;
                     case "basis":
                         Need(fields, 2);
                         basis = fields[1];
@@ -148,7 +156,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             foreach (string key in new[] { "id", "start", "end", "frame", "basis" })
                 if (!seen.Contains(key))
                     throw new ArgumentException("Missing jumper geometry row: " + key);
-            return new JumperGeometryDraft(id, start, end, world, bends, basis);
+            return new JumperGeometryDraft(id, start, end, world, bends, basis, exact);
         }
         private static string Field(string value)
         {
@@ -175,6 +183,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             Contact(text, "start", draft.Start);
             Contact(text, "end", draft.End);
             text.Append("frame|").AppendLine(draft.WorldCoordinates ? "world" : "start-local");
+            text.Append("path|").AppendLine(draft.ExactPolyline ? "polyline" : "legacy");
             text.Append("basis|").Append(Field(draft.Basis)).AppendLine();
             foreach (var bend in draft.Bends)
                 text.Append("bend|").Append(N(bend.X)).Append('|').Append(N(bend.Y)).Append('|').Append(N(bend.Z)).AppendLine();
@@ -187,7 +196,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             if (wire == null)
                 throw new ArgumentNullException(nameof(wire));
             return new JumperGeometryDraft(wire.Id, wire.Start, wire.End, false, wire.Bends,
-                "Explicit saved-jumper geometry edit; wire electrical parameters and cut length retained");
+                "Explicit saved-jumper geometry edit; wire electrical parameters and cut length retained", wire.ExactPolyline);
         }
     }
 }

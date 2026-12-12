@@ -82,7 +82,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         private static void ValidateAuthored(BreadboardWorkspace workspace, BreadboardJumper wire, IReadOnlyList<BenchCablePoint> points)
         {
             ValidateEndpoints(workspace, wire, points);
-            if (wire.Bends.Count == 0)
+            if (!wire.HasAuthoredPath)
                 return;
             var expected = JumperAuthoredPath.Rounded(workspace, wire);
             if (points.Count != expected.Count)
@@ -148,7 +148,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 {
                     JumperId = candidate.Id,
                     ExcludedCaptureId = original.Id,
-                    OriginalWasAutomatic = candidate.Source.Bends.Count == 0,
+                    OriginalWasAutomatic = !candidate.Source.HasAuthoredPath,
+                    OriginalExactPolyline = candidate.Source.ExactPolyline,
+                    CandidateExactPolyline = candidate.Target.ExactPolyline,
                     OriginalPoints = original.Points,
                     CandidatePoints = CableGeometry.Snapshot(candidate.Points, 4096).AsReadOnly(),
                     OriginalLengthMetres = CableGeometry.PolylineLength(original.Points),

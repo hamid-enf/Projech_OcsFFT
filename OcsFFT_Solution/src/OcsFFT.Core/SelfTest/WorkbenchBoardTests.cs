@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Enf.OcsFFT.Core.Lab.Domain;
 using Enf.OcsFFT.Core.Lab.Solver;
+using Enf.OcsFFT.Core.Lab.Editing;
 
 namespace Enf.OcsFFT.Core
 {
@@ -136,6 +137,41 @@ namespace Enf.OcsFFT.Core
                 "jumpers: cross-board voltage includes both contacts, copper and wire resistance",op.FailureDetail);
             SelfTestHost.Check(report.JumperCount == 1 && report.ContactElements == 4
                 && report.CopperSegments == 2,"jumpers: stamped network has every physical interface");
+            var original = workspace.Jumpers[0];
+            var path = JumperAuthoredPath.ControlPath(workspace, original);
+            var captured = new List<BenchCablePoint>();
+            foreach (var point in path)
+                captured.Add(new BenchCablePoint(point.X, point.Y, point.Z));
+            var scene = new CableGeometryWorkspace(Array.Empty<BenchCableObstacle>());
+            scene.Add("capture.dc.fixture", captured, .00055, .008, jumperId: original.Id);
+            var frozen = scene.JumperSnapshot().CapturePolyline(workspace, original).Candidate;
+            var editContext = new JumperEditContext(workspace, seats);
+            var edit = new JumperEditChange(editContext, original, frozen, "Synthetic geometry-only direct polyline freeze");
+            var history = new JumperEditHistory();
+            history.Commit(edit, editContext, false);
+            elements.RemoveRange(2, elements.Count - 2);
+            elements.AddRange(BreadboardPhysicalNetworkBuilder.Build(graph, seats, workspace, out report));
+            op = DcAnalysis.OperatingPoint(graph, elements, null);
+            SelfTestHost.Check(op.Ok && Math.Abs(op.VoltsAt(output) - expected) < 1e-7 && report.JumperCount == 1,
+                "jumpers: freezing actual geometry does not infer wire R or alter the solved physical DC network", op.FailureDetail);
+            var project = new LabProject { Graph = graph, Breadboards = workspace, BreadboardSeats = seats };
+            var reopened = LabProject.FromJson(project.ToJson());
+            SelfTestHost.Check(reopened.Ok, "jumpers: frozen physical DC fixture survives project reopening", reopened.Detail);
+            if (!reopened.Ok)
+                throw new InvalidOperationException("Frozen physical fixture did not reopen: " + reopened.Detail);
+            var reopenedElements = new List<LabElement> { elements[0], elements[1] };
+            reopenedElements.AddRange(BreadboardPhysicalNetworkBuilder.Build(reopened.Project.Graph, reopened.Project.BreadboardSeats,
+                reopened.Project.Breadboards, out var reopenedReport));
+            var reopenedOp = DcAnalysis.OperatingPoint(reopened.Project.Graph, reopenedElements, null);
+            SelfTestHost.Check(reopenedOp.Ok && Math.Abs(reopenedOp.VoltsAt(output) - expected) < 1e-7 &&
+                reopenedReport.ContactElements == 4 && reopenedReport.CopperSegments == 2,
+                "jumpers: reopened direct path retains actual contacts/copper and solved DC transfer", reopenedOp.FailureDetail);
+            history.Undo(editContext, false);
+            elements.RemoveRange(2, elements.Count - 2);
+            elements.AddRange(BreadboardPhysicalNetworkBuilder.Build(graph, seats, workspace, out report));
+            op = DcAnalysis.OperatingPoint(graph, elements, null);
+            SelfTestHost.Check(op.Ok && Math.Abs(op.VoltsAt(output) - expected) < 1e-7 && !workspace.Jumpers[0].HasAuthoredPath,
+                "jumpers: geometry-only model undo restores automatic mode without changing solved contacts or voltage", op.FailureDetail);
             workspace.RemoveJumper("j1");
             elements.RemoveRange(2,elements.Count-2);
             elements.AddRange(BreadboardPhysicalNetworkBuilder.Build(graph,seats,workspace,out report));
