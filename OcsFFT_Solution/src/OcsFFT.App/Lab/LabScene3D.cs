@@ -90,6 +90,7 @@ namespace Enf.OcsFFT.App.Lab
         private CircuitGraph _activeGraph;
         private BreadboardSeatMap _activeBreadboardSeats;
         private BreadboardWorkspace _activeBreadboards = new BreadboardWorkspace();
+        private WireRouteMap _activeWireRoutes = new WireRouteMap();
 
         private readonly struct MeshHit
         {
@@ -171,7 +172,8 @@ namespace Enf.OcsFFT.App.Lab
         public void Rebuild(CircuitGraph graph, IDictionary<ComponentInstanceId, Placement> placements)
         {
             Rebuild(graph, placements, null,
-                BreadboardWorkspace.CreateDefault(BreadboardElectricalProfile.CreateGenericEstimate()));
+                BreadboardWorkspace.CreateDefault(BreadboardElectricalProfile.CreateGenericEstimate()),
+                new WireRouteMap());
         }
 
         public void Rebuild(CircuitGraph graph,
@@ -179,18 +181,27 @@ namespace Enf.OcsFFT.App.Lab
             BreadboardSeatMap breadboardSeats)
         {
             Rebuild(graph, placements, breadboardSeats,
-                BreadboardWorkspace.CreateDefault(BreadboardElectricalProfile.CreateGenericEstimate()));
+                BreadboardWorkspace.CreateDefault(BreadboardElectricalProfile.CreateGenericEstimate()),
+                new WireRouteMap());
         }
 
-        /// <summary>
-        /// Rebuilds the workspace from the authoritative project models.
-        /// Boards render from their own local coordinate systems; component
-        /// placements remain in workspace coordinates.
-        /// </summary>
         public void Rebuild(CircuitGraph graph,
             IDictionary<ComponentInstanceId, Placement> placements,
             BreadboardSeatMap breadboardSeats,
             BreadboardWorkspace breadboards)
+        {
+            Rebuild(graph, placements, breadboardSeats, breadboards, new WireRouteMap());
+        }
+
+        /// <summary>
+        /// Rebuilds the workspace from authoritative electrical, physical and
+        /// wire-presentation models. Route geometry never modifies the graph.
+        /// </summary>
+        public void Rebuild(CircuitGraph graph,
+            IDictionary<ComponentInstanceId, Placement> placements,
+            BreadboardSeatMap breadboardSeats,
+            BreadboardWorkspace breadboards,
+            WireRouteMap wireRoutes)
         {
             if (graph == null) throw new ArgumentNullException(nameof(graph));
             if (placements == null) throw new ArgumentNullException(nameof(placements));
@@ -201,6 +212,7 @@ namespace Enf.OcsFFT.App.Lab
             _activeBreadboardSeats = breadboardSeats;
             _activeBreadboards = breadboards ?? BreadboardWorkspace.CreateDefault(
                 BreadboardElectricalProfile.CreateGenericEstimate());
+            _activeWireRoutes = wireRoutes ?? new WireRouteMap();
 
             _scene.Children.Add(new AmbientLight(Color.FromRgb(140, 140, 150)));
             var key = new DirectionalLight(Colors.White, new Vector3D(-0.5, 0.6, -1.0));
@@ -215,22 +227,22 @@ namespace Enf.OcsFFT.App.Lab
 
             for (int i = 0; i < graph.Components.Count; i++)
             {
-                ComponentInstance c = graph.Components[i];
-                Placement place;
-                if (!placements.TryGetValue(c.Id, out place))
+                ComponentInstance component = graph.Components[i];
+                Placement placement;
+                if (!placements.TryGetValue(component.Id, out placement))
                     throw new InvalidOperationException(
-                        "component '" + c.Id + "' has no placement, so it cannot be drawn"
+                        "component '" + component.Id + "' has no placement, so it cannot be drawn"
                         + " or picked; place it before rebuilding the scene");
 
-                AddComponentBody(c, place);
-                for (int p = 0; p < c.Pins.Count; p++)
-                    AddPin(c.Id, c.Pins[p].Name, place, p, c.Pins.Count);
-                AddComponentDetails(c, place);
+                AddComponentBody(component, placement);
+                for (int p = 0; p < component.Pins.Count; p++)
+                    AddPin(component.Id, component.Pins[p].Name, placement, p, component.Pins.Count);
+                AddComponentDetails(component, placement);
             }
 
-            // Visible conductors are derived from the same graph as the
-            // solver. Placement is still presentation; it never creates nets.
-            AddCircuitWires(graph, placements);
+            // The graph defines connectivity; WireRouteMap defines how explicit
+            // jumper wires are drawn. Untouched nets retain their auto route.
+            AddCircuitWires(graph, placements, _activeWireRoutes);
         }
 
         /// <summary>The breadboard slab and its tie strips. This is scenery:
