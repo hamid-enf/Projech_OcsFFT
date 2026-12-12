@@ -239,26 +239,26 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             }
 
             // --- physical breadboard seats, sorted by pin id.
-            sb.Append("  \\"breadboardSeats\\": [");
+            sb.Append("  \"breadboardSeats\": [");
             IReadOnlyList<BreadboardSeat> seats = BreadboardSeats == null
                 ? new List<BreadboardSeat>() : BreadboardSeats.Seats;
             for (int i = 0; i < seats.Count; i++)
             {
                 if (i > 0) sb.Append(",");
                 BreadboardSeat seat = seats[i];
-                sb.Append("\\n    { \\"pin\\": ").Append(Quote(seat.Pin.Value))
-                  .Append(", \\"strip\\": ").Append(Quote(seat.Location.StripId.Value))
-                  .Append(", \\"position\\": ")
+                sb.Append("\n    { \"pin\": ").Append(Quote(seat.Pin.Value))
+                  .Append(", \"strip\": ").Append(Quote(seat.Location.StripId.Value))
+                  .Append(", \"position\": ")
                   .Append(seat.Location.Position.ToString(CultureInfo.InvariantCulture))
-                  .Append(", \\"contactKind\\": ")
+                  .Append(", \"contactKind\": ")
                   .Append(Quote(seat.Location.Kind.ToString())).Append(" }");
             }
-            sb.Append(seats.Count == 0 ? "],\\n" : "\\n  ],\\n");
+            sb.Append(seats.Count == 0 ? "],\n" : "\n  ],\n");
 
             // --- profile values keep their units, provenance and uncertainty.
             BreadboardElectricalProfile profile = BreadboardProfile
                 ?? BreadboardElectricalProfile.CreateGenericEstimate();
-            sb.Append("  \\"breadboardProfile\\": {");
+            sb.Append("  \"breadboardProfile\": {");
             bool firstProfileField = true;
             firstProfileField = AppendParameter(sb, "contactResistance",
                 profile.ContactResistance, firstProfileField);
@@ -267,7 +267,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             sb.Append(firstProfileField ? " " : ", ")
               .Append(Quote("railSecondSegmentStartsAtColumn")).Append(": ")
               .Append(profile.RailSecondSegmentStartsAtColumn.ToString(CultureInfo.InvariantCulture))
-              .Append(" },\\n");
+              .Append(" },\n");
 
             // --- values, sorted by component id. Each entry is an object of
             // parameter records; a parameter with no provenance is written as
