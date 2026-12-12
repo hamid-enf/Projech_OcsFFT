@@ -356,7 +356,19 @@ namespace Enf.OcsFFT.App.Views
         /// deliberately not used for this decision.</summary>
         private bool HasBreadboardInsertedPins(ComponentInstanceId id)
         {
-            return _breadboardSeats != null && _breadboardSeats.ContainsOwner(id);
+            if (_breadboardSeats != null && _breadboardSeats.ContainsOwner(id))
+                return true;
+
+            // Pre-v4 documents kept inserted terminals on ideal bb.* nets.
+            // Their hole positions are unknowable, but moving them would still
+            // detach the visible package from the preserved legacy topology.
+            ComponentInstance component = _graph.Component(id);
+            if (component == null) return false;
+            for (int i = 0; i < component.Pins.Count; i++)
+                if (IsBreadboardNet(_graph.NetOf(
+                    PinId.Of(id, component.Pins[i].Name))))
+                    return true;
+            return false;
         }
 
         private void InsertSelectedPinIntoBreadboard()
