@@ -795,8 +795,8 @@ namespace Enf.OcsFFT.Core
             List<LabElement> secondBuild = BreadboardPhysicalNetworkBuilder.Build(
                 graph, seats, TestBreadboardProfile(0.1, 0.01), out secondReport);
 
-            SelfTestHost.CheckEqual(6, generatedNetCount - 2,
-                "breadboard rebuild: two contact nodes and four copper positions are generated");
+            SelfTestHost.CheckEqual(5, generatedNetCount - 2,
+                "breadboard rebuild: five distinct copper-hole nodes span positions 0 through 4");
             SelfTestHost.CheckEqual(generatedNetCount, graph.NetCount,
                 "breadboard rebuild: repeating a build does not leak or duplicate physical nodes");
             SelfTestHost.CheckEqual(firstBuild.Count, secondBuild.Count,
@@ -810,8 +810,11 @@ namespace Enf.OcsFFT.Core
                 TestBreadboardProfile(0.1, 0.01), out reducedReport);
             SelfTestHost.CheckEqual(0, reducedReport.CopperSegments,
                 "breadboard rebuild: removing the far lead removes its connecting copper segments");
-            SelfTestHost.CheckEqual(1, graph.Nets.Count(net =>
-                net.Id.Value.StartsWith("$pbb.copper.", StringComparison.Ordinal)),
+            int remainingCopperNodes = 0;
+            for (int i = 0; i < graph.Nets.Count; i++)
+                if (graph.Nets[i].Id.Value.StartsWith("$pbb.copper.", StringComparison.Ordinal))
+                    remainingCopperNodes++;
+            SelfTestHost.CheckEqual(1, remainingCopperNodes,
                 "breadboard rebuild: unused synthetic copper nodes are pruned");
         }
 
