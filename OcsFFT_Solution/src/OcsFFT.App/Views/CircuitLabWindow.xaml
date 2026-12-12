@@ -178,6 +178,12 @@
                             <Button Content="Export two-port sweep diagnostics CSV" Click="OnExportTwoPortSweepCsv" Margin="0,0,0,4" />
                             <Button Content="Export complete S sweep as Touchstone 2 (.s2p)" Click="OnExportTouchstone" Margin="0,0,0,8" />
                             <Button Content="Inspect supported Touchstone 2 file (no circuit edit)" Click="OnInspectTouchstone" Margin="0,0,0,8" />
+                            <TextBlock Text="Reference comparison: abs + rel * |Sreference| (not calibration)" Style="{StaticResource LabHint}" />
+                            <UniformGrid Columns="2" Margin="0,3,0,4"><TextBox x:Name="ReferenceAbsoluteToleranceBox" Text="0.01" ToolTip="Absolute complex S tolerance" /><TextBox x:Name="ReferenceRelativeToleranceBox" Text="0.05" ToolTip="Relative complex S tolerance (fraction, not percent)" /></UniformGrid>
+                            <CheckBox x:Name="ReferenceInterpolationCheck" Content="Allow complex RI versus log-frequency interpolation" IsChecked="False" Margin="0,0,0,4" />
+                            <TextBox x:Name="ReferenceMaximumGapBox" Text="2" ToolTip="Maximum adjacent reference frequency ratio for interpolation" Margin="0,0,0,4" />
+                            <Button Content="Compare current sweep with Touchstone 2 reference" Click="OnCompareTwoPortReference" Margin="0,0,0,4" />
+                            <Button Content="Export reference comparison / tolerances CSV" Click="OnExportReferenceComparison" Margin="0,0,0,8" />
                             <TextBlock Text="Cross noise: output 1 = measured/reference; output 2 exact net IDs (+ / -)" Style="{StaticResource LabHint}" />
                             <UniformGrid Columns="2" Margin="0,3,0,4"><TextBox x:Name="CrossNoisePositiveBox" ToolTip="Output 2 positive net" /><TextBox x:Name="CrossNoiseNegativeBox" ToolTip="Output 2 negative net" /></UniformGrid>
                             <TextBlock Text="Output 2 ideal receiver pole (Hz, 0 = disabled); output 1 uses noise pole below" Style="{StaticResource LabHint}" />

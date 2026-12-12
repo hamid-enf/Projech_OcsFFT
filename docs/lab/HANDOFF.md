@@ -1,12 +1,12 @@
 # Circuit Laboratory — Registration & Handoff
 
-Latest continuation: bounded two-port frequency sweep with per-frequency refusals,
-S singular-value diagnostics, complete-only Touchstone 2 RI export (unequal real
-references), strict bounded subset reader and external-file inspection without
-circuit edits. Panel controls/export/invalidation integrated. Read
-`TWO_PORT_SWEEP_TOUCHSTONE.md`. 510 new production C# nonblank/noncomment lines
+Latest continuation: explicit-tolerance complex S comparison against a user-selected
+strict Touchstone 2 reference; bounded frequency matching/interpolation, missing
+comparison statuses, per-entry error summaries and byte SHA-256 reference identity.
+Panel run/export and stale-result guards integrated. Read
+`TWO_PORT_REFERENCE_COMPARISON.md`. 511 new production C# nonblank/noncomment lines
 excluding tests/docs/integration; tests registered, NOT executed. Previous:
-`RESISTOR_CROSS_NOISE.md`, `AC_TWO_PORT_CHARACTERIZATION.md`.
+`TWO_PORT_SWEEP_TOUCHSTONE.md`, `RESISTOR_CROSS_NOISE.md`.
 Schema 24; source checks only, no build/CI/runtime/visual/performance proof. Full
 original delivery remains open. Every future Continue uses >=500 useful production
 code lines excluding docs/comments/blanks/tests, not an overall completion percent.
