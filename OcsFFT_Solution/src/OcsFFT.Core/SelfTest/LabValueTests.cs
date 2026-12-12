@@ -944,14 +944,21 @@ namespace Enf.OcsFFT.Core
                 BreadboardInstance.FullSize830DefinitionId,
                 secondPlacement, secondProfile));
 
+            project.WireRoutes.Add(new WireRoute(
+                new WireRouteId("wire.route.primary"),
+                PinId.Of(new ComponentInstanceId("v1"), "pos"),
+                PinId.Of(new ComponentInstanceId("r1"), "1"),
+                new[] { new WireRoutePoint(0.18, -0.035, 0.008) },
+                WireRoutingMode.SmoothCurve, 0xFFDC4B43, 0.00042));
+
             string saved = project.ToJson();
             ProjectLoadResult loaded = LabProject.FromJson(saved);
             SelfTestHost.Check(loaded.Ok,
                 "multi-board document: two board instances and profiles load: " + loaded.Detail);
             if (!loaded.Ok) return;
 
-            SelfTestHost.CheckEqual(5, loaded.Project.SchemaVersion,
-                "multi-board document: current documents use schema v5");
+            SelfTestHost.CheckEqual(LabProject.CurrentSchemaVersion, loaded.Project.SchemaVersion,
+                "multi-board document: current documents use the latest schema");
             SelfTestHost.CheckEqual(2, loaded.Project.Breadboards.Count,
                 "multi-board document: both independent boards survive save/load");
             SelfTestHost.CheckEqual(0.035,
@@ -975,8 +982,32 @@ namespace Enf.OcsFFT.Core
                     "multi-board document: secondary board has its own copper profile");
             }
 
+            SelfTestHost.CheckEqual(1, loaded.Project.WireRoutes.Count,
+                "wire-route document: editable routes survive save/load");
+            WireRoute restoredRoute;
+            bool routeFound = loaded.Project.WireRoutes.TryGet(
+                new WireRouteId("wire.route.primary"), out restoredRoute);
+            SelfTestHost.Check(routeFound,
+                "wire-route document: route identity survives save/load");
+            if (routeFound)
+            {
+                SelfTestHost.CheckEqual(PinId.Of(new ComponentInstanceId("v1"), "pos"),
+                    restoredRoute.StartPin, "wire-route document: start pin survives");
+                SelfTestHost.CheckEqual(PinId.Of(new ComponentInstanceId("r1"), "1"),
+                    restoredRoute.EndPin, "wire-route document: end pin survives");
+                SelfTestHost.CheckEqual(0xFFDC4B43u, restoredRoute.ColorArgb,
+                    "wire-route document: ARGB insulation colour survives");
+                SelfTestHost.CheckEqual(0.00042, restoredRoute.RadiusMetres,
+                    "wire-route document: visual radius survives");
+                SelfTestHost.CheckEqual(1, restoredRoute.ControlPoints.Count,
+                    "wire-route document: bendpoint survives");
+                SelfTestHost.CheckEqual(new WireRoutePoint(0.18, -0.035, 0.008),
+                    restoredRoute.ControlPoints[0],
+                    "wire-route document: 3D bendpoint coordinates survive");
+            }
+
             SelfTestHost.CheckEqual(saved, loaded.Project.ToJson(),
-                "multi-board document: schema-v5 save/load/save is deterministic");
+                "multi-board document: schema-v6 save/load/save is deterministic");
         }
 
         private static void AV4DocumentMigratesToBoardAwareSchema()
@@ -1017,7 +1048,7 @@ namespace Enf.OcsFFT.Core
                 "multi-board migration: v4 rail split is preserved");
             SelfTestHost.CheckEqual(loaded.Project.ToJson(),
                 LabProject.FromJson(loaded.Project.ToJson()).Project.ToJson(),
-                "multi-board migration: the upgraded schema-v5 document is round-trip stable");
+                "multi-board migration: the upgraded schema-v6 document is round-trip stable");
         }
 
         private static void LegacyV3BreadboardConnectionsMigrateAsExplicitlyIdeal()
@@ -1032,7 +1063,7 @@ namespace Enf.OcsFFT.Core
             legacy.Graph.Connect(resistorInput, contact);
 
             string json = legacy.ToJson();
-            json = json.Replace("\"schemaVersion\": 5",
+            json = json.Replace("\"schemaVersion\": 6",
                 "\"schemaVersion\": 3");
 
             // A real v3 file has neither per-board instances nor explicit
