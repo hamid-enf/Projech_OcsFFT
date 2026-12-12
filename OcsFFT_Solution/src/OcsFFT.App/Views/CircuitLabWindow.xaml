@@ -267,6 +267,16 @@
                                 <Button Content="View charge response" Click="OnViewDiodeChargeAc" />
                                 <Button Content="Export charge AC CSV" Click="OnExportDiodeChargeAc" />
                             </WrapPanel>
+                            <TextBlock Text="Junction charge noise: explicit white n=1 independent-carrier assumption; shot source across internal junction, Johnson noise across physical/internal resistors. Two outputs, same DC bias paired with memoryless network. NOT calibrated broadband semiconductor noise." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
+                            <TextBlock Text="Rows: band|start_Hz|stop_Hz|odd_points ; outputs|netA|netB|reference ; receiver|poleA_Hz|poleB_Hz (0=unity) ; white|n1-independent-carriers|ceiling_Hz ; audit|step_V ; thermal|refuse or frozen ; basis|attribution ; diode rows use same Cj0/Vj/M/FC/TT/bounds/ceiling grammar as charge AC." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
+                            <TextBox x:Name="JunctionNoiseRequestBox" AcceptsReturn="True" Height="140" VerticalScrollBarVisibility="Auto" TextChanged="OnJunctionNoiseRequestChanged" Margin="0,3,0,4" />
+                            <WrapPanel>
+                                <Button Content="Load junction noise request" Click="OnLoadJunctionNoiseRequest" />
+                                <Button Content="Save junction noise request" Click="OnSaveJunctionNoiseRequest" />
+                                <Button Content="Solve paired junction noise" Click="OnJunctionNoise" />
+                                <Button Content="View junction noise" Click="OnViewJunctionNoise" />
+                                <Button Content="Export junction noise CSV" Click="OnExportJunctionNoise" />
+                            </WrapPanel>
                             <TextBlock Text="Small heat modulation: dynamic thermal states and quasi-static electrical DC readback. Uses explicit diode capacities and derivative step below. NOT full electrical AC or a calibrated modulation bandwidth." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
                             <TextBlock Text="Required rows: band|start_Hz|stop_Hz|points ; excursion|max_peak_K|phase_floor_K ; portfloor|K_per_W ; decay|required or formal ; basis|assumption ; heat|owner|real_peak_W|imag_peak_W|basis. At least one heat row. Zero Hz allowed only as a single static point. Harmonic heater needs an adequate DC heat offset; none is silently added." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
                             <TextBox x:Name="ThermalModulationRequestBox" Text="" AcceptsReturn="True" Height="130" VerticalScrollBarVisibility="Auto" TextChanged="OnThermalModulationRequestChanged" Margin="0,3,0,4" />

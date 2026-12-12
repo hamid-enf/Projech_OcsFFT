@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.App.Views
         }
         private void InvalidateRuntime(string reason)
         {
-            _auditCancellation?.Cancel(); _lastAuditText=null; _lastNoiseCsv=null; _lastUncertaintyCsv=null; _lastSensitivityCsv=null; _lastBandUncertaintyCsv=null; _lastBandReport=null; _lastAcPowerCsv=null; _lastTwoPortCsv=null; _lastCrossNoiseCsv=null; _lastTwoPortSweep=null; _lastReferenceComparisonCsv=null; _lastDiffusionNoiseCsv=null; _lastLoadedTwoPortCsv=null; _lastRebiasedTerminationCsv=null; _lastDiodeThermalCsv=null; _lastOperatingMap=null; _lastMixedNoiseMap=null; _lastThermalModulation=null; _lastDiodeCharge=null; _lastDiodeChargeCsv=null; _lastDiodeThermalNoiseCsv=null;
+            _auditCancellation?.Cancel(); _lastAuditText=null; _lastNoiseCsv=null; _lastUncertaintyCsv=null; _lastSensitivityCsv=null; _lastBandUncertaintyCsv=null; _lastBandReport=null; _lastAcPowerCsv=null; _lastTwoPortCsv=null; _lastCrossNoiseCsv=null; _lastTwoPortSweep=null; _lastReferenceComparisonCsv=null; _lastDiffusionNoiseCsv=null; _lastLoadedTwoPortCsv=null; _lastRebiasedTerminationCsv=null; _lastDiodeThermalCsv=null; _lastOperatingMap=null; _lastMixedNoiseMap=null; _lastThermalModulation=null; _lastDiodeCharge=null; _lastJunctionNoise=null; _lastJunctionNoiseCsv=null; _lastDiodeChargeCsv=null; _lastDiodeThermalNoiseCsv=null;
             _bandPlotWindow?.Close(); _bandPlotWindow=null;
             _runtimeEpoch++; _runtimeTimer?.Stop(); _runtimeCancellation?.Cancel();
             _runtimeCancellation?.Dispose(); _runtimeCancellation=null; _runtimeSession=null;

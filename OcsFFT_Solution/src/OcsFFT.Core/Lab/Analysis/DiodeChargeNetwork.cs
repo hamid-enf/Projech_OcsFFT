@@ -47,7 +47,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             return parameter;
         }
         internal DiodeChargeNetwork(CircuitGraph graph, BiasedAcCircuit biased, IList<DiodeElement> diodes,
-            IReadOnlyList<DiodeChargeSpecification> specifications, IReadOnlyList<DiodeChargeBias> biases)
+            IReadOnlyList<DiodeChargeSpecification> specifications, IReadOnlyList<DiodeChargeBias> biases, bool includeCharge = true)
         {
             foreach (var net in graph.Nets)
                 Graph.AddNet(net.Id, net.IsGround);
@@ -83,10 +83,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     Elements.Add(new LabElement(Owner(diode.Owner, "gj"), ElementKind.Resistor, junction, diode.Cathode,
                         Parameter("junction differential R", "ohm", resistance, diode, specification)));
                 }
-                if (bias.Charge.TotalFarads > 0)
+                if (includeCharge && bias.Charge.TotalFarads > 0)
                     Elements.Add(new LabElement(Owner(diode.Owner, "cq"), ElementKind.Capacitor, junction, diode.Cathode,
                         Parameter("dQjunction/dV", "F", bias.Charge.TotalFarads, diode, specification)));
-                if (bias.JunctionConductanceSiemens == 0 && bias.Charge.TotalFarads == 0)
+                if (bias.JunctionConductanceSiemens == 0 && (!includeCharge || bias.Charge.TotalFarads == 0))
                     throw new ArgumentException("Charge junction is numerically open in both charge and conduction; no hidden stabilizer inserted.");
             }
         }

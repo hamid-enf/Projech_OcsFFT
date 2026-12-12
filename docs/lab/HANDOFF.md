@@ -1,3 +1,26 @@
+## 2026-12-06 — junction charge two-channel white carrier / Johnson noise
+
+Continue package: 2042 nonblank/noncomment new production lines in 15 files,
+excluding shared integration/tests/docs. One accepted DC bias, expanded internal
+Rs + gj||C, paired charge-enabled/memoryless independent-source transfers. Junction
+2q(If+Ir) white n=1 shot + internal Rs Johnson at fixed diode T; physical resistor
+and source-Rs Johnson at ambient. No tangent Johnson or duplicate internal Rs noise.
+Explicit independent-carrier white validity ceiling/user basis, frozen thermal
+policy, complete dense/source-retention budgets. No wideband calibration claim.
+
+Two-output auto/cross/differential spectra with complex receivers, PSD/covariance
+closure, fine/coarse linear-Hz quadrature, per-source/owner/kind attribution, public
+selected-source traces, interpolated closing subbands, 10/50/90% variance frequency
+quantiles, local zero-bias 4kT Re(Y) terminal audit. Shared worker/cancel/epoch/cache
+invalidation, request load/save, full CSV and source-selectable actual-data WPF
+viewer. Schema24 unchanged. Read JUNCTION_CHARGE_NOISE.md. No recovery/avalanche/
+thermal fluctuations, deterministic noise excursion or calibrated receiver claim.
+
+JunctionNoiseTests registered NOT run. Changed source syntax/member/assignment,
+XAML XML/unique names/new handler declarations/invalidation and diff checks only.
+NO build/CI/executable tests/static_checks.py. Owner 2806/0 evidence predates these
+packages; full original scope/master/Windows review remain open.
+
 ## 2026-12-06 — explicit diode junction charge paired electrical AC
 
 Continue package: 2003 nonblank/noncomment new production lines across 14 files,
