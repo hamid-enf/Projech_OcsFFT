@@ -666,10 +666,11 @@ namespace Enf.OcsFFT.App.Views
 
             NetId existingNet = _graph.NetOf(_lastPin);
             NetId targetNet = new NetId(netName);
-            if (IsBreadboardNet(existingNet) && !existingNet.Equals(targetNet))
+            if ((_breadboardSeats.Contains(_lastPin) || IsBreadboardNet(existingNet))
+                && !existingNet.Equals(targetNet))
             {
-                SelectionLine.Text = "This terminal is seated in a breadboard contact. "
-                    + "Disconnect it from the board before assigning it to another net.";
+                SelectionLine.Text = "This terminal is seated in a physical breadboard contact. "
+                    + "Disconnect it before changing its logical net.";
                 return;
             }
 
@@ -1413,7 +1414,8 @@ namespace Enf.OcsFFT.App.Views
                 Net net = _graph.Nets[i];
                 // Breadboard contact groups are selected by physical pin
                 // insertion, not from the generic logical-net selector.
-                if (net.Id.Value.StartsWith("bb.", StringComparison.Ordinal))
+                if (net.Id.Value.StartsWith("bb.", StringComparison.Ordinal)
+                    || net.Id.Value.StartsWith("$pbb.copper.", StringComparison.Ordinal))
                     continue;
                 string name = net.Id.ToString();
                 NetChoiceCombo.Items.Add(name);
