@@ -559,6 +559,7 @@ namespace Enf.OcsFFT.Core
             RunCase("movable bench instrument layout and migration", BenchInstrumentLayoutTests.Run);
             RunCase("studio appearance settings and repairing migration", StudioAppearanceSettingsTests.Run);
             RunCase("bounded obstacle-aware cable routing and crossing clearance", BenchCableRoutingTests.Run);
+            RunCase("Resistor two-output cross spectra and differential covariance", ResistorCrossNoiseTests.Run);
             RunCase("Local two-port normalized Z/Y/S characterization", AcTwoPortTests.Run);
             RunCase("Local AC branch current, complex power, KCL and residual audits", AcPowerAuditTests.Run);
             RunCase("Sampled AC trace phase, delay and half-power diagnostics", AcTraceDiagnosticsTests.Run);

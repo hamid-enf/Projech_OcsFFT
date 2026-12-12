@@ -61,7 +61,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
     }
     /// <summary>Reusable DC-biased transfer network. The physical resistor list
     /// is distinct from derivative resistors introduced by diode linearization.</summary>
-    public sealed class ResistorNoisePlan
+    public sealed partial class ResistorNoisePlan
     {
         private sealed class Transfer
         {

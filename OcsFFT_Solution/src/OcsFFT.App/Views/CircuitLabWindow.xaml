@@ -172,6 +172,13 @@
                             <Button Content="Fill port 1 from measured / reference nets" Click="OnUseMeasuredPort1" Margin="0,0,0,4" />
                             <Button Content="Run local Z/Y/S (original AC drives suppressed)" Click="OnRunTwoPort" Margin="0,0,0,4" />
                             <Button Content="Export two-port matrices / qualifications CSV" Click="OnExportTwoPort" Margin="0,0,0,8" />
+                            <TextBlock Text="Cross noise: output 1 = measured/reference; output 2 exact net IDs (+ / -)" Style="{StaticResource LabHint}" />
+                            <UniformGrid Columns="2" Margin="0,3,0,4"><TextBox x:Name="CrossNoisePositiveBox" ToolTip="Output 2 positive net" /><TextBox x:Name="CrossNoiseNegativeBox" ToolTip="Output 2 negative net" /></UniformGrid>
+                            <TextBlock Text="Output 2 ideal receiver pole (Hz, 0 = disabled); output 1 uses noise pole below" Style="{StaticResource LabHint}" />
+                            <TextBox x:Name="CrossNoisePoleBox" Text="0" Margin="0,3,0,4" />
+                            <Button Content="Copy measured/reference into output 2" Click="OnUseMeasuredCrossNoise" Margin="0,0,0,4" />
+                            <Button Content="Run cross spectrum / differential resistor noise" Click="OnCrossNoise" Margin="0,0,0,4" />
+                            <Button Content="Export cross spectrum / covariance CSV" Click="OnExportCrossNoise" Margin="0,0,0,8" />
                             <TextBlock Text="Noise spectrum: odd samples / optional receiver pole (Hz; 0 = none)" Style="{StaticResource LabHint}" />
                             <UniformGrid Columns="2" Margin="0,3,0,5"><TextBox x:Name="NoisePointsBox" Text="257" Margin="0,0,4,0" /><TextBox x:Name="NoiseReceiverPoleBox" Text="0" /></UniformGrid>
                             <CheckBox x:Name="NoiseThermalEquilibriumCheck" Content="Solve configured resistor self-heating at DC" IsChecked="False" Margin="0,0,0,5" />
