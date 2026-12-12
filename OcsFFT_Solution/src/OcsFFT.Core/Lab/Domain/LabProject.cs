@@ -260,6 +260,38 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 sb.Append(first ? "},\n" : "\n  },\n");
             }
 
+            // --- physical board instances, sorted by stable BoardId.
+            sb.Append("  \"breadboards\": [");
+            IReadOnlyList<BreadboardInstance> boards = Breadboards == null
+                ? new List<BreadboardInstance>() : Breadboards.Boards;
+            for (int i = 0; i < boards.Count; i++)
+            {
+                if (i > 0) sb.Append(",");
+                BreadboardInstance board = boards[i];
+                Placement boardPlacement = board.Placement;
+                BreadboardElectricalProfile boardProfile = board.ElectricalProfile
+                    ?? BreadboardElectricalProfile.CreateGenericEstimate();
+                sb.Append("\n    { \"id\": ").Append(Quote(board.Id.Value))
+                  .Append(", \"name\": ").Append(Quote(board.Name))
+                  .Append(", \"definition\": ").Append(Quote(board.DefinitionId))
+                  .Append(", \"placement\": [")
+                  .Append(Number(boardPlacement.X)).Append(", ")
+                  .Append(Number(boardPlacement.Y)).Append(", ")
+                  .Append(Number(boardPlacement.Z)).Append(", ")
+                  .Append(Number(boardPlacement.RotationRadians)).Append("]")
+                  .Append(", \"profile\": {");
+                bool firstBoardProfileField = true;
+                firstBoardProfileField = AppendParameter(sb, "contactResistance",
+                    boardProfile.ContactResistance, firstBoardProfileField);
+                firstBoardProfileField = AppendParameter(sb, "copperResistancePerPitch",
+                    boardProfile.CopperResistancePerPitch, firstBoardProfileField);
+                sb.Append(firstBoardProfileField ? " " : ", ")
+                  .Append(Quote("railSecondSegmentStartsAtColumn")).Append(": ")
+                  .Append(boardProfile.RailSecondSegmentStartsAtColumn.ToString(CultureInfo.InvariantCulture))
+                  .Append(" } }");
+            }
+            sb.Append(boards.Count == 0 ? "],\n" : "\n  ],\n");
+
             // --- physical breadboard seats, sorted by pin id.
             sb.Append("  \"breadboardSeats\": [");
             IReadOnlyList<BreadboardSeat> seats = BreadboardSeats == null
@@ -269,6 +301,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 if (i > 0) sb.Append(",");
                 BreadboardSeat seat = seats[i];
                 sb.Append("\n    { \"pin\": ").Append(Quote(seat.Pin.Value))
+                  .Append(", \"board\": ").Append(Quote(seat.Location.BoardId.Value))
                   .Append(", \"strip\": ").Append(Quote(seat.Location.StripId.Value))
                   .Append(", \"position\": ")
                   .Append(seat.Location.Position.ToString(CultureInfo.InvariantCulture))
@@ -276,20 +309,6 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                   .Append(Quote(seat.Location.Kind.ToString())).Append(" }");
             }
             sb.Append(seats.Count == 0 ? "],\n" : "\n  ],\n");
-
-            // --- profile values keep their units, provenance and uncertainty.
-            BreadboardElectricalProfile profile = BreadboardProfile
-                ?? BreadboardElectricalProfile.CreateGenericEstimate();
-            sb.Append("  \"breadboardProfile\": {");
-            bool firstProfileField = true;
-            firstProfileField = AppendParameter(sb, "contactResistance",
-                profile.ContactResistance, firstProfileField);
-            firstProfileField = AppendParameter(sb, "copperResistancePerPitch",
-                profile.CopperResistancePerPitch, firstProfileField);
-            sb.Append(firstProfileField ? " " : ", ")
-              .Append(Quote("railSecondSegmentStartsAtColumn")).Append(": ")
-              .Append(profile.RailSecondSegmentStartsAtColumn.ToString(CultureInfo.InvariantCulture))
-              .Append(" },\n");
 
             // --- values, sorted by component id. Each entry is an object of
             // parameter records; a parameter with no provenance is written as
