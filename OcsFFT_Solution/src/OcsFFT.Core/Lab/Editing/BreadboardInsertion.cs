@@ -121,6 +121,49 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                 pose.Y+fraction*footprint.PinPitchM*Math.Sin(pose.RotationRadians),out contact);
         }
 
+        /// <summary>One physical XY clearance rule for placement, drag and rotation.
+        /// Body height is vertical and must never inflate the footprint width.</summary>
+        public static bool PlacementOccupied(BreadboardInstance board,Placement pose,PartFootprint footprint,
+            CircuitGraph graph,IDictionary<ComponentInstanceId,Placement> placements,ComponentInstanceId ignored)
+        {
+            if(board==null||footprint==null||graph==null||placements==null) throw new ArgumentNullException();
+            double x,y,z; board.WorldToLocal(pose.X,pose.Y,pose.Z,out x,out y,out z);
+            double angle=pose.RotationRadians-board.Placement.RotationRadians,c=Math.Abs(Math.Cos(angle)),sn=Math.Abs(Math.Sin(angle));
+            double length=Math.Max(footprint.BodyLengthM,footprint.PinPitchM);
+            if(Math.Abs(x)+(length*c+footprint.BodyWidthM*sn)/2>board.Definition.WidthM/2
+                ||Math.Abs(y)+(length*sn+footprint.BodyWidthM*c)/2>board.Definition.DepthM/2) return true;
+            foreach(var pair in placements)
+            {
+                if(pair.Key==ignored) continue;
+                var component=graph.Component(pair.Key); var template=component==null?null:PartLibrary.Find(component.Definition);
+                if(template!=null&&EnvelopesOverlap(pose,footprint,pair.Value,template.Footprint)) return true;
+            }
+            return false;
+        }
+        /// <summary>Search complete insertion plans, never a view-only envelope
+        /// guess that may select a candidate which insertion immediately rejects.</summary>
+        public static bool FindFreePlacement(CircuitGraph graph,IDictionary<ComponentInstanceId,Placement> placements,
+            BreadboardWorkspace workspace,BreadboardSeatMap seats,ComponentInstanceId owner,BoardId boardId,
+            out BreadboardInsertionPlan plan,DcPowerSupply supply=null,SignalGenerator generator=null,BenchOscilloscope scope=null)
+        {
+            plan=null; BreadboardInstance board;
+            var component=graph.Component(owner); var template=component==null?null:PartLibrary.Find(component.Definition);
+            if(template==null||!workspace.TryGet(boardId,out board)) return false;
+            foreach(var hole in board.Definition.EnumerateHolePoints(0))
+                for(int quarter=0;quarter<2;quarter++)
+                {
+                    double angle=quarter*Math.PI/2,half=template.Footprint.PinPitchM/2;
+                    double x,y,z; board.LocalToWorld(hole.X+half*Math.Cos(angle),hole.Y+half*Math.Sin(angle),0,out x,out y,out z);
+                    var pose=new Placement(x,y,z,angle+board.Placement.RotationRadians);
+                    if(PlacementOccupied(board,pose,template.Footprint,graph,placements,owner)
+                        ||!ContactsAvailable(board,template.Footprint,pose,seats,workspace,owner,supply,generator,scope)) continue;
+                    BreadboardInsertionPlan candidate;
+                    var result=Plan(graph,placements,workspace,seats,owner,pose,out candidate,supply,generator,scope);
+                    if(result.Ok&&candidate.Board==boardId&&!candidate.ShuntsComponent) { plan=candidate; return true; }
+                }
+            return false;
+        }
+
         private static bool EnvelopesOverlap(Placement a,PartFootprint fa,Placement b,PartFootprint fb)
         {
             double[] axes={a.RotationRadians,a.RotationRadians+Math.PI/2,

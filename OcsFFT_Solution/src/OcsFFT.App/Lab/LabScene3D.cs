@@ -332,8 +332,10 @@ namespace Enf.OcsFFT.App.Lab
                 switch (footprint.Style)
                 {
                     case FootprintStyle.Axial:
-                        mesh = Cylinder(footprint.BodyWidthM * 0.5,
-                            footprint.BodyLengthM, 32, CentreOf(place), place.RotationRadians);
+                        mesh = c.Definition.Value.StartsWith("resistor",StringComparison.Ordinal)
+                            ? ProfileBody(place,footprint.BodyLengthM,footprint.BodyWidthM*.5,true,
+                                new double[,] {{-.5,.60},{-.43,.88},{-.34,1},{.34,1},{.43,.88},{.5,.60}})
+                            : Cylinder(footprint.BodyWidthM*.5,footprint.BodyLengthM,32,CentreOf(place),place.RotationRadians);
                         colour = c.Definition.Value.StartsWith("resistor", StringComparison.Ordinal)
                             ? Color.FromRgb(196, 170, 120)
                             : c.Definition.Value.StartsWith("diode", StringComparison.Ordinal)
@@ -356,7 +358,8 @@ namespace Enf.OcsFFT.App.Lab
                         break;
 
                     case FootprintStyle.LedRadial:
-                        mesh = Sphere(footprint.BodyWidthM * 0.5, 20, CentreOf(place));
+                        mesh = ProfileBody(place,footprint.BodyHeightM,footprint.BodyWidthM*.5,false,
+                            new double[,] {{-.5,1},{-.44,1},{-.43,.91},{.14,.91},{.29,.82},{.40,.64},{.47,.37},{.5,0}});
                         colour = Color.FromRgb(185, 53, 47);
                         break;
 
@@ -460,7 +463,7 @@ namespace Enf.OcsFFT.App.Lab
             var pos = new Point3D(bodyEnd.X, bodyEnd.Y, pinTipZ);
             var pinMetal = new DiffuseMaterial(new SolidColorBrush(Color.FromRgb(173, 180, 184)));
             var shaftPath = new List<Point3D> { bodyEnd, pos };
-            AddDynamicMesh(CreateTubePath(shaftPath, 2.0e-4, 7), pinMetal);
+            AddDynamicMesh(CreateTubePath(shaftPath, template==null?2e-4:template.Footprint.LeadDiameterM*.5, 10), pinMetal);
 
             var mesh = Sphere(3.6e-4, 10, pos);
             var material = new DiffuseMaterial(new SolidColorBrush(Color.FromRgb(205, 180, 90)));

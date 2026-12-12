@@ -1029,6 +1029,7 @@ namespace Enf.OcsFFT.App.Views
             _scope.Invalidate();
             if(ScopeStatusText!=null) RenderScopeFrame();
             _scene.Scope=_scope;
+            _scene.PartValues=_values;
             _dcSupply.InvalidateReadbacks();
             if(SupplyReadback!=null) RefreshSupplyReadback();
             _scene.DcSupply = _dcSupply;
@@ -1156,17 +1157,6 @@ namespace Enf.OcsFFT.App.Views
                 configured=ConfigurePassive(ref template,configured);
                 if(configured==null) return;
             }
-            Placement newPlacement;
-            try
-            {
-                newPlacement = NextFreePlacement(template);
-            }
-            catch (InvalidOperationException ex)
-            {
-                ResultBox.Text = "The part was not placed.\n\n" + ex.Message;
-                return;
-            }
-
             string reference = _editor.NextReference(template.ReferencePrefix);
             var id = new ComponentInstanceId(reference.ToLowerInvariant());
 
@@ -1177,6 +1167,15 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            BreadboardInsertionPlan freePlan;
+            if(!BreadboardInsertion.FindFreePlacement(_graph,_placements,_breadboards,_breadboardSeats,id,_activeBoardId,
+                out freePlan,_dcSupply,_generator,_scope))
+            {
+                _editor.Remove(id);
+                ResultBox.Text="No free, non-shunting two-hole insertion plan fits this package on the selected board.";
+                return;
+            }
+            Placement newPlacement=freePlan.Placement;
             _values.Set(id, configured);
 
             // A free spot: scan the board's existing placements for a gap so
@@ -1217,50 +1216,6 @@ namespace Enf.OcsFFT.App.Views
             RefreshGraphLine();
         }
 
-        /// <summary>A spot that is at least one part-width from every other
-        /// part. Walked deterministically, so placing the same parts in the
-        /// same order always produces the same board.</summary>
-        private Placement NextFreePlacement(PartTemplate template)
-        {
-            if (template == null || template.Footprint == null)
-                throw new InvalidOperationException("The selected palette entry has no physical footprint.");
-
-            BreadboardInstance board;
-            if (_breadboards == null || !_breadboards.TryGet(_activeBoardId, out board))
-                throw new InvalidOperationException("Select a valid breadboard before placing through-hole parts.");
-
-            // Search in board-local coordinates. Both terminals must land on
-            // actual holes on this board, regardless of board rotation/offset.
-            foreach (WireRoutePoint hole in board.Definition.EnumerateHolePoints(0.0))
-            {
-                double packageCentreZ =
-                    template.Footprint.Style == FootprintStyle.RadialDisc
-                    || template.Footprint.Style == FootprintStyle.RadialCan
-                    || template.Footprint.Style == FootprintStyle.LedRadial
-                        ? template.Footprint.BodyHeightM * 0.5 : 0.003;
-                var proposedLocal = new Placement(
-                    hole.X + template.Footprint.PinPitchM * 0.5,
-                    hole.Y, packageCentreZ, 0.0);
-                Placement candidateLocal;
-                if (!BreadboardLayout.TrySnapPlacement(proposedLocal,
-                    template.Footprint, board.Definition, out candidateLocal))
-                    continue;
-                double worldX, worldY, worldZ;
-                board.LocalToWorld(candidateLocal.X, candidateLocal.Y,
-                    candidateLocal.Z, out worldX, out worldY, out worldZ);
-                var candidate = new Placement(worldX, worldY, worldZ,
-                    candidateLocal.RotationRadians + board.Placement.RotationRadians);
-                if (!IsPlacementOccupied(candidate, template.Footprint)
-                    && BreadboardInsertion.ContactsAvailable(board,template.Footprint,candidate,
-                        _breadboardSeats,_breadboards,default(ComponentInstanceId),_dcSupply,_generator,_scope))
-                    return candidate;
-            }
-
-            throw new InvalidOperationException(
-                "No free position fits this package on " + board.Name
-                + ". Move or remove existing parts first.");
-        }
-
         private bool IsPlacementOccupied(Placement candidate, PartFootprint footprint)
         {
             return IsPlacementOccupied(candidate, footprint, default(ComponentInstanceId));
@@ -1270,59 +1225,8 @@ namespace Enf.OcsFFT.App.Views
             ComponentInstanceId ignoredComponent)
         {
             BreadboardInstance board;
-            if (_breadboards == null || !_breadboards.TryGet(_activeBoardId, out board))
-                return true;
-
-            double localX, localY, localZ;
-            board.WorldToLocal(candidate.X, candidate.Y, candidate.Z,
-                out localX, out localY, out localZ);
-            double localRotation = candidate.RotationRadians
-                - board.Placement.RotationRadians;
-
-            double newHalfX = Math.Max(footprint.BodyLengthM, footprint.PinPitchM) * 0.5 + 0.0015;
-            double newHalfY = Math.Max(footprint.BodyWidthM, footprint.BodyHeightM) * 0.5 + 0.0015;
-            if (Math.Abs(Math.Sin(localRotation)) > 0.707)
-            {
-                double swap = newHalfX;
-                newHalfX = newHalfY;
-                newHalfY = swap;
-            }
-
-            // The component envelope is checked in the selected board's local
-            // frame, not against the global origin. This is what permits a
-            // second/rotated board to use the same physical hole lattice.
-            if (Math.Abs(localX) + newHalfX > board.Definition.WidthM * 0.5
-                || Math.Abs(localY) + newHalfY > board.Definition.DepthM * 0.5)
-                return true;
-
-            foreach (KeyValuePair<ComponentInstanceId, Placement> pair in _placements)
-            {
-                if (!ignoredComponent.IsEmpty && pair.Key.Equals(ignoredComponent))
-                    continue;
-
-                ComponentInstance existing = _graph.Component(pair.Key);
-                PartTemplate existingTemplate = existing == null
-                    ? null : PartLibrary.Find(existing.Definition);
-                double oldHalfX = existingTemplate == null ? 0.005
-                    : Math.Max(existingTemplate.Footprint.BodyLengthM,
-                        existingTemplate.Footprint.PinPitchM) * 0.5 + 0.0015;
-                double oldHalfY = existingTemplate == null ? 0.004
-                    : Math.Max(existingTemplate.Footprint.BodyWidthM,
-                        existingTemplate.Footprint.BodyHeightM) * 0.5 + 0.0015;
-
-                if (Math.Abs(Math.Sin(pair.Value.RotationRadians)) > 0.707)
-                {
-                    double swap = oldHalfX;
-                    oldHalfX = oldHalfY;
-                    oldHalfY = swap;
-                }
-
-                if (Math.Abs(pair.Value.X - candidate.X) < oldHalfX + newHalfX
-                    && Math.Abs(pair.Value.Y - candidate.Y) < oldHalfY + newHalfY)
-                    return true;
-            }
-
-            return false;
+            if(_breadboards==null||!_breadboards.TryGet(_activeBoardId,out board)) return true;
+            return BreadboardInsertion.PlacementOccupied(board,candidate,footprint,_graph,_placements,ignoredComponent);
         }
 
         /// <summary>Shows the selected part's value in the editor, with the

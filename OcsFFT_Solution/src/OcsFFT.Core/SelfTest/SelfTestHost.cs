@@ -546,6 +546,7 @@ namespace Enf.OcsFFT.Core
             RunCase("part values, the palette and the builder", LabValueTests.Run);
             RunCase("workbench geometry and independent breadboard jumpers", WorkbenchBoardTests.Run);
             RunCase("assembly movement and atomic footprint insertion", BreadboardInsertionTests.Run);
+            RunCase("complete placement search, physical clearance and honest markings", WorkbenchGeometryRegressionTests.Run);
             RunCase("four-channel DC supply regulation and protection", DcPowerSupplyTests.Run);
             RunCase("four-channel generator waveforms and circuit response", LabSignalGeneratorTests.Run);
             RunCase("persistent clock and resumable C/L trajectories", TransientSessionTests.Run);

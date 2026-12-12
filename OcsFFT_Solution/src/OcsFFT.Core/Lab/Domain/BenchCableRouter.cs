@@ -40,20 +40,38 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             public int CompareTo(Entry b) { int c=Score.CompareTo(b.Score); return c!=0?c:Serial.CompareTo(b.Serial); }
         }
         public BenchCableRouter(IReadOnlyList<BenchCableObstacle> obstacles)
-        { _obstacles=obstacles??throw new ArgumentNullException(nameof(obstacles)); }
+        {
+            if(obstacles==null) throw new ArgumentNullException(nameof(obstacles));
+            var copy=new List<BenchCableObstacle>();
+            foreach(var o in obstacles)
+            {
+                if(o==null||!double.IsFinite(o.Left)||!double.IsFinite(o.Right)||!double.IsFinite(o.Bottom)||!double.IsFinite(o.Top)||!double.IsFinite(o.Height)
+                    ||o.Left>o.Right||o.Bottom>o.Top) throw new ArgumentException("Invalid cable obstacle bounds.");
+                copy.Add(new BenchCableObstacle {Left=o.Left,Right=o.Right,Bottom=o.Bottom,Top=o.Top,Height=o.Height,Block=o.Block});
+            }
+            _obstacles=copy;
+        }
         private static int Cell(double x,double y)
         { return Math.Max(0,Math.Min(NX-1,(int)Math.Round((x+1)/Step)))+NX*Math.Max(0,Math.Min(NY-1,(int)Math.Round((y+.7)/Step))); }
         private static double X(int cell) { return (cell%NX)*Step-1; }
         private static double Y(int cell) { return (cell/NX)*Step-.7; }
-        private bool Blocked(double x,double y,BenchCablePoint start,BenchCablePoint end)
-        {
-            foreach(var o in _obstacles) if(o.Block&&!o.Contains(start.X,start.Y,.008)&&!o.Contains(end.X,end.Y,.008)&&o.Contains(x,y,.006)) return true;
-            return false;
-        }
         private bool Clear(BenchCablePoint a,BenchCablePoint b,BenchCablePoint start,BenchCablePoint end)
         {
-            int n=Math.Max(1,(int)Math.Ceiling(Distance(a,b)/.003));
-            for(int i=0;i<=n;i++) if(Blocked(a.X+(b.X-a.X)*i/n,a.Y+(b.Y-a.Y)*i/n,start,end)) return false;
+            foreach(var o in _obstacles)
+            {
+                if(!o.Block||o.Contains(start.X,start.Y,.008)||o.Contains(end.X,end.Y,.008)) continue;
+                double lo=0,hi=1,dx=b.X-a.X,dy=b.Y-a.Y;
+                if(Clip(-dx,a.X-(o.Left-.006),ref lo,ref hi)&&Clip(dx,o.Right+.006-a.X,ref lo,ref hi)
+                    &&Clip(-dy,a.Y-(o.Bottom-.006),ref lo,ref hi)&&Clip(dy,o.Top+.006-a.Y,ref lo,ref hi)) return false;
+            }
+            return true;
+        }
+        private static bool Clip(double direction,double distance,ref double lo,ref double hi)
+        {
+            if(Math.Abs(direction)<1e-15) return distance>=0;
+            double t=distance/direction;
+            if(direction<0) { if(t>hi) return false; lo=Math.Max(lo,t); }
+            else { if(t<lo) return false; hi=Math.Min(hi,t); }
             return true;
         }
         private static double Distance(BenchCablePoint a,BenchCablePoint b)
@@ -74,8 +92,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             var costs=_costs; var parent=_parents; var closed=_closed; Array.Clear(closed,0,closed.Length);
             for(int i=0;i<costs.Length;i++) { costs[i]=double.PositiveInfinity; parent[i]=-1; }
             costs[source]=0; var open=new SortedSet<Entry>(); open.Add(new Entry {Cell=source,Score=0,Serial=serial++});
-            bool found=false; int budget=NX*NY;
-            while(open.Count>0&&budget-->0)
+            // Visibility-first: a clear bench gets a straight XY cable, not
+            // a grid-shaped imitation of cable slack. Crossings use Z clearance.
+            bool direct=Clear(start,end,start,end);
+            bool found=direct; int budget=NX*NY;
+            while(!direct&&open.Count>0&&budget-->0)
             {
                 var item=open.Min; open.Remove(item); int c=item.Cell;
                 if(closed[c]) continue; closed[c]=true;
@@ -98,20 +119,20 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 }
             }
             var result=new BenchCableRoute(); var raw=new List<BenchCablePoint>(); raw.Add(start);
-            if(found)
+            if(found&&!direct)
             {
                 var reverse=new List<BenchCablePoint>();
                 for(int c=target;c!=source&&c>=0;c=parent[c]) reverse.Add(new BenchCablePoint(X(c),Y(c),0));
                 reverse.Reverse(); raw.AddRange(reverse);
             }
-            else result.ElevatedFallback=true;
+            else if(!found) result.ElevatedFallback=true;
             raw.Add(end);
-            // Visibility simplification retains obstacle clearance and avoids
-            // erasing congestion detours by limiting each shortcut to 4 cells.
+            // Pull taut across the whole path while retaining exact obstacle
+            // visibility. The old four-cell limit left gratuitous crookedness.
             var simple=new List<BenchCablePoint>(); simple.Add(raw[0]);
             for(int i=0;i<raw.Count-1;)
             {
-                int j=Math.Min(raw.Count-1,i+4);
+                int j=raw.Count-1;
                 while(j>i+1&&!Clear(raw[i],raw[j],start,end)) j--;
                 simple.Add(raw[j]); i=j;
             }
@@ -126,8 +147,14 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 var u=new BenchCablePoint(b.X+(a.X-b.X)*cut/ab,b.Y+(a.Y-b.Y)*cut/ab,0);
                 var v=new BenchCablePoint(b.X+(c.X-b.X)*cut/bc,b.Y+(c.Y-b.Y)*cut/bc,0);
                 if(!Clear(u,v,start,end)) { rounded.Add(b); continue; }
-                rounded.Add(u);
-                for(int k=1;k<=5;k++) { double t=k/5.0,q=1-t; rounded.Add(new BenchCablePoint(q*q*u.X+2*q*t*b.X+t*t*v.X,q*q*u.Y+2*q*t*b.Y+t*t*v.Y,0)); }
+                var fillet=new List<BenchCablePoint> {u}; bool clear=true;
+                for(int k=1;k<=5;k++)
+                {
+                    double t=k/5.0,q=1-t;
+                    var point=new BenchCablePoint(q*q*u.X+2*q*t*b.X+t*t*v.X,q*q*u.Y+2*q*t*b.Y+t*t*v.Y,0);
+                    clear&=Clear(fillet[fillet.Count-1],point,start,end); fillet.Add(point);
+                }
+                if(clear) rounded.AddRange(fillet); else rounded.Add(b);
             }
             rounded.Add(simple[simple.Count-1]); simple=rounded;
             double total=0; for(int i=1;i<simple.Count;i++) total+=Distance(simple[i-1],simple[i]);

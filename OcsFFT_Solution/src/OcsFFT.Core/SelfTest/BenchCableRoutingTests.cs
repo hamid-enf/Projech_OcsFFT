@@ -7,8 +7,35 @@ namespace Enf.OcsFFT.Core
     internal static class BenchCableRoutingTests
     {
         private static BenchCablePoint P(double x,double y,double z=.004) { return new BenchCablePoint(x,y,z); }
+        private static void CleanRoutesAndExactVisibility()
+        {
+            var start=P(-.173,-.121); var end=P(.267,.179);
+            var direct=new BenchCableRouter(new List<BenchCableObstacle>()).Route(start,end,.0007);
+            double length=0,maxDeviation=0;
+            for(int i=0;i<direct.Points.Count;i++)
+            {
+                var p=direct.Points[i];
+                maxDeviation=Math.Max(maxDeviation,Math.Abs((end.X-start.X)*(p.Y-start.Y)-(end.Y-start.Y)*(p.X-start.X)));
+                if(i>0) { var old=direct.Points[i-1]; length+=Math.Sqrt(Math.Pow(p.X-old.X,2)+Math.Pow(p.Y-old.Y,2)); }
+            }
+            double expected=Math.Sqrt(Math.Pow(end.X-start.X,2)+Math.Pow(end.Y-start.Y,2));
+            SelfTestHost.Check(!direct.ElevatedFallback&&maxDeviation<1e-12&&Math.Abs(length-expected)<1e-12,
+                "cable router: unobstructed default is the exact shortest XY line, with no artificial bends");
+            var obstacle=new BenchCableObstacle {Left=.0001,Right=.0002,Bottom=-.01,Top=.01,Height=.08,Block=true};
+            var obstacles=new List<BenchCableObstacle> {obstacle}; var isolated=new BenchCableRouter(obstacles);
+            obstacle.Left=-1; obstacle.Right=1; // Must not alter router's snapshot.
+            var detour=isolated.Route(P(-.1,0),P(.1,0),.0007);
+            bool outside=true;
+            foreach(var p in detour.Points) if(p.X>=-.0059&&p.X<=.0062) outside&=Math.Abs(p.Y)>.0159;
+            SelfTestHost.Check(!detour.ElevatedFallback&&outside,
+                "cable router: thin obstacles use exact segment-box visibility and immutable obstacle snapshots");
+            bool rejected=false;
+            try { new BenchCableRouter(new[]{new BenchCableObstacle {Left=1,Right=-1}}); } catch(ArgumentException) { rejected=true; }
+            SelfTestHost.Check(rejected,"cable router: inverted obstacle geometry is refused");
+        }
         public static void Run()
         {
+            CleanRoutesAndExactVisibility();
             var obstacles=new List<BenchCableObstacle> {new BenchCableObstacle {Left=-.06,Right=.06,Bottom=-.08,Top=.08,Height=.08,Block=true}};
             var route=new BenchCableRouter(obstacles).Route(P(-.2,0),P(.2,0),.0007);
             SelfTestHost.Check(!route.ElevatedFallback&&route.Points.Count>2,"cable router: a bounded obstacle detour is found");

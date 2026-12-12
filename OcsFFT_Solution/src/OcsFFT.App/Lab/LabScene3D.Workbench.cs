@@ -223,24 +223,19 @@ namespace Enf.OcsFFT.App.Lab
 
             if (definition.StartsWith("resistor", StringComparison.Ordinal))
             {
-                Color[] bands =
+                PartValue value; var primary=PartValues!=null&&PartValues.TryGet(component.Id,out value)?value.Primary:template.Default;
+                double tolerance=primary!=null&&primary.Typ>0?100*Math.Max(Math.Abs(primary.Max-primary.Typ),Math.Abs(primary.Typ-primary.Min))/primary.Typ:0;
+                int[] code=primary==null?Array.Empty<int>():ResistorColourCode.Encode(primary.Typ,tolerance);
+                Color[] palette={Colors.Black,Color.FromRgb(102,57,31),Color.FromRgb(180,42,38),Colors.DarkOrange,
+                    Colors.Gold,Color.FromRgb(39,118,57),Color.FromRgb(40,86,170),Colors.BlueViolet,Colors.Gray,Colors.White,
+                    Color.FromRgb(190,153,66),Colors.Silver,Colors.Transparent};
+                for(int i=0;i<code.Length;i++)
                 {
-                    Color.FromRgb(106, 59, 35),
-                    Color.FromRgb(151, 44, 38),
-                    Color.FromRgb(44, 48, 49),
-                    Color.FromRgb(186, 144, 70)
-                };
-                double[] offsets =
-                {
-                    -footprint.BodyLengthM * 0.30,
-                    -footprint.BodyLengthM * 0.10,
-                    footprint.BodyLengthM * 0.10,
-                    footprint.BodyLengthM * 0.30
-                };
-                for (int i = 0; i < offsets.Length; i++)
-                    AddDynamicCylinder(footprint.BodyWidthM * 0.51, 0.00040, 16,
-                        AlongComponentAxis(placement, offsets[i], 0.0),
-                        placement.RotationRadians, MakeMaterial(bands[i], null, 10));
+                    if(code[i]==12) continue;
+                    double offset=code.Length==1?0:(i/(double)(code.Length-1)-.5)*footprint.BodyLengthM*.56;
+                    AddDynamicCylinder(footprint.BodyWidthM*.51,Math.Min(.00035,footprint.BodyLengthM*.055),24,
+                        AlongComponentAxis(placement,offset,0),placement.RotationRadians,MakeMaterial(palette[code[i]],null,14));
+                }
             }
             else if (definition.StartsWith("diode", StringComparison.Ordinal))
             {
@@ -251,27 +246,38 @@ namespace Enf.OcsFFT.App.Lab
             }
             else if (definition.StartsWith("inductor", StringComparison.Ordinal))
             {
-                double coilRadius = footprint.BodyWidthM * 0.56;
-                for (int turn = -2; turn <= 2; turn++)
-                    AddDynamicCylinder(coilRadius, 0.00042, 16,
-                        AlongComponentAxis(placement, turn * footprint.BodyLengthM * 0.13, 0.0),
-                        placement.RotationRadians, copper);
+                var winding=new List<Point3D>();
+                double radius=footprint.BodyWidthM*.5-footprint.LeadDiameterM*.30,c=Math.Cos(placement.RotationRadians),sn=Math.Sin(placement.RotationRadians);
+                for(int k=0;k<=192;k++)
+                {
+                    double t=k/192.0,angle=t*2*Math.PI*8,along=(t-.5)*footprint.BodyLengthM*.8,lateral=Math.Cos(angle)*radius;
+                    winding.Add(new Point3D(placement.X+along*c-lateral*sn,placement.Y+along*sn+lateral*c,placement.Z+Math.Sin(angle)*radius));
+                }
+                AddDynamicMesh(CreateTubePath(winding,footprint.LeadDiameterM*.30,8),copper);
             }
             else if (template.Footprint.Style == FootprintStyle.LedRadial)
             {
-                Color lens = Color.FromRgb(224, 52, 48);
-                AddDynamicMesh(Sphere(footprint.BodyWidthM * 0.42, 18,
-                    new Point3D(placement.X, placement.Y, placement.Z + footprint.BodyHeightM * 0.24)),
-                    MakeMaterial(lens, Color.FromRgb(255, 175, 160), 78));
+                // Lens is the complete dimensioned dome in AddComponentBody,
+                // not a second floating sphere shorter than the lead-exit height.
+                AddDynamicMesh(CylinderZ(footprint.BodyWidthM*.48,.00045,32,
+                    new Point3D(placement.X,placement.Y,placement.Z-footprint.BodyHeightM*.46)),
+                    MakeMaterial(Color.FromRgb(107,31,29),null,28));
             }
             else if (template.Footprint.Style == FootprintStyle.RadialCan)
             {
-                // A contrasting negative stripe on the can is a visual
-                // polarity cue; pin polarity remains the graph's identity.
-                AddDynamicBox(new Point3D(placement.X + footprint.BodyWidthM * 0.31,
-                    placement.Y, placement.Z), 0.00042,
-                    footprint.BodyWidthM * 0.18, footprint.BodyHeightM * 0.78,
-                    MakeMaterial(Color.FromRgb(210, 210, 205), null, 8));
+                double radius=footprint.BodyWidthM*.5;
+                var stripe=AlongComponentAxis(placement,radius*.98,0);
+                AddDynamicMesh(CylinderZ(.00023,footprint.BodyHeightM*.80,16,stripe),MakeMaterial(Color.FromRgb(208,210,206),null,10));
+                double top=placement.Z+footprint.BodyHeightM*.5;
+                AddDynamicMesh(CylinderZ(radius*.88,.00012,32,new Point3D(placement.X,placement.Y,top-.00006)),metal);
+                AddDynamicMesh(CylinderZ(radius*.93,.0003,32,new Point3D(placement.X,placement.Y,placement.Z-footprint.BodyHeightM*.5+.00015)),
+                    MakeMaterial(Color.FromRgb(24,26,28),null,6));
+                for(int cross=0;cross<2;cross++)
+                {
+                    double angle=placement.RotationRadians+cross*Math.PI/2,dx=Math.Cos(angle)*radius*.65,dy=Math.Sin(angle)*radius*.65;
+                    AddDynamicMesh(CreateTubePath(new List<Point3D> {new Point3D(placement.X-dx,placement.Y-dy,top+.00003),
+                        new Point3D(placement.X+dx,placement.Y+dy,top+.00003)},.000045,6),MakeMaterial(Color.FromRgb(60,66,70),null,6));
+                }
             }
         }
 

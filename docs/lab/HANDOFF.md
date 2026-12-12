@@ -702,3 +702,26 @@ blanket "no resistor self-heating" statements, not the remaining limits on aging
 C/L thermal/nonlinear material models, equipment noise/reactance, graphics/seating
 and routing. Primary resistor body only, not a multi-body board thermal model;
 all default thermal coefficients are educational estimates, not datasheet fits.
+
+## 2026-12-06 — owner expanded scope; routing, seating and graphics work
+
+Owner: "ادامه، دامنه کار گسترش بده". Continued across geometry/routing/visual
+tracks, not just incremental material parameters. Implemented visibility-first
+straight automatic XY cables, exact expanded-box clipping and whole-path
+shortening; validated obstacle snapshots and checked fillet segments. A* remains
+for blocked routes and Z crossing ramps/manual paths remain. No PCB mode yet.
+
+Core insertion now owns full free-placement search and shared rotated package
+clearance. Removed view-owned search and fixed concrete BodyHeight-as-XY-width
+bug and mixed frame overlap checks. New UI placements use complete two-contact
+plans; failures roll back new component registration. Cannot claim these were
+owner's exact two unidentified seating failures without final runtime evidence.
+
+Procedural finish: shouldered resistor; actual-value/tolerance colour bands via
+Core exact encoder (unsupported values unmarked); continuous wound inductor;
+full-height LED dome/flange matching lead exits; rotated electrolytic stripe plus
+top vent/bung; footprint lead diameters. No new measured package dimensions.
+New registered WorkbenchGeometryRegressionTests plus router assertions. No build,
+CI or executable tests run; targeted source checks only. Details and remaining
+limits: GEOMETRY_ROUTING_EXPANSION.md. Preserve instruction: no intermediate
+owner build/test requests, continue toward full acceptance.
