@@ -88,6 +88,7 @@ namespace Enf.OcsFFT.App.Lab
         /// represents. The ONLY path from a pixel back to the circuit.</summary>
         private readonly List<MeshHit> _pickables = new List<MeshHit>();
         private CircuitGraph _activeGraph;
+        private BreadboardSeatMap _activeBreadboardSeats;
 
         private readonly struct MeshHit
         {
@@ -168,12 +169,20 @@ namespace Enf.OcsFFT.App.Lab
 
         public void Rebuild(CircuitGraph graph, IDictionary<ComponentInstanceId, Placement> placements)
         {
+            Rebuild(graph, placements, null);
+        }
+
+        public void Rebuild(CircuitGraph graph,
+            IDictionary<ComponentInstanceId, Placement> placements,
+            BreadboardSeatMap breadboardSeats)
+        {
             if (graph == null) throw new ArgumentNullException(nameof(graph));
             if (placements == null) throw new ArgumentNullException(nameof(placements));
 
             _scene.Children.Clear();
             _pickables.Clear();
             _activeGraph = graph;
+            _activeBreadboardSeats = breadboardSeats;
 
             _scene.Children.Add(new AmbientLight(Color.FromRgb(140, 140, 150)));
             var key = new DirectionalLight(Colors.White, new Vector3D(-0.5, 0.6, -1.0));
@@ -359,19 +368,28 @@ namespace Enf.OcsFFT.App.Lab
             var bodyEnd = new Point3D(CentreOf(place).X + along * cos,
                                       CentreOf(place).Y + along * sin,
                                       leadExitZ);
-            // An unseated lead hovers just above the plastic board. Once
-            // CircuitGraph assigns it to the physical contact beneath it,
-            // the gold tip is lowered into the hole; no coordinate alone can
-            // create that connection.
+            // An unseated lead hovers above the plastic. New projects use the
+            // explicit mechanical seat map; the bb.* graph check remains only
+            // for legacy files whose old ideal topology did not store hole ids.
             double pinTipZ = 0.00082;
-            if (_activeGraph != null)
+            if (_activeGraph != null && template != null)
             {
-                NetId assignedNet = _activeGraph.NetOf(PinId.Of(owner, pinName));
-                NetId physicalContact;
-                if (template != null
+                PinId pinId = PinId.Of(owner, pinName);
+                BreadboardContactLocation actualLocation;
+                bool isAtHole = BreadboardLayout.TryGetContactLocation(
+                    bodyEnd.X, bodyEnd.Y, out actualLocation);
+                BreadboardContactLocation savedLocation;
+                bool explicitlySeated = _activeBreadboardSeats != null
+                    && _activeBreadboardSeats.TryGet(pinId, out savedLocation)
+                    && isAtHole && savedLocation.Equals(actualLocation);
+
+                NetId assignedNet = _activeGraph.NetOf(pinId);
+                bool legacyIdealSeat = !explicitlySeated
                     && !assignedNet.IsEmpty
                     && assignedNet.Value.StartsWith("bb.", StringComparison.Ordinal)
-                    && BreadboardLayout.TryGetContactNetId(bodyEnd.X, bodyEnd.Y, out physicalContact))
+                    && isAtHole;
+
+                if (explicitlySeated || legacyIdealSeat)
                     pinTipZ = 0.00017;
             }
 
