@@ -34,12 +34,24 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     /// position along that strip. Position is zero-based.</summary>
     public struct BreadboardContactLocation : IEquatable<BreadboardContactLocation>
     {
+        public BoardId BoardId { get; private set; }
         public NetId StripId { get; private set; }
         public int Position { get; private set; }
         public BreadboardContactKind Kind { get; private set; }
 
+        /// <summary>
+        /// Compatibility constructor for the original single-board document.
+        /// New multi-board code must pass the owning BoardId explicitly.
+        /// </summary>
         public BreadboardContactLocation(NetId stripId, int position, BreadboardContactKind kind)
+            : this(BreadboardWorkspace.MainBoardId, stripId, position, kind)
         {
+        }
+
+        public BreadboardContactLocation(BoardId boardId, NetId stripId,
+            int position, BreadboardContactKind kind)
+        {
+            if (boardId.IsEmpty) throw new ArgumentException("a contact location needs a board id", nameof(boardId));
             if (stripId.IsEmpty) throw new ArgumentException("a contact location needs a strip id", nameof(stripId));
             if (position < 0) throw new ArgumentOutOfRangeException(nameof(position));
             if (kind != BreadboardContactKind.TerminalStrip && kind != BreadboardContactKind.PowerRail)
@@ -72,6 +84,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if (position >= limit)
                 throw new ArgumentOutOfRangeException(nameof(position),
                     "contact position " + position + " is outside its physical strip");
+            BoardId = boardId;
             StripId = stripId;
             Position = position;
             Kind = kind;
@@ -79,7 +92,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
 
         public bool Equals(BreadboardContactLocation other)
         {
-            return StripId.Equals(other.StripId) && Position == other.Position && Kind == other.Kind;
+            return BoardId.Equals(other.BoardId) && StripId.Equals(other.StripId)
+                && Position == other.Position && Kind == other.Kind;
         }
 
         public override bool Equals(object obj)
@@ -90,12 +104,18 @@ namespace Enf.OcsFFT.Core.Lab.Domain
 
         public override int GetHashCode()
         {
-            unchecked { return ((StripId.GetHashCode() * 397) ^ Position) * 397 ^ (int)Kind; }
+            unchecked
+            {
+                int hash = BoardId.GetHashCode();
+                hash = (hash * 397) ^ StripId.GetHashCode();
+                hash = (hash * 397) ^ Position;
+                return (hash * 397) ^ (int)Kind;
+            }
         }
 
         public override string ToString()
         {
-            return StripId + "[" + Position.ToString(CultureInfo.InvariantCulture) + "]";
+            return BoardId + "/" + StripId + "[" + Position.ToString(CultureInfo.InvariantCulture) + "]";
         }
     }
 
