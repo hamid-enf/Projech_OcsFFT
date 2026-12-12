@@ -321,7 +321,9 @@ namespace Enf.OcsFFT.App.Views
         private bool IsSameCopperSection(BreadboardContactLocation first,
             BreadboardContactLocation second)
         {
-            if (first.Kind != second.Kind || !first.StripId.Equals(second.StripId))
+            if (first.BoardId != second.BoardId
+                || first.Kind != second.Kind
+                || !first.StripId.Equals(second.StripId))
                 return false;
 
             int split = _breadboardProfile == null ? 0
