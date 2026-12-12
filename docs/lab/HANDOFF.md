@@ -618,3 +618,16 @@ animation preferences/window lifetime. Config keys are additive; LabProject is
 still schema13. Registered source tests and targeted static checks are not a
 Windows build/runtime/visual proof. The100-example study is still incomplete.
 No intelligent/new architecture has started.
+
+## Owner's packaged Circuit Laboratory self-test — reflection correction
+
+Owner reported2199 passed/1 failed in the selected Circuit Laboratory section
+(20 of309 core cases ran;289 core+7 external not selected). The failure was an
+uncaught AmbiguousMatchException in LabRegistrationTests: name-only GetMethod
+("Rebuild") became ambiguous after the scene acquired compatibility overloads.
+Changed the reflection query to the exact public instance graph/placements
+signature and added an assertion for the full five-argument workspace contract
+(graph, placements, seats, boards, wire routes). Neither the production overloads
+nor test registration were removed; missing contracts still assert failure.
+Agent ran targeted source checks only, not a build/self-test. Corrected packaged
+Windows self-test and master suite are pending; do not report them as passed.

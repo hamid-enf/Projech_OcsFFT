@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / SelfTest/LabRegistrationTests.cs
 // ---------------------------------------------------------------------
 // R297 Phase 1 steps 9 and 10: the window, and its registration.
@@ -25,6 +25,7 @@
 // =====================================================================
 
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using Enf.OcsFFT.Core.Lab.Analysis;
 using Enf.OcsFFT.Core.Lab.Domain;
@@ -243,8 +244,14 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(scene != null, "the App exposes LabScene3D");
             if (scene == null) return;
 
-            MethodInfo rebuild = scene.GetMethod("Rebuild");
-            SelfTestHost.Check(rebuild != null, "LabScene3D.Rebuild exists");
+            // Rebuild deliberately has compatibility overloads. Name-only
+            // reflection throws AmbiguousMatchException as soon as another
+            // overload exists; select the complete contract, not the first
+            // method returned by reflection or just its parameter count.
+            Type placementsType = typeof(IDictionary<ComponentInstanceId, Placement>);
+            MethodInfo rebuild = scene.GetMethod("Rebuild", BindingFlags.Public | BindingFlags.Instance,
+                null, new[] { typeof(CircuitGraph), placementsType }, null);
+            SelfTestHost.Check(rebuild != null, "LabScene3D.Rebuild(graph, placements) exists");
             if (rebuild != null)
             {
                 ParameterInfo[] args = rebuild.GetParameters();
@@ -253,6 +260,14 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.CheckEqual("CircuitGraph", args[0].ParameterType.Name,
                     "Rebuild's first argument is the one graph");
             }
+
+            MethodInfo workspaceRebuild = scene.GetMethod("Rebuild", BindingFlags.Public | BindingFlags.Instance,
+                null, new[] { typeof(CircuitGraph), placementsType, typeof(BreadboardSeatMap),
+                    typeof(BreadboardWorkspace), typeof(WireRouteMap) }, null);
+            SelfTestHost.Check(workspaceRebuild != null && workspaceRebuild.ReturnType == typeof(void),
+                "LabScene3D exposes the full graph/placements/seats/boards/wire-routes rebuild contract");
+            SelfTestHost.Check(rebuild != null && rebuild.ReturnType == typeof(void),
+                "the compatibility Rebuild returns void, like the full workspace rebuild");
 
             SelfTestHost.Check(scene.GetProperty("PickableCount") != null,
                 "LabScene3D reports how many objects it can be picked through, "
