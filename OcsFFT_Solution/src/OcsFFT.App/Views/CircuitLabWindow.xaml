@@ -196,9 +196,24 @@
                                       Margin="0,0,6,0" DisplayMemberPath="Name"
                                       ToolTip="Select the physical breadboard used for placement and pin insertion"
                                       SelectionChanged="OnBreadboardSelectionChanged" />
-                            <Button Content="+ Board" MinWidth="72" Margin="0,0,8,0"
+                            <Button Content="+ Board" MinWidth="72" Margin="0,0,4,0"
                                     ToolTip="Add another independent breadboard to this workspace"
                                     Click="OnAddBreadboard" />
+                            <Button Content="←" Width="25" Margin="0,0,2,0"
+                                    ToolTip="Move selected board 10 mm left"
+                                    Click="OnMoveBoardLeft" />
+                            <Button Content="→" Width="25" Margin="0,0,2,0"
+                                    ToolTip="Move selected board 10 mm right"
+                                    Click="OnMoveBoardRight" />
+                            <Button Content="↑" Width="25" Margin="0,0,2,0"
+                                    ToolTip="Move selected board 10 mm up"
+                                    Click="OnMoveBoardUp" />
+                            <Button Content="↓" Width="25" Margin="0,0,2,0"
+                                    ToolTip="Move selected board 10 mm down"
+                                    Click="OnMoveBoardDown" />
+                            <Button Content="↻" Width="27" Margin="0,0,6,0"
+                                    ToolTip="Rotate selected board 90 degrees; seated parts follow"
+                                    Click="OnRotateBoard" />
                             <Button Content="Fit" MinWidth="48" Margin="0,0,5,0" Click="OnCameraFit" />
                             <Button Content="Iso" MinWidth="48" Margin="0,0,5,0" Click="OnCameraIsometric" />
                             <Button Content="Top" MinWidth="48" Margin="0,0,5,0" Click="OnCameraTop" />
