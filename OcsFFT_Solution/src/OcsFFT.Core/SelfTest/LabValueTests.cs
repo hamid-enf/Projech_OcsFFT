@@ -1045,6 +1045,8 @@ namespace Enf.OcsFFT.Core
                 "breadboard document: contact-interface count is stable after load");
             SelfTestHost.CheckEqual(beforeSaveReport.CopperSegments, afterLoadReport.CopperSegments,
                 "breadboard document: copper segmentation is stable after load");
+            SelfTestHost.CheckEqual(5, rebuilt.Count,
+                "breadboard document: the rebuilt network contains two contacts and three copper segments");
             SelfTestHost.CheckEqual(3, afterLoadReport.CopperSegments,
                 "breadboard document: row 0 to row 3 uses three copper pitch segments");
         }
