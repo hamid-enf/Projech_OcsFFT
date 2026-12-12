@@ -59,23 +59,23 @@ namespace Enf.OcsFFT.App.Lab
                     // Angular legs already reserve themselves. Cache exactly
                     // the path displayed so it never reroutes around its own
                     // earlier reservation during the drawing pass.
-                    if(route.Mode!=WireRoutingMode.Pcb45&&route.Mode!=WireRoutingMode.Orthogonal) ReserveCable(path,route.RadiusMetres);
+                    if(route.Mode!=WireRoutingMode.Pcb45&&route.Mode!=WireRoutingMode.Orthogonal) ReserveCable(path,route.RadiusMetres,authoredRoute:route.Id.Value);
                     _preparedWirePaths[route.Id]=path;
                 }
             }
         }
-        private void ReserveCable(IList<Point3D> path,double radius=.0007,double terminalAccess=.008)
+        private void ReserveCable(IList<Point3D> path,double radius=.0007,double terminalAccess=.008,string authoredRoute=null)
         {
             var points=new List<BenchCablePoint>(); foreach(var p in path) points.Add(new BenchCablePoint(p.X,p.Y,p.Z));
-            _cableRouter.Reserve(points,radius); RecordCableClearance(path,radius,terminalAccess);
+            _cableRouter.Reserve(points,radius); RecordCableClearance(path,radius,terminalAccess,authoredRoute);
         }
-        private void RecordCableClearance(IList<Point3D> path,double radius,double terminalAccess=.008)
+        private void RecordCableClearance(IList<Point3D> path,double radius,double terminalAccess=.008,string authoredRoute=null)
         {
             var points=new List<BenchCablePoint>(); foreach(var p in path) points.Add(new BenchCablePoint(p.X,p.Y,p.Z));
             string id="route-part:"+(++_clearanceRouteSerial);
             try
             {
-                _cableGeometryWorkspace.Add(id,points,radius,terminalAccess);
+                _cableGeometryWorkspace.Add(id,points,radius,terminalAccess,authoredRoute);
                 _cableClearance.Add(id,points,radius,terminalAccess:terminalAccess);
             }
             catch(ArgumentException ex)

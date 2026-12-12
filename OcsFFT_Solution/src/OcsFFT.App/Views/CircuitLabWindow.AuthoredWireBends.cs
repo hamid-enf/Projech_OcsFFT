@@ -10,6 +10,7 @@ namespace Enf.OcsFFT.App.Views
     public partial class CircuitLabWindow
     {
         private AuthoredWireBendPlan _authoredBendPlan;
+        private CheckedAuthoredWirePlan _checkedAuthoredBends;
         private readonly WireRouteGeometryHistory _authoredBendHistory=new WireRouteGeometryHistory();
         private int _authoredBendVersion;
         private string _authoredBendFingerprint;
@@ -24,6 +25,7 @@ namespace Enf.OcsFFT.App.Views
         private void InvalidateAuthoredBendPreparation()
         {
             _authoredBendPlan=null;
+            _checkedAuthoredBends=null;
             _authoredBendCsv=null;
         }
         private async void OnPrepareAuthoredWireBends(object sender,RoutedEventArgs e)
@@ -52,19 +54,25 @@ namespace Enf.OcsFFT.App.Views
                 string fingerprint=_editor.ConnectivityFingerprint(ElementsWithProbe());
                 OnOpenWorkspaceDock(new Button {Tag="analysis"},e);
                 ResultBox.Text="Preparing persisted circular-bend chord geometry for selected authored Polyline; no mutation yet…";
-                var plan=await Task.Run(()=>AuthoredWireBendPlan.Create(route,start,end,radius,tolerance,token),token);
+                var snapshot=_scene.CableGeometrySnapshot?.CandidateSnapshot();
+                if(snapshot==null)
+                    throw new ArgumentException("No complete candidate geometry snapshot available.");
+                var checkedPlan=await Task.Run(()=>CheckedAuthoredWirePlan.Create(route,start,end,radius,tolerance,snapshot,cancellation:token),token);
+                var plan=checkedPlan.Plan;
                 WireRoute current;
                 if(_cableGeometryClosed||token.IsCancellationRequested||version!=_scene.CableGeometryVersion||
                     !TryGetSelectedWireRoute(out current)||!WireRouteGeometryChange.Same(route,current))
                     return;
                 if(!_scene.ShowAuthoredWireBends(plan,version))
                     return;
+                _scene.ShowCandidateWitnesses(checkedPlan.Clearance,version);
                 _authoredBendPlan=plan;
+                _checkedAuthoredBends=checkedPlan;
                 _authoredBendVersion=version;
                 _authoredBendFingerprint=fingerprint;
-                _authoredBendCsv=plan.ToCsv();
+                _authoredBendCsv=checkedPlan.ToCsv();
                 AuthoredBendAcknowledgement.IsChecked=false;
-                ResultBox.Text=plan.ToText()+"\nAmber overlay is enlarged 15% for visibility; not a clearance pass. Check acknowledgement then Apply to persist.\n"+_authoredBendHistory.Describe();
+                ResultBox.Text=checkedPlan.ToText()+"\nAmber overlay is enlarged 15% for visibility; red crosses mark up to 64 candidate witnesses. Supplied checks are not physical certification. Check acknowledgement then Apply to persist.\n"+_authoredBendHistory.Describe();
             }
             catch(OperationCanceledException)
             {
@@ -103,7 +111,9 @@ namespace Enf.OcsFFT.App.Views
                     throw new InvalidOperationException("Circuit connectivity/element snapshot changed; reprepare.");
                 BenchCablePoint start,end;
                 _scene.ResolveAuthoredWireEnds(_graph,_placements,current,out start,out end);
-                _authoredBendHistory.Commit(plan.Change,_wireRoutes,start,end);
+                if(_checkedAuthoredBends==null||!ReferenceEquals(_checkedAuthoredBends.Plan,plan))
+                    throw new InvalidOperationException("Mandatory body/peer clearance report is missing.");
+                _checkedAuthoredBends.Apply(_authoredBendHistory,_wireRoutes,start,end);
                 FinishAuthoredGeometryEdit(current.Id,"Rounded chord points applied. Existing project save retains them; re-run clearance diagnostics.");
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
@@ -113,8 +123,11 @@ namespace Enf.OcsFFT.App.Views
         }
         private void OnUndoAuthoredWireBends(object sender,RoutedEventArgs e)=>StepAuthoredGeometry(false);
         private void OnRedoAuthoredWireBends(object sender,RoutedEventArgs e)=>StepAuthoredGeometry(true);
-        private void StepAuthoredGeometry(bool redo)
+        private async void StepAuthoredGeometry(bool redo)
         {
+            if(_authoredBendBusy||_cableShapeBusy||_cableGeometryClosed)
+                return;
+            _authoredBendBusy=true;
             try
             {
                 var change=redo?_authoredBendHistory.NextRedo:_authoredBendHistory.NextUndo;
@@ -125,6 +138,22 @@ namespace Enf.OcsFFT.App.Views
                     throw new InvalidOperationException("Select history route "+change.Before.Id+" before undo/redo.");
                 BenchCablePoint start,end;
                 _scene.ResolveAuthoredWireEnds(_graph,_placements,current,out start,out end);
+                var target=redo?change.After:change.Before;
+                int version=_scene.CableGeometryVersion;
+                var snapshot=_scene.CableGeometrySnapshot?.CandidateSnapshot();
+                if(snapshot==null)
+                    throw new InvalidOperationException("No captured geometry for history revalidation.");
+                _cableShapeCancellation?.Cancel();
+                _cableShapeCancellation?.Dispose();
+                _cableShapeCancellation=new CancellationTokenSource();
+                var token=_cableShapeCancellation.Token;
+                var clearance=await Task.Run(()=>CheckedAuthoredWirePlan.CheckHistory(current,target,start,end,snapshot,cancellation:token),token);
+                if(_cableGeometryClosed||token.IsCancellationRequested||version!=_scene.CableGeometryVersion)
+                    return;
+                WireRoute stillSelected;
+                if(!TryGetSelectedWireRoute(out stillSelected)||!WireRouteGeometryChange.Same(stillSelected,current))
+                    throw new InvalidOperationException("Selected route changed during history revalidation.");
+                clearance.RequirePassed();
                 if(redo)
                     _authoredBendHistory.Redo(_wireRoutes,start,end);
                 else
@@ -134,6 +163,14 @@ namespace Enf.OcsFFT.App.Views
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
             {
                 ResultBox.Text="Route geometry undo/redo refused: "+ex.Message;
+            }
+            catch(OperationCanceledException)
+            {
+                if(!_cableGeometryClosed) ResultBox.Text="Route geometry history revalidation cancelled.";
+            }
+            finally
+            {
+                _authoredBendBusy=false;
             }
         }
         private void FinishAuthoredGeometryEdit(WireRouteId id,string message)

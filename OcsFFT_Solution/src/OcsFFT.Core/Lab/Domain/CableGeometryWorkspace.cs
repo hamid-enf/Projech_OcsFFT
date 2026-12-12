@@ -7,6 +7,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     public sealed class CableGeometryEntry
     {
         public string Id { get; internal set; }
+        public string AuthoredRouteId { get; internal set; }
         public double InsulationRadius { get; internal set; }
         public double TerminalAccess { get; internal set; }
         public IReadOnlyList<BenchCablePoint> Points { get; internal set; }
@@ -77,12 +78,16 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 _bodies.Add(new BenchCableObstacle {Left=b.Left,Right=b.Right,Bottom=b.Bottom,Top=b.Top,Height=b.Height,Block=b.Block});
             }
         }
+        public CableCandidateWorkspace CandidateSnapshot()
+        {
+            return new CableCandidateWorkspace(_entries,_bodies,CaptureComplete,CaptureFailure);
+        }
         public void MarkIncomplete(string reason)
         {
             CaptureComplete=false;
             CaptureFailure=reason??"Unspecified geometry capture failure.";
         }
-        public void Add(string id,IReadOnlyList<BenchCablePoint> points,double radius,double terminalAccess)
+        public void Add(string id,IReadOnlyList<BenchCablePoint> points,double radius,double terminalAccess,string authoredRouteId=null)
         {
             if(string.IsNullOrWhiteSpace(id)||_ids.Contains(id)||!double.IsFinite(radius)||radius<1e-6||radius>.01
                 ||!double.IsFinite(terminalAccess)||terminalAccess<0||terminalAccess>.1)
@@ -97,7 +102,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             _vertices+=snapshot.Count;
             _entries.Add(new CableGeometryEntry
             {
-                Id=id,
+                Id=id,AuthoredRouteId=authoredRouteId,
                 Points=snapshot.AsReadOnly(),
                 InsulationRadius=radius,
                 TerminalAccess=terminalAccess

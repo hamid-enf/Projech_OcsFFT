@@ -1,12 +1,11 @@
 # Circuit Laboratory — Registration & Handoff
 
-Latest continuation: explicit persisted circular-bend CHORD edits for selected
-authored Polyline routes, resolved endpoint/stale-route guards, nonlocal self-check,
-amber scene preview, acknowledgement and bounded session undo/redo. Existing route
-serialization reused; no topology/electrical change. Read
-`PERSISTED_AUTHORED_WIRE_BENDS.md`. 503 new production C# nonblank/noncomment lines
-excluding tests/docs/integration; tests registered, NOT executed. Body/peer gating
-and analytic-arc persistence remain open. Previous: `TWO_PORT_REFERENCE_COMPARISON.md`.
+Latest continuation: mandatory captured body/peer gate for authored bend Apply and
+undo/redo, explicit unique authored-route capture identity, exact-original exclusion,
+shared audit budget, immutable snapshot, inventory export and red witness markers.
+Read `AUTHORED_WIRE_CLEARANCE_GATE.md`; this supersedes the earlier ungated Apply
+limitation in `PERSISTED_AUTHORED_WIRE_BENDS.md`. 506 new production C# nonblank/
+noncomment lines excluding tests/docs/integration; tests registered, NOT executed.
 Schema 24; source checks only, no build/CI/runtime/visual/performance proof. Full
 original delivery remains open. Every future Continue uses >=500 useful production
 code lines excluding docs/comments/blanks/tests, not an overall completion percent.
