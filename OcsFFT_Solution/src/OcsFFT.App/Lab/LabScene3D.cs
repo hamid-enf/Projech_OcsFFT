@@ -57,6 +57,9 @@ namespace Enf.OcsFFT.App.Lab
         public ComponentInstanceId Component;
         /// <summary>The pin, when a pin terminal was hit.</summary>
         public PinId Pin;
+        /// <summary>The board instance, when its physical surface was hit.</summary>
+        public BoardId Board;
+        public bool BoardHit;
         /// <summary>Distance along the ray, metres — used to resolve the
         /// nearest hit when several meshes overlap.</summary>
         public double Distance;
@@ -97,9 +100,17 @@ namespace Enf.OcsFFT.App.Lab
             public readonly GeometryModel3D Model;
             public readonly ComponentInstanceId Component;
             public readonly PinId Pin;
+            public readonly BoardId Board;
+            public readonly bool IsBoard;
             public MeshHit(GeometryModel3D model, ComponentInstanceId component, PinId pin)
             {
                 Model = model; Component = component; Pin = pin;
+                Board = default(BoardId); IsBoard = false;
+            }
+            public MeshHit(GeometryModel3D model, BoardId board)
+            {
+                Model = model; Component = default(ComponentInstanceId);
+                Pin = default(PinId); Board = board; IsBoard = true;
             }
         }
 
@@ -518,8 +529,16 @@ namespace Enf.OcsFFT.App.Lab
                 result.Hit = true;
                 result.Component = m.Component;
                 result.Pin = m.Pin;
+                result.Board = m.Board;
+                result.BoardHit = m.IsBoard;
                 result.Distance = mesh.DistanceToRayOrigin;
             }
+        }
+
+        private void RegisterBoardPickModel(GeometryModel3D model, BoardId board)
+        {
+            if (model == null || board.IsEmpty) return;
+            _pickables.Add(new MeshHit(model, board));
         }
 
         private MeshHit? Find(GeometryModel3D model)
