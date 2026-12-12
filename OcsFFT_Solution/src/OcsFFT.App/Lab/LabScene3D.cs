@@ -394,7 +394,7 @@ namespace Enf.OcsFFT.App.Lab
             if (_activeGraph != null && template != null)
             {
                 PinId pinId = PinId.Of(owner, pinName);
-                BreadboardContactLocation savedLocation;
+                BreadboardContactLocation savedLocation = default(BreadboardContactLocation);
                 bool hasSavedSeat = _activeBreadboardSeats != null
                     && _activeBreadboardSeats.TryGet(pinId, out savedLocation);
 
@@ -407,8 +407,8 @@ namespace Enf.OcsFFT.App.Lab
                     && savedLocation.Equals(actualLocation);
 
                 NetId assignedNet = _activeGraph.NetOf(pinId);
-                BreadboardInstance legacyBoard;
-                BreadboardContactLocation legacyLocation;
+                BreadboardInstance legacyBoard = null;
+                BreadboardContactLocation legacyLocation = default(BreadboardContactLocation);
                 bool legacyIdealSeat = !explicitlySeated
                     && !hasSavedSeat
                     && !assignedNet.IsEmpty
