@@ -125,7 +125,7 @@
                     <Border Style="{StaticResource LabCard}">
                         <StackPanel>
                             <TextBlock Text="CONNECTIONS" Style="{StaticResource LabSectionTitle}" />
-                            <TextBlock Text="Insert a selected terminal into the hole beneath it. Each hole has its own pin-contact resistance; holes in a strip are linked by distributed copper resistance. Power rails may be continuous or split by the profile. A seated terminal must be disconnected before it can move."
+                            <TextBlock Text="Supported parts insert both leads on placement or drop. Advanced: insert a selected terminal into the hole beneath it. Each hole has its own pin-contact resistance; holes in a strip are linked by distributed copper resistance. Power rails may be continuous or split by the profile. Drag a part to lift and reinsert both leads atomically."
                                        Style="{StaticResource LabHint}" Margin="0,0,0,8" />
                             <Button Content="Insert selected pin into breadboard"
                                     MinHeight="32" Margin="0,0,0,6"
@@ -307,7 +307,7 @@
                                 Margin="12" Padding="9,6"
                                 Background="#B8141A20" CornerRadius="5"
                                 IsHitTestVisible="False">
-                            <TextBlock Text="Left: select / move board or part  ·  Right-drag: orbit  ·  Ctrl+left-drag / wheel: zoom  ·  Middle: pan&#10;Drag part: move + snap  ·  Drag pin to pin: quick wire  ·  ⌁: click two free holes on any boards, or connect component pins&#10;Space: rotate part 90°  ·  Shift+Space: reverse  ·  Esc: cancel wire  ·  Del: delete  ·  F: fit&#10;A pin aligned over a hole is not electrically seated until you insert it. Same-strip dual-pin insertion warns before a likely short."
+                            <TextBlock Text="Left: select / move board or part  ·  Right-drag: orbit  ·  Ctrl+left-drag / wheel: zoom  ·  Middle: pan&#10;Drag part: move + snap  ·  Drag pin to pin: quick wire  ·  ⌁: click two free holes on any boards, or connect component pins&#10;Space: rotate part 90°  ·  Shift+Space: reverse  ·  Esc: cancel wire  ·  Del: delete  ·  F: fit&#10;Dropping a supported part inserts both leads automatically. Invalid drops keep the original contacts. Same-strip shorts require confirmation."
                                        Foreground="#E7EDF2" FontSize="10"
                                        TextWrapping="Wrap" MaxWidth="760" />
                         </Border>

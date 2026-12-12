@@ -160,6 +160,19 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         private readonly SortedDictionary<string, BreadboardInstance> _byId =
             new SortedDictionary<string, BreadboardInstance>(StringComparer.Ordinal);
 
+        private readonly SortedDictionary<ComponentInstanceId,BoardId> _mounts =
+            new SortedDictionary<ComponentInstanceId,BoardId>(Comparer<ComponentInstanceId>.Create(
+                (a,b) => StringComparer.Ordinal.Compare(a.Value,b.Value)));
+        public IReadOnlyDictionary<ComponentInstanceId,BoardId> Mounts { get { return _mounts; } }
+        public void Mount(ComponentInstanceId component, BoardId board)
+        {
+            if (component.IsEmpty || !Contains(board)) throw new ArgumentException("Mount requires a component and an existing board.");
+            _mounts[component] = board;
+        }
+        public bool TryGetMount(ComponentInstanceId component,out BoardId board)
+        { return _mounts.TryGetValue(component,out board); }
+        public bool Unmount(ComponentInstanceId component) { return _mounts.Remove(component); }
+
         private readonly List<BreadboardJumper> _jumpers = new List<BreadboardJumper>();
         public IReadOnlyList<BreadboardJumper> Jumpers { get { return _jumpers.AsReadOnly(); } }
 
@@ -281,6 +294,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
 
         public bool Remove(BoardId id)
         {
+            foreach (BoardId mounted in _mounts.Values)
+                if (mounted == id) throw new InvalidOperationException("Unmount components before removing this board.");
             foreach (BreadboardJumper wire in _jumpers)
                 if (wire.Start.BoardId == id || wire.End.BoardId == id)
                     throw new InvalidOperationException("Remove attached jumpers before removing this board.");
@@ -298,6 +313,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             foreach (BreadboardInstance board in _byId.Values)
                 copy.Add(board.Clone());
             foreach (BreadboardJumper wire in _jumpers) copy.AddJumper(wire);
+            foreach (KeyValuePair<ComponentInstanceId,BoardId> mount in _mounts) copy.Mount(mount.Key,mount.Value);
             return copy;
         }
 

@@ -225,6 +225,7 @@ namespace Enf.OcsFFT.App.Lab
             if (graph == null) throw new ArgumentNullException(nameof(graph));
             if (placements == null) throw new ArgumentNullException(nameof(placements));
 
+            ClearInsertionFeedback();
             _scene.Children.Clear();
             _pickables.Clear();
             _activeGraph = graph;

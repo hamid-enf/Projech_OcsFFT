@@ -1,0 +1,127 @@
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media.Media3D;
+using Enf.OcsFFT.Core.Lab.Domain;
+using Enf.OcsFFT.Core.Lab.Editing;
+
+namespace Enf.OcsFFT.App.Views
+{
+    public partial class CircuitLabWindow
+    {
+        private ComponentInstanceId _componentDragOwner;
+        private Placement _componentDragOriginal, _componentDragProposed;
+        private Point3D _componentDragAnchor;
+        private bool _componentDragAnchorValid;
+
+        private void BeginComponentDrag(ComponentInstanceId owner)
+        {
+            Placement original;
+            if (!_placements.TryGetValue(owner,out original)) return;
+            _componentDragOwner=owner;
+            _componentDragOriginal=original;
+            _componentDragProposed=original;
+            _componentDragAnchorValid=_scene.TryProjectToWorkbenchPlane(Mouse.GetPosition(LabViewport),
+                new Size(LabViewport.ActualWidth,LabViewport.ActualHeight),0,out _componentDragAnchor);
+        }
+
+        private void PreviewComponentDragAt(Point pointer)
+        {
+            if (_componentDragOwner.IsEmpty || !_componentDragAnchorValid) return;
+            Point3D current;
+            if (!_scene.TryProjectToWorkbenchPlane(pointer,
+                new Size(LabViewport.ActualWidth,LabViewport.ActualHeight),0,out current)) return;
+            _componentDragProposed=new Placement(_componentDragOriginal.X+current.X-_componentDragAnchor.X,
+                _componentDragOriginal.Y+current.Y-_componentDragAnchor.Y,
+                _componentDragOriginal.Z+0.003,_componentDragOriginal.RotationRadians);
+            var previewPlacements=new Dictionary<ComponentInstanceId,Placement>(_placements);
+            BreadboardInsertionPlan target;
+            EditResult preview=BreadboardInsertion.Plan(_graph,_placements,_breadboards,
+                _breadboardSeats,_componentDragOwner,_componentDragProposed,out target);
+            Placement renderPose=_componentDragProposed;
+            if (preview.Ok)
+            {
+                renderPose=target.Placement;
+                renderPose.Z+=0.002;
+            }
+            previewPlacements[_componentDragOwner]=renderPose;
+            BreadboardSeatMap previewSeats=_breadboardSeats.Clone();
+            previewSeats.RemoveComponent(_componentDragOwner);
+            // A temporary render snapshot only: neither physical contacts nor
+            // the graph/solver elements are modified while the pointer moves.
+            _scene.Rebuild(_graph,previewPlacements,previewSeats,_breadboards,_wireRoutes);
+            if (target!=null) _scene.ShowInsertionTargets(target.First,target.Second,preview.Ok,target.ShuntsComponent);
+            SelectionLine.Text=preview.Ok
+                ? "Release to seat on "+target.Board+(target.ShuntsComponent ? " · short-circuit confirmation required" : " · both holes available")
+                : "Cannot insert here: "+preview.Detail+" · Esc restores the original";
+        }
+
+        private void FinishComponentDrag()
+        {
+            if (_componentDragOwner.IsEmpty) return;
+            Placement proposed=_componentDragProposed;
+            _componentDragOwner=default(ComponentInstanceId);
+            _componentDragAnchorValid=false;
+            CommitComponentDrop(proposed);
+        }
+
+        private void CancelComponentDrag()
+        {
+            if (_componentDragOwner.IsEmpty) return;
+            _componentDragOwner=default(ComponentInstanceId);
+            _componentDragAnchorValid=false;
+            _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
+        }
+
+        private void CommitComponentDrop(Placement proposed)
+        {
+            ComponentInstance component=_graph.Component(_lastPicked);
+            PartTemplate template=component==null ? null : PartLibrary.Find(component.Definition);
+            if (template==null)
+            {
+                // The internal measurement marker is not a through-hole part.
+                _placements[_lastPicked]=proposed;
+                _breadboards.Unmount(_lastPicked);
+                _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
+                SelectionLine.Text="Moved measurement marker; no physical insertion was claimed.";
+                return;
+            }
+            BreadboardInsertionPlan plan;
+            EditResult planned=BreadboardInsertion.Plan(_graph,_placements,_breadboards,
+                _breadboardSeats,_lastPicked,proposed,out plan);
+            if (!planned.Ok)
+            {
+                _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
+                SelectionLine.Text="Drop refused; original placement and contacts retained. "+planned;
+                return;
+            }
+            bool allowShunt=false;
+            if (plan.ShuntsComponent)
+            {
+                allowShunt=MessageBox.Show(this,
+                    "Both leads would enter the same continuous copper strip, shunting this component.\n\n"
+                    +"Continue only for a deliberate short-circuit experiment.","Breadboard short-circuit warning",
+                    MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes;
+                if (!allowShunt)
+                {
+                    _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
+                    SelectionLine.Text="Insertion cancelled; the original placement and contacts are unchanged.";
+                    return;
+                }
+            }
+            EditResult inserted=BreadboardInsertion.Insert(_graph,_placements,_breadboards,
+                _breadboardSeats,_lastPicked,proposed,allowShunt,out plan);
+            if (!inserted.Ok)
+            {
+                _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
+                SelectionLine.Text=inserted.ToString();
+                return;
+            }
+            _activeBoardId=plan.Board;
+            RefreshBreadboardChoices(plan.Board);
+            RefreshAfterConnectivityEdit();
+            _scene.ShowInsertionFeedback(_lastPicked);
+            SelectionLine.Text=inserted.Detail;
+        }
+    }
+}

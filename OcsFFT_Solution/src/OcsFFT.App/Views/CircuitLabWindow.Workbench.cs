@@ -155,6 +155,7 @@ namespace Enf.OcsFFT.App.Views
                     }
 
                     _workbenchMovingComponent = hit.Component;
+                    BeginComponentDrag(hit.Component);
                     _workbenchGesture = WorkbenchGesture.MoveComponent;
                 }
                 else
@@ -256,10 +257,7 @@ namespace Enf.OcsFFT.App.Views
                     break;
 
                 case WorkbenchGesture.MoveComponent:
-                    Vector boardDelta = _scene.BoardDeltaFromPixels(
-                        dx, dy, LabViewport.ActualHeight);
-                    if (boardDelta.Length > 0.00001)
-                        MoveSelectedBy(boardDelta.X, boardDelta.Y);
+                    PreviewComponentDragAt(point);
                     break;
             }
 
@@ -281,7 +279,7 @@ namespace Enf.OcsFFT.App.Views
             if (e.ChangedButton == MouseButton.Left
                 && _workbenchGesture == WorkbenchGesture.MoveComponent
                 && _workbenchGestureStarted)
-                SnapSelectedToBreadboard();
+                FinishComponentDrag();
 
             // A pin click only selects it. A pin drag that ends on a second pin
             // performs an actual CircuitGraph edit; scenery never implies a net.
@@ -314,6 +312,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnWorkbenchLostMouseCapture(object sender, MouseEventArgs e)
         {
+            CancelComponentDrag();
             WirePreviewLine.Visibility = Visibility.Collapsed;
             _workbenchGesture = WorkbenchGesture.None;
             _workbenchMovingComponent = default(ComponentInstanceId);
@@ -354,6 +353,7 @@ namespace Enf.OcsFFT.App.Views
                         _workbenchConnectingPin = default(PinId);
                         WirePreviewLine.Visibility = Visibility.Collapsed;
                     }
+                    CancelComponentDrag();
                     _workbenchGesture = WorkbenchGesture.None;
                     _boardDragAnchorValid = false;
                     if (LabViewport.IsMouseCaptured) LabViewport.ReleaseMouseCapture();
@@ -1010,110 +1010,26 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            Placement oldBoardPlacement = board.Placement;
-            var oldBoardFrame = new BreadboardInstance(board.Id, board.Name,
-                board.Definition, oldBoardPlacement, board.ElectricalProfile);
-            Placement newBoardPlacement = new Placement(
-                oldBoardPlacement.X + dx,
-                oldBoardPlacement.Y + dy,
-                oldBoardPlacement.Z,
-                oldBoardPlacement.RotationRadians + rotationDelta);
-
-            IReadOnlyList<BreadboardInstance> allBoards = _breadboards.Boards;
-            for (int i = 0; i < allBoards.Count; i++)
-            {
-                BreadboardInstance other = allBoards[i];
-                if (other.Id.Equals(board.Id)) continue;
-                if (BreadboardGeometry.Overlaps(board.Definition, newBoardPlacement,
-                    other.Definition, other.Placement))
-                {
-                    StatusLine.Text = "Board move refused: " + board.Name
-                        + " would overlap " + other.Name + ".";
-                    return;
-                }
-            }
-
-            var ownerBoards = new Dictionary<ComponentInstanceId, HashSet<BoardId>>();
-            IReadOnlyList<BreadboardSeat> seats = _breadboardSeats.Seats;
-            for (int i = 0; i < seats.Count; i++)
-            {
-                BreadboardSeat seat = seats[i];
-                HashSet<BoardId> boardIds;
-                if (!ownerBoards.TryGetValue(seat.Pin.Owner, out boardIds))
-                {
-                    boardIds = new HashSet<BoardId>();
-                    ownerBoards.Add(seat.Pin.Owner, boardIds);
-                }
-                boardIds.Add(seat.Location.BoardId);
-            }
-
-            var originalPlacements = new Dictionary<ComponentInstanceId, Placement>();
-            foreach (KeyValuePair<ComponentInstanceId, HashSet<BoardId>> entry in ownerBoards)
-            {
-                if (!entry.Value.Contains(board.Id)) continue;
-                if (entry.Value.Count > 1)
-                {
-                    StatusLine.Text = "Board move refused: component " + entry.Key
-                        + " has terminals seated on more than one board.";
-                    return;
-                }
-                Placement componentPlacement;
-                if (!_placements.TryGetValue(entry.Key, out componentPlacement))
-                {
-                    StatusLine.Text = "Board move refused: seated component "
-                        + entry.Key + " has no saved workspace placement.";
-                    return;
-                }
-                originalPlacements.Add(entry.Key, componentPlacement);
-            }
-
-            board.SetPlacement(newBoardPlacement);
-            foreach (KeyValuePair<ComponentInstanceId, Placement> entry in originalPlacements)
-            {
-                Placement oldPart = entry.Value;
-                double localX, localY, localZ;
-                oldBoardFrame.WorldToLocal(oldPart.X, oldPart.Y, oldPart.Z,
-                    out localX, out localY, out localZ);
-                double worldX, worldY, worldZ;
-                board.LocalToWorld(localX, localY, localZ,
-                    out worldX, out worldY, out worldZ);
-                double localRotation = oldPart.RotationRadians
-                    - oldBoardPlacement.RotationRadians;
-                _placements[entry.Key] = new Placement(worldX, worldY, worldZ,
-                    localRotation + newBoardPlacement.RotationRadians);
-            }
-
-            IReadOnlyList<GraphProblem> validation = _breadboardSeats.Validate(
-                _graph, CreatePlacementMapSnapshot(), _breadboards);
-            bool invalid = false;
-            for (int i = 0; i < validation.Count; i++)
-                if (!string.Equals(validation[i].Severity, "warning",
-                    StringComparison.Ordinal))
-                { invalid = true; break; }
-
-            if (invalid)
-            {
-                board.SetPlacement(oldBoardPlacement);
-                foreach (KeyValuePair<ComponentInstanceId, Placement> entry in originalPlacements)
-                    _placements[entry.Key] = entry.Value;
-                StatusLine.Text = "Board transform refused: one or more seated terminals would no longer align.";
-                return;
-            }
-
+            var previousPlacements = new Dictionary<ComponentInstanceId,Placement>(_placements);
+            Placement previousBoard = board.Placement;
+            WireRouteMap previousRoutes = _wireRoutes.Clone();
+            var proposed = new Placement(previousBoard.X+dx,previousBoard.Y+dy,
+                previousBoard.Z,previousBoard.RotationRadians+rotationDelta);
+            EditResult moved = BreadboardAssembly.Move(_graph,_placements,_breadboards,
+                _breadboardSeats,_wireRoutes,board.Id,proposed);
+            if (!moved.Ok) { StatusLine.Text=moved.ToString(); return; }
             try
             {
-                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
-                SceneNote.Text = _scene.PickableCount + " pickable objects · "
-                    + _breadboards.Count + " board(s) · active: " + board.Name;
-                StatusLine.Text = "Moved " + board.Name + ". "
-                    + originalPlacements.Count + " seated component(s) followed it; circuit connectivity is unchanged.";
+                _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
+                StatusLine.Text=moved.Detail;
             }
             catch (InvalidOperationException ex)
             {
-                board.SetPlacement(oldBoardPlacement);
-                foreach (KeyValuePair<ComponentInstanceId, Placement> entry in originalPlacements)
-                    _placements[entry.Key] = entry.Value;
-                StatusLine.Text = "Board transform failed and was rolled back: " + ex.Message;
+                board.SetPlacement(previousBoard);
+                _placements=previousPlacements;
+                _wireRoutes=previousRoutes;
+                _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
+                StatusLine.Text="Board transform rolled back: "+ex.Message;
             }
         }
 
@@ -1337,6 +1253,11 @@ namespace Enf.OcsFFT.App.Views
             }
 
             _breadboardSeats.Seat(_lastPin, location);
+            var ownerBoards = new HashSet<BoardId>();
+            foreach (BreadboardSeat seat in _breadboardSeats.Seats)
+                if (seat.Pin.Owner == _lastPin.Owner) ownerBoards.Add(seat.Location.BoardId);
+            if (ownerBoards.Count == 1) _breadboards.Mount(_lastPin.Owner,location.BoardId);
+            else _breadboards.Unmount(_lastPin.Owner);
             RefreshAfterConnectivityEdit();
             _lastPicked = _lastPin.Owner;
             ShowValue(_lastPicked);
@@ -1454,6 +1375,7 @@ namespace Enf.OcsFFT.App.Views
             }
 
             _placements.Remove(removed);
+            _breadboards.Unmount(removed);
             _values.Remove(removed);
             _breadboardSeats.RemoveComponent(removed);
             ClearUnusedBreadboardGroundRoots();
@@ -1731,85 +1653,15 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>
-        /// A dropped part is aligned to the physical 0.1-inch board grid.
-        /// This is a geometric placement aid only: it does not create or alter
-        /// a net. Electrical connection still requires an explicit wire gesture.
+        /// An explicit snap command uses the same atomic insertion operation
+        /// as a pointer drop. Mechanical alignment and electrical contacts
+        /// cannot be committed independently.
         /// </summary>
         private void SnapSelectedToBreadboard()
         {
-            if (_lastPicked.IsEmpty) return;
-            if (HasBreadboardInsertedPins(_lastPicked))
-            {
-                SelectionLine.Text = "Disconnect the component from its breadboard contact before moving it.";
-                return;
-            }
-
-            BreadboardInstance board;
-            if (_breadboards == null || !_breadboards.TryGet(_activeBoardId, out board))
-            {
-                SelectionLine.Text = "Choose an existing breadboard before snapping a component.";
-                return;
-            }
-
-            Placement worldPlacement;
-            if (!_placements.TryGetValue(_lastPicked, out worldPlacement)) return;
-            ComponentInstance component = _graph.Component(_lastPicked);
-            PartTemplate template = component == null ? null : PartLibrary.Find(component.Definition);
-            if (template != null && template.Footprint != null)
-            {
-                Placement snapped;
-                if (!TrySnapPlacementOnBoard(worldPlacement, template.Footprint, board, out snapped))
-                {
-                    SelectionLine.Text = "Drop refused: both leads must align to real 2.54 mm holes on "
-                        + board.Name + ".";
-                    return;
-                }
-                if (IsPlacementOccupied(snapped, template.Footprint, _lastPicked))
-                {
-                    SelectionLine.Text = "Not seated on " + board.Name
-                        + ": the package overlaps another part or extends beyond the board.";
-                    return;
-                }
-                worldPlacement = snapped;
-            }
-            else
-            {
-                // The built-in measurement probe has no catalogue footprint.
-                // Keep its legacy visual placement, but transform the snap
-                // through the selected board's local frame.
-                double lx, ly, lz;
-                board.WorldToLocal(worldPlacement.X, worldPlacement.Y, worldPlacement.Z,
-                    out lx, out ly, out lz);
-                const double pitch = BreadboardLayout.PitchM;
-                double x = Math.Round(lx / (pitch * 0.5),
-                    MidpointRounding.AwayFromZero) * (pitch * 0.5);
-                double bestY = ly;
-                double bestDistance = double.MaxValue;
-                for (int row = 0; row < BreadboardLayout.RowsPerField; row++)
-                {
-                    double y = BreadboardLayout.FirstRowYM + row * pitch;
-                    double d1 = Math.Abs(ly - y);
-                    if (d1 < bestDistance) { bestDistance = d1; bestY = y; }
-                    double d2 = Math.Abs(ly + y);
-                    if (d2 < bestDistance) { bestDistance = d2; bestY = -y; }
-                }
-                double wx, wy, wz;
-                board.LocalToWorld(x, bestY, lz, out wx, out wy, out wz);
-                worldPlacement = new Placement(wx, wy, wz,
-                    worldPlacement.RotationRadians);
-            }
-
-            _placements[_lastPicked] = worldPlacement;
-            try
-            {
-                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
-                SelectionLine.Text = "Snapped " + _lastPicked + " to " + board.Name
-                    + ". Electrical nets were not changed.";
-            }
-            catch (InvalidOperationException ex)
-            {
-                StatusLine.Text = ex.Message;
-            }
+            Placement proposed;
+            if (_lastPicked.IsEmpty || !_placements.TryGetValue(_lastPicked,out proposed)) return;
+            CommitComponentDrop(proposed);
         }
 
         /// <summary>

@@ -2,7 +2,7 @@
 
 > **Latest workbench continuation:** read `WORKBENCH_DELIVERY_CONTRACT.md` and
 > `WORKBENCH_REFERENCE_REVIEW.md` before the older phase table below. Schema is
-> now v7 (explicit board geometry and independent physical jumpers). The user
+> now v8 (board geometry, physical jumpers and explicit mechanical parents). The user
 > compiles; do not execute CI or `tools/static_checks.py`. Visual acceptance is pending.
 
 

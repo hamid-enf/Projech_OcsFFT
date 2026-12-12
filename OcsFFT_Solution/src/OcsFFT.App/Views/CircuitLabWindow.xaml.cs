@@ -254,6 +254,7 @@ namespace Enf.OcsFFT.App.Views
             _diodes = fixture.Diodes;
             _placements = new Dictionary<ComponentInstanceId, Placement>();
             _breadboards = BreadboardWorkspace.CreateDefault(_breadboardProfile);
+            _breadboardSeats = new BreadboardSeatMap();
             _wireRoutes = new WireRouteMap();
             RefreshWireRouteChoices(default(WireRouteId));
             _activeBoardId = BreadboardWorkspace.MainBoardId;
@@ -267,7 +268,7 @@ namespace Enf.OcsFFT.App.Views
             _placements[new ComponentInstanceId("r1")] =
                 new Placement(-0.015, 0.004, 0.003, 0.0);
             _placements[new ComponentInstanceId("c1")] =
-                new Placement(0.018, 0.004, 0.003, Math.PI / 2);
+                new Placement(0.018, 0.00508, 0.003, 0.0);
 
             _placements[ProbeOwner] =
                 new Placement(0.030, 0.020, 0.003, Math.PI / 2);
@@ -276,6 +277,17 @@ namespace Enf.OcsFFT.App.Views
             // a probe wired to a net chosen afterwards would be attached to
             // yesterday's circuit.
             SeedMissingValues();
+            // Seed the actual fixture with exact package/board contacts, rather
+            // than drawing unseated parts at arbitrary off-grid coordinates.
+            foreach (string reference in new[] { "v1", "r1", "c1" })
+            {
+                var owner = new ComponentInstanceId(reference);
+                BreadboardInsertionPlan insertion;
+                EditResult seated = BreadboardInsertion.Insert(_graph,_placements,_breadboards,
+                    _breadboardSeats,owner,_placements[owner],false,out insertion);
+                if (!seated.Ok) throw new InvalidOperationException("Fixture insertion: "+seated);
+            }
+            RebuildElements();
             ResolveMeasurementNets();
             BuildProbe();
 
@@ -283,6 +295,8 @@ namespace Enf.OcsFFT.App.Views
             // before the scene is built -- otherwise it would exist in the
             // matrix and not on the table.
             RegisterProbeComponent();
+            BreadboardAssembly.InferLegacyMounts(_graph,CreatePlacementMapSnapshot(),
+                _breadboards,_breadboardSeats);
 
             try
             {
@@ -671,6 +685,7 @@ namespace Enf.OcsFFT.App.Views
             }
             Placement place;
             if (!_placements.TryGetValue(_lastPicked, out place)) return;
+            _breadboards.Unmount(_lastPicked);
             place.X += dx;
             place.Y += dy;
             _placements[_lastPicked] = place;
@@ -1138,6 +1153,15 @@ namespace Enf.OcsFFT.App.Views
             // two parts never land on top of each other, where the second
             // cannot be clicked.
             _placements[id] = newPlacement;
+            BreadboardInsertionPlan insertion;
+            EditResult inserted = BreadboardInsertion.Insert(_graph,_placements,_breadboards,
+                _breadboardSeats,id,newPlacement,false,out insertion);
+            if (!inserted.Ok)
+            {
+                _editor.Remove(id); _values.Remove(id); _placements.Remove(id);
+                ResultBox.Text="Part not placed: "+inserted;
+                return;
+            }
 
             RebuildElements();
             try
@@ -1158,7 +1182,8 @@ namespace Enf.OcsFFT.App.Views
 
             StatusLine.Text = "Placed " + reference + " (" + template.Label + ") at "
                 + (_placements[id].X * 1000.0).ToString("F1", CultureInfo.InvariantCulture)
-                + " mm. Wire its pins, then run an analysis.";
+                + " mm. Both leads are physically seated. Wire free holes to connect its strips.";
+            _scene.ShowInsertionFeedback(id);
             RefreshGraphLine();
         }
 
@@ -1195,7 +1220,9 @@ namespace Enf.OcsFFT.App.Views
                     candidateLocal.Z, out worldX, out worldY, out worldZ);
                 var candidate = new Placement(worldX, worldY, worldZ,
                     candidateLocal.RotationRadians + board.Placement.RotationRadians);
-                if (!IsPlacementOccupied(candidate, template.Footprint))
+                if (!IsPlacementOccupied(candidate, template.Footprint)
+                    && BreadboardInsertion.ContactsAvailable(board,template.Footprint,candidate,
+                        _breadboardSeats,_breadboards,default(ComponentInstanceId)))
                     return candidate;
             }
 

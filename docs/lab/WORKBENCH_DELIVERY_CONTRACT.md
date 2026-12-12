@@ -5,6 +5,65 @@ that the workbench is nearly finished. Do not equate line count, static checks, 
 an attractive mock-up with acceptance. Each numbered task is a substantial delivery;
 finish and review that task, rather than substituting small cosmetic increments.
 
+
+## Latest continuation — Task 3 and the assembly-follow regression
+
+The user observed improved board appearance but reported that the initial circuit
+stayed behind when a board moved. Root cause: board movement followed only the
+physical seat map, while the initial fixture had only off-grid visual placements.
+
+Implemented in this continuation:
+
+- Core `BreadboardAssembly` owns assembly transforms and validates the whole move
+  before committing. Seated parts and explicitly mechanically mounted legacy parts
+  both follow translation and rotation. No net changes are inferred from movement.
+- Schema v8 persists `boardMounts` (component → board), independently of electrical
+  contacts. Loading older files without this field infers unambiguous mechanical
+  ownership once, without inventing contacts. Conflicting explicit mount/seat data
+  is rejected. Snapshot cloning and component deletion retain/clean these parents.
+- The built-in RC fixture uses Core insertion for all six leads. Its capacitor is
+  horizontal, not accidentally shunted by placing both leads on one copper strip.
+  The internal measurement marker is mechanically parented, not falsely seated.
+- Pin-to-pin wire routes with both ends on a moved assembly transform intermediate
+  anchors through the same board frame. Hole jumpers already follow their endpoints.
+- Core `BreadboardInsertion` plans exact compatible hole pairs using the destination
+  board's rotated local frame, independent of the active board selector. It checks
+  package envelopes, pin/jumper occupancy, board bounds and continuous-strip shorts.
+- New palette parts automatically insert both leads. Separate terminal-side nets
+  are created only for previously unconnected pins; no ideal pin merge is invented.
+- Dragging a seated part uses a temporary render snapshot. Original contacts, nets,
+  mounting and placement stay unchanged throughout the preview. Releasing commits
+  both leads together, or retains the entire original state. Esc/lost capture cancels.
+- Lifted/snapped preview and exact target-hole rings: green for available, red for
+  refused, amber for a deliberate-short confirmation. A 320 ms visual confirmation
+  pulse never changes placement or solver state. This is a contact-confirmation
+  animation, not a flexible-lead dynamics simulation.
+- Cross-board seating of one component still blocks an ambiguous board assembly
+  move; explicitly dragging that component can reseat both leads on a single board.
+
+Added registered `BreadboardInsertionTests`: legacy fixture translation/rotation,
+unchanged connectivity, carried wire bends, initial six-contact fixture, exact seat
+validation after arbitrary rotation, collision rollback, occupied/invalid drop
+atomicity, distinct terminal nets, explicit short permission, destination-board
+inference, and schema v7 → v8 mechanical-parent persistence/migration.
+
+Verification boundary: C# tests are added, not run. No build, CI or static_checks.py.
+The user has now visually confirmed improved board appearance in the previous
+revision; this continuation's new interaction/animation still needs Windows review.
+
+### Windows acceptance additions
+
+1. Without editing anything, drag and rotate the initial board: V1, R1, C1 and the
+   measurement marker must follow; wire bends must not remain on the desk.
+2. Drag a seated resistor to another free location and another rotated board.
+   Green rings must match actual holes; release seats both leads. No board selection
+   step should be required.
+3. Drag onto an occupied hole/body or off all boards, and cancel with Esc mid-drag:
+   confirm the original two contacts, mounting and circuit remain unchanged.
+4. Rotate/drop a part so both leads share continuous copper. The warning must default
+   to No; cancelling must not unseat the old part.
+5. Save/reopen and repeat assembly movement; repeat with a pre-v8 project.
+
 ## Standing architecture
 
 - Name: Circuit Laboratory. Keep true WPF Viewport3D, one large workspace, narrow
@@ -67,10 +126,10 @@ This pass does not claim that their visual quality has been accepted by the user
   jumper bend handles and undo/redo are not implemented in this pass.
 - Jumper default is an estimated 0.02 ohm ±100% resistive low-frequency model,
   NOT a measured wire, RF transmission line, skin effect or a coupled parasitic model.
-- Automatic component seating and insertion animation are Task 3, not delivered by
+- In the Task 2 revision, automatic seating and insertion animation were not delivered by
   merely rendering wire ends or by changing the board inspector.
 
-## Task 3 — mechanically exact placement
+## Task 3 — mechanically exact placement (latest implementation described above)
 
 Every supported part lead must land at the exact physical hole centre, with
 footprint-aware snapping and intelligent board detection. Placement should commit

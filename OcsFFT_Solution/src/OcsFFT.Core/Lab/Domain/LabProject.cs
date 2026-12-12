@@ -95,7 +95,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     {
         /// <summary>The schema this code writes. Bump it and add a
         /// Migrate_n_to_m -- never write a new field under an old number.</summary>
-        public const int CurrentSchemaVersion = 7;
+        public const int CurrentSchemaVersion = 8;
 
         /// <summary>Distinguishes our documents from any other JSON on disk.
         /// A file without it is refused as NotAProject rather than parsed into
@@ -324,6 +324,18 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 sb.Append("] }");
             }
             sb.Append(jumpers.Count == 0 ? "],\n" : "\n  ],\n");
+
+            sb.Append("  \"boardMounts\": [");
+            bool firstMount = true;
+            if (Breadboards != null)
+                foreach (KeyValuePair<ComponentInstanceId,BoardId> mount in Breadboards.Mounts)
+                {
+                    if (!firstMount) sb.Append(",");
+                    sb.Append("\n    { \"component\": ").Append(Quote(mount.Key.Value))
+                      .Append(", \"board\": ").Append(Quote(mount.Value.Value)).Append(" }");
+                    firstMount = false;
+                }
+            sb.Append(firstMount ? "],\n" : "\n  ],\n");
 
             // --- physical breadboard seats, sorted by pin id.
             sb.Append("  \"breadboardSeats\": [");
@@ -829,9 +841,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 return true;
             }
 
-            // v6 -> v7 adds explicit board geometry. Missing geometry denotes
-            // the registered standard board, so no coordinates are invented.
-            if (from == 6)
+            // v6/v7 -> v8: optional geometry keeps the registered standard
+            // fallback; missing mechanical parents are inferred once by the
+            // body reader without changing a single electrical connection.
+            if (from == 6 || from == 7)
             {
                 using (JsonDocument document = JsonDocument.Parse(text))
                     upgraded = document.RootElement.Clone();
@@ -1205,6 +1218,29 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                         ReadString(entry, "color"), ReadParameter(entry, "resistance", id),bends));
                 }
             }
+            JsonElement mounts;
+            if (root.TryGetProperty("boardMounts",out mounts))
+            {
+                if (mounts.ValueKind != JsonValueKind.Array) throw new ArgumentException("boardMounts must be an array");
+                foreach (JsonElement mount in mounts.EnumerateArray())
+                {
+                    var component = new ComponentInstanceId(ReadString(mount,"component"));
+                    var board = new BoardId(ReadString(mount,"board"));
+                    Placement placement;
+                    BoardId existing;
+                    if (project.Graph.Component(component) == null || !project.Placements.TryGet(component,out placement))
+                        throw new ArgumentException("mount references a missing component or placement");
+                    if (project.Breadboards.TryGetMount(component,out existing))
+                        throw new ArgumentException("duplicate component mount");
+                    foreach (BreadboardSeat seat in project.BreadboardSeats.Seats)
+                        if (seat.Pin.Owner == component && seat.Location.BoardId != board)
+                            throw new ArgumentException("mount disagrees with physical pin seats");
+                    project.Breadboards.Mount(component,board);
+                }
+            }
+            else
+                Enf.OcsFFT.Core.Lab.Editing.BreadboardAssembly.InferLegacyMounts(project.Graph,
+                    project.Placements,project.Breadboards,project.BreadboardSeats);
             return project;
         }
 

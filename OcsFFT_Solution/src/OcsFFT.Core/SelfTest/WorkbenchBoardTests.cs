@@ -168,8 +168,8 @@ namespace Enf.OcsFFT.Core
             const string old = "{\"kind\":\"ocsfft.circuit-lab\",\"schemaVersion\":6,"
                 + "\"components\":[],\"nets\":[],\"wireRoutes\":[],\"breadboardSeats\":[]}";
             ProjectLoadResult loaded = LabProject.FromJson(old);
-            SelfTestHost.Check(loaded.Ok && loaded.Project.SchemaVersion == 7,
-                "boards: v6 documents migrate to v7",loaded.Detail);
+            SelfTestHost.Check(loaded.Ok && loaded.Project.SchemaVersion == LabProject.CurrentSchemaVersion,
+                "boards: v6 documents migrate to the current schema",loaded.Detail);
         }
     }
 }

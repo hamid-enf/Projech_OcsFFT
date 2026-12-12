@@ -545,6 +545,7 @@ namespace Enf.OcsFFT.Core
             RunCase("what to measure, on a circuit that is not the fixture", LabMeasurementTargetTests.Run);
             RunCase("part values, the palette and the builder", LabValueTests.Run);
             RunCase("workbench geometry and independent breadboard jumpers", WorkbenchBoardTests.Run);
+            RunCase("assembly movement and atomic footprint insertion", BreadboardInsertionTests.Run);
             // R113 (E2.2): the registered external sections (Licensing's
             // policy suite, the transport wire device) run under the same
             // per-case crash guard. R213: they declare their section too —
