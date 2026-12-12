@@ -441,6 +441,270 @@ namespace Enf.OcsFFT.App.Views
             return _breadboards != null && _breadboards.TryGet(_activeBoardId, out board);
         }
 
+        private void RefreshWireRouteChoices(WireRouteId selected)
+        {
+            if (WireRouteCombo == null) return;
+
+            _suppressWireRouteSelection = true;
+            try
+            {
+                WireRouteCombo.Items.Clear();
+                int selectedIndex = -1;
+                IReadOnlyList<WireRoute> routes = _wireRoutes == null
+                    ? new List<WireRoute>() : _wireRoutes.Routes;
+                for (int i = 0; i < routes.Count; i++)
+                {
+                    WireRoute route = routes[i];
+                    WireRouteCombo.Items.Add(route.Id.Value);
+                    if (route.Id.Equals(selected))
+                        selectedIndex = i;
+                }
+
+                WireRouteCombo.SelectedIndex = selectedIndex;
+                if (selectedIndex >= 0)
+                    ShowWireRoute(routes[selectedIndex]);
+                else
+                {
+                    _selectedWireRouteId = default(WireRouteId);
+                    WireRouteNote.Text = routes.Count == 0
+                        ? "No saved routes. Activate Wire tool, choose a source pin, add bends on empty space, then choose a destination pin."
+                        : "Select a route to edit its appearance or clear its bends.";
+                }
+            }
+            finally
+            {
+                _suppressWireRouteSelection = false;
+            }
+        }
+
+        private void OnWireRouteSelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressWireRouteSelection || WireRouteCombo == null) return;
+            string id = WireRouteCombo.SelectedItem as string;
+            if (string.IsNullOrEmpty(id))
+            {
+                _selectedWireRouteId = default(WireRouteId);
+                return;
+            }
+
+            WireRoute route;
+            var routeId = new WireRouteId(id);
+            if (_wireRoutes != null && _wireRoutes.TryGet(routeId, out route))
+                ShowWireRoute(route);
+        }
+
+        private void ShowWireRoute(WireRoute route)
+        {
+            if (route == null) return;
+            _selectedWireRouteId = route.Id;
+            WireColorBox.Text = "#" + route.ColorArgb.ToString("X8",
+                System.Globalization.CultureInfo.InvariantCulture);
+            WireRadiusBox.Text = (route.RadiusMetres * 1000.0).ToString("F3",
+                System.Globalization.CultureInfo.InvariantCulture);
+            WireRouteNote.Text = route.StartPin + "  ↔  " + route.EndPin
+                + " · " + route.Mode
+                + " · " + route.ControlPoints.Count + " bend point(s)";
+        }
+
+        private bool TryGetSelectedWireRoute(out WireRoute route)
+        {
+            route = null;
+            return !_selectedWireRouteId.IsEmpty
+                && _wireRoutes != null
+                && _wireRoutes.TryGet(_selectedWireRouteId, out route);
+        }
+
+        private void OnApplyWireAppearance(object sender, RoutedEventArgs e)
+        {
+            WireRoute route;
+            if (!TryGetSelectedWireRoute(out route))
+            {
+                StatusLine.Text = "Select a saved wire route first.";
+                return;
+            }
+
+            string colourText = (WireColorBox.Text ?? "").Trim().TrimStart('#');
+            if (colourText.Length == 6) colourText = "FF" + colourText;
+            uint colour;
+            if (colourText.Length != 8
+                || !uint.TryParse(colourText,
+                    System.Globalization.NumberStyles.HexNumber,
+                    System.Globalization.CultureInfo.InvariantCulture, out colour))
+            {
+                StatusLine.Text = "Wire colour must be six-digit RGB or eight-digit ARGB hexadecimal.";
+                return;
+            }
+
+            double radiusMm;
+            if (!double.TryParse(WireRadiusBox.Text,
+                System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out radiusMm)
+                || double.IsNaN(radiusMm) || double.IsInfinity(radiusMm)
+                || radiusMm < 0.10 || radiusMm > 2.50)
+            {
+                StatusLine.Text = "Wire insulation radius must be between 0.10 and 2.50 mm.";
+                return;
+            }
+
+            try
+            {
+                _wireRoutes.Set(route.WithAppearance(colour, radiusMm * 0.001));
+                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
+                RefreshWireRouteChoices(route.Id);
+                StatusLine.Text = "Wire appearance updated. CircuitGraph and simulation topology are unchanged.";
+            }
+            catch (ArgumentOutOfRangeException ex)
+            {
+                StatusLine.Text = "Wire appearance refused: " + ex.Message;
+            }
+        }
+
+        private void OnClearWireBends(object sender, RoutedEventArgs e)
+        {
+            WireRoute route;
+            if (!TryGetSelectedWireRoute(out route))
+            {
+                StatusLine.Text = "Select a saved wire route first.";
+                return;
+            }
+
+            _wireRoutes.Set(route.WithControlPoints(new WireRoutePoint[0]));
+            _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
+            RefreshWireRouteChoices(route.Id);
+            StatusLine.Text = "Wire bend points cleared. Electrical connectivity is unchanged.";
+        }
+
+        private void OnDeleteWireRoute(object sender, RoutedEventArgs e)
+        {
+            WireRoute route;
+            if (!TryGetSelectedWireRoute(out route))
+            {
+                StatusLine.Text = "Select a saved wire route first.";
+                return;
+            }
+
+            WireRouteId removed = route.Id;
+            _wireRoutes.Remove(removed);
+            _selectedWireRouteId = default(WireRouteId);
+            _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards, _wireRoutes);
+            RefreshWireRouteChoices(default(WireRouteId));
+            StatusLine.Text = "Deleted visual route " + removed
+                + ". CircuitGraph connectivity was deliberately left intact.";
+        }
+
+        private void OnToggleWireTool(object sender, RoutedEventArgs e)
+        {
+            _wireToolMode = !_wireToolMode;
+            if (!_wireToolMode)
+                CancelWireToolPath();
+
+            if (WireToolButton != null)
+            {
+                WireToolButton.Content = _wireToolMode ? "Wire: ON" : "Wire";
+                WireToolButton.Background = _wireToolMode
+                    ? new SolidColorBrush(Color.FromRgb(57, 111, 153))
+                    : SystemColors.ControlBrush;
+            }
+
+            StatusLine.Text = _wireToolMode
+                ? "Wire tool active: click a source pin, click empty workbench space for bend points, then click a destination pin. Esc cancels the current route."
+                : "Wire tool deactivated.";
+            LabViewport.Focus();
+        }
+
+        private void CancelWireToolPath()
+        {
+            _wireToolStartPin = default(PinId);
+            _wireToolBends.Clear();
+            _wireToolLastAnchorScreen = new Point();
+            WirePreviewLine.Visibility = Visibility.Collapsed;
+        }
+
+        private void HandleWireToolClick(Point point)
+        {
+            PickedObject hit = _scene.PickAt(point,
+                new Size(LabViewport.ActualWidth, LabViewport.ActualHeight));
+            if (hit.Hit && !hit.Pin.IsEmpty)
+            {
+                if (_wireToolStartPin.IsEmpty)
+                {
+                    _wireToolStartPin = hit.Pin;
+                    _wireToolBends.Clear();
+                    _wireToolLastAnchorScreen = point;
+                    WirePreviewLine.X1 = point.X;
+                    WirePreviewLine.Y1 = point.Y;
+                    WirePreviewLine.X2 = point.X;
+                    WirePreviewLine.Y2 = point.Y;
+                    WirePreviewLine.Visibility = Visibility.Visible;
+                    SelectionLine.Text = "Wire source: " + hit.Pin
+                        + ". Click empty space to add bends, or another terminal to finish.";
+                    return;
+                }
+
+                if (hit.Pin.Equals(_wireToolStartPin))
+                {
+                    CancelWireToolPath();
+                    SelectionLine.Text = "Current wire path cancelled.";
+                    return;
+                }
+
+                PinId start = _wireToolStartPin;
+                var bends = new List<WireRoutePoint>(_wireToolBends);
+                ConnectWorkbenchPins(start, hit.Pin, bends);
+                CancelWireToolPath();
+                return;
+            }
+
+            if (_wireToolStartPin.IsEmpty)
+            {
+                SelectionLine.Text = "Wire tool: select a source terminal first.";
+                return;
+            }
+
+            BreadboardInstance board;
+            double planeZ = _breadboards != null
+                && _breadboards.TryGet(_activeBoardId, out board)
+                    ? board.Placement.Z + 0.010 : 0.010;
+            Point3D worldPoint;
+            if (!_scene.TryProjectToWorkbenchPlane(point,
+                new Size(LabViewport.ActualWidth, LabViewport.ActualHeight),
+                planeZ, out worldPoint))
+            {
+                StatusLine.Text = "Could not project this pointer position onto the workbench plane.";
+                return;
+            }
+
+            if (_wireToolBends.Count > 0)
+            {
+                WireRoutePoint previous = _wireToolBends[_wireToolBends.Count - 1];
+                double dx = worldPoint.X - previous.X;
+                double dy = worldPoint.Y - previous.Y;
+                double dz = worldPoint.Z - previous.Z;
+                if (dx * dx + dy * dy + dz * dz < 1e-8)
+                    return;
+            }
+
+            _wireToolBends.Add(new WireRoutePoint(worldPoint.X,
+                worldPoint.Y, worldPoint.Z));
+            _wireToolLastAnchorScreen = point;
+            WirePreviewLine.X1 = point.X;
+            WirePreviewLine.Y1 = point.Y;
+            WirePreviewLine.X2 = point.X;
+            WirePreviewLine.Y2 = point.Y;
+            WirePreviewLine.Visibility = Visibility.Visible;
+            SelectionLine.Text = "Added bend point " + _wireToolBends.Count
+                + ". Continue clicking empty space, or click a destination terminal.";
+        }
+
+        private void UpdateWireToolPreview(Point cursor)
+        {
+            WirePreviewLine.X1 = _wireToolLastAnchorScreen.X;
+            WirePreviewLine.Y1 = _wireToolLastAnchorScreen.Y;
+            WirePreviewLine.X2 = cursor.X;
+            WirePreviewLine.Y2 = cursor.Y;
+            WirePreviewLine.Visibility = Visibility.Visible;
+        }
+
         private void OnMoveBoardLeft(object sender, RoutedEventArgs e)
         {
             MoveActiveBreadboard(-0.010, 0.0, 0.0);
