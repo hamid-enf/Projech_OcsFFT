@@ -1,0 +1,126 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using Enf.OcsFFT.Core.Lab.Domain;
+using Enf.OcsFFT.Core.Lab.Solver;
+namespace Enf.OcsFFT.App.Views
+{
+    public partial class CircuitLabWindow
+    {
+        private string _lastDiodeThermalCsv;
+        private async void OnDiodeThermal(object sender, RoutedEventArgs e)
+        {
+            if (_passiveEffectBusy)
+                return;
+            if (_passiveCompilationFailure.Length > 0)
+            {
+                ResultBox.Text = "Diode thermal analysis refused: " + _passiveCompilationFailure;
+                return;
+            }
+            if (RejectGeneratorAc() || RejectSupplyDynamicAnalysis())
+                return;
+            if (DiodeThermalAssumptionCheck.IsChecked != true)
+            {
+                ResultBox.Text = "Acknowledge generic XTI=3 / Eg=1.11eV temperature scaling, independent thermal lumps and user-assumed theta before solving.";
+                return;
+            }
+            InvalidateRuntime("Diode-only lumped electrothermal DC selected");
+            int epoch = _runtimeEpoch;
+            _auditCancellation?.Dispose();
+            _auditCancellation = new CancellationTokenSource();
+            var token = _auditCancellation.Token;
+            _passiveEffectBusy = true;
+            try
+            {
+                double theta = RuntimeNumber(DiodeThermalThetaBox.Text);
+                double minKelvin = RuntimeNumber(DiodeThermalMinBox.Text);
+                double maxKelvin = RuntimeNumber(DiodeThermalMaxBox.Text);
+                string basis = DiodeThermalBasisBox.Text;
+                int iterations;
+                if (!int.TryParse(DiodeThermalIterationsBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out iterations))
+                    throw new ArgumentException("Use 2..64 maximum thermal iterations.");
+                var settings = new DiodeThermalSettings(iterations, RuntimeNumber(DiodeThermalRelaxationBox.Text),
+                    RuntimeNumber(DiodeThermalStepBox.Text), RuntimeNumber(DiodeThermalToleranceBox.Text));
+                var graph = new CircuitGraph();
+                foreach (var net in _graph.Nets)
+                    graph.AddNet(net.Id, net.IsGround);
+                var elements = new List<LabElement>(_unexpandedElements);
+                if (_probe != null && _probeMode != ProbeLoadingMode.RealisticButExcluded)
+                {
+                    if (_groundNet.IsEmpty)
+                        throw new ArgumentException("Probe loading needs a declared reference net.");
+                    elements.AddRange(_probe.LoadElements(_groundNet));
+                }
+                var diodes = new List<DiodeElement>(_diodes);
+                var specs = new List<DiodeThermalSpecification>();
+                foreach (var diode in diodes)
+                    specs.Add(new DiodeThermalSpecification(diode.Owner, theta, minKelvin, maxKelvin, basis));
+                var values = new ValueMap();
+                foreach (var id in _values.Ids)
+                {
+                    PartValue value;
+                    if (_values.TryGet(id, out value))
+                        values.Set(id, new PartValue(value.Primary, value.Source, value.SeriesResistance, value.Passive));
+                }
+                double ambient = _ambientCelsius;
+                OnOpenWorkspaceDock(new Button { Tag = "analysis" }, e);
+                ResultBox.Text = "Iterating common diode electrical bias and independent user-specified thermal lumps; no scene mutation or stability certificate…";
+                var output = await Task.Run(() =>
+                {
+                    var report = DiodeThermalEquilibrium.Solve(graph, elements, values, diodes, specs, ambient, settings, token);
+                    token.ThrowIfCancellationRequested();
+                    var result = new[] { report.ToText(), report.ToCsv() };
+                    token.ThrowIfCancellationRequested();
+                    return result;
+                }, token);
+                if (epoch != _runtimeEpoch || token.IsCancellationRequested)
+                    return;
+                _lastAuditText = output[0];
+                _lastDiodeThermalCsv = output[1];
+                ResultBox.Text = _lastAuditText;
+            }
+            catch (OperationCanceledException)
+            {
+                if (epoch == _runtimeEpoch)
+                    ResultBox.Text = "Diode electrothermal analysis cancelled; no partial result published.";
+            }
+            catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
+            {
+                if (epoch == _runtimeEpoch)
+                    ResultBox.Text = "Diode electrothermal analysis refused: " + ex.Message;
+            }
+            finally
+            {
+                _passiveEffectBusy = false;
+            }
+        }
+        private void OnExportDiodeThermal(object sender, RoutedEventArgs e)
+        {
+            if (_lastDiodeThermalCsv == null)
+            {
+                ResultBox.Text = "Run a current diode electrothermal analysis before export.";
+                return;
+            }
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Export diode thermal assumptions and all electrical/thermal iterates",
+                Filter = "CSV (*.csv)|*.csv", DefaultExt = ".csv", AddExtension = true,
+                FileName = "diode-electrothermal-dc.csv"
+            };
+            if (dialog.ShowDialog(this) != true)
+                return;
+            try
+            {
+                System.IO.File.WriteAllText(dialog.FileName, _lastDiodeThermalCsv, System.Text.Encoding.UTF8);
+            }
+            catch (Exception ex) when (ex is System.IO.IOException || ex is UnauthorizedAccessException)
+            {
+                ResultBox.Text = "Diode electrothermal export failed: " + ex.Message;
+            }
+        }
+    }
+}

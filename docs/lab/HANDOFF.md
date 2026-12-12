@@ -1,3 +1,17 @@
+## 2026-12-06 — diode-only lumped electrothermal DC
+
+Added owner-bound explicit theta/temperature range/basis, common electrical rebias
+at iterated diode temperatures, true unrelaxed thermal residual acceptance, bounded
+relaxation/steps and diagnostic-only iteration exhaustion. Generic XTI3/Eg1.11eV
+acknowledged, not manufacturer calibrated. Independent lumps, terminal VI includes
+internal Rs; configured resistor thermal bindings refuse, no silent coupled model.
+History/path diagnostics, qualified text/CSV, opt-in UI with physical fields empty,
+shared epoch/busy/cancel/probe/equipment policies and export clearing. No mutation
+or automatic feedback into other analyses. 529 new useful production lines,
+excluding integration/tests/docs. See DIODE_ELECTROTHERMAL_DC.md. Tests registered
+NOT executed; source checks only, no build/CI/runtime/Windows acceptance. Schema24.
+Full original scope remains open; no physical runaway/stability/accuracy claim.
+
 ## 2026-12-06 — terminated circuit with recomputed bias
 
 Separate RebiasedTermination path stamps analysis-only explicit source/load RLC

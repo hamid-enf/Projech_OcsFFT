@@ -208,6 +208,24 @@
                             <Button Content="Copy measured/reference into output 2" Click="OnUseMeasuredCrossNoise" Margin="0,0,0,4" />
                             <Button Content="Run cross spectrum / differential resistor noise" Click="OnCrossNoise" Margin="0,0,0,4" />
                             <Button Content="Export cross spectrum / covariance CSV" Click="OnExportCrossNoise" Margin="0,0,0,8" />
+                            <TextBlock Text="Diode-only lumped electrothermal DC. Same user-specified theta for each independent diode lump; no mutual coupling or resistor thermal feedback." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
+                            <TextBlock Text="Theta (K/W), minimum K, maximum K — explicit assumptions, not calibrated defaults" TextWrapping="Wrap" />
+                            <UniformGrid Columns="3" Margin="0,3,0,4">
+                                <TextBox x:Name="DiodeThermalThetaBox" Text="" ToolTip="User-supplied theta K/W; 0 is isothermal" />
+                                <TextBox x:Name="DiodeThermalMinBox" Text="" ToolTip="User-supplied minimum valid K" />
+                                <TextBox x:Name="DiodeThermalMaxBox" Text="" ToolTip="User-supplied maximum valid K" />
+                            </UniformGrid>
+                            <TextBox x:Name="DiodeThermalBasisBox" Text="" ToolTip="Required source or explicit assumption for theta and limits" Margin="0,0,0,4" />
+                            <TextBlock Text="Max iterations, relaxation, maximum step K, residual tolerance K (numerical controls only)" TextWrapping="Wrap" />
+                            <UniformGrid Columns="4" Margin="0,3,0,4">
+                                <TextBox x:Name="DiodeThermalIterationsBox" Text="32" />
+                                <TextBox x:Name="DiodeThermalRelaxationBox" Text="0.5" />
+                                <TextBox x:Name="DiodeThermalStepBox" Text="5" />
+                                <TextBox x:Name="DiodeThermalToleranceBox" Text="0.001" />
+                            </UniformGrid>
+                            <CheckBox x:Name="DiodeThermalAssumptionCheck" Content="Accept generic XTI=3, Eg=1.11 eV and independent lumped theta assumptions; not manufacturer calibrated" IsChecked="False" Margin="0,0,0,4" />
+                            <Button Content="Solve diode-only electrothermal DC" Click="OnDiodeThermal" Margin="0,0,0,4" />
+                            <Button Content="Export diode thermal iterations / assumptions CSV" Click="OnExportDiodeThermal" Margin="0,0,0,8" />
                             <CheckBox x:Name="DiffusionNoiseAssumptionCheck" Content="Accept n=1 exponential-region low-frequency diffusion-noise assumptions" IsChecked="False" Margin="0,0,0,4" />
                             <TextBlock Text="Logarithmic noise audit bands (1..128; postprocessing only)" TextWrapping="Wrap" />
                             <TextBox x:Name="NoiseBandCountBox" Text="8" Margin="0,0,0,4" />
