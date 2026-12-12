@@ -476,9 +476,7 @@ namespace Enf.OcsFFT.App.Lab
                 Point3D start;
                 if (!TryGetPinPosition(graph, placements, net.Pins[0], out start)) continue;
 
-                Color colour = net.IsGround
-                    ? Color.FromRgb(38, 43, 48)
-                    : colours[n % colours.Length];
+                Color colour = WireColorForNet(net, colours);
                 Material wire = MakeMaterial(colour,
                     Color.FromRgb(225, 228, 230), 56);
 
@@ -505,6 +503,29 @@ namespace Enf.OcsFFT.App.Lab
                     AddDynamicMesh(CreateTubePath(path, 0.00036, 7), wire);
                 }
             }
+        }
+
+        /// <summary>
+        /// Assigns a stable display colour to each electrical net. The previous
+        /// index-based palette made every wire change colour whenever a net was
+        /// inserted earlier in CircuitGraph.Nets. FNV-1a over the stable NetId
+        /// keeps existing circuit colours unchanged across ordinary edits.
+        /// </summary>
+        private static Color WireColorForNet(Net net, Color[] palette)
+        {
+            if (net == null || net.IsGround)
+                return Color.FromRgb(38, 43, 48);
+            if (palette == null || palette.Length == 0)
+                return Color.FromRgb(53, 115, 178);
+
+            uint hash = 2166136261;
+            string key = net.Id.Value ?? string.Empty;
+            for (int i = 0; i < key.Length; i++)
+            {
+                hash ^= key[i];
+                hash *= 16777619;
+            }
+            return palette[hash % (uint)palette.Length];
         }
 
         private static bool TryGetPinPosition(CircuitGraph graph,
