@@ -62,6 +62,7 @@ namespace Enf.OcsFFT.Core
             PhysicalNetworksOnDifferentBoardsStayIsolated();
             BoardWorkspaceRoundTripsWithItsElectricalProfiles();
             AV4DocumentMigratesToBoardAwareSchema();
+            AV5DocumentMigratesToRouteAwareSchema();
         }
 
         private static LabProject DividerWithValues()
@@ -1049,6 +1050,40 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.CheckEqual(loaded.Project.ToJson(),
                 LabProject.FromJson(loaded.Project.ToJson()).Project.ToJson(),
                 "multi-board migration: the upgraded schema-v6 document is round-trip stable");
+        }
+
+        private static void AV5DocumentMigratesToRouteAwareSchema()
+        {
+            LabProject current = new LabProject
+            {
+                Title = "schema v5 migration fixture",
+                AppVersion = "test"
+            };
+            string v5 = current.ToJson()
+                .Replace("\"schemaVersion\": 6", "\"schemaVersion\": 5");
+
+            const string emptyRoutes = "  \"wireRoutes\": [],\n";
+            if (!v5.Contains(emptyRoutes))
+            {
+                SelfTestHost.Check(false,
+                    "wire-route migration: current fixture contains an explicit empty route array");
+                return;
+            }
+            v5 = v5.Replace(emptyRoutes, "");
+
+            ProjectLoadResult loaded = LabProject.FromJson(v5);
+            SelfTestHost.Check(loaded.Ok,
+                "wire-route migration: a schema-v5 project loads: " + loaded.Detail);
+            if (!loaded.Ok) return;
+
+            SelfTestHost.CheckEqual(LabProject.CurrentSchemaVersion,
+                loaded.Project.SchemaVersion,
+                "wire-route migration: v5 upgrades to the current schema version");
+            SelfTestHost.CheckEqual(0, loaded.Project.WireRoutes.Count,
+                "wire-route migration: no routes are fabricated for an old project");
+            SelfTestHost.CheckEqual(loaded.Project.ToJson(),
+                LabProject.FromJson(loaded.Project.ToJson()).Project.ToJson(),
+                "wire-route migration: upgraded v6 project is round-trip stable");
         }
 
         private static void LegacyV3BreadboardConnectionsMigrateAsExplicitlyIdeal()
