@@ -81,3 +81,17 @@ request:
 source impedance, not a hidden load insertion. No vendor image or asset was copied.
 No real RF bandwidth, calibration or jitter/noise behavior has been inferred from
 these excerpts for the virtual instrument.
+
+## Task 6 scope reference excerpts (not a 100-example review)
+
+Only search excerpts were reviewed for this addition, not a full manual audit:
+- https://www.tek.com/en/documents/primer/oscilloscope-systems-and-controls :
+  volts/div, DC/AC/GND input selection and edge-trigger controls.
+- https://w140.com/tekwiki/images/c/c1/070-1163-00.pdf : historical Tek211
+  AC/GND/DC/common-reference behavior; battery instrument, not evidence for a
+  generic hidden earth bond.
+- https://www.jennyreadresearch.com/research/internal/protected-entry/oscilloscope/ :
+  secondary classroom summary of common BNC returns and probe factor settings.
+
+The simulator makes common returns explicit and does not infer protective earth.
+These references motivate UX/semantics, not calibrated input R/C/bandwidth claims.

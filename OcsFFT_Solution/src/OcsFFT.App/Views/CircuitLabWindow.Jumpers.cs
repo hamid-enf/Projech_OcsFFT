@@ -73,7 +73,7 @@ namespace Enf.OcsFFT.App.Views
                 SelectionLine.Text = "Click a hole, not the plastic between contact banks.";
                 return true;
             }
-            if (_breadboardSeats.IsOccupied(location) || _breadboards.IsJumperHoleOccupied(location) || _dcSupply.IsOccupied(location) || _generator.IsOccupied(location))
+            if (_breadboardSeats.IsOccupied(location) || _breadboards.IsJumperHoleOccupied(location) || _dcSupply.IsOccupied(location) || _generator.IsOccupied(location) || _scope.IsOccupied(location))
             {
                 SelectionLine.Text = "That hole is occupied. Use a free hole on the same copper strip.";
                 return true;

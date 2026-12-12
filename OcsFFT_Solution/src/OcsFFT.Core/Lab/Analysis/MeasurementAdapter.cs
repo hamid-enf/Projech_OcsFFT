@@ -69,6 +69,30 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
     public static class MeasurementAdapter
     {
         /// <summary>
+        /// Preserve a solver-time window for an offline bench display. Unlike
+        /// ToTrace this deliberately does not assert a uniform capture rate or
+        /// resample adaptive solver times. Both displays share this adapter;
+        /// only ToTrace/AppendTo may publish into the uniform CaptureBuffer.
+        /// </summary>
+        public static double[] CopyNativeWindow(TransientResult run, ComponentInstanceId source, int first, int count)
+        {
+            if(run==null) throw new ArgumentNullException(nameof(run));
+            if(!run.Ok) throw new InvalidOperationException("Cannot display a failed simulated run.");
+            var values=run.Voltage(source);
+            if(values.Length!=run.Time.Length||first<0||count<2||first>values.Length-count)
+                throw new ArgumentException("A native simulated window must fit its recorded time/voltage pairs.");
+            var result=new double[count];
+            for(int i=0;i<count;i++)
+            {
+                double t=run.Time[first+i],v=values[first+i];
+                if(double.IsNaN(t)||double.IsInfinity(t)||double.IsNaN(v)||double.IsInfinity(v)
+                    ||(i>0&&t<=run.Time[first+i-1])) throw new ArgumentException("Invalid native simulated samples.");
+                result[i]=v;
+            }
+            return result;
+        }
+
+        /// <summary>
         /// Resample a transient waveform onto a uniform grid and wrap it as a
         /// trace. The requested rate is honoured; if it is finer than the
         /// transient can support, the trace says so in

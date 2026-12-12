@@ -468,7 +468,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         /// </summary>
         public static List<LabElement> Build(CircuitGraph graph, BreadboardSeatMap seats,
             BreadboardWorkspace workspace, out BreadboardPhysicalNetworkReport report,
-            DcPowerSupply supply = null, SignalGenerator generator = null)
+            DcPowerSupply supply = null, SignalGenerator generator = null, BenchOscilloscope scope = null)
         {
             if (graph == null) throw new ArgumentNullException(nameof(graph));
             if (seats == null) throw new ArgumentNullException(nameof(seats));
@@ -476,6 +476,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
 
             if(supply!=null) supply.ValidateLocations(workspace,seats);
             if(generator!=null) generator.ValidateLocations(workspace,seats,supply);
+            if(scope!=null) scope.ValidateLocations(workspace,seats,supply,generator);
             report = new BreadboardPhysicalNetworkReport();
             var elements = new List<LabElement>();
             var byStrip = new SortedDictionary<string, StripNetworkGroup>(StringComparer.Ordinal);
@@ -612,6 +613,20 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             {
                 if(channel.Positive.HasValue) instrumentTips.Add(new KeyValuePair<NetId,BreadboardContactLocation>(GeneratorNetwork.Terminal(channel.Number,true),channel.Positive.Value));
                 if(channel.Negative.HasValue) instrumentTips.Add(new KeyValuePair<NetId,BreadboardContactLocation>(GeneratorNetwork.Terminal(channel.Number,false),channel.Negative.Value));
+            }
+            if(scope!=null&&scope.HasTips)
+            {
+                EnsureCopperNet(graph,BenchScopeNetwork.Common); usedCopperNets.Add(BenchScopeNetwork.Common);
+                foreach(var channel in scope.Channels)
+                {
+                    if(channel.Tip.HasValue)
+                    {
+                        instrumentTips.Add(new KeyValuePair<NetId,BreadboardContactLocation>(BenchScopeNetwork.Terminal(channel.Number,true),channel.Tip.Value));
+                        if(channel.Settings.Coupling==ScopeCoupling.AC)
+                        { var input=BenchScopeNetwork.Input(channel); EnsureCopperNet(graph,input); usedCopperNets.Add(input); }
+                    }
+                    if(channel.Ground.HasValue) instrumentTips.Add(new KeyValuePair<NetId,BreadboardContactLocation>(BenchScopeNetwork.Terminal(channel.Number,false),channel.Ground.Value));
+                }
             }
             foreach(var instrumentTip in instrumentTips)
                     {

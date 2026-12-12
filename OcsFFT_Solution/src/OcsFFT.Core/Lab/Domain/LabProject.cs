@@ -95,7 +95,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     {
         /// <summary>The schema this code writes. Bump it and add a
         /// Migrate_n_to_m -- never write a new field under an old number.</summary>
-        public const int CurrentSchemaVersion = 10;
+        public const int CurrentSchemaVersion = 11;
 
         /// <summary>Distinguishes our documents from any other JSON on disk.
         /// A file without it is refused as NotAProject rather than parsed into
@@ -154,6 +154,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public WireRouteMap WireRoutes = new WireRouteMap();
         public DcPowerSupply DcSupply = new DcPowerSupply();
         public SignalGenerator Generator = new SignalGenerator();
+        public BenchOscilloscope Scope = new BenchOscilloscope();
 
         /// <summary>
         /// Compatibility seam for the original one-board App code. This maps
@@ -389,6 +390,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             sb.Append("  \"dcSupply\": ").Append(DcPowerSupplyJson.Write(DcSupply ?? new DcPowerSupply())).Append(",\n");
 
             sb.Append("  \"generator\": ").Append(SignalGeneratorJson.Write(Generator ?? new SignalGenerator())).Append(",\n");
+
+            sb.Append("  \"scope\": ").Append(BenchScopeJson.Write(Scope ?? new BenchOscilloscope())).Append(",\n");
 
             // --- values, sorted by component id. Each entry is an object of
             // parameter records; a parameter with no provenance is written as
@@ -847,11 +850,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 return true;
             }
 
-            // v6/v7/v8/v9 -> v10: new instruments default disabled and unplugged.
+            // v6/v7/v8/v9/v10 -> v11: new instruments default disabled and unplugged.
             // Optional geometry keeps the registered standard
             // fallback; missing mechanical parents are inferred once by the
             // body reader without changing a single electrical connection.
-            if (from == 6 || from == 7 || from == 8 || from == 9)
+            if (from == 6 || from == 7 || from == 8 || from == 9 || from == 10)
             {
                 using (JsonDocument document = JsonDocument.Parse(text))
                     upgraded = document.RootElement.Clone();
@@ -1157,6 +1160,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             JsonElement generatorRows;
             if(root.TryGetProperty("generator",out generatorRows))
                 project.Generator=SignalGeneratorJson.Read(generatorRows,project.Breadboards,project.BreadboardSeats,project.DcSupply);
+
+            JsonElement scopeRows;
+            if(root.TryGetProperty("scope",out scopeRows))
+                project.Scope=BenchScopeJson.Read(scopeRows,project.Breadboards,project.BreadboardSeats,project.DcSupply,project.Generator);
 
             IReadOnlyList<GraphProblem> routeProblems = project.WireRoutes.Validate(project.Graph);
             for (int i = 0; i < routeProblems.Count; i++)

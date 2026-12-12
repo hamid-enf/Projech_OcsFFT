@@ -247,6 +247,7 @@ namespace Enf.OcsFFT.App.Lab
             AddBreadboardJumpers(_activeBreadboards);
             AddDcSupply(_activeBreadboards);
             AddSignalGenerator(_activeBreadboards);
+            AddBenchScope(_activeBreadboards);
 
             for (int i = 0; i < graph.Components.Count; i++)
             {

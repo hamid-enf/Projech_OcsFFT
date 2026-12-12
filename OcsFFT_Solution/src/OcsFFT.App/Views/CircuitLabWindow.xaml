@@ -146,6 +146,7 @@
                         <TextBlock Text="BENCH INSTRUMENTS" Style="{StaticResource LabSectionTitle}" />
                         <Button Content="DC Power · voltage / current settings" Click="OnOpenSupplyEditor" MinHeight="34" />
                         <Button Content="Generator · waveform / frequency settings" Click="OnOpenGeneratorEditor" MinHeight="34" Margin="0,5,0,0" />
+                        <Button Content="Scope · four-channel acquisition" Click="OnOpenScope" MinHeight="34" Margin="0,5,0,0" />
                         <TextBlock Text="Each channel has one voltage setpoint and one current limit across its + / − pair. Click a tip, then a hole; or drag a tip to a hole." Style="{StaticResource LabHint}" Margin="0,6,0,0" />
                     </StackPanel></Border>
 
@@ -319,6 +320,44 @@
                                        TextWrapping="Wrap" MaxWidth="760" />
                         </Border>
 
+                        <ScrollViewer x:Name="ScopePanel" Visibility="Collapsed" Width="610" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10"
+                                      MaxHeight="{Binding ActualHeight, ElementName=LabViewport}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <Border Style="{StaticResource LabCard}"><StackPanel>
+                                <DockPanel><Button DockPanel.Dock="Right" Content="✕" Width="30" Click="OnCloseScope" /><TextBlock Text="CIRCUIT SCOPE · FOUR CHANNELS" Style="{StaticResource LabSectionTitle}" /></DockPanel>
+                                <TextBlock x:Name="ScopeStatusText" Text="SIMULATED · NO ACQUISITION" Foreground="#79D6B3" TextWrapping="Wrap" Margin="0,4,0,6" />
+                                <Grid Height="205"><controls:NativeScopeChart x:Name="ScopeMiniChart" />
+                                    <TextBlock x:Name="ScopeEmptyHint" Text="Connect a tip and a return, then Acquire.&#10;No decorative waveform is shown." IsHitTestVisible="False"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Foreground="#AEBECB" />
+                                </Grid>
+                                <TextBlock x:Name="ScopeMeasurements" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" Margin="0,5" />
+                                <WrapPanel Margin="0,5"><Button Content="Apply / acquire" Click="OnAcquireScope" MinHeight="31" Margin="0,0,5,0" /><Button x:Name="ScopeHoldButton" Content="Hold frame" Click="OnHoldScope" Margin="0,0,5,0" /><Button Content="Fit captured voltages" Click="OnAutoScaleScope" Margin="0,0,5,0" /><Button Content="Apply settings only" Click="OnApplyScope" /></WrapPanel>
+                                <WrapPanel Margin="0,5">
+                                    <TextBlock Text="Time/div (s) " VerticalAlignment="Center" /><TextBox x:Name="ScopeTimeBox" Text="0.0005" Width="85" Margin="0,0,8,0" />
+                                    <TextBlock Text="Timestep (s) " VerticalAlignment="Center" /><TextBox x:Name="ScopeStepBox" Text="0.00001" Width="85" />
+                                </WrapPanel>
+                                <WrapPanel Margin="0,5">
+                                    <TextBlock Text="Trigger " VerticalAlignment="Center" /><ComboBox x:Name="ScopeTriggerChannelCombo" SelectedIndex="0" Width="65"><ComboBoxItem Content="CH 1" /><ComboBoxItem Content="CH 2" /><ComboBoxItem Content="CH 3" /><ComboBoxItem Content="CH 4" /></ComboBox>
+                                    <ComboBox x:Name="ScopeTriggerModeCombo" SelectedIndex="0" Width="80" Margin="5,0"><ComboBoxItem Content="Auto" /><ComboBoxItem Content="Normal" /><ComboBoxItem Content="Single" /></ComboBox>
+                                    <ComboBox x:Name="ScopeSlopeCombo" SelectedIndex="0" Width="80"><ComboBoxItem Content="Rising" /><ComboBoxItem Content="Falling" /></ComboBox>
+                                    <TextBlock Text=" Level (V) " VerticalAlignment="Center" /><TextBox x:Name="ScopeLevelBox" Text="0" Width="65" />
+                                    <TextBlock Text=" Pre (%) " VerticalAlignment="Center" /><TextBox x:Name="ScopePreBox" Text="20" Width="45" />
+                                </WrapPanel>
+                                <Separator Margin="0,6" />
+                                <WrapPanel Margin="0,4">
+                                    <ComboBox x:Name="ScopeChannelCombo" SelectedIndex="0" SelectionChanged="OnScopeChannelChanged" Width="75"><ComboBoxItem Content="CH 1" /><ComboBoxItem Content="CH 2" /><ComboBoxItem Content="CH 3" /><ComboBoxItem Content="CH 4" /></ComboBox>
+                                    <CheckBox x:Name="ScopeEnabledCheck" Content="Visible" IsChecked="True" VerticalAlignment="Center" Margin="8,0" />
+                                    <ComboBox x:Name="ScopeCouplingCombo" SelectedIndex="0" Width="65"><ComboBoxItem Content="DC" /><ComboBoxItem Content="AC" /><ComboBoxItem Content="GND" /></ComboBox>
+                                    <ComboBox x:Name="ScopeProbeCombo" SelectedIndex="1" Width="65" Margin="5,0"><ComboBoxItem Content="×1" /><ComboBoxItem Content="×10" /></ComboBox>
+                                    <TextBlock Text=" V/div " VerticalAlignment="Center" /><TextBox x:Name="ScopeVoltsBox" Text="1" Width="65" />
+                                    <TextBlock Text=" Pos (V) " VerticalAlignment="Center" /><TextBox x:Name="ScopePositionBox" Text="0" Width="65" />
+                                </WrapPanel>
+                                <WrapPanel Margin="0,5"><Button Content="Attach tip" Tag="p" Click="OnArmScopeTip" Margin="0,0,5,0" /><Button Content="Attach ground" Tag="g" Click="OnArmScopeTip" Margin="0,0,5,0" /><Button Content="Unplug tip" Tag="p" Click="OnUnplugScopeTip" Margin="0,0,5,0" /><Button Content="Unplug ground" Tag="g" Click="OnUnplugScopeTip" /></WrapPanel>
+                                <TextBlock x:Name="ScopeContactNote" Style="{StaticResource LabHint}" />
+                                <CheckBox x:Name="ScopeBondCheck" Content="Explicitly bond shared scope common to the circuit reference" Margin="0,7" />
+                                <TextBlock Text="CAUTION: all FOUR ground clips are electrically COMMON and can short two circuit nodes. No hidden earth bond. ×1: estimated 1 MΩ ∥ 100 pF; ×10: 10 MΩ ∥ 15 pF (input-referred). AC uses a real estimated 10 nF series coupling capacitor. Visible OFF does not remove connected probe loading. Chart vertical axis is divisions; voltages/statistics are input-referred." Style="{StaticResource LabHint}" />
+                                <TextBlock Text="Offline simulated acquisitions, not hardware or a continuous live stream. Single holds one qualifying frame; Normal waits if no edge; Auto can show an untriggered frame. DC-only networks show a labelled static snapshot. Generator acquisitions retain the existing ≤100 kHz, timestep/work limits and refusal of attached static-only DC supply tips." Style="{StaticResource LabHint}" Margin="0,5,0,0" />
+                            </StackPanel></Border>
+                        </ScrollViewer>
                         <ScrollViewer x:Name="GeneratorEditorPanel" Visibility="Collapsed" Width="330" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10"
                                       MaxHeight="{Binding ActualHeight, ElementName=LabViewport}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                             <Border Style="{StaticResource LabCard}"><StackPanel>

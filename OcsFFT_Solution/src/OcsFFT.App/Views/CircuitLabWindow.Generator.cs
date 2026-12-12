@@ -19,7 +19,7 @@ namespace Enf.OcsFFT.App.Views
         private bool _generatorTipPositive;
         private int GeneratorChannelNumber { get { return Math.Max(0,GeneratorChannelCombo.SelectedIndex)+1; } }
         private void OnOpenGeneratorEditor(object sender,RoutedEventArgs e)
-        { CancelSupplyAttachment(); SupplyEditorPanel.Visibility=Visibility.Collapsed; GeneratorEditorPanel.Visibility=Visibility.Visible; GeneratorEditorPanel.ScrollToTop(); ShowGeneratorChannel(); }
+        { CancelScopeAttachment(); ScopePanel.Visibility=Visibility.Collapsed; CancelSupplyAttachment(); SupplyEditorPanel.Visibility=Visibility.Collapsed; GeneratorEditorPanel.Visibility=Visibility.Visible; GeneratorEditorPanel.ScrollToTop(); ShowGeneratorChannel(); }
         private void OnCloseGeneratorEditor(object sender,RoutedEventArgs e) { GeneratorEditorPanel.Visibility=Visibility.Collapsed; }
         private void OnGeneratorChannelChanged(object sender,SelectionChangedEventArgs e)
         { if(GeneratorResistanceBox!=null&&_generator!=null) ShowGeneratorChannel(); }
@@ -80,6 +80,7 @@ namespace Enf.OcsFFT.App.Views
             CancelSupplyAttachment();
             if(_wireToolMode) OnToggleWireTool(this,new RoutedEventArgs()); CancelWireToolPath(); _wireBendEditMode=false;
             GeneratorEditorPanel.Visibility=Visibility.Collapsed;
+            CancelScopeAttachment();
             _generatorTipChannel=number; _generatorTipPositive=positive;
             InstrumentAttachText.Text="GEN CH "+number+(positive?" +":" −")+": click a free hole on any board, or drag the tip there. Esc cancels without unplugging.";
             SelectionLine.Text=InstrumentAttachText.Text; InstrumentAttachBanner.Visibility=Visibility.Visible; LabViewport.Focus();
@@ -105,7 +106,7 @@ namespace Enf.OcsFFT.App.Views
             double x,y,z,hx,hy,d; board.WorldToLocal(world.X,world.Y,world.Z,out x,out y,out z);
             if(!board.Definition.TryFindNearestHole(x,y,board.Id,board.Definition.PitchM*.7,out hole,out hx,out hy,out d)) return false;
             valid=!_breadboardSeats.IsOccupied(hole)&&!_breadboards.IsJumperHoleOccupied(hole)&&!_dcSupply.IsOccupied(hole)
-                &&!_generator.IsOccupied(hole,_generatorTipChannel,_generatorTipPositive);
+                &&!_generator.IsOccupied(hole,_generatorTipChannel,_generatorTipPositive)&&!_scope.IsOccupied(hole);
             return true;
         }
         private void PreviewGeneratorAttachment(Point point)
@@ -162,6 +163,7 @@ namespace Enf.OcsFFT.App.Views
                     }
                     ChartHint.Visibility=Visibility.Collapsed;
                 }
+                PublishScopeTransient(run);
                 GeneratorRunNote.Text="Circuit solved: "+(run.Time.Length-1)+" backward-Euler steps, h="+G(run.StepSeconds)+" s. Plotted voltages include finite output impedance and board contacts. Initial state is DC at source t=0, not a zero-energy reset.";
                 ResultBox.Text=GeneratorRunNote.Text;
             }

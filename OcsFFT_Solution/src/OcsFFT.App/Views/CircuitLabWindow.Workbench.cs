@@ -92,6 +92,8 @@ namespace Enf.OcsFFT.App.Views
                 e.Handled = true;
                 return;
             }
+            if(_scopeTipChannel!=0)
+            { HandleScopeTipClick(point); e.Handled=true; return; }
             if(_generatorTipChannel!=0)
             { HandleGeneratorTipClick(point); e.Handled=true; return; }
             if (_supplyTipChannel != 0)
@@ -117,6 +119,12 @@ namespace Enf.OcsFFT.App.Views
             PickedObject hit = _scene.PickAt(point,
                 new Size(LabViewport.ActualWidth, LabViewport.ActualHeight));
 
+            if(hit.Hit&&hit.JumperId!=null&&hit.JumperId.StartsWith("$scope",StringComparison.Ordinal))
+            {
+                SelectScopeHit(hit.JumperId);
+                if(_scopeTipChannel!=0) { _supplyTipDown=point; _supplyTipDragging=false; LabViewport.CaptureMouse(); }
+                e.Handled=true; return;
+            }
             if(hit.Hit&&hit.JumperId!=null&&hit.JumperId.StartsWith("$generator",StringComparison.Ordinal))
             {
                 SelectGeneratorHit(hit.JumperId);
@@ -201,6 +209,12 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnWorkbenchMouseMove(object sender, MouseEventArgs e)
         {
+            if(_scopeTipChannel!=0&&_workbenchGesture==WorkbenchGesture.None)
+            {
+                Point pointer=e.GetPosition(LabViewport);
+                if(_supplyTipDown.HasValue&&e.LeftButton==MouseButtonState.Pressed&&(pointer-_supplyTipDown.Value).Length>4) _supplyTipDragging=true;
+                PreviewScopeAttachment(pointer); e.Handled=true; return;
+            }
             if(_generatorTipChannel!=0&&_workbenchGesture==WorkbenchGesture.None)
             {
                 Point pointer=e.GetPosition(LabViewport);
@@ -301,6 +315,7 @@ namespace Enf.OcsFFT.App.Views
             if(e.ChangedButton==MouseButton.Left&&_supplyTipDown.HasValue)
             {
                 bool dragged=_supplyTipDragging; _supplyTipDown=null; _supplyTipDragging=false;
+                if(dragged&&_scopeTipChannel!=0) HandleScopeTipClick(e.GetPosition(LabViewport));
                 if(dragged&&_generatorTipChannel!=0) HandleGeneratorTipClick(e.GetPosition(LabViewport));
                 if(dragged&&_supplyTipChannel!=0) HandleSupplyTipClick(e.GetPosition(LabViewport));
                 if(LabViewport.IsMouseCaptured) LabViewport.ReleaseMouseCapture();
@@ -373,7 +388,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 case Key.Escape:
                     CancelSupplyAttachment();
-                    CancelGeneratorAttachment();
+                    CancelGeneratorAttachment(); CancelScopeAttachment();
                     if (_wireToolMode)
                     {
                         CancelWireToolPath();
@@ -878,7 +893,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnToggleWireTool(object sender, RoutedEventArgs e)
         {
-            CancelSupplyAttachment(); CancelGeneratorAttachment();
+            CancelSupplyAttachment(); CancelGeneratorAttachment(); CancelScopeAttachment();
             _wireToolMode = !_wireToolMode;
             if (_wireToolMode && _wireBendEditMode)
             {
@@ -927,7 +942,7 @@ namespace Enf.OcsFFT.App.Views
         {
             PickedObject hit = _scene.PickAt(point,
                 new Size(LabViewport.ActualWidth, LabViewport.ActualHeight));
-            if(hit.JumperId!=null&&(hit.JumperId.StartsWith("$supply",StringComparison.Ordinal)||hit.JumperId.StartsWith("$generator",StringComparison.Ordinal)))
+            if(hit.JumperId!=null&&(hit.JumperId.StartsWith("$supply",StringComparison.Ordinal)||hit.JumperId.StartsWith("$generator",StringComparison.Ordinal)||hit.JumperId.StartsWith("$scope",StringComparison.Ordinal)))
                 hit=_scene.PickAt(point,new Size(LabViewport.ActualWidth,LabViewport.ActualHeight),true);
             if (TryHandleHoleJumperClick(point, hit)) return;
             if (hit.Hit && !hit.Pin.IsEmpty)
@@ -1208,7 +1223,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            if ((_breadboardSeats.IsOccupied(location) || _breadboards.IsJumperHoleOccupied(location) || _dcSupply.IsOccupied(location) || _generator.IsOccupied(location)))
+            if ((_breadboardSeats.IsOccupied(location) || _breadboards.IsJumperHoleOccupied(location) || _dcSupply.IsOccupied(location) || _generator.IsOccupied(location) || _scope.IsOccupied(location)))
             {
                 SelectionLine.Text = "The physical hole " + location
                     + " is already occupied by another terminal. Choose a different hole.";

@@ -56,6 +56,7 @@ namespace Enf.OcsFFT.App.Views
         private WireRouteMap _wireRoutes = new WireRouteMap();
         private DcPowerSupply _dcSupply = new DcPowerSupply();
         private SignalGenerator _generator = new SignalGenerator();
+        private BenchOscilloscope _scope = new BenchOscilloscope();
         private BoardId _activeBoardId = BreadboardWorkspace.MainBoardId;
         private bool _suppressBoardSelection;
         private BreadboardElectricalProfile _breadboardProfile =
@@ -257,8 +258,9 @@ namespace Enf.OcsFFT.App.Views
             _placements = new Dictionary<ComponentInstanceId, Placement>();
             _breadboards = BreadboardWorkspace.CreateDefault(_breadboardProfile);
             _breadboardSeats = new BreadboardSeatMap();
-            _supplyTipChannel=0; _generatorTipChannel=0;
+            _supplyTipChannel=0; _generatorTipChannel=0; _scopeTipChannel=0;
             InstrumentAttachBanner.Visibility=Visibility.Collapsed;
+            _scope=new BenchOscilloscope(); _scene.Scope=_scope; ShowScopeSettings();
             _generator=new SignalGenerator();
             _scene.Generator=_generator;
             if(GeneratorResistanceBox!=null) ShowGeneratorChannel();
@@ -294,7 +296,7 @@ namespace Enf.OcsFFT.App.Views
                 var owner = new ComponentInstanceId(reference);
                 BreadboardInsertionPlan insertion;
                 EditResult seated = BreadboardInsertion.Insert(_graph,_placements,_breadboards,
-                    _breadboardSeats,owner,_placements[owner],false,out insertion,_dcSupply,_generator);
+                    _breadboardSeats,owner,_placements[owner],false,out insertion,_dcSupply,_generator,_scope);
                 if (!seated.Ok) throw new InvalidOperationException("Fixture insertion: "+seated);
             }
             RebuildElements();
@@ -651,6 +653,7 @@ namespace Enf.OcsFFT.App.Views
                 "  energy stored     = " + run.EnergyStored.ToString("G6", CultureInfo.InvariantCulture) + " J\n" +
                 "  ledger imbalance  = " + run.EnergyImbalance.ToString("G3", CultureInfo.InvariantCulture) + " J\n";
             PlotTransient(run, observed, "v(" + observed + ") during the step");
+            PublishScopeTransient(run);
         }
 
         // =================================================================
@@ -831,6 +834,7 @@ namespace Enf.OcsFFT.App.Views
                 Breadboards = _breadboards.Clone(),
                 DcSupply = _dcSupply.Clone(),
                 Generator = _generator.Clone(),
+                Scope = _scope.Clone(),
                 WireRoutes = _wireRoutes.Clone()
             };
             foreach (KeyValuePair<ComponentInstanceId, Placement> pair in _placements)
@@ -911,8 +915,9 @@ namespace Enf.OcsFFT.App.Views
             _breadboards = project.Breadboards == null
                 ? BreadboardWorkspace.CreateDefault(project.BreadboardProfile)
                 : project.Breadboards.Clone();
-            _supplyTipChannel=0; _generatorTipChannel=0;
+            _supplyTipChannel=0; _generatorTipChannel=0; _scopeTipChannel=0;
             InstrumentAttachBanner.Visibility=Visibility.Collapsed;
+            _scope=project.Scope==null?new BenchOscilloscope():project.Scope.Clone(); _scene.Scope=_scope; ShowScopeSettings();
             _generator=project.Generator==null?new SignalGenerator():project.Generator.Clone();
             _scene.Generator=_generator; ShowGeneratorChannel();
             _dcSupply = project.DcSupply == null ? new DcPowerSupply() : project.DcSupply.Clone();
@@ -1052,6 +1057,9 @@ namespace Enf.OcsFFT.App.Views
         /// </summary>
         private void RebuildElements()
         {
+            _scope.Invalidate();
+            if(ScopeStatusText!=null) RenderScopeFrame();
+            _scene.Scope=_scope;
             _dcSupply.InvalidateReadbacks();
             if(SupplyReadback!=null) RefreshSupplyReadback();
             _scene.DcSupply = _dcSupply;
@@ -1062,9 +1070,10 @@ namespace Enf.OcsFFT.App.Views
 
             BreadboardPhysicalNetworkReport physicalReport;
             List<LabElement> physicalElements = BreadboardPhysicalNetworkBuilder.Build(
-                _graph, _breadboardSeats, _breadboards, out physicalReport, _dcSupply, _generator);
+                _graph, _breadboardSeats, _breadboards, out physicalReport, _dcSupply, _generator, _scope);
             _elements.AddRange(physicalElements);
             GeneratorNetwork.AddElements(_graph,_elements,_generator);
+            BenchScopeNetwork.AddElements(_graph,_elements,_scope);
             _scene.Generator=_generator;
 
             if (physicalReport.SeatedPins > 0 || physicalReport.RejectedSeats > 0 || physicalReport.JumperCount > 0)
@@ -1188,7 +1197,7 @@ namespace Enf.OcsFFT.App.Views
             _placements[id] = newPlacement;
             BreadboardInsertionPlan insertion;
             EditResult inserted = BreadboardInsertion.Insert(_graph,_placements,_breadboards,
-                _breadboardSeats,id,newPlacement,false,out insertion,_dcSupply,_generator);
+                _breadboardSeats,id,newPlacement,false,out insertion,_dcSupply,_generator,_scope);
             if (!inserted.Ok)
             {
                 _editor.Remove(id); _values.Remove(id); _placements.Remove(id);
@@ -1255,7 +1264,7 @@ namespace Enf.OcsFFT.App.Views
                     candidateLocal.RotationRadians + board.Placement.RotationRadians);
                 if (!IsPlacementOccupied(candidate, template.Footprint)
                     && BreadboardInsertion.ContactsAvailable(board,template.Footprint,candidate,
-                        _breadboardSeats,_breadboards,default(ComponentInstanceId),_dcSupply,_generator))
+                        _breadboardSeats,_breadboards,default(ComponentInstanceId),_dcSupply,_generator,_scope))
                     return candidate;
             }
 

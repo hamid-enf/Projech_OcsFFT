@@ -1,0 +1,171 @@
+using System;
+using System.Collections.Generic;
+using Enf.OcsFFT.Core.Lab.Domain;
+
+namespace Enf.OcsFFT.Core.Lab.Solver
+{
+    public sealed class ScopeTrace
+    {
+        public int Channel { get; }
+        private readonly double[] _samples;
+        public double[] Samples { get { return (double[])_samples.Clone(); } }
+        public double Minimum { get; }
+        public double Maximum { get; }
+        public double Mean { get; }
+        public double Rms { get; }
+        public double FrequencyHz { get; }
+        public ScopeTrace(int channel,double[] time,double[] samples)
+        {
+            if(time==null||samples==null||time.Length!=samples.Length||samples.Length<2) throw new ArgumentException("A scope trace needs paired time/voltage samples.");
+            if(channel<1||channel>4) throw new ArgumentOutOfRangeException(nameof(channel));
+            for(int i=0;i<time.Length;i++) if(double.IsNaN(time[i])||double.IsInfinity(time[i])||(i>0&&time[i]<=time[i-1])) throw new ArgumentException("Trace time must increase and be finite.");
+            Channel=channel; _samples=(double[])samples.Clone();
+            double lo=double.PositiveInfinity,hi=double.NegativeInfinity,sum=0,squares=0;
+            foreach(double v in samples)
+            { if(double.IsNaN(v)||double.IsInfinity(v)) throw new ArgumentException("Nonfinite scope sample."); lo=Math.Min(lo,v); hi=Math.Max(hi,v); sum+=v/samples.Length; }
+            double scale=Math.Max(Math.Abs(lo),Math.Abs(hi));
+            if(scale>0) foreach(double v in samples) squares+=(v/scale)*(v/scale);
+            Minimum=lo; Maximum=hi; Mean=sum; Rms=scale*Math.Sqrt(squares/samples.Length);
+            double first=0,last=0; int crossings=0;
+            if(hi-lo>1e-9) for(int i=1;i<samples.Length;i++)
+                if(samples[i-1]<Mean&&samples[i]>=Mean)
+                {
+                    double t=time[i-1]+(time[i]-time[i-1])*(Mean-samples[i-1])/(samples[i]-samples[i-1]);
+                    if(crossings==0) first=t; last=t; crossings++;
+                }
+            FrequencyHz=crossings>=2&&last>first?(crossings-1)/(last-first):double.NaN;
+        }
+    }
+    public sealed class ScopeFrame
+    {
+        private readonly double[] _time;
+        private readonly List<ScopeTrace> _traces;
+        public double[] Time { get { return (double[])_time.Clone(); } }
+        public IReadOnlyList<ScopeTrace> Traces { get { return _traces.AsReadOnly(); } }
+        public string Status { get; }
+        public bool Triggered { get; }
+        public bool IsStatic { get; }
+        public bool Ok { get { return _traces.Count>0&&_time.Length>=2; } }
+        public ScopeFrame(string status,double[] time=null,IEnumerable<ScopeTrace> traces=null,bool triggered=false,bool isStatic=false)
+        {
+            Status=status; _time=time==null?new double[0]:(double[])time.Clone();
+            _traces=traces==null?new List<ScopeTrace>():new List<ScopeTrace>(traces); Triggered=triggered; IsStatic=isStatic;
+            var seen=new HashSet<int>();
+            foreach(var trace in _traces) if(trace==null||!seen.Add(trace.Channel)||trace.Samples.Length!=_time.Length)
+                throw new ArgumentException("Scope frame channels must be unique and match its time axis.");
+        }
+    }
+    public static class BenchScopeNetwork
+    {
+        public static NetId Terminal(int number,bool tip) { return new NetId(BreadboardPhysicalNetworkBuilder.CopperNetPrefix+"scope."+number+(tip?".tip":".ground")); }
+        public static NetId Common { get { return new NetId(BreadboardPhysicalNetworkBuilder.CopperNetPrefix+"scope.common"); } }
+        public static NetId Input(ScopeProbeChannel c) { return c.Settings.Coupling==ScopeCoupling.GND?Common:c.Settings.Coupling==ScopeCoupling.AC
+            ?new NetId(BreadboardPhysicalNetworkBuilder.CopperNetPrefix+"scope.input."+c.Number):Terminal(c.Number,true); }
+        public static ComponentInstanceId ReadOwner(int number) { return new ComponentInstanceId("$benchscope.read."+number); }
+        private static ParameterSpec P(string name,string unit,double value)
+        { return ParameterSpec.Exact(name,unit,value,new Provenance(SourceKind.Estimated,"Circuit Laboratory passive scope front end",
+            "generic input-referred equivalent; not calibrated manufacturer bandwidth",100)).ValidWithinFrequency(.001,100000); }
+        public static void AddElements(CircuitGraph graph,List<LabElement> elements,BenchOscilloscope scope)
+        {
+            if(!scope.HasTips) return;
+            if(scope.Settings.BondCommonToGround)
+            {
+                if(graph.Ground==null) throw new InvalidOperationException("Scope common bond requires an existing circuit reference.");
+                elements.Add(new LabElement(new ComponentInstanceId("$benchscope.bond"),ElementKind.Resistor,Common,graph.Ground.Id,P("Rbond","ohm",.001)));
+            }
+            foreach(var c in scope.Channels)
+            {
+                // All four BNC shields/ground clips are genuinely common.
+                if(c.Ground.HasValue) elements.Add(new LabElement(new ComponentInstanceId("$benchscope.return."+c.Number),ElementKind.Resistor,
+                    Terminal(c.Number,false),Common,P("Rreturn","ohm",.001)));
+                if(!c.Tip.HasValue) continue;
+                NetId input=Input(c);
+                if(c.Settings.Coupling==ScopeCoupling.AC)
+                    elements.Add(new LabElement(new ComponentInstanceId("$benchscope.coupling."+c.Number),ElementKind.Capacitor,
+                        Terminal(c.Number,true),input,P("Ccoupling","F",10e-9)));
+                var probe=new ProbeModel(ReadOwner(c.Number),input,P("Rinput","ohm",c.Settings.ProbeFactor==10?10e6:1e6),
+                    P("Cinput","F",c.Settings.ProbeFactor==10?15e-12:100e-12));
+                elements.AddRange(probe.LoadElements(Common));
+            }
+        }
+    }
+    public static class BenchScopeAcquisition
+    {
+        public static ScopeFrame Run(CircuitGraph graph,IList<LabElement> elements,IList<DiodeElement> diodes,
+            BenchOscilloscope scope,SignalGenerator generator,DcPowerSupply supply)
+        {
+            if(!scope.HasTips||!scope.HasReturn) return new ScopeFrame("NO RETURN: connect a ground clip, or explicitly bond scope common. All four clips share one common.");
+            bool active=false;
+            foreach(var c in scope.Channels) if(c.Tip.HasValue)
+            {
+                active|=c.Settings.Enabled;
+                bool compiled=false;
+                foreach(var e in elements) if(e!=null&&e.Owner==BenchScopeNetwork.ReadOwner(c.Number)&&e.Kind==ElementKind.Resistor
+                    &&e.NetA==BenchScopeNetwork.Input(c)&&e.NetB==BenchScopeNetwork.Common) compiled=true;
+                if(!compiled||graph.Net(BenchScopeNetwork.Common)==null||graph.Net(BenchScopeNetwork.Terminal(c.Number,true))==null)
+                    return new ScopeFrame("STALE NETWORK: compile the connected scope front end before acquiring.");
+            }
+            if(!active) return new ScopeFrame("NO CHANNEL: enable a channel and attach its tip.");
+            bool driven=false; foreach(var c in generator.Channels) driven|=c.Connected&&c.Settings.Enabled;
+            double window=10*scope.Settings.SecondsPerDivision;
+            if(driven)
+            {
+                var run=GeneratorNetwork.Run(graph,elements,diodes,generator,supply,2*window,scope.Settings.StepSeconds);
+                return FromTransient(scope,run);
+            }
+            // A DC solution is displayed as an explicitly labelled flat
+            // snapshot, not invented noise or a fake time-varying acquisition.
+            var op=DcSupplyNetwork.Solve(graph,elements,diodes,supply);
+            if(!op.Ok) return new ScopeFrame("DC FAILED: "+op.FailureDetail);
+            if(scope.Settings.Mode!=ScopeTriggerMode.Auto) return new ScopeFrame("WAITING: a static DC snapshot has no edge trigger.",isStatic:true);
+            var time=new double[101]; var traces=new List<ScopeTrace>();
+            for(int i=0;i<time.Length;i++) time[i]=window*(i/100.0-scope.Settings.PretriggerFraction);
+            foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue)
+            {
+                double v=op.VoltsAt(BenchScopeNetwork.Input(c))-op.VoltsAt(BenchScopeNetwork.Common);
+                var values=new double[time.Length]; for(int i=0;i<values.Length;i++) values[i]=v;
+                traces.Add(new ScopeTrace(c.Number,time,values));
+            }
+            return new ScopeFrame(traces.Count>0?"SIMULATED · DC SNAPSHOT · not a transient record":"NO CHANNEL: enable a channel and attach its tip.",time,traces,isStatic:true);
+        }
+        public static ScopeFrame FromTransient(BenchOscilloscope scope,TransientResult run)
+        {
+            if(run==null||!run.Ok) return new ScopeFrame("ACQUISITION FAILED: "+(run==null?"no circuit run":run.FailureDetail));
+            if(!scope.HasReturn) return new ScopeFrame("NO RETURN: scope clips are common; connect a return before acquiring.");
+            if(run.Time.Length<2) return new ScopeFrame("NO DATA: transient record is too short.");
+            for(int i=0;i<run.Time.Length;i++)
+                if(double.IsNaN(run.Time[i])||double.IsInfinity(run.Time[i])||(i>0&&run.Time[i]<=run.Time[i-1])) return new ScopeFrame("INVALID DATA: time must be finite and strictly increasing.");
+            double window=10*scope.Settings.SecondsPerDivision,pre=window*scope.Settings.PretriggerFraction;
+            double start=run.Time[0],end=run.Time[run.Time.Length-1],trigger=start+pre; bool triggered=false;
+            var triggerChannel=scope.Channel(scope.Settings.TriggerChannel);
+            double[] source=run.Voltage(BenchScopeNetwork.ReadOwner(triggerChannel.Number));
+            if(triggerChannel.Settings.Enabled&&triggerChannel.Tip.HasValue&&source.Length==run.Time.Length)
+                for(int i=1;i<source.Length;i++)
+                {
+                    double a=source[i-1]-scope.Settings.TriggerLevelVolts,b=source[i]-scope.Settings.TriggerLevelVolts;
+                    bool crossed=scope.Settings.Slope==ScopeTriggerSlope.Rising?a<0&&b>=0:a>0&&b<=0;
+                    if(!crossed) continue;
+                    double t=run.Time[i-1]+(run.Time[i]-run.Time[i-1])*(-a)/(b-a);
+                    if(t-pre>=start-1e-12&&t+(window-pre)<=end+1e-12) { trigger=t; triggered=true; break; }
+                }
+            if(!triggered&&scope.Settings.Mode!=ScopeTriggerMode.Auto) return new ScopeFrame("WAITING FOR TRIGGER: no qualifying edge with a complete pre/post-trigger window.");
+            if(end-start+1e-12<window) return new ScopeFrame("SHORT RECORD: acquire a longer circuit record or reduce time/div.");
+            double left=trigger-pre,right=left+window; int first=0,last=run.Time.Length-1;
+            while(first<run.Time.Length&&run.Time[first]<left-1e-12) first++;
+            while(last>=first&&run.Time[last]>right+1e-12) last--;
+            if(last-first<1) return new ScopeFrame("NO DATA: timestep is too coarse for the display window.");
+            var time=new double[last-first+1]; for(int i=0;i<time.Length;i++) time[i]=run.Time[first+i]-trigger;
+            var traces=new List<ScopeTrace>();
+            foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue)
+            {
+                var input=run.Voltage(BenchScopeNetwork.ReadOwner(c.Number));
+                if(input.Length!=run.Time.Length) return new ScopeFrame("STALE RUN: scope front-end samples are absent. Acquire again after attaching probes.");
+                var values=Enf.OcsFFT.Core.Lab.Analysis.MeasurementAdapter.CopyNativeWindow(run,BenchScopeNetwork.ReadOwner(c.Number),first,time.Length);
+                traces.Add(new ScopeTrace(c.Number,time,values));
+            }
+            return new ScopeFrame(traces.Count==0?"NO CHANNEL: attach and enable a tip.":triggered
+                ?"SIMULATED · TRIGGERED"+(scope.Settings.Mode==ScopeTriggerMode.Single?" · SINGLE HELD":" · frame held")
+                :"SIMULATED · AUTO / no edge · frame held",time,traces,triggered);
+        }
+    }
+}

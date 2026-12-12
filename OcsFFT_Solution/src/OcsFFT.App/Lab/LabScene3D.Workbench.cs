@@ -193,19 +193,7 @@ namespace Enf.OcsFFT.App.Lab
 
         private void BuildInstruments()
         {
-            // These are physical scene models, not a second acquisition or
-            // measurement engine. The live numerical result remains in OcsFFT's
-            // existing chart below the workbench.
-            AddInstrument(
-                new Point3D(-0.145, 0.132, 0.016),
-                0.180, 0.102, 0.055,
-                Color.FromRgb(57, 65, 74),
-                0.073, 0.035,
-                Color.FromRgb(11, 24, 27),
-                Color.FromRgb(85, 205, 164),
-                true,
-                Color.FromRgb(81, 91, 103));
-
+            // Active scope/PSU/generator are drawn in the dynamic instrument layer.
             // A compact handheld DMM on the front-right of the work surface.
             Material dmmBody = MakeMaterial(Color.FromRgb(40, 47, 54), Color.FromRgb(130, 140, 148), 42);
             Material dmmFace = MakeMaterial(Color.FromRgb(27, 33, 39), Color.FromRgb(90, 100, 108), 28);
@@ -219,75 +207,6 @@ namespace Enf.OcsFFT.App.Lab
                 MakeMaterial(Color.FromRgb(190, 59, 52), null, 8));
             AddEnvironmentSphere(new Point3D(0.231, -0.0565, -0.0075), 0.0025, 12,
                 MakeMaterial(Color.FromRgb(35, 38, 42), null, 8));
-        }
-
-        private void AddInstrument(Point3D centre, double width, double depth, double height,
-            Color bodyColour, double screenWidth, double screenHeight,
-            Color screenColour, Color traceColour, bool showWaveform, Color accentColour)
-        {
-            Material body = MakeMaterial(bodyColour, Color.FromRgb(155, 165, 174), 38);
-            Material face = MakeMaterial(Color.FromRgb(29, 35, 41), Color.FromRgb(90, 100, 108), 26);
-            Material bezel = MakeMaterial(Color.FromRgb(13, 18, 22), Color.FromRgb(110, 120, 128), 50);
-            Material screen = MakeMaterial(screenColour, Color.FromRgb(80, 125, 132), 16);
-            Material control = MakeMaterial(Color.FromRgb(115, 123, 130), Color.FromRgb(230, 235, 238), 72);
-            Material accent = MakeMaterial(accentColour, Color.FromRgb(255, 220, 210), 45);
-
-            AddEnvironmentBox(centre, width, depth, height, body);
-
-            // Front panel faces the default camera (+Y).
-            double panelY = centre.Y + depth / 2 + 0.00035;
-            AddEnvironmentBox(new Point3D(centre.X, panelY, centre.Z),
-                width * 0.94, 0.0007, height * 0.82, face);
-
-            double screenX = centre.X - width * 0.23;
-            double screenZ = centre.Z + height * 0.075;
-            AddEnvironmentBox(new Point3D(screenX, panelY + 0.00055, screenZ),
-                screenWidth + 0.004, 0.00055, screenHeight + 0.004, bezel);
-            AddEnvironmentBox(new Point3D(screenX, panelY + 0.00088, screenZ),
-                screenWidth, 0.0003, screenHeight, screen);
-
-            // Fine graticule and a subtle trace make the display read as an
-            // instrument face while keeping all numerical analysis authoritative
-            // in the actual chart control.
-            Material grid = MakeMaterial(Color.FromRgb(45, 70, 72), null, 4);
-            for (int i = 1; i < 6; i++)
-            {
-                double x = screenX - screenWidth / 2 + screenWidth * i / 6.0;
-                AddEnvironmentBox(new Point3D(x, panelY + 0.00108, screenZ),
-                    0.00018, 0.00018, screenHeight * 0.94, grid);
-            }
-            for (int i = 1; i < 4; i++)
-            {
-                double z = screenZ - screenHeight / 2 + screenHeight * i / 4.0;
-                AddEnvironmentBox(new Point3D(screenX, panelY + 0.00108, z),
-                    screenWidth * 0.94, 0.00018, 0.00018, grid);
-            }
-
-            if (showWaveform)
-            {
-                var trace = new List<Point3D>();
-                for (int i = 0; i <= 28; i++)
-                {
-                    double t = i / 28.0;
-                    double x = screenX - screenWidth * 0.46 + screenWidth * 0.92 * t;
-                    double z = screenZ + screenHeight * 0.18 * Math.Sin(t * Math.PI * 4.0);
-                    trace.Add(new Point3D(x, panelY + 0.00135, z));
-                }
-                AddEnvironmentMesh(CreateTubePath(trace, 0.00032, 6),
-                    MakeMaterial(traceColour, traceColour, 50));
-            }
-
-            // Physical controls: rotary encoders, soft keys and input sockets.
-            double controlX = centre.X + width * 0.30;
-            double controlY = panelY + 0.0020;
-            AddEnvironmentSphere(new Point3D(controlX, controlY, centre.Z + height * 0.15),
-                height * 0.15, 20, control);
-            AddEnvironmentSphere(new Point3D(controlX, controlY, centre.Z - height * 0.16),
-                height * 0.10, 16, accent);
-            AddEnvironmentSphere(new Point3D(centre.X + width * 0.12, controlY,
-                centre.Z - height * 0.30), height * 0.055, 12, control);
-            AddEnvironmentSphere(new Point3D(centre.X + width * 0.28, controlY,
-                centre.Z - height * 0.30), height * 0.055, 12, control);
         }
 
         private void BuildPartsTray()

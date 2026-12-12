@@ -298,3 +298,21 @@ no compile, CI or tools/static_checks.py. Targeted member, syntax, structural,
 value/null, definite-assignment, literal and XAML XML/event checks have been used.
 They cannot prove the numerical implementation, WPF input handling or appearance.
 Task6 integrated scope is next; 100-example reference research is still incomplete.
+
+## Task 6 — integrated bench scope (December 2026)
+
+Implementation and registered source regressions: [BENCH_SCOPE_MODEL.md](BENCH_SCOPE_MODEL.md).
+Schema11 stores scope settings/eight physical contacts, never stale captures. The
+old decorative scope renderer is removed; the new physical LCD and in-workbench
+NativeScopeChart show the same solver-derived frame. Four channels have common
+returns (can short circuit nodes), explicit reference bonding, estimated passive
+×1/×10 loading, real AC coupling, GND input switching, edge trigger, offline Hold/
+Single, and sample-window measurements. Existing MeasurementAdapter now provides
+a validated native-time window path; uniform CaptureBuffer resampling/export stays
+with its existing ToTrace/AppendTo path, not a false uniform-time assertion. No new
+solver or separate scope window. PSU transient restrictions remain explicit.
+
+No build, C# regression execution, CI or Windows visual acceptance performed by
+the agent. Targeted static checks are not semantic compilation. User must build
+and run acceptance steps in the model document. The 100-example study is still
+incomplete; do not report it as completed.

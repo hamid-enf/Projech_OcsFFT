@@ -141,7 +141,7 @@ namespace Enf.OcsFFT.Core
             var supply=new DcPowerSupply(); supply.Channel(2).Attach(true,generator.Channel(1).Positive); bool rejected=false;
             try { generator.ValidateLocations(project.Breadboards,project.BreadboardSeats,supply); } catch(InvalidOperationException) { rejected=true; }
             SelfTestHost.Check(rejected,"generator: supply and generator cannot share a physical hole");
-            string old=json.Replace("\"schemaVersion\": 10","\"schemaVersion\": 9");
+            string old=json.Replace("\"schemaVersion\": "+LabProject.CurrentSchemaVersion,"\"schemaVersion\": 9");
             int start=old.IndexOf("  \"generator\":",StringComparison.Ordinal); int end=old.IndexOf("\n  \"values\":",start,StringComparison.Ordinal);
             SelfTestHost.Check(start>=0&&end>start,"generator: v9 migration fixture contains the real generator property");
             if(start>=0&&end>start) old=old.Remove(start,end-start);

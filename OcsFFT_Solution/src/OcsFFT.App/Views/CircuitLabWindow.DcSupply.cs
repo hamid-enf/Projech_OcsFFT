@@ -15,7 +15,7 @@ namespace Enf.OcsFFT.App.Views
         private Point? _supplyTipDown;
         private bool _supplyTipDragging;
         private void OnOpenSupplyEditor(object sender,RoutedEventArgs e)
-        { CancelGeneratorAttachment(); GeneratorEditorPanel.Visibility=Visibility.Collapsed; SupplyEditorPanel.Visibility=Visibility.Visible; SupplyEditorPanel.ScrollToTop(); ShowSupplyChannel(); }
+        { CancelScopeAttachment(); ScopePanel.Visibility=Visibility.Collapsed; CancelGeneratorAttachment(); GeneratorEditorPanel.Visibility=Visibility.Collapsed; SupplyEditorPanel.Visibility=Visibility.Visible; SupplyEditorPanel.ScrollToTop(); ShowSupplyChannel(); }
         private void OnCloseSupplyEditor(object sender,RoutedEventArgs e)
         { SupplyEditorPanel.Visibility=Visibility.Collapsed; }
         private void OnSelectSupplyChannel(object sender,RoutedEventArgs e)
@@ -102,6 +102,7 @@ namespace Enf.OcsFFT.App.Views
             { WireBendEditButton.Content="Edit path bends"; WireBendEditButton.Background=SystemColors.ControlBrush; }
             CancelGeneratorAttachment();
             SupplyEditorPanel.Visibility=Visibility.Collapsed;
+            CancelScopeAttachment();
             _supplyTipChannel=channel; _supplyTipPositive=positive;
             SelectionLine.Text="CH "+channel+(positive?" +":" −")+": click a free hole on any breadboard. Esc cancels; existing tip stays connected until a valid new hole is accepted.";
             InstrumentAttachText.Text=SelectionLine.Text;
@@ -145,7 +146,7 @@ namespace Enf.OcsFFT.App.Views
             if(!board.Definition.TryFindNearestHole(x,y,board.Id,board.Definition.PitchM*.7,out hole,out hx,out hy,out distance))
             { SelectionLine.Text="Click a physical hole, not the plastic between contacts."; return; }
             if(_breadboardSeats.IsOccupied(hole)||_breadboards.IsJumperHoleOccupied(hole)
-                ||_dcSupply.IsOccupied(hole,_supplyTipChannel,_supplyTipPositive)||_generator.IsOccupied(hole))
+                ||_dcSupply.IsOccupied(hole,_supplyTipChannel,_supplyTipPositive)||_generator.IsOccupied(hole)||_scope.IsOccupied(hole))
             { SelectionLine.Text="Hole occupied; select a free hole on the same copper strip."; return; }
             var c=_dcSupply.Channel(_supplyTipChannel);
             var previous=_supplyTipPositive?c.Positive:c.Negative;
@@ -166,7 +167,7 @@ namespace Enf.OcsFFT.App.Views
             if(!board.Definition.TryFindNearestHole(x,y,board.Id,board.Definition.PitchM*.7,out hole,out hx,out hy,out d))
             { _scene.ShowInstrumentTarget(null,false); return; }
             bool valid=!_breadboardSeats.IsOccupied(hole)&&!_breadboards.IsJumperHoleOccupied(hole)
-                &&!_dcSupply.IsOccupied(hole,_supplyTipChannel,_supplyTipPositive)&&!_generator.IsOccupied(hole);
+                &&!_dcSupply.IsOccupied(hole,_supplyTipChannel,_supplyTipPositive)&&!_generator.IsOccupied(hole)&&!_scope.IsOccupied(hole);
             _scene.ShowInstrumentTarget(hole,valid);
             InstrumentAttachText.Text="CH "+_supplyTipChannel+(_supplyTipPositive?" +":" −")+" → "+hole
                 +(valid?" · release or click to connect":" · OCCUPIED")+"\nEsc cancels; original connection is retained until accepted.";

@@ -1,0 +1,138 @@
+using System;
+using System.Collections.Generic;
+using System.Text.Json.Serialization;
+
+namespace Enf.OcsFFT.Core.Lab.Domain
+{
+    public enum ScopeCoupling { DC, AC, GND }
+    public enum ScopeTriggerMode { Auto, Normal, Single }
+    public enum ScopeTriggerSlope { Rising, Falling }
+    public sealed class ScopeChannelSettings
+    {
+        public bool Enabled { get; }
+        public ScopeCoupling Coupling { get; }
+        public int ProbeFactor { get; }
+        public double VoltsPerDivision { get; }
+        public double PositionVolts { get; }
+        [JsonConstructor]
+        public ScopeChannelSettings(bool enabled,ScopeCoupling coupling,int probeFactor,double voltsPerDivision,double positionVolts)
+        {
+            if(!Enum.IsDefined(typeof(ScopeCoupling),coupling)||(probeFactor!=1&&probeFactor!=10)
+                ||double.IsNaN(voltsPerDivision)||double.IsInfinity(voltsPerDivision)||voltsPerDivision<.001||voltsPerDivision>100
+                ||double.IsNaN(positionVolts)||double.IsInfinity(positionVolts)||Math.Abs(positionVolts)>1000)
+                throw new ArgumentException("Scope: choose ×1/×10, a valid coupling, 1 mV..100 V/div and a finite position within ±1000 V.");
+            Enabled=enabled; Coupling=coupling; ProbeFactor=probeFactor; VoltsPerDivision=voltsPerDivision; PositionVolts=positionVolts;
+        }
+    }
+    public sealed class ScopeAcquisitionSettings
+    {
+        public double SecondsPerDivision { get; }
+        public double StepSeconds { get; }
+        public int TriggerChannel { get; }
+        public double TriggerLevelVolts { get; }
+        public ScopeTriggerSlope Slope { get; }
+        public ScopeTriggerMode Mode { get; }
+        public double PretriggerFraction { get; }
+        public bool BondCommonToGround { get; }
+        [JsonConstructor]
+        public ScopeAcquisitionSettings(double secondsPerDivision,double stepSeconds,int triggerChannel,double triggerLevelVolts,
+            ScopeTriggerSlope slope,ScopeTriggerMode mode,double pretriggerFraction,bool bondCommonToGround)
+        {
+            foreach(double v in new[]{secondsPerDivision,stepSeconds,triggerLevelVolts,pretriggerFraction})
+                if(double.IsNaN(v)||double.IsInfinity(v)) throw new ArgumentException("Scope settings must be finite.");
+            if(secondsPerDivision<1e-7||secondsPerDivision>1||stepSeconds<=0||stepSeconds>secondsPerDivision/10
+                ||triggerChannel<1||triggerChannel>4||Math.Abs(triggerLevelVolts)>1000||pretriggerFraction<0||pretriggerFraction>.9
+                ||!Enum.IsDefined(typeof(ScopeTriggerSlope),slope)||!Enum.IsDefined(typeof(ScopeTriggerMode),mode))
+                throw new ArgumentException("Scope: timebase 100 ns..1 s/div; at least 10 samples/div; trigger CH1–4, level ±1000 V and pretrigger 0..90%.");
+            SecondsPerDivision=secondsPerDivision; StepSeconds=stepSeconds; TriggerChannel=triggerChannel; TriggerLevelVolts=triggerLevelVolts;
+            Slope=slope; Mode=mode; PretriggerFraction=pretriggerFraction; BondCommonToGround=bondCommonToGround;
+        }
+    }
+    public sealed class ScopeProbeChannel
+    {
+        private Action _invalidate;
+        internal void SetInvalidation(Action invalidate) { _invalidate=invalidate; }
+        public int Number { get; }
+        public ScopeChannelSettings Settings { get; private set; }=new ScopeChannelSettings(true,ScopeCoupling.DC,10,1,0);
+        public BreadboardContactLocation? Tip { get; private set; }
+        public BreadboardContactLocation? Ground { get; private set; }
+        public ScopeProbeChannel(int number) { if(number<1||number>4) throw new ArgumentOutOfRangeException(nameof(number)); Number=number; }
+        public void Configure(ScopeChannelSettings settings)
+        {
+            if(settings==null) throw new ArgumentNullException(nameof(settings));
+            bool changed=settings.Enabled!=Settings.Enabled||settings.Coupling!=Settings.Coupling||settings.ProbeFactor!=Settings.ProbeFactor;
+            Settings=settings; if(changed) _invalidate?.Invoke();
+        }
+        public void Attach(bool tip,BreadboardContactLocation? hole)
+        {
+            bool changed=tip?!Nullable.Equals(Tip,hole):!Nullable.Equals(Ground,hole);
+            if(tip) Tip=hole; else Ground=hole; if(changed) _invalidate?.Invoke();
+        }
+        public ScopeProbeChannel Clone() { var c=new ScopeProbeChannel(Number); c.Configure(Settings); c.Attach(true,Tip); c.Attach(false,Ground); return c; }
+    }
+    /// <summary>Shared BNC returns, NOT four differential/isolation amplifiers.
+    /// No earth bond is inferred; a user can explicitly bond common to reference.</summary>
+    public sealed class BenchOscilloscope
+    {
+        private readonly ScopeProbeChannel[] _channels={new ScopeProbeChannel(1),new ScopeProbeChannel(2),new ScopeProbeChannel(3),new ScopeProbeChannel(4)};
+        public BenchOscilloscope() { foreach(var c in _channels) c.SetInvalidation(Invalidate); }
+        public IReadOnlyList<ScopeProbeChannel> Channels { get { return Array.AsReadOnly(_channels); } }
+        public ScopeAcquisitionSettings Settings { get; private set; }=new ScopeAcquisitionSettings(.0005,.00001,1,0,ScopeTriggerSlope.Rising,ScopeTriggerMode.Auto,.2,false);
+        public Enf.OcsFFT.Core.Lab.Solver.ScopeFrame LastFrame { get; private set; }
+        public bool HasTips { get { foreach(var c in _channels) if(c.Tip.HasValue||c.Ground.HasValue) return true; return false; } }
+        public bool HasReturn { get { if(Settings.BondCommonToGround) return true; foreach(var c in _channels) if(c.Ground.HasValue) return true; return false; } }
+        public ScopeProbeChannel Channel(int number) { if(number<1||number>4) throw new ArgumentOutOfRangeException(nameof(number)); return _channels[number-1]; }
+        public void Configure(ScopeAcquisitionSettings settings) { Settings=settings??throw new ArgumentNullException(nameof(settings)); Invalidate(); }
+        public bool Hold { get; private set; }
+        public void SetHold(bool hold) { Hold=hold; }
+        public void Accept(Enf.OcsFFT.Core.Lab.Solver.ScopeFrame frame) { LastFrame=frame??throw new ArgumentNullException(nameof(frame)); if(!frame.Ok) Hold=false; else if(Settings.Mode==ScopeTriggerMode.Single) Hold=true; }
+        public void Invalidate() { LastFrame=null; Hold=false; }
+        public bool IsOccupied(BreadboardContactLocation hole,int exceptChannel=0,bool exceptTip=false)
+        {
+            foreach(var c in _channels)
+            {
+                if(c.Tip.HasValue&&c.Tip.Value.Equals(hole)&&!(c.Number==exceptChannel&&exceptTip)) return true;
+                if(c.Ground.HasValue&&c.Ground.Value.Equals(hole)&&!(c.Number==exceptChannel&&!exceptTip)) return true;
+            }
+            return false;
+        }
+        public void ValidateLocations(BreadboardWorkspace boards,BreadboardSeatMap seats,DcPowerSupply supply,SignalGenerator generator)
+        {
+            var used=new HashSet<BreadboardContactLocation>();
+            foreach(var c in _channels) foreach(var tip in new[]{c.Tip,c.Ground})
+            {
+                if(!tip.HasValue) continue; BreadboardInstance board; double x,y;
+                if(!boards.TryGet(tip.Value.BoardId,out board)||!board.Definition.TryGetHolePosition(tip.Value,out x,out y)
+                    ||!used.Add(tip.Value)||seats.IsOccupied(tip.Value)||boards.IsJumperHoleOccupied(tip.Value)
+                    ||(supply!=null&&supply.IsOccupied(tip.Value))||(generator!=null&&generator.IsOccupied(tip.Value)))
+                    throw new InvalidOperationException("Invalid or occupied scope contact: "+tip.Value);
+            }
+        }
+        public bool WouldJoinReturns(BreadboardContactLocation hole,int ignoredChannel,BreadboardWorkspace boards)
+        {
+            if(Settings.BondCommonToGround) return true;
+            foreach(var c in _channels) if(c.Number!=ignoredChannel&&c.Ground.HasValue)
+            {
+                var other=c.Ground.Value; BreadboardInstance board;
+                if(other.BoardId!=hole.BoardId||!boards.TryGet(hole.BoardId,out board)
+                    ||board.ElectricalProfile.EffectiveStripId(other)!=board.ElectricalProfile.EffectiveStripId(hole)) return true;
+            }
+            return false;
+        }
+        public void FitCapturedVoltages()
+        {
+            if(LastFrame==null||!LastFrame.Ok) throw new InvalidOperationException("Acquire a valid frame before fitting voltages.");
+            var proposed=new Dictionary<int,ScopeChannelSettings>();
+            foreach(var trace in LastFrame.Traces)
+            {
+                var s=Channel(trace.Channel).Settings;
+                double mid=trace.Minimum/2+trace.Maximum/2;
+                double division=Math.Max(.001,Math.Max((trace.Maximum-trace.Minimum)*1.25/8,Math.Abs(mid)*.01));
+                proposed.Add(trace.Channel,new ScopeChannelSettings(s.Enabled,s.Coupling,s.ProbeFactor,division,-mid));
+            }
+            foreach(var entry in proposed) Channel(entry.Key).Configure(entry.Value);
+        }
+        public BenchOscilloscope Clone()
+        { var s=new BenchOscilloscope(); s.Configure(Settings); for(int i=0;i<4;i++) { s._channels[i]=_channels[i].Clone(); s._channels[i].SetInvalidation(s.Invalidate); } return s; }
+    }
+}

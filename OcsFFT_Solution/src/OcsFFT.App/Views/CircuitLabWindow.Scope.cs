@@ -1,0 +1,183 @@
+using System;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Media3D;
+using Enf.OcsFFT.Core.Lab.Domain;
+using Enf.OcsFFT.Core.Lab.Solver;
+using AxisTickStyle=Enf.OcsFFT.Charting.Views.AxisTickStyle;
+
+namespace Enf.OcsFFT.App.Views
+{
+    public partial class CircuitLabWindow
+    {
+        private int _scopeTipChannel;
+        private bool _scopeTipIsSignal;
+        private int ScopeChannelNumber { get { return Math.Max(0,ScopeChannelCombo.SelectedIndex)+1; } }
+        private void OnOpenScope(object sender,RoutedEventArgs e)
+        {
+            CancelSupplyAttachment(); CancelGeneratorAttachment(); CancelScopeAttachment();
+            SupplyEditorPanel.Visibility=Visibility.Collapsed; GeneratorEditorPanel.Visibility=Visibility.Collapsed;
+            ScopePanel.Visibility=Visibility.Visible; ScopePanel.ScrollToTop(); ShowScopeSettings(); RenderScopeFrame();
+        }
+        private void OnCloseScope(object sender,RoutedEventArgs e) { ScopePanel.Visibility=Visibility.Collapsed; }
+        private void OnScopeChannelChanged(object sender,SelectionChangedEventArgs e)
+        { if(ScopePositionBox!=null&&_scope!=null) ShowScopeChannel(); }
+        private void ShowScopeSettings()
+        {
+            if(ScopePositionBox==null) return;
+            var s=_scope.Settings; ScopeTimeBox.Text=G(s.SecondsPerDivision); ScopeStepBox.Text=G(s.StepSeconds);
+            ScopeTriggerChannelCombo.SelectedIndex=s.TriggerChannel-1; ScopeTriggerModeCombo.SelectedIndex=(int)s.Mode;
+            ScopeSlopeCombo.SelectedIndex=(int)s.Slope; ScopeLevelBox.Text=G(s.TriggerLevelVolts); ScopePreBox.Text=G(100*s.PretriggerFraction);
+            ScopeBondCheck.IsChecked=s.BondCommonToGround; ShowScopeChannel(); RenderScopeFrame();
+        }
+        private void ShowScopeChannel()
+        {
+            var c=_scope.Channel(ScopeChannelNumber); var s=c.Settings;
+            ScopeEnabledCheck.IsChecked=s.Enabled; ScopeCouplingCombo.SelectedIndex=(int)s.Coupling; ScopeProbeCombo.SelectedIndex=s.ProbeFactor==10?1:0;
+            ScopeVoltsBox.Text=G(s.VoltsPerDivision); ScopePositionBox.Text=G(s.PositionVolts);
+            ScopeContactNote.Text="TIP: "+(c.Tip.HasValue?c.Tip.Value.ToString():"unplugged")+"\nCOMMON CLIP: "+(c.Ground.HasValue?c.Ground.Value.ToString():"unplugged")
+                +"\nAny attached return clip references all four channels. Apply before switching a channel's edited settings.";
+        }
+        private bool ApplyScopeSettings()
+        {
+            try
+            {
+                var channel=new ScopeChannelSettings(ScopeEnabledCheck.IsChecked==true,(ScopeCoupling)ScopeCouplingCombo.SelectedIndex,
+                    ScopeProbeCombo.SelectedIndex==1?10:1,SupplyNumber(ScopeVoltsBox.Text),SupplyNumber(ScopePositionBox.Text));
+                var acquisition=new ScopeAcquisitionSettings(SupplyNumber(ScopeTimeBox.Text),SupplyNumber(ScopeStepBox.Text),
+                    ScopeTriggerChannelCombo.SelectedIndex+1,SupplyNumber(ScopeLevelBox.Text),(ScopeTriggerSlope)ScopeSlopeCombo.SelectedIndex,
+                    (ScopeTriggerMode)ScopeTriggerModeCombo.SelectedIndex,SupplyNumber(ScopePreBox.Text)/100,ScopeBondCheck.IsChecked==true);
+                if(acquisition.BondCommonToGround&&_graph.Ground==null) throw new ArgumentException("Create a circuit reference before bonding scope common.");
+                if(acquisition.BondCommonToGround&&!_scope.Settings.BondCommonToGround&&_scope.HasTips
+                    &&MessageBox.Show(this,"Bonding scope common connects every attached ground clip to the circuit reference through a finite low resistance. This can short circuit nodes. Apply this bond?",
+                        "Shared scope common",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes) return false;
+                _scope.Channel(ScopeChannelNumber).Configure(channel); _scope.Configure(acquisition);
+                RebuildElements(); RenderScopeFrame(); _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes); return true;
+            }
+            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
+            { ScopeStatusText.Text=ex.Message; StatusLine.Text=ex.Message; return false; }
+        }
+        private void OnApplyScope(object sender,RoutedEventArgs e)
+        { if(ApplyScopeSettings()) ScopeStatusText.Text="Settings applied. Connected probes load every analysis even with their trace hidden. Acquire a fresh frame."; }
+        private void OnAcquireScope(object sender,RoutedEventArgs e)
+        {
+            if(!ApplyScopeSettings()) return;
+            try
+            {
+                _scope.SetHold(false);
+                _scope.Accept(BenchScopeAcquisition.Run(_graph,ElementsWithProbe(),_diodes,_scope,_generator,_dcSupply));
+                RefreshSupplyReadback(); RenderScopeFrame(); _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
+                ResultBox.Text=_scope.LastFrame.Status;
+            }
+            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
+            { _scope.Accept(new ScopeFrame("ACQUISITION FAILED: "+ex.Message)); RenderScopeFrame(); _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes); }
+        }
+        private void OnHoldScope(object sender,RoutedEventArgs e)
+        { if(_scope.LastFrame==null||!_scope.LastFrame.Ok) { ScopeStatusText.Text="Acquire a valid frame before holding it."; return; } _scope.SetHold(!_scope.Hold); RenderScopeFrame(); _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes); }
+        private void OnAutoScaleScope(object sender,RoutedEventArgs e)
+        {
+            try { _scope.FitCapturedVoltages(); ShowScopeChannel(); RenderScopeFrame(); _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes); }
+            catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException) { ScopeStatusText.Text=ex.Message; }
+        }
+        private static Color ScopeColour(int channel)
+        { return channel==1?Color.FromRgb(241,181,63):channel==2?Color.FromRgb(75,196,224):channel==3?Color.FromRgb(187,140,239):Color.FromRgb(105,212,149); }
+        private void RenderScopeFrame()
+        {
+            if(ScopeMiniChart==null) return;
+            var frame=_scope.LastFrame;
+            ScopeHoldButton.Content=_scope.Hold?"Release hold":"Hold frame";
+            ScopeStatusText.Text=(frame==null?"SIMULATED · NO ACQUISITION":frame.Status)+(_scope.Hold?" · HELD":"");
+            for(int i=0;i<4;i++) ScopeMiniChart.SetLineVisible(i,false);
+            ScopeMeasurements.Text=""; ScopeEmptyHint.Visibility=frame!=null&&frame.Ok?Visibility.Collapsed:Visibility.Visible;
+            ScopeMiniChart.SetAxisStyle("time relative to trigger (s)","vertical divisions",AxisTickStyle.Time,AxisTickStyle.Plain);
+            ScopeMiniChart.SetAxisAutoRange(false,false);
+            double window=10*_scope.Settings.SecondsPerDivision;
+            ScopeMiniChart.SetXRange(-window*_scope.Settings.PretriggerFraction,window*(1-_scope.Settings.PretriggerFraction)); ScopeMiniChart.SetYRange(-4,4);
+            if(frame==null||!frame.Ok) return;
+            double[] time=frame.Time; var text=new StringBuilder();
+            foreach(var trace in frame.Traces)
+            {
+                var settings=_scope.Channel(trace.Channel).Settings; double[] values=trace.Samples; bool clipped=false;
+                for(int i=0;i<values.Length;i++) { values[i]=(values[i]+settings.PositionVolts)/settings.VoltsPerDivision; clipped|=Math.Abs(values[i])>4; }
+                var colour=ScopeColour(trace.Channel);
+                ScopeMiniChart.SetLineStroke(trace.Channel-1,colour.R,colour.G,colour.B,2,null);
+                ScopeMiniChart.SetParametricData(trace.Channel-1,time,values); ScopeMiniChart.SetLineVisible(trace.Channel-1,true);
+                if(text.Length>0) text.AppendLine();
+                text.Append("CH").Append(trace.Channel).Append(" · ").Append(G(settings.VoltsPerDivision)).Append(" V/div · Vpp ").Append(G(trace.Maximum-trace.Minimum))
+                    .Append(" V · mean ").Append(G(trace.Mean)).Append(" V · RMS ").Append(G(trace.Rms)).Append(" V · f_est ")
+                    .Append(double.IsNaN(trace.FrequencyHz)?"—":G(trace.FrequencyHz)+" Hz").Append(clipped?" · DISPLAY CLIPPED":"");
+            }
+            ScopeMeasurements.Text=text.ToString();
+        }
+        private void PublishScopeTransient(TransientResult run)
+        {
+            if(!_scope.HasTips||_scope.Hold) return;
+            _scope.Accept(BenchScopeAcquisition.FromTransient(_scope,run)); RenderScopeFrame();
+            _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
+        }
+        private void CancelScopeAttachment()
+        { _scopeTipChannel=0; InstrumentAttachBanner.Visibility=Visibility.Collapsed; _scene.ShowInstrumentTarget(null,false); }
+        private void ArmScopeTip(int channel,bool signal)
+        {
+            CancelSupplyAttachment(); CancelGeneratorAttachment();
+            if(_wireToolMode) OnToggleWireTool(this,new RoutedEventArgs()); CancelWireToolPath(); _wireBendEditMode=false;
+            ScopePanel.Visibility=Visibility.Collapsed; _scopeTipChannel=channel; _scopeTipIsSignal=signal;
+            InstrumentAttachText.Text="SCOPE CH "+channel+(signal?" TIP":" COMMON GROUND")+": click a free hole or drag here. All ground clips share one common; Esc cancels.";
+            InstrumentAttachBanner.Visibility=Visibility.Visible; SelectionLine.Text=InstrumentAttachText.Text; LabViewport.Focus();
+        }
+        private void OnArmScopeTip(object sender,RoutedEventArgs e) { ArmScopeTip(ScopeChannelNumber,((Button)sender).Tag as string=="p"); }
+        private void OnUnplugScopeTip(object sender,RoutedEventArgs e)
+        { CancelScopeAttachment(); _scope.Channel(ScopeChannelNumber).Attach(((Button)sender).Tag as string=="p",null); ScopeContactChanged("Scope contact unplugged."); }
+        private void ScopeContactChanged(string message)
+        {
+            ClearChart(); RebuildElements(); ShowScopeChannel(); RenderScopeFrame();
+            _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes); StatusLine.Text=message;
+        }
+        private void SelectScopeHit(string identity)
+        {
+            OnOpenScope(this,new RoutedEventArgs()); var parts=identity.Split(':');
+            if(parts.Length==3&&parts[1]=="edit"&&int.TryParse(parts[2],out int selected)&&selected>=1&&selected<=4)
+            { ScopeChannelCombo.SelectedIndex=selected-1; ShowScopeChannel(); return; }
+            if(parts.Length==3&&int.TryParse(parts[1],out int channel)&&channel>=1&&channel<=4)
+            { ScopeChannelCombo.SelectedIndex=channel-1; ShowScopeChannel(); ArmScopeTip(channel,parts[2]=="p"); }
+        }
+        private bool TryScopeTarget(Point point,out BreadboardContactLocation hole,out bool valid)
+        {
+            hole=default(BreadboardContactLocation); valid=false;
+            var hit=_scene.PickAt(point,new Size(LabViewport.ActualWidth,LabViewport.ActualHeight),true);
+            BreadboardInstance board; Point3D world;
+            if(!hit.BoardHit||!_breadboards.TryGet(hit.Board,out board)||!_scene.TryProjectToWorkbenchPlane(point,new Size(LabViewport.ActualWidth,LabViewport.ActualHeight),board.Placement.Z,out world)) return false;
+            double x,y,z,hx,hy,d; board.WorldToLocal(world.X,world.Y,world.Z,out x,out y,out z);
+            if(!board.Definition.TryFindNearestHole(x,y,board.Id,board.Definition.PitchM*.7,out hole,out hx,out hy,out d)) return false;
+            valid=!_breadboardSeats.IsOccupied(hole)&&!_breadboards.IsJumperHoleOccupied(hole)&&!_dcSupply.IsOccupied(hole)&&!_generator.IsOccupied(hole)
+                &&!_scope.IsOccupied(hole,_scopeTipChannel,_scopeTipIsSignal); return true;
+        }
+        private void PreviewScopeAttachment(Point point)
+        {
+            BreadboardContactLocation hole; bool valid;
+            if(!TryScopeTarget(point,out hole,out valid)) { _scene.ShowInstrumentTarget(null,false); return; }
+            _scene.ShowInstrumentTarget(hole,valid);
+            InstrumentAttachText.Text="SCOPE CH "+_scopeTipChannel+(_scopeTipIsSignal?" TIP":" COMMON")+" → "+hole+(valid?" · connect/release":" · OCCUPIED")+"\nEsc retains the previous contact. All scope grounds are common.";
+        }
+        private void HandleScopeTipClick(Point point)
+        {
+            BreadboardContactLocation hole; bool valid;
+            if(!TryScopeTarget(point,out hole,out valid))
+            {
+                var hit=_scene.PickAt(point,new Size(LabViewport.ActualWidth,LabViewport.ActualHeight));
+                if(hit.JumperId!=null&&hit.JumperId.StartsWith("$scope",StringComparison.Ordinal)) SelectScopeHit(hit.JumperId);
+                return;
+            }
+            if(!valid) { SelectionLine.Text="Occupied scope destination; choose a free hole on the strip."; return; }
+            if(!_scopeTipIsSignal&&_scope.WouldJoinReturns(hole,_scopeTipChannel,_breadboards)
+                &&MessageBox.Show(this,"All scope ground clips are common. This connection can short the new node to another clip or the reference bond. Intentionally connect them?",
+                    "Scope common-ground connection",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes) return;
+            var c=_scope.Channel(_scopeTipChannel); var previous=_scopeTipIsSignal?c.Tip:c.Ground;
+            c.Attach(_scopeTipIsSignal,hole);
+            try { ScopeContactChanged("Scope contact attached to "+hole); CancelScopeAttachment(); }
+            catch(InvalidOperationException ex) { c.Attach(_scopeTipIsSignal,previous); ScopeContactChanged("Scope attachment rolled back: "+ex.Message); }
+        }
+    }
+}

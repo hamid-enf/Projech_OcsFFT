@@ -95,6 +95,7 @@ namespace Enf.OcsFFT.App.Views
                 _breadboards.ValidateJumperLocations();
                 _dcSupply.ValidateLocations(_breadboards,_breadboardSeats);
                 _generator.ValidateLocations(_breadboards,_breadboardSeats,_dcSupply);
+                _scope.ValidateLocations(_breadboards,_breadboardSeats,_dcSupply,_generator);
                 foreach (GraphProblem problem in _breadboardSeats.Validate(
                     _graph, CreatePlacementMapSnapshot(), _breadboards))
                     if (!string.Equals(problem.Severity, "warning", StringComparison.Ordinal))
