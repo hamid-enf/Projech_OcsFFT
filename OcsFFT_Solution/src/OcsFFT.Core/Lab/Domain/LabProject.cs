@@ -95,7 +95,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     {
         /// <summary>The schema this code writes. Bump it and add a
         /// Migrate_n_to_m -- never write a new field under an old number.</summary>
-        public const int CurrentSchemaVersion = 19;
+        public const int CurrentSchemaVersion = 20;
 
         /// <summary>Distinguishes our documents from any other JSON on disk.
         /// A file without it is refused as NotAProject rather than parsed into
@@ -301,6 +301,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     boardProfile.ContactResistance, firstBoardProfileField);
                 firstBoardProfileField = AppendParameter(sb, "copperResistancePerPitch",
                     boardProfile.CopperResistancePerPitch, firstBoardProfileField);
+                firstBoardProfileField=AppendParameter(sb,"copperInductancePerPitch",boardProfile.CopperInductancePerPitch,firstBoardProfileField);
+                firstBoardProfileField=AppendParameter(sb,"adjacentContactCapacitance",boardProfile.AdjacentContactCapacitance,firstBoardProfileField);
                 sb.Append(firstBoardProfileField ? " " : ", ")
                   .Append(Quote("railSecondSegmentStartsAtColumn")).Append(": ")
                   .Append(boardProfile.RailSecondSegmentStartsAtColumn.ToString(CultureInfo.InvariantCulture))
@@ -882,7 +884,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             // Optional geometry keeps the registered standard
             // fallback; missing mechanical parents are inferred once by the
             // body reader without changing a single electrical connection.
-            if (from == 6 || from == 7 || from == 8 || from == 9 || from == 10 || from == 11 || from == 12 || from == 13 || from == 14 || from == 15 || from == 16 || from == 17 || from == 18)
+            if (from == 6 || from == 7 || from == 8 || from == 9 || from == 10 || from == 11 || from == 12 || from == 13 || from == 14 || from == 15 || from == 16 || from == 17 || from == 18 || from == 19)
             {
                 using (JsonDocument document = JsonDocument.Parse(text))
                     upgraded = document.RootElement.Clone();
@@ -1347,7 +1349,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 throw new ArgumentException(owner
                     + ".railSecondSegmentStartsAtColumn must be an integer.");
 
-            return new BreadboardElectricalProfile(contact, copper, breakAt);
+            return new BreadboardElectricalProfile(contact, copper, breakAt,ReadParameter(profile,"copperInductancePerPitch",owner),ReadParameter(profile,"adjacentContactCapacitance",owner));
         }
 
         private static WireRoutePoint ReadWireRoutePoint(JsonElement value, string routeId)

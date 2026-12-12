@@ -230,6 +230,9 @@
                                        Style="{StaticResource LabHint}" />
                             <TextBox x:Name="BreadboardCopperResistanceBox" Text="0.001"
                                      Margin="0,3,0,7" />
+                            <TextBlock Text="Copper inductance per pitch (H; 0 disables)" Style="{StaticResource LabHint}" /><TextBox x:Name="BreadboardInductanceBox" Text="0" Margin="0,3,0,7" />
+                            <TextBlock Text="Coupling per adjacent occupied contact pair (F; 0 disables)" Style="{StaticResource LabHint}" /><TextBox x:Name="BreadboardCouplingBox" Text="0" Margin="0,3,0,7" />
+                            <TextBlock Text="L is series with active strip segments. C couples nearest occupied contacts on different strips of the same board, never to a hidden ground. This is a sparse lumped approximation, not a calibrated full-strip, mutual-inductance or RF transmission-line model. Legacy/default reactive values remain disabled." Style="{StaticResource LabHint}" Margin="0,0,0,7" />
                             <TextBlock Text="Power-rail split column (0 = continuous)"
                                        Style="{StaticResource LabHint}" />
                             <TextBox x:Name="BreadboardRailBreakBox" Text="0"

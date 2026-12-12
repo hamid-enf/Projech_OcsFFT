@@ -1,5 +1,10 @@
 # Circuit Laboratory — Registration & Handoff
 
+Latest continuation: schema 20 adds opt-in real breadboard series L and sparse
+occupied-contact coupling C. See `BREADBOARD_REACTIVE_NETWORK.md` for exact geometry,
+legacy-zero defaults, tests added but not executed, and explicit model limits.
+Full delivery remains incomplete; no build/CI/runtime acceptance is claimed.
+
 > **Latest workbench continuation:** read `WORKBENCH_DELIVERY_CONTRACT.md` and
 > `WORKBENCH_REFERENCE_REVIEW.md` before the older phase table below. Schema is
 > now v10 (boards, jumpers, mechanical parents, PSU and generator settings/tips).

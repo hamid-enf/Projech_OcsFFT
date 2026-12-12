@@ -349,13 +349,15 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     {
         public ParameterSpec ContactResistance { get; private set; }
         public ParameterSpec CopperResistancePerPitch { get; private set; }
+        public ParameterSpec CopperInductancePerPitch { get; }
+        public ParameterSpec AdjacentContactCapacitance { get; }
 
         /// <summary>Zero means continuous rails. Otherwise this is the
         /// zero-based column at which the second rail segment begins.</summary>
         public int RailSecondSegmentStartsAtColumn { get; private set; }
 
         public BreadboardElectricalProfile(ParameterSpec contactResistance,
-            ParameterSpec copperResistancePerPitch, int railSecondSegmentStartsAtColumn = 0)
+            ParameterSpec copperResistancePerPitch, int railSecondSegmentStartsAtColumn = 0,ParameterSpec copperInductancePerPitch=null,ParameterSpec adjacentContactCapacitance=null)
         {
             ValidateResistance(contactResistance, "contact resistance");
             ValidateResistance(copperResistancePerPitch, "copper resistance per pitch");
@@ -367,6 +369,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 || railSecondSegmentStartsAtColumn > 200)
                 throw new ArgumentOutOfRangeException(nameof(railSecondSegmentStartsAtColumn),
                     "rail split must be zero (continuous) or a valid position within a supported custom rail.");
+            if(copperInductancePerPitch!=null) { ValidateResistance(copperInductancePerPitch,"strip inductance"); if(copperInductancePerPitch.Unit!="H/pitch") throw new ArgumentException("Strip inductance unit must be H/pitch."); }
+            if(adjacentContactCapacitance!=null) { ValidateResistance(adjacentContactCapacitance,"contact coupling capacitance"); if(adjacentContactCapacitance.Unit!="F") throw new ArgumentException("Coupling capacitance unit must be F."); }
+            CopperInductancePerPitch=copperInductancePerPitch; AdjacentContactCapacitance=adjacentContactCapacitance;
             ContactResistance = contactResistance;
             CopperResistancePerPitch = copperResistancePerPitch;
             RailSecondSegmentStartsAtColumn = railSecondSegmentStartsAtColumn;
@@ -406,7 +411,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             get
             {
                 return ContactResistance.Provenance.Source == SourceKind.Estimated
-                    || CopperResistancePerPitch.Provenance.Source == SourceKind.Estimated;
+                    || CopperResistancePerPitch.Provenance.Source == SourceKind.Estimated
+                    || (CopperInductancePerPitch!=null&&CopperInductancePerPitch.Provenance.Source==SourceKind.Estimated)
+                    || (AdjacentContactCapacitance!=null&&AdjacentContactCapacitance.Provenance.Source==SourceKind.Estimated);
             }
         }
 
@@ -426,6 +433,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public int SeatedPins;
         public int ContactElements;
         public int CopperSegments;
+        public int InductiveSegments;
+        public int CouplingCapacitors;
         public int JumperCount;
         public int RejectedSeats;
         public bool UsesEstimatedParameters;
@@ -435,7 +444,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             return SeatedPins.ToString(CultureInfo.InvariantCulture) + " seated pin(s), "
                 + ContactElements.ToString(CultureInfo.InvariantCulture) + " contact interface(s), "
                 + CopperSegments.ToString(CultureInfo.InvariantCulture) + " copper segment(s), "
-                + JumperCount.ToString(CultureInfo.InvariantCulture) + " jumper(s)"
+                + JumperCount.ToString(CultureInfo.InvariantCulture) + " jumper(s), "+InductiveSegments+" L segments, "+CouplingCapacitors+" contact coupling capacitors"
                 + (UsesEstimatedParameters ? "; estimated profile — calibrate against the real board." : ".");
         }
     }
@@ -482,6 +491,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             var byStrip = new SortedDictionary<string, StripNetworkGroup>(StringComparer.Ordinal);
             var usedCopperNets = new HashSet<NetId>(NetIdComparer.Instance);
             var occupiedLocations = new HashSet<BreadboardContactLocation>();
+            var couplingContacts=new Dictionary<BoardId,List<CouplingContact>>();
 
             IReadOnlyList<BreadboardSeat> assignments = seats.Seats;
             for (int i = 0; i < assignments.Count; i++)
@@ -545,6 +555,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     byStrip.Add(stripKey, stripGroup);
                 }
                 stripGroup.Positions.Add(seat.Location.Position);
+                RegisterCoupling(couplingContacts,seat.Location,copperNode);
 
                 ComponentInstanceId contactOwner = ContactOwner(seat.Pin);
                 EnsureSyntheticOwnerAvailable(graph, contactOwner);
@@ -583,6 +594,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                         byStrip.Add(key, group);
                     }
                     group.Positions.Add(location.Position);
+                    RegisterCoupling(couplingContacts,location,node);
                     NetId terminal = new NetId(CopperNetPrefix + "jumper." + wire.Id + "." + end);
                     EnsureCopperNet(graph, terminal); usedCopperNets.Add(terminal);
                     terminals[end] = terminal;
@@ -647,6 +659,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                         if(!byStrip.TryGetValue(key,out group))
                         { group=new StripNetworkGroup(location.BoardId,strip,profile); byStrip.Add(key,group); }
                         group.Positions.Add(location.Position);
+                    RegisterCoupling(couplingContacts,location,node);
                         NetId terminal=instrumentTip.Key;
                         EnsureCopperNet(graph,terminal); usedCopperNets.Add(terminal);
                         var owner=new ComponentInstanceId("$pbb.instrument.contact."+terminal.Value);
@@ -686,11 +699,44 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     ComponentInstanceId stripOwner = StripOwner(stripGroup.BoardId,
                         stripGroup.StripId, position - 1);
                     EnsureSyntheticOwnerAvailable(graph, stripOwner);
+                    NetId resistorEnd=current;
+                    var inductance=stripGroup.Profile.CopperInductancePerPitch;
+                    if(inductance!=null&&inductance.Typ>0)
+                    {
+                        resistorEnd=new NetId(CopperNetPrefix+"seriesL."+stripOwner.Value);
+                        EnsureCopperNet(graph,resistorEnd); usedCopperNets.Add(resistorEnd);
+                        var owner=new ComponentInstanceId(stripOwner.Value+".L"); EnsureSyntheticOwnerAvailable(graph,owner);
+                        elements.Add(new LabElement(owner,ElementKind.Inductor,resistorEnd,current,ParameterFrom(inductance,"Lstrip","H")));
+                        report.InductiveSegments++;
+                    }
                     elements.Add(new LabElement(stripOwner,
-                        ElementKind.Resistor, previous, current,
+                        ElementKind.Resistor, previous, resistorEnd,
                         ParameterFrom(stripGroup.Profile.CopperResistancePerPitch, "Rstrip")));
                     report.CopperSegments++;
                     previous = current;
+                }
+            }
+
+            int couplingSerial=0;
+            foreach(var pair in couplingContacts)
+            {
+                BreadboardInstance board; if(!workspace.TryGet(pair.Key,out board)) throw new InvalidOperationException("Coupling board disappeared.");
+                var cap=board.ElectricalProfile.AdjacentContactCapacitance;
+                if(cap==null||cap.Typ<=0) continue;
+                var contacts=pair.Value;
+                for(int i=0;i<contacts.Count;i++) for(int j=i+1;j<contacts.Count;j++)
+                {
+                    var a=contacts[i]; var b=contacts[j];
+                    if(board.ElectricalProfile.EffectiveStripId(a.Location)==board.ElectricalProfile.EffectiveStripId(b.Location)) continue;
+                    double ax,ay,bx,by;
+                    if(!board.Definition.TryGetHolePosition(a.Location,out ax,out ay)||!board.Definition.TryGetHolePosition(b.Location,out bx,out by))
+                        throw new InvalidOperationException("Invalid contact geometry for capacitive coupling.");
+                    double distance=(ax-bx)*(ax-bx)+(ay-by)*(ay-by),pitch=board.Definition.PitchM;
+                    if(distance<1e-16||distance>pitch*pitch*1.01) continue;
+                    var owner=new ComponentInstanceId("$pbb.coupling."+(couplingSerial++).ToString(CultureInfo.InvariantCulture));
+                    EnsureSyntheticOwnerAvailable(graph,owner);
+                    elements.Add(new LabElement(owner,ElementKind.Capacitor,a.Node,b.Node,ParameterFrom(cap,"Ccontact","F")));
+                    report.CouplingCapacitors++;
                 }
             }
 
@@ -757,9 +803,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 + leftPosition.ToString("D2", CultureInfo.InvariantCulture));
         }
 
-        private static ParameterSpec ParameterFrom(ParameterSpec source, string name)
+        private static ParameterSpec ParameterFrom(ParameterSpec source, string name,string unit="ohm")
         {
-            var parameter = new ParameterSpec(name, "ohm", source.Min, source.Typ, source.Max,
+            var parameter = new ParameterSpec(name, unit, source.Min, source.Typ, source.Max,
                 source.Provenance);
             if (source.Validity != null)
                 parameter.Validity = source.Validity;
@@ -770,6 +816,16 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             return parameter;
         }
 
+        private sealed class CouplingContact
+        {
+            public BreadboardContactLocation Location; public NetId Node;
+        }
+        private static void RegisterCoupling(Dictionary<BoardId,List<CouplingContact>> map,BreadboardContactLocation location,NetId node)
+        {
+            List<CouplingContact> contacts;
+            if(!map.TryGetValue(location.BoardId,out contacts)) { contacts=new List<CouplingContact>(); map.Add(location.BoardId,contacts); }
+            contacts.Add(new CouplingContact {Location=location,Node=node});
+        }
         private sealed class StripNetworkGroup
         {
             public readonly BoardId BoardId;

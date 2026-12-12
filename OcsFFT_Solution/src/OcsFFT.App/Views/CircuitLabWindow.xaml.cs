@@ -1451,6 +1451,8 @@ namespace Enf.OcsFFT.App.Views
             if (BreadboardCopperResistanceBox != null)
                 BreadboardCopperResistanceBox.Text = Format(
                     _breadboardProfile.CopperResistancePerPitch.Typ);
+            if(BreadboardInductanceBox!=null) BreadboardInductanceBox.Text=Format(_breadboardProfile.CopperInductancePerPitch?.Typ??0);
+            if(BreadboardCouplingBox!=null) BreadboardCouplingBox.Text=Format(_breadboardProfile.AdjacentContactCapacitance?.Typ??0);
             if (BreadboardRailBreakBox != null)
                 BreadboardRailBreakBox.Text = _breadboardProfile
                     .RailSecondSegmentStartsAtColumn.ToString(CultureInfo.InvariantCulture);
@@ -1511,7 +1513,8 @@ namespace Enf.OcsFFT.App.Views
                 _breadboardProfile = new BreadboardElectricalProfile(
                     ParameterSpec.Exact("Rcontact", "ohm", contactResistance, provenance),
                     ParameterSpec.Exact("Rstrip", "ohm/pitch", copperResistance, provenance),
-                    railBreak);
+                    railBreak,ParameterSpec.Exact("Lstrip","H/pitch",SupplyNumber(BreadboardInductanceBox.Text),provenance),
+                    ParameterSpec.Exact("Ccontact","F",SupplyNumber(BreadboardCouplingBox.Text),provenance));
                 if (_breadboards == null) _breadboards = new BreadboardWorkspace();
                 BreadboardInstance selectedBoard;
                 if (!_breadboards.TryGet(_activeBoardId, out selectedBoard))
