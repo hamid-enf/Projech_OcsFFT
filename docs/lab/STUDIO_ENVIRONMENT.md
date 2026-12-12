@@ -112,3 +112,15 @@ Owner should build/test on Windows and inspect:
 
 No screenshot or runtime appearance proof is claimed. The requested100-reference
 online study remains incomplete; this refresh does not pretend to complete it.
+
+## Windows build feedback — preview cache scope fix
+
+Owner's Release build after 0da7409 compiled Core and reported App CS1023 at
+WorkbenchAppearanceCatalog.cs:126 plus CS0103 for drawing at127/135. The background
+preview's former single-statement if was expanded without braces. Added braces
+around the complete lazy-initialization block, restoring drawing scope and ensuring
+the cached preview is only generated when null. No appearance behavior redesigned.
+A targeted tree-sitter embedded-declaration scan of989 source files found no
+remaining instances of this pattern; member/assignment/diff checks also passed.
+These source checks had missed the original semantic error and are not a compiler.
+The agent did not build or execute tests; the corrected Windows build is pending.

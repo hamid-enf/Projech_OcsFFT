@@ -123,6 +123,7 @@ namespace Enf.OcsFFT.App.Lab
             get
             {
                 if (_previewBrush == null)
+                {
                     var drawing=new DrawingGroup();
                     using(var dc=drawing.Open())
                     {
@@ -133,6 +134,7 @@ namespace Enf.OcsFFT.App.Lab
                         dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(35,Grid.R,Grid.G,Grid.B)),null,new Rect(5,4,14,12));
                     }
                     var brush=new DrawingBrush(drawing); brush.Freeze(); _previewBrush=brush;
+                }
                 return _previewBrush;
             }
         }
