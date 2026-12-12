@@ -484,8 +484,8 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(loaded.Ok, "values: a v2 document loads: " + loaded.Detail);
             if (!loaded.Ok) return;
 
-            SelfTestHost.CheckEqual(3, loaded.Project.SchemaVersion,
-                "values: the migrated document is at schema v3");
+            SelfTestHost.CheckEqual(LabProject.CurrentSchemaVersion, loaded.Project.SchemaVersion,
+                "values: the migrated v2 document reaches the current schema");
             SelfTestHost.CheckEqual(0, loaded.Project.Values.Count,
                 "values: the migration invents NO values — a v2 file never "
                 + "contained one, and a fabricated 1 kOhm would be "
@@ -920,9 +920,17 @@ namespace Enf.OcsFFT.Core
                 "multi-board: one contact on each board does not create an inter-board copper path");
             SelfTestHost.CheckEqual(2, elements.Count,
                 "multi-board: isolated board networks contain only the two independent contact resistors");
-            SelfTestHost.Check(!elements[0].A.Equals(leftCopper)
-                || !elements[0].B.Equals(rightCopper),
-                "multi-board: no generated contact element bridges the two independent board copper nodes");
+            bool accidentalBridge = false;
+            for (int i = 0; i < elements.Count; i++)
+            {
+                bool leftToRight = elements[i].A.Equals(leftCopper)
+                    && elements[i].B.Equals(rightCopper);
+                bool rightToLeft = elements[i].A.Equals(rightCopper)
+                    && elements[i].B.Equals(leftCopper);
+                accidentalBridge |= leftToRight || rightToLeft;
+            }
+            SelfTestHost.Check(!accidentalBridge,
+                "multi-board: no generated element bridges the two independent board copper nodes");
         }
 
         private static void BoardWorkspaceRoundTripsWithItsElectricalProfiles()
@@ -1024,16 +1032,51 @@ namespace Enf.OcsFFT.Core
             legacy.Graph.Connect(resistorInput, contact);
 
             string json = legacy.ToJson();
-            json = json.Replace("\"schemaVersion\": 4",
+            json = json.Replace("\"schemaVersion\": 5",
                 "\"schemaVersion\": 3");
-            json = json.Replace("  \"breadboardSeats\": [],\n", "");
-            int profileStart = json.IndexOf("  \"breadboardProfile\": {",
-                StringComparison.Ordinal);
-            if (profileStart >= 0)
+
+            // A real v3 file has neither per-board instances nor explicit
+            // physical seats. Remove the complete top-level boards array,
+            // respecting nested placement arrays and quoted JSON strings.
+            int boardsStart = json.IndexOf("  \"breadboards\": [", StringComparison.Ordinal);
+            if (boardsStart >= 0)
             {
-                int profileEnd = json.IndexOf("\n", profileStart, StringComparison.Ordinal);
-                if (profileEnd >= 0) json = json.Remove(profileStart, profileEnd - profileStart + 1);
+                int arrayStart = json.IndexOf('[', boardsStart);
+                int depth = 0;
+                bool inString = false;
+                bool escaped = false;
+                int arrayEnd = -1;
+                for (int i = arrayStart; i < json.Length; i++)
+                {
+                    char ch = json[i];
+                    if (inString)
+                    {
+                        if (escaped) escaped = false;
+                        else if (ch == '\\\\') escaped = true;
+                        else if (ch == '"') inString = false;
+                        continue;
+                    }
+                    if (ch == '"') { inString = true; continue; }
+                    if (ch == '[') depth++;
+                    else if (ch == ']')
+                    {
+                        depth--;
+                        if (depth == 0) { arrayEnd = i; break; }
+                    }
+                }
+                if (arrayEnd >= 0)
+                {
+                    int removeEnd = arrayEnd + 1;
+                    while (removeEnd < json.Length
+                        && (json[removeEnd] == ' ' || json[removeEnd] == '\\t'))
+                        removeEnd++;
+                    if (removeEnd < json.Length && json[removeEnd] == ',') removeEnd++;
+                    if (removeEnd < json.Length && json[removeEnd] == '\\r') removeEnd++;
+                    if (removeEnd < json.Length && json[removeEnd] == '\\n') removeEnd++;
+                    json = json.Remove(boardsStart, removeEnd - boardsStart);
+                }
             }
+            json = json.Replace("  \"breadboardSeats\": [],\n", "");
 
             ProjectLoadResult loaded = LabProject.FromJson(json);
             SelfTestHost.Check(loaded.Ok,
