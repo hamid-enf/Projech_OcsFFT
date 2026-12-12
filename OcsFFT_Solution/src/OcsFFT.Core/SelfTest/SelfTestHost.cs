@@ -566,6 +566,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Terminated circuit recomputed bias and AC derivatives", RebiasedTerminationTests.Run);
             RunCase("Diode lumped electrothermal DC and actual residual acceptance", DiodeThermalEquilibriumTests.Run);
             RunCase("Accepted diode thermal bias and paired frozen-temperature noise", DiodeThermalNoiseTests.Run);
+            RunCase("Common resistor and diode electrothermal DC residuals", MixedElectrothermalTests.Run);
             RunCase("Mandatory authored wire body/peer clearance gate and capture identity", AuthoredWireClearanceGateTests.Run);
             RunCase("Persisted authored polyline bends and guarded geometry history", AuthoredWireBendTests.Run);
             RunCase("Explicit-tolerance two-port reference comparisons", TwoPortReferenceComparisonTests.Run);

@@ -14,6 +14,14 @@ namespace Enf.OcsFFT.App.Views
         private string _lastDiodeThermalCsv;
         private async void OnDiodeThermal(object sender, RoutedEventArgs e)
         {
+            await RunDiodeThermal(false, e);
+        }
+        private async void OnMixedDiodeThermal(object sender, RoutedEventArgs e)
+        {
+            await RunDiodeThermal(true, e);
+        }
+        private async Task RunDiodeThermal(bool mixed, RoutedEventArgs e)
+        {
             if (_passiveEffectBusy)
                 return;
             if (_passiveCompilationFailure.Length > 0)
@@ -28,7 +36,7 @@ namespace Enf.OcsFFT.App.Views
                 ResultBox.Text = "Acknowledge generic XTI=3 / Eg=1.11eV temperature scaling, independent thermal lumps and user-assumed theta before solving.";
                 return;
             }
-            InvalidateRuntime("Diode-only lumped electrothermal DC selected");
+            InvalidateRuntime(mixed ? "Mixed resistor/diode electrothermal DC selected" : "Diode-only lumped electrothermal DC selected");
             int epoch = _runtimeEpoch;
             _auditCancellation?.Dispose();
             _auditCancellation = new CancellationTokenSource();
@@ -68,9 +76,16 @@ namespace Enf.OcsFFT.App.Views
                 }
                 double ambient = _ambientCelsius;
                 OnOpenWorkspaceDock(new Button { Tag = "analysis" }, e);
-                ResultBox.Text = "Iterating common diode electrical bias and independent user-specified thermal lumps; no scene mutation or stability certificate…";
+                ResultBox.Text = mixed ? "Solving common temperature-dependent resistor/diode bias; electrical coupling included, no direct mutual thermal conduction…"
+                    : "Iterating common diode electrical bias and independent user-specified thermal lumps; no scene mutation or stability certificate…";
                 var output = await Task.Run(() =>
                 {
+                    if (mixed)
+                    {
+                        var combined = MixedElectrothermalDc.Solve(graph, elements, values, diodes, specs, ambient, settings, token);
+                        token.ThrowIfCancellationRequested();
+                        return new[] { combined.ToText(), combined.ToCsv() };
+                    }
                     var report = DiodeThermalEquilibrium.Solve(graph, elements, values, diodes, specs, ambient, settings, token);
                     token.ThrowIfCancellationRequested();
                     var result = new[] { report.ToText(), report.ToCsv() };
@@ -107,9 +122,9 @@ namespace Enf.OcsFFT.App.Views
             }
             var dialog = new Microsoft.Win32.SaveFileDialog
             {
-                Title = "Export diode thermal assumptions and all electrical/thermal iterates",
+                Title = "Export thermal assumptions and all common electrical/thermal iterates",
                 Filter = "CSV (*.csv)|*.csv", DefaultExt = ".csv", AddExtension = true,
-                FileName = "diode-electrothermal-dc.csv"
+                FileName = "electrothermal-dc.csv"
             };
             if (dialog.ShowDialog(this) != true)
                 return;

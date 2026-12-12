@@ -1,3 +1,17 @@
+## 2026-12-06 — common resistor/diode thermal equilibrium
+
+MixedElectrothermalDc now updates all configured resistor TCR/temperature states
+and explicit diode temperatures before one shared DC bias each iteration. All-node
+actual residual acceptance, bounded steps/validity/work, diagnostic-only exhaustion.
+Independent thermal sinks; electrical coupling, NOT direct thermal conduction.
+Full model/nominal/TCR/capacity/basis ledger, history, validated iteration summaries
+and derived heat-flow balance. Shared existing thermal UI worker/lifecycle/export
+reused, no duplicated snapshot machinery or project/schema24 changes. 525 useful
+new production lines excluding integration/tests/docs. Read
+MIXED_RESISTOR_DIODE_THERMAL_DC.md. Tests registered NOT executed; source checks
+only, no build/CI/runtime/Windows acceptance. No automatic AC/noise feedback or
+stability/calibration/physical runaway claim. Full original scope remains open.
+
 ## 2026-12-06 — accepted thermal bias / paired frozen noise
 
 Explicit combined pipeline solves diode thermal equilibrium, refuses nonaccepted
