@@ -47,7 +47,7 @@ namespace Enf.OcsFFT.Core
             graph.AddNet(n, false);
             graph.AddNet(g, true);
             var diode = new DiodeElement(spec.Owner, n, g, new DiodeModel(P("Is", "A", 1e-6), P("n", "", 1), P("Rs", "ohm", 50), 300, 300));
-            var primitive = new LabElement(source, ElementKind.VoltageSource, n, g, P("Vdc", "V", 0));
+            var primitive = new LabElement(source, ElementKind.VoltageSource, n, g, null, P("Vdc", "V", 0));
             var request = new DiodeChargeAcRequest(source, new AcExcitation(1e-3, 0), new ElectrothermalMapBand(100, 1e5, 5, 1e-12),
                 1e-6, .01, new[] { spec }, "analytic ideal voltage drive");
             var parsed = DiodeChargeAcText.Parse(DiodeChargeAcText.Format(request));

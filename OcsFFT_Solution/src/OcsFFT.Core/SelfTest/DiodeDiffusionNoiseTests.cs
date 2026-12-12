@@ -23,6 +23,25 @@ namespace Enf.OcsFFT.Core
             double expected=4*DiodeModel.ElementaryCharge*1e-6;
             SelfTestHost.Check(Math.Abs(ideal.JunctionShotDensity/expected-1)<1e-12&&ideal.CurrentAmperes==0&&ideal.TerminalShotDensity>0,
                 "diffusion noise: zero net current retains bidirectional carrier noise, not the incorrect zero from 2q|Inet|");
+            // Exact-origin series solve regression: no tolerance-sized current
+            // may turn a true equilibrium bias into a merely near-zero bias.
+            foreach (double rs in new[] { .01, 50.0, 1e6 })
+                foreach (double emission in new[] { 1.0, 2.0 })
+                {
+                    var model = Diode(rs, emission).Model;
+                    double current = model.Current(0, out double conductance);
+                    double gj = model.SaturationCurrentAt(model.TemperatureKelvin) / model.Nvt;
+                    double terminal = gj / (1 + rs * gj);
+                    SelfTestHost.Check(current == 0 && Math.Abs(conductance / terminal - 1) < 1e-14,
+                        "diode series solve: exact zero-terminal bias has exact zero current and shielded analytic tangent");
+                    foreach (double voltage in new[] { -1e-6, 1e-6 })
+                    {
+                        double nonzero = model.Current(voltage, out double localConductance);
+                        SelfTestHost.Check(nonzero * voltage > 0 && localConductance > 0 &&
+                            Math.Abs(nonzero / (terminal * voltage) - 1) < 1e-4,
+                            "diode series solve: nearby nonzero bias is not snapped to the equilibrium special case");
+                    }
+                }
             var series=At(Diode(50),0);
             double equilibrium=4*DiodeModel.Boltzmann*298.15*series.TerminalConductance;
             SelfTestHost.Check(Math.Abs((series.TerminalShotDensity+series.SeriesResistorTerminalDensity)/equilibrium-1)<1e-12,

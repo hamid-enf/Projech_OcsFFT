@@ -158,13 +158,24 @@ namespace Enf.OcsFFT.Core
                 new[] { new ThermalHarmonicDrive(r, 1e-7, 1e-7, "Small complex heat phasor") }, "Quasi-static loaded divider");
             var report = ThermalModulation.Run(graph, elements, values, new[] { diode },
                 new[] { new DiodeThermalSpecification(d, 0, 290, 350, "Fixed diode") },
-                new[] { new DiodeThermalCapacity(d, .02, "Declared diode C") }, 25, new DiodeThermalSettings(64, 1, 5, 1e-10), request, output, ground);
+                new[] { new DiodeThermalCapacity(d, .02, "Declared diode C") }, 25, new DiodeThermalSettings(64, 1, 5, 1e-10), request, output, ground,
+                derivativeStepKelvin: 1e-4);
+            // Self heating is only about 0.000625 K above the ambient lower
+            // bound. The default 0.001 K step selects a forward stencil;
+            // its O(h) error is not the infinitesimal analytic derivative.
+            // Use a smaller, interior central stencil for this analytic check.
+            SelfTestHost.Check(report.Linearization.States[0].DifferenceScheme.StartsWith("central", StringComparison.Ordinal),
+                "thermal modulation: analytic divider fixture uses an interior central temperature stencil");
             double resistance = report.Linearization.Equilibrium.FinalRows[0].ResistanceOhms.Value;
             double expected = -.05 * 100 / Math.Pow(resistance + 100, 2);
             bool matched = Math.Abs(report.Derivatives.OutputVoltagePerKelvin[0] - expected) < 1e-10;
             foreach (var point in report.Points)
                 matched &= (point.OutputVoltagePeak - expected * point.StateTemperaturePeakKelvin[0]).Magnitude < 1e-12;
-            SelfTestHost.Check(matched, "thermal modulation: analytic loaded-divider dVdc/dT and complex thermal-to-voltage projection");
+            SelfTestHost.Check(matched, "thermal modulation: analytic loaded-divider dVdc/dT and complex thermal-to-voltage projection",
+                "scheme=" + report.Linearization.States[0].DifferenceScheme + "; step_K=" +
+                report.Linearization.States[0].PerturbationKelvin.ToString("G17", System.Globalization.CultureInfo.InvariantCulture) +
+                "; measured_V_per_K=" + report.Derivatives.OutputVoltagePerKelvin[0].ToString("G17", System.Globalization.CultureInfo.InvariantCulture) +
+                "; expected_V_per_K=" + expected.ToString("G17", System.Globalization.CultureInfo.InvariantCulture));
         }
     }
 }

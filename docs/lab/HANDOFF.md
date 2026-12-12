@@ -1,3 +1,39 @@
+## 2026-12-06 — Owner-reported self-test failures: targeted fixes only
+
+Owner paused new feature work (including noise expansion) and supplied a scoped
+Circuit Laboratory run: 3011 passed, 13 failed; 80/369 core cases ran, 289 core
+and 7 external skipped. This is NOT a master-run result. No agent test/build/CI
+was run to reproduce it; fixes below are source-inspected pending owner execution.
+
+- Frozen physical DC fixture: solver-only seats lacked saved component placements.
+  The project reader correctly refused inconsistent physical seating. The fixture
+  now derives footprint-aligned placements from each saved seat/pin index/board
+  pose and asserts full seat validation before serialization. Production document
+  validation is unchanged. This addresses the load failure and consequent uncaught
+  exception without dropping the save/reopen regression.
+- DiodeChargeAcTests: VoltageSource was given its DC value in Primary, leaving
+  Source null. Supply null Primary and explicit Source in the proper argument.
+- Nine junction terminal-noise checks: finite-Rs scalar diode iteration at exactly
+  zero terminal volts could return a tolerance-sized nonzero current. The local
+  noise audit intentionally requires exactly zero junction bias for its equilibrium
+  identity; it must not silently relabel near-equilibrium as exact. DiodeModel now
+  uses the exact I(0)=0 identity and gj/(1+Rs*gj) tangent at that single point only.
+  Nonzero voltages retain the safeguarded solve; carrier PSDs and audit tolerances
+  are unchanged. Added explicit zero/nearby-nonzero regressions across Rs and n,
+  and useful retained-bias diagnostics to the original terminal-noise assertion.
+- Analytic thermal divider: self-heating is about 0.000625 K, smaller than the
+  default 0.001 K perturbation. The ambient lower bound selects a first-order
+  forward difference, whose finite-step error exceeded the analytic-derivative
+  assertion. The analytic fixture now requests a 0.0001 K interior central step
+  and asserts that scheme. Original numerical tolerances and production stencil
+  policy are unchanged; assertion diagnostics now include scheme/step/derivatives.
+
+Only changed-C# syntax parsing, member-model, definite-assignment and whitespace
+source scans are recorded. No claim yet that the 13 failures pass, nor that the
+previously interrupted charge/jumper cases have no additional failures farther on.
+Previous 10000-line continuation remains incomplete; targeted error repair is the
+current user-directed task, not another new-feature Continue delivery.
+
 ## 2026-12-06 — Still OPEN: schema-25 captured polylines and draft commands
 
 The open continuation is still below 10000 useful net production lines; NOT an

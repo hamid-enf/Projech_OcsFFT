@@ -51,7 +51,10 @@ namespace Enf.OcsFFT.Core
             var terminal = JunctionNoiseTerminalAudit.Sample(report);
             foreach (var row in terminal)
                 SelfTestHost.Check(row.ExactZeroBias && row.EquilibriumRelativeDisagreement < 1e-8,
-                    "junction noise: local shot plus Rs Norton sources obey 4kT Re(Y) with junction shielding");
+                    "junction noise: local shot plus Rs Norton sources obey 4kT Re(Y) with junction shielding",
+                    "Vj=" + report.Biases[0].JunctionVolts.ToString("G17", System.Globalization.CultureInfo.InvariantCulture) +
+                    "; exact_zero=" + row.ExactZeroBias + "; relative_disagreement=" +
+                    (row.EquilibriumRelativeDisagreement?.ToString("G17", System.Globalization.CultureInfo.InvariantCulture) ?? "undefined outside exact equilibrium"));
             var bands = JunctionNoiseBands.Logarithmic(report, 7);
             double sum = 0;
             foreach (var row in bands)

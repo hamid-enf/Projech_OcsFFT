@@ -143,6 +143,18 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if (rs == 0.0)
                 return JunctionCurrent(terminalVoltage, out conductance);
 
+            // The unique zero-terminal-voltage root is exactly I=0 for the
+            // bidirectional Shockley junction, including a finite series Rs.
+            // Iterating from -Is leaves a tiny tolerance-sized current that
+            // spuriously labels equilibrium as biased in downstream audits.
+            // This is an exact-origin identity, not near-zero voltage snapping.
+            if (terminalVoltage == 0.0)
+            {
+                JunctionCurrent(0.0, out double zeroJunctionConductance);
+                conductance = zeroJunctionConductance / (1.0 + rs * zeroJunctionConductance);
+                return 0.0;
+            }
+
             double isat = SaturationCurrentAt(TemperatureKelvin);
 
             // F(I) = Ij(Vterminal - I*Rs) - I is strictly decreasing.

@@ -155,6 +155,30 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(op.Ok && Math.Abs(op.VoltsAt(output) - expected) < 1e-7 && report.JumperCount == 1,
                 "jumpers: freezing actual geometry does not infer wire R or alter the solved physical DC network", op.FailureDetail);
             var project = new LabProject { Graph = graph, Breadboards = workspace, BreadboardSeats = seats };
+            // The solver-only fixture had seats but no package placements.
+            // A saved project validates both: each lead must actually lie over
+            // the saved physical hole. Supply real footprint-aligned placements
+            // rather than weakening the production document validator.
+            foreach (var seat in seats.Seats)
+            {
+                var component = graph.Component(seat.Pin.Owner);
+                var template = PartLibrary.Find(component.Definition);
+                int pinIndex = -1;
+                for (int index = 0; index < component.Pins.Count; index++)
+                    if (component.Pins[index].Name == seat.Pin.PinName)
+                        pinIndex = index;
+                if (pinIndex < 0 || template?.Footprint == null)
+                    throw new InvalidOperationException("DC fixture needs a modeled package for every seated pin.");
+                var hole = JumperAuthoredPath.Hole(workspace, seat.Location);
+                BreadboardInstance seatedBoard;
+                workspace.TryGet(seat.Location.BoardId, out seatedBoard);
+                double rotation = seatedBoard.Placement.RotationRadians;
+                double along = (pinIndex / (double)(component.Pins.Count - 1) - .5) * template.Footprint.PinPitchM;
+                project.Placements.Set(component.Id, new Placement(hole.X - along * Math.Cos(rotation),
+                    hole.Y - along * Math.Sin(rotation), hole.Z + .003, rotation));
+            }
+            SelfTestHost.Check(seats.Validate(graph, project.Placements, workspace).Count == 0,
+                "jumpers: saved physical fixture has footprint-aligned package placements before serialization");
             var reopened = LabProject.FromJson(project.ToJson());
             SelfTestHost.Check(reopened.Ok, "jumpers: frozen physical DC fixture survives project reopening", reopened.Detail);
             if (!reopened.Ok)
