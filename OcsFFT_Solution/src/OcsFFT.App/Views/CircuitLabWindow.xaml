@@ -166,6 +166,12 @@
                             <TextBlock Text="AC branch currents / power (single-frequency field, peak excitation)" Style="{StaticResource LabHint}" />
                             <Button Content="Audit AC currents / complex power / KCL" Click="OnAcPowerAudit" Margin="0,3,0,4" />
                             <Button Content="Export AC power / residuals CSV" Click="OnExportAcPower" Margin="0,0,0,8" />
+                            <TextBlock Text="Two-port: exact net IDs (+ / - / real reference ohm)" Style="{StaticResource LabHint}" />
+                            <UniformGrid Columns="3" Margin="0,3,0,4"><TextBox x:Name="TwoPort1PositiveBox" ToolTip="Port 1 positive net ID" /><TextBox x:Name="TwoPort1NegativeBox" ToolTip="Port 1 negative net ID" /><TextBox x:Name="TwoPort1ReferenceBox" Text="50" ToolTip="Port 1 reference resistance, ohm" /></UniformGrid>
+                            <UniformGrid Columns="3" Margin="0,0,0,4"><TextBox x:Name="TwoPort2PositiveBox" ToolTip="Port 2 positive net ID" /><TextBox x:Name="TwoPort2NegativeBox" ToolTip="Port 2 negative net ID" /><TextBox x:Name="TwoPort2ReferenceBox" Text="50" ToolTip="Port 2 reference resistance, ohm" /></UniformGrid>
+                            <Button Content="Fill port 1 from measured / reference nets" Click="OnUseMeasuredPort1" Margin="0,0,0,4" />
+                            <Button Content="Run local Z/Y/S (original AC drives suppressed)" Click="OnRunTwoPort" Margin="0,0,0,4" />
+                            <Button Content="Export two-port matrices / qualifications CSV" Click="OnExportTwoPort" Margin="0,0,0,8" />
                             <TextBlock Text="Noise spectrum: odd samples / optional receiver pole (Hz; 0 = none)" Style="{StaticResource LabHint}" />
                             <UniformGrid Columns="2" Margin="0,3,0,5"><TextBox x:Name="NoisePointsBox" Text="257" Margin="0,0,4,0" /><TextBox x:Name="NoiseReceiverPoleBox" Text="0" /></UniformGrid>
                             <CheckBox x:Name="NoiseThermalEquilibriumCheck" Content="Solve configured resistor self-heating at DC" IsChecked="False" Margin="0,0,0,5" />

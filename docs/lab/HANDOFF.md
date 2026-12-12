@@ -1,12 +1,12 @@
 # Circuit Laboratory — Registration & Handoff
 
-Latest continuation: actual local AC MNA branch currents and peak-phasor complex
-power audit, source internal-Rs decomposition, single-driven-source external load
-ratio, ground-inclusive KCL, constitutive and rowwise backward residuals; panel
-run/export and invalidation integrated. Read `AC_BRANCH_CURRENTS_AND_POWER.md`.
-521 new production C# nonblank/noncomment lines excluding tests/docs/integration;
-tests registered, NOT executed. Previous charts:
-`AC_BAND_CURVES_AND_TRACE_DIAGNOSTICS.md`; uncertainty: `BAND_AC_UNCERTAINTY.md`.
+Latest continuation: normalized local two-port experiments with original AC drives
+suppressed and configured DC bias retained; Z/Y/S, unequal real references,
+reference-loaded input ratios, qualified reciprocity/Hermitian diagnostics,
+residuals and full CSV. Panel port controls and invalidation integrated. Read
+`AC_TWO_PORT_CHARACTERIZATION.md`. 501 new production C# nonblank/noncomment
+lines excluding tests/docs/integration; tests registered, NOT executed.
+Previous: `AC_BRANCH_CURRENTS_AND_POWER.md`, `AC_BAND_CURVES_AND_TRACE_DIAGNOSTICS.md`.
 Schema 24; source checks only, no build/CI/runtime/visual/performance proof. Full
 original delivery remains open. Every future Continue uses >=500 useful production
 code lines excluding docs/comments/blanks/tests, not an overall completion percent.
