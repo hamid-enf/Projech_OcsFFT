@@ -64,13 +64,8 @@ namespace Enf.OcsFFT.App.Lab
         }
         private void ReserveCable(IList<Point3D> path,double radius=.0007,double terminalAccess=.008)
         {
-            var samples=new List<BenchCablePoint>();
-            for(int i=1;i<path.Count;i++)
-            {
-                var a=path[i-1]; var b=path[i]; int n=Math.Max(1,(int)Math.Ceiling((b-a).Length/.003));
-                for(int j=0;j<=n;j++) { var p=a+(b-a)*(j/(double)n); samples.Add(new BenchCablePoint(p.X,p.Y,p.Z)); }
-            }
-            _cableRouter.Reserve(samples); RecordCableClearance(path,radius,terminalAccess);
+            var points=new List<BenchCablePoint>(); foreach(var p in path) points.Add(new BenchCablePoint(p.X,p.Y,p.Z));
+            _cableRouter.Reserve(points,radius); RecordCableClearance(path,radius,terminalAccess);
         }
         private void RecordCableClearance(IList<Point3D> path,double radius,double terminalAccess=.008)
         {

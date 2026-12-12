@@ -105,3 +105,12 @@ copper layers/vias/net trace DRC; global routing optimality or collision-free pr
 The broader material/semiconductor/uncertainty/reference/Windows acceptance gaps
 remain open. This is an actionable diagnostic addition, not completion of the full
 original workbench request or a realism/accuracy percentage.
+
+
+## Self-clearance / reservation follow-up
+
+`CABLE_SELF_CLEARANCE_AND_RESERVATIONS.md` supersedes the self-intersection omission
+above for distant portions of supplied polylines (local tube/terminal zones remain
+excluded). Candidate search now uses bounded spatial-hash cells; the old comparison
+counter now includes grid work. Reservations cover polyline interiors and retain
+actual insulation top height rather than only sampled vertices/centreline height.

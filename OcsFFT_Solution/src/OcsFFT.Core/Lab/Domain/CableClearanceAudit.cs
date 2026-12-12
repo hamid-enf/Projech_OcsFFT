@@ -63,6 +63,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             _ids.Add(id);
             if(Complete)
             {
+                CheckSelf(c);
                 for(int body=0;body<_bodies.Count&&Complete;body++)
                 {
                     var b=_bodies[body]; double margin=radius+clearance;
@@ -82,15 +83,16 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     if(!Complete) break;
                     bool startShared=Shared(c.Points[0],old),endShared=Shared(c.Points[c.Points.Count-1],old);
                     bool oldStartShared=Shared(old.Points[0],c),oldEndShared=Shared(old.Points[old.Points.Count-1],c);
+                    var grid=Grid(old);
                     bool found=false;
                     for(int i=1;i<c.Points.Count&&!found&&Complete;i++)
                     {
                         BenchCablePoint a,b; if(!Segment(c,i,startShared?terminalAccess:0,endShared?terminalAccess:0,out a,out b)) continue;
-                        for(int j=1;j<old.Points.Count;j++)
+                        double requested=radius+old.Radius+Math.Max(clearance,old.Clearance);
+                        foreach(int j in Candidates(grid,a,b,requested))
                         {
                             if(!Spend()) break;
                             BenchCablePoint x,y; if(!Segment(old,j,oldStartShared?old.TerminalAccess:0,oldEndShared?old.TerminalAccess:0,out x,out y)) continue;
-                            double requested=radius+old.Radius+Math.Max(clearance,old.Clearance);
                             if(!NearBounds(a,b,x,y,requested)) continue;
                             BenchCablePoint onCurrent,onOther; double distance=SegmentDistance(a,b,x,y,out onCurrent,out onOther);
                             if(distance<requested)
@@ -102,6 +104,65 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 }
             }
             _cables.Add(c);
+        }
+        private IEnumerable<(int,int,int)> Cells(BenchCablePoint a,BenchCablePoint b,double margin)
+        {
+            const double size=.01;
+            int x0=(int)Math.Floor((Math.Min(a.X,b.X)-margin)/size),x1=(int)Math.Floor((Math.Max(a.X,b.X)+margin)/size);
+            int y0=(int)Math.Floor((Math.Min(a.Y,b.Y)-margin)/size),y1=(int)Math.Floor((Math.Max(a.Y,b.Y)+margin)/size);
+            int z0=(int)Math.Floor((Math.Min(a.Z,b.Z)-margin)/size),z1=(int)Math.Floor((Math.Max(a.Z,b.Z)+margin)/size);
+            for(int x=x0;x<=x1;x++) for(int y=y0;y<=y1;y++) for(int z=z0;z<=z1;z++)
+            { if(!Spend()) yield break; yield return (x,y,z); }
+        }
+        private void Insert(Dictionary<(int,int,int),List<int>> grid,Cable c,int segment)
+        {
+            foreach(var key in Cells(c.Points[segment-1],c.Points[segment],0))
+            {
+                List<int> ids; if(!grid.TryGetValue(key,out ids)) { ids=new List<int>(); grid.Add(key,ids); }
+                ids.Add(segment);
+            }
+        }
+        private Dictionary<(int,int,int),List<int>> Grid(Cable cable)
+        {
+            var grid=new Dictionary<(int,int,int),List<int>>();
+            for(int i=1;i<cable.Points.Count&&Complete;i++) Insert(grid,cable,i);
+            return grid;
+        }
+        private IEnumerable<int> Candidates(Dictionary<(int,int,int),List<int>> grid,BenchCablePoint a,BenchCablePoint b,double margin)
+        {
+            var visited=new HashSet<int>();
+            foreach(var key in Cells(a,b,margin))
+            {
+                List<int> indices; if(!grid.TryGetValue(key,out indices)) continue;
+                foreach(int index in indices) if(visited.Add(index)) yield return index;
+            }
+        }
+        private void CheckSelf(Cable cable)
+        {
+            double requested=2*cable.Radius+cable.Clearance;
+            double neighbourhood=Math.Max(.002,2*requested);
+            bool closed=Length(Sub(cable.Points[0],cable.Points[cable.Points.Count-1]))<=1e-7;
+            double endpoint=closed?cable.TerminalAccess:0;
+            var grid=new Dictionary<(int,int,int),List<int>>();
+            for(int i=1;i<cable.Points.Count&&Complete;i++)
+            {
+                BenchCablePoint currentStart,currentEnd;
+                if(Segment(cable,i,endpoint,endpoint,out currentStart,out currentEnd))
+                foreach(int j in Candidates(grid,currentStart,currentEnd,requested))
+                {
+                    if(!Spend()) return;
+                    if(j>=i-1||cable.Along[i]<cable.Along[j]+neighbourhood) continue;
+                    BenchCablePoint a,b,x,y;
+                    if(!Segment(cable,j,endpoint,endpoint,out a,out b)||!Segment(cable,i,Math.Max(endpoint,cable.Along[j]+neighbourhood),endpoint,out x,out y)) continue;
+                    if(!NearBounds(a,b,x,y,requested)) continue;
+                    BenchCablePoint first,second; double distance=SegmentDistance(a,b,x,y,out first,out second);
+                    if(distance<requested)
+                    {
+                        Record(new CableClearanceFinding {Route=cable.Id,Other=cable.Id,Kind="distant self-clearance",Location=Lerp(first,second,.5),SurfaceGapMetres=distance-2*cable.Radius}); return;
+                    }
+                }
+                if(Complete) Insert(grid,cable,i);
+            }
         }
         private void Record(CableClearanceFinding finding)
         {
@@ -165,7 +226,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public string ToText()
         {
             var b=new StringBuilder("PRESENTATION CABLE CLEARANCE · NOT ELECTRICAL DRC OR MECHANICAL CERTIFICATION\n");
-            b.Append("Routes ").Append(_cables.Count).Append(" · comparisons ").Append(_checks).Append(" · ").AppendLine(Complete?"supplied geometry checked within budget":"INCOMPLETE: comparison/witness budget exhausted; unexamined geometry remains");
+            b.Append("Routes ").Append(_cables.Count).Append(" · work units ").Append(_checks).Append(" · ").AppendLine(Complete?"supplied geometry checked within budget":"INCOMPLETE: comparison/witness budget exhausted; unexamined geometry remains");
             foreach(var f in _findings)
             {
                 b.Append(f.Route).Append(" / ").Append(f.Other).Append(" · ").Append(f.Kind).Append(" · near mm ")
@@ -173,7 +234,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 if(f.SurfaceGapMetres.HasValue) b.Append(" · witness-pair surface gap ").Append((f.SurfaceGapMetres.Value*1000).ToString("G6",CultureInfo.InvariantCulture)).Append(" mm"); b.AppendLine();
             }
             b.AppendLine("One witness per route/body or route pair, not globally minimum gap. Body boxes are conservative axis-aligned envelopes inflated by radius+requested gap; corner proximity may be a false positive. Local terminal access zones are excluded, not certified.");
-            b.AppendLine("No self-intersection, cable mechanics/bend-radius/tension, connector contact certification, insulation voltage or PCB layer/via/trace DRC. Route labels are rebuild-local presentation IDs. Connectivity is unchanged."); return b.ToString();
+            b.AppendLine("Self-clearance excludes local arclength/closed-terminal zones. No cable mechanics/bend-radius/tension, connector contact certification, insulation voltage or PCB layer/via/trace DRC. Route labels are rebuild-local presentation IDs. Connectivity is unchanged."); return b.ToString();
         }
     }
 }

@@ -1,13 +1,13 @@
 # Circuit Laboratory — Registration & Handoff
 
-Latest continuation: continuous cable-clearance diagnostics for rendered route
-polylines/body envelopes, signed inter-cable gaps, local endpoint access zones,
-bounded/incomplete status and viewport/report integration. Read
-`CABLE_CLEARANCE_DIAGNOSTICS.md`; previous electrical continuation is
-`ELECTROTHERMAL_DC_AND_NOISE.md`. No electrical connectivity or authored path edits.
-New geometry suite registered, NOT executed. Schema remains 24. Source checks only;
-no build/CI/runtime/visual/performance proof. Full original delivery remains open;
-no completion/accuracy percentage or intermediate owner testing requested.
+Latest continuation: distant self-clearance of supplied cable polylines, spatial-hash
+candidate search under bounded work, continuous sparse-polyline reservations and
+correct thick-old/thin-new insulation-height handling. Read
+`CABLE_SELF_CLEARANCE_AND_RESERVATIONS.md`, then `CABLE_CLEARANCE_DIAGNOSTICS.md`.
+No authored path/electrical edits. New suite registered, NOT executed. Schema 24;
+source checks only, no build/CI/runtime/visual/performance proof. Full original
+delivery remains open; no completion/accuracy percentage or intermediate owner
+testing requested.
 
 > **Latest workbench continuation:** read `WORKBENCH_DELIVERY_CONTRACT.md` and
 > `WORKBENCH_REFERENCE_REVIEW.md` before the older phase table below. Schema is

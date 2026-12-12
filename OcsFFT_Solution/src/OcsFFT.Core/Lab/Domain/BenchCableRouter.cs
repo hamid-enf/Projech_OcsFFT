@@ -105,7 +105,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             bool angular=mode==WireRoutingMode.Pcb45||mode==WireRoutingMode.Orthogonal;
             foreach(double v in new[]{start.X,start.Y,start.Z,end.X,end.Y,end.Z,radius})
                 if(double.IsNaN(v)||double.IsInfinity(v)) throw new ArgumentException("Cable coordinates must be finite.");
-            if(radius<=0||radius>.005||Math.Abs(start.X)>1||Math.Abs(end.X)>1||Math.Abs(start.Y)>.7||Math.Abs(end.Y)>.7)
+            if(radius<1e-6||radius>.005||Math.Abs(start.X)>1||Math.Abs(end.X)>1||Math.Abs(start.Y)>.7||Math.Abs(end.Y)>.7)
                 throw new ArgumentException("Cable route must lie on the bounded bench.");
             var blocked=_blocked; Array.Clear(blocked,0,blocked.Length);
             foreach(var o in _obstacles) if(o.Block&&!o.Contains(start.X,start.Y,.008)&&!o.Contains(end.X,end.Y,.008))
@@ -210,7 +210,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     double height=.002+radius;
                     foreach(var obstacle in _obstacles) if(obstacle.Contains(x,y,.012)) height=Math.Max(height,obstacle.Height+.008+radius);
                     int cell=Cell(x,y);
-                    height=Math.Max(height,_heights[cell]+Gap+2*radius);
+                    height=Math.Max(height,_heights[cell]+Gap+radius);
                     if(result.ElevatedFallback) height=Math.Max(height,.15);
                     double fraction=total>1e-9?distance/total:t;
                     double endpoint=start.Z+(end.Z-start.Z)*fraction;
@@ -225,20 +225,47 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 else for(int i=result.Points.Count-2;i>0;i--) Raise(result.Points,i,i+1);
             }
             result.Points[0]=start; result.Points[result.Points.Count-1]=end;
-            Reserve(result.Points);
+            Reserve(result.Points,radius);
             return result;
         }
-        public void Reserve(IReadOnlyList<BenchCablePoint> points)
+        /// <summary>Reserve the continuous supplied polyline, not only vertices.
+        /// Stored height is the insulation TOP surface, not its centreline.</summary>
+        public void Reserve(IReadOnlyList<BenchCablePoint> points,double radius=.0007)
         {
-            foreach(var p in points)
+            if(points==null||points.Count<2||points.Count>100000||!double.IsFinite(radius)||radius<1e-6||radius>.005)
+                throw new ArgumentException("Invalid cable reservation/radius.");
+            long work=0;
+            for(int i=0;i<points.Count;i++)
             {
-                int cell=Cell(p.X,p.Y),cx=cell%NX,cy=cell/NX;
-                for(int dy=-1;dy<=1;dy++) for(int dx=-1;dx<=1;dx++)
+                var p=points[i];
+                if(!double.IsFinite(p.X)||!double.IsFinite(p.Y)||!double.IsFinite(p.Z)||Math.Abs(p.X)>10||Math.Abs(p.Y)>10||Math.Abs(p.Z)>10)
+                    throw new ArgumentException("Cable reservation coordinates must be finite within 10 metres.");
+                if(i>0)
                 {
-                    int x=cx+dx,y=cy+dy; if(x<0||x>=NX||y<0||y>=NY) continue;
-                    int c=x+NX*y; _traffic[c]=Math.Min(12,_traffic[c]+.035);
-                    _heights[c]=Math.Max(_heights[c],p.Z);
+                    var q=points[i-1]; double dx=p.X-q.X,dy=p.Y-q.Y,dz=p.Z-q.Z;
+                    work+=Math.Max(1,(int)Math.Ceiling(Math.Sqrt(dx*dx+dy*dy+dz*dz)/.003));
+                    if(work>200000) throw new ArgumentException("Continuous cable reservation sample budget exceeded.");
                 }
+            }
+            // All validation/budgeting precedes any traffic/height mutation.
+            for(int i=1;i<points.Count;i++)
+            {
+                var a=points[i-1]; var b=points[i]; double dx=b.X-a.X,dy=b.Y-a.Y,dz=b.Z-a.Z;
+                int samples=Math.Max(1,(int)Math.Ceiling(Math.Sqrt(dx*dx+dy*dy+dz*dz)/.003));
+                for(int k=i==1?0:1;k<=samples;k++)
+                {
+                    double f=k/(double)samples; ReservePoint(new BenchCablePoint(a.X+dx*f,a.Y+dy*f,a.Z+dz*f),radius);
+                }
+            }
+        }
+        private void ReservePoint(BenchCablePoint p,double radius)
+        {
+            int cell=Cell(p.X,p.Y),cx=cell%NX,cy=cell/NX;
+            for(int dy=-1;dy<=1;dy++) for(int dx=-1;dx<=1;dx++)
+            {
+                int x=cx+dx,y=cy+dy; if(x<0||x>=NX||y<0||y>=NY) continue;
+                int c=x+NX*y; _traffic[c]=Math.Min(12,_traffic[c]+.035);
+                _heights[c]=Math.Max(_heights[c],p.Z+radius);
             }
         }
         private static void Raise(List<BenchCablePoint> path,int i,int neighbor)
