@@ -439,6 +439,27 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 project.ProbeLoading = ReadString(upgraded, "probeLoading") ?? "Realistic";
                 project.AmbientCelsius = ReadDouble(upgraded, "ambientCelsius", 25.0);
 
+                // A v3 project may still contain the former ideal-contact
+                // representation: component pins were merged directly into
+                // bb.* nets and the individual hole positions were not saved.
+                // Preserve that topology for compatibility, but state clearly
+                // that it has NOT acquired contact or copper resistance.
+                for (int i = 0; i < project.Graph.Nets.Count; i++)
+                {
+                    Net net = project.Graph.Nets[i];
+                    if (net.Id.Value.StartsWith("bb.", StringComparison.Ordinal)
+                        && net.Pins.Count > 0)
+                    {
+                        result.Problems.Add(new GraphProblem
+                        {
+                            Severity = "warning",
+                            Object = net.Id.Value,
+                            Detail = "is a legacy ideal breadboard connection. Its exact pin-to-hole positions were not stored, so this connection cannot be converted to a resistive physical model automatically.",
+                            Remedy = "Disconnect and re-seat these terminals in schema v4 to model contact and copper resistance."
+                        });
+                    }
+                }
+
                 // A snapshot that names a state variable of a component that
                 // is no longer in the project is a STALE snapshot: the part was
                 // deleted after the state was saved. Loading it silently would
@@ -812,7 +833,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     if (!Enum.TryParse(kindText, false, out kind))
                         throw new ArgumentException("breadboard seat '" + pinText
                             + "' has an unknown contact kind '" + (kindText ?? "") + "'.");
-                    project.BreadboardSeats.Seat(new PinId(pinText),
+                    PinId pin = new PinId(pinText);
+                    if (project.BreadboardSeats.Contains(pin))
+                        throw new ArgumentException("breadboard pin '" + pin
+                            + "' is listed more than once in breadboardSeats.");
+                    project.BreadboardSeats.Seat(pin,
                         new BreadboardContactLocation(new NetId(stripText), position, kind));
                 }
             }
