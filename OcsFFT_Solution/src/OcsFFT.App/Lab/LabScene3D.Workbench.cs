@@ -513,6 +513,7 @@ namespace Enf.OcsFFT.App.Lab
             // still exist and belong to one real CircuitGraph net; a stale route
             // is retained by the document but not drawn as if it were valid.
             var routedPairs = new HashSet<string>(StringComparer.Ordinal);
+            var routedEdgesByNet = new Dictionary<string, List<WireRoute>>(StringComparer.Ordinal);
             if (wireRoutes != null)
             {
                 IReadOnlyList<WireRoute> routes = wireRoutes.Routes;
@@ -547,6 +548,14 @@ namespace Enf.OcsFFT.App.Lab
                         Color.FromRgb(238, 240, 242), 62);
                     AddDynamicMesh(CreateTubePath(path, route.RadiusMetres, 8), material);
                     routedPairs.Add(RoutePairKey(route.StartPin, route.EndPin));
+
+                    List<WireRoute> netRoutes;
+                    if (!routedEdgesByNet.TryGetValue(startNet.Value, out netRoutes))
+                    {
+                        netRoutes = new List<WireRoute>();
+                        routedEdgesByNet.Add(startNet.Value, netRoutes);
+                    }
+                    netRoutes.Add(route);
                 }
             }
 
@@ -595,41 +604,103 @@ namespace Enf.OcsFFT.App.Lab
                         continue;
                 }
 
-                Point3D start;
-                if (!TryGetPinPosition(graph, placements, net.Pins[0], out start)) continue;
-
                 Color colour = WireColorForNet(net, colours);
                 Material wire = MakeMaterial(colour,
                     Color.FromRgb(225, 228, 230), 56);
 
-                for (int p = 1; p < net.Pins.Count; p++)
+                List<WireRoute> explicitRoutes;
+                if (routedEdgesByNet.TryGetValue(net.Id.Value, out explicitRoutes)
+                    && explicitRoutes.Count > 0)
                 {
-                    PinId first = net.Pins[0];
-                    PinId second = net.Pins[p];
-                    if (routedPairs.Contains(RoutePairKey(first, second)))
-                        continue;
+                    // Treat saved routes as edges of a visual graph. Only add
+                    // automatic links between disconnected visual components;
+                    // never draw a redundant star edge that closes a triangle
+                    // over an already routed multi-terminal net.
+                    int[] parent = new int[net.Pins.Count];
+                    for (int i = 0; i < parent.Length; i++) parent[i] = i;
 
-                    Point3D end;
-                    if (!TryGetPinPosition(graph, placements, second, out end)) continue;
-                    if ((end - start).Length < 0.001) continue;
-
-                    var path = new List<Point3D>();
-                    double lift = Math.Max(0.0024, Math.Min(0.009,
-                        (end - start).Length * 0.18));
-                    for (int i = 0; i <= 12; i++)
+                    for (int r = 0; r < explicitRoutes.Count; r++)
                     {
-                        double t = i / 12.0;
-                        double omt = 1.0 - t;
-                        double z = omt * start.Z + t * end.Z + 4.0 * lift * t * omt;
-                        path.Add(new Point3D(
-                            omt * start.X + t * end.X,
-                            omt * start.Y + t * end.Y,
-                            z));
+                        int a = FindPinIndex(net.Pins, explicitRoutes[r].StartPin);
+                        int b = FindPinIndex(net.Pins, explicitRoutes[r].EndPin);
+                        if (a >= 0 && b >= 0) UnionVisualSets(parent, a, b);
                     }
 
-                    AddDynamicMesh(CreateTubePath(path, 0.00036, 7), wire);
+                    Point3D anchor;
+                    if (!TryGetPinPosition(graph, placements, net.Pins[0], out anchor))
+                        continue;
+
+                    for (int p = 1; p < net.Pins.Count; p++)
+                    {
+                        if (FindVisualRoot(parent, 0) == FindVisualRoot(parent, p))
+                            continue;
+
+                        Point3D endpoint;
+                        if (!TryGetPinPosition(graph, placements, net.Pins[p], out endpoint))
+                            continue;
+                        AddAutomaticWire(anchor, endpoint, wire);
+                        UnionVisualSets(parent, 0, p);
+                    }
+                    continue;
+                }
+
+                Point3D start;
+                if (!TryGetPinPosition(graph, placements, net.Pins[0], out start)) continue;
+                for (int p = 1; p < net.Pins.Count; p++)
+                {
+                    Point3D end;
+                    if (!TryGetPinPosition(graph, placements, net.Pins[p], out end)) continue;
+                    AddAutomaticWire(start, end, wire);
                 }
             }
+        }
+
+        private static void AddAutomaticWire(Point3D start, Point3D end, Material material)
+        {
+            if ((end - start).Length < 0.001) return;
+            var path = new List<Point3D>();
+            double lift = Math.Max(0.0024, Math.Min(0.009,
+                (end - start).Length * 0.18));
+            for (int i = 0; i <= 12; i++)
+            {
+                double t = i / 12.0;
+                double omt = 1.0 - t;
+                double z = omt * start.Z + t * end.Z + 4.0 * lift * t * omt;
+                path.Add(new Point3D(
+                    omt * start.X + t * end.X,
+                    omt * start.Y + t * end.Y,
+                    z));
+            }
+            // This helper is in the partial scene class and writes into the
+            // same dynamic scene collection as explicit routes.
+            AddDynamicMesh(CreateTubePath(path, 0.00036, 7), material);
+        }
+
+        private static int FindPinIndex(IReadOnlyList<PinId> pins, PinId pin)
+        {
+            for (int i = 0; i < pins.Count; i++)
+                if (pins[i].Equals(pin)) return i;
+            return -1;
+        }
+
+        private static int FindVisualRoot(int[] parent, int index)
+        {
+            int root = index;
+            while (parent[root] != root) root = parent[root];
+            while (parent[index] != index)
+            {
+                int next = parent[index];
+                parent[index] = root;
+                index = next;
+            }
+            return root;
+        }
+
+        private static void UnionVisualSets(int[] parent, int first, int second)
+        {
+            int a = FindVisualRoot(parent, first);
+            int b = FindVisualRoot(parent, second);
+            if (a != b) parent[b] = a;
         }
 
         private static string RoutePairKey(PinId first, PinId second)
