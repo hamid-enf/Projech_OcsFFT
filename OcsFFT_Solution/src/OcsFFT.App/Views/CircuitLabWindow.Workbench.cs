@@ -789,7 +789,7 @@ namespace Enf.OcsFFT.App.Views
             BuildProbe();
             try
             {
-                _scene.Rebuild(_graph, _placements, _breadboardSeats);
+                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards);
             }
             catch (InvalidOperationException ex)
             {
@@ -858,7 +858,7 @@ namespace Enf.OcsFFT.App.Views
             _placements[_lastPicked] = placement;
             try
             {
-                _scene.Rebuild(_graph, _placements, _breadboardSeats);
+                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards);
                 SelectionLine.Text = "Snapped " + _lastPicked
                     + " so its terminal centres coincide with the breadboard hole grid. "
                     + "Electrical nets were not changed.";
@@ -904,7 +904,7 @@ namespace Enf.OcsFFT.App.Views
             _placements[_lastPicked] = placement;
             try
             {
-                _scene.Rebuild(_graph, _placements, _breadboardSeats);
+                _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards);
                 SelectionLine.Text = "Rotated " + _lastPicked + " by "
                     + degrees.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)
                     + "° and aligned both leads to the board grid. Electrical nets are unchanged.";
