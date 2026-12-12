@@ -1,0 +1,245 @@
+// =====================================================================
+// ENF OcsFFT — Core / Lab / Domain / BreadboardWorkspace.cs
+// ---------------------------------------------------------------------
+// A project may contain any practical number of independently placed
+// breadboards. Board identity is part of every physical contact identity;
+// local hole coordinates are transformed only for placement/rendering.
+//
+// This type contains no WPF or renderer dependency. The physical solver
+// consumes BoardId + local contact identity + that board's electrical
+// profile. The App layer is responsible for drawing each board instance.
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace Enf.OcsFFT.Core.Lab.Domain
+{
+    /// <summary>
+    /// One placed board instance. The existing full-size 830-contact board is
+    /// the first supported definition; DefinitionId makes the saved workspace
+    /// extensible without making a particular board mesh the domain identity.
+    /// </summary>
+    public sealed class BreadboardInstance
+    {
+        public const string FullSize830DefinitionId = "breadboard.solderless.830";
+
+        public BoardId Id { get; private set; }
+        public string Name { get; private set; }
+        public string DefinitionId { get; private set; }
+        public Placement Placement { get; private set; }
+        public BreadboardElectricalProfile ElectricalProfile { get; private set; }
+
+        public BreadboardInstance(BoardId id, string name, string definitionId,
+            Placement placement, BreadboardElectricalProfile electricalProfile)
+        {
+            if (id.IsEmpty)
+                throw new ArgumentException("a breadboard instance needs a stable board id.", nameof(id));
+            if (string.IsNullOrWhiteSpace(name))
+                throw new ArgumentException("a breadboard instance needs a display name.", nameof(name));
+            if (string.IsNullOrWhiteSpace(definitionId))
+                throw new ArgumentException("a breadboard instance needs a definition id.", nameof(definitionId));
+
+            Id = id;
+            Name = name.Trim();
+            DefinitionId = definitionId.Trim();
+            Placement = placement;
+            ElectricalProfile = electricalProfile
+                ?? BreadboardElectricalProfile.CreateGenericEstimate();
+        }
+
+        public void SetPlacement(Placement placement)
+        {
+            Placement = placement;
+        }
+
+        public void Rename(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+                throw new ArgumentException("a breadboard display name cannot be empty.", nameof(name));
+            Name = name.Trim();
+        }
+
+        public void SetElectricalProfile(BreadboardElectricalProfile profile)
+        {
+            if (profile == null) throw new ArgumentNullException(nameof(profile));
+            ElectricalProfile = profile;
+        }
+
+        /// <summary>Transforms board-local metres into workspace/world metres.</summary>
+        public void LocalToWorld(double localX, double localY, double localZ,
+            out double worldX, out double worldY, out double worldZ)
+        {
+            RequireFinite(localX, nameof(localX));
+            RequireFinite(localY, nameof(localY));
+            RequireFinite(localZ, nameof(localZ));
+
+            double c = Math.Cos(Placement.RotationRadians);
+            double s = Math.Sin(Placement.RotationRadians);
+            worldX = Placement.X + localX * c - localY * s;
+            worldY = Placement.Y + localX * s + localY * c;
+            worldZ = Placement.Z + localZ;
+        }
+
+        /// <summary>Transforms workspace/world metres into this board's local frame.</summary>
+        public void WorldToLocal(double worldX, double worldY, double worldZ,
+            out double localX, out double localY, out double localZ)
+        {
+            RequireFinite(worldX, nameof(worldX));
+            RequireFinite(worldY, nameof(worldY));
+            RequireFinite(worldZ, nameof(worldZ));
+
+            double dx = worldX - Placement.X;
+            double dy = worldY - Placement.Y;
+            double c = Math.Cos(Placement.RotationRadians);
+            double s = Math.Sin(Placement.RotationRadians);
+            localX = dx * c + dy * s;
+            localY = -dx * s + dy * c;
+            localZ = worldZ - Placement.Z;
+        }
+
+        /// <summary>
+        /// Resolves a world-space point to a physical hole on this board.
+        /// The returned contact keeps this instance's BoardId; two boards at
+        /// identical local coordinates can therefore never share copper nodes.
+        /// </summary>
+        public bool TryGetContactLocationFromWorld(double worldX, double worldY,
+            out BreadboardContactLocation location)
+        {
+            double localX, localY, localZ;
+            WorldToLocal(worldX, worldY, Placement.Z, out localX, out localY, out localZ);
+            return BreadboardLayout.TryGetContactLocation(localX, localY, Id, out location);
+        }
+
+        public BreadboardInstance Clone()
+        {
+            return new BreadboardInstance(Id, Name, DefinitionId, Placement, ElectricalProfile);
+        }
+
+        private static void RequireFinite(double value, string name)
+        {
+            if (double.IsNaN(value) || double.IsInfinity(value))
+                throw new ArgumentException(name + " must be finite.", name);
+        }
+    }
+
+    /// <summary>
+    /// Stable, ordinal map of physical boards in a laboratory workspace.
+    /// The map is independent of CircuitGraph: placing or moving a board
+    /// changes neither electrical connectivity nor solver state.
+    /// </summary>
+    public sealed class BreadboardWorkspace
+    {
+        public static readonly BoardId MainBoardId = new BoardId("board.main");
+
+        private readonly SortedDictionary<string, BreadboardInstance> _byId =
+            new SortedDictionary<string, BreadboardInstance>(StringComparer.Ordinal);
+
+        public BreadboardWorkspace()
+        {
+            Add(CreateMainBoard(BreadboardElectricalProfile.CreateGenericEstimate()));
+        }
+
+        private BreadboardWorkspace(bool createMainBoard)
+        {
+            if (createMainBoard)
+                Add(CreateMainBoard(BreadboardElectricalProfile.CreateGenericEstimate()));
+        }
+
+        public static BreadboardWorkspace CreateEmpty()
+        {
+            return new BreadboardWorkspace(false);
+        }
+
+        public static BreadboardWorkspace CreateDefault(BreadboardElectricalProfile profile)
+        {
+            var workspace = CreateEmpty();
+            workspace.Add(CreateMainBoard(profile
+                ?? BreadboardElectricalProfile.CreateGenericEstimate()));
+            return workspace;
+        }
+
+        private static BreadboardInstance CreateMainBoard(BreadboardElectricalProfile profile)
+        {
+            return new BreadboardInstance(MainBoardId, "Main breadboard",
+                BreadboardInstance.FullSize830DefinitionId,
+                new Placement(0.0, 0.0, 0.0, 0.0), profile);
+        }
+
+        public int Count { get { return _byId.Count; } }
+
+        public IReadOnlyList<BreadboardInstance> Boards
+        {
+            get { return new List<BreadboardInstance>(_byId.Values); }
+        }
+
+        public void Add(BreadboardInstance board)
+        {
+            if (board == null) throw new ArgumentNullException(nameof(board));
+            if (_byId.ContainsKey(board.Id.Value))
+                throw new ArgumentException("breadboard id '" + board.Id
+                    + "' already exists in this workspace.", nameof(board));
+            _byId.Add(board.Id.Value, board);
+        }
+
+        /// <summary>Replaces an instance with the same id, or adds it if new.</summary>
+        public void Set(BreadboardInstance board)
+        {
+            if (board == null) throw new ArgumentNullException(nameof(board));
+            _byId[board.Id.Value] = board;
+        }
+
+        public bool TryGet(BoardId id, out BreadboardInstance board)
+        {
+            if (id.IsEmpty)
+            {
+                board = null;
+                return false;
+            }
+            return _byId.TryGetValue(id.Value, out board);
+        }
+
+        public bool Remove(BoardId id)
+        {
+            return !id.IsEmpty && _byId.Remove(id.Value);
+        }
+
+        public bool Contains(BoardId id)
+        {
+            return !id.IsEmpty && _byId.ContainsKey(id.Value);
+        }
+
+        public BreadboardWorkspace Clone()
+        {
+            BreadboardWorkspace copy = CreateEmpty();
+            foreach (BreadboardInstance board in _byId.Values)
+                copy.Add(board.Clone());
+            return copy;
+        }
+
+        /// <summary>
+        /// The old single-board property is retained as a compatibility seam.
+        /// New code should obtain a profile through its BoardId.
+        /// </summary>
+        public BreadboardElectricalProfile MainBoardProfile
+        {
+            get
+            {
+                BreadboardInstance board;
+                return TryGet(MainBoardId, out board)
+                    ? board.ElectricalProfile
+                    : BreadboardElectricalProfile.CreateGenericEstimate();
+            }
+            set
+            {
+                if (value == null) throw new ArgumentNullException(nameof(value));
+                BreadboardInstance board;
+                if (TryGet(MainBoardId, out board))
+                    board.SetElectricalProfile(value);
+                else
+                    Add(CreateMainBoard(value));
+            }
+        }
+    }
+}
