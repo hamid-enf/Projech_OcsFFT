@@ -1127,8 +1127,12 @@ namespace Enf.OcsFFT.App.Views
             if (template == null || template.Footprint == null)
                 throw new InvalidOperationException("The selected palette entry has no physical footprint.");
 
-            // Search the actual 2.54 mm hole lattice. Both package leads must
-            // land on holes; body-only grid alignment is not sufficient.
+            BreadboardInstance board;
+            if (_breadboards == null || !_breadboards.TryGet(_activeBoardId, out board))
+                throw new InvalidOperationException("Select a valid breadboard before placing through-hole parts.");
+
+            // Search in board-local coordinates. Both terminals must land on
+            // actual holes on this board, regardless of board rotation/offset.
             for (int field = -1; field <= 1; field += 2)
             {
                 for (int row = 0; row < BreadboardLayout.RowsPerField; row++)
@@ -1146,11 +1150,18 @@ namespace Enf.OcsFFT.App.Views
                             || template.Footprint.Style == FootprintStyle.LedRadial
                                 ? template.Footprint.BodyHeightM * 0.5
                                 : 0.003;
-                        var proposed = new Placement(proposedX, y, packageCentreZ, 0.0);
-                        Placement candidate;
+                        var proposedLocal = new Placement(proposedX, y,
+                            packageCentreZ, 0.0);
+                        Placement candidateLocal;
                         if (!BreadboardLayout.TrySnapPlacement(
-                            proposed, template.Footprint, out candidate))
+                            proposedLocal, template.Footprint, out candidateLocal))
                             continue;
+
+                        double worldX, worldY, worldZ;
+                        board.LocalToWorld(candidateLocal.X, candidateLocal.Y,
+                            candidateLocal.Z, out worldX, out worldY, out worldZ);
+                        var candidate = new Placement(worldX, worldY, worldZ,
+                            candidateLocal.RotationRadians + board.Placement.RotationRadians);
                         if (!IsPlacementOccupied(candidate, template.Footprint))
                             return candidate;
                     }
@@ -1158,7 +1169,8 @@ namespace Enf.OcsFFT.App.Views
             }
 
             throw new InvalidOperationException(
-                "No free breadboard position fits this package. Move or remove existing parts first.");
+                "No free position fits this package on " + board.Name
+                + ". Move or remove existing parts first.");
         }
 
         private bool IsPlacementOccupied(Placement candidate, PartFootprint footprint)
@@ -1169,19 +1181,30 @@ namespace Enf.OcsFFT.App.Views
         private bool IsPlacementOccupied(Placement candidate, PartFootprint footprint,
             ComponentInstanceId ignoredComponent)
         {
+            BreadboardInstance board;
+            if (_breadboards == null || !_breadboards.TryGet(_activeBoardId, out board))
+                return true;
+
+            double localX, localY, localZ;
+            board.WorldToLocal(candidate.X, candidate.Y, candidate.Z,
+                out localX, out localY, out localZ);
+            double localRotation = candidate.RotationRadians
+                - board.Placement.RotationRadians;
+
             double newHalfX = Math.Max(footprint.BodyLengthM, footprint.PinPitchM) * 0.5 + 0.0015;
             double newHalfY = Math.Max(footprint.BodyWidthM, footprint.BodyHeightM) * 0.5 + 0.0015;
-            if (Math.Abs(Math.Sin(candidate.RotationRadians)) > 0.707)
+            if (Math.Abs(Math.Sin(localRotation)) > 0.707)
             {
                 double swap = newHalfX;
                 newHalfX = newHalfY;
                 newHalfY = swap;
             }
 
-            // The component envelope must remain on the physical breadboard.
-            // The 830-hole board is 165.1 x 55.0 mm.
-            if (Math.Abs(candidate.X) + newHalfX > 0.1651 * 0.5
-                || Math.Abs(candidate.Y) + newHalfY > 0.0550 * 0.5)
+            // The component envelope is checked in the selected board's local
+            // frame, not against the global origin. This is what permits a
+            // second/rotated board to use the same physical hole lattice.
+            if (Math.Abs(localX) + newHalfX > 0.1651 * 0.5
+                || Math.Abs(localY) + newHalfY > 0.0550 * 0.5)
                 return true;
 
             foreach (KeyValuePair<ComponentInstanceId, Placement> pair in _placements)
