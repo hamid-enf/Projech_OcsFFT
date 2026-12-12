@@ -56,6 +56,8 @@ namespace Enf.OcsFFT.Core
             SplitPowerRailsAreElectricallyIndependent();
             BreadboardSeatsAndProfileSurviveProjectRoundTrip();
             LegacyV3BreadboardConnectionsMigrateAsExplicitlyIdeal();
+            BreadboardContactLocationsKeepTheirExactHoleIdentity();
+            PhysicalNetworkRebuildIsDeterministicAndRemovesUnusedCopperNodes();
         }
 
         private static LabProject DividerWithValues()
@@ -705,6 +707,114 @@ namespace Enf.OcsFFT.Core
                 "values: 5 V across 1 k and 3 k is 3.75 V, so an edited value "
                 + "reaches the matrix and not only the document");
         }
+        private static void BreadboardContactLocationsKeepTheirExactHoleIdentity()
+        {
+            double terminalX = BreadboardLayout.FirstColumnXM + 12 * BreadboardLayout.PitchM;
+            double terminalY = BreadboardLayout.FirstRowYM + 4 * BreadboardLayout.PitchM;
+            BreadboardContactLocation terminal;
+            bool terminalFound = BreadboardLayout.TryGetContactLocation(
+                terminalX, terminalY, out terminal);
+            SelfTestHost.Check(terminalFound
+                && terminal.Equals(new BreadboardContactLocation(new NetId("bb.tl.12"),
+                    4, BreadboardContactKind.TerminalStrip)),
+                "breadboard geometry: terminal hole resolves to its exact strip and row index");
+
+            double railX = BreadboardLayout.FirstRailColumnXM + 49 * BreadboardLayout.PitchM;
+            BreadboardContactLocation rail;
+            bool railFound = BreadboardLayout.TryGetContactLocation(
+                railX, BreadboardLayout.RailTopPlusYM, out rail);
+            SelfTestHost.Check(railFound
+                && rail.Equals(new BreadboardContactLocation(new NetId("bb.rail.top.plus"),
+                    49, BreadboardContactKind.PowerRail)),
+                "breadboard geometry: final positive rail hole resolves to column 49");
+
+            var graph = new CircuitGraph();
+            var first = new ComponentInstanceId("occupied1");
+            var second = new ComponentInstanceId("occupied2");
+            var definition = new ComponentDefinitionId("test.breadboard.pin");
+            graph.AddComponent(first, definition, "P1");
+            graph.SetPins(first, new[] {
+                new PinDefinition("1", PinElectricalType.Passive, 1)
+            });
+            graph.AddComponent(second, definition, "P2");
+            graph.SetPins(second, new[] {
+                new PinDefinition("1", PinElectricalType.Passive, 1)
+            });
+            graph.Connect(PinId.Of(first, "1"),
+                graph.AddNet(new NetId("occupied.net.1"), false).Id);
+            graph.Connect(PinId.Of(second, "1"),
+                graph.AddNet(new NetId("occupied.net.2"), false).Id);
+
+            var seats = new BreadboardSeatMap();
+            seats.Seat(PinId.Of(first, "1"), terminal);
+            seats.Seat(PinId.Of(second, "1"), terminal);
+            SelfTestHost.Check(seats.IsOccupied(terminal),
+                "breadboard occupancy: occupied holes are discoverable before insertion");
+            IReadOnlyList<GraphProblem> problems = seats.Validate(graph);
+            bool duplicateReported = false;
+            for (int i = 0; i < problems.Count; i++)
+                if (problems[i].Detail.IndexOf("more than one component pin",
+                    StringComparison.Ordinal) >= 0)
+                    duplicateReported = true;
+            SelfTestHost.Check(duplicateReported,
+                "breadboard occupancy: one physical hole cannot host two component pins");
+        }
+
+        private static void PhysicalNetworkRebuildIsDeterministicAndRemovesUnusedCopperNodes()
+        {
+            var graph = new CircuitGraph();
+            var first = new ComponentInstanceId("rebuild1");
+            var second = new ComponentInstanceId("rebuild2");
+            var definition = new ComponentDefinitionId("test.breadboard.pin");
+            graph.AddComponent(first, definition, "P1");
+            graph.SetPins(first, new[] {
+                new PinDefinition("1", PinElectricalType.Passive, 1)
+            });
+            graph.AddComponent(second, definition, "P2");
+            graph.SetPins(second, new[] {
+                new PinDefinition("1", PinElectricalType.Passive, 1)
+            });
+            graph.Connect(PinId.Of(first, "1"),
+                graph.AddNet(new NetId("rebuild.net.1"), false).Id);
+            graph.Connect(PinId.Of(second, "1"),
+                graph.AddNet(new NetId("rebuild.net.2"), false).Id);
+
+            var seats = new BreadboardSeatMap();
+            var location1 = new BreadboardContactLocation(new NetId("bb.tl.03"), 0,
+                BreadboardContactKind.TerminalStrip);
+            var location2 = new BreadboardContactLocation(new NetId("bb.tl.03"), 4,
+                BreadboardContactKind.TerminalStrip);
+            seats.Seat(PinId.Of(first, "1"), location1);
+            seats.Seat(PinId.Of(second, "1"), location2);
+
+            BreadboardPhysicalNetworkReport firstReport;
+            List<LabElement> firstBuild = BreadboardPhysicalNetworkBuilder.Build(
+                graph, seats, TestBreadboardProfile(0.1, 0.01), out firstReport);
+            int generatedNetCount = graph.NetCount;
+            BreadboardPhysicalNetworkReport secondReport;
+            List<LabElement> secondBuild = BreadboardPhysicalNetworkBuilder.Build(
+                graph, seats, TestBreadboardProfile(0.1, 0.01), out secondReport);
+
+            SelfTestHost.CheckEqual(6, generatedNetCount - 2,
+                "breadboard rebuild: two contact nodes and four copper positions are generated");
+            SelfTestHost.CheckEqual(generatedNetCount, graph.NetCount,
+                "breadboard rebuild: repeating a build does not leak or duplicate physical nodes");
+            SelfTestHost.CheckEqual(firstBuild.Count, secondBuild.Count,
+                "breadboard rebuild: repeated builds produce the same number of elements");
+            SelfTestHost.CheckEqual(firstReport.CopperSegments, secondReport.CopperSegments,
+                "breadboard rebuild: repeated builds preserve the strip segmentation");
+
+            seats.Unseat(PinId.Of(second, "1"));
+            BreadboardPhysicalNetworkReport reducedReport;
+            BreadboardPhysicalNetworkBuilder.Build(graph, seats,
+                TestBreadboardProfile(0.1, 0.01), out reducedReport);
+            SelfTestHost.CheckEqual(0, reducedReport.CopperSegments,
+                "breadboard rebuild: removing the far lead removes its connecting copper segments");
+            SelfTestHost.CheckEqual(1, graph.Nets.Count(net =>
+                net.Id.Value.StartsWith("$pbb.copper.", StringComparison.Ordinal)),
+                "breadboard rebuild: unused synthetic copper nodes are pruned");
+        }
+
         private static void LegacyV3BreadboardConnectionsMigrateAsExplicitlyIdeal()
         {
             LabProject legacy = DividerWithValues();
