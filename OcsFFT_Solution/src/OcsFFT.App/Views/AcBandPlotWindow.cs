@@ -23,7 +23,7 @@ namespace Enf.OcsFFT.App.Views
         private AcTraceDiagnostics _diagnostics;
         private AcBandRun _run;
         private double _xmin,_xmax,_ymin,_ymax,_width,_height;
-        private const double Left=85,Top=24,Right=30,Bottom=58;
+        private const double PlotLeft=85,PlotTop=24,PlotRight=30,PlotBottom=58;
         private Line _cursor;
         public AcBandPlotWindow(Window owner,AcBandUncertaintyReport report)
         {
@@ -108,11 +108,11 @@ namespace Enf.OcsFFT.App.Views
         {
             return _quantity.SelectedIndex==1?point.UnwrappedPhaseRadians:_quantity.SelectedIndex==2?point.GroupDelaySeconds:point.MagnitudeVolts;
         }
-        private double X(double f)=>Left+(Math.Log(f)-_xmin)/(_xmax-_xmin)*_width;
+        private double X(double f)=>PlotLeft+(Math.Log(f)-_xmin)/(_xmax-_xmin)*_width;
         private double Y(double value)
         {
             double t=(value-_ymin)/(_ymax-_ymin);
-            return Top+(1-t)*_height;
+            return PlotTop+(1-t)*_height;
         }
         private void Label(string text,double x,double y,Brush color)
         {
@@ -137,8 +137,8 @@ namespace Enf.OcsFFT.App.Views
             _cursor=null;
             if(_diagnostics==null||_plot.ActualWidth<200||_plot.ActualHeight<120)
                 return;
-            _width=_plot.ActualWidth-Left-Right;
-            _height=_plot.ActualHeight-Top-Bottom;
+            _width=_plot.ActualWidth-PlotLeft-PlotRight;
+            _height=_plot.ActualHeight-PlotTop-PlotBottom;
             _xmin=Math.Log(_report.Frequencies[0]);
             _xmax=Math.Log(_report.Frequencies[_report.Frequencies.Count-1]);
             var values=new List<double>();
@@ -163,7 +163,7 @@ namespace Enf.OcsFFT.App.Views
                 }
             if(values.Count==0)
             {
-                Label("No defined points for this quantity; see refusals/phase floor.",Left,Top,Brushes.White);
+                Label("No defined points for this quantity; see refusals/phase floor.",PlotLeft,PlotTop,Brushes.White);
                 return;
             }
             values.Sort();
@@ -174,7 +174,7 @@ namespace Enf.OcsFFT.App.Views
             double span=_ymax-_ymin;
             if(!double.IsFinite(span))
             {
-                Label("Plot range exceeds finite scale support; inspect CSV.",Left,Top,Brushes.White);
+                Label("Plot range exceeds finite scale support; inspect CSV.",PlotLeft,PlotTop,Brushes.White);
                 return;
             }
             if(span==0)
@@ -192,7 +192,7 @@ namespace Enf.OcsFFT.App.Views
             }
             if(!double.IsFinite(_ymax-_ymin)||_ymax<=_ymin)
             {
-                Label("Plot padding exceeds numeric scale support.",Left,Top,Brushes.White);
+                Label("Plot padding exceeds numeric scale support.",PlotLeft,PlotTop,Brushes.White);
                 return;
             }
             for(int i=0;i<=5;i++)
@@ -200,13 +200,13 @@ namespace Enf.OcsFFT.App.Views
                 double t=i/5.0;
                 double f=Math.Exp((1-t)*_xmin+t*_xmax);
                 double y=(1-t)*_ymin+t*_ymax;
-                Line(X(f),Top,X(f),Top+_height,Brushes.DimGray);
-                Line(Left,Y(y),Left+_width,Y(y),Brushes.DimGray);
-                Label(F(f),X(f)-18,Top+_height+6,Brushes.LightGray);
+                Line(X(f),PlotTop,X(f),PlotTop+_height,Brushes.DimGray);
+                Line(PlotLeft,Y(y),PlotLeft+_width,Y(y),Brushes.DimGray);
+                Label(F(f),X(f)-18,PlotTop+_height+6,Brushes.LightGray);
                 Label(F(y),3,Y(y)-7,Brushes.LightGray);
             }
-            Label("Frequency (Hz, logarithmic) — connectors are visual guides, not solved intermediate points",Left,Top+_height+30,Brushes.LightGray);
-            Label(_quantity.SelectedItem.ToString(),Left,2,Brushes.White);
+            Label("Frequency (Hz, logarithmic) — connectors are visual guides, not solved intermediate points",PlotLeft,PlotTop+_height+30,Brushes.LightGray);
+            Label(_quantity.SelectedItem.ToString(),PlotLeft,2,Brushes.White);
             if(magnitude&&_envelope.IsChecked==true)
                 DrawEnvelope();
             if(magnitude&&_report.Mask!=null)
@@ -244,7 +244,7 @@ namespace Enf.OcsFFT.App.Views
                 previousSegment=point.Segment;
             }
             AddPolyline(segment,Brushes.Cyan,2);
-            _cursor=new Line {Y1=Top,Y2=Top+_height,Stroke=Brushes.White,StrokeDashArray=new DoubleCollection {3,3},Visibility=Visibility.Hidden,IsHitTestVisible=false};
+            _cursor=new Line {Y1=PlotTop,Y2=PlotTop+_height,Stroke=Brushes.White,StrokeDashArray=new DoubleCollection {3,3},Visibility=Visibility.Hidden,IsHitTestVisible=false};
             _plot.Children.Add(_cursor);
         }
         private void DrawEnvelope()
@@ -281,7 +281,7 @@ namespace Enf.OcsFFT.App.Views
             if(_diagnostics==null||_cursor==null)
                 return;
             double x=e.GetPosition(_plot).X;
-            double logF=_xmin+Math.Max(0,Math.Min(1,(x-Left)/_width))*(_xmax-_xmin);
+            double logF=_xmin+Math.Max(0,Math.Min(1,(x-PlotLeft)/_width))*(_xmax-_xmin);
             int nearest=0;
             double distance=double.PositiveInfinity;
             for(int i=0;i<_diagnostics.Points.Count;i++)

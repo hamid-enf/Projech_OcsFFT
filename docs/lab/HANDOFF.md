@@ -1,3 +1,22 @@
+## 2026-12-06 — owner build checkpoint and targeted App fixes
+
+Owner supplied a Windows Release build log: Core, Core.Tests, Licensing, Transport,
+Charting and Charting.Native compiled; App WPF temporary project failed with ten
+CS0103 errors and two CS0108 warnings. This establishes compilation only for the
+listed projects in that owner run, NOT test execution or runtime/visual/numerical
+acceptance. Exact owner build revision was not included in the pasted log.
+
+Source fixes: Scope partial now imports System.Globalization; fixture resets cable
+mode to SmoothCurve instead of referencing nonexistent project; AdoptProject now
+restores saved AutomaticCableMode. Shared RestoreAutomaticCableMode suppresses
+selection-change routing rebuilds during state assignment. AcBandPlotWindow plot
+padding constants renamed to avoid Window.Left/Top hiding. Source/member/assignment
+checks only, no agent build/CI/tests. Subsequent Windows App build remains unverified.
+Owner asked to pause expansion and assess work so far; keep original delivery
+scope open, distinguish source implementation from accepted functionality, and do
+not claim Core.Tests project compilation means tests ran. No 500-line requirement
+applies to this targeted build-error/review request (not a Continue package).
+
 ## 2026-12-06 — explicit surface radiation / convection
 
 Owner-bound attributed area/emissivity/constant h add parallel surface heat paths

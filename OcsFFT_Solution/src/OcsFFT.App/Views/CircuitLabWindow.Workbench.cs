@@ -1814,6 +1814,19 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        private void RestoreAutomaticCableMode(WireRoutingMode mode)
+        {
+            _scene.AutomaticCableMode=mode;
+            _loadingAutomaticCableMode=true;
+            try
+            {
+                AutomaticCableModeCombo.SelectedIndex=mode==WireRoutingMode.Pcb45?1:mode==WireRoutingMode.Orthogonal?2:0;
+            }
+            finally
+            {
+                _loadingAutomaticCableMode=false;
+            }
+        }
         private bool _loadingAutomaticCableMode;
         private void OnAutomaticCableModeChanged(object sender,SelectionChangedEventArgs e)
         {

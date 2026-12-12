@@ -280,10 +280,7 @@ namespace Enf.OcsFFT.App.Views
             ShowSupplyChannel();
             ResetAuthoredBendHistory();
             _wireRoutes = new WireRouteMap();
-            _scene.AutomaticCableMode=project.AutomaticCableMode;
-            _loadingAutomaticCableMode=true;
-            try { AutomaticCableModeCombo.SelectedIndex=project.AutomaticCableMode==WireRoutingMode.Pcb45?1:project.AutomaticCableMode==WireRoutingMode.Orthogonal?2:0; }
-            finally { _loadingAutomaticCableMode=false; }
+            RestoreAutomaticCableMode(WireRoutingMode.SmoothCurve);
             RefreshWireRouteChoices(default(WireRouteId));
             _activeBoardId = BreadboardWorkspace.MainBoardId;
             RefreshBreadboardChoices(_activeBoardId);
@@ -914,6 +911,7 @@ namespace Enf.OcsFFT.App.Views
             ShowSupplyChannel();
             _wireRoutes = project.WireRoutes == null
                 ? new WireRouteMap() : project.WireRoutes.Clone();
+            RestoreAutomaticCableMode(project.AutomaticCableMode);
             RefreshWireRouteChoices(default(WireRouteId));
             _activeBoardId = _breadboards.Contains(BreadboardWorkspace.MainBoardId)
                 ? BreadboardWorkspace.MainBoardId
