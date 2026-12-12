@@ -52,6 +52,9 @@ namespace Enf.OcsFFT.Core
             DiodeSeriesResistanceJacobianMatchesTheTerminalSlope();
             EveryPackageCanLandBothLeadsOnRealBreadboardHoles();
             BreadboardContactGroupsMatchThePhysicalCopper();
+            PhysicalBreadboardContactsAndCopperResistanceAffectTheDcAnswer();
+            SplitPowerRailsAreElectricallyIndependent();
+            BreadboardSeatsAndProfileSurviveProjectRoundTrip();
         }
 
         private static LabProject DividerWithValues()
@@ -701,5 +704,146 @@ namespace Enf.OcsFFT.Core
                 "values: 5 V across 1 k and 3 k is 3.75 V, so an edited value "
                 + "reaches the matrix and not only the document");
         }
+        private static BreadboardElectricalProfile TestBreadboardProfile(
+            double contactOhms, double copperOhmsPerPitch, int splitRailAt = 0)
+        {
+            var provenance = new Provenance(SourceKind.UserDefined,
+                "explicit laboratory test values");
+            return new BreadboardElectricalProfile(
+                ParameterSpec.Exact("Rcontact", "ohm", contactOhms, provenance),
+                ParameterSpec.Exact("Rstrip", "ohm/pitch", copperOhmsPerPitch, provenance),
+                splitRailAt);
+        }
+
+        private static void PhysicalBreadboardContactsAndCopperResistanceAffectTheDcAnswer()
+        {
+            var graph = new CircuitGraph();
+            PartTemplate source = PartLibrary.Find(new ComponentDefinitionId("source.dc.ideal"));
+            PartTemplate resistor = PartLibrary.Find(new ComponentDefinitionId("resistor.metal-film"));
+            var sourceId = new ComponentInstanceId("vphysical");
+            var resistorId = new ComponentInstanceId("rphysical");
+            graph.AddComponent(sourceId, source.Definition, "VPH");
+            graph.SetPins(sourceId, source.Pins);
+            graph.AddComponent(resistorId, resistor.Definition, "RPH");
+            graph.SetPins(resistorId, resistor.Pins);
+
+            NetId ground = graph.AddNet(new NetId("physical.gnd"), true).Id;
+            NetId sourceSide = graph.AddNet(new NetId("physical.source"), false).Id;
+            NetId loadSide = graph.AddNet(new NetId("physical.load"), false).Id;
+            graph.Connect(PinId.Of(sourceId, "pos"), sourceSide);
+            graph.Connect(PinId.Of(sourceId, "neg"), ground);
+            graph.Connect(PinId.Of(resistorId, "1"), loadSide);
+            graph.Connect(PinId.Of(resistorId, "2"), ground);
+
+            var values = new ValueMap();
+            var provenance = new Provenance(SourceKind.UserDefined, "hand-calculated test circuit");
+            values.Set(sourceId, new PartValue(null,
+                ParameterSpec.Exact("V", "V", 10.0, provenance)));
+            values.Set(resistorId, new PartValue(
+                ParameterSpec.Exact("R", "ohm", 1000.0, provenance)));
+
+            BuildReport build;
+            List<LabElement> elements = CircuitBuilder.Build(graph, values, out build);
+            var seats = new BreadboardSeatMap();
+            seats.Seat(PinId.Of(sourceId, "pos"),
+                new BreadboardContactLocation(new NetId("bb.tl.00"), 0,
+                    BreadboardContactKind.TerminalStrip));
+            seats.Seat(PinId.Of(resistorId, "1"),
+                new BreadboardContactLocation(new NetId("bb.tl.00"), 4,
+                    BreadboardContactKind.TerminalStrip));
+
+            BreadboardPhysicalNetworkReport physicalReport;
+            List<LabElement> physical = BreadboardPhysicalNetworkBuilder.Build(
+                graph, seats, TestBreadboardProfile(0.1, 0.01), out physicalReport);
+            elements.AddRange(physical);
+
+            SelfTestHost.CheckEqual(2, physicalReport.ContactElements,
+                "breadboard physics: each seated lead receives its own contact interface");
+            SelfTestHost.CheckEqual(4, physicalReport.CopperSegments,
+                "breadboard physics: four pitch intervals connect terminal positions 0 and 4");
+            SelfTestHost.Check(graph.NetOf(PinId.Of(sourceId, "pos")).Equals(sourceSide)
+                && graph.NetOf(PinId.Of(resistorId, "1")).Equals(loadSide),
+                "breadboard physics: logical component nets are not merged with copper nodes");
+
+            OperatingPointResult op = DcAnalysis.OperatingPoint(graph, elements, build.Diodes);
+            SelfTestHost.Check(op.Ok,
+                "breadboard physics: the DC network with explicit contact and strip resistance solves");
+            if (!op.Ok) return;
+
+            // 10 V source -> 0.1 Ω contact -> 4 × 0.01 Ω copper -> 0.1 Ω
+            // contact -> 1 kΩ load -> ground.
+            double expected = 10.0 * 1000.0 / (1000.0 + 0.1 + 4.0 * 0.01 + 0.1);
+            SelfTestHost.CheckEqual(expected, op.VoltsAt(loadSide),
+                "breadboard physics: the load voltage includes both contacts and distributed copper resistance");
+        }
+
+        private static void SplitPowerRailsAreElectricallyIndependent()
+        {
+            var graph = new CircuitGraph();
+            var first = new ComponentInstanceId("railpin1");
+            var second = new ComponentInstanceId("railpin2");
+            var definition = new ComponentDefinitionId("test.breadboard.pin");
+            graph.AddComponent(first, definition, "P1");
+            graph.SetPins(first, new[] { new PinDefinition("1", PinElectricalType.Passive, 1) });
+            graph.AddComponent(second, definition, "P2");
+            graph.SetPins(second, new[] { new PinDefinition("1", PinElectricalType.Passive, 1) });
+            graph.Connect(PinId.Of(first, "1"), graph.AddNet(new NetId("rail.net.a"), false).Id);
+            graph.Connect(PinId.Of(second, "1"), graph.AddNet(new NetId("rail.net.b"), false).Id);
+
+            var seats = new BreadboardSeatMap();
+            seats.Seat(PinId.Of(first, "1"),
+                new BreadboardContactLocation(new NetId("bb.rail.top.plus"), 10,
+                    BreadboardContactKind.PowerRail));
+            seats.Seat(PinId.Of(second, "1"),
+                new BreadboardContactLocation(new NetId("bb.rail.top.plus"), 40,
+                    BreadboardContactKind.PowerRail));
+
+            BreadboardPhysicalNetworkReport splitReport;
+            List<LabElement> split = BreadboardPhysicalNetworkBuilder.Build(
+                graph, seats, TestBreadboardProfile(0.02, 0.002, 25), out splitReport);
+            SelfTestHost.CheckEqual(2, splitReport.ContactElements,
+                "breadboard rails: both seated leads retain their individual contact resistances");
+            SelfTestHost.CheckEqual(0, splitReport.CopperSegments,
+                "breadboard rails: a physical break prevents copper elements crossing the split");
+
+            BreadboardPhysicalNetworkReport continuousReport;
+            List<LabElement> continuous = BreadboardPhysicalNetworkBuilder.Build(
+                graph, seats, TestBreadboardProfile(0.02, 0.002, 0), out continuousReport);
+            SelfTestHost.CheckEqual(30, continuousReport.CopperSegments,
+                "breadboard rails: the continuous-rail profile connects column 10 to column 40");
+            SelfTestHost.Check(continuous.Count > split.Count,
+                "breadboard rails: the selected rail profile changes the generated electrical topology");
+        }
+
+        private static void BreadboardSeatsAndProfileSurviveProjectRoundTrip()
+        {
+            LabProject project = DividerWithValues();
+            var pin = PinId.Of(new ComponentInstanceId("v1"), "pos");
+            project.BreadboardSeats.Seat(pin,
+                new BreadboardContactLocation(new NetId("bb.tr.02"), 3,
+                    BreadboardContactKind.TerminalStrip));
+            project.BreadboardProfile = TestBreadboardProfile(0.035, 0.0007, 24);
+
+            ProjectLoadResult loaded = LabProject.FromJson(project.ToJson());
+            SelfTestHost.Check(loaded.Ok,
+                "breadboard document: a project with mechanical seats and a physical profile round-trips");
+            if (!loaded.Ok) return;
+
+            BreadboardContactLocation location;
+            SelfTestHost.Check(loaded.Project.BreadboardSeats.TryGet(pin, out location)
+                && location.Equals(new BreadboardContactLocation(new NetId("bb.tr.02"), 3,
+                    BreadboardContactKind.TerminalStrip)),
+                "breadboard document: pin-to-hole identity survives save and load");
+            SelfTestHost.CheckEqual(0.035,
+                loaded.Project.BreadboardProfile.ContactResistance.Typ,
+                "breadboard document: contact resistance survives save and load");
+            SelfTestHost.CheckEqual(0.0007,
+                loaded.Project.BreadboardProfile.CopperResistancePerPitch.Typ,
+                "breadboard document: copper resistance survives save and load");
+            SelfTestHost.CheckEqual(24,
+                loaded.Project.BreadboardProfile.RailSecondSegmentStartsAtColumn,
+                "breadboard document: power-rail segmentation survives save and load");
+        }
+
     }
 }
