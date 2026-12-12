@@ -385,7 +385,20 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            if (_breadboardSeats.IsOccupied(location))
+            {
+                SelectionLine.Text = "The physical hole " + location
+                    + " is already occupied by another terminal. Choose a different hole.";
+                return;
+            }
+
             NetId logicalNet = _graph.NetOf(_lastPin);
+            if (IsBreadboardNet(logicalNet))
+            {
+                SelectionLine.Text = "This is a legacy ideal bb.* connection. Disconnect and rewire "
+                    + "the terminal to a normal logical net before seating it in the v4 physical model.";
+                return;
+            }
             string operation;
             if (logicalNet.IsEmpty)
             {
