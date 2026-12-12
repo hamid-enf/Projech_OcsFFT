@@ -725,8 +725,7 @@ namespace Enf.OcsFFT.App.Views
             }
 
             RefreshNetChoices();
-            GraphLine.Text = _graph.NetCount + " nets, " + _graph.ComponentCount
-                + " components, " + _graph.PinConnectionCount + " connections";
+            RefreshGraphLine();
         }
 
         /// <summary>
