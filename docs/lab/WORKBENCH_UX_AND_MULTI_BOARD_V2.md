@@ -575,7 +575,7 @@ Implemented in the current branch:
 - Bend Edit mode: append bend points by clicking the work surface; Backspace removes the last point;
 - explicit routes render as a visual graph; automatic links are added only between disconnected visual components to avoid redundant star loops;
 - deterministic default net colour derived from stable net ids;
-- virtual workbench appearance layer: 20 desk/ESD finishes, 10 viewport backdrops, optional HEX overrides, and application-config persistence. This is source-implemented but is still awaiting the owner's local build and visual acceptance.
+- virtual workbench appearance layer: 20 desk/ESD finishes, 10 viewport backdrops, visual preset swatches, optional HEX overrides, and application-config persistence; ConfigStore round-trip self-test cases are added. This remains pending local build/runtime validation.
 
 Not yet implemented:
 - direct dragging of individual bendpoint handles, obstacle-aware autorouting and branch/junction handles;
@@ -587,6 +587,8 @@ Not yet implemented:
 - measured performance budgets and a human visual review of 10–20 board scenes.
 
 The current state is a substantial structural and interaction increment, not a finished 6–8/10 visual experience. The owner must review the running application before the visual acceptance score is considered achieved.
+
+The first appearance increment adds configurable desk/ESD finishes and viewport backdrops; it does not yet introduce HDRI lighting, physically based material rendering, ray-traced reflections or photographic surface textures.
 
 **Do not describe the redesign as finished until the missing items are implemented and the acceptance criteria are exercised.**
 
