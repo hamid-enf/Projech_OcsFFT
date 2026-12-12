@@ -337,6 +337,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         {
             ValidateResistance(contactResistance, "contact resistance");
             ValidateResistance(copperResistancePerPitch, "copper resistance per pitch");
+            if (!string.Equals(contactResistance.Unit, "ohm", StringComparison.Ordinal))
+                throw new ArgumentException("contact resistance must use ohm units", nameof(contactResistance));
+            if (!string.Equals(copperResistancePerPitch.Unit, "ohm/pitch", StringComparison.Ordinal))
+                throw new ArgumentException("copper resistance per pitch must use ohm/pitch units", nameof(copperResistancePerPitch));
             if (railSecondSegmentStartsAtColumn < 0
                 || railSecondSegmentStartsAtColumn >= BreadboardLayout.RailColumns)
                 throw new ArgumentOutOfRangeException(nameof(railSecondSegmentStartsAtColumn));
@@ -574,8 +578,15 @@ namespace Enf.OcsFFT.Core.Lab.Domain
 
         private static ParameterSpec ParameterFrom(ParameterSpec source, string name)
         {
-            return new ParameterSpec(name, "ohm", source.Min, source.Typ, source.Max,
+            var parameter = new ParameterSpec(name, "ohm", source.Min, source.Typ, source.Max,
                 source.Provenance);
+            if (source.Validity != null)
+                parameter.Validity = source.Validity;
+            if (source.FrequencyValidity != null)
+                parameter.ValidWithinFrequency(
+                    source.FrequencyValidity.Min.Value,
+                    source.FrequencyValidity.Max.Value);
+            return parameter;
         }
 
         private sealed class SeatNode
