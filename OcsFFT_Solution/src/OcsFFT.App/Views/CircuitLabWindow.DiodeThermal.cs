@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.App.Views
         {
             await RunDiodeThermal(true, e, false, true);
         }
-        private async Task RunDiodeThermal(bool mixed, RoutedEventArgs e, bool localDynamics = false, bool evolve = false)
+        private async Task RunDiodeThermal(bool mixed, RoutedEventArgs e, bool localDynamics = false, bool evolve = false, bool operatingMap = false)
         {
             if (_passiveEffectBusy)
                 return;
@@ -98,6 +98,10 @@ namespace Enf.OcsFFT.App.Views
                     pulse = new ThermalPowerPulse(new ComponentInstanceId(ThermalPulseOwnerBox.Text.Trim()), RuntimeNumber(ThermalPulseWattsBox.Text),
                         RuntimeNumber(ThermalPulseStartBox.Text), RuntimeNumber(ThermalPulseStopBox.Text), ThermalPulseBasisBox.Text);
                 }
+                var mapRequest = operatingMap ? ElectrothermalMapText.Parse(OperatingMapRequestBox.Text) : null;
+                ElectrothermalMapReport mapResult = null;
+                var measured = _measuredNet;
+                var reference = _groundNet;
                 double ambient = _ambientCelsius;
                 OnOpenWorkspaceDock(new Button { Tag = "analysis" }, e);
                 ResultBox.Text = evolve ? "Solving initial mixed equilibrium then thermal pulse steps with repeated quasi-static electrical bias; no partial trajectory publication…"
@@ -105,6 +109,12 @@ namespace Enf.OcsFFT.App.Views
                     : "Iterating common diode electrical bias and independent user-specified thermal lumps; no scene mutation or stability certificate…";
                 var output = await Task.Run(() =>
                 {
+                    if (operatingMap)
+                    {
+                        mapResult = ElectrothermalMap.Run(graph, elements, values, diodes, specs, settings,
+                            mapRequest, measured, reference, thermalLinks, surfaces, token);
+                        return new[] { mapResult.ToText(token), mapResult.ToCsv(token) };
+                    }
                     if (evolve)
                     {
                         var trajectory = ThermalPulseEvolution.Run(graph, elements, values, diodes, specs, capacities,
@@ -131,6 +141,7 @@ namespace Enf.OcsFFT.App.Views
                 }, token);
                 if (epoch != _runtimeEpoch || token.IsCancellationRequested)
                     return;
+                _lastOperatingMap = mapResult;
                 _lastAuditText = output[0];
                 _lastDiodeThermalCsv = output[1];
                 ResultBox.Text = _lastAuditText;
@@ -159,7 +170,7 @@ namespace Enf.OcsFFT.App.Views
             }
             var dialog = new Microsoft.Win32.SaveFileDialog
             {
-                Title = "Export latest thermal equilibrium, local dynamics or pulse trajectory",
+                Title = "Export latest thermal equilibrium, local dynamics, pulse trajectory or operating map",
                 Filter = "CSV (*.csv)|*.csv", DefaultExt = ".csv", AddExtension = true,
                 FileName = "electrothermal-dc.csv"
             };

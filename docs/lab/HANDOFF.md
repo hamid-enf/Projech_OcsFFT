@@ -1,3 +1,28 @@
+## 2026-12-06 — mixed electrothermal operating map / frozen-temperature AC
+
+Coherent >2000 useful-line Continue package: 2033 nonblank/noncomment new
+production lines across 11 files, excluding shared integration, tests and docs.
+Connects independently accepted mixed resistor/diode equilibrium (with G/surface)
+to fresh common bias and frozen-temperature AC, paired against scenario-ambient
+clamped reference. Explicit source bias axis and independent peak complex drive;
+other AC sources zero. Power/terminal reproduction required before AC. Cartesian
+ambient/bias grid, user-attributed limits, floor-qualified ratios/phase/dB, sampled
+extrema and adjacent margin secants/sign-transition LINEAR estimates. No interval
+certification, warm-start branch search, calibrated accuracy or dynamic thermal AC.
+
+Shared thermal UI worker/busy/cancel/epoch/export; strict request/load/save; request
+edits invalidate pending/current map. Read-only sampled-cell WPF viewer with owner/
+frequency selection and full thermal/response/limit/adjacency tabs. Viewer is a
+historical result snapshot, not live scene. Existing analyses unchanged. Schema24.
+Full report validates retained observations and attribution before export; bounded
+whole-map dense schedule/retained histories, all-or-nothing on failure/cancellation.
+
+Read ELECTROTHERMAL_OPERATING_MAP.md for grammar, physical restrictions and full
+verification boundary. ElectrothermalMapTests registered NOT run. Changed source
+syntax/member/assignment, XAML XML/unique names/new handlers and diff checks only.
+No agent build/CI/executable tests/static_checks.py. Owner previous 2806/0 section
+pass does NOT cover this package; original complete scope and master suite open.
+
 ## 2026-12-06 — owner green section and new Continue minimum
 
 Owner rerun: 2806 passed / 0 failed in Circuit Laboratory section; 71/360 core

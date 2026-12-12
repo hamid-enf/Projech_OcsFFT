@@ -571,6 +571,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Local electrothermal feedback derivatives and sufficient decay", MixedThermalLinearizationTests.Run);
             RunCase("Quasi-static electrical thermal pulse trajectory and energy", ThermalPulseEvolutionTests.Run);
             RunCase("Explicit radiation convection and shared thermal paths", ThermalSurfaceTests.Run);
+            RunCase("Mixed electrothermal operating map and frozen-temperature AC", ElectrothermalMapTests.Run);
             RunCase("Mandatory authored wire body/peer clearance gate and capture identity", AuthoredWireClearanceGateTests.Run);
             RunCase("Persisted authored polyline bends and guarded geometry history", AuthoredWireBendTests.Run);
             RunCase("Explicit-tolerance two-port reference comparisons", TwoPortReferenceComparisonTests.Run);
