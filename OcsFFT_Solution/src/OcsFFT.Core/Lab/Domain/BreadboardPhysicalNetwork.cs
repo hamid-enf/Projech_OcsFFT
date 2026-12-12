@@ -275,14 +275,39 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         /// </summary>
         public IReadOnlyList<GraphProblem> Validate(CircuitGraph graph, PlacementMap placements)
         {
+            return Validate(graph, placements,
+                BreadboardWorkspace.CreateDefault(BreadboardElectricalProfile.CreateGenericEstimate()));
+        }
+
+        /// <summary>
+        /// Full workspace validation. Component placements are in workspace
+        /// coordinates; a board-aware inverse transform resolves the expected
+        /// board-local hole without deriving connectivity from geometry.
+        /// </summary>
+        public IReadOnlyList<GraphProblem> Validate(CircuitGraph graph,
+            PlacementMap placements, BreadboardWorkspace workspace)
+        {
             var problems = new List<GraphProblem>(Validate(graph));
-            if (graph == null || placements == null) return problems;
+            if (graph == null || placements == null || workspace == null) return problems;
 
             foreach (BreadboardSeat seat in _byPin.Values)
             {
                 ComponentInstance component = graph.Component(seat.Pin.Owner);
                 if (component == null || !component.HasPin(seat.Pin.PinName))
                     continue;
+
+                BreadboardInstance board;
+                if (!workspace.TryGet(seat.Location.BoardId, out board))
+                {
+                    problems.Add(new GraphProblem
+                    {
+                        Severity = "error",
+                        Object = seat.Pin.ToString(),
+                        Detail = "is seated on missing board '" + seat.Location.BoardId + "'.",
+                        Remedy = "Restore that board instance or move the terminal to an existing board."
+                    });
+                    continue;
+                }
 
                 PartTemplate template = PartLibrary.Find(component.Definition);
                 if (template == null || template.Footprint == null || component.Pins.Count != 2)
@@ -321,10 +346,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 double along = t * template.Footprint.PinPitchM;
                 double c = Math.Cos(placement.RotationRadians);
                 double sn = Math.Sin(placement.RotationRadians);
-                double x = placement.X + along * c;
-                double y = placement.Y + along * sn;
+                double worldX = placement.X + along * c;
+                double worldY = placement.Y + along * sn;
                 BreadboardContactLocation actual;
-                if (!BreadboardLayout.TryGetContactLocation(x, y, out actual)
+                if (!board.TryGetContactLocationFromWorld(worldX, worldY, out actual)
                     || !actual.Equals(seat.Location))
                 {
                     problems.Add(new GraphProblem
@@ -332,8 +357,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                         Severity = "error",
                         Object = seat.Pin.ToString(),
                         Detail = "is saved in " + seat.Location
-                            + " but its package placement does not put the lead over that hole.",
-                        Remedy = "Correct the placement or re-seat the pin at its actual hole."
+                            + " but its package placement does not put the lead over that board's hole.",
+                        Remedy = "Correct the workspace placement or re-seat the pin on its actual board."
                     });
                 }
             }
