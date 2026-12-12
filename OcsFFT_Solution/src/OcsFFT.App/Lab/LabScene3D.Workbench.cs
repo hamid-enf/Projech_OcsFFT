@@ -699,6 +699,15 @@ namespace Enf.OcsFFT.App.Lab
             var mesh = new MeshGeometry3D();
             if (path == null || path.Count < 2) return mesh;
 
+            var circle = TubeCircle(radialSegments);
+            if (radialSegments > 0)
+            {
+                int vertices = checked(path.Count * radialSegments);
+                int indices = checked((path.Count - 1) * radialSegments * 6);
+                mesh.Positions = new Point3DCollection(vertices);
+                mesh.Normals = new Vector3DCollection(vertices);
+                mesh.TriangleIndices = new Int32Collection(indices);
+            }
             Vector3D previousNormal=new Vector3D();
             for (int i = 0; i < path.Count; i++)
             {
@@ -722,8 +731,7 @@ namespace Enf.OcsFFT.App.Lab
 
                 for (int s = 0; s < radialSegments; s++)
                 {
-                    double angle = 2.0 * Math.PI * s / radialSegments;
-                    Vector3D radial = u * Math.Cos(angle) + v * Math.Sin(angle);
+                    Vector3D radial = u * circle.Cosines[s] + v * circle.Sines[s];
                     mesh.Positions.Add(path[i] + radial * radius);
                     mesh.Normals.Add(radial);
                 }

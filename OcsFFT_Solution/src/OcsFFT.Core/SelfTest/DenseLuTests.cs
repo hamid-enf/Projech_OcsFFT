@@ -35,6 +35,7 @@ namespace Enf.OcsFFT.Core
     {
         public static void Run()
         {
+            DenseRowKernelTests.Run();
             HandSolvedThreeByThree();
             AZeroPivotRequiresPivoting();
             ASingularMatrixThrowsInsteadOfReturning();

@@ -256,10 +256,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if (pivRow != k)
                 {
                     int a = k * _n, b = pivRow * _n;
-                    for (int c = 0; c < _n; c++)
-                    {
-                        double t = _lu[a + c]; _lu[a + c] = _lu[b + c]; _lu[b + c] = t;
-                    }
+                    DenseRowKernels.Swap(_lu.AsSpan(a, _n), _lu.AsSpan(b, _n));
                     int p = _pivot[k]; _pivot[k] = _pivot[pivRow]; _pivot[pivRow] = p;
                     double s = scale[k]; scale[k] = scale[pivRow]; scale[pivRow] = s;
                     _swaps++;
@@ -282,8 +279,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     double f = _lu[rBase + k] / diag;
                     _lu[rBase + k] = f;                 // store the multiplier
                     if (f == 0.0) continue;
-                    for (int c = k + 1; c < _n; c++)
-                        _lu[rBase + c] -= f * _lu[kBase + c];
+                    int remaining = _n - k - 1;
+                    DenseRowKernels.SubtractScaled(_lu.AsSpan(rBase + k + 1, remaining),
+                        _lu.AsSpan(kBase + k + 1, remaining), f);
                 }
             }
 

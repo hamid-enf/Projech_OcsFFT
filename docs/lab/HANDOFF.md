@@ -1,3 +1,40 @@
+## 2026-12-06 — Optimization phase started; 100 candidates, NOT 100 completed fixes
+
+Owner reports 3076 passed / 0 failed for Circuit Laboratory (80/369 core cases;
+289 core + 7 external skipped) after 8bc9e11. That confirms the supplied scoped
+run only, not the master suite. Owner now requests 100 computational/rendering
+bottlenecks optimized with CPU SIMD where appropriate; feature expansion remains
+paused in favor of performance work. No agent build/test/profiling was authorized
+or run, so do not call static candidates measured bottlenecks or claim a speedup.
+
+Queue: performance/OPTIMIZATION_QUEUE_100.md contains 100 distinct loop-bearing
+method locations, 50 Core and 50 rendering, with pending/implemented status. Static
+loop counts guide navigation only; not a timing ranking. Export/report methods in
+this initial broad queue also need measured frequency/cost before priority claims.
+
+First source implementation batch edits two callers:
+- DenseLu.Factor uses Vector<double> independent-column scaled row updates and
+  pivot row swaps with hardware dispatch, scalar small-row/tail/non-SIMD fallback.
+  No horizontal reduction reordering, explicit FMA, reciprocal approximation,
+  pivot-policy or singularity-tolerance change. No per-row heap allocation.
+- CreateTubePath caches bounded circular trig samples (3..128 radial resolutions)
+  and reserves mesh positions/normals/index capacities. Same angle expression,
+  parallel-transport rule, vertices/winding and frozen result. Unusual resolutions
+  are not retained globally. This reduces CPU mesh construction work; GPU/frame
+  rate improvement remains unmeasured.
+
+Added DenseRowKernelTests inside existing DenseLuTests case, NOT executed: forced
+scalar vs hardware-dispatched slice/tail/guard equivalence, swaps, and known-solution
+wide LU with forced row exchanges and original-matrix residuals. Hardware fallback
+means passing on a non-SIMD machine alone cannot establish accelerated coverage.
+WPF mesh parity, allocations, warm-up/steady-state timing and owner CPU/ISA details
+remain open. Only source syntax/member/definite-assignment/whitespace scans done.
+
+The remaining 98 queued callers are NOT optimized by this batch. The request for
+100 optimizations is unfinished; no completion or "maximum speed" claim is made.
+Previous feature continuation's 10000-line acceptance was not met and is not
+silently reset; this is the newly requested performance phase's first checkpoint.
+
 ## 2026-12-06 — Owner-reported self-test failures: targeted fixes only
 
 Owner paused new feature work (including noise expansion) and supplied a scoped
