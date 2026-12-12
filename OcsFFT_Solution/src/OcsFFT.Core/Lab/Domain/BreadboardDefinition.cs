@@ -323,9 +323,21 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                         * (RailFirstRowYM + inBank * RailRowPitchM);
                     bool positive = (inBank & 1) == 0;
                     string suffix = rail.ToString("D2", CultureInfo.InvariantCulture);
+                    string railId;
+                    if (RailCount == 4 && RailColumns == 50)
+                    {
+                        string[] standardIds = {
+                            "bb.rail.top.plus", "bb.rail.top.minus",
+                            "bb.rail.bottom.plus", "bb.rail.bottom.minus"
+                        };
+                        railId = standardIds[rail];
+                    }
+                    else
+                    {
+                        railId = "bb.rail." + suffix;
+                    }
                     result.Add(new BreadboardContactStripDefinition(
-                        "bb.rail." + suffix,
-                        (top ? "Top " : "Bottom ") + (positive ? "+" : "−"),
+                        railId, (top ? "Top " : "Bottom ") + (positive ? "+" : "−"),
                         positive ? "power-positive" : "power-negative",
                         BreadboardContactKind.PowerRail, RailColumns,
                         firstRailX, y, PitchM, 0.0));
