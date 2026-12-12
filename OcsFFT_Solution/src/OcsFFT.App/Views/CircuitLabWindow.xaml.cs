@@ -53,6 +53,7 @@ namespace Enf.OcsFFT.App.Views
         private ValueMap _values = new ValueMap();
         private BreadboardSeatMap _breadboardSeats = new BreadboardSeatMap();
         private BreadboardWorkspace _breadboards = new BreadboardWorkspace();
+        private BoardId _activeBoardId = BreadboardWorkspace.MainBoardId;
         private BreadboardElectricalProfile _breadboardProfile =
             BreadboardElectricalProfile.CreateGenericEstimate();
         private ComponentInstanceId _lastPicked;
@@ -250,6 +251,8 @@ namespace Enf.OcsFFT.App.Views
             _diodes = fixture.Diodes;
             _placements = new Dictionary<ComponentInstanceId, Placement>();
             _breadboards = BreadboardWorkspace.CreateDefault(_breadboardProfile);
+            _activeBoardId = BreadboardWorkspace.MainBoardId;
+            RefreshBreadboardChoices(_activeBoardId);
             _editor = new LabEditor(_graph);
 
             // Geometry only: metres, on a 2.54 mm pitch. The circuit itself is
@@ -281,7 +284,8 @@ namespace Enf.OcsFFT.App.Views
                 _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards);
                 StatusLine.Text = fixture.Title + " loaded. " + fixture.Description;
                 SceneNote.Text = "1:1 metres \u00b7 " + _scene.PickableCount
-                               + " pickable objects";
+                               + " pickable objects · " + _breadboards.Count + " board(s)";
+                _scene.FitWorkbench(_breadboards, _placements);
             }
             catch (InvalidOperationException ex)
             {
@@ -830,8 +834,13 @@ namespace Enf.OcsFFT.App.Views
             _breadboards = project.Breadboards == null
                 ? BreadboardWorkspace.CreateDefault(project.BreadboardProfile)
                 : project.Breadboards.Clone();
+            _activeBoardId = _breadboards.Contains(BreadboardWorkspace.MainBoardId)
+                ? BreadboardWorkspace.MainBoardId
+                : _breadboards.Boards.Count > 0
+                    ? _breadboards.Boards[0].Id : BreadboardWorkspace.MainBoardId;
             _breadboardProfile = _breadboards.MainBoardProfile
                 ?? BreadboardElectricalProfile.CreateGenericEstimate();
+            RefreshBreadboardChoices(_activeBoardId);
             UpdateBreadboardProfileFields();
             _ambientCelsius = project.AmbientCelsius;
             if (AmbientTemperatureBox != null)
@@ -886,6 +895,9 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 _scene.Rebuild(_graph, _placements, _breadboardSeats, _breadboards);
+                _scene.FitWorkbench(_breadboards, _placements);
+                SceneNote.Text = _scene.PickableCount + " pickable objects · "
+                    + _breadboards.Count + " board(s)";
             }
             catch (InvalidOperationException ex)
             {
