@@ -88,6 +88,14 @@ namespace Enf.OcsFFT.App.Views
             CircuitLabAppearanceSettings settings = CurrentWorkbenchAppearanceSettings;
             settings.SurfacePresetId = preset.Id;
             settings.UseCustomSurfacePalette = false;
+            settings.CustomDeskTopHex = "";
+            settings.CustomDeskEdgeHex = "";
+            settings.CustomMatHex = "";
+            settings.CustomMatTrimHex = "";
+            DeskTopColorBox.Text = "";
+            DeskEdgeColorBox.Text = "";
+            DeskMatColorBox.Text = "";
+            DeskMatTrimColorBox.Text = "";
             ApplyWorkbenchAppearance();
             PersistWorkbenchAppearance("Workbench finish changed.");
         }
@@ -103,6 +111,10 @@ namespace Enf.OcsFFT.App.Views
             CircuitLabAppearanceSettings settings = CurrentWorkbenchAppearanceSettings;
             settings.BackgroundPresetId = preset.Id;
             settings.UseCustomBackground = false;
+            settings.CustomBackgroundTopHex = "";
+            settings.CustomBackgroundBottomHex = "";
+            BackdropTopColorBox.Text = "";
+            BackdropBottomColorBox.Text = "";
             ApplyWorkbenchAppearance();
             PersistWorkbenchAppearance("Viewport environment changed.");
         }
