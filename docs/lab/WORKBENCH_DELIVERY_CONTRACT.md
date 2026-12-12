@@ -345,3 +345,17 @@ run C# tests, CI or tools/static_checks.py. Windows acceptance/performance profi
 remain with the user. No global routing optimum or continuous collision-free
 mechanical guarantee is claimed; visible elevated fallback marks routing limits.
 Do not start the new architecture until the user describes it after stabilization.
+
+## Task1 revisited — Studio / environment refresh
+
+User requested a professional refresh of the original Studio/desk/viewport before
+new architecture. See [STUDIO_ENVIRONMENT.md](STUDIO_ENVIRONMENT.md) for changes,
+accessibility/lifecycle rules, persistence and Windows acceptance. All existing
+controls are preserved in one330px scroll column with a large right Viewport3D;
+the toolbar wraps. Studio retains20 finishes/10 backdrops/custom HEX, adds four
+light profiles, artistic exposure/accent, detailed textured surfaces and subtle
+optional ambience. Motion never drives physics or acquisition and respects OS
+animation preferences/window lifetime. Config keys are additive; LabProject is
+still schema13. Registered source tests and targeted static checks are not a
+Windows build/runtime/visual proof. The100-example study is still incomplete.
+No intelligent/new architecture has started.

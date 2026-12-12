@@ -61,20 +61,29 @@
             </Grid>
         </Border>
 
-        <!-- Three-zone engineering workspace -->
+        <!-- One scrollable tool column; one uninterrupted 3D workspace -->
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="258" />
+                <ColumnDefinition Width="330" />
                 <ColumnDefinition Width="10" />
                 <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="10" />
-                <ColumnDefinition Width="300" />
             </Grid.ColumnDefinitions>
 
             <!-- Left: library, analysis setup and circuit wiring -->
             <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
+                    <Border Style="{StaticResource LabCard}">
+                        <StackPanel>
+                            <TextBlock Text="SELECTION" Style="{StaticResource LabSectionTitle}" />
+                            <TextBlock x:Name="SelectionLine" Text="Select a component or one of its terminals."
+                                       Foreground="{DynamicResource Brush.Text}" TextWrapping="Wrap" />
+                            <Button Content="Delete selected component  ·  Del"
+                                    Margin="0,9,0,0" MinHeight="30"
+                                    Click="OnDeleteSelected" />
+                        </StackPanel>
+                    </Border>
+
                     <Border Style="{StaticResource LabCard}">
                         <StackPanel>
                             <TextBlock Text="COMPONENT LIBRARY" Style="{StaticResource LabSectionTitle}" />
@@ -220,6 +229,110 @@
                                        Margin="0,7,0,0" />
                         </StackPanel>
                     </Border>
+
+
+
+                    <Border Style="{StaticResource LabCard}">
+                        <StackPanel>
+                            <TextBlock Text="WIRE INSPECTOR" Style="{StaticResource LabSectionTitle}" />
+                            <TextBlock Text="Routes are visual presentation for real CircuitGraph connections. Changing route shape or colour never changes electrical topology."
+                                       Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,0,0,7" />
+                            <ComboBox x:Name="WireRouteCombo" Margin="0,0,0,7"
+                                      ToolTip="Select a saved wire route"
+                                      SelectionChanged="OnWireRouteSelectionChanged" />
+                            <TextBlock Text="Routing style" Style="{StaticResource LabHint}" />
+                            <ComboBox x:Name="WireRoutingModeCombo" SelectedIndex="0"
+                                      Margin="0,3,0,7">
+                                <ComboBoxItem Content="Smooth curve" />
+                                <ComboBoxItem Content="Polyline" />
+                            </ComboBox>
+                            <TextBlock Text="Insulation colour (ARGB hex)" Style="{StaticResource LabHint}" />
+                            <TextBox x:Name="WireColorBox" Text="#FFE24B43" Margin="0,3,0,7" />
+                            <TextBlock Text="Insulation radius (mm)" Style="{StaticResource LabHint}" />
+                            <TextBox x:Name="WireRadiusBox" Text="0.36" Margin="0,3,0,8" />
+                            <Button Content="Apply wire appearance" MinHeight="30"
+                                    Click="OnApplyWireAppearance" />
+                            <Button x:Name="WireBendEditButton" Content="Edit path bends"
+                                    MinHeight="29" Margin="0,5,0,0"
+                                    Click="OnToggleWireBendEditMode" />
+                            <Button Content="Clear bend points" MinHeight="29" Margin="0,5,0,0"
+                                    Click="OnClearWireBends" />
+                            <Button Content="Delete visual route" MinHeight="29" Margin="0,5,0,0"
+                                    Click="OnDeleteWireRoute" />
+                            <TextBlock x:Name="WireRouteNote" Text="No visual route selected."
+                                       Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,7,0,0" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource LabCard}">
+                        <StackPanel>
+                            <TextBlock Text="COMPONENT INSPECTOR" Style="{StaticResource LabSectionTitle}" />
+                            <TextBlock x:Name="ValuePartLine" Text="Nothing selected."
+                                       Foreground="{DynamicResource Brush.Text}" Opacity="0.75"
+                                       TextWrapping="Wrap" Margin="0,0,0,8" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="ValueSymbol" Text="R" VerticalAlignment="Center"
+                                           Margin="0,0,7,0" FontFamily="Consolas" />
+                                <TextBox x:Name="ValueBox" Grid.Column="1" IsEnabled="False" />
+                                <TextBlock x:Name="ValueUnit" Grid.Column="2" Text="ohm"
+                                           VerticalAlignment="Center" Margin="7,0,0,0" />
+                            </Grid>
+                            <Button Content="Apply component value" Margin="0,8,0,0"
+                                    MinHeight="31" Click="OnApplyValue" />
+                            <StackPanel x:Name="DiodeParametersPanel" Visibility="Collapsed"
+                                        Margin="0,10,0,0">
+                                <Separator Margin="0,0,0,8" />
+                                <TextBlock Text="SHOCKLEY JUNCTION PARAMETERS"
+                                           Style="{StaticResource LabSectionTitle}" />
+                                <TextBlock Text="Emission coefficient n" Style="{StaticResource LabHint}" />
+                                <TextBox x:Name="DiodeEmissionBox" Text="1.75" Margin="0,3,0,7" />
+                                <TextBlock Text="Series resistance Rs (Ω)" Style="{StaticResource LabHint}" />
+                                <TextBox x:Name="DiodeSeriesResistanceBox" Text="0.65" Margin="0,3,0,7" />
+                                <Button Content="Apply diode model" MinHeight="30"
+                                        Click="OnApplyDiodeParameters" />
+                                <TextBlock x:Name="DiodeModelNote"
+                                           Text="Generic Shockley model; no reverse breakdown or charge-storage claim."
+                                           Style="{StaticResource LabHint}" Margin="0,6,0,0" />
+                            </StackPanel>
+                            <TextBlock x:Name="ValueTierLine" Style="{StaticResource LabHint}"
+                                       Margin="0,7,0,0" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource LabCard}">
+                        <StackPanel>
+                            <TextBlock Text="ENVIRONMENT" Style="{StaticResource LabSectionTitle}" />
+                            <TextBlock Text="Ambient / junction temperature" Style="{StaticResource LabHint}" />
+                            <DockPanel Margin="0,4,0,0">
+                                <TextBlock Text="°C" DockPanel.Dock="Right"
+                                           VerticalAlignment="Center" Margin="6,0,0,0" />
+                                <TextBox x:Name="AmbientTemperatureBox" Text="25" />
+                            </DockPanel>
+                            <Button Content="Apply environment" Margin="0,7,0,0"
+                                    MinHeight="30" Click="OnApplyEnvironment" />
+                            <TextBlock x:Name="EnvironmentNote"
+                                       Text="Applied to nonlinear junction models; thermal feedback is not yet coupled."
+                                       Style="{StaticResource LabHint}" Margin="0,6,0,0" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource LabCard}">
+                        <StackPanel>
+                            <TextBlock Text="PROBE &amp; INSTRUMENTATION" Style="{StaticResource LabSectionTitle}" />
+                            <TextBlock Text="Probe loading model" Style="{StaticResource LabHint}" Margin="0,0,0,4" />
+                            <ComboBox x:Name="ProbeModeCombo" SelectionChanged="OnProbeModeChanged" />
+                            <TextBlock x:Name="ProbeNote" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Brush.Text}" Opacity="0.7"
+                                       FontSize="11" Margin="0,8,0,0"
+                                       Text="A probe is a component: 10 MΩ ∥ 15 pF." />
+                        </StackPanel>
+                    </Border>
+
                 </StackPanel>
             </ScrollViewer>
 
@@ -233,6 +346,7 @@
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
                     <Grid Grid.Row="0" Margin="10,8">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
@@ -244,7 +358,7 @@
                                        Foreground="{DynamicResource Brush.Text}" Opacity="0.6"
                                        FontSize="10" Margin="0,2,0,0" />
                         </StackPanel>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                        <WrapPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,8,0,0">
                             <ComboBox x:Name="BreadboardCombo" Width="142" Height="29"
                                       Margin="0,0,6,0" DisplayMemberPath="Name"
                                       ToolTip="Select the physical breadboard used for placement and pin insertion"
@@ -283,13 +397,22 @@
                             <Button x:Name="WorkbenchAppearanceButton" Content="Studio" MinWidth="64"
                                     ToolTip="Customize the workbench finish and viewport environment"
                                     Click="OnToggleWorkbenchAppearance" />
-                        </StackPanel>
+                        </WrapPanel>
                     </Grid>
 
                     <Grid Grid.Row="1" ClipToBounds="True">
                         <Border x:Name="WorkbenchBackdrop" Background="#171D23" />
                         <Border x:Name="WorkbenchGridOverlay" IsHitTestVisible="False"
                                 Background="Transparent" />
+                        <Border x:Name="StudioArchitecture" IsHitTestVisible="False" />
+                        <Ellipse x:Name="StudioHalo" IsHitTestVisible="False" Width="840" Height="540"
+                                 HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-210,-220,0,0" Opacity="0.32">
+                            <Ellipse.RenderTransform><TranslateTransform /></Ellipse.RenderTransform>
+                        </Ellipse>
+                        <Ellipse x:Name="StudioWarmHalo" IsHitTestVisible="False" Width="700" Height="480"
+                                 HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-210,-200" Opacity="0.22">
+                            <Ellipse.RenderTransform><TranslateTransform /></Ellipse.RenderTransform>
+                        </Ellipse>
                         <Viewport3D x:Name="LabViewport" ClipToBounds="True"
                                     Focusable="True" FocusVisualStyle="{x:Null}"
                                     PreviewMouseDown="OnWorkbenchMouseDown"
@@ -467,30 +590,51 @@
                              when collapsed. -->
                         <Border x:Name="WorkbenchAppearancePanel"
                                 HorizontalAlignment="Right" VerticalAlignment="Top"
-                                Margin="12" Padding="14" Width="330"
+                                Margin="12" Padding="14" Width="350" MaxHeight="{Binding ActualHeight, ElementName=LabViewport}"
                                 Background="{DynamicResource Brush.Surface}"
                                 BorderBrush="{DynamicResource Brush.Border}"
                                 BorderThickness="1" CornerRadius="9"
                                 Visibility="Collapsed">
+                            <ScrollViewer MaxHeight="{Binding ActualHeight, ElementName=LabViewport}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                             <StackPanel>
                                 <TextBlock Text="WORKBENCH STUDIO"
                                            Foreground="{DynamicResource Brush.Text}"
                                            FontWeight="Bold" FontSize="13" />
-                                <TextBlock Text="Choose a physical bench finish and a separate viewport environment."
+                                <TextBlock Text="Shape the space. Surface, atmosphere and light stay independent of the circuit."
                                            Foreground="{DynamicResource Brush.Text}"
                                            Opacity="0.68" FontSize="10"
                                            TextWrapping="Wrap" Margin="0,3,0,10" />
 
+                                <Border Background="#162737" CornerRadius="7" Padding="10" Margin="0,0,0,12">
+                                    <StackPanel>
+                                        <TextBlock Text="LIGHT &amp; ATMOSPHERE" Foreground="#BBD6E6" FontSize="10" FontWeight="Bold" />
+                                        <ComboBox x:Name="StudioLightingCombo" SelectedIndex="0" Margin="0,8,0,6">
+                                            <ComboBoxItem Content="Precision · cool daylight" />
+                                            <ComboBoxItem Content="Workshop · warm tungsten" />
+                                            <ComboBoxItem Content="Nocturne · blue hour" />
+                                            <ComboBoxItem Content="Gallery · soft neutral" />
+                                        </ComboBox>
+                                        <DockPanel><TextBlock Text="Exposure" Foreground="#BBD0DF" /><TextBlock Text="{Binding Value, ElementName=StudioExposureSlider, StringFormat={}{0:F2}×}" Foreground="#BBD0DF" HorizontalAlignment="Right" /></DockPanel>
+                                        <Slider x:Name="StudioExposureSlider" Minimum="0.65" Maximum="1.45" Value="1" Margin="0,5" />
+                                        <TextBlock Text="Accent / rim light" Foreground="#BBD0DF" />
+                                        <Slider x:Name="StudioAccentSlider" Minimum="0" Maximum="1" Value="0.45" Margin="0,5" />
+                                        <CheckBox x:Name="StudioMotionCheck" Content="Gentle ambient motion" Foreground="#D9E6EE" Margin="0,5" />
+                                        <CheckBox x:Name="StudioDetailsCheck" Content="Full studio details" Foreground="#D9E6EE" Margin="0,3" />
+                                        <TextBlock Text="No camera drift or flashing. Motion pauses when hidden and follows Windows animation preferences." Foreground="#8FAABF" FontSize="10" TextWrapping="Wrap" Margin="0,4" />
+                                        <Button Content="Apply studio lighting" Click="OnApplyStudioLighting" MinHeight="30" Margin="0,6,0,0" />
+                                        <TextBlock x:Name="StudioMotionStatus" Foreground="#90BCC6" FontSize="10" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                    </StackPanel>
+                                </Border>
                                 <TextBlock Text="DESK / ESD MAT · 20 FINISHES"
                                            Foreground="{DynamicResource Brush.Text}"
                                            FontSize="10" FontWeight="SemiBold" />
-                                <ComboBox x:Name="WorkbenchSurfaceCombo" Height="29"
+                                <ComboBox x:Name="WorkbenchSurfaceCombo" Height="36"
                                           Margin="0,5,0,8"
                                           SelectionChanged="OnWorkbenchSurfaceSelectionChanged">
                                     <ComboBox.ItemTemplate>
                                         <DataTemplate>
                                             <StackPanel Orientation="Horizontal">
-                                                <Border Width="28" Height="16" Margin="0,0,8,0"
+                                                <Border Width="44" Height="25" Margin="0,0,8,0"
                                                         Background="{Binding PreviewBrush}"
                                                         BorderBrush="#667783" BorderThickness="1" />
                                                 <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
@@ -502,13 +646,13 @@
                                 <TextBlock Text="VIEWPORT ENVIRONMENT · 10 BACKDROPS"
                                            Foreground="{DynamicResource Brush.Text}"
                                            FontSize="10" FontWeight="SemiBold" />
-                                <ComboBox x:Name="WorkbenchBackgroundCombo" Height="29"
+                                <ComboBox x:Name="WorkbenchBackgroundCombo" Height="36"
                                           Margin="0,5,0,10"
                                           SelectionChanged="OnWorkbenchBackgroundSelectionChanged">
                                     <ComboBox.ItemTemplate>
                                         <DataTemplate>
                                             <StackPanel Orientation="Horizontal">
-                                                <Border Width="28" Height="16" Margin="0,0,8,0"
+                                                <Border Width="44" Height="25" Margin="0,0,8,0"
                                                         Background="{Binding PreviewBrush}"
                                                         BorderBrush="#667783" BorderThickness="1" />
                                                 <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
@@ -585,128 +729,13 @@
                                             Click="OnResetCustomWorkbenchBackground" />
                                 </StackPanel>
                             </StackPanel>
+                            </ScrollViewer>
                         </Border>
                     </Grid>
                 </Grid>
             </Border>
 
-            <!-- Right: selection, part properties and instrumentation -->
-            <ScrollViewer Grid.Column="4" VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled">
-                <StackPanel>
-                    <Border Style="{StaticResource LabCard}">
-                        <StackPanel>
-                            <TextBlock Text="SELECTION" Style="{StaticResource LabSectionTitle}" />
-                            <TextBlock x:Name="SelectionLine" Text="Select a component or one of its terminals."
-                                       Foreground="{DynamicResource Brush.Text}" TextWrapping="Wrap" />
-                            <Button Content="Delete selected component  ·  Del"
-                                    Margin="0,9,0,0" MinHeight="30"
-                                    Click="OnDeleteSelected" />
-                        </StackPanel>
-                    </Border>
 
-                    <Border Style="{StaticResource LabCard}">
-                        <StackPanel>
-                            <TextBlock Text="WIRE INSPECTOR" Style="{StaticResource LabSectionTitle}" />
-                            <TextBlock Text="Routes are visual presentation for real CircuitGraph connections. Changing route shape or colour never changes electrical topology."
-                                       Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,0,0,7" />
-                            <ComboBox x:Name="WireRouteCombo" Margin="0,0,0,7"
-                                      ToolTip="Select a saved wire route"
-                                      SelectionChanged="OnWireRouteSelectionChanged" />
-                            <TextBlock Text="Routing style" Style="{StaticResource LabHint}" />
-                            <ComboBox x:Name="WireRoutingModeCombo" SelectedIndex="0"
-                                      Margin="0,3,0,7">
-                                <ComboBoxItem Content="Smooth curve" />
-                                <ComboBoxItem Content="Polyline" />
-                            </ComboBox>
-                            <TextBlock Text="Insulation colour (ARGB hex)" Style="{StaticResource LabHint}" />
-                            <TextBox x:Name="WireColorBox" Text="#FFE24B43" Margin="0,3,0,7" />
-                            <TextBlock Text="Insulation radius (mm)" Style="{StaticResource LabHint}" />
-                            <TextBox x:Name="WireRadiusBox" Text="0.36" Margin="0,3,0,8" />
-                            <Button Content="Apply wire appearance" MinHeight="30"
-                                    Click="OnApplyWireAppearance" />
-                            <Button x:Name="WireBendEditButton" Content="Edit path bends"
-                                    MinHeight="29" Margin="0,5,0,0"
-                                    Click="OnToggleWireBendEditMode" />
-                            <Button Content="Clear bend points" MinHeight="29" Margin="0,5,0,0"
-                                    Click="OnClearWireBends" />
-                            <Button Content="Delete visual route" MinHeight="29" Margin="0,5,0,0"
-                                    Click="OnDeleteWireRoute" />
-                            <TextBlock x:Name="WireRouteNote" Text="No visual route selected."
-                                       Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,7,0,0" />
-                        </StackPanel>
-                    </Border>
-
-                    <Border Style="{StaticResource LabCard}">
-                        <StackPanel>
-                            <TextBlock Text="COMPONENT INSPECTOR" Style="{StaticResource LabSectionTitle}" />
-                            <TextBlock x:Name="ValuePartLine" Text="Nothing selected."
-                                       Foreground="{DynamicResource Brush.Text}" Opacity="0.75"
-                                       TextWrapping="Wrap" Margin="0,0,0,8" />
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock x:Name="ValueSymbol" Text="R" VerticalAlignment="Center"
-                                           Margin="0,0,7,0" FontFamily="Consolas" />
-                                <TextBox x:Name="ValueBox" Grid.Column="1" IsEnabled="False" />
-                                <TextBlock x:Name="ValueUnit" Grid.Column="2" Text="ohm"
-                                           VerticalAlignment="Center" Margin="7,0,0,0" />
-                            </Grid>
-                            <Button Content="Apply component value" Margin="0,8,0,0"
-                                    MinHeight="31" Click="OnApplyValue" />
-                            <StackPanel x:Name="DiodeParametersPanel" Visibility="Collapsed"
-                                        Margin="0,10,0,0">
-                                <Separator Margin="0,0,0,8" />
-                                <TextBlock Text="SHOCKLEY JUNCTION PARAMETERS"
-                                           Style="{StaticResource LabSectionTitle}" />
-                                <TextBlock Text="Emission coefficient n" Style="{StaticResource LabHint}" />
-                                <TextBox x:Name="DiodeEmissionBox" Text="1.75" Margin="0,3,0,7" />
-                                <TextBlock Text="Series resistance Rs (Ω)" Style="{StaticResource LabHint}" />
-                                <TextBox x:Name="DiodeSeriesResistanceBox" Text="0.65" Margin="0,3,0,7" />
-                                <Button Content="Apply diode model" MinHeight="30"
-                                        Click="OnApplyDiodeParameters" />
-                                <TextBlock x:Name="DiodeModelNote"
-                                           Text="Generic Shockley model; no reverse breakdown or charge-storage claim."
-                                           Style="{StaticResource LabHint}" Margin="0,6,0,0" />
-                            </StackPanel>
-                            <TextBlock x:Name="ValueTierLine" Style="{StaticResource LabHint}"
-                                       Margin="0,7,0,0" />
-                        </StackPanel>
-                    </Border>
-
-                    <Border Style="{StaticResource LabCard}">
-                        <StackPanel>
-                            <TextBlock Text="ENVIRONMENT" Style="{StaticResource LabSectionTitle}" />
-                            <TextBlock Text="Ambient / junction temperature" Style="{StaticResource LabHint}" />
-                            <DockPanel Margin="0,4,0,0">
-                                <TextBlock Text="°C" DockPanel.Dock="Right"
-                                           VerticalAlignment="Center" Margin="6,0,0,0" />
-                                <TextBox x:Name="AmbientTemperatureBox" Text="25" />
-                            </DockPanel>
-                            <Button Content="Apply environment" Margin="0,7,0,0"
-                                    MinHeight="30" Click="OnApplyEnvironment" />
-                            <TextBlock x:Name="EnvironmentNote"
-                                       Text="Applied to nonlinear junction models; thermal feedback is not yet coupled."
-                                       Style="{StaticResource LabHint}" Margin="0,6,0,0" />
-                        </StackPanel>
-                    </Border>
-
-                    <Border Style="{StaticResource LabCard}">
-                        <StackPanel>
-                            <TextBlock Text="PROBE &amp; INSTRUMENTATION" Style="{StaticResource LabSectionTitle}" />
-                            <TextBlock Text="Probe loading model" Style="{StaticResource LabHint}" Margin="0,0,0,4" />
-                            <ComboBox x:Name="ProbeModeCombo" SelectionChanged="OnProbeModeChanged" />
-                            <TextBlock x:Name="ProbeNote" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource Brush.Text}" Opacity="0.7"
-                                       FontSize="11" Margin="0,8,0,0"
-                                       Text="A probe is a component: 10 MΩ ∥ 15 pF." />
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-            </ScrollViewer>
         </Grid>
 
         <!-- Analysis result dock: the existing OcsFFT chart is reused -->

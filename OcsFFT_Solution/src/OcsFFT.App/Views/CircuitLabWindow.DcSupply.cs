@@ -15,7 +15,7 @@ namespace Enf.OcsFFT.App.Views
         private Point? _supplyTipDown;
         private bool _supplyTipDragging;
         private void OnOpenSupplyEditor(object sender,RoutedEventArgs e)
-        { CancelScopeAttachment(); ScopePanel.Visibility=Visibility.Collapsed; CancelGeneratorAttachment(); GeneratorEditorPanel.Visibility=Visibility.Collapsed; SupplyEditorPanel.Visibility=Visibility.Visible; SupplyEditorPanel.ScrollToTop(); ShowSupplyChannel(); }
+        { HideStudioPanel(); CancelScopeAttachment(); ScopePanel.Visibility=Visibility.Collapsed; CancelGeneratorAttachment(); GeneratorEditorPanel.Visibility=Visibility.Collapsed; SupplyEditorPanel.Visibility=Visibility.Visible; SupplyEditorPanel.ScrollToTop(); ShowSupplyChannel(); }
         private void OnCloseSupplyEditor(object sender,RoutedEventArgs e)
         { SupplyEditorPanel.Visibility=Visibility.Collapsed; }
         private void OnSelectSupplyChannel(object sender,RoutedEventArgs e)

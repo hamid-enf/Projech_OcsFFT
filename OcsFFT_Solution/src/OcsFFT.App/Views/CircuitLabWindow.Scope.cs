@@ -16,7 +16,7 @@ namespace Enf.OcsFFT.App.Views
         private bool _scopeTipIsSignal;
         private int ScopeChannelNumber { get { return Math.Max(0,ScopeChannelCombo.SelectedIndex)+1; } }
         private void OnOpenScope(object sender,RoutedEventArgs e)
-        {
+        { HideStudioPanel();
             CancelSupplyAttachment(); CancelGeneratorAttachment(); CancelScopeAttachment();
             SupplyEditorPanel.Visibility=Visibility.Collapsed; GeneratorEditorPanel.Visibility=Visibility.Collapsed;
             ScopePanel.Visibility=Visibility.Visible; ScopePanel.ScrollToTop(); ShowScopeSettings(); RenderScopeFrame();

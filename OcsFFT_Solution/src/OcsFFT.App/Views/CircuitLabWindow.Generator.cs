@@ -19,7 +19,7 @@ namespace Enf.OcsFFT.App.Views
         private bool _generatorTipPositive;
         private int GeneratorChannelNumber { get { return Math.Max(0,GeneratorChannelCombo.SelectedIndex)+1; } }
         private void OnOpenGeneratorEditor(object sender,RoutedEventArgs e)
-        { CancelScopeAttachment(); ScopePanel.Visibility=Visibility.Collapsed; CancelSupplyAttachment(); SupplyEditorPanel.Visibility=Visibility.Collapsed; GeneratorEditorPanel.Visibility=Visibility.Visible; GeneratorEditorPanel.ScrollToTop(); ShowGeneratorChannel(); }
+        { HideStudioPanel(); CancelScopeAttachment(); ScopePanel.Visibility=Visibility.Collapsed; CancelSupplyAttachment(); SupplyEditorPanel.Visibility=Visibility.Collapsed; GeneratorEditorPanel.Visibility=Visibility.Visible; GeneratorEditorPanel.ScrollToTop(); ShowGeneratorChannel(); }
         private void OnCloseGeneratorEditor(object sender,RoutedEventArgs e) { GeneratorEditorPanel.Visibility=Visibility.Collapsed; }
         private void OnGeneratorChannelChanged(object sender,SelectionChangedEventArgs e)
         { if(GeneratorResistanceBox!=null&&_generator!=null) ShowGeneratorChannel(); }

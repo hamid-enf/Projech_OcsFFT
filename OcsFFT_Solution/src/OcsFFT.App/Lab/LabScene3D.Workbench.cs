@@ -28,10 +28,11 @@ namespace Enf.OcsFFT.App.Lab
         /// Rebuilds only the cached physical bench presentation. The circuit,
         /// boards, placements, camera and solver are not touched.
         /// </summary>
-        public void ApplyWorkbenchSurface(WorkbenchSurfaceAppearance appearance)
+        public void ApplyWorkbenchSurface(WorkbenchSurfaceAppearance appearance,string textureId="carbon-esd")
         {
             if (appearance == null) throw new ArgumentNullException(nameof(appearance));
             _surfaceAppearance = appearance;
+            _surfaceTextureId=textureId;
             if (!_workbenchBuilt) return;
 
             _workbenchRoot.Children.Clear();
@@ -93,6 +94,8 @@ namespace Enf.OcsFFT.App.Lab
                         0.038, 0.036, 0.006, feet);
                 }
 
+            AddStudioSurface(style);
+
             // The bound ESD mat has a quiet perimeter seam and a fine 50 mm
             // registration grid. Both are a single cached mesh, not hundreds
             // of independent scene objects.
@@ -122,12 +125,12 @@ namespace Enf.OcsFFT.App.Lab
             for (int i = 0; i <= verticalCount; i++)
             {
                 double x = -width * 0.5 + i * pitch;
-                AppendMesh(combined, Box(new Point3D(x, 0.0, z),
+                AppendMesh(combined, Box(new Point3D(x, -0.18, z),
                     lineThickness, depth, lineThickness));
             }
             for (int i = 0; i <= horizontalCount; i++)
             {
-                double y = -depth * 0.5 + i * pitch;
+                double y = -0.18 - depth * 0.5 + i * pitch;
                 AppendMesh(combined, Box(new Point3D(0.0, y, z),
                     width, lineThickness, lineThickness));
             }

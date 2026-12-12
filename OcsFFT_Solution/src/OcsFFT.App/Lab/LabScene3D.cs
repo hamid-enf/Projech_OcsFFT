@@ -234,13 +234,7 @@ namespace Enf.OcsFFT.App.Lab
                 BreadboardElectricalProfile.CreateGenericEstimate());
             _activeWireRoutes = wireRoutes ?? new WireRouteMap();
 
-            _scene.Children.Add(new AmbientLight(Color.FromRgb(106, 115, 130)));
-            var key = new DirectionalLight(Color.FromRgb(255, 244, 227), new Vector3D(-0.5, 0.6, -1.0));
-            _scene.Children.Add(key);
-            _scene.Children.Add(new DirectionalLight(Color.FromRgb(126, 151, 184),
-                new Vector3D(0.6, -0.4, -0.5)));
-
-            _scene.Children.Add(new DirectionalLight(Color.FromRgb(60, 78, 102),new Vector3D(.2,.8,-.25)));
+            AddStudioLighting();
 
             // The physical bench and instruments are cached. Breadboards are
             // document instances, so their transforms are applied independently.

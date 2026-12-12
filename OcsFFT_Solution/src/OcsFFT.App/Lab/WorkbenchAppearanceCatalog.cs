@@ -59,9 +59,17 @@ namespace Enf.OcsFFT.App.Lab
             {
                 if (_previewBrush == null)
                 {
-                    var brush = new SolidColorBrush(DeskTop);
-                    brush.Freeze();
-                    _previewBrush = brush;
+                    var drawing=new DrawingGroup();
+                    using(var dc=drawing.Open())
+                    {
+                        dc.DrawRectangle(new SolidColorBrush(DeskTop),null,new Rect(0,0,64,36));
+                        dc.DrawRoundedRectangle(new SolidColorBrush(Mat),new Pen(new SolidColorBrush(MatTrim),.7),new Rect(4,5,56,27),2,2);
+                        var grid=new Pen(new SolidColorBrush(MatGrid),.25);
+                        for(int i=1;i<7;i++) dc.DrawLine(grid,new Point(4+i*8,5),new Point(4+i*8,32));
+                        for(int i=1;i<4;i++) dc.DrawLine(grid,new Point(4,5+i*7),new Point(60,5+i*7));
+                        dc.DrawRectangle(new SolidColorBrush(DeskEdge),null,new Rect(0,33,64,3));
+                    }
+                    var brush=new DrawingBrush(drawing); brush.Freeze(); _previewBrush=brush;
                 }
                 return _previewBrush;
             }
@@ -115,7 +123,16 @@ namespace Enf.OcsFFT.App.Lab
             get
             {
                 if (_previewBrush == null)
-                    _previewBrush = CreateGradientBrush(null, null);
+                    var drawing=new DrawingGroup();
+                    using(var dc=drawing.Open())
+                    {
+                        dc.DrawRectangle(CreateGradientBrush(null,null),null,new Rect(0,0,64,36));
+                        var pen=new Pen(new SolidColorBrush(Color.FromArgb(85,Grid.R,Grid.G,Grid.B)),.5);
+                        dc.DrawLine(pen,new Point(0,20),new Point(64,20));
+                        for(int i=-2;i<=2;i++) dc.DrawLine(pen,new Point(32+i*5,20),new Point(32+i*20,36));
+                        dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(35,Grid.R,Grid.G,Grid.B)),null,new Rect(5,4,14,12));
+                    }
+                    var brush=new DrawingBrush(drawing); brush.Freeze(); _previewBrush=brush;
                 return _previewBrush;
             }
         }

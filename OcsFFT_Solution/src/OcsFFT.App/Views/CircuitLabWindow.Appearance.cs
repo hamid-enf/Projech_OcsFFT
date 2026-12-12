@@ -10,6 +10,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using Enf.OcsFFT.App.Lab;
 using Enf.OcsFFT.Core;
 
@@ -61,6 +62,7 @@ namespace Enf.OcsFFT.App.Views
                 _loadingWorkbenchAppearance = false;
             }
 
+            InitializeStudioControls();
             ApplyWorkbenchAppearance();
         }
 
@@ -79,9 +81,17 @@ namespace Enf.OcsFFT.App.Views
         private void OnToggleWorkbenchAppearance(object sender, RoutedEventArgs e)
         {
             bool open = WorkbenchAppearancePanel.Visibility != Visibility.Visible;
+            if(open)
+            {
+                CancelSupplyAttachment(); CancelGeneratorAttachment(); CancelScopeAttachment();
+                ScopePanel.Visibility=Visibility.Collapsed; SupplyEditorPanel.Visibility=Visibility.Collapsed; GeneratorEditorPanel.Visibility=Visibility.Collapsed;
+            }
             WorkbenchAppearancePanel.Visibility = open
                 ? Visibility.Visible : Visibility.Collapsed;
             WorkbenchAppearanceButton.Content = open ? "Close Studio" : "Studio";
+            WorkbenchAppearancePanel.BeginAnimation(UIElement.OpacityProperty,null);
+            if(open&&CurrentWorkbenchAppearanceSettings.StudioMotion&&SystemParameters.ClientAreaAnimation)
+                WorkbenchAppearancePanel.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(180)));
         }
 
         private void OnWorkbenchSurfaceSelectionChanged(object sender,
@@ -234,9 +244,12 @@ namespace Enf.OcsFFT.App.Views
                 matTrim = ParseStoredColor(settings.CustomMatTrimHex);
             }
 
+            settings.RepairStudio();
             if (_scene != null)
-                _scene.ApplyWorkbenchSurface(surface.CreateAppearance(
-                    deskTop, deskEdge, mat, matTrim));
+            {
+                _scene.ConfigureStudio(settings.StudioLightingId,settings.StudioExposure,settings.StudioAccent,settings.StudioDetails);
+                _scene.ApplyWorkbenchSurface(surface.CreateAppearance(deskTop,deskEdge,mat,matTrim),surface.Id);
+            }
 
             Color? backgroundTop = settings.UseCustomBackground
                 ? ParseStoredColor(settings.CustomBackgroundTopHex) : null;
@@ -246,6 +259,7 @@ namespace Enf.OcsFFT.App.Views
             WorkbenchBackdrop.Background = background.CreateGradientBrush(
                 backgroundTop, backgroundBottom);
             WorkbenchGridOverlay.Background = background.CreateGridBrush();
+            ApplyStudioBackdrop(background);
         }
 
         private void PersistWorkbenchAppearance(string successMessage)

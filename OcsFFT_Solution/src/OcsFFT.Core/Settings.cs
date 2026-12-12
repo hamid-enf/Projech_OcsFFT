@@ -210,6 +210,19 @@ namespace Enf.OcsFFT.Core
     /// </summary>
     public sealed class CircuitLabAppearanceSettings
     {
+        public string StudioLightingId="precision";
+        public double StudioExposure=1.0;
+        public double StudioAccent=.45;
+        public bool StudioMotion=true;
+        public bool StudioDetails=true;
+        public void RepairStudio()
+        {
+            if(StudioLightingId!="precision"&&StudioLightingId!="warm"&&StudioLightingId!="night"&&StudioLightingId!="gallery") StudioLightingId="precision";
+            StudioExposure=FiniteStudio(StudioExposure,.65,1.45,1);
+            StudioAccent=FiniteStudio(StudioAccent,0,1,.45);
+        }
+        private static double FiniteStudio(double value,double min,double max,double fallback)
+        { return double.IsNaN(value)||double.IsInfinity(value)?fallback:Math.Max(min,Math.Min(max,value)); }
         public string SurfacePresetId = "carbon-esd";
         public string BackgroundPresetId = "midnight-studio";
         public bool UseCustomSurfacePalette;
@@ -223,8 +236,14 @@ namespace Enf.OcsFFT.Core
 
         public Dictionary<string, object> ToDict()
         {
+            RepairStudio();
             return new Dictionary<string, object>
             {
+                { "studio_lighting", StudioLightingId },
+                { "studio_exposure", StudioExposure },
+                { "studio_accent", StudioAccent },
+                { "studio_motion", StudioMotion },
+                { "studio_details", StudioDetails },
                 { "surface_preset_id", SurfacePresetId ?? "carbon-esd" },
                 { "background_preset_id", BackgroundPresetId ?? "midnight-studio" },
                 { "use_custom_surface_palette", UseCustomSurfacePalette },
@@ -244,6 +263,12 @@ namespace Enf.OcsFFT.Core
             var dict = raw as IDictionary<string, object>;
             if (dict == null) return settings;
 
+            settings.StudioLightingId=Dicts.AsString(dict,"studio_lighting","precision");
+            settings.StudioExposure=Dicts.AsDouble(dict,"studio_exposure",1);
+            settings.StudioAccent=Dicts.AsDouble(dict,"studio_accent",.45);
+            settings.StudioMotion=Dicts.AsBool(dict,"studio_motion",true);
+            settings.StudioDetails=Dicts.AsBool(dict,"studio_details",true);
+            settings.RepairStudio();
             settings.SurfacePresetId = Dicts.AsString(dict, "surface_preset_id", "carbon-esd");
             settings.BackgroundPresetId = Dicts.AsString(dict, "background_preset_id", "midnight-studio");
             settings.UseCustomSurfacePalette = Dicts.AsBool(dict, "use_custom_surface_palette", false);
