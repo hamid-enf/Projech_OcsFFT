@@ -120,7 +120,7 @@ namespace Enf.OcsFFT.App.Lab
                 {
                     var owner=new ComponentInstanceId(item.Id);
                     var part=_activeGraph?.Component(owner);
-                    var template=part==null?null:PartLibrary.Find(part.Definition);
+                    var template=part==null?null:PartLibrary.Resolve(part,PartValues);
                     Placement pose;
                     if(template?.Footprint==null)
                     {

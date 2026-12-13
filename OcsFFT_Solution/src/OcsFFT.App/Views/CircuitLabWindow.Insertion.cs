@@ -37,7 +37,7 @@ namespace Enf.OcsFFT.App.Views
             var previewPlacements=new Dictionary<ComponentInstanceId,Placement>(_placements);
             BreadboardInsertionPlan target;
             EditResult preview=BreadboardInsertion.Plan(_graph,_placements,_breadboards,
-                _breadboardSeats,_componentDragOwner,_componentDragProposed,out target,_dcSupply,_generator,_scope);
+                _breadboardSeats,_componentDragOwner,_componentDragProposed,out target,_dcSupply,_generator,_scope,_values);
             Placement renderPose=_componentDragProposed;
             if (preview.Ok)
             {
@@ -76,7 +76,7 @@ namespace Enf.OcsFFT.App.Views
         private void CommitComponentDrop(Placement proposed)
         {
             ComponentInstance component=_graph.Component(_lastPicked);
-            PartTemplate template=component==null ? null : PartLibrary.Find(component.Definition);
+            PartTemplate template=component==null ? null : PartLibrary.Resolve(component,_values);
             if (template==null)
             {
                 // The internal measurement marker is not a through-hole part.
@@ -88,7 +88,7 @@ namespace Enf.OcsFFT.App.Views
             }
             BreadboardInsertionPlan plan;
             EditResult planned=BreadboardInsertion.Plan(_graph,_placements,_breadboards,
-                _breadboardSeats,_lastPicked,proposed,out plan,_dcSupply,_generator,_scope);
+                _breadboardSeats,_lastPicked,proposed,out plan,_dcSupply,_generator,_scope,_values);
             if (!planned.Ok)
             {
                 _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
@@ -110,7 +110,7 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             EditResult inserted=BreadboardInsertion.Insert(_graph,_placements,_breadboards,
-                _breadboardSeats,_lastPicked,proposed,allowShunt,out plan,_dcSupply,_generator,_scope);
+                _breadboardSeats,_lastPicked,proposed,allowShunt,out plan,_dcSupply,_generator,_scope,_values);
             if (!inserted.Ok)
             {
                 _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);

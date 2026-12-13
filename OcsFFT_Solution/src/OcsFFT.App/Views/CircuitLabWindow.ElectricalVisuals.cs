@@ -243,7 +243,7 @@ namespace Enf.OcsFFT.App.Views
             if(selected?.Item.TargetKind!=BenchVisualTargetKind.Component) return null;
             var component=_graph.Component(new ComponentInstanceId(selected.Item.Id));
             if(component==null) return null;
-            var template=PartLibrary.Find(component.Definition);
+            var template=PartLibrary.Resolve(component,_values);
             if(template==null||template.IsSource) return null;
             return new DiscreteElectricalCue(template,selected.Item);
         }
@@ -253,7 +253,16 @@ namespace Enf.OcsFFT.App.Views
             var selected=SelectedElectricalVisual();
             ShowBenchInspectionText("Selected electrical target · original accepted endpoint",selected==null
                 ?"Select a mapped component or jumper after enabling global electrical overlays and publishing a transient endpoint. Unknown quantities are not replaced by zero."
-                :selected.ToText()+"\n"+(SelectedDiscreteCue(selected)?.ToText()??""));
+                :selected.ToText()+"\n"+(SelectedDiscreteCue(selected)?.ToText()??"")+SelectedDiscreteSourceReceipt(selected));
+        }
+        private string SelectedDiscreteSourceReceipt(BenchElectricalVisualSelection selected)
+        {
+            if(selected?.Item.TargetKind!=BenchVisualTargetKind.Component) return "";
+            var owner=new ComponentInstanceId(selected.Item.Id);
+            if(!_values.TryGet(owner,out var value)||value.SourceDefinition==null) return "";
+            return "\n\nPLACED SOURCE CONTEXT — not an independent authentication or operating-rating pass\n"
+                +value.SourceDefinition.Describe(value)
+                +"\nCurrent/voltage above comes from the accepted circuit endpoint. Source document metadata and package dimensions do not synthesize missing current, voltage or internal device state.\n";
         }
         private void OnInspectElectricalVisualFrame(object sender,RoutedEventArgs e)
         {

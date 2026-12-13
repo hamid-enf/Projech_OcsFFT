@@ -15,7 +15,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnConfigureSelectedPassive(object sender,RoutedEventArgs e)
         { LabLogOperation();
             var component=_graph.Component(_lastPicked); PartValue value;
-            var template=component==null?null:PartLibrary.Find(component.Definition);
+            var template=component==null?null:PartLibrary.Resolve(component,_values);
             if(template==null||template.IsSource||template.IsDiode||!_values.TryGet(_lastPicked,out value))
             { StatusLine.Text="Select a resistor, capacitor or inductor first."; return; }
             var configured=ConfigurePassive(ref template,value,true); if(configured==null) return;
@@ -196,7 +196,7 @@ namespace Enf.OcsFFT.App.Views
                     if(model.Kind==ElementKind.Resistor&&!model.Ideal&&1+model["tcr"].Typ*(_ambientCelsius-25)<=0)
                         throw new ArgumentException("TCR produces nonpositive resistance at the current ambient temperature.");
                     if(temperature!=null) temperature.AtAmbient(primary,_ambientCelsius); // Refuse invalid ambient before accepting editor.
-                    result=new PartValue(primary,null,null,model); dialog.DialogResult=true;
+                    result=new PartValue(primary,null,null,model,initial.SourceDefinition); dialog.DialogResult=true;
                 }
                 catch(ArgumentException ex) { LabLogException(ex); error.Text=ex.Message; }
             };

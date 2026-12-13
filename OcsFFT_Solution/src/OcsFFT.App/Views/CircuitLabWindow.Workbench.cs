@@ -1105,7 +1105,7 @@ namespace Enf.OcsFFT.App.Views
             var proposed = new Placement(previousBoard.X+dx,previousBoard.Y+dy,
                 previousBoard.Z,previousBoard.RotationRadians+rotationDelta);
             EditResult moved = BreadboardAssembly.Move(_graph,_placements,_breadboards,
-                _breadboardSeats,_wireRoutes,board.Id,proposed);
+                _breadboardSeats,_wireRoutes,board.Id,proposed,_values);
             if (!moved.Ok) { StatusLine.Text=moved.ToString(); return; }
             try
             {
@@ -1173,7 +1173,7 @@ namespace Enf.OcsFFT.App.Views
             if (component == null || component.Pins.Count != 2)
                 return false;
 
-            PartTemplate template = PartLibrary.Find(component.Definition);
+            PartTemplate template = PartLibrary.Resolve(component,_values);
             if (template == null || template.Footprint == null)
                 return false;
 
@@ -1813,7 +1813,7 @@ namespace Enf.OcsFFT.App.Views
             placement.RotationRadians += degrees * Math.PI / 180.0;
 
             ComponentInstance component = _graph.Component(_lastPicked);
-            PartTemplate template = component == null ? null : PartLibrary.Find(component.Definition);
+            PartTemplate template = component == null ? null : PartLibrary.Resolve(component,_values);
             if (template != null && template.Footprint != null)
             {
                 Placement snapped;

@@ -27,7 +27,7 @@ namespace Enf.OcsFFT.App.Views
                 var primitives=new List<LabElement>(_unexpandedElements);
                 var diodes=new List<DiodeElement>(_diodes); var excitations=AcExcitations();
                 if(_probe!=null&&_probeMode!=ProbeLoadingMode.RealisticButExcluded) primitives.AddRange(_probe.LoadElements(reference));
-                var values=new ValueMap(); foreach(var id in _values.Ids) { PartValue v; if(_values.TryGet(id,out v)) values.Set(id,new PartValue(v.Primary,v.Source,v.SeriesResistance,v.Passive)); }
+                var values=new ValueMap(); foreach(var id in _values.Ids) { PartValue v; if(_values.TryGet(id,out v)) values.Set(id,new PartValue(v.Primary,v.Source,v.SeriesResistance,v.Passive,v.SourceDefinition)); }
                 OnOpenWorkspaceDock(new Button {Tag="analysis"},e);
                 ResultBox.Text="Computing bounded one-at-a-time AC counterfactuals off the UI thread…";
                 var report=await Task.Run(()=>PassiveEffectAnalysis.Analyze(graph,primitives,values,selected,frequency,ambient,measured,reference,diodes,excitations));

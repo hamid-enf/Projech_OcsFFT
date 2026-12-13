@@ -1208,22 +1208,24 @@ namespace Enf.OcsFFT.App.Views
                 ? null : PaletteCombo.SelectedItem as PartTemplate;
             if (template == null) return;
 
+            Enf.OcsFFT.Core.Lab.Parts.DiscreteSourceDefinition sourceDefinition=null;
             if(!template.IsSource)
             {
-                var picker=new DiscretePartPickerWindow(template) {Owner=this};
+                var picker=new DiscretePartPickerWindow(template,_discreteSourceShelf) {Owner=this};
                 picker.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
                 if(picker.ShowDialog()!=true||picker.SelectedTemplate==null) return;
                 template=picker.SelectedTemplate;
+                sourceDefinition=picker.SelectedSourceDefinition;
             }
-            PartValue configured=template.NewValue();
-            if(template.IsDiode)
+            PartValue configured=sourceDefinition==null?template.NewValue():sourceDefinition.CreateValue();
+            if(template.IsDiode&&sourceDefinition==null)
             {
                 var diodeEditor=new DiscreteDiodeEditorWindow(template) {Owner=this};
                 diodeEditor.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
                 if(diodeEditor.ShowDialog()!=true||diodeEditor.ConfiguredValue==null) return;
                 configured=diodeEditor.ConfiguredValue;
             }
-            if(!template.IsSource&&!template.IsDiode&&template.Definition.Value!="resistor.jumper.ideal")
+            if(sourceDefinition==null&&!template.IsSource&&!template.IsDiode&&template.Definition.Value!="resistor.jumper.ideal")
             {
                 configured=ConfigurePassive(ref template,configured);
                 if(configured==null) return;
@@ -1238,16 +1240,16 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            _values.Set(id,configured);
             BreadboardInsertionPlan freePlan;
             if(!BreadboardInsertion.FindFreePlacement(_graph,_placements,_breadboards,_breadboardSeats,id,_activeBoardId,
-                out freePlan,_dcSupply,_generator,_scope))
+                out freePlan,_dcSupply,_generator,_scope,_values))
             {
-                _editor.Remove(id);
+                _editor.Remove(id); _values.Remove(id);
                 ResultBox.Text="No free, non-shunting two-hole insertion plan fits this package on the selected board.";
                 return;
             }
             Placement newPlacement=freePlan.Placement;
-            _values.Set(id, configured);
 
             // A free spot: scan the board's existing placements for a gap so
             // two parts never land on top of each other, where the second
@@ -1255,7 +1257,7 @@ namespace Enf.OcsFFT.App.Views
             _placements[id] = newPlacement;
             BreadboardInsertionPlan insertion;
             EditResult inserted = BreadboardInsertion.Insert(_graph,_placements,_breadboards,
-                _breadboardSeats,id,newPlacement,false,out insertion,_dcSupply,_generator,_scope);
+                _breadboardSeats,id,newPlacement,false,out insertion,_dcSupply,_generator,_scope,_values);
             if (!inserted.Ok)
             {
                 _editor.Remove(id); _values.Remove(id); _placements.Remove(id);
@@ -1281,7 +1283,7 @@ namespace Enf.OcsFFT.App.Views
             _lastPin = default(PinId);
             ShowValue(id);
 
-            StatusLine.Text = "Placed " + reference + " (" + template.Label + ") at "
+            StatusLine.Text = "Placed " + reference + " (" + (sourceDefinition==null?template.Label:sourceDefinition.Manufacturer+" / "+sourceDefinition.PartNumber+" [source asserted]") + ") at "
                 + (_placements[id].X * 1000.0).ToString("F1", CultureInfo.InvariantCulture)
                 + " mm. Both leads are physically seated. Wire free holes to connect its strips.";
             _scene.ShowInsertionFeedback(id);
@@ -1298,7 +1300,7 @@ namespace Enf.OcsFFT.App.Views
         {
             BreadboardInstance board;
             if(_breadboards==null||!_breadboards.TryGet(_activeBoardId,out board)) return true;
-            return BreadboardInsertion.PlacementOccupied(board,candidate,footprint,_graph,_placements,ignoredComponent);
+            return BreadboardInsertion.PlacementOccupied(board,candidate,footprint,_graph,_placements,ignoredComponent,_values);
         }
 
         /// <summary>Shows the selected part's value in the editor, with the
@@ -1326,7 +1328,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            PartTemplate template = PartLibrary.Find(part.Definition);
+            PartTemplate template = PartLibrary.Resolve(part,_values);
             bool isDiode = template != null && template.IsDiode;
             DiodeParametersPanel.Visibility = isDiode ? Visibility.Visible : Visibility.Collapsed;
             if (isDiode)
@@ -1340,6 +1342,7 @@ namespace Enf.OcsFFT.App.Views
 
             ParameterSpec spec = isDiode ? value.Primary : (value.Source ?? value.Primary);
             ValuePartLine.Text = part.Reference + " (" + part.Id + ") — "
+                + (value.SourceDefinition==null?"":value.SourceDefinition.Manufacturer+" / "+value.SourceDefinition.PartNumber+" [source asserted"+(value.SourceDefinition.HasOriginalElectricalValues(value)?"] ":"; ELECTRICALLY MODIFIED] "))
                 + (spec == null ? "no parameter" : spec.Name);
             if (spec == null) { ValueBox.IsEnabled = false; return; }
 
@@ -1430,9 +1433,9 @@ namespace Enf.OcsFFT.App.Views
                     CultureInfo.InvariantCulture));
             var updated = ParameterSpec.Exact(current.Name, current.Unit, entered, provenance);
             if (isDiode)
-                _values.Set(_lastPicked, new PartValue(updated, value.Source, value.SeriesResistance));
+                _values.Set(_lastPicked, new PartValue(updated, value.Source, value.SeriesResistance,sourceDefinition:value.SourceDefinition));
             else if (current.Name == "C" || current.Name == "L" || current.Name == "R")
-                _values.Set(_lastPicked, new PartValue(updated, null, value.SeriesResistance,value.Passive));
+                _values.Set(_lastPicked, new PartValue(updated, null, value.SeriesResistance,value.Passive,value.SourceDefinition));
             else
                 _values.Set(_lastPicked, new PartValue(null, updated, value.SeriesResistance));
 
@@ -1452,7 +1455,7 @@ namespace Enf.OcsFFT.App.Views
             }
 
             ComponentInstance part = _graph.Component(_lastPicked);
-            PartTemplate template = part == null ? null : PartLibrary.Find(part.Definition);
+            PartTemplate template = part == null ? null : PartLibrary.Resolve(part,_values);
             if (template == null || !template.IsDiode)
             {
                 DiodeModelNote.Text = "The selected part does not use a Shockley junction model.";
@@ -1491,7 +1494,7 @@ namespace Enf.OcsFFT.App.Views
             var updatedSeriesResistance = ParameterSpec.Exact("Rs", "ohm",
                 seriesResistance, provenance);
             _values.Set(_lastPicked,
-                new PartValue(value.Primary, updatedEmission, updatedSeriesResistance));
+                new PartValue(value.Primary, updatedEmission, updatedSeriesResistance,sourceDefinition:value.SourceDefinition));
 
             RebuildElements();
             ShowValue(_lastPicked);

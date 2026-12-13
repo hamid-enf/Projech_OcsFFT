@@ -30,7 +30,7 @@ namespace Enf.OcsFFT.App.Views
                 var diodes=new List<DiodeElement>(_diodes); var excitations=AcExcitations();
                 string drive=excitations==null?"Legacy 1 V on every voltage source; zero-valued current/readout sources have no AC.":"Only source "+AcSourceIdBox.Text.Trim()+" driven; peak "+AcMagnitudeBox.Text+" V/A, phase "+AcPhaseBox.Text+" deg; all other sources zero AC.";
                 if(_probe!=null&&_probeMode!=ProbeLoadingMode.RealisticButExcluded) primitives.AddRange(_probe.LoadElements(reference));
-                var values=new ValueMap(); foreach(var id in _values.Ids) { PartValue v; if(_values.TryGet(id,out v)) values.Set(id,new PartValue(v.Primary,v.Source,v.SeriesResistance,v.Passive)); }
+                var values=new ValueMap(); foreach(var id in _values.Ids) { PartValue v; if(_values.TryGet(id,out v)) values.Set(id,new PartValue(v.Primary,v.Source,v.SeriesResistance,v.Passive,v.SourceDefinition)); }
                 OnOpenWorkspaceDock(new Button {Tag="analysis"},e);
                 ResultBox.Text="Computing whole-circuit passive ablations, joint primary endpoint samples and isothermal resistor-noise transfers…";
                 var report=await Task.Run(()=>CircuitAcAudit.Analyze(graph,primitives,values,frequency,ambient,measured,reference,diodes,excitations,token),token);

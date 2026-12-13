@@ -6,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Shapes;
 using Enf.OcsFFT.Core.Lab.Domain;
 using Enf.OcsFFT.Core.Lab.Analysis;
+using Enf.OcsFFT.Core.Lab.Parts;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -19,8 +20,9 @@ namespace Enf.OcsFFT.App.Views
         private readonly Button _choose=new Button {Content="Use this supported model · continue to placement",IsEnabled=false,Margin=new Thickness(4)};
         private readonly TextBlock _status=new TextBlock {TextWrapping=TextWrapping.Wrap,Margin=new Thickness(4)};
         public PartTemplate SelectedTemplate { get; private set; }
+        public DiscreteSourceDefinition SelectedSourceDefinition { get; private set; }
 
-        public DiscretePartPickerWindow(PartTemplate initial)
+        public DiscretePartPickerWindow(PartTemplate initial,DiscreteSourceShelf shelf=null)
         {
             var initialFamily=DiscretePartSelection.FamilyOf(initial);
             Title="Discrete library · family → technology/model → placement";
@@ -91,6 +93,21 @@ namespace Enf.OcsFFT.App.Views
             };
             actions.Children.Add(previewFrequency);
             actions.Children.Add(impedance);
+            if(shelf!=null)
+            {
+                var exact=new Button {Content="Exact-number source shelf · import / place",Margin=new Thickness(4)};
+                exact.Click+=(s,e)=>
+                {
+                    var selectedFamily=_family.SelectedItem is DiscreteFamily f?f:initialFamily;
+                    var window=new DiscreteSourceShelfWindow(shelf,selectedFamily) {Owner=this};
+                    window.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
+                    if(window.ShowDialog()!=true||window.SelectedDefinition==null) return;
+                    SelectedSourceDefinition=window.SelectedDefinition;
+                    SelectedTemplate=PartLibrary.Find(new ComponentDefinitionId(SelectedSourceDefinition.BaseDefinition));
+                    DialogResult=true;
+                };
+                actions.Children.Add(exact);
+            }
             actions.Children.Add(_choose);
             actions.Children.Add(cancel);
             footer.Children.Add(actions);

@@ -337,7 +337,7 @@ namespace Enf.OcsFFT.App.Lab
                 }
                 return;
             }
-            PartTemplate template = PartLibrary.Find(c.Definition);
+            PartTemplate template = PartLibrary.Resolve(c,PartValues);
             PartFootprint footprint = template == null ? null : template.Footprint;
             MeshGeometry3D mesh;
             Color colour;
@@ -448,7 +448,7 @@ namespace Enf.OcsFFT.App.Lab
                 part = _activeGraph.Component(owner);
                 if (part != null)
                 {
-                    template = PartLibrary.Find(part.Definition);
+                    template = PartLibrary.Resolve(part,PartValues);
                     if (template != null) pitch = template.Footprint.PinPitchM;
                 }
             }

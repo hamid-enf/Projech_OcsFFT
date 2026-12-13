@@ -59,7 +59,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     PartValue value;
                     if(_values.TryGet(id,out value))
-                        values.Set(id,new PartValue(value.Primary,value.Source,value.SeriesResistance,value.Passive));
+                        values.Set(id,new PartValue(value.Primary,value.Source,value.SeriesResistance,value.Passive,value.SourceDefinition));
                 }
                 OnOpenWorkspaceDock(new Button {Tag="analysis"},e);
                 ResultBox.Text="Solving two normalized open-circuit port experiments; all original AC source phasors suppressed, configured DC bias retained…";

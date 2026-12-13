@@ -25,7 +25,7 @@ namespace Enf.OcsFFT.App.Views
                 var primitives=new List<LabElement>(_unexpandedElements); var diodes=new List<DiodeElement>(_diodes);
                 var reference=_groundNet; if(reference.IsEmpty) throw new ArgumentException("Mark one circuit reference net first.");
                 if(_probe!=null&&_probeMode!=ProbeLoadingMode.RealisticButExcluded) primitives.AddRange(_probe.LoadElements(reference));
-                var values=new ValueMap(); foreach(var id in _values.Ids) { PartValue v; if(_values.TryGet(id,out v)) values.Set(id,new PartValue(v.Primary,v.Source,v.SeriesResistance,v.Passive)); }
+                var values=new ValueMap(); foreach(var id in _values.Ids) { PartValue v; if(_values.TryGet(id,out v)) values.Set(id,new PartValue(v.Primary,v.Source,v.SeriesResistance,v.Passive,v.SourceDefinition)); }
                 OnOpenWorkspaceDock(new Button {Tag="analysis"},e); ResultBox.Text="Solving coupled resistor-temperature and electrical DC equilibrium…";
                 var result=await Task.Run(()=>ElectrothermalDcAnalysis.Solve(PassiveNetwork.Compile(graph,primitives,values,ambient),diodes,token),token);
                 if(epoch!=_runtimeEpoch||token.IsCancellationRequested) return;

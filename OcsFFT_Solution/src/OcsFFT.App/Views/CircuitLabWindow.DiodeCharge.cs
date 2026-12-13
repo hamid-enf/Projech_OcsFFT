@@ -110,7 +110,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     PartValue value;
                     if (_values.TryGet(id, out value))
-                        values.Set(id, new PartValue(value.Primary, value.Source, value.SeriesResistance, value.Passive));
+                        values.Set(id, new PartValue(value.Primary, value.Source, value.SeriesResistance, value.Passive,value.SourceDefinition));
                 }
                 OnOpenWorkspaceDock(new Button { Tag = "analysis" }, e);
                 ResultBox.Text = "Solving common DC bias, auditing dQ/dV and paired internal-Rs junction-charge AC. No transient recovery or thermal feedback is inferred…";

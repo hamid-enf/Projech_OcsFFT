@@ -195,7 +195,7 @@ namespace Enf.OcsFFT.App.Lab
 
         private void AddComponentDetails(ComponentInstance component, Placement placement)
         {
-            PartTemplate template = PartLibrary.Find(component.Definition);
+            PartTemplate template = PartLibrary.Resolve(component,PartValues);
             if (template == null) return;
             PartFootprint footprint = template.Footprint;
             string definition = component.Definition.Value ?? "";
@@ -602,7 +602,7 @@ namespace Enf.OcsFFT.App.Lab
             return palette[(int)(hash % (uint)palette.Length)];
         }
 
-        private static bool TryGetPinPosition(CircuitGraph graph,
+        private bool TryGetPinPosition(CircuitGraph graph,
             IDictionary<ComponentInstanceId, Placement> placements,
             PinId pin, out Point3D point)
         {
@@ -621,7 +621,7 @@ namespace Enf.OcsFFT.App.Lab
                 }
             if (index < 0) return false;
 
-            PartTemplate template = PartLibrary.Find(component.Definition);
+            PartTemplate template = PartLibrary.Resolve(component,PartValues);
             double pitch = template == null ? 7.812e-3 : template.Footprint.PinPitchM;
             double t = component.Pins.Count <= 1 ? 0.0
                 : (index / (double)(component.Pins.Count - 1)) - 0.5;

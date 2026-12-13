@@ -55,7 +55,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         /// No electrical net or contact is changed by a board transform.</summary>
         public static EditResult Move(CircuitGraph graph, IDictionary<ComponentInstanceId,Placement> placements,
             BreadboardWorkspace workspace, BreadboardSeatMap seats, WireRouteMap routes,
-            BoardId boardId, Placement proposed)
+            BoardId boardId, Placement proposed,ValueMap values=null)
         {
             BreadboardInstance board;
             if (!workspace.TryGet(boardId,out board)) return EditResult.Refused("Board is missing.","");
@@ -98,7 +98,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             var testPlacements = new PlacementMap();
             foreach (KeyValuePair<ComponentInstanceId,Placement> entry in placements)
                 testPlacements.Set(entry.Key,changed.ContainsKey(entry.Key) ? changed[entry.Key] : entry.Value);
-            foreach (GraphProblem problem in seats.Validate(graph,testPlacements,testWorkspace))
+            foreach (GraphProblem problem in seats.Validate(graph,testPlacements,testWorkspace,values))
                 if (problem.Severity != "warning")
                     return EditResult.Refused("Board move would invalidate a seated terminal.",problem.Detail);
             // Explicit routes whose two endpoints belong to the moved assembly

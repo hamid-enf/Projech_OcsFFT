@@ -38,7 +38,7 @@ namespace Enf.OcsFFT.App.Lab
             }
             foreach(var pair in placements)
             {
-                var component=_activeGraph.Component(pair.Key); var template=component==null?null:PartLibrary.Find(component.Definition);
+                var component=_activeGraph.Component(pair.Key); var template=component==null?null:PartLibrary.Resolve(component,PartValues);
                 if(template==null||template.Footprint==null) continue;
                 var f=template.Footprint; var p=pair.Value;
                 double c=Math.Abs(Math.Cos(p.RotationRadians)),s=Math.Abs(Math.Sin(p.RotationRadians));

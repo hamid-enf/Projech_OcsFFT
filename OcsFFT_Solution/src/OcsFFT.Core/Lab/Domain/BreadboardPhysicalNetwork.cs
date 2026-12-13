@@ -262,7 +262,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         /// board-local hole without deriving connectivity from geometry.
         /// </summary>
         public IReadOnlyList<GraphProblem> Validate(CircuitGraph graph,
-            PlacementMap placements, BreadboardWorkspace workspace)
+            PlacementMap placements, BreadboardWorkspace workspace,ValueMap values=null)
         {
             var problems = new List<GraphProblem>(Validate(graph));
             if (graph == null || placements == null || workspace == null) return problems;
@@ -286,7 +286,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     continue;
                 }
 
-                PartTemplate template = PartLibrary.Find(component.Definition);
+                PartTemplate template = PartLibrary.Resolve(component,values);
                 if (template == null || template.Footprint == null || component.Pins.Count != 2)
                 {
                     problems.Add(new GraphProblem

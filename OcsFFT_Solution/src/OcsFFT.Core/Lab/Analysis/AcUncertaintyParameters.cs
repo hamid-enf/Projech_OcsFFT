@@ -42,7 +42,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             {
                 PartValue v;
                 if(values.TryGet(id,out v))
-                    _values.Set(id,new PartValue(v.Primary,v.Source,v.SeriesResistance,v.Passive));
+                    _values.Set(id,new PartValue(v.Primary,v.Source,v.SeriesResistance,v.Passive,v.SourceDefinition));
             }
             foreach(var e in _elements)
             {
@@ -172,7 +172,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 PartValue v;
                 if(!_values.TryGet(id,out v))
                     continue;
-                changed.Set(id,new PartValue(Pick(id,"primary",v.Primary,assignments),Pick(id,"source",v.Source,assignments),Pick(id,"sourceRs",v.SeriesResistance,assignments),Model(id,v.Passive,assignments)));
+                changed.Set(id,new PartValue(Pick(id,"primary",v.Primary,assignments),Pick(id,"source",v.Source,assignments),Pick(id,"sourceRs",v.SeriesResistance,assignments),Model(id,v.Passive,assignments),v.SourceDefinition));
             }
             foreach(var e in _elements)
                 elements.Add(new LabElement(e.Owner,e.Kind,e.NetA,e.NetB,Pick(e.Owner,"primary",e.Primary,assignments),Pick(e.Owner,"source",e.Source,assignments),Pick(e.Owner,"sourceRs",e.SeriesResistance,assignments)));
@@ -182,8 +182,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 var m=d.Model;
                 var model=new DiodeModel(Pick(d.Owner,"diode/Is",m.SaturationCurrent,assignments),Pick(d.Owner,"diode/n",m.Emission,assignments),Pick(d.Owner,"diode/Rs",m.SeriesResistance,assignments),m.TemperatureKelvin,m.ReferenceTemperatureKelvin);
                 diodes.Add(new DiodeElement(d.Owner,d.Anode,d.Cathode,model));
-                if(_values.TryGet(d.Owner,out _))
-                    changed.Set(d.Owner,new PartValue(model.SaturationCurrent,model.Emission,model.SeriesResistance));
+                if(_values.TryGet(d.Owner,out var originalValue))
+                    changed.Set(d.Owner,new PartValue(model.SaturationCurrent,model.Emission,model.SeriesResistance,sourceDefinition:originalValue.SourceDefinition));
             }
             return new AcUncertaintyCircuit {Elements=elements,Values=changed,Diodes=diodes};
         }

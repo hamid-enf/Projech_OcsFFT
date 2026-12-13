@@ -95,7 +95,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     {
         /// <summary>The schema this code writes. Bump it and add a
         /// Migrate_n_to_m -- never write a new field under an old number.</summary>
-        public const int CurrentSchemaVersion = 26;
+        public const int CurrentSchemaVersion = 27;
 
         /// <summary>Distinguishes our documents from any other JSON on disk.
         /// A file without it is refused as NotAProject rather than parsed into
@@ -193,13 +193,29 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         // Save
         // -----------------------------------------------------------------
 
-        /// <summary>
-        /// Writes the document. Deterministic: nets are sorted by id and state
-        /// by id, so two projects that are equal produce identical bytes and a
-        /// round-trip test can compare strings instead of "approximately".
-        /// </summary>
+        /// <summary>Source binding cannot survive base or ordered pin substitution.</summary>
+        public void ValidateDiscreteSources()
+        {
+            foreach(var component in Graph.Components)
+            {
+                if(!Values.TryGet(component.Id,out var value)||value.SourceDefinition==null) continue;
+                value.SourceDefinition.RequireBase(component.Definition);
+                var basis=PartLibrary.Find(component.Definition);
+                if(component.Pins.Count!=2||basis==null||basis.Pins.Count!=2)
+                    throw new ArgumentException("Source-bound discrete component must retain its two-terminal pin contract: "+component.Id);
+                for(int i=0;i<2;i++)
+                    if(component.Pins[i].Name!=basis.Pins[i].Name||component.Pins[i].Number!=basis.Pins[i].Number||component.Pins[i].Type!=basis.Pins[i].Type)
+                        throw new ArgumentException("Source-bound discrete pin order/name/type differs from supported base definition: "+component.Id);
+            }
+            foreach(var id in Values.Ids)
+                if(Values.TryGet(id,out var value)&&value.SourceDefinition!=null&&Graph.Component(id)==null)
+                    throw new ArgumentException("Source-bound value has no graph owner: "+id);
+        }
+
+        /// <summary>Writes the deterministic project document, including immutable source assertions.</summary>
         public string ToJson()
         {
+            ValidateDiscreteSources();
             var sb = new StringBuilder(4096);
             if(!IsKnownProbeLoading(ProbeLoading??"Realistic"))
                 throw new ArgumentException("Unknown legacy probe loading mode.");
@@ -434,6 +450,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     firstField = AppendParameter(sb, "primary", v.Primary, firstField);
                     firstField = AppendParameter(sb, "source", v.Source, firstField);
                     firstField=AppendParameter(sb, "series", v.SeriesResistance, firstField);
+                    if(v.SourceDefinition!=null)
+                    {
+                        if(!firstField) sb.Append(",");
+                        sb.Append(" \"discreteSource\":").Append(v.SourceDefinition.Json);
+                        firstField=false;
+                    }
                     if(v.Passive!=null)
                     {
                         if(!firstField) sb.Append(",");
@@ -598,6 +620,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 try
                 {
                     project = ReadBody(upgraded, result);
+                    project.ValidateDiscreteSources();
                 }
                 catch (ArgumentException ex)
                 {
@@ -678,7 +701,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 // Content validation is reported, not fatal: a circuit with a
                 // floating input is a real circuit, and the user may want to
                 // open it precisely to fix it.
-                IReadOnlyList<GraphProblem> seatProblems = project.BreadboardSeats.Validate(project.Graph, project.Placements, project.Breadboards);
+                IReadOnlyList<GraphProblem> seatProblems = project.BreadboardSeats.Validate(project.Graph, project.Placements, project.Breadboards,project.Values);
                 bool invalidSeat = false;
                 for (int i = 0; i < seatProblems.Count; i++)
                 {
@@ -923,7 +946,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             // Optional geometry keeps the registered standard
             // fallback; missing mechanical parents are inferred once by the
             // body reader without changing a single electrical connection.
-            if (from == 6 || from == 7 || from == 8 || from == 9 || from == 10 || from == 11 || from == 12 || from == 13 || from == 14 || from == 15 || from == 16 || from == 17 || from == 18 || from == 19 || from == 20 || from == 21 || from == 22 || from == 23 || from == 24 || from == 25)
+            if (from == 6 || from == 7 || from == 8 || from == 9 || from == 10 || from == 11 || from == 12 || from == 13 || from == 14 || from == 15 || from == 16 || from == 17 || from == 18 || from == 19 || from == 20 || from == 21 || from == 22 || from == 23 || from == 24 || from == 25 || from == 26)
             {
                 using (JsonDocument document = JsonDocument.Parse(text))
                     upgraded = document.RootElement.Clone();
@@ -1261,7 +1284,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                             "value entry '" + entry.Name + "' has neither a primary nor "
                             + "a source parameter, so it describes no part.");
                     project.Values.Set(new ComponentInstanceId(entry.Name),
-                        new PartValue(primary, source, series,ReadPassive(entry.Value,entry.Name)));
+                        new PartValue(primary, source, series,ReadPassive(entry.Value,entry.Name),
+                            entry.Value.TryGetProperty("discreteSource",out var discreteSource)?Enf.OcsFFT.Core.Lab.Parts.DiscreteSourceDefinition.Parse(discreteSource.GetRawText()):null));
                 }
             }
 

@@ -97,7 +97,7 @@ namespace Enf.OcsFFT.App.Views
                 _generator.ValidateLocations(_breadboards,_breadboardSeats,_dcSupply);
                 _scope.ValidateLocations(_breadboards,_breadboardSeats,_dcSupply,_generator);
                 foreach (GraphProblem problem in _breadboardSeats.Validate(
-                    _graph, CreatePlacementMapSnapshot(), _breadboards))
+                    _graph, CreatePlacementMapSnapshot(), _breadboards,_values))
                     if (!string.Equals(problem.Severity, "warning", StringComparison.Ordinal))
                         throw new ArgumentException("This geometry would invalidate existing seated terminals. "
                             + "Disconnect them before changing the hole lattice.");

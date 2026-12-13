@@ -29,6 +29,7 @@
 
 using System;
 using System.Collections.Generic;
+using Enf.OcsFFT.Core.Lab.Parts;
 
 namespace Enf.OcsFFT.Core.Lab.Domain
 {
@@ -38,6 +39,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         /// <summary>R, C or L. Null for a source, which has no primary value.</summary>
         public ParameterSpec Primary;
         public PassiveModel Passive { get; }
+        public DiscreteSourceDefinition SourceDefinition { get; }
         /// <summary>V or I, for a source. Null for a passive part.</summary>
         public ParameterSpec Source;
         /// <summary>Optional series resistance. Null means ideal, and the
@@ -45,11 +47,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public ParameterSpec SeriesResistance;
 
         public PartValue(ParameterSpec primary, ParameterSpec source = null,
-                         ParameterSpec seriesResistance = null, PassiveModel passive = null)
+                         ParameterSpec seriesResistance = null, PassiveModel passive = null,DiscreteSourceDefinition sourceDefinition=null)
         {
             if(passive!=null&&(primary==null||source!=null||seriesResistance!=null||
                 primary.Unit!=(passive.Kind==Solver.ElementKind.Resistor?"ohm":passive.Kind==Solver.ElementKind.Capacitor?"F":"H")))
                 throw new ArgumentException("Passive equivalent requires a compatible R/C/L primary and no source/legacy series field.");
+            SourceDefinition=sourceDefinition;
             Passive=passive;
             Primary = primary;
             Source = source;

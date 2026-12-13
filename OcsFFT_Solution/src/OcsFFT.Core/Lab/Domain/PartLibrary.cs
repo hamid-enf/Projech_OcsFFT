@@ -97,7 +97,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public string Unit { get; private set; }
         public ParameterSpec Default { get; private set; }
         public string LibraryName { get { return IsDiode?Label:IsSource?Label:Kind==Solver.ElementKind.Resistor?"Resistor":Kind==Solver.ElementKind.Capacitor?"Capacitor":"Inductor"; } }
-        public string TechnologyName { get { var profile=DiscreteLibraryProfiles.Find(Definition.Value); if(profile!=null) return profile.Technology+" [generic]"; return Definition.Value=="resistor.metal-film"?"Metal film":Definition.Value=="resistor.carbon-film"?"Carbon film":Definition.Value=="capacitor.ceramic.x7r"?"Ceramic disc · non-polarized (generic X7R equivalent)":Definition.Value=="capacitor.electrolytic.generic"?"Aluminium electrolytic (generic)":Definition.Value=="inductor.wirewound"?"Axial enamelled winding / ferrite core (generic small-signal)":Label; } }
+        private readonly string _technologyName;
+        public string TechnologyName { get { if(_technologyName!=null) return _technologyName; var profile=DiscreteLibraryProfiles.Find(Definition.Value); if(profile!=null) return profile.Technology+" [generic]"; return Definition.Value=="resistor.metal-film"?"Metal film":Definition.Value=="resistor.carbon-film"?"Carbon film":Definition.Value=="capacitor.ceramic.x7r"?"Ceramic disc · non-polarized (generic X7R equivalent)":Definition.Value=="capacitor.electrolytic.generic"?"Aluminium electrolytic (generic)":Definition.Value=="inductor.wirewound"?"Axial enamelled winding / ferrite core (generic small-signal)":Label; } }
         public bool IsSource { get; private set; }
         public bool IsDiode { get; private set; }
         public Solver.ElementKind Kind { get; private set; }
@@ -119,7 +120,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                             PartFootprint footprint = null,
                             bool isDiode = false,
                             ParameterSpec diodeEmission = null,
-                            ParameterSpec diodeSeriesResistance = null)
+                            ParameterSpec diodeSeriesResistance = null,string technologyName=null)
         {
             if (definition.IsEmpty) throw new ArgumentException("a part needs a definition", nameof(definition));
             if (string.IsNullOrWhiteSpace(label)) throw new ArgumentException("a part needs a label", nameof(label));
@@ -129,6 +130,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if (isDiode && diodeEmission == null)
                 throw new ArgumentException("a diode needs an emission coefficient", nameof(diodeEmission));
 
+            _technologyName=technologyName;
             Definition = definition;
             Label = label;
             Symbol = symbol ?? "";
@@ -308,6 +310,17 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             for (int i = 0; i < All.Length; i++)
                 if (All[i].Definition.Equals(definition)) return All[i];
             return null;
+        }
+
+        public static PartTemplate Resolve(ComponentInstance component,ValueMap values)
+        {
+            if(component==null) return null;
+            var basis=Find(component.Definition);
+            if(basis==null) return null;
+            PartValue value;
+            if(values==null||!values.TryGet(component.Id,out value)||value.SourceDefinition==null) return basis;
+            value.SourceDefinition.RequireBase(component.Definition);
+            return value.SourceDefinition.ResolveTemplate(value);
         }
 
         public static PartValue DefaultValueOrNull(ComponentDefinitionId definition)

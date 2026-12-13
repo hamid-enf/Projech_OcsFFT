@@ -98,7 +98,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     PartValue value;
                     if (_values.TryGet(id, out value))
-                        values.Set(id, new PartValue(value.Primary, value.Source, value.SeriesResistance, value.Passive));
+                        values.Set(id, new PartValue(value.Primary, value.Source, value.SeriesResistance, value.Passive,value.SourceDefinition));
                 }
                 double ambient = _ambientCelsius;
                 OnOpenWorkspaceDock(new Button { Tag = "analysis" }, e);

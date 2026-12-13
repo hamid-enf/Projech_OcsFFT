@@ -88,7 +88,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     PartValue value;
                     if(_values.TryGet(id,out value))
-                        values.Set(id,new PartValue(value.Primary,value.Source,value.SeriesResistance,value.Passive));
+                        values.Set(id,new PartValue(value.Primary,value.Source,value.SeriesResistance,value.Passive,value.SourceDefinition));
                 }
                 OnOpenWorkspaceDock(new Button {Tag="analysis"},e);
                 ResultBox.Text="Sweeping one consistent joint assignment per curve; sampled envelopes only, no continuous-band acceptance guarantee…";

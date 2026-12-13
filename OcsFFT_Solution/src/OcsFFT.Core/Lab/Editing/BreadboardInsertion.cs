@@ -20,11 +20,11 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         public static EditResult Plan(CircuitGraph graph,
             IDictionary<ComponentInstanceId,Placement> placements, BreadboardWorkspace workspace,
             BreadboardSeatMap seats, ComponentInstanceId owner, Placement proposed,
-            out BreadboardInsertionPlan plan, DcPowerSupply supply = null, SignalGenerator generator = null, BenchOscilloscope scope = null)
+            out BreadboardInsertionPlan plan, DcPowerSupply supply = null, SignalGenerator generator = null, BenchOscilloscope scope = null,ValueMap values=null)
         {
             plan = null;
             ComponentInstance component = graph.Component(owner);
-            PartTemplate template = component == null ? null : PartLibrary.Find(component.Definition);
+            PartTemplate template = component == null ? null : PartLibrary.Resolve(component,values);
             if (template == null || template.Footprint == null || component.Pins.Count != 2)
                 return EditResult.Refused("This component has no supported two-lead footprint.","");
             foreach (PinDefinition pin in component.Pins)
@@ -87,7 +87,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             {
                 if (other.Key == owner) continue;
                 ComponentInstance otherComponent = graph.Component(other.Key);
-                PartTemplate otherTemplate = otherComponent == null ? null : PartLibrary.Find(otherComponent.Definition);
+                PartTemplate otherTemplate = otherComponent == null ? null : PartLibrary.Resolve(otherComponent,values);
                 if (otherTemplate != null && EnvelopesOverlap(plan.Placement,footprint,
                     other.Value,otherTemplate.Footprint))
                     return EditResult.Refused("The package overlaps " + otherComponent.Reference + ".",
@@ -98,7 +98,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
 
         public static bool ContactsAvailable(BreadboardInstance board,PartFootprint footprint,
             Placement proposed,BreadboardSeatMap seats,BreadboardWorkspace workspace,
-            ComponentInstanceId ignoredOwner, DcPowerSupply supply = null, SignalGenerator generator = null, BenchOscilloscope scope = null)
+            ComponentInstanceId ignoredOwner, DcPowerSupply supply = null, SignalGenerator generator = null, BenchOscilloscope scope = null,ValueMap values=null)
         {
             BreadboardContactLocation first,second;
             if (!Contact(board,proposed,footprint,-0.5,out first)
@@ -124,7 +124,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         /// <summary>One physical XY clearance rule for placement, drag and rotation.
         /// Body height is vertical and must never inflate the footprint width.</summary>
         public static bool PlacementOccupied(BreadboardInstance board,Placement pose,PartFootprint footprint,
-            CircuitGraph graph,IDictionary<ComponentInstanceId,Placement> placements,ComponentInstanceId ignored)
+            CircuitGraph graph,IDictionary<ComponentInstanceId,Placement> placements,ComponentInstanceId ignored,ValueMap values=null)
         {
             if(board==null||footprint==null||graph==null||placements==null) throw new ArgumentNullException();
             double x,y,z; board.WorldToLocal(pose.X,pose.Y,pose.Z,out x,out y,out z);
@@ -135,7 +135,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             foreach(var pair in placements)
             {
                 if(pair.Key==ignored) continue;
-                var component=graph.Component(pair.Key); var template=component==null?null:PartLibrary.Find(component.Definition);
+                var component=graph.Component(pair.Key); var template=component==null?null:PartLibrary.Resolve(component,values);
                 if(template!=null&&EnvelopesOverlap(pose,footprint,pair.Value,template.Footprint)) return true;
             }
             return false;
@@ -144,10 +144,10 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         /// guess that may select a candidate which insertion immediately rejects.</summary>
         public static bool FindFreePlacement(CircuitGraph graph,IDictionary<ComponentInstanceId,Placement> placements,
             BreadboardWorkspace workspace,BreadboardSeatMap seats,ComponentInstanceId owner,BoardId boardId,
-            out BreadboardInsertionPlan plan,DcPowerSupply supply=null,SignalGenerator generator=null,BenchOscilloscope scope=null)
+            out BreadboardInsertionPlan plan,DcPowerSupply supply=null,SignalGenerator generator=null,BenchOscilloscope scope=null,ValueMap values=null)
         {
             plan=null; BreadboardInstance board;
-            var component=graph.Component(owner); var template=component==null?null:PartLibrary.Find(component.Definition);
+            var component=graph.Component(owner); var template=component==null?null:PartLibrary.Resolve(component,values);
             if(template==null||!workspace.TryGet(boardId,out board)) return false;
             foreach(var hole in board.Definition.EnumerateHolePoints(0))
                 for(int quarter=0;quarter<2;quarter++)
@@ -155,10 +155,10 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                     double angle=quarter*Math.PI/2,half=template.Footprint.PinPitchM/2;
                     double x,y,z; board.LocalToWorld(hole.X+half*Math.Cos(angle),hole.Y+half*Math.Sin(angle),0,out x,out y,out z);
                     var pose=new Placement(x,y,z,angle+board.Placement.RotationRadians);
-                    if(PlacementOccupied(board,pose,template.Footprint,graph,placements,owner)
+                    if(PlacementOccupied(board,pose,template.Footprint,graph,placements,owner,values)
                         ||!ContactsAvailable(board,template.Footprint,pose,seats,workspace,owner,supply,generator,scope)) continue;
                     BreadboardInsertionPlan candidate;
-                    var result=Plan(graph,placements,workspace,seats,owner,pose,out candidate,supply,generator,scope);
+                    var result=Plan(graph,placements,workspace,seats,owner,pose,out candidate,supply,generator,scope,values);
                     if(result.Ok&&candidate.Board==boardId&&!candidate.ShuntsComponent) { plan=candidate; return true; }
                 }
             return false;
@@ -184,9 +184,9 @@ namespace Enf.OcsFFT.Core.Lab.Editing
         public static EditResult Insert(CircuitGraph graph,
             IDictionary<ComponentInstanceId,Placement> placements,BreadboardWorkspace workspace,
             BreadboardSeatMap seats,ComponentInstanceId owner,Placement proposed,bool allowShunt,
-            out BreadboardInsertionPlan plan, DcPowerSupply supply = null, SignalGenerator generator = null, BenchOscilloscope scope = null)
+            out BreadboardInsertionPlan plan, DcPowerSupply supply = null, SignalGenerator generator = null, BenchOscilloscope scope = null,ValueMap values=null)
         {
-            EditResult result=Plan(graph,placements,workspace,seats,owner,proposed,out plan,supply,generator,scope);
+            EditResult result=Plan(graph,placements,workspace,seats,owner,proposed,out plan,supply,generator,scope,values);
             if(!result.Ok) return result;
             if(plan.ShuntsComponent && !allowShunt)
                 return EditResult.Refused("Both leads would share continuous copper and shunt the component.",
