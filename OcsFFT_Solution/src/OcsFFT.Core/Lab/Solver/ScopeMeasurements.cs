@@ -29,6 +29,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public static ScopeWindowMeasurement Measure(ScopeFrame frame,int channel,double cursorA,double cursorB)
         {
             if(frame==null||!frame.Ok) throw new ArgumentException("Acquire a valid frame before measuring.");
+            if(frame.IsHistorySummary) throw new ArgumentException("Peak history is not a raw waveform: cursor interpolation and frequency measurements require a raw capture. Zoom in until raw samples cover the window.");
             var time=frame.TimeSpan;
             if(!double.IsFinite(cursorA)||!double.IsFinite(cursorB)||Math.Min(cursorA,cursorB)<time[0]||Math.Max(cursorA,cursorB)>time[time.Length-1])
                 throw new ArgumentException("Cursor times must lie within the captured sample span (seconds relative to trigger).");

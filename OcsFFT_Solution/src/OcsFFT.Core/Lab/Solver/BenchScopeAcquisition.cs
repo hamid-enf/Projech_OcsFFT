@@ -61,13 +61,15 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public GeneratorTimeline SourceTimeline { get; }
         public BenchModelFidelity? Fidelity { get; }
         public TransientInitialState? InitialState { get; }
+        public ScopeHistoryWindow HistoryWindow { get; }
+        public bool IsHistorySummary { get { return HistoryWindow!=null; } }
         public IReadOnlyList<TransientEventReceipt> ScheduledEvents { get; }
         public double? IntegrationStepSeconds { get; }
-        public bool Ok { get { return _traces.Count>0&&_time.Length>=2; } }
-        public ScopeFrame(string status,double[] time=null,IEnumerable<ScopeTrace> traces=null,bool triggered=false,bool isStatic=false,IDictionary<int,ScopeChannelSettings> settings=null,ScopeAcquisitionSettings acquisition=null,double? triggerAbsoluteSeconds=null,ScopeInputTopology inputTopology=ScopeInputTopology.SharedCommon,GeneratorTimeline sourceTimeline=null,double? integrationStepSeconds=null,BenchModelFidelity? fidelity=null,IEnumerable<TransientEventReceipt> scheduledEvents=null,TransientInitialState? initialState=null)
+        public bool Ok { get { return HistoryWindow!=null?HistoryWindow.HasData:_traces.Count>0&&_time.Length>=2; } }
+        public ScopeFrame(string status,double[] time=null,IEnumerable<ScopeTrace> traces=null,bool triggered=false,bool isStatic=false,IDictionary<int,ScopeChannelSettings> settings=null,ScopeAcquisitionSettings acquisition=null,double? triggerAbsoluteSeconds=null,ScopeInputTopology inputTopology=ScopeInputTopology.SharedCommon,GeneratorTimeline sourceTimeline=null,double? integrationStepSeconds=null,BenchModelFidelity? fidelity=null,IEnumerable<TransientEventReceipt> scheduledEvents=null,TransientInitialState? initialState=null,ScopeHistoryWindow historyWindow=null)
         {
             ScheduledEvents=new List<TransientEventReceipt>(scheduledEvents??Array.Empty<TransientEventReceipt>()).AsReadOnly();
-            InputTopology=inputTopology; Fidelity=fidelity; InitialState=initialState; SourceTimeline=sourceTimeline; IntegrationStepSeconds=integrationStepSeconds;
+            InputTopology=inputTopology; Fidelity=fidelity; InitialState=initialState; HistoryWindow=historyWindow; SourceTimeline=sourceTimeline; IntegrationStepSeconds=integrationStepSeconds;
             if(triggerAbsoluteSeconds.HasValue&&!double.IsFinite(triggerAbsoluteSeconds.Value)) throw new ArgumentException("Frame absolute trigger time must be finite.");
             _channelSettings=new System.Collections.ObjectModel.ReadOnlyDictionary<int,ScopeChannelSettings>(settings==null?new Dictionary<int,ScopeChannelSettings>():new Dictionary<int,ScopeChannelSettings>(settings));
             Acquisition=acquisition; TriggerAbsoluteSeconds=triggerAbsoluteSeconds;
@@ -77,6 +79,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 throw new ArgumentException("Scope frame time must be finite and strictly increasing.");
             if(_time.Length>1&&!double.IsFinite(_time[_time.Length-1]-_time[0])) throw new ArgumentException("Scope frame time span exceeds finite range.");
             foreach(var pair in _channelSettings) if(pair.Key<1||pair.Key>4||pair.Value==null) throw new ArgumentException("Invalid captured channel settings.");
+            if(HistoryWindow!=null)
+            {
+                if(!HistoryWindow.HasData||_time.Length!=0||_traces.Count!=0||Triggered||IsStatic)
+                    throw new ArgumentException("History frames must be nonempty summaries, not mixed raw samples, DC snapshots or trigger evidence.");
+                if(Acquisition!=null&&Acquisition.Mode!=ScopeTriggerMode.Roll)
+                    throw new ArgumentException("Retained summary frames are supported only in Roll mode.");
+            }
             var seen=new HashSet<int>();
             foreach(var trace in _traces) if(trace==null||!seen.Add(trace.Channel)||trace.SampleCount!=_time.Length)
                 throw new ArgumentException("Scope frame channels must be unique and match its time axis.");
@@ -227,6 +236,18 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             }
             double nominalWindow=10*scope.Settings.SecondsPerDivision;
             double start=run.Time[0],end=run.Time[run.Time.Length-1];
+            if(scope.Settings.Mode==ScopeTriggerMode.Roll&&run.ScopeHistory!=null&&run.ScopeHistory.HasIntervals
+                &&end-start<nominalWindow*(1-1e-8)&&run.ScopeHistory.StartSeconds<start)
+            {
+                bool visible=false;
+                foreach(var channel in scope.Channels) if(channel.Settings.Enabled&&received.ContainsKey(channel.Number)) visible=true;
+                if(visible)
+                {
+                    var history=run.ScopeHistory.Select(Math.Max(0,end-nominalWindow),end);
+                    if(history.HasData&&history.EndSeconds-history.StartSeconds>end-start)
+                        return ScopeHistoryAcquisition.Frame(scope,run,history);
+                }
+            }
             // Live Auto may show the accepted samples during warm-up or on a
             // coarse clock. Never invent intermediate samples or relax receiver
             // sampling guards; Normal/Single retain their exact trigger window.

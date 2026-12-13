@@ -192,10 +192,15 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 var s=Channel(trace.Channel).Settings;
                 // Include electrical zero: a DC supply must not be zoomed into
                 // a flat line at the centre with its reference far off screen.
-                double low=Math.Min(0,trace.Minimum),high=Math.Max(0,trace.Maximum);
-                double mid=low/2+high/2;
-                double division=Math.Max(.001,(high-low)*1.25/8);
-                proposed.Add(trace.Channel,s.WithDisplay(division,-mid));
+                var fit=ScopeVoltageDisplayRange.Fit(trace.Minimum,trace.Maximum);
+                proposed.Add(trace.Channel,fit.Apply(s));
+            }
+            if(LastFrame.HistoryWindow!=null) foreach(var entry in LastFrame.HistoryWindow.Statistics)
+            {
+                if(!Channel(entry.Key).Settings.Enabled) continue;
+                var settings=Channel(entry.Key).Settings;
+                var fit=ScopeVoltageDisplayRange.Fit(entry.Value.MinimumVolts,entry.Value.MaximumVolts);
+                proposed.Add(entry.Key,fit.Apply(settings));
             }
             foreach(var entry in proposed) Channel(entry.Key).Configure(entry.Value);
         }

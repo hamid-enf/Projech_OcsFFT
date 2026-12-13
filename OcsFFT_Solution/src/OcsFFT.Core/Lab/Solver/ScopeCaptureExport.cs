@@ -9,6 +9,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
 {
     public sealed class ScopeCapturePackage
     {
+        public string WaveformFileName { get; internal set; }="waveform.csv";
+        public string MeasurementsFileName { get; internal set; }="measurements.csv";
+        public bool IsHistorySummary { get; internal set; }
         public string WaveformCsv { get; internal set; }
         public string MeasurementsCsv { get; internal set; }
         public string MetadataJson { get; internal set; }
@@ -21,6 +24,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public static ScopeCapturePackage Create(ScopeFrame frame,double cursorA,double cursorB)
         {
             if(frame==null||!frame.Ok) throw new ArgumentException("A valid captured scope frame is required for export.");
+            if(frame.IsHistorySummary) return ScopeHistoryExport.Create(frame);
             var traces=new List<ScopeTrace>(frame.Traces); traces.Sort((a,b)=>a.Channel.CompareTo(b.Channel));
             var time=frame.TimeSpan;
             bool rolling=frame.Acquisition!=null&&frame.Acquisition.Mode==ScopeTriggerMode.Roll&&!frame.IsStatic;

@@ -175,6 +175,7 @@ namespace Enf.OcsFFT.App.Views
             double window=10*_scope.Settings.SecondsPerDivision;
             ScopeMiniChart.SetXRange(-window*_scope.Settings.PretriggerFraction,window*(1-_scope.Settings.PretriggerFraction)); ScopeMiniChart.SetYRange(-4,4);
             if(frame==null||!frame.Ok) return;
+            if(frame.IsHistorySummary) { RenderScopeHistory(frame); return; }
             bool visibleChannel=false;
             foreach(var trace in frame.Traces) if(_scope.Channel(trace.Channel).Settings.Enabled) visibleChannel=true;
             if(!visibleChannel) { ScopeEmptyHint.Text="All captured channels are hidden; physical probe loading and acquisition continue."; ScopeEmptyHint.Visibility=Visibility.Visible; return; }
@@ -188,8 +189,15 @@ namespace Enf.OcsFFT.App.Views
             if(ScopeFollowDisplayCheck.IsChecked==true)
             {
                 low=0; high=0;
-                foreach(var candidate in frame.Traces) { low=Math.Min(low,candidate.Minimum); high=Math.Max(high,candidate.Maximum); }
-                double pad=Math.Max(.004,(high-low)*.125); low-=pad; high+=pad;
+                foreach(var candidate in frame.Traces)
+                {
+                    if(!_scope.Channel(candidate.Channel).Settings.Enabled) continue;
+                    low=Math.Min(low,candidate.Minimum);
+                    high=Math.Max(high,candidate.Maximum);
+                }
+                var fitted=ScopeVoltageDisplayRange.Fit(low,high);
+                low=fitted.LowerVolts;
+                high=fitted.UpperVolts;
             }
             ScopeMiniChart.SetYRange(low,high);
             ScopeMiniChart.SetAxisStyle(_scope.Settings.Mode==ScopeTriggerMode.Roll?"time before newest sample (s)":"time relative to trigger (s)","probe voltage (V) · shared scale",AxisTickStyle.Time,AxisTickStyle.Plain);
@@ -218,6 +226,7 @@ namespace Enf.OcsFFT.App.Views
         { LabLogOperation();
             var frame=_scope.LastFrame;
             if(frame==null||!frame.Ok) { ScopeCursorReadout.Text="Acquire a valid frame first."; return; }
+            if(frame.IsHistorySummary) { ScopeCursorReadout.Text="Retained bucket history has no raw cursor samples. Zoom in for a raw capture."; return; }
             var time=frame.TimeSpan; ScopeCursorABox.Text=time[0].ToString("R",System.Globalization.CultureInfo.InvariantCulture);
             ScopeCursorBBox.Text=time[time.Length-1].ToString("R",System.Globalization.CultureInfo.InvariantCulture); RefreshScopeCursors();
         }
@@ -246,13 +255,15 @@ namespace Enf.OcsFFT.App.Views
                 using(var file=new System.IO.FileStream(temporary,System.IO.FileMode.CreateNew,System.IO.FileAccess.Write,System.IO.FileShare.None))
                 using(var archive=new System.IO.Compression.ZipArchive(file,System.IO.Compression.ZipArchiveMode.Create))
                 {
-                    foreach(var entry in new[]{new {Name="waveform.csv",Text=package.WaveformCsv},new {Name="measurements.csv",Text=package.MeasurementsCsv},new {Name="metadata.json",Text=package.MetadataJson}})
+                    foreach(var entry in new[]{new {Name=package.WaveformFileName,Text=package.WaveformCsv},new {Name=package.MeasurementsFileName,Text=package.MeasurementsCsv},new {Name="metadata.json",Text=package.MetadataJson}})
                     {
                         using(var writer=new System.IO.StreamWriter(archive.CreateEntry(entry.Name).Open(),new UTF8Encoding(false))) writer.Write(entry.Text);
                     }
                 }
                 System.IO.File.Move(temporary,dialog.FileName,true); temporary=null;
-                ScopeCursorReadout.Text="Exported captured receiver samples, cursor-window measurements and captured settings. Simulated data, not a hardware calibration.";
+                ScopeCursorReadout.Text=package.IsHistorySummary
+                    ?"Exported complete history buckets and time-weighted statistics. This archive is not a raw waveform or cursor measurement."
+                    :"Exported captured receiver samples, cursor-window measurements and captured settings. Simulated data, not a hardware calibration.";
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException||ex is System.IO.IOException||ex is UnauthorizedAccessException)
             { LabLogException(ex); ScopeCursorReadout.Text="Export refused: "+ex.Message; }

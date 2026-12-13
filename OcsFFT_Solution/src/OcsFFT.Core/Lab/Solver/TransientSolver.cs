@@ -31,6 +31,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
     {
         public CircuitReferenceDomains ReferenceDomains;
         public GeneratorTimeline SourceTimeline;
+        public ScopeHistorySnapshot ScopeHistory;
         public BenchModelFidelity Fidelity;
         public TransientInitialState InitialState;
         public bool UsesErrorControl;

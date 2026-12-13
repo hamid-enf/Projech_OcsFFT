@@ -91,18 +91,21 @@ namespace Enf.OcsFFT.App.Lab
                 for(int i=0;i<=10;i++) dc.DrawLine(grid,new Point(28+i*58,36),new Point(28+i*58,308));
                 for(int i=0;i<=8;i++) dc.DrawLine(grid,new Point(28,36+i*34),new Point(608,36+i*34));
                 var frame=Scope.LastFrame;
-                ScopeScreenText(dc,frame==null?"SIMULATED · NO ACQUISITION":frame.Ok?frame.IsStatic?"SIMULATED · DC SNAPSHOT":Scope.Settings.Mode==ScopeTriggerMode.Roll?"SIMULATED · ROLL":frame.Triggered?"SIMULATED · TRIGGERED":"SIMULATED · AUTO":"SIMULATED · NO TRACE",
+                ScopeScreenText(dc,frame==null?"SIMULATED · NO ACQUISITION":frame.Ok?frame.IsHistorySummary?"SIMULATED · ROLL PEAK HISTORY":frame.IsStatic?"SIMULATED · DC SNAPSHOT":Scope.Settings.Mode==ScopeTriggerMode.Roll?"SIMULATED · ROLL":frame.Triggered?"SIMULATED · TRIGGERED":"SIMULATED · AUTO":"SIMULATED · NO TRACE",
                     16,Brushes.LightSteelBlue,new Point(28,7));
-                double displaySpan=frame!=null&&frame.Ok?frame.TimeSpan[frame.TimeSpan.Length-1]-frame.TimeSpan[0]:10*Scope.Settings.SecondsPerDivision;
+                double displaySpan=frame!=null&&frame.Ok
+                    ?frame.IsHistorySummary?frame.HistoryWindow.EndSeconds-frame.HistoryWindow.StartSeconds:frame.TimeSpan[frame.TimeSpan.Length-1]-frame.TimeSpan[0]
+                    :10*Scope.Settings.SecondsPerDivision;
                 ScopeScreenText(dc,(displaySpan/10).ToString("G3",CultureInfo.InvariantCulture)+" s/div"+(Scope.Hold?" HOLD":""),
                     14,Brushes.LightSteelBlue,new Point(430,9));
-                if(frame!=null&&frame.Ok)
+                if(frame!=null&&frame.Ok&&frame.IsHistorySummary) DrawScopeHistoryTexture(dc,frame);
+                if(frame!=null&&frame.Ok&&!frame.IsHistorySummary)
                 {
                     var time=frame.TimeSpan; double left=time[0],span=time[time.Length-1]-time[0];
                     dc.PushClip(new RectangleGeometry(new Rect(28,36,580,272)));
                     foreach(var trace in frame.Traces)
                     {
-                        var c=Scope.Channel(trace.Channel); var values=trace.SampleSpan;
+                        var c=Scope.Channel(trace.Channel); if(!c.Settings.Enabled) continue; var values=trace.SampleSpan;
                         var pen=new Pen(new SolidColorBrush(SupplyColours[trace.Channel-1]),2);
                         // Min/max envelope per texture column preserves narrow
                         // peaks without allocating tens of thousands of drawing objects.
@@ -137,7 +140,10 @@ namespace Enf.OcsFFT.App.Lab
                 {
                     string legend="CH"+i+" "+Scope.Channel(i).Settings.VoltsPerDivision.ToString("G3",CultureInfo.InvariantCulture)+" V/div";
                     ScopeScreenText(dc,legend,14,new SolidColorBrush(SupplyColours[i-1]),new Point(18+(i-1)*154,318));
-                    if(frame!=null&&frame.Ok) foreach(var trace in frame.Traces) if(trace.Channel==i)
+                    if(frame!=null&&frame.IsHistorySummary&&frame.HistoryWindow.Statistics.ContainsKey(i)&&Scope.Channel(i).Settings.Enabled)
+                        ScopeScreenText(dc,"hist RMS "+frame.HistoryWindow.Statistics[i].RmsVolts.ToString("G4",CultureInfo.InvariantCulture)+" V",13,
+                            new SolidColorBrush(SupplyColours[i-1]),new Point(18+(i-1)*154,338));
+                    if(frame!=null&&frame.Ok&&!frame.IsHistorySummary) foreach(var trace in frame.Traces) if(trace.Channel==i)
                         ScopeScreenText(dc,"RMS "+trace.Rms.ToString("G4",CultureInfo.InvariantCulture)+" V",13,
                             new SolidColorBrush(SupplyColours[i-1]),new Point(18+(i-1)*154,338));
                 }

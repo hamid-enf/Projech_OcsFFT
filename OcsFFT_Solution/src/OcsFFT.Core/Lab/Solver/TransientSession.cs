@@ -69,6 +69,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private Dictionary<int,ScopeReceiverState> _receiverStates=new Dictionary<int,ScopeReceiverState>();
         private readonly Dictionary<int,Queue<double>> _receiverRecords=new Dictionary<int,Queue<double>>();
         private long _ticks;
+        private ScopeHistoryStore _scopeHistory;
         private IReadOnlyList<TransientBranchState> _branchStates=Array.Empty<TransientBranchState>();
         private readonly List<NonlinearStorageBinding> _storage=new List<NonlinearStorageBinding>();
         private readonly List<ResistorThermalBinding> _thermal=new List<ResistorThermalBinding>();
@@ -528,6 +529,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if(!_receiverRecords.TryGetValue(receiver.Key,out samples)) { samples=new Queue<double>(); _receiverRecords.Add(receiver.Key,samples); }
                 samples.Enqueue(receiver.Value.OutputVolts); if(samples.Count>_capacity) samples.Dequeue();
             }
+            if(_receiverStates.Count>0)
+            {
+                if(_scopeHistory==null) _scopeHistory=new ScopeHistoryStore();
+                var values=new Dictionary<int,double>(_receiverStates.Count);
+                foreach(var receiver in _receiverStates) values.Add(receiver.Key,receiver.Value.OutputVolts);
+                _scopeHistory.Append(Time,values);
+            }
             _times.Enqueue(Time); if(_times.Count>_capacity) _times.Dequeue();
             foreach(var e in _elements) if(e!=null) Append(e.Owner,TransientSolver.ElementVoltage(sys,x,e));
             foreach(var d in _diodes) Append(d.Owner,d.VoltageAcross(x,sys));
@@ -549,6 +557,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             foreach(var receiver in _receiverRecords) result.ReceiverVoltageByChannel.Add(receiver.Key,receiver.Value.ToArray());
             foreach(var pair in _temperatures) result.TemperatureCelsiusByComponent.Add(pair.Key,pair.Value);
             result.BranchStates=_branchStates;
+            result.ScopeHistory=_scopeHistory?.Snapshot();
             result.ScheduledEventReceipts=_eventReceipts.ToArray();
             result.PendingScheduledChanges=_scheduledChanges.Count;
             foreach(var pair in _records) result.VoltageByComponent.Add(pair.Key,pair.Value.ToArray());

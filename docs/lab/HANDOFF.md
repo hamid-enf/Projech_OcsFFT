@@ -1987,3 +1987,57 @@ Not complete: executable evidence, screenshot/interaction evidence, general idea
 switching, long-window acquisition/history, all pending integration paths and
 full phase acceptance. The 10,000 useful production-line per Continue requirement
 has not been met. No test-ready milestone is declared by this checkpoint.
+
+## 2026-12-06 — bounded scope receiver history integration checkpoint
+
+The latest owner instruction supersedes the prior 10,000-line floor with 1,000
+useful production lines per output, without padding. Continue development;
+announce completion only when the whole work is balanced. This checkpoint is
+not a completion announcement, test-ready milestone, or request for owner tests.
+
+- Accepted session receiver outputs now feed a bounded multiresolution store,
+  separate from the recent raw ring. Default retention is 64 buckets per level,
+  20 levels. Adjacent oldest pairs compact; top-level eviction is counted in
+  represented accepted intervals. There is no unbounded waveform allocation.
+- Buckets preserve real accepted extrema/times and time-weighted linear-interval
+  mean, central variance, RMS, AC RMS and integral. Normalized moments avoid
+  squaring extreme finite voltages directly. Minimum/maximum original accepted
+  integration steps survive compaction; a fine recent step cannot hide a coarse
+  older receiver interval. Nonrepresentable scalar integrals export empty cells.
+- Immutable snapshots select whole intersecting buckets; no fabricated partial
+  boundary-bucket statistics. Requested and actual coverage, extra/missing edge
+  durations, compaction and eviction are explicit. Display-budget compaction
+  preserves extrema and moments, not intermediate waveform shape.
+- Roll acquisition can fall back to this separate summary frame when the raw
+  ring is too short. Normal and Single remain raw-only. History frames forbid
+  mixed raw/summary payloads and invented trigger evidence. Noise/bandwidth
+  adequacy checks cover original accepted steps throughout selected buckets.
+- 2D rendering routes summaries before raw indexing; shows retained extrema,
+  time-weighted summaries, coverage and resolution disclosures. 3D draws bucket
+  min/max bands and history RMS. Neither claims reconstructed frequency, edges,
+  sample rate or raw cursor interpolation. Cursor-span and measurement refuse
+  summary frames. The 2D extrema connection is explicitly a peak envelope, not
+  an assertion of original waveform shape between retained points.
+- Summary export uses history-buckets.csv, history-statistics.csv, metadata.json,
+  never waveform.csv. Metadata includes actual coverage/resolution, limitations,
+  source/event/initial-state context and captured display-range occupancy bounds.
+  Raw archive naming/schema remains unchanged.
+- Voltage-band occupancy is exact for individual linear intervals, conservative
+  for compressed crossing buckets. UI clipping duration uses bounds where dwell
+  is unknowable; this is not an ADC saturation or analogue intersample guarantee.
+- Raw/history auto-fit share legal display limits and preserve electrical zero.
+  Finite extreme voltages produce explicit clipping instead of exceptions from
+  an illegal volts/div or position. Probe loading and receiver state do not change.
+
+BenchScopeHistoryTests is written and registered, NOT executed. It covers moments,
+unequal steps, large voltages, bounded eviction, atomic invalid append, snapshot
+isolation, whole boundary buckets, old receiver undersampling, dwell bounds,
+archive separation, cursor refusal, legal fitting and raw-only trigger modes.
+Source-only checks: changed C# syntax parsing (21 files at the first final scan),
+member scan, definite-assignment scan (1,351 C# files), whitespace. A broad syntax
+parser sweep also flags five untouched files using pre-existing constructs;
+this is not a clean repository-wide parser result. No build, CI, executable tests
+or tools/static_checks.py was run. No runtime/UI performance or interaction
+success is asserted. Full circuit/equipment/material/routing acceptance and
+remaining original architecture work remain open; do not equate this saved
+history checkpoint with a balanced final delivery.
