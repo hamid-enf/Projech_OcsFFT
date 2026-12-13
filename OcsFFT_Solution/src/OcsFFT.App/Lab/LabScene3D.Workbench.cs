@@ -207,7 +207,7 @@ namespace Enf.OcsFFT.App.Lab
             // Horizontal lead stubs belong only to axial packages. Radial and
             // module footprints have their leads exiting the package underside;
             // AddPin() draws those vertical legs from the physical body bottom.
-            if (footprint.Style == FootprintStyle.Axial)
+            if (footprint.Style == FootprintStyle.Axial || footprint.Style == FootprintStyle.AxialBox)
             {
                 double halfPitch = footprint.PinPitchM * 0.5;
                 double bodyHalf = footprint.BodyLengthM * 0.5;
@@ -220,6 +220,8 @@ namespace Enf.OcsFFT.App.Lab
                         placement.RotationRadians, metal);
                 }
             }
+
+            if(AddSpecialDiscreteFinish(component,template,placement)) return;
 
             if (definition.StartsWith("resistor", StringComparison.Ordinal))
             {
@@ -260,7 +262,7 @@ namespace Enf.OcsFFT.App.Lab
                 // Lens is the complete dimensioned dome in AddComponentBody,
                 // not a second floating sphere shorter than the lead-exit height.
                 AddDynamicMesh(LedCathodeFlange(placement,footprint),
-                    MakeMaterial(Color.FromRgb(107,31,29),null,28));
+                    MakeMaterial(DiscreteBodyColour(component.Definition.Value,Color.FromRgb(107,31,29)),null,28));
             }
             else if (template.Footprint.Style == FootprintStyle.RadialCan)
             {

@@ -1,0 +1,144 @@
+using System;
+using System.Collections.Generic;
+using System.Windows.Media;
+using System.Windows.Media.Media3D;
+using Enf.OcsFFT.Core.Lab.Domain;
+
+namespace Enf.OcsFFT.App.Lab
+{
+    public sealed partial class LabScene3D
+    {
+        private static MeshGeometry3D OrientedPackageBox(Placement pose,PartFootprint footprint)
+        {
+            var mesh=Box(CentreOf(pose),footprint.BodyLengthM,footprint.BodyWidthM,footprint.BodyHeightM);
+            double c=Math.Cos(pose.RotationRadians),s=Math.Sin(pose.RotationRadians);
+            for(int i=0;i<mesh.Positions.Count;i++)
+            {
+                var p=mesh.Positions[i];
+                double x=p.X-pose.X,y=p.Y-pose.Y;
+                mesh.Positions[i]=new Point3D(pose.X+x*c-y*s,pose.Y+x*s+y*c,p.Z);
+            }
+            return mesh;
+        }
+        private static MeshGeometry3D ToroidalPackage(Placement pose,PartFootprint footprint)
+        {
+            const int rings=48,sides=16;
+            var mesh=new MeshGeometry3D();
+            double outer=footprint.BodyWidthM*.5-footprint.LeadDiameterM*.3;
+            double radial=outer*.34;
+            double major=outer-radial;
+            double halfHeight=footprint.BodyHeightM*.5-footprint.LeadDiameterM*.3;
+            for(int ring=0;ring<rings;ring++)
+            {
+                double theta=2*Math.PI*ring/rings+pose.RotationRadians;
+                for(int side=0;side<sides;side++)
+                {
+                    double phi=2*Math.PI*side/sides;
+                    double radius=major+radial*Math.Cos(phi);
+                    mesh.Positions.Add(new Point3D(pose.X+radius*Math.Cos(theta),pose.Y+radius*Math.Sin(theta),pose.Z+halfHeight*Math.Sin(phi)));
+                }
+            }
+            for(int ring=0;ring<rings;ring++)
+            {
+                for(int side=0;side<sides;side++)
+                {
+                    int a=ring*sides+side;
+                    int b=((ring+1)%rings)*sides+side;
+                    int c=ring*sides+(side+1)%sides;
+                    int d=((ring+1)%rings)*sides+(side+1)%sides;
+                    mesh.TriangleIndices.Add(a); mesh.TriangleIndices.Add(b); mesh.TriangleIndices.Add(c);
+                    mesh.TriangleIndices.Add(c); mesh.TriangleIndices.Add(b); mesh.TriangleIndices.Add(d);
+                }
+            }
+            return mesh;
+        }
+        private static double RoundedDiscreteLeadExit(Placement pose,PartFootprint footprint,double along,double fallback)
+        {
+            if(footprint.Style==FootprintStyle.RadialDisc)
+            {
+                double radius=footprint.BodyLengthM*.5;
+                double position=Math.Min(Math.Abs(along),radius);
+                return pose.Z-Math.Sqrt(Math.Max(0,radius*radius-position*position));
+            }
+            if(footprint.Style==FootprintStyle.Toroid)
+            {
+                double outer=footprint.BodyWidthM*.5-footprint.LeadDiameterM*.3;
+                double minor=outer*.34,major=outer-minor;
+                double normalized=(Math.Abs(along)-major)/minor;
+                if(Math.Abs(normalized)>1) return fallback;
+                return pose.Z-(footprint.BodyHeightM*.5-footprint.LeadDiameterM*.3)*Math.Sqrt(Math.Max(0,1-normalized*normalized));
+            }
+            return fallback;
+        }
+        private static MeshGeometry3D StretchPackageX(MeshGeometry3D mesh,Placement pose,double ratio)
+        {
+            double c=Math.Cos(pose.RotationRadians),s=Math.Sin(pose.RotationRadians);
+            for(int i=0;i<mesh.Positions.Count;i++)
+            {
+                var point=mesh.Positions[i];
+                double x=point.X-pose.X,y=point.Y-pose.Y;
+                double along=x*c+y*s,lateral=-x*s+y*c;
+                mesh.Positions[i]=new Point3D(pose.X+ratio*along*c-lateral*s,pose.Y+ratio*along*s+lateral*c,point.Z);
+            }
+            return mesh;
+        }
+        private static Color DiscreteBodyColour(string definition,Color fallback)
+        {
+            var profile=DiscreteLibraryProfiles.Find(definition);
+            if(profile==null) return fallback;
+            switch(profile.BodyFinish)
+            {
+                case "cement": return Color.FromRgb(218,215,202);
+                case "wound": return Color.FromRgb(82,117,94);
+                case "film": return Color.FromRgb(155,69,42);
+                case "film-pp": return Color.FromRgb(62,98,164);
+                case "tantalum": return Color.FromRgb(190,139,36);
+                case "glass": return Color.FromRgb(179,103,46);
+                case "green": return Color.FromRgb(48,162,72);
+                case "amber": return Color.FromRgb(215,143,29);
+                case "drum": return Color.FromRgb(51,55,58);
+                case "toroid": return Color.FromRgb(65,100,65);
+                case "ceramic-class1": return Color.FromRgb(202,153,97);
+                default: return fallback;
+            }
+        }
+        private bool AddSpecialDiscreteFinish(ComponentInstance component,PartTemplate template,Placement pose)
+        {
+            var style=template.Footprint.Style;
+            var f=template.Footprint;
+            if(style==FootprintStyle.RadialDrum)
+            {
+                var copper=MakeMaterial(Color.FromRgb(166,90,43),null,22);
+                for(int i=0;i<12;i++)
+                {
+                    double z=pose.Z+f.BodyHeightM*(-.32+.64*i/11.0);
+                    AddDynamicMesh(CylinderZ(f.BodyWidthM*.43,f.BodyHeightM*.025,32,new Point3D(pose.X,pose.Y,z)),copper);
+                }
+                return true;
+            }
+            if(style==FootprintStyle.Toroid)
+            {
+                var wire=new List<Point3D>();
+                double outer=f.BodyWidthM*.5-f.LeadDiameterM*.3,minor=outer*.34,major=outer-minor;
+                for(int i=0;i<=720;i++)
+                {
+                    double t=i/720.0,theta=t*2*Math.PI+pose.RotationRadians,phi=t*2*Math.PI*18;
+                    double radius=major+(minor+f.LeadDiameterM*.15)*Math.Cos(phi);
+                    wire.Add(new Point3D(pose.X+radius*Math.Cos(theta),pose.Y+radius*Math.Sin(theta),pose.Z+(f.BodyHeightM*.5-f.LeadDiameterM*.15)*Math.Sin(phi)));
+                }
+                AddDynamicMesh(CreateTubePath(wire,f.LeadDiameterM*.15,6),MakeMaterial(Color.FromRgb(178,103,48),null,20));
+                return true;
+            }
+            if(style==FootprintStyle.RadialBead)
+            {
+                // Positive-side mark, not an electrolytic negative stripe.
+                var mark=Box(new Point3D(pose.X-f.PinPitchM*.5*Math.Cos(pose.RotationRadians),pose.Y-f.PinPitchM*.5*Math.Sin(pose.RotationRadians),pose.Z+f.BodyHeightM*.39),f.BodyWidthM*.15,f.BodyWidthM*.15,.0001);
+                AddDynamicMesh(mark,MakeMaterial(Colors.Black,null,4));
+                return true;
+            }
+            if(style==FootprintStyle.AxialBox||style==FootprintStyle.RadialBox)
+                return true; // No invented resistor bands, winding or can stripe.
+            return false;
+        }
+    }
+}

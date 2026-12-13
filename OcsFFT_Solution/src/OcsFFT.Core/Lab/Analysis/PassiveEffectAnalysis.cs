@@ -49,7 +49,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     coefficients.Add(key,remove?ParameterSpec.Exact(key,p.Unit,0,new Provenance(SourceKind.UserDefined,"Exact counterfactual coefficient removal for AC ablation; original document unchanged")):p);
                 }
                 variants.Add(new KeyValuePair<string,PassiveModel>(effect,new PassiveModel(model.Kind,model.Technology,effect=="all ideal",coefficients,
-                    effect=="all ideal"?null:model.Thermal,effect=="all ideal"||effect=="temperature"?null:model.Temperature,effect=="all ideal"||effect=="nonlinear storage"?null:model.NonlinearStorage)));
+                    effect=="all ideal"?null:model.Thermal,effect=="all ideal"||effect=="temperature"?null:model.Temperature,effect=="all ideal"||effect=="nonlinear storage"?null:model.NonlinearStorage,effect!="all ideal"&&model.LeakageAcrossPrimary)));
             }
             int branches=0; foreach(var e in baseline.Elements) if(e.Kind==ElementKind.VoltageSource||e.Kind==ElementKind.Inductor) branches++;
             double order=baseline.Graph.Nets.Count+branches;

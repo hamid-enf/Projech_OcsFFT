@@ -42,8 +42,10 @@ namespace Enf.OcsFFT.App.Views
             var technologies=new ComboBox {DisplayMemberPath="TechnologyName"}; stack.Children.Add(technologies);
             foreach(var candidate in PartLibrary.All)
                 if(!candidate.IsSource&&!candidate.IsDiode&&candidate.Kind==template.Kind&&candidate.Definition.Value!="resistor.jumper.ideal") technologies.Items.Add(candidate);
-            technologies.SelectedItem=template; technologies.IsEnabled=!editing;
-            label(editing?"Package changes require replacing the part so that pin identity, polarity and seating are not silently remapped.":"Select the physical model before placement. Ceramic disc: non-polarized. Aluminium electrolytic: pin 1 positive, pin 2 negative. Axial inductor: non-polarized finite winding resistance / estimated loss model.");
+            technologies.SelectedItem=template; technologies.IsEnabled=false;
+            label(editing?"Package changes require replacing the part so that pin identity, polarity and seating are not silently remapped.":"Physical model chosen in the family browser; cancel to choose another. Ceramic disc: non-polarized. Aluminium electrolytic: pin 1 positive, pin 2 negative. Axial inductor: non-polarized finite winding resistance / estimated loss model.");
+            var importSource=new Button {Content="Import local capacitor numeric model (package stays generic)…",Margin=new Thickness(0,7,0,4)};
+            stack.Children.Add(importSource);
             var preview=new Canvas {Height=145,Background=new SolidColorBrush(Color.FromRgb(15,23,31)),Margin=new Thickness(0,12,0,0)}; stack.Children.Add(preview);
             var geometry=new TextBlock {TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,5,0,5)}; stack.Children.Add(geometry);
             var ideal=new CheckBox {Content="Explicit ideal R / C / L (all parasitics disabled)",Margin=new Thickness(0,10,0,5)}; stack.Children.Add(ideal);
@@ -113,28 +115,29 @@ namespace Enf.OcsFFT.App.Views
             {
                 selected=(PartTemplate)technologies.SelectedItem; var model=firstLoad&&initial.Passive!=null?initial.Passive:PassiveModel.Estimated(selected);
                 displayedModel=model;
-                nominal.Text=(firstLoad?initial.Primary.Typ:selected.Default.Typ).ToString("G9",CultureInfo.InvariantCulture); editors.Clear(); fields.Children.Clear(); preview.Children.Clear();
+                importSource.Visibility=selected.Kind==ElementKind.Capacitor?Visibility.Visible:Visibility.Collapsed;
+                nominal.Text=(firstLoad?initial.Primary.Typ:selected.Default.Typ).ToString("G17",CultureInfo.InvariantCulture); editors.Clear(); fields.Children.Clear(); preview.Children.Clear();
                 var footprint=selected.Footprint;
                 DrawPassivePackagePreview(preview,selected);
-                geometry.Text=(selected.Definition.Value.Contains("electrolytic")?"POLARIZED: pin 1 (+), pin 2 (− stripe). Do not apply reverse DC or unbiased bipolar AC. Breakdown, venting and damage are not simulated.\n":selected.Kind==ElementKind.Capacitor?"NON-POLARIZED DISC: either lead orientation; generic estimated equivalent.\n":selected.Kind==ElementKind.Inductor?"AXIAL WOUND INDUCTOR: either orientation; finite copper resistance and estimated parasitics. No automatic saturation/core-temperature calibration.\n":"")+footprint.PackageId+" · body "+(footprint.BodyLengthM*1000).ToString("G4",CultureInfo.InvariantCulture)+" × "+(footprint.BodyWidthM*1000).ToString("G4",CultureInfo.InvariantCulture)+" × "+(footprint.BodyHeightM*1000).ToString("G4",CultureInfo.InvariantCulture)+" mm · pitch "+(footprint.PinPitchM*1000).ToString("G4",CultureInfo.InvariantCulture)+" mm. Generic package outline, not a manufacturer drawing.";
+                geometry.Text=(DiscreteLibraryProfiles.Find(selected.Definition.Value)?.Describe()??(selected.Definition.Value.Contains("electrolytic")?"POLARIZED: pin 1 (+), pin 2 (− stripe). Do not apply reverse DC or unbiased bipolar AC. Breakdown, venting and damage are not simulated.\n":selected.Kind==ElementKind.Capacitor?"NON-POLARIZED DISC: either lead orientation; generic estimated equivalent.\n":selected.Kind==ElementKind.Inductor?"AXIAL WOUND INDUCTOR: either orientation; finite copper resistance and estimated parasitics. No automatic saturation/core-temperature calibration.\n":""))+footprint.PackageId+" · body "+(footprint.BodyLengthM*1000).ToString("G4",CultureInfo.InvariantCulture)+" × "+(footprint.BodyWidthM*1000).ToString("G4",CultureInfo.InvariantCulture)+" × "+(footprint.BodyHeightM*1000).ToString("G4",CultureInfo.InvariantCulture)+" mm · pitch "+(footprint.PinPitchM*1000).ToString("G4",CultureInfo.InvariantCulture)+" mm. Generic package outline, not a manufacturer drawing.";
                 foreach(string key in PassiveModel.Keys)
                 {
                     if(key.StartsWith("absorption",StringComparison.Ordinal)&&selected.Kind!=ElementKind.Capacitor) continue;
                     if(key=="tcr"&&selected.Kind!=ElementKind.Resistor) continue;
                     string description=key=="seriesR"?"Series resistance / ESR / DCR":key=="seriesL"?"Series lead inductance":key=="parallelC"?"Terminal shunt capacitance":key=="parallelR"?"Parallel leakage / linear loss resistance":key=="absorptionR"?"Dielectric absorption branch resistance":key=="absorptionC"?"Dielectric absorption branch capacitance":"Linear TCR about 25 °C";
                     fields.Children.Add(new TextBlock {Text=description+" ("+model[key].Unit+")",Margin=new Thickness(0,9,0,4)});
-                    var box=new TextBox {Text=model[key].Typ.ToString("G9",CultureInfo.InvariantCulture)}; fields.Children.Add(box); editors.Add(key,box);
+                    var box=new TextBox {Text=model[key].Typ.ToString("G17",CultureInfo.InvariantCulture)}; fields.Children.Add(box); editors.Add(key,box);
                 }
                 displayedThermal=firstLoad&&initial.Passive?.Thermal!=null?initial.Passive.Thermal:ResistorThermalModel.Estimate();
-                theta.Text=displayedThermal.Resistance.Typ.ToString("G9",CultureInfo.InvariantCulture);
-                heatCapacity.Text=displayedThermal.Capacity.Typ.ToString("G9",CultureInfo.InvariantCulture);
-                maximumTemperature.Text=displayedThermal.MaximumCelsius.Typ.ToString("G9",CultureInfo.InvariantCulture);
+                theta.Text=displayedThermal.Resistance.Typ.ToString("G17",CultureInfo.InvariantCulture);
+                heatCapacity.Text=displayedThermal.Capacity.Typ.ToString("G17",CultureInfo.InvariantCulture);
+                maximumTemperature.Text=displayedThermal.MaximumCelsius.Typ.ToString("G17",CultureInfo.InvariantCulture);
                 thermalEnabled.Visibility=thermalFields.Visibility=selected.Kind==ElementKind.Resistor?Visibility.Visible:Visibility.Collapsed;
                 displayedTemperature=model.Temperature;
                 temperatureEnabled.IsChecked=displayedTemperature!=null;
-                tempCoefficient.Text=(displayedTemperature?.Coefficient.Typ??0).ToString("G9",CultureInfo.InvariantCulture);
-                tempMinimum.Text=(displayedTemperature?.MinimumCelsius??-40).ToString("G9",CultureInfo.InvariantCulture);
-                tempMaximum.Text=(displayedTemperature?.MaximumCelsius??85).ToString("G9",CultureInfo.InvariantCulture);
+                tempCoefficient.Text=(displayedTemperature?.Coefficient.Typ??0).ToString("G17",CultureInfo.InvariantCulture);
+                tempMinimum.Text=(displayedTemperature?.MinimumCelsius??-40).ToString("G17",CultureInfo.InvariantCulture);
+                tempMaximum.Text=(displayedTemperature?.MaximumCelsius??85).ToString("G17",CultureInfo.InvariantCulture);
                 temperatureEnabled.Visibility=temperatureFields.Visibility=selected.Kind==ElementKind.Resistor?Visibility.Collapsed:Visibility.Visible;
                 displayedStorage=model.NonlinearStorage; storageEnabled.IsChecked=displayedStorage!=null;
                 kneeLabel.Text=selected.Kind==ElementKind.Capacitor?"Voltage knee (V)":"Current knee (A)";
@@ -187,8 +190,8 @@ namespace Enf.OcsFFT.App.Views
                         temperature=new PassiveTemperatureModel(coefficient,RuntimeNumber(tempMinimum.Text),RuntimeNumber(tempMaximum.Text));
                     }
                     var storage=selected.Kind!=ElementKind.Resistor&&storageEnabled.IsChecked==true&&ideal.IsChecked!=true?readStorage():null;
-                    var model=new PassiveModel(selected.Kind,defaults.Technology,ideal.IsChecked==true,parameters,thermal,temperature,storage);
-                    var primary=editing&&value==initial.Primary.Typ?initial.Primary:value==selected.Default.Typ?selected.NewValue().Primary:ParameterSpec.Exact(selected.Symbol,selected.Unit,value,
+                    var model=new PassiveModel(selected.Kind,ideal.IsChecked==true?"Explicit ideal":displayedModel.Technology,ideal.IsChecked==true,parameters,thermal,temperature,storage,ideal.IsChecked!=true&&displayedModel.LeakageAcrossPrimary);
+                    var primary=value==initial.Primary.Typ?initial.Primary:value==selected.Default.Typ?selected.NewValue().Primary:ParameterSpec.Exact(selected.Symbol,selected.Unit,value,
                         new Provenance(SourceKind.UserDefined,"Configured in Circuit Laboratory passive editor"));
                     if(model.Kind==ElementKind.Resistor&&!model.Ideal&&1+model["tcr"].Typ*(_ambientCelsius-25)<=0)
                         throw new ArgumentException("TCR produces nonpositive resistance at the current ambient temperature.");
@@ -196,6 +199,17 @@ namespace Enf.OcsFFT.App.Views
                     result=new PartValue(primary,null,null,model); dialog.DialogResult=true;
                 }
                 catch(ArgumentException ex) { LabLogException(ex); error.Text=ex.Message; }
+            };
+            importSource.Click+=(s,e)=>
+            {
+                var importer=new LocalCapacitorModelWindow {Owner=dialog};
+                importer.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
+                if(importer.ShowDialog()!=true||importer.ImportedValue==null) return;
+                initial=importer.ImportedValue;
+                ideal.IsChecked=false;
+                firstLoad=true;
+                load();
+                error.Text="Local electrical values staged; source identity is in parameter provenance. Package/ordering-code verification is NOT implied. Apply/place remains explicit.";
             };
             if(dialog.ShowDialog()!=true) return null;
             template=selected; return result;

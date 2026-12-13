@@ -384,6 +384,26 @@ namespace Enf.OcsFFT.App.Lab
                         colour = Color.FromRgb(185, 53, 47);
                         break;
 
+                    case FootprintStyle.AxialBox:
+                    case FootprintStyle.RadialBox:
+                        mesh=OrientedPackageBox(place,footprint);
+                        colour=Color.FromRgb(170,165,140);
+                        break;
+                    case FootprintStyle.RadialBead:
+                        mesh=StretchPackageX(ProfileBody(place,footprint.BodyHeightM,footprint.BodyWidthM*.5,false,
+                            new double[,] {{-.5,.75},{-.4,.85},{-.15,1},{.2,.92},{.42,.6},{.5,.15}}),place,footprint.BodyLengthM/footprint.BodyWidthM);
+                        colour=Color.FromRgb(190,139,36);
+                        break;
+                    case FootprintStyle.RadialDrum:
+                        mesh=ProfileBody(place,footprint.BodyHeightM,footprint.BodyWidthM*.5,false,
+                            new double[,] {{-.5,1},{-.4,1},{-.38,.72},{.38,.72},{.4,1},{.5,1}});
+                        colour=Color.FromRgb(51,55,58);
+                        break;
+                    case FootprintStyle.Toroid:
+                        mesh=ToroidalPackage(place,footprint);
+                        colour=Color.FromRgb(65,100,65);
+                        break;
+
                     case FootprintStyle.Module:
                     default:
                         mesh = Box(CentreOf(place), footprint.BodyLengthM,
@@ -393,6 +413,7 @@ namespace Enf.OcsFFT.App.Lab
                 }
             }
 
+            colour=DiscreteBodyColour(c.Definition.Value,colour);
             var material = new DiffuseMaterial(new SolidColorBrush(colour));
             var model = new GeometryModel3D
             {
@@ -403,7 +424,7 @@ namespace Enf.OcsFFT.App.Lab
             FreezeGeometryAndMaterial(model);
             _scene.Children.Add(model);
             _pickables.Add(new MeshHit(model, c.Id, default(PinId)));
-            if(c.Definition.Value=="led.red.generic") { _ledBodies[c.Id]=model; SetLedDisplayLevel(c.Id,0); }
+            if(c.Definition.Value.StartsWith("led.",StringComparison.Ordinal)) { _ledBodies[c.Id]=model; SetLedDisplayLevel(c.Id,0); }
         }
 
         /// <summary>
@@ -440,8 +461,9 @@ namespace Enf.OcsFFT.App.Lab
             // contact plane. The horizontal lead and vertical drop overlap at
             // place.Z, so no visible or electrical-looking gap is left.
             double leadExitZ = CentreOf(place).Z;
-            if (template != null && template.Footprint.Style != FootprintStyle.Axial)
+            if (template != null && template.Footprint.Style != FootprintStyle.Axial && template.Footprint.Style != FootprintStyle.AxialBox)
                 leadExitZ -= template.Footprint.BodyHeightM * 0.5;
+            if(template!=null) leadExitZ=RoundedDiscreteLeadExit(place,template.Footprint,along,leadExitZ);
 
             var bodyEnd = new Point3D(CentreOf(place).X + along * cos,
                                       CentreOf(place).Y + along * sin,

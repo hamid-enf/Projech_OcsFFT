@@ -1,0 +1,68 @@
+# Discrete R/C/L/diode/LED library — scope and current limits
+
+## Owner scope correction
+
+This phase is about resistors, capacitors, inductors and diode families (including LEDs), not IC expansion. The placement flow is now family → supported physical technology/model → explicit parameter review → the existing graph/value/physical-seat placement transaction. Family/filter changes in the picker do not silently select a replacement. Cancel before placement leaves the circuit unchanged. Source modules bypass the discrete picker.
+
+The new entries are **generic educational technology profiles, not exact manufacturer ordering codes or datasheet-calibrated parts**. Their finite coefficients and dimensions are explicitly declared estimates. This delivery does not complete the owner's exact-part-number/mechanical-and-electrical evidence requirement. The source-qualified IC CAD browser remains separate and does not satisfy that requirement for these passives.
+
+## Implemented additions
+
+13 selectable supported generic profiles were added alongside the original 10 definitions:
+
+- Resistors: axial wirewound; rectangular cement-enclosed wirewound.
+- Capacitors: class-1 ceramic disc; polyester film box; polypropylene film box; polarized tantalum bead.
+- Inductors: radial drum core; toroidal wound.
+- Diodes: silicon rectifier; Schottky rectifier forward approximation; glass-body switching diode.
+- LEDs: green 5 mm and amber 3 mm electrical junction illustrations.
+
+No Zener/TVS/avalanche part is advertised as supported by a forward-only junction. Reverse breakdown, reverse recovery, charge storage and optical calibration are not silently enabled by a family name. The generic material labels and declared geometries are not standards/manufacturer qualification claims.
+
+Each R/C/L profile carries an explicit supported lumped equivalent into `PartValue`: series R/L, external-terminal C/R and capacitor dielectric-absorption branch. Profiles have distinct estimated coefficients, not merely renamed identical models. Existing definitions keep their original defaults and serialized identities. The explicit ideal choice still zeros parasitics. New definitions/coefficients use existing project serialization; no session-only model registration is required to reopen them.
+
+A declared-equivalent impedance preview uses the same nominal linear topology and handles DC open/short explicitly, including capacitor inner leakage. It is not a full circuit solve, measured curve, frequency-validity certification, biased/thermal linearization or acquisition. Thermal/nonlinear/ambient laws must be handled by actual biased circuit analysis, not guessed by this preview. The ideal jumper preview remains ideal rather than acquiring estimated parasitics.
+
+## Graphics and accepted endpoints
+
+New package styles include axial rectangular enclosure, radial film box, radial bead, drum and toroid, with body shape, lead-exit side and insertion height using the same footprint record. Resistor bands are not fabricated on cement boxes; toroidal/drum windings are illustrative, not reverse-engineered turns or a magnetic design. Toroid winding/body extents are bounded by the declared envelope. Rounded disc/toroid lead exits meet the curved underside instead of stopping below the body with a visible gap. Generic dimensions are not toleranced manufacturer package drawings.
+
+LED registration/accepted observation now covers all supported LED definitions, not only the original red entry. Lens body/emission uses the selected color; zero display level has no emissive contribution. It still uses the existing solved-data observation path, not a new wall-clock animation or optical model. Current and voltage overlays retain their persistent global switch, sign convention and original accepted endpoints.
+
+Selected-component inspection adds family-specific interpretation: polarized capacitor reverse voltage, unknown versus exact zero current, terminal versus internal winding/capacitor quantities, and explicit absence of inferred magnetic flux/charge/temperature/calibrated light. Wire selection remains unchanged and does not open the right dock. Polarized-capacitor endpoint warnings cover the new tantalum profile as well as the original electrolytic.
+
+## Local source capacitor model extraction
+
+The passive capacitor editor can read a **local** numeric `.lib` file after explicit source publisher, HTTPS metadata URL, revision, permission basis and confirmation. It is not a general SPICE engine. There is no URL fetch, source execution, `.include` resolution, expression evaluation or automatic publisher authentication.
+
+The accepted subset is an explicit two-terminal four-element network:
+
+- `Rser`: terminal A to capacitor-positive internal node;
+- `Lser`: terminal B to capacitor-negative internal node;
+- `C1`: the two internal nodes;
+- `Rpar`: the same two internal nodes.
+
+Values must be finite positive literal SI decimal/scientific numbers. Suffixes, behavioral elements, arbitrary directives within the selected model, extra elements, changed topology and duplicate identities are refused rather than approximated. The selected source name is literal; no ordering code, suffix, manufacturer or package is inferred from it. The source byte SHA-256 and selected model/source metadata are retained in UserDefined parameter provenance. Importing a source does not grant manufacturer verification.
+
+Series R/L may be commuted as a two-terminal linear equivalent; source internal-node identities are not preserved. Crucially, `Rpar` stays across the primary capacitor **behind** series parasitics, not across external terminals. This optional topology flag is preserved in the actual compiler, AC counterfactual/uncertainty clones and project save/reopen. The schema is now 26, so older builds reject a newer document instead of silently ignoring the changed topology. Earlier schema migration retains external-terminal leakage by default. Imported/editable values are displayed with roundtrip numeric precision so merely opening the editor does not round source coefficients.
+
+Import returns staged values to the passive editor; normal Apply/place remains explicit. Imported source identity is electrical provenance only: the chosen generic mechanical package is NOT relabeled as the manufacturer's exact physical part. This distinction is intentional and leaves full source-qualified per-number placement unfinished, rather than fabricating package evidence.
+
+## Source investigation receipt (not bundled model content)
+
+Reviewed publisher-hosted repository metadata and native source:
+
+- Würth Elektronik LTspice repository, pinned `1bee3b805fbf84138e07315c862fed2d44d68b33`:
+  `https://github.com/WurthElektronik/LTspice-Library/tree/1bee3b805fbf84138e07315c862fed2d44d68b33`
+- `sub/WCAP-ATG5.lib`: original-byte SHA-256 `4ff940f574dce2823bb0095c5b207b46930d75abafccdf6fcca83f536ae25e8f`; source header rev22b, 2022-11-18. Its literal capacitor network motivated the strict supported subset, not redistributed built-in coefficients.
+- License terms PDF in that pinned repository: SHA-256 `fbc3c931b9d0fe687a9bd24e31a7428f0afb3846caab530bae4f25eca914fb49`. It grants a limited non-transferable/non-sublicensable license and contains as-is schematic/simulation-data requirements. Do not treat repository visibility as a permissive model redistribution license.
+- Würth Elektronik EAGLE repository pinned `4092bba96627e81572d2171ac40e312768b9d9d0`:
+  `https://github.com/WurthElektronik/Eagle-Library/tree/4092bba96627e81572d2171ac40e312768b9d9d0`
+- `Passive Components/Capacitors/WCAP-ATG5.lbr`: SHA-256 `ba167b4b689b02e68d6a3584eb1b3d8b58f22b328de0902e2522c55d4b2c44c2`. Part-specific technology metadata and pin mappings were inspected. This is manufacturer-published CAD metadata, not newly reviewed primary datasheet evidence or a redistributed 3D model.
+
+Original model/PDF/CAD bytes remain excluded cache research files, not committed assets. No extracted commercial coefficients are embedded in the new generic profiles. Source/license suitability remains a per-source matter, not something this importer grants.
+
+## Verification and remaining work
+
+`DiscreteLibraryTests` are authored and registered for the owner's combined run: family identity/defaults, generic-versus-ordering-code boundary, nominal/ideal equivalents, constrained synthetic source refusal, actual inner-shunt compilation, schema/provenance roundtrip, and original endpoint polarity/unknown-current cues. These fixtures were not executed. No build, CI, executable tests or `tools/static_checks.py` was run.
+
+Outstanding: primary per-number datasheet acquisition and extraction for R/C/L/diode families; documented model validity and physical tolerance envelopes; manufacturer-qualified per-number physical/electrical binding; supported reverse/switching diode physics where needed; Windows layout/mechanical interaction and integrated owner execution. No whole-lab balance/readiness or manufacturer-calibration claim follows from this delivery.

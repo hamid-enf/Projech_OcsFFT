@@ -154,7 +154,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 var old=original.NonlinearStorage;
                 storage=new NonlinearStorageModel(old.Kind,Pick(owner,"storage/knee",old.Knee,assignments),Pick(owner,"storage/floor",old.ResidualFraction,assignments),Pick(owner,"storage/maximum",old.MaximumAbsoluteState,assignments));
             }
-            return new PassiveModel(original.Kind,original.Technology,original.Ideal,coefficients,original.Thermal,temperature,storage);
+            return new PassiveModel(original.Kind,original.Technology,original.Ideal,coefficients,original.Thermal,temperature,storage,original.LeakageAcrossPrimary);
         }
         public AcUncertaintyCircuit Instantiate(IReadOnlyDictionary<string,double> assignments)
         {

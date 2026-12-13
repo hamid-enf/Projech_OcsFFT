@@ -6,6 +6,7 @@ using System.Text;
 using System.Windows;
 using Enf.OcsFFT.Core.Lab.Analysis;
 using Enf.OcsFFT.Core.Lab.Solver;
+using Enf.OcsFFT.Core.Lab.Domain;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -227,6 +228,8 @@ namespace Enf.OcsFFT.App.Views
             if(selected!=null)
             {
                 ElectricalSelectedReadout.Text=selected.CompactText();
+                var cue=SelectedDiscreteCue(selected);
+                if(cue?.ReversePolarizedVoltage==true) ElectricalSelectedReadout.Text+=" · REVERSE POLARIZED CAPACITOR VOLTAGE (no damage model)";
                 return;
             }
             bool picked=_selectedBenchInstrument!=null||!string.IsNullOrEmpty(_selectedJumperId)||!_lastPicked.IsEmpty;
@@ -235,13 +238,22 @@ namespace Enf.OcsFFT.App.Views
                 :picked?"Selected target has no mapped electrical graphics item at this endpoint; no value is guessed."
                     :"Select a component, jumper or attached instrument lead for signed accepted V/I in this top area; wire selection does not open the dock.";
         }
+        private DiscreteElectricalCue SelectedDiscreteCue(BenchElectricalVisualSelection selected)
+        {
+            if(selected?.Item.TargetKind!=BenchVisualTargetKind.Component) return null;
+            var component=_graph.Component(new ComponentInstanceId(selected.Item.Id));
+            if(component==null) return null;
+            var template=PartLibrary.Find(component.Definition);
+            if(template==null||template.IsSource) return null;
+            return new DiscreteElectricalCue(template,selected.Item);
+        }
         private void OnInspectSelectedElectricalVisual(object sender,RoutedEventArgs e)
         {
             LabLogOperation();
             var selected=SelectedElectricalVisual();
             ShowBenchInspectionText("Selected electrical target · original accepted endpoint",selected==null
                 ?"Select a mapped component or jumper after enabling global electrical overlays and publishing a transient endpoint. Unknown quantities are not replaced by zero."
-                :selected.ToText());
+                :selected.ToText()+"\n"+(SelectedDiscreteCue(selected)?.ToText()??""));
         }
         private void OnInspectElectricalVisualFrame(object sender,RoutedEventArgs e)
         {

@@ -30,7 +30,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         RadialDisc = 1,
         RadialCan = 2,
         LedRadial = 3,
-        Module = 4
+        Module = 4,
+        AxialBox = 5,
+        RadialBox = 6,
+        RadialBead = 7,
+        RadialDrum = 8,
+        Toroid = 9
     }
 
     /// <summary>
@@ -60,6 +65,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             RequirePositive(pinPitchM, nameof(pinPitchM));
             RequirePositive(leadDiameterM, nameof(leadDiameterM));
 
+            if(!Enum.IsDefined(typeof(FootprintStyle),style))
+                throw new ArgumentException("Unknown physical package style; no generic replacement.",nameof(style));
+            if(leadDiameterM>=pinPitchM)
+                throw new ArgumentException("Declared leads overlap at the placement pitch.");
+            if((style==FootprintStyle.Axial||style==FootprintStyle.AxialBox)&&pinPitchM<=bodyLengthM)
+                throw new ArgumentException("Axial placement pitch must leave room for the body and lead stubs.");
             PackageId = packageId;
             Style = style;
             BodyLengthM = bodyLengthM;
@@ -86,7 +97,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public string Unit { get; private set; }
         public ParameterSpec Default { get; private set; }
         public string LibraryName { get { return IsDiode?Label:IsSource?Label:Kind==Solver.ElementKind.Resistor?"Resistor":Kind==Solver.ElementKind.Capacitor?"Capacitor":"Inductor"; } }
-        public string TechnologyName { get { return Definition.Value=="resistor.metal-film"?"Metal film":Definition.Value=="resistor.carbon-film"?"Carbon film":Definition.Value=="capacitor.ceramic.x7r"?"Ceramic disc · non-polarized (generic X7R equivalent)":Definition.Value=="capacitor.electrolytic.generic"?"Aluminium electrolytic (generic)":Definition.Value=="inductor.wirewound"?"Axial enamelled winding / ferrite core (generic small-signal)":Label; } }
+        public string TechnologyName { get { var profile=DiscreteLibraryProfiles.Find(Definition.Value); if(profile!=null) return profile.Technology+" [generic]"; return Definition.Value=="resistor.metal-film"?"Metal film":Definition.Value=="resistor.carbon-film"?"Carbon film":Definition.Value=="capacitor.ceramic.x7r"?"Ceramic disc · non-polarized (generic X7R equivalent)":Definition.Value=="capacitor.electrolytic.generic"?"Aluminium electrolytic (generic)":Definition.Value=="inductor.wirewound"?"Axial enamelled winding / ferrite core (generic small-signal)":Label; } }
         public bool IsSource { get; private set; }
         public bool IsDiode { get; private set; }
         public Solver.ElementKind Kind { get; private set; }
@@ -150,7 +161,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             ParameterSpec primary = Copy(Default);
             if (IsDiode)
                 return new PartValue(primary, Copy(DiodeEmission), Copy(DiodeSeriesResistance));
-            return IsSource ? new PartValue(null, primary) : new PartValue(primary);
+            var profile=DiscreteLibraryProfiles.Find(Definition.Value);
+            return IsSource ? new PartValue(null, primary) : new PartValue(primary,passive:profile==null?null:profile.CreatePassive());
         }
 
         private static ParameterSpec Copy(ParameterSpec source)
@@ -215,7 +227,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             new PartFootprint("LED-5MM-TH", FootprintStyle.LedRadial,
                 0.0050, 0.0050, 0.0080, 0.00254, 0.0005);
 
-        public static readonly PartTemplate[] All =
+        public static readonly PartTemplate[] All = DiscreteLibraryProfiles.Extend(new PartTemplate[]
         {
             new PartTemplate(new ComponentDefinitionId("source.dc.ideal"),
                 "DC voltage source · 10 V", "V", "V",
@@ -280,7 +292,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 PartCategory.Semiconductors, Led5mm, true,
                 ParameterSpec.Exact("n", "", 2.0, GenericLed),
                 ParameterSpec.Exact("Rs", "ohm", 10.0, GenericLed))
-        };
+        });
 
         private static IList<PinDefinition> TwoPins(string first, string second)
         {

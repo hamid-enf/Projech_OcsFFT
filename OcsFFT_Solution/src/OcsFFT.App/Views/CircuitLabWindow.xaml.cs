@@ -1164,6 +1164,7 @@ namespace Enf.OcsFFT.App.Views
             PaletteCombo.Items.Clear();
             int select = -1;
             var passiveFamilies=new HashSet<ElementKind>();
+            var diodeFamilies=new HashSet<bool>();
 
             for (int i = 0; i < PartLibrary.All.Length; i++)
             {
@@ -1174,6 +1175,7 @@ namespace Enf.OcsFFT.App.Views
                     || template.Category.ToString().IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
                 if (!matches) continue;
                 if(!template.IsSource&&!template.IsDiode&&!passiveFamilies.Add(template.Kind)) continue;
+                if(template.IsDiode&&!diodeFamilies.Add(template.Definition.Value.StartsWith("led.",StringComparison.Ordinal))) continue;
                 PaletteCombo.Items.Add(template);
                 if (string.Equals(template.Definition.Value, keep, StringComparison.Ordinal))
                     select = PaletteCombo.Items.Count - 1;
@@ -1182,8 +1184,8 @@ namespace Enf.OcsFFT.App.Views
             if (select < 0 && PaletteCombo.Items.Count > 0) select = 0;
             PaletteCombo.SelectedIndex = select;
             if (PaletteCountLine != null)
-                PaletteCountLine.Text = PaletteCombo.Items.Count + " matching models · "
-                    + PartLibrary.All.Length + " available";
+                PaletteCountLine.Text = PaletteCombo.Items.Count + " matching family/source entries · "
+                    + PartLibrary.All.Length + " supported templates";
             if (PlacePartButton != null)
                 PlacePartButton.IsEnabled = PaletteCombo.SelectedItem != null;
         }
@@ -1206,7 +1208,21 @@ namespace Enf.OcsFFT.App.Views
                 ? null : PaletteCombo.SelectedItem as PartTemplate;
             if (template == null) return;
 
+            if(!template.IsSource)
+            {
+                var picker=new DiscretePartPickerWindow(template) {Owner=this};
+                picker.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
+                if(picker.ShowDialog()!=true||picker.SelectedTemplate==null) return;
+                template=picker.SelectedTemplate;
+            }
             PartValue configured=template.NewValue();
+            if(template.IsDiode)
+            {
+                var diodeEditor=new DiscreteDiodeEditorWindow(template) {Owner=this};
+                diodeEditor.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
+                if(diodeEditor.ShowDialog()!=true||diodeEditor.ConfiguredValue==null) return;
+                configured=diodeEditor.ConfiguredValue;
+            }
             if(!template.IsSource&&!template.IsDiode&&template.Definition.Value!="resistor.jumper.ideal")
             {
                 configured=ConfigurePassive(ref template,configured);

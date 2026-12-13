@@ -15,10 +15,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public NonlinearStorageModel NonlinearStorage { get; }
         public string Technology { get; }
         public bool Ideal { get; }
+        public bool LeakageAcrossPrimary { get; }
         public ElementKind Kind { get; }
         public ParameterSpec this[string key] { get { return _parameters[key]; } }
         public IEnumerable<ParameterSpec> Parameters { get { return _parameters.Values; } }
-        public PassiveModel(ElementKind kind,string technology,bool ideal,IDictionary<string,ParameterSpec> parameters,ResistorThermalModel thermal=null,PassiveTemperatureModel temperature=null,NonlinearStorageModel nonlinearStorage=null)
+        public PassiveModel(ElementKind kind,string technology,bool ideal,IDictionary<string,ParameterSpec> parameters,ResistorThermalModel thermal=null,PassiveTemperatureModel temperature=null,NonlinearStorageModel nonlinearStorage=null,bool leakageAcrossPrimary=false)
         {
             if(kind!=ElementKind.Resistor&&kind!=ElementKind.Capacitor&&kind!=ElementKind.Inductor) throw new ArgumentException("Passive model needs R, C or L.");
             if(string.IsNullOrWhiteSpace(technology)||technology.Length>160||parameters==null||parameters.Count!=Keys.Count)
@@ -26,6 +27,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if(thermal!=null&&(ideal||kind!=ElementKind.Resistor)) throw new ArgumentException("Self-heating requires a nonideal resistor model.");
             if(temperature!=null&&(ideal||kind==ElementKind.Resistor)) throw new ArgumentException("Ambient C/L law requires a nonideal capacitor or inductor; use resistor TCR for R.");
             if(nonlinearStorage!=null&&(ideal||kind!=nonlinearStorage.Kind)) throw new ArgumentException("Nonlinear storage requires a compatible nonideal C/L model.");
+            if(leakageAcrossPrimary&&(ideal||kind!=ElementKind.Capacitor))
+                throw new ArgumentException("Inner leakage topology is supported only for a nonideal capacitor equivalent.");
+            LeakageAcrossPrimary=leakageAcrossPrimary;
             NonlinearStorage=nonlinearStorage;
             Temperature=temperature;
             Thermal=thermal;
@@ -47,6 +51,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public static PassiveModel Estimated(PartTemplate template,bool ideal=false)
         {
             if(template==null) throw new ArgumentNullException(nameof(template));
+            var profile=DiscreteLibraryProfiles.Find(template.Definition.Value);
+            if(profile!=null) return profile.CreatePassive(ideal);
             var p=new Dictionary<string,ParameterSpec>();
             bool r=template.Kind==ElementKind.Resistor,c=template.Kind==ElementKind.Capacitor;
             bool electrolytic=template.Definition.Value.Contains("electrolytic");

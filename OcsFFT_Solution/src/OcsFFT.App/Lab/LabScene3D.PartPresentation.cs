@@ -20,11 +20,14 @@ namespace Enf.OcsFFT.App.Lab
         {
             GeometryModel3D body;
             if(!_ledBodies.TryGetValue(owner,out body)) return;
-            byte red=(byte)Math.Round(35+220*level);
+            if(!double.IsFinite(level)) level=0;
+            level=Math.Clamp(level,0,1);
+            var component=_activeGraph?.Component(owner);
+            Color colour=DiscreteBodyColour(component?.Definition.Value,Color.FromRgb(185,53,47));
             var material=new MaterialGroup();
-            material.Children.Add(new DiffuseMaterial(new SolidColorBrush(Color.FromRgb(100,12,10))));
-            material.Children.Add(new SpecularMaterial(new SolidColorBrush(Color.FromRgb(245,170,160)),65));
-            material.Children.Add(new EmissiveMaterial(new SolidColorBrush(Color.FromRgb(red,(byte)(red*.07),(byte)(red*.025)))));
+            material.Children.Add(new DiffuseMaterial(new SolidColorBrush(Color.FromRgb((byte)(colour.R*.55),(byte)(colour.G*.55),(byte)(colour.B*.55)))));
+            material.Children.Add(new SpecularMaterial(new SolidColorBrush(Colors.LightGray),65));
+            material.Children.Add(new EmissiveMaterial(new SolidColorBrush(Color.FromRgb((byte)(colour.R*level),(byte)(colour.G*level),(byte)(colour.B*level)))));
             material.Freeze(); body.Material=material; body.BackMaterial=material;
         }
         private static MeshGeometry3D LedCathodeFlange(Placement pose,PartFootprint footprint)

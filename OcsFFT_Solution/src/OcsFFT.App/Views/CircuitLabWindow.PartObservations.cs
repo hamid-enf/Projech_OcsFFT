@@ -15,18 +15,18 @@ namespace Enf.OcsFFT.App.Views
             foreach(var diode in _diodes)
             {
                 var component=_graph.Component(diode.Owner);
-                if(component==null||component.Definition.Value!="led.red.generic") continue;
+                if(component==null||!component.Definition.Value.StartsWith("led.",StringComparison.Ordinal)) continue;
                 var voltage=run.Voltage(diode.Owner);
                 if(voltage.Length!=run.Time.Length||voltage.Length==0) continue;
                 var observation=LedOperatingObservation.FromSamples(diode.Model,run.Time,voltage);
                 _scene.SetLedObservation(diode.Owner,observation);
                 AppendLedObservation(messages,component.Reference,observation);
             }
-            foreach(var component in _graph.Components) if(component.Definition.Value=="capacitor.electrolytic.generic")
+            foreach(var component in _graph.Components) if(IsPolarizedCapacitor(component.Definition.Value))
             {
                 var voltage=run.Voltage(component.Id); double minimum=0;
                 foreach(double value in voltage) minimum=Math.Min(minimum,value);
-                if(minimum<-.01) messages.Append(component.Reference).Append(": REVERSE-BIASED ELECTROLYTIC · change orientation or use ceramic for bipolar AC; breakdown/damage NOT modelled. ");
+                if(minimum<-.01) messages.Append(component.Reference).Append(": REVERSE-BIASED POLARIZED CAPACITOR · change orientation or use ceramic for bipolar AC; breakdown/damage NOT modelled. ");
             }
             PartOperatingText.Text=messages.Length==0?"":messages.ToString();
         }
@@ -38,18 +38,23 @@ namespace Enf.OcsFFT.App.Views
             foreach(var diode in _diodes)
             {
                 var component=_graph.Component(diode.Owner);
-                if(component==null||component.Definition.Value!="led.red.generic") continue;
+                if(component==null||!component.Definition.Value.StartsWith("led.",StringComparison.Ordinal)) continue;
                 double voltage=op.VoltageBetween(diode.Anode,diode.Cathode);
                 if(!double.IsFinite(voltage)) continue;
                 var observation=LedOperatingObservation.AtVoltage(diode.Model,voltage);
                 _scene.SetLedObservation(diode.Owner,observation); AppendLedObservation(messages,component.Reference,observation);
             }
-            foreach(var component in _graph.Components) if(component.Definition.Value=="capacitor.electrolytic.generic"&&component.Pins.Count==2)
+            foreach(var component in _graph.Components) if(IsPolarizedCapacitor(component.Definition.Value)&&component.Pins.Count==2)
             {
                 double voltage=op.VoltageBetween(_graph.NetOf(PinId.Of(component.Id,component.Pins[0].Name)),_graph.NetOf(PinId.Of(component.Id,component.Pins[1].Name)));
-                if(voltage<-.01) messages.Append(component.Reference).Append(": REVERSE-BIASED ELECTROLYTIC · polarity must be corrected; no damage simulation. ");
+                if(voltage<-.01) messages.Append(component.Reference).Append(": REVERSE-BIASED POLARIZED CAPACITOR · polarity must be corrected; no damage simulation. ");
             }
             PartOperatingText.Text=messages.ToString();
+        }
+        private static bool IsPolarizedCapacitor(string definition)
+        {
+            return definition=="capacitor.electrolytic.generic"||DiscreteLibraryProfiles.Find(definition)?.Polarized==true
+                &&DiscreteLibraryProfiles.Find(definition)?.Family==DiscreteFamily.Capacitor;
         }
         private static void AppendLedObservation(StringBuilder text,string reference,LedOperatingObservation observation)
         {

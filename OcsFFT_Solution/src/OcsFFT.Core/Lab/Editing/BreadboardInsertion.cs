@@ -55,7 +55,7 @@ namespace Enf.OcsFFT.Core.Lab.Editing
                     + Math.Abs(Math.Cos(rotation))*footprint.BodyWidthM/2;
                 if (Math.Abs(local.X)+halfX > board.Definition.WidthM/2
                     || Math.Abs(local.Y)+halfY > board.Definition.DepthM/2) continue;
-                double height = footprint.Style == FootprintStyle.Axial
+                double height = (footprint.Style == FootprintStyle.Axial || footprint.Style == FootprintStyle.AxialBox)
                     ? Math.Max(0.002,footprint.BodyHeightM/2+0.0007)
                     : footprint.BodyHeightM/2+0.0012;
                 double wx,wy,wz;

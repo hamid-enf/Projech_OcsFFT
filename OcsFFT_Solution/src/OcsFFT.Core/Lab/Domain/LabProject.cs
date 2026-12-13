@@ -95,7 +95,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     {
         /// <summary>The schema this code writes. Bump it and add a
         /// Migrate_n_to_m -- never write a new field under an old number.</summary>
-        public const int CurrentSchemaVersion = 25;
+        public const int CurrentSchemaVersion = 26;
 
         /// <summary>Distinguishes our documents from any other JSON on disk.
         /// A file without it is refused as NotAProject rather than parsed into
@@ -440,6 +440,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                         sb.Append(" \"passive\": {\"technology\":").Append(Quote(v.Passive.Technology))
                             .Append(",\"ideal\":").Append(v.Passive.Ideal?"true":"false")
                             .Append(",\"kind\":").Append(Quote(v.Passive.Kind.ToString()));
+                        if(v.Passive.LeakageAcrossPrimary) sb.Append(",\"leakageAcrossPrimary\":true");
                         foreach(string key in PassiveModel.Keys) AppendParameter(sb,key,v.Passive[key],false);
                         if(v.Passive.NonlinearStorage!=null)
                         {
@@ -914,12 +915,15 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 return true;
             }
 
-            // v6..v12 -> v13: missing instruments stay unplugged; missing body
+            // v6..v25 -> current: optional fields retain historical semantics.
+            // v26 inner-leakage topology is absent/false in legacy documents;
+            // do not move their existing terminal shunt behind series branches.
+            // Missing instruments stay unplugged; missing body
             // layout uses the side-by-side presentation default. Contacts are unchanged.
             // Optional geometry keeps the registered standard
             // fallback; missing mechanical parents are inferred once by the
             // body reader without changing a single electrical connection.
-            if (from == 6 || from == 7 || from == 8 || from == 9 || from == 10 || from == 11 || from == 12 || from == 13 || from == 14 || from == 15 || from == 16 || from == 17 || from == 18 || from == 19 || from == 20 || from == 21 || from == 22 || from == 23 || from == 24)
+            if (from == 6 || from == 7 || from == 8 || from == 9 || from == 10 || from == 11 || from == 12 || from == 13 || from == 14 || from == 15 || from == 16 || from == 17 || from == 18 || from == 19 || from == 20 || from == 21 || from == 22 || from == 23 || from == 24 || from == 25)
             {
                 using (JsonDocument document = JsonDocument.Parse(text))
                     upgraded = document.RootElement.Clone();
@@ -1552,7 +1556,14 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 if(storageRecord.ValueKind!=JsonValueKind.Object) throw new ArgumentException("Invalid nonlinear storage record: "+owner);
                 storage=new NonlinearStorageModel(kind,ReadParameter(storageRecord,"knee",owner),ReadParameter(storageRecord,"residualFraction",owner),ReadParameter(storageRecord,"maximumAbsoluteState",owner));
             }
-            return new PassiveModel(kind,ReadString(record,"technology"),ideal.GetBoolean(),parameters,thermal,temperature,storage);
+            bool innerLeakage=false;
+            if(record.TryGetProperty("leakageAcrossPrimary",out var leakage))
+            {
+                if(leakage.ValueKind!=JsonValueKind.True&&leakage.ValueKind!=JsonValueKind.False)
+                    throw new ArgumentException("Inner leakage topology must be explicit boolean: "+owner);
+                innerLeakage=leakage.GetBoolean();
+            }
+            return new PassiveModel(kind,ReadString(record,"technology"),ideal.GetBoolean(),parameters,thermal,temperature,storage,innerLeakage);
         }
 
         private static ParameterSpec ReadParameter(JsonElement parent, string name, string owner)
