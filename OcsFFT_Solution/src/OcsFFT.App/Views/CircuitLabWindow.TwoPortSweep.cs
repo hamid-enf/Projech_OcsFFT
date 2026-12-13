@@ -108,8 +108,8 @@ namespace Enf.OcsFFT.App.Views
                 ResultBox.Text="Touchstone inspection refused/failed: "+ex.Message;
             }
         }
-        private void OnExportTwoPortSweepCsv(object sender,RoutedEventArgs e)= LabLogOperation();>ExportTwoPortSweep(false);
-        private void OnExportTouchstone(object sender,RoutedEventArgs e)= LabLogOperation();>ExportTwoPortSweep(true);
+        private void OnExportTwoPortSweepCsv(object sender,RoutedEventArgs e){ LabLogOperation(); ExportTwoPortSweep(false); }
+        private void OnExportTouchstone(object sender,RoutedEventArgs e){ LabLogOperation(); ExportTwoPortSweep(true); }
         private void ExportTwoPortSweep(bool standard)
         {
             if(_lastTwoPortSweep==null)

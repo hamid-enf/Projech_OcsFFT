@@ -1666,13 +1666,13 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private void OnCameraIsometric(object sender, RoutedEventArgs e)
-            = LabLogOperation();> _scene.SetCamera(LabScene3D.LabCameraPreset.Isometric, 55.0);
+            { LabLogOperation(); _scene.SetCamera(LabScene3D.LabCameraPreset.Isometric, 55.0); }
 
         private void OnCameraTop(object sender, RoutedEventArgs e)
-            = LabLogOperation();> _scene.SetCamera(LabScene3D.LabCameraPreset.Top, 0.0);
+            { LabLogOperation(); _scene.SetCamera(LabScene3D.LabCameraPreset.Top, 0.0); }
 
         private void OnCameraFront(object sender, RoutedEventArgs e)
-            = LabLogOperation();> _scene.SetCamera(LabScene3D.LabCameraPreset.Front, 0.0);
+            { LabLogOperation(); _scene.SetCamera(LabScene3D.LabCameraPreset.Front, 0.0); }
 
         private void OnProbeModeChanged(object sender, SelectionChangedEventArgs e)
         {

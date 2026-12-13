@@ -123,8 +123,8 @@ namespace Enf.OcsFFT.App.Views
                 ResultBox.Text="Authored route application refused: "+ex.Message;
             }
         }
-        private void OnUndoAuthoredWireBends(object sender,RoutedEventArgs e)= LabLogOperation();>StepAuthoredGeometry(false);
-        private void OnRedoAuthoredWireBends(object sender,RoutedEventArgs e)= LabLogOperation();>StepAuthoredGeometry(true);
+        private void OnUndoAuthoredWireBends(object sender,RoutedEventArgs e){ LabLogOperation(); StepAuthoredGeometry(false); }
+        private void OnRedoAuthoredWireBends(object sender,RoutedEventArgs e){ LabLogOperation(); StepAuthoredGeometry(true); }
         private async void StepAuthoredGeometry(bool redo)
         {
             if(_authoredBendBusy||_cableShapeBusy||_cableGeometryClosed)
