@@ -80,8 +80,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 string unit=key=="tcr"?"1/K":key.EndsWith("R",StringComparison.Ordinal)?"ohm":key.EndsWith("L",StringComparison.Ordinal)?"H":"F";
                 parameters.Add(key,ParameterSpec.Exact(key,unit,ideal?0:_coefficients[i],provenance));
             }
-            return new PassiveModel(Kind,ideal?"Explicit ideal":Technology+" · generic estimated equivalent",ideal,parameters,
+            var model=new PassiveModel(Kind,ideal?"Explicit ideal":Technology+" · generic estimated equivalent",ideal,parameters,
                 temperature:ideal?null:DiscreteStorageDefaults.Temperature(DefinitionId),nonlinearStorage:ideal?null:DiscreteStorageDefaults.Nonlinear(DefinitionId,Kind));
+            return !ideal&&MechanicalTuningModel.Supports(DefinitionId)?MechanicalTuningModel.Educational(DefinitionId).BindPassive(model,Footprint):model;
         }
 
         internal PartTemplate CreateTemplate()

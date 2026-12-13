@@ -142,6 +142,13 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     report.Defaulted.Add(part.Id);
                 }
 
+                if(value.Passive?.Tuning!=null)
+                {
+                    if(known==null) throw new ArgumentException("Mechanical tuning needs a registered physical definition.");
+                    value.Passive.Tuning.ValidateDefinition(known.Definition.Value);
+                    value.Passive.Tuning.ValidatePackage(known.Footprint);
+                    value.Passive.Tuning.ValidatePrimary(value.Primary);
+                }
                 if (known != null && known.IsDiode)
                 {
                     if (value.Primary == null || value.Source == null)

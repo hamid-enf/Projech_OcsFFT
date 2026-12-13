@@ -68,6 +68,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if(value?.Passive==null)
                     continue;
                 var model=value.Passive;
+                if(model.Tuning!=null) held.Add(e.Owner+": static mechanical geometry/position held fixed; no independent nominal or geometry tolerance is invented.");
                 if(model.Ideal)
                 {
                     held.Add(e.Owner+": explicit ideal model; no nonideal coefficients activated.");
@@ -161,7 +162,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 var old=original.NonlinearStorage;
                 storage=new NonlinearStorageModel(old.Kind,Pick(owner,"storage/knee",old.Knee,assignments),Pick(owner,"storage/floor",old.ResidualFraction,assignments),Pick(owner,"storage/maximum",old.MaximumAbsoluteState,assignments));
             }
-            return new PassiveModel(original.Kind,original.Technology,original.Ideal,coefficients,original.Thermal,temperature,storage,original.LeakageAcrossPrimary);
+            return new PassiveModel(original.Kind,original.Technology,original.Ideal,coefficients,original.Thermal,temperature,storage,original.LeakageAcrossPrimary,original.Tuning);
         }
         public AcUncertaintyCircuit Instantiate(IReadOnlyDictionary<string,double> assignments)
         {

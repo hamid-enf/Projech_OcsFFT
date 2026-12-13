@@ -64,6 +64,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if(model.Kind!=e.Kind||e.Primary==null||e.Source!=null||e.SeriesResistance!=null)
                     throw new ArgumentException("Passive model conflicts with primitive: "+e.Owner);
                 if(model.Ideal) { network.Elements.Add(e); continue; }
+                model.Tuning?.ValidatePrimary(e.Primary);
                 int firstPrimitive=network.Elements.Count;
                 var a=e.NetA; var b=e.NetB; var start=a;
                 if(model["seriesR"].Typ>0)

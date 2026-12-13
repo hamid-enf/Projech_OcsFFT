@@ -10,6 +10,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     {
         public static readonly IReadOnlyList<string> Keys=Array.AsReadOnly(new[]{"seriesR","seriesL","parallelC","parallelR","absorptionR","absorptionC","tcr"});
         private readonly SortedDictionary<string,ParameterSpec> _parameters=new SortedDictionary<string,ParameterSpec>(StringComparer.Ordinal);
+        public MechanicalTuningModel Tuning { get; }
         public ResistorThermalModel Thermal { get; }
         public PassiveTemperatureModel Temperature { get; }
         public NonlinearStorageModel NonlinearStorage { get; }
@@ -19,7 +20,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public ElementKind Kind { get; }
         public ParameterSpec this[string key] { get { return _parameters[key]; } }
         public IEnumerable<ParameterSpec> Parameters { get { return _parameters.Values; } }
-        public PassiveModel(ElementKind kind,string technology,bool ideal,IDictionary<string,ParameterSpec> parameters,ResistorThermalModel thermal=null,PassiveTemperatureModel temperature=null,NonlinearStorageModel nonlinearStorage=null,bool leakageAcrossPrimary=false)
+        public PassiveModel(ElementKind kind,string technology,bool ideal,IDictionary<string,ParameterSpec> parameters,ResistorThermalModel thermal=null,PassiveTemperatureModel temperature=null,NonlinearStorageModel nonlinearStorage=null,bool leakageAcrossPrimary=false,MechanicalTuningModel tuning=null)
         {
             if(kind!=ElementKind.Resistor&&kind!=ElementKind.Capacitor&&kind!=ElementKind.Inductor) throw new ArgumentException("Passive model needs R, C or L.");
             if(string.IsNullOrWhiteSpace(technology)||technology.Length>160||parameters==null||parameters.Count!=Keys.Count)
@@ -29,6 +30,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if(nonlinearStorage!=null&&(ideal||kind!=nonlinearStorage.Kind)) throw new ArgumentException("Nonlinear storage requires a compatible nonideal C/L model.");
             if(leakageAcrossPrimary&&(ideal||kind!=ElementKind.Capacitor))
                 throw new ArgumentException("Inner leakage topology is supported only for a nonideal capacitor equivalent.");
+            if(tuning!=null&&(ideal||tuning.Kind!=kind)) throw new ArgumentException("Static mechanical tuning needs a compatible nonideal C/L model.");
+            Tuning=tuning;
             LeakageAcrossPrimary=leakageAcrossPrimary;
             if(nonlinearStorage?.Depletion!=null||nonlinearStorage?.Diffusion!=null)
                 throw new ArgumentException("Depletion storage belongs to an explicit junction extension, not a passive material model.");
@@ -45,6 +48,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     ||(key!="tcr"&&p.Min<0)||Math.Abs(p.Typ)>1e18) throw new ArgumentException("Invalid passive coefficient: "+key);
                 _parameters.Add(key,p);
             }
+            if(tuning?.Law==MechanicalTuningKind.InsertedCoreInductor)
+                tuning.RequireWindingResistance(this["seriesR"]);
             if((this["absorptionR"].Typ>0)!=(this["absorptionC"].Typ>0)) throw new ArgumentException("Absorption requires both R and C, or both zero.");
             if(kind!=ElementKind.Capacitor&&(this["absorptionR"].Typ!=0||this["absorptionC"].Typ!=0)) throw new ArgumentException("Only the capacitor model supports dielectric absorption.");
             if(kind!=ElementKind.Resistor&&this["tcr"].Typ!=0) throw new ArgumentException("This model applies TCR only to resistors.");

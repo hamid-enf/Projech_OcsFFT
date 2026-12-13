@@ -67,6 +67,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             if(!double.IsFinite(minimum)||!double.IsFinite(maximum)||minimum>=maximum||Math.Abs(minimum)>1e6||Math.Abs(maximum)>1e6)
                 throw new ArgumentException("Material state endpoints must be finite, ordered and within the 1e6 V/A numeric ceiling; not a safety rating.");
             if(count<3||count>1025) throw new ArgumentException("Material curve needs 3..1025 samples.");
+            model.Tuning?.ValidatePrimary(value.Primary);
             var primary=model.Temperature==null?value.Primary:model.Temperature.AtAmbient(value.Primary,ambient);
             if(primary.Unit!=(model.Kind==ElementKind.Capacitor?"F":"H")||!double.IsFinite(primary.Typ)||primary.Typ<=0)
                 throw new ArgumentException("Material curve requires a positive finite primary in its exact SI unit.");

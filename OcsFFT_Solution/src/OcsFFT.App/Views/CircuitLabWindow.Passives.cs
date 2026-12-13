@@ -18,6 +18,7 @@ namespace Enf.OcsFFT.App.Views
             var template=component==null?null:PartLibrary.Resolve(component,_values);
             if(template==null||template.IsSource||template.IsDiode||!_values.TryGet(_lastPicked,out value))
             { StatusLine.Text="Select a resistor, capacitor or inductor first."; return; }
+            if(_runtimeBusy) { StatusLine.Text="Pause before changing physical tuning or passive coefficients."; return; }
             var configured=ConfigurePassive(ref template,value,true); if(configured==null) return;
             _values.Set(_lastPicked,configured); RebuildElements(); ShowValue(_lastPicked);
             _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes);
@@ -29,6 +30,12 @@ namespace Enf.OcsFFT.App.Views
             {
                 MessageBox.Show(this,initial.SourceDefinition.Network.Describe()+"\nNative topology is immutable. Edit and reimport the explicit source definition instead of changing a generic nominal label or adding duplicate parasitics.","Literal source topology",MessageBoxButton.OK,MessageBoxImage.Information);
                 return null;
+            }
+            if(MechanicalTuningModel.Supports(template.Definition.Value)&&initial.SourceDefinition==null)
+            {
+                var tuning=new MechanicalTuningEditorWindow(template,initial,_ambientCelsius) {Owner=this};
+                tuning.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
+                return tuning.ShowDialog()==true?tuning.ConfiguredValue:null;
             }
             if(MagneticAssemblyModel.IsDefinition(template.Definition.Value))
             {

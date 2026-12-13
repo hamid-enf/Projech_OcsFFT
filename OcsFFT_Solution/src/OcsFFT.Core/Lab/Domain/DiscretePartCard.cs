@@ -30,7 +30,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     }
     /// <summary>Presentation data reads actual supported values. A missing
     /// rating or model effect remains missing rather than a family default.</summary>
-    public sealed class DiscretePartCard
+    public sealed partial class DiscretePartCard
     {
         public string Title { get; }
         public string FamilyTitle { get; }
@@ -56,7 +56,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             Summary=profile?.Description??"مدل پارامتریک دوپایه با مقادیر قابل تنظیم؛ محدودهٔ اعتبار باید جداگانه بررسی شود.";
             bool polarized=profile?.Polarized==true||template.Definition.Value=="capacitor.electrolytic.generic";
             Polarity=value.Magnetic!=null?"هر سیم‌پیچ: پایهٔ نقطه‌دار و انتهای مستقل؛ علامت کوپل طبق جهت انتخاب‌شده":value.Junction?.Rgb!=null?(value.Junction.Rgb.CommonAnode?"چهار پایه: قرمز، آند مشترک، سبز، آبی":"چهار پایه: قرمز، کاتد مشترک، سبز، آبی"):value.Junction?.SymmetricBreakdown==true?"کلمپ متقارن؛ پایهٔ اول و دوم بدون قطبیت آند/کاتد":template.IsDiode?"پایهٔ اول آند، پایهٔ دوم کاتد":polarized?"پایهٔ اول مثبت، پایهٔ دوم منفی":"بدون قطبیت";
-            ModelContract=value.Magnetic!=null?value.Magnetic.Describe():value.Junction!=null?value.Junction.Describe():template.IsDiode?"پیوند غیرخطی مستقیم به‌همراه مقاومت سری؛ شکست معکوس و بازیابی از نام خانواده استنتاج نمی‌شود.":"مدار معادل متمرکز؛ پارازیت‌ها، ذخیرهٔ انرژی و قوانین اختیاری از مقادیر همین مدل خوانده می‌شوند.";
+            ModelContract=value.Passive?.Tuning!=null?value.Passive.Tuning.Describe():value.Magnetic!=null?value.Magnetic.Describe():value.Junction!=null?value.Junction.Describe():template.IsDiode?"پیوند غیرخطی مستقیم به‌همراه مقاومت سری؛ شکست معکوس و بازیابی از نام خانواده استنتاج نمی‌شود.":"مدار معادل متمرکز؛ پارازیت‌ها، ذخیرهٔ انرژی و قوانین اختیاری از مقادیر همین مدل خوانده می‌شوند.";
             Identity(template,value);
             Geometry(template);
             Terminals(template);
@@ -95,6 +95,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             }
             else if(value.Magnetic!=null) Magnetic(value);
             else Passive(value);
+            if(value.Passive?.Tuning!=null) Mechanical(template,value);
             Ratings(template,value,family);
             if(SourceBound) Sources(value);
             Sections=new ReadOnlyCollection<DiscretePropertySection>(_sections);
@@ -198,7 +199,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             var rows=new List<DiscretePropertyRow>();
             var p=value.Primary;
             string title=template.IsDiode?"جریان اشباع":template.Kind==ElementKind.Capacitor?"ظرفیت":template.Kind==ElementKind.Inductor?"اندوکتانس":"مقاومت";
-            rows.Add(Row(title,N(p.Typ),p.Unit,"مقدار اسمی مورد استفاده در مدل"));
+            rows.Add(Row(title,N(p.Typ),p.Unit,value.Passive?.Tuning!=null?"مقدار محاسبه‌شده از هندسه و موقعیت ثابت؛ برابری کران‌ها به معنی تلرانس ساخت صفر نیست.":"مقدار اسمی مورد استفاده در مدل"));
             rows.Add(Row("کران پایین",N(p.Min),p.Unit,"کران پارامتر؛ نه حد مجاز کارکرد قطعه"));
             rows.Add(Row("کران بالا",N(p.Max),p.Unit,"کران پارامتر؛ نه حد مجاز کارکرد قطعه"));
             rows.Add(Row("نوع پشتوانه",p.Provenance.Source.ToString(),"",p.Provenance.Reference,DiscretePropertyState.Declared));
@@ -285,7 +286,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             {
                 rows.Add(Missing("جریان اشباع منبع‌دار","قانون غیرخطی اختیاری به‌تنهایی گواه جریان اشباع سازنده نیست."));
                 rows.Add(Missing("ضریب کوپلینگ","این مدل دوپایه، سلف کوپل‌شدهٔ چندسیم‌پیچه نیست."));
-                rows.Add(Missing("تعداد دور سازنده","دورهای ترسیمی جنبهٔ نمایشی دارند."));
+                rows.Add(Missing("تعداد دور سازنده",value.Passive?.Tuning!=null?"تعداد دور تنظیم‌شده از هندسه خوانده می‌شود؛ تعداد دور تأییدشدهٔ سازنده نیست.":"دورهای ترسیمی جنبهٔ نمایشی دارند."));
                 rows.Add(Missing("منحنی تلفات هسته","مقاومت تلفات ثابت جایگزین منحنی اندازه‌گیری‌شده نیست."));
             }
             if(family==DiscreteFamily.Capacitor)

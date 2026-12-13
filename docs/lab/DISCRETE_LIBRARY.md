@@ -436,3 +436,101 @@ original-step work balance, integrated heat, temperature or manufacturer ratings
 Missing/undetermined/mismatched endpoint branches are refused, not replaced with
 analytic previews. Authored tests include endpoint storage, missing branches and
 mismatched publication timestamps; they have not been run.
+
+## Static mechanical tuning (project schema 35)
+
+The educational air-variable capacitor, ceramic trimmer and adjustable ferrite
+slug coil now have an explicit **static mechanical setting linked to both
+rendering and solver values**. New placements open the dedicated editor through
+the usual family picker. The existing right-dock **Configure selected passive
+model** action uses the same editor. Its primary control is a travel slider /
+exact position field; geometry/material inputs and equivalent branches are in
+expanders. Review and acknowledgement precede Apply. The top transport is not
+expanded, and selecting a wire does not open this editor.
+
+For a sector capacitor, `angle = pi * position` and
+`C = Cstray + Ngaps * epsilon0 * epsilonR * (R²-r²) * (pi-angle)/(2*gap)`.
+The explicit model is interleaved annular semicircle electrodes, uniform
+surface-to-surface dielectric spacing, and a constant stray. Position zero is
+maximum overlap; one is zero overlap with the positive explicit stray remaining.
+Air requires epsilonR=1; ceramic-trimmer dielectric permittivity is an explicit
+estimated input. Fringing, a manufacturer's rotor shape and shaft-dependent
+stray are not inferred. Plate thickness affects fit, not capacitance when the
+surface gap is independently held fixed.
+
+For the slug coil,
+`L = N² * mu0 * A / (path - insertion + insertion/muR + fixedGap)` and
+`insertion = stroke * position`. This is one uniform series-reluctance
+approximation with effective return path/permeability, not a 3-D ferrite-rod
+field solution. Winding radius/length, bare metal diameter, insulated outside
+diameter, resistivity at 25 C and additional conductor length are explicit.
+The physical series DCR is computed as rho*l/A from the helical centreline and
+bare metal area. It is not allowed to remain an unrelated tiny catalog number
+when the displayed winding would require thin, long wire. Core motion leaves
+wire length/DCR unchanged. Temperature drift, skin/proximity effect and winding
+self-heating are not inferred; DCR is a fixed 25 C reference approximation.
+Other existing lead/shunt/absorption/linear-loss branches remain separate.
+
+The shared SI geometry builds exactly Ngaps+1 capacitor electrodes with distinct
+stator/rotor layers and the actual configured single-layer turn inventory for
+the coil (bounded at 128 turns). The 3-D renderer uses actual plate thickness,
+surface gaps and wire outside diameter without exaggerating them to look larger.
+The air rotor and trimmer adjustment orientation follow the same saved angle;
+the core/shaft follows insertion inside the declared envelope. The ceramic
+trimmer includes dielectric between the electrodes. The tuned bobbin is hollow,
+not an opaque solid that intersects/hides its inserted core. Physical body
+coordinates remain independent of pin seats: there are still two electrical
+terminals, no shaft terminal, and no change to routed breadboard connections.
+Packing, bore, core travel, plate stack and body-fit violations are refused,
+not silently rescaled or clamped. The editor's SI projection and 3-D meshes share
+that geometry; projections are not spatial field-density images.
+
+The geometry owns an exact deterministic primary setting. Independent nominal
+or tolerance edits are refused; deterministic inputs do not mean manufactured
+parts have zero uncertainty. The geometry/material inputs retain attribution,
+and generic estimated examples are never manufacturer ordering-code models.
+Optional existing ambient and reversible nonlinear storage laws remain explicit
+separable approximations. Nonlinear shape parameters are not magically fitted
+versus position. Compiler/DC/biased-AC/transient paths receive the computed static
+primary before those existing laws are applied. AC uncertainty holds prescribed
+mechanical geometry fixed and discloses that limitation; ablation remains an
+explicit counterfactual, not an achievable mechanical design.
+
+A conditional sweep exports static C/L, differential storage, charge/flux,
+field energy, coenergy and the coenergy derivative at fixed imposed INTERNAL
+voltage/current. Torque/force uses integrated nonlinear coenergy when enabled,
+not half differential C/L times state squared. Local analytic design sensitivities
+are labelled as such; integer plate/turn counts use a legal neighboring integer
+design instead of a fictional fractional inventory. Conductor DCR derivatives
+separate bare metal area, insulation packing and fixed core position.
+
+The right-dock **Static tuning / accepted electrical endpoint** action reads
+original accepted physical main-storage voltage, current, power and energy after
+checking current compiled value, terminals, timestamp and nonlinear readback.
+Its force/torque is clearly a CONDITIONAL static diagnostic, not an accepted
+mechanical observable. Endpoint compatibility cannot prove unchanged geometry
+through an earlier trajectory or mechanical work balance.
+
+Applying a setting invalidates the electrical run and starts a new initialization
+on Play. There is no continuously moving capacitance/inductance stamp, motional
+current, driven rotor, shaft inertia, backlash, friction, mechanical work history
+or actuator energy ledger. Old saved fixed-value parts do not silently acquire
+mechanical laws during schema migration; they can be explicitly converted by
+reviewing/applying geometry. Exact-source definitions retain their own declared
+numbers and do not receive generic tuning by name. Schema 35 persists attributed
+settings, strictly rejects unknown/duplicate/missing tuning fields, and preserves
+legacy schemas without inventing geometry.
+
+`MechanicalTuningTests` is authored/registered only. Intended fixtures cover
+travel/analytic derivatives, geometric gaps and turn inventory, wire packing,
+geometry-owned DCR, integrated energy/coenergy, static compiler stamping,
+accepted endpoint/refusal paths, schema persistence and fixed-value migration.
+No build, executable tests, CI or `tools/static_checks.py` was run. Actual Windows
+rendering, interaction and whole-library manufacturer/mechanical/electrical
+qualification remain unverified; this is not a completion/readiness declaration.
+Internal winding terminations are explicitly drawn to the two package exits.
+The return runs outside the winding, rather than through the core or across
+adjacent turns. Additional conductor length must cover those physical paths;
+any excess is labelled termination reserve, not rendered as invented microscopic
+loops. External formed breadboard lead resistance is not extracted by this
+static winding model.

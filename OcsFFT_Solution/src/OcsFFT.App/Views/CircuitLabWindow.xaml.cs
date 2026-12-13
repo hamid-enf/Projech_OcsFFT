@@ -1355,7 +1355,7 @@ namespace Enf.OcsFFT.App.Views
 
             ValueSymbol.Text = value.Junction?.Rgb!=null?"Red "+spec.Name:spec.Name;
             ValueUnit.Text = spec.Unit;
-            ValueBox.IsEnabled = true;
+            ValueBox.IsEnabled = value.Passive?.Tuning==null;
             // Typ, not the midpoint of min/max: the typ is the number the
             // model uses and the one a user set. Showing anything else would
             // put a value in the box that the solver is not using.
@@ -1369,6 +1369,8 @@ namespace Enf.OcsFFT.App.Views
                     ? "  (±" + spec.Provenance.UncertaintyPct.Value
                         .ToString("G3", CultureInfo.InvariantCulture) + " %)"
                     : "");
+            if(value.Passive?.Tuning!=null)
+                ValueTierLine.Text+=" · Geometry-owned static value; use Configure selected passive model for position/geometry. Applying resets the run.";
         }
 
         /// <summary>
@@ -1392,6 +1394,11 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            if(value.Passive?.Tuning!=null)
+            {
+                ValueTierLine.Text="Static geometry owns this C/L. Use Configure selected passive model; changing a nominal label cannot move a rotor/core.";
+                return;
+            }
             double entered;
             if (!double.TryParse(ValueBox.Text, NumberStyles.Float,
                                  CultureInfo.InvariantCulture, out entered))

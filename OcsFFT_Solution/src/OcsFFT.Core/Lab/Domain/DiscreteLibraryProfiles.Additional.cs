@@ -35,11 +35,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 "Polarized radial cylindrical storage cell with finite ESR and leakage. Not an internally balanced multi-cell module.",bounds,
                 Package("SUPERCAP-10X20",FootprintStyle.RadialCan,10,10,20,5.08,.6),1,20,new[]{.5,20e-9,0,5e4,1000,.05,0},"supercap",true);
             yield return new DiscreteLibraryProfile("capacitor.variable.air.educational",DiscreteFamily.Capacitor,"Air variable capacitor",
-                "Interleaved rotor/stator plate illustration with two electrical terminals. The configured capacitance is the actual solver value; rotor mechanics/fringing are not inferred.",bounds,
-                Package("AIR-VARIABLE-18X14X12",FootprintStyle.AirVariable,18,14,12,10.16,.8),100e-12,5,new[]{.02,12e-9,0,1e13,0,0,0},"air-variable");
+                "Interleaved annular rotor/stator plates; explicit static angle, plate gap and dielectric geometry determine solver capacitance. No fringing, mechanical dynamics or manufacturer calibration.",bounds,
+                Package("AIR-VARIABLE-18X14X12",FootprintStyle.AirVariable,18,14,12,10.16,.8),MechanicalTuningModel.Educational("capacitor.variable.air.educational").Primary().Typ,0,new[]{.02,12e-9,0,1e13,0,0,0},"air-variable");
             yield return new DiscreteLibraryProfile("capacitor.trimmer.ceramic.educational",DiscreteFamily.Capacitor,"Ceramic trimmer capacitor",
-                "Ceramic base and adjustment slot, two-terminal equivalent. Edit capacitance directly; no hidden third terminal or mechanical tuning law.",bounds,
-                Package("TRIMMER-7X7X5",FootprintStyle.CeramicTrimmer,7,7,5,5.08,.5),20e-12,10,new[]{.1,5e-9,0,1e12,0,0,0},"trimmer");
+                "Ceramic base and rotating electrode; static overlap geometry and explicit dielectric thickness/permittivity determine capacitance. The adjustment shaft is not an extra electrical pin.",bounds,
+                Package("TRIMMER-7X7X5",FootprintStyle.CeramicTrimmer,7,7,5,5.08,.5),MechanicalTuningModel.Educational("capacitor.trimmer.ceramic.educational").Primary().Typ,0,new[]{.1,5e-9,0,1e12,0,0,0},"trimmer");
             yield return new DiscreteLibraryProfile("inductor.air.solenoid.educational",DiscreteFamily.Inductor,"Air-core solenoid",
                 "Visible unsupported helical winding; finite copper resistance and shunt capacitance. No ferromagnetic saturation law is attached to this air-core model.",bounds,
                 Package("AIR-COIL-8X5",FootprintStyle.AirSolenoid,8,5,5,12.7,.5),1e-6,10,new[]{.15,0,1e-12,0,0,0,0},"air-coil");
@@ -56,8 +56,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 "Stacked lamination body, bobbin and winding; finite DCR/equivalent loss and explicit saturation. No mains isolation, heating or power rating inferred.",bounds,
                 Package("LAMINATED-20X16X20",FootprintStyle.LaminatedChoke,20,16,20,12.7,1),.1,20,new[]{15.0,0,60e-12,2e4,0,0,0},"laminated");
             yield return new DiscreteLibraryProfile("inductor.variable.slug.educational",DiscreteFamily.Inductor,"Adjustable ferrite-slug RF coil",
-                "Bobbin winding and adjustment slug; configured inductance reaches the solver. No automatic mechanical-position-to-inductance calibration.",bounds,
-                Package("SLUG-8X8X12",FootprintStyle.Bobbin,8,8,12,5.08,.5),10e-6,10,new[]{.4,0,5e-12,3e4,0,0,0},"slug");
+                "Bobbin winding and adjustable core insertion; an explicit uniform series-reluctance approximation determines static inductance. Saturation remains a separate reversible educational law, not a measured position-dependent core curve.",bounds,
+                Package("SLUG-8X8X12",FootprintStyle.Bobbin,8,8,12,5.08,.5),MechanicalTuningModel.Educational("inductor.variable.slug.educational").Primary().Typ,0,new[]{.4,0,5e-12,3e4,0,0,0},"slug");
             yield return new DiscreteLibraryProfile("diode.zener.educational",DiscreteFamily.Diode,"Soft-knee Zener diode",
                 "Axial glass-body educational controlled reverse-breakdown conduction and forward junction with series resistance.",bounds+" No switching charge, noise multiplication or thermal safety model.",
                 Package("ZENER-4X2",FootprintStyle.Axial,4,2,2,7.62,.5),2e-9,0,new double[7],"glass",true,1.8,2);

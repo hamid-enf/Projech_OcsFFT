@@ -65,6 +65,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             {
                 var model=value.Passive??PassiveModel.Estimated(template,true);
                 if(model.Thermal!=null) throw new ArgumentException("Self-heating resistor needs a solved thermal operating point, not an imposed ambient-only preview.");
+                model.Tuning?.ValidatePrimary(value.Primary);
                 var primary=model.Temperature==null?value.Primary:model.Temperature.AtAmbient(value.Primary,ambient);
                 if(model.Kind==ElementKind.Resistor)
                 {

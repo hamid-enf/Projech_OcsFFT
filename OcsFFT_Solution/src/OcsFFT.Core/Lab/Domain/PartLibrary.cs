@@ -193,7 +193,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if (IsDiode)
                 return new PartValue(primary, Copy(DiodeEmission), Copy(DiodeSeriesResistance),junction:DiscreteJunctionDefaults.For(Definition.Value));
             var profile=DiscreteLibraryProfiles.Find(Definition.Value);
-            return IsSource ? new PartValue(null, primary) : new PartValue(primary,passive:profile==null?null:profile.CreatePassive());
+            if(IsSource) return new PartValue(null,primary);
+            var passive=profile?.CreatePassive();
+            if(passive?.Tuning!=null) { passive.Tuning.ValidatePackage(Footprint); primary=passive.Tuning.Primary(); }
+            return new PartValue(primary,passive:passive);
         }
 
         private static ParameterSpec Copy(ParameterSpec source)

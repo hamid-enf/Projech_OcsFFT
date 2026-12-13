@@ -3296,3 +3296,36 @@ changed XAML parses as XML; member scan has no changed-file findings (17
 unchanged findings elsewhere); definite-assignment source scan covers 1625 C#
 files with no reported short-circuit-out hazards; git diff --check clean. These
 are textual inspections, not compilation, executable-test or runtime evidence.
+
+## Static mechanical field geometry — source-only continuation
+
+Schema 35 adds prescribed tuning to the educational air variable, ceramic
+trimmer and ferrite-slug coil. Sector overlap computes C; a uniform effective
+series-reluctance path computes L. Shared SI geometry drives rotor/core position,
+electrode inventory/gaps, hollow bobbin and actual configured helix turns, without
+moving physical pins. Coil DCR is derived from explicit conductor length, bare
+area and resistivity, with separate insulation packing. Invalid fitting geometry
+and independent nominal/DCR edits are refused. Native source definitions and
+legacy fixed-value saves never receive an inferred generic tuning calibration.
+
+Dedicated review/apply editor uses the existing placement/right-dock flow,
+static position slider, advanced SI geometry/material/branch settings, conditional
+energy/coenergy/effort sweep, design sensitivities and CSV. Accepted electrical
+endpoint inspection is distinct from that conditional preview and explicitly
+does not certify accepted mechanical force/motion/work or historical-law
+continuity. Applying resets the electrical runtime; there is no time-varying
+mechanical actuator model or top-transport expansion.
+
+Source fixtures authored/registered, not executed. Primary-datasheet and
+manufacturer part-number qualification, remaining advanced semiconductor scope
+and whole-library runtime/physical graphics acceptance remain outstanding.
+No build, executable tests, CI or tools/static_checks.py. See DISCRETE_LIBRARY.md
+for exact equations, geometry assumptions, fixed-temperature DCR and limits.
+The family property card now exposes prescribed mechanical position, field-law
+inputs and conductor-derived DCR without implying zero manufacturing tolerance.
+Final source-only inspection: 32 changed C# parse trees clean; changed XAML parses
+as XML; no changed-file member findings (17 unchanged findings elsewhere);
+definite-assignment source scan covers 1638 C# files without reported
+short-circuit-out hazards; git diff --check clean. Production additions count
+1064 excluding tests/docs/comments/blank and brace-only lines. These scans are
+not compilation, executable-test, Windows visual or runtime proof.

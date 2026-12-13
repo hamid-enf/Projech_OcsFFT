@@ -439,6 +439,8 @@ namespace Enf.OcsFFT.App.Lab
                 }
             }
 
+            var tuningGeometry=footprint==null?null:ConfiguredTuningGeometry(c,footprint);
+            if(tuningGeometry!=null) mesh=TunedPackageBody(place,tuningGeometry);
             colour=footprint?.IsSmdCarrier==true?Color.FromRgb(34,89,65):DiscreteBodyColour(c.Definition.Value,colour);
             var material = new DiffuseMaterial(new SolidColorBrush(colour));
             var model = new GeometryModel3D

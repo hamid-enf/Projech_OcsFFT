@@ -44,6 +44,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 value.SourceDefinition.RequireUnmodifiedNetwork(value);
                 return new DiscreteImpedancePoint(frequencyHz,PassiveNetworkFrequencyPoint.Evaluate(value.SourceDefinition.Network,frequencyHz).Ohms);
             }
+            value.Passive.Tuning?.ValidatePrimary(value.Primary);
             var model=value.Passive;
             if(model.Thermal!=null||model.Temperature!=null||model.NonlinearStorage!=null)
                 throw new ArgumentException("Preview does not silently linearize thermal, ambient or nonlinear storage laws. Use the actual biased circuit analysis for those models.");
