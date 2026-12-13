@@ -60,10 +60,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public ScopeInputTopology InputTopology { get; }
         public GeneratorTimeline SourceTimeline { get; }
         public BenchModelFidelity? Fidelity { get; }
+        public IReadOnlyList<TransientEventReceipt> ScheduledEvents { get; }
         public double? IntegrationStepSeconds { get; }
         public bool Ok { get { return _traces.Count>0&&_time.Length>=2; } }
-        public ScopeFrame(string status,double[] time=null,IEnumerable<ScopeTrace> traces=null,bool triggered=false,bool isStatic=false,IDictionary<int,ScopeChannelSettings> settings=null,ScopeAcquisitionSettings acquisition=null,double? triggerAbsoluteSeconds=null,ScopeInputTopology inputTopology=ScopeInputTopology.SharedCommon,GeneratorTimeline sourceTimeline=null,double? integrationStepSeconds=null,BenchModelFidelity? fidelity=null)
+        public ScopeFrame(string status,double[] time=null,IEnumerable<ScopeTrace> traces=null,bool triggered=false,bool isStatic=false,IDictionary<int,ScopeChannelSettings> settings=null,ScopeAcquisitionSettings acquisition=null,double? triggerAbsoluteSeconds=null,ScopeInputTopology inputTopology=ScopeInputTopology.SharedCommon,GeneratorTimeline sourceTimeline=null,double? integrationStepSeconds=null,BenchModelFidelity? fidelity=null,IEnumerable<TransientEventReceipt> scheduledEvents=null)
         {
+            ScheduledEvents=new List<TransientEventReceipt>(scheduledEvents??Array.Empty<TransientEventReceipt>()).AsReadOnly();
             InputTopology=inputTopology; Fidelity=fidelity; SourceTimeline=sourceTimeline; IntegrationStepSeconds=integrationStepSeconds;
             if(triggerAbsoluteSeconds.HasValue&&!double.IsFinite(triggerAbsoluteSeconds.Value)) throw new ArgumentException("Frame absolute trigger time must be finite.");
             _channelSettings=new System.Collections.ObjectModel.ReadOnlyDictionary<int,ScopeChannelSettings>(settings==null?new Dictionary<int,ScopeChannelSettings>():new Dictionary<int,ScopeChannelSettings>(settings));
@@ -271,7 +273,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if(c.Settings.AdcBits>0) status+=" · CH"+c.Number+" ADC "+c.Settings.AdcBits+" bit (fixed input rails)";
                 if(c.Settings.ReceiverNoiseRmsVolts>0) status+=" · CH"+c.Number+" receiver noise";
             }
-            return new ScopeFrame(status,time,traces,triggered,settings:CaptureSettings(scope),acquisition:scope.Settings,triggerAbsoluteSeconds:trigger,inputTopology:scope.InputTopology,sourceTimeline:run.SourceTimeline,integrationStepSeconds:double.IsFinite(run.StepSeconds)&&run.StepSeconds>0?run.StepSeconds:(double?)null,fidelity:run.Fidelity);
+            return new ScopeFrame(status,time,traces,triggered,settings:CaptureSettings(scope),acquisition:scope.Settings,triggerAbsoluteSeconds:trigger,inputTopology:scope.InputTopology,sourceTimeline:run.SourceTimeline,integrationStepSeconds:double.IsFinite(run.StepSeconds)&&run.StepSeconds>0?run.StepSeconds:(double?)null,fidelity:run.Fidelity,scheduledEvents:run.ScheduledEventReceipts);
         }
     }
 }

@@ -160,7 +160,7 @@ namespace Enf.OcsFFT.App.Views
                     +" · "+session.AcceptedSteps+" steps · requested "+_runtimeRate.ToString("G3",CultureInfo.InvariantCulture)+" sim s/wall s"
                     +" · behind "+BenchPlaybackClock.FormatTime(Math.Max(0,_runtimeRequested-session.Time),_runtimeDisplayUnit,_runtimeDisplaySymbol)
                     +(_runtimeRequested-session.Time>Math.Max(session.StepSeconds*2,_runtimeRate*.1)?" · slower than requested playback; physics steps NOT skipped":"")
-                    +" · "+(session.UsesErrorControl?"linear-storage error control · rejected "+session.RejectedSteps:"sampling-limited fixed step")
+                    +" · "+(session.UsesErrorControl?"electrical-storage error control · rejected "+session.RejectedSteps:"sampling-limited fixed step")
                     +" · next engine step "+session.StepSeconds.ToString("G5",CultureInfo.InvariantCulture)+" s · "+_runtimeClockDetail;
                 if(session.State==SimulationRunState.Faulted) { LabLog(Enf.OcsFFT.App.Lab.LabLogLevel.Error,"runtime.fault","time="+session.Time+" steps="+session.AcceptedSteps+" detail="+session.FailureDetail); _runtimeTimer.Stop(); ResultBox.Text=session.FailureDetail; RuntimeClockText.Text="FAULT · "+session.FailureDetail; return; }
                 if(session.State==SimulationRunState.Completed) { LabLog(Enf.OcsFFT.App.Lab.LabLogLevel.Info,"runtime.complete","time="+session.Time+" steps="+session.AcceptedSteps); _runtimeTimer.Stop(); _runtimeWall.Stop(); }

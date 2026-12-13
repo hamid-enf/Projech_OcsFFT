@@ -14,6 +14,39 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private readonly CircuitGraph _graph=new CircuitGraph();
         private readonly List<LabElement> _elements;
         private readonly List<DiodeElement> _diodes;
+        private readonly object _elementLawGate=new object();
+        private readonly List<TransientScheduledChange> _scheduledChanges=new List<TransientScheduledChange>();
+        private readonly List<TransientEventReceipt> _eventReceipts=new List<TransientEventReceipt>();
+        private readonly HashSet<string> _scheduledIds=new HashSet<string>(StringComparer.Ordinal);
+        public int PendingScheduledChanges { get { return _scheduledChanges.Count; } }
+        /// <summary>Single-owner API: schedule before Play or after the worker
+        /// has acknowledged Pause. Not a concurrent UI-to-solver mailbox.</summary>
+        public void ScheduleChange(TransientScheduledChange change)
+        {
+            if(State!=SimulationRunState.Ready&&State!=SimulationRunState.Paused)
+                throw new InvalidOperationException("Schedule changes only on a ready or exclusively owned paused session.");
+            if(change==null) throw new ArgumentNullException(nameof(change));
+            if(change.TimeSeconds<Time||(!IsContinuous&&change.TimeSeconds>=EndSeconds))
+                throw new ArgumentException("Scheduled event must not precede accepted time or reach/exceed a bounded record's end.");
+            if(_scheduledChanges.Count>=4096||_scheduledIds.Count>=16384) throw new ArgumentException("Scheduled event budget exhausted.");
+            if(_scheduledIds.Contains(change.Id)) throw new ArgumentException("Duplicate event ID: "+change.Id);
+            int position;
+            if(!_primitivePositions.TryGetValue(change.Owner,out position)||change.Owner.Value.StartsWith("$",StringComparison.Ordinal))
+                throw new ArgumentException("Event target must be an ordinary compiled primitive, not an instrument/private owner.");
+            var original=_elements[position]; var replacement=change.Replacement();
+            if(original.Kind!=replacement.Kind||original.NetA!=replacement.NetA||original.NetB!=replacement.NetB)
+                throw new ArgumentException("Scheduled change cannot alter terminal identity, element kind or matrix branch structure.");
+            foreach(var binding in _thermal) if(binding.Primitive==change.Owner) throw new ArgumentException("A thermal binding owns this resistor law.");
+            foreach(var existing in _scheduledChanges) if(existing.Owner==change.Owner&&existing.TimeSeconds==change.TimeSeconds)
+                throw new ArgumentException("Two laws for the same owner at the same boundary are ambiguous.");
+            replacement.CheckRange(0);
+            if(_generator!=null) foreach(var channel in _generator.Channels) if(channel.Connected&&channel.Settings.Enabled)
+            { replacement.CheckRange(channel.Settings.MinimumFrequencyHz); replacement.CheckRange(BenchFrequencyPolicy.HighestRequestedHz(channel.Settings)); }
+            _scheduledChanges.Add(change);
+            _scheduledChanges.Sort((a,b)=> { int order=a.TimeSeconds.CompareTo(b.TimeSeconds); return order!=0?order:string.CompareOrdinal(a.Id,b.Id); });
+            _scheduledIds.Add(change.Id);
+        }
+
         private readonly Dictionary<ComponentInstanceId,Func<double,double>> _drives;
         private Dictionary<ComponentInstanceId,double> _volts,_currents;
         private readonly Queue<double> _times=new Queue<double>();
@@ -35,6 +68,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private Dictionary<int,ScopeReceiverState> _receiverStates=new Dictionary<int,ScopeReceiverState>();
         private readonly Dictionary<int,Queue<double>> _receiverRecords=new Dictionary<int,Queue<double>>();
         private long _ticks;
+        private IReadOnlyList<TransientBranchState> _branchStates=Array.Empty<TransientBranchState>();
         private readonly List<NonlinearStorageBinding> _storage=new List<NonlinearStorageBinding>();
         private readonly List<ResistorThermalBinding> _thermal=new List<ResistorThermalBinding>();
         // AtTime replaces entries without reordering; supply candidates append
@@ -53,6 +87,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         {
             if(candidate==null||_generator==null) throw new ArgumentException("No generator is attached to this session.");
             var copy=candidate.Clone(); double maximum=StepSeconds;
+            List<LabElement> validationElements;
+            lock(_elementLawGate)
+            {
+                validationElements=new List<LabElement>(_elements);
+                foreach(var scheduled in _scheduledChanges) validationElements.Add(scheduled.Replacement());
+            }
             foreach(var channel in copy.Channels)
             {
                 var old=_generator.Channel(channel.Number); var a=old.Settings; var b=channel.Settings;
@@ -63,7 +103,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 {
                     BenchFrequencyPolicy.Validate(b,Fidelity);
                     maximum=Math.Min(maximum,b.MaximumStepSeconds());
-                    foreach(var element in _elements) if(element!=null) { element.CheckRange(b.MinimumFrequencyHz); element.CheckRange(Math.Max(b.MaximumFrequencyHz,b.NoiseRmsVolts>0?b.NoiseKnotRateHz:0)); }
+                    foreach(var element in validationElements) if(element!=null) { element.CheckRange(b.MinimumFrequencyHz); element.CheckRange(Math.Max(b.MaximumFrequencyHz,b.NoiseRmsVolts>0?b.NoiseKnotRateHz:0)); }
                     foreach(var binding in _storage) { binding.Model.CheckFrequency(b.MinimumFrequencyHz); binding.Model.CheckFrequency(Math.Max(b.MaximumFrequencyHz,b.NoiseRmsVolts>0?b.NoiseKnotRateHz:0)); }
                 }
             }
@@ -156,7 +196,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             bool storagePresent=false,connectedSupply=false;
             foreach(var element in _elements) if(element!=null&&(element.Kind==ElementKind.Capacitor||element.Kind==ElementKind.Inductor)) storagePresent=true;
             if(_supply!=null) foreach(var channel in _supply.Channels) if(channel.Connected) connectedSupply=true;
-            UsesErrorControl=adaptive&&storagePresent&&!connectedSupply&&_thermal.Count==0&&_storage.Count==0&&_diodes.Count==0&&method==IntegrationMethod.BackwardEuler;
+            UsesErrorControl=adaptive&&storagePresent&&!connectedSupply&&_thermal.Count==0&&method==IntegrationMethod.BackwardEuler;
             _adaptiveCeiling=step; _adaptiveTrial=step;
             foreach(var d in _drives)
             {
@@ -176,6 +216,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 foreach(var e in live) if(e!=null) currents[e.Owner]=TransientSolver.BranchCurrent(system,x,e);
                 double energy=StoredEnergy(live,volts,currents);
                 _receiverStates=PrepareReceiverStates(0,volts);
+                _branchStates=PrepareBranchStates(0,live,system,x,volts,currents);
                 _volts=volts; _currents=currents; _supply=initialSupply; EnergyStored=energy; InitialEnergyStored=energy;
                 Record(system,x,live);
             }
@@ -195,9 +236,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             {
                 SignalGenerator edit; double candidateStep;
                 lock(_generatorEditLock) { edit=_pendingGenerator; candidateStep=edit==null?StepSeconds:_pendingGeneratorStep; }
+                double editStepCeiling=candidateStep;
                 if(UsesErrorControl) candidateStep=Math.Min(candidateStep,_adaptiveTrial);
                 double scheduled=UsesErrorControl||edit!=null?Time+candidateStep:_stepOrigin+(_ticks-_stepOriginTicks+1)*StepSeconds;
-                double next=IsContinuous?scheduled:Math.Min(EndSeconds,scheduled),h=next-Time;
+                double next=IsContinuous?scheduled:Math.Min(EndSeconds,scheduled);
+                foreach(var change in _scheduledChanges) if(change.TimeSeconds>Time) { next=Math.Min(next,change.TimeSeconds); break; }
+                double h=next-Time;
                 if(!Finite(next)||h<=0) { Fault("Time resolution exhausted; choose a new origin/timestep. No clock-only advance occurred."); break; }
                 try
                 {
@@ -210,7 +254,20 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                         foreach(var channel in edit.Channels) if(channel.Connected&&channel.Settings.Enabled)
                             candidateDrives[GeneratorNetwork.SourceOwner(channel.Number)]=candidateTimeline.Drive(channel.Number);
                     }
-                    var live=AtTemperature(TransientSolver.AtTime(_elements,candidateDrives,next));
+                    var candidateElements=_elements;
+                    var dueChanges=new List<TransientScheduledChange>();
+                    foreach(var change in _scheduledChanges) if(change.TimeSeconds<=Time) dueChanges.Add(change); else break;
+                    if(dueChanges.Count>0)
+                    {
+                        candidateElements=new List<LabElement>(_elements);
+                        if(ReferenceEquals(candidateDrives,_drives)) candidateDrives=new Dictionary<ComponentInstanceId,Func<double,double>>(_drives);
+                        foreach(var change in dueChanges)
+                        {
+                            candidateElements[_primitivePositions[change.Owner]]=change.Replacement();
+                            candidateDrives.Remove(change.Owner);
+                        }
+                    }
+                    var live=AtTemperature(TransientSolver.AtTime(candidateElements,candidateDrives,next));
                     if(_generatorOutputsOff||generatorSwitchOff) ApplyGeneratorOff(live);
                     var candidateSupply=_supply==null?null:_supply.Clone();
                     bool switchOff=Volatile.Read(ref _supplyOffRequested)!=0;
@@ -218,13 +275,22 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     List<LabElement> accepted;
                     var op=SolveCircuit(live,h,next,candidateSupply,out accepted,cancellation);
                     if(cancellation.IsCancellationRequested) break;
-                    if(!op.Ok) { Fault(op.FailureDetail); break; }
+                    if(!op.Ok)
+                    {
+                        if(UsesErrorControl&&_rejectionStreak<32)
+                        {
+                            RejectedSteps++; _rejectionStreak++;
+                            _adaptiveTrial=h*.5;
+                            if(Time+_adaptiveTrial>Time) continue;
+                        }
+                        Fault(op.FailureDetail); break;
+                    }
                     double errorRatio=0;
                     if(UsesErrorControl)
                     {
                         double middle=Time+h*.5;
                         if(middle<=Time||middle>=next) throw new InvalidOperationException("Adaptive trial exhausted representable physical time.");
-                        var halfLive=AtTemperature(TransientSolver.AtTime(_elements,candidateDrives,middle));
+                        var halfLive=AtTemperature(TransientSolver.AtTime(candidateElements,candidateDrives,middle));
                         if(_generatorOutputsOff||generatorSwitchOff) ApplyGeneratorOff(halfLive);
                         var half=NonlinearStorageSolver.Solve(halfLive,_graph,_diodes,h*.5,Method,_volts,_currents,_storage,true,cancellation);
                         if(cancellation.IsCancellationRequested) break;
@@ -233,6 +299,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                         {
                             var halfVolts=MnaAssembler.VoltagesAcross(half.System,half.X,halfLive);
                             var halfCurrents=TransientErrorControl.Currents(halfLive,half);
+                            foreach(var binding in _storage) if(binding.Model.Kind==ElementKind.Capacitor)
+                            {
+                                int position=_primitivePositions[binding.Primitive];
+                                var element=halfLive[position];
+                                halfCurrents[binding.Primitive]=(binding.Model.Storage(element.Primary.Typ,halfVolts[binding.Primitive])-binding.Model.Storage(element.Primary.Typ,_volts[binding.Primitive]))/(h*.5);
+                            }
                             refined=NonlinearStorageSolver.Solve(live,_graph,_diodes,h*.5,Method,halfVolts,halfCurrents,_storage,true,cancellation);
                         }
                         if(cancellation.IsCancellationRequested) break;
@@ -277,19 +349,33 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     }
                     double storedEnergy=StoredEnergy(live,volts,currents);
                     var nextReceivers=PrepareReceiverStates(next,volts);
+                    var nextBranchStates=PrepareBranchStates(next,live,sys,x,volts,currents);
                     if(cancellation.IsCancellationRequested) break;
                     // Commit one accepted step atomically. A failed/cancelled
                     // solve does not move the clock or replace C/L histories.
+                    if(dueChanges.Count>0)
+                    {
+                        lock(_elementLawGate) foreach(var change in dueChanges)
+                        {
+                            _elements[_primitivePositions[change.Owner]]=change.Replacement();
+                            _scheduledChanges.Remove(change);
+                            _eventReceipts.Add(new TransientEventReceipt(change,next));
+                        }
+                        if(edit==null) { _drives.Clear(); foreach(var pair in candidateDrives) _drives.Add(pair.Key,pair.Value); }
+                    }
+                    // A clipped event interval must also reset a fixed-grid
+                    // origin, otherwise the next multiplication skips a step.
+                    if(!UsesErrorControl&&next!=scheduled) { _stepOrigin=next; _stepOriginTicks=_ticks+1; }
                     if(edit!=null)
                     {
                         _generator=edit; _sourceTimeline=candidateTimeline; _generatorOutputsOff=false;
                         _drives.Clear(); foreach(var pair in candidateDrives) _drives.Add(pair.Key,pair.Value);
-                        StepSeconds=candidateStep; _stepOrigin=Time; _stepOriginTicks=_ticks;
+                        StepSeconds=candidateStep; _stepOrigin=next; _stepOriginTicks=_ticks+1;
                         lock(_generatorEditLock) { if(ReferenceEquals(edit,_pendingGenerator)) _pendingGenerator=null; }
                     }
                     if(UsesErrorControl)
                     {
-                        if(edit!=null) _adaptiveCeiling=Math.Min(_adaptiveCeiling,_pendingGeneratorStep);
+                        if(edit!=null) _adaptiveCeiling=Math.Min(_adaptiveCeiling,editStepCeiling);
                         LastErrorRatio=errorRatio; _rejectionStreak=0;
                         _adaptiveTrial=TransientErrorControl.NextInterval(h,errorRatio,_adaptiveCeiling);
                         StepSeconds=_adaptiveTrial;
@@ -297,7 +383,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                         // interval; no multiplication of a variable dt by ticks.
                         _stepOrigin=next; _stepOriginTicks=_ticks+1;
                     }
-                    _temperatures=nextTemperatures; _receiverStates=nextReceivers;
+                    _temperatures=nextTemperatures; _receiverStates=nextReceivers; _branchStates=nextBranchStates;
                     if(switchOff) Interlocked.Exchange(ref _supplyOffRequested,0);
                     if(generatorSwitchOff)
                     {
@@ -362,6 +448,34 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(!double.IsFinite(energy)) throw new InvalidOperationException("Stored energy is nonfinite; no accepted state/time committed.");
             return energy;
         }
+        private IReadOnlyList<TransientBranchState> PrepareBranchStates(double time,IList<LabElement> live,MnaSystem system,double[] x,
+            IReadOnlyDictionary<ComponentInstanceId,double> volts,IReadOnlyDictionary<ComponentInstanceId,double> currents)
+        {
+            var states=new List<TransientBranchState>(live.Count+_diodes.Count);
+            foreach(var element in live) if(element!=null)
+            {
+                double voltage=volts[element.Owner],current;
+                if(element.Kind==ElementKind.Resistor) current=voltage*element.Conductance;
+                else if(element.Kind==ElementKind.CurrentSource) current=element.Source.Typ;
+                else if(!currents.TryGetValue(element.Owner,out current)) throw new ArgumentException("Missing accepted branch current: "+element.Owner);
+                bool storage=element.Kind==ElementKind.Capacitor||element.Kind==ElementKind.Inductor;
+                double energy=0;
+                if(storage)
+                {
+                    double state=element.Kind==ElementKind.Capacitor?voltage:current;
+                    NonlinearStorageBinding binding;
+                    energy=_storageByPrimitive.TryGetValue(element.Owner,out binding)?binding.Model.Energy(element.Primary.Typ,state):.5*element.Primary.Typ*state*state;
+                }
+                states.Add(new TransientBranchState(element.Owner,element.NetA,element.NetB,time,voltage,current,energy,storage));
+            }
+            foreach(var diode in _diodes)
+            {
+                double voltage=diode.VoltageAcross(x,system),conductance;
+                double current=diode.Model.Current(voltage,out conductance);
+                states.Add(new TransientBranchState(diode.Owner,diode.Anode,diode.Cathode,time,voltage,current,0,false,true));
+            }
+            return states.AsReadOnly();
+        }
         private Dictionary<int,ScopeReceiverState> PrepareReceiverStates(double time,IReadOnlyDictionary<ComponentInstanceId,double> volts)
         {
             var result=new Dictionary<int,ScopeReceiverState>();
@@ -406,6 +520,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             foreach(var receiver in _receiverStates) result.ReceiverSettingsByChannel.Add(receiver.Key,receiver.Value.Settings);
             foreach(var receiver in _receiverRecords) result.ReceiverVoltageByChannel.Add(receiver.Key,receiver.Value.ToArray());
             foreach(var pair in _temperatures) result.TemperatureCelsiusByComponent.Add(pair.Key,pair.Value);
+            result.BranchStates=_branchStates;
+            result.ScheduledEventReceipts=_eventReceipts.ToArray();
+            result.PendingScheduledChanges=_scheduledChanges.Count;
             foreach(var pair in _records) result.VoltageByComponent.Add(pair.Key,pair.Value.ToArray());
             return result;
         }

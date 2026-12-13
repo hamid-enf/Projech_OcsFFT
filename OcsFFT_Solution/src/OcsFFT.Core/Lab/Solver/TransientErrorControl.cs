@@ -4,7 +4,7 @@ using Enf.OcsFFT.Core.Lab.Domain;
 
 namespace Enf.OcsFFT.Core.Lab.Solver
 {
-    /// <summary>Backward-Euler step-doubling state estimator for linear storage.
+    /// <summary>Backward-Euler step-doubling estimator for electrical storage states.
     /// The full step remains the accepted trajectory. The two half steps are
     /// isolated trials and cannot publish samples, commands or energy changes.</summary>
     public static class TransientErrorControl

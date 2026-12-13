@@ -1830,3 +1830,60 @@ multi-resolution acquisition/history, distributed RF models, factorization reuse
 source event replay and animation state transport. The 10,000-useful-production-
 line delivery floor is not met. This is not completion of the requested broad
 architecture or a claim that an arbitrary physical circuit is valid at 1 GHz.
+
+## Continuation: event boundaries and accepted branch-state transport
+
+Implemented in source, NOT runtime-verified:
+
+- TransientScheduledChange captures an immutable parameter snapshot for a finite
+  resistor or independent voltage/current source replacement. Owner/kind/terminal
+  identities must stay fixed. Storage replacement, private instrument owners,
+  thermal-owned resistors, zero/infinite switch substitutions, duplicate IDs and
+  ambiguous same-owner/same-time laws are refused. Value and active generator
+  frequency validity remain checked. Event queue/ID/description sizes are bounded.
+- TransientSession.ScheduleChange is a SINGLE-OWNER ready/paused API, not a
+  concurrent UI mailbox. No interactive switch editor has been added. Schedule
+  before Play or only after the worker acknowledges Pause.
+- Integration stops exactly at a queued physical boundary, including a boundary
+  outside the original fixed grid. Its sample is LEFT-SIDED. The new law governs
+  the following interval. No artificial right-hand algebraic sample is inserted.
+  A receipt records both boundary and first accepted sample under the new law.
+  This is finite-law switching, not an ideal topology-changing switch solver.
+- Events are candidate-only during solve/error trials. Cancellation/rejection
+  cannot consume them, change the accepted base law, duplicate acknowledgement,
+  or reset C/L histories. Fixed-grid origin resets after a clipped interval.
+  Snapshot, scope frame and export carry immutable receipts. They are not yet
+  used to segment cursor interpolation across algebraic discontinuities.
+- Electrical error control now also admits diode/nonlinear-Q/flux circuits with
+  storage when no connected PSU/thermal binding exists. Nonlinear half-step
+  capacitor currents use integrated charge differences. Full candidate solve
+  failure can trigger bounded timestep retry. PSU/thermal coupling remains on
+  the prior fixed-step path, explicitly not a universal adaptive solver.
+- TransientBranchState publishes immutable ACCEPTED physical seconds, terminal
+  orientation, V(A)-V(B), signed current A-to-B, absorbed power and stored energy.
+  Resistor currents come from actual accepted conductance; nonlinear capacitor
+  currents use accepted charge history; diode current uses the diode law.
+  These states are prepared before commit and carried by snapshots. They are
+  animation/readout infrastructure, NOT a rendered electron/field animation and
+  NOT physical charge-carrier velocity or propagation-delay modelling.
+- Live generator validation snapshots base and future scheduled laws under a
+  short commit gate, preventing an enumerator race and ensuring a frequency edit
+  also checks the models that will be applied by future events.
+
+Registered BenchScheduledEventTests covers non-grid event timing and every BE
+RC interval, remaining charge after OFF, pending command cancellation, receipts,
+invalid/ambiguous events, metadata capture isolation, adaptive rejection without
+command consumption, nonlinear accepted charge/current, branch-current KCL,
+resistor absorption and capacitor energy release. These tests were written and
+registered, NOT executed. Source-only C# syntax/XML parsing and member/definite-
+assignment scans completed (1332 C# files); diff whitespace clean. No build/CI/
+executable test/static_checks.py run. Latest owner runtime evidence remains the
+5727-pass/0-fail report preceding the newer architecture checkpoints.
+
+Still missing: interactive scheduled-switch controls, ideal-switch topology and
+singularity handling, event-aware discontinuity measurement/render segmentation,
+full source-law replay, coupled PSU/thermal adaptive acceptance, long-duration
+multi-resolution raw/envelope acquisition, high-Q/phase accuracy evidence,
+rendered animation, original broad acceptance and the requested 10,000 useful
+production lines per Continue. The current continuation does NOT meet that line
+floor and is not claimed to complete the full GHz architecture.
