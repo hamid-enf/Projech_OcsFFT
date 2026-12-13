@@ -1768,3 +1768,65 @@ replay, more extensive live-edit/phase tests, simultaneous pinned instruments,
 linear factorization reuse/validated acceleration, physical error-controlled
 integration and the original full scope/production-line floor. This checkpoint
 is NOT a claim of a real-time billion-step engine or completion of both exits.
+
+## 1 GHz source contract / limited adaptive integration checkpoint
+
+This supersedes the previous interval-times-rate playback contract. Display unit
+selection now ONLY changes labels. Explicit physical sim-seconds/wall-second is
+independent of ns/us/ms/s selection. The misleading visible interval multiplier
+is removed. Engine default ceiling is 1 us, refined by actual source/receiver
+sampling constraints; a fixed 1 ns grid is NOT imposed on all circuits.
+
+Implemented paths (not runtime-verified):
+- GeneratorSettings allows 1 mHz..1 GHz carrier/sweep. AM upper sideband and FM
+  carrier/deviation/modulation guard the same ceiling. Finite edge/shape sampling
+  guards remain; 1 GHz is not a bound on every square-wave harmonic. Waveform
+  evaluation refuses exhausted floating-point phase resolution instead of
+  returning apparently accurate GHz phase at unrepresentable times.
+- BenchFrequencyPolicy separates ConservativeBreadboard (100 kHz conservative
+  run guard) from explicitly selected IdealLumpedNetwork (1 GHz source contract).
+  The toolbar provides opt-in. It is NOT calibrated RF breadboard/cable physics.
+  All existing explicit parameter validity checks remain. Both new launches and
+  queued live source edits use the same policy. Snapshot/frame/export include
+  model-fidelity provenance, rather than advertising every result as hardware.
+- CreateLive enables backward-Euler step-doubling error control for LINEAR
+  storage circuits with no connected PSU, diodes, nonlinear storage or thermal
+  bindings. A full step is compared with isolated two-half-step trials, using
+  capacitor volts and inductor amps with dimensional absolute and relative
+  tolerances. Rejected trials do not commit time, receiver, C/L, energy or source
+  commands. 32 consecutive rejections/representability exhaustion fail explicitly.
+  Accepted full-step histories remain authoritative. Variable intervals use a
+  fresh origin rather than ticks multiplied by a changing step.
+- This is NOT a universal adaptive/SPICE-equivalent integrator. Unsupported
+  coupled/nonlinear/thermal configurations retain their sampling-limited fixed
+  path and are labelled accordingly. Backward Euler still has numerical damping;
+  this checkpoint does not establish high-Q GHz phase/amplitude accuracy.
+- Accepted/rejected/error diagnostics are exposed. Actual last accepted interval
+  is separate from proposed next interval; the sample time vector is authoritative.
+  Full-record batch work/sample budgets now also stop excessive adaptive runs,
+  refusing truncation rather than claiming a complete record.
+- ScopeDisplayEnvelope is wired into scope plotting. Time-bucket first/min/max/
+  last selection retains only actual original samples in chronological order,
+  bounds chart point count, preserves extrema and labels reduced plots PEAK
+  ENVELOPE. It never feeds measurements, triggering or receiver filtering.
+  It does NOT add a long-duration history store or anti-alias an acquisition;
+  the bounded raw history limitation is still explicitly reported.
+- Launch diagnostics show minimum full-record step count and initial raw-history
+  coverage; expensive numerical records do not imply real-time completion.
+
+BenchGigahertzArchitectureTests is registered through the mixed bench suite:
+1/10/100/1000 MHz ideal source phase/sampling, conservative RF refusal, >1 GHz
+refusal, phase precision exhaustion, ideal GHz matched load, adaptive RC
+rejection/analytic trajectory, and peak-envelope original-sample/immutability
+checks. Playback regression now checks unit independence. Tests were WRITTEN,
+NOT EXECUTED. Changed C# syntax/XAML XML parsed; member/definite-assignment source
+scans completed across 1329 C# files, whitespace check clean. No build/CI/
+executable tests/static_checks.py run. Latest owner runtime evidence remains
+5727 passed / 0 failed BEFORE these changes.
+
+Outstanding: general adaptive nonlinear/PSU/thermal integration, event-aligned
+switching, error-tolerance UI, validated high-Q integration, long-window
+multi-resolution acquisition/history, distributed RF models, factorization reuse,
+source event replay and animation state transport. The 10,000-useful-production-
+line delivery floor is not met. This is not completion of the requested broad
+architecture or a claim that an arbitrary physical circuit is valid at 1 GHz.

@@ -31,6 +31,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
     {
         public CircuitReferenceDomains ReferenceDomains;
         public GeneratorTimeline SourceTimeline;
+        public BenchModelFidelity Fidelity;
+        public bool UsesErrorControl;
+        public long RejectedSteps;
+        public double LastErrorRatio;
         public ScopeInputTopology? ReceiverInputTopology;
         public Dictionary<int,double[]> ReceiverVoltageByChannel=new Dictionary<int,double[]>();
         public Dictionary<int,ScopeChannelSettings> ReceiverSettingsByChannel=new Dictionary<int,ScopeChannelSettings>();

@@ -64,11 +64,13 @@ namespace Enf.OcsFFT.App.Views
                 double rate=RuntimeNumber(RuntimeRateBox.Text),ambient=RuntimeNumber(RuntimeAmbientBox.Text);
                 if(step<=0||duration<=0||rate<=0||ambient<=-273.15||ambient>2000) throw new ArgumentException("Positive step, duration, pacing and ambient above absolute zero (up to 2000 °C) are required.");
                 var playback=new BenchPlaybackClock(presentationInterval,rate);
+                // Unit selection affects labels only; playback is explicitly physical seconds per wall second.
                 rate=playback.PhysicalSecondsPerWallSecond;
                 var clock=BenchClockSelection.Resolve(step,_generator,_dcSupply,_scope,_resistorThermalBindings);
                 step=clock.InternalStepSeconds;
-                _runtimeClockDetail=clock.Description;
+                _runtimeClockDetail=clock.Description+" · "+BenchFrequencyPolicy.Description(RuntimeIdealNetworkCheck.IsChecked==true?BenchModelFidelity.IdealLumpedNetwork:BenchModelFidelity.ConservativeBreadboard);
                 if(_runtimeSession!=null&&_runtimeSession.State==SimulationRunState.Paused&&_runtimeSession.StepSeconds<=step
+                    &&_runtimeSession.Fidelity==(RuntimeIdealNetworkCheck.IsChecked==true?BenchModelFidelity.IdealLumpedNetwork:BenchModelFidelity.ConservativeBreadboard)
                     &&_runtimeSession.IsContinuous==continuous&&_runtimeSession.EndSeconds==duration&&_ambientCelsius==ambient&&!_runtimeStepSource)
                 {
                     _runtimeCancellation?.Dispose(); _runtimeCancellation=new CancellationTokenSource();
@@ -98,7 +100,10 @@ namespace Enf.OcsFFT.App.Views
                     capacity=Math.Max(capacity,(int)Math.Min(20001,required));
                 }
                 LabLog(Enf.OcsFFT.App.Lab.LabLogLevel.Info,"runtime.start","epoch="+_runtimeEpoch+" step="+step+" duration="+duration+" capacity="+capacity+" elements="+elements.Count);
-                var plan=BenchTransientPlan.CreateLive(graph,elements,diodes,_generator,supply,_scope,clock.RequestedStepSeconds,duration,capacity,_resistorThermalBindings,drives,_storageBindings);
+                var plan=BenchTransientPlan.CreateLive(graph,elements,diodes,_generator,supply,_scope,clock.RequestedStepSeconds,duration,capacity,_resistorThermalBindings,drives,_storageBindings,RuntimeIdealNetworkCheck.IsChecked==true?BenchModelFidelity.IdealLumpedNetwork:BenchModelFidelity.ConservativeBreadboard);
+                _runtimeClockDetail+=" · record needs at least "+plan.MinimumStepsAtCeiling.ToString("G5",CultureInfo.InvariantCulture)+" steps"
+                    +" · raw history <= "+plan.HistorySpanAtCeiling.ToString("G5",CultureInfo.InvariantCulture)+" s at initial ceiling";
+                if(plan.MinimumStepsAtCeiling>1e8) StatusLine.Text="Long numerical run: at least "+plan.MinimumStepsAtCeiling.ToString("G5",CultureInfo.InvariantCulture)+" accepted steps. No real-time completion promised; choose shorter physical record or slower playback.";
                 _runtimeBatch=plan.SuggestedBatchSize;
                 _runtimeCancellation=new CancellationTokenSource(); int epoch=_runtimeEpoch;
                 _runtimeBusy=true; RuntimeClockText.Text="INITIALIZING · solving DC equilibrium off the UI thread…";
@@ -155,7 +160,8 @@ namespace Enf.OcsFFT.App.Views
                     +" · "+session.AcceptedSteps+" steps · requested "+_runtimeRate.ToString("G3",CultureInfo.InvariantCulture)+" sim s/wall s"
                     +" · behind "+BenchPlaybackClock.FormatTime(Math.Max(0,_runtimeRequested-session.Time),_runtimeDisplayUnit,_runtimeDisplaySymbol)
                     +(_runtimeRequested-session.Time>Math.Max(session.StepSeconds*2,_runtimeRate*.1)?" · slower than requested playback; physics steps NOT skipped":"")
-                    +" · actual engine step "+session.StepSeconds.ToString("G5",CultureInfo.InvariantCulture)+" s · "+_runtimeClockDetail;
+                    +" · "+(session.UsesErrorControl?"linear-storage error control · rejected "+session.RejectedSteps:"sampling-limited fixed step")
+                    +" · next engine step "+session.StepSeconds.ToString("G5",CultureInfo.InvariantCulture)+" s · "+_runtimeClockDetail;
                 if(session.State==SimulationRunState.Faulted) { LabLog(Enf.OcsFFT.App.Lab.LabLogLevel.Error,"runtime.fault","time="+session.Time+" steps="+session.AcceptedSteps+" detail="+session.FailureDetail); _runtimeTimer.Stop(); ResultBox.Text=session.FailureDetail; RuntimeClockText.Text="FAULT · "+session.FailureDetail; return; }
                 if(session.State==SimulationRunState.Completed) { LabLog(Enf.OcsFFT.App.Lab.LabLogLevel.Info,"runtime.complete","time="+session.Time+" steps="+session.AcceptedSteps); _runtimeTimer.Stop(); _runtimeWall.Stop(); }
                 var measured=session.SupplySnapshot(); if(measured!=null) { _dcSupply=measured; _scene.DcSupply=measured; RefreshSupplyReadback(); _scene.RefreshSupplyDisplays(); }

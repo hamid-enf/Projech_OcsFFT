@@ -21,6 +21,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private readonly int _capacity;
         private readonly BenchOscilloscope _scope;
         private GeneratorTimeline _sourceTimeline;
+        public BenchModelFidelity Fidelity { get; }
+        public bool UsesErrorControl { get; private set; }
+        public long RejectedSteps { get; private set; }
+        public double LastErrorRatio { get; private set; }
+        private double _adaptiveCeiling,_adaptiveTrial;
+        private int _rejectionStreak;
         private readonly object _generatorEditLock=new object();
         private SignalGenerator _pendingGenerator;
         private double _pendingGeneratorStep;
@@ -55,8 +61,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     throw new ArgumentException("Live Apply preserves connections, enable state, output impedance, capacitance and bonds. Stop before changing those settings.");
                 if(channel.Connected&&b.Enabled)
                 {
-                    if(Math.Max(b.MaximumFrequencyHz,b.NoiseRmsVolts>0?b.NoiseKnotRateHz:0)>100000)
-                        throw new ArgumentException("Live breadboard source is limited to 100 kHz; nanosecond steps do not supply RF model validity.");
+                    BenchFrequencyPolicy.Validate(b,Fidelity);
                     maximum=Math.Min(maximum,b.MaximumStepSeconds());
                     foreach(var element in _elements) if(element!=null) { element.CheckRange(b.MinimumFrequencyHz); element.CheckRange(Math.Max(b.MaximumFrequencyHz,b.NoiseRmsVolts>0?b.NoiseKnotRateHz:0)); }
                     foreach(var binding in _storage) { binding.Model.CheckFrequency(b.MinimumFrequencyHz); binding.Model.CheckFrequency(Math.Max(b.MaximumFrequencyHz,b.NoiseRmsVolts>0?b.NoiseKnotRateHz:0)); }
@@ -81,6 +86,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public CircuitReferenceDomains ReferenceDomains { get; private set; }
         public double Time { get; private set; }
         public double StepSeconds { get; private set; }
+        public double LastAcceptedStepSeconds { get; private set; }
         public double EndSeconds { get; }
         public bool IsContinuous { get; }
         public IntegrationMethod Method { get; }
@@ -93,14 +99,15 @@ namespace Enf.OcsFFT.Core.Lab.Solver
 
         public TransientSession(IList<LabElement> elements,CircuitGraph graph,
             IReadOnlyDictionary<ComponentInstanceId,Func<double,double>> drives,double step,double duration,
-            IntegrationMethod method=IntegrationMethod.BackwardEuler,IList<DiodeElement> diodes=null,int capacity=4096,DcPowerSupply supply=null,IReadOnlyList<ResistorThermalBinding> thermal=null,SignalGenerator generator=null,IReadOnlyList<NonlinearStorageBinding> storage=null,bool continuous=false,BenchOscilloscope scope=null,GeneratorTimeline sourceTimeline=null)
+            IntegrationMethod method=IntegrationMethod.BackwardEuler,IList<DiodeElement> diodes=null,int capacity=4096,DcPowerSupply supply=null,IReadOnlyList<ResistorThermalBinding> thermal=null,SignalGenerator generator=null,IReadOnlyList<NonlinearStorageBinding> storage=null,bool continuous=false,BenchOscilloscope scope=null,GeneratorTimeline sourceTimeline=null,BenchModelFidelity fidelity=BenchModelFidelity.ConservativeBreadboard,bool adaptive=false)
         {
             if(elements==null||graph==null) throw new ArgumentNullException();
+            if(!Enum.IsDefined(typeof(BenchModelFidelity),fidelity)) throw new ArgumentException("Unknown model fidelity contract.");
             if(!Finite(step)||!Finite(duration)||step<=0||duration<=0||capacity<2||capacity>20001||!Enum.IsDefined(typeof(IntegrationMethod),method))
                 throw new ArgumentException("Finite positive timestep/duration and 2..20001 history samples are required.");
             int receivers=0; if(scope!=null) foreach(var channel in scope.Channels) if(channel.Settings.Enabled&&channel.Tip.HasValue) receivers++;
             if((long)capacity*Math.Max(1,elements.Count+(diodes==null?0:diodes.Count)+receivers)>2000000) throw new ArgumentException("History exceeds two million element samples.");
-            _scope=scope?.Clone(); _sourceTimeline=sourceTimeline;
+            _scope=scope?.Clone(); _sourceTimeline=sourceTimeline; Fidelity=fidelity;
             IsContinuous=continuous; StepSeconds=step; EndSeconds=duration; Method=method; _capacity=capacity;
             _graph.CopySolverReferencePolicy(graph);
             foreach(var net in graph.Nets) _graph.AddNet(net.Id,net.IsGround);
@@ -146,6 +153,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     _storageByPrimitive.Add(binding.Primitive,binding);
                 }
             }
+            bool storagePresent=false,connectedSupply=false;
+            foreach(var element in _elements) if(element!=null&&(element.Kind==ElementKind.Capacitor||element.Kind==ElementKind.Inductor)) storagePresent=true;
+            if(_supply!=null) foreach(var channel in _supply.Channels) if(channel.Connected) connectedSupply=true;
+            UsesErrorControl=adaptive&&storagePresent&&!connectedSupply&&_thermal.Count==0&&_storage.Count==0&&_diodes.Count==0&&method==IntegrationMethod.BackwardEuler;
+            _adaptiveCeiling=step; _adaptiveTrial=step;
             foreach(var d in _drives)
             {
                 int position;
@@ -183,7 +195,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             {
                 SignalGenerator edit; double candidateStep;
                 lock(_generatorEditLock) { edit=_pendingGenerator; candidateStep=edit==null?StepSeconds:_pendingGeneratorStep; }
-                double scheduled=edit==null?_stepOrigin+(_ticks-_stepOriginTicks+1)*StepSeconds:Time+candidateStep;
+                if(UsesErrorControl) candidateStep=Math.Min(candidateStep,_adaptiveTrial);
+                double scheduled=UsesErrorControl||edit!=null?Time+candidateStep:_stepOrigin+(_ticks-_stepOriginTicks+1)*StepSeconds;
                 double next=IsContinuous?scheduled:Math.Min(EndSeconds,scheduled),h=next-Time;
                 if(!Finite(next)||h<=0) { Fault("Time resolution exhausted; choose a new origin/timestep. No clock-only advance occurred."); break; }
                 try
@@ -206,6 +219,33 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     var op=SolveCircuit(live,h,next,candidateSupply,out accepted,cancellation);
                     if(cancellation.IsCancellationRequested) break;
                     if(!op.Ok) { Fault(op.FailureDetail); break; }
+                    double errorRatio=0;
+                    if(UsesErrorControl)
+                    {
+                        double middle=Time+h*.5;
+                        if(middle<=Time||middle>=next) throw new InvalidOperationException("Adaptive trial exhausted representable physical time.");
+                        var halfLive=AtTemperature(TransientSolver.AtTime(_elements,candidateDrives,middle));
+                        if(_generatorOutputsOff||generatorSwitchOff) ApplyGeneratorOff(halfLive);
+                        var half=NonlinearStorageSolver.Solve(halfLive,_graph,_diodes,h*.5,Method,_volts,_currents,_storage,true,cancellation);
+                        if(cancellation.IsCancellationRequested) break;
+                        OperatingPointResult refined=null;
+                        if(half.Ok)
+                        {
+                            var halfVolts=MnaAssembler.VoltagesAcross(half.System,half.X,halfLive);
+                            var halfCurrents=TransientErrorControl.Currents(halfLive,half);
+                            refined=NonlinearStorageSolver.Solve(live,_graph,_diodes,h*.5,Method,halfVolts,halfCurrents,_storage,true,cancellation);
+                        }
+                        if(cancellation.IsCancellationRequested) break;
+                        errorRatio=TransientErrorControl.Ratio(live,op,refined);
+                        if(errorRatio>1)
+                        {
+                            RejectedSteps++; _rejectionStreak++;
+                            _adaptiveTrial=TransientErrorControl.NextInterval(h,errorRatio,_adaptiveCeiling);
+                            if(_rejectionStreak>32||_adaptiveTrial<=0||Time+_adaptiveTrial<=Time)
+                                throw new InvalidOperationException("Adaptive error target cannot be met within 32 retries; no rejected trial state was committed.");
+                            continue;
+                        }
+                    }
                     live=accepted; var sys=op.System; var x=op.X;
                     foreach(double v in x) if(!Finite(v)) throw new InvalidOperationException("Nonfinite solver answer refused.");
                     if(cancellation.IsCancellationRequested) break;
@@ -247,6 +287,16 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                         StepSeconds=candidateStep; _stepOrigin=Time; _stepOriginTicks=_ticks;
                         lock(_generatorEditLock) { if(ReferenceEquals(edit,_pendingGenerator)) _pendingGenerator=null; }
                     }
+                    if(UsesErrorControl)
+                    {
+                        if(edit!=null) _adaptiveCeiling=Math.Min(_adaptiveCeiling,_pendingGeneratorStep);
+                        LastErrorRatio=errorRatio; _rejectionStreak=0;
+                        _adaptiveTrial=TransientErrorControl.NextInterval(h,errorRatio,_adaptiveCeiling);
+                        StepSeconds=_adaptiveTrial;
+                        // A new grid origin belongs to every accepted adaptive
+                        // interval; no multiplication of a variable dt by ticks.
+                        _stepOrigin=next; _stepOriginTicks=_ticks+1;
+                    }
                     _temperatures=nextTemperatures; _receiverStates=nextReceivers;
                     if(switchOff) Interlocked.Exchange(ref _supplyOffRequested,0);
                     if(generatorSwitchOff)
@@ -254,7 +304,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                         _generatorOutputsOff=true; Interlocked.Exchange(ref _generatorOffRequested,0);
                         if(_generator!=null) foreach(var channel in _generator.Channels) channel.Configure(channel.Settings.WithEnabled(false));
                     }
-                    _supply=candidateSupply; _volts=volts; _currents=currents; Time=next; _ticks++; advanced++;
+                    _supply=candidateSupply; _volts=volts; _currents=currents; LastAcceptedStepSeconds=h; Time=next; _ticks++; advanced++;
                     EnergySupplied+=supplied; EnergyDissipated+=dissipated;
                     Record(sys,x,live); EnergyStored=storedEnergy;
                     if(!IsContinuous&&Time>=EndSeconds) State=SimulationRunState.Completed;
@@ -347,8 +397,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         }
         public TransientResult Snapshot()
         {
-            var result=new TransientResult {ReceiverInputTopology=_scope?.InputTopology,SourceTimeline=_sourceTimeline,ReferenceDomains=ReferenceDomains,Ok=State!=SimulationRunState.Faulted,FailureDetail=FailureDetail,Time=_times.ToArray(),
-                StepSeconds=StepSeconds,Method=Method,InitialEnergyStored=InitialEnergyStored,EnergySupplied=EnergySupplied,EnergyDissipated=EnergyDissipated,EnergyStored=EnergyStored,
+            var result=new TransientResult {Fidelity=Fidelity,UsesErrorControl=UsesErrorControl,RejectedSteps=RejectedSteps,LastErrorRatio=LastErrorRatio,ReceiverInputTopology=_scope?.InputTopology,SourceTimeline=_sourceTimeline,ReferenceDomains=ReferenceDomains,Ok=State!=SimulationRunState.Faulted,FailureDetail=FailureDetail,Time=_times.ToArray(),
+                StepSeconds=LastAcceptedStepSeconds>0?LastAcceptedStepSeconds:StepSeconds,Method=Method,InitialEnergyStored=InitialEnergyStored,EnergySupplied=EnergySupplied,EnergyDissipated=EnergyDissipated,EnergyStored=EnergyStored,
                 EnergyImbalance=EnergySupplied-EnergyDissipated-(EnergyStored-InitialEnergyStored)};
             if(_volts!=null&&_currents!=null) foreach(var binding in _storage)
                 result.NonlinearStorageByComponent.Add(binding.Owner,new NonlinearStorageReadback(binding,

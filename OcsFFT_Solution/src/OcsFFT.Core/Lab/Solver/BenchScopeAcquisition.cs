@@ -59,11 +59,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public double? TriggerAbsoluteSeconds { get; }
         public ScopeInputTopology InputTopology { get; }
         public GeneratorTimeline SourceTimeline { get; }
+        public BenchModelFidelity? Fidelity { get; }
         public double? IntegrationStepSeconds { get; }
         public bool Ok { get { return _traces.Count>0&&_time.Length>=2; } }
-        public ScopeFrame(string status,double[] time=null,IEnumerable<ScopeTrace> traces=null,bool triggered=false,bool isStatic=false,IDictionary<int,ScopeChannelSettings> settings=null,ScopeAcquisitionSettings acquisition=null,double? triggerAbsoluteSeconds=null,ScopeInputTopology inputTopology=ScopeInputTopology.SharedCommon,GeneratorTimeline sourceTimeline=null,double? integrationStepSeconds=null)
+        public ScopeFrame(string status,double[] time=null,IEnumerable<ScopeTrace> traces=null,bool triggered=false,bool isStatic=false,IDictionary<int,ScopeChannelSettings> settings=null,ScopeAcquisitionSettings acquisition=null,double? triggerAbsoluteSeconds=null,ScopeInputTopology inputTopology=ScopeInputTopology.SharedCommon,GeneratorTimeline sourceTimeline=null,double? integrationStepSeconds=null,BenchModelFidelity? fidelity=null)
         {
-            InputTopology=inputTopology; SourceTimeline=sourceTimeline; IntegrationStepSeconds=integrationStepSeconds;
+            InputTopology=inputTopology; Fidelity=fidelity; SourceTimeline=sourceTimeline; IntegrationStepSeconds=integrationStepSeconds;
             if(triggerAbsoluteSeconds.HasValue&&!double.IsFinite(triggerAbsoluteSeconds.Value)) throw new ArgumentException("Frame absolute trigger time must be finite.");
             _channelSettings=new System.Collections.ObjectModel.ReadOnlyDictionary<int,ScopeChannelSettings>(settings==null?new Dictionary<int,ScopeChannelSettings>():new Dictionary<int,ScopeChannelSettings>(settings));
             Acquisition=acquisition; TriggerAbsoluteSeconds=triggerAbsoluteSeconds;
@@ -261,6 +262,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             string status=traces.Count==0?"NO CHANNEL: attach and enable a tip.":rollMode?"SIMULATED · ROLL · newest sample at 0 s":triggered
                 ?"SIMULATED · TRIGGERED"+(scope.Settings.Mode==ScopeTriggerMode.Single?" · SINGLE HELD":" · frame held")
                 :"SIMULATED · AUTO / no edge · frame held";
+            status+=" · "+BenchFrequencyPolicy.Description(run.Fidelity);
             if(rolling) status+=" · LIVE window "+window.ToString("G5",System.Globalization.CultureInfo.InvariantCulture)+" s · "+time.Length+" accepted samples";
             if(rolling&&window<nominalWindow*(1-1e-8)) status+=" · PARTIAL HISTORY: requested "+nominalWindow.ToString("G5",System.Globalization.CultureInfo.InvariantCulture)+" s; no older samples invented";
             foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue)
@@ -269,7 +271,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if(c.Settings.AdcBits>0) status+=" · CH"+c.Number+" ADC "+c.Settings.AdcBits+" bit (fixed input rails)";
                 if(c.Settings.ReceiverNoiseRmsVolts>0) status+=" · CH"+c.Number+" receiver noise";
             }
-            return new ScopeFrame(status,time,traces,triggered,settings:CaptureSettings(scope),acquisition:scope.Settings,triggerAbsoluteSeconds:trigger,inputTopology:scope.InputTopology,sourceTimeline:run.SourceTimeline,integrationStepSeconds:double.IsFinite(run.StepSeconds)&&run.StepSeconds>0?run.StepSeconds:(double?)null);
+            return new ScopeFrame(status,time,traces,triggered,settings:CaptureSettings(scope),acquisition:scope.Settings,triggerAbsoluteSeconds:trigger,inputTopology:scope.InputTopology,sourceTimeline:run.SourceTimeline,integrationStepSeconds:double.IsFinite(run.StepSeconds)&&run.StepSeconds>0?run.StepSeconds:(double?)null,fidelity:run.Fidelity);
         }
     }
 }

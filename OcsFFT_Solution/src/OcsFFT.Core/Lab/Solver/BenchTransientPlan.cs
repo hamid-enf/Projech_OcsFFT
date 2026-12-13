@@ -19,32 +19,37 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private DcPowerSupply _supply;
         private double _step,_duration,_work;
         private int _capacity;
+        private bool _adaptive;
+        public BenchModelFidelity Fidelity { get; private set; }
         public int SuggestedBatchSize { get { return Math.Max(1,Math.Min(64,(int)(2e6/Math.Max(1,_work)))); } }
         public BenchClockSelection Clock { get; private set; }
         public GeneratorTimeline SourceTimeline { get; private set; }
         public int HistoryCapacity { get { return _capacity; } }
+        public double MinimumStepsAtCeiling { get { return Math.Ceiling(_duration/_step); } }
+        public double HistorySpanAtCeiling { get { return (_capacity-1)*_step; } }
         private BenchTransientPlan() { }
         /// <summary>Live transport treats the requested interval as a maximum,
         /// never as a source period. Strict Create remains a fixed-step API.</summary>
         public static BenchTransientPlan CreateLive(CircuitGraph graph,IList<LabElement> elements,IList<DiodeElement> diodes,
             SignalGenerator generator,DcPowerSupply supply,BenchOscilloscope scope,double maximumStep,double duration,int capacity=4096,
-            IReadOnlyList<ResistorThermalBinding> thermal=null,IReadOnlyDictionary<ComponentInstanceId,Func<double,double>> additionalDrives=null,IReadOnlyList<NonlinearStorageBinding> storage=null)
+            IReadOnlyList<ResistorThermalBinding> thermal=null,IReadOnlyDictionary<ComponentInstanceId,Func<double,double>> additionalDrives=null,IReadOnlyList<NonlinearStorageBinding> storage=null,BenchModelFidelity fidelity=BenchModelFidelity.ConservativeBreadboard)
         {
             var clock=BenchClockSelection.Resolve(maximumStep,generator,supply,scope,thermal);
             var plan=Create(graph,elements,diodes,generator,supply,scope,clock.InternalStepSeconds,duration,capacity,thermal,additionalDrives,storage,
-                allowPartialScopeHistory:scope!=null&&scope.Settings.Mode==ScopeTriggerMode.Roll);
-            plan.Clock=clock; return plan;
+                allowPartialScopeHistory:scope!=null&&scope.Settings.Mode==ScopeTriggerMode.Roll,fidelity:fidelity);
+            plan.Clock=clock; plan._adaptive=true; return plan;
         }
         public static BenchTransientPlan Create(CircuitGraph graph,IList<LabElement> elements,IList<DiodeElement> diodes,
             SignalGenerator generator,DcPowerSupply supply,BenchOscilloscope scope,double step,double duration,int capacity=4096,
-            IReadOnlyList<ResistorThermalBinding> thermal=null,IReadOnlyDictionary<ComponentInstanceId,Func<double,double>> additionalDrives=null,IReadOnlyList<NonlinearStorageBinding> storage=null,bool allowPartialScopeHistory=false)
+            IReadOnlyList<ResistorThermalBinding> thermal=null,IReadOnlyDictionary<ComponentInstanceId,Func<double,double>> additionalDrives=null,IReadOnlyList<NonlinearStorageBinding> storage=null,bool allowPartialScopeHistory=false,BenchModelFidelity fidelity=BenchModelFidelity.ConservativeBreadboard)
         {
             if(graph==null||elements==null) throw new ArgumentNullException();
+            if(!Enum.IsDefined(typeof(BenchModelFidelity),fidelity)) throw new ArgumentException("Unknown model fidelity contract.");
             if(allowPartialScopeHistory&&(scope==null||scope.Settings.Mode!=ScopeTriggerMode.Roll))
                 throw new ArgumentException("Partial scope history is an explicit rolling-only policy, not a triggered-frame sampling bypass.");
             if(!double.IsFinite(step)||!double.IsFinite(duration)||step<=0||duration<=0||capacity<2||capacity>20001)
                 throw new ArgumentException("Finite positive step/duration and 2..20001 history samples are required.");
-            var plan=new BenchTransientPlan {_graph=new CircuitGraph(),_elements=new List<LabElement>(elements),
+            var plan=new BenchTransientPlan {Fidelity=fidelity,_graph=new CircuitGraph(),_elements=new List<LabElement>(elements),
                 _diodes=diodes==null?new List<DiodeElement>():new List<DiodeElement>(diodes),
                 _storage=storage==null?new List<NonlinearStorageBinding>():new List<NonlinearStorageBinding>(storage),
                 _thermal=thermal==null?new List<ResistorThermalBinding>():new List<ResistorThermalBinding>(thermal),
@@ -56,8 +61,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(plan._generator!=null) foreach(var c in plan._generator.Channels) if(c.Connected&&c.Settings.Enabled)
             {
                 var s=c.Settings;
-                if(Math.Max(s.MaximumFrequencyHz,s.NoiseRmsVolts>0?s.NoiseKnotRateHz:0)>100000)
-                    throw new ArgumentException("Generator CH "+c.Number+": above 100 kHz this is mathematical RF preview only, not an RF breadboard simulation.");
+                BenchFrequencyPolicy.Validate(s,fidelity);
                 if(step>s.MaximumStepSeconds()*(1+1e-10))
                     throw new ArgumentException("Generator CH "+c.Number+": timestep too coarse for source sampling guard.");
                 foreach(var e in elements) if(e!=null)
@@ -103,7 +107,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             return plan;
         }
         public TransientSession StartSession(bool continuous=false)
-        { return new TransientSession(_elements,_graph,_drives,_step,_duration,IntegrationMethod.BackwardEuler,_diodes,_capacity,_supply,_thermal,_generator,_storage,continuous,_scope,SourceTimeline); }
+        { return new TransientSession(_elements,_graph,_drives,_step,_duration,IntegrationMethod.BackwardEuler,_diodes,_capacity,_supply,_thermal,_generator,_storage,continuous,_scope,SourceTimeline,Fidelity,_adaptive); }
         /// <summary>Bounded full-record acquisition using the SAME session kernel
         /// as paced Play/Pause. Protection/readbacks are returned only on request.</summary>
         public TransientResult Run(out DcPowerSupply finalSupply)
@@ -115,8 +119,17 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var session=StartSession(); session.Play();
             while(session.State==SimulationRunState.Running)
             {
+                if(session.AcceptedSteps>=Math.Min(20000,_capacity-1)
+                    ||(session.AcceptedSteps+session.RejectedSteps)*(_adaptive?3:1)*_work>2e8)
+                {
+                    session.Stop(); finalSupply=session.SupplySnapshot();
+                    var refused=session.Snapshot(); refused.Ok=false;
+                    refused.FailureDetail="Adaptive batch exhausted its full-record sample/work budget before the requested end. No truncated record is presented as complete; shorten the record or use paced Play.";
+                    return refused;
+                }
                 int remaining=(int)Math.Max(1,count-session.AcceptedSteps);
-                if(session.Advance(Math.Min(1024,remaining))==0) break;
+                int available=Math.Min(20000,_capacity-1)-(int)session.AcceptedSteps;
+                if(session.Advance(Math.Min(available,Math.Min(1024,remaining)))==0) break;
             }
             finalSupply=session.SupplySnapshot(); return session.Snapshot();
         }

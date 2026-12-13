@@ -176,8 +176,11 @@ namespace Enf.OcsFFT.App.Views
                 for(int i=0;i<values.Length;i++) clipped|=values[i]<low||values[i]>high;
                 var colour=ScopeColour(trace.Channel);
                 ScopeMiniChart.SetLineStroke(trace.Channel-1,colour.R,colour.G,colour.B,2,null);
-                ScopeMiniChart.SetParametricData(trace.Channel-1,time,values); ScopeMiniChart.SetLineVisible(trace.Channel-1,true);
+                double[] displayTime,displayVoltage;
+                bool envelope=ScopeDisplayEnvelope.Reduce(time,values,Math.Max(64,(int)Math.Min(4096,Math.Max(64,ScopeMiniChart.ActualWidth)*2)),out displayTime,out displayVoltage);
+                ScopeMiniChart.SetParametricData(trace.Channel-1,displayTime,displayVoltage); ScopeMiniChart.SetLineVisible(trace.Channel-1,true);
                 if(text.Length>0) text.AppendLine();
+                if(envelope) text.Append("PEAK ENVELOPE · ");
                 text.Append("CH").Append(trace.Channel).Append("   Mean ").Append(G(trace.Mean)).Append(" V   RMS ").Append(G(trace.Rms))
                     .Append(" V   Vpp ").Append(G(trace.Maximum-trace.Minimum)).Append(" V   f_est ")
                     .Append(double.IsNaN(trace.FrequencyHz)?"—":G(trace.FrequencyHz)+" Hz").Append(clipped?" · DISPLAY CLIPPED":"");

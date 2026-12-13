@@ -52,8 +52,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             foreach(double v in new[]{frequencyHz,amplitudeVpp,offsetVolts,phaseDegrees,dutyPercent,edgePercent,
                 outputResistance,sweepEndHz,sweepSeconds,modulationHz,modulationDepth,deviationHz})
                 if(double.IsNaN(v)||double.IsInfinity(v)) throw new ArgumentException("Generator settings must be finite.");
-            if(frequencyHz<0.001||frequencyHz>1e7||sweepEndHz<.001||sweepEndHz>1e7)
-                throw new ArgumentException("Ideal source frequency range is 1 mHz..10 MHz; circuit validity is checked separately.");
+            if(frequencyHz<0.001||frequencyHz>1e9||sweepEndHz<.001||sweepEndHz>1e9)
+                throw new ArgumentException("Ideal source frequency range is 1 mHz..1 GHz; circuit validity is checked separately.");
             if(amplitudeVpp<0||amplitudeVpp>20||Math.Abs(offsetVolts)+amplitudeVpp/2*(mode==GeneratorMode.AM?1+modulationDepth:1)
                 >(loadDisplay==GeneratorLoadDisplay.Into50Ohm?5:10))
                 throw new ArgumentException("Peak open-circuit source voltage must remain within ±10 V, including modulation and load-display scaling.");
@@ -64,8 +64,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if(outputResistance<1||outputResistance>1000||sweepSeconds<1e-9||sweepSeconds>1e6||modulationHz<.001||modulationHz>1e6
                 ||modulationDepth<0||modulationDepth>1||deviationHz<0||burstCycles<1||burstCycles>1000000)
                 throw new ArgumentException("Invalid impedance, sweep time, modulation or burst count.");
-            if(mode==GeneratorMode.FM&&(deviationHz>=frequencyHz||frequencyHz+deviationHz>1e7))
-                throw new ArgumentException("FM deviation must be below carrier frequency and keep the source below 10 MHz.");
+            if(mode==GeneratorMode.FM&&(deviationHz>=frequencyHz||frequencyHz+deviationHz+modulationHz>1e9))
+                throw new ArgumentException("FM deviation must be below carrier frequency and keep the source at or below 1 GHz including the modulation frequency.");
+            if(mode==GeneratorMode.AM&&frequencyHz+modulationHz>1e9)
+                throw new ArgumentException("AM upper sideband exceeds the 1 GHz source contract.");
             if((mode==GeneratorMode.AM||mode==GeneratorMode.FM)&&waveform!=GeneratorWaveform.Sine)
                 throw new ArgumentException("AM/FM currently support a sine carrier only.");
             if(waveform==GeneratorWaveform.DC&&mode!=GeneratorMode.Continuous)
@@ -118,7 +120,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if(Waveform==GeneratorWaveform.DC) return scale*OffsetVolts;
             if(Mode==GeneratorMode.Burst&&timeSeconds>=BurstCycles/FrequencyHz) return scale*OffsetVolts;
             double cycles=Cycles(timeSeconds)+PhaseDegrees/360;
-            if(double.IsNaN(cycles)||double.IsInfinity(cycles)) throw new ArgumentOutOfRangeException(nameof(timeSeconds),"Time exceeds waveform phase precision/range.");
+            if(double.IsNaN(cycles)||double.IsInfinity(cycles)||Math.Abs(Math.BitIncrement(cycles)-cycles)>1e-4)
+                throw new ArgumentOutOfRangeException(nameof(timeSeconds),"Physical time exceeds waveform phase resolution (1e-4 cycle); restart with an explicit new source epoch instead of displaying inaccurate phase.");
             double p=cycles-Math.Floor(cycles), wave;
             switch(Waveform)
             {

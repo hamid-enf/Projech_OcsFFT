@@ -5,19 +5,19 @@ using System.Threading;
 namespace Enf.OcsFFT.Core.Lab.Solver
 {
     /// <summary>Presentation time is a request, never evidence of solved time.
-    /// A playback interval of one microsecond at rate one requests one physical
-    /// microsecond per wall second. Integration and rendering use other clocks.</summary>
+    /// Display units never multiply physical playback speed. Integration,
+    /// presentation units and rendering use separate clocks.</summary>
     public sealed class BenchPlaybackClock
     {
         public double IntervalSeconds { get; }
-        public double IntervalsPerWallSecond { get; }
+        public double RequestedPhysicalRate { get; }
         public double PhysicalSecondsPerWallSecond { get; }
-        public BenchPlaybackClock(double intervalSeconds,double intervalsPerWallSecond)
+        public BenchPlaybackClock(double intervalSeconds,double physicalSecondsPerWallSecond)
         {
-            if(!double.IsFinite(intervalSeconds)||intervalSeconds<=0||!double.IsFinite(intervalsPerWallSecond)||intervalsPerWallSecond<=0)
+            if(!double.IsFinite(intervalSeconds)||intervalSeconds<=0||!double.IsFinite(physicalSecondsPerWallSecond)||physicalSecondsPerWallSecond<=0)
                 throw new ArgumentException("Playback interval and rate must be finite and positive.");
-            IntervalSeconds=intervalSeconds; IntervalsPerWallSecond=intervalsPerWallSecond;
-            PhysicalSecondsPerWallSecond=intervalSeconds*intervalsPerWallSecond;
+            IntervalSeconds=intervalSeconds; RequestedPhysicalRate=physicalSecondsPerWallSecond;
+            PhysicalSecondsPerWallSecond=physicalSecondsPerWallSecond;
             if(!double.IsFinite(PhysicalSecondsPerWallSecond)||PhysicalSecondsPerWallSecond<=0)
                 throw new ArgumentException("Playback rate is outside representable physical time.");
         }

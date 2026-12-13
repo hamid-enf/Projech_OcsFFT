@@ -13,8 +13,8 @@ namespace Enf.OcsFFT.Core
         internal static void Run()
         {
             var seconds=new BenchPlaybackClock(1,1); var microseconds=new BenchPlaybackClock(1e-6,2);
-            SelfTestHost.Check(seconds.PhysicalSecondsPerWallSecond==1&&microseconds.PhysicalSecondsPerWallSecond==2e-6,
-                "playback: user interval and pace set presentation speed, not the source frequency");
+            SelfTestHost.Check(seconds.PhysicalSecondsPerWallSecond==1&&microseconds.PhysicalSecondsPerWallSecond==2,
+                "playback: time display units do not multiply physical playback speed or retune the source");
             foreach(double bad in new[]{0.0,-1,double.NaN,double.PositiveInfinity})
             {
                 bool refused=false; try { new BenchPlaybackClock(bad,1); } catch(ArgumentException) { refused=true; }
