@@ -93,6 +93,18 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 branchPower+=accepted.AbsorbedPowerWatts; powerScale+=Math.Abs(accepted.AbsorbedPowerWatts);
                 storage+=accepted.StoredEnergyJoules; rows.Add(new PassiveNetworkAcceptedBranch(row,accepted));
             }
+            var reverseNodes=new Dictionary<NetId,string>();
+            foreach(var node in nodes)
+            {
+                if(reverseNodes.TryGetValue(node.Value,out string previous))
+                {
+                    bool previousPort=previous.Equals(topology.PortA,StringComparison.OrdinalIgnoreCase)||previous.Equals(topology.PortB,StringComparison.OrdinalIgnoreCase);
+                    bool currentPort=node.Key.Equals(topology.PortA,StringComparison.OrdinalIgnoreCase)||node.Key.Equals(topology.PortB,StringComparison.OrdinalIgnoreCase);
+                    if(!previousPort||!currentPort||binding.TerminalA!=binding.TerminalB)
+                        throw new ArgumentException("Distinct native internal nodes were merged or connected to an external port; literal topology is no longer preserved.");
+                }
+                else reverseNodes.Add(node.Value,node.Key);
+            }
             var potentials=new Dictionary<NetId,double> {{binding.TerminalB,0}};
             var queue=new Queue<NetId>(); queue.Enqueue(binding.TerminalB);
             double voltageResidual=0;
@@ -175,11 +187,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         public string Csv()
         {
             var text=new StringBuilder("current_source_sha256,time_s,owner,branch,kind,configured_si_value,unit,voltage_v,current_a,absorbed_power_w,stored_energy_j\r\n");
-            foreach(var row in Branches) text.Append(CurrentSourceSha256).Append(',').Append(N(PhysicalSeconds)).Append(',').Append(Owner).Append(',').Append(row.NativeName).Append(',')
+            foreach(var row in Branches) text.Append(CurrentSourceSha256).Append(',').Append(N(PhysicalSeconds)).Append(',').Append(CsvText(Owner.Value)).Append(',').Append(row.NativeName).Append(',')
                 .Append(row.Accepted.Kind).Append(',').Append(N(row.ConfiguredSiValue)).Append(',').Append(row.Unit).Append(',').Append(N(row.Accepted.VoltageAminusB)).Append(',')
                 .Append(N(row.Accepted.CurrentAtoBAmps)).Append(',').Append(N(row.Accepted.AbsorbedPowerWatts)).Append(',').Append(N(row.Accepted.StoredEnergyJoules)).Append("\r\n");
             return text.ToString();
         }
+        private static string CsvText(string value) { return "\""+value.Replace("\"","\"\"")+"\""; }
         private static string N(double value) { return value.ToString("G17",CultureInfo.InvariantCulture); }
     }
 }
