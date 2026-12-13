@@ -3083,3 +3083,27 @@ Validation is source-only: 8 changed C# syntax trees clean; definite-assignment
 scan of 1555 files clean; zero changed-file member findings (17 repository-wide);
 diff whitespace check clean. The reported runtime failures are NOT declared
 resolved/passing until owner execution. No builds, executable tests or CI run.
+
+### Owner follow-up: exponential archive serialization (2026-12-06)
+
+Owner reported 9498 passed / 1 failed in the same 91-case laboratory subset.
+The surviving exception moved beyond the repaired step-response archive to
+ScopeExponentialExport.Create: ScopeExponentialFit still entered JSON metadata
+directly with a public ReadOnlySpan<double> constructor. The previous fix did
+not cover this separate exporter.
+
+Replace that solver object with a complete explicit 39-property value projection.
+Also project PassiveReference and ResidualStructure: their public constructors
+accept ScopeExponentialFit and can pull the same unsupported type into JSON
+constructor metadata even though no public fit property is emitted. Preserve
+existing JSON property names, enum representation, optional nulls and sidecars;
+no fitting law or accepted trajectory changes. Other direct diagnostic objects
+in this exporter have internal constructors rather than the affected public
+span/fit constructors.
+
+Extend the existing archive fixture to parse available/refused fit exports,
+non-null independent passive reference, residual blocks and numeric/null tau.
+These tests are authored, not executed by the agent. Source-only checks: both
+changed C# trees parse, 1555-file definite-assignment scan clean, zero changed-file
+member findings, diff whitespace clean. No build/test/CI run and no passing
+runtime result claimed for this fix.

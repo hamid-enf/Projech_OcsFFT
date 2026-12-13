@@ -147,10 +147,49 @@ namespace Enf.OcsFFT.Core
                     &&capture.Fit.ActualStartSeconds==0&&Near(capture.Fit.TimeConstantSeconds.Value,.001)
                     &&files.ContainsKey("original-receiver-fit-residuals.csv")&&files.ContainsKey("adjacent-original-error-intervals.csv"),
                     "conditional receiver archive: pinned raw capture and explicit target remain immutable and original residual/interval evidence is exported without identification claims");
+            CheckArchiveValues(capture,files,false);
+            var referenceCapture=new ScopeExponentialCapture(frame,Request(),passiveReference:new ScopePassiveRelaxationRequest(
+                ScopePassiveRelaxationKind.CapacitorWithResistiveTheveninDrive,1000,null,1e-6));
+            CheckArchiveValues(referenceCapture,ScopeExponentialExport.Create(referenceCapture),true);
+            var unavailableFrame=new ScopeFrame("constant raw receiver",new[]{0.0,.001,.002},
+                new[]{new ScopeTrace(1,new[]{0.0,.001,.002},new[]{0.0,0.0,0.0})});
+            var unavailable=new ScopeExponentialCapture(unavailableFrame,Request());
+            var unavailableFiles=ScopeExponentialExport.Create(unavailable);
+            CheckArchiveValues(unavailable,unavailableFiles,false);
+            SelfTestHost.Check(!unavailable.Fit.Available,"conditional receiver archive: refused fit is exported without inventing a time constant");
             bool refused=false;
             try { new ScopeExponentialCapture(new ScopeFrame("static",new[]{0.0,.001},new[]{new ScopeTrace(1,new[]{0.0,.001},new[]{1.0,1.0})},isStatic:true),Request()); }
             catch(ArgumentException) { refused=true; }
             SelfTestHost.Check(refused,"conditional receiver decay: static operating-point replicas cannot masquerade as a raw decay record");
+        }
+        private static void CheckArchiveValues(ScopeExponentialCapture capture,IReadOnlyDictionary<string,string> files,bool hasReference)
+        {
+            using(var json=JsonDocument.Parse(files["conditional-decay.json"]))
+            {
+                var root=json.RootElement;
+                var fit=root.GetProperty("fit");
+                SelfTestHost.Check(fit.GetProperty("SampleCount").GetInt32()==capture.Fit.SampleCount
+                    &&fit.GetProperty("Available").GetBoolean()==capture.Fit.Available
+                    &&fit.GetProperty("Request").GetProperty("TargetVolts").GetDouble()==capture.Fit.Request.TargetVolts
+                    &&fit.GetProperty("Reason").GetString()==capture.Fit.Reason
+                    &&fit.GetProperty("Interpretation").GetString()==capture.Fit.Interpretation,
+                    "conditional receiver archive: explicit fit projection preserves observations, request and limitations");
+                var tau=fit.GetProperty("TimeConstantSeconds");
+                SelfTestHost.Check(capture.Fit.TimeConstantSeconds.HasValue
+                    ?tau.ValueKind==JsonValueKind.Number&&tau.GetDouble()==capture.Fit.TimeConstantSeconds.Value
+                    :tau.ValueKind==JsonValueKind.Null,
+                    "conditional receiver archive: available and refused time constants retain numeric/null distinction");
+                var residual=root.GetProperty("ResidualStructure");
+                SelfTestHost.Check(residual.GetProperty("Available").GetBoolean()==capture.ResidualStructure.Available
+                    &&residual.GetProperty("Blocks").GetArrayLength()==capture.ResidualStructure.Blocks.Count,
+                    "conditional receiver archive: residual projection retains availability and original display blocks");
+                var reference=root.GetProperty("PassiveReference");
+                SelfTestHost.Check(hasReference
+                    ?reference.ValueKind==JsonValueKind.Object
+                        &&reference.GetProperty("TheoreticalTimeConstantSeconds").GetDouble()==capture.PassiveReference.TheoreticalTimeConstantSeconds.Value
+                    :reference.ValueKind==JsonValueKind.Null,
+                    "conditional receiver archive: optional independent passive reference retains value/null contract");
+            }
         }
         private static ParameterSpec P(string name,string unit,double value)
         { return ParameterSpec.Exact(name,unit,value,new Provenance(SourceKind.UserDefined,"conditional decay accepted-solver fixture; not calibration")); }

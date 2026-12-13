@@ -105,11 +105,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 sourceTimeline=capture.Frame.SourceTimeline,
                 initialState=capture.Frame.InitialState,
                 modelFidelity=capture.Frame.Fidelity,
-                fit,
+                fit=FitMetadata(fit),
                 fitStatus=fit.Status.ToString(),
                 capture.Sensitivity,
-                capture.PassiveReference,
-                capture.ResidualStructure,
+                PassiveReference=PassiveReferenceMetadata(capture.PassiveReference),
+                ResidualStructure=ResidualStructureMetadata(capture.ResidualStructure),
                 capture.WindowCoverage,
                 capture.ReceiverEvidence,
                 intervalSummary=new
@@ -157,6 +157,99 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 {"accepted-generator-boundaries.csv",GeneratorBoundaryReport.AcceptedCsv(capture.Frame.GeneratorBoundaries)}
             };
             return new ReadOnlyDictionary<string,string>(files);
+        }
+
+        // Export value contracts, not solver objects. System.Text.Json can
+        // inspect public constructor parameters even during serialization;
+        // span-based numerical constructors must not enter the archive graph.
+        private static object FitMetadata(ScopeExponentialFit value)
+        {
+            if(value==null) return null;
+            return new
+            {
+                value.Request,
+                value.Status,
+                value.Available,
+                value.Reason,
+                value.SampleCount,
+                value.ActualStartSeconds,
+                value.ActualEndSeconds,
+                value.ActualDurationSeconds,
+                value.WholeRequestedTimeRetained,
+                value.RetainedRecordStartSeconds,
+                value.RetainedRecordEndSeconds,
+                value.MinimumOriginalIntervalSeconds,
+                value.MaximumOriginalIntervalSeconds,
+                value.AtOrBelowFloorSampleCount,
+                value.PositiveErrorSampleCount,
+                value.NegativeErrorSampleCount,
+                value.ZeroErrorSampleCount,
+                value.UnrepresentableErrorSampleCount,
+                value.MinimumAbsoluteErrorVolts,
+                value.MaximumAbsoluteErrorVolts,
+                value.ObservedLogErrorSpan,
+                value.LogAbsoluteErrorAtActualStart,
+                value.LogErrorRatioAtActualStartToFirstSample,
+                value.LogChangeOverActualSpan,
+                value.LogSlopePerSecond,
+                value.TimeConstantSeconds,
+                value.ActualSpanInFittedTimeConstants,
+                value.LargestOriginalStepOverFittedTimeConstant,
+                value.WeightedLogResidualRms,
+                value.MaximumAbsoluteLogResidual,
+                value.WeightedLogRSquared,
+                value.WeightedReceiverResidualRmsVolts,
+                value.MaximumAbsoluteReceiverResidualVolts,
+                value.FittedReceiverAtActualStartVolts,
+                value.FittedReceiverAtActualEndVolts,
+                value.IncreasingAbsoluteErrorIntervalCount,
+                value.DecreasingAbsoluteErrorIntervalCount,
+                value.EqualAbsoluteErrorIntervalCount,
+                value.Interpretation
+            };
+        }
+
+        private static object PassiveReferenceMetadata(ScopePassiveRelaxationReference value)
+        {
+            if(value==null) return null;
+            return new
+            {
+                value.Request,
+                value.TheoreticalTimeConstantAvailable,
+                value.EffectiveResistanceOhms,
+                value.TheoreticalTimeConstantSeconds,
+                value.FittedToTheoreticalTimeConstantRatio,
+                value.RelativeFittedTimeConstantDifference,
+                value.ActualSelectedSpanInTheoreticalTimeConstants,
+                value.LargestOriginalStepOverTheoreticalTimeConstant,
+                value.TheoreticalLogChangeOverActualSpan,
+                value.FittedMinusTheoreticalLogChange,
+                value.Availability,
+                value.Interpretation
+            };
+        }
+
+        private static object ResidualStructureMetadata(ScopeExponentialResidualStructure value)
+        {
+            if(value==null) return null;
+            return new
+            {
+                value.Available,
+                value.RequestedEqualTimeDisplayBlocks,
+                value.PositiveLogResidualSampleCount,
+                value.NegativeLogResidualSampleCount,
+                value.ExactZeroLogResidualSampleCount,
+                value.NonzeroResidualSignChangeCount,
+                value.LongestConsecutivePositiveSampleRun,
+                value.LongestConsecutiveNegativeSampleRun,
+                value.LargestAbsoluteLogResidualAtSeconds,
+                value.LargestAbsoluteLogResidual,
+                value.MinimumCumulativeWeightedLogResidual,
+                value.MaximumCumulativeWeightedLogResidual,
+                value.FinalCumulativeWeightedLogResidual,
+                value.Blocks,
+                value.Interpretation
+            };
         }
 
         private static string SamplesCsv(ScopeExponentialFit fit)
