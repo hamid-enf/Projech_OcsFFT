@@ -10,6 +10,7 @@ namespace Enf.OcsFFT.Core
     {
         public static void Run()
         {
+            BoardMoveIndexOptimizationTests.Run();
             LegacyFixtureTravelsWithoutInventingContacts();
             TheInitialFixtureSeatsAndTravelsExactly();
             ARejectedReseatRetainsBothOldContacts();

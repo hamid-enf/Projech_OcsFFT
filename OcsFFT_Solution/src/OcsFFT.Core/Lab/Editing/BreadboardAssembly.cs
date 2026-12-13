@@ -66,15 +66,25 @@ namespace Enf.OcsFFT.Core.Lab.Editing
             var oldFrame = board.Clone();
             var newFrame = board.Clone(); newFrame.SetPlacement(proposed);
             var changed = new Dictionary<ComponentInstanceId,Placement>();
+            var seatedBoards = new Dictionary<ComponentInstanceId,HashSet<BoardId>>();
+            foreach (BreadboardSeat seat in seats.Seats)
+            {
+                HashSet<BoardId> boards;
+                if (!seatedBoards.TryGetValue(seat.Pin.Owner,out boards))
+                    seatedBoards.Add(seat.Pin.Owner,boards=new HashSet<BoardId>());
+                boards.Add(seat.Location.BoardId);
+            }
             foreach (KeyValuePair<ComponentInstanceId,Placement> entry in placements)
             {
-                var owners = new HashSet<BoardId>();
+                HashSet<BoardId> owners;
+                seatedBoards.TryGetValue(entry.Key,out owners);
                 BoardId mount;
-                if (workspace.TryGetMount(entry.Key,out mount)) owners.Add(mount);
-                foreach (BreadboardSeat seat in seats.Seats)
-                    if (seat.Pin.Owner == entry.Key) owners.Add(seat.Location.BoardId);
-                if (!owners.Contains(boardId)) continue;
-                if (owners.Count > 1)
+                bool mounted=workspace.TryGetMount(entry.Key,out mount);
+                bool involved=(mounted&&mount==boardId)||(owners!=null&&owners.Contains(boardId));
+                if (!involved) continue;
+                int ownerCount=owners==null?0:owners.Count;
+                if (mounted&&(owners==null||!owners.Contains(mount))) ownerCount++;
+                if (ownerCount > 1)
                     return EditResult.Refused("Component " + entry.Key + " spans multiple boards.",
                         "Disconnect its contacts before moving this board.");
                 changed[entry.Key] = Transform(entry.Value,oldFrame,newFrame);

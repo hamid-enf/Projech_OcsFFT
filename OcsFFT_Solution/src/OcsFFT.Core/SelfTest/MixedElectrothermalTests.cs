@@ -43,6 +43,8 @@ namespace Enf.OcsFFT.Core
             var spec = new DiodeThermalSpecification(diode.Owner, 10000, 290, 350, "explicit test assumption");
             var settings = new DiodeThermalSettings(32, .5, 5, 1e-7);
             var report = MixedElectrothermalDc.Solve(graph, elements, values, new[] { diode }, new[] { spec }, 25, settings);
+            MixedEquilibriumIndexOptimizationTests.Compare(report,
+                LegacyMixedElectrothermalDc.Solve(graph,elements,values,new[]{diode},new[]{spec},25,settings));
             var r = report.FinalRows[0];
             var d = report.FinalRows[1];
             SelfTestHost.Check(report.EquilibriumResidualMet && report.Nodes.Count == 2 && r.Kind == "resistor" && d.Kind == "diode" &&

@@ -58,6 +58,9 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(report.EquilibriumResidualMet && Math.Abs(report.FinalRows[0].SolvedKelvin - (298.15 + expectedRise)) < 1e-8 &&
                 report.FinalRows[1].SolvedKelvin == 298.15,
                 "thermal conduction: analytic constant-power resistor rise reduced by explicit link into zero-theta diode sink");
+            MixedEquilibriumIndexOptimizationTests.Compare(report,
+                LegacyMixedElectrothermalDc.Solve(graph,new[]{source,resistor},values,new[]{diode},new[]{spec},25,
+                    new DiodeThermalSettings(64,.5,5,1e-9),thermalLinks:parsed));
             ConductionAuditOptimizationTests.Compare(report);
             var audit = report.AuditConduction();
             SelfTestHost.Check(report.LinkHistory.Count == report.ElectricalSolves && audit[audit.Count - 1].EntropyProductionWattsPerKelvin > 0 &&

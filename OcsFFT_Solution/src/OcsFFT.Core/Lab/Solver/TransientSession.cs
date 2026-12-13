@@ -22,6 +22,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private long _ticks;
         private readonly List<NonlinearStorageBinding> _storage=new List<NonlinearStorageBinding>();
         private readonly List<ResistorThermalBinding> _thermal=new List<ResistorThermalBinding>();
+        // AtTime replaces entries without reordering; supply candidates append
+        // their primitives after this prefix. Accepted lists retain these rows.
+        private readonly Dictionary<ComponentInstanceId,int> _primitivePositions=new Dictionary<ComponentInstanceId,int>();
+        private readonly Dictionary<ComponentInstanceId,NonlinearStorageBinding> _storageByPrimitive=new Dictionary<ComponentInstanceId,NonlinearStorageBinding>();
         private Dictionary<ComponentInstanceId,double> _temperatures=new Dictionary<ComponentInstanceId,double>();
         private DcPowerSupply _supply;
         private int _supplyOffRequested,_generatorOffRequested;
@@ -66,7 +70,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             _elements=new List<LabElement>(elements); _diodes=diodes==null?new List<DiodeElement>():new List<DiodeElement>(diodes);
             _drives=drives==null?new Dictionary<ComponentInstanceId,Func<double,double>>():new Dictionary<ComponentInstanceId,Func<double,double>>(drives);
             var owners=new HashSet<ComponentInstanceId>();
-            foreach(var e in _elements) if(e!=null&&!owners.Add(e.Owner)) throw new ArgumentException("Transient element owners must be unique: "+e.Owner);
+            for (int i = 0; i < _elements.Count; i++)
+            {
+                var e = _elements[i];
+                if (e == null) continue;
+                if (!owners.Add(e.Owner)) throw new ArgumentException("Transient element owners must be unique: "+e.Owner);
+                _primitivePositions.Add(e.Owner, i);
+            }
             foreach(var diode in _diodes) if(diode==null||!owners.Add(diode.Owner)) throw new ArgumentException("Diode owners must be nonnull and unique across the circuit.");
             if(_supply!=null) foreach(var channel in _supply.Channels)
                 if(channel.Connected&&channel.Settings.Enabled&&channel.Settings.NoiseRmsVolts>0&&step>(1+1e-9)/(20*channel.Settings.NoiseKnotRateHz))
@@ -77,7 +87,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 foreach(var binding in thermal)
                 {
                     if(binding==null||!primitives.Add(binding.Primitive)||_temperatures.ContainsKey(binding.Owner)) throw new ArgumentException("Duplicate/null thermal binding.");
-                    bool found=false; foreach(var e in _elements) if(e!=null&&e.Owner==binding.Primitive&&e.Kind==ElementKind.Resistor) found=true;
+                    int position;
+                    bool found=_primitivePositions.TryGetValue(binding.Primitive,out position)&&_elements[position].Kind==ElementKind.Resistor;
                     if(!found) throw new ArgumentException("Thermal binding needs a resistor primitive: "+binding.Primitive);
                     if(step>binding.Model.TimeConstant/20) throw new ArgumentException("Electrothermal split needs timestep <= thermal time constant / 20 for "+binding.Owner);
                     _thermal.Add(binding); _temperatures.Add(binding.Owner,binding.AmbientCelsius);
@@ -90,14 +101,17 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 foreach(var binding in storage)
                 {
                     if(binding==null||!bound.Add(binding.Primitive)) throw new ArgumentException("Null/duplicate nonlinear storage binding.");
-                    bool found=false; foreach(var e in _elements) if(e!=null&&e.Owner==binding.Primitive&&e.Kind==binding.Model.Kind&&e.Primary.Typ==binding.Nominal.Typ) found=true;
+                    int position;
+                    bool found=_primitivePositions.TryGetValue(binding.Primitive,out position)&&_elements[position].Kind==binding.Model.Kind&&_elements[position].Primary.Typ==binding.Nominal.Typ;
                     if(!found) throw new ArgumentException("Nonlinear storage binding conflicts with primitive: "+binding.Primitive);
                     _storage.Add(binding);
+                    _storageByPrimitive.Add(binding.Primitive,binding);
                 }
             }
             foreach(var d in _drives)
             {
-                bool found=false; foreach(var e in _elements) if(e!=null&&e.Owner==d.Key&&e.Kind==ElementKind.VoltageSource) found=true;
+                int position;
+                bool found=_primitivePositions.TryGetValue(d.Key,out position)&&_elements[position].Kind==ElementKind.VoltageSource;
                 if(!found||d.Value==null) throw new ArgumentException("Missing driven voltage source: "+d.Key);
             }
             try
@@ -151,8 +165,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     {
                         double v=volts[e.Owner],old; if(!_volts.TryGetValue(e.Owner,out old)) old=v;
                         double i=e.Kind==ElementKind.Capacitor?TransientSolver.CapacitorCurrent(sys,e,v):TransientSolver.BranchCurrent(sys,x,e);
-                        foreach(var binding in _storage) if(binding.Primitive==e.Owner&&e.Kind==ElementKind.Capacitor)
-                            i=(binding.Model.Storage(e.Primary.Typ,v)-binding.Model.Storage(e.Primary.Typ,old))/h;
+                        NonlinearStorageBinding storage;
+                        if(e.Kind==ElementKind.Capacitor&&_storageByPrimitive.TryGetValue(e.Owner,out storage))
+                            i=(storage.Model.Storage(e.Primary.Typ,v)-storage.Model.Storage(e.Primary.Typ,old))/h;
                         currents[e.Owner]=i;
                         if(e.Kind==ElementKind.Resistor) dissipated+=(v*v+old*old)*.5*e.Conductance*h;
                         else if(e.Kind==ElementKind.VoltageSource) { double previous; if(!_currents.TryGetValue(e.Owner,out previous)) previous=i; supplied-=(v+old)*.5*(i+previous)*.5*h; }
@@ -161,8 +176,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     var nextTemperatures=new Dictionary<ComponentInstanceId,double>(_temperatures);
                     foreach(var binding in _thermal)
                     {
-                        double voltage=volts[binding.Primitive],resistance=0;
-                        foreach(var e in live) if(e!=null&&e.Owner==binding.Primitive) { resistance=e.Primary.Typ; break; }
+                        double voltage=volts[binding.Primitive];
+                        double resistance=live[_primitivePositions[binding.Primitive]].Primary.Typ;
                         double power=voltage*voltage/resistance;
                         nextTemperatures[binding.Owner]=binding.Model.Advance(_temperatures[binding.Owner],binding.AmbientCelsius,power,h);
                         double oldResistance=binding.AtTemperature(_temperatures[binding.Owner]).Typ;
@@ -195,21 +210,22 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         {
             if(_generator==null) return;
             foreach(var c in _generator.Channels) if(c.Connected)
-                for(int i=0;i<live.Count;i++) if(live[i]!=null&&live[i].Owner==GeneratorNetwork.SourceOwner(c.Number))
-                {
-                    var e=live[i];
-                    live[i]=new LabElement(e.Owner,ElementKind.Resistor,e.NetA,e.NetB,
-                        ParameterSpec.Exact("Roff","ohm",1e6,new Provenance(SourceKind.Estimated,"Generator OFF leakage equivalent; Cout and explicit return bonds remain connected",uncertaintyPct:100)));
-                    break;
-                }
+            {
+                int position;
+                if (!_primitivePositions.TryGetValue(GeneratorNetwork.SourceOwner(c.Number),out position)) continue;
+                var e=live[position];
+                live[position]=new LabElement(e.Owner,ElementKind.Resistor,e.NetA,e.NetB,
+                    ParameterSpec.Exact("Roff","ohm",1e6,new Provenance(SourceKind.Estimated,"Generator OFF leakage equivalent; Cout and explicit return bonds remain connected",uncertaintyPct:100)));
+            }
         }
         private List<LabElement> AtTemperature(List<LabElement> live)
         {
             foreach(var binding in _thermal)
-                for(int i=0;i<live.Count;i++) if(live[i]!=null&&live[i].Owner==binding.Primitive)
-                {
-                    var old=live[i]; live[i]=new LabElement(old.Owner,old.Kind,old.NetA,old.NetB,binding.AtTemperature(_temperatures[binding.Owner])); break;
-                }
+            {
+                int position=_primitivePositions[binding.Primitive];
+                var old=live[position];
+                live[position]=new LabElement(old.Owner,old.Kind,old.NetA,old.NetB,binding.AtTemperature(_temperatures[binding.Owner]));
+            }
             return live;
         }
         private OperatingPointResult SolveCircuit(List<LabElement> live,double h,double timeSeconds,DcPowerSupply supply,out List<LabElement> accepted,CancellationToken cancellation=default(CancellationToken))
@@ -231,7 +247,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             foreach(var e in live) if(e!=null&&(e.Kind==ElementKind.Capacitor||e.Kind==ElementKind.Inductor))
             {
                 double state=e.Kind==ElementKind.Capacitor?volts[e.Owner]:currents[e.Owner];
-                NonlinearStorageBinding storage=null; foreach(var binding in _storage) if(binding.Primitive==e.Owner) storage=binding;
+                NonlinearStorageBinding storage;
+                _storageByPrimitive.TryGetValue(e.Owner,out storage);
                 energy+=storage==null?.5*e.Primary.Typ*state*state:storage.Model.Energy(e.Primary.Typ,state);
             }
             if(!double.IsFinite(energy)) throw new InvalidOperationException("Stored energy is nonfinite; no accepted state/time committed.");

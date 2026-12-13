@@ -129,26 +129,20 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             }
             return result;
         }
-        private static List<LabElement> ResistorsAt(PassiveNetwork physical, double[] temperatures)
+        private static List<LabElement> ResistorsAt(PassiveNetwork physical, int[] positions, double[] temperatures)
         {
             var elements = new List<LabElement>(physical.Elements);
             for (int i = 0; i < physical.ThermalBindings.Count; i++)
             {
                 var binding = physical.ThermalBindings[i];
-                bool found = false;
-                for (int j = 0; j < elements.Count; j++)
-                    if (elements[j].Owner == binding.Primitive)
-                    {
-                        var element = elements[j];
-                        if (element.Kind != ElementKind.Resistor)
-                            throw new ArgumentException("Thermal resistor primitive is not a resistor.");
-                        elements[j] = new LabElement(element.Owner, element.Kind, element.NetA, element.NetB,
-                            binding.AtTemperature(temperatures[i] - 273.15));
-                        found = true;
-                        break;
-                    }
-                if (!found)
+                int position = positions[i];
+                if (position < 0)
                     throw new ArgumentException("Missing mixed thermal resistor primitive: " + binding.Primitive);
+                var element = elements[position];
+                if (element.Kind != ElementKind.Resistor)
+                    throw new ArgumentException("Thermal resistor primitive is not a resistor.");
+                elements[position] = new LabElement(element.Owner, element.Kind, element.NetA, element.NetB,
+                    binding.AtTemperature(temperatures[i] - 273.15));
             }
             return elements;
         }
@@ -185,10 +179,19 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             int solves = 0;
             bool met = false;
             double maximumResidual = 0;
+            var primitiveIndex = new Dictionary<ComponentInstanceId,int>(physical.Elements.Count);
+            for (int i = 0; i < physical.Elements.Count; i++)
+                if (!primitiveIndex.TryAdd(physical.Elements[i].Owner,i))
+                    throw new ArgumentException("Duplicate AC primitive owner: "+physical.Elements[i].Owner);
+            var resistorPositions = new int[countR];
+            for (int i = 0; i < countR; i++)
+                if (!primitiveIndex.TryGetValue(physical.ThermalBindings[i].Primitive,out resistorPositions[i]))
+                    resistorPositions[i] = -1;
+            var diodeBiases = new Dictionary<ComponentInstanceId, DiodeBiasReadback>(original.Count);
             for (int iteration = 0; iteration < settings.MaximumIterations; iteration++)
             {
                 cancellation.ThrowIfCancellationRequested();
-                var elements = ResistorsAt(physical, temperatures);
+                var elements = ResistorsAt(physical, resistorPositions, temperatures);
                 var junctions = new List<DiodeElement>();
                 for (int i = 0; i < original.Count; i++)
                     junctions.Add(Heated(original[i], temperatures[countR + i]));
@@ -197,13 +200,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 var op = bias.OperatingPoint;
                 if (op == null || !op.Ok)
                     throw new ArgumentException("Mixed thermal iteration requires accepted actual common DC solve.");
-                var diodeBiases = new Dictionary<ComponentInstanceId, DiodeBiasReadback>();
+                diodeBiases.Clear();
                 foreach (var row in bias.Diodes)
                     diodeBiases.Add(row.Component, row);
-                var elementMap = new Dictionary<ComponentInstanceId, LabElement>();
-                foreach (var element in elements)
-                    elementMap.Add(element.Owner, element);
-                final = new List<MixedThermalRow>();
+                final.Clear();
                 met = true;
                 maximumResidual = 0;
                 double totalPower = 0;
@@ -220,7 +220,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     double? resistance = null;
                     if (i < countR)
                     {
-                        var element = elementMap[node.Primitive];
+                        var element = elements[resistorPositions[i]];
                         voltage = Finite(TransientSolver.ElementVoltage(op.System, op.X, element));
                         resistance = element.Primary.Typ;
                         current = Finite(voltage / resistance.Value);

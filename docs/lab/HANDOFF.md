@@ -1,3 +1,21 @@
+# Current continuation checkpoint — session/equilibrium/board indexes
+
+Queue: 48/100 source-touched, 52 pending, zero measured acceptances. Added
+immutable transient owner/storage lookups, one-copy drive sampling, prepared
+mixed-equilibrium resistor positions with scratch reuse, and board seat-owner
+sets prepared once per move. Verified by source inspection that supply candidate
+construction only appends after the unchanged session element prefix.
+
+Frozen pre-change implementations and registered parity regressions were written
+for session snapshots/energy/thermal/storage/refusals, supply trajectories,
+complete equilibrium iteration/link histories and board/route move refusals.
+They have NOT run. No build, CI, executable tests, static_checks.py or profiling.
+Source member/definite-assignment/whitespace scans are not compilation evidence.
+The required 10,000 useful net production lines for this delivery are not met;
+the full 100-bottleneck task remains incomplete. No runtime speedup claimed.
+
+## Previous checkpoint
+
 ## 2026-12-06 — diagnostic indexing, clearance grids and scene allocations
 
 Queue now 45/100 source-touched, 55 pending, zero measured acceptances. New

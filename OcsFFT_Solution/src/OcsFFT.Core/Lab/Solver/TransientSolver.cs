@@ -143,32 +143,26 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 {
                     double value=drive(time);
                     if(double.IsNaN(value)||double.IsInfinity(value)) throw new ArgumentException("Non-finite source sample at "+time);
-                    copy=WithSource(copy,source,value);
+                    ReplaceSource(copy,source,value);
                 }
             }
             return copy;
         }
 
-        /// <summary>A copy of the element list with one source's value replaced.</summary>
-        private static List<LabElement> WithSource(List<LabElement> work, LabElement source, double value)
+        // AtTime owns this list copy. Replace matching entries in that copy,
+        // rather than allocating/copying another full list for every drive.
+        // Walk all matches: repeated owners in low-level input retain the
+        // previous last-drive-call behavior and per-entry source provenance.
+        private static void ReplaceSource(List<LabElement> work, LabElement source, double value)
         {
-            var copy = new List<LabElement>(work.Count);
             for (int i = 0; i < work.Count; i++)
             {
                 LabElement e = work[i];
                 if (e != null && e.Owner.Equals(source.Owner))
-                {
-                    // Rebuild with the new value but keep the same provenance:
-                    // the provenance describes where the PARAMETER comes from,
-                    // and the sweep value is the user's choice, not a claim
-                    // about the part.
-                    copy.Add(new LabElement(e.Owner, e.Kind, e.NetA, e.NetB,
+                    work[i] = new LabElement(e.Owner, e.Kind, e.NetA, e.NetB,
                         e.Primary, ParameterSpec.Exact(e.Source.Name, e.Source.Unit, value,
-                            e.Source.Provenance), e.SeriesResistance));
-                }
-                else copy.Add(e);
+                            e.Source.Provenance), e.SeriesResistance);
             }
-            return copy;
         }
 
         /// <summary>

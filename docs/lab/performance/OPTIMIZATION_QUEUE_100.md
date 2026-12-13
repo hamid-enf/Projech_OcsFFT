@@ -1,6 +1,6 @@
 # Performance investigation queue — 100 source candidates
 
-Latest checkpoint: **45 source-touched / 55 pending / 0 measured acceptances**.
+Latest checkpoint: **48 source-touched / 52 pending / 0 measured acceptances**.
 
 Owner result before this phase: Circuit Laboratory 3076 passed / 0 failed; 80 of 369 core cases ran, 289 core + 7 external skipped. Not a master run.
 
@@ -112,7 +112,7 @@ acceptances**. Earlier entries 011/022 were further integrated, not counted agai
 ## Diagnostic history and scene allocation batch
 
 Eight additional queue methods have source changes: 037, 039, 042, 053, 056,
-060, 086, 088. **45/100 source-touched; 55 pending; zero measured performance
+060, 086, 088. At that checkpoint: **45/100 source-touched; 55 pending; zero measured performance
 acceptances.** This is not 45 proven bottlenecks resolved. Supply label helper
 extraction and display-key initialization in AddDcSupply are supporting changes,
 not additional queue credits. Six earlier capacity-only entries remain so.
@@ -164,7 +164,7 @@ not additional queue credits. Six earlier capacity-only entries remain so.
 | 012 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrothermalDcAnalysis.cs:36` — `Solve` | 10 | Source changed: first-primitive positions reused across thermal Newton/Jacobian/backtracking trials; unmeasured |
 | 013 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ThermalModulationPorts.cs:34` — `HeatPorts` | 10 | Source changed: preindexed per-state heat drives, output capacities; unmeasured |
 | 014 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ThermalPulseEvolution.cs:103` — `Run` | 10 | Source changed: prepared electrical topology, reusable trial/update/residual buffers, one initial heat-ledger calculation; unmeasured |
-| 015 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/BreadboardAssembly.cs:56` — `Move` | 10 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
+| 015 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Editing/BreadboardAssembly.cs:56` — `Move` | 10 | Source-touched: prepare seat-owner board sets once per move; preserve staged refusal/transform semantics; unmeasured |
 | 016 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/DcSupplyNetwork.cs:48` — `Solve` | 10 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 017 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AcPowerAudit.cs:145` — `Run` | 9 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 018 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/DiodeChargeAc.cs:90` — `Run` | 9 | Source changed: indexed bias readbacks and per-run conduction element template reused across frequency pairs; unmeasured |
@@ -181,9 +181,9 @@ not additional queue credits. Six earlier capacity-only entries remain so.
 | 029 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrothermalMapSnapshot.cs:15` — `Create` | 8 | Source changed: diode membership set replaces repeated specification scans; unmeasured |
 | 030 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/JunctionNoiseReport.cs:96` — `ToCsv` | 8 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 031 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/JunctionNoiseValidation.cs:40` — `Validate` | 8 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
-| 032 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/MixedElectrothermalDc.cs:155` — `Solve` | 8 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
+| 032 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/MixedElectrothermalDc.cs:155` — `Solve` | 8 | Source-touched: prepare resistor positions once, reuse iteration scratch; frozen-history oracle written, unexecuted; unmeasured |
 | 033 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/MixedNoiseMapValidation.cs:59` — `Validate` | 8 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
-| 034 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/TransientSession.cs:125` — `Advance` | 8 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
+| 034 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/TransientSession.cs:125` — `Advance` | 8 | Source-touched: immutable owner/storage indexes and single-copy source sampling; snapshot oracle written, unexecuted; unmeasured |
 | 035 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AcAnalysis.cs:81` — `Assemble` | 7 | Source changed: indexed independent sources and first-reference branch rows; unmeasured |
 | 036 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/BiasedAcAnalysis.cs:41` — `Create` | 7 | Source changed: diode terminal validation uses existing graph net index instead of full scans; unmeasured |
 | 037 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrothermalMapDiagnostics.cs:61` — `Extrema` | 7 | Source changed: per-scenario thermal observation index preserving duplicate sample/order/tie behavior; unmeasured |
@@ -254,3 +254,27 @@ not additional queue credits. Six earlier capacity-only entries remain so.
 ## Measurement / acceptance protocol
 
 For each candidate capture the same real fixture, CPU model/ISA availability, .NET/runtime/build configuration, warm-up state, input size, repeat count, elapsed median/tail and allocated bytes. For WPF also record mesh sizes, scene rebuild frequency and UI frame times. Compare scalar and accelerated paths on identical inputs; retain numerical residual and failure semantics. Avoid attributing summed work or tree-sitter loop counts to elapsed speed. Keep the current no-agent-build/no-agent-test rule; owner-provided timing or an explicitly authorized profiling run is needed before performance acceptance.
+
+## Session, equilibrium and board ownership indexes (unmeasured)
+
+Three more queue callers are source-touched (015, 032, 034): 48 touched,
+52 pending, zero measured acceptances. Session positions are valid because
+AtTime replaces entries in place, DcSupplyNetwork clones the original prefix
+and only appends supply primitives, and accepted candidate capture preserves
+that order. Storage and thermal bindings retain their original validation.
+Source sampling now makes one private list copy, retaining all duplicate-owner
+matches, callback order and each entry's parameter provenance.
+
+Mixed equilibrium prepares resistor positions once and reuses diode lookup/final
+row scratch; immutable history rows remain retained individually. Board movement
+prepares per-owner seated-board sets once and unions the optional mechanical
+mount without mutating the index. Existing staged commit/refusal stays intact.
+
+Frozen pre-change session, equilibrium and assembly implementations are test-only
+oracles. New registered regressions compare snapshots, rolling history,
+thermal/nonlinear storage and energy, invalid-drive refusal, supply trajectories,
+iteration/link histories and board/route movement/refusal. Written, not executed.
+No build, CI, executable tests, static_checks.py or profiling was run. Source
+checks cannot establish compilation or numerical/runtime equivalence. The
+10,000 useful net production-line delivery requirement is NOT met; full task
+remains incomplete. No speedup or measured completion is claimed.

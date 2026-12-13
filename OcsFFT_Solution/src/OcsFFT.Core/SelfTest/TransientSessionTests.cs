@@ -42,7 +42,11 @@ namespace Enf.OcsFFT.Core
             };
             var session=new TransientSession(elements,graph,new Dictionary<ComponentInstanceId,Func<double,double>>{{V,t=>t==0?0:2}},
                 .00001,.0001,IntegrationMethod.BackwardEuler,null,32,supply);
+            var legacy=new LegacyTransientSession(elements,graph,new Dictionary<ComponentInstanceId,Func<double,double>>{{V,t=>t==0?0:2}},
+                .00001,.0001,IntegrationMethod.BackwardEuler,null,32,supply);
+            legacy.Play(); legacy.Advance(10);
             session.Play(); session.Advance(10); var measured=session.SupplySnapshot();
+            TransientIndexOptimizationTests.Compare(session.Snapshot(),legacy.Snapshot());
             double expected=2+3*100/100.02;
             SelfTestHost.Check(session.State==SimulationRunState.Completed&&measured.Channel(1).HasReadback
                 &&measured.Channel(1).Mode==DcSupplyMode.CV&&Math.Abs(measured.Channel(1).MeasuredVoltage-expected)<1e-8,
@@ -54,6 +58,7 @@ namespace Enf.OcsFFT.Core
         }
         public static void Run()
         {
+            TransientIndexOptimizationTests.Run();
             SupplySharesTrajectory();
             var continuous=Create(); var resumed=Create();
             SelfTestHost.Check(continuous.State==SimulationRunState.Ready&&continuous.Time==0&&continuous.BufferedSamples==1,
