@@ -143,6 +143,12 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 }
 
                 value.Junction?.Illumination?.ValidatePackage(part.Definition.Value,known?.Footprint);
+                if(value.Passive?.Winding!=null)
+                {
+                    value.Passive.Winding.ValidateDefinition(part.Definition.Value);
+                    value.Passive.Winding.ValidatePackage(known?.Footprint);
+                    value.Passive.Winding.ValidatePrimary(value.Primary);
+                }
                 if(value.Passive?.Tuning!=null)
                 {
                     if(known==null) throw new ArgumentException("Mechanical tuning needs a registered physical definition.");

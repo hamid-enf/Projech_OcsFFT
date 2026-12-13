@@ -42,16 +42,16 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 Package("TRIMMER-7X7X5",FootprintStyle.CeramicTrimmer,7,7,5,5.08,.5),MechanicalTuningModel.Educational("capacitor.trimmer.ceramic.educational").Primary().Typ,0,new[]{.1,5e-9,0,1e12,0,0,0},"trimmer");
             yield return new DiscreteLibraryProfile("inductor.air.solenoid.educational",DiscreteFamily.Inductor,"Air-core solenoid",
                 "Visible unsupported helical winding; finite copper resistance and shunt capacitance. No ferromagnetic saturation law is attached to this air-core model.",bounds,
-                Package("AIR-COIL-8X5",FootprintStyle.AirSolenoid,8,5,5,12.7,.5),1e-6,10,new[]{.15,0,1e-12,0,0,0,0},"air-coil");
+                Package("AIR-COIL-8X5",FootprintStyle.AirSolenoid,8,5,5,12.7,.5),WoundInductorModel.Educational("inductor.air.solenoid.educational").Primary().Typ,0,new[]{.15,0,1e-12,0,0,0,0},"air-coil");
             yield return new DiscreteLibraryProfile("inductor.ferrite.rod.educational",DiscreteFamily.Inductor,"Ferrite rod winding",
                 "Winding around a visible ferrite rod, DCR, equivalent core loss and explicit reversible saturation curve. Not hysteresis or a manufacturer B-H curve.",bounds,
-                Package("FERRITE-ROD-12X5",FootprintStyle.FerriteRod,12,5,5,17.78,.5),100e-6,20,new[]{.7,0,8e-12,2e4,0,0,0},"ferrite");
+                Package("FERRITE-ROD-12X5",FootprintStyle.FerriteRod,12,5,5,17.78,.5),WoundInductorModel.Educational("inductor.ferrite.rod.educational").Primary().Typ,0,new[]{.7,0,8e-12,2e4,0,0,0},"ferrite");
             yield return new DiscreteLibraryProfile("inductor.ferrite.bobbin.educational",DiscreteFamily.Inductor,"Ferrite bobbin choke",
                 "Vertical bobbin flanges and winding, two terminals, DCR and explicit saturation. No unexposed extra winding is simulated.",bounds,
                 Package("BOBBIN-12X10X14",FootprintStyle.Bobbin,12,10,14,7.62,.7),1e-3,20,new[]{1.8,0,25e-12,3e4,0,0,0},"ferrite");
             yield return new DiscreteLibraryProfile("inductor.powder.toroid.educational",DiscreteFamily.Inductor,"Powdered-iron toroidal choke",
                 "Powder-core toroid with visibly distinct finish, copper DCR and a softer explicit saturation curve than the generic ferrite example.",bounds,
-                Package("POWDER-TOROID-14X7",FootprintStyle.Toroid,14,14,7,7.62,.7),100e-6,20,new[]{.18,0,12e-12,8e3,0,0,0},"powder");
+                Package("POWDER-TOROID-14X7",FootprintStyle.Toroid,14,14,7,7.62,.7),WoundInductorModel.Educational("inductor.powder.toroid.educational").Primary().Typ,0,new[]{.18,0,12e-12,8e3,0,0,0},"powder");
             yield return new DiscreteLibraryProfile("inductor.laminated.choke.educational",DiscreteFamily.Inductor,"Laminated iron power choke",
                 "Stacked lamination body, bobbin and winding; finite DCR/equivalent loss and explicit saturation. No mains isolation, heating or power rating inferred.",bounds,
                 Package("LAMINATED-20X16X20",FootprintStyle.LaminatedChoke,20,16,20,12.7,1),.1,20,new[]{15.0,0,60e-12,2e4,0,0,0},"laminated");
@@ -88,7 +88,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 Package("RADIAL-PP-12X7",FootprintStyle.RadialFilmCylinder,12,7,7,7.62,.6),100e-9,5,new[]{.025,10e-9,0,1e11,2e6,1e-10,0},"film-pp");
             yield return new DiscreteLibraryProfile("inductor.ferrite.toroid.educational",DiscreteFamily.Inductor,"Ferrite toroid with explicit saturation",
                 "Toroidal winding with actual reversible current-dependent flux linkage and field energy, plus DCR and lumped core-loss/shunt-capacitance equivalents. No hysteresis or inferred winding coupling.",bounds,
-                Package("FERRITE-TOROID-12X6",FootprintStyle.Toroid,12,12,6,7.62,.6),1e-3,20,new[]{.8,0,18e-12,1e5,0,0,0},"toroid");
+                Package("FERRITE-TOROID-12X6",FootprintStyle.Toroid,12,12,6,7.62,.6),WoundInductorModel.Educational("inductor.ferrite.toroid.educational").Primary().Typ,0,new[]{.8,0,18e-12,1e5,0,0,0},"toroid");
             yield return new DiscreteLibraryProfile("capacitor.ceramic.x7r.educational",DiscreteFamily.Capacitor,"Class 2 X7R-like disc with explicit bias curve",
                 "Educational radial class-2 disc with finite absorption and explicitly decreasing differential capacitance under bias. X7R-like identity is not temperature-grade or manufacturer qualification.",bounds,
                 Package("DISC-X7R-BIAS-8X3",FootprintStyle.RadialDisc,8,3,8,5.08,.5),100e-9,20,new[]{.12,5e-9,0,1e10,1e6,1e-9,0},"ceramic-class2");

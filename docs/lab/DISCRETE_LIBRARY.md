@@ -574,3 +574,55 @@ imposed-current files keep that behavior until explicitly converted by review.
 No optical transit dynamics, shot-noise spectrum, spatial transport, light-source
 circuit, calibrated spectrum, manufacturer mechanical drawing, thermal model,
 avalanche, damage rating or qualification is supplied by this increment.
+
+## Physical single-layer winding linkage (schema 37)
+
+New `inductor.air.solenoid.educational`, `inductor.ferrite.rod.educational`,
+`inductor.ferrite.toroid.educational` and `inductor.powder.toroid.educational`
+values retain explicit complete turns, conductor/enamel dimensions, reference
+resistivity and core/winding dimensions. The declared geometry owns reference
+small-signal L and series DCR. The air law is the long-solenoid mean-field
+approximation with length/radius >= 10. The rod uses an explicitly supplied
+**effective** permeability including demagnetization/return-path approximation,
+not a claimed bulk-material extraction. The ungapped rectangular toroid uses
+`L = mu*N*N*h*ln(ro/ri)/(2*pi)` and does not replace its radial field integral
+with the exterior package circumference. Default catalog nominal labels now
+match these geometric values; exact configured settings are not manufacturing
+tolerances or a claim of exact physical inductance.
+
+The toroidal winding follows rounded rectangular core cross sections with
+explicit corner clearance; an elliptical winding that passes through the
+rectangular core is not used. All complete turns, two package terminations,
+bare/enamel dimensions and package-fit constraints feed the same geometry used
+by the 3-D scene. Air coils do not retain a phantom solid bobbin. DCR uses the
+smooth centerline (analytic axial helix / numerical toroid arclength integral)
+and explicit internal lead allowance divided by **bare** conducting area.
+The difference between drawn terminations and that allowance is labeled as
+internal reserve, not silently inserted into the visible lead. External
+breadboard leads, contacts and skin/proximity effects are not extracted.
+The explicit conductor law `R(Tambient)=R25*(1+alpha*(Tambient-25))` is stamped
+into the actual series resistor, with retained temperature limits and refusal
+of extrapolation. This is imposed ambient, not self-heating or a solved wire
+temperature. Reference and ambient I^2R are reported separately. Input frequency bounds intersect onto derived L/DCR; overlapping
+bands and physical support remain distinct from manufacturer qualification.
+
+A dedicated placement/right-dock editor stages conversion/review, physical
+preview, reference loss, integrated flux/energy and legal integer-turn design
+alternatives. Optional existing reversible saturation and ambient-L laws remain
+separate retained coefficients; geometry does not magically calibrate Bsat,
+hysteresis or thermal feedback. The independent conductor alpha controls
+ambient resistance, not the magnetic temperature coefficient. Conditional field
+readback leaves radial B blank for nonlinear saturation, since the lumped
+current law is not a spatial local B-H curve. Reference I^2R is explicitly not
+heat or a safe current rating. The paused accepted-endpoint inspector separately
+validates actual main-storage and DCR branch inventories, orientation, timestamp,
+selected law, flux/energy compatibility and resistor V=IR / P=I^2R. Storage and
+copper currents are independently retained instead of assumed equal.
+
+Schema 37 strictly stores winding identity/law/settings. Older fixed-equivalent
+files retain their values and drawings unless the owner explicitly reviews and
+accepts conversion. Native source topologies cannot be overwritten by this law.
+Ideal / series-R ablation deliberately drops geometry ownership for the
+counterfactual; other analysis copies retain it. These four laws do not imply
+physical extraction for bobbins, laminated chokes, SMD assemblies, multiwinding
+cores or the separately modeled adjustable slug.

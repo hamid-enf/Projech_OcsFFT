@@ -36,21 +36,26 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(!present) throw new ArgumentException("Selected passive must be present as an unexpanded primitive.");
             var baseline=PassiveNetwork.Compile(graph,primitives,values,ambient);
             var variants=new List<KeyValuePair<string,PassiveModel>>(); var model=value.Passive;
-            foreach(string effect in new[]{"seriesR","seriesL","parallelC","parallelR","absorption","tcr","temperature","nonlinear storage","all ideal"})
+            foreach(string effect in new[]{"seriesR","seriesL","parallelC","parallelR","absorption","tcr","temperature","conductor ambient","nonlinear storage","all ideal"})
             {
                 if(effect=="nonlinear storage"&&model.NonlinearStorage==null) continue;
                 if(effect=="temperature"&&model.Temperature==null) continue;
+                if(effect=="conductor ambient"&&(model.Winding==null||model.Winding["resistivityAlpha"].Typ==0)) continue;
                 if(effect=="absorption"&&model["absorptionC"].Typ==0) continue;
-                if(effect!="nonlinear storage"&&effect!="temperature"&&effect!="absorption"&&effect!="all ideal"&&model[effect].Typ==0) continue;
+                if(effect!="nonlinear storage"&&effect!="temperature"&&effect!="conductor ambient"&&effect!="absorption"&&effect!="all ideal"&&model[effect].Typ==0) continue;
                 var coefficients=new Dictionary<string,ParameterSpec>();
                 foreach(string key in PassiveModel.Keys)
                 {
                     var p=model[key]; bool remove=effect=="all ideal"||effect==key||(effect=="absorption"&&key.StartsWith("absorption",StringComparison.Ordinal));
                     coefficients.Add(key,remove?ParameterSpec.Exact(key,p.Unit,0,new Provenance(SourceKind.UserDefined,"Exact counterfactual coefficient removal for AC ablation; original document unchanged")):p);
                 }
+                var retainedWinding=effect=="all ideal"||effect=="seriesR"?null:model.Winding;
+                if(effect=="conductor ambient")
+                    retainedWinding=model.Winding.With("resistivityAlpha",0,new Provenance(SourceKind.UserDefined,
+                        "Explicit counterfactual removal of winding ambient resistivity coefficient; geometry/reference DCR unchanged"));
                 var retainedTuning=effect=="all ideal"||effect=="seriesR"&&model.Tuning?.Law==MechanicalTuningKind.InsertedCoreInductor?null:model.Tuning;
                 variants.Add(new KeyValuePair<string,PassiveModel>(effect,new PassiveModel(model.Kind,model.Technology,effect=="all ideal",coefficients,
-                    effect=="all ideal"?null:model.Thermal,effect=="all ideal"||effect=="temperature"?null:model.Temperature,effect=="all ideal"||effect=="nonlinear storage"?null:model.NonlinearStorage,effect!="all ideal"&&model.LeakageAcrossPrimary,retainedTuning)));
+                    effect=="all ideal"?null:model.Thermal,effect=="all ideal"||effect=="temperature"?null:model.Temperature,effect=="all ideal"||effect=="nonlinear storage"?null:model.NonlinearStorage,effect!="all ideal"&&model.LeakageAcrossPrimary,retainedTuning,retainedWinding)));
             }
             int branches=0; foreach(var e in baseline.Elements) if(e.Kind==ElementKind.VoltageSource||e.Kind==ElementKind.Inductor) branches++;
             double order=baseline.Graph.Nets.Count+branches;

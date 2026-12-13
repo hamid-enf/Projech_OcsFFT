@@ -11,6 +11,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public static readonly IReadOnlyList<string> Keys=Array.AsReadOnly(new[]{"seriesR","seriesL","parallelC","parallelR","absorptionR","absorptionC","tcr"});
         private readonly SortedDictionary<string,ParameterSpec> _parameters=new SortedDictionary<string,ParameterSpec>(StringComparer.Ordinal);
         public MechanicalTuningModel Tuning { get; }
+        public WoundInductorModel Winding { get; }
         public ResistorThermalModel Thermal { get; }
         public PassiveTemperatureModel Temperature { get; }
         public NonlinearStorageModel NonlinearStorage { get; }
@@ -20,7 +21,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public ElementKind Kind { get; }
         public ParameterSpec this[string key] { get { return _parameters[key]; } }
         public IEnumerable<ParameterSpec> Parameters { get { return _parameters.Values; } }
-        public PassiveModel(ElementKind kind,string technology,bool ideal,IDictionary<string,ParameterSpec> parameters,ResistorThermalModel thermal=null,PassiveTemperatureModel temperature=null,NonlinearStorageModel nonlinearStorage=null,bool leakageAcrossPrimary=false,MechanicalTuningModel tuning=null)
+        public PassiveModel(ElementKind kind,string technology,bool ideal,IDictionary<string,ParameterSpec> parameters,ResistorThermalModel thermal=null,PassiveTemperatureModel temperature=null,NonlinearStorageModel nonlinearStorage=null,bool leakageAcrossPrimary=false,MechanicalTuningModel tuning=null,WoundInductorModel winding=null)
         {
             if(kind!=ElementKind.Resistor&&kind!=ElementKind.Capacitor&&kind!=ElementKind.Inductor) throw new ArgumentException("Passive model needs R, C or L.");
             if(string.IsNullOrWhiteSpace(technology)||technology.Length>160||parameters==null||parameters.Count!=Keys.Count)
@@ -31,6 +32,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if(leakageAcrossPrimary&&(ideal||kind!=ElementKind.Capacitor))
                 throw new ArgumentException("Inner leakage topology is supported only for a nonideal capacitor equivalent.");
             if(tuning!=null&&(ideal||tuning.Kind!=kind)) throw new ArgumentException("Static mechanical tuning needs a compatible nonideal C/L model.");
+            if(winding!=null&&(ideal||kind!=ElementKind.Inductor||tuning!=null))
+                throw new ArgumentException("Physical winding needs a nonideal single inductor without a second geometry owner.");
+            if(winding?.Law==WoundInductorKind.LongAirSolenoid&&nonlinearStorage!=null)
+                throw new ArgumentException("The physical air winding has no ferromagnetic core and cannot carry a core-saturation law.");
+            Winding=winding;
             Tuning=tuning;
             LeakageAcrossPrimary=leakageAcrossPrimary;
             if(nonlinearStorage?.Depletion!=null||nonlinearStorage?.Diffusion!=null)
@@ -48,6 +54,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     ||(key!="tcr"&&p.Min<0)||Math.Abs(p.Typ)>1e18) throw new ArgumentException("Invalid passive coefficient: "+key);
                 _parameters.Add(key,p);
             }
+            winding?.RequireResistance(this["seriesR"]);
             if(tuning?.Law==MechanicalTuningKind.InsertedCoreInductor)
                 tuning.RequireWindingResistance(this["seriesR"]);
             if((this["absorptionR"].Typ>0)!=(this["absorptionC"].Typ>0)) throw new ArgumentException("Absorption requires both R and C, or both zero.");

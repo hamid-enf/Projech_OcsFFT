@@ -68,6 +68,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 throw new ArgumentException("Diffusion charge requires explicit exactly-zero internal Rs across all bounds; use external resistance.");
             if(junction?.Pin!=null&&(seriesResistance==null||seriesResistance.Min!=0||seriesResistance.Max!=0))
                 throw new ArgumentException("PIN charge control owns explicit contact/bulk resistance; hidden diode Rs must be exactly zero.");
+            if(passive?.Winding!=null)
+            {
+                if(sourceDefinition!=null) throw new ArgumentException("Physical winding geometry cannot silently replace a source-bound equivalent.");
+                passive.Winding.ValidatePrimary(primary);
+            }
             if(passive?.Tuning!=null)
             {
                 if(sourceDefinition!=null) throw new ArgumentException("A generic mechanical tuning law cannot silently replace source-bound electrical values.");
@@ -87,6 +92,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         {
             var list = new List<ParameterSpec>(3);
             if (Passive != null) { list.AddRange(Passive.Parameters); if(Passive.NonlinearStorage!=null) list.AddRange(Passive.NonlinearStorage.Parameters); if(Passive.Temperature!=null) list.Add(Passive.Temperature.Coefficient); if(Passive.Thermal!=null) list.AddRange(Passive.Thermal.Parameters); }
+            if(Passive?.Winding!=null) list.AddRange(Passive.Winding.Parameters);
             if(Passive?.Tuning!=null) list.AddRange(Passive.Tuning.Parameters);
             if(Junction!=null) list.AddRange(Junction.Parameters);
             if(Magnetic!=null) list.AddRange(Magnetic.Parameters);

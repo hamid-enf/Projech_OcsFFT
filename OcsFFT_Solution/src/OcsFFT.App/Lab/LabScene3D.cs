@@ -439,6 +439,8 @@ namespace Enf.OcsFFT.App.Lab
                 }
             }
 
+            var physicalWinding=footprint==null?null:ConfiguredPhysicalWinding(c,footprint);
+            if(physicalWinding!=null) mesh=PhysicalWindingBody(place,physicalWinding);
             var tuningGeometry=footprint==null?null:ConfiguredTuningGeometry(c,footprint);
             if(tuningGeometry!=null) mesh=TunedPackageBody(place,tuningGeometry);
             colour=footprint?.IsSmdCarrier==true?Color.FromRgb(34,89,65):DiscreteBodyColour(c.Definition.Value,colour);

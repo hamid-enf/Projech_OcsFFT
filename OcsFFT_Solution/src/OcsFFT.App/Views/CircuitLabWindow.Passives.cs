@@ -31,6 +31,12 @@ namespace Enf.OcsFFT.App.Views
                 MessageBox.Show(this,initial.SourceDefinition.Network.Describe()+"\nNative topology is immutable. Edit and reimport the explicit source definition instead of changing a generic nominal label or adding duplicate parasitics.","Literal source topology",MessageBoxButton.OK,MessageBoxImage.Information);
                 return null;
             }
+            if(WoundInductorModel.Supports(template.Definition.Value)&&initial.SourceDefinition==null)
+            {
+                var winding=new WoundInductorEditorWindow(template,initial,_ambientCelsius) {Owner=this};
+                winding.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
+                return winding.ShowDialog()==true?winding.ConfiguredValue:null;
+            }
             if(MechanicalTuningModel.Supports(template.Definition.Value)&&initial.SourceDefinition==null)
             {
                 if(_runtimeBusy||_runtimeSession!=null&&!_runtimePaused)

@@ -3351,3 +3351,35 @@ executable tests, CI or tools/static_checks.py were run in this continuation.
 Manufacturer datasheet/mechanical qualification and runtime graphical validation
 remain outstanding; neither this increment nor the earlier geometry increments
 make the complete physical library ready or manufacturer calibrated.
+
+### Geometry-owned air / rod / rectangular-toroid winding continuation
+
+Schema 37 introduces WoundInductorModel/Geometry for four explicit educational
+single-layer winding definitions. Scene, low-current L and reference DCR share
+integer turns, actual winding path, bare/enamel dimensions and core geometry.
+Default catalog nominals are aligned; legacy fixed values are not fitted on
+load. The staged editor, conditional flux/energy/reference-loss/turn alternatives,
+property cards and paused accepted main-storage / copper-branch endpoint reports
+are integrated. Geometry input frequency intervals propagate to derived L/DCR;
+no declared band is silently broadened. Source-bound equivalents cannot be
+replaced. The toroid wraps rounded rectangular core corners, not a core-crossing
+ellipse, and drawing paths omit duplicate zero-length samples.
+
+No manufacturer drawing, measured effective permeability, hysteresis/spatial
+transport, copper self-heating model, certified frequency/current/power envelope or
+full-family completion is established. Existing saturation/ambient laws remain
+separate empirical inputs. WoundInductorTests source fixtures are registered,
+not run. No build, executable test, CI or tools/static_checks.py was executed.
+
+The four new winding laws also retain explicit conductor alpha and temperature
+limits. PassiveNetwork stamps R(Tambient) into the actual copper branch; biased
+preview, conditional loss and accepted endpoint use the same resistance while
+retaining separate R25 quantities. This is not a solved winding temperature.
+Geometry edits and integer alternatives retain existing parameter validity and
+frequency limits instead of silently broadening them. Physical air coils refuse
+ferromagnetic saturation; explicit legacy conversion reports its removal.
+The AC effect report separately ablates conductor ambient-alpha and magnetic
+ambient-L dependence; removing series DCR or making all ideal deliberately drops
+physical winding ownership, rather than creating inconsistent geometry-owned
+zero resistance. Imposed-ambient conductor tests are authored for 25 C and 50 C
+accepted endpoint inventories, but remain unexecuted source fixtures.

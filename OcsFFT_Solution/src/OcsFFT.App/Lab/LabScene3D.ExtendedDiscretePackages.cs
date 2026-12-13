@@ -110,6 +110,7 @@ namespace Enf.OcsFFT.App.Lab
         private bool AddExtendedPackageFinish(ComponentInstance component,PartTemplate template,Placement pose)
         {
             var f=template.Footprint;
+            if(AddPhysicalWindingFinish(component,template,pose)) return true;
             if(AddMechanicalTuningFinish(component,template,pose)) return true;
             if(f.Style==FootprintStyle.SupercapModule) { AddSupercapModuleFinish(pose,f); return true; }
             if(f.Style==FootprintStyle.RadialFilmCylinder) { AddRadialFilmFinish(pose,f); return true; }

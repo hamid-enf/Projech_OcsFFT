@@ -65,6 +65,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             {
                 var model=value.Passive??PassiveModel.Estimated(template,true);
                 if(model.Thermal!=null) throw new ArgumentException("Self-heating resistor needs a solved thermal operating point, not an imposed ambient-only preview.");
+                model.Winding?.ValidatePrimary(value.Primary);
                 model.Tuning?.ValidatePrimary(value.Primary);
                 var primary=model.Temperature==null?value.Primary:model.Temperature.AtAmbient(value.Primary,ambient);
                 if(model.Kind==ElementKind.Resistor)
@@ -84,7 +85,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                     DifferentialStorage=primary.Typ;
                 }
                 var parasitics=new Dictionary<string,ParameterSpec>();
-                foreach(var key in PassiveModel.Keys) parasitics.Add(key,model[key]);
+                foreach(var key in PassiveModel.Keys) parasitics.Add(key,key=="seriesR"&&model.Winding!=null?model.Winding.ResistanceAtAmbient(ambient):model[key]);
                 var linear=new PassiveModel(model.Kind,model.Technology,model.Ideal,parasitics,leakageAcrossPrimary:model.LeakageAcrossPrimary);
                 equivalent=new PartValue(primary,passive:linear);
                 coefficients.AddRange(value.All());
@@ -96,6 +97,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             {
                 double frequency=i==0?minimumFrequency:i==count-1?maximumFrequency:Math.Exp(logMinimum+logSpan*i/(count-1));
                 CheckCoefficients(coefficients,frequency);
+                value.Passive?.Winding?.CheckFrequency(frequency);
                 if(diode!=null)
                 {
                     value.Junction?.CheckFrequency(frequency);

@@ -64,12 +64,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if(model.Kind!=e.Kind||e.Primary==null||e.Source!=null||e.SeriesResistance!=null)
                     throw new ArgumentException("Passive model conflicts with primitive: "+e.Owner);
                 if(model.Ideal) { network.Elements.Add(e); continue; }
+                model.Winding?.ValidatePrimary(e.Primary);
                 model.Tuning?.ValidatePrimary(e.Primary);
                 int firstPrimitive=network.Elements.Count;
                 var a=e.NetA; var b=e.NetB; var start=a;
                 if(model["seriesR"].Typ>0)
                 {
-                    var node=network.Node(e.Owner,"r"); network.Add(e.Owner,"rs",ElementKind.Resistor,start,node,model["seriesR"]); start=node;
+                    var node=network.Node(e.Owner,"r"); network.Add(e.Owner,"rs",ElementKind.Resistor,start,node,model.Winding==null?model["seriesR"]:model.Winding.ResistanceAtAmbient(ambientCelsius)); start=node;
                 }
                 if(model["seriesL"].Typ>0)
                 {

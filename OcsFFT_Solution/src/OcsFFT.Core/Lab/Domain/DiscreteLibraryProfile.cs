@@ -82,6 +82,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             }
             var model=new PassiveModel(Kind,ideal?"Explicit ideal":Technology+" · generic estimated equivalent",ideal,parameters,
                 temperature:ideal?null:DiscreteStorageDefaults.Temperature(DefinitionId),nonlinearStorage:ideal?null:DiscreteStorageDefaults.Nonlinear(DefinitionId,Kind));
+            if(!ideal&&WoundInductorModel.Supports(DefinitionId)) return WoundInductorModel.Educational(DefinitionId).BindPassive(model,Footprint);
             return !ideal&&MechanicalTuningModel.Supports(DefinitionId)?MechanicalTuningModel.Educational(DefinitionId).BindPassive(model,Footprint):model;
         }
 
