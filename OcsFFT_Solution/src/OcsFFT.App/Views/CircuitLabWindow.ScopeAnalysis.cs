@@ -74,6 +74,8 @@ namespace Enf.OcsFFT.App.Views
                 text.Append("Accepted spacing ").Append(G(statistics.MinimumStepSeconds)).Append("…")
                     .Append(G(statistics.MaximumStepSeconds)).Append(" s · ")
                     .Append(statistics.HasUniformSpacing?"uniform within tolerance":"nonuniform; no single sample rate").Append('\n');
+                if(frame.TriggerCrossing!=null)
+                    text.Append("Trigger bracket ").Append(G(frame.TriggerCrossing.BracketDurationSeconds)).Append(" physical s; interpolation is not extra timing resolution.\n");
                 text.Append(analysis.LevelBasis).Append('\n');
                 if(analysis.MiddleThresholdVolts.HasValue)
                     text.Append("Thresholds ").Append(G(analysis.LowerThresholdVolts.Value)).Append(" / ")

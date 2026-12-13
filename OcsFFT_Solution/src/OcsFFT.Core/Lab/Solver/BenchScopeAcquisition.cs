@@ -67,14 +67,17 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public bool IsHistorySummary { get { return HistoryWindow!=null; } }
         public IReadOnlyList<TransientEventReceipt> ScheduledEvents { get; }
         public double? IntegrationStepSeconds { get; }
+        public ScopeTriggerCrossing TriggerCrossing { get; }
         public bool Ok { get { return HistoryWindow!=null?HistoryWindow.HasData:_traces.Count>0&&_time.Length>=2; } }
-        public ScopeFrame(string status,double[] time=null,IEnumerable<ScopeTrace> traces=null,bool triggered=false,bool isStatic=false,IDictionary<int,ScopeChannelSettings> settings=null,ScopeAcquisitionSettings acquisition=null,double? triggerAbsoluteSeconds=null,ScopeInputTopology inputTopology=ScopeInputTopology.SharedCommon,GeneratorTimeline sourceTimeline=null,double? integrationStepSeconds=null,BenchModelFidelity? fidelity=null,IEnumerable<TransientEventReceipt> scheduledEvents=null,TransientInitialState? initialState=null,ScopeHistoryWindow historyWindow=null)
+        public ScopeFrame(string status,double[] time=null,IEnumerable<ScopeTrace> traces=null,bool triggered=false,bool isStatic=false,IDictionary<int,ScopeChannelSettings> settings=null,ScopeAcquisitionSettings acquisition=null,double? triggerAbsoluteSeconds=null,ScopeInputTopology inputTopology=ScopeInputTopology.SharedCommon,GeneratorTimeline sourceTimeline=null,double? integrationStepSeconds=null,BenchModelFidelity? fidelity=null,IEnumerable<TransientEventReceipt> scheduledEvents=null,TransientInitialState? initialState=null,ScopeHistoryWindow historyWindow=null,ScopeTriggerCrossing triggerCrossing=null)
         {
             ScheduledEvents=new List<TransientEventReceipt>(scheduledEvents??Array.Empty<TransientEventReceipt>()).AsReadOnly();
             InputTopology=inputTopology; Fidelity=fidelity; InitialState=initialState; HistoryWindow=historyWindow; SourceTimeline=sourceTimeline; IntegrationStepSeconds=integrationStepSeconds;
             if(triggerAbsoluteSeconds.HasValue&&!double.IsFinite(triggerAbsoluteSeconds.Value)) throw new ArgumentException("Frame absolute trigger time must be finite.");
             _channelSettings=new System.Collections.ObjectModel.ReadOnlyDictionary<int,ScopeChannelSettings>(settings==null?new Dictionary<int,ScopeChannelSettings>():new Dictionary<int,ScopeChannelSettings>(settings));
-            Acquisition=acquisition; TriggerAbsoluteSeconds=triggerAbsoluteSeconds;
+            Acquisition=acquisition; TriggerAbsoluteSeconds=triggerAbsoluteSeconds; TriggerCrossing=triggerCrossing;
+            if(triggerCrossing!=null&&(!triggered||isStatic||historyWindow!=null||triggerAbsoluteSeconds!=triggerCrossing.Seconds))
+                throw new ArgumentException("A raw trigger bracket must match the actual transient trigger anchor.");
             Status=status; _time=time==null?new double[0]:(double[])time.Clone();
             _traces=traces==null?new List<ScopeTrace>():new List<ScopeTrace>(traces); _traceView=_traces.AsReadOnly(); Triggered=triggered; IsStatic=isStatic;
             for(int i=0;i<_time.Length;i++) if(!double.IsFinite(_time[i])||(i>0&&(_time[i]<=_time[i-1]||!double.IsFinite(_time[i]-_time[i-1]))))
@@ -234,6 +237,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             {
                 var samples=ReceiverSamples(c,run);
                 if(samples.Length!=run.Time.Length) return new ScopeFrame("STALE RUN: scope front-end samples are absent. Acquire again after attaching probes.");
+                try { ScopeRawRecordStatistics.Validate(run.Time,samples); }
+                catch(ArgumentException ex) { return new ScopeFrame("INVALID RAW RECEIVER CH"+c.Number+": "+ex.Message); }
                 received.Add(c.Number,samples);
             }
             double nominalWindow=10*scope.Settings.SecondsPerDivision;
@@ -258,23 +263,22 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             double window=rolling?Math.Min(end-start,Math.Max(nominalWindow,maximumStep*10)):nominalWindow;
             double pre=rollMode?window:window*scope.Settings.PretriggerFraction;
             double trigger=start+pre; bool triggered=false;
-            if(latest||rollMode) trigger=Math.Max(start,end-window)+pre;
+            if(rollMode) trigger=end;
+            else if(latest) trigger=Math.Max(start,end-window)+pre;
             var triggerChannel=scope.Channel(scope.Settings.TriggerChannel);
             double[] source; if(!received.TryGetValue(triggerChannel.Number,out source)) source=Array.Empty<double>();
+            ScopeTriggerCrossing triggerCrossing=null;
             if(!rollMode&&triggerChannel.Settings.Enabled&&triggerChannel.Tip.HasValue&&source.Length==run.Time.Length)
-                for(int i=1;i<source.Length;i++)
-                {
-                    double a=source[i-1]-scope.Settings.TriggerLevelVolts,b=source[i]-scope.Settings.TriggerLevelVolts;
-                    bool crossed=scope.Settings.Slope==ScopeTriggerSlope.Rising?a<0&&b>=0:a>0&&b<=0;
-                    if(!crossed) continue;
-                    double t=run.Time[i-1]+(run.Time[i]-run.Time[i-1])*(-a)/(b-a);
-                    if(t-pre>=start-1e-12&&t+(window-pre)<=end+1e-12) { trigger=t; triggered=true; if(!latest) break; }
-                }
+            {
+                triggerCrossing=ScopeTriggerSearch.Find(run.Time,source,scope.Settings.TriggerLevelVolts,scope.Settings.Slope,
+                    window,scope.Settings.PretriggerFraction,latest);
+                if(triggerCrossing!=null) { trigger=triggerCrossing.Seconds; triggered=true; }
+            }
             if(!triggered&&scope.Settings.Mode!=ScopeTriggerMode.Auto&&!rollMode) return new ScopeFrame("WAITING FOR TRIGGER: no qualifying edge with a complete pre/post-trigger window.");
-            if(end-start+1e-12<window) return new ScopeFrame("SHORT RECORD: acquire a longer circuit record or reduce time/div.");
+            if(!ScopePhysicalTime.AtOrAfter(end,start+window)) return new ScopeFrame("SHORT RECORD: acquire a longer circuit record or reduce time/div.");
             double left=trigger-pre,right=left+window;
-            int first=ScopeSampleKernels.LowerBound(run.Time,left-1e-12);
-            int last=ScopeSampleKernels.UpperBound(run.Time,right+1e-12)-1;
+            int first=ScopeSampleKernels.LowerBound(run.Time,ScopePhysicalTime.LowerSearchBoundary(left));
+            int last=ScopeSampleKernels.UpperBound(run.Time,ScopePhysicalTime.UpperSearchBoundary(right))-1;
             if(last-first<1) return new ScopeFrame("NO DATA: timestep is too coarse for the display window.");
             var time=new double[last-first+1];
             ScopeSampleKernels.CopyRelativeTimes(run.Time.AsSpan(first,time.Length),time,trigger);
@@ -297,7 +301,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if(c.Settings.AdcBits>0) status+=" · CH"+c.Number+" ADC "+c.Settings.AdcBits+" bit (fixed input rails)";
                 if(c.Settings.ReceiverNoiseRmsVolts>0) status+=" · CH"+c.Number+" receiver noise";
             }
-            return new ScopeFrame(status,time,traces,triggered,settings:CaptureSettings(scope),acquisition:scope.Settings,triggerAbsoluteSeconds:trigger,inputTopology:scope.InputTopology,sourceTimeline:run.SourceTimeline,integrationStepSeconds:double.IsFinite(run.StepSeconds)&&run.StepSeconds>0?run.StepSeconds:(double?)null,fidelity:run.Fidelity,scheduledEvents:run.ScheduledEventReceipts,initialState:run.InitialState);
+            return new ScopeFrame(status,time,traces,triggered,settings:CaptureSettings(scope),acquisition:scope.Settings,triggerAbsoluteSeconds:trigger,inputTopology:scope.InputTopology,sourceTimeline:run.SourceTimeline,integrationStepSeconds:double.IsFinite(run.StepSeconds)&&run.StepSeconds>0?run.StepSeconds:(double?)null,fidelity:run.Fidelity,scheduledEvents:run.ScheduledEventReceipts,initialState:run.InitialState,triggerCrossing:triggerCrossing);
         }
     }
 }

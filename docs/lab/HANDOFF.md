@@ -2088,3 +2088,18 @@ initial/target reference checks, additive archive schemas and time-axis identity
 Only changed-source C# parsing, XAML XML parsing, member scan, definite-assignment
 scan and diff whitespace checks have been performed. No execution/performance/UI
 success is asserted. Overall balance/readiness remains unestablished.
+
+### Same continuation — trigger precision follow-through
+
+Continued after saving the raw-analysis commit rather than stopping at the commit.
+Raw trigger interpolation now scales voltages before subtraction, avoiding overflow
+for individually finite opposite-sign endpoints. Complete-window checks and crop
+searches use floating-point endpoint resolution instead of a fixed 1 ps allowance;
+that allowance could fabricate pretrigger coverage for very short intervals.
+Roll anchors directly to the newest accepted timestamp. Selected raw receiver
+records are validated before trigger search. Trigger crossing metadata retains
+absolute bracket endpoints and is required to agree with the frame anchor; export
+and the raw-analysis readout disclose the bracket, not imaginary timing precision.
+ScopeTriggerPrecisionTests is written/registered only. Changed-source syntax,
+member and definite-assignment scans passed (1,366 C# paths in the latter scan).
+No executable test, compilation or readiness assertion follows from those scans.

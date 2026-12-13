@@ -26,6 +26,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public static ScopeCapturePackage Create(ScopeFrame frame,double cursorA,double cursorB,int stepChannel=0,ScopeStepResponseRequest stepRequest=null)
         {
             if(frame==null||!frame.Ok) throw new ArgumentException("A valid captured scope frame is required for export.");
+            if((stepChannel==0)!=(stepRequest==null))
+                throw new ArgumentException("Step channel and explicit references must be supplied together.");
             if(frame.IsHistorySummary)
             {
                 if(stepRequest!=null) throw new ArgumentException("Step response export requires raw samples, not compressed history.");
@@ -54,7 +56,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 csv.Append('\n');
             }
             string metadata=JsonSerializer.Serialize(new {format="Circuit Laboratory scope capture",formatVersion=1,simulated=true,
-                frame.Status,frame.Triggered,frame.IsStatic,frame.TriggerAbsoluteSeconds,sampleCount=time.Length,
+                frame.Status,frame.Triggered,frame.IsStatic,frame.TriggerAbsoluteSeconds,triggerCrossing=frame.TriggerCrossing,sampleCount=time.Length,
                 timeAnchor=rolling?"newest accepted physical sample":"trigger or untriggered display anchor",sourceTimeline=frame.SourceTimeline,internalStepSeconds=frame.IntegrationStepSeconds,
                 sourceTimelineMeaning="Latest accepted source law only. Live source edits may occur inside this record; timestamps are physical seconds and the sample time vector is authoritative when the integration step changes.",
                 initialState=frame.InitialState,scheduledEvents=frame.ScheduledEvents,modelFidelity=frame.Fidelity,inputTopology=frame.InputTopology,acquisition=frame.Acquisition,channelSettings=frame.ChannelSettings,cursors=new {aSeconds=cursorA,bSeconds=cursorB},

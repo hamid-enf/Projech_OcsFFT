@@ -219,9 +219,10 @@ namespace Enf.OcsFFT.App.Views
                 ScopeMiniChart.SetParametricData(trace.Channel-1,displayTime,displayVoltage); ScopeMiniChart.SetLineVisible(trace.Channel-1,true);
                 if(text.Length>0) text.AppendLine();
                 if(envelope) text.Append("PEAK ENVELOPE · ");
-                text.Append("CH").Append(trace.Channel).Append("   Mean ").Append(G(trace.Mean)).Append(" V   RMS ").Append(G(trace.Rms))
+                text.Append("CH").Append(trace.Channel).Append("   Time mean ").Append(G(trace.Mean)).Append(" V   time RMS ").Append(G(trace.Rms))
                     .Append(" V   Vpp ").Append(G(trace.Maximum-trace.Minimum)).Append(" V   f_est ")
                     .Append(double.IsNaN(trace.FrequencyHz)?"—":G(trace.FrequencyHz)+" Hz").Append(clipped?" · DISPLAY CLIPPED":"");
+                if(double.IsNaN(trace.FrequencyHz)) text.Append(" · ").Append(trace.Analysis.Periodic.Status);
             }
             ScopeMeasurements.Text=text.ToString()+"\nDC: a steady nonzero voltage is a flat line; Vpp measures variation, so it may be zero. All traces use the labelled voltage axis.";
             if(text.ToString().Contains("DISPLAY CLIPPED")) ScopeStatusText.Text+=" · trace outside voltage viewport: enable Auto range or select the channel and Fit";
