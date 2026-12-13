@@ -196,7 +196,7 @@ namespace Enf.OcsFFT.App.Lab
             internal int MarkerCount { get { return (Root.Children.Contains(_arrows)?_arrowModels.Length:0)+(Root.Children.Contains(_voltage)?1:0); } }
             private readonly Model3DGroup _arrows=new Model3DGroup();
             private readonly Model3DGroup _voltage=new Model3DGroup();
-            private readonly GeometryModel3D[] _arrowModels=new GeometryModel3D[3];
+            private readonly GeometryModel3D[] _arrowModels=new GeometryModel3D[BenchElectricalMotionCadence.ArrowsPerTarget];
             private readonly GeometryModel3D _voltageModel;
             private readonly BenchVisualPath _path;
             internal ElectricalGlyph(Point3D[] path)
@@ -223,7 +223,7 @@ namespace Enf.OcsFFT.App.Lab
                     double scale=.55+.7*item.CurrentLevel;
                     for(int i=0;i<_arrowModels.Length;i++)
                     {
-                        double fraction=(signedPhase+i/3.0)%1;
+                        double fraction=(signedPhase+i/(double)_arrowModels.Length)%1;
                         if(fraction<0) fraction+=1;
                         Point3D point;
                         Vector3D tangent;

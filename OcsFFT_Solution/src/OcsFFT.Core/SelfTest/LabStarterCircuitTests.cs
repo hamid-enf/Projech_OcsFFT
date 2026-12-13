@@ -67,10 +67,34 @@ namespace Enf.OcsFFT.Core
                 independent.Project.Scope.Channel(1).Attach(true,null);
                 SelfTestHost.Check(starter.Project.Scope.Channel(1).Tip.HasValue,"starter calls do not share mutable instrument state");
             }
+            PresentationAttachments();
             ProbeModes();
             MissingReturn();
             OccupancyError();
             BypassedLoad();
+        }
+        private static void PresentationAttachments()
+        {
+            var project=LabStarterProjectBuilder.Create(LabStarterKind.Divider).Project;
+            var inspection=BenchConnectionInspection.Inspect(project);
+            var attachments=new Dictionary<string,string> { ["selected/publications.txt"]="original observation" };
+            var bundle=BenchCheckBundle.Create(project,inspection,null,"fixture",attachments);
+            attachments["selected/publications.txt"]="later mutation";
+            SelfTestHost.Check(bundle["electrical-presentation/selected/publications.txt"]=="original observation","owner bundle pins detached presentation strings under explicit prefix");
+            SelfTestHost.Check(bundle["README.txt"].Contains("not raw scope waveforms"),"combined owner bundle distinguishes display dots from raw scope waveforms");
+            foreach(string unsafeName in new[]{"../escape.txt","/root.txt","nested/../escape.txt","a\\b.txt","a:b.txt","a//b.txt","a/./b.txt","bad\nname.txt"})
+            {
+                bool refused=false;
+                try { BenchCheckBundle.Create(project,inspection,null,"fixture",new Dictionary<string,string> { [unsafeName]="text" }); }
+                catch(ArgumentException) { refused=true; }
+                SelfTestHost.Check(refused,"owner bundle refuses unsafe presentation artifact path");
+            }
+            var many=new Dictionary<string,string>();
+            for(int i=0;i<65;i++) many.Add("artifact-"+i+".txt","fixture");
+            bool bounded=false;
+            try { BenchCheckBundle.Create(project,inspection,null,"fixture",many); }
+            catch(ArgumentException) { bounded=true; }
+            SelfTestHost.Check(bounded,"combined bundle presentation attachment inventory is bounded");
         }
         private static void ProbeModes()
         {

@@ -83,6 +83,27 @@
                     <TextBlock Text="  Ambient °C " VerticalAlignment="Center" /><TextBox x:Name="RuntimeAmbientBox" Text="25" Width="60" />
                     <TextBlock x:Name="ElectricalSelectedReadout" Text="No accepted electrical graphics frame for selection." Foreground="#FFE294" TextWrapping="Wrap" MaxWidth="1000" Margin="12,4,0,0" />
                     <TextBlock x:Name="ElectricalVisualLegend" Text="Electrical overlays off · enable globally in Studio / preferences." Foreground="#BBD8E8" TextWrapping="Wrap" MaxWidth="1000" Margin="12,4,0,0" />
+                    <Expander x:Name="ElectricalHistoryExpander" Header="Selected V/I evolution · original accepted dots / symbolic-motion cadence" Width="900" Margin="12,6,0,0" Expanded="OnElectricalHistoryExpanded">
+                        <StackPanel>
+                            <TextBlock x:Name="ElectricalHistorySummary" Text="Select a component, jumper or attached lead; no fabricated waveform." Foreground="#BBD8E8" TextWrapping="Wrap" />
+                            <Canvas x:Name="ElectricalHistoryCanvas" Height="220" ClipToBounds="True" Background="#14212D" SizeChanged="OnElectricalHistoryChartSizeChanged" />
+                            <TextBlock x:Name="ElectricalHistoryCursorText" Text="Click two original dots/crosses for explicit publication cursors; no interpolation." Foreground="#C9D8EA" TextWrapping="Wrap" />
+                            <TextBlock x:Name="ElectricalObservedRangeText" Text="No retained observed range." Foreground="#BBD8E8" TextWrapping="Wrap" FontSize="10" Margin="0,4" />
+                            <WrapPanel>
+                                <Button Content="Cursor: observed min V" Tag="v:min" Click="OnCursorObservedElectricalExtremum" Margin="0,0,4,0" />
+                                <Button Content="Observed max V" Tag="v:max" Click="OnCursorObservedElectricalExtremum" Margin="0,0,4,0" />
+                                <Button Content="Observed min I" Tag="i:min" Click="OnCursorObservedElectricalExtremum" Margin="0,0,4,0" />
+                                <Button Content="Observed max I" Tag="i:max" Click="OnCursorObservedElectricalExtremum" />
+                            </WrapPanel>
+                            <Button Content="Clear publication cursors" Click="OnClearElectricalHistoryCursors" HorizontalAlignment="Left" Margin="0,3" />
+                            <TextBlock x:Name="ElectricalMotionCadenceText" Text="No original publication cadence yet." Foreground="#FFE294" TextWrapping="Wrap" Margin="0,4" />
+                            <WrapPanel>
+                                <Button Content="Inspect publication / motion details…" Click="OnInspectElectricalHistory" Margin="0,0,6,0" />
+                                <Button Content="Export selected dots + original V/I (.zip)" Click="OnExportElectricalHistory" />
+                            </WrapPanel>
+                            <TextBlock Text="Dots only at accepted physical times; no connecting lines or inferred signal between them. V/I axes autoscale independently. Cross = missing/unknown, not zero. OFF/refusal gaps and evictions are explicit. DC stays static. Apparent arrow travel is not AC frequency." Foreground="#A9C4D5" TextWrapping="Wrap" FontSize="10" Margin="0,5" />
+                        </StackPanel>
+                    </Expander>
                     <TextBlock x:Name="PartOperatingText" Foreground="#FFD38B" TextWrapping="Wrap" MaxWidth="1000" Margin="12,4,0,0" />
                     <Button Content="Accepted balance (.zip)" Click="OnExportRuntimeBalance" Margin="8,0" />
                     <TextBlock x:Name="RuntimeBalanceText" Foreground="#A9C4D5" TextWrapping="Wrap" MaxWidth="1000" Margin="12,4,0,0" />

@@ -250,7 +250,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 var document=SnapshotBenchDocument();
                 var report=BenchConnectionInspection.Inspect(document);
-                var notes=BenchCheckBundle.Create(document,report,_starterOrigin,TransportInspectionText());
+                var notes=BenchCheckBundle.Create(document,report,_starterOrigin,TransportInspectionText(),CaptureElectricalPresentationBundle());
                 var dialog=new Microsoft.Win32.SaveFileDialog
                 {
                     Title="Export editable bench and owner-check context · not a pass certificate",
@@ -272,7 +272,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 File.Move(temporary,dialog.FileName,true);
                 temporary=null;
-                StatusLine.Text="Exported current editable bench, connection inspection and owner-check context. No trace/raw samples/logs or executed pass/fail results included.";
+                StatusLine.Text="Exported current editable bench, connection inspection and owner-check context. Optional bounded electrical display observations included; no raw scope waveform, logs or executed pass/fail results.";
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException||ex is IOException||ex is UnauthorizedAccessException)
             {

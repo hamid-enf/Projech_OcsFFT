@@ -28,15 +28,28 @@ namespace Enf.OcsFFT.App.Views
             _electricalPreferencesReady=true;
             ShowElectricalVisualPreferences();
             ElectricalVisualPreferencesChanged+=OnElectricalVisualPreferencesChanged;
+            SystemParameters.StaticPropertyChanged+=OnElectricalSystemPolicyChanged;
             IsVisibleChanged+=(s,e)=>RefreshElectricalVisualPolicy();
             StateChanged+=(s,e)=>RefreshElectricalVisualPolicy();
             Closed+=(s,e)=>
             {
                 ElectricalVisualPreferencesChanged-=OnElectricalVisualPreferencesChanged;
+                SystemParameters.StaticPropertyChanged-=OnElectricalSystemPolicyChanged;
                 _electricalPreferencesReady=false;
                 _scene.ResetElectricalVisuals();
                 _lastElectricalVisualFrame=null;
             };
+            RefreshElectricalVisualPolicy();
+        }
+        private void OnElectricalSystemPolicyChanged(object sender,System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if(!string.IsNullOrEmpty(e.PropertyName)&&e.PropertyName!=nameof(SystemParameters.ClientAreaAnimation)) return;
+            if(!_electricalPreferencesReady||Dispatcher.HasShutdownStarted) return;
+            if(!Dispatcher.CheckAccess())
+            {
+                Dispatcher.BeginInvoke(new Action(RefreshElectricalVisualPolicy));
+                return;
+            }
             RefreshElectricalVisualPolicy();
         }
         private void ShowElectricalVisualPreferences()
@@ -127,6 +140,7 @@ namespace Enf.OcsFFT.App.Views
                 _scene.SetElectricalVisualFrame(_lastElectricalVisualFrame);
             if(!settings.ElectricalVisualsEnabled&&ElectricalVisualLegend!=null)
                 ElectricalVisualLegend.Text="Electrical overlays off · enable globally in Studio / preferences.";
+            RefreshElectricalHistoryReadout();
         }
         private void PublishElectricalVisualFrame(TransientResult run)
         {
@@ -145,6 +159,7 @@ namespace Enf.OcsFFT.App.Views
                     period,settings.ElectricalVoltageReference,settings.ElectricalCurrentReference);
                 string refusal;
                 if(!_electricalVisualLedger.Observe(frame,out refusal)) throw new ArgumentException(refusal);
+                ObserveElectricalHistory(frame);
                 _lastElectricalVisualFrame=frame;
                 RefreshElectricalSelectionReadout();
                 _electricalVisualRefusal=null;
@@ -160,6 +175,7 @@ namespace Enf.OcsFFT.App.Views
                 // A visual mapping refusal must not fault/advance the physical
                 // session or leave old arrows looking like a current endpoint.
                 _lastElectricalVisualFrame=null;
+                _electricalHistory.Interrupt("Electrical publication withheld: "+ex.Message);
                 _scene.ResetElectricalVisuals();
                 RefreshElectricalSelectionReadout();
                 _electricalVisualRefusal=ex.Message;
@@ -176,6 +192,7 @@ namespace Enf.OcsFFT.App.Views
                 _electricalVisualEpoch=Guid.NewGuid().ToString("N");
             }
             _electricalVisualLedger=new BenchElectricalVisualLedger();
+            ResetElectricalHistory(reason,discardStaticPoint);
             RefreshElectricalSelectionReadout();
             _electricalVisualRefusal=null;
             _scene?.ResetElectricalVisuals();
@@ -204,6 +221,7 @@ namespace Enf.OcsFFT.App.Views
         }
         private void RefreshElectricalSelectionReadout()
         {
+            RefreshElectricalHistoryReadout();
             if(ElectricalSelectedReadout==null) return;
             var selected=SelectedElectricalVisual();
             if(selected!=null)
@@ -243,6 +261,7 @@ namespace Enf.OcsFFT.App.Views
                 foreach(var entry in BenchElectricalVisualExport.Create(pinned)) files.Add(entry.Key,entry.Value);
                 files.Add("visual-preferences-at-export.txt",ElectricalVisualContextText());
                 AddElectricalCheckpointExport(files,pinned);
+                AddSelectedElectricalHistoryExport(files);
                 files.Add("graphics-publications.csv",_electricalVisualLedger.Csv());
                 files.Add("graphics-publications.txt",_electricalVisualLedger.OwnerChecks());
                 if(_dcElectricalVisualSnapshot!=null&&pinned?.IsStaticOperatingPoint==true)

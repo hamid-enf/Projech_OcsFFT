@@ -2817,3 +2817,75 @@ subsequent small additions were source-inspected. Definite-assignment scan cover
 Production-added conservative proxy exceeds 1,000 nonblank, noncomment lines,
 excluding tests/docs/imports/namespaces/brace-only lines; this is not compilation,
 physics accuracy, rendering proof, full-scope balance or a request to owner-test.
+
+## Selected accepted V/I evolution and symbolic-animation cadence — 2026-12-06
+
+Added a bounded 128-publication immutable electrical display history. It is not
+raw scope acquisition or all accepted integration steps. Same-time preference
+remaps replace the tail without generating a new physical observation. Global
+OFF or mapping refusal marks a display interruption; an equal-time re-enable
+remap cannot erase the pending gap. Reset/edit/trajectory invalidation discards
+the history and explicit cursors. DC remains static with no timed history row.
+Each retained record preserves original physical time, coverage/fault labels,
+nullable target data and segment identity; evictions are counted, never filled.
+
+The selected component/jumper/explicit instrument lead now has a top-area
+expander with live accepted-publication dots on separate signed linear V/I axes.
+Horizontal position uses original physical time, not row order. There are no
+connecting waveform lines, interpolation, extrapolation or invented initial
+samples. Missing/unknown values are crosses, not zero-axis points. A single
+publication is centered without inventing a physical span. Retained extrema are
+explicitly observed-subset extrema, not continuous-time peaks/RMS/means. Earliest
+tied original extrema can be selected as exact cursors; mixed-orientation ranges
+refuse automatic extrema cursor selection. Wire selection still does not open
+the right dock.
+
+Added marker-cadence diagnostics using the renderer's shared three-arrow count:
+identical marker sets repeat every one-third symbolic cycle. Half a marker
+spacing or more between observed publications makes apparent motion ambiguous;
+identical sets at different physical times do not prove pause or zero current.
+Endpoint sign/orientation changes, unknown/zero current, remaps and gaps remain
+separate categories. This is symbolic mapping analysis, NOT electrical frequency,
+scope Nyquist/bandwidth, current propagation or accuracy certification. Actual
+OFF/hidden/current-hidden/reduced-motion policy is separately labelled; cadence
+can be hypothetical under stationary policy. Windows ClientAreaAnimation changes
+now refresh motion policy without waiting for another window-state/preferences
+event, and the static event handler is unsubscribed on close.
+
+Two clicked original dots/crosses pin explicit publication cursors. Finite
+endpoint differences and secants use only those original endpoints; signed
+V/I deltas are withheld across segment/orientation gaps. Reversed/equal cursors
+have no positive physical interval/secant. No crossing-time estimate, integrated
+energy/charge, instantaneous derivative or fitted RC/RL law is inferred. Cursor
+pairs are immutable and labelled historical if publications later leave the
+rolling history. A first cursor evicted before the second click is refused and
+repositioned explicitly, never silently interpolated.
+
+Dedicated selected-history ZIP and ordinary graphics ZIP include detached
+CSV/JSON/text, dot-only SVG, observed ranges, symbolic cadence, motion policy and
+optional original cursor pair. SVG geometry and labels remain in the SVG XML
+namespace and all text is escaped. All artifact strings are pinned before the
+save dialog. The existing combined owner-check bundle now optionally includes
+these presentation observations plus current frame/geometry/old pin context
+under electrical-presentation/. Raw scope waveform and physical balance/thermal
+exports remain distinct. Combined presentation attachments have safe relative
+names, a 64-artifact cap and bounded per-file/total text budget; no logs are read.
+
+Registered BenchElectricalHistoryTests for remaps/gaps/refusals/DC exclusion,
+bounds/evictions, unknown-vs-absent-vs-zero, marker alias/reversal/stationary sets,
+period remaps, timestamp-spaced signed dot projections, SVG namespace, literal
+export provenance, explicit cursor arithmetic/refusals and observed extrema.
+Extended starter/bundle fixtures for detached optional presentation attachments,
+unsafe path rejection and attachment count cap. All fixtures WRITTEN ONLY.
+
+Source-only review: 16 changed/new C# files parsed with zero syntax errors;
+touched XAML XML parsed with unique names and 17 electrical event handlers found
+in source. Definite-assignment scan covered 1,474 C# paths with no short-circuit
+out hazards. Explicit member scan had 17 global findings: 16 previously recorded
+and one inspected parser limitation at the valid params tuple-array declaration
+in BenchElectricalHistoryPlot.Element, not an executable result. Whitespace diff
+clean. Conservative production-added proxy 1,071 excludes tests/docs/comments,
+imports/namespaces/blanks/brace-only lines. No build, CI, executable tests,
+static_checks.py, Windows UI/performance verification or combined owner pass was
+run. This is continued development, not full laboratory readiness or a request
+for the owner to start fragmented phase testing.

@@ -11,7 +11,8 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
     public static class BenchCheckBundle
     {
         public static IReadOnlyDictionary<string,string> Create(LabProject document,
-            BenchConnectionReport inspection,LabStarterProject origin,string transportText)
+            BenchConnectionReport inspection,LabStarterProject origin,string transportText,
+            IReadOnlyDictionary<string,string> electricalPresentation=null)
         {
             if(document==null) throw new ArgumentNullException(nameof(document));
             if(inspection==null) throw new ArgumentNullException(nameof(inspection));
@@ -21,7 +22,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 ["connections.txt"]=inspection.ToText(),
                 ["transport-ui.txt"]=transportText??"Transport UI context not supplied.",
                 ["owner-observations.txt"]=ObservationTemplate(),
-                ["README.txt"]=Readme(origin!=null)
+                ["README.txt"]=Readme(origin!=null,electricalPresentation!=null)
             };
             foreach(var inventory in BenchDocumentInventory.Create(document)) files.Add(inventory.Key,inventory.Value);
             if(origin!=null)
@@ -31,14 +32,39 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 files.Add("original-starter-guide.txt",Guide(origin.Guide));
                 files.Add("original-starter-wiring.txt","ORIGINAL STARTER ONLY — current-bench.ocslab is authoritative for the current edited document.\n"+string.Join("\n",origin.Wiring)+"\n");
             }
+            if(electricalPresentation!=null)
+            {
+                if(electricalPresentation.Count>64) throw new ArgumentException("Electrical presentation attachment inventory exceeds its bounded 64-artifact budget.");
+                long characters=0;
+                foreach(var attachment in electricalPresentation)
+                {
+                    ValidatePresentationArtifactName(attachment.Key);
+                    string content=attachment.Value??"Unavailable; no replacement value supplied.";
+                    characters+=content.Length;
+                    if(content.Length>8*1024*1024||characters>16*1024*1024)
+                        throw new ArgumentException("Electrical presentation attachments exceed the bounded text budget; use their dedicated exporter.");
+                    files.Add("electrical-presentation/"+attachment.Key,content);
+                }
+            }
             return new System.Collections.ObjectModel.ReadOnlyDictionary<string,string>(files);
         }
 
-        private static string Readme(bool hasOrigin)
+        private static void ValidatePresentationArtifactName(string name)
+        {
+            if(string.IsNullOrWhiteSpace(name)||name.Length>180||name.StartsWith("/",StringComparison.Ordinal)
+                ||name.IndexOf('\\')>=0||name.IndexOf(':')>=0)
+                throw new ArgumentException("Electrical presentation attachment has an unsafe or unbounded relative name.");
+            foreach(char character in name)
+                if(char.IsControl(character)) throw new ArgumentException("Electrical presentation attachment names cannot contain control characters.");
+            foreach(string segment in name.Split('/'))
+                if(segment.Length==0||segment=="."||segment=="..")
+                    throw new ArgumentException("Electrical presentation attachment cannot contain empty, dot or parent path segments.");
+        }
+        private static string Readme(bool hasOrigin,bool hasPresentation)
         {
             var text=new StringBuilder();
             text.AppendLine("CIRCUIT LABORATORY — OWNER CHECK CONTEXT v1");
-            text.AppendLine("This archive is NOT an executed self-test, simulation result, calibration, readiness or pass certificate.");
+            text.AppendLine("This archive is NOT an executed self-test, certified numerical result, calibration, readiness or pass certificate.");
             text.AppendLine();
             text.AppendLine("current-bench.ocslab: editable current document, including component values, seating, breadboards, jumpers, instrument settings/tips and visual routes. Runtime C/L/thermal state is intentionally not checkpointed. Opening it does not restore a running trajectory.");
             text.AppendLine("inventory-*.csv: literal quoted CSV views of saved document settings, not solved branch values or a complete substitute for JSON. Open as text/import as text if using a spreadsheet.\n");
@@ -55,7 +81,10 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
             text.AppendLine("2. Restore the desired transport text fields from transport-ui.txt. Play/record/time display/source frequency are independent settings.");
             text.AppendLine("3. Inspect tip positions, shared/isolated returns, source enables and the first reported compile/solve/acquisition refusal.");
             text.AppendLine("4. Run the intended owner action sequence. Pause/resume tests require one trajectory; reopening creates a different initial-state experiment.");
-            text.AppendLine("5. For accepted electrical/thermal evidence or raw waveforms, use the separate application exporters. This bundle contains none of their samples or receipts.");
+            text.AppendLine("5. For accepted physical branch-balance/thermal evidence or raw scope waveforms, use the separate application exporters. This bundle does not replace those result formats.");
+            if(hasPresentation)
+                text.AppendLine("electrical-presentation/: optional detached original accepted display frame, bounded selected-publication dots/cursors and presentation diagnostics, when available. These are explicitly display observations, not raw scope waveforms, all solver steps, restart state or an owner test pass. Historical pins and OFF/interruption state are separately labelled; no assumption that current UI fields equal an older run's captured settings is made.");
+            else text.AppendLine("No optional electrical-presentation attachments were supplied. Missing attachments do not imply zero current/voltage or failed electrical operation.");
             text.AppendLine();
             text.AppendLine("Logs are not read or automatically included. If needed, the owner may attach the matching lab-<UTC>-<session>.log from %LOCALAPPDATA%\\OcsFFT\\Logs\\CircuitLab after reviewing it. Avoid unrelated logs or private files.");
             text.AppendLine("No build, executable test, UI interaction or convergence check is implied by generating this archive.");
