@@ -61,23 +61,36 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         internal static IReadOnlyList<ElectrothermalMapExtremum> Extrema(ElectrothermalMapReport report, CancellationToken token)
         {
             var result = new List<ElectrothermalMapExtremum>();
+            var thermalRows = new Dictionary<ComponentInstanceId, List<ElectrothermalMapThermalObservation>>[report.Scenarios.Count];
+            for (int i = 0; i < report.Scenarios.Count; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                var index = new Dictionary<ComponentInstanceId, List<ElectrothermalMapThermalObservation>>();
+                foreach (var row in report.Scenarios[i].Thermal)
+                {
+                    List<ElectrothermalMapThermalObservation> rows;
+                    if (!index.TryGetValue(row.Component, out rows))
+                        index.Add(row.Component, rows = new List<ElectrothermalMapThermalObservation>());
+                    rows.Add(row);
+                }
+                thermalRows[i] = index;
+            }
             foreach (var metric in new[] { ElectrothermalMapMetric.TemperatureKelvin, ElectrothermalMapMetric.RiseKelvin,
                 ElectrothermalMapMetric.DissipationWatts })
                 foreach (var owner in report.Scenarios[0].Thermal)
                 {
                     var summary = new ElectrothermalMapExtremum { Metric = metric, Owner = owner.Component };
-                    foreach (var scenario in report.Scenarios)
+                    for (int i = 0; i < report.Scenarios.Count; i++)
                     {
                         token.ThrowIfCancellationRequested();
-                        bool found = false;
-                        foreach (var row in scenario.Thermal)
-                            if (row.Component == owner.Component)
-                            {
-                                found = true;
-                                Observe(summary, ElectrothermalMapLimits.ThermalValue(row, metric), scenario.Index, null);
-                            }
-                        if (!found)
+                        var scenario = report.Scenarios[i];
+                        List<ElectrothermalMapThermalObservation> rows;
+                        if (!thermalRows[i].TryGetValue(owner.Component, out rows))
                             throw new ArgumentException("Operating-map thermal topology changed between scenarios.");
+                        // Keep every matching observation in original order,
+                        // including duplicates; don't silently collapse samples.
+                        foreach (var row in rows)
+                            Observe(summary, ElectrothermalMapLimits.ThermalValue(row, metric), scenario.Index, null);
                     }
                     result.Add(summary);
                 }

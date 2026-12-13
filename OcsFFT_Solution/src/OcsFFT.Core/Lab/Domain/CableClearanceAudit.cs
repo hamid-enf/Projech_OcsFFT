@@ -19,6 +19,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         private sealed class Cable
         {
             public string Id; public double Radius,Clearance,TerminalAccess; public List<BenchCablePoint> Points; public double[] Along; public double Length;
+            public Dictionary<(int,int,int),List<int>> SpatialGrid;
+            public int GridWorkUnits;
         }
         private readonly List<BenchCableObstacle> _bodies=new List<BenchCableObstacle>();
         private readonly List<Cable> _cables=new List<Cable>();
@@ -50,7 +52,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if(string.IsNullOrWhiteSpace(id)||_ids.Contains(id)||points==null||points.Count<2||points.Count>10000
                 ||!double.IsFinite(radius)||radius<1e-6||radius>.01||!double.IsFinite(clearance)||clearance<0||clearance>.05
                 ||!double.IsFinite(terminalAccess)||terminalAccess<0||terminalAccess>.1) throw new ArgumentException("Invalid/duplicate clearance cable geometry.");
-            var c=new Cable {Id=id,Radius=radius,Clearance=clearance,TerminalAccess=terminalAccess,Points=new List<BenchCablePoint>(),Along=new double[points.Count]};
+            var c=new Cable {Id=id,Radius=radius,Clearance=clearance,TerminalAccess=terminalAccess,Points=new List<BenchCablePoint>(points.Count),Along=new double[points.Count]};
             foreach(var p in points)
             {
                 if(!double.IsFinite(p.X)||!double.IsFinite(p.Y)||!double.IsFinite(p.Z)||Math.Abs(p.X)>10||Math.Abs(p.Y)>10||Math.Abs(p.Z)>10)
@@ -124,8 +126,29 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         }
         private Dictionary<(int,int,int),List<int>> Grid(Cable cable)
         {
+            if (cable.SpatialGrid != null)
+            {
+                // Replaying logical work preserves the diagnostic's original
+                // cutoff, ComparisonCount and INCOMPLETE semantics. Geometry
+                // and insertion order are immutable after Add's input copy.
+                int remaining = _budget - _checks;
+                if (cable.GridWorkUnits > remaining)
+                {
+                    _checks = _budget;
+                    Complete = false;
+                }
+                else _checks += cable.GridWorkUnits;
+                return cable.SpatialGrid;
+            }
+            int before = _checks;
             var grid=new Dictionary<(int,int,int),List<int>>();
             for(int i=1;i<cable.Points.Count&&Complete;i++) Insert(grid,cable,i);
+            // An incomplete index must never be reused as a complete one.
+            if (Complete)
+            {
+                cable.SpatialGrid = grid;
+                cable.GridWorkUnits = _checks - before;
+            }
             return grid;
         }
         private IEnumerable<int> Candidates(Dictionary<(int,int,int),List<int>> grid,BenchCablePoint a,BenchCablePoint b,double margin)

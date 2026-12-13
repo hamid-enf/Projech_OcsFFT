@@ -23,6 +23,18 @@ namespace Enf.OcsFFT.App.Lab
         { SupplyMesh(Box(p,x,y,z),material,identity); }
         private GeometryModel3D SupplyLabel(string text,double x,double y,double z,double width,double height,Color colour,double fontSize=13,string identity="$supply")
         {
+            var material = InstrumentReadoutMaterial(text, colour, fontSize);
+            var mesh=new MeshGeometry3D
+            {
+                Positions=new Point3DCollection { new Point3D(x-width/2,y,z-height/2),new Point3D(x+width/2,y,z-height/2),
+                    new Point3D(x+width/2,y,z+height/2),new Point3D(x-width/2,y,z+height/2) },
+                TextureCoordinates=new PointCollection { new Point(0,1),new Point(1,1),new Point(1,0),new Point(0,0) },
+                TriangleIndices=new Int32Collection {0,1,2,0,2,3}
+            };
+            return SupplyMesh(mesh,material,identity);
+        }
+        private static Material InstrumentReadoutMaterial(string text, Color colour, double fontSize)
+        {
             var drawing=new DrawingGroup();
             using(var dc=drawing.Open())
             {
@@ -31,16 +43,22 @@ namespace Enf.OcsFFT.App.Lab
                     new Typeface("Consolas"),fontSize,new SolidColorBrush(colour),1),new Point(8,4));
             }
             var brush=new DrawingBrush(drawing); brush.Freeze();
-            var mesh=new MeshGeometry3D
-            {
-                Positions=new Point3DCollection { new Point3D(x-width/2,y,z-height/2),new Point3D(x+width/2,y,z-height/2),
-                    new Point3D(x+width/2,y,z+height/2),new Point3D(x-width/2,y,z+height/2) },
-                TextureCoordinates=new PointCollection { new Point(0,1),new Point(1,1),new Point(1,0),new Point(0,0) },
-                TriangleIndices=new Int32Collection {0,1,2,0,2,3}
-            };
-            return SupplyMesh(mesh,new EmissiveMaterial(brush),identity);
+            var material=new EmissiveMaterial(brush); material.Freeze();
+            return material;
+        }
+        private static bool UpdateSupplyReadout(GeometryModel3D model, ref string previousText, string text, int channelIndex)
+        {
+            if (string.Equals(previousText, text, StringComparison.Ordinal)) return false;
+            var material = InstrumentReadoutMaterial(text, SupplyColours[channelIndex], 16);
+            model.Material = material;
+            model.BackMaterial = material;
+            // Record only after successful material creation/assignment. Rebuild
+            // seeds this text for each newly created model below.
+            previousText = text;
+            return true;
         }
         private readonly GeometryModel3D[] _supplyDisplays=new GeometryModel3D[4];
+        private readonly string[] _supplyDisplayText=new string[4];
         public void RefreshSupplyDisplays()
         {
             foreach(var c in DcSupply.Channels)
@@ -50,13 +68,7 @@ namespace Enf.OcsFFT.App.Lab
                     +"\n"+(c.HasReadback?c.MeasuredVoltage.ToString("F3",CultureInfo.InvariantCulture):"--.---")+" V"
                     +"\n"+(c.HasReadback?c.MeasuredCurrent.ToString("F4",CultureInfo.InvariantCulture):"-.----")+" A"
                     +"\nSET "+c.Settings.Voltage.ToString("F2",CultureInfo.InvariantCulture)+" V\nLIM "+c.Settings.CurrentLimit.ToString("G3",CultureInfo.InvariantCulture)+" A";
-                var drawing=new DrawingGroup(); using(var dc=drawing.Open())
-                {
-                    dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(10,20,28)),null,new Rect(0,0,240,100));
-                    dc.DrawText(new FormattedText(text,CultureInfo.InvariantCulture,FlowDirection.LeftToRight,new Typeface("Consolas"),16,new SolidColorBrush(SupplyColours[c.Number-1]),1),new Point(8,4));
-                }
-                var brush=new DrawingBrush(drawing); brush.Freeze(); var material=new EmissiveMaterial(brush); material.Freeze();
-                model.Material=material; model.BackMaterial=material;
+                UpdateSupplyReadout(model, ref _supplyDisplayText[c.Number-1], text, c.Number-1);
             }
         }
         private void AddDcSupply(BreadboardWorkspace workspace)
@@ -89,8 +101,10 @@ namespace Enf.OcsFFT.App.Lab
                 string v=c.HasReadback?c.MeasuredVoltage.ToString("F3",CultureInfo.InvariantCulture):"--.---";
                 string a=c.HasReadback?c.MeasuredCurrent.ToString("F4",CultureInfo.InvariantCulture):"-.----";
                 string state=c.Trip!=DcSupplyTrip.None?"TRIP":c.HasReadback?c.Mode.ToString():"NOT RUN";
-                _supplyDisplays[c.Number-1]=SupplyLabel("CH "+c.Number+"  "+state+"\n"+v+" V\n"+a+" A\nSET "+c.Settings.Voltage.ToString("F2",CultureInfo.InvariantCulture)+" V\nLIM "+c.Settings.CurrentLimit.ToString("G3",CultureInfo.InvariantCulture)+" A",
+                string displayText="CH "+c.Number+"  "+state+"\n"+v+" V\n"+a+" A\nSET "+c.Settings.Voltage.ToString("F2",CultureInfo.InvariantCulture)+" V\nLIM "+c.Settings.CurrentLimit.ToString("G3",CultureInfo.InvariantCulture)+" A";
+                _supplyDisplays[c.Number-1]=SupplyLabel(displayText,
                     x,.078,.038,.046,.029,colour,16,"$supply:edit:"+c.Number);
+                _supplyDisplayText[c.Number-1]=displayText;
                 SupplyBox(new Point3D(x,.078,.018),.024,.002,.003,c.Settings.Enabled?accent:rubber);
                 for(int end=0;end<2;end++)
                 {

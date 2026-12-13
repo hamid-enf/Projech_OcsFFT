@@ -5,11 +5,74 @@ namespace Enf.OcsFFT.App.Lab
 {
     public sealed partial class LabScene3D
     {
+        private static void CheckContactRingParity()
+        {
+            foreach (var point in new[] { new Point3D(), new Point3D(.03,-.02,.004) })
+            {
+                const double inner=.00072, outer=.00099;
+                var actual=ContactRingGeometry(point,inner,outer);
+                var expected=new MeshGeometry3D();
+                for(int i=0;i<32;i++)
+                {
+                    double a=2*Math.PI*i/32,b=2*Math.PI*(i+1)/32;
+                    Face(expected,
+                        new Point3D(point.X+inner*Math.Cos(a),point.Y+inner*Math.Sin(a),point.Z+0.00012),
+                        new Point3D(point.X+outer*Math.Cos(a),point.Y+outer*Math.Sin(a),point.Z+0.00012),
+                        new Point3D(point.X+outer*Math.Cos(b),point.Y+outer*Math.Sin(b),point.Z+0.00012),
+                        new Point3D(point.X+inner*Math.Cos(b),point.Y+inner*Math.Sin(b),point.Z+0.00012));
+                }
+                bool same=actual.IsFrozen&&actual.Positions.Count==expected.Positions.Count&&actual.TriangleIndices.Count==expected.TriangleIndices.Count;
+                for(int i=0;same&&i<actual.Positions.Count;i++) same&=actual.Positions[i]==expected.Positions[i];
+                for(int i=0;same&&i<actual.TriangleIndices.Count;i++) same&=actual.TriangleIndices[i]==expected.TriangleIndices[i];
+                SelfTestHost.Check(same,"cached contact ring: original coordinates/winding including independently evaluated closing angle retained");
+            }
+        }
+        private static void CheckSupplyReadoutReuse()
+        {
+            var model = new GeometryModel3D();
+            string key = null;
+            bool changed = UpdateSupplyReadout(model, ref key, "CH 1\n1.000 V", 0);
+            var first = model.Material;
+            bool unchanged = !UpdateSupplyReadout(model, ref key, new string("CH 1\n1.000 V".ToCharArray()), 0);
+            bool same = changed && unchanged && ReferenceEquals(first, model.Material) && ReferenceEquals(first, model.BackMaterial) && first.IsFrozen;
+            changed = UpdateSupplyReadout(model, ref key, "CH 1\nTRIP", 0);
+            same &= changed && !ReferenceEquals(first, model.Material) && ReferenceEquals(model.Material, model.BackMaterial);
+            var replacement = new GeometryModel3D();
+            key = null;
+            same &= UpdateSupplyReadout(replacement, ref key, "CH 1\nTRIP", 0) && replacement.Material.IsFrozen;
+            SelfTestHost.Check(same, "supply readout: unchanged displayed text skips drawing/material rebuild; changed text and new model refresh both faces");
+        }
+        private static void CheckBoardApertureParity()
+        {
+            var actual = new MeshGeometry3D();
+            var expected = new MeshGeometry3D();
+            foreach (double x in new[] { -.051, 0.0, .051 })
+                foreach (double y in new[] { -.021, .021 })
+                    foreach (double radius in new[] { .0002, .0006, .001 })
+                    {
+                        double inner = radius * .68, z = -.00085 * .5;
+                        AddHoleBevel(actual, x, y, radius, inner, z);
+                        var outer = new[] { new Point3D(x-radius,y-radius,0),new Point3D(x+radius,y-radius,0),
+                            new Point3D(x+radius,y+radius,0),new Point3D(x-radius,y+radius,0) };
+                        var inside = new[] { new Point3D(x-inner,y-inner,z),new Point3D(x+inner,y-inner,z),
+                            new Point3D(x+inner,y+inner,z),new Point3D(x-inner,y+inner,z) };
+                        for (int side = 0; side < 4; side++)
+                            Face(expected,outer[side],outer[(side+1)%4],inside[(side+1)%4],inside[side]);
+                    }
+            bool same = actual.Positions.Count == expected.Positions.Count &&
+                actual.TriangleIndices.Count == expected.TriangleIndices.Count;
+            for (int i = 0; same && i < actual.Positions.Count; i++) same &= actual.Positions[i] == expected.Positions[i];
+            for (int i = 0; same && i < actual.TriangleIndices.Count; i++) same &= actual.TriangleIndices[i] == expected.TriangleIndices[i];
+            SelfTestHost.Check(same, "board aperture allocation optimization: original bevel coordinates, face order and winding retained exactly");
+        }
         // Registered as a Windows App external case; never run by the agent.
         // Direct access through the partial avoids reflection and test-only
         // public primitive APIs. No LabScene3D instance/window is constructed.
         internal static void CheckPrimitiveOptimizationParity()
         {
+            CheckBoardApertureParity();
+            CheckSupplyReadoutReuse();
+            CheckContactRingParity();
             var centre = new Point3D(.12, -.07, .003);
             foreach (int rings in new[] { 3, 10, 18, 32 })
             {

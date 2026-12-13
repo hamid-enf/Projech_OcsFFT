@@ -7,7 +7,7 @@ namespace Enf.OcsFFT.Core
     {
         private static BenchCablePoint P(double x,double y,double z=.02)=>new BenchCablePoint(x,y,z);
         public static void Run()
-        { SegmentGeometry(); ContinuousInteriorCrossing(); BodiesAndTerminalAccess(); ReservationSymmetryAndBudget(); }
+        { CableClearanceOptimizationTests.Run(); SegmentGeometry(); ContinuousInteriorCrossing(); BodiesAndTerminalAccess(); ReservationSymmetryAndBudget(); }
         private static void SegmentGeometry()
         {
             BenchCablePoint a,b;

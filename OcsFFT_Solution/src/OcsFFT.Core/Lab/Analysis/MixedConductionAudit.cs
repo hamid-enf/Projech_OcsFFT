@@ -28,12 +28,39 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             for (int i = 0; i < Nodes.Count; i++)
                 positions.Add(Nodes[i].Component, i);
             var result = new List<MixedConductionIterationAudit>();
+            // Bucket references only; validate each iteration in the original
+            // order below. Out-of-schedule rows remain ignored as before.
+            int iterations = Math.Max(0, ElectricalSolves);
+            var thermalByIteration = new List<MixedThermalRow>[iterations];
+            var flowsByIteration = new List<ThermalLinkFlow>[iterations];
+            if (iterations > 0)
+            {
+                foreach (var row in History)
+                    if (row.Iteration >= 0 && row.Iteration < iterations)
+                    {
+                        var bucket = thermalByIteration[row.Iteration];
+                        if (bucket == null) thermalByIteration[row.Iteration] = bucket = new List<MixedThermalRow>();
+                        bucket.Add(row);
+                    }
+                foreach (var flow in LinkHistory)
+                    if (flow.Iteration >= 0 && flow.Iteration < iterations)
+                    {
+                        var bucket = flowsByIteration[flow.Iteration];
+                        if (bucket == null) flowsByIteration[flow.Iteration] = bucket = new List<ThermalLinkFlow>();
+                        bucket.Add(flow);
+                    }
+            }
+            var rows = new MixedThermalRow[Nodes.Count];
+            var outward = new double[Nodes.Count];
+            var seen = new bool[ThermalLinks.Count];
             for (int iteration = 0; iteration < ElectricalSolves; iteration++)
             {
                 var audit = new MixedConductionIterationAudit { Iteration = iteration };
-                var rows = new MixedThermalRow[Nodes.Count];
-                foreach (var row in History)
-                    if (row.Iteration == iteration)
+                Array.Clear(rows, 0, rows.Length);
+                Array.Clear(outward, 0, outward.Length);
+                Array.Clear(seen, 0, seen.Length);
+                if (thermalByIteration[iteration] != null)
+                foreach (var row in thermalByIteration[iteration])
                     {
                         int index;
                         if (!positions.TryGetValue(row.Component, out index) || rows[index] != null)
@@ -43,13 +70,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 foreach (var row in rows)
                     if (row == null)
                         throw new InvalidOperationException("Missing common thermal row in conduction audit.");
-                var outward = new double[Nodes.Count];
-                var seen = new bool[ThermalLinks.Count];
                 double flowScale = 0;
-                foreach (var flow in LinkHistory)
+                if (flowsByIteration[iteration] != null)
+                foreach (var flow in flowsByIteration[iteration])
                 {
-                    if (flow.Iteration != iteration)
-                        continue;
                     int linkIndex = flow.LinkIndex;
                     if (linkIndex < 0 || linkIndex >= ThermalLinks.Count || seen[linkIndex])
                         throw new InvalidOperationException("Duplicate/invalid thermal link history index.");

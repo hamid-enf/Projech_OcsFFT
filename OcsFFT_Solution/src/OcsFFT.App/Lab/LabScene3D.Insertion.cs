@@ -71,21 +71,43 @@ namespace Enf.OcsFFT.App.Lab
                 || !_activeBreadboards.TryGet(location.BoardId,out board)) return;
             double inner=board.Definition.HoleRadiusM*1.2;
             double outer=Math.Min(board.Definition.HoleRadiusM*1.65,board.Definition.PitchM*0.46);
-            var mesh=new MeshGeometry3D();
-            const int segments=32;
-            for(int i=0;i<segments;i++)
-            {
-                double a=2*Math.PI*i/segments,b=2*Math.PI*(i+1)/segments;
-                Face(mesh,
-                    new Point3D(point.X+inner*Math.Cos(a),point.Y+inner*Math.Sin(a),point.Z+0.00012),
-                    new Point3D(point.X+outer*Math.Cos(a),point.Y+outer*Math.Sin(a),point.Z+0.00012),
-                    new Point3D(point.X+outer*Math.Cos(b),point.Y+outer*Math.Sin(b),point.Z+0.00012),
-                    new Point3D(point.X+inner*Math.Cos(b),point.Y+inner*Math.Sin(b),point.Z+0.00012));
-            }
-            mesh.Freeze();
+            var mesh=ContactRingGeometry(point,inner,outer);
             var model=new GeometryModel3D(mesh,material) {BackMaterial=material};
             model.Transform=new ScaleTransform3D(1,1,1,point.X,point.Y,point.Z);
             _insertionFeedback.Children.Add(model);
+        }
+
+        private static readonly (double Cosine, double Sine)[] ContactRingAngles = CreateContactRingAngles();
+        private static (double Cosine, double Sine)[] CreateContactRingAngles()
+        {
+            var samples = new (double Cosine, double Sine)[33];
+            for (int i = 0; i <= 32; i++)
+            {
+                double angle = 2*Math.PI*i/32;
+                samples[i] = (Math.Cos(angle), Math.Sin(angle));
+            }
+            return samples;
+        }
+        private static MeshGeometry3D ContactRingGeometry(Point3D point, double inner, double outer)
+        {
+            var mesh=new MeshGeometry3D
+            {
+                Positions=new Point3DCollection(128),
+                TriangleIndices=new System.Windows.Media.Int32Collection(192)
+            };
+            for(int i=0;i<32;i++)
+            {
+                var a=ContactRingAngles[i]; var b=ContactRingAngles[i+1];
+                Face(mesh,
+                    new Point3D(point.X+inner*a.Cosine,point.Y+inner*a.Sine,point.Z+0.00012),
+                    new Point3D(point.X+outer*a.Cosine,point.Y+outer*a.Sine,point.Z+0.00012),
+                    new Point3D(point.X+outer*b.Cosine,point.Y+outer*b.Sine,point.Z+0.00012),
+                    new Point3D(point.X+inner*b.Cosine,point.Y+inner*b.Sine,point.Z+0.00012));
+            }
+            // Keep the computed 2*pi endpoint rather than wrapping to index 0:
+            // sin(2*pi) is not bit-identical to zero in the original geometry.
+            mesh.Freeze();
+            return mesh;
         }
 
         private void OnInsertionFeedbackTick(object sender,EventArgs e)

@@ -1,3 +1,35 @@
+## 2026-12-06 — diagnostic indexing, clearance grids and scene allocations
+
+Queue now 45/100 source-touched, 55 pending, zero measured acceptances. New
+IDs 037/039/042/053/056/060/086/088. AddDcSupply display-key seeding and
+SupplyLabel helper extraction support refresh only, not separate counted work.
+
+Clearance caches full immutable cable spatial grids. Cached use replays the
+original logical grid-cell charge, preserving ComparisonCount and INCOMPLETE
+cutoffs, ordering and witnesses. Incomplete grids are never cached. Extra retained
+grid storage is bounded by session work budget; this is a CPU/retention tradeoff,
+not a claim of lower total memory. Conduction history is bucketed by iteration
+once, preserving per-iteration input/accumulation order and all audits. Scratch
+is cleared between iterations. Map extrema indexes thermal observations per
+scenario/owner while preserving duplicate samples, metric/owner order and ties.
+Eager indexing may change malformed-input exception precedence; no broad exact
+error-order claim, only intended accepted-output parity and continued refusal.
+
+WPF: aperture bevels avoid per-hole corner arrays; split-rail materials and
+legend Typeface are reused within rebuilds. Supply display text equality skips
+redundant drawing/material rebuild, with keys seeded for new model instances.
+Contact ring uses 33 fixed angle samples including the original nonzero-sine
+closing endpoint. Geometry/winding/picking/placement intended unchanged.
+
+Tests written/registered NOT run: frozen original clearance/conduction/extrema
+oracles versus optimized paths including budget cutoffs, reordered history,
+missing/duplicate identities, ties and undefined response ratios; App bevel/ring
+geometry parity and unchanged-screen material identity. Test copies are not
+production growth credit. Syntax/member/definite-assignment/whitespace checks
+only; no compilation, CI, executable tests, static_checks.py or profiling.
+>=10000 useful net production lines per continuation remains unmet; full task
+incomplete; no measured speedup or GUI frame-rate acceptance claimed.
+
 ## 2026-12-06 — repeated thermal trials and exact-matrix LU reuse
 
 Queue now 37/100 source-touched, 63 pending; zero measured acceptances. Six

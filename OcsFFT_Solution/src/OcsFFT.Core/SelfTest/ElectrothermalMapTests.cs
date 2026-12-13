@@ -27,6 +27,7 @@ namespace Enf.OcsFFT.Core
         }
         public static void Run()
         {
+            MapExtremaOptimizationTests.Run();
             var graph = new CircuitGraph();
             var input = new NetId("in");
             var output = new NetId("out");

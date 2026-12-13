@@ -17,6 +17,7 @@ namespace Enf.OcsFFT.App.Lab
         private void AddBreadboardInstances(BreadboardWorkspace workspace)
         {
             if (workspace == null) return;
+            Material splitMask = null, splitMark = null;
             foreach (BreadboardInstance board in workspace.Boards)
             {
                 Model3DGroup prototype;
@@ -60,13 +61,18 @@ namespace Enf.OcsFFT.App.Lab
                         strip.GetHolePosition(split-1,out x0,out y0);
                         strip.GetHolePosition(split,out x1,out y1);
                         double x = (x0+x1)/2, y = (y0+y1)/2;
+                        if (splitMask == null)
+                        {
+                            splitMask = MakeMaterial(Color.FromRgb(235,234,223),null,8);
+                            splitMark = MakeMaterial(Color.FromRgb(98,111,111),null,8);
+                        }
                         AddBoardModelBox(instance,new Point3D(x,y,0.00006),
                             0.00065,board.Definition.PitchM*1.1,0.00005,
-                            MakeMaterial(Color.FromRgb(235,234,223),null,8));
+                            splitMask);
                         for (int side=-1;side<=1;side+=2)
                             AddBoardModelBox(instance,new Point3D(x+side*0.00016,y,0.00010),
                                 0.00008,0.0012,0.00004,
-                                MakeMaterial(Color.FromRgb(98,111,111),null,8));
+                                splitMark);
                     }
                 var transform = new Transform3DGroup();
                 transform.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(
@@ -129,11 +135,7 @@ namespace Enf.OcsFFT.App.Lab
                     Quad(top, left, y + r, right, hi, 0);
                     Quad(top, left, y - r, x - r, y + r, 0);
                     Quad(top, x + r, y - r, right, y + r, 0);
-                    Point3D[] outer = Corners(x, y, r, 0);
-                    Point3D[] inside = Corners(x, y, inner, -recess * 0.5);
-                    for (int side = 0; side < 4; side++)
-                        Face(bevel, outer[side], outer[(side + 1) % 4],
-                            inside[(side + 1) % 4], inside[side]);
+                    AddHoleBevel(bevel, x, y, r, inner, -recess * 0.5);
                     Quad(wells, x - inner, y - inner, x + inner, y + inner, -recess * 0.8);
                     Quad(contacts, x - inner * 0.8, y - inner * 0.5,
                         x - inner * 0.4, y + inner * 0.5, -recess * 0.65);
@@ -161,10 +163,23 @@ namespace Enf.OcsFFT.App.Lab
             return group;
         }
 
-        private static Point3D[] Corners(double x, double y, double r, double z)
+        private static void AddHoleBevel(MeshGeometry3D mesh, double x, double y, double radius,
+            double inner, double z)
         {
-            return new[] { new Point3D(x-r,y-r,z), new Point3D(x+r,y-r,z),
-                new Point3D(x+r,y+r,z), new Point3D(x-r,y+r,z) };
+            // Value-type corners replace two short-lived arrays per aperture.
+            // Explicit faces retain the exact corner arithmetic and winding.
+            var a = new Point3D(x-radius,y-radius,0);
+            var b = new Point3D(x+radius,y-radius,0);
+            var c = new Point3D(x+radius,y+radius,0);
+            var d = new Point3D(x-radius,y+radius,0);
+            var e = new Point3D(x-inner,y-inner,z);
+            var f = new Point3D(x+inner,y-inner,z);
+            var g = new Point3D(x+inner,y+inner,z);
+            var h = new Point3D(x-inner,y+inner,z);
+            Face(mesh, a, b, f, e);
+            Face(mesh, b, c, g, f);
+            Face(mesh, c, d, h, g);
+            Face(mesh, d, a, e, h);
         }
 
         private static void Quad(MeshGeometry3D mesh, double x0, double y0,
@@ -193,10 +208,11 @@ namespace Enf.OcsFFT.App.Lab
                 // Fix brush bounds: transparent background, not a white panel.
                 dc.DrawRectangle(Brushes.Transparent, null, new Rect(0,0,width,height));
                 var ink = new SolidColorBrush(Color.FromRgb(101, 113, 110));
+                var typeface = new Typeface("Segoe UI");
                 void Text(string text, double x, double y, Brush brush, double size)
                 {
                     var formatted = new FormattedText(text, CultureInfo.InvariantCulture,
-                        FlowDirection.LeftToRight, new Typeface("Segoe UI"), size, brush, 1.0);
+                        FlowDirection.LeftToRight, typeface, size, brush, 1.0);
                     dc.DrawText(formatted, new Point(width/2 + x*scale - formatted.Width/2,
                         height/2 - y*scale - formatted.Height/2));
                 }

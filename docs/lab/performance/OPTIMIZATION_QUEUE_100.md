@@ -1,5 +1,7 @@
 # Performance investigation queue — 100 source candidates
 
+Latest checkpoint: **45 source-touched / 55 pending / 0 measured acceptances**.
+
 Owner result before this phase: Circuit Laboratory 3076 passed / 0 failed; 80 of 369 core cases ran, 289 core + 7 external skipped. Not a master run.
 
 Exactly 100 distinct method locations below, split 50 Core / 50 rendering. This is a SOURCE-INSPECTION candidate queue, not a measured list of 100 bottlenecks and not 100 completed optimizations. Selection uses loop-bearing methods; loop counts are only navigation aids and do not rank runtime. No profiler, benchmark, build or executable test was run by the agent.
@@ -44,7 +46,7 @@ pending. Shared primitive benefits to their callers are not double-counted.
 
 The acquisition/noise/heat-port batch reached 26/100 source-touched candidates.
 The current batch changes five additional queued methods: 005, 010, 029, 035,
-041. Current total: **31/100 source-touched; 69 pending; zero measured
+041. At that checkpoint: **31/100 source-touched; 69 pending; zero measured
 performance acceptances**. Six earlier methods remain capacity-only changes.
 
 - AC assembly indexes source membership and branch instance rows, preserving
@@ -71,7 +73,7 @@ performance acceptances**. Six earlier methods remain capacity-only changes.
 ## Repeated-trial and repeated-RHS batch
 
 Six more queued methods have source changes: 012, 014, 018, 023, 036, 045.
-Current total: **37/100 source-touched; 63 pending; zero measured performance
+At that checkpoint: **37/100 source-touched; 63 pending; zero measured performance
 acceptances**. Earlier entries 011/022 were further integrated, not counted again.
 
 - Local mixed-thermal derivatives and pulse evolution prepare primitive/node/
@@ -106,6 +108,43 @@ acceptances**. Earlier entries 011/022 were further integrated, not counted agai
 - Source checks only, NOT compilation/runtime/performance evidence. This batch
   does not satisfy the outstanding 10000 useful net production-line minimum;
   reference test copies/moved code are not counted as useful production growth.
+
+## Diagnostic history and scene allocation batch
+
+Eight additional queue methods have source changes: 037, 039, 042, 053, 056,
+060, 086, 088. **45/100 source-touched; 55 pending; zero measured performance
+acceptances.** This is not 45 proven bottlenecks resolved. Supply label helper
+extraction and display-key initialization in AddDcSupply are supporting changes,
+not additional queue credits. Six earlier capacity-only entries remain so.
+
+- Clearance retains only completely built spatial grids for copied immutable
+  cable geometry. Reuse charges the same logical cell work as original rebuilds;
+  ComparisonCount, candidate order, exact witnesses and budget exhaustion policy
+  are intentionally unchanged. No broader safety/DRC claim or larger budget.
+  Retained grid memory is additional to route geometry, bounded by the existing
+  session work budget; no net-memory-reduction claim is made for this tradeoff.
+- Conduction groups existing history references by iteration once, then validates
+  identities/link coverage and accumulates in original per-iteration order.
+  Cleared row/outward/seen scratch is reused. Map extrema preindexes per-scenario
+  thermal owners, keeping every duplicate sample and original tie/sample order.
+  Malformed-input exceptions may arise earlier during eager indexing; tests
+  target output parity and continued refusal, not universal exception precedence.
+- Board bevels use value-type corners rather than two arrays per hole; faces,
+  coordinate expressions and winding retained. Split-rail materials and legend
+  Typeface instances are shared only within their rebuild calls. Board instance
+  pick identities/transforms remain independent.
+- Supply screen refresh still formats the current visible text, but unchanged
+  text skips DrawingGroup/FormattedText/brush/material reconstruction. New models
+  seed the key during rebuild. Font/colour/layout and both material faces retained.
+- Contact rings reuse 33 fixed angular samples (32 segments plus independently
+  evaluated closing 2*pi angle), not a forced zero endpoint; coordinates and
+  winding remain original. No SIMD forced onto tiny trig/branch/metadata loops.
+- Added registered, unexecuted pre-change oracle parity cases for clearance
+  permutations and budget cutoffs, conduction histories/missing/duplicate rows,
+  extrema ties/duplicates/undefined samples, plus App bevel/ring/readout cases.
+- Source checks only; no build, CI, executable tests, static_checks.py or profiling.
+  Owner's >=10000 useful net production-line minimum remains unmet. Test oracle
+  copies, comments and helper extraction do not count toward that requirement.
 
 ## Queue
 
@@ -147,12 +186,12 @@ acceptances**. Earlier entries 011/022 were further integrated, not counted agai
 | 034 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/TransientSession.cs:125` — `Advance` | 8 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 035 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AcAnalysis.cs:81` — `Assemble` | 7 | Source changed: indexed independent sources and first-reference branch rows; unmeasured |
 | 036 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/BiasedAcAnalysis.cs:41` — `Create` | 7 | Source changed: diode terminal validation uses existing graph net index instead of full scans; unmeasured |
-| 037 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrothermalMapDiagnostics.cs:61` — `Extrema` | 7 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
+| 037 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrothermalMapDiagnostics.cs:61` — `Extrema` | 7 | Source changed: per-scenario thermal observation index preserving duplicate sample/order/tie behavior; unmeasured |
 | 038 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrothermalMapReport.cs:29` — `ToText` | 7 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
-| 039 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/MixedConductionAudit.cs:23` — `AuditConduction` | 7 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
+| 039 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/MixedConductionAudit.cs:23` — `AuditConduction` | 7 | Source changed: single-pass iteration buckets and cleared audit scratch replace full-history rescans; unmeasured |
 | 040 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/MixedConductionReport.cs:55` — `ConductionToCsv` | 7 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 041 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ThermalModulationBalance.cs:22` — `Point` | 7 | Source changed: per-sweep equilibrium plan reuses surface derivatives, conduction matrix and mappings; unmeasured |
-| 042 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/CableClearanceAudit.cs:48` — `Add` | 7 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
+| 042 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/CableClearanceAudit.cs:48` — `Add` | 7 | Source changed: retain complete per-cable spatial index, replay original logical work charge and cutoffs; unmeasured |
 | 043 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/BenchScopeAcquisition.cs:107` — `Run` | 7 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 044 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AcBandUncertaintyReport.cs:28` — `ToText` | 6 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 045 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/AcTwoPort.cs:181` — `Run` | 6 | Source changed: exact-coefficient guarded LU reuse between port excitation experiments; unmeasured |
@@ -163,14 +202,14 @@ acceptances**. Earlier entries 011/022 were further integrated, not counted agai
 | 050 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/DenseLu.cs:197` — `Factor` | 5 | Implemented first batch; correctness/performance unmeasured |
 | 051 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Finish.cs:9` — `InstrumentShell` | 4 | Source changed: shared frozen shell indices; no per-face index arrays; unmeasured |
 | 052 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Workbench.cs:309` — `AddCircuitWires` | 9 | Source changed: one pin-index map per explicit routed net instead of repeated pin scans; unmeasured |
-| 053 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Boards.cs:81` — `CreateBoardModel` | 6 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
+| 053 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Boards.cs:81` — `CreateBoardModel` | 6 | Source changed: value-type aperture corners remove two arrays per hole with identical bevel faces; unmeasured |
 | 054 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.PassiveFinish.cs:13` — `ProfileBody` | 6 | Source changed: cached circular samples and hoisted ring parameters; reserved mesh buffers; unmeasured |
 | 055 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Scope.cs:73` — `AddScopeScreen` | 6 | Source changed: skip unused quad mesh construction on material-only display refresh; unmeasured |
-| 056 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Boards.cs:17` — `AddBreadboardInstances` | 5 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
+| 056 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Boards.cs:17` — `AddBreadboardInstances` | 5 | Source changed: split rail marker materials shared within one instance rebuild; unmeasured |
 | 057 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.DcSupply.cs:62` — `AddDcSupply` | 5 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
 | 058 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Generator.cs:37` — `AddSignalGenerator` | 5 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
 | 059 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Studio.cs:54` — `AddStudioSurface` | 5 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
-| 060 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Boards.cs:186` — `AddBoardLegends` | 4 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
+| 060 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Boards.cs:186` — `AddBoardLegends` | 4 | Source changed: one Typeface reused across board legend text draws; unmeasured |
 | 061 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.CableRouting.cs:21` — `BeginCableRouting` | 4 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
 | 062 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Scope.cs:14` — `AddBenchScope` | 4 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
 | 063 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Workbench.cs:196` — `AddComponentDetails` | 4 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
@@ -196,9 +235,9 @@ acceptances**. Earlier entries 011/022 were further integrated, not counted agai
 | 083 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.CableRouting.cs:67` — `ReserveCable` | 1 | Source changed: one WPF-to-Core conversion reused by reservation and capture; unmeasured |
 | 084 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.CableRouting.cs:92` — `RouteCable` | 1 | Source changed: exact returned-route conversion capacity only; modest allocation target, unmeasured |
 | 085 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.CandidateWitnesses.cs:13` — `ClearCandidateWitnessMarkers` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
-| 086 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.DcSupply.cs:44` — `RefreshSupplyDisplays` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
+| 086 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.DcSupply.cs:44` — `RefreshSupplyDisplays` | 1 | Source changed: identical displayed text skips drawing/brush/material rebuild, rebuild reseeds text; unmeasured |
 | 087 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Generator.cs:16` — `RefreshGeneratorDisplays` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
-| 088 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Insertion.cs:66` — `AddContactRing` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
+| 088 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Insertion.cs:66` — `AddContactRing` | 1 | Source changed: fixed closed-angle samples reused for contact ring meshes, exact endpoint retained; unmeasured |
 | 089 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Insertion.cs:91` — `OnInsertionFeedbackTick` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
 | 090 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.Insertion.cs:25` — `ShowInsertionFeedback` | 1 | Pending: profile mesh/rebuild/allocation; distinguish UI-thread work from GPU rendering |
 | 091 | Rendering | `OcsFFT_Solution/src/OcsFFT.App/Lab/LabScene3D.JumperEdit.cs:11` — `ClearJumperEditHandles` | 1 | Source changed: hash membership for handle pickable removal instead of nested list scans; unmeasured |
