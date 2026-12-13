@@ -40,6 +40,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private ScopeHistoryStore _scopeHistory;
         private IReadOnlyList<TransientBranchState> _branchStates=Array.Empty<TransientBranchState>();
         private TransientInstantaneousBalance _instantaneousBalance;
+        private TransientStepWork _lastStepWork;
+        private TransientWorkLedger _workLedger;
         private readonly List<NonlinearStorageBinding> _storage=new List<NonlinearStorageBinding>();
         private readonly List<ResistorThermalBinding> _thermal=new List<ResistorThermalBinding>();
         // AtTime replaces entries without reordering; supply candidates append
@@ -386,6 +388,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     var nextReceivers=PrepareReceiverStates(next,volts);
                     var nextBranchStates=PrepareBranchStates(next,live,sys,x,volts,currents);
                     var nextInstantaneousBalance=new TransientInstantaneousBalance(nextBranchStates);
+                    var nextStepWork=nextBranchStates.Count==0?null:new TransientStepWork(_branchStates,nextBranchStates,Method,
+                        dueChanges.Count>0||edit!=null||switchOff||generatorSwitchOff);
+                    var nextWorkLedger=nextStepWork==null?null:new TransientWorkLedger(_workLedger,nextStepWork);
                     if(cancellation.IsCancellationRequested) break;
                     // Commit one accepted step atomically. A failed/cancelled
                     // solve does not move the clock or replace C/L histories.
@@ -419,7 +424,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                         // interval; no multiplication of a variable dt by ticks.
                         _stepOrigin=next; _stepOriginTicks=_ticks+1;
                     }
-                    _temperatures=nextTemperatures; _receiverStates=nextReceivers; _branchStates=nextBranchStates; _instantaneousBalance=nextInstantaneousBalance;
+                    _temperatures=nextTemperatures; _receiverStates=nextReceivers; _branchStates=nextBranchStates; _instantaneousBalance=nextInstantaneousBalance; _lastStepWork=nextStepWork; _workLedger=nextWorkLedger;
                     if(switchOff) Interlocked.Exchange(ref _supplyOffRequested,0);
                     if(generatorSwitchOff)
                     {
@@ -579,6 +584,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             foreach(var pair in _temperatures) result.TemperatureCelsiusByComponent.Add(pair.Key,pair.Value);
             result.BranchStates=_branchStates;
             result.InstantaneousBalance=_instantaneousBalance;
+            result.LastStepWork=_lastStepWork;
+            result.WorkLedger=_workLedger;
             result.ScopeHistory=_scopeHistory?.Snapshot();
             result.ScheduledEventReceipts=_eventReceipts.ToArray();
             result.PendingScheduledChanges=_scheduledChanges.Count;

@@ -13,7 +13,6 @@ namespace Enf.OcsFFT.App.Lab
         {
             var history=frame.HistoryWindow;
             if(history==null||!history.HasData) return;
-            double span=history.EndSeconds-history.StartSeconds;
             drawing.PushClip(new RectangleGeometry(new Rect(28,36,580,272)));
             foreach(var entry in history.Statistics)
             {
@@ -25,17 +24,17 @@ namespace Enf.OcsFFT.App.Lab
                 var fill=new SolidColorBrush(Color.FromArgb(55,colour.R,colour.G,colour.B));
                 var display=ScopeVoltageDisplayRange.FromSettings(channel.Settings);
                 double Y(double value) { return 172-34*display.NormalizedDivision(value); }
-                foreach(var bucket in history.Buckets)
+                var bands=new ScopeHistoryBands(history,number);
+                foreach(var band in bands.Bands)
                 {
-                    var summary=bucket.Channels[number];
-                    double x=28+580*(bucket.StartSeconds-history.StartSeconds)/span;
-                    double width=580*(bucket.EndSeconds-bucket.StartSeconds)/span;
-                    double top=Y(summary.MaximumVolts);
-                    double bottom=Y(summary.MinimumVolts);
-                    double height=Math.Max(.6,bottom-top);
-                    // Bands depict unknown within-bucket sample order honestly.
-                    // No sine is synthesized from compressed min/max values.
-                    drawing.DrawRectangle(fill,pen,new Rect(x,top,Math.Max(.5,width),height));
+                    ScopeHistoryBandProjection projected;
+                    if(!band.TryProject(history.StartSeconds,history.EndSeconds,display.LowerVolts,display.UpperVolts,out projected)) continue;
+                    double x=28+580*projected.LeftFraction;
+                    double width=580*(projected.RightFraction-projected.LeftFraction);
+                    double top=308-272*projected.UpperFraction;
+                    double bottom=308-272*projected.LowerFraction;
+                    if(top==bottom) drawing.DrawLine(pen,new Point(x,top),new Point(x+width,bottom));
+                    else drawing.DrawRectangle(fill,pen,new Rect(x,top,Math.Max(0,width),bottom-top));
                 }
                 double zero=Y(0);
                 if(zero>=38&&zero<=305)

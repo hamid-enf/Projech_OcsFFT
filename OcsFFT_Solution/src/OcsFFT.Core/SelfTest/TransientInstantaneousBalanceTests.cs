@@ -103,6 +103,10 @@ namespace Enf.OcsFFT.Core
                 "transient balance export: initial unknown current/power cells are qualified rather than measured zero");
             session.Play(); session.Advance(5); var run=session.Snapshot();
             var files=TransientBalanceExport.Create(run);
+            SelfTestHost.Check(run.WorkLedger!=null&&run.LastStepWork!=null&&run.WorkLedger.AcceptedIntervalCount==5
+                &&files.ContainsKey("accepted-work-ledger.csv")&&files.ContainsKey("last-accepted-branch-work.csv")
+                &&initial.WorkLedger==null&&initial.LastStepWork==null,
+                "transient work publication: accepted interval ledger is exported without inventing startup work or rewriting initial snapshots");
             using(var metadata=JsonDocument.Parse(files["balance.json"]))
                 SelfTestHost.Check(metadata.RootElement.GetProperty("simulated").GetBoolean()
                     &&metadata.RootElement.GetProperty("physicalSeconds").GetDouble()==run.Time[run.Time.Length-1],

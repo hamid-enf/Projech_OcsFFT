@@ -29,7 +29,7 @@ using Enf.OcsFFT.Charting.Views;
 
 namespace Enf.OcsFFT.App.Controls
 {
-    public sealed class NativeScopeChart : Grid, IZoomableChart, IVerticalPanChart
+    public sealed partial class NativeScopeChart : Grid, IZoomableChart, IVerticalPanChart
     {
         public const int LineCount = 7;
         public const int StreamMirrorCapacity = 131072;
@@ -67,12 +67,18 @@ namespace Enf.OcsFFT.App.Controls
             None = 0,
             UniformStatic = 1,
             Parametric = 2,
-            RollingEnvelope = 3
+            RollingEnvelope = 3,
+            HistoryBands = 4
         }
 
         private sealed class LineRenderState
         {
             public LineKind Kind;
+            public Enf.OcsFFT.Core.Lab.Solver.ScopeHistoryBands History;
+            public double HistoryAnchor;
+            public Brush HistoryFill;
+            public Pen HistoryPen;
+            public int HistoryColour;
             public bool Visible = true;
 
             // UniformStatic (zero X-array)
@@ -1010,6 +1016,9 @@ namespace Enf.OcsFFT.App.Controls
             CheckLine(line);
             var lr = _renderLines[line];
             lr.Kind = LineKind.None;
+            lr.History = null;
+            lr.HistoryFill = null;
+            lr.HistoryPen = null;
             lr.StaticY = null;
             lr.StaticOverview = null;
             lr.OverviewSourceX = null;
@@ -1037,6 +1046,9 @@ namespace Enf.OcsFFT.App.Controls
             {
                 var lr = _renderLines[i];
                 lr.Kind = LineKind.None;
+                lr.History = null;
+                lr.HistoryFill = null;
+                lr.HistoryPen = null;
                 lr.StaticY = null;
                 lr.StaticOverview = null;
                 lr.OverviewSourceX = null;
@@ -3620,6 +3632,8 @@ namespace Enf.OcsFFT.App.Controls
                 dc.DrawImage(_traceBitmap, plot);
             }
 
+            DrawHistoryBands(dc,plot,_xMin,_xMax);
+
             // Horizontal guides, point markers, cursors
             DrawGuidesAndMarkers(dc, plot);
             DrawCursors(dc, plot);
@@ -5012,6 +5026,7 @@ namespace Enf.OcsFFT.App.Controls
 
             _ovBitmap.WritePixels(new Int32Rect(0, 0, ovW, ovH), _ovPixels, ovW * 4, 0);
             dc.DrawImage(_ovBitmap, r);
+            DrawHistoryBands(dc,r,dMin,dMin+xSpanFull);
 
             // Viewport highlight + dimmed outer scrims + left/right drag handles
             double vx0 = r.Left + Math.Max(0.0, Math.Min(1.0, (_xMin - dMin) / xSpanFull)) * r.Width;

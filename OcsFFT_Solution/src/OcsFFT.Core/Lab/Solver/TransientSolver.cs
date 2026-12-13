@@ -41,6 +41,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public TransientEventReceipt[] ScheduledEventReceipts=Array.Empty<TransientEventReceipt>();
         public int PendingScheduledChanges;
         public TransientInstantaneousBalance InstantaneousBalance;
+        public TransientStepWork LastStepWork;
+        public TransientWorkLedger WorkLedger;
         public IReadOnlyList<TransientBranchState> BranchStates=Array.Empty<TransientBranchState>();
         public ScopeInputTopology? ReceiverInputTopology;
         public Dictionary<int,double[]> ReceiverVoltageByChannel=new Dictionary<int,double[]>();

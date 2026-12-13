@@ -21,6 +21,20 @@ namespace Enf.OcsFFT.App.Views
                 +" W\nΣ known P "+BalanceNumber(balance.KnownTotalAbsorbedPowerWatts)+" W · relative power residual "+BalanceNumber(balance.RelativePowerResidual)
                 +" · max complete-node relative KCL "+BalanceNumber(balance.MaximumRelativeKclResidual)
                 +" · "+balance.UndeterminedCurrentBranchCount+" undetermined branch current(s). This is NOT integrated energy accuracy or hardware calibration.";
+            var step=run.LastStepWork;
+            if(step!=null)
+                RuntimeBalanceText.Text+="\nLast accepted interval "+BalanceNumber(step.StartSeconds)+"…"+BalanceNumber(step.EndSeconds)
+                    +" s · "+step.Method+" endpoint work: energy residual "+BalanceNumber(step.KnownEnergyAccountingResidualJoules)
+                    +" J · storage quadrature defect "+BalanceNumber(step.KnownStorageQuadratureDefectJoules)
+                    +" J · "+step.UnavailableWorkBranchCount+" unavailable branch work(s)"
+                    +(step.StartsAtAcceptedLawBoundary?" · LAW-BOUNDARY ENDPOINTS":"")+". Not exact physical loss.";
+            var ledger=run.WorkLedger;
+            if(ledger!=null)
+                RuntimeBalanceText.Text+="\nAccepted ledger: "+ledger.AcceptedIntervalCount+" intervals · source terminal absorbed "
+                    +BalanceNumber(ledger.KnownSourceTerminalAbsorbedWorkJoules)+" J · resistor "+BalanceNumber(ledger.KnownResistorAbsorbedWorkJoules)
+                    +" J · diode "+BalanceNumber(ledger.KnownDiodeAbsorbedWorkJoules)+" J · Δ stored "+BalanceNumber(ledger.StoredEnergyChangeJoules)
+                    +" J · residual "+BalanceNumber(ledger.KnownEnergyAccountingResidualJoules)+" J · "+ledger.UnavailableBranchWorkCount
+                    +" unavailable work terms. Endpoint quadrature; no initial-state preparation work.";
         }
 
         private void OnExportRuntimeBalance(object sender,RoutedEventArgs e)
@@ -50,7 +64,7 @@ namespace Enf.OcsFFT.App.Views
                         using(var writer=new StreamWriter(archive.CreateEntry(entry.Key).Open(),new UTF8Encoding(false))) writer.Write(entry.Value);
                 File.Move(temporary,dialog.FileName,true);
                 temporary=null;
-                RuntimeBalanceText.Text="Exported accepted-branches.csv, accepted-nodes.csv and balance.json at physical t="
+                RuntimeBalanceText.Text="Exported accepted branch/node balance, latest interval work and qualified cumulative quadrature metadata at physical t="
                     +run.InstantaneousBalance.PhysicalSeconds.ToString("G9",CultureInfo.InvariantCulture)
                     +" s. Undetermined current/power cells are blank; integrated energy quadrature remains a separately qualified diagnostic.";
             }

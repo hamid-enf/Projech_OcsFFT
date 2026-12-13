@@ -20,7 +20,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             KnownLeavingCurrentAmps=current.Sum;
             SumKnownCurrentMagnitudesAmps=current.SumMagnitudes;
             RelativeKclResidual=unknown==0?current.RelativeResidual:null;
-            DeterminedTerminalCount=current.Count;
+            DeterminedTerminalCount=checked((int)current.Count);
             UndeterminedTerminalCount=unknown;
         }
     }

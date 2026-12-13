@@ -165,7 +165,7 @@
                         <StackPanel>
                             <TextBlock Text="CIRCUIT ANALYSIS" Style="{StaticResource LabSectionTitle}" />
                             <UniformGrid Columns="1">
-                                <Button Content="DC operating point" Margin="0,0,0,5" Click="OnRunOperatingPoint" />
+                                <Button Content="DC operating point" Margin="0,0,0,5" Click="OnRunOperatingPoint" /><Button Content="Export DC local references" Click="OnExportOperatingPointReferences" Margin="5,0" />
                                 <Button Content="Resistor DC thermal equilibrium" Margin="0,0,0,5" Click="OnElectrothermalOperatingPoint" />
                                 <Button Content="AC frequency sweep" Margin="0,0,0,5" Click="OnRunAcSweep" />
                                 <Button Content="Transient analysis" Click="OnRunTransient" />
@@ -860,6 +860,22 @@
                                                HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Foreground="#AEBECB" />
                                 </Grid>
                                 <TextBlock x:Name="ScopeMeasurements" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap" Margin="0,8" />
+
+                                <Expander Header="Retained-history interval inspection · no raw reconstruction" Margin="0,4">
+                                    <StackPanel Margin="8">
+                                        <TextBlock Text="Absolute physical seconds, not cursor-relative time. A query pins the current retained-history frame. Boundary buckets remain whole; partial-bucket moments are unknown." Style="{StaticResource LabHint}" />
+                                        <WrapPanel Margin="0,6">
+                                            <TextBlock Text="From " VerticalAlignment="Center" /><TextBox x:Name="ScopeHistoryQueryStartBox" Text="0" Width="130" />
+                                            <TextBlock Text=" to " VerticalAlignment="Center" /><TextBox x:Name="ScopeHistoryQueryEndBox" Text="1" Width="130" />
+                                        </WrapPanel>
+                                        <WrapPanel>
+                                            <Button Content="Use captured coverage" Click="OnUseHistoryQueryCoverage" />
+                                            <Button Content="Inspect / pin" Click="OnInspectHistoryQuery" />
+                                            <Button Content="Export pinned query (.zip)" Click="OnExportHistoryQuery" />
+                                        </WrapPanel>
+                                        <TextBlock x:Name="ScopeHistoryQueryReadout" Text="No pinned history query." TextWrapping="Wrap" FontFamily="Consolas" FontSize="11" Margin="0,6" />
+                                    </StackPanel>
+                                </Expander>
 
                                 <TabControl Style="{StaticResource BenchTabs}" Margin="0,8,0,0">
                                     <TabItem Header="Channel"><StackPanel Margin="10">

@@ -72,6 +72,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 cursorMeasurementsAvailable=false,
                 frequencyEstimateAvailable=false,
                 triggerReconstructionAvailable=false,
+                rangeDisplayMeaning="Independent complete-bucket min/max rectangles, not connected waveform samples. Constant buckets are zero-height range markers. Projection fractions are display geometry, not acquired data.",
                 sampleRateHz=(double?)null,
                 statisticsMethod="Time-weighted piecewise-linear receiver moments merged over complete contiguous intervals. Extrema are real retained sample values/times. No re-filtering or re-sampling of compressed history.",
                 limitations="Not a calibrated instrument. Coarsening preserves moments and extrema but not intermediate sample order, edge timing, spectrum, or waveform shape. Requested window edges may fall inside buckets; actual coverage is exported explicitly. A source timeline describes latest settings, not a full source-edit replay. Nonfinite/unrepresentable scalar integrals export as empty CSV cells."
@@ -86,7 +87,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 MetadataJson=metadata,
                 AnalysisFiles=new System.Collections.ObjectModel.ReadOnlyDictionary<string,string>(new Dictionary<string,string>
                 {
-                    {"accepted-physical-events.csv",TransientScheduleReport.AppliedCsv(frame.ScheduledEvents)}
+                    {"accepted-physical-events.csv",TransientScheduleReport.AppliedCsv(frame.ScheduledEvents)},
+                    {"history-range-bands.csv",ScopeHistoryBandExport.BandsCsv(history)},
+                    {"history-display-projection.csv",ScopeHistoryBandExport.ProjectionCsv(frame)}
                 })
             };
         }

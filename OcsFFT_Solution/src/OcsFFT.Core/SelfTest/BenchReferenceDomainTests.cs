@@ -30,6 +30,15 @@ namespace Enf.OcsFFT.Core
                 "reference domains: each independent differential voltage remains defined");
             SelfTestHost.Check(op.Ok&&double.IsNaN(op.VoltageBetween(b,d))&&double.IsNaN(op.VoltsAt(d))&&double.IsNaN(op.VoltsAt(new NetId("unknown"))),
                 "reference domains: unrelated zeros are not measurable common-mode voltages");
+            prepared.AddNet(new NetId("unused.report.net"),false);
+            var report=new OperatingPointReferenceReport(op,prepared);
+            SelfTestHost.Check(report.DomainCount==2&&report.VoltageBetween(b,a).HasValue
+                &&Math.Abs(report.VoltageBetween(b,a).Value-5)<1e-10&&!report.VoltageBetween(b,d).HasValue
+                &&!report.VoltageBetween(new NetId("unused.report.net"),a).HasValue,
+                "DC reference report: local potentials preserve datum identity and absent nets do not become zero");
+            SelfTestHost.Check(report.ExportFiles()["operating-point-local-potentials.csv"].Contains("unused.report.net")
+                &&report.Describe().Contains("not bond"),
+                "DC reference report: exported node table and human report distinguish numerical gauges from physical bonds");
             elements.Add(new LabElement(new ComponentInstanceId("realbond"),ElementKind.Resistor,a,c,P("R","ohm",.01)));
             var bonded=DcAnalysis.OperatingPoint(prepared,elements,null);
             SelfTestHost.Check(bonded.Ok&&bonded.System.ReferenceDomains.Count==1&&Math.Abs(bonded.VoltageBetween(b,d)-2)<1e-8,

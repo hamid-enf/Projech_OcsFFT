@@ -13,6 +13,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void ResetScopeEventBinding()
         {
+            ClearHistoryQuery();
             _scopeStepReferenceEventId=null;
             if(ScopeCapturedEventCombo!=null) ScopeCapturedEventCombo.ItemsSource=null;
             if(ScopeCapturedEventHint!=null) ScopeCapturedEventHint.Text="No event binding in this trajectory. List accepted capture receipts to choose one explicitly.";

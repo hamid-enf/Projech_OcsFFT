@@ -2231,3 +2231,65 @@ An unexecuted source fixture checks that a shifted live anchor changes the same
 absolute event's relative coordinate. Changed-six-C# source parse, XAML handler
 presence, member/definite-assignment scans and whitespace checks passed. These
 checks do not provide compilation/runtime proof.
+
+### 2026-12-06 continuation — truthful compressed ranges and accepted work diagnostics
+
+Continued on arena/53376ff1-projech-ocsfft after 057919e, without executable
+validation. Retained-history 2D drawing no longer joins extrema into a waveform.
+Core ScopeHistoryBands publishes immutable whole-bucket ranges with safe clipped
+normalized projection, including opposite finite voltage limits. NativeScopeChart
+has a distinct HistoryBands kind, independent rectangles/constant-range lines,
+shared main/overview painting, explicit bounds and no raw trace/mirror samples.
+The 3D equipment texture uses the same Core range projection. Removed unused
+DisplaySeries extrema-polyline API; snapshot-isolation fixture now checks bands.
+Existing history CSV schemas remain, with additive range/projection sidecars.
+
+A history interval inspector pins the immutable current Roll history frame. It
+reports whole intersecting bucket moments, exact missing/extra temporal coverage,
+coarsening counts, and conservative requested-overlap min/max bounds tightened
+only by real retained witnesses inside the query. It never duration-scales partial
+bucket moments, reconstructs cursors/edges/frequency, or asserts out-of-request
+extrema occurred inside it. Pinned query export validates capture-window identity,
+exports provenance, coverage, intersections, complete-bucket statistics, range
+bounds and retained witnesses. Endpoint edits require explicit reinspect; runtime
+reset/recompile clears the pinned result. Flat bounded report archives use a
+same-directory temporary file before replacement.
+
+Accepted step work is now independent of both instantaneous KCL and the legacy
+integrated ledger. BE right-endpoint / trapezoidal endpoint-power quadrature is
+labelled as quadrature, with per-branch stored-energy change and storage-work
+quadrature defect. Immutable cumulative ledger adds individual accepted branch
+terms using scaled compensated sums. Rejected attempts, pause/render/playback
+clocks and export do not accumulate work. Initial-state preparation is excluded.
+Source work is signed terminal absorption; resistor, diode, storage and other
+work are separate. Known nonstorage work plus model energy change defines an
+explicit residual, not automatically physical heat or an accuracy guarantee.
+
+Crucially PSU active-set CV/CC/OFF and generator OFF can change branch primitive
+class, terminal direction or presence. Their union of endpoint owners is retained
+with unavailable work rows; the observer does not abort a valid solve or silently
+invent missing endpoint power/zero switching work. Initial unknown currents,
+unrepresentable work/defects and changed representation have separate counters.
+Published initial/prior ledgers remain immutable. Runtime readout and balance ZIP
+include latest interval work, cumulative signed work CSV and qualified metadata;
+export rejects mismatched accepted endpoint/method pairings.
+
+Static DC report now enumerates node potentials against each actual local datum,
+withholds absent/unresolved and cross-domain differences, labels finite ideal-short
+substitution, and exports a full local-reference table. This replaces the two
+legacy alias readouts that could imply a shared reference or show NaN for another
+island. The primary-datum guard uses the compiled graph and explains numerical
+gauges separately from physical earth bonds; assembler still requires a primary
+datum, and this change does not manufacture one. Recompile invalidates old report.
+
+Tests written/registered, NOT EXECUTED: ScopeHistoryBandTests, TransientStepWorkTests,
+extended BenchScopeHistoryTests/BenchReferenceDomainTests and instantaneous balance
+publication/export fixtures. No build, CI, executable test, static_checks.py,
+benchmark or Windows UI interaction. Source checks are not compile/runtime proof.
+
+Source checkpoint scan: changed 31 C# files parsed without tree-sitter errors;
+XAML XML/duplicate-name/handler-presence checks passed; member and definite-
+assignment scans passed over 1,397 C# paths; git diff --check passed. Conservative
+added-production-C# line audit against 057919e counted 1,017 after omitting tests,
+docs, XAML, comments, blank/import/namespace/brace-only lines. This is a transparent
+source-size proxy, not a proof of useful behaviour, performance or readiness.

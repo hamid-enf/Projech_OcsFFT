@@ -322,11 +322,13 @@ namespace Enf.OcsFFT.App.Views
             if(_passiveCompilationFailure.Length>0) { ResultBox.Text="Analysis refused: "+_passiveCompilationFailure; return; }
             InvalidateRuntime("Static analysis selected");
             OnOpenWorkspaceDock(new Button {Tag="report"},e);
-            if (_groundNet.IsEmpty && _graph.ComponentCount > 0)
+            _lastOperatingPointReferenceReport=null;
+            if ((_solverGraph??_graph).Ground==null)
             {
-                ResultBox.Text = "This circuit has no ground.\n\n"
-                    + "It has no 0 V reference, so every voltage would be a guess. "
-                    + "Mark one net as ground.";
+                ResultBox.Text="No primary numerical voltage datum is available in the compiled circuit.\n\n"
+                    +"Place an explicit voltage-reference marker, or connect an instrument return that supplies a datum. "
+                    +"A numerical datum does not add an earth bond or connect independent outputs. "
+                    +"Additional independent connected domains receive their own local datums; cross-domain common-mode voltages remain unavailable.";
                 return;
             }
 
@@ -346,15 +348,8 @@ namespace Enf.OcsFFT.App.Views
                 ResultBox.Text = "DC operating point failed.\n\n" + op.FailureDetail;
                 return;
             }
-            ResultBox.Text =
-                "DC operating point\n" +
-                // The LABEL is the net's real name. It used to read "v(mid)"
-                // while the net could be called anything after a load, which
-                // is a report that names a net the circuit does not have.
-                "  v(" + Mid + ") = " + Format(op.VoltsAt(Mid)) + " V\n" +
-                "  v(" + Vin + ") = " + Format(op.VoltsAt(Vin)) + " V\n" +
-                "  residual = " + op.Residual.ToString("G4", CultureInfo.InvariantCulture) + "\n" +
-                (_storageBindings.Count>0?"  outer material iterations = ":"  iterations = ") + op.Iterations.ToString(CultureInfo.InvariantCulture) + "\n";
+            _lastOperatingPointReferenceReport=new OperatingPointReferenceReport(op,_solverGraph??_graph);
+            ResultBox.Text=_lastOperatingPointReferenceReport.Describe();
 
             if(_generator.HasTips) ResultBox.Text+="\nGenerator contribution is a static t=0 snapshot. Use generator Run for its time waveform.\n";
             ResultBox.Text+=DescribeMaterialBias(op,dcElements);
@@ -1046,6 +1041,7 @@ namespace Enf.OcsFFT.App.Views
                 273.15 + _ambientCelsius);
             _diodes = report.Diodes;
 
+            _lastOperatingPointReferenceReport=null;
             var physicalReport=new BreadboardPhysicalNetworkReport();
             _passiveCompilationFailure=""; _resistorThermalBindings.Clear(); _storageBindings.Clear();
             try

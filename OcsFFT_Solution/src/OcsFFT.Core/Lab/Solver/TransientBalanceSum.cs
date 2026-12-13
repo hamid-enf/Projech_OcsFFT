@@ -11,10 +11,20 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private double _sum;
         private double _correction;
         private double _absolute;
-        internal int Count { get; private set; }
+        internal long Count { get; private set; }
         internal double? Sum { get { return Represent(_sum); } }
         internal double? SumMagnitudes { get { return Represent(_absolute); } }
         internal double? RelativeResidual { get { return _absolute>0?Math.Clamp(Math.Abs(_sum)/_absolute,0,1):(double?)null; } }
+
+        internal TransientBalanceSum() { }
+        internal TransientBalanceSum(TransientBalanceSum source)
+        {
+            _scale=source._scale;
+            _sum=source._sum;
+            _correction=source._correction;
+            _absolute=source._absolute;
+            Count=source.Count;
+        }
 
         internal void Add(double value)
         {

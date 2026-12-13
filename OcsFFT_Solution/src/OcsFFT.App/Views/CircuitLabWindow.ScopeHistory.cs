@@ -17,7 +17,7 @@ namespace Enf.OcsFFT.App.Views
             double anchor=frame.TriggerAbsoluteSeconds??history.EndSeconds;
             double left=history.StartSeconds-anchor;
             double right=history.EndSeconds-anchor;
-            ScopeMiniChart.SetAxisStyle("retained history before newest sample (s)","receiver voltage (V) · peak envelope",AxisTickStyle.Time,AxisTickStyle.Plain);
+            ScopeMiniChart.SetAxisStyle("retained history before newest sample (s)","receiver voltage (V) · independent bucket ranges",AxisTickStyle.Time,AxisTickStyle.Plain);
             ScopeMiniChart.SetXRange(left,right);
             int axisChannel=0;
             foreach(var entry in history.Statistics)
@@ -55,14 +55,14 @@ namespace Enf.OcsFFT.App.Views
             foreach(var entry in history.Statistics)
             {
                 if(!_scope.Channel(entry.Key).Settings.Enabled) continue;
-                var series=history.DisplaySeries(entry.Key,anchor);
+                var bands=new ScopeHistoryBands(history,entry.Key);
                 var colour=ScopeColour(entry.Key);
                 ScopeMiniChart.SetLineStroke(entry.Key-1,colour.R,colour.G,colour.B,2,null);
-                ScopeMiniChart.SetParametricData(entry.Key-1,series.Time,series.Voltage);
+                ScopeMiniChart.SetHistoryBands(entry.Key-1,bands,anchor);
                 ScopeMiniChart.SetLineVisible(entry.Key-1,true);
                 var statistics=entry.Value;
                 if(text.Length>0) text.AppendLine();
-                text.Append("CH").Append(entry.Key).Append(" · HISTORY ENVELOPE · mean ").Append(G(statistics.MeanVolts))
+                text.Append("CH").Append(entry.Key).Append(" · HISTORY RANGE BANDS · mean ").Append(G(statistics.MeanVolts))
                     .Append(" V · RMS ").Append(G(statistics.RmsVolts))
                     .Append(" V · AC RMS ").Append(G(statistics.AcRmsVolts))
                     .Append(" V · min ").Append(G(statistics.MinimumVolts))
@@ -81,7 +81,7 @@ namespace Enf.OcsFFT.App.Views
             text.Append("Statistics cover complete retained buckets from ")
                 .Append(history.StartSeconds.ToString("G7",CultureInfo.InvariantCulture)).Append(" to ")
                 .Append(history.EndSeconds.ToString("G7",CultureInfo.InvariantCulture)).Append(" physical s. ");
-            text.Append("Connecting retained extrema is an envelope, NOT the original waveform between them. ");
+            text.Append("Independent rectangles show complete-bucket min/max ranges; their corners are NOT waveform samples and no line connects them. ");
             if(history.StartsBeforeRequestedWindow||history.EndsAfterRequestedWindow)
                 text.Append("Boundary buckets extend outside the requested time/div window; displayed bounds are actual retained coverage. ");
             if(history.MissingRequestedStart) text.Append("Earlier requested history is unavailable. ");

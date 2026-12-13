@@ -18,6 +18,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var balance=run.InstantaneousBalance;
             if(run.Time.Length==0||run.Time[run.Time.Length-1]!=balance.PhysicalSeconds||run.BranchStates.Count!=balance.BranchCount)
                 throw new ArgumentException("Branch observables and the snapshot physical clock do not match.");
+            if(run.LastStepWork!=null&&run.LastStepWork.EndSeconds!=balance.PhysicalSeconds)
+                throw new ArgumentException("Last interval work is not from this accepted physical endpoint.");
+            if(run.WorkLedger!=null&&(run.WorkLedger.EndSeconds!=balance.PhysicalSeconds||run.LastStepWork==null))
+                throw new ArgumentException("Cumulative work ledger is not paired with this accepted interval snapshot.");
+            if(run.LastStepWork!=null&&run.LastStepWork.Method!=run.Method)
+                throw new ArgumentException("Endpoint quadrature and accepted integration method differ.");
             var branches=new StringBuilder("owner,kind,terminal_A,terminal_B,absolute_s,V_A_minus_B,I_A_to_B_A,absorbed_W,stored_J,current_determined,is_storage,is_diode\n");
             foreach(var branch in run.BranchStates)
             {
@@ -54,6 +60,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 storedEnergyJoules=Finite(run.EnergyStored),
                 initialStoredEnergyJoules=Finite(run.InitialEnergyStored),
                 instantaneous=balance,
+                lastAcceptedInterval=run.LastStepWork,
+                acceptedEndpointQuadratureLedger=run.WorkLedger,
                 legacyIntegratedDiagnostic=new
                 {
                     suppliedJoules=Finite(run.EnergySupplied),
@@ -63,12 +71,32 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 },
                 limits="This is one accepted mathematical state, not a calibrated instrument or proof of future stability. Missing/undetermined currents remain blank, not measured zero. Small instantaneous KCL/power residuals are not a global integration-accuracy certificate. Source powers are terminal powers; storage absorption is not heat. No circuit or full trajectory is embedded."
             },new JsonSerializerOptions {WriteIndented=true});
-            return new ReadOnlyDictionary<string,string>(new Dictionary<string,string>
+            var files=new Dictionary<string,string>
             {
                 {"accepted-branches.csv",branches.ToString()},
                 {"accepted-nodes.csv",nodes.ToString()},
                 {"balance.json",metadata}
-            });
+            };
+            if(run.LastStepWork!=null) files.Add("last-accepted-branch-work.csv",StepCsv(run.LastStepWork));
+            if(run.WorkLedger!=null) files.Add("accepted-work-ledger.csv",TransientWorkLedgerExport.CreateCsv(run.WorkLedger));
+            return new ReadOnlyDictionary<string,string>(files);
+        }
+
+        private static string StepCsv(TransientStepWork step)
+        {
+            var csv=new StringBuilder("owner,kind,start_absolute_s,end_absolute_s,method,starts_at_law_boundary,start_absorbed_W,end_absorbed_W,quadrature_absorbed_J,stored_energy_change_J,storage_quadrature_defect_J,is_storage,branch_representation_changed,availability\n");
+            foreach(var branch in step.Branches)
+            {
+                csv.Append(Cell(branch.Owner.Value)).Append(',').Append(branch.IsDiode?"Diode":branch.Kind?.ToString()??"Unknown")
+                    .Append(',').Append(N(branch.StartSeconds)).Append(',').Append(N(branch.EndSeconds)).Append(',')
+                    .Append(step.Method).Append(',').Append(B(step.StartsAtAcceptedLawBoundary)).Append(',')
+                    .Append(N(branch.StartAbsorbedPowerWatts)).Append(',').Append(N(branch.EndAbsorbedPowerWatts)).Append(',')
+                    .Append(N(branch.AbsorbedWorkJoules)).Append(',').Append(N(branch.StoredEnergyChangeJoules)).Append(',')
+                    .Append(N(branch.StorageQuadratureDefectJoules)).Append(',').Append(B(branch.IsStorage)).Append(',')
+                    .Append(B(branch.BranchRepresentationChanged)).Append(',')
+                    .Append(Cell(branch.Availability)).Append('\n');
+            }
+            return csv.ToString();
         }
 
         private static string B(bool value) { return value?"true":"false"; }

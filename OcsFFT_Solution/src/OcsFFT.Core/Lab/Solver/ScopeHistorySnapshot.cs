@@ -95,49 +95,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(HasData) Resolution=new ScopeHistoryResolution(this);
         }
 
-        public ScopeHistoryDisplaySeries DisplaySeries(int channel,double anchorSeconds)
+        public ScopeHistoryBands RangeBands(int channel)
         {
-            if(!double.IsFinite(anchorSeconds)) throw new ArgumentException("History display anchor must be finite.");
-            if(!Statistics.ContainsKey(channel)) throw new ArgumentException("No history for the requested receiver channel.");
-            var points=new List<HistoryPoint>(Buckets.Count*4);
-            foreach(var bucket in Buckets)
-            {
-                var summary=bucket.Channels[channel];
-                var candidates=new[]{
-                    new HistoryPoint(summary.StartSeconds,summary.FirstVolts),
-                    new HistoryPoint(summary.MinimumAtSeconds,summary.MinimumVolts),
-                    new HistoryPoint(summary.MaximumAtSeconds,summary.MaximumVolts),
-                    new HistoryPoint(summary.EndSeconds,summary.LastVolts)};
-                Array.Sort(candidates,(a,b)=>a.Time.CompareTo(b.Time));
-                foreach(var point in candidates)
-                    if(points.Count==0||points[points.Count-1].Time!=point.Time) points.Add(point);
-            }
-            var time=new double[points.Count];
-            var voltage=new double[points.Count];
-            for(int i=0;i<points.Count;i++)
-            {
-                time[i]=points[i].Time-anchorSeconds;
-                voltage[i]=points[i].Voltage;
-                if(!double.IsFinite(time[i])) throw new ArgumentException("History display anchor exceeds representable range.");
-            }
-            return new ScopeHistoryDisplaySeries(time,voltage);
+            return new ScopeHistoryBands(this,channel);
         }
-
-        private readonly struct HistoryPoint
-        {
-            internal readonly double Time;
-            internal readonly double Voltage;
-            internal HistoryPoint(double time,double voltage) { Time=time; Voltage=voltage; }
-        }
-    }
-
-    public sealed class ScopeHistoryDisplaySeries
-    {
-        private readonly double[] _time;
-        private readonly double[] _voltage;
-        public double[] Time { get { return (double[])_time.Clone(); } }
-        public double[] Voltage { get { return (double[])_voltage.Clone(); } }
-        public int Count { get { return _time.Length; } }
-        internal ScopeHistoryDisplaySeries(double[] time,double[] voltage) { _time=time; _voltage=voltage; }
     }
 }

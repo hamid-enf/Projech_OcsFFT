@@ -112,14 +112,12 @@ namespace Enf.OcsFFT.Core
             for(int i=0;i<=10;i++) store.Append(i,V(i));
             var snapshot=store.Snapshot();
             var window=snapshot.Select(0,10);
-            var series=window.DisplaySeries(1,10);
-            double first=series.Voltage[0];
-            var copy=series.Voltage;
-            copy[0]=999;
+            var bands=window.RangeBands(1);
+            double first=bands.Bands[0].MinimumVolts;
             for(int i=11;i<100;i++) store.Append(i,V(i));
             SelfTestHost.Check(snapshot.EndSeconds==10&&window.Statistics[1].MaximumVolts==10
-                &&series.Voltage[0]==first,
-                "scope history: published snapshots, windows and display arrays do not mutate with later acquisition");
+                &&bands.Bands[0].MinimumVolts==first,
+                "scope history: published snapshots, windows and range bands do not mutate with later acquisition");
         }
 
         private static void CompleteBoundaryBuckets()
