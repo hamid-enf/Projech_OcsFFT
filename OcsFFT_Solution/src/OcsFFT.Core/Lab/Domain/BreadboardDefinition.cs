@@ -126,9 +126,11 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public double HoleTopZ { get; private set; }
 
         private readonly List<BreadboardContactStripDefinition> _strips;
+        private readonly Dictionary<string,BreadboardContactStripDefinition> _stripIndex;
+        private readonly System.Collections.ObjectModel.ReadOnlyCollection<BreadboardContactStripDefinition> _stripView;
         public IReadOnlyList<BreadboardContactStripDefinition> Strips
         {
-            get { return _strips.AsReadOnly(); }
+            get { return _stripView; }
         }
 
         public int TerminalHoleCount { get { return TerminalColumns * RowsPerField * 2; } }
@@ -206,6 +208,9 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                     throw new ArgumentException("power-rail rows overlap each other.");
             }
             _strips = BuildStrips();
+            _stripView=_strips.AsReadOnly();
+            _stripIndex=new Dictionary<string,BreadboardContactStripDefinition>(_strips.Count,StringComparer.Ordinal);
+            foreach(var strip in _strips) _stripIndex.TryAdd(strip.Id,strip);
         }
 
         public static BreadboardDefinition CreateStandard830()
@@ -231,10 +236,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public BreadboardContactStripDefinition FindStrip(string id)
         {
             if (string.IsNullOrEmpty(id)) return null;
-            for (int i = 0; i < _strips.Count; i++)
-                if (string.Equals(_strips[i].Id, id, StringComparison.Ordinal))
-                    return _strips[i];
-            return null;
+            BreadboardContactStripDefinition strip;
+            return _stripIndex.TryGetValue(id,out strip)?strip:null;
         }
 
         public bool TryGetContactLocation(double x, double y, BoardId boardId,

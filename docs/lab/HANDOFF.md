@@ -1,3 +1,23 @@
+# Current continuation checkpoint — physical coupling neighborhood
+
+Fixed queue: 51/100 source-touched, 49 pending, zero measured acceptances.
+Caller 006 now prepares per-board coupling geometry/strip IDs and uses a sorted
+X-neighborhood broad phase, restoring original pair order before unchanged
+narrow-phase predicates and capacitor identity allocation. Missing/nonfinite
+geometry falls back to original all-pairs/lazy-refusal behavior. Immutable
+BreadboardDefinition caches ordinal strip lookup and its read-only list wrapper.
+No physical coefficient, geometry epsilon or electrical rule changed.
+
+Frozen pre-change builder and registered ordered-output/graph/report comparisons
+written, NOT executed: sparse/dense/reversed/two-board layouts, split rails,
+RLC enabled/disabled, custom pitches and rebuild pruning. Source syntax/member/
+definite-assignment/whitespace checks only, not compilation. No build, CI,
+executable tests, static_checks.py or profiling; no speedup/equivalence claim.
+10,000 useful net production-line delivery floor unmet; full task incomplete.
+See performance/OPTIMIZATION_QUEUE_100.md for details and limitations.
+
+## Previous checkpoint
+
 # Current continuation checkpoint — nonlinear solve workspaces
 
 Fixed queue remains 50/100 source-touched, 50 pending, zero measured acceptances.

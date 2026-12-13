@@ -1,6 +1,6 @@
 # Performance investigation queue — 100 source candidates
 
-Latest checkpoint: **50 source-touched / 50 pending / 0 measured acceptances**.
+Latest checkpoint: **51 source-touched / 49 pending / 0 measured acceptances**.
 
 Owner result before this phase: Circuit Laboratory 3076 passed / 0 failed; 80 of 369 core cases ran, 289 core + 7 external skipped. Not a master run.
 
@@ -155,7 +155,7 @@ not additional queue credits. Six earlier capacity-only entries remain so.
 | 003 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/LabProject.cs:940` — `ReadBody` | 19 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 004 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/LabProject.cs:196` — `ToJson` | 16 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 005 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ThermalModulationValidation.cs:19` — `Validate` | 15 | Source changed: fresh per-validation equilibrium plan reused across expected frequency responses; all comparisons retained; unmeasured |
-| 006 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/BreadboardPhysicalNetwork.cs:478` — `Build` | 15 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
+| 006 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Domain/BreadboardPhysicalNetwork.cs:478` — `Build` | 15 | Source-touched: ordered X-neighborhood coupling broad phase, cached coordinates/effective strips and immutable strip lookup; frozen builder oracle written, unexecuted; unmeasured |
 | 007 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ThermalModulationReport.cs:94` — `ToCsv` | 13 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
 | 008 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Solver/BenchScopeAcquisition.cs:162` — `FromTransient` | 12 | Source changed: single timestep validation maximum, binary crop, portable SIMD relative times; unmeasured |
 | 009 | Core | `OcsFFT_Solution/src/OcsFFT.Core/Lab/Analysis/ElectrothermalMapReport.cs:127` — `ToCsv` | 11 | Pending: profile CPU/allocation; inspect independent contiguous loops before SIMD |
@@ -351,3 +351,41 @@ numerical-equivalence, speedup or measured bottleneck acceptance claim. The
 10,000 useful net production-line minimum for this continuation is unmet and
 full requested scope remains incomplete; frozen references/tests are excluded
 from production-line credit.
+
+## Physical contact coupling neighborhood (unmeasured)
+
+Latest fixed-queue totals: 51 source-touched / 49 pending / zero measured
+acceptances. Newly touched caller: 006, BreadboardPhysicalNetworkBuilder.Build.
+
+For enabled adjacent-contact capacitance, prepare per-board local coordinates
+and effective (rail-split-aware) strip identities once. Stable X-sorted indexes
+restrict candidate pairs using the necessary dx*dx <= pitch*pitch*1.01 condition.
+Binary lower bound and monotone upper traversal compare squared differences
+directly, not rounded x +/- sqrt(radius) limits. Candidate indices are sorted
+back into original j order for each original i before narrow-phase checks.
+The original full squared-distance lower/upper predicates, same-strip exclusion,
+capacitor serial identities, board order and element emission order remain.
+No coupling coefficient, geometric tolerance or electrical topology rule changed.
+This is a broad phase, not an approximate nearest-neighbor or dropped-pair cap.
+Worst-case dense equal-X neighborhoods still approach quadratic pair enumeration.
+
+If prepared geometry is missing/nonfinite, candidate enumeration falls back to
+the original all-pairs order and coordinate lookup remains lazy, preserving the
+original same-strip bypass and geometry-refusal behavior. Per-call index storage
+is O(contacts); it is not retained across workspace edits. Disabled capacitance
+bypasses this preparation entirely. Definition strip lookup now uses an ordinal
+first-match immutable index; its read-only strip wrapper is retained once.
+
+Registered frozen-builder comparisons were written for empty/single/sparse/dense
+layouts up to 400 contacts, reversed insertion order, two independent boards,
+rail splits, disabled/enabled RLC coefficients, custom 1.5/2.54/5 mm pitches,
+rebuild and node pruning. Comparisons include ordered element owners/endpoints,
+coefficients/provenance, report counters and graph-node ordering. Strip lookup
+object identity, case sensitivity and missing identifiers are also covered.
+These tests have NOT run. The frozen builder shares the current definition
+lookup; independent strip-list assertions cover that lookup separately.
+
+Only source syntax/member/definite-assignment/whitespace checks; no build, CI,
+executable tests, static_checks.py or profiling. No compilation, numerical,
+speedup or measured acceptance claim. The 10,000 useful net production-line
+minimum remains unmet for this delivery; full task remains incomplete.

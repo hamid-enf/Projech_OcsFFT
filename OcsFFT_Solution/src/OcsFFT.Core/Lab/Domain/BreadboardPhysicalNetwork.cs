@@ -734,19 +734,25 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 var cap=board.ElectricalProfile.AdjacentContactCapacitance;
                 if(cap==null||cap.Typ<=0) continue;
                 var contacts=pair.Value;
-                for(int i=0;i<contacts.Count;i++) for(int j=i+1;j<contacts.Count;j++)
+                var neighborhood=new CouplingNeighborhood(board,contacts);
+                var candidates=new List<int>();
+                for(int i=0;i<contacts.Count;i++)
                 {
-                    var a=contacts[i]; var b=contacts[j];
-                    if(board.ElectricalProfile.EffectiveStripId(a.Location)==board.ElectricalProfile.EffectiveStripId(b.Location)) continue;
-                    double ax,ay,bx,by;
-                    if(!board.Definition.TryGetHolePosition(a.Location,out ax,out ay)||!board.Definition.TryGetHolePosition(b.Location,out bx,out by))
-                        throw new InvalidOperationException("Invalid contact geometry for capacitive coupling.");
-                    double distance=(ax-bx)*(ax-bx)+(ay-by)*(ay-by),pitch=board.Definition.PitchM;
-                    if(distance<1e-16||distance>pitch*pitch*1.01) continue;
-                    var owner=new ComponentInstanceId("$pbb.coupling."+(couplingSerial++).ToString(CultureInfo.InvariantCulture));
-                    EnsureSyntheticOwnerAvailable(graph,owner);
-                    elements.Add(new LabElement(owner,ElementKind.Capacitor,a.Node,b.Node,ParameterFrom(cap,"Ccontact","F")));
-                    report.CouplingCapacitors++;
+                    neighborhood.Candidates(i,candidates);
+                    foreach(int j in candidates)
+                    {
+                        var a=contacts[i]; var b=contacts[j];
+                        if(neighborhood.Strip(i)==neighborhood.Strip(j)) continue;
+                        double ax,ay,bx,by;
+                        if(!neighborhood.Position(i,out ax,out ay)||!neighborhood.Position(j,out bx,out by))
+                            throw new InvalidOperationException("Invalid contact geometry for capacitive coupling.");
+                        double distance=(ax-bx)*(ax-bx)+(ay-by)*(ay-by),pitch=board.Definition.PitchM;
+                        if(distance<1e-16||distance>pitch*pitch*1.01) continue;
+                        var owner=new ComponentInstanceId("$pbb.coupling."+(couplingSerial++).ToString(CultureInfo.InvariantCulture));
+                        EnsureSyntheticOwnerAvailable(graph,owner);
+                        elements.Add(new LabElement(owner,ElementKind.Capacitor,a.Node,b.Node,ParameterFrom(cap,"Ccontact","F")));
+                        report.CouplingCapacitors++;
+                    }
                 }
             }
 
@@ -830,6 +836,72 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             return parameter;
         }
 
+        // Broad phase only. The original squared-distance predicate below
+        // remains authoritative, with candidates restored to original j order.
+        // No grid quantization, coordinate epsilon or coupling-order change.
+        private sealed class CouplingNeighborhood
+        {
+            private readonly BreadboardInstance _board;
+            private readonly List<CouplingContact> _contacts;
+            private readonly NetId[] _strips;
+            private readonly double[] _x,_y;
+            private readonly int[] _byX;
+            private readonly bool _valid;
+            private readonly double _limit;
+            internal CouplingNeighborhood(BreadboardInstance board,List<CouplingContact> contacts)
+            {
+                _board=board; _contacts=contacts;
+                int count=contacts.Count;
+                _strips=new NetId[count]; _x=new double[count]; _y=new double[count]; _byX=new int[count];
+                bool valid=true;
+                for(int i=0;i<count;i++)
+                {
+                    _strips[i]=board.ElectricalProfile.EffectiveStripId(contacts[i].Location);
+                    bool found=board.Definition.TryGetHolePosition(contacts[i].Location,out _x[i],out _y[i]);
+                    valid&=found&&double.IsFinite(_x[i])&&double.IsFinite(_y[i]);
+                    _byX[i]=i;
+                }
+                _limit=board.Definition.PitchM*board.Definition.PitchM*1.01;
+                _valid=valid&&double.IsFinite(_limit);
+                if(_valid) Array.Sort(_byX,(a,b)=>
+                { int order=_x[a].CompareTo(_x[b]); return order!=0?order:a.CompareTo(b); });
+            }
+            internal NetId Strip(int index) { return _strips[index]; }
+            internal bool Position(int index,out double x,out double y)
+            {
+                if(_valid) { x=_x[index]; y=_y[index]; return true; }
+                // Preserve the old lazy geometry check for malformed contacts,
+                // including same-strip pairs that never inspect coordinates.
+                return _board.Definition.TryGetHolePosition(_contacts[index].Location,out x,out y);
+            }
+            internal void Candidates(int index,List<int> result)
+            {
+                result.Clear();
+                if(!_valid)
+                {
+                    for(int j=index+1;j<_contacts.Count;j++) result.Add(j);
+                    return;
+                }
+                double origin=_x[index];
+                int lo=0,hi=_byX.Length;
+                // Compare squared differences directly; x +/- sqrt(limit)
+                // bounds could round inward and lose a boundary pair.
+                while(lo<hi)
+                {
+                    int mid=lo+(hi-lo)/2;
+                    double coordinate=_x[_byX[mid]],dx=origin-coordinate;
+                    if(coordinate<origin&&dx*dx>_limit) lo=mid+1;
+                    else hi=mid;
+                }
+                for(int p=lo;p<_byX.Length;p++)
+                {
+                    int j=_byX[p]; double coordinate=_x[j],dx=origin-coordinate;
+                    if(coordinate>origin&&dx*dx>_limit) break;
+                    if(j>index) result.Add(j);
+                }
+                result.Sort();
+            }
+        }
         private sealed class CouplingContact
         {
             public BreadboardContactLocation Location; public NetId Node;

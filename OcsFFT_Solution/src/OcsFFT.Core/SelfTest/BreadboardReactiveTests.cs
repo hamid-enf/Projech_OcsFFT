@@ -6,6 +6,7 @@ namespace Enf.OcsFFT.Core
     {
         public static void Run()
         {
+            BreadboardCouplingOptimizationTests.Run();
             var provenance=new Provenance(SourceKind.UserDefined,"test","explicit test values",0);
             var profile=new BreadboardElectricalProfile(ParameterSpec.Exact("R","ohm",.05,provenance),
                 ParameterSpec.Exact("R","ohm/pitch",.001,provenance),0,
