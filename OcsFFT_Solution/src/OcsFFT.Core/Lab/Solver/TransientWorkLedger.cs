@@ -16,6 +16,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private readonly TransientBalanceSum _terminal;
         private readonly TransientBalanceSum _energyResidual;
         private readonly TransientBalanceSum _storageDefect;
+        public IntegrationMethod Method { get; }
         public double StartSeconds { get; }
         public double EndSeconds { get; }
         public long AcceptedIntervalCount { get; }
@@ -34,6 +35,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public double? KnownTerminalQuadratureSumJoules { get { return _terminal.Sum; } }
         public double? SumKnownTerminalWorkMagnitudesJoules { get { return _terminal.SumMagnitudes; } }
         public double? RelativeTerminalQuadratureResidual { get { return AllQuadratureWorkAvailable?_terminal.RelativeResidual:null; } }
+        public double? KnownEnergyAccountingMagnitudeJoules { get { return _energyResidual.SumMagnitudes; } }
         public double? KnownEnergyAccountingResidualJoules { get { return _energyResidual.Sum; } }
         public double? RelativeEnergyAccountingResidual { get { return AllQuadratureWorkAvailable?_energyResidual.RelativeResidual:null; } }
         public double? KnownStorageQuadratureDefectJoules { get { return _storageDefect.Sum; } }
@@ -44,6 +46,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(step==null) throw new ArgumentNullException(nameof(step));
             if(previous!=null&&previous.EndSeconds!=step.StartSeconds)
                 throw new ArgumentException("An accepted work ledger cannot bridge missing physical intervals.");
+            if(previous!=null&&previous.Method!=step.Method)
+                throw new ArgumentException("A cumulative work ledger cannot silently change its endpoint quadrature method.");
+            Method=step.Method;
             StartSeconds=previous?.StartSeconds??step.StartSeconds;
             EndSeconds=step.EndSeconds;
             AcceptedIntervalCount=checked((previous?.AcceptedIntervalCount??0)+1);

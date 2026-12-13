@@ -2314,3 +2314,17 @@ epoch reset was introduced; owner-visible explicit new epoch is still required
 when physical phase precision is exhausted. GeneratorModulationPhaseTests written
 and registered only (long-time AM/FM refusal, zero-depth/deviation exception,
 analytic quarter-cycle/tiny-phase identities and evaluation-order independence).
+
+### Continued beyond 401434c — fault evidence and residual normalization
+
+Runtime fault path formerly returned before showing the final accepted balance
+and left wall pacing running. It now stops the wall timer, shows/export-preserves
+the last accepted work/balance and accepted part observations, and explicitly says
+the existing scope capture is unchanged and may predate that accepted endpoint.
+No failed trial is passed into receiver acquisition and no success flag is forged.
+Balance readout labels faulted-trajectory accepted evidence. Cumulative work ledger
+now records/enforces its quadrature method and exports the actual absolute-term
+normalization for relative energy residual; mismatched method/endpoint export is
+refused. Added unexecuted method-mismatch and normalization fixture checks.
+Changed seven C# source parses and member/definite-assignment (1,399 C# paths) plus
+whitespace scans passed. No executable validation was performed.

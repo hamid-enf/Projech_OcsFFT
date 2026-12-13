@@ -43,6 +43,12 @@ namespace Enf.OcsFFT.Core
             var appeared=new TransientStepWork(new[]{C(1,1,1)},later,IntegrationMethod.BackwardEuler,true);
             SelfTestHost.Check(appeared.Branches.Count==2&&appeared.UnavailableWorkBranchCount==1,
                 "step work: newly active source does not acquire a fictitious prior endpoint");
+            bool methodRefused=false;
+            try { new TransientWorkLedger(ledger1,new TransientStepWork(next,later,IntegrationMethod.Trapezoidal)); }
+            catch(ArgumentException) { methodRefused=true; }
+            SelfTestHost.Check(methodRefused&&ledger2.KnownEnergyAccountingMagnitudeJoules.HasValue
+                &&ledger2.KnownEnergyAccountingMagnitudeJoules.Value>=Math.Abs(ledger2.KnownEnergyAccountingResidualJoules.Value),
+                "accepted work ledger: quadrature method cannot silently change and relative residual normalization is exposed");
             bool refused=false;
             try { new TransientWorkLedger(ledger2,be); }
             catch(ArgumentException) { refused=true; }

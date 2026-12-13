@@ -30,6 +30,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             Row(csv,"terminal_work_magnitude_sum",ledger.SumKnownTerminalWorkMagnitudesJoules,"J",known+"; absolute branch-interval work, not net work magnitude");
             Row(csv,"relative_terminal_work_residual",ledger.RelativeTerminalQuadratureResidual,"1","withheld for unavailable work or zero normalization; small value is not a global energy-accuracy certificate");
             Row(csv,"energy_accounting_residual",ledger.KnownEnergyAccountingResidualJoules,"J",known+"; nonstorage endpoint work plus model energy change");
+            Row(csv,"energy_accounting_magnitude_sum",ledger.KnownEnergyAccountingMagnitudeJoules,"J",known+"; sum of absolute nonstorage work and storage-energy change terms; relative energy residual denominator");
             Row(csv,"relative_energy_accounting_residual",ledger.RelativeEnergyAccountingResidual,"1","withheld for unavailable work or zero normalization; not a physical heating estimate");
             Row(csv,"storage_quadrature_defect",ledger.KnownStorageQuadratureDefectJoules,"J","Known storage-defect terms only; consult unavailable_storage_defect_terms. Endpoint storage work minus model energy change");
             return csv.ToString();

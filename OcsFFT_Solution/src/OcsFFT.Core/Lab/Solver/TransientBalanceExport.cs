@@ -20,7 +20,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 throw new ArgumentException("Branch observables and the snapshot physical clock do not match.");
             if(run.LastStepWork!=null&&run.LastStepWork.EndSeconds!=balance.PhysicalSeconds)
                 throw new ArgumentException("Last interval work is not from this accepted physical endpoint.");
-            if(run.WorkLedger!=null&&(run.WorkLedger.EndSeconds!=balance.PhysicalSeconds||run.LastStepWork==null))
+            if(run.WorkLedger!=null&&(run.WorkLedger.EndSeconds!=balance.PhysicalSeconds||run.LastStepWork==null||run.WorkLedger.Method!=run.Method))
                 throw new ArgumentException("Cumulative work ledger is not paired with this accepted interval snapshot.");
             if(run.LastStepWork!=null&&run.LastStepWork.Method!=run.Method)
                 throw new ArgumentException("Endpoint quadrature and accepted integration method differ.");

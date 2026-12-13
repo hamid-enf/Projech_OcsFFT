@@ -95,6 +95,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public double? KnownStorageQuadratureDefectJoules { get; }
         public double? KnownEnergyAccountingResidualJoules { get; }
         public double? RelativeEnergyAccountingResidual { get; }
+        public double? KnownEnergyAccountingMagnitudeJoules { get; }
         public string Interpretation { get; }="Source work is signed terminal absorption, not internal ideal-source work. Storage work is not heat. Energy accounting combines nonstorage terminal quadrature with accepted model stored-energy change. Its residual includes quadrature/discretization/model effects; it is not automatically physical loss, calibrated accuracy, a tolerance guarantee or a global conservation certificate. Known-only sums remain incomplete when any branch work is unavailable. This report describes only the most recent accepted interval, not total session energy.";
 
         public TransientStepWork(IReadOnlyList<TransientBranchState> before,IReadOnlyList<TransientBranchState> after,
@@ -180,6 +181,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             KnownStorageQuadratureDefectJoules=storageDefect.Sum;
             KnownEnergyAccountingResidualJoules=energyResidual.Sum;
             RelativeEnergyAccountingResidual=unavailable==0?energyResidual.RelativeResidual:null;
+            KnownEnergyAccountingMagnitudeJoules=energyResidual.SumMagnitudes;
         }
     }
 }

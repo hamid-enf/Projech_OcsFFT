@@ -15,7 +15,7 @@ namespace Enf.OcsFFT.App.Views
             if(RuntimeBalanceText==null) return;
             var balance=run?.InstantaneousBalance;
             if(balance==null) { RuntimeBalanceText.Text="No accepted branch balance is available."; return; }
-            RuntimeBalanceText.Text="Instantaneous accepted t="+balance.PhysicalSeconds.ToString("G7",CultureInfo.InvariantCulture)
+            RuntimeBalanceText.Text=(run.Ok?"":"FAULTED TRAJECTORY · LAST ACCEPTED EVIDENCE ONLY · ")+"Instantaneous accepted t="+balance.PhysicalSeconds.ToString("G7",CultureInfo.InvariantCulture)
                 +" s · source terminal absorption "+BalanceNumber(balance.SourceTerminalAbsorbedPowerWatts)+" W · R "+BalanceNumber(balance.ResistorAbsorbedPowerWatts)
                 +" W · diode "+BalanceNumber(balance.DiodeAbsorbedPowerWatts)+" W · C/L "+BalanceNumber(balance.StorageAbsorbedPowerWatts)
                 +" W\nΣ known P "+BalanceNumber(balance.KnownTotalAbsorbedPowerWatts)+" W · relative power residual "+BalanceNumber(balance.RelativePowerResidual)
