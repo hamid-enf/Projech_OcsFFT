@@ -1,3 +1,35 @@
+# Latest source-only checkpoint — layered ceramic/mica construction (schema 39)
+
+Eight generic/educational ceramic-disc, mica-stack and MLCC-carrier definitions
+now have shared physical dielectric/electrode inventories and geometry-owned
+zero-field C and distributed sheet/contact ESR. Class-two material knees/limits
+scale from field times actual gap thickness; existing reversible charge/energy
+and imposed ambient laws are retained as explicitly attributed approximations,
+not manufacturer qualification. Added strict persistence, package-axis/RC guards,
+physical editor/drawing/cutaway scene, independent imposed-field/tangent exports,
+integer-gap design alternatives and accepted electrical endpoint inspection.
+
+Critical cross-cutting source correction: pre-39 shared ParameterSpec persistence
+omitted value/frequency validity and page/revision attribution. Schema39 now
+retains them with dimensional/duplicate/range checks. This cannot recover limits
+already absent in an older physical file: such a file may still be refused, not
+silently fitted or assigned invented historical validity. See the latest
+DISCRETE_LIBRARY.md section for exact semantics and migration caveats.
+
+Relevant right-dock actions are hidden for unrelated selections; jumper selection
+still does not open the dock and the minimal top transport is unchanged.
+Source inspection: 33 changed/new C# syntax trees parsed, changed-file readonly
+assignment scan clean, XAML parsed and event-handler names present. Member-access
+scan has 17 repository-wide findings and none in changed files. These checks
+are source inspection only, not compilation or execution.
+LayeredCapacitorTests authored/registered, including synthetic accepted endpoint
+fixtures and metadata round trips; no executable test, build, CI or static_checks.py.
+Source-only findings are not runtime, solver or WPF visual evidence. Remaining
+families and manufacturer/mechanical qualification are still incomplete; this is
+not an all-library readiness claim.
+
+---
+
 # Current checkpoint — Roll, instrument sliders/palette and source clock selection
 
 Owner prior-patch evidence: 5685 passed / 0 failed; Circuit Laboratory 80/369

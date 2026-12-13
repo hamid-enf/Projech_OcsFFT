@@ -222,6 +222,7 @@ namespace Enf.OcsFFT.App.Views
         }
         private void RefreshElectricalSelectionReadout()
         {
+            RefreshDiscreteEvidenceActions();
             RefreshElectricalHistoryReadout();
             if(ElectricalSelectedReadout==null) return;
             var selected=SelectedElectricalVisual();

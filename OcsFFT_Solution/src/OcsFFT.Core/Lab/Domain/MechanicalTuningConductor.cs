@@ -58,7 +58,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         }
         public PassiveModel BindPassive(PassiveModel equivalent,PartFootprint footprint)
         {
-            if(equivalent==null||equivalent.Ideal||equivalent.Kind!=Kind||equivalent.Thermal!=null)
+            if(equivalent==null||equivalent.Ideal||equivalent.Kind!=Kind||equivalent.Thermal!=null||equivalent.Layered!=null||equivalent.FilmRoll!=null||equivalent.Winding!=null)
                 throw new ArgumentException("Mechanical tuning binds to a compatible nonideal C/L equivalent, not an independent resistor thermal model.");
             ValidatePackage(footprint);
             var coefficients=new Dictionary<string,ParameterSpec>(StringComparer.Ordinal);

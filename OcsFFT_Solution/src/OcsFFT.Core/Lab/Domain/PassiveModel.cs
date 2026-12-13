@@ -13,6 +13,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public MechanicalTuningModel Tuning { get; }
         public WoundInductorModel Winding { get; }
         public FilmRollModel FilmRoll { get; }
+        public LayeredCapacitorModel Layered { get; }
         public ResistorThermalModel Thermal { get; }
         public PassiveTemperatureModel Temperature { get; }
         public NonlinearStorageModel NonlinearStorage { get; }
@@ -22,7 +23,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         public ElementKind Kind { get; }
         public ParameterSpec this[string key] { get { return _parameters[key]; } }
         public IEnumerable<ParameterSpec> Parameters { get { return _parameters.Values; } }
-        public PassiveModel(ElementKind kind,string technology,bool ideal,IDictionary<string,ParameterSpec> parameters,ResistorThermalModel thermal=null,PassiveTemperatureModel temperature=null,NonlinearStorageModel nonlinearStorage=null,bool leakageAcrossPrimary=false,MechanicalTuningModel tuning=null,WoundInductorModel winding=null,FilmRollModel filmRoll=null)
+        public PassiveModel(ElementKind kind,string technology,bool ideal,IDictionary<string,ParameterSpec> parameters,ResistorThermalModel thermal=null,PassiveTemperatureModel temperature=null,NonlinearStorageModel nonlinearStorage=null,bool leakageAcrossPrimary=false,MechanicalTuningModel tuning=null,WoundInductorModel winding=null,FilmRollModel filmRoll=null,LayeredCapacitorModel layered=null)
         {
             if(kind!=ElementKind.Resistor&&kind!=ElementKind.Capacitor&&kind!=ElementKind.Inductor) throw new ArgumentException("Passive model needs R, C or L.");
             if(string.IsNullOrWhiteSpace(technology)||technology.Length>160||parameters==null||parameters.Count!=Keys.Count)
@@ -39,6 +40,10 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 throw new ArgumentException("The physical air winding has no ferromagnetic core and cannot carry a core-saturation law.");
             if(filmRoll!=null&&(ideal||kind!=ElementKind.Capacitor||tuning!=null||winding!=null||nonlinearStorage!=null||temperature!=null))
                 throw new ArgumentException("Physical film roll owns linear reference C/ESR without a second geometry, nonlinear or unimplemented temperature law.");
+            if(layered!=null&&(ideal||kind!=ElementKind.Capacitor||tuning!=null||winding!=null||filmRoll!=null))
+                throw new ArgumentException("Layered capacitor needs one compatible physical geometry owner.");
+            layered?.RequireMaterial(temperature,nonlinearStorage);
+            Layered=layered;
             FilmRoll=filmRoll;
             Winding=winding;
             Tuning=tuning;
@@ -59,6 +64,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 _parameters.Add(key,p);
             }
             filmRoll?.RequireResistance(this["seriesR"]);
+            layered?.RequireResistance(this["seriesR"]);
             winding?.RequireResistance(this["seriesR"]);
             if(tuning?.Law==MechanicalTuningKind.InsertedCoreInductor)
                 tuning.RequireWindingResistance(this["seriesR"]);

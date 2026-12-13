@@ -195,17 +195,18 @@
                                        Foreground="{DynamicResource Brush.Text}" TextWrapping="Wrap" />
                             <TextBlock x:Name="MaterialReadbackText" Text="No nonlinear material trajectory yet." TextWrapping="Wrap" Margin="0,8,0,0" Foreground="#C6B5EF" />
                             <TextBlock x:Name="ThermalReadbackText" Text="No thermal trajectory yet." TextWrapping="Wrap" Margin="0,8,0,0" Foreground="#8DC6DB" />
-                            <Button Content="Junction / RGB channel parameters…" Click="OnConfigureJunctionExtension" Margin="0,8,0,0" />
-                            <Button Content="RGB accepted endpoint / retained trace…" Click="OnShowRgbTrace" Margin="0,6,0,0" />
-                            <Button Content="PIN carrier population / accepted extraction…" Click="OnShowPinCarrier" Margin="0,6,0,0" />
-                            <Button Content="PN charge / accepted reverse extraction…" Click="OnShowDiffusionCharge" Margin="0,6,0,0" />
-                            <Button Content="Magnetic assembly accepted endpoint…" Click="OnShowMagneticEvidence" Margin="0,6,0,0" />
-                            <Button Content="Native passive accepted branch endpoint…" Click="OnShowNativePassiveEndpoint" Margin="0,6,0,0" />
-                            <Button Content="Photodiode / accepted electrical endpoint…" Click="OnShowPhotodiodeEndpoint" Margin="0,6,0,0" />
-                            <Button Content="Foil/film roll / accepted electrical endpoint…" Click="OnShowFilmRollEndpoint" Margin="0,6,0,0" />
-                            <Button Content="Physical winding / accepted electrical endpoint…" Click="OnShowPhysicalWindingEndpoint" Margin="0,6,0,0" />
-                            <Button Content="Static tuning / accepted electrical endpoint…" Click="OnShowMechanicalTuningEndpoint" Margin="0,6,0,0" />
-                            <Button Content="Configure selected passive model…" Click="OnConfigureSelectedPassive" Margin="0,8,0,0" />
+                            <Button Content="Junction / RGB channel parameters…" x:Name="JunctionConfigureAction" Visibility="Collapsed" Click="OnConfigureJunctionExtension" Margin="0,8,0,0" />
+                            <Button Content="RGB accepted endpoint / retained trace…" x:Name="RgbEvidenceAction" Visibility="Collapsed" Click="OnShowRgbTrace" Margin="0,6,0,0" />
+                            <Button Content="PIN carrier population / accepted extraction…" x:Name="PinEvidenceAction" Visibility="Collapsed" Click="OnShowPinCarrier" Margin="0,6,0,0" />
+                            <Button Content="PN charge / accepted reverse extraction…" x:Name="DiffusionEvidenceAction" Visibility="Collapsed" Click="OnShowDiffusionCharge" Margin="0,6,0,0" />
+                            <Button Content="Magnetic assembly accepted endpoint…" x:Name="MagneticEvidenceAction" Visibility="Collapsed" Click="OnShowMagneticEvidence" Margin="0,6,0,0" />
+                            <Button Content="Native passive accepted branch endpoint…" x:Name="NativeEvidenceAction" Visibility="Collapsed" Click="OnShowNativePassiveEndpoint" Margin="0,6,0,0" />
+                            <Button Content="Photodiode / accepted electrical endpoint…" x:Name="OpticalEvidenceAction" Visibility="Collapsed" Click="OnShowPhotodiodeEndpoint" Margin="0,6,0,0" />
+                            <Button Content="Layered dielectric / accepted electrical endpoint…" x:Name="LayeredEvidenceAction" Visibility="Collapsed" Click="OnShowLayeredCapacitorEndpoint" Margin="0,6,0,0" />
+                            <Button Content="Foil/film roll / accepted electrical endpoint…" x:Name="FilmEvidenceAction" Visibility="Collapsed" Click="OnShowFilmRollEndpoint" Margin="0,6,0,0" />
+                            <Button Content="Physical winding / accepted electrical endpoint…" x:Name="WindingEvidenceAction" Visibility="Collapsed" Click="OnShowPhysicalWindingEndpoint" Margin="0,6,0,0" />
+                            <Button Content="Static tuning / accepted electrical endpoint…" x:Name="TuningEvidenceAction" Visibility="Collapsed" Click="OnShowMechanicalTuningEndpoint" Margin="0,6,0,0" />
+                            <Button Content="Configure selected passive model…" x:Name="PassiveConfigureAction" Visibility="Collapsed" Click="OnConfigureSelectedPassive" Margin="0,8,0,0" />
                             <Button Content="Delete selected component  ·  Del"
                                     Margin="0,9,0,0" MinHeight="30"
                                     Click="OnDeleteSelected" />

@@ -439,6 +439,8 @@ namespace Enf.OcsFFT.App.Lab
                 }
             }
 
+            var layered=footprint==null?null:ConfiguredLayeredCapacitor(c,footprint);
+            if(layered!=null) mesh=LayeredPackageBody(place,layered);
             var filmRoll=footprint==null?null:ConfiguredFilmRoll(c,footprint);
             if(filmRoll!=null) mesh=FilmPackageBody(place,filmRoll);
             var physicalWinding=footprint==null?null:ConfiguredPhysicalWinding(c,footprint);

@@ -195,6 +195,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             var profile=DiscreteLibraryProfiles.Find(Definition.Value);
             if(IsSource) return new PartValue(null,primary);
             var passive=profile?.CreatePassive();
+            if(passive?.Layered!=null) { passive.Layered.ValidatePackage(Footprint); primary=passive.Layered.Primary(); }
             if(passive?.FilmRoll!=null) { passive.FilmRoll.ValidatePackage(Footprint); primary=passive.FilmRoll.Primary(); }
             if(passive?.Winding!=null) { passive.Winding.ValidatePackage(Footprint); primary=passive.Winding.Primary(); }
             if(passive?.Tuning!=null) { passive.Tuning.ValidatePackage(Footprint); primary=passive.Tuning.Primary(); }
@@ -207,6 +208,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             var copy = new ParameterSpec(source.Name, source.Unit,
                 source.Min, source.Typ, source.Max, source.Provenance);
             if (source.Validity != null) copy.Validity = source.Validity;
+            if (source.FrequencyValidity != null) copy.ValidWithinFrequency(source.FrequencyValidity.Min.Value,source.FrequencyValidity.Max.Value);
             return copy;
         }
 

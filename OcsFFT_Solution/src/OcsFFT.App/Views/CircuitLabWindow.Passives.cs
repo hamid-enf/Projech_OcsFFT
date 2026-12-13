@@ -31,6 +31,14 @@ namespace Enf.OcsFFT.App.Views
                 MessageBox.Show(this,initial.SourceDefinition.Network.Describe()+"\nNative topology is immutable. Edit and reimport the explicit source definition instead of changing a generic nominal label or adding duplicate parasitics.","Literal source topology",MessageBoxButton.OK,MessageBoxImage.Information);
                 return null;
             }
+            if(LayeredCapacitorModel.Supports(template.Definition.Value)&&initial.SourceDefinition==null)
+            {
+                if(_runtimeBusy||_runtimeSession!=null&&!_runtimePaused)
+                { StatusLine.Text="Pause before changing layered capacitor construction."; return null; }
+                var layered=new LayeredCapacitorEditorWindow(template,initial,_ambientCelsius) {Owner=this};
+                layered.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
+                return layered.ShowDialog()==true?layered.ConfiguredValue:null;
+            }
             if(FilmRollModel.Supports(template.Definition.Value)&&initial.SourceDefinition==null)
             {
                 if(_runtimeBusy||_runtimeSession!=null&&!_runtimePaused)

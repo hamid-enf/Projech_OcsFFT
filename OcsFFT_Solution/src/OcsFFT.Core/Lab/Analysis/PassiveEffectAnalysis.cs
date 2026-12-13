@@ -49,6 +49,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     var p=model[key]; bool remove=effect=="all ideal"||effect==key||(effect=="absorption"&&key.StartsWith("absorption",StringComparison.Ordinal));
                     coefficients.Add(key,remove?ParameterSpec.Exact(key,p.Unit,0,new Provenance(SourceKind.UserDefined,"Exact counterfactual coefficient removal for AC ablation; original document unchanged")):p);
                 }
+                var retainedLayered=effect=="all ideal"||effect=="seriesR"||effect=="temperature"||effect=="nonlinear storage"?null:model.Layered;
                 var retainedFilm=effect=="all ideal"||effect=="seriesR"?null:model.FilmRoll;
                 var retainedWinding=effect=="all ideal"||effect=="seriesR"?null:model.Winding;
                 if(effect=="conductor ambient")
@@ -56,7 +57,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                         "Explicit counterfactual removal of winding ambient resistivity coefficient; geometry/reference DCR unchanged"));
                 var retainedTuning=effect=="all ideal"||effect=="seriesR"&&model.Tuning?.Law==MechanicalTuningKind.InsertedCoreInductor?null:model.Tuning;
                 variants.Add(new KeyValuePair<string,PassiveModel>(effect,new PassiveModel(model.Kind,model.Technology,effect=="all ideal",coefficients,
-                    effect=="all ideal"?null:model.Thermal,effect=="all ideal"||effect=="temperature"?null:model.Temperature,effect=="all ideal"||effect=="nonlinear storage"?null:model.NonlinearStorage,effect!="all ideal"&&model.LeakageAcrossPrimary,retainedTuning,retainedWinding,retainedFilm)));
+                    effect=="all ideal"?null:model.Thermal,effect=="all ideal"||effect=="temperature"?null:model.Temperature,effect=="all ideal"||effect=="nonlinear storage"?null:model.NonlinearStorage,effect!="all ideal"&&model.LeakageAcrossPrimary,retainedTuning,retainedWinding,retainedFilm,retainedLayered)));
             }
             int branches=0; foreach(var e in baseline.Elements) if(e.Kind==ElementKind.VoltageSource||e.Kind==ElementKind.Inductor) branches++;
             double order=baseline.Graph.Nets.Count+branches;

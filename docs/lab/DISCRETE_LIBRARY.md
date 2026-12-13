@@ -680,3 +680,88 @@ qualification is established. This checkpoint is not completion of all physical
 capacitor/inductor/diode families. FilmRollTests and updated library/presentation
 fixtures are authored and registered, not executed. No build, executable test,
 CI or tools/static_checks.py was run; source scans are not runtime evidence.
+
+## Parallel-gap ceramic/mica construction (schema 39, source-only)
+
+Eight generic/educational definitions now retain physical layered construction:
+C0G-like ceramic disc, X7R/X5R/Y5V-like discs, silver-mica-style rectangular stack,
+and three C0G/X7R/X5R-like MLCC carrier assemblies. These remain explicit generic
+examples, not manufacturer internal constructions or dielectric-grade approvals.
+New defaults derive their zero-field capacitance and sheet/contact ESR; existing
+fixed-equivalent documents are not automatically fitted to a physical stack.
+
+The model stores integer parallel gap count, actual dielectric/electrode
+thickness, active disc radius or rectangular overlap, reference permittivity,
+electrode resistivity, explicit total contact resistance, ambient coefficient
+and interval, and a declared use ceiling. Class-two examples also retain knee
+field, residual differential permittivity and maximum accepted-law field. Knee
+and maximum voltages are field times the retained dielectric thickness; changing
+thickness does not leave an unrelated voltage-knee label behind. The material
+law integrates differential capacitance into Q and field energy. It is reversible
+and separable in imposed ambient temperature, not hysteresis, aging, dielectric
+breakdown, piezoelectric motion or a measured manufacturer bias/temperature curve.
+Class-one/mica examples do not receive invented class-two storage curves.
+
+C0=epsilon0*epsilonR*area*N/d; all N gaps see the same internal voltage. N+1
+alternating electrodes carry outer-sheet current I/N and interior-sheet current
+2I/N. Rectangular full-edge uniform charging gives per-sheet loss resistance
+rho*length/(3*width*metalThickness), weighted by (4N-2)/N^2. The one-gap disc uses
+ideal full-perimeter face collectors and rho/(8*pi*metalThickness) per electrode;
+this is not a point-lead spreading-resistance extraction. A separate explicit
+contact resistance remains separate from the drawn collector shape. The sheet
+RC use ceiling budgets the maximum zero-field capacitance over the entire
+retained ambient interval. No AC extrapolation outside declared/input bands is
+allowed; a transient spectrum is not automatically qualified by this model.
+
+Shared SI inventory drives the section drawing and pickable scene layers,
+alternating edge tongues/collectors or separate face rings, carrier orientation
+and terminations. MLCC active area does not equal the adapter board area. A
+carrier stack must fit the vertical chip allowance after rigid axis permutation;
+upright stacks/discs must fit their own package axes. The scene omits a common
+display corner/sector to expose internal layers; electrical area/count stays
+complete. Disc terminal bridges remain thin until outside both collector rings,
+so a thick displayed lead does not visibly short neighboring face electrodes.
+The carrier finish dispatch precedes the generic opaque SMD chip decoration.
+
+The physical editor reviews actual construction/material inputs and independent
+lead-inductance/leakage/absorption branches before acceptance. Imposed Q, dQ/dV,
+Q/V, energy and V/d proxy rows, infinitesimal main-field AC tangent/loss rows,
+and independent integer-gap designs remain distinct from circuit observations.
+CSV exports retain that distinction. A legacy conversion explicitly replaces
+independent nominal/material-law inputs; cancel retains the old part. Preview
+ambient does not silently change the bench ambient. Accepted endpoint inspection
+checks compiled geometry/ambient/material ownership, accepted timestamp and
+orientation, stored energy, optional nonlinear Q/differential readback and
+separate ESR V=IR and I-squared-R. Main and ESR currents are not conflated.
+Compatibility is not proof of unchanged historical input settings.
+
+Selected-component evidence/configuration actions are now shown only when
+applicable to the selected component; selecting a jumper/instrument does not
+expose unrelated PN/PIN/RGB/physical-capacitor actions or open the right dock.
+The top transport layout is unchanged.
+
+### Parameter-constraint persistence repair
+
+Source inspection found that the shared pre-39 parameter writer/reader omitted
+value/frequency validity and precise page/revision attribution. This could make
+physical winding/film records reject their own saved derived parameters and
+silently lose constraints on ordinary records. Schema39 now writes/restores
+separate dimensional validity records and optional provenance page/revision.
+Frequency ranges require explicit frequency/Hz dimension and finite strictly
+positive increasing endpoints. Malformed, incomplete and duplicate range fields
+or duplicate parameter fields are rejected, not defaulted. Old ordinary records
+without metadata still mean no stored metadata; no missing historical interval
+or manufacturer receipt is fabricated. Previously written physical documents
+that already lost required validity may still be refused; this repair cannot
+recover information that the old file never stored. Preserve original sources
+and reconstruct such settings explicitly rather than treating load success as
+proof of recovered qualification.
+
+LayeredCapacitorTests are authored/registered for owner execution: inventory and
+collector conservation, C/ESR laws, field scaling, nonlinear integral identities,
+frequency/ambient/package guards, nested round trip/rejections, retained legacy
+fixed equivalents, attribution/validity round trip and synthetic accepted states.
+No build, executable tests, CI or tools/static_checks.py run by the agent.
+Source parser/member scans are not compilation, solver or Windows display proof.
+Remaining non-layered families and manufacturer qualification are not declared
+complete by this checkpoint.
