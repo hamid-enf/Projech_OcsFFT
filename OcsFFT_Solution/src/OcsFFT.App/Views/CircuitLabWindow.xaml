@@ -89,7 +89,7 @@
                             <TextBlock Text="Session-only authoring · Pause and wait for acknowledgement before editing. Reset/recompile discards pending events; export them separately. Saved projects do not include this schedule." Style="{StaticResource LabHint}" />
                             <WrapPanel Margin="0,7">
                                 <ComboBox x:Name="RuntimeEventTargetCombo" Width="330" DisplayMemberPath="DisplayName" SelectionChanged="OnRuntimeEventTargetChanged" Margin="0,0,8,0" />
-                                <TextBlock Text="Boundary " VerticalAlignment="Center" /><TextBox x:Name="RuntimeEventTimeBox" Text="1" Width="80" />
+                                <TextBlock Text="First boundary / ramp origin " VerticalAlignment="Center" /><TextBox x:Name="RuntimeEventTimeBox" Text="1" Width="80" />
                                 <ComboBox x:Name="RuntimeEventTimeUnit" SelectedIndex="1" Width="60"><ComboBoxItem Content="s" /><ComboBoxItem Content="ms" /><ComboBoxItem Content="µs" /><ComboBoxItem Content="ns" /><ComboBoxItem Content="ps" /><ComboBoxItem Content="fs" /></ComboBox>
                                 <TextBlock Text=" New law value " VerticalAlignment="Center" /><TextBox x:Name="RuntimeEventValueBox" Text="1" Width="90" />
                                 <ComboBox x:Name="RuntimeEventPatternCombo" SelectedIndex="0" Width="170" Margin="8,0"><ComboBoxItem Content="Single change" /><ComboBoxItem Content="Pulse train + restore" /><ComboBoxItem Content="Finite staircase ramp" /></ComboBox>
@@ -925,7 +925,7 @@
                                         <UniformGrid Columns="2">
                                             <StackPanel Margin="0,0,8,8"><TextBlock Text="Initial receiver voltage (V)" Style="{StaticResource LabHint}" /><TextBox x:Name="ScopeStepInitialBox" Text="0" /></StackPanel>
                                             <StackPanel Margin="0,0,8,8"><TextBlock Text="Target receiver voltage (V)" Style="{StaticResource LabHint}" /><TextBox x:Name="ScopeStepTargetBox" Text="1" /></StackPanel>
-                                            <StackPanel Margin="0,0,8,8"><TextBlock Text="Step reference, captured relative s" Style="{StaticResource LabHint}" /><TextBox x:Name="ScopeStepReferenceBox" Text="0" /></StackPanel>
+                                            <StackPanel Margin="0,0,8,8"><TextBlock Text="Step reference, captured relative s" Style="{StaticResource LabHint}" /><TextBox x:Name="ScopeStepReferenceBox" Text="0" TextChanged="OnScopeStepReferenceEdited" /></StackPanel>
                                             <StackPanel Margin="0,0,8,8"><TextBlock Text="Target band (% of step amplitude)" Style="{StaticResource LabHint}" /><TextBox x:Name="ScopeStepToleranceBox" Text="2" /></StackPanel>
                                             <StackPanel Margin="0,0,8,8"><TextBlock Text="Minimum observed in-band tail (s)" Style="{StaticResource LabHint}" /><TextBox x:Name="ScopeStepTailBox" Text="0" /></StackPanel>
                                         </UniformGrid>

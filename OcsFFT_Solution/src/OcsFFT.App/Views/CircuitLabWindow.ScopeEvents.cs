@@ -1,12 +1,55 @@
 using System;
 using System.Globalization;
 using System.Windows;
+using System.Windows.Controls;
 using Enf.OcsFFT.Core.Lab.Solver;
 
 namespace Enf.OcsFFT.App.Views
 {
     public partial class CircuitLabWindow
     {
+        private string _scopeStepReferenceEventId;
+        private bool _scopeWritingStepReference;
+
+        private void ResetScopeEventBinding()
+        {
+            _scopeStepReferenceEventId=null;
+            if(ScopeCapturedEventCombo!=null) ScopeCapturedEventCombo.ItemsSource=null;
+            if(ScopeCapturedEventHint!=null) ScopeCapturedEventHint.Text="No event binding in this trajectory. List accepted capture receipts to choose one explicitly.";
+        }
+
+        private void OnScopeStepReferenceEdited(object sender,TextChangedEventArgs e)
+        {
+            if(_scopeWritingStepReference) return;
+            _scopeStepReferenceEventId=null;
+            if(ScopeCapturedEventHint!=null)
+                ScopeCapturedEventHint.Text="Manual captured-relative reference. It is not tied to an absolute event as a live record moves.";
+        }
+
+        private double ResolveScopeStepReference(ScopeFrame frame)
+        {
+            if(_scopeStepReferenceEventId==null) return RuntimeNumber(ScopeStepReferenceBox.Text);
+            ScopeCapturedEvent entry;
+            try { entry=new ScopeCapturedEventTimeline(frame).RequireRawStepReference(_scopeStepReferenceEventId); }
+            catch(ArgumentException)
+            {
+                ScopeCapturedEventHint.Text="Bound event "+_scopeStepReferenceEventId+" is unavailable in this raw record. The box shows its last resolved relative time, which is NOT used. Hold an eligible capture or edit the box to unbind.";
+                throw;
+            }
+            WriteScopeEventReference(entry.BoundaryRelativeSeconds.Value);
+            ScopeCapturedEventHint.Text="Bound to acknowledged event "+entry.Id+" at absolute t="
+                +entry.BoundaryAbsoluteSeconds.ToString("G9",CultureInfo.InvariantCulture)
+                +" s. Relative time follows this raw record. Edit the reference box to return to manual mode. Connectivity/initial/target voltages are not inferred.";
+            return entry.BoundaryRelativeSeconds.Value;
+        }
+
+        private void WriteScopeEventReference(double seconds)
+        {
+            _scopeWritingStepReference=true;
+            try { ScopeStepReferenceBox.Text=seconds.ToString("R",CultureInfo.InvariantCulture); }
+            finally { _scopeWritingStepReference=false; }
+        }
+
         private void OnListScopeCapturedEvents(object sender,RoutedEventArgs e)
         {
             LabLogOperation();
@@ -40,7 +83,8 @@ namespace Enf.OcsFFT.App.Views
                 // instead of trusting an obsolete relative time or coverage.
                 var current=new ScopeCapturedEventTimeline(_scope.LastFrame);
                 var entry=current.RequireRawStepReference(selected.Id);
-                ScopeStepReferenceBox.Text=entry.BoundaryRelativeSeconds.Value.ToString("R",CultureInfo.InvariantCulture);
+                _scopeStepReferenceEventId=entry.Id;
+                WriteScopeEventReference(entry.BoundaryRelativeSeconds.Value);
                 ScopeCapturedEventHint.Text="Reference set to "+entry.Owner+" boundary at "+ScopeStepReferenceBox.Text
                     +" captured-relative s. First accepted new-law sample is "+entry.FirstNewLawAbsoluteSeconds.ToString("G9",CultureInfo.InvariantCulture)
                     +" absolute s. Verify selected receiver connectivity and enter its known initial/target values; none were inferred.";

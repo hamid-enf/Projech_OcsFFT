@@ -175,7 +175,12 @@ namespace Enf.OcsFFT.App.Views
             ScopeMiniChart.SetAxisAutoRange(false,false);
             double window=10*_scope.Settings.SecondsPerDivision;
             ScopeMiniChart.SetXRange(-window*_scope.Settings.PretriggerFraction,window*(1-_scope.Settings.PretriggerFraction)); ScopeMiniChart.SetYRange(-4,4);
-            if(frame==null||!frame.Ok) return;
+            if(frame==null||!frame.Ok)
+            {
+                if(ScopeCapturedEventCombo!=null) ScopeCapturedEventCombo.ItemsSource=null;
+                if(ScopeCapturedEventHint!=null) ScopeCapturedEventHint.Text="No current capture. A previously bound event cannot be resolved until an eligible raw record exists; edit the reference field to unbind.";
+                return;
+            }
             if(frame.IsHistorySummary) { RenderScopeHistory(frame); return; }
             bool visibleChannel=false;
             foreach(var trace in frame.Traces) if(_scope.Channel(trace.Channel).Settings.Enabled) visibleChannel=true;

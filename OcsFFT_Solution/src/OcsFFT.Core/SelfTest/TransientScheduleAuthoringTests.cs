@@ -161,6 +161,11 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(selected.BoundaryRelativeSeconds==0&&selected.CanReferenceRawStep
                 &&selected.BoundaryCoverage==ScopeEventCoverage.WithinRetainedRecord,
                 "scope event reference: absolute law boundary maps to a retained raw trigger-relative timestamp");
+            var shifted=new ScopeFrame("shifted live anchor",time,new[]{new ScopeTrace(1,time,new[]{0.0,.5,1.0})},
+                triggerAbsoluteSeconds:.0015,scheduledEvents:new[]{receipt});
+            var moved=new ScopeCapturedEventTimeline(shifted).RequireRawStepReference("position");
+            SelfTestHost.Check(Math.Abs(moved.BoundaryRelativeSeconds.Value+.0005)<1e-15,
+                "scope event reference: the same absolute event receives a new relative coordinate when a live anchor moves");
             var later=new ScopeFrame("later view",time,new[]{new ScopeTrace(1,time,new[]{1.0,1.0,1.0})},
                 triggerAbsoluteSeconds:.005,scheduledEvents:new[]{receipt});
             SelfTestHost.Check(Refuses(()=>new ScopeCapturedEventTimeline(later).RequireRawStepReference("position")),

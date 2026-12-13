@@ -36,7 +36,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             get
             {
                 string relative=BoundaryRelativeSeconds.HasValue?BoundaryRelativeSeconds.Value.ToString("G7",CultureInfo.InvariantCulture)+" rel s":"no relative anchor";
-                return Owner+" · "+relative+" · "+Kind+" · "+BoundaryCoverage+" · "+Id;
+                string value=AppliedValue.HasValue?AppliedValue.Value.ToString("G7",CultureInfo.InvariantCulture)+" "+Unit:"law value unavailable";
+                return Owner+" · "+relative+" · "+value+" · "+BoundaryCoverage+" · "+Id;
             }
         }
 

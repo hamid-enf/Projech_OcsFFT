@@ -8,11 +8,11 @@ namespace Enf.OcsFFT.App.Views
 {
     public partial class CircuitLabWindow
     {
-        private ScopeStepResponseRequest ReadScopeStepRequest()
+        private ScopeStepResponseRequest ReadScopeStepRequest(ScopeFrame frame=null)
         {
             if(ScopeStepAnalysisCheck==null||ScopeStepAnalysisCheck.IsChecked!=true) return null;
             return new ScopeStepResponseRequest(RuntimeNumber(ScopeStepInitialBox.Text),RuntimeNumber(ScopeStepTargetBox.Text),
-                RuntimeNumber(ScopeStepReferenceBox.Text),RuntimeNumber(ScopeStepToleranceBox.Text)/100,RuntimeNumber(ScopeStepTailBox.Text));
+                ResolveScopeStepReference(frame??_scope.LastFrame),RuntimeNumber(ScopeStepToleranceBox.Text)/100,RuntimeNumber(ScopeStepTailBox.Text));
         }
 
         private ScopeCapturePackage CreateScopeExportPackage()
@@ -54,7 +54,9 @@ namespace Enf.OcsFFT.App.Views
                 ScopeAnalysisReadout.Text="A raw transient capture is required. No step time was changed.";
                 return;
             }
+            _scopeStepReferenceEventId=null;
             ScopeStepReferenceBox.Text=frame.TimeSpan[0].ToString("R",CultureInfo.InvariantCulture);
+            ScopeCapturedEventHint.Text="Manual reference set to this captured start; no absolute event binding. Hold the frame if the reference must remain fixed.";
             RenderScopeRawAnalysis(frame);
         }
 
@@ -96,7 +98,7 @@ namespace Enf.OcsFFT.App.Views
                 AppendScopeDistribution(text,"High duty",periodic.HighDutyFractions,"fraction");
                 AppendScopeDistribution(text,"Resolved 10–90 rise",periodic.RiseTimesSeconds,"s");
                 AppendScopeDistribution(text,"Resolved 90–10 fall",periodic.FallTimesSeconds,"s");
-                var request=ReadScopeStepRequest();
+                var request=ReadScopeStepRequest(frame);
                 if(request!=null)
                 {
                     var step=ScopeStepResponseAnalysis.FromFrame(frame,ScopeChannelNumber,request);

@@ -2216,3 +2216,18 @@ extreme finite cancellation, immutable publication and export provenance. Source
 syntax/XAML handler checks, member scan and definite-assignment scan completed
 (1,383 C# paths). No compilation, executable tests, CI, static_checks.py, benchmark
 or Windows UI interaction was performed. This is still not a test-ready gate.
+
+### Live raw event reference identity follow-up
+
+A selected accepted event is now bound by immutable event ID, not by the last
+rendered relative-time number. Each raw analysis/export resolves that ID against
+its own current frame, updates the relative coordinate and refuses analysis if
+that event has left eligible raw coverage. Editing the reference field explicitly
+returns to manual mode. Starting/rebuilding a runtime clears the binding, avoiding
+accidental reuse of an ID in a different session. Event labels include the applied
+law value/unit, and the pattern editor calls the common time field a first
+boundary/ramp origin. Invalid capture refresh clears stale event-list items.
+An unexecuted source fixture checks that a shifted live anchor changes the same
+absolute event's relative coordinate. Changed-six-C# source parse, XAML handler
+presence, member/definite-assignment scans and whitespace checks passed. These
+checks do not provide compilation/runtime proof.

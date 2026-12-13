@@ -38,6 +38,7 @@ namespace Enf.OcsFFT.App.Views
             _runtimeEpoch++; _runtimeTimer?.Stop(); _runtimeCancellation?.Cancel();
             _runtimeCancellation?.Dispose(); _runtimeCancellation=null; _runtimeSession=null; _runtimeLastPublished=null;
             _runtimeWall.Stop(); _runtimePaused=false;
+            ResetScopeEventBinding();
             RefreshRuntimeSchedule();
             if(RuntimeBalanceText!=null) RuntimeBalanceText.Text="No accepted balance snapshot; initial capacitor currents may be undetermined.";
             if(PartOperatingText!=null) PartOperatingText.Text="";
