@@ -63,10 +63,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         }
         private double LocalPotential(NetId net)
         {
-            for (int r = 0; r < System.NodeRows; r++)
-                if (System.RowNet[r].Equals(net)) return X[r];
-            if(System.ReferenceDomains!=null) return System.ReferenceDomains.IsDatum(net)?0.0:double.NaN;
-            return !System.ReferenceNet.IsEmpty&&net==System.ReferenceNet?0.0:double.NaN;
+            double value;
+            return System.TryLocalVoltage(X,net,out value)?value:double.NaN;
         }
     }
 

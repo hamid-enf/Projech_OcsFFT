@@ -62,6 +62,16 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(double.IsNaN(op.VoltsAt(unused))&&double.IsNaN(op.VoltsAt(new NetId("not.declared")))
                 &&double.IsNaN(op.VoltsAt(default(NetId)))&&double.IsNaN(op.VoltageBetween(node,unused)),
                 "legacy DC readback: missing/unused/empty nets never masquerade as a measured zero-volt ground");
+            double ignored;
+            SelfTestHost.Check(!op.System.TryLocalVoltage(Array.Empty<double>(),node,out ignored)
+                &&!op.System.TryLocalVoltage(op.X,unused,out ignored),
+                "accepted potential lookup: truncated solutions and unused terminals do not yield zero-voltage observations");
+            bool transientRefused=false,diodeRefused=false;
+            var missingBranch=new LabElement(new ComponentInstanceId("missing.readback"),ElementKind.Resistor,unused,ground,P("R","ohm",100));
+            try { TransientSolver.ElementVoltage(op.System,op.X,missingBranch); } catch(ArgumentException) { transientRefused=true; }
+            try { DiodeElement.NetVoltage(op.System,op.X,unused); } catch(ArgumentException) { diodeRefused=true; }
+            SelfTestHost.Check(transientRefused&&diodeRefused,
+                "accepted branch readback: transient and diode terminal helpers refuse a missing row instead of inventing ground");
         }
 
         private static void ConflictingMarkers()

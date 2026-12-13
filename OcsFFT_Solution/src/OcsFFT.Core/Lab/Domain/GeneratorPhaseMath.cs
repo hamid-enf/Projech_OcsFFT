@@ -25,6 +25,39 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         internal static double Sine(double reducedCycles)
         { return Math.Sin(2*Math.PI*reducedCycles); }
 
+        internal static double IntegratedLogSweepCycles(double startHz,double endHz,double elapsedSeconds,double sweepSeconds)
+        {
+            double relative=(endHz-startHz)/startHz;
+            double logRatio;
+            if(Math.Abs(relative)<1e-4)
+            {
+                // log(1+r) without first rounding 1+r back toward one.
+                // The dimensionless threshold is unrelated to sweep duration.
+                double r=relative;
+                logRatio=r*(1+r*(-.5+r*(1.0/3+r*(-.25+r/5))));
+            }
+            else logRatio=Math.Log(endHz/startHz);
+            double exponent=logRatio*(elapsedSeconds/sweepSeconds);
+            return startHz*elapsedSeconds*Expm1OverArgument(exponent);
+        }
+
+        private static double Expm1OverArgument(double value)
+        {
+            if(Math.Abs(value)>.125) return (Math.Exp(value)-1)/value;
+            // expm1(x)/x = 1+x/2!+x^2/3!+... . Unlike (exp(x)-1)/x,
+            // this has its correct limit at zero and keeps tiny sweep changes.
+            double term=1;
+            double sum=1;
+            for(int n=1;n<=32;n++)
+            {
+                term*=value/(n+1);
+                double next=sum+term;
+                if(next==sum) break;
+                sum=next;
+            }
+            return sum;
+        }
+
         internal static double FmIntegratedCycles(double carrierHz,double deviationHz,double modulationHz,double timeSeconds)
         {
             if(deviationHz==0) return carrierHz*timeSeconds;

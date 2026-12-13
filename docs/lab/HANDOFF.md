@@ -2328,3 +2328,21 @@ normalization for relative energy residual; mismatched method/endpoint export is
 refused. Added unexecuted method-mismatch and normalization fixture checks.
 Changed seven C# source parses and member/definite-assignment (1,399 C# paths) plus
 whitespace scans passed. No executable validation was performed.
+
+### Continued source-law and terminal-readback review
+
+Found a dimensionful log-sweep approximation bug: abs(log(f1/f0)/duration)<1e-12
+was treated as constant frequency, even when a long sweep accumulated appreciable
+phase difference. GeneratorPhaseMath now integrates using the dimensionless
+log-ratio times elapsed fraction and a stable expm1(x)/x series near zero. A
+log1p polynomial near equal frequency endpoints avoids first rounding 1+r to one.
+Added unexecuted regressions for approximately half-cycle drift of a million-second
+near-equal-frequency sweep, reverse endpoint symmetry, equal-frequency limit and
+duration scaling. No measured source waveform accuracy or executable proof claimed.
+
+The new explicit MNA datum identity is also used by a shared finite local-potential
+lookup. Transient/diode terminal readback helpers no longer assume every missing
+row is ground; they refuse unknown terminals, while OperatingPointResult yields
+NaN/unavailable. Valid declared local datums still read zero. Added unexecuted
+missing-row/truncated-solution helper fixtures. The solver's indexed stamping
+paths and reference selection policies are otherwise unchanged.

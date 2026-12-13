@@ -99,11 +99,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
                 // A one-shot sweep holds the final frequency after its duration.
                 double u=Math.Min(t,SweepSeconds), cycles;
                 if(Mode==GeneratorMode.LinearSweep) cycles=FrequencyHz*u+(SweepEndHz-FrequencyHz)*u*u/(2*SweepSeconds);
-                else
-                {
-                    double k=Math.Log(SweepEndHz/FrequencyHz)/SweepSeconds;
-                    cycles=Math.Abs(k)<1e-12?FrequencyHz*u:FrequencyHz*(Math.Exp(k*u)-1)/k;
-                }
+                else cycles=GeneratorPhaseMath.IntegratedLogSweepCycles(FrequencyHz,SweepEndHz,u,SweepSeconds);
                 return cycles+Math.Max(0,t-SweepSeconds)*SweepEndHz;
             }
             if(Mode==GeneratorMode.FM) return GeneratorPhaseMath.FmIntegratedCycles(FrequencyHz,DeviationHz,ModulationHz,t);

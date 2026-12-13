@@ -34,6 +34,19 @@ namespace Enf.OcsFFT.Core
             am.SourceVolts(100);
             SelfTestHost.Check(first==am.SourceVolts(2.000000125),
                 "source modulation: reduction remains pure random-access math, independent of prior evaluations or render order");
+            double startHz=1000,endHz=1000.000001,duration=1e6;
+            double integrated=GeneratorPhaseMath.IntegratedLogSweepCycles(startHz,endHz,duration,duration);
+            double expectedSweep=startHz*duration+(endHz-startHz)*duration*.5;
+            SelfTestHost.Check(Math.Abs(integrated-expectedSweep)<3e-7&&integrated-startHz*duration>.49,
+                "source log sweep: tiny per-second log slope over a long sweep does not silently discard an observable half-cycle of accumulated phase");
+            double descending=GeneratorPhaseMath.IntegratedLogSweepCycles(endHz,startHz,duration,duration);
+            SelfTestHost.Check(Math.Abs(descending-integrated)<3e-7
+                &&GeneratorPhaseMath.IntegratedLogSweepCycles(1000,1000,2,4)==2000,
+                "source log sweep: reverse endpoint symmetry and equal-frequency limit remain stable");
+            double fast=GeneratorPhaseMath.IntegratedLogSweepCycles(10,1000,.25,1);
+            double slow=GeneratorPhaseMath.IntegratedLogSweepCycles(10,1000,250,1000);
+            SelfTestHost.Check(Math.Abs(slow/1000-fast)<1e-12,
+                "source log sweep: scaling elapsed and sweep duration changes integrated cycles proportionally, not the waveform's frequency law");
             SelfTestHost.Check(Refuses(()=>GeneratorPhaseMath.ReducedCycles(double.PositiveInfinity,"fixture")),
                 "source phase: infinite integrated phase cannot be reduced into a plausible finite waveform");
         }

@@ -234,9 +234,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
 
         private static double NetVoltage(MnaSystem sys, double[] x, NetId net)
         {
-            for (int r = 0; r < sys.NodeRows; r++)
-                if (sys.RowNet[r].Equals(net)) return x[r];
-            return 0.0;  // ground
+            double value;
+            if(sys!=null&&sys.TryLocalVoltage(x,net,out value)) return value;
+            throw new ArgumentException("No finite accepted node row or declared local datum for transient terminal: "+net);
         }
 
         /// <summary>The branch current for a voltage source or inductor, or 0

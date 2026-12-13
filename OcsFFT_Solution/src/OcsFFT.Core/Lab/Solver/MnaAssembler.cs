@@ -79,6 +79,25 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public Dictionary<ComponentInstanceId, double> CapacitorGeq =
             new Dictionary<ComponentInstanceId, double>();
 
+        /// <summary>Read a local numerical potential only from an actual
+        /// node row or declared datum. Unknown/unused nets are never ground.</summary>
+        internal bool TryLocalVoltage(double[] solution,NetId net,out double volts)
+        {
+            volts=double.NaN;
+            if(net.IsEmpty||solution==null||RowNet==null||NodeRows<0
+                ||NodeRows>RowNet.Length||NodeRows>solution.Length) return false;
+            for(int row=0;row<NodeRows;row++) if(RowNet[row]==net)
+            {
+                if(!double.IsFinite(solution[row])) return false;
+                volts=solution[row];
+                return true;
+            }
+            bool datum=ReferenceDomains!=null?ReferenceDomains.IsDatum(net):!ReferenceNet.IsEmpty&&ReferenceNet==net;
+            if(!datum) return false;
+            volts=0;
+            return true;
+        }
+
         public int Order => A.GetLength(0);
 
         public string DescribeRow(int row)
