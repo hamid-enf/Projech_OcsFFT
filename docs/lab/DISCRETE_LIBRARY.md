@@ -359,3 +359,80 @@ charge-control approximation, not completion of those stronger requirements.
 `PinCarrierTests` covers intended derivatives, passivity, compiler/private-state
 isolation, coupled AC, carrier extraction, persistence and refusal paths, but has
 only been written/registered, not executed.
+
+## Literal multi-branch passive sources (project schema 34)
+
+A source definition may now explicitly replace the seven-coefficient equivalent
+with a finite native R/C/L topology. Source-definition schema 1 is unchanged;
+schema 2 requires the `network` object. Positive literal branch values, exact
+ports, connected topology, unique names, original-byte SHA-256 and an explicit
+positive frequency interval are mandatory. Supported budgets are 96 branches,
+48 nodes and 2048 inventoried local two-terminal subcircuits in an 8 MiB UTF-8
+file. Definitions remain owner assertions, not authenticated manufacturer data.
+
+The session source shelf provides **Attach literal native R/C/L topology**.
+The selected local file must match the electrical-source digest already bound
+to that exact identity. Select a native model exactly, extract/review, then
+explicitly approve replacement. Legacy equivalent coefficients become zero;
+the declared primary remains an identity label, not an extra electrical branch.
+The importer does not evaluate expressions, follow includes, infer dependencies,
+execute analysis commands, flatten subcircuits or reduce unsupported elements.
+Global text/directives outside explicit subcircuits are refused. Only blank
+lines, full-line star comments and semicolon trailing comments are ignored.
+SPICE's case-insensitive `M` means milli; mega must use `meg`. Unknown suffixes,
+behavioral elements, semiconductors, sources and mutual coupling are refused.
+Original native source bytes are not bundled into the project or redistributed.
+
+Compiled internal nodes are private solver-only nets. A native node named `0`
+is NOT silently grounded. Native branches own all electrical storage and loss;
+the normal terminal binding provides accepted current/voltage readback through
+the existing passive result path. A zero-current owner marker adds no physical
+energy or loading. The source's body dimensions, footprint style, lead diameter,
+placement pitch and two external physical pins are unchanged. Changing a nominal
+label cannot silently scale a distributed network; compilation refuses modified
+legacy values. Existing placed instances are not rewritten by shelf adoption.
+
+**View native topology** draws a connectivity diagram with distinct parallel
+branches and exact-name/value tooltips. It is explicitly not a package drawing
+or spatial field plot. The source receipt also lists structural DC observations:
+capacitor-open paths, all-inductor port shorts, floating internal DC nodes and
+inductor-constraint cycles. These do not manufacture missing leakage/current
+splits or establish independent dynamic order or assembled-circuit solvability.
+
+**Native branch power / storage** uses a strictly positive-frequency nodal solve
+with exactly one RMS ampere as mathematical normalization, not an allowed current
+rating. It reports complex terminal impedance, each branch's RMS phasors, complex
+power, resistor loss and average C/L storage, plus KCL/power residuals. CSV rows
+include exact native identity, source-byte digest, frequency and declared bounds.
+Singular/nonfinite points are refused; no epsilon frequency or gmin is inserted.
+The existing logarithmic source impedance table uses this literal topology too.
+A scalar main-value Q(V)/flux(I) material plot is refused for a multi-state network.
+
+Positive-frequency branch validity is carried into solver parameters. Exact DC
+uses the mathematical R/C/L limit for operating-point initialization, not a claim
+that a vendor fit characterizes physical leakage/bias behavior at DC. Pulse
+bandwidth, fitting accuracy, tolerances/correlations, temperature/bias dependence,
+core saturation, safety ratings, high-field effects and primary-datasheet/package
+qualification are not supplied by the native parser or the one-ampere preview.
+
+`DiscretePassiveNetworkTests` is written and registered, not executed. It covers
+intended literal parsing/refusals, native source receipts, non-grounded internal
+node `0`, no double-stamped main label, a hand-derived RC/RL impedance comparison,
+RMS power/KCL checks, source geometry retention, stale shelf replacement and
+project persistence. No build, executable tests, CI or `tools/static_checks.py`
+was run. This increment does not finish the full physical/manufacturer acceptance
+scope or establish Windows UI/runtime readiness.
+
+The relevant right dock also offers **Native passive accepted branch endpoint**.
+This reads the last successful paused publication, not the one-ampere preview.
+It checks current compiled branch identities/values, terminal ownership, exact
+endpoint timestamps, R Ohm law, C/L stored energy, internal KCL, voltage-loop
+closure, zero-loading owner readout and instantaneous terminal/branch power.
+The original accepted branch table and CSV expose signed voltage/current,
+instantaneous absorbed power and stored energy. No time is advanced. This is
+explicitly an endpoint/current-configuration compatibility audit: an endpoint
+alone does not prove unchanged source coefficients over a previous trajectory,
+original-step work balance, integrated heat, temperature or manufacturer ratings.
+Missing/undetermined/mismatched endpoint branches are refused, not replaced with
+analytic previews. Authored tests include endpoint storage, missing branches and
+mismatched publication timestamps; they have not been run.

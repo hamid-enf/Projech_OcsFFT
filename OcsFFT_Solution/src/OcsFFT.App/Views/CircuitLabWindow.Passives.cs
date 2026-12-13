@@ -25,6 +25,11 @@ namespace Enf.OcsFFT.App.Views
         }
         private PartValue ConfigurePassive(ref PartTemplate template,PartValue initial,bool editing=false)
         {
+            if(initial.SourceDefinition?.Network!=null)
+            {
+                MessageBox.Show(this,initial.SourceDefinition.Network.Describe()+"\nNative topology is immutable. Edit and reimport the explicit source definition instead of changing a generic nominal label or adding duplicate parasitics.","Literal source topology",MessageBoxButton.OK,MessageBoxImage.Information);
+                return null;
+            }
             if(MagneticAssemblyModel.IsDefinition(template.Definition.Value))
             {
                 var magnetic=new MagneticAssemblyEditorWindow(template,initial) {Owner=this};

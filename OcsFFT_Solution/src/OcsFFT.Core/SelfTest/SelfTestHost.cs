@@ -569,6 +569,7 @@ namespace Enf.OcsFFT.Core
             RunCase("PN diffusion storage, physical binding and original-step extraction", DiffusionStorageTests.Run);
             RunCase("coupled magnetic matrices, dynamics and complete multi-lead seating", MagneticAssemblyTests.Run);
             RunCase("extended junction conduction, terminal Jacobian and explicit carrier fixtures", JunctionExtensionTests.Run);
+            RunCase("literal native RLC topology, byte receipts, private nodes and RMS power", DiscretePassiveNetworkTests.Run);
             RunCase("discrete technology families, supported source capacitor topology and polarity cues", DiscreteLibraryTests.Run);
             RunCase("source-bound exact discrete identities, atomic shelf and model comparisons", DiscreteSourceTests.Run);
             RunCase("rich discrete cards, family comparison and explicit junction-law previews", DiscretePresentationTests.Run);

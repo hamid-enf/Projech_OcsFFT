@@ -89,7 +89,7 @@ namespace Enf.OcsFFT.Core
             catch(ArgumentException) { rejected=true; }
             SelfTestHost.Check(rejected,message);
         }
-        private static string Fixture(double nominal=1000)
+        internal static string Fixture(double nominal=1000)
         {
             var coefficients=new Dictionary<string,double>();
             foreach(string key in PassiveModel.Keys) coefficients[key]=0;

@@ -112,6 +112,7 @@ namespace Enf.OcsFFT.Core.Lab.Parts
             }
             else if(_emission!=0||_seriesResistance!=0)
                 throw new ArgumentException("R/C/L source must set unused forward-junction fields explicitly to zero.");
+            ReadNetwork(root,template);
             // Validate the complete declared equivalent before staging it.
             CreateValue();
         }
@@ -125,9 +126,12 @@ namespace Enf.OcsFFT.Core.Lab.Parts
                 using(var document=JsonDocument.Parse(json,new JsonDocumentOptions {MaxDepth=12}))
                 {
                     var root=document.RootElement;
-                    Exact(root,"schemaVersion","manufacturer","partNumber","baseDefinition","technology","conditions","limitations","revision","permission",
-                        "electricalSource","mechanicalSource","geometry","electrical");
-                    if(root.GetProperty("schemaVersion").GetInt32()!=1) throw new ArgumentException("Unsupported source-definition schema; no inferred migration.");
+                    int schema=root.GetProperty("schemaVersion").GetInt32();
+                    var fields=new List<string> {"schemaVersion","manufacturer","partNumber","baseDefinition","technology","conditions","limitations","revision","permission",
+                        "electricalSource","mechanicalSource","geometry","electrical"};
+                    if(schema==2) fields.Add("network");
+                    else if(schema!=1) throw new ArgumentException("Unsupported source-definition schema; no inferred migration.");
+                    Exact(root,fields.ToArray());
                     return new DiscreteSourceDefinition(JsonSerializer.Serialize(root),root);
                 }
             }

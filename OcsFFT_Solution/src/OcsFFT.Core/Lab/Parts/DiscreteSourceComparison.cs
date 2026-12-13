@@ -92,6 +92,12 @@ namespace Enf.OcsFFT.Core.Lab.Parts
                     Compare(laws,"nonlinear storage law",declared.Passive.NonlinearStorage!=null,current.Passive.NonlinearStorage!=null);
                 }
             }
+            if(definition.Network!=null)
+            {
+                foreach(var parameter in definition.Network.Parameters(definition.NetworkProvenance()))
+                    parameters.Add(new DiscreteParameterDifference("native/"+parameter.Name,parameter,parameter));
+                if(!definition.HasOriginalElectricalValues(current)) laws.Add("Literal native topology refuses modified nominal label/legacy law; no source-network scaling is inferred");
+            }
             int changed=0;
             foreach(var parameter in parameters) if(!parameter.Matches) changed++;
             ChangedParameterCount=changed;

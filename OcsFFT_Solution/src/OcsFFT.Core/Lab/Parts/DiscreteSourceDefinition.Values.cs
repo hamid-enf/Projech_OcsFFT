@@ -35,7 +35,7 @@ namespace Enf.OcsFFT.Core.Lab.Parts
         }
         public bool HasOriginalElectricalValues(PartValue value)
         {
-            if(value?.Primary==null||value.Junction!=null||value.Primary.Min!=_minimum||value.Primary.Typ!=_nominal||value.Primary.Max!=_maximum)
+            if(value?.Primary==null||value.Junction!=null||value.Magnetic!=null||value.Primary.Min!=_minimum||value.Primary.Typ!=_nominal||value.Primary.Max!=_maximum)
                 return false;
             var template=PartLibrary.Find(new ComponentDefinitionId(BaseDefinition));
             if(value.Primary.Unit!=template.Unit) return false;
@@ -84,6 +84,12 @@ namespace Enf.OcsFFT.Core.Lab.Parts
             if(value!=null)
                 text.AppendLine(HasOriginalElectricalValues(value)?"Current numeric coefficients match the declared source definition. This is not independent verification of transcription or validity.":
                     "MODIFIED ELECTRICAL MODEL: current numeric coefficients/laws differ from the declared source definition. Source identity/geometry remains historical context, not a claim that these edited values are the original commercial model.");
+            if(Network!=null)
+            {
+                text.AppendLine(Network.Describe());
+                text.AppendLine(DiscreteNetworkTopologyAudit.Inspect(Network).Describe());
+                text.AppendLine("The declared primary min/nominal/max is an identity label, not an independently stamped or scalable main R/C/L. Native branch values define the entire actual terminal network. Legacy parasitics are explicitly zero to prevent double stamping.");
+            }
             text.AppendLine("Document digests are supplied metadata until bytes are explicitly checked. Nominal body geometry, not a full tolerance/courtyard/marking model. No automatic source fetch, curve fit, hidden parasitic estimate, failure law or manufacturer qualification. All parameter provenance is UserDefined.");
             return text.ToString();
         }

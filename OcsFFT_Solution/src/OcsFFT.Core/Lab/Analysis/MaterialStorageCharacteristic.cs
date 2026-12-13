@@ -57,6 +57,7 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
         {
             if(value?.Primary==null||value.Source!=null||value.Junction!=null)
                 throw new ArgumentException("Material curve needs an explicitly configured passive C/L model.");
+            if(value.SourceDefinition?.Network!=null) throw new ArgumentException("Literal multi-branch source topology has multiple independent storage states; no scalar main-value material curve is substituted.");
             if(value.Magnetic!=null) throw new ArgumentException("Shared magnetic energy needs all winding currents; a scalar storage curve is not the assembly model.");
             var model=value.Passive??IdealStorage(value.Primary);
             if(model.Kind!=ElementKind.Capacitor&&model.Kind!=ElementKind.Inductor)

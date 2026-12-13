@@ -1435,6 +1435,12 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            if(value.SourceDefinition?.Network!=null)
+            {
+                ValueTierLine.Text="Literal native topology cannot be scaled by changing the main-value label. Reimport an explicitly revised source network.";
+                return;
+            }
+
             var provenance = new Provenance(SourceKind.UserDefined,
                 "typed in the laboratory at " + DateTime.UtcNow.ToString("u",
                     CultureInfo.InvariantCulture));

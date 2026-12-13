@@ -6,7 +6,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
 {
     /// <summary>Derived netlist with private internal nodes; authoritative user
     /// connectivity is never changed by passive equivalent-circuit expansion.</summary>
-    public sealed class PassiveNetwork
+    public sealed partial class PassiveNetwork
     {
         public CircuitGraph Graph { get; }=new CircuitGraph();
         public List<LabElement> Elements { get; }=new List<LabElement>();
@@ -55,6 +55,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 }
                 PartValue value; PassiveModel model=null;
                 if(values.TryGet(e.Owner,out value)) model=value.Passive;
+                if(value?.SourceDefinition?.Network!=null)
+                {
+                    network.AddLiteralSource(e,value);
+                    continue;
+                }
                 if(model==null) { network.Elements.Add(e); continue; }
                 if(model.Kind!=e.Kind||e.Primary==null||e.Source!=null||e.SeriesResistance!=null)
                     throw new ArgumentException("Passive model conflicts with primitive: "+e.Owner);

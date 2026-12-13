@@ -39,6 +39,11 @@ namespace Enf.OcsFFT.Core.Lab.Analysis
                 throw new ArgumentException("A configured R/C/L primary and explicit equivalent are required.");
             if(!double.IsFinite(frequencyHz)||frequencyHz<0||frequencyHz>1e9)
                 throw new ArgumentException("Preview frequency must be finite between DC and 1 GHz. Numerical bound is not physical bandwidth.");
+            if(value.SourceDefinition?.Network!=null)
+            {
+                value.SourceDefinition.RequireUnmodifiedNetwork(value);
+                return new DiscreteImpedancePoint(frequencyHz,PassiveNetworkFrequencyPoint.Evaluate(value.SourceDefinition.Network,frequencyHz).Ohms);
+            }
             var model=value.Passive;
             if(model.Thermal!=null||model.Temperature!=null||model.NonlinearStorage!=null)
                 throw new ArgumentException("Preview does not silently linearize thermal, ambient or nonlinear storage laws. Use the actual biased circuit analysis for those models.");

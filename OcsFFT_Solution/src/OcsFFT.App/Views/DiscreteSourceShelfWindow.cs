@@ -11,7 +11,7 @@ using Enf.OcsFFT.Core.Lab.Parts;
 
 namespace Enf.OcsFFT.App.Views
 {
-    internal sealed class DiscreteSourceShelfWindow : Window
+    internal sealed partial class DiscreteSourceShelfWindow : Window
     {
         private readonly DiscreteSourceShelf _shelf;
         private readonly ComboBox _family=new ComboBox {Margin=new Thickness(4)};
@@ -47,6 +47,9 @@ namespace Enf.OcsFFT.App.Views
             AddAction(actions,"Inspect electrical document bytes",()=>Inspect(true));
             AddAction(actions,"Inspect mechanical document bytes",()=>Inspect(false));
             AddAction(actions,"Remove selected session identity",Remove);
+            AddAction(actions,"Attach literal native R/C/L topology",AttachNativeTopology);
+            AddAction(actions,"Native branch power / storage",PreviewNativeBranches);
+            AddAction(actions,"View native topology",ViewNativeTopology);
             AddAction(actions,"Nominal impedance table (explicit interval)",PreviewImpedance);
             top.Children.Add(actions);
             DockPanel.SetDock(top,Dock.Top);
@@ -197,7 +200,7 @@ namespace Enf.OcsFFT.App.Views
                     preview=DiscreteSourcePreview.Sweep(selected.Definition.CreateValue(),low,high,33);
                     output.Text=preview.Describe(); export.IsEnabled=true;
                 }
-                catch(ArgumentException ex) { output.Text="Preview withheld: "+ex.Message; }
+                catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException) { output.Text="Preview withheld: "+ex.Message; }
             };
             export.Click+=(s,e)=>
             {

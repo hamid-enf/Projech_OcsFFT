@@ -3268,3 +3268,31 @@ refuses lost/duplicate carrier markers. Effective reverse-cutoff conductance is
 disclosed separately from neutral-region G(Q). Source-only checks found no new
 member-name findings (17 unchanged findings elsewhere); no runtime inference is
 made from that result.
+
+## Literal passive source network continuation — source only
+
+Project schema 34 / source-definition schema 2 retain exact local multi-branch
+R/C/L topology, rather than collapsing distributed native networks to a nominal
+main L/C/R. Parser, strict JSON, source-byte matching, private compiler expansion,
+terminal readback ownership, persistence, logarithmic impedance integration,
+structural DC diagnostics, RMS branch-power/storage preview and source-shelf UI
+are added. Native internal `0` is private, not implicitly grounded. Physical
+package dimensions, seating and the two package pins remain unchanged. Native
+attachment zeroes legacy equivalent coefficients and refuses nominal-label edits,
+preventing double stamping or silent scaling. No original manufacturer library
+files or synthetic qualified ordering codes are shipped.
+
+Source tests are authored/registered only. Full manufacturer primary-datasheet
+and mechanical qualification, spatial/high-field PIN effects and whole-library
+runtime/visual readiness remain outstanding. No build/tests/CI/static_checks.py.
+See DISCRETE_LIBRARY.md's schema-34 section for workflow and explicit limits.
+A dedicated right-dock native-passive endpoint inspector now exports original
+accepted physical branch observables after current-topology compatibility checks
+(time, branch ownership, Ohm law, C/L energy, KCL/KVL and instantaneous power).
+It explicitly does not certify original-trajectory law continuity from one
+endpoint. Source tests include intended endpoint/refusal fixtures, not executed.
+Final source-only checks for this increment: 25 changed C# parse trees clean;
+changed XAML parses as XML; member scan has no changed-file findings (17
+unchanged findings elsewhere); definite-assignment source scan covers 1625 C#
+files with no reported short-circuit-out hazards; git diff --check clean. These
+are textual inspections, not compilation, executable-test or runtime evidence.

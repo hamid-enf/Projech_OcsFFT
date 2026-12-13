@@ -84,6 +84,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             if (Passive != null) { list.AddRange(Passive.Parameters); if(Passive.NonlinearStorage!=null) list.AddRange(Passive.NonlinearStorage.Parameters); if(Passive.Temperature!=null) list.Add(Passive.Temperature.Coefficient); if(Passive.Thermal!=null) list.AddRange(Passive.Thermal.Parameters); }
             if(Junction!=null) list.AddRange(Junction.Parameters);
             if(Magnetic!=null) list.AddRange(Magnetic.Parameters);
+            if(SourceDefinition?.Network!=null) list.AddRange(SourceDefinition.Network.Parameters(SourceDefinition.NetworkProvenance()));
             if (Primary != null) list.Add(Primary);
             if (Source != null) list.Add(Source);
             if (SeriesResistance != null) list.Add(SeriesResistance);

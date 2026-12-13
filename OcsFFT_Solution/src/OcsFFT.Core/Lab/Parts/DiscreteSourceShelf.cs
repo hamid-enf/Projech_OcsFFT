@@ -138,6 +138,28 @@ namespace Enf.OcsFFT.Core.Lab.Parts
             _entries.Add(definition.Identity,entry);
             return entry;
         }
+        public DiscreteShelfEntry ReplaceReviewed(DiscreteSourceDefinition expected,DiscreteSourceDefinition replacement)
+        {
+            if(expected==null||replacement==null||expected.Identity!=replacement.Identity)
+                throw new ArgumentException("Reviewed replacement must retain the exact manufacturer/ordering-number identity.");
+            var current=Find(expected.Identity);
+            if(current==null||current.Definition.Sha256!=expected.Sha256)
+                throw new ArgumentException("Session identity changed since review. Reopen the current entry before replacing it.");
+            if(replacement.Network==null||expected.BaseDefinition!=replacement.BaseDefinition
+                ||expected.MechanicalSha256!=replacement.MechanicalSha256||expected.ElectricalSha256!=replacement.ElectricalSha256)
+                throw new ArgumentException("Native-topology attachment cannot silently replace the selected package/base/source documents.");
+            var before=expected.Footprint; var after=replacement.Footprint;
+            if(before.PackageId!=after.PackageId||before.Style!=after.Style||before.BodyLengthM!=after.BodyLengthM
+                ||before.BodyWidthM!=after.BodyWidthM||before.BodyHeightM!=after.BodyHeightM
+                ||before.PinPitchM!=after.PinPitchM||before.LeadDiameterM!=after.LeadDiameterM)
+                throw new ArgumentException("Reviewed topology replacement must retain every declared mechanical dimension and seating pitch.");
+            var oldLabel=expected.CreateValue().Primary; var newLabel=replacement.CreateValue().Primary;
+            if(oldLabel.Unit!=newLabel.Unit||oldLabel.Min!=newLabel.Min||oldLabel.Typ!=newLabel.Typ||oldLabel.Max!=newLabel.Max)
+                throw new ArgumentException("Topology attachment cannot silently rewrite the source identity's nominal label or tolerance bounds.");
+            var entry=new DiscreteShelfEntry(replacement);
+            _entries[expected.Identity]=entry;
+            return entry;
+        }
         public bool Remove(string identity)
         {
             return identity!=null&&_entries.Remove(identity);
