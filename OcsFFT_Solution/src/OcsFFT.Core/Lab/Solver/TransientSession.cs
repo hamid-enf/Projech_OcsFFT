@@ -88,7 +88,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public void QueueGeneratorEdit(SignalGenerator candidate)
         {
             if(candidate==null||_generator==null) throw new ArgumentException("No generator is attached to this session.");
-            var copy=candidate.Clone(); double maximum=StepSeconds;
+            var copy=candidate.Clone(); double maximum=MaximumStepSeconds;
             List<LabElement> validationElements;
             lock(_elementLawGate)
             {
@@ -129,6 +129,33 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public double Time { get; private set; }
         public double StepSeconds { get; private set; }
         public double LastAcceptedStepSeconds { get; private set; }
+        public double MaximumStepSeconds { get { return UsesErrorControl?_adaptiveCeiling:StepSeconds; } }
+        /// <summary>Exclusive-owner paused refinement. It never loosens an
+        /// instrument/source sampling limit, rewinds physical time or clears
+        /// storage, receiver, thermal or event state. Raising a ceiling needs
+        /// a separately validated plan; a larger request here retains the
+        /// existing conservative ceiling.</summary>
+        public bool RefineMaximumStep(double maximumSeconds)
+        {
+            if(State!=SimulationRunState.Ready&&State!=SimulationRunState.Paused)
+                throw new InvalidOperationException("Refine the integration ceiling only on a ready or exclusively owned paused session.");
+            if(!double.IsFinite(maximumSeconds)||maximumSeconds<=0)
+                throw new ArgumentException("A finite positive integration ceiling is required.");
+            if(maximumSeconds>=MaximumStepSeconds) return false;
+            if(!double.IsFinite(Time+maximumSeconds)||Time+maximumSeconds<=Time)
+                throw new ArgumentException("The refined integration ceiling cannot advance the current physical time representation.");
+            if(UsesErrorControl)
+            {
+                _adaptiveCeiling=maximumSeconds;
+                _adaptiveTrial=Math.Min(_adaptiveTrial,maximumSeconds);
+            }
+            StepSeconds=Math.Min(StepSeconds,maximumSeconds);
+            _stepOrigin=Time;
+            _stepOriginTicks=_ticks;
+            lock(_generatorEditLock)
+                if(_pendingGenerator!=null) _pendingGeneratorStep=Math.Min(_pendingGeneratorStep,maximumSeconds);
+            return true;
+        }
         public double EndSeconds { get; }
         public bool IsContinuous { get; }
         public IntegrationMethod Method { get; }
@@ -233,19 +260,42 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public void Stop() { if(State!=SimulationRunState.Faulted) State=SimulationRunState.Stopped; }
         private void Fault(string detail) { State=SimulationRunState.Faulted; FailureDetail=detail; }
         private static bool Finite(double v) { return !double.IsNaN(v)&&!double.IsInfinity(v); }
-        public int Advance(int budget,CancellationToken cancellation=default(CancellationToken))
+        /// <summary>Next attempted physical boundary, including pending source
+        /// refinement, scheduled law boundaries and a bounded record end.
+        /// Read only with exclusive session ownership, like Snapshot.</summary>
+        public double NextAttemptTimeSeconds
         {
+            get
+            {
+                SignalGenerator edit;
+                double interval,ceiling;
+                return PrepareNextAttempt(out edit,out interval,out ceiling);
+            }
+        }
+        private double PrepareNextAttempt(out SignalGenerator edit,out double candidateStep,out double editStepCeiling)
+        {
+            lock(_generatorEditLock) { edit=_pendingGenerator; candidateStep=edit==null?StepSeconds:_pendingGeneratorStep; }
+            editStepCeiling=candidateStep;
+            if(UsesErrorControl) candidateStep=Math.Min(candidateStep,_adaptiveTrial);
+            double scheduled=UsesErrorControl||edit!=null?Time+candidateStep:_stepOrigin+(_ticks-_stepOriginTicks+1)*StepSeconds;
+            double next=IsContinuous?scheduled:Math.Min(EndSeconds,scheduled);
+            foreach(var change in _scheduledChanges) if(change.TimeSeconds>Time) { next=Math.Min(next,change.TimeSeconds); break; }
+            return next;
+        }
+        public int Advance(int budget,CancellationToken cancellation=default(CancellationToken),double? acceptedTimeLimit=null)
+        {
+            if(acceptedTimeLimit.HasValue&&(!Finite(acceptedTimeLimit.Value)||acceptedTimeLimit.Value<0))
+                throw new ArgumentException("Accepted-time limit must be finite and nonnegative.");
             if(budget<1||budget>1024) throw new ArgumentOutOfRangeException(nameof(budget));
             int advanced=0;
             while(advanced<budget&&State==SimulationRunState.Running&&!cancellation.IsCancellationRequested)
             {
-                SignalGenerator edit; double candidateStep;
-                lock(_generatorEditLock) { edit=_pendingGenerator; candidateStep=edit==null?StepSeconds:_pendingGeneratorStep; }
-                double editStepCeiling=candidateStep;
-                if(UsesErrorControl) candidateStep=Math.Min(candidateStep,_adaptiveTrial);
+                SignalGenerator edit; double candidateStep,editStepCeiling;
+                double next=PrepareNextAttempt(out edit,out candidateStep,out editStepCeiling);
                 double scheduled=UsesErrorControl||edit!=null?Time+candidateStep:_stepOrigin+(_ticks-_stepOriginTicks+1)*StepSeconds;
-                double next=IsContinuous?scheduled:Math.Min(EndSeconds,scheduled);
-                foreach(var change in _scheduledChanges) if(change.TimeSeconds>Time) { next=Math.Min(next,change.TimeSeconds); break; }
+                // A pacing request is only a ceiling on work already due. It
+                // must not clip an electrical step to a UI/wall-clock instant.
+                if(acceptedTimeLimit.HasValue&&Finite(next)&&next>acceptedTimeLimit.Value) break;
                 double h=next-Time;
                 if(!Finite(next)||h<=0) { Fault("Time resolution exhausted; choose a new origin/timestep. No clock-only advance occurred."); break; }
                 try
@@ -547,7 +597,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         }
         public TransientResult Snapshot()
         {
-            var result=new TransientResult {InitialState=InitialState,Fidelity=Fidelity,UsesErrorControl=UsesErrorControl,RejectedSteps=RejectedSteps,LastErrorRatio=LastErrorRatio,ReceiverInputTopology=_scope?.InputTopology,SourceTimeline=_sourceTimeline,ReferenceDomains=ReferenceDomains,Ok=State!=SimulationRunState.Faulted,FailureDetail=FailureDetail,Time=_times.ToArray(),
+            var result=new TransientResult {MaximumStepSeconds=MaximumStepSeconds,InitialState=InitialState,Fidelity=Fidelity,UsesErrorControl=UsesErrorControl,RejectedSteps=RejectedSteps,LastErrorRatio=LastErrorRatio,ReceiverInputTopology=_scope?.InputTopology,SourceTimeline=_sourceTimeline,ReferenceDomains=ReferenceDomains,Ok=State!=SimulationRunState.Faulted,FailureDetail=FailureDetail,Time=_times.ToArray(),
                 StepSeconds=LastAcceptedStepSeconds>0?LastAcceptedStepSeconds:StepSeconds,Method=Method,InitialEnergyStored=InitialEnergyStored,EnergySupplied=EnergySupplied,EnergyDissipated=EnergyDissipated,EnergyStored=EnergyStored,
                 EnergyImbalance=EnergySupplied-EnergyDissipated-(EnergyStored-InitialEnergyStored)};
             if(_volts!=null&&_currents!=null) foreach(var binding in _storage)

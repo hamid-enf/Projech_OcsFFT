@@ -42,7 +42,7 @@ namespace Enf.OcsFFT.App.Views
             _scene?.ResetLedObservations();
             if(MaterialReadbackText!=null) MaterialReadbackText.Text="Nonlinear material state reset; Play recomputes the DC bias.";
             if(ThermalReadbackText!=null) ThermalReadbackText.Text="Thermal state reset; Play starts components at ambient.";
-            if(RuntimeClockText!=null) RuntimeClockText.Text="STOPPED · "+reason+" · Play starts a new DC-initialized trajectory";
+            if(RuntimeClockText!=null) RuntimeClockText.Text="STOPPED · "+reason+" · Play starts a new trajectory using the selected storage initial state";
         }
         private static double RuntimeNumber(string text)
         {
@@ -73,10 +73,12 @@ namespace Enf.OcsFFT.App.Views
                 var clock=BenchClockSelection.Resolve(step,_generator,_dcSupply,_scope,_resistorThermalBindings);
                 step=clock.InternalStepSeconds;
                 _runtimeClockDetail=clock.Description+" · "+BenchFrequencyPolicy.Description(RuntimeIdealNetworkCheck.IsChecked==true?BenchModelFidelity.IdealLumpedNetwork:BenchModelFidelity.ConservativeBreadboard);
-                if(_runtimeSession!=null&&_runtimeSession.State==SimulationRunState.Paused&&_runtimeSession.StepSeconds<=step
+                if(_runtimeSession!=null&&_runtimeSession.State==SimulationRunState.Paused
                     &&_runtimeSession.Fidelity==(RuntimeIdealNetworkCheck.IsChecked==true?BenchModelFidelity.IdealLumpedNetwork:BenchModelFidelity.ConservativeBreadboard)
-                    &&_runtimeSession.InitialState==initialState&&_runtimeSession.IsContinuous==continuous&&_runtimeSession.EndSeconds==duration&&_ambientCelsius==ambient&&!_runtimeStepSource)
+                    &&_runtimeSession.InitialState==initialState&&_runtimeSession.IsContinuous==continuous&&(continuous||_runtimeSession.EndSeconds==duration)&&_ambientCelsius==ambient&&!_runtimeStepSource)
                 {
+                    _runtimeSession.RefineMaximumStep(step);
+                    _runtimeClockDetail+=" · retained trajectory ceiling "+_runtimeSession.MaximumStepSeconds.ToString("G6",CultureInfo.InvariantCulture)+" s";
                     _runtimeCancellation?.Dispose(); _runtimeCancellation=new CancellationTokenSource();
                     _runtimeSession.Play(); _runtimePaused=false; _runtimeRate=rate;
                     _runtimeLastWall=_runtimeWall.Elapsed.TotalSeconds; _runtimeWall.Start(); _runtimeTimer.Start(); return;
@@ -97,7 +99,7 @@ namespace Enf.OcsFFT.App.Views
                     { double value=element.Source.Typ; drives.Add(source,t=>t<=0?0:value); break; }
                 }
                 int capacity=4096;
-                foreach(var channel in _scope.Channels) if(channel.Settings.Enabled&&channel.Tip.HasValue)
+                foreach(var channel in _scope.Channels) if(channel.Tip.HasValue)
                 {
                     double required=Math.Ceiling(10*_scope.Settings.SecondsPerDivision/step)+2;
                     if(required>20001&&_scope.Settings.Mode!=ScopeTriggerMode.Roll) throw new ArgumentException("Scope display window exceeds 20,001 buffered samples. Reduce time/div or choose a valid larger step; do not bypass sampling limits.");
@@ -142,11 +144,10 @@ namespace Enf.OcsFFT.App.Views
             double wall=_runtimeWall.Elapsed.TotalSeconds;
             double requested=_runtimeRequested+Math.Max(0,wall-_runtimeLastWall)*_runtimeRate;
             _runtimeRequested=session.IsContinuous?requested:Math.Min(session.EndSeconds,requested); _runtimeLastWall=wall;
-            int count=(int)Math.Min(_runtimeBatch,Math.Max(0,Math.Floor((_runtimeRequested-session.Time)/session.StepSeconds+1e-9)));
-            if(!session.IsContinuous&&_runtimeRequested>=session.EndSeconds&&session.Time<session.EndSeconds) count=Math.Max(1,count);
-            if(count==0)
+            double nextBoundary=session.NextAttemptTimeSeconds;
+            if(double.IsFinite(nextBoundary)&&nextBoundary>_runtimeRequested)
             {
-                double wait=Math.Max(0,session.Time+session.StepSeconds-_runtimeRequested)/_runtimeRate;
+                double wait=Math.Max(0,nextBoundary-_runtimeRequested)/_runtimeRate;
                 RuntimeClockText.Text="RUNNING · t = "+session.Time.ToString("G9",CultureInfo.InvariantCulture)
                     +" s · next solved step in "+wait.ToString("F1",CultureInfo.InvariantCulture)
                     +" wall s · step "+session.StepSeconds.ToString("G5",CultureInfo.InvariantCulture)

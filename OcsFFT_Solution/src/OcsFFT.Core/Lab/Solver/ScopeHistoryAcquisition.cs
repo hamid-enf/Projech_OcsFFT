@@ -47,7 +47,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             return new ScopeFrame(status,settings:settings,acquisition:scope.Settings,
                 triggerAbsoluteSeconds:window.EndSeconds,inputTopology:scope.InputTopology,
                 sourceTimeline:run.SourceTimeline,fidelity:run.Fidelity,
-                scheduledEvents:run.ScheduledEventReceipts,initialState:run.InitialState,historyWindow:window);
+                scheduledEvents:run.ScheduledEventReceipts,initialState:run.InitialState,historyWindow:window,
+                maximumIntegrationStepSeconds:double.IsFinite(run.MaximumStepSeconds)&&run.MaximumStepSeconds>0?run.MaximumStepSeconds:(double?)null);
         }
     }
 }

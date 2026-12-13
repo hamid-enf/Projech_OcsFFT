@@ -40,9 +40,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var watch=Stopwatch.StartNew(); int advanced=0;
             while(session.State==SimulationRunState.Running&&!cancellation.IsCancellationRequested)
             {
-                double next=session.IsContinuous?session.Time+session.StepSeconds:Math.Min(session.EndSeconds,session.Time+session.StepSeconds);
-                if(next>requestedSeconds+session.StepSeconds*1e-9||next<=session.Time) break;
-                int count=session.Advance(1,cancellation); advanced+=count;
+                double next=session.NextAttemptTimeSeconds;
+                if(double.IsFinite(next)&&next>requestedSeconds) break;
+                // Recheck the target inside Advance too: a front-panel source
+                // command can replace the pending law between preview and solve.
+                // Nonadvancing/nonfinite boundaries are passed to the session
+                // so it faults explicitly rather than leaving playback stuck.
+                int count=session.Advance(1,cancellation,requestedSeconds); advanced+=count;
                 if(count==0||watch.Elapsed.TotalSeconds>=wallBudgetSeconds) break;
             }
             return advanced;

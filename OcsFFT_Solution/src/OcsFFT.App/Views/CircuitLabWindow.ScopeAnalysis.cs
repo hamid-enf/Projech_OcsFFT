@@ -76,6 +76,8 @@ namespace Enf.OcsFFT.App.Views
                     .Append(statistics.HasUniformSpacing?"uniform within tolerance":"nonuniform; no single sample rate").Append('\n');
                 if(frame.TriggerCrossing!=null)
                     text.Append("Trigger bracket ").Append(G(frame.TriggerCrossing.BracketDurationSeconds)).Append(" physical s; interpolation is not extra timing resolution.\n");
+                if(frame.MaximumIntegrationStepSeconds.HasValue)
+                    text.Append("Current integration ceiling ").Append(G(frame.MaximumIntegrationStepSeconds.Value)).Append(" s; older samples retain their actual spacing.\n");
                 text.Append(analysis.LevelBasis).Append('\n');
                 if(analysis.MiddleThresholdVolts.HasValue)
                     text.Append("Thresholds ").Append(G(analysis.LowerThresholdVolts.Value)).Append(" / ")

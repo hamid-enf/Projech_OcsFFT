@@ -35,6 +35,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public BenchModelFidelity Fidelity;
         public TransientInitialState InitialState;
         public bool UsesErrorControl;
+        public double MaximumStepSeconds;
         public long RejectedSteps;
         public double LastErrorRatio;
         public TransientEventReceipt[] ScheduledEventReceipts=Array.Empty<TransientEventReceipt>();

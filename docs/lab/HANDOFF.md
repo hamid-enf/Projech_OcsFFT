@@ -2103,3 +2103,30 @@ and the raw-analysis readout disclose the bracket, not imaginary timing precisio
 ScopeTriggerPrecisionTests is written/registered only. Changed-source syntax,
 member and definite-assignment scans passed (1,366 C# paths in the latter scan).
 No executable test, compilation or readiness assertion follows from those scans.
+
+### Same continuation — paused ceiling and event-aware pacing
+
+Further source inspection found that resume compared the next adaptive trial
+against the requested maximum, which could allow later growth above a newly
+reduced maximum. TransientSession now exposes its real ceiling and supports only
+exclusive ready/paused monotone refinement. Refinement preserves physical time,
+energy, accepted records, receiver state, scheduled events and thermal state;
+it resets only the fixed-grid origin needed for the new future interval. A larger
+resume request retains the conservative old ceiling, not an unvalidated increase.
+Live generator edits use the ceiling rather than freezing the current small
+adaptive trial into the permanent ceiling. Scope metadata distinguishes current
+ceiling from actual historical sample spacing. Runtime hidden attached receivers
+now participate in the same raw-capacity choice as visible receivers.
+
+Pacing now previews the next attempted physical boundary, including a scheduled
+law boundary or pending source refinement, rather than always Time+nominalStep.
+Advance also rechecks an optional accepted-time work limit internally, so a
+concurrent replacement of a pending source law cannot cause the worker to solve
+past its requested physical target. A pacing target NEVER clips an electrical
+step or creates a sample at the wall-clock target. Invalid/nonadvancing boundaries
+still reach the session fault path instead of silently stalling the worker.
+TransientCeilingRefinementTests is written/registered, not executed: fixed/adaptive
+resume state preservation, maximum growth bound, exclusive ownership, invalid
+requests, due event pacing and no synthetic target-time step. Runtime reset text
+now names the selected initial-state contract rather than always promising DC
+initialization. These remain source-inspected changes, not execution evidence.

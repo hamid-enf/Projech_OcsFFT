@@ -63,6 +63,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 frame.InputTopology,
                 modelFidelity=frame.Fidelity,
                 frame.InitialState,
+                frame.MaximumIntegrationStepSeconds,
                 latestSourceTimeline=frame.SourceTimeline,
                 scheduledEvents=frame.ScheduledEvents,
                 acquisition=frame.Acquisition,

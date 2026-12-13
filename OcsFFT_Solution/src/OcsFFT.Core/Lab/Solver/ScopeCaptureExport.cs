@@ -57,7 +57,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             }
             string metadata=JsonSerializer.Serialize(new {format="Circuit Laboratory scope capture",formatVersion=1,simulated=true,
                 frame.Status,frame.Triggered,frame.IsStatic,frame.TriggerAbsoluteSeconds,triggerCrossing=frame.TriggerCrossing,sampleCount=time.Length,
-                timeAnchor=rolling?"newest accepted physical sample":"trigger or untriggered display anchor",sourceTimeline=frame.SourceTimeline,internalStepSeconds=frame.IntegrationStepSeconds,
+                timeAnchor=rolling?"newest accepted physical sample":"trigger or untriggered display anchor",sourceTimeline=frame.SourceTimeline,internalStepSeconds=frame.IntegrationStepSeconds,currentMaximumIntegrationStepSeconds=frame.MaximumIntegrationStepSeconds,
                 sourceTimelineMeaning="Latest accepted source law only. Live source edits may occur inside this record; timestamps are physical seconds and the sample time vector is authoritative when the integration step changes.",
                 initialState=frame.InitialState,scheduledEvents=frame.ScheduledEvents,modelFidelity=frame.Fidelity,inputTopology=frame.InputTopology,acquisition=frame.Acquisition,channelSettings=frame.ChannelSettings,cursors=new {aSeconds=cursorA,bSeconds=cursorB},
                 measurementMethod="Time-weighted exact integrals of piecewise-linear captured receiver samples; reciprocal cursor interval is NOT a measured signal frequency. Window integral uses ascending time even if cursors are reversed.",
