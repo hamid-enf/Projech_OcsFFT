@@ -20,10 +20,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public bool IsStorage { get; }
         public bool IsDiode { get; }
         public bool IsCurrentDetermined { get; }
-        internal TransientBranchState(ComponentInstanceId owner,NetId a,NetId b,double time,double voltage,double current,double energy,bool storage,bool diode=false,bool currentDetermined=true)
+        public ElementKind? Kind { get; }
+        internal TransientBranchState(ComponentInstanceId owner,NetId a,NetId b,double time,double voltage,double current,double energy,bool storage,bool diode=false,bool currentDetermined=true,ElementKind? kind=null)
         {
             if(!double.IsFinite(time)||!double.IsFinite(voltage)||!double.IsFinite(current)||!double.IsFinite(energy)||energy<0||!double.IsFinite(voltage*current))
                 throw new ArgumentException("Nonfinite accepted branch observable refused before state commit.");
+            if(kind.HasValue&&!Enum.IsDefined(typeof(ElementKind),kind.Value)) throw new ArgumentException("Invalid accepted branch element kind.");
+            Kind=kind;
             Owner=owner; TerminalA=a; TerminalB=b; PhysicalSeconds=time; VoltageAminusB=voltage;
             CurrentAtoBAmps=current; AbsorbedPowerWatts=voltage*current; StoredEnergyJoules=energy; IsStorage=storage; IsDiode=diode; IsCurrentDetermined=currentDetermined;
         }

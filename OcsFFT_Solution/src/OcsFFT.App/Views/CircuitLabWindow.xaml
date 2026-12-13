@@ -79,6 +79,8 @@
                     <TextBlock Text="  Sim s / wall s " VerticalAlignment="Center" /><TextBox x:Name="RuntimeRateBox" Text="1" Width="75" ToolTip="Explicit playback speed in physical seconds per wall second. Time display units do not change this rate. Slower CPUs never skip physics." />
                     <TextBlock Text="  Ambient °C " VerticalAlignment="Center" /><TextBox x:Name="RuntimeAmbientBox" Text="25" Width="60" />
                     <TextBlock x:Name="PartOperatingText" Foreground="#FFD38B" TextWrapping="Wrap" MaxWidth="1000" Margin="12,4,0,0" />
+                    <Button Content="Accepted balance (.zip)" Click="OnExportRuntimeBalance" Margin="8,0" />
+                    <TextBlock x:Name="RuntimeBalanceText" Foreground="#A9C4D5" TextWrapping="Wrap" MaxWidth="1000" Margin="12,4,0,0" />
                     <TextBlock x:Name="RuntimeClockText" Text="STOPPED · t = 0 s · selected storage initial state" Margin="12,4,0,0" Foreground="#75BED2" />
                 </WrapPanel>
                 <Expander x:Name="RuntimeSchedulePanel" Grid.Row="2" Grid.ColumnSpan="2" Header="Physical event schedule · finite source/resistor laws" Expanded="OnRuntimeScheduleExpanded" Margin="0,7,0,0">

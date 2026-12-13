@@ -2182,3 +2182,37 @@ selection. Source-only changed C# syntax and XAML XML/duplicate-name/handler-nam
 checks completed; member and definite-assignment scans completed (1,378 C# paths).
 No compilation, executable tests, timing benchmark or WPF interaction evidence.
 Whole-system balance/readiness remains unestablished.
+
+### Same continuation — instantaneous branch balance, distinct from energy accuracy
+
+Continued beyond the event-authoring commit. Accepted branch states now carry
+primitive kind, and an immutable accepted-state observer accumulates signed
+terminal powers and node KCL contributions. Scaled compensated sums preserve
+relative closure even when sums of finite term magnitudes overflow; nonrepresentable
+physical sums stay nullable. Undetermined initial capacitor currents remain
+explicitly incomplete and do not produce a false power/KCL acceptance result.
+Source terminal power, resistor power, diode power and storage power are separate;
+C/L absorption is not heat, and internal source losses are not counted again.
+
+The existing integrated current-source energy term had the opposite sign to the
+MNA A-to-B branch current convention. It now subtracts absorbed source power, as
+for the voltage-source convention. The rest of the legacy waveform-quadrature
+ledger is retained and explicitly labelled as a diagnostic: it is not a discrete
+energy conservation identity or complete diode/internal-source heat accounting.
+No residual threshold from the new observer controls the solver or asserts model
+accuracy. Small instantaneous residuals cannot establish integration accuracy,
+future settling, calibrated fidelity or whole-project readiness.
+
+Runtime shows the accepted instantaneous observation and can atomically export
+accepted-branches.csv, accepted-nodes.csv and balance.json. Export reads a published
+immutable result during worker ownership; undetermined branch current/power cells
+are blank, not fabricated zeros. Initial and later accepted audit snapshots remain
+separate. Snapshot metadata distinguishes stored energy, current terminal power,
+legacy integrated diagnostics, initial-state mode and integration ceiling.
+
+TransientInstantaneousBalanceTests written/registered only: current-source sign,
+initial unknown capacitor current, accepted storage work, diode terminal power,
+extreme finite cancellation, immutable publication and export provenance. Source
+syntax/XAML handler checks, member scan and definite-assignment scan completed
+(1,383 C# paths). No compilation, executable tests, CI, static_checks.py, benchmark
+or Windows UI interaction was performed. This is still not a test-ready gate.

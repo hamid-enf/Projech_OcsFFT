@@ -39,6 +39,7 @@ namespace Enf.OcsFFT.App.Views
             _runtimeCancellation?.Dispose(); _runtimeCancellation=null; _runtimeSession=null; _runtimeLastPublished=null;
             _runtimeWall.Stop(); _runtimePaused=false;
             RefreshRuntimeSchedule();
+            if(RuntimeBalanceText!=null) RuntimeBalanceText.Text="No accepted balance snapshot; initial capacitor currents may be undetermined.";
             if(PartOperatingText!=null) PartOperatingText.Text="";
             _scene?.ResetLedObservations();
             if(MaterialReadbackText!=null) MaterialReadbackText.Text="Nonlinear material state reset; Play recomputes the DC bias.";
@@ -193,6 +194,7 @@ namespace Enf.OcsFFT.App.Views
                     { MaterialReadbackText.Text=DescribeMaterialReadback(pair.Key,pair.Value); if(pair.Key==_lastPicked) break; }
                 }
                 UpdatePartObservations(run);
+                ShowRuntimeBalance(run);
                 PublishScopeTransient(run,true);
                 if(WorkspaceDockContent.Content==AnalysisResultsHost&&_workspaceDockVisible&&(_floatingWorkspaceDock!=null||RightDockHost.IsVisible))
                 {

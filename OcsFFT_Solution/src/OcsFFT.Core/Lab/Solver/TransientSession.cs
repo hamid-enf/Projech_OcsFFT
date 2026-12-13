@@ -39,6 +39,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private long _ticks;
         private ScopeHistoryStore _scopeHistory;
         private IReadOnlyList<TransientBranchState> _branchStates=Array.Empty<TransientBranchState>();
+        private TransientInstantaneousBalance _instantaneousBalance;
         private readonly List<NonlinearStorageBinding> _storage=new List<NonlinearStorageBinding>();
         private readonly List<ResistorThermalBinding> _thermal=new List<ResistorThermalBinding>();
         // AtTime replaces entries without reordering; supply candidates append
@@ -217,6 +218,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 double energy=StoredEnergy(live,volts,currents);
                 _receiverStates=PrepareReceiverStates(0,volts);
                 _branchStates=PrepareBranchStates(0,live,system,x,volts,currents);
+                _instantaneousBalance=new TransientInstantaneousBalance(_branchStates);
                 _volts=volts; _currents=currents; _supply=initialSupply; EnergyStored=energy; InitialEnergyStored=energy;
                 Record(system,x,live);
             }
@@ -360,7 +362,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                         currents[e.Owner]=i;
                         if(e.Kind==ElementKind.Resistor) dissipated+=(v*v+old*old)*.5*e.Conductance*h;
                         else if(e.Kind==ElementKind.VoltageSource) { double previous; if(!_currents.TryGetValue(e.Owner,out previous)) previous=i; supplied-=(v+old)*.5*(i+previous)*.5*h; }
-                        else if(e.Kind==ElementKind.CurrentSource) supplied+=(v+old)*.5*e.Source.Typ*h;
+                        else if(e.Kind==ElementKind.CurrentSource) supplied-=(v+old)*.5*e.Source.Typ*h;
                     }
                     var nextTemperatures=new Dictionary<ComponentInstanceId,double>(_temperatures);
                     double thermalErrorRatio=0;
@@ -383,6 +385,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     double storedEnergy=StoredEnergy(live,volts,currents);
                     var nextReceivers=PrepareReceiverStates(next,volts);
                     var nextBranchStates=PrepareBranchStates(next,live,sys,x,volts,currents);
+                    var nextInstantaneousBalance=new TransientInstantaneousBalance(nextBranchStates);
                     if(cancellation.IsCancellationRequested) break;
                     // Commit one accepted step atomically. A failed/cancelled
                     // solve does not move the clock or replace C/L histories.
@@ -416,7 +419,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                         // interval; no multiplication of a variable dt by ticks.
                         _stepOrigin=next; _stepOriginTicks=_ticks+1;
                     }
-                    _temperatures=nextTemperatures; _receiverStates=nextReceivers; _branchStates=nextBranchStates;
+                    _temperatures=nextTemperatures; _receiverStates=nextReceivers; _branchStates=nextBranchStates; _instantaneousBalance=nextInstantaneousBalance;
                     if(switchOff) Interlocked.Exchange(ref _supplyOffRequested,0);
                     if(generatorSwitchOff)
                     {
@@ -513,7 +516,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     NonlinearStorageBinding binding;
                     energy=_storageByPrimitive.TryGetValue(element.Owner,out binding)?binding.Model.Energy(element.Primary.Typ,state):.5*element.Primary.Typ*state*state;
                 }
-                states.Add(new TransientBranchState(element.Owner,element.NetA,element.NetB,time,voltage,current,energy,storage,currentDetermined:!(time==0&&InitialState==TransientInitialState.UnenergizedStorage&&element.Kind==ElementKind.Capacitor)));
+                states.Add(new TransientBranchState(element.Owner,element.NetA,element.NetB,time,voltage,current,energy,storage,currentDetermined:!(time==0&&InitialState==TransientInitialState.UnenergizedStorage&&element.Kind==ElementKind.Capacitor),kind:element.Kind));
             }
             foreach(var diode in _diodes)
             {
@@ -575,6 +578,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             foreach(var receiver in _receiverRecords) result.ReceiverVoltageByChannel.Add(receiver.Key,receiver.Value.ToArray());
             foreach(var pair in _temperatures) result.TemperatureCelsiusByComponent.Add(pair.Key,pair.Value);
             result.BranchStates=_branchStates;
+            result.InstantaneousBalance=_instantaneousBalance;
             result.ScopeHistory=_scopeHistory?.Snapshot();
             result.ScheduledEventReceipts=_eventReceipts.ToArray();
             result.PendingScheduledChanges=_scheduledChanges.Count;
