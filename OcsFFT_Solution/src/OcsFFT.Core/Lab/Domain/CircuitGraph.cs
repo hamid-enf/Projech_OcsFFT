@@ -99,6 +99,17 @@ namespace Enf.OcsFFT.Core.Lab.Domain
     /// </summary>
     public sealed class CircuitGraph
     {
+        // Compilation-only policy. Persisted reference markers are ordinary
+        // one-pin document components; these derived hints are never earth bonds.
+        internal bool IndependentIslandDatums;
+        internal readonly List<NetId> ExplicitSolverDatums=new List<NetId>();
+        internal readonly List<NetId> PreferredSolverDatums=new List<NetId>();
+        internal void CopySolverReferencePolicy(CircuitGraph source)
+        {
+            IndependentIslandDatums=source.IndependentIslandDatums;
+            ExplicitSolverDatums.Clear(); ExplicitSolverDatums.AddRange(source.ExplicitSolverDatums);
+            PreferredSolverDatums.Clear(); PreferredSolverDatums.AddRange(source.PreferredSolverDatums);
+        }
         private readonly List<ComponentInstance> _components = new List<ComponentInstance>();
         private readonly List<Net> _nets = new List<Net>();
 

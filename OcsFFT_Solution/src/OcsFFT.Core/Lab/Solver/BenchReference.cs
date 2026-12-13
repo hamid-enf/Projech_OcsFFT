@@ -28,6 +28,28 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 }
             var result=new CircuitGraph();
             foreach(var net in graph.Nets) result.AddNet(net.Id,automatic?(!reference.IsEmpty&&net.Id==reference):net.IsGround);
+            result.CopySolverReferencePolicy(graph);
+            if(!graph.IndependentIslandDatums&&graph.Ground!=null) result.ExplicitSolverDatums.Add(graph.Ground.Id);
+            result.IndependentIslandDatums=true;
+            foreach(var component in graph.Components) if(component.Definition.Value=="reference.voltage")
+            {
+                var net=graph.NetOf(PinId.Of(component.Id,"ref"));
+                if(!net.IsEmpty&&!result.ExplicitSolverDatums.Contains(net)) result.ExplicitSolverDatums.Add(net);
+            }
+            if(!reference.IsEmpty&&!result.PreferredSolverDatums.Contains(reference)) result.PreferredSolverDatums.Add(reference);
+            if(supply!=null) foreach(var channel in supply.Channels) if(channel.Connected)
+            {
+                var net=DcSupplyNetwork.Terminal(channel.Number,false);
+                if(graph.Net(net)!=null&&!result.PreferredSolverDatums.Contains(net)) result.PreferredSolverDatums.Add(net);
+            }
+            if(generator!=null) foreach(var channel in generator.Channels) if(channel.Connected)
+            {
+                var net=GeneratorNetwork.Terminal(channel.Number,false);
+                if(graph.Net(net)!=null&&!result.PreferredSolverDatums.Contains(net)) result.PreferredSolverDatums.Add(net);
+            }
+            // A marker may be the only reference in a source-free document.
+            if(result.Ground==null&&result.ExplicitSolverDatums.Count>0) result.Net(result.ExplicitSolverDatums[0]).IsGround=true;
+            description+=" · independent-domain datums enabled; no conductive bond is inferred";
             return result;
         }
     }

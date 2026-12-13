@@ -22,7 +22,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var circuit = ElectrothermalMapCircuit.AtTemperatures(physical, diodes, equilibrium.Nodes, shifted, token);
             if (state < 0)
                 circuit.Reproduce(equilibrium);
-            double voltage = circuit.Bias.OperatingPoint.VoltsAt(measured) - circuit.Bias.OperatingPoint.VoltsAt(reference);
+            double voltage = circuit.Bias.OperatingPoint.VoltageBetween(measured,reference);
             var result = new ThermalObservableTrial
             {
                 StateColumn = state,

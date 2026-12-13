@@ -11,13 +11,15 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             var channels=new List<object>();
             foreach(var c in scope.Channels) channels.Add(new {number=c.Number,settings=c.Settings,
                 tip=DcPowerSupplyJson.Location(c.Tip),ground=DcPowerSupplyJson.Location(c.Ground)});
-            return JsonSerializer.Serialize(new {settings=scope.Settings,channels});
+            return JsonSerializer.Serialize(new {settings=scope.Settings,inputTopology=scope.InputTopology,channels});
         }
         public static BenchOscilloscope Read(JsonElement value,BreadboardWorkspace boards,BreadboardSeatMap seats,DcPowerSupply supply,SignalGenerator generator)
         {
             try
             {
                 var scope=new BenchOscilloscope(); scope.Configure(JsonSerializer.Deserialize<ScopeAcquisitionSettings>(value.GetProperty("settings").GetRawText()));
+                JsonElement topology;
+                if(value.TryGetProperty("inputTopology",out topology)) scope.ConfigureInputTopology(JsonSerializer.Deserialize<ScopeInputTopology>(topology.GetRawText()));
                 var channels=value.GetProperty("channels");
                 if(channels.ValueKind!=JsonValueKind.Array||channels.GetArrayLength()!=4) throw new ArgumentException("Scope needs exactly four channels.");
                 var seen=new HashSet<int>();

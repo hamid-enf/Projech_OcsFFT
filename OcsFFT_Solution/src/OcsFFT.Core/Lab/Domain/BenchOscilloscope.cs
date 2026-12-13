@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 namespace Enf.OcsFFT.Core.Lab.Domain
 {
     public enum ScopeCoupling { DC, AC, GND }
+    public enum ScopeInputTopology { SharedCommon, IsolatedPairs }
     public enum ScopeTriggerMode { Auto, Normal, Single, Roll }
     public enum ScopeTriggerSlope { Rising, Falling }
     public sealed class ScopeChannelSettings
@@ -118,12 +119,33 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         private readonly ScopeProbeChannel[] _channels={new ScopeProbeChannel(1),new ScopeProbeChannel(2),new ScopeProbeChannel(3),new ScopeProbeChannel(4)};
         public BenchOscilloscope() { foreach(var c in _channels) c.SetInvalidation(Invalidate); }
         public IReadOnlyList<ScopeProbeChannel> Channels { get { return Array.AsReadOnly(_channels); } }
+        public ScopeInputTopology InputTopology { get; private set; }
+        public void ConfigureInputTopology(ScopeInputTopology topology)
+        {
+            if(!Enum.IsDefined(typeof(ScopeInputTopology),topology)) throw new ArgumentException("Unknown scope input hardware topology.");
+            if(topology==ScopeInputTopology.IsolatedPairs&&Settings.BondCommonToGround) throw new ArgumentException("Isolated input pairs cannot use the shared-common reference bond.");
+            if(InputTopology!=topology) { InputTopology=topology; Invalidate(); }
+        }
+        public bool HasRequiredReturns
+        {
+            get
+            {
+                if(InputTopology==ScopeInputTopology.SharedCommon) return HasReturn;
+                foreach(var channel in _channels) if(channel.Settings.Enabled&&channel.Tip.HasValue&&!channel.Ground.HasValue) return false;
+                return HasReturn;
+            }
+        }
         public ScopeAcquisitionSettings Settings { get; private set; }=new ScopeAcquisitionSettings(.0005,.00001,1,0,ScopeTriggerSlope.Rising,ScopeTriggerMode.Roll,.2,false);
         public Enf.OcsFFT.Core.Lab.Solver.ScopeFrame LastFrame { get; private set; }
         public bool HasTips { get { foreach(var c in _channels) if(c.Tip.HasValue||c.Ground.HasValue) return true; return false; } }
         public bool HasReturn { get { if(Settings.BondCommonToGround) return true; foreach(var c in _channels) if(c.Ground.HasValue) return true; return false; } }
         public ScopeProbeChannel Channel(int number) { if(number<1||number>4) throw new ArgumentOutOfRangeException(nameof(number)); return _channels[number-1]; }
-        public void Configure(ScopeAcquisitionSettings settings) { Settings=settings??throw new ArgumentNullException(nameof(settings)); Invalidate(); }
+        public void Configure(ScopeAcquisitionSettings settings)
+        {
+            if(settings==null) throw new ArgumentNullException(nameof(settings));
+            if(InputTopology==ScopeInputTopology.IsolatedPairs&&settings.BondCommonToGround) throw new ArgumentException("Isolated inputs have no shared-common bond; use an explicit wire if bonding is intended.");
+            Settings=settings; Invalidate();
+        }
         public bool Hold { get; private set; }
         public void SetHold(bool hold) { Hold=hold; }
         public void Accept(Enf.OcsFFT.Core.Lab.Solver.ScopeFrame frame) { LastFrame=frame??throw new ArgumentNullException(nameof(frame)); if(!frame.Ok) Hold=false; else if(Settings.Mode==ScopeTriggerMode.Single) Hold=true; }
@@ -151,6 +173,7 @@ namespace Enf.OcsFFT.Core.Lab.Domain
         }
         public bool WouldJoinReturns(BreadboardContactLocation hole,int ignoredChannel,BreadboardWorkspace boards)
         {
+            if(InputTopology==ScopeInputTopology.IsolatedPairs) return false;
             if(Settings.BondCommonToGround) return true;
             foreach(var c in _channels) if(c.Number!=ignoredChannel&&c.Ground.HasValue)
             {
@@ -177,6 +200,6 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             foreach(var entry in proposed) Channel(entry.Key).Configure(entry.Value);
         }
         public BenchOscilloscope Clone()
-        { var s=new BenchOscilloscope(); s.Configure(Settings); for(int i=0;i<4;i++) { s._channels[i]=_channels[i].Clone(); s._channels[i].SetInvalidation(s.Invalidate); } return s; }
+        { var s=new BenchOscilloscope(); s.Configure(Settings); s.ConfigureInputTopology(InputTopology); for(int i=0;i<4;i++) { s._channels[i]=_channels[i].Clone(); s._channels[i].SetInvalidation(s.Invalidate); } return s; }
     }
 }

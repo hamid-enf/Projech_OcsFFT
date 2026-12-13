@@ -43,13 +43,15 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         NoGround = 1,
         FloatingTerminal = 2,
         OutOfValidityRange = 3,
-        DuplicateGround = 4
+        DuplicateGround = 4,
+        ConflictingReferences = 5
     }
 
     /// <summary>The assembled system: A, its right-hand side, and the mapping
     /// from every matrix row back to the object that owns it.</summary>
     public sealed class MnaSystem
     {
+        public CircuitReferenceDomains ReferenceDomains;
         public double[,] A;
         public double[] B;
         /// <summary>Row i is the KCL equation at this net, or a branch named
@@ -96,16 +98,16 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// "converges" to a point it never reaches.
         /// </summary>
         public static MnaSystem AssembleDc(IList<LabElement> elements, CircuitGraph graph,
-                                           out AssemblyFailure failure, out string detail)
+                                           out AssemblyFailure failure, out string detail,IList<DiodeElement> diodes=null)
         {
             return Assemble(elements, graph, 0.0, IntegrationMethod.BackwardEuler,
-                            transient: false, null, null, out failure, out detail);
+                            transient: false, null, null, out failure, out detail,diodes:diodes);
         }
 
         /// <summary>Explicit DC current branches for nonlinear magnetic bias;
         /// legacy AssembleDc retains its finite-short convention.</summary>
-        public static MnaSystem AssembleDcWithInductorBranches(IList<LabElement> elements,CircuitGraph graph,out AssemblyFailure failure,out string detail)
-        { return Assemble(elements,graph,0,IntegrationMethod.BackwardEuler,false,null,null,out failure,out detail,true); }
+        public static MnaSystem AssembleDcWithInductorBranches(IList<LabElement> elements,CircuitGraph graph,out AssemblyFailure failure,out string detail,IList<DiodeElement> diodes=null)
+        { return Assemble(elements,graph,0,IntegrationMethod.BackwardEuler,false,null,null,out failure,out detail,true,diodes); }
 
         /// <summary>
         /// Assemble one transient step. h is the timestep in seconds and the
@@ -118,7 +120,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             double h, IntegrationMethod method,
             IReadOnlyDictionary<ComponentInstanceId, double> voltageAcross,
             IReadOnlyDictionary<ComponentInstanceId, double> currentThrough,
-            out AssemblyFailure failure, out string detail)
+            out AssemblyFailure failure, out string detail,IList<DiodeElement> diodes=null)
         {
             if (!(h > 0.0))
             {
@@ -128,7 +130,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 return null;
             }
             return Assemble(elements, graph, h, method, transient: true,
-                            voltageAcross, currentThrough, out failure, out detail);
+                            voltageAcross, currentThrough, out failure, out detail,diodes:diodes);
         }
 
         private static MnaSystem Assemble(
@@ -136,7 +138,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             IntegrationMethod method, bool transient,
             IReadOnlyDictionary<ComponentInstanceId, double> voltageAcross,
             IReadOnlyDictionary<ComponentInstanceId, double> currentThrough,
-            out AssemblyFailure failure, out string detail,bool exactInductorBranches=false)
+            out AssemblyFailure failure, out string detail,bool exactInductorBranches=false,IList<DiodeElement> diodes=null)
         {
             failure = AssemblyFailure.None;
             detail = "";
@@ -173,6 +175,16 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             // Ground is present but has no row; nodeIndex maps it to -1 so a
             // lookup cannot accidentally be treated as a real node.
             nodeIndex[groundNet.Id] = -1;
+            CircuitReferenceDomains domains=null;
+            if(graph.IndependentIslandDatums)
+            {
+                try { domains=CircuitReferenceDomains.Create(graph,elements,diodes); }
+                catch(ArgumentException ex) { failure=AssemblyFailure.ConflictingReferences; detail=ex.Message; return null; }
+                // Each disconnected network loses only its redundant common-
+                // mode equation. There is no shunt, current sink or net merge.
+                nodeIndex.Clear();
+                foreach(var datum in domains.Datums) nodeIndex.Add(datum,-1);
+            }
 
             var branches = new List<LabElement>();
             for (int i = 0; i < elements.Count; i++)
@@ -198,6 +210,9 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 Touch(e.NetB, nodeIndex, nodeNets, graph);
             }
 
+            if(diodes!=null) foreach(var diode in diodes) if(diode!=null)
+            { Touch(diode.Anode,nodeIndex,nodeNets,graph); Touch(diode.Cathode,nodeIndex,nodeNets,graph); }
+
             // Node rows must have at least one element on them or KCL is 0 = 0
             // and the matrix is singular for a real reason worth naming.
             int n = nodeNets.Count + branches.Count;
@@ -205,6 +220,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             // ---- 2. allocate ------------------------------------------------
             var sys = new MnaSystem
             {
+                ReferenceDomains=domains,
                 A = new double[n, n],
                 B = new double[n],
                 RowLabels = new string[n],

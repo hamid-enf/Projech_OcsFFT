@@ -50,9 +50,22 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public double VoltsAt(NetId net)
         {
             if (System == null || X == null) return double.NaN;
+            if(System.ReferenceDomains!=null&&!System.ReferenceDomains.SameDomain(net,System.ReferenceDomains.PrimaryDatum)) return double.NaN;
+            return LocalPotential(net);
+        }
+        /// <summary>Differential voltage is defined only within one connected
+        /// domain. Never subtract independently selected local zeroes.</summary>
+        public double VoltageBetween(NetId a,NetId b)
+        {
+            if(System==null||X==null) return double.NaN;
+            if(System.ReferenceDomains!=null&&!System.ReferenceDomains.SameDomain(a,b)) return double.NaN;
+            return LocalPotential(a)-LocalPotential(b);
+        }
+        private double LocalPotential(NetId net)
+        {
             for (int r = 0; r < System.NodeRows; r++)
                 if (System.RowNet[r].Equals(net)) return X[r];
-            return 0.0;
+            return System.ReferenceDomains==null||System.ReferenceDomains.IsDatum(net)?0.0:double.NaN;
         }
     }
 
@@ -72,7 +85,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var result = new OperatingPointResult();
 
             AssemblyFailure failure; string detail;
-            MnaSystem sys = MnaAssembler.AssembleDc(elements, graph, out failure, out detail);
+            MnaSystem sys = MnaAssembler.AssembleDc(elements, graph, out failure, out detail,diodes);
             if (sys == null)
             {
                 result.FailureDetail = detail;

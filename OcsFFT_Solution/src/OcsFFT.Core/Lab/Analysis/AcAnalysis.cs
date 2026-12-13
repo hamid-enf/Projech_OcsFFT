@@ -60,6 +60,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
     /// </summary>
     public sealed class AcSystem
     {
+        public CircuitReferenceDomains ReferenceDomains;
         public int Order;
         /// <summary>Packed complex matrix, row-major, [row*Order + col].</summary>
         public double[] Real;
@@ -128,6 +129,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             var index = new Dictionary<NetId, int>(NetIdComparer.Instance);
             var nodeNets = new List<NetId>();
             index[groundNet.Id] = -1;
+            CircuitReferenceDomains domains=null;
+            if(graph.IndependentIslandDatums)
+            {
+                try { domains=CircuitReferenceDomains.Create(graph,elements,null); }
+                catch(ArgumentException ex) { failure=AssemblyFailure.ConflictingReferences; detail=ex.Message; return null; }
+                index.Clear(); foreach(var datum in domains.Datums) index.Add(datum,-1);
+            }
 
             var branches = new List<LabElement>();
             // LabElement has reference identity. Keep the first row for a
@@ -151,6 +159,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             int n = nodeNets.Count + branches.Count;
             var sys = new AcSystem
             {
+                ReferenceDomains=domains,
                 Order = n,
                 Real = new double[n * n],
                 Imaginary = new double[n * n],
@@ -390,9 +399,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
 
         private static void ValidateMeasurementRows(AcSystem system,CircuitGraph graph,NetId a,NetId b)
         {
+            if(system.ReferenceDomains!=null&&!system.ReferenceDomains.SameDomain(a,b))
+                throw new ArgumentException("AC voltage across independently floating domains is undefined; connect a real measurement impedance or bond.");
             foreach(var net in new[]{a,b})
             {
-                if(graph.Net(net).IsGround) continue;
+                if(graph.Net(net).IsGround||(system.ReferenceDomains!=null&&system.ReferenceDomains.IsDatum(net))) continue;
                 bool found=false; for(int i=0;i<system.NodeRows;i++) found|=system.RowNet[i]==net;
                 if(!found) throw new ArgumentException("AC measured net has no stamped circuit connection: "+net);
             }

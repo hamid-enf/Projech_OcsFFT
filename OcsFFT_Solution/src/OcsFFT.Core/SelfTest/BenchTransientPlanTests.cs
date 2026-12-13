@@ -17,7 +17,7 @@ namespace Enf.OcsFFT.Core
         }
         public static void Run()
         {
-            MixedSourcesAndPause(); LiveGeneratorOff(); ScopeLaunchGuards();
+            MixedSourcesAndPause(); LiveGeneratorOff(); ScopeLaunchGuards(); BenchReferenceDomainTests.Run();
         }
         private static void MixedSourcesAndPause()
         {

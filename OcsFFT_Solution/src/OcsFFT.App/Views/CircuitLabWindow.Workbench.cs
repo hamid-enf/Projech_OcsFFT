@@ -1449,6 +1449,7 @@ namespace Enf.OcsFFT.App.Views
             if (answer != MessageBoxResult.Yes)
                 return;
 
+            NetId removedDatum=component.Definition.Value=="reference.voltage"?_graph.NetOf(PinId.Of(component.Id,"ref")):default(NetId);
             ComponentInstanceId removed = _lastPicked;
             EditResult result = _editor.Remove(removed);
             if (!result.Ok)
@@ -1457,6 +1458,11 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            if(!removedDatum.IsEmpty)
+            {
+                var datum=_graph.Net(removedDatum);
+                if(datum!=null&&datum.Pins.Count==0) datum.IsGround=false;
+            }
             _placements.Remove(removed);
             _breadboards.Unmount(removed);
             _values.Remove(removed);

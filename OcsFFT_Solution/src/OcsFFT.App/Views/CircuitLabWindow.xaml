@@ -66,8 +66,8 @@
                     <Button Content="▶ Play" Click="OnRuntimePlay" Margin="0,0,4,0" />
                     <Button Content="Ⅱ Pause" Click="OnRuntimePause" Margin="0,0,4,0" />
                     <Button Content="■ Stop / reset" Click="OnRuntimeStop" Margin="0,0,12,0" />
-                    <TextBlock Text="Maximum step " VerticalAlignment="Center" /><TextBox x:Name="RuntimeStepBox" Text="10" Width="65" />
-                    <ComboBox x:Name="RuntimeStepUnit" SelectedIndex="2" Width="58"><ComboBoxItem Content="s" /><ComboBoxItem Content="ms" /><ComboBoxItem Content="µs" /><ComboBoxItem Content="ns" /><ComboBoxItem Content="ps" /><ComboBoxItem Content="fs" /></ComboBox>
+                    <TextBlock Text="Maximum step " VerticalAlignment="Center" /><TextBox x:Name="RuntimeStepBox" Text="1" Width="65" />
+                    <ComboBox x:Name="RuntimeStepUnit" SelectedIndex="0" Width="58"><ComboBoxItem Content="s" /><ComboBoxItem Content="ms" /><ComboBoxItem Content="µs" /><ComboBoxItem Content="ns" /><ComboBoxItem Content="ps" /><ComboBoxItem Content="fs" /></ComboBox>
                     <CheckBox x:Name="RuntimeRecordMode" Content="Timed record" IsChecked="False" VerticalAlignment="Center" ToolTip="Unchecked: continuous Play with bounded rolling history. Checked: stop after record duration." Margin="8,0,4,0" />
                     <TextBlock Text=" Record duration " VerticalAlignment="Center" /><TextBox x:Name="RuntimeDurationBox" Text="10" Width="65" />
                     <ComboBox x:Name="RuntimeDurationUnit" SelectedIndex="1" Width="58"><ComboBoxItem Content="s" /><ComboBoxItem Content="ms" /><ComboBoxItem Content="µs" /><ComboBoxItem Content="ns" /><ComboBoxItem Content="ps" /><ComboBoxItem Content="fs" /></ComboBox>
@@ -817,6 +817,11 @@
 
                                 <TabControl Style="{StaticResource BenchTabs}" Margin="0,8,0,0">
                                     <TabItem Header="Channel"><StackPanel Margin="10">
+                                        <TextBlock Text="INPUT INSTRUMENT MODEL · Apply to change hardware" Style="{StaticResource LabHint}" Margin="0,0,0,4" />
+                                        <ComboBox x:Name="ScopeTopologyCombo" SelectedIndex="0" Margin="0,0,0,8">
+                                            <ComboBoxItem Content="Conventional scope · all return clips common" />
+                                            <ComboBoxItem Content="Ideal isolated-input instrument · independent return pairs" />
+                                        </ComboBox>
                                         <TextBlock Text="VERTICAL / SELECTED INPUT" Style="{StaticResource LabSectionTitle}" Margin="0,0,0,8" />
                                         <UniformGrid Columns="2" Margin="0,0,0,6">
                                             <StackPanel Margin="0,0,8,8"><TextBlock Text="Channel" Style="{StaticResource LabHint}" Margin="0,0,0,4" />
@@ -837,7 +842,7 @@
                                 <TextBlock x:Name="ScopeContactNote" Style="{StaticResource LabHint}" />
                                 <Expander Header="Shared returns / reference bond / model limits" Margin="0,8"><StackPanel Margin="0,8,0,0">
                                 <CheckBox x:Name="ScopeBondCheck" Content="Explicitly bond shared scope common to the circuit reference" Margin="0,7" />
-                                <TextBlock Text="CAUTION: all FOUR ground clips are electrically COMMON and can short two circuit nodes. No hidden earth bond. ×1: estimated 1 MΩ ∥ 100 pF; ×10: 10 MΩ ∥ 15 pF (input-referred). AC uses a real estimated 10 nF series coupling capacitor. Visible OFF does not remove connected probe loading. The chart uses an actual voltage axis shared by all channels. The instrument graticule has per-channel zero markers." Style="{StaticResource LabHint}" />
+                                <TextBlock Text="HARDWARE MODEL: conventional scope return clips are electrically COMMON and can short nodes. The alternative ideal isolated-input instrument stamps independent return pairs; it is not a safety-rated barrier or a manufacturer-calibrated common-mode model. No hidden earth bond. ×1: estimated 1 MΩ ∥ 100 pF; ×10: 10 MΩ ∥ 15 pF (input-referred). AC uses a real estimated 10 nF series coupling capacitor. Visible OFF does not remove connected probe loading. The chart uses an actual voltage axis shared by all channels. The instrument graticule has per-channel zero markers." Style="{StaticResource LabHint}" />
                                 <TextBlock Text="Shared-clock simulated acquisitions, not hardware measurements. Single holds one qualifying frame without stopping the circuit; Normal waits for an edge; Auto can show an untriggered frame. Existing source frequency and work-budget limits apply. PSU integration is quasi-static regulation, not internal control-loop dynamics." Style="{StaticResource LabHint}" Margin="0,5,0,0" />
                                 </StackPanel></Expander>
 

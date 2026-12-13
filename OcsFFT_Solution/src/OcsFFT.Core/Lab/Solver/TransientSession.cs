@@ -19,6 +19,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         private readonly Queue<double> _times=new Queue<double>();
         private readonly Dictionary<ComponentInstanceId,Queue<double>> _records=new Dictionary<ComponentInstanceId,Queue<double>>();
         private readonly int _capacity;
+        private readonly BenchOscilloscope _scope;
+        private readonly GeneratorTimeline _sourceTimeline;
+        private Dictionary<int,ScopeReceiverState> _receiverStates=new Dictionary<int,ScopeReceiverState>();
+        private readonly Dictionary<int,Queue<double>> _receiverRecords=new Dictionary<int,Queue<double>>();
         private long _ticks;
         private readonly List<NonlinearStorageBinding> _storage=new List<NonlinearStorageBinding>();
         private readonly List<ResistorThermalBinding> _thermal=new List<ResistorThermalBinding>();
@@ -45,6 +49,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         }
         public SimulationRunState State { get; private set; }=SimulationRunState.Ready;
         public string FailureDetail { get; private set; }="";
+        public CircuitReferenceDomains ReferenceDomains { get; private set; }
         public double Time { get; private set; }
         public double StepSeconds { get; }
         public double EndSeconds { get; }
@@ -59,13 +64,16 @@ namespace Enf.OcsFFT.Core.Lab.Solver
 
         public TransientSession(IList<LabElement> elements,CircuitGraph graph,
             IReadOnlyDictionary<ComponentInstanceId,Func<double,double>> drives,double step,double duration,
-            IntegrationMethod method=IntegrationMethod.BackwardEuler,IList<DiodeElement> diodes=null,int capacity=4096,DcPowerSupply supply=null,IReadOnlyList<ResistorThermalBinding> thermal=null,SignalGenerator generator=null,IReadOnlyList<NonlinearStorageBinding> storage=null,bool continuous=false)
+            IntegrationMethod method=IntegrationMethod.BackwardEuler,IList<DiodeElement> diodes=null,int capacity=4096,DcPowerSupply supply=null,IReadOnlyList<ResistorThermalBinding> thermal=null,SignalGenerator generator=null,IReadOnlyList<NonlinearStorageBinding> storage=null,bool continuous=false,BenchOscilloscope scope=null,GeneratorTimeline sourceTimeline=null)
         {
             if(elements==null||graph==null) throw new ArgumentNullException();
             if(!Finite(step)||!Finite(duration)||step<=0||duration<=0||capacity<2||capacity>20001||!Enum.IsDefined(typeof(IntegrationMethod),method))
                 throw new ArgumentException("Finite positive timestep/duration and 2..20001 history samples are required.");
-            if((long)capacity*Math.Max(1,elements.Count+(diodes==null?0:diodes.Count))>2000000) throw new ArgumentException("History exceeds two million element samples.");
+            int receivers=0; if(scope!=null) foreach(var channel in scope.Channels) if(channel.Settings.Enabled&&channel.Tip.HasValue) receivers++;
+            if((long)capacity*Math.Max(1,elements.Count+(diodes==null?0:diodes.Count)+receivers)>2000000) throw new ArgumentException("History exceeds two million element samples.");
+            _scope=scope?.Clone(); _sourceTimeline=sourceTimeline;
             IsContinuous=continuous; StepSeconds=step; EndSeconds=duration; Method=method; _capacity=capacity;
+            _graph.CopySolverReferencePolicy(graph);
             foreach(var net in graph.Nets) _graph.AddNet(net.Id,net.IsGround);
             _supply=supply==null?null:supply.Clone(); _generator=generator?.Clone();
             _elements=new List<LabElement>(elements); _diodes=diodes==null?new List<DiodeElement>():new List<DiodeElement>(diodes);
@@ -126,6 +134,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 var volts=MnaAssembler.VoltagesAcross(system,x,live); var currents=new Dictionary<ComponentInstanceId,double>();
                 foreach(var e in live) if(e!=null) currents[e.Owner]=TransientSolver.BranchCurrent(system,x,e);
                 double energy=StoredEnergy(live,volts,currents);
+                _receiverStates=PrepareReceiverStates(0,volts);
                 _volts=volts; _currents=currents; _supply=initialSupply; EnergyStored=energy; InitialEnergyStored=energy;
                 Record(system,x,live);
             }
@@ -188,10 +197,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                             throw new InvalidOperationException("Electrothermal resistance changes by more than 1% per step for "+binding.Owner+"; reduce timestep. No clock/thermal state committed.");
                     }
                     double storedEnergy=StoredEnergy(live,volts,currents);
+                    var nextReceivers=PrepareReceiverStates(next,volts);
                     if(cancellation.IsCancellationRequested) break;
                     // Commit one accepted step atomically. A failed/cancelled
                     // solve does not move the clock or replace C/L histories.
-                    _temperatures=nextTemperatures;
+                    _temperatures=nextTemperatures; _receiverStates=nextReceivers;
                     if(switchOff) Interlocked.Exchange(ref _supplyOffRequested,0);
                     if(generatorSwitchOff)
                     {
@@ -256,8 +266,30 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             if(!double.IsFinite(energy)) throw new InvalidOperationException("Stored energy is nonfinite; no accepted state/time committed.");
             return energy;
         }
+        private Dictionary<int,ScopeReceiverState> PrepareReceiverStates(double time,IReadOnlyDictionary<ComponentInstanceId,double> volts)
+        {
+            var result=new Dictionary<int,ScopeReceiverState>();
+            if(_scope==null) return result;
+            foreach(var channel in _scope.Channels) if(channel.Settings.Enabled&&channel.Tip.HasValue)
+            {
+                double input;
+                if(!volts.TryGetValue(BenchScopeNetwork.ReadOwner(channel.Number),out input))
+                    throw new ArgumentException("Live scope front-end owner is missing: CH"+channel.Number);
+                ScopeReceiverState previous;
+                if(!_receiverStates.TryGetValue(channel.Number,out previous)) previous=new ScopeReceiverState(channel.Settings);
+                result.Add(channel.Number,previous.Accept(time,input));
+            }
+            return result;
+        }
         private void Record(MnaSystem sys,double[] x,IList<LabElement> live)
         {
+            ReferenceDomains=sys.ReferenceDomains;
+            foreach(var receiver in _receiverStates)
+            {
+                Queue<double> samples;
+                if(!_receiverRecords.TryGetValue(receiver.Key,out samples)) { samples=new Queue<double>(); _receiverRecords.Add(receiver.Key,samples); }
+                samples.Enqueue(receiver.Value.OutputVolts); if(samples.Count>_capacity) samples.Dequeue();
+            }
             _times.Enqueue(Time); if(_times.Count>_capacity) _times.Dequeue();
             foreach(var e in _elements) if(e!=null) Append(e.Owner,TransientSolver.ElementVoltage(sys,x,e));
             foreach(var d in _diodes) Append(d.Owner,d.VoltageAcross(x,sys));
@@ -269,12 +301,14 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         }
         public TransientResult Snapshot()
         {
-            var result=new TransientResult {Ok=State!=SimulationRunState.Faulted,FailureDetail=FailureDetail,Time=_times.ToArray(),
+            var result=new TransientResult {ReceiverInputTopology=_scope?.InputTopology,SourceTimeline=_sourceTimeline,ReferenceDomains=ReferenceDomains,Ok=State!=SimulationRunState.Faulted,FailureDetail=FailureDetail,Time=_times.ToArray(),
                 StepSeconds=StepSeconds,Method=Method,InitialEnergyStored=InitialEnergyStored,EnergySupplied=EnergySupplied,EnergyDissipated=EnergyDissipated,EnergyStored=EnergyStored,
                 EnergyImbalance=EnergySupplied-EnergyDissipated-(EnergyStored-InitialEnergyStored)};
             if(_volts!=null&&_currents!=null) foreach(var binding in _storage)
                 result.NonlinearStorageByComponent.Add(binding.Owner,new NonlinearStorageReadback(binding,
                     binding.Model.Kind==ElementKind.Capacitor?_volts[binding.Primitive]:_currents[binding.Primitive]));
+            foreach(var receiver in _receiverStates) result.ReceiverSettingsByChannel.Add(receiver.Key,receiver.Value.Settings);
+            foreach(var receiver in _receiverRecords) result.ReceiverVoltageByChannel.Add(receiver.Key,receiver.Value.ToArray());
             foreach(var pair in _temperatures) result.TemperatureCelsiusByComponent.Add(pair.Key,pair.Value);
             foreach(var pair in _records) result.VoltageByComponent.Add(pair.Key,pair.Value.ToArray());
             return result;

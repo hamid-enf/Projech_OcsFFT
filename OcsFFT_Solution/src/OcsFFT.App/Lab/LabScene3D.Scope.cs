@@ -27,7 +27,7 @@ namespace Enf.OcsFFT.App.Lab
                 SupplyBox(new Point3D(x,.164,-.009),.016,.020,.008,rubber,identity);
             }
             for(int i=0;i<14;i++) SupplyBox(new Point3D(-.236+i*.014,.145,.0773),.007,.042,.0005,bezel,identity);
-            SupplyLabel("CIRCUIT SCOPE / 4   ·   SIMULATED",-.145,.0787,.069,.196,.008,Colors.LightSteelBlue,17,identity);
+            SupplyLabel(Scope.InputTopology==ScopeInputTopology.SharedCommon?"CIRCUIT SCOPE / 4 · COMMON RETURNS":"IDEAL ISOLATED INPUTS / 4 · SIMULATED",-.145,.0787,.069,.196,.008,Colors.LightSteelBlue,17,identity);
             SupplyBox(new Point3D(-.173,.078,.040),.152,.002,.048,rubber,identity);
             AddScopeScreen();
             foreach(double z in new[]{.053,.033})

@@ -30,7 +30,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         {
             if(graph==null||elements==null||values==null) throw new ArgumentNullException();
             if(double.IsNaN(ambientCelsius)||double.IsInfinity(ambientCelsius)||ambientCelsius<=-273.15) throw new ArgumentException("Invalid ambient temperature.");
-            var network=new PassiveNetwork();
+            var network=new PassiveNetwork(); network.Graph.CopySolverReferencePolicy(graph);
             foreach(var net in graph.Nets) network.Graph.AddNet(net.Id,net.IsGround);
             foreach(var e in elements) if(e!=null&&!network._owners.Add(e.Owner)) throw new ArgumentException("Duplicate primitive owner: "+e.Owner);
             foreach(var e in elements)

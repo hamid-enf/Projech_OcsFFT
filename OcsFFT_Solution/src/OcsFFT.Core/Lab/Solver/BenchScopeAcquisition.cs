@@ -57,9 +57,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         /// <summary>Absolute trigger/display-origin time. In AUTO with no edge,
         /// this is the untriggered display anchor, not an invented edge event.</summary>
         public double? TriggerAbsoluteSeconds { get; }
+        public ScopeInputTopology InputTopology { get; }
+        public GeneratorTimeline SourceTimeline { get; }
+        public double? IntegrationStepSeconds { get; }
         public bool Ok { get { return _traces.Count>0&&_time.Length>=2; } }
-        public ScopeFrame(string status,double[] time=null,IEnumerable<ScopeTrace> traces=null,bool triggered=false,bool isStatic=false,IDictionary<int,ScopeChannelSettings> settings=null,ScopeAcquisitionSettings acquisition=null,double? triggerAbsoluteSeconds=null)
+        public ScopeFrame(string status,double[] time=null,IEnumerable<ScopeTrace> traces=null,bool triggered=false,bool isStatic=false,IDictionary<int,ScopeChannelSettings> settings=null,ScopeAcquisitionSettings acquisition=null,double? triggerAbsoluteSeconds=null,ScopeInputTopology inputTopology=ScopeInputTopology.SharedCommon,GeneratorTimeline sourceTimeline=null,double? integrationStepSeconds=null)
         {
+            InputTopology=inputTopology; SourceTimeline=sourceTimeline; IntegrationStepSeconds=integrationStepSeconds;
             if(triggerAbsoluteSeconds.HasValue&&!double.IsFinite(triggerAbsoluteSeconds.Value)) throw new ArgumentException("Frame absolute trigger time must be finite.");
             _channelSettings=new System.Collections.ObjectModel.ReadOnlyDictionary<int,ScopeChannelSettings>(settings==null?new Dictionary<int,ScopeChannelSettings>():new Dictionary<int,ScopeChannelSettings>(settings));
             Acquisition=acquisition; TriggerAbsoluteSeconds=triggerAbsoluteSeconds;
@@ -78,6 +82,10 @@ namespace Enf.OcsFFT.Core.Lab.Solver
     {
         public static NetId Terminal(int number,bool tip) { return new NetId(BreadboardPhysicalNetworkBuilder.CopperNetPrefix+"scope."+number+(tip?".tip":".ground")); }
         public static NetId Common { get { return new NetId(BreadboardPhysicalNetworkBuilder.CopperNetPrefix+"scope.common"); } }
+        public static NetId Return(BenchOscilloscope scope,ScopeProbeChannel channel)
+        { return scope.InputTopology==ScopeInputTopology.SharedCommon?Common:new NetId(BreadboardPhysicalNetworkBuilder.CopperNetPrefix+"scope.isolated."+channel.Number); }
+        public static NetId Input(BenchOscilloscope scope,ScopeProbeChannel channel)
+        { return channel.Settings.Coupling==ScopeCoupling.GND?Return(scope,channel):Input(channel); }
         public static NetId Input(ScopeProbeChannel c) { return c.Settings.Coupling==ScopeCoupling.GND?Common:c.Settings.Coupling==ScopeCoupling.AC
             ?new NetId(BreadboardPhysicalNetworkBuilder.CopperNetPrefix+"scope.input."+c.Number):Terminal(c.Number,true); }
         public static ComponentInstanceId ReadOwner(int number) { return new ComponentInstanceId("$benchscope.read."+number); }
@@ -96,15 +104,15 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             {
                 // All four BNC shields/ground clips are genuinely common.
                 if(c.Ground.HasValue) elements.Add(new LabElement(new ComponentInstanceId("$benchscope.return."+c.Number),ElementKind.Resistor,
-                    Terminal(c.Number,false),Common,P("Rreturn","ohm",.001)));
+                    Terminal(c.Number,false),Return(scope,c),P("Rreturn","ohm",.001)));
                 if(!c.Tip.HasValue) continue;
-                NetId input=Input(c);
+                NetId input=Input(scope,c);
                 if(c.Settings.Coupling==ScopeCoupling.AC)
                     elements.Add(new LabElement(new ComponentInstanceId("$benchscope.coupling."+c.Number),ElementKind.Capacitor,
                         Terminal(c.Number,true),input,P("Ccoupling","F",10e-9)));
                 var probe=new ProbeModel(ReadOwner(c.Number),input,P("Rinput","ohm",c.Settings.InputResistanceOhms,c.Settings.InputResistanceOhms!=(c.Settings.ProbeFactor==10?10e6:1e6)),
                     P("Cinput","F",c.Settings.InputCapacitanceFarads,c.Settings.InputCapacitanceFarads!=(c.Settings.ProbeFactor==10?15e-12:100e-12)));
-                elements.AddRange(probe.LoadElements(Common));
+                elements.AddRange(probe.LoadElements(Return(scope,c)));
             }
         }
     }
@@ -113,7 +121,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public static ScopeFrame Run(CircuitGraph graph,IList<LabElement> elements,IList<DiodeElement> diodes,
             BenchOscilloscope scope,SignalGenerator generator,DcPowerSupply supply,IReadOnlyList<ResistorThermalBinding> thermal=null,IReadOnlyList<NonlinearStorageBinding> storage=null)
         {
-            if(!scope.HasTips||!scope.HasReturn) return new ScopeFrame("NO RETURN: connect a ground clip, or explicitly bond scope common. All four clips share one common.");
+            if(!scope.HasTips||!scope.HasRequiredReturns) return new ScopeFrame("NO RETURN: conventional scopes need one shared return; isolated-input instruments require each enabled input pair's own return.");
             // One source pass for all attached tips. Only retain owners here:
             // terminal/kind checks below still inspect every matching entry.
             var frontEnds=new Dictionary<ComponentInstanceId,List<LabElement>>();
@@ -132,8 +140,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 bool compiled=false;
                 List<LabElement> candidates;
                 if(frontEnds.TryGetValue(BenchScopeNetwork.ReadOwner(c.Number),out candidates))
-                    foreach(var e in candidates) if(e.NetA==BenchScopeNetwork.Input(c)&&e.NetB==BenchScopeNetwork.Common) compiled=true;
-                if(!compiled||graph.Net(BenchScopeNetwork.Common)==null||graph.Net(BenchScopeNetwork.Terminal(c.Number,true))==null)
+                    foreach(var e in candidates) if(e.NetA==BenchScopeNetwork.Input(scope,c)&&e.NetB==BenchScopeNetwork.Return(scope,c)) compiled=true;
+                if(!compiled||graph.Net(BenchScopeNetwork.Return(scope,c))==null||graph.Net(BenchScopeNetwork.Terminal(c.Number,true))==null)
                     return new ScopeFrame("STALE NETWORK: compile the connected scope front end before acquiring.");
             }
             if(!active) return new ScopeFrame("NO CHANNEL: enable a channel and attach its tip.");
@@ -144,7 +152,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             {
                 try
                 {
-                    var plan=BenchTransientPlan.Create(graph,elements,diodes,generator,supply,scope,scope.Settings.StepSeconds,2*window,20001,thermal,storage:storage);
+                    var plan=BenchTransientPlan.CreateLive(graph,elements,diodes,generator,supply,scope,scope.Settings.StepSeconds,2*window,20001,thermal,storage:storage);
                     DcPowerSupply finalSupply; return FromTransient(scope,plan.Run(out finalSupply));
                 }
                 catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
@@ -161,11 +169,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             for(int i=0;i<time.Length;i++) time[i]=window*(i/100.0-scope.Settings.PretriggerFraction);
             foreach(var c in scope.Channels) if(c.Settings.Enabled&&c.Tip.HasValue)
             {
-                double v=c.Settings.AcquireVolts(op.VoltsAt(BenchScopeNetwork.Input(c))-op.VoltsAt(BenchScopeNetwork.Common),0);
+                double v=c.Settings.AcquireVolts(op.VoltageBetween(BenchScopeNetwork.Input(scope,c),BenchScopeNetwork.Return(scope,c)),0);
                 var values=new double[time.Length]; for(int i=0;i<values.Length;i++) values[i]=v;
                 traces.Add(new ScopeTrace(c.Number,time,values));
             }
-            return new ScopeFrame(traces.Count>0?"SIMULATED · DC SNAPSHOT · not a transient record":"NO CHANNEL: enable a channel and attach its tip.",time,traces,isStatic:true,settings:CaptureSettings(scope),acquisition:scope.Settings);
+            return new ScopeFrame(traces.Count>0?"SIMULATED · DC SNAPSHOT · not a transient record":"NO CHANNEL: enable a channel and attach its tip.",time,traces,isStatic:true,settings:CaptureSettings(scope),acquisition:scope.Settings,inputTopology:scope.InputTopology);
         }
         private static Dictionary<int,ScopeChannelSettings> CaptureSettings(BenchOscilloscope scope)
         {
@@ -173,6 +181,13 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         }
         private static double[] ReceiverSamples(ScopeProbeChannel channel,TransientResult run)
         {
+            ScopeChannelSettings captured;
+            if(run.ReceiverSettingsByChannel.TryGetValue(channel.Number,out captured))
+            {
+                double[] samples;
+                return ScopeReceiver.SameFrontEnd(captured,channel.Settings)&&run.ReceiverVoltageByChannel.TryGetValue(channel.Number,out samples)
+                    &&samples.Length==run.Time.Length?samples:Array.Empty<double>();
+            }
             var input=run.Voltage(BenchScopeNetwork.ReadOwner(channel.Number));
             if(input.Length!=run.Time.Length) return Array.Empty<double>();
             return ScopeReceiver.Process(channel.Settings,run.Time,input);
@@ -180,7 +195,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public static ScopeFrame FromTransient(BenchOscilloscope scope,TransientResult run,bool latest=false,bool followLiveWindow=false)
         {
             if(run==null||!run.Ok) return new ScopeFrame("ACQUISITION FAILED: "+(run==null?"no circuit run":run.FailureDetail));
-            if(!scope.HasReturn) return new ScopeFrame("NO RETURN: scope clips are common; connect a return before acquiring.");
+            if(run.ReceiverInputTopology.HasValue&&run.ReceiverInputTopology.Value!=scope.InputTopology) return new ScopeFrame("STALE RUN: input hardware topology changed; recompile and acquire.");
+            if(!scope.HasRequiredReturns) return new ScopeFrame("NO RETURN: shared-input scopes need a common clip; isolated-input instruments need each enabled channel's own return.");
             if(run.Time.Length<2) return new ScopeFrame("NO DATA: transient record is too short.");
             double maximumStep = 0;
             for(int i=0;i<run.Time.Length;i++)
@@ -252,7 +268,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 if(c.Settings.AdcBits>0) status+=" · CH"+c.Number+" ADC "+c.Settings.AdcBits+" bit (fixed input rails)";
                 if(c.Settings.ReceiverNoiseRmsVolts>0) status+=" · CH"+c.Number+" receiver noise";
             }
-            return new ScopeFrame(status,time,traces,triggered,settings:CaptureSettings(scope),acquisition:scope.Settings,triggerAbsoluteSeconds:trigger);
+            return new ScopeFrame(status,time,traces,triggered,settings:CaptureSettings(scope),acquisition:scope.Settings,triggerAbsoluteSeconds:trigger,inputTopology:scope.InputTopology,sourceTimeline:run.SourceTimeline,integrationStepSeconds:double.IsFinite(run.StepSeconds)&&run.StepSeconds>0?run.StepSeconds:(double?)null);
         }
     }
 }

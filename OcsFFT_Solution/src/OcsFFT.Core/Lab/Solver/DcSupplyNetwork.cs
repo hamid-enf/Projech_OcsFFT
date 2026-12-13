@@ -82,7 +82,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     bool valid=true;
                     foreach(var c in active)
                     {
-                        double v=op.VoltsAt(Terminal(c.Number,true))-op.VoltsAt(Terminal(c.Number,false));
+                        double v=op.VoltageBetween(Terminal(c.Number,true),Terminal(c.Number,false));
                         double i=(c.Settings.SetpointAt(timeSeconds)-v)/c.Settings.OutputResistance;
                         const double tolerance=1e-7;
                         int state=states[c.Number-1];
@@ -98,7 +98,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 bool tripped=false;
                 foreach(var c in active)
                 {
-                    double v=accepted.VoltsAt(Terminal(c.Number,true))-accepted.VoltsAt(Terminal(c.Number,false));
+                    double v=accepted.VoltageBetween(Terminal(c.Number,true),Terminal(c.Number,false));
                     if(v < -1e-7)
                         return new OperatingPointResult { FailureDetail="Reverse-polarity drive at CH "+c.Number
                             +" is outside this single-quadrant model. No reverse clamp or damage model is implemented." };
@@ -110,7 +110,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 foreach(var c in supply.Channels)
                 {
                     if(!c.Connected) { c.Mode=DcSupplyMode.Disconnected; continue; }
-                    c.MeasuredVoltage=accepted.VoltsAt(Terminal(c.Number,true))-accepted.VoltsAt(Terminal(c.Number,false));
+                    c.MeasuredVoltage=accepted.VoltageBetween(Terminal(c.Number,true),Terminal(c.Number,false));
                     int state=chosen[c.Number-1];
                     c.Mode=c.Trip!=DcSupplyTrip.None ? DcSupplyMode.Tripped : !c.Settings.Enabled ? DcSupplyMode.Off
                         : state==0 ? DcSupplyMode.CV : state==1 ? DcSupplyMode.CC : DcSupplyMode.ReverseBlocked;

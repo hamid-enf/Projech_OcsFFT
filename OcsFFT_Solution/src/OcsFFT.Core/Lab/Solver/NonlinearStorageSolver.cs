@@ -89,8 +89,8 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             {
                 if(cancellation.IsCancellationRequested) return new OperatingPointResult {FailureDetail="Storage candidate cancelled before commit."};
                 AssemblyFailure failure; string detail;
-                var system=h==0?(nonlinear?MnaAssembler.AssembleDcWithInductorBranches(elements,graph,out failure,out detail):MnaAssembler.AssembleDc(elements,graph,out failure,out detail))
-                    :MnaAssembler.AssembleTransient(elements,graph,h,method,oldVolts,oldCurrents,out failure,out detail);
+                var system=h==0?(nonlinear?MnaAssembler.AssembleDcWithInductorBranches(elements,graph,out failure,out detail,diodes):MnaAssembler.AssembleDc(elements,graph,out failure,out detail,diodes))
+                    :MnaAssembler.AssembleTransient(elements,graph,h,method,oldVolts,oldCurrents,out failure,out detail,diodes);
                 if(system==null) return new OperatingPointResult {FailureDetail=detail};
                 if(nonlinear&&h>0&&index==null)
                 {

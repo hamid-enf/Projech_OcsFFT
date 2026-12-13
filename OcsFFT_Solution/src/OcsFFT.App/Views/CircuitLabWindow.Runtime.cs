@@ -72,8 +72,8 @@ namespace Enf.OcsFFT.App.Views
                 bool stepSource=_runtimeStepSource; _runtimeStepSource=false;
                 RebuildElements();
                 if(_passiveCompilationFailure.Length>0) throw new ArgumentException(_passiveCompilationFailure);
-                var elements=ElementsWithProbe(); var graph=new CircuitGraph();
-                foreach(var net in (_solverGraph??_graph).Nets) graph.AddNet(net.Id,net.IsGround);
+                var elements=ElementsWithProbe(); string runtimeReference;
+                var graph=BenchReference.Prepare(_solverGraph??_graph,_dcSupply,_generator,out runtimeReference);
                 var diodes=new List<DiodeElement>(_diodes); var supply=_dcSupply.Clone();
                 var drives=new Dictionary<ComponentInstanceId,Func<double,double>>();
                 if(stepSource&&!_generator.HasTips)
@@ -91,7 +91,7 @@ namespace Enf.OcsFFT.App.Views
                     capacity=Math.Max(capacity,(int)Math.Min(20001,required));
                 }
                 LabLog(Enf.OcsFFT.App.Lab.LabLogLevel.Info,"runtime.start","epoch="+_runtimeEpoch+" step="+step+" duration="+duration+" capacity="+capacity+" elements="+elements.Count);
-                var plan=BenchTransientPlan.Create(graph,elements,diodes,_generator,supply,_scope,step,duration,capacity,_resistorThermalBindings,drives,_storageBindings);
+                var plan=BenchTransientPlan.CreateLive(graph,elements,diodes,_generator,supply,_scope,clock.RequestedStepSeconds,duration,capacity,_resistorThermalBindings,drives,_storageBindings);
                 _runtimeBatch=plan.SuggestedBatchSize;
                 _runtimeCancellation=new CancellationTokenSource(); int epoch=_runtimeEpoch;
                 _runtimeBusy=true; RuntimeClockText.Text="INITIALIZING · solving DC equilibrium off the UI thread…";
@@ -101,6 +101,7 @@ namespace Enf.OcsFFT.App.Views
                     if(epoch!=_runtimeEpoch) return;
                     _runtimeSession=session;
                     if(session.State==SimulationRunState.Faulted) throw new InvalidOperationException(session.FailureDetail);
+                    if(session.ReferenceDomains!=null) LabLog(Enf.OcsFFT.App.Lab.LabLogLevel.Info,"runtime.reference-domains",session.ReferenceDomains.Describe());
                     session.Play(); _runtimeRate=rate; _runtimeRequested=0; _runtimeLastWall=0;
                     if(_runtimePaused) { session.Pause(); RuntimeClockText.Text="PAUSED · initialized at t = 0 s"; return; }
                     _runtimeWall.Restart(); _runtimeTimer.Start();

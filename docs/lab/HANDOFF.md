@@ -1630,3 +1630,42 @@ CI/executable tests, only targeted source checks. Details:
 ANGULAR_ROUTING_WORKFLOW.md. Prior blanket "no PCB-style routing" notes are now
 superseded for presentation styles only, NOT an actual PCB/DRC/copper workflow.
 Full work order remains incomplete; do not ask owner for intermediate tests.
+
+## Independent reference and physical-time integration — implementation checkpoint
+
+This checkpoint is NOT acceptance evidence for the two exit conditions. No build,
+CI, executable test, or static_checks.py was run by the agent.
+
+- Bench reference preparation now carries explicit datum identities and instrument
+  return preferences through compiled/passive/session graph copies. MNA and AC
+  choose one numerical gauge per constitutive connected domain, without adding
+  earth bonds or arbitrary shunts. Capacitors, current sources and diodes remain
+  in the connectivity calculation; extra DC singularities must still fail.
+- Differential readout refuses cross-domain subtraction. Independent local zeros
+  are not a common-mode measurement. Distinct explicit datums in one domain are
+  rejected instead of dropping an independent KCL equation.
+- Conventional shared-return scope and ideal isolated-pair scope are distinct,
+  persisted hardware topologies. The latter is an idealization, not safety-rated
+  isolation or a calibrated real-instrument common-mode model.
+- GeneratorTimeline snapshots the physical-seconds source law and epoch.
+  CreateLive interprets the requested step as a maximum, while Create preserves
+  strict fixed-step guards. Partial history is explicitly rolling-only. This
+  restores the strict history-budget condition behind the owner's reported
+  `shared launch: scope frame must fit actual validated history budget` failure;
+  the owner must rerun it before any claim of a confirmed fix.
+- Live receiver filter state is retained independently of display ring eviction.
+  Candidate receiver states are immutable and committed only with accepted
+  circuit steps. Snapshot records include captured receiver settings/topology,
+  source timeline and internal step provenance for acquisition/export.
+- Registered BenchReferenceDomainTests covers independent sources, a real bond,
+  unknown/cross-domain readout, conflicting datums, streaming receiver replay,
+  rejected receiver timestamps and source epoch/order/snapshot invariance.
+  These regressions are written but NOT executed.
+
+Source-only evidence: changed C# parsed with tree-sitter, changed XAML parsed as
+XML; cs_member_model.py and cs_definite_assignment.py completed (1323 C# files,
+no out-after-&& hazards); git diff --check clean. None establishes compilation.
+Remaining: complete graph-copy/persistence and analysis-path audit; broader
+physical shared-clip/isolated-pair transient regressions; owner runtime evidence;
+board-toolbar motion; full original acceptance scope. The requested 10,000 useful
+production-line floor has NOT been reached by this checkpoint.

@@ -66,6 +66,7 @@ namespace Enf.OcsFFT.App.Views
             var s=_scope.Settings; ScopeTimeBox.Text=G(s.SecondsPerDivision); ScopeStepBox.Text=G(s.StepSeconds);
             ScopeTriggerChannelCombo.SelectedIndex=s.TriggerChannel-1; ScopeTriggerModeCombo.SelectedIndex=(int)s.Mode;
             ScopeSlopeCombo.SelectedIndex=(int)s.Slope; ScopeLevelBox.Text=G(s.TriggerLevelVolts); ScopePreBox.Text=G(100*s.PretriggerFraction);
+            ScopeTopologyCombo.SelectedIndex=(int)_scope.InputTopology;
             ScopeBondCheck.IsChecked=s.BondCommonToGround; ShowScopeChannel(); RenderScopeFrame();
         }
         private void ShowScopeChannel()
@@ -78,7 +79,8 @@ namespace Enf.OcsFFT.App.Views
             ScopeAdcRangeBox.Text=G(s.AdcFullScaleVolts); ScopeBandwidthBox.Text=G(s.ReceiverBandwidthHz);
             ScopeVoltsBox.Text=G(s.VoltsPerDivision); ScopePositionBox.Text=G(s.PositionVolts);
             ScopeContactNote.Text="TIP: "+(c.Tip.HasValue?c.Tip.Value.ToString():"unplugged")+"\nCOMMON CLIP: "+(c.Ground.HasValue?c.Ground.Value.ToString():"unplugged")
-                +"\nAny attached return clip references all four channels. Apply before switching a channel's edited settings.";
+                +(_scope.InputTopology==ScopeInputTopology.SharedCommon?"\nShared-input scope: all four clips are common.":"\nIdeal isolated-input model: each channel requires its own return; no interchannel bond is stamped.")
+                +" Apply before switching a channel's edited settings.";
         }
         private void OnScopeProbeDefaults(object sender,SelectionChangedEventArgs e)
         {
@@ -105,7 +107,13 @@ namespace Enf.OcsFFT.App.Views
                 if(acquisition.BondCommonToGround&&!_scope.Settings.BondCommonToGround&&_scope.HasTips
                     &&MessageBox.Show(this,"Bonding scope common connects every attached ground clip to the circuit reference through a finite low resistance. This can short circuit nodes. Apply this bond?",
                         "Shared scope common",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes) return false;
-                _scope.Channel(ScopeChannelNumber).Configure(channel); _scope.Configure(acquisition);
+                var topology=(ScopeInputTopology)Math.Max(0,ScopeTopologyCombo.SelectedIndex);
+                if(topology==ScopeInputTopology.IsolatedPairs&&acquisition.BondCommonToGround) throw new ArgumentException("Uncheck shared-common bonding before selecting an isolated-input instrument.");
+                if(topology!=_scope.InputTopology&&MessageBox.Show(this,
+                    "Change the simulated input hardware? Shared inputs connect all returns. Isolated pairs stamp separate input loads with ideal isolation, not a safety-rated physical barrier or calibrated common-mode response. This recompiles the circuit and resets its trajectory.",
+                    "Input hardware topology",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes) return false;
+                if(topology==ScopeInputTopology.SharedCommon) _scope.ConfigureInputTopology(topology);
+                _scope.Channel(ScopeChannelNumber).Configure(channel); _scope.Configure(acquisition); _scope.ConfigureInputTopology(topology);
                 RebuildElements(); RenderScopeFrame(); _scene.Rebuild(_graph,_placements,_breadboardSeats,_breadboards,_wireRoutes); return true;
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
@@ -275,7 +283,7 @@ namespace Enf.OcsFFT.App.Views
             BreadboardContactLocation hole; bool valid;
             if(!TryScopeTarget(point,out hole,out valid)) { _scene.ShowInstrumentTarget(null,false); return; }
             _scene.ShowInstrumentTarget(hole,valid);
-            InstrumentAttachText.Text="SCOPE CH "+_scopeTipChannel+(_scopeTipIsSignal?" TIP":" COMMON")+" → "+hole+(valid?" · connect/release":" · OCCUPIED")+"\nEsc retains the previous contact. All scope grounds are common.";
+            InstrumentAttachText.Text="SCOPE CH "+_scopeTipChannel+(_scopeTipIsSignal?" TIP":" COMMON")+" → "+hole+(valid?" · connect/release":" · OCCUPIED")+"\nEsc retains the previous contact. "+(_scope.InputTopology==ScopeInputTopology.SharedCommon?"Shared-input scope: all returns are common.":"Isolated-input instrument: this return belongs only to its channel.");
         }
         private void HandleScopeTipClick(Point point)
         {

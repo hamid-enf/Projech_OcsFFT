@@ -29,6 +29,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
     /// needs to check it rather than trust it.</summary>
     public sealed class TransientResult
     {
+        public CircuitReferenceDomains ReferenceDomains;
+        public GeneratorTimeline SourceTimeline;
+        public ScopeInputTopology? ReceiverInputTopology;
+        public Dictionary<int,double[]> ReceiverVoltageByChannel=new Dictionary<int,double[]>();
+        public Dictionary<int,ScopeChannelSettings> ReceiverSettingsByChannel=new Dictionary<int,ScopeChannelSettings>();
         public bool Ok;
         public string FailureDetail = "";
         public double[] Time = new double[0];

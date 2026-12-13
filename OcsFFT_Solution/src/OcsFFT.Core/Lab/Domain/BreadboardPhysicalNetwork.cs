@@ -638,9 +638,12 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             }
             if(scope!=null&&scope.HasTips)
             {
-                EnsureCopperNet(graph,BenchScopeNetwork.Common); usedCopperNets.Add(BenchScopeNetwork.Common);
+                if(scope.InputTopology==ScopeInputTopology.SharedCommon)
+                { EnsureCopperNet(graph,BenchScopeNetwork.Common); usedCopperNets.Add(BenchScopeNetwork.Common); }
                 foreach(var channel in scope.Channels)
                 {
+                    if(channel.Tip.HasValue||channel.Ground.HasValue)
+                    { var common=BenchScopeNetwork.Return(scope,channel); EnsureCopperNet(graph,common); usedCopperNets.Add(common); }
                     if(channel.Tip.HasValue)
                     {
                         instrumentTips.Add(new KeyValuePair<NetId,BreadboardContactLocation>(BenchScopeNetwork.Terminal(channel.Number,true),channel.Tip.Value));
