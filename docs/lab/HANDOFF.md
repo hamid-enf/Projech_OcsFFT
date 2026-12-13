@@ -2970,3 +2970,15 @@ out-after-short-circuit hazards. Diff whitespace clean. Conservative new
 production-code proxy 1,007 excludes tests/docs/data/imports/namespaces/blanks/
 brace-only lines. No build, CI, executable tests, static_checks.py, Windows UI,
 physical accuracy or combined owner acceptance was run.
+
+## 2026-12-06 — local native CAD staging and conditioned evidence (source-only)
+
+Continuation after c825233 on arena/53376ff1-projech-ocsfft. No balanced-lab readiness claim; accepted-state V/I animation and existing solver fidelity boundaries are unchanged.
+
+- Added bounded local EAGLE XML library selection/extraction with exact owner-supplied ordering identity/provenance, original-byte SHA-256, explicitly refused unsupported geometry and disclosed preview omissions. External DTDs/URLs are never fetched. Native parsing does not authenticate manufacturer assertions.
+- Added conflict-refusing atomic reference catalog merge, staged linked graphic preview, explicit session-only adoption, strict manifest save/reopen and combined bench-bundle session inventory. Embedded library/circuit/solver/settings are not modified. Last eight adoption receipts only, not a complete audit.
+- Added strict conditioned electrical/mechanical evidence dossiers: explicit numeric/null limits, unit/conditions/source quotation/locator/document receipt, exact ordering identity linkage, explicit local document-byte matching, literal searches, same-identity revision differences with deltas withheld for changed contexts, text and attributed/reference-linked evidence exchange ZIP. Dossier content is owner-supplied and unverified, not newly extracted/authenticated manufacturer data. No solver binding or automatic persistence.
+- Export text and CSV keep unknown limits separate from zero; CSV textual fields are formula-inhibited, literal strings remain in JSON. Local documents and source paths are not bundled. ZIP deliberately carries no document-byte-match receipt; an explicit text report may carry the current limited receipt.
+- Authored and registered PartReferenceImportTests for native subset refusal, exact-reference merge, source conflicts, document-byte mismatch, conditioned limits and context-sensitive revision comparison. Fixtures were NOT executed.
+- Source inspection only: 15 changed/new C# syntax trees without parser errors; definite-assignment scan 1496 files, no modeled short-circuit out-variable hazards; member scan 17 existing findings, none in changed files; whitespace diff clean. These are not compilation/runtime proof. Added production logical-line proxy 1013 excluding tests, documentation, comments, usings, blank/braces-only lines; not a performance or completion metric.
+- No build, CI, executable tests or tools/static_checks.py run. Windows layout/file dialogs, real-file interoperability, failure paths and combined owner execution remain unverified. See docs/lab/parts/LOCAL_REFERENCE_IMPORT.md for workflow/schema/limits.

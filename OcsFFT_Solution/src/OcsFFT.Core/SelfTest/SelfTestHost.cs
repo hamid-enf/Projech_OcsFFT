@@ -563,6 +563,7 @@ namespace Enf.OcsFFT.Core
             RunCase("static DC graphics, exact checkpoint differences and presentation inventory", BenchElectricalCheckpointTests.Run);
             RunCase("original electrical publication dots, symbolic marker cadence and explicit cursors", BenchElectricalHistoryTests.Run);
             RunCase("exact-name source CAD references, package pin maps and release boundaries", PartNumberReferenceTests.Run);
+            RunCase("local native reference import, atomic catalog adoption and conditioned evidence boundaries", PartReferenceImportTests.Run);
             RunCase("bounded obstacle-aware cable routing and crossing clearance", BenchCableRoutingTests.Run);
             RunCase("Restricted n=1 diode diffusion and Johnson noise equilibrium", DiodeDiffusionNoiseTests.Run);
             RunCase("Explicit diode depletion/diffusion charge paired AC", DiodeChargeAcTests.Run);

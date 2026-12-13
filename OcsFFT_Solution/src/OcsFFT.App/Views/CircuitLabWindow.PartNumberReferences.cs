@@ -9,9 +9,27 @@ namespace Enf.OcsFFT.App.Views
 {
     public partial class CircuitLabWindow
     {
+        private PartNumberCatalog _sessionPartReferenceCatalog;
+        private readonly Queue<string> _referenceAdoptionReceipts=new Queue<string>();
+        private PartNumberCatalog CurrentReferenceCatalog { get { return _sessionPartReferenceCatalog??PartNumberCatalog.Default; } }
+        private void AcceptReferenceCatalog(PartNumberCatalog catalog,string receipt)
+        {
+            _sessionPartReferenceCatalog=catalog;
+            if(_referenceAdoptionReceipts.Count>=8) _referenceAdoptionReceipts.Dequeue();
+            _referenceAdoptionReceipts.Enqueue(receipt);
+            LabLog(Enf.OcsFFT.App.Lab.LabLogLevel.Info,"parts.reference.adopted","Session reference catalog changed; no solver or project modification.");
+        }
         private IReadOnlyDictionary<string,string> CurrentPartLibraryEvidence()
         {
-            try { return PartLibraryEvidenceInventory.Create(PartNumberCatalog.Default); }
+            try
+            {
+                var files=new SortedDictionary<string,string>(StringComparer.Ordinal);
+                foreach(var entry in PartLibraryEvidenceInventory.Create(CurrentReferenceCatalog)) files.Add(entry.Key,entry.Value);
+                files.Add("reference-catalog-session.txt","Session-local reference library, not circuit document/model state. Not autosaved. Recent adoption receipts are bounded at eight; older receipt loss is not a complete import audit.\n"
+                    +string.Join("\n\n",_referenceAdoptionReceipts));
+                files.Add("reference-catalog-manifest.json",PartCatalogMerge.Compose(CurrentReferenceCatalog.Entries));
+                return new System.Collections.ObjectModel.ReadOnlyDictionary<string,string>(files);
+            }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException||ex is JsonException
                 ||ex is KeyNotFoundException||ex is FormatException||ex is OverflowException||ex is IOException)
             {
@@ -36,7 +54,7 @@ namespace Enf.OcsFFT.App.Views
             LabLogOperation();
             try
             {
-                var browser=new PartNumberReferenceWindow(PartNumberCatalog.Default) {Owner=this};
+                var browser=new PartNumberReferenceWindow(CurrentReferenceCatalog,AcceptReferenceCatalog) {Owner=this};
                 browser.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
                 browser.ShowDialog();
             }

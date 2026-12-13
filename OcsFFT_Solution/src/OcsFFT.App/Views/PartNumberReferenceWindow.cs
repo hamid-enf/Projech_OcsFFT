@@ -12,9 +12,10 @@ namespace Enf.OcsFFT.App.Views
 {
     /// <summary>Read-only reference browser. It deliberately has no circuit
     /// editor/session reference and cannot place or start a simulation.</summary>
-    internal sealed class PartNumberReferenceWindow : Window
+    internal sealed partial class PartNumberReferenceWindow : Window
     {
-        private readonly PartNumberCatalog _catalog;
+        private PartNumberCatalog _catalog;
+        private readonly Action<PartNumberCatalog,string> _onCatalogAdopted;
         private readonly ListBox _parts=new ListBox();
         private readonly ListBox _pads=new ListBox();
         private readonly TextBox _query=new TextBox {Margin=new Thickness(0,4,0,8),MaxLength=200};
@@ -32,9 +33,10 @@ namespace Enf.OcsFFT.App.Views
         private readonly Button _pinPad=new Button {Content="Use selected source pad as measurement A",Margin=new Thickness(0,2,8,4)};
         private readonly Button _clearMeasurement=new Button {Content="Clear CAD measurement",Margin=new Thickness(0,2,8,4)};
         private PartNumberReference Selected { get { return _parts.SelectedItem as PartNumberReference; } }
-        public PartNumberReferenceWindow(PartNumberCatalog catalog)
+        public PartNumberReferenceWindow(PartNumberCatalog catalog,Action<PartNumberCatalog,string> onCatalogAdopted=null,bool allowReferenceEdits=true)
         {
             _catalog=catalog??throw new ArgumentNullException(nameof(catalog));
+            _onCatalogAdopted=onCatalogAdopted;
             Title="Exact part-number references · CAD evidence, not supported solver models";
             Width=1280; Height=900; MinWidth=980; MinHeight=680;
             WindowStartupLocation=WindowStartupLocation.CenterOwner;
@@ -68,6 +70,21 @@ namespace Enf.OcsFFT.App.Views
             var toolbar=new WrapPanel();
             toolbar.Children.Add(_export); toolbar.Children.Add(_pinPad); toolbar.Children.Add(_clearMeasurement);
             toolbar.Children.Add(_pinReference); toolbar.Children.Add(_compareReference);
+            var importReference=new Button {Content="Stage local native CAD / reference manifest…",Margin=new Thickness(0,2,8,4)};
+            var saveCatalog=new Button {Content="Save this session's reference catalog…",Margin=new Thickness(0,2,8,4)};
+            importReference.Click+=OnImportReference;
+            saveCatalog.Click+=OnSaveReferenceCatalog;
+            if(allowReferenceEdits) toolbar.Children.Add(importReference);
+            toolbar.Children.Add(saveCatalog);
+            var evidence=new Button {Content="Inspect conditioned electrical / mechanical evidence…",Margin=new Thickness(0,2,8,4)};
+            evidence.Click+=(s,e)=>
+            {
+                if(Selected==null) { _status.Text="Choose an exact reference identity first."; return; }
+                var dossier=new PartEvidenceDossierWindow(Selected) {Owner=this};
+                dossier.SetResourceReference(FrameworkElement.StyleProperty,"WindowStyle");
+                dossier.ShowDialog();
+            };
+            toolbar.Children.Add(evidence);
             actions.Children.Add(toolbar); actions.Children.Add(_status); right.Children.Add(actions);
             var tabs=new TabControl();
             tabs.Items.Add(new TabItem {Header="Top-view source PCB lands · not 3D body",Content=Scroll(_package)});
