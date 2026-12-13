@@ -1,0 +1,895 @@
+{
+  "schemaVersion": 1,
+  "sources": [
+    {
+      "id": "sparkfun-amplifiers-2354",
+      "publisher": "SparkFun Electronics",
+      "kind": "SecondaryCadLibrary",
+      "url": "https://github.com/sparkfun/SparkFun-Eagle-Libraries/blob/2354daeed58cd6bcfcb97f2669765dce8ef2aaf0/SparkFun-IC-Amplifiers.lbr",
+      "revision": "2354daeed58cd6bcfcb97f2669765dce8ef2aaf0",
+      "sha256": "5abb860dde8c2ba38951bf24ac06285062da79a27a23a43a7fbee139205d64b6",
+      "license": "CC BY-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "retrievedUtc": "2026-12-06"
+    }
+  ],
+  "entries": [
+    {
+      "manufacturer": "Microchip Technology",
+      "partNumber": "MCP6021T-E/OT",
+      "family": "MCP6021",
+      "package": "SOT23-5",
+      "sourceId": "sparkfun-amplifiers-2354",
+      "sourceLocator": "deviceset MCP6021 / device 'T-E/OT' / package SOT23-5",
+      "identityBasis": "Exact order-code string in CAD deviceset description and deviceset/device name",
+      "notes": "CAD pads and pin mapping are extracted verbatim as numbers; primary manufacturer pinout, mechanical envelope/tolerances, ordering-code verification and an electrical model remain unverified. No placement or simulation enabled. Package pads are PCB lands, not physical lead sizes. Layer-51 rectangles and variable text are omitted from preview; source lines, circles and pads are retained. No 3D height is inferred.",
+      "pads": [
+        {
+          "number": "1",
+          "xMm": -0.95,
+          "yMm": -1.3001,
+          "widthMm": 0.55,
+          "heightMm": 1.2,
+          "rotationDegrees": 0
+        },
+        {
+          "number": "2",
+          "xMm": 0.0,
+          "yMm": -1.3001,
+          "widthMm": 0.55,
+          "heightMm": 1.2,
+          "rotationDegrees": 0
+        },
+        {
+          "number": "3",
+          "xMm": 0.95,
+          "yMm": -1.3001,
+          "widthMm": 0.55,
+          "heightMm": 1.2,
+          "rotationDegrees": 0
+        },
+        {
+          "number": "4",
+          "xMm": 0.95,
+          "yMm": 1.3001,
+          "widthMm": 0.55,
+          "heightMm": 1.2,
+          "rotationDegrees": 0
+        },
+        {
+          "number": "5",
+          "xMm": -0.95,
+          "yMm": 1.3001,
+          "widthMm": 0.55,
+          "heightMm": 1.2,
+          "rotationDegrees": 0
+        }
+      ],
+      "connections": [
+        {
+          "pad": "3",
+          "gate": "G1",
+          "signal": "+IN"
+        },
+        {
+          "pad": "4",
+          "gate": "G1",
+          "signal": "-IN"
+        },
+        {
+          "pad": "1",
+          "gate": "G1",
+          "signal": "OUT"
+        },
+        {
+          "pad": "5",
+          "gate": "G2",
+          "signal": "P$V+"
+        },
+        {
+          "pad": "2",
+          "gate": "G2",
+          "signal": "P$V-"
+        }
+      ],
+      "packageLines": [
+        {
+          "x1Mm": 1.4,
+          "y1Mm": -0.8,
+          "x2Mm": -1.4,
+          "y2Mm": -0.8,
+          "widthMm": 0.1524,
+          "layer": 51
+        },
+        {
+          "x1Mm": -1.4,
+          "y1Mm": 0.8,
+          "x2Mm": 1.4,
+          "y2Mm": 0.8,
+          "widthMm": 0.1524,
+          "layer": 51
+        },
+        {
+          "x1Mm": 1.4,
+          "y1Mm": 0.8,
+          "x2Mm": 1.4,
+          "y2Mm": -0.8,
+          "widthMm": 0.1524,
+          "layer": 51
+        },
+        {
+          "x1Mm": -1.4,
+          "y1Mm": 0.8,
+          "x2Mm": -1.4,
+          "y2Mm": -0.8,
+          "widthMm": 0.1524,
+          "layer": 51
+        },
+        {
+          "x1Mm": 1.27,
+          "y1Mm": 0.4294,
+          "x2Mm": 1.27,
+          "y2Mm": -0.4294,
+          "widthMm": 0.2032,
+          "layer": 21
+        },
+        {
+          "x1Mm": -1.27,
+          "y1Mm": -0.4294,
+          "x2Mm": -1.27,
+          "y2Mm": 0.4294,
+          "widthMm": 0.2032,
+          "layer": 21
+        },
+        {
+          "x1Mm": -0.2684,
+          "y1Mm": 0.7088,
+          "x2Mm": 0.2684,
+          "y2Mm": 0.7088,
+          "widthMm": 0.2032,
+          "layer": 21
+        }
+      ],
+      "packageCircles": [
+        {
+          "xMm": -1.6002,
+          "yMm": -1.016,
+          "radiusMm": 0.127,
+          "widthMm": 0.0,
+          "layer": 21
+        }
+      ],
+      "gates": [
+        {
+          "name": "G1",
+          "symbol": "OP-AMP",
+          "xMm": -10.16,
+          "yMm": 0.0,
+          "lines": [
+            {
+              "x1Mm": -3.81,
+              "y1Mm": -1.905,
+              "x2Mm": -3.81,
+              "y2Mm": -3.175,
+              "widthMm": 0.1524,
+              "layer": 94
+            },
+            {
+              "x1Mm": -4.445,
+              "y1Mm": 2.54,
+              "x2Mm": -3.175,
+              "y2Mm": 2.54,
+              "widthMm": 0.1524,
+              "layer": 94
+            },
+            {
+              "x1Mm": -4.445,
+              "y1Mm": -2.54,
+              "x2Mm": -3.175,
+              "y2Mm": -2.54,
+              "widthMm": 0.1524,
+              "layer": 94
+            },
+            {
+              "x1Mm": 5.08,
+              "y1Mm": 0.0,
+              "x2Mm": -5.08,
+              "y2Mm": 5.08,
+              "widthMm": 0.4064,
+              "layer": 94
+            },
+            {
+              "x1Mm": -5.08,
+              "y1Mm": 5.08,
+              "x2Mm": -5.08,
+              "y2Mm": -5.08,
+              "widthMm": 0.4064,
+              "layer": 94
+            },
+            {
+              "x1Mm": -5.08,
+              "y1Mm": -5.08,
+              "x2Mm": 5.08,
+              "y2Mm": 0.0,
+              "widthMm": 0.4064,
+              "layer": 94
+            }
+          ],
+          "pins": [
+            {
+              "signal": "+IN",
+              "xMm": -7.62,
+              "yMm": -2.54,
+              "rotationDegrees": 0
+            },
+            {
+              "signal": "-IN",
+              "xMm": -7.62,
+              "yMm": 2.54,
+              "rotationDegrees": 0
+            },
+            {
+              "signal": "OUT",
+              "xMm": 7.62,
+              "yMm": 0.0,
+              "rotationDegrees": 180
+            }
+          ]
+        },
+        {
+          "name": "G2",
+          "symbol": "POWER_CONSORT",
+          "xMm": 7.62,
+          "yMm": 0.0,
+          "lines": [
+            {
+              "x1Mm": -2.54,
+              "y1Mm": 5.08,
+              "x2Mm": 2.54,
+              "y2Mm": 5.08,
+              "widthMm": 0.254,
+              "layer": 94
+            },
+            {
+              "x1Mm": 2.54,
+              "y1Mm": 5.08,
+              "x2Mm": 2.54,
+              "y2Mm": -5.08,
+              "widthMm": 0.254,
+              "layer": 94
+            },
+            {
+              "x1Mm": 2.54,
+              "y1Mm": -5.08,
+              "x2Mm": -2.54,
+              "y2Mm": -5.08,
+              "widthMm": 0.254,
+              "layer": 94
+            },
+            {
+              "x1Mm": -2.54,
+              "y1Mm": -5.08,
+              "x2Mm": -2.54,
+              "y2Mm": 5.08,
+              "widthMm": 0.254,
+              "layer": 94
+            }
+          ],
+          "pins": [
+            {
+              "signal": "P$V+",
+              "xMm": 0.0,
+              "yMm": 7.62,
+              "rotationDegrees": 270
+            },
+            {
+              "signal": "P$V-",
+              "xMm": 0.0,
+              "yMm": -7.62,
+              "rotationDegrees": 90
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "manufacturer": "Texas Instruments",
+      "partNumber": "LM339PWR",
+      "family": "LM339",
+      "package": "TSSOP-14",
+      "sourceId": "sparkfun-amplifiers-2354",
+      "sourceLocator": "deviceset LM339 / device '' / package TSSOP-14",
+      "identityBasis": "Exact order-code string in CAD deviceset description and VALUE attribute",
+      "notes": "CAD pads and pin mapping are extracted verbatim as numbers; primary manufacturer pinout, mechanical envelope/tolerances, ordering-code verification and an electrical model remain unverified. No placement or simulation enabled. Package pads are PCB lands, not physical lead sizes. The left pad row has a 0.05 mm Y offset relative to the right row in this source; it is preserved and requires review. Layer-21 polygon decoration is omitted from preview; lines, circles and pads are retained.",
+      "pads": [
+        {
+          "number": "4",
+          "xMm": -2.8,
+          "yMm": -0.05,
+          "widthMm": 1.6,
+          "heightMm": 0.35,
+          "rotationDegrees": 0
+        },
+        {
+          "number": "11",
+          "xMm": 2.8,
+          "yMm": 0.0,
+          "widthMm": 1.6,
+          "heightMm": 0.35,
+          "rotationDegrees": 0
+        },
+        {
+          "number": "12",
+          "xMm": 2.8,
+          "yMm": 0.65,
+          "widthMm": 1.6,
+          "heightMm": 0.35,
+          "rotationDegrees": 0
+        },
+        {
+          "number": "13",
+          "xMm": 2.8,
+          "yMm": 1.3,
+          "widthMm": 1.6,
+          "heightMm": 0.35,
+          "rotationDegrees": 0
+        },
+        {
+          "number": "14",
+          "xMm": 2.8,
+          "yMm": 1.95,
+          "widthMm": 1.6,
+          "heightMm": 0.35,
+          "rotationDegrees": 0
+        },
+        {
+          "number": "10",
+          "xMm": 2.8,
+          "yMm": -0.65,
+          "widthMm": 1.6,
+          "heightMm": 0.35,
+          "rotationDegrees": 0
+        },
+        {
+          "number": "9",
+          "xMm": 2.8,
+          "yMm": -1.3,
+          "widthMm": 1.6,
+          "heightMm": 0.35,
+          "rotationDegrees": 0
+        },
+        {
+          "number": "8",
+          "xMm": 2.8,
+          "yMm": -1.95,
+          "widthMm": 1.6,
+          "heightMm": 0.35,
+          "rotationDegrees": 0
+        },
+        {
+          "number": "3",
+          "xMm": -2.8,
+          "yMm": 0.6,
+          "widthMm": 1.6,
+          "heightMm": 0.35,
+          "rotationDegrees": 0
+        },
+        {
+          "number": "2",
+          "xMm": -2.8,
+          "yMm": 1.25,
+          "widthMm": 1.6,
+          "heightMm": 0.35,
+          "rotationDegrees": 0
+        },
+        {
+          "number": "1",
+          "xMm": -2.8,
+          "yMm": 1.9,
+          "widthMm": 1.6,
+          "heightMm": 0.35,
+          "rotationDegrees": 0
+        },
+        {
+          "number": "5",
+          "xMm": -2.8,
+          "yMm": -0.7,
+          "widthMm": 1.6,
+          "heightMm": 0.35,
+          "rotationDegrees": 0
+        },
+        {
+          "number": "6",
+          "xMm": -2.8,
+          "yMm": -1.35,
+          "widthMm": 1.6,
+          "heightMm": 0.35,
+          "rotationDegrees": 0
+        },
+        {
+          "number": "7",
+          "xMm": -2.8,
+          "yMm": -2.0,
+          "widthMm": 1.6,
+          "heightMm": 0.35,
+          "rotationDegrees": 0
+        }
+      ],
+      "connections": [
+        {
+          "pad": "7",
+          "gate": "G1",
+          "signal": "+IN"
+        },
+        {
+          "pad": "6",
+          "gate": "G1",
+          "signal": "-IN"
+        },
+        {
+          "pad": "1",
+          "gate": "G1",
+          "signal": "OUT"
+        },
+        {
+          "pad": "5",
+          "gate": "G2",
+          "signal": "+IN"
+        },
+        {
+          "pad": "4",
+          "gate": "G2",
+          "signal": "-IN"
+        },
+        {
+          "pad": "2",
+          "gate": "G2",
+          "signal": "OUT"
+        },
+        {
+          "pad": "9",
+          "gate": "G3",
+          "signal": "+IN"
+        },
+        {
+          "pad": "8",
+          "gate": "G3",
+          "signal": "-IN"
+        },
+        {
+          "pad": "14",
+          "gate": "G3",
+          "signal": "OUT"
+        },
+        {
+          "pad": "11",
+          "gate": "G4",
+          "signal": "+IN"
+        },
+        {
+          "pad": "10",
+          "gate": "G4",
+          "signal": "-IN"
+        },
+        {
+          "pad": "13",
+          "gate": "G4",
+          "signal": "OUT"
+        },
+        {
+          "pad": "3",
+          "gate": "G5",
+          "signal": "P$V+"
+        },
+        {
+          "pad": "12",
+          "gate": "G5",
+          "signal": "P$V-"
+        }
+      ],
+      "packageLines": [
+        {
+          "x1Mm": 2.0,
+          "y1Mm": 2.5,
+          "x2Mm": -2.0,
+          "y2Mm": 2.5,
+          "widthMm": 0.127,
+          "layer": 21
+        },
+        {
+          "x1Mm": -2.0,
+          "y1Mm": 2.5,
+          "x2Mm": -2.0,
+          "y2Mm": -2.5,
+          "widthMm": 0.127,
+          "layer": 21
+        },
+        {
+          "x1Mm": -2.0,
+          "y1Mm": -2.5,
+          "x2Mm": 2.0,
+          "y2Mm": -2.5,
+          "widthMm": 0.127,
+          "layer": 21
+        },
+        {
+          "x1Mm": 2.0,
+          "y1Mm": -2.5,
+          "x2Mm": 2.0,
+          "y2Mm": 2.5,
+          "widthMm": 0.127,
+          "layer": 21
+        }
+      ],
+      "packageCircles": [
+        {
+          "xMm": -1.4,
+          "yMm": 1.85,
+          "radiusMm": 0.335409375,
+          "widthMm": 0.127,
+          "layer": 21
+        }
+      ],
+      "gates": [
+        {
+          "name": "G1",
+          "symbol": "OP-AMP",
+          "xMm": -15.24,
+          "yMm": 10.16,
+          "lines": [
+            {
+              "x1Mm": -3.81,
+              "y1Mm": -1.905,
+              "x2Mm": -3.81,
+              "y2Mm": -3.175,
+              "widthMm": 0.1524,
+              "layer": 94
+            },
+            {
+              "x1Mm": -4.445,
+              "y1Mm": 2.54,
+              "x2Mm": -3.175,
+              "y2Mm": 2.54,
+              "widthMm": 0.1524,
+              "layer": 94
+            },
+            {
+              "x1Mm": -4.445,
+              "y1Mm": -2.54,
+              "x2Mm": -3.175,
+              "y2Mm": -2.54,
+              "widthMm": 0.1524,
+              "layer": 94
+            },
+            {
+              "x1Mm": 5.08,
+              "y1Mm": 0.0,
+              "x2Mm": -5.08,
+              "y2Mm": 5.08,
+              "widthMm": 0.4064,
+              "layer": 94
+            },
+            {
+              "x1Mm": -5.08,
+              "y1Mm": 5.08,
+              "x2Mm": -5.08,
+              "y2Mm": -5.08,
+              "widthMm": 0.4064,
+              "layer": 94
+            },
+            {
+              "x1Mm": -5.08,
+              "y1Mm": -5.08,
+              "x2Mm": 5.08,
+              "y2Mm": 0.0,
+              "widthMm": 0.4064,
+              "layer": 94
+            }
+          ],
+          "pins": [
+            {
+              "signal": "+IN",
+              "xMm": -7.62,
+              "yMm": -2.54,
+              "rotationDegrees": 0
+            },
+            {
+              "signal": "-IN",
+              "xMm": -7.62,
+              "yMm": 2.54,
+              "rotationDegrees": 0
+            },
+            {
+              "signal": "OUT",
+              "xMm": 7.62,
+              "yMm": 0.0,
+              "rotationDegrees": 180
+            }
+          ]
+        },
+        {
+          "name": "G2",
+          "symbol": "OP-AMP",
+          "xMm": 12.7,
+          "yMm": 10.16,
+          "lines": [
+            {
+              "x1Mm": -3.81,
+              "y1Mm": -1.905,
+              "x2Mm": -3.81,
+              "y2Mm": -3.175,
+              "widthMm": 0.1524,
+              "layer": 94
+            },
+            {
+              "x1Mm": -4.445,
+              "y1Mm": 2.54,
+              "x2Mm": -3.175,
+              "y2Mm": 2.54,
+              "widthMm": 0.1524,
+              "layer": 94
+            },
+            {
+              "x1Mm": -4.445,
+              "y1Mm": -2.54,
+              "x2Mm": -3.175,
+              "y2Mm": -2.54,
+              "widthMm": 0.1524,
+              "layer": 94
+            },
+            {
+              "x1Mm": 5.08,
+              "y1Mm": 0.0,
+              "x2Mm": -5.08,
+              "y2Mm": 5.08,
+              "widthMm": 0.4064,
+              "layer": 94
+            },
+            {
+              "x1Mm": -5.08,
+              "y1Mm": 5.08,
+              "x2Mm": -5.08,
+              "y2Mm": -5.08,
+              "widthMm": 0.4064,
+              "layer": 94
+            },
+            {
+              "x1Mm": -5.08,
+              "y1Mm": -5.08,
+              "x2Mm": 5.08,
+              "y2Mm": 0.0,
+              "widthMm": 0.4064,
+              "layer": 94
+            }
+          ],
+          "pins": [
+            {
+              "signal": "+IN",
+              "xMm": -7.62,
+              "yMm": -2.54,
+              "rotationDegrees": 0
+            },
+            {
+              "signal": "-IN",
+              "xMm": -7.62,
+              "yMm": 2.54,
+              "rotationDegrees": 0
+            },
+            {
+              "signal": "OUT",
+              "xMm": 7.62,
+              "yMm": 0.0,
+              "rotationDegrees": 180
+            }
+          ]
+        },
+        {
+          "name": "G3",
+          "symbol": "OP-AMP",
+          "xMm": -15.24,
+          "yMm": -12.7,
+          "lines": [
+            {
+              "x1Mm": -3.81,
+              "y1Mm": -1.905,
+              "x2Mm": -3.81,
+              "y2Mm": -3.175,
+              "widthMm": 0.1524,
+              "layer": 94
+            },
+            {
+              "x1Mm": -4.445,
+              "y1Mm": 2.54,
+              "x2Mm": -3.175,
+              "y2Mm": 2.54,
+              "widthMm": 0.1524,
+              "layer": 94
+            },
+            {
+              "x1Mm": -4.445,
+              "y1Mm": -2.54,
+              "x2Mm": -3.175,
+              "y2Mm": -2.54,
+              "widthMm": 0.1524,
+              "layer": 94
+            },
+            {
+              "x1Mm": 5.08,
+              "y1Mm": 0.0,
+              "x2Mm": -5.08,
+              "y2Mm": 5.08,
+              "widthMm": 0.4064,
+              "layer": 94
+            },
+            {
+              "x1Mm": -5.08,
+              "y1Mm": 5.08,
+              "x2Mm": -5.08,
+              "y2Mm": -5.08,
+              "widthMm": 0.4064,
+              "layer": 94
+            },
+            {
+              "x1Mm": -5.08,
+              "y1Mm": -5.08,
+              "x2Mm": 5.08,
+              "y2Mm": 0.0,
+              "widthMm": 0.4064,
+              "layer": 94
+            }
+          ],
+          "pins": [
+            {
+              "signal": "+IN",
+              "xMm": -7.62,
+              "yMm": -2.54,
+              "rotationDegrees": 0
+            },
+            {
+              "signal": "-IN",
+              "xMm": -7.62,
+              "yMm": 2.54,
+              "rotationDegrees": 0
+            },
+            {
+              "signal": "OUT",
+              "xMm": 7.62,
+              "yMm": 0.0,
+              "rotationDegrees": 180
+            }
+          ]
+        },
+        {
+          "name": "G4",
+          "symbol": "OP-AMP",
+          "xMm": 12.7,
+          "yMm": -12.7,
+          "lines": [
+            {
+              "x1Mm": -3.81,
+              "y1Mm": -1.905,
+              "x2Mm": -3.81,
+              "y2Mm": -3.175,
+              "widthMm": 0.1524,
+              "layer": 94
+            },
+            {
+              "x1Mm": -4.445,
+              "y1Mm": 2.54,
+              "x2Mm": -3.175,
+              "y2Mm": 2.54,
+              "widthMm": 0.1524,
+              "layer": 94
+            },
+            {
+              "x1Mm": -4.445,
+              "y1Mm": -2.54,
+              "x2Mm": -3.175,
+              "y2Mm": -2.54,
+              "widthMm": 0.1524,
+              "layer": 94
+            },
+            {
+              "x1Mm": 5.08,
+              "y1Mm": 0.0,
+              "x2Mm": -5.08,
+              "y2Mm": 5.08,
+              "widthMm": 0.4064,
+              "layer": 94
+            },
+            {
+              "x1Mm": -5.08,
+              "y1Mm": 5.08,
+              "x2Mm": -5.08,
+              "y2Mm": -5.08,
+              "widthMm": 0.4064,
+              "layer": 94
+            },
+            {
+              "x1Mm": -5.08,
+              "y1Mm": -5.08,
+              "x2Mm": 5.08,
+              "y2Mm": 0.0,
+              "widthMm": 0.4064,
+              "layer": 94
+            }
+          ],
+          "pins": [
+            {
+              "signal": "+IN",
+              "xMm": -7.62,
+              "yMm": -2.54,
+              "rotationDegrees": 0
+            },
+            {
+              "signal": "-IN",
+              "xMm": -7.62,
+              "yMm": 2.54,
+              "rotationDegrees": 0
+            },
+            {
+              "signal": "OUT",
+              "xMm": 7.62,
+              "yMm": 0.0,
+              "rotationDegrees": 180
+            }
+          ]
+        },
+        {
+          "name": "G5",
+          "symbol": "POWER_CONSORT",
+          "xMm": 30.48,
+          "yMm": 0.0,
+          "lines": [
+            {
+              "x1Mm": -2.54,
+              "y1Mm": 5.08,
+              "x2Mm": 2.54,
+              "y2Mm": 5.08,
+              "widthMm": 0.254,
+              "layer": 94
+            },
+            {
+              "x1Mm": 2.54,
+              "y1Mm": 5.08,
+              "x2Mm": 2.54,
+              "y2Mm": -5.08,
+              "widthMm": 0.254,
+              "layer": 94
+            },
+            {
+              "x1Mm": 2.54,
+              "y1Mm": -5.08,
+              "x2Mm": -2.54,
+              "y2Mm": -5.08,
+              "widthMm": 0.254,
+              "layer": 94
+            },
+            {
+              "x1Mm": -2.54,
+              "y1Mm": -5.08,
+              "x2Mm": -2.54,
+              "y2Mm": 5.08,
+              "widthMm": 0.254,
+              "layer": 94
+            }
+          ],
+          "pins": [
+            {
+              "signal": "P$V+",
+              "xMm": 0.0,
+              "yMm": 7.62,
+              "rotationDegrees": 270
+            },
+            {
+              "signal": "P$V-",
+              "xMm": 0.0,
+              "yMm": -7.62,
+              "rotationDegrees": 90
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

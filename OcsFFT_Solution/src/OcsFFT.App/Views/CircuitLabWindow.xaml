@@ -200,6 +200,9 @@
                     <Border Style="{StaticResource LabCard}">
                         <StackPanel>
                             <TextBlock Text="COMPONENT LIBRARY" Style="{StaticResource LabSectionTitle}" />
+                            <Button Content="Inspect library model / evidence boundaries…" Click="OnInspectPartLibraryEvidence" Margin="0,4,0,0" />
+                            <Button Content="Exact part-number references / pin maps…" Click="OnPartNumberReferences" Margin="0,4,0,5" />
+                            <TextBlock Text="Reference CAD entries are separate from supported solver parts; exact ordering codes do not imply a verified electrical model." Style="{StaticResource LabHint}" TextWrapping="Wrap" />
                             <TextBlock Text="Only parts connected to an implemented solver model appear here."
                                        Style="{StaticResource LabHint}" Margin="0,0,0,7" />
                             <TextBox x:Name="PaletteSearchBox" Margin="0,0,0,7"

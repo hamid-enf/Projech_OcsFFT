@@ -2889,3 +2889,84 @@ imports/namespaces/blanks/brace-only lines. No build, CI, executable tests,
 static_checks.py, Windows UI/performance verification or combined owner pass was
 run. This is continued development, not full laboratory readiness or a request
 for the owner to start fragmented phase testing.
+
+## Part-number evidence catalog and linked native-CAD reference views — 2026-12-06
+
+Owner explicitly extended scope to exact ordering-code parts, extracted pin/
+schematic information and accurate graphics, while continuing balanced lab and
+accepted V/I graphics development. This delivery adds a separate source-qualified
+REFERENCE library, NOT manufacturer-validated electrical parts. Do not describe
+these new entries as working op-amp/comparator solver models.
+
+New Lab/Parts core provides immutable evidence sources, exact identities, pads,
+symbol gates, gate/pin-to-pad connections, lines/circles, bounded strict JSON
+loading, exact identity lookup/search, evidence/release review, one shared 2D
+WPF/SVG drawing model, explicit source-pad measurement, reference comparisons,
+observed source-row offsets, and detached export artifacts. Unknown/duplicate
+JSON properties, missing fields, malformed hashes/links, duplicate/absent pins,
+ambiguous maps, unsupported rotated lands and nonfinite/unbounded geometry are
+refused. Schema v1 deliberately supports one-to-one pad maps and unrotated CAD
+lands only. Loading never fetches URLs or installs a SPICE/model binding. Exact
+identity lookup does not strip suffixes, normalize case or substitute a family.
+All release/placement/primary-manufacturer-verification flags remain false;
+physical body height stays null rather than a fabricated zero/extrusion.
+
+Seed references: Microchip Technology MCP6021T-E/OT (SOT23-5), Texas Instruments
+LM339PWR (TSSOP-14), based on exact strings and mapping in SparkFun's native
+SparkFun-IC-Amplifiers.lbr, pinned commit
+2354daeed58cd6bcfcb97f2669765dce8ef2aaf0. Actual retrieved file SHA-256:
+5abb860dde8c2ba38951bf24ac06285062da79a27a23a43a7fbee139205d64b6.
+These are SECONDARY CAD identity claims, not independently verified manufacturer
+ordering records. Gate/pin maps and pad numeric geometry were source/data-scanned
+against that pinned native XML, with matching maps/coordinates/extents and no
+unsupported native pad rotations. The manifest is embedded explicitly in Core;
+its own loaded UTF-8-text digest is distinct from the upstream CAD digest.
+
+The source LM339 pad rows have a 0.05 mm Y offset. It is preserved, called out and
+measurable, not snapped to expected symmetry. PCB lands, placement artwork and
+documentation lines are not manufacturer body/lead envelopes. Symbol endpoints
+retain source location; unspecified pin lead lengths, internal circuits, source
+polygons, variable text and documentation rectangles are not fabricated. Native
+CAD-derived data/graphics retain SparkFun attribution and CC BY-SA 4.0 notice;
+this does not relicense independent project code. See
+parts/REFERENCE_CATALOG.md for source identity, adaptation and remaining gates.
+
+Attempts to obtain readable primary datasheets from GitHub mirrors returned LFS
+pointers or a stored HTTP error page, not actual PDF contents. A direct TI fetch
+also failed. GitHub code search hit a rate limit; regular pinned contents access
+worked. No electrical/thermal/frequency ratings were taken from those unavailable
+PDFs, or promoted from an unqualified secondary description. Large temporary
+mirror archives and reader packages live only under excluded .cache and are NOT
+committed or part of the deliverable. Do not repeat those failed PDF reads as if
+they yielded manufacturer evidence.
+
+Library UI now opens a read-only exact-number browser with discovery search,
+linked pad highlighting in package/schematic views, explicit source A/B pad
+measurements and reference-to-reference comparison. It owns no circuit editor or
+runtime session. No generic PartTemplate was renamed; existing placement and
+wire-selection/top-readout behavior is unchanged. Browsing does not open URLs,
+place a part, add connectivity or advance physics. Reference export pins source
+receipts, strict roundtrippable JSON, pad CSV, both SVGs, release state, attribution
+and optional measurements/comparison before a save dialog. Similar pin count,
+package names or same source-file digest never implies interchangeability.
+
+A separate library-evidence inventory distinguishes supported generic stamps
+from staged exact-name references and is included in the combined owner-check
+bundle alongside the already bounded accepted V/I presentation history. Catalog
+failure produces an explicit unavailable artifact rather than a successful empty
+inventory or a replacement model. Physical balance/raw scope exports remain
+separate. This continues balance/evidence integration, not a full-ready claim.
+
+Registered PartNumberReferenceTests: exact-code lookup versus family search,
+source pin maps, false placement/verification flags, missing 3D height, no solver
+registration, manifest roundtrip, attribution, strict source/geometry rejection,
+SVG namespace/caption, preserved row offset, explicit-pad measurement and
+no-interchangeability reference comparison. Fixtures WRITTEN ONLY. Source-only
+checks: 16 changed/new C# files parsed without syntax errors; Core project and
+window XAML parsed as XML with unique XAML names and new handlers found in source.
+Explicit member scan reported 17 already recorded global findings and none in
+changed files. Definite-assignment scan covered 1,488 C# paths without detected
+out-after-short-circuit hazards. Diff whitespace clean. Conservative new
+production-code proxy 1,007 excludes tests/docs/data/imports/namespaces/blanks/
+brace-only lines. No build, CI, executable tests, static_checks.py, Windows UI,
+physical accuracy or combined owner acceptance was run.
