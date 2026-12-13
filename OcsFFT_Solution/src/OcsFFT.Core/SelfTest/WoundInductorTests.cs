@@ -31,6 +31,7 @@ namespace Enf.OcsFFT.Core
             Reject(()=>air.With("turns",40.5,Fixture),"fractional physical turns refused");
             Reject(()=>air.With("turns",129,Fixture),"unbounded winding mesh inventory refused");
             Reject(()=>air.With("windingLength",radius,Fixture),"long-solenoid approximation cannot be silently used for a pancake coil");
+            Reject(()=>air.With("windingRadius",1e-5,Fixture),"axial wire tube cannot self-intersect across a negative helix bore");
             Reject(()=>air.With("effectivePermeability",2,Fixture),"air coil cannot hide a ferromagnetic core coefficient");
             Reject(()=>air.With("conductorDiameter",air["insulatedDiameter"].Typ,Fixture),"bare wire cannot consume all enamel thickness");
             Reject(()=>air.With("internalLeadLength",0,Fixture).ValidatePackage(Template(air.Definition).Footprint),"drawn internal winding terminations cannot have zero conductor allowance");

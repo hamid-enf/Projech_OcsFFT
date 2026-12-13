@@ -70,6 +70,8 @@ namespace Enf.OcsFFT.Core.Lab.Domain
             else
             {
                 Positive("windingLength",1e-5,1);
+                if(this["windingRadius"].Typ<=this["insulatedDiameter"].Typ*.5)
+                    throw new ArgumentException("Axial winding tube must leave a positive central bore; its outside wire radius cannot consume the helix centerline radius.");
                 if(this["coreInnerRadius"].Typ!=0||this["coreHeight"].Typ!=0)
                     throw new ArgumentException("Axial educational winding has no annular bore, core-height coefficient; a discrete gap is not supported.");
                 if(this["insulatedDiameter"].Typ*Turns>this["windingLength"].Typ*.85)
