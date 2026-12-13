@@ -50,8 +50,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
         public ComponentInstanceId Owner { get; }
         public ElementKind Kind { get; }
         public string Description { get; }
+        public TransientScheduleEntry AppliedLaw { get; }
         internal TransientEventReceipt(TransientScheduledChange change,double acceptedTime)
         {
+            if(change==null||!double.IsFinite(acceptedTime)||acceptedTime<=change.TimeSeconds)
+                throw new ArgumentException("An applied-law receipt requires a later accepted sample than its left-sided boundary.");
+            AppliedLaw=TransientScheduleEntry.FromChange(change);
             Id=change.Id; BoundarySeconds=change.TimeSeconds; FirstAcceptedSampleSeconds=acceptedTime;
             Owner=change.Owner; Kind=change.Kind; Description=change.Description;
         }

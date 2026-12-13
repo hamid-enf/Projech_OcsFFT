@@ -66,6 +66,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 frame.MaximumIntegrationStepSeconds,
                 latestSourceTimeline=frame.SourceTimeline,
                 scheduledEvents=frame.ScheduledEvents,
+                positionedOrdinaryEvents=new ScopeCapturedEventTimeline(frame),
                 acquisition=frame.Acquisition,
                 channelSettings=frame.ChannelSettings,
                 cursorMeasurementsAvailable=false,
@@ -82,7 +83,11 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 MeasurementsFileName="history-statistics.csv",
                 WaveformCsv=buckets.ToString(),
                 MeasurementsCsv=statistics.ToString(),
-                MetadataJson=metadata
+                MetadataJson=metadata,
+                AnalysisFiles=new System.Collections.ObjectModel.ReadOnlyDictionary<string,string>(new Dictionary<string,string>
+                {
+                    {"accepted-physical-events.csv",TransientScheduleReport.AppliedCsv(frame.ScheduledEvents)}
+                })
             };
         }
 

@@ -38,6 +38,7 @@ namespace Enf.OcsFFT.App.Views
             _runtimeEpoch++; _runtimeTimer?.Stop(); _runtimeCancellation?.Cancel();
             _runtimeCancellation?.Dispose(); _runtimeCancellation=null; _runtimeSession=null; _runtimeLastPublished=null;
             _runtimeWall.Stop(); _runtimePaused=false;
+            RefreshRuntimeSchedule();
             if(PartOperatingText!=null) PartOperatingText.Text="";
             _scene?.ResetLedObservations();
             if(MaterialReadbackText!=null) MaterialReadbackText.Text="Nonlinear material state reset; Play recomputes the DC bias.";
@@ -81,7 +82,7 @@ namespace Enf.OcsFFT.App.Views
                     _runtimeClockDetail+=" · retained trajectory ceiling "+_runtimeSession.MaximumStepSeconds.ToString("G6",CultureInfo.InvariantCulture)+" s";
                     _runtimeCancellation?.Dispose(); _runtimeCancellation=new CancellationTokenSource();
                     _runtimeSession.Play(); _runtimePaused=false; _runtimeRate=rate;
-                    _runtimeLastWall=_runtimeWall.Elapsed.TotalSeconds; _runtimeWall.Start(); _runtimeTimer.Start(); return;
+                    _runtimeLastWall=_runtimeWall.Elapsed.TotalSeconds; _runtimeWall.Start(); _runtimeTimer.Start(); RefreshRuntimeSchedule(); return;
                 }
                 _ambientCelsius=ambient; AmbientTemperatureBox.Text=ambient.ToString("G8",CultureInfo.InvariantCulture);
                 bool stepSource=_runtimeStepSource; _runtimeStepSource=false;
@@ -112,7 +113,7 @@ namespace Enf.OcsFFT.App.Views
                 if(plan.MinimumStepsAtCeiling>1e8) StatusLine.Text="Long numerical run: at least "+plan.MinimumStepsAtCeiling.ToString("G5",CultureInfo.InvariantCulture)+" accepted steps. No real-time completion promised; choose shorter physical record or slower playback.";
                 _runtimeBatch=plan.SuggestedBatchSize;
                 _runtimeCancellation=new CancellationTokenSource(); int epoch=_runtimeEpoch;
-                _runtimeBusy=true; RuntimeClockText.Text="INITIALIZING · solving initial-state constraints off the UI thread…";
+                _runtimeBusy=true; RefreshRuntimeSchedule(); RuntimeClockText.Text="INITIALIZING · solving initial-state constraints off the UI thread…";
                 try
                 {
                     var session=await Task.Run(()=>plan.StartSession(continuous));
@@ -125,7 +126,7 @@ namespace Enf.OcsFFT.App.Views
                     _runtimeWall.Restart(); _runtimeTimer.Start();
                     RuntimeClockText.Text="RUNNING · t = 0 s · "+initialState+" · "+_runtimeClockDetail;
                 }
-                finally { _runtimeBusy=false; }
+                finally { _runtimeBusy=false; RefreshRuntimeSchedule(); }
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
             { LabLogException(ex); InvalidateRuntime("Start refused"); RuntimeClockText.Text="REFUSED · "+ex.Message; ResultBox.Text=ex.Message; }
@@ -135,6 +136,7 @@ namespace Enf.OcsFFT.App.Views
             _runtimePaused=true; _runtimeTimer?.Stop(); _runtimeWall.Stop(); _runtimeCancellation?.Cancel();
             if(!_runtimeBusy) _runtimeSession?.Pause();
             RuntimeClockText.Text=_runtimeBusy?"PAUSING · waiting for accepted-step boundary":"PAUSED · t = "+(_runtimeSession==null?"0":_runtimeSession.Time.ToString("G9",CultureInfo.InvariantCulture))+" s";
+            RefreshRuntimeSchedule();
         }
         private void OnRuntimeStop(object sender,RoutedEventArgs e) { LabLogOperation(); InvalidateRuntime("Reset to t = 0"); }
         private async void OnRuntimeTick(object sender,EventArgs e)
@@ -155,6 +157,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             _runtimeBusy=true;
+            if(RuntimeSchedulePanel.IsExpanded) RefreshRuntimeSchedule();
             try
             {
                 double target=_runtimeRequested;
@@ -201,7 +204,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch(Exception ex) when(ex is ArgumentException||ex is InvalidOperationException)
             { LabLogException(ex); InvalidateRuntime("Solver fault"); ResultBox.Text=ex.Message; RuntimeClockText.Text="FAULT · "+ex.Message; }
-            finally { _runtimeBusy=false; }
+            finally { _runtimeBusy=false; RefreshRuntimeSchedule(); }
         }
     }
 }

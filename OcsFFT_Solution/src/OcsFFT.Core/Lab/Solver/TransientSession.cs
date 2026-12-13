@@ -9,44 +9,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
 
     /// <summary>A resumable, single-owner MNA trajectory. Wall-clock pacing belongs
     /// to a scheduler, never to the integration equations. No WPF dependency.</summary>
-    public sealed class TransientSession
+    public sealed partial class TransientSession
     {
         private readonly CircuitGraph _graph=new CircuitGraph();
         private readonly List<LabElement> _elements;
         private readonly List<DiodeElement> _diodes;
         private readonly object _elementLawGate=new object();
-        private readonly List<TransientScheduledChange> _scheduledChanges=new List<TransientScheduledChange>();
-        private readonly List<TransientEventReceipt> _eventReceipts=new List<TransientEventReceipt>();
-        private readonly HashSet<string> _scheduledIds=new HashSet<string>(StringComparer.Ordinal);
-        public int PendingScheduledChanges { get { return _scheduledChanges.Count; } }
-        /// <summary>Single-owner API: schedule before Play or after the worker
-        /// has acknowledged Pause. Not a concurrent UI-to-solver mailbox.</summary>
-        public void ScheduleChange(TransientScheduledChange change)
-        {
-            if(State!=SimulationRunState.Ready&&State!=SimulationRunState.Paused)
-                throw new InvalidOperationException("Schedule changes only on a ready or exclusively owned paused session.");
-            if(change==null) throw new ArgumentNullException(nameof(change));
-            if(change.TimeSeconds<Time||(!IsContinuous&&change.TimeSeconds>=EndSeconds))
-                throw new ArgumentException("Scheduled event must not precede accepted time or reach/exceed a bounded record's end.");
-            if(_scheduledChanges.Count>=4096||_scheduledIds.Count>=16384) throw new ArgumentException("Scheduled event budget exhausted.");
-            if(_scheduledIds.Contains(change.Id)) throw new ArgumentException("Duplicate event ID: "+change.Id);
-            int position;
-            if(!_primitivePositions.TryGetValue(change.Owner,out position)||change.Owner.Value.StartsWith("$",StringComparison.Ordinal))
-                throw new ArgumentException("Event target must be an ordinary compiled primitive, not an instrument/private owner.");
-            var original=_elements[position]; var replacement=change.Replacement();
-            if(original.Kind!=replacement.Kind||original.NetA!=replacement.NetA||original.NetB!=replacement.NetB)
-                throw new ArgumentException("Scheduled change cannot alter terminal identity, element kind or matrix branch structure.");
-            foreach(var binding in _thermal) if(binding.Primitive==change.Owner) throw new ArgumentException("A thermal binding owns this resistor law.");
-            foreach(var existing in _scheduledChanges) if(existing.Owner==change.Owner&&existing.TimeSeconds==change.TimeSeconds)
-                throw new ArgumentException("Two laws for the same owner at the same boundary are ambiguous.");
-            replacement.CheckRange(0);
-            if(_generator!=null) foreach(var channel in _generator.Channels) if(channel.Connected&&channel.Settings.Enabled)
-            { replacement.CheckRange(channel.Settings.MinimumFrequencyHz); replacement.CheckRange(BenchFrequencyPolicy.HighestRequestedHz(channel.Settings)); }
-            _scheduledChanges.Add(change);
-            _scheduledChanges.Sort((a,b)=> { int order=a.TimeSeconds.CompareTo(b.TimeSeconds); return order!=0?order:string.CompareOrdinal(a.Id,b.Id); });
-            _scheduledIds.Add(change.Id);
-        }
-
         private readonly Dictionary<ComponentInstanceId,Func<double,double>> _drives;
         private Dictionary<ComponentInstanceId,double> _volts,_currents;
         private readonly Queue<double> _times=new Queue<double>();

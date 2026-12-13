@@ -79,8 +79,42 @@
                     <TextBlock Text="  Sim s / wall s " VerticalAlignment="Center" /><TextBox x:Name="RuntimeRateBox" Text="1" Width="75" ToolTip="Explicit playback speed in physical seconds per wall second. Time display units do not change this rate. Slower CPUs never skip physics." />
                     <TextBlock Text="  Ambient °C " VerticalAlignment="Center" /><TextBox x:Name="RuntimeAmbientBox" Text="25" Width="60" />
                     <TextBlock x:Name="PartOperatingText" Foreground="#FFD38B" TextWrapping="Wrap" MaxWidth="1000" Margin="12,4,0,0" />
-                    <TextBlock x:Name="RuntimeClockText" Text="STOPPED · t = 0 s · initial state: DC equilibrium" Margin="12,4,0,0" Foreground="#75BED2" />
+                    <TextBlock x:Name="RuntimeClockText" Text="STOPPED · t = 0 s · selected storage initial state" Margin="12,4,0,0" Foreground="#75BED2" />
                 </WrapPanel>
+                <Expander x:Name="RuntimeSchedulePanel" Grid.Row="2" Grid.ColumnSpan="2" Header="Physical event schedule · finite source/resistor laws" Expanded="OnRuntimeScheduleExpanded" Margin="0,7,0,0">
+                    <ScrollViewer MaxHeight="310" VerticalScrollBarVisibility="Auto">
+                        <StackPanel Margin="6,8">
+                            <TextBlock Text="Session-only authoring · Pause and wait for acknowledgement before editing. Reset/recompile discards pending events; export them separately. Saved projects do not include this schedule." Style="{StaticResource LabHint}" />
+                            <WrapPanel Margin="0,7">
+                                <ComboBox x:Name="RuntimeEventTargetCombo" Width="330" DisplayMemberPath="DisplayName" SelectionChanged="OnRuntimeEventTargetChanged" Margin="0,0,8,0" />
+                                <TextBlock Text="Boundary " VerticalAlignment="Center" /><TextBox x:Name="RuntimeEventTimeBox" Text="1" Width="80" />
+                                <ComboBox x:Name="RuntimeEventTimeUnit" SelectedIndex="1" Width="60"><ComboBoxItem Content="s" /><ComboBoxItem Content="ms" /><ComboBoxItem Content="µs" /><ComboBoxItem Content="ns" /><ComboBoxItem Content="ps" /><ComboBoxItem Content="fs" /></ComboBox>
+                                <TextBlock Text=" New law value " VerticalAlignment="Center" /><TextBox x:Name="RuntimeEventValueBox" Text="1" Width="90" />
+                                <ComboBox x:Name="RuntimeEventPatternCombo" SelectedIndex="0" Width="170" Margin="8,0"><ComboBoxItem Content="Single change" /><ComboBoxItem Content="Pulse train + restore" /><ComboBoxItem Content="Finite staircase ramp" /></ComboBox>
+                            </WrapPanel>
+                            <WrapPanel>
+                                <TextBlock Text="Active width / ramp span (s) " VerticalAlignment="Center" /><TextBox x:Name="RuntimeEventWidthBox" Text="0.001" Width="90" />
+                                <TextBlock Text=" Pulse period (s) " VerticalAlignment="Center" /><TextBox x:Name="RuntimeEventPeriodBox" Text="0.002" Width="90" />
+                                <TextBlock Text=" Pulses / ramp steps " VerticalAlignment="Center" /><TextBox x:Name="RuntimeEventCountBox" Text="1" Width="65" />
+                                <TextBlock Text=" Description " VerticalAlignment="Center" /><TextBox x:Name="RuntimeEventDescriptionBox" Width="210" MaxLength="4000" />
+                            </WrapPanel>
+                            <TextBlock x:Name="RuntimeEventTargetHint" Style="{StaticResource LabHint}" Margin="0,5" />
+                            <WrapPanel Margin="0,4">
+                                <Button x:Name="RuntimeAddEventButton" Content="Add entire pattern" Click="OnAddRuntimeEvent" Margin="0,0,5,0" />
+                                <Button Content="Use accepted time" Click="OnUseRuntimeEventTime" Margin="0,0,5,0" />
+                                <Button Content="Refresh schedule" Click="OnRefreshRuntimeSchedule" Margin="0,0,5,0" />
+                                <Button x:Name="RuntimeCancelEventButton" Content="Cancel selected pending" Click="OnCancelRuntimeEvents" Margin="0,0,5,0" />
+                                <Button x:Name="RuntimeImportEventButton" Content="Import pending JSON" Click="OnImportRuntimeSchedule" Margin="0,0,5,0" />
+                                <Button Content="Export pending JSON" Click="OnExportRuntimeSchedule" Margin="0,0,5,0" />
+                                <Button Content="Export accepted CSV" Click="OnExportRuntimeReceipts" />
+                            </WrapPanel>
+                            <TextBlock x:Name="RuntimeScheduleStatus" TextWrapping="Wrap" Foreground="#75BED2" Margin="0,4" />
+                            <ListBox x:Name="RuntimePendingEvents" DisplayMemberPath="Label" SelectionMode="Extended" MaxHeight="100" />
+                            <TextBlock x:Name="RuntimeAppliedEvents" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" Margin="0,5" />
+                            <TextBlock Text="All boundaries use absolute physical simulation seconds. Single changes persist. Pulses restore the captured current baseline, not a guessed future law. A staircase uses finite piecewise-constant changes, not a continuous ramp. Only existing finite resistor and independent source laws are editable; topology, C/L values, instrument-private elements and thermally owned resistors are protected." Style="{StaticResource LabHint}" />
+                        </StackPanel>
+                    </ScrollViewer>
+                </Expander>
             </Grid>
         </Border>
 
@@ -894,6 +928,9 @@
                                             <StackPanel Margin="0,0,8,8"><TextBlock Text="Minimum observed in-band tail (s)" Style="{StaticResource LabHint}" /><TextBox x:Name="ScopeStepTailBox" Text="0" /></StackPanel>
                                         </UniformGrid>
                                         <Button Content="Use captured start as step reference" Click="OnUseScopeStepStart" HorizontalAlignment="Left" />
+                                        <WrapPanel Margin="0,7"><Button Content="List captured law receipts" Click="OnListScopeCapturedEvents" /><Button Content="Use chosen law boundary" Click="OnUseScopeCapturedEvent" Margin="5,0" /></WrapPanel>
+                                        <ComboBox x:Name="ScopeCapturedEventCombo" DisplayMemberPath="Label" />
+                                        <TextBlock x:Name="ScopeCapturedEventHint" Style="{StaticResource LabHint}" Text="Event references do not infer causal connectivity or initial/target voltages." Margin="0,4" />
                                         <TextBlock Text="Step references are your known initial/target receiver values, not the final displayed sample. No source, trigger, physical clock or storage state is changed. The observed in-band tail stops at the record end; it does not prove future settling. A 63.2% crossing is not automatically a fitted RC/RL time constant. Raw archive sidecars include time-weighted statistics and complete-cycle evidence; compressed history cannot supply these edge measurements." Style="{StaticResource LabHint}" TextWrapping="Wrap" Margin="0,8" />
                                     </StackPanel></TabItem>
                                     <TabItem Header="Receiver"><StackPanel Margin="10">

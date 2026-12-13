@@ -2130,3 +2130,55 @@ resume state preservation, maximum growth bound, exclusive ownership, invalid
 requests, due event pacing and no synthetic target-time step. Runtime reset text
 now names the selected initial-state contract rather than always promising DC
 initialization. These remain source-inspected changes, not execution evidence.
+
+## 2026-12-06 — finite event schedule authoring and capture linkage
+
+Owner again requested continuous development until a genuine sandbox limitation;
+do not use a commit as a stopping criterion or call a checkpoint test-ready. No
+sandbox failure has occurred. Build, CI, executable tests and static_checks.py
+remain prohibited. Source inspections/scans and writing tests remain allowed.
+
+The existing single-event kernel is now extended with whole-batch validation and
+atomic queue insertion. Any invalid ID, same-owner/same-time conflict, bounded
+record violation, private owner, thermal ownership or topology change refuses the
+whole batch without reserving IDs. Pending cancellation validates every selected
+ID before removing anything. IDs remain reserved after cancellation/application,
+with explicit 4,096 pending / 16,384 lifetime ID budgets. Target authoring preserves
+ordered terminals and source impedance. Thermal-owned resistors and sources owned
+by time-dependent delegates are locked in the scalar UI editor; a scalar baseline
+cannot reconstruct a dynamic source law. Low-level explicitly supplied replacement
+laws retain the original core scheduling contract.
+
+A header expander, not the right dock, provides acknowledged-Pause-only event
+editing. Supports one persistent law change, finite pulse trains restoring the
+captured current baseline, and finite staircase ramps. All boundaries are absolute
+physical simulation seconds, independent of time display units and playback rate.
+A pulse is finite resistance/source-law editing, NOT ideal topology switching.
+Queue editing does not advance time, reset storage or rewrite accepted history.
+The running view uses immutable published receipt snapshots; pending rows are
+explicitly labelled the last paused editor snapshot until Pause/Refresh.
+
+Strict bounded JSON imports are parsed/bound completely before one atomic queue
+transaction. Format/version/required fields/duplicates/unknown properties, units,
+finite numbers, ordered terminal identities, element kind and source impedance
+are validated. Imports/exports are session plans, not project persistence or full
+netlists. Reset/recompile discards the session queue, explicitly disclosed in UI.
+File writes are atomic temp+move; reads and decode sizes are bounded. Accepted CSV
+escapes authored spreadsheet-like text as literal cells.
+
+Accepted event receipts now retain the actual applied scalar law and topology
+witness as well as separate boundary/first-new-law-sample times. Raw/history scope
+archives include accepted-physical-events.csv. A bounded scope event selector maps
+acknowledged absolute boundaries to the current captured-relative axis; an old
+selection is revalidated against the latest frame. Compressed/static/out-of-record
+boundaries cannot become raw step-reference timestamps. No causal connection to
+the selected receiver or initial/target step voltages is inferred. These ordinary
+events still do not constitute complete generator/PSU live-edit replay.
+
+TransientScheduleAuthoringTests written and registered only: atomic refusal,
+cancellation, ID reuse, pulse/ramp authoring, strict deterministic JSON, topology
+witness, dynamic baseline protection, accepted-law receipts and stale scope event
+selection. Source-only changed C# syntax and XAML XML/duplicate-name/handler-name
+checks completed; member and definite-assignment scans completed (1,378 C# paths).
+No compilation, executable tests, timing benchmark or WPF interaction evidence.
+Whole-system balance/readiness remains unestablished.
